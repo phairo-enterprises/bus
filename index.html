@@ -36,12 +36,12 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
   <button type="button" class="primary local-feature" id="start">Start local preview</button>
   <nav class="title-links" aria-label="Other games">
     <a id="arcadeLink" href="https://backupstrats.com/arcade.html">BackupStrats arcade</a>
-    <a id="reviveLink" href="https://max-level-revive.yourworstn1ghtm4r3.chatgpt.site/">MAX! Level Revive</a>
+    <a id="reviveLink" href="/revive/">MAX! Level Revive</a>
     <a id="previewLink" class="server-feature" href="?preview=local">Local preview</a>
     <a class="local-feature" href="https://backupstrats.com/">Back to game</a>
     <button type="button" id="guestEntrance">Hollow Soul</button>
   </nav>
-  <p class="entry-status" id="entryStatus" role="status"></p><p class="entry-status" data-admission-notice role="status" aria-live="polite" hidden></p>
+  <p class="entry-status" id="entryStatus" role="status"></p>
 </div>
 <div class="heading" id="heading" hidden><div class="overline" id="realm"></div><h1 id="place"></h1><p id="objective"></p><div class="chip" id="meter"></div></div>
 <div class="actions" id="actions" hidden><button id="houseUse" hidden>Use house display</button><button id="houseActivity" hidden>View guest register</button><button id="interact">Enter nearby</button><select id="moveChoice" aria-label="Cloud action" hidden><option>Step</option><option>Grab</option><option>Punch</option></select><button id="witness" hidden>Watch outside</button><button id="cloudAction" hidden>Take turn</button><button id="burst" hidden>Limit Break</button><button id="leave" hidden>Return to body</button></div>
@@ -1010,25 +1010,11 @@ $('tradeHouse').onclick=requestTrade;
 $('houseUse').onclick=()=>{if(!requireLive()||app.room!=='house'||!house().residents.includes(housePlayer))return;house().uses++;conduct('House display used','Resident accessed the local results screen.');panel('world');notice('Jungle Skybox display · '+app.results.length+' local finishes');};
 $('houseActivity').onclick=()=>{if(!requireLive()||app.room!=='house')return;panel('world');};
 $('scope').onclick=()=>{if(!requireLive())return;app.scope=!app.scope;journal('orb scope',{enabled:app.scope});details();};
-const worldHost = 'https://max-level-revive.yourworstn1ghtm4r3.chatgpt.site';
-const alienwareHost = 'http://127.0.0.1:18796';
-// Switch the static entrance to the Internet origin after the hosted /world release is verified.
-const hostedReady = false;
-const hostedWorld = /^\/world\/?$/.test(location.pathname);
-const computerEntry = !hostedWorld && !hostedReady;
-const gameOrigin = hostedWorld ? location.origin : computerEntry ? alienwareHost : worldHost;
 const form = $('entryForm');
 const playerInput = $('playerName');
 const entryStatus = $('entryStatus');
 const playButton = $('playOnline');
 document.querySelector('.build').textContent = localPreview ? 'LOCAL PREVIEW' : 'ONLINE PLAY';
-$('reviveLink').href = new URL('/', gameOrigin).href;
-if (computerEntry) {
-  document.querySelector('.build').textContent = localPreview ? 'LOCAL PREVIEW' : 'ALIENWARE SERVER';
-  document.querySelector('.hero p').textContent = 'The game server runs on the Alienware. Open this page on that computer to take over the avatar and enter the Dev Spiral.';
-  playButton.textContent = 'Play on this computer';
-  $('reviveLink').textContent = 'MAX! Level Revive on this computer';
-}
 if (localPreview) document.querySelector('.hero p').textContent = 'Explore a local session with movement profiles, snapshots and network models.';
 if (!localPreview) {
   session.frame((Math.floor(Date.now() * WFCore.HZ / 1000) % 640) * 1000 / WFCore.HZ);
@@ -1043,6 +1029,7 @@ let queuedActions = [];
 let acknowledgedRest = null;
 let jumpPressed = false;
 let retryDelay = 100;
+let retryAfterTime = 0;
 let waitingToJoin = false;
 let joinAttempt = null;
 let inputChanged = false;
@@ -1072,7 +1059,6 @@ async function serverRequest(path, body, token, requestKey) {
   }
 }
 function friendlyError(error) {
-  if (error.code === 'ip_denied') return 'This network is outside the play allowlist. The architect’s private network-update shortcut can authorize the current address.';
   if (error.code === 'name_limit') return 'The server has reached its limit for new names. An existing player name can still join while a seat is available.';
   if (error.name === 'AbortError' || error instanceof TypeError) return 'The game server could not be reached. Play retries the connection.';
   return error.message;
@@ -1100,7 +1086,7 @@ function applyServerFrame(frame) {
 }
 function scheduleSync(delay) {
   clearTimeout(syncTimer);
-  if (onlineSession) syncTimer = setTimeout(syncWorld, delay);
+  if (onlineSession) syncTimer = setTimeout(syncWorld, Math.max(delay, retryAfterTime - performance.now()));
 }
 function wakeForInput() {
   if (!onlineSession) return;
@@ -1117,6 +1103,8 @@ function sendWorldAction(action) {
 }
 function endSession(message) {
   clearTimeout(syncTimer);
+  retryAfterTime = 0;
+  retryDelay = 100;
   onlineSession = null;
   pendingSync = null;
   queuedActions = [];
@@ -1163,6 +1151,7 @@ async function syncWorld() {
     acknowledgedRest = !pendingSync.x && !pendingSync.z && !pendingSync.jump && !pendingSync.action ? pendingSync : null;
     pendingSync = null;
     retryDelay = 100;
+    retryAfterTime = 0;
     onlineStatus = 'LIVE · ' + seat.displayName;
     const motion = forwardInput();
     const active = motion.x || motion.z || motion.jump || session.actor.y || peerMap.size;
@@ -1177,6 +1166,8 @@ async function syncWorld() {
     onlineStatus = 'Connection interrupted · retrying';
     updateHud();
     nextDelay = retryDelay;
+    // Key and focus events may wake a healthy seat, but must respect a failed request's backoff.
+    retryAfterTime = performance.now() + nextDelay;
     retryDelay = Math.min(2000, retryDelay * 2);
   } finally {
     requestInFlight = false;
@@ -1189,17 +1180,10 @@ async function startOnline(event) {
   if (waitingToJoin || onlineSession || localPreview) return;
   const name = playerInput.value.trim();
   if (!name) {setEntryMessage('Enter a player name.'); playerInput.focus(); return;}
-  if (!hostedWorld) {
-    const url = new URL('/world', gameOrigin);
-    url.hash = new URLSearchParams({name}).toString();
-    location.assign(url.href);
-    return;
-  }
   waitingToJoin = true;
   playButton.disabled = true;
   setEntryMessage('Joining the game server…');
   try {
-    if (window.gameAdmissionUpdate) await window.gameAdmissionUpdate;
     if (!joinAttempt || joinAttempt.name !== name) joinAttempt = {name,key:crypto.randomUUID()};
     const joined = await serverRequest('/world/join', {name}, null, joinAttempt.key);
     if (!joined.token || !joined.frame) throw Error('The game server did not open a session.');
@@ -1251,14 +1235,8 @@ if (!localPreview) {
   window.addEventListener('pagehide', () => {
     if (onlineSession) {leaveQuietly(onlineSession.token); endSession('Session closed.');}
   });
-  const name = new URLSearchParams(location.hash.slice(1)).get('name');
-  if (hostedWorld && name) {
-    playerInput.value = name;
-    history.replaceState(null, '', location.pathname + location.search);
-    window.addEventListener('DOMContentLoaded', () => startOnline(), {once:true});
-  }
 }
-if (!hostedWorld && new URLSearchParams(location.search).get('open') === 'hollow-soul') {
+if (new URLSearchParams(location.search).get('open') === 'hollow-soul') {
   window.addEventListener('DOMContentLoaded', () => $('guestEntrance').click(), {once:true});
 }
 
