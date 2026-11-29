@@ -75,20 +75,52 @@ const roleControl = (page, label) => page.getByRole('button', { name: label }).o
 const textField = page => page.getByRole('textbox', { name: nameLabel })
   .or(page.getByPlaceholder(nameLabel)).or(page.locator('#playerName')).filter({ visible: true });
 
-async function clickEntrance(session) {
+async function enterImmersion(session) {
   const { page } = session;
+  session.stage = 'finding Initiate Immersion on the homepage';
+  const prompt = page.locator('#immersion-prompt').and(page.getByRole('button', { name: /initiate immersion/i }));
+  await activate(session, prompt);
+  session.stage = 'confirming browser fullscreen';
+  await page.waitForFunction(() => (document.fullscreenElement || document.webkitFullscreenElement) === document.documentElement);
+  session.fullscreen = true;
+
+  session.stage = 'opening the game from the immersive homepage';
+  const iframe = page.locator('iframe#game-frame');
+  const logo = page.locator('#open-game');
+  if (!await iframe.isVisible()) {
+    await logo.filter({ visible: true }).or(iframe.filter({ visible: true })).first().waitFor();
+    if (!await iframe.isVisible()) await activate(session, logo);
+  }
+  await iframe.waitFor();
+  session.stage = 'loading the same-origin game frame';
+  const handle = await iframe.elementHandle();
+  try {
+    const frame = await handle.contentFrame();
+    if (!frame) throw Error('Missing game frame');
+    await frame.waitForURL(url => url.origin === origin, { waitUntil: 'domcontentloaded', timeout });
+    session.game = frame;
+  } finally { await handle.dispose(); }
+}
+
+async function clickEntrance(session) {
+  const page = session.game;
   const worldCabinet = /world['\u2019]?s fastest.*cabinet/i;
   const devices = page.getByRole('group', { name: /^devices$/i });
   const selectable = page.getByRole('checkbox', { name: worldCabinet })
     .or(page.getByRole('button', { name: worldCabinet }).and(page.locator('[aria-pressed]')))
     .filter({ visible: true });
-  if (await devices.count()) await selectable.waitFor();
+  if (await devices.count()) {
+    session.stage = "finding the selectable World's Fastest cabinet";
+    await selectable.waitFor();
+  }
   if (await selectable.count() === 1) {
+    session.stage = "selecting World's Fastest cabinet in the game frame";
     const selected = () => selectable.evaluate(el => el.checked === true ||
       el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-pressed') === 'true');
     if (!await selected()) await activate(session, selectable);
     await evidence(session.seen, selected);
     // The cabinet rail only chooses a device. Start is the separate launch action.
+    session.stage = 'activating Start on the selected cabinet';
     const launch = roleControl(page, /^(?:start|play)(?:\s+(?:enter|now|game))?$/i).filter({ visible: true });
     await activate(session, launch);
     return true;
@@ -117,7 +149,7 @@ async function clickEntrance(session) {
 }
 
 async function submitName(session) {
-  const { page } = session;
+  const page = session.game;
   const field = textField(page);
   await field.waitFor();
   await field.fill(name);
@@ -135,7 +167,7 @@ async function holdRight(session) {
     await page.keyboard.down('d');
     return () => page.keyboard.up('d');
   }
-  const button = page.locator('[data-key="KeyD"]').filter({ visible: true });
+  const button = session.game.locator('[data-key="KeyD"]').filter({ visible: true });
   await button.waitFor();
   const rect = await button.boundingBox();
   const cdp = await context.newCDPSession(page);
@@ -175,21 +207,24 @@ async function prepare(browser, session) {
   session.stage = 'opening homepage';
   const home = await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
   if (!home?.ok() || new URL(page.url()).origin !== origin) throw Error('Homepage unavailable');
-  session.stage = 'opening game from homepage';
-  const initialUrl = page.url();
-  const initialNames = textField(page);
+  await enterImmersion(session);
+  session.stage = 'finding the cabinet or Play control in the game frame';
+  const game = session.game;
+  const initialUrl = game.url();
+  const initialNames = textField(game);
   const initialName = await initialNames.count() === 1 ? await initialNames.elementHandle() : null;
   const initialNameUsable = initialName && await initialName.evaluate(field => {
     const box = field.getBoundingClientRect();
     return !field.disabled && field === document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
   });
   session.correctOrder = await clickEntrance(session);
+  session.stage = 'waiting for the player name after cabinet launch';
+  await textField(game).waitFor();
   session.stage = 'submitting name';
-  await textField(page).waitFor();
-  if (initialNameUsable && initialUrl === page.url()) {
+  if (initialNameUsable && initialUrl === game.url()) {
     // A decorative click that leaves the original, already-usable prompt in
     // place does not establish Play -> name, even if gameplay later works.
-    const reused = await textField(page).evaluate((field, original) => field === original, initialName).catch(() => false);
+    const reused = await textField(game).evaluate((field, original) => field === original, initialName).catch(() => false);
     if (reused) session.correctOrder = false;
   }
   await initialName?.dispose().catch(() => {});
@@ -205,9 +240,9 @@ async function prepare(browser, session) {
   } finally { await release(); }
   session.moved = true;
   session.stage = 'opening Settings';
-  await activate(session, page.getByRole('button', { name: /^settings$/i }));
-  await page.locator('#playGear').filter({ visible: true }).waitFor();
-  await page.locator('#playGravity').filter({ visible: true }).waitFor();
+  await activate(session, game.getByRole('button', { name: /^settings$/i }));
+  await game.locator('#playGear').filter({ visible: true }).waitFor();
+  await game.locator('#playGravity').filter({ visible: true }).waitFor();
   session.settings = true;
   session.stage = 'checking Play precedes name';
   if (!session.correctOrder || seen.offsite) throw Error('Unexpected entrance');
@@ -215,7 +250,7 @@ async function prepare(browser, session) {
 
 async function enterRatRace(session) {
   session.stage = 'entering Rat Race';
-  const { page } = session;
+  const page = session.game;
   await activate(session, page.getByRole('button', { name: /^world$/i }));
   await activate(session, page.getByRole('button', { name: /^(?:open |enter )?rat race$/i }));
   await evidence(session.seen, () => session.seen.pack);
@@ -224,7 +259,7 @@ async function enterRatRace(session) {
 async function leave(session) {
   if (!session.seen?.id || !session.page || session.page.isClosed()) return;
   session.stage = 'leaving session';
-  const { page } = session;
+  const page = session.game;
   const leave = page.locator('#leaveServer');
   if (!await leave.isVisible()) await activate(session, page.getByRole('button', { name: /^settings$/i }));
   await activate(session, leave);
@@ -246,10 +281,10 @@ async function verifyPeer(session, other) {
     return view.strawman && !view.racer && 'strawman';
   });
   session.stage = 'checking visible peer and player standings';
-  const summary = session.page.locator('#packRoster');
+  const summary = session.game.locator('#packRoster');
   if (session.touch) await summary.tap();
   else await summary.press('Enter');
-  const rows = session.page.locator('#packOrder li');
+  const rows = session.game.locator('#packOrder li');
   await evidence(session.seen, async () => {
     const view = session.seen.pack;
     if (role === 'strawman' ? !view?.strawman : !view?.racer) return false;
@@ -305,9 +340,10 @@ async function run(browser, mode) {
   }
   for (const s of sessions) {
     const status = Object.entries(s.seen?.statuses || {}).map(([key, n]) => key + '=' + n).join(',');
-    const pass = !s.failures.length && Boolean(s.seen?.id && s.moved && s.settings) &&
+    const pass = !s.failures.length && Boolean(s.fullscreen && s.game && s.seen?.id && s.moved && s.settings) &&
       (!paired || Boolean(s.peer && s.seen.left)) && !s.seen.offsite;
     console.log(s.label + ' ' + (pass ? 'PASS' : 'FAIL') +
+      ' fullscreen=' + Boolean(s.fullscreen) + ' game_frame=' + Boolean(s.game) +
       ' order=' + Boolean(s.correctOrder) + ' join=' + Boolean(s.seen?.id) + ' movement=' + Boolean(s.moved) +
       ' settings=' + Boolean(s.settings) + (paired ? ' peer=' + (s.peer || 'unverified') : '') + ' leave=' + Boolean(s.seen?.left) +
       ' outside_origin=' + Boolean(s.seen?.offsite) + ' HTTP=' + (status || 'none') +
