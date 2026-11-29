@@ -1077,6 +1077,20 @@ function drawWorldCourse(ctx, width, height, course, actor, completed, ghost, pe
   ctx.restore();
 }
 
+// Samples and their input deadline use the 30 Hz movement clock.
+const PACK_PUBLICATION_SLOTS = 6;
+const PACK_TICKS_PER_SLOT = 4;
+
+function packPrediction(sample, slot) {
+  const age = Math.max(0, Math.min(slot - sample.slot, PACK_PUBLICATION_SLOTS));
+  const moving = Math.max(0, Math.min(age, sample.until - sample.slot));
+  return {
+    x: sample.x + moving * sample.dx,
+    y: Math.max(0, sample.y + age * sample.dy),
+    z: sample.z + moving * sample.dz
+  };
+}
+
 const $=id=>document.getElementById(id),canvas=$('view'),ctx=canvas.getContext('2d');
 const localPreview = new URLSearchParams(location.search).get('preview') === 'local';
 document.documentElement.classList.add(localPreview ? 'preview-mode' : 'server-mode');
@@ -1158,7 +1172,7 @@ function refreshPackHud() {
   const summaries = [];
   if (pack.racers.length) summaries.push(pack.racers.length + (pack.racers.length === 1 ? ' packmate' : ' packmates'));
   for (const [band,count] of bandCounts) summaries.push(bandName(band) + ' · ' + count + (count === 1 ? ' strawman' : ' strawmen'));
-  $('packRoster').textContent = ['Standings', ...summaries].join(' · ');
+  $('packRoster').textContent = ['Live order', ...summaries].join(' · ');
   if (!standings.open) return;
   const entries = [
     {rank:pack.rank,name:onlineSession.displayName,role:'player'},
@@ -1237,12 +1251,12 @@ function drawHouse(x,z,c){solid(x,0,z,2.0,1.8,4,c,Math.PI/4,.99);solid(x,1.8,z,2
 function drawCloud(x,z,t,outside){const b=project(x,1.45,z);if(!b)return;const r=Math.min(150,camera.f/b[2]*1.25);ctx.save();for(let i=0;i<10;i++){const a=TAU*i/10+t*.20,xx=b[0]+r*Math.cos(a)*.86,yy=b[1]+r*Math.sin(a)*.44;ctx.beginPath();ctx.arc(xx,yy,r*(.42+Math.sin(i*3.7)*.08),0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.strokeStyle='#96b4ae';ctx.stroke();}ctx.beginPath();ctx.ellipse(b[0],b[1],r*.95,r*.46,0,0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.restore();const observed=app.remoteAction&&t-app.remoteAction.at<1?app.remoteAction:app.resolvedAction;const phase=outside?(observed?(app.remoteAction===observed?t-observed.at:t-app.actionAt):20):t-app.actionAt;if(phase<.9&&phase>=0){const h=Math.sin(phase/.9*Math.PI);body(x+1.55*h,1+h*1.4,z, .72,'#f4c57d',t,true);label(x+1.7*h,2+h*1.6,z,outside?(observed.kind||'Step').toUpperCase():(app.lastMove||'STEP'),'#f4c57d');}}
 function drawRacePack(pack, seconds) {
   for (const proxy of pack.strawmen) {
-    const x = proxy.x/1000, y = proxy.y/1000, z = proxy.z/1000;
+    const x = proxy.pose.x/1000, y = proxy.pose.y/1000, z = proxy.pose.z/1000;
     const center = project(x,y+1,z);
     if (!center || center[0] < -60 || center[0] > width+60 || center[1] < -100 || center[1] > height+100) continue;
     const c = '#cfb3ee';
     ring(x,.03,z,.48,.33,color(c,.7),8);
-    // A simple wire silhouette marks the last sample of this particular racer.
+    // Use the contact authority's bounded estimate for this participant.
     path([[x-.32,y+.95,z],[x,y+1.35,z],[x+.32,y+.95,z]],c,null,1.5);
     line([x,y+1.32,z],[x,y+.73,z],c,2);
     path([[x-.22,y+.06,z],[x,y+.73,z],[x+.22,y+.06,z]],c,null,1.5);
@@ -1453,6 +1467,13 @@ function applyServerFrame(frame) {
   onlineGhost = frame.ghost ?? null;
   coursePeers = frame.peers ?? [];
   onlinePack = frame.app.room === 'rat' ? frame.packRace ?? null : null;
+  if (onlinePack) {
+    const slot = Math.floor(onlinePack.tick / PACK_TICKS_PER_SLOT);
+    for (const proxy of onlinePack.strawmen) {
+      proxy.pose = packPrediction({...proxy,slot:proxy.sampledTick/PACK_TICKS_PER_SLOT,
+        until:proxy.untilTick/PACK_TICKS_PER_SLOT},slot);
+    }
+  }
   session.actor = frame.actor;
   session.tick = frame.tick;
   session.bot = frame.bot;
