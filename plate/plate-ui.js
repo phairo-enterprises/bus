@@ -139,6 +139,14 @@ function takeControl() {
   canvas.focus({preventScroll:true});
   updateHud(game.getState());
 }
+function startSelectedGame() {
+  const state = game.getState();
+  if (!program && state.mode === 'demo' && state.mapId === hubId && state.selectedDeviceId === 'subgame-1') {
+    location.assign('/world/');
+    return;
+  }
+  takeControl();
+}
 function switchToDemo() {
   closeDialog();
   releaseInputs();
@@ -215,6 +223,7 @@ function openHelp() {
   const table = document.createElement('table');
   table.className = 'help-table';
   for (const [binding, action] of [
+    ['Drag the world view', 'Orbit the camera'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['Space / W / ↑', 'Jump'], ['T', 'Teleport in the facing direction'], ['Shift', 'Dash after the Doomland pickup'],
     ['E / Enter', 'Use a nearby device'], ['Esc', 'Open the menu or close a panel']
@@ -222,8 +231,11 @@ function openHelp() {
     const row = table.insertRow();
     row.append(tex('th', binding), tex('td', action));
   }
+  const pixelArtCredit = link('Pixel-art filtering · t3ssel8r', 'https://www.youtube.com/watch?v=d6tp43wZqps');
+  pixelArtCredit.target = '_blank';
+  pixelArtCredit.rel = 'noopener noreferrer';
   openDialog('help','Controls', table, tex('p', 'Gamepad: D-pad or left stick to move, A to jump, B to warp, X to interact, Start to take control.'),
-    tex('p', 'Reach a finish portal to advance. Return to plate restores the outer actor.'));
+    tex('p', 'Reach a finish portal to advance. Return to plate restores the outer actor.'), pixelArtCredit);
 }
 function openMenu() {
   const state = game.getState();
@@ -422,7 +434,7 @@ function releaseInputs() {
   heldSources.clear(); game.clearInput();
   for (const button of document.querySelectorAll('[data-hold].held')) button.classList.remove('held');
 }
-const startOrUse = () => game.getState().mode === 'demo' ? takeControl() : game.interact();
+const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : game.interact();
 function keyboard(event, down) {
   if (program || event.altKey || event.ctrlKey || event.metaKey) return;
   if (panel.open) {
@@ -466,7 +478,7 @@ for (const key of document.querySelectorAll('[data-hold]')) {
   key.addEventListener('pointerup',release); key.addEventListener('lostpointercapture',release);
 }
 $('help').onclick = openHelp; $('menu').onclick = openMenu;
-$('start').onclick = takeControl; $('takeover').onclick = takeControl;
+$('start').onclick = startSelectedGame; $('takeover').onclick = takeControl;
 $('use').onclick = () => { game.interact(); canvas.focus({preventScroll:true}); };
 $('back').onclick = () => { enter(hubId); };
 $('demobtn').onclick = switchToDemo;
@@ -493,7 +505,7 @@ function pollPad() {
     if (state.mode === 'demo') {
       if (state.mapId === hubId && edge('left')) stepDevice(-1);
       if (state.mapId === hubId && edge('right')) stepDevice(1);
-      if (edge('start') || edge('jump')) takeControl();
+      if (edge('start') || edge('jump')) startSelectedGame();
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
       if (edge('use')) game.interact();
