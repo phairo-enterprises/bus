@@ -1029,6 +1029,7 @@ let queuedActions = [];
 let acknowledgedRest = null;
 let jumpPressed = false;
 let retryDelay = 100;
+let retryAfterTime = 0;
 let waitingToJoin = false;
 let joinAttempt = null;
 let inputChanged = false;
@@ -1085,7 +1086,7 @@ function applyServerFrame(frame) {
 }
 function scheduleSync(delay) {
   clearTimeout(syncTimer);
-  if (onlineSession) syncTimer = setTimeout(syncWorld, delay);
+  if (onlineSession) syncTimer = setTimeout(syncWorld, Math.max(delay, retryAfterTime - performance.now()));
 }
 function wakeForInput() {
   if (!onlineSession) return;
@@ -1102,6 +1103,8 @@ function sendWorldAction(action) {
 }
 function endSession(message) {
   clearTimeout(syncTimer);
+  retryAfterTime = 0;
+  retryDelay = 100;
   onlineSession = null;
   pendingSync = null;
   queuedActions = [];
@@ -1148,6 +1151,7 @@ async function syncWorld() {
     acknowledgedRest = !pendingSync.x && !pendingSync.z && !pendingSync.jump && !pendingSync.action ? pendingSync : null;
     pendingSync = null;
     retryDelay = 100;
+    retryAfterTime = 0;
     onlineStatus = 'LIVE · ' + seat.displayName;
     const motion = forwardInput();
     const active = motion.x || motion.z || motion.jump || session.actor.y || peerMap.size;
@@ -1162,6 +1166,8 @@ async function syncWorld() {
     onlineStatus = 'Connection interrupted · retrying';
     updateHud();
     nextDelay = retryDelay;
+    // Key and focus events may wake a healthy seat, but must respect a failed request's backoff.
+    retryAfterTime = performance.now() + nextDelay;
     retryDelay = Math.min(2000, retryDelay * 2);
   } finally {
     requestInFlight = false;
