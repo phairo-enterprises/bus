@@ -1,0 +1,36 @@
+name: Public game acceptance
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [pages build and deployment]
+    types: [completed]
+    branches: [gh-pages]
+  push:
+    branches: [qa/public-game-acceptance]
+    paths:
+      - qa/public-game.cjs
+      - .github/workflows/public-game-acceptance.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-game-acceptance
+  cancel-in-progress: false
+
+jobs:
+  play:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the browser driver
+        run: npm install --prefix "$RUNNER_TEMP/public-play-deps" --ignore-scripts --no-package-lock --no-audit --no-fund playwright-core@1.58.2
+      - name: Play from the public homepage
+        env:
+          NODE_PATH: ${{ runner.temp }}/public-play-deps/node_modules
+        run: node qa/public-game.cjs
