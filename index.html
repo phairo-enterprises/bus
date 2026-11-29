@@ -12,20 +12,36 @@
 .title-links a:hover,.title-links button:hover{color:var(--teal);text-decoration-color:currentColor}
 .title-links :focus-visible{outline:2px solid var(--teal);outline-offset:4px}
 .hero .entry-status{max-width:25rem;margin:.45rem 0 0;color:var(--quiet);font-size:.875rem}
+
+.hero .entry-form{pointer-events:auto;display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;margin:16px 0 6px}
+.entry-form label{display:grid;gap:4px;font-size:13px;color:#d3dfd6}
+.entry-form input{font:inherit;background:#0a191bea;border:1px solid #64857c;border-radius:5px;color:var(--ink);padding:11px 12px;width:min(220px,54vw);line-height:1.5}
+.hero .entry-form button{margin:0}.hero .entry-form[hidden]{display:none}
+html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .server-feature{display:none!important}
+.server-mode #hero .entry-status{font-weight:550;color:#e7d6aa}
+.server-mode #snapshotPanel,.server-mode #sessionPanel>section:not(.server-feature){display:none!important}
+@media(max-height:680px){.hero{top:16%}.hero h1{font-size:clamp(56px,11vh,90px)}.hero p{margin-block:7px}}
 </style>
 </head>
 <body><main id="shell"><canvas id="view" tabindex="0" aria-label="World’s Fastest playable 3D scene"></canvas>
-<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD’S FASTEST <span class="build">LOCAL SESSION PREVIEW</span></div><nav class="nav" aria-label="Game panels"><button data-panel="world">World</button><button data-panel="session">Session</button><button data-panel="snapshot">Snapshot</button></nav></header>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD’S FASTEST <span class="build">SERVER PLAY</span></div><nav class="nav" aria-label="Game panels"><button data-panel="world">World</button><button data-panel="session">Session</button><button class="local-feature" data-panel="snapshot">Snapshot</button></nav></header>
 <div class="hero" id="hero">
   <div class="overline">MAX! Level Madness</div>
   <h1>World’s<br>Fastest<span style="color:#9df4d0">.</span></h1>
   <p>A bot holds the avatar in a pocket dimension. Take over and enter the Dev Spiral.</p>
-  <button class="primary" id="start">Start session</button>
+  <form id="entryForm" class="entry-form server-feature">
+    <label for="playerName">Player name<input id="playerName" name="name" maxlength="40" autocomplete="off" required></label>
+    <button id="playOnline" class="primary" type="submit">Play</button>
+  </form>
+  <button type="button" class="primary local-feature" id="start">Start local preview</button>
   <nav class="title-links" aria-label="Other games">
-    <a href="/arcade.html">BackupStrats arcade</a>
+    <a id="arcadeLink" href="https://backupstrats.com/arcade.html">BackupStrats arcade</a>
+    <a id="reviveLink" href="https://max-level-revive.yourworstn1ghtm4r3.chatgpt.site/">MAX! Level Revive</a>
+    <a id="previewLink" class="server-feature" href="?preview=local">Local preview</a>
+    <a class="local-feature" href="https://backupstrats.com/">Back to game</a>
     <button type="button" id="guestEntrance">Hollow Soul</button>
   </nav>
-  <p class="entry-status" id="entryStatus" role="status"></p>
+  <p class="entry-status" id="entryStatus" role="status"></p><p class="entry-status" data-admission-notice role="status" aria-live="polite" hidden></p>
 </div>
 <div class="heading" id="heading" hidden><div class="overline" id="realm"></div><h1 id="place"></h1><p id="objective"></p><div class="chip" id="meter"></div></div>
 <div class="actions" id="actions" hidden><button id="houseUse" hidden>Use house display</button><button id="houseActivity" hidden>View guest register</button><button id="interact">Enter nearby</button><select id="moveChoice" aria-label="Cloud action" hidden><option>Step</option><option>Grab</option><option>Punch</option></select><button id="witness" hidden>Watch outside</button><button id="cloudAction" hidden>Take turn</button><button id="burst" hidden>Limit Break</button><button id="leave" hidden>Return to body</button></div>
@@ -34,15 +50,19 @@
 <aside class="drawer" id="drawer" hidden aria-label="Game settings"><div class="drawer-head"><h2 id="panelTitle"></h2><button id="close">Close</button></div>
 <div id="worldPanel"><section><h3>Destinations</h3><p>Teleport the outer avatar to a plate, or enter Rat Race from its menu and leave the body here.</p><div class="row"><select id="destination" aria-label="Plate destination"></select><button id="teleport">Teleport</button></div><div class="row"><button id="ratMenu">Open Rat Race</button><button id="enterHouse">Visit race house</button></div></section>
 <section><h3>Distance fields</h3><div class="row"><button id="scope">Scope the far orb</button></div><div id="fieldInfo" class="small"></div></section>
-<section><h3>Plate support</h3><p>The Dev Spiral has a contracted position. Supporting a community moves its plate toward the center and shifts its neighbor outward.</p><div class="row"><select id="community" aria-label="Community plate"></select><button id="support">Add local support</button></div><div class="small" id="plateInfo"></div></section><section><h3>Add a link plate</h3><p>Register a game or web page as a place in this world. The URL is a reference; the local preview does not copy the linked software.</p><label>Place name<input type="text" id="plateName" maxlength="54"></label><label>Web address<input type="url" id="plateUrl" maxlength="2048" placeholder="https://"></label><button id="addPlate">Create plate</button><div class="small" id="plateRef"></div></section>
-<section><h3>Reputation & housing</h3><pre class="small log" id="profileInfo"></pre><div class="row"><button id="mission">Send steward on a secret mission</button><button id="startDefense">Challenge the titleholder</button><button id="tradeHouse">Request a voluntary title trade</button></div><p id="housingOffer"></p><p>Training title only. The first seat is reserved for the titleholder unless the holder is already in another match. A return challenge or defense runs against a local 14-second pace target.</p><h3>Recent conduct</h3><div class="small log" id="conduct"></div></section></div>
-<div id="sessionPanel"><section><h3>Connection & crowd</h3><p>Local transport model. Approaching the nearby peer can change the connection. Load changes the shared update rate independently of the display.</p><div class="row"><select id="link" aria-label="Connection policy"><option value="auto">Automatic handoff</option><option value="internet">Internet</option><option value="wifi-peer">Wi-Fi peer</option><option value="local">Local authority</option></select><select id="load" aria-label="Destination load"><option value="open">Open area</option><option value="crowded">Crowded · 5 Hz</option><option value="turn">Turn cloud · 0.5 Hz</option><option value="closed">At capacity</option></select></div><label>Requested shared rate <select id="rate"><option value="auto">Automatic</option><option>120</option><option>60</option><option>30</option><option>20</option><option>10</option><option>5</option><option>1</option><option>0.5</option></select></label><div class="small log" id="receipts"></div></section>
+<section class="local-feature"><h3>Plate support</h3><p>The Dev Spiral has a contracted position. Supporting a community moves its plate toward the center and shifts its neighbor outward.</p><div class="row"><select id="community" aria-label="Community plate"></select><button id="support">Add local support</button></div><div class="small" id="plateInfo"></div></section><section class="local-feature"><h3>Add a link plate</h3><p>Register a game or web page as a place in this world. The URL is a reference; the local preview does not copy the linked software.</p><label>Place name<input type="text" id="plateName" maxlength="54"></label><label>Web address<input type="url" id="plateUrl" maxlength="2048" placeholder="https://"></label><button id="addPlate">Create plate</button><div class="small" id="plateRef"></div></section>
+<section><h3>Reputation & housing</h3><pre class="small log" id="profileInfo"></pre><div class="row"><button id="mission">Send steward on a secret mission</button><button id="startDefense">Challenge the titleholder</button><button id="tradeHouse">Request a voluntary title trade</button></div><p id="housingOffer"></p><p class="local-feature">Training title only. The first seat is reserved for the titleholder unless the holder is already in another match. A return challenge or defense runs against a local 14-second pace target.</p><h3>Recent conduct</h3><div class="small log" id="conduct"></div></section></div>
+<div id="sessionPanel"><section class="server-feature"><h3>Server session</h3><p id="onlineDetails"></p><button id="leaveServer" type="button">Leave session</button></section><section><h3>Connection & crowd</h3><p>Local transport model. Approaching the nearby peer can change the connection. Load changes the shared update rate independently of the display.</p><div class="row"><select id="link" aria-label="Connection policy"><option value="auto">Automatic handoff</option><option value="internet">Internet</option><option value="wifi-peer">Wi-Fi peer</option><option value="local">Local authority</option></select><select id="load" aria-label="Destination load"><option value="open">Open area</option><option value="crowded">Crowded · 5 Hz</option><option value="turn">Turn cloud · 0.5 Hz</option><option value="closed">At capacity</option></select></div><label>Requested shared rate <select id="rate"><option value="auto">Automatic</option><option>120</option><option>60</option><option>30</option><option>20</option><option>10</option><option>5</option><option>1</option><option>0.5</option></select></label><div class="small log" id="receipts"></div></section>
 <section><h3>Character component</h3><p>Load a movement profile with integer speed, jump and gravity. Export the current component as a starting file.</p><div class="row"><label class="file">Load JSON<input id="loadProfile" type="file" accept=".json,application/json"></label><button id="exportProfile">Export component</button></div><div class="small" id="componentInfo"></div></section>
 <section><h3>Private recorder & Rationalizer</h3><label>Detailed input retention <select id="retention"><option value="30">30 seconds</option><option value="5">5 seconds</option><option value="0">Checkpoints only</option></select></label><div class="row"><button id="audit">Audit session</button><button id="claims">Compare claims</button></div><div id="claimPanel" hidden><p>File claims for one recorded interval, then resolve accepted checkpoints and priority.</p><div class="row"><button id="beginClaim">Choose interval</button><select id="author" aria-label="Claimant"><option value="proxy-a">Proxy A</option><option value="proxy-b">Proxy B</option><option value="self">Owner</option></select><select id="proposal" aria-label="Proposed account"><option value="witness">Compatible path</option><option value="contradiction">Conflicting path</option></select><button id="submitClaim">Submit</button><button id="deadline">Close owner window</button><button id="resolve">Resolve</button></div><div class="small log" id="claimInfo">Choose an interval to begin.</div></div><div class="small log" id="auditInfo">No audit requested.</div></section></div>
 <div id="snapshotPanel"><section><h3>Disconnect this view</h3><p>Freeze the scene, inspect the retained session, and export a local copy. A saved snapshot opens as an independent offline branch.</p><div class="row"><button class="primary" id="freeze">Freeze & inspect</button><button id="saveDevice">Save on this device</button><button id="loadDevice">Resume device save</button><button id="returnLive">Return to live session</button><button id="exportSave">Save snapshot</button><label class="file">Open snapshot<input id="loadSave" type="file" accept=".json,application/json"></label></div><pre class="small log" id="debug"></pre><label>Inspect a past avatar tick <input id="pastTick" type="number" min="0" step="1" value="0"></label><button id="inspectTick">Inspect pose</button><div id="pastPose" class="small log">Select a tick from this session.</div></section></div></aside></main>
 <script>
 // The guest runtime publishes this header when its public game is ready.
 document.getElementById('guestEntrance').addEventListener('click', async function () {
+  if (location.hostname !== 'backupstrats.com' && location.hostname !== 'www.backupstrats.com') {
+    location.assign('https://backupstrats.com/?open=hollow-soul');
+    return;
+  }
   const status = document.getElementById('entryStatus');
   const pending = new AbortController();
   const timeout = setTimeout(() => pending.abort(), 2500);
@@ -829,6 +849,10 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
 <script>
 'use strict';
 const $=id=>document.getElementById(id),canvas=$('view'),ctx=canvas.getContext('2d');
+const localPreview = new URLSearchParams(location.search).get('preview') === 'local';
+document.documentElement.classList.add(localPreview ? 'preview-mode' : 'server-mode');
+let onlineSession = null;
+let onlineStatus = '';
 let session=new WFCore.Session(), simulationClock;
 const places=[
  {id:'spiral',name:'Dev Spiral',x:0,z:0,c:'#91f3d1',type:'spiral'},
@@ -851,13 +875,13 @@ function notice(s){$('toast').textContent=s;$('toast').hidden=false;toastUntil=p
 function panel(id){if(!app.started&&id!=='snapshot'){notice('Start the session to enter the world.');return;} const same=activePanel===id;activePanel=same?'':id;$('drawer').hidden=!activePanel;['world','session','snapshot'].forEach(p=>$(p+'Panel').hidden=p!==activePanel);$('panelTitle').textContent=({world:'World',session:'Session',snapshot:'Snapshot'})[id];keys.clear();details();if(!activePanel)canvas.focus();}
 function closePanel(){activePanel='';$('drawer').hidden=true;canvas.focus();}
 function recentReceipt(){const a=session.receipts||[];return a.slice(-3).map(e=>e.tick+' · '+e.transport+' · '+e.hz+' Hz'+(e.league?' · '+e.league:'')).join('\n');}
-function details(){if(window.WFFields){const f=WFFields.inspect();$('fieldInfo').textContent='Near '+f.near+' · donut '+f.mid+' at '+f.midHz+' Hz · orb '+f.far+' at '+f.farHz+' Hz'+(f.scopeHz?' · scoped '+f.scopeHz+' Hz':'');$('scope').textContent=app.scope?'Release scope':'Scope the far orb';}$('pastTick').max=String(session.tick);$('plateInfo').textContent=places.filter(p=>p.type==='city').map(p=>p.name+' '+app.support[p.id]+' · ('+p.x+', '+p.z+')').join('  /  ');housingDetails();$('receipts').textContent=recentReceipt()||'Waiting for first segment';$('componentInfo').textContent=session.component.name+' · '+session.component.speed+' speed / '+session.component.jump+' jump / '+session.component.gravity+' gravity';$('debug').textContent=JSON.stringify({branch:app.frozen?'disconnected':'live local',room:app.room,avatar:session.actor,outerBody:app.outer,checkpoints:session.checkpoints.length,sharedHz:session.rate,transport:session.transport,rep:app.rep,owner:app.houseOwner,lastEvent:(app.journal||[]).slice(-1)[0]||null},null,2);$('freeze').textContent=app.frozen?'Resume branch':'Freeze & inspect';}
+function details(){if(onlineSession)$('onlineDetails').textContent=onlineSession.displayName+' · '+onlineStatus+' · Server tick '+session.tick;if(window.WFFields){const f=WFFields.inspect();$('fieldInfo').textContent='Near '+f.near+' · donut '+f.mid+' at '+f.midHz+' Hz · orb '+f.far+' at '+f.farHz+' Hz'+(f.scopeHz?' · scoped '+f.scopeHz+' Hz':'');$('scope').textContent=app.scope?'Release scope':'Scope the far orb';}$('pastTick').max=String(session.tick);$('plateInfo').textContent=places.filter(p=>p.type==='city').map(p=>p.name+' '+app.support[p.id]+' · ('+p.x+', '+p.z+')').join('  /  ');housingDetails();$('receipts').textContent=recentReceipt()||'Waiting for first segment';$('componentInfo').textContent=session.component.name+' · '+session.component.speed+' speed / '+session.component.jump+' jump / '+session.component.gravity+' gravity';$('debug').textContent=JSON.stringify({branch:app.frozen?'disconnected':'live local',room:app.room,avatar:session.actor,outerBody:app.outer,checkpoints:session.checkpoints.length,sharedHz:session.rate,transport:session.transport,rep:app.rep,owner:app.houseOwner,lastEvent:(app.journal||[]).slice(-1)[0]||null},null,2);$('freeze').textContent=app.frozen?'Resume branch':'Freeze & inspect';}
 function requireLive(){if(app.frozen){notice('Resume the branch before changing the world.');return false;}return true;}
 function teleport(p){if(!requireLive())return;if(app.room!=='world'){notice('Return to the outer body first.');return;}if(p.id==='rat'&&app.load==='closed'){notice('Destination at capacity. Rat Race remains available from its menu.');return;}session.teleport(Math.round(p.x*1000),Math.round((p.z-1.4)*1000));app.outerName=p.name;journal('visit plate',{id:p.id,name:p.name});yawUnits=0;cameraYaw=0;camX=p.x;camZ=p.z-1.4;closePanel();notice('Arrived at '+p.name);updateHud();}
 function enter(room,via,kind='regular'){if(!requireLive())return;if(app.room!=='world'){notice('Return to the outer body first.');return;}const p=actor();app.outer={x:session.actor.x,y:session.actor.y,vy:session.actor.vy,z:session.actor.z,component:session.component.name,place:app.outerName,via};journal('world entry',{room,via,outer:app.outer});app.receiptStart=session.receipts.length-1;app.raceStartTick=session.tick;app.witness=false;app.pendingTurn='';app.room=room;app.matchKind=kind;app.matchOutcome='';app.racing=room==='rat';app.gate=0;app.elapsed=0;app.won=false;app.cloudFocus=false;app.lastMove='';app.actionAt=-9;session.teleport(0,room==='rat'&&kind==='challenge'?-700:0);camX=0;camZ=0;yawUnits=0;cameraYaw=0;if(room==='house'){app.visits++;conduct(house().residents.includes(housePlayer)?'Resident visit':'Guest visit','Entered Jungle Skybox.');}if(room==='rat')journal('training lineup',{kind,firstSeat:seat()});closePanel();notice(via+' entry · outer body remains at '+p.x.toFixed(1)+', '+p.z.toFixed(1));updateNetwork();updateHud();}
 function leave(){if(!requireLive()||!app.outer)return;const p=app.outer;journal('return to body',{from:app.room,to:p});app.pendingTurn='';app.room='world';app.racing=false;app.cloudFocus=false;app.outerName=p.place;session.teleport(p.x,p.z,p);app.outer=null;camX=p.x/1000;camZ=p.z/1000;yawUnits=0;cameraYaw=0;closePanel();notice('Control returned to the outer avatar.');updateNetwork();updateHud();}
 function closest(){const a=actor();return places.reduce((b,p)=>planarDistanceSq(p)<planarDistanceSq(b)?p:b,places[0]);}
-function interact(){if(!requireLive()||!app.started)return;if(app.room!=='world'){if(app.room==='cloud'){turn();return;}if(app.room==='house')leave();return;}const n=closest();if(!inRange(n,3000)){notice('Move within 3 m of a landmark to interact.');return;}if(n.id==='rat'){if(app.load==='turn'&&!app.cloudFocus){enter('cloud','Physical');}else if(app.load==='closed'){notice('Site at capacity. Choose Open Rat Race from World.');}else enter('rat','Physical');}else if(n.id==='house')enter('house','Physical');else if(n.id==='peer'){updateNetwork();notice('Peer station · '+session.transport+' transport recorded.');}else notice(n.name+' · '+(n.id==='spiral'?'contracted central position':'support '+app.support[n.id]));}
+function interact(){if(onlineSession){sendWorldAction('interact');return;}if(!requireLive()||!app.started)return;if(app.room!=='world'){if(app.room==='cloud'){turn();return;}if(app.room==='house')leave();return;}const n=closest();if(!inRange(n,3000)){notice('Move within 3 m of a landmark to interact.');return;}if(n.id==='rat'){if(app.load==='turn'&&!app.cloudFocus){enter('cloud','Physical');}else if(app.load==='closed'){notice('Site at capacity. Choose Open Rat Race from World.');}else enter('rat','Physical');}else if(n.id==='house')enter('house','Physical');else if(n.id==='peer'){updateNetwork();notice('Peer station · '+session.transport+' transport recorded.');}else notice(n.name+' · '+(n.id==='spiral'?'contracted central position':'support '+app.support[n.id]));}
 function turn(){if(!requireLive()||app.room!=='cloud')return;if(app.pendingTurn){notice('One action is waiting for the next admitted turn.');return;}app.pendingTurn=app.choice||'Step';notice(app.pendingTurn+' queued for the next admitted turn.');}
 function updateNetwork(){if(!app.started||app.frozen)return;const peer=app.room==='world'&&inRange(places[3],3100);const transport=app.link==='auto'?(peer?'wifi-peer':'internet'):app.link;let load=app.room==='cloud'?'turn':app.load;if(app.room==='world'&&!inRange(cloudSpot,6000))load='open';if(app.room==='rat'||app.room==='house')load='open';const requested=app.rate==='auto'?(transport==='wifi-peer'||transport==='local'?120:30):+app.rate;const regionCap=load==='turn'||load==='closed'?0.5:load==='crowded'?5:120;const hz=Math.min(requested,regionCap);if(session.transport!==transport)session.setTransport(transport);if(session.rate!==hz)session.setRate(hz);}
 function race(dt){if(app.room!=='rat'||!app.racing)return;app.elapsed=(session.tick-app.raceStartTick)*1000/120;const g=raceGates[app.gate];if(!inRange(g,1500))return;app.gate++;if(app.gate<3){notice('Gate '+app.gate+' / 3 · next gate ahead');return;}app.racing=false;app.won=true;app.rep++;app.matchOutcome=houseRaceFinish();app.results.push({kind:app.matchKind,outcome:app.matchOutcome,holder:app.houseOwner,observedTransports:(app.networkLog||[]).filter(v=>v.tick>=app.raceStartTick),networkEvidence:window.WFRelay&&window.WFRelay.exportRecord?window.WFRelay.exportRecord():null,segments:session.receipts.slice(Math.max(0,app.receiptStart)),elapsedMs:Math.round(app.elapsed),tick:session.tick,transport:session.transport,modelHz:session.rate,component:session.component.name});journal('local training finish',app.results[app.results.length-1]);notice(app.matchOutcome);updateHud();}
@@ -865,7 +889,8 @@ function updateHud(){const a=actor(),n=app.room==='world'?closest():null,near=n&
 $('objective').textContent=app.room==='world'?'Follow the amber route to Rat Race, or open a destination from World.':app.room==='rat'?(app.won?app.matchOutcome||'Training result saved.':'Cross the lit gates in order.'):app.room==='cloud'?'Take a scripted turn, or trigger a temporary Limit Break.':'Visit the race house and inspect its titleholder in World.';
 $('meter').textContent=app.room==='rat'?'Gates '+app.gate+' / 3  ·  '+(app.elapsed/1000).toFixed(1)+' s · '+(app.matchKind==='challenge'?'challenger · seat 2':app.matchKind==='defense'?'defender · seat 1':seat()):app.room==='cloud'?'Turn '+app.turn+' · '+(app.pendingTurn?'queued '+app.pendingTurn:app.lastMove||'ready'):app.room==='house'?'Titleholder: '+app.houseOwner:'';
 $('interact').hidden=app.room!=='world';$('interact').textContent=near?'Interact · '+n.name:'Enter nearby';$('leave').hidden=app.room==='world';$('cloudAction').hidden=app.room!=='cloud';$('moveChoice').hidden=app.room!=='cloud';$('witness').hidden=app.room!=='cloud';$('witness').textContent=app.witness?'View inside':'Watch outside';$('burst').hidden=!(session.rate<=5&&app.started);
-$('readout').textContent=app.started?(app.frozen?'◼ FROZEN':app.detached?'◇ OFFLINE BRANCH':'● LIVE LOCAL')+'  ·  '+session.rate+' Hz shared  ·  model: '+session.transport+(app.actualTransport&&!app.detached?'  ·  link: '+app.actualTransport:'')+((app.breakUntil>app.clock)?'  ·  LIMIT BREAK':''):'○ AUTOPILOT · POCKET DIMENSION';$('coord').textContent=a.x.toFixed(1)+' / '+a.z.toFixed(1)+' m';if(app.outer)$('meter').textContent+=' · outer body '+(app.outer.x/1000).toFixed(1)+' / '+(app.outer.z/1000).toFixed(1)+' m';if(app.room==='house'){const resident=house().residents.includes(housePlayer);$('houseUse').hidden=!resident;$('houseActivity').hidden=resident;}else{$('houseUse').hidden=true;$('houseActivity').hidden=true;}if(activePanel)details();}
+$('readout').textContent=app.started?(app.frozen?'◼ FROZEN':app.detached?'◇ OFFLINE BRANCH':'● LIVE LOCAL')+'  ·  '+session.rate+' Hz shared  ·  model: '+session.transport+(app.actualTransport&&!app.detached?'  ·  link: '+app.actualTransport:'')+((app.breakUntil>app.clock)?'  ·  LIMIT BREAK':''):'○ AUTOPILOT · POCKET DIMENSION';$('coord').textContent=a.x.toFixed(1)+' / '+a.z.toFixed(1)+' m';if(app.outer)$('meter').textContent+=' · outer body '+(app.outer.x/1000).toFixed(1)+' / '+(app.outer.z/1000).toFixed(1)+' m';if(app.room==='house'){const resident=house().residents.includes(housePlayer);$('houseUse').hidden=!resident;$('houseActivity').hidden=resident;}else{$('houseUse').hidden=true;$('houseActivity').hidden=true;}if(onlineSession){$('readout').textContent=onlineStatus+' · '+session.rate+' Hz shared';if(app.room==='rat')$('realm').textContent='RAT RACE / JUNGLE TRIAL';}
+if(activePanel)details();}
 function color(hex,a){const h=hex.replace('#','');return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')';}
 let camera={};let backdrop=null;
 function project(x,y,z){const dx=x-camera.x,dz=z-camera.z,localX=dx*camera.cos-dz*camera.sin,forward=dx*camera.sin+dz*camera.cos,dy=y-camera.y,ry=dy*camera.tiltC+forward*camera.tiltS,dep=forward*camera.tiltC-dy*camera.tiltS;if(dep<.3)return null;return [camera.cx+localX*camera.f/dep,camera.cy-ry*camera.f/dep,dep];}
@@ -882,7 +907,7 @@ for(let i=-20;i<=26;i+=2){const x=cx+i,z=cz+i;for(let j=-14;j<32;j+=4){line([x,0
 function label(x,y,z,t,c){const p=project(x,y,z);if(!p||p[2]>56||p[0]<25||p[0]>width-25||p[1]<75||p[1]>height-75)return;ctx.save();ctx.font='600 '+Math.max(9,Math.min(12,160/p[2]))+'px monospace';ctx.textAlign='center';const w=ctx.measureText(t).width+12;ctx.fillStyle='#0a1a1de0';ctx.fillRect(p[0]-w/2,p[1]-11,w,16);ctx.fillStyle=c;ctx.fillText(t,p[0],p[1]);ctx.restore();}
 function gate(x,z,c,open=true){const a=[[x-1.15,0,z],[x-1.15,2.1,z],[x-.62,2.65,z],[x+.62,2.65,z],[x+1.15,2.1,z],[x+1.15,0,z]];path(a,color(c,open?.96:.39),null,2.4);path(a.map(p=>[p[0],p[1],p[2]+.28]),color(c,.30),null);for(let j=0;j<a.length;j++)line(a[j],[a[j][0],a[j][1],z+.28],color(c,.3));ring(x,.035,z,1.4,.60,color(c,.5),10);}
 function body(x,y,z,s,c,t,walk){const shift=walk?Math.sin(t*7)*.20:Math.sin(t*2)*.035;const q=(a,b,d)=>[x+a*s,y+b*s,z+d*s];const flat=(a,b,d)=>path([q(...a),q(...b),q(...d)],color(c,.94),color(c,.18),1.25);const limb=(a,b,r)=>{flat([a[0]-r,a[1],a[2]],[a[0]+r,a[1]+.025,a[2]],[b[0],b[1],b[2]]);};limb([-.16,.81,0],[-.22,.43,shift],.11);limb([-.22,.45,shift],[-.26,.06,shift+.04],.072);limb([.16,.81,0],[.22,.43,-shift],.11);limb([.22,.45,-shift],[.26,.06,-shift+.04],.072);flat([-.25,1.45,0],[.25,1.45,0],[0,.79,.10]);flat([-.25,1.45,0],[0,.79,.10],[-.16,.83,-.09]);flat([.25,1.45,0],[.16,.83,-.09],[0,.79,.10]);limb([-.28,1.4,0],[-.46,1.15,-shift],.085);limb([-.46,1.15,-shift],[-.51,.93,-shift-.07],.055);limb([.28,1.4,0],[.46,1.15,shift],.085);limb([.46,1.15,shift],[.51,.93,shift-.07],.055);solid(x,y+1.49*s,z,.205*s,.34*s,5,c,.25,.81);line(q(-.12,1.67,-.16),q(.12,1.67,-.16),'#f1fff4',1.5);}
-function house(x,z,c){solid(x,0,z,2.0,1.8,4,c,Math.PI/4,.99);solid(x,1.8,z,2.1,.91,4,c,Math.PI/4,.04);path([[x-.34,0,z-1.42],[x-.34,.98,z-1.42],[x+.34,.98,z-1.42],[x+.34,0,z-1.42]],color(c,.85),null);}
+function drawHouse(x,z,c){solid(x,0,z,2.0,1.8,4,c,Math.PI/4,.99);solid(x,1.8,z,2.1,.91,4,c,Math.PI/4,.04);path([[x-.34,0,z-1.42],[x-.34,.98,z-1.42],[x+.34,.98,z-1.42],[x+.34,0,z-1.42]],color(c,.85),null);}
 function drawCloud(x,z,t,outside){const b=project(x,1.45,z);if(!b)return;const r=Math.min(150,camera.f/b[2]*1.25);ctx.save();for(let i=0;i<10;i++){const a=TAU*i/10+t*.20,xx=b[0]+r*Math.cos(a)*.86,yy=b[1]+r*Math.sin(a)*.44;ctx.beginPath();ctx.arc(xx,yy,r*(.42+Math.sin(i*3.7)*.08),0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.strokeStyle='#96b4ae';ctx.stroke();}ctx.beginPath();ctx.ellipse(b[0],b[1],r*.95,r*.46,0,0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.restore();const observed=app.remoteAction&&t-app.remoteAction.at<1?app.remoteAction:app.resolvedAction;const phase=outside?(observed?(app.remoteAction===observed?t-observed.at:t-app.actionAt):20):t-app.actionAt;if(phase<.9&&phase>=0){const h=Math.sin(phase/.9*Math.PI);body(x+1.55*h,1+h*1.4,z, .72,'#f4c57d',t,true);label(x+1.7*h,2+h*1.6,z,outside?(observed.kind||'Step').toUpperCase():(app.lastMove||'STEP'),'#f4c57d');}}
 function scene(t){const p=actor(),pocket=!app.started;const dt=Math.min(.20,Math.max(0,(t-elapsed)/1000));elapsed=t;
 const chase=app.frozen?0:1-Math.exp(-Math.max(dt,.001)*9);camX+=(p.x-camX)*chase;camZ+=(p.z-camZ)*chase;
@@ -890,9 +915,9 @@ const cs=Math.cos(cameraYaw),sn=Math.sin(cameraYaw),small=width<680;camera={x:ca
 terrain();floor(pocket);if(!pocket&&app.room==='world'&&window.WFFields){WFFields.draw(ctx,{width,height,camera,yaw:cameraYaw,viewer:p,clock:app.clock,places,support:app.support,peers:visibleRemotes(),bot:session.bot,scope:!!app.scope});}
 const seconds=app.clock;
 if(pocket){for(let j=0;j<3;j++)ring(camX,1.15+j*.25,camZ,3+j*.17,2.1+j*.13,color('#76c4ba',.09+j*.016),60);ring(p.x,.03,p.z,.55,.39,'#81b8a3',22);body(p.x,p.y,p.z,1.33,'#9bf5d8',seconds,true);label(p.x,p.y+2.95,p.z,'POCKET / AUTOPILOT','#a3d2be');return;}
-if(app.room==='world'){for(let j=0;j<9;j++){const z=j*1.06+.45;line([-.09,.026,z],[0,.026,z+.34],color('#f2c67f',.72),2);}const order=places.slice().sort((a,b)=>{const A=project(a.x,0,a.z),B=project(b.x,0,b.z);return (B?B[2]:0)-(A?A[2]:0);});for(const l of order){if(window.WFFields&&!WFFields.isNear(p,l.x,l.z))continue;if(l.type==='gate'){gate(l.x,l.z,l.c);if(app.load==='turn'||app.load==='closed'||(app.remoteAction&&app.clock-app.remoteAction.at<2))drawCloud(l.x,l.z+.56,seconds,true);}else if(l.type==='house')house(l.x,l.z,l.c);else if(l.type==='peer'){solid(l.x,.05,l.z,.7,2.0,4,l.c,.4,.12);for(let i=0;i<3;i++){ring(l.x,1.95+i*.20,l.z,.31+i*.22,.31+i*.22,color(l.c,.65),20);}}else if(l.type==='city'){ring(l.x,.025,l.z,4,3.3,color(l.c,.55),8);for(let j=0;j<6;j++){const a=TAU*j/6;solid(l.x+2*Math.cos(a),0,l.z+1.4*Math.sin(a),.55+j*.08,2+(j*3)%5,4+(j%2),l.c,j*.33,.56);}solid(l.x,0,l.z,.90,5.4,5,l.c,.16,.26);}else{for(let i=1;i<5;i++)ring(l.x,.01,l.z,i*.48,i*.48,color(l.c,.29),24);}if(l.id!=='spiral')label(l.x,l.type==='city'?6.1:3.35,l.z,l.name.toUpperCase(),l.c);}}
+if(app.room==='world'){for(let j=0;j<9;j++){const z=j*1.06+.45;line([-.09,.026,z],[0,.026,z+.34],color('#f2c67f',.72),2);}const order=places.slice().sort((a,b)=>{const A=project(a.x,0,a.z),B=project(b.x,0,b.z);return (B?B[2]:0)-(A?A[2]:0);});for(const l of order){if(window.WFFields&&!WFFields.isNear(p,l.x,l.z))continue;if(l.type==='gate'){gate(l.x,l.z,l.c);if(app.load==='turn'||app.load==='closed'||(app.remoteAction&&app.clock-app.remoteAction.at<2))drawCloud(l.x,l.z+.56,seconds,true);}else if(l.type==='house')drawHouse(l.x,l.z,l.c);else if(l.type==='peer'){solid(l.x,.05,l.z,.7,2.0,4,l.c,.4,.12);for(let i=0;i<3;i++){ring(l.x,1.95+i*.20,l.z,.31+i*.22,.31+i*.22,color(l.c,.65),20);}}else if(l.type==='city'){ring(l.x,.025,l.z,4,3.3,color(l.c,.55),8);for(let j=0;j<6;j++){const a=TAU*j/6;solid(l.x+2*Math.cos(a),0,l.z+1.4*Math.sin(a),.55+j*.08,2+(j*3)%5,4+(j%2),l.c,j*.33,.56);}solid(l.x,0,l.z,.90,5.4,5,l.c,.16,.26);}else{for(let i=1;i<5;i++)ring(l.x,.01,l.z,i*.48,i*.48,color(l.c,.29),24);}if(l.id!=='spiral')label(l.x,l.type==='city'?6.1:3.35,l.z,l.name.toUpperCase(),l.c);}}
 if(app.room==='rat'){for(let k=0;k<raceGates.length;k++){const g=raceGates[k];gate(g.x,g.z,k<app.gate?'#669989':k===app.gate?'#f6cd85':'#83acc9',k===app.gate);label(g.x,3,g.z,'GATE '+(k+1),k===app.gate?'#f6cd85':'#9ebcb4');}for(let i=0;i<14;i+=1.7){line([-3.8,.04,i],[-3.8,.04,i+.8],'#61867a');line([3.8,.04,i],[3.8,.04,i+.8],'#61867a');}}
-if(app.room==='house'){house(0,4,'#94bacc');label(0,3.2,4,'JUNGLE SKYBOX','#b9dcee');}
+if(app.room==='house'){drawHouse(0,4,'#94bacc');label(0,3.2,4,'JUNGLE SKYBOX','#b9dcee');}
 if(app.room==='cloud'&&!app.witness){ring(0,.03,2,4,4,'#a8bea9',8);for(let i=-3;i<=3;i++){line([-3,.04,i+2],[3,.04,i+2],'#55766c');line([i,.04,-1],[i,.04,5],'#55766c');}drawCloud(0,5,seconds,false);}
 if(app.room==='cloud'&&app.witness){drawCloud(p.x,p.z,seconds,false);label(p.x,3.5,p.z,'OUTSIDE / TURN '+app.turn,'#d2c899');return;} const b=session.bot;if(b&&Number.isFinite(b.x)&&Number.isFinite(b.z)&&(app.room!=='world'||!window.WFFields||WFFields.isNear(p,b.x/1000,b.z/1000))){body(b.x/1000,(b.y||0)/1000,b.z/1000,.78,'#b4a4e4',seconds,false);}
 for(const peer of visibleRemotes()){const cp=peer.checkpoint;const q=cp.zone===app.room?cp:app.room==='world'&&cp.outer?cp.outer:cp;if(q.zone===app.room&&(app.room!=='world'||!window.WFFields||WFFields.isNear(p,q.x/1000,q.z/1000))){body(q.x/1000,q.y/1000,q.z/1000,.94,'#f7bb88',seconds,false);label(q.x/1000,q.y/1000+2,q.z/1000,(peer.name||'peer')+' / '+peer.transport,'#f7bb88');}}
@@ -951,11 +976,11 @@ function syncFields(){$('load').value=app.load;$('link').value=app.link;$('rate'
 function resize(){const box=canvas.getBoundingClientRect();width=Math.max(1,box.width);height=Math.max(1,box.height);dpr=Math.min(window.devicePixelRatio||1,1.75);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);backdrop=ctx.createLinearGradient(0,0,0,height*.95);backdrop.addColorStop(0,'#07121c');backdrop.addColorStop(.42,'#122b32');backdrop.addColorStop(1,'#102729');}
 const directions8=[[0,1],[1,1],[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[-1,1]];
 function forwardInput(){const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft')),z=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));const base=directions8.findIndex(v=>v[0]===x&&v[1]===z);const direction=base<0?[0,0]:directions8[(base+((yawUnits+64)>>7))%8];return {x:direction[0],z:direction[1],jump:keys.has('Space')};}
-function advance(dt){if(!app.frozen){app.clock+=dt/1000;updateNetwork();const before=session.actor.steps,previousTick=session.tick;let cmd=forwardInput();if(app.room==='cloud'&&!session.remainingBreak){cmd.x=0;cmd.z=0;cmd.jump=false;if(app.pendingTurn==='Step'){cmd.z=1;}}
+function advance(dt){if(onlineSession)return;if(!app.frozen){app.clock+=dt/1000;updateNetwork();const before=session.actor.steps,previousTick=session.tick;let cmd=forwardInput();if(app.room==='cloud'&&!session.remainingBreak){cmd.x=0;cmd.z=0;cmd.jump=false;if(app.pendingTurn==='Step'){cmd.z=1;}}
 session.frame(dt,cmd);if(app.pendingTurn&&session.actor.steps>before&&app.room==='cloud'){app.turn++;app.lastMove=app.pendingTurn;app.actionAt=app.clock;app.resolvedAction={seq:app.turn,kind:app.lastMove,tick:session.tick,site:'rat'};app.pendingTurn='';if(app.lastMove==='Grab')app.grabs=(app.grabs||0)+1;if(app.lastMove==='Punch')app.strikes=(app.strikes||0)+1;journal('scripted turn',{number:app.turn,move:app.lastMove,actor:Object.assign({},session.actor)});notice(app.lastMove+' resolved · turn '+app.turn);}
 race((session.tick-previousTick)*1000/120);}}
 function frame(t){scene(t);if(t-lastHud>135){updateHud();lastHud=t;}if(t>toastUntil)$('toast').hidden=true;requestAnimationFrame(frame);}
-$('start').onclick=()=>{if(!requireLive())return;session.start();app.started=true;journal('takeover',{component:session.component.name,actor:Object.assign({},session.actor)});app.outerName='Dev Spiral';canvas.focus();updateNetwork();updateHud();notice('Player control · same avatar');};
+$('start').onclick=()=>{if(!localPreview||!requireLive())return;session.start();app.started=true;journal('takeover',{component:session.component.name,actor:Object.assign({},session.actor)});app.outerName='Dev Spiral';canvas.focus();updateNetwork();updateHud();notice('Player control · same avatar');};
 document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>panel(b.dataset.panel));$('close').onclick=closePanel;
 function rebuildDestinations(){places.splice(6);$('destination').options.length=0;$('community').options.length=0;for(const p of app.linkPlates||[])places.push({id:p.id,name:p.name,ref:p.url,c:'#a8d7b3',type:'city'});for(const l of places){$('destination').add(new Option(l.name,l.id));if(l.type==='city')$('community').add(new Option(l.name,l.id));}layoutPlates();}
 rebuildDestinations();
@@ -985,5 +1010,257 @@ $('tradeHouse').onclick=requestTrade;
 $('houseUse').onclick=()=>{if(!requireLive()||app.room!=='house'||!house().residents.includes(housePlayer))return;house().uses++;conduct('House display used','Resident accessed the local results screen.');panel('world');notice('Jungle Skybox display · '+app.results.length+' local finishes');};
 $('houseActivity').onclick=()=>{if(!requireLive()||app.room!=='house')return;panel('world');};
 $('scope').onclick=()=>{if(!requireLive())return;app.scope=!app.scope;journal('orb scope',{enabled:app.scope});details();};
+const worldHost = 'https://max-level-revive.yourworstn1ghtm4r3.chatgpt.site';
+const alienwareHost = 'http://127.0.0.1:18796';
+// Switch the static entrance to the Internet origin after the hosted /world release is verified.
+const hostedReady = false;
+const hostedWorld = /^\/world\/?$/.test(location.pathname);
+const computerEntry = !hostedWorld && !hostedReady;
+const gameOrigin = hostedWorld ? location.origin : computerEntry ? alienwareHost : worldHost;
+const form = $('entryForm');
+const playerInput = $('playerName');
+const entryStatus = $('entryStatus');
+const playButton = $('playOnline');
+document.querySelector('.build').textContent = localPreview ? 'LOCAL PREVIEW' : 'ONLINE PLAY';
+$('reviveLink').href = new URL('/', gameOrigin).href;
+if (computerEntry) {
+  document.querySelector('.build').textContent = localPreview ? 'LOCAL PREVIEW' : 'ALIENWARE SERVER';
+  document.querySelector('.hero p').textContent = 'The game server runs on the Alienware. Open this page on that computer to take over the avatar and enter the Dev Spiral.';
+  playButton.textContent = 'Play on this computer';
+  $('reviveLink').textContent = 'MAX! Level Revive on this computer';
+}
+if (localPreview) document.querySelector('.hero p').textContent = 'Explore a local session with movement profiles, snapshots and network models.';
+if (!localPreview) {
+  session.frame((Math.floor(Date.now() * WFCore.HZ / 1000) % 640) * 1000 / WFCore.HZ);
+  document.querySelectorAll('[data-panel]').forEach(button => { button.disabled = true; });
+}
+
+let requestInFlight = false;
+let pendingSync = null;
+let syncTimer = null;
+let sequence = 1;
+let queuedActions = [];
+let acknowledgedRest = null;
+let jumpPressed = false;
+let retryDelay = 100;
+let waitingToJoin = false;
+let joinAttempt = null;
+let inputChanged = false;
+function setEntryMessage(message) {
+  entryStatus.textContent = message;
+}
+function serverError(response, data) {
+  const error = new Error(data && typeof data.error === 'string' ? data.error : 'Game server returned HTTP ' + response.status + '.');
+  error.status = response.status;
+  error.code = data && data.code;
+  return error;
+}
+async function serverRequest(path, body, token, requestKey) {
+  const headers = {'Content-Type':'application/json'};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (requestKey) headers['Idempotency-Key'] = requestKey;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const response = await fetch(path, {method:'POST', headers, body:JSON.stringify(body), credentials:'omit', cache:'no-store', signal:controller.signal});
+    const value = await response.json().catch(() => null);
+    if (!response.ok) throw serverError(response, value);
+    if (!value) throw Error('The game server returned an unreadable response.');
+    return value;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+function friendlyError(error) {
+  if (error.code === 'ip_denied') return 'This network is outside the play allowlist. The architect’s private network-update shortcut can authorize the current address.';
+  if (error.code === 'name_limit') return 'The server has reached its limit for new names. An existing player name can still join while a seat is available.';
+  if (error.name === 'AbortError' || error instanceof TypeError) return 'The game server could not be reached. Play retries the connection.';
+  return error.message;
+}
+function applyServerFrame(frame) {
+  if (!frame || !frame.actor || !frame.app || !Number.isSafeInteger(frame.tick)) throw Error('The server returned an incomplete world frame.');
+  const priorRoom = app.room;
+  session.actor = frame.actor;
+  session.tick = frame.tick;
+  session.bot = frame.bot;
+  session.rate = frame.rate;
+  session.transport = frame.transport;
+  if (frame.component) session.component = frame.component;
+  Object.assign(app, frame.app, {started:true, detached:false, frozen:false});
+  peerMap.clear();
+  for (const peer of frame.peers || []) {
+    peerMap.set(peer.id, {id:peer.id, name:peer.name, at:performance.now(), transport:'server',
+      checkpoint:{x:peer.x, y:peer.y, z:peer.z, tick:frame.tick, zone:peer.room,
+        outer:peer.outer && {...peer.outer, zone:'world'}}});
+  }
+  if (priorRoom !== app.room) {camX = actor().x; camZ = actor().z; yawUnits = 0; cameraYaw = 0;}
+  if (frame.notice && frame.notice !== onlineSession.lastNotice) notice(frame.notice);
+  onlineSession.lastNotice = frame.notice;
+  updateHud();
+}
+function scheduleSync(delay) {
+  clearTimeout(syncTimer);
+  if (onlineSession) syncTimer = setTimeout(syncWorld, delay);
+}
+function wakeForInput() {
+  if (!onlineSession) return;
+  inputChanged = true;
+  if (!requestInFlight) scheduleSync(0);
+}
+function sendWorldAction(action) {
+  if (!onlineSession) return;
+  if (queuedActions.length >= 8) {notice('Waiting for the server to accept the previous actions.'); return;}
+  queuedActions.push(action);
+  keys.clear();
+  closePanel();
+  wakeForInput();
+}
+function endSession(message) {
+  clearTimeout(syncTimer);
+  onlineSession = null;
+  pendingSync = null;
+  queuedActions = [];
+  acknowledgedRest = null;
+  inputChanged = false;
+  jumpPressed = false;
+  keys.clear();
+  peerMap.clear();
+  if (activePanel) closePanel();
+  app.started = false;
+  app.room = 'world';
+  app.outer = null;
+  app.won = false;
+  app.racing = false;
+  app.housing = null;
+  app.houseOwner = houseSteward;
+  app.clock = 0;
+  session = new WFCore.Session();
+  session.frame((Math.floor(Date.now() * WFCore.HZ / 1000) % 640) * 1000 / WFCore.HZ);
+  if (simulationClock) simulationClock.reset();
+  document.querySelectorAll('[data-panel]').forEach(button => { button.disabled = true; });
+  updateHud();
+  setEntryMessage(message);
+  playerInput.focus();
+}
+async function syncWorld() {
+  if (requestInFlight || !onlineSession) return;
+  const seat = onlineSession;
+  if (!pendingSync) {
+    inputChanged = false;
+    const movement = forwardInput();
+    const jump = jumpPressed || movement.jump;
+    const action = queuedActions.shift() || '';
+    const resting = !movement.x && !movement.z && !jump && !action;
+    pendingSync = resting && acknowledgedRest ? acknowledgedRest : {seq:sequence++, x:movement.x, z:movement.z, jump, action};
+    jumpPressed = false;
+  }
+  requestInFlight = true;
+  let nextDelay = 50;
+  try {
+    const value = await serverRequest('/world/sync', pendingSync, seat.token);
+    if (seat !== onlineSession) return;
+    applyServerFrame(value.frame);
+    acknowledgedRest = !pendingSync.x && !pendingSync.z && !pendingSync.jump && !pendingSync.action ? pendingSync : null;
+    pendingSync = null;
+    retryDelay = 100;
+    onlineStatus = 'LIVE · ' + seat.displayName;
+    const motion = forwardInput();
+    const active = motion.x || motion.z || motion.jump || session.actor.y || peerMap.size;
+    nextDelay = inputChanged || queuedActions.length ? 0 : document.hidden ? 1500 : active ? 50 : 600;
+  } catch (error) {
+    if (seat !== onlineSession) return;
+    if ([400,401,403,404,409,410,422].includes(error.status)) {
+      endSession(friendlyError(error));
+      return;
+    }
+    keys.clear();
+    onlineStatus = 'Connection interrupted · retrying';
+    updateHud();
+    nextDelay = retryDelay;
+    retryDelay = Math.min(2000, retryDelay * 2);
+  } finally {
+    requestInFlight = false;
+    if (seat === onlineSession) scheduleSync(nextDelay);
+    else if (onlineSession) scheduleSync(0);
+  }
+}
+async function startOnline(event) {
+  if (event) event.preventDefault();
+  if (waitingToJoin || onlineSession || localPreview) return;
+  const name = playerInput.value.trim();
+  if (!name) {setEntryMessage('Enter a player name.'); playerInput.focus(); return;}
+  if (!hostedWorld) {
+    const url = new URL('/world', gameOrigin);
+    url.hash = new URLSearchParams({name}).toString();
+    location.assign(url.href);
+    return;
+  }
+  waitingToJoin = true;
+  playButton.disabled = true;
+  setEntryMessage('Joining the game server…');
+  try {
+    if (window.gameAdmissionUpdate) await window.gameAdmissionUpdate;
+    if (!joinAttempt || joinAttempt.name !== name) joinAttempt = {name,key:crypto.randomUUID()};
+    const joined = await serverRequest('/world/join', {name}, null, joinAttempt.key);
+    if (!joined.token || !joined.frame) throw Error('The game server did not open a session.');
+    joinAttempt = null;
+    onlineSession = {id:joined.id, token:joined.token, displayName:joined.displayName || name};
+    sequence = 1;
+    acknowledgedRest = null;
+    onlineStatus = 'LIVE · ' + onlineSession.displayName;
+    document.querySelectorAll('[data-panel]').forEach(button => { button.disabled = false; });
+    applyServerFrame(joined.frame);
+    setEntryMessage('');
+    canvas.focus();
+    scheduleSync(0);
+  } catch (error) {
+    if (error.status >= 400 && error.status < 500) joinAttempt = null;
+    if (onlineSession) {leaveQuietly(onlineSession.token); endSession(friendlyError(error));}
+    else setEntryMessage(friendlyError(error));
+  } finally {
+    waitingToJoin = false;
+    playButton.disabled = false;
+  }
+}
+function leaveQuietly(token) {
+  fetch('/world/leave', {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}',credentials:'omit',keepalive:true}).catch(() => {});
+}
+form.addEventListener('submit', startOnline);
+if (!localPreview) {
+  const controls = {ratMenu:'enterRace', enterHouse:'enterHouse', leave:'leaveRoom', mission:'mission', startDefense:'defend', tradeHouse:'trade', houseUse:'useHouse'};
+  for (const [id, action] of Object.entries(controls)) $(id).onclick = () => sendWorldAction(action);
+  $('teleport').onclick = () => sendWorldAction('visit:' + $('destination').value);
+  $('leaveServer').onclick = () => {
+    if (!onlineSession) return;
+    leaveQuietly(onlineSession.token);
+    endSession('Session closed.');
+  };
+  window.addEventListener('keydown', event => {
+    if (onlineSession && event.code === 'Space' && !event.repeat && !activePanel && document.activeElement === canvas) jumpPressed = true;
+    if (!event.repeat && keys.has(event.code)) wakeForInput();
+  });
+  window.addEventListener('keyup', event => {
+    if (['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.code)) wakeForInput();
+  });
+  window.addEventListener('blur', wakeForInput);
+  document.addEventListener('visibilitychange', wakeForInput);
+  document.querySelectorAll('[data-key]').forEach(button => {
+    for (const type of ['pointerdown','pointerup','pointercancel']) button.addEventListener(type, wakeForInput);
+  });
+  document.querySelector('[data-key="Space"]').addEventListener('pointerdown', () => {if (onlineSession) jumpPressed = true;});
+  window.addEventListener('pagehide', () => {
+    if (onlineSession) {leaveQuietly(onlineSession.token); endSession('Session closed.');}
+  });
+  const name = new URLSearchParams(location.hash.slice(1)).get('name');
+  if (hostedWorld && name) {
+    playerInput.value = name;
+    history.replaceState(null, '', location.pathname + location.search);
+    window.addEventListener('DOMContentLoaded', () => startOnline(), {once:true});
+  }
+}
+if (!hostedWorld && new URLSearchParams(location.search).get('open') === 'hollow-soul') {
+  window.addEventListener('DOMContentLoaded', () => $('guestEntrance').click(), {once:true});
+}
+
 session.setRetention(30);syncFields();layoutPlates();resize();updateHud();window.addEventListener('resize',resize);simulationClock=WFClock.start(advance,()=>app.frozen);requestAnimationFrame(frame);
 </script></body></html>
