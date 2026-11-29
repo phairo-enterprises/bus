@@ -1,0 +1,66 @@
+html, body {
+    width: 100%;
+    height: 100%;
+}
+
+#immersion-prompt {
+    width: max-content;
+    font-size: clamp(16px, 5.3vw, 24px);
+    touch-action: manipulation;
+}
+body.launched #immersion-prompt { visibility: hidden; }
+
+#open-game {
+    display: none;
+    position: absolute;
+    inset-block-start: max(8px, env(safe-area-inset-top));
+    inset-inline-end: max(8px, env(safe-area-inset-right));
+    z-index: 210;
+    width: clamp(72px, 13vmin, 112px);
+    padding: 4px;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+#open-game img { display: block; width: 100%; height: auto; }
+body.launched:not(.playing) #open-game { display: block; }
+
+#entry-status {
+    display: none;
+    position: absolute;
+    inset: max(8px, env(safe-area-inset-top)) auto auto max(8px, env(safe-area-inset-left));
+    max-width: min(60%, 28rem);
+    margin: 0;
+    padding: 6px;
+    z-index: 205;
+    background: #000c;
+    color: #b7f6f6;
+    font: 13px/1.4 monospace;
+    pointer-events: none;
+}
+body.launched:not(.playing) #entry-status:not(:empty) { display: block; }
+
+body.launched.playing :is(#shell-overlay, #nexus-canvas, #consoleContainer, #warningOverlay) {
+    visibility: hidden;
+}
+#game-player { display: none; }
+body.launched #game-player:not([hidden]) {
+    position: fixed;
+    inset: 0;
+    z-index: 220;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    background: #000;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#close-game {
+    justify-self: start;
+    min-height: 44px;
+    padding: 0 1em;
+    border: 0;
+    color: #9ff;
+    background: #000;
+    font: 14px monospace;
+    cursor: pointer;
+}
+#game-frame { width: 100%; height: 100%; border: 0; }
