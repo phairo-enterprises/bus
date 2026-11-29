@@ -18,13 +18,33 @@
 .entry-form input{font:inherit;background:#0a191bea;border:1px solid #64857c;border-radius:5px;color:var(--ink);padding:11px 12px;width:min(220px,54vw);line-height:1.5}
 .hero .entry-form button{margin:0}.hero .entry-form[hidden]{display:none}
 html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .server-feature{display:none!important}
+.guest-mode #courseMenu,.guest-mode #courseBest,.guest-mode #auditFreeRoam{display:none}
 .server-mode #hero .entry-status{font-weight:550;color:#e7d6aa}
 .server-mode #snapshotPanel,.server-mode #sessionPanel>section:not(.server-feature){display:none!important}
 @media(max-height:680px){.hero{top:16%}.hero h1{font-size:clamp(56px,11vh,90px)}.hero p{margin-block:7px}}
+
+/* Compare the same 16:9 game rectangle across devices; interface sits around it. */
+#shell{min-height:0}
+#view{width:min(100%,calc(100dvh * 16 / 9));height:auto;aspect-ratio:16/9;left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%)}
+#shell:fullscreen{width:100%;height:100%;background:#071318}
+.touch[hidden]{display:none}
+@media(pointer:coarse){.touch:not([hidden]){display:flex;gap:5px;position:absolute;left:10px;bottom:10px;z-index:4;touch-action:none}.touch button{min-width:42px;min-height:38px}.actions{right:10px;bottom:10px}.bottom{bottom:45px;pointer-events:none}.kbdline{display:none}}
+@media(orientation:portrait){.hero{top:13%;max-width:90%;left:5%}.hero h1{font-size:clamp(40px,11vw,65px)}}
+@media(orientation:landscape) and (max-height:540px){.hero{top:14%;max-width:88%}.hero h1{font-size:clamp(34px,13dvh,64px)}.hero .entry-form{margin:5px 0}.hero .entry-form input{padding:5px 8px}.title-links{margin-top:3px}.drawer{top:48px;bottom:6px}}
+#coursePad{display:flex;gap:.25rem;position:absolute;bottom:3.7rem;left:3.5vw;z-index:3}
+#coursePad button{padding:5px 10px;touch-action:none;user-select:none}
+#courseBest{color:var(--teal);font:12px ui-monospace,monospace}
+#packStandings{pointer-events:auto;width:fit-content;max-width:100%;font:12px/1.4 ui-monospace,monospace;color:#d3c1ef}
+#packStandings summary{cursor:pointer;padding:3px 0}
+#packOrder{box-sizing:border-box;max-height:27vh;overflow:auto;overscroll-behavior:contain;list-style:none;margin:0;padding:5px 10px;background:#0a1a1ef5;border:1px solid var(--line)}
+.in-pack .heading{max-width:min(540px,74vw)}
+@media(max-height:540px){.in-pack .heading{top:48px}.in-pack .heading h1{font-size:21px;margin:0}.in-pack .heading #objective{display:none}.in-pack .heading .chip{margin:0}}
+.in-course .heading{max-width:80%}.in-course .heading h1{font-size:clamp(18px,3.8vw,42px)}
+@media(pointer:coarse),(max-height:540px){#coursePad{bottom:6px;left:8px}#coursePad button{min-width:32px;padding:4px 7px}.in-course .heading{top:48px}.in-course .heading p,.in-course .kbdline{display:none}.in-course .heading h1{margin:0}.in-course .heading .chip{margin:0}.in-course .actions{bottom:5px}.in-course .bottom{bottom:30px}}
 </style>
 </head>
 <body><main id="shell"><canvas id="view" tabindex="0" aria-label="World’s Fastest playable 3D scene"></canvas>
-<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD’S FASTEST <span class="build">SERVER PLAY</span></div><nav class="nav" aria-label="Game panels"><button data-panel="world">World</button><button data-panel="session">Session</button><button class="local-feature" data-panel="snapshot">Snapshot</button></nav></header>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD’S FASTEST <span class="build">SERVER PLAY</span></div><nav class="nav" aria-label="Game panels"><button data-panel="world">World</button><button data-panel="session">Settings</button><button class="local-feature" data-panel="snapshot">Snapshot</button></nav></header>
 <div class="hero" id="hero">
   <div class="overline">MAX! Level Madness</div>
   <h1>World’s<br>Fastest<span style="color:#9df4d0">.</span></h1>
@@ -36,25 +56,26 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
   <button type="button" class="primary local-feature" id="start">Start local preview</button>
   <nav class="title-links" aria-label="Other games">
     <a id="arcadeLink" href="https://backupstrats.com/arcade.html">BackupStrats arcade</a>
-    <a id="reviveLink" href="https://max-level-revive.yourworstn1ghtm4r3.chatgpt.site/">MAX! Level Revive</a>
+    <a id="reviveLink" href="/revive/">MAX! Level Revive</a>
     <a id="previewLink" class="server-feature" href="?preview=local">Local preview</a>
     <a class="local-feature" href="https://backupstrats.com/">Back to game</a>
     <button type="button" id="guestEntrance">Hollow Soul</button>
   </nav>
   <p class="entry-status" id="entryStatus" role="status"></p><p class="entry-status" data-admission-notice role="status" aria-live="polite" hidden></p>
 </div>
-<div class="heading" id="heading" hidden><div class="overline" id="realm"></div><h1 id="place"></h1><p id="objective"></p><div class="chip" id="meter"></div></div>
-<div class="actions" id="actions" hidden><button id="houseUse" hidden>Use house display</button><button id="houseActivity" hidden>View guest register</button><button id="interact">Enter nearby</button><select id="moveChoice" aria-label="Cloud action" hidden><option>Step</option><option>Grab</option><option>Punch</option></select><button id="witness" hidden>Watch outside</button><button id="cloudAction" hidden>Take turn</button><button id="burst" hidden>Limit Break</button><button id="leave" hidden>Return to body</button></div>
+<div class="heading" id="heading" hidden><div class="overline" id="realm"></div><h1 id="place"></h1><p id="objective"></p><div class="chip" id="meter"></div><details id="packStandings" hidden><summary id="packRoster">Standings</summary><ol id="packOrder" aria-label="Live race standings"></ol></details></div>
+<div class="actions" id="actions" hidden><button id="houseUse" hidden>Use house display</button><button id="houseActivity" hidden>View guest register</button><button id="interact">Enter nearby</button><select id="moveChoice" aria-label="Cloud action" hidden><option>Step</option><option>Grab</option><option>Punch</option></select><button id="witness" hidden>Watch outside</button><button id="cloudAction" hidden>Take turn</button><button id="burst" hidden>Limit Break</button><button id="courseRetry" hidden>Race again</button><button id="leave" hidden>Return to body</button></div>
+<div id="coursePad" role="group" aria-label="Course steps" hidden><button type="button" data-course-step="west" aria-label="West">◀</button><button type="button" data-course-step="north" aria-label="North">▲</button><button type="button" data-course-step="south" aria-label="South">▼</button><button type="button" data-course-step="east" aria-label="East">▶</button><button type="button" data-course-step="wait">Wait</button></div>
 <div class="touch" id="touch" hidden><button data-key="KeyA">◀</button><button data-key="KeyW">▲</button><button data-key="KeyS">▼</button><button data-key="KeyD">▶</button><button class="jump" data-key="Space">Jump</button></div>
 <div id="toast" class="toast" role="status" hidden></div><footer class="bottom"><div><div class="status" id="readout">○ AUTOPILOT · POCKET DIMENSION</div><div class="kbdline">WASD move &nbsp;·&nbsp; Space jump &nbsp;·&nbsp; Drag orbit &nbsp;·&nbsp; E interact</div></div><span class="small" id="coord"></span></footer>
 <aside class="drawer" id="drawer" hidden aria-label="Game settings"><div class="drawer-head"><h2 id="panelTitle"></h2><button id="close">Close</button></div>
-<div id="worldPanel"><section><h3>Destinations</h3><p>Teleport the outer avatar to a plate, or enter Rat Race from its menu and leave the body here.</p><div class="row"><select id="destination" aria-label="Plate destination"></select><button id="teleport">Teleport</button></div><div class="row"><button id="ratMenu">Open Rat Race</button><button id="enterHouse">Visit race house</button></div></section>
+<div id="worldPanel"><section><h3>Destinations</h3><p>Teleport the outer avatar to a plate, or enter Rat Race from its menu and leave the body here.</p><div class="row"><select id="destination" aria-label="Plate destination"></select><button id="teleport">Teleport</button></div><div class="row"><button type="button" id="courseMenu" class="server-feature">Race the gates</button><button id="ratMenu">Open Rat Race</button><button id="enterHouse">Visit race house</button></div><div id="courseBest" class="small server-feature"></div></section>
 <section><h3>Distance fields</h3><div class="row"><button id="scope">Scope the far orb</button></div><div id="fieldInfo" class="small"></div></section>
 <section class="local-feature"><h3>Plate support</h3><p>The Dev Spiral has a contracted position. Supporting a community moves its plate toward the center and shifts its neighbor outward.</p><div class="row"><select id="community" aria-label="Community plate"></select><button id="support">Add local support</button></div><div class="small" id="plateInfo"></div></section><section class="local-feature"><h3>Add a link plate</h3><p>Register a game or web page as a place in this world. The URL is a reference; the local preview does not copy the linked software.</p><label>Place name<input type="text" id="plateName" maxlength="54"></label><label>Web address<input type="url" id="plateUrl" maxlength="2048" placeholder="https://"></label><button id="addPlate">Create plate</button><div class="small" id="plateRef"></div></section>
 <section><h3>Reputation & housing</h3><pre class="small log" id="profileInfo"></pre><div class="row"><button id="mission">Send steward on a secret mission</button><button id="startDefense">Challenge the titleholder</button><button id="tradeHouse">Request a voluntary title trade</button></div><p id="housingOffer"></p><p class="local-feature">Training title only. The first seat is reserved for the titleholder unless the holder is already in another match. A return challenge or defense runs against a local 14-second pace target.</p><h3>Recent conduct</h3><div class="small log" id="conduct"></div></section></div>
-<div id="sessionPanel"><section class="server-feature"><h3>Server session</h3><p id="onlineDetails"></p><button id="leaveServer" type="button">Leave session</button></section><section><h3>Connection & crowd</h3><p>Local transport model. Approaching the nearby peer can change the connection. Load changes the shared update rate independently of the display.</p><div class="row"><select id="link" aria-label="Connection policy"><option value="auto">Automatic handoff</option><option value="internet">Internet</option><option value="wifi-peer">Wi-Fi peer</option><option value="local">Local authority</option></select><select id="load" aria-label="Destination load"><option value="open">Open area</option><option value="crowded">Crowded · 5 Hz</option><option value="turn">Turn cloud · 0.5 Hz</option><option value="closed">At capacity</option></select></div><label>Requested shared rate <select id="rate"><option value="auto">Automatic</option><option>120</option><option>60</option><option>30</option><option>20</option><option>10</option><option>5</option><option>1</option><option>0.5</option></select></label><div class="small log" id="receipts"></div></section>
-<section><h3>Character component</h3><p>Load a movement profile with integer speed, jump and gravity. Export the current component as a starting file.</p><div class="row"><label class="file">Load JSON<input id="loadProfile" type="file" accept=".json,application/json"></label><button id="exportProfile">Export component</button></div><div class="small" id="componentInfo"></div></section>
-<section><h3>Private recorder & Rationalizer</h3><label>Detailed input retention <select id="retention"><option value="30">30 seconds</option><option value="5">5 seconds</option><option value="0">Checkpoints only</option></select></label><div class="row"><button id="audit">Audit session</button><button id="claims">Compare claims</button></div><div id="claimPanel" hidden><p>File claims for one recorded interval, then resolve accepted checkpoints and priority.</p><div class="row"><button id="beginClaim">Choose interval</button><select id="author" aria-label="Claimant"><option value="proxy-a">Proxy A</option><option value="proxy-b">Proxy B</option><option value="self">Owner</option></select><select id="proposal" aria-label="Proposed account"><option value="witness">Compatible path</option><option value="contradiction">Conflicting path</option></select><button id="submitClaim">Submit</button><button id="deadline">Close owner window</button><button id="resolve">Resolve</button></div><div class="small log" id="claimInfo">Choose an interval to begin.</div></div><div class="small log" id="auditInfo">No audit requested.</div></section></div>
+<div id="sessionPanel"><section class="server-feature"><h3>Movement and camera</h3><button id="toggleFullscreen" type="button">Toggle full screen</button><p>Arrow keys or WASD to move. Space to jump. Drag the scene to look around.</p><div class="row"><label>Free-roam gear <select id="playGear"><option>1</option><option>2</option><option>3</option></select></label><label>Free-roam gravity <select id="playGravity"><option>1</option><option>5</option><option>10</option></select></label><label>Mouse turn speed <select id="playTurn"><option value="1">Normal</option><option value="2">Fast</option><option value="3">Very fast</option></select></label></div><p class="small">Gear and gravity are practice settings. Rat Race keeps the same rules for all players.</p></section><section class="server-feature"><h3 id="sessionKind">Server session</h3><p id="onlineDetails"></p><p id="profileState"></p><button id="auditFreeRoam" type="button">Audit free-roam movement</button><p id="motionAuditResult" role="status"></p><button id="leaveServer" type="button">Leave session</button></section><section class="local-feature"><h3>Connection & crowd</h3><p>Local transport model. Approaching the nearby peer can change the connection. Load changes the shared update rate independently of the display.</p><div class="row"><select id="link" aria-label="Connection policy"><option value="auto">Automatic handoff</option><option value="internet">Internet</option><option value="wifi-peer">Wi-Fi peer</option><option value="local">Local authority</option></select><select id="load" aria-label="Destination load"><option value="open">Open area</option><option value="crowded">Crowded · 5 Hz</option><option value="turn">Turn cloud · 0.5 Hz</option><option value="closed">At capacity</option></select></div><label>Requested shared rate <select id="rate"><option value="auto">Automatic</option><option>120</option><option>60</option><option>30</option><option>20</option><option>10</option><option>5</option><option>1</option><option>0.5</option></select></label><div class="small log" id="receipts"></div></section>
+<section class="local-feature"><h3>Character component</h3><p>Load a movement profile with integer speed, jump and gravity. Export the current component as a starting file.</p><div class="row"><label class="file">Load JSON<input id="loadProfile" type="file" accept=".json,application/json"></label><button id="exportProfile">Export component</button></div><div class="small" id="componentInfo"></div></section>
+<section class="local-feature"><h3>Private recorder & Rationalizer</h3><label>Detailed input retention <select id="retention"><option value="30">30 seconds</option><option value="5">5 seconds</option><option value="0">Checkpoints only</option></select></label><div class="row"><button id="audit">Audit session</button><button id="claims">Compare claims</button></div><div id="claimPanel" hidden><p>File claims for one recorded interval, then resolve accepted checkpoints and priority.</p><div class="row"><button id="beginClaim">Choose interval</button><select id="author" aria-label="Claimant"><option value="proxy-a">Proxy A</option><option value="proxy-b">Proxy B</option><option value="self">Owner</option></select><select id="proposal" aria-label="Proposed account"><option value="witness">Compatible path</option><option value="contradiction">Conflicting path</option></select><button id="submitClaim">Submit</button><button id="deadline">Close owner window</button><button id="resolve">Resolve</button></div><div class="small log" id="claimInfo">Choose an interval to begin.</div></div><div class="small log" id="auditInfo">No audit requested.</div></section></div>
 <div id="snapshotPanel"><section><h3>Disconnect this view</h3><p>Freeze the scene, inspect the retained session, and export a local copy. A saved snapshot opens as an independent offline branch.</p><div class="row"><button class="primary" id="freeze">Freeze & inspect</button><button id="saveDevice">Save on this device</button><button id="loadDevice">Resume device save</button><button id="returnLive">Return to live session</button><button id="exportSave">Save snapshot</button><label class="file">Open snapshot<input id="loadSave" type="file" accept=".json,application/json"></label></div><pre class="small log" id="debug"></pre><label>Inspect a past avatar tick <input id="pastTick" type="number" min="0" step="1" value="0"></label><button id="inspectTick">Inspect pose</button><div id="pastPose" class="small log">Select a tick from this session.</div></section></div></aside></main>
 <script>
 // The guest runtime publishes this header when its public game is ready.
@@ -848,10 +869,601 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
 </script>
 <script>
 'use strict';
+const guestNameCookie = 'wf-guest-name';
+
+function guestDisplayName(raw) {
+  if (typeof raw !== 'string') return null;
+  const name = raw.normalize('NFKC').trim().replace(/ +/g, ' ');
+  return /^[\p{L}\p{N}][\p{L}\p{N}_\- ]{0,19}$/u.test(name) ? name : null;
+}
+
+function readGuestName(browser = globalThis) {
+  try {
+    const prefix = guestNameCookie + '=';
+    const pair = browser.document.cookie.split(';').map(item => item.trim()).find(item => item.startsWith(prefix));
+    return pair ? guestDisplayName(decodeURIComponent(pair.slice(prefix.length))) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeGuestName(raw, browser = globalThis) {
+  const name = guestDisplayName(raw);
+  if (name === null) return false;
+  try {
+    const protocol = browser.location.protocol;
+    if (protocol !== 'https:' && protocol !== 'http:') return false;
+    const secure = protocol === 'https:' ? '; Secure' : '';
+    browser.document.cookie = guestNameCookie + '=' + encodeURIComponent(name)
+      + '; Path=/; Max-Age=31536000; SameSite=Lax' + secure;
+    // Some browsers silently discard writes while storage is blocked.
+    return readGuestName(browser) === name;
+  } catch {
+    return false;
+  }
+}
+
+function isWorldJoinUnavailable(error) {
+  if (!error) return false;
+  // A real server response takes precedence over the exception class or text.
+  if (error.status !== undefined) {
+    const status = error.status;
+    return Number.isInteger(status) && (status === 404 || status === 405 || status === 408 || (status >= 500 && status <= 599));
+  }
+  if (['AbortError', 'TimeoutError', 'NetworkError'].includes(error.name)) return true;
+  // Fetch rejects with TypeError for network failures. A programming TypeError
+  // in the join path still belongs to the caller's ordinary error handling.
+  return error.name === 'TypeError' && /^(?:failed to fetch|fetch failed|load failed|networkerror when attempting to fetch resource)\.?$/i.test(error.message);
+}
+
+const worldProfileToken = /^[a-f0-9]{64}$/;
+const worldJoinNonce = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+function createWorldProfileClient(browser = globalThis) {
+  const recovered = new Map();
+  const attempts = new Map();
+  const pending = new Map();
+
+  function nonce() {
+    if (browser.crypto.randomUUID) return browser.crypto.randomUUID();
+    const bytes = browser.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+  }
+
+  function read(storage, key) {
+    try { return browser[storage].getItem(key); } catch { return null; }
+  }
+
+  function write(storage, key, value) {
+    try {
+      browser[storage].setItem(key, value);
+      return browser[storage].getItem(key) === value;
+    } catch { return false; }
+  }
+
+  function remembered(key) {
+    const device = read('localStorage', key);
+    if (worldProfileToken.test(device)) return device;
+    const tab = read('sessionStorage', key);
+    return worldProfileToken.test(tab) ? tab : recovered.get(key);
+  }
+
+  function saveProfile(key, token) {
+    recovered.set(key, token);
+    if (read('localStorage', key) === token || write('localStorage', key, token)) return 'device';
+    write('sessionStorage', key, token);
+    return 'tab';
+  }
+
+  function enrollment(key, name) {
+    const stored = read('localStorage', key);
+    if (stored) {
+      try {
+        const record = JSON.parse(stored);
+        if (worldJoinNonce.test(record.nonce) && typeof record.name === 'string' &&
+            record.name.toLowerCase() === name.toLowerCase()) return record;
+      } catch { /* An older or unrecognized record must survive the join. */ }
+      return null;
+    }
+    const record = {name, nonce: nonce()};
+    return write('localStorage', key, JSON.stringify(record)) ? record : null;
+  }
+
+  async function post(name, profile, nonce) {
+    const headers = {'Content-Type': 'application/json', 'Idempotency-Key': nonce,
+      'X-World-Peers':'1', 'X-World-Pack':'1'};
+    if (profile) headers['X-World-Profile'] = profile;
+    // Anchor to the page origin even if an embedding document specifies an external base URL.
+    const url = new URL('/world/join', browser.location.origin);
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), 7000);
+    try {
+      const response = await browser.fetch(url.href, {method:'POST', headers,
+        body:JSON.stringify({name}), credentials:'omit', mode:'same-origin', redirect:'error',
+        cache:'no-store', referrerPolicy:'no-referrer', signal:timeout.signal});
+      if (!response.ok) {
+        // A static host may return an HTML error page for a game POST.
+        const data = await response.json().catch(() => null);
+        const error = new Error(data?.error || 'The game server returned HTTP ' + response.status + '.');
+        error.status = response.status;
+        error.code = data?.code;
+        if (profile === 'new' && error.code === 'join_ended' && worldProfileToken.test(data?.profileToken)) {
+          error.recoveredProfile = data.profileToken;
+        }
+        throw error;
+      }
+      const data = await response.json();
+      if (!data?.token || !data.frame) throw new Error('The game server returned an incomplete seat.');
+      return data;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function joinWithProfile(key, name, mayEnroll) {
+    let profile = remembered(key);
+    const claim = !profile && mayEnroll ? enrollment(key, name) : null;
+    if (claim) { profile = 'new'; name = claim.name; }
+    for (let round = 0; ; round++) {
+      let attempt = attempts.get(key);
+      if (!attempt || attempt.profile !== profile || attempt.name !== name) {
+        attempt = {name, profile, nonce:profile === 'new' ? claim.nonce : nonce()};
+        attempts.set(key, attempt);
+      }
+      try {
+        const joined = await post(name, profile, attempt.nonce);
+        attempts.delete(key);
+        let profileStatus = 'unavailable';
+        if (profile && worldProfileToken.test(joined.profileToken)) {
+          if (profile !== 'new' && profile !== joined.profileToken) throw new Error('The game server returned a different profile.');
+          profileStatus = saveProfile(key, joined.profileToken);
+        } else if (profile === 'new' && read('localStorage', key) === JSON.stringify(claim)) {
+          // A pre-profile server accepted an anonymous seat. Do not reuse that seat's nonce.
+          try { browser.localStorage.removeItem(key); } catch { /* Storage became unavailable. */ }
+        }
+        delete joined.profileToken;
+        return {...joined, profileStatus};
+      } catch (error) {
+        if (error.status >= 400 && error.status < 500) attempts.delete(key);
+        if (round || error.code !== 'join_ended' || !profile) throw error;
+        if (profile === 'new') {
+          if (!error.recoveredProfile) throw error;
+          profile = error.recoveredProfile;
+          saveProfile(key, profile);
+        }
+        // The old seat expired after a lost response. Resume the profile under a fresh nonce.
+      }
+    }
+  }
+
+  function join(rawName) {
+    const name = rawName.normalize('NFKC').trim().replace(/ +/g, ' ');
+    const key = 'wf-world-profile-v1:' + name.toLowerCase();
+    if (pending.has(key)) return pending.get(key);
+    async function start() {
+      if (remembered(key)) return joinWithProfile(key, name, false);
+      if (!/^[\p{L}\p{N}][\p{L}\p{N}_\- ]{0,19}$/u.test(name)) return joinWithProfile(key, name, false);
+      let locks;
+      try { locks = browser.navigator?.locks; } catch { /* Opaque contexts can deny access. */ }
+      if (locks) {
+        let entered = false;
+        try {
+          return await locks.request(key, () => {
+            entered = true;
+            return joinWithProfile(key, name, true);
+          });
+        } catch (error) { if (entered) throw error; }
+      }
+      // A browser without shared locking can still resume a saved profile or play anonymously.
+      return joinWithProfile(key, name, false);
+    }
+    const result = start().finally(() => pending.delete(key));
+    pending.set(key, result);
+    return result;
+  }
+
+  return {join};
+}
+
+// The display fits the authored course grid to the viewport. Physics, timing,
+// gate order and ghost position all arrive in the server frame.
+function drawWorldCourse(ctx, width, height, course, actor, completed, ghost, peers) {
+  const {bounds, stepMm} = course;
+  const columns = (bounds.maxX - bounds.minX) / stepMm + 1;
+  const rows = (bounds.maxZ - bounds.minZ) / stepMm + 1;
+  const cell = Math.min(width * 0.88 / columns, height * 0.44 / rows);
+  const left = (width - columns * cell) / 2;
+  const top = height * 0.54 - rows * cell / 2;
+  const px = x => left + ((x - bounds.minX) / stepMm + 0.5) * cell;
+  const pz = z => top + ((z - bounds.minZ) / stepMm + 0.5) * cell;
+  ctx.save();
+  ctx.fillStyle = '#071719';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#10292a';
+  ctx.fillRect(left, top, cell * columns, cell * rows);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#2c4947';
+  ctx.beginPath();
+  for (let i = 0; i <= columns; i++) {
+    ctx.moveTo(left + i * cell, top);
+    ctx.lineTo(left + i * cell, top + rows * cell);
+  }
+  for (let i = 0; i <= rows; i++) {
+    ctx.moveTo(left, top + i * cell);
+    ctx.lineTo(left + columns * cell, top + i * cell);
+  }
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold ' + Math.max(10, Math.min(18, cell * 0.4)) + 'px system-ui';
+  for (const [i, gate] of course.gates.entries()) {
+    const x = px(gate.x), z = pz(gate.z);
+    ctx.fillStyle = i < completed ? '#17473e' : i === completed ? '#594824' : '#1d3638';
+    ctx.fillRect(x - cell / 2 + 1, z - cell / 2 + 1, cell - 2, cell - 2);
+    ctx.strokeStyle = i < completed ? '#68b9a0' : i === completed ? '#ffcf7d' : '#84a5a7';
+    ctx.lineWidth = i === completed ? 3 : 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 0.38 * cell, z - 0.4 * cell);
+    ctx.lineTo(x - 0.38 * cell, z + 0.4 * cell);
+    ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillText(String(i + 1), x + 0.17 * cell, z - 0.21 * cell);
+  }
+  function drawRunner(p, color, hollow) {
+    ctx.beginPath();
+    ctx.arc(px(p.x), pz(p.z), cell * (hollow ? 0.36 : 0.23), 0, 2 * Math.PI);
+    if (hollow) {
+      ctx.lineWidth = Math.max(2, cell * 0.055);
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+  }
+  for (const peer of peers) if (peer.room === 'course') drawRunner(peer, '#dd9c6f', false);
+  if (ghost) drawRunner(ghost, '#beb6ff', true);
+  drawRunner(actor, '#98ffd4', false);
+  ctx.restore();
+}
+
+// Samples and their input deadline use the 30 Hz movement clock.
+const PACK_PUBLICATION_SLOTS = 6;
+const PACK_TICKS_PER_SLOT = 4;
+
+function packPrediction(sample, slot) {
+  const age = Math.max(0, Math.min(slot - sample.slot, PACK_PUBLICATION_SLOTS));
+  const moving = Math.max(0, Math.min(age, sample.until - sample.slot));
+  return {
+    x: sample.x + moving * sample.dx,
+    y: Math.max(0, sample.y + age * sample.dy),
+    z: sample.z + moving * sample.dz
+  };
+}
+
+// Positions and velocities are integer millimetres. Both rank fields change
+// independently of a pose. Indices refer to the previous reconstructed order.
+const packDeltaFields=['x','y','z','dx','dy','dz','sampledTick','untilTick','rank','projectedRank'];
+const packCursorPattern=/^[a-f0-9]{32}$/;
+
+function packValidRanks(view, strawmen) {
+  const size=view.population;
+  if (!Number.isSafeInteger(size) || size<1 || size>100 ||
+      !Array.isArray(view.racers) || 1+view.racers.length+strawmen.length!==size) return false;
+  const ids=new Set(), physical=new Set(), projected=new Set();
+  const rankOk=n=>Number.isSafeInteger(n) && n>=1 && n<=size;
+  for (const participant of [view,...view.racers,...strawmen]) {
+    if (!participant || !rankOk(participant.rank) || !rankOk(participant.projectedRank) ||
+        physical.has(participant.rank) || projected.has(participant.projectedRank)) return false;
+    physical.add(participant.rank); projected.add(participant.projectedRank);
+    if (participant===view) continue;
+    if (typeof participant.id!=='string' || !participant.id || typeof participant.name!=='string' ||
+        !['front','middle','back'].includes(participant.band) || ids.has(participant.id)) return false;
+    ids.add(participant.id);
+  }
+  return Number.isSafeInteger(view.tick) && view.tick>=0 &&
+    ['front','middle','back'].includes(view.band) &&
+    view.racers.every(s=>s.band===view.band) &&
+    strawmen.every((s,i)=>s.band!==view.band && s.count===1 && (i===0 || strawmen[i-1].rank<s.rank) &&
+      packDeltaFields.every(field=>Number.isSafeInteger(s[field])) &&
+      s.sampledTick>=0 && s.untilTick>=s.sampledTick);
+}
+
+// A null result asks for a fresh full frame. Never mutate the last accepted
+// observation while validating a response; a retry may still need its cursor.
+function applyPackDelta(previous, wire) {
+  if (!wire || typeof wire!=='object') return null;
+  const delta=wire.delta;
+  if (!delta) return Array.isArray(wire.strawmen) && Array.isArray(wire.racers)?wire:null;
+  if (delta.v!==1 || typeof delta.cursor!=='string' || !packCursorPattern.test(delta.cursor)) return null;
+  if (delta.reset===true) return Array.isArray(wire.strawmen) && packValidRanks(wire,wire.strawmen)?wire:null;
+  if (delta.reset!==false || !previous?.delta || !Array.isArray(previous.strawmen)) return null;
+  if (delta.cursor===previous.delta.cursor) return previous;
+  if (delta.base!==previous.delta.cursor || previous.band!==wire.band || wire.tick<previous.tick ||
+      wire.population!==previous.population || !Array.isArray(delta.patches) ||
+      delta.patches.length>previous.strawmen.length) return null;
+  const next=previous.strawmen.slice(), seen=new Set();
+  for (const patch of delta.patches) {
+    if (!Array.isArray(patch)) return null;
+    const [index,mask]=patch;
+    if (!Number.isSafeInteger(index) || index<0 || index>=next.length || seen.has(index) ||
+        !Number.isSafeInteger(mask) || mask<=0 || mask>=(1<<packDeltaFields.length)) return null;
+    seen.add(index);
+    const actor={...next[index]};
+    let pos=2;
+    for (let bit=0;bit<packDeltaFields.length;bit++) {
+      if (!(mask & (1<<bit))) continue;
+      const n=patch[pos++];
+      if (!Number.isSafeInteger(n)) return null;
+      actor[packDeltaFields[bit]]=n;
+    }
+    if (pos!==patch.length) return null;
+    next[index]=actor;
+  }
+  next.sort((a,b)=>a.rank-b.rank);
+  if (!packValidRanks(wire,next)) return null;
+  return {...wire,strawmen:next};
+}
+
+// A held input lasts 350 ms on the World's 120 Hz clock.
+const WORLD_CONTROL_HOLD_TICKS = 42;
+const WORLD_COORDINATE_LIMIT = 1_000_000_000;
+
+function freeRoamMovementModel(component, {gear = 1, gravity = 1} = {}) {
+  return {...component, speed:30 * gear, jump:30, gravity};
+}
+
+function worldMove(actor, x, z, jump, model) {
+  actor.x = Math.max(-WORLD_COORDINATE_LIMIT, Math.min(WORLD_COORDINATE_LIMIT, actor.x + x * model.speed));
+  actor.z = Math.max(-WORLD_COORDINATE_LIMIT, Math.min(WORLD_COORDINATE_LIMIT, actor.z + z * model.speed));
+  if (actor.y === 0 && actor.vy === 0 && jump) actor.vy = model.jump;
+  actor.vy -= model.gravity;
+  actor.y += actor.vy;
+  if (actor.y <= 0) { actor.y = 0; actor.vy = 0; }
+  actor.steps++;
+}
+
+
+const replayWindowTicks = 30 * 120;
+const replayCheckpointLimit = 192;
+
+// Only the local seat's controls, physics settings and comparison poses enter this
+// buffer. Replaying the 30 Hz steps is an explicit browser action.
+function createMotionReplay() {
+  const checkpoints = [];
+  let supported = false;
+
+  function clear() {
+    checkpoints.length = 0;
+    supported = false;
+  }
+
+  function observe(frame, command = null) {
+    const receipt = frame?.motionReceipt;
+    if (frame?.app?.room !== 'world' || !receipt) { clear(); return; }
+    const {x, y, z, vy, steps} = frame.actor;
+    const {speed, jump, gravity} = frame.component;
+    const tick = frame.tick;
+    const previous = checkpoints.at(-1);
+    const action = command?.action || '';
+    // A teleport or transfer supplies a new starting pose. A gap longer than
+    // the recording window also begins a new segment.
+    if (!command || !previous || tick < previous.tick || tick - previous.tick > replayWindowTicks ||
+        (command.seq !== previous.receipt.seq && action && !/^(gear|gravity):\d+$/.test(action))) {
+      checkpoints.length = 0;
+    }
+    checkpoints.push({tick, pose:{x,y,z,vy,steps}, model:{speed,jump,gravity}, receipt:{...receipt},
+      command:command && {seq:command.seq,x:command.x,z:command.z,jump:command.jump,action}});
+    while (checkpoints.length > replayCheckpointLimit || tick - checkpoints[0].tick > replayWindowTicks) {
+      checkpoints.shift();
+    }
+    supported = true;
+  }
+
+  function audit() {
+    const result = {status:supported ? 'empty' : 'unavailable', steps:0, checkpoints:0, tick:null};
+    if (checkpoints.length < 2) return result;
+    const first = checkpoints[0];
+    let tick = first.tick, seq = first.receipt.seq, appliedTick = first.receipt.appliedTick;
+    let {x, z, until, pendingJump} = first.receipt;
+    const pose = {...first.pose}, model = {...first.model};
+    function advance(target) {
+      for (let slot = (Math.floor(tick / 4) + 1) * 4; slot <= target; slot += 4) {
+        const held = slot <= until;
+        worldMove(pose, held ? x : 0, held ? z : 0, pendingJump, model);
+        pendingJump = false;
+        result.steps++;
+      }
+      tick = target;
+    }
+    for (const next of checkpoints.slice(1)) {
+      const {command, receipt} = next;
+      result.status = 'mismatch';
+      result.tick = next.tick;
+      if (command.seq !== receipt.seq) return result;
+      if (command.seq !== seq) {
+        if (command.seq !== seq + 1 || !Number.isSafeInteger(receipt.appliedTick) ||
+            receipt.appliedTick < tick || receipt.appliedTick > next.tick) return result;
+        advance(receipt.appliedTick);
+        ({seq, x, z} = command);
+        appliedTick = tick;
+        until = appliedTick + WORLD_CONTROL_HOLD_TICKS;
+        pendingJump ||= command.jump;
+        if (command.action.startsWith('gear:')) model.speed = 30 * Number(command.action.slice(5));
+        if (command.action.startsWith('gravity:')) model.gravity = Number(command.action.slice(8));
+      }
+      advance(next.tick);
+      if (receipt.appliedTick !== appliedTick || receipt.until !== until || receipt.x !== x ||
+          receipt.z !== z || receipt.pendingJump !== pendingJump ||
+          Object.keys(model).some(key => model[key] !== next.model[key]) ||
+          Object.keys(pose).some(key => pose[key] !== next.pose[key])) return result;
+      result.checkpoints++;
+    }
+    result.status = result.steps ? 'verified' : 'empty';
+    result.tick = null;
+    return result;
+  }
+  return {observe, audit, clear};
+}
+
+// Display poses in millimetres. Gameplay, replay and network evidence keep
+// their original integer checkpoints; this interpolation never advances physics.
+function createHubPresentation() {
+  const windowMs = 200, staleMs = 2 * windowMs;
+  let sessionId, local;
+  let peers = new Map();
+
+  function poseAt(track, now) {
+    if (!track || !track.duration || now >= track.start + track.duration) return track?.to;
+    const t = Math.max(0,(now-track.start)/track.duration);
+    return {x:track.from.x+(track.to.x-track.from.x)*t,
+      y:track.from.y+(track.to.y-track.from.y)*t,
+      z:track.from.z+(track.to.z-track.from.z)*t};
+  }
+
+  function accept(previous, pose, stamp, warp, now) {
+    const to = {x:pose.x,y:pose.y,z:pose.z};
+    const gap = previous && stamp - previous.stamp;
+    if (!previous || previous.warp !== warp || gap < 0 || gap > staleMs ||
+        now < previous.seen || now - previous.seen > staleMs) {
+      return {to,stamp,warp,seen:now,start:now,duration:0};
+    }
+    if (to.x===previous.to.x && to.y===previous.to.y && to.z===previous.to.z)
+      return {...previous,stamp,seen:now};
+    return {from:poseAt(previous,now),to,stamp,warp,seen:now,start:now,duration:Math.min(windowMs,gap)};
+  }
+
+  function clear() {
+    sessionId = undefined;
+    local = null;
+    peers.clear();
+  }
+
+  function observe(frame, id, command, now) {
+    if (frame.app.room !== 'world') {clear();return;}
+    if (id !== sessionId || frame.peerView?.reset) clear();
+    sessionId = id;
+    const warped = command?.action?.startsWith('visit:');
+    local = accept(warped ? null : local,frame.actor,frame.tick*1000/120,0,now);
+    // Protocol v1 sends every near peer on every response. Parked, removed
+    // and newly distant peers consequently lose their old near track.
+    const next = new Map();
+    for (const peer of frame.peers || []) {
+      if (peer.field!=='near' || peer.parkedIn || peer.room!=='world' ||
+          !Number.isFinite(peer.sampledAt) || !Number.isSafeInteger(peer.warp)) continue;
+      next.set(peer.id,accept(peers.get(peer.id),peer,peer.sampledAt,peer.warp,now));
+    }
+    peers = next;
+    return !local.duration && local.start===now;
+  }
+
+  return {observe,clear,localAt:now=>poseAt(local,now),peerAt:(id,now)=>poseAt(peers.get(id),now)};
+}
+
 const $=id=>document.getElementById(id),canvas=$('view'),ctx=canvas.getContext('2d');
 const localPreview = new URLSearchParams(location.search).get('preview') === 'local';
 document.documentElement.classList.add(localPreview ? 'preview-mode' : 'server-mode');
 let onlineSession = null;
+let guestSession = null;
+const motionReplay = createMotionReplay();
+const hubPresentation = createHubPresentation();
+let onlineCourse = null, onlineGhost = null, coursePeers = [];
+let onlinePack = null;
+let retainedPack = null;
+let lastPackOrder = '';
+let peerCursor = null;
+const courseDirections = {ArrowLeft:'west',KeyA:'west',ArrowRight:'east',KeyD:'east',ArrowUp:'north',KeyW:'north',ArrowDown:'south',KeyS:'south',Space:'wait'};
+const coursePresses = new Map();
+const courseHoldDelayMs = 220;
+function pressCourseDirection(source, direction) {
+  if (!onlineSession || app.room !== 'course' || !app.racing || coursePresses.has(source)) return;
+  if (!sendWorldAction('courseStep:' + direction)) return;
+  coursePresses.set(source, {direction, since:performance.now()});
+}
+function releaseCourseDirection(source) {
+  if (coursePresses.delete(source)) wakeForInput();
+}
+function clearCourseDirections() {
+  if (!coursePresses.size) return;
+  coursePresses.clear();
+  wakeForInput();
+}
+function courseMovement() {
+  // The queued step handles every tap. A sustained press also supplies
+  // continuous input. The most recent press selects one cardinal direction.
+  const press = Array.from(coursePresses.values()).at(-1);
+  const direction = press && performance.now() - press.since >= courseHoldDelayMs ? press.direction : '';
+  return {x:Number(direction === 'east') - Number(direction === 'west'),
+    z:Number(direction === 'south') - Number(direction === 'north'), jump:false};
+}
+const courseTime = (ticks, tickMs) => (ticks * tickMs / 1000).toFixed(2) + ' s';
+function refreshCourseHud() {
+  const inside = app.room === 'course' && !!onlineCourse;
+  $('shell').classList.toggle('in-course',inside);
+  $('coursePad').hidden = !inside || !app.racing;
+  $('courseRetry').hidden = !inside || app.racing;
+  $('courseMenu').disabled = inside;
+  const best = app.courseBest;
+  const tickMs = onlineCourse?.tickMs || (best?.modelHz ? 1000/best.modelHz : 20);
+  $('courseBest').textContent = best ? 'Personal best ' + courseTime(best.elapsedTicks,tickMs)
+    + ' · splits ' + best.splits.map(t => courseTime(t,tickMs)).join(' / ') : '';
+  if (!inside) return;
+  $('touch').hidden = true;
+  $('realm').textContent = 'WORLD’S FASTEST / COURSE';
+  $('place').textContent = onlineCourse.name;
+  $('objective').textContent = app.racing ? 'Cross each numbered gate from the left. Tap to step or hold to run with the arrows, WASD or course buttons.'
+    : app.courseReplay ? 'Finish recorded. Race again against the saved ghost.' : 'Finish recorded. The reference ghost is ready for another attempt.';
+  $('meter').textContent = 'Gate ' + app.gate + ' / ' + onlineCourse.gates.length + ' · ' + (app.elapsed/1000).toFixed(2) + ' s'
+    + (onlineGhost ? onlineGhost.source === 'personal' ? ' · Personal ghost' : ' · Reference ghost' : '')
+    + (app.splits?.length ? ' · Last split ' + courseTime(app.splits.at(-1),tickMs) : '');
+  $('coord').textContent = 'Cell ' + (session.actor.x/onlineCourse.stepMm) + ', ' + (session.actor.z/onlineCourse.stepMm);
+}
+
+function bandName(band) {
+  return band.charAt(0).toUpperCase() + band.slice(1);
+}
+
+$('packStandings').addEventListener('toggle', refreshPackHud);
+$('packRoster').addEventListener('keydown', event => {
+  if (event.key === ' ' || event.key === 'Enter') event.stopPropagation();
+});
+
+function refreshPackHud() {
+  const pack = app.room === 'rat' ? onlinePack : null;
+  const standings = $('packStandings');
+  $('shell').classList.toggle('in-pack', !!pack);
+  standings.hidden = !pack;
+  if (!pack) {
+    standings.open = false;
+    return;
+  }
+  $('realm').textContent = 'RAT RACE / ' + bandName(pack.band).toUpperCase() + ' PACK';
+  $('meter').textContent = 'Place ' + pack.rank + ' of ' + pack.population + ' · Gate ' + app.gate + ' / ' + raceGates.length
+    + ' · ' + (app.elapsed / 1000).toFixed(1) + ' s';
+  const bandCounts = new Map();
+  for (const proxy of pack.strawmen) bandCounts.set(proxy.band,(bandCounts.get(proxy.band) ?? 0) + 1);
+  const summaries = [];
+  if (pack.racers.length) summaries.push(pack.racers.length + (pack.racers.length === 1 ? ' packmate' : ' packmates'));
+  for (const [band,count] of bandCounts) summaries.push(bandName(band) + ' · ' + count + (count === 1 ? ' strawman' : ' strawmen'));
+  $('packRoster').textContent = ['Live order', ...summaries].join(' · ');
+  if (!standings.open) return;
+  const entries = [
+    {rank:pack.rank,name:onlineSession.displayName,role:'player'},
+    ...pack.racers.map(racer => ({...racer,role:'packmate'})),
+    ...pack.strawmen.map(proxy => ({...proxy,role:bandName(proxy.band) + ' strawman'}))
+  ].sort((a,b) => a.rank-b.rank);
+  const rows = entries.map(entry => '#' + entry.rank + ' ' + entry.name + ' · ' + entry.role);
+  const order = rows.join('\n');
+  if (order === lastPackOrder) return;
+  $('packOrder').replaceChildren(...rows.map(text => {
+    const row = document.createElement('li');
+    row.textContent = text;
+    return row;
+  }));
+  lastPackOrder = order;
+}
+
 let onlineStatus = '';
 let session=new WFCore.Session(), simulationClock;
 const places=[
@@ -864,7 +1476,8 @@ const places=[
 ];
 const raceGates=[{x:-2,z:4},{x:2,z:8},{x:0,z:12}], cloudSpot={x:0,z:10};
 const cloudNames=['Mica','Oriel','Kite'], keys=new Set();
-let app={started:false,room:'world',outer:null,outerName:'Dev Spiral',load:'open',link:'auto',rate:'auto',gate:0,racing:false,elapsed:0,won:false,rep:0,houseOwner:'Course steward',visits:0,turn:0,lastMove:'',breakUntil:0,clock:0,frozen:false,receipts:[],results:[],support:{halo:3,gears:2},slide:0,actionAt:-8,cloudFocus:false};
+const createSceneState = () => ({started:false,room:'world',outer:null,outerName:'Dev Spiral',load:'open',link:'auto',rate:'auto',gate:0,racing:false,elapsed:0,won:false,rep:0,houseOwner:'Course steward',visits:0,turn:0,lastMove:'',breakUntil:0,clock:0,frozen:false,receipts:[],results:[],support:{halo:3,gears:2},slide:0,actionAt:-8,cloudFocus:false});
+let app = createSceneState();
 let yawUnits=0,cameraYaw=0,activePanel='', toastUntil=0, width=0,height=0,dpr=1,last=performance.now(),elapsed=0,lastHud=0,drag=null,camX=0,camZ=0,snapshotCopy=null;
 const TAU=Math.PI*2;
 function planarDistanceSq(place){const dx=session.actor.x-place.x*1000,dz=session.actor.z-place.z*1000;return dx*dx+dz*dz;}
@@ -872,7 +1485,7 @@ function inRange(place,radiusMm){return planarDistanceSq(place)<=radiusMm*radius
 function actor(){return {x:session.actor.x/1000,y:session.actor.y/1000,z:session.actor.z/1000};}
 function layoutPlates(){const a=places.filter(p=>p.type==='city').sort((a,b)=>app.support[b.id]-app.support[a.id]||a.id.localeCompare(b.id));a.forEach((p,i)=>{p.x=i<2?[-12,14][i]:Math.round(Math.cos(i*2.4)*(13+i*1.4));p.z=i<2?[20,29][i]:Math.round(26+Math.sin(i*2.4)*(11+i*1.2));});}
 function notice(s){$('toast').textContent=s;$('toast').hidden=false;toastUntil=performance.now()+3100;}
-function panel(id){if(!app.started&&id!=='snapshot'){notice('Start the session to enter the world.');return;} const same=activePanel===id;activePanel=same?'':id;$('drawer').hidden=!activePanel;['world','session','snapshot'].forEach(p=>$(p+'Panel').hidden=p!==activePanel);$('panelTitle').textContent=({world:'World',session:'Session',snapshot:'Snapshot'})[id];keys.clear();details();if(!activePanel)canvas.focus();}
+function panel(id){if(!app.started&&id!=='snapshot'){notice('Start the session to enter the world.');return;} const same=activePanel===id;activePanel=same?'':id;$('drawer').hidden=!activePanel;['world','session','snapshot'].forEach(p=>$(p+'Panel').hidden=p!==activePanel);$('panelTitle').textContent=({world:'World',session:'Settings',snapshot:'Snapshot'})[id];keys.clear();details();if(!activePanel)canvas.focus();}
 function closePanel(){activePanel='';$('drawer').hidden=true;canvas.focus();}
 function recentReceipt(){const a=session.receipts||[];return a.slice(-3).map(e=>e.tick+' · '+e.transport+' · '+e.hz+' Hz'+(e.league?' · '+e.league:'')).join('\n');}
 function details(){if(onlineSession)$('onlineDetails').textContent=onlineSession.displayName+' · '+onlineStatus+' · Server tick '+session.tick;if(window.WFFields){const f=WFFields.inspect();$('fieldInfo').textContent='Near '+f.near+' · donut '+f.mid+' at '+f.midHz+' Hz · orb '+f.far+' at '+f.farHz+' Hz'+(f.scopeHz?' · scoped '+f.scopeHz+' Hz':'');$('scope').textContent=app.scope?'Release scope':'Scope the far orb';}$('pastTick').max=String(session.tick);$('plateInfo').textContent=places.filter(p=>p.type==='city').map(p=>p.name+' '+app.support[p.id]+' · ('+p.x+', '+p.z+')').join('  /  ');housingDetails();$('receipts').textContent=recentReceipt()||'Waiting for first segment';$('componentInfo').textContent=session.component.name+' · '+session.component.speed+' speed / '+session.component.jump+' jump / '+session.component.gravity+' gravity';$('debug').textContent=JSON.stringify({branch:app.frozen?'disconnected':'live local',room:app.room,avatar:session.actor,outerBody:app.outer,checkpoints:session.checkpoints.length,sharedHz:session.rate,transport:session.transport,rep:app.rep,owner:app.houseOwner,lastEvent:(app.journal||[]).slice(-1)[0]||null},null,2);$('freeze').textContent=app.frozen?'Resume branch':'Freeze & inspect';}
@@ -890,6 +1503,9 @@ $('objective').textContent=app.room==='world'?'Follow the amber route to Rat Rac
 $('meter').textContent=app.room==='rat'?'Gates '+app.gate+' / 3  ·  '+(app.elapsed/1000).toFixed(1)+' s · '+(app.matchKind==='challenge'?'challenger · seat 2':app.matchKind==='defense'?'defender · seat 1':seat()):app.room==='cloud'?'Turn '+app.turn+' · '+(app.pendingTurn?'queued '+app.pendingTurn:app.lastMove||'ready'):app.room==='house'?'Titleholder: '+app.houseOwner:'';
 $('interact').hidden=app.room!=='world';$('interact').textContent=near?'Interact · '+n.name:'Enter nearby';$('leave').hidden=app.room==='world';$('cloudAction').hidden=app.room!=='cloud';$('moveChoice').hidden=app.room!=='cloud';$('witness').hidden=app.room!=='cloud';$('witness').textContent=app.witness?'View inside':'Watch outside';$('burst').hidden=!(session.rate<=5&&app.started);
 $('readout').textContent=app.started?(app.frozen?'◼ FROZEN':app.detached?'◇ OFFLINE BRANCH':'● LIVE LOCAL')+'  ·  '+session.rate+' Hz shared  ·  model: '+session.transport+(app.actualTransport&&!app.detached?'  ·  link: '+app.actualTransport:'')+((app.breakUntil>app.clock)?'  ·  LIMIT BREAK':''):'○ AUTOPILOT · POCKET DIMENSION';$('coord').textContent=a.x.toFixed(1)+' / '+a.z.toFixed(1)+' m';if(app.outer)$('meter').textContent+=' · outer body '+(app.outer.x/1000).toFixed(1)+' / '+(app.outer.z/1000).toFixed(1)+' m';if(app.room==='house'){const resident=house().residents.includes(housePlayer);$('houseUse').hidden=!resident;$('houseActivity').hidden=resident;}else{$('houseUse').hidden=true;$('houseActivity').hidden=true;}if(onlineSession){$('readout').textContent=onlineStatus+' · '+session.rate+' Hz shared';if(app.room==='rat')$('realm').textContent='RAT RACE / JUNGLE TRIAL';}
+if (guestSession) $('readout').textContent = 'Graylisted guest · ' + guestSession.name + ' · Local play';
+refreshCourseHud();
+refreshPackHud();
 if(activePanel)details();}
 function color(hex,a){const h=hex.replace('#','');return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')';}
 let camera={};let backdrop=null;
@@ -909,18 +1525,60 @@ function gate(x,z,c,open=true){const a=[[x-1.15,0,z],[x-1.15,2.1,z],[x-.62,2.65,
 function body(x,y,z,s,c,t,walk){const shift=walk?Math.sin(t*7)*.20:Math.sin(t*2)*.035;const q=(a,b,d)=>[x+a*s,y+b*s,z+d*s];const flat=(a,b,d)=>path([q(...a),q(...b),q(...d)],color(c,.94),color(c,.18),1.25);const limb=(a,b,r)=>{flat([a[0]-r,a[1],a[2]],[a[0]+r,a[1]+.025,a[2]],[b[0],b[1],b[2]]);};limb([-.16,.81,0],[-.22,.43,shift],.11);limb([-.22,.45,shift],[-.26,.06,shift+.04],.072);limb([.16,.81,0],[.22,.43,-shift],.11);limb([.22,.45,-shift],[.26,.06,-shift+.04],.072);flat([-.25,1.45,0],[.25,1.45,0],[0,.79,.10]);flat([-.25,1.45,0],[0,.79,.10],[-.16,.83,-.09]);flat([.25,1.45,0],[.16,.83,-.09],[0,.79,.10]);limb([-.28,1.4,0],[-.46,1.15,-shift],.085);limb([-.46,1.15,-shift],[-.51,.93,-shift-.07],.055);limb([.28,1.4,0],[.46,1.15,shift],.085);limb([.46,1.15,shift],[.51,.93,shift-.07],.055);solid(x,y+1.49*s,z,.205*s,.34*s,5,c,.25,.81);line(q(-.12,1.67,-.16),q(.12,1.67,-.16),'#f1fff4',1.5);}
 function drawHouse(x,z,c){solid(x,0,z,2.0,1.8,4,c,Math.PI/4,.99);solid(x,1.8,z,2.1,.91,4,c,Math.PI/4,.04);path([[x-.34,0,z-1.42],[x-.34,.98,z-1.42],[x+.34,.98,z-1.42],[x+.34,0,z-1.42]],color(c,.85),null);}
 function drawCloud(x,z,t,outside){const b=project(x,1.45,z);if(!b)return;const r=Math.min(150,camera.f/b[2]*1.25);ctx.save();for(let i=0;i<10;i++){const a=TAU*i/10+t*.20,xx=b[0]+r*Math.cos(a)*.86,yy=b[1]+r*Math.sin(a)*.44;ctx.beginPath();ctx.arc(xx,yy,r*(.42+Math.sin(i*3.7)*.08),0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.strokeStyle='#96b4ae';ctx.stroke();}ctx.beginPath();ctx.ellipse(b[0],b[1],r*.95,r*.46,0,0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.restore();const observed=app.remoteAction&&t-app.remoteAction.at<1?app.remoteAction:app.resolvedAction;const phase=outside?(observed?(app.remoteAction===observed?t-observed.at:t-app.actionAt):20):t-app.actionAt;if(phase<.9&&phase>=0){const h=Math.sin(phase/.9*Math.PI);body(x+1.55*h,1+h*1.4,z, .72,'#f4c57d',t,true);label(x+1.7*h,2+h*1.6,z,outside?(observed.kind||'Step').toUpperCase():(app.lastMove||'STEP'),'#f4c57d');}}
-function scene(t){const p=actor(),pocket=!app.started;const dt=Math.min(.20,Math.max(0,(t-elapsed)/1000));elapsed=t;
+function drawRacePack(pack, seconds) {
+  for (const proxy of pack.strawmen) {
+    const x = proxy.pose.x/1000, y = proxy.pose.y/1000, z = proxy.pose.z/1000;
+    const center = project(x,y+1,z);
+    if (!center || center[0] < -60 || center[0] > width+60 || center[1] < -100 || center[1] > height+100) continue;
+    const c = '#cfb3ee';
+    ring(x,.03,z,.48,.33,color(c,.7),8);
+    // Use the contact authority's bounded estimate for this participant.
+    path([[x-.32,y+.95,z],[x,y+1.35,z],[x+.32,y+.95,z]],c,null,1.5);
+    line([x,y+1.32,z],[x,y+.73,z],c,2);
+    path([[x-.22,y+.06,z],[x,y+.73,z],[x+.22,y+.06,z]],c,null,1.5);
+    path([[x,y+1.78,z],[x+.15,y+1.58,z],[x,y+1.40,z],[x-.15,y+1.58,z]],c,color(c,.45));
+    label(x,y+2.2,z,'#' + proxy.rank + ' ' + proxy.name + ' / ' + bandName(proxy.band) + ' strawman',c);
+  }
+  for (const racer of pack.racers) {
+    const x = racer.x/1000, y = racer.y/1000, z = racer.z/1000;
+    const c = '#f7bb88';
+    body(x,y,z,.94,c,seconds,false);
+    label(x,y+2,z,'#' + racer.rank + ' ' + racer.name,c);
+  }
+}
+
+function scene(t){
+const hub = onlineSession && app.room==='world' && !app.detached && !app.frozen;
+const shown = hub && hubPresentation.localAt(t);
+const viewer = actor();
+const p = shown ? {x:shown.x/1000,y:shown.y/1000,z:shown.z/1000} : viewer;
+const pocket=!app.started;const dt=Math.min(.20,Math.max(0,(t-elapsed)/1000));elapsed=t;
+if (onlineCourse && app.room === 'course') {
+  drawWorldCourse(ctx,width,height,onlineCourse,session.actor,app.gate,onlineGhost,coursePeers);
+  return;
+}
 const chase=app.frozen?0:1-Math.exp(-Math.max(dt,.001)*9);camX+=(p.x-camX)*chase;camZ+=(p.z-camZ)*chase;
 const cs=Math.cos(cameraYaw),sn=Math.sin(cameraYaw),small=width<680;camera={x:camX-sn*(pocket?6.3:8.7),y:pocket?2.95:3.95,z:camZ-cs*(pocket?6.3:8.7),cos:cs,sin:sn,tiltC:.936,tiltS:.352,cx:width*(pocket?(small?.72:.70):.5),cy:height*(pocket?.50:.52),f:Math.min(width*(small?1.21:.78),height*(pocket?1.5:1.08))};
-terrain();floor(pocket);if(!pocket&&app.room==='world'&&window.WFFields){WFFields.draw(ctx,{width,height,camera,yaw:cameraYaw,viewer:p,clock:app.clock,places,support:app.support,peers:visibleRemotes(),bot:session.bot,scope:!!app.scope});}
+terrain();floor(pocket);if(!pocket&&app.room==='world'&&window.WFFields){WFFields.draw(ctx,{width,height,camera,yaw:cameraYaw,viewer,clock:app.clock,places,support:app.support,peers:visibleRemotes(),bot:session.bot,scope:!!app.scope});}
 const seconds=app.clock;
 if(pocket){for(let j=0;j<3;j++)ring(camX,1.15+j*.25,camZ,3+j*.17,2.1+j*.13,color('#76c4ba',.09+j*.016),60);ring(p.x,.03,p.z,.55,.39,'#81b8a3',22);body(p.x,p.y,p.z,1.33,'#9bf5d8',seconds,true);label(p.x,p.y+2.95,p.z,'POCKET / AUTOPILOT','#a3d2be');return;}
-if(app.room==='world'){for(let j=0;j<9;j++){const z=j*1.06+.45;line([-.09,.026,z],[0,.026,z+.34],color('#f2c67f',.72),2);}const order=places.slice().sort((a,b)=>{const A=project(a.x,0,a.z),B=project(b.x,0,b.z);return (B?B[2]:0)-(A?A[2]:0);});for(const l of order){if(window.WFFields&&!WFFields.isNear(p,l.x,l.z))continue;if(l.type==='gate'){gate(l.x,l.z,l.c);if(app.load==='turn'||app.load==='closed'||(app.remoteAction&&app.clock-app.remoteAction.at<2))drawCloud(l.x,l.z+.56,seconds,true);}else if(l.type==='house')drawHouse(l.x,l.z,l.c);else if(l.type==='peer'){solid(l.x,.05,l.z,.7,2.0,4,l.c,.4,.12);for(let i=0;i<3;i++){ring(l.x,1.95+i*.20,l.z,.31+i*.22,.31+i*.22,color(l.c,.65),20);}}else if(l.type==='city'){ring(l.x,.025,l.z,4,3.3,color(l.c,.55),8);for(let j=0;j<6;j++){const a=TAU*j/6;solid(l.x+2*Math.cos(a),0,l.z+1.4*Math.sin(a),.55+j*.08,2+(j*3)%5,4+(j%2),l.c,j*.33,.56);}solid(l.x,0,l.z,.90,5.4,5,l.c,.16,.26);}else{for(let i=1;i<5;i++)ring(l.x,.01,l.z,i*.48,i*.48,color(l.c,.29),24);}if(l.id!=='spiral')label(l.x,l.type==='city'?6.1:3.35,l.z,l.name.toUpperCase(),l.c);}}
+if(app.room==='world'){for(let j=0;j<9;j++){const z=j*1.06+.45;line([-.09,.026,z],[0,.026,z+.34],color('#f2c67f',.72),2);}const order=places.slice().sort((a,b)=>{const A=project(a.x,0,a.z),B=project(b.x,0,b.z);return (B?B[2]:0)-(A?A[2]:0);});for(const l of order){if(window.WFFields&&!WFFields.isNear(viewer,l.x,l.z))continue;if(l.type==='gate'){gate(l.x,l.z,l.c);if(app.load==='turn'||app.load==='closed'||(app.remoteAction&&app.clock-app.remoteAction.at<2))drawCloud(l.x,l.z+.56,seconds,true);}else if(l.type==='house')drawHouse(l.x,l.z,l.c);else if(l.type==='peer'){solid(l.x,.05,l.z,.7,2.0,4,l.c,.4,.12);for(let i=0;i<3;i++){ring(l.x,1.95+i*.20,l.z,.31+i*.22,.31+i*.22,color(l.c,.65),20);}}else if(l.type==='city'){ring(l.x,.025,l.z,4,3.3,color(l.c,.55),8);for(let j=0;j<6;j++){const a=TAU*j/6;solid(l.x+2*Math.cos(a),0,l.z+1.4*Math.sin(a),.55+j*.08,2+(j*3)%5,4+(j%2),l.c,j*.33,.56);}solid(l.x,0,l.z,.90,5.4,5,l.c,.16,.26);}else{for(let i=1;i<5;i++)ring(l.x,.01,l.z,i*.48,i*.48,color(l.c,.29),24);}if(l.id!=='spiral')label(l.x,l.type==='city'?6.1:3.35,l.z,l.name.toUpperCase(),l.c);}}
 if(app.room==='rat'){for(let k=0;k<raceGates.length;k++){const g=raceGates[k];gate(g.x,g.z,k<app.gate?'#669989':k===app.gate?'#f6cd85':'#83acc9',k===app.gate);label(g.x,3,g.z,'GATE '+(k+1),k===app.gate?'#f6cd85':'#9ebcb4');}for(let i=0;i<14;i+=1.7){line([-3.8,.04,i],[-3.8,.04,i+.8],'#61867a');line([3.8,.04,i],[3.8,.04,i+.8],'#61867a');}}
 if(app.room==='house'){drawHouse(0,4,'#94bacc');label(0,3.2,4,'JUNGLE SKYBOX','#b9dcee');}
 if(app.room==='cloud'&&!app.witness){ring(0,.03,2,4,4,'#a8bea9',8);for(let i=-3;i<=3;i++){line([-3,.04,i+2],[3,.04,i+2],'#55766c');line([i,.04,-1],[i,.04,5],'#55766c');}drawCloud(0,5,seconds,false);}
-if(app.room==='cloud'&&app.witness){drawCloud(p.x,p.z,seconds,false);label(p.x,3.5,p.z,'OUTSIDE / TURN '+app.turn,'#d2c899');return;} const b=session.bot;if(b&&Number.isFinite(b.x)&&Number.isFinite(b.z)&&(app.room!=='world'||!window.WFFields||WFFields.isNear(p,b.x/1000,b.z/1000))){body(b.x/1000,(b.y||0)/1000,b.z/1000,.78,'#b4a4e4',seconds,false);}
-for(const peer of visibleRemotes()){const cp=peer.checkpoint;const q=cp.zone===app.room?cp:app.room==='world'&&cp.outer?cp.outer:cp;if(q.zone===app.room&&(app.room!=='world'||!window.WFFields||WFFields.isNear(p,q.x/1000,q.z/1000))){body(q.x/1000,q.y/1000,q.z/1000,.94,'#f7bb88',seconds,false);label(q.x/1000,q.y/1000+2,q.z/1000,(peer.name||'peer')+' / '+peer.transport,'#f7bb88');}}
+if(app.room==='cloud'&&app.witness){drawCloud(p.x,p.z,seconds,false);label(p.x,3.5,p.z,'OUTSIDE / TURN '+app.turn,'#d2c899');return;}
+if (onlinePack) {
+  drawRacePack(onlinePack, seconds);
+} else {
+const b=session.bot;if(b&&Number.isFinite(b.x)&&Number.isFinite(b.z)&&(app.room!=='world'||!window.WFFields||WFFields.isNear(viewer,b.x/1000,b.z/1000))){body(b.x/1000,(b.y||0)/1000,b.z/1000,.78,'#b4a4e4',seconds,false);}
+for(const peer of visibleRemotes()){
+  const cp=peer.checkpoint, q=cp.zone===app.room?cp:app.room==='world'&&cp.outer?cp.outer:cp;
+  if(q.zone!==app.room || (app.room==='world' && window.WFFields && !WFFields.isNear(viewer,q.x/1000,q.z/1000))) continue;
+  const pose=(hub && hubPresentation.peerAt(peer.id,t)) || q;
+  body(pose.x/1000,pose.y/1000,pose.z/1000,.94,'#f7bb88',seconds,false);
+  label(pose.x/1000,pose.y/1000+2,pose.z/1000,(peer.name||'peer')+' / '+peer.transport,'#f7bb88');
+}
+}
 ring(p.x,.02,p.z,.44,.31,color('#9bd0b0',.65),20);body(p.x,p.y,p.z,1,session.component.color&&/^#[0-9a-f]{6}$/i.test(session.component.color)?session.component.color:'#9bf5d8',seconds,keys.size>0);}
 const housePlayer='Local player', houseSteward='Course steward';
 function freshHouse(owner=houseSteward){return {residents:[owner],away:false,offer:null,uses:0,history:[],challengeTargetTicks:1680};}
@@ -966,7 +1624,11 @@ function journal(kind,data){if(!app.journal)app.journal=[];app.journal.push({tic
 function wire(fn){return function(){try{fn();}catch(e){notice(e.message);}}}
 function download(name,file){const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);}
 function readJson(input,fn){input.onchange=async()=>{try{if(!input.files.length)return;const f=input.files[0];if(f.size>36e6)throw Error('File exceeds 36 MB.');const data=JSON.parse(await f.text());fn(data);}catch(e){notice('Cannot open file · '+e.message);}finally{input.value='';}};}
-function visibleRemotes(){return app.detached||app.frozen?(app.seenPeers||[]):Array.from(peerMap.values()).filter(p=>performance.now()-p.at<24000);}
+function visibleRemotes(){
+  if (app.detached || app.frozen) return app.seenPeers || [];
+  const peers = Array.from(peerMap.values());
+  return onlineSession ? peers : peers.filter(p=>performance.now()-p.at<24000);
+}
 function capture(){return {fields:window.WFFields?WFFields.snapshot():null,seenPeers:visibleRemotes(),camera:{x:camX,z:camZ,yawUnits},format:'wf-local-scene-1',app:JSON.parse(JSON.stringify(app)),cameraYaw,session:session.snapshot(),networkEvidence:window.WFRelay&&window.WFRelay.exportRecord?window.WFRelay.exportRecord():app.networkEvidence||null};}
 function detach(){peerMap.clear();window.dispatchEvent(new Event('wfdisconnect'));}
 function restore(pkg){if(!pkg||pkg.format!=='wf-local-scene-1'||!pkg.app||!['world','house','rat','cloud'].includes(pkg.app.room))throw Error('Unrecognized scene snapshot.');
@@ -976,11 +1638,20 @@ function syncFields(){$('load').value=app.load;$('link').value=app.link;$('rate'
 function resize(){const box=canvas.getBoundingClientRect();width=Math.max(1,box.width);height=Math.max(1,box.height);dpr=Math.min(window.devicePixelRatio||1,1.75);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);backdrop=ctx.createLinearGradient(0,0,0,height*.95);backdrop.addColorStop(0,'#07121c');backdrop.addColorStop(.42,'#122b32');backdrop.addColorStop(1,'#102729');}
 const directions8=[[0,1],[1,1],[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[-1,1]];
 function forwardInput(){const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft')),z=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));const base=directions8.findIndex(v=>v[0]===x&&v[1]===z);const direction=base<0?[0,0]:directions8[(base+((yawUnits+64)>>7))%8];return {x:direction[0],z:direction[1],jump:keys.has('Space')};}
-function advance(dt){if(onlineSession)return;if(!app.frozen){app.clock+=dt/1000;updateNetwork();const before=session.actor.steps,previousTick=session.tick;let cmd=forwardInput();if(app.room==='cloud'&&!session.remainingBreak){cmd.x=0;cmd.z=0;cmd.jump=false;if(app.pendingTurn==='Step'){cmd.z=1;}}
+function advance(dt){if(onlineSession)return;if(guestSession && guestSession.room !== app.room) applyGuestSettings();if(!app.frozen){app.clock+=dt/1000;updateNetwork();const before=session.actor.steps,previousTick=session.tick;let cmd=forwardInput();if(app.room==='cloud'&&!session.remainingBreak){cmd.x=0;cmd.z=0;cmd.jump=false;if(app.pendingTurn==='Step'){cmd.z=1;}}
 session.frame(dt,cmd);if(app.pendingTurn&&session.actor.steps>before&&app.room==='cloud'){app.turn++;app.lastMove=app.pendingTurn;app.actionAt=app.clock;app.resolvedAction={seq:app.turn,kind:app.lastMove,tick:session.tick,site:'rat'};app.pendingTurn='';if(app.lastMove==='Grab')app.grabs=(app.grabs||0)+1;if(app.lastMove==='Punch')app.strikes=(app.strikes||0)+1;journal('scripted turn',{number:app.turn,move:app.lastMove,actor:Object.assign({},session.actor)});notice(app.lastMove+' resolved · turn '+app.turn);}
 race((session.tick-previousTick)*1000/120);}}
 function frame(t){scene(t);if(t-lastHud>135){updateHud();lastHud=t;}if(t>toastUntil)$('toast').hidden=true;requestAnimationFrame(frame);}
-$('start').onclick=()=>{if(!localPreview||!requireLive())return;session.start();app.started=true;journal('takeover',{component:session.component.name,actor:Object.assign({},session.actor)});app.outerName='Dev Spiral';canvas.focus();updateNetwork();updateHud();notice('Player control · same avatar');};
+function takeOverLocalAvatar() {
+  session.start();
+  app.started = true;
+  journal('takeover', {component:session.component.name, actor:{...session.actor}});
+  canvas.focus();
+  updateNetwork();
+  updateHud();
+  notice('Player control · same avatar');
+}
+$('start').onclick=()=>{if(localPreview && requireLive()) takeOverLocalAvatar();};
 document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>panel(b.dataset.panel));$('close').onclick=closePanel;
 function rebuildDestinations(){places.splice(6);$('destination').options.length=0;$('community').options.length=0;for(const p of app.linkPlates||[])places.push({id:p.id,name:p.name,ref:p.url,c:'#a8d7b3',type:'city'});for(const l of places){$('destination').add(new Option(l.name,l.id));if(l.type==='city')$('community').add(new Option(l.name,l.id));}layoutPlates();}
 rebuildDestinations();
@@ -1001,34 +1672,39 @@ $('saveDevice').onclick=wire(()=>{localStorage.setItem('wf-local-save-v1',JSON.s
 $('inspectTick').onclick=wire(()=>{const r=session.inspectTick(Number($('pastTick').value));$('pastPose').textContent=r.summary+(r.actor?' · x '+r.actor.x+' / y '+r.actor.y+' / z '+r.actor.z+' mm':'');});
 $('exportSave').onclick=()=>download('worlds-fastest-snapshot.json',capture());readJson($('loadSave'),restore);
 $('returnLive').onclick=()=>{if(!snapshotCopy){notice('Only a branch created from this live session can return to it.');return;}const live=snapshotCopy;restore(live);app.detached=!!live.app.detached;app.frozen=!!live.app.frozen;if(simulationClock)simulationClock.reset();snapshotCopy=null;session.pendingJump=false;updateHud();details();notice('Live session restored. Link may be reconnected.');};
-window.addEventListener('keydown',e=>{if(e.code==='Escape'){closePanel();return;}if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)||activePanel)return;if(e.code==='KeyE'&&!e.repeat){interact();return;}if(['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){if(app.started&&document.activeElement.tagName!=='BUTTON')e.preventDefault();if(app.started)keys.add(e.code);}});window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>keys.clear());
+window.addEventListener('keydown', event => {
+  if (event.code === 'Escape') {closePanel();return;}
+  if (['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName) || activePanel) return;
+  if (onlineSession && app.room === 'course') {
+    const move = courseDirections[event.code];
+    if (move && app.racing && document.activeElement === canvas) {
+      event.preventDefault();
+      if (!event.repeat) pressCourseDirection(event.code,move);
+    }
+    return;
+  }
+  if (event.code === 'KeyE' && !event.repeat) {interact();return;}
+  if (['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.code)) {
+    if (app.started && document.activeElement.tagName !== 'BUTTON') event.preventDefault();
+    if (app.started) keys.add(event.code);
+  }
+});
+window.addEventListener('keyup', event => keys.delete(event.code));
+window.addEventListener('blur', () => keys.clear());
 document.querySelectorAll('[data-key]').forEach(b=>{b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);});const end=()=>keys.delete(b.dataset.key);b.onpointerup=end;b.onpointercancel=end;});
-canvas.onpointerdown=e=>{canvas.focus();drag={x:Math.round(e.clientX)};canvas.setPointerCapture(e.pointerId);};canvas.onpointermove=e=>{if(drag&&!app.frozen){const px=Math.round(e.clientX);yawUnits=((yawUnits+px-drag.x)%1024+1024)%1024;cameraYaw=yawUnits*TAU/1024;drag.x=px;}};canvas.onpointerup=()=>drag=null;canvas.onpointercancel=()=>drag=null;
+canvas.onpointerdown=e=>{canvas.focus();drag={x:Math.round(e.clientX)};canvas.setPointerCapture(e.pointerId);};canvas.onpointermove=e=>{if(drag&&!app.frozen){const px=Math.round(e.clientX);yawUnits=((yawUnits+(px-drag.x)*Number($('playTurn').value||1))%1024+1024)%1024;cameraYaw=yawUnits*TAU/1024;drag.x=px;}};canvas.onpointerup=()=>drag=null;canvas.onpointercancel=()=>drag=null;
 $('mission').onclick=()=>{if(!requireLive()||app.houseOwner===housePlayer||app.room==='rat')return;const h=house();h.away=!h.away;journal('steward mission',{away:h.away});notice(h.away?'Incumbent away on a secret mission.':'Incumbent returned; earned residency is retained.');details();};
 $('startDefense').onclick=()=>{if(!requireLive()||house().away||app.room==='rat')return;if(app.room!=='world')leave();enter('rat',app.houseOwner===housePlayer?'Title defense':'Title challenge',app.houseOwner===housePlayer?'defense':'challenge');};
 $('tradeHouse').onclick=requestTrade;
 $('houseUse').onclick=()=>{if(!requireLive()||app.room!=='house'||!house().residents.includes(housePlayer))return;house().uses++;conduct('House display used','Resident accessed the local results screen.');panel('world');notice('Jungle Skybox display · '+app.results.length+' local finishes');};
 $('houseActivity').onclick=()=>{if(!requireLive()||app.room!=='house')return;panel('world');};
 $('scope').onclick=()=>{if(!requireLive())return;app.scope=!app.scope;journal('orb scope',{enabled:app.scope});details();};
-const worldHost = 'https://max-level-revive.yourworstn1ghtm4r3.chatgpt.site';
-const alienwareHost = 'http://127.0.0.1:18796';
-// Switch the static entrance to the Internet origin after the hosted /world release is verified.
-const hostedReady = false;
-const hostedWorld = /^\/world\/?$/.test(location.pathname);
-const computerEntry = !hostedWorld && !hostedReady;
-const gameOrigin = hostedWorld ? location.origin : computerEntry ? alienwareHost : worldHost;
 const form = $('entryForm');
 const playerInput = $('playerName');
+if (!localPreview) playerInput.value = readGuestName() ?? '';
 const entryStatus = $('entryStatus');
 const playButton = $('playOnline');
 document.querySelector('.build').textContent = localPreview ? 'LOCAL PREVIEW' : 'ONLINE PLAY';
-$('reviveLink').href = new URL('/', gameOrigin).href;
-if (computerEntry) {
-  document.querySelector('.build').textContent = localPreview ? 'LOCAL PREVIEW' : 'ALIENWARE SERVER';
-  document.querySelector('.hero p').textContent = 'The game server runs on the Alienware. Open this page on that computer to take over the avatar and enter the Dev Spiral.';
-  playButton.textContent = 'Play on this computer';
-  $('reviveLink').textContent = 'MAX! Level Revive on this computer';
-}
 if (localPreview) document.querySelector('.hero p').textContent = 'Explore a local session with movement profiles, snapshots and network models.';
 if (!localPreview) {
   session.frame((Math.floor(Date.now() * WFCore.HZ / 1000) % 640) * 1000 / WFCore.HZ);
@@ -1043,8 +1719,12 @@ let queuedActions = [];
 let acknowledgedRest = null;
 let jumpPressed = false;
 let retryDelay = 100;
+let retryAfterTime = 0;
+const hubPacketPeriodMs = 200;
+let nextHubPacketAt = 0;
+let hubTap = null;
 let waitingToJoin = false;
-let joinAttempt = null;
+const worldProfiles = typeof createWorldProfileClient === 'function' ? createWorldProfileClient() : null;
 let inputChanged = false;
 function setEntryMessage(message) {
   entryStatus.textContent = message;
@@ -1055,14 +1735,16 @@ function serverError(response, data) {
   error.code = data && data.code;
   return error;
 }
-async function serverRequest(path, body, token, requestKey) {
-  const headers = {'Content-Type':'application/json'};
+async function serverRequest(path, body, token) {
+  const headers = {'Content-Type':'application/json','X-World-Peers':'1','X-World-Pack':'1'};
+  if (peerCursor) headers['X-World-Peer-Cursor'] = peerCursor;
+  if (retainedPack?.delta?.cursor) headers['X-World-Pack-Cursor'] = retainedPack.delta.cursor;
+  if (app.scope && app.room === 'world') headers['X-World-Scope-Yaw'] = String(Math.atan2(Math.sin(cameraYaw),Math.cos(cameraYaw)));
   if (token) headers.Authorization = 'Bearer ' + token;
-  if (requestKey) headers['Idempotency-Key'] = requestKey;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 7000);
   try {
-    const response = await fetch(path, {method:'POST', headers, body:JSON.stringify(body), credentials:'omit', cache:'no-store', signal:controller.signal});
+    const response = await fetch(path, {method:'POST', headers, body:JSON.stringify(body), mode:'same-origin', redirect:'error', credentials:'omit', cache:'no-store', signal:controller.signal});
     const value = await response.json().catch(() => null);
     if (!response.ok) throw serverError(response, value);
     if (!value) throw Error('The game server returned an unreadable response.');
@@ -1072,14 +1754,36 @@ async function serverRequest(path, body, token, requestKey) {
   }
 }
 function friendlyError(error) {
-  if (error.code === 'ip_denied') return 'This network is outside the play allowlist. The architect’s private network-update shortcut can authorize the current address.';
+
+  if (error.code === 'profile_busy') return 'This saved player is active in another tab. Leave that session before rejoining here.';
+  if (error.code === 'invalid_profile') return 'The server could not restore this browser’s saved player. The saved key is still on this device.';
   if (error.code === 'name_limit') return 'The server has reached its limit for new names. An existing player name can still join while a seat is available.';
   if (error.name === 'AbortError' || error instanceof TypeError) return 'The game server could not be reached. Play retries the connection.';
   return error.message;
 }
-function applyServerFrame(frame) {
+function applyServerFrame(frame, command = null) {
   if (!frame || !frame.actor || !frame.app || !Number.isSafeInteger(frame.tick)) throw Error('The server returned an incomplete world frame.');
   const priorRoom = app.room;
+  if (frame.app.room !== 'course' || !frame.app.racing) clearCourseDirections();
+  onlineCourse = frame.course ?? null;
+  onlineGhost = frame.ghost ?? null;
+  coursePeers = frame.peers ?? [];
+  if (priorRoom !== frame.app.room || !frame.packRace) {
+    retainedPack = null;
+    onlinePack = null;
+  }
+  if (frame.app.room === 'rat' && frame.packRace) {
+    // Missing a base invalidates the cursor. Keep the last complete picture
+    // until the next ordinary sync returns a full roster for this seat.
+    retainedPack = applyPackDelta(retainedPack,frame.packRace);
+    if (retainedPack) {
+      const slot = Math.floor(retainedPack.tick / PACK_TICKS_PER_SLOT);
+      onlinePack = {...retainedPack,strawmen:retainedPack.strawmen.map(proxy => ({
+        ...proxy,pose:packPrediction({...proxy,slot:proxy.sampledTick/PACK_TICKS_PER_SLOT,
+          until:proxy.untilTick/PACK_TICKS_PER_SLOT},slot)
+      }))};
+    }
+  }
   session.actor = frame.actor;
   session.tick = frame.tick;
   session.bot = frame.bot;
@@ -1087,37 +1791,98 @@ function applyServerFrame(frame) {
   session.transport = frame.transport;
   if (frame.component) session.component = frame.component;
   Object.assign(app, frame.app, {started:true, detached:false, frozen:false});
-  peerMap.clear();
+  $('playGear').value=String(app.practice?.gear??1);
+  $('playGravity').value=String(app.practice?.gravity??1);
+  $('playGear').disabled=$('playGravity').disabled=app.room!=='world';
+  const view = frame.peerView;
+  if (view?.version !== 1 || view.reset || priorRoom !== app.room) peerMap.clear();
+  peerCursor = view?.version === 1 ? view.cursor : null;
   for (const peer of frame.peers || []) {
-    peerMap.set(peer.id, {id:peer.id, name:peer.name, at:performance.now(), transport:'server',
+    peerMap.set(peer.id, {id:peer.id, name:peer.name, at:performance.now(), transport:'server', field:peer.field,
+      parkedIn:peer.parkedIn, sampledAt:peer.sampledAt,
       checkpoint:{x:peer.x, y:peer.y, z:peer.z, tick:frame.tick, zone:peer.room,
         outer:peer.outer && {...peer.outer, zone:'world'}}});
   }
   if (priorRoom !== app.room) {camX = actor().x; camZ = actor().z; yawUnits = 0; cameraYaw = 0;}
   if (frame.notice && frame.notice !== onlineSession.lastNotice) notice(frame.notice);
   onlineSession.lastNotice = frame.notice;
+  motionReplay.observe(frame, command);
+  if (hubPresentation.observe(frame,onlineSession.id,command,performance.now())) {
+    camX = frame.actor.x/1000; camZ = frame.actor.z/1000;
+  }
   updateHud();
 }
 function scheduleSync(delay) {
   clearTimeout(syncTimer);
-  if (onlineSession) syncTimer = setTimeout(syncWorld, delay);
+  if (!onlineSession) return;
+  const now = performance.now();
+  // Retransmissions keep their own backoff and original sequence. Every new
+  // hub sample shares the same window, including wakeups from physical input.
+  const hubDelay = app.room === 'world' && !pendingSync ? Math.ceil(nextHubPacketAt - now) : 0;
+  syncTimer = setTimeout(syncWorld, Math.max(delay,hubDelay,retryAfterTime-now));
 }
 function wakeForInput() {
   if (!onlineSession) return;
+  if (app.room === 'world') {
+    const movement = forwardInput();
+    if (movement.x || movement.z) hubTap = {x:movement.x,z:movement.z};
+  }
   inputChanged = true;
   if (!requestInFlight) scheduleSync(0);
 }
-function sendWorldAction(action) {
+function sendWorldAction(action,keepPanel=false) {
   if (!onlineSession) return;
-  if (queuedActions.length >= 8) {notice('Waiting for the server to accept the previous actions.'); return;}
+  if (queuedActions.length >= 8) {notice('Waiting for the server to accept the previous actions.'); return false;}
   queuedActions.push(action);
   keys.clear();
-  closePanel();
+  if(!keepPanel)closePanel();
   wakeForInput();
+  return true;
+}
+function resetMotionAudit() {
+  motionReplay.clear();
+  hubPresentation.clear();
+  $('motionAuditResult').textContent = '';
+}
+function showMotionAudit() {
+  const result = motionReplay.audit();
+  const output = $('motionAuditResult');
+  switch (result.status) {
+    case 'verified':
+      output.textContent = 'Replay matched exactly across ' + result.steps + ' admitted ' + (result.steps === 1 ? 'step' : 'steps') +
+        ' and ' + result.checkpoints + (result.checkpoints === 1 ? ' checkpoint.' : ' checkpoints.');
+      break;
+    case 'mismatch':
+      output.textContent = 'Free-roam replay differed from the server at tick ' + result.tick + '.';
+      break;
+    case 'empty':
+      output.textContent = 'No free-roam steps to check yet. Move, then run the audit again.';
+      break;
+    case 'unavailable':
+      output.textContent = 'Free-roam replay is unavailable for these frames.';
+      break;
+  }
 }
 function endSession(message) {
   clearTimeout(syncTimer);
+  nextHubPacketAt = 0;
+  hubTap = null;
+  retryDelay = 100;
+  retryAfterTime = 0;
   onlineSession = null;
+  guestSession = null;
+  document.documentElement.classList.remove('guest-mode');
+  document.querySelector('.build').textContent = 'ONLINE PLAY';
+  $('sessionKind').textContent = 'Server session';
+  $('onlineDetails').textContent = '';
+  $('profileState').textContent = '';
+  resetMotionAudit();
+  coursePresses.clear();
+  onlineCourse = null; onlineGhost = null; coursePeers = [];
+  onlinePack = null;
+  retainedPack = null;
+  peerCursor = null;
+  app.courseBest = null;
   pendingSync = null;
   queuedActions = [];
   acknowledgedRest = null;
@@ -1126,14 +1891,9 @@ function endSession(message) {
   keys.clear();
   peerMap.clear();
   if (activePanel) closePanel();
-  app.started = false;
-  app.room = 'world';
-  app.outer = null;
-  app.won = false;
-  app.racing = false;
-  app.housing = null;
-  app.houseOwner = houseSteward;
-  app.clock = 0;
+  app = createSceneState();
+  $('playGear').value = $('playGravity').value = '1';
+  $('playGear').disabled = $('playGravity').disabled = false;
   session = new WFCore.Session();
   session.frame((Math.floor(Date.now() * WFCore.HZ / 1000) % 640) * 1000 / WFCore.HZ);
   if (simulationClock) simulationClock.reset();
@@ -1146,8 +1906,16 @@ async function syncWorld() {
   if (requestInFlight || !onlineSession) return;
   const seat = onlineSession;
   if (!pendingSync) {
+    const hub = app.room === 'world';
+    const now = performance.now();
+    if (hub && now < nextHubPacketAt) {scheduleSync(0);return;}
+    nextHubPacketAt = hub ? now + hubPacketPeriodMs : 0;
     inputChanged = false;
-    const movement = forwardInput();
+    let movement = app.room === 'course' ? courseMovement() : forwardInput();
+    // Preserve a short directional tap made entirely between samples. A
+    // still-held direction wins; the following sample transmits its release.
+    if (hub && hubTap && !movement.x && !movement.z) movement = {...movement,...hubTap};
+    hubTap = null;
     const jump = jumpPressed || movement.jump;
     const action = queuedActions.shift() || '';
     const resting = !movement.x && !movement.z && !jump && !action;
@@ -1159,24 +1927,32 @@ async function syncWorld() {
   try {
     const value = await serverRequest('/world/sync', pendingSync, seat.token);
     if (seat !== onlineSession) return;
-    applyServerFrame(value.frame);
+    applyServerFrame(value.frame, pendingSync);
     acknowledgedRest = !pendingSync.x && !pendingSync.z && !pendingSync.jump && !pendingSync.action ? pendingSync : null;
     pendingSync = null;
     retryDelay = 100;
+    retryAfterTime = 0;
     onlineStatus = 'LIVE · ' + seat.displayName;
     const motion = forwardInput();
-    const active = motion.x || motion.z || motion.jump || session.actor.y || peerMap.size;
-    nextDelay = inputChanged || queuedActions.length ? 0 : document.hidden ? 1500 : active ? 50 : 600;
+    const active = motion.x || motion.z || motion.jump || session.actor.y || peerMap.size || (app.room === 'course' && app.racing);
+    const restDelay = onlinePack?.population > 1 ? 125 : 600;
+    if (app.room === 'world') {
+      const sample = inputChanged || queuedActions.length || !acknowledgedRest || (!document.hidden && active);
+      nextDelay = sample ? 0 : document.hidden ? 1500 : restDelay;
+    } else {
+      nextDelay = inputChanged || queuedActions.length ? 0 : document.hidden ? 1500 : active ? 50 : restDelay;
+    }
   } catch (error) {
     if (seat !== onlineSession) return;
     if ([400,401,403,404,409,410,422].includes(error.status)) {
       endSession(friendlyError(error));
       return;
     }
-    keys.clear();
+    // Replay the same command. The next sequence samples any physical input changes made during recovery.
     onlineStatus = 'Connection interrupted · retrying';
     updateHud();
     nextDelay = retryDelay;
+    retryAfterTime = performance.now() + nextDelay;
     retryDelay = Math.min(2000, retryDelay * 2);
   } finally {
     requestInFlight = false;
@@ -1184,27 +1960,58 @@ async function syncWorld() {
     else if (onlineSession) scheduleSync(0);
   }
 }
+function enterFullscreen(){
+  const target=$('shell');
+  if(document.fullscreenElement||!target.requestFullscreen)return;
+  target.requestFullscreen().then(()=>{
+    if(matchMedia('(pointer:coarse)').matches)screen.orientation?.lock?.('landscape')?.catch(()=>{});
+  }).catch(()=>{});
+}
+$('toggleFullscreen').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});else enterFullscreen();};
+function startGraylistedGuest(name) {
+  guestSession = {name, component:{...session.component}, practice:{gear:1, gravity:1}};
+  writeGuestName(name);
+  document.documentElement.classList.add('guest-mode');
+  document.querySelector('.build').textContent = 'LOCAL PLAY';
+  $('sessionKind').textContent = 'Guest session';
+  $('onlineDetails').textContent = name + ' · Graylisted guest on this device.';
+  $('profileState').textContent = 'This session records no multiplayer results.';
+  $('playGear').value = $('playGravity').value = '1';
+  app.link = 'local';
+  applyGuestSettings();
+  document.querySelectorAll('[data-panel]').forEach(button => { button.disabled = false; });
+  setEntryMessage('');
+  takeOverLocalAvatar();
+}
+
+function applyGuestSettings() {
+  if (!guestSession) return;
+  guestSession.room = app.room;
+  const inHub = app.room === 'world';
+  const model = inHub ? freeRoamMovementModel(guestSession.component, guestSession.practice) : guestSession.component;
+  $('playGear').disabled = $('playGravity').disabled = !inHub;
+  if (session.component.speed !== model.speed || session.component.jump !== model.jump || session.component.gravity !== model.gravity) {
+    session.setComponent(model);
+  }
+}
+
 async function startOnline(event) {
   if (event) event.preventDefault();
-  if (waitingToJoin || onlineSession || localPreview) return;
-  const name = playerInput.value.trim();
-  if (!name) {setEntryMessage('Enter a player name.'); playerInput.focus(); return;}
-  if (!hostedWorld) {
-    const url = new URL('/world', gameOrigin);
-    url.hash = new URLSearchParams({name}).toString();
-    location.assign(url.href);
-    return;
-  }
+  if (waitingToJoin || onlineSession || guestSession || localPreview) return;
+  const name = guestDisplayName(playerInput.value);
+  if (!name) {setEntryMessage('Enter a player name of 1–20 letters, numbers, spaces, underscores, or hyphens.'); playerInput.focus(); return;}
+  if(event?.isTrusted)enterFullscreen();
   waitingToJoin = true;
   playButton.disabled = true;
   setEntryMessage('Joining the game server…');
   try {
-    if (window.gameAdmissionUpdate) await window.gameAdmissionUpdate;
-    if (!joinAttempt || joinAttempt.name !== name) joinAttempt = {name,key:crypto.randomUUID()};
-    const joined = await serverRequest('/world/join', {name}, null, joinAttempt.key);
+
+    const joined = await worldProfiles.join(name);
     if (!joined.token || !joined.frame) throw Error('The game server did not open a session.');
-    joinAttempt = null;
     onlineSession = {id:joined.id, token:joined.token, displayName:joined.displayName || name};
+    writeGuestName(onlineSession.displayName);
+    resetMotionAudit();
+    $('profileState').textContent = ({device:'Progress saved on this device.',tab:'Progress available in this tab.',unavailable:'Playing without a saved device profile.'})[joined.profileStatus] || '';
     sequence = 1;
     acknowledgedRest = null;
     onlineStatus = 'LIVE · ' + onlineSession.displayName;
@@ -1214,8 +2021,8 @@ async function startOnline(event) {
     canvas.focus();
     scheduleSync(0);
   } catch (error) {
-    if (error.status >= 400 && error.status < 500) joinAttempt = null;
     if (onlineSession) {leaveQuietly(onlineSession.token); endSession(friendlyError(error));}
+    else if (isWorldJoinUnavailable(error) || (error.status === 409 && error.code === 'profile_busy')) startGraylistedGuest(name);
     else setEntryMessage(friendlyError(error));
   } finally {
     waitingToJoin = false;
@@ -1227,12 +2034,26 @@ function leaveQuietly(token) {
 }
 form.addEventListener('submit', startOnline);
 if (!localPreview) {
-  const controls = {ratMenu:'enterRace', enterHouse:'enterHouse', leave:'leaveRoom', mission:'mission', startDefense:'defend', tradeHouse:'trade', houseUse:'useHouse'};
-  for (const [id, action] of Object.entries(controls)) $(id).onclick = () => sendWorldAction(action);
-  $('teleport').onclick = () => sendWorldAction('visit:' + $('destination').value);
+  for (const [id, key] of [['playGear','gear'], ['playGravity','gravity']]) {
+    $(id).onchange = () => {
+      if (guestSession) {
+        guestSession.practice[key] = Number($(id).value);
+        applyGuestSettings();
+      } else sendWorldAction(key + ':' + $(id).value, true);
+    };
+  }
+  $('auditFreeRoam').onclick = showMotionAudit;
+  const controls = {courseMenu:'enterCourse', courseRetry:'enterCourse', ratMenu:'enterRace', enterHouse:'enterHouse', leave:'leaveRoom', mission:'mission', startDefense:'defend', tradeHouse:'trade', houseUse:'useHouse'};
+  for (const id of [...Object.keys(controls), 'teleport']) {
+    const localAction = $(id).onclick;
+    $(id).onclick = event => {
+      if (onlineSession) sendWorldAction(id === 'teleport' ? 'visit:' + $('destination').value : controls[id]);
+      else if (guestSession) localAction?.call($(id), event);
+    };
+  }
   $('leaveServer').onclick = () => {
-    if (!onlineSession) return;
-    leaveQuietly(onlineSession.token);
+    if (!onlineSession && !guestSession) return;
+    if (onlineSession) leaveQuietly(onlineSession.token);
     endSession('Session closed.');
   };
   window.addEventListener('keydown', event => {
@@ -1242,23 +2063,52 @@ if (!localPreview) {
   window.addEventListener('keyup', event => {
     if (['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.code)) wakeForInput();
   });
-  window.addEventListener('blur', wakeForInput);
-  document.addEventListener('visibilitychange', wakeForInput);
+  function releaseWorldInput() {
+    keys.clear();
+    hubTap = null;
+    jumpPressed = false;
+    wakeForInput();
+  }
+  window.addEventListener('blur', releaseWorldInput);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseWorldInput();
+    else wakeForInput();
+  });
   document.querySelectorAll('[data-key]').forEach(button => {
     for (const type of ['pointerdown','pointerup','pointercancel']) button.addEventListener(type, wakeForInput);
   });
+  document.querySelectorAll('[data-course-step]').forEach(button => {
+    button.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      pressCourseDirection(event.pointerId, button.dataset.courseStep);
+    });
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+      button.addEventListener(type, event => releaseCourseDirection(event.pointerId));
+    }
+    button.addEventListener('click', event => {
+      // Keyboard and accessibility activation can produce a click without a pointer.
+      if (event.detail === 0 && !event.pointerType && app.room === 'course' && app.racing)
+        sendWorldAction('courseStep:' + button.dataset.courseStep);
+    });
+  });
+  window.addEventListener('keyup', event => releaseCourseDirection(event.code));
+  window.addEventListener('blur', clearCourseDirections);
+  document.addEventListener('visibilitychange', () => {if (document.hidden) clearCourseDirections();});
+  canvas.addEventListener('blur', clearCourseDirections);
   document.querySelector('[data-key="Space"]').addEventListener('pointerdown', () => {if (onlineSession) jumpPressed = true;});
   window.addEventListener('pagehide', () => {
     if (onlineSession) {leaveQuietly(onlineSession.token); endSession('Session closed.');}
   });
   const name = new URLSearchParams(location.hash.slice(1)).get('name');
-  if (hostedWorld && name) {
+  if (name) {
     playerInput.value = name;
     history.replaceState(null, '', location.pathname + location.search);
     window.addEventListener('DOMContentLoaded', () => startOnline(), {once:true});
   }
 }
-if (!hostedWorld && new URLSearchParams(location.search).get('open') === 'hollow-soul') {
+if (new URLSearchParams(location.search).get('open') === 'hollow-soul') {
   window.addEventListener('DOMContentLoaded', () => $('guestEntrance').click(), {once:true});
 }
 
