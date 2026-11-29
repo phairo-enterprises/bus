@@ -1,0 +1,532 @@
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js';
+import {createPlateRenderer} from './plate-render.js';
+import {PLATE_MAPS} from './plate-maps.js';
+
+const $ = id => document.getElementById(id);
+const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
+const hubId = 'backup-strats';
+const params = new URLSearchParams(location.search);
+const program = params.get('view') === 'program';
+const knownMaps = new Map(PLATE_MAPS.map(map => [map.id, map]));
+const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
+const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
+const preferenceKey = 'max-level-madness.plate.v1';
+let preferences;
+try { preferences = JSON.parse(localStorage.getItem(preferenceKey)) || {}; } catch { preferences = {}; }
+if (typeof preferences !== 'object' || Array.isArray(preferences)) preferences = {};
+if (!preferences.files || typeof preferences.files !== 'object') preferences.files = {};
+const save = () => { try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); } catch {} };
+const formatDevice = device => device.slot === null ? 'Card game' : 'Subgame ' + device.slot;
+const tex = (tag, value, className='') => {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  if (className) element.className = className;
+  return element;
+};
+function button(label, action, className='panel-option') {
+  const element = tex('button', label, className);
+  element.type = 'button';
+  element.addEventListener('click', action);
+  return element;
+}
+function link(label, href) {
+  const element = tex('a', label, 'panel-link');
+  element.href = href;
+  return element;
+}
+function list(...items) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'menu-list';
+  wrapper.append(...items);
+  return wrapper;
+}
+function makeSelect(label, items, value) {
+  const wrapper = document.createElement('label');
+  wrapper.className = 'field-label';
+  wrapper.textContent = label;
+  const select = document.createElement('select');
+  for (const [id, name] of items) select.add(new Option(name, id));
+  if ([...select.options].some(option => option.value === value)) select.value = value;
+  wrapper.append(select);
+  return [wrapper, select];
+}
+let toastTimer, currentDialog = '', screenSource = null, screenObjectURL = '', sourceGeneration = 0;
+let panelJumpButton = null, activeFile = null, lastNotice = '', previousHud = '';
+let visibleSelection = null;
+let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const renderer = createPlateRenderer(canvas);
+const game = createPlateGame(canvas, {
+  maps:PLATE_MAPS,
+  onDevice:openDevice,
+  onExit(mapId, result) {
+    if (!result?.ticks) return;
+    if (result.ranked && Number.isFinite(result.bestTicks)) {
+      preferences.records = {...preferences.records, [mapId]: result.bestTicks};
+      save();
+    }
+    const best = result.bestTicks ? ' / Best ' + raceTime(result.bestTicks) : '';
+    toast((knownMaps.get(mapId)?.name || 'Course') + ' / ' + raceTime(result.ticks) + best);
+  },
+  onSecret() {
+    preferences.unlocked = true;
+    save();
+    toast('Secret found. World’s Fastest is open on the plate.');
+  }
+});
+root.classList.toggle('program', program);
+
+function toast(message) {
+  if (program || !message) return;
+  $('toast').textContent = message;
+  $('toast').classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 3600);
+}
+function openDialog(id, title, ...children) {
+  if (program) return;
+  releaseInputs();
+  currentDialog = id;
+  panelJumpButton = null;
+  $('panel-title').textContent = title;
+  panelBody.replaceChildren(...children);
+  if (!panel.open) panel.showModal();
+}
+function closeDialog() {
+  if (panel.open) panel.close();
+}
+$('close-panel').onclick = closeDialog;
+panel.addEventListener('click', event => {
+  if (event.target !== panel) return;
+  const bounds = panel.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog();
+});
+panel.addEventListener('close', () => {
+  currentDialog = '';
+  panelJumpButton = null;
+  canvas.focus({preventScroll:true});
+});
+
+const railButtons = new Map();
+for (const device of PLATE_DEVICES) {
+  const entry = button('', () => selectDevice(device.id), 'slot');
+  entry.dataset.device = device.id;
+  const name = device.slot === null ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
+  const tag = device.slot ?? (device.kind === 'handheld' ? 'HH' : 'BS');
+  entry.setAttribute('aria-label', formatDevice(device) + ', ' + name + ', ' + device.kind);
+  entry.append(tex('span', tag, 'slot-tag'), tex('span', name, 'slot-name'));
+  $('rail').append(entry);
+  railButtons.set(device.id, entry);
+}
+function selectDevice(id) {
+  if (!devices.has(id) || program) return;
+  game.selectDevice(id);
+  preferences.device = id;
+  save();
+  updateHud(game.getState());
+}
+function stepDevice(delta) {
+  const index = PLATE_DEVICES.findIndex(d => d.id === game.getState().selectedDeviceId);
+  selectDevice(PLATE_DEVICES[(index + delta + PLATE_DEVICES.length) % PLATE_DEVICES.length].id);
+}
+$('previous').onclick = () => stepDevice(-1);
+$('next').onclick = () => stepDevice(1);
+
+function takeControl() {
+  if (program) return;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  game.takeControl();
+  canvas.focus({preventScroll:true});
+  updateHud(game.getState());
+}
+function switchToDemo() {
+  closeDialog();
+  releaseInputs();
+  game.demo();
+  updateHud(game.getState());
+  canvas.focus({preventScroll:true});
+}
+function enter(id) {
+  const map = knownMaps.get(id);
+  if (!map && id !== hubId) return;
+  if (map?.campaign === 'Dev Spiral' && !game.getState().unlocked) {
+    message('World’s Fastest', 'Find the secret in Subgame Zero to enter the Dev Spiral.');
+    return;
+  }
+  closeDialog();
+  takeControl();
+  if (game.enterMap(id)) updateHud(game.getState());
+}
+function message(title, text) {
+  openDialog('message', title, tex('p', text), button('Back to play', closeDialog));
+}
+function openDevice(device) {
+  if (!device || program) return;
+  switch (device.id) {
+    case 'subgame-0': {
+      const begin = button('Press Jump to Begin', () => zeroFiles(), 'start');
+      openDialog('zero-begin', device.name, tex('div', 'Subgame Zero · Gravy Guy', 'panel-kicker'), begin);
+      panelJumpButton = begin;
+      begin.focus();
+      return;
+    }
+    case 'subgame-1':
+      return enter('dev-spiral');
+    case 'subgame-2':
+      return enter('rat-001');
+    case 'subgame-3':
+      openDialog('revive', device.name, tex('p', 'The multiplayer playtest runs on the game server. Entry depends on server availability and admission.'),
+        list(link('Open Level Revive', '/revive/'), button('Back to the cabinet', closeDialog)));
+      return;
+    default:
+      message(device.name, device.slot === null ? 'Out of tokens. The card dealer spent the last one on this machine.' : 'Out of tokens. The change machine is playing another game.');
+  }
+}
+function zeroFiles(initial = preferences.file) {
+  let file = Object.hasOwn(slotColors, initial) ? initial : 'Blue';
+  const files = document.createElement('div');
+  files.className = 'slot-files';
+  const location = tex('p', '');
+  const update = () => {
+    for (const element of files.children) element.setAttribute('aria-pressed', String(element.textContent === file));
+    const savedMap = knownMaps.get(preferences.files[file]?.map);
+    location.textContent = savedMap?.campaign === 'Subgame Zero' ? 'Resume at ' + savedMap.name + '.' : 'Begin at Safeside Jungle.';
+  };
+  for (const [name,color] of Object.entries(slotColors)) {
+    const element = button(name, () => { file = name; update(); });
+    element.style.setProperty('--slot-color', color);
+    files.append(element);
+  }
+  const confirm = button('Jump again for final confirmation', () => {
+    activeFile = file;
+    preferences.file = file;
+    save();
+    const savedMap = knownMaps.get(preferences.files[file]?.map);
+    const hasDash = Boolean(preferences.files[file]?.hasDash);
+    enter(savedMap?.campaign === 'Subgame Zero' ? savedMap.id : 'safeside-jungle');
+    game.setHasDash(hasDash);
+  }, 'start');
+  update();
+  openDialog('zero-file', 'Select a file', location, files, list(confirm));
+  panelJumpButton = confirm;
+}
+
+function openHelp() {
+  const table = document.createElement('table');
+  table.className = 'help-table';
+  for (const [binding, action] of [
+    ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
+    ['Space / W / ↑', 'Jump'], ['T', 'Teleport in the facing direction'], ['Shift', 'Dash after the Doomland pickup'],
+    ['E / Enter', 'Use a nearby device'], ['Esc', 'Open the menu or close a panel']
+  ]) {
+    const row = table.insertRow();
+    row.append(tex('th', binding), tex('td', action));
+  }
+  openDialog('help','Controls', table, tex('p', 'Gamepad: D-pad or left stick to move, A to jump, B to warp, X to interact, Start to take control.'),
+    tex('p', 'Reach a finish portal to advance. Return to plate restores the outer actor.'));
+}
+function openMenu() {
+  const state = game.getState();
+  openDialog('menu','Game menu',list(
+    button('Controls', openHelp), button('Movement component', openMovement), button('Map blockouts', openMaps),
+    button('Screens & OBS', openScreens), button('Four-Gate Proof Course', () => openDialog('proof','Four-Gate Proof Course', tex('p','Enter the World server, then choose Race the gates. This course uses the authoritative game server.'), link('Enter World server', '/world/'))), link('Classic Dev Spiral local preview', '/world/?preview=local'),
+    link('Level Revive server entrance','/revive/'),
+    button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
+      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); })
+  ));
+}
+function openMovement() {
+  const controls = list();
+  for (const [id, component] of Object.entries(MOVEMENT_COMPONENTS)) {
+    const entry = button(component.name, () => {
+      game.setMovement(id);
+      closeDialog();
+      toast('Movement component · ' + component.name);
+    });
+    entry.setAttribute('aria-pressed', String(game.getState().movement === id));
+    controls.append(entry);
+  }
+  const sample = button('Download a sample script', () => {
+    const data = {id:'custom-stride', name:'Custom Stride', script:[['stride',42],['leap',108],['gravity',3],['blink',96]]};
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'}));
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = 'movement-component.json'; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  const loader = button('Load movement JSON', () => input.click());
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.json,application/json'; input.hidden = true;
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 65536) throw Error('The script exceeds 64 KB.');
+      const component = JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+      if (!game.setMovement(component)) throw Error('The script could not be loaded.');
+      closeDialog();
+      toast('Movement component · ' + game.getState().movementName);
+    } catch (error) { result.textContent = error.message; }
+  };
+  const result = tex('p','');
+  result.setAttribute('role','status');
+  controls.append(document.createElement('hr'), loader, sample, input, result);
+  openDialog('movement', 'Movement component', controls);
+}
+function openMaps() {
+  const groups = [...new Set(PLATE_MAPS.map(m => m.campaign))];
+  const [groupField,group] = makeSelect('Collection', groups.map(g => [g,g]), game.getState().map.campaign);
+  const [mapField,selection] = makeSelect('Map', []);
+  const detail = tex('p',''), launch = button('Enter blockout', () => {
+    activeFile = null;
+    enter(selection.value);
+  }, 'start');
+  const describe = () => { detail.textContent = knownMaps.get(selection.value)?.description || ''; };
+  const refresh = () => {
+    const maps = PLATE_MAPS.filter(m => m.campaign === group.value);
+    selection.replaceChildren(...maps.map(m => new Option(m.name, m.id)));
+    if (maps.some(m => m.id === game.getState().mapId)) selection.value = game.getState().mapId;
+    describe();
+  };
+  group.onchange = refresh;
+  selection.onchange = describe;
+  refresh();
+  openDialog('maps', 'Map blockouts', groupField, mapField, detail, launch);
+}
+
+function clearSource() {
+  sourceGeneration++;
+  if (screenSource) {
+    screenSource.onended = null;
+    screenSource.pause();
+    for (const track of screenSource.srcObject?.getTracks() || []) {
+      track.onended = null;
+      track.stop();
+    }
+    screenSource.srcObject = null;
+    screenSource.removeAttribute('src');
+    screenSource.load();
+    screenSource = null;
+  }
+  if (screenObjectURL) URL.revokeObjectURL(screenObjectURL);
+  screenObjectURL = '';
+}
+async function setScreen(streamOrFile) {
+  clearSource();
+  const version = sourceGeneration;
+  const video = document.createElement('video');
+  video.playsInline = true; video.muted = true; video.autoplay = true;
+  if (streamOrFile instanceof Blob) {
+    video.src = screenObjectURL = URL.createObjectURL(streamOrFile);
+    video.loop = true;
+  } else {
+    video.srcObject = streamOrFile;
+    streamOrFile.getVideoTracks()[0].onended = () => {
+      clearSource();
+      if (panel.open && currentDialog === 'screens') openScreens();
+      toast('The device screens returned to their game feeds.');
+    };
+  }
+  screenSource = video;
+  try { await video.play(); }
+  catch (error) { if (version === sourceGeneration) clearSource(); throw error; }
+  if (version === sourceGeneration) toast('The selected source is playing on the plate screens.');
+}
+function openScreens() {
+  const url = new URL(location.href);
+  url.search = '?view=program'; url.hash = '';
+  const clean = link('Open clean program view', url.href);
+  clean.target = '_blank'; clean.rel = 'noopener';
+  const status = tex('p', screenSource ? 'Device screens are using the selected local source.' : 'Device screens are showing their game feeds.');
+  status.setAttribute('role','status');
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'video/*'; input.hidden = true;
+  async function attach(source) {
+    try { await setScreen(source); status.textContent = 'The chosen source is now on the device screens.'; }
+    catch (error) { status.textContent = 'Source unavailable. ' + error.message; }
+  }
+  input.onchange = () => { if (input.files[0]) attach(input.files[0]); };
+  const items = [status, button('Choose a local video', () => input.click()), input];
+  if (navigator.mediaDevices?.getDisplayMedia) items.push(button('Choose a window or screen', async () => {
+    try { await attach(await navigator.mediaDevices.getDisplayMedia({video:true,audio:false})); }
+    catch (error) { status.textContent = error.name === 'NotAllowedError' ? 'No screen was shared.' : error.message; }
+  }));
+  items.push(button('Restore game feeds', () => { clearSource(); openScreens(); }),
+    document.createElement('hr'), clean,
+    tex('p','Use the clean URL in an OBS Browser Source for an independent title demo. A clean tab in the same browser profile follows the active game. To include a chosen video feed in OBS, capture the game window.'));
+  openDialog('screens','Screens & OBS',list(...items));
+}
+
+function raceTime(ticks) {
+  const centis = Math.floor(ticks * 100 / 120);
+  return Math.floor(centis / 6000) + ':' + String(Math.floor(centis / 100) % 60).padStart(2,'0') + '.' + String(centis % 100).padStart(2,'0');
+}
+function updateHud(state) {
+  if (program) return;
+  const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub;
+  if (state.race && !hub) {
+    const race = state.race;
+    const lines = [raceTime(race.elapsedTicks)];
+    if (race.bestTicks) lines.push('Best ' + raceTime(race.bestTicks));
+    if (race.gateCount) lines.push('Gates ' + race.gateIndex + '/' + race.gateCount);
+    if (race.coins) lines.push('Coins ' + race.coins);
+    $('race').textContent = lines.join('   ·   ');
+  } else if ($('race').textContent) $('race').textContent = '';
+  // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
+  const fingerprint = [state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.unlocked,state.hasDash,state.movement].join('/');
+  if (lastNotice !== state.notice) {
+    lastNotice = state.notice;
+    if (/^(Dash acquired|Fell to)/.test(lastNotice)) toast(lastNotice);
+  }
+  if (fingerprint === previousHud) return;
+  previousHud = fingerprint;
+  root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
+  $('titlecard').hidden = !title; $('selector').hidden = !title;
+  $('playhud').hidden = title; $('playbar').hidden = title; $('touchpad').hidden = demo;
+  $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub; $('use').hidden = demo || !hub;
+  $('use').disabled = !state.nearDeviceId; $('dashpad').hidden = !state.hasDash;
+  $('campaign').textContent = state.map.campaign + (demo ? ' · Demo' : '');
+  $('mapname').textContent = state.map.name;
+  const nearby = devices.get(state.nearDeviceId);
+  $('mapobjective').textContent = hub ? (nearby ? formatDevice(nearby) + ' · ' + nearby.name : 'Explore the arcade.') : (state.map.objective || 'Reach the finish portal.');
+  canvas.setAttribute('aria-label', state.map.name + ', ' + (demo ? 'attract mode' : 'playing') + ', ' + state.actor.name);
+  const selected = devices.get(state.selectedDeviceId);
+  if (selected) {
+    const kind = selected.kind === 'handheld' ? 'Handheld' : 'Arcade cabinet';
+    $('device-kind').textContent = kind + ' · ' + formatDevice(selected);
+    for (const [id,entry] of railButtons) entry.setAttribute('aria-pressed', String(id === selected.id));
+    if (title && visibleSelection !== selected.id) railButtons.get(selected.id).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+    visibleSelection = title ? selected.id : null;
+  }
+  if (state.mode === 'play' && activeFile && state.map.campaign === 'Subgame Zero') {
+    const slot = preferences.files[activeFile] || {};
+    if (slot.map !== state.mapId || !!slot.hasDash !== !!state.hasDash) {
+      preferences.files[activeFile] = {map:state.mapId,hasDash:state.hasDash};
+      save();
+    }
+  }
+}
+
+const bindings = new Map(Object.entries({
+  ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
+  ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyT:'teleport',ShiftLeft:'dash',ShiftRight:'dash'
+}));
+const heldSources = new Map();
+function hold(action, source, down) {
+  let holders = heldSources.get(action);
+  if (!holders) { holders = new Set(); heldSources.set(action, holders); }
+  const wasHeld = holders.size > 0;
+  if (down) holders.add(source); else holders.delete(source);
+  if (wasHeld !== (holders.size > 0)) game.press(action, holders.size > 0);
+}
+function releaseInputs() {
+  heldSources.clear(); game.clearInput();
+  for (const button of document.querySelectorAll('[data-hold].held')) button.classList.remove('held');
+}
+const startOrUse = () => game.getState().mode === 'demo' ? takeControl() : game.interact();
+function keyboard(event, down) {
+  if (program || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (panel.open) {
+    if (down && !event.repeat && panelJumpButton && ['Space','ArrowUp','KeyW'].includes(event.code) &&
+        (event.code !== 'Space' || !(document.activeElement instanceof HTMLButtonElement) || document.activeElement === panelJumpButton)) {
+      event.preventDefault(); panelJumpButton.click();
+    }
+    return;
+  }
+  const state = game.getState();
+  if (event.code === 'Escape' && down && !event.repeat) { event.preventDefault(); openMenu(); return; }
+  if (event.code === 'Enter' || event.code === 'KeyE') {
+    if (event.code === 'Enter' && document.activeElement instanceof HTMLButtonElement &&
+        document.activeElement.dataset.device !== state.selectedDeviceId) return;
+    event.preventDefault();
+    if (down && !event.repeat) startOrUse();
+    return;
+  }
+  const action = bindings.get(event.code);
+  if (!action) return;
+  if (state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
+    event.preventDefault();
+    if (down && !event.repeat) {
+      stepDevice(action==='left' ? -1 : 1);
+      canvas.focus({preventScroll:true});
+    }
+    return;
+  }
+  if (state.mode === 'play') { event.preventDefault(); hold(action,event.code,down); }
+}
+window.addEventListener('keydown', e => keyboard(e,true));
+window.addEventListener('keyup', e => keyboard(e,false));
+window.addEventListener('blur',releaseInputs);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseInputs(); });
+for (const key of document.querySelectorAll('[data-hold]')) {
+  const action = key.dataset.hold;
+  key.addEventListener('pointerdown',e => {
+    e.preventDefault(); key.setPointerCapture(e.pointerId); hold(action,'touch'+e.pointerId,true); key.classList.add('held');
+  });
+  const release = e => {hold(action,'touch'+e.pointerId,false); key.classList.remove('held');};
+  key.addEventListener('pointerup',release); key.addEventListener('lostpointercapture',release);
+}
+$('help').onclick = openHelp; $('menu').onclick = openMenu;
+$('start').onclick = takeControl; $('takeover').onclick = takeControl;
+$('use').onclick = () => { game.interact(); canvas.focus({preventScroll:true}); };
+$('back').onclick = () => { enter(hubId); };
+$('demobtn').onclick = switchToDemo;
+
+let lastPad = {};
+function pollPad() {
+  if (program || !navigator.getGamepads || document.hidden) return;
+  const pad = [...navigator.getGamepads()].find(p => p?.mapping === 'standard');
+  if (!pad) {
+    if (Object.keys(lastPad).length) {
+      for (const action of ['left','right','jump','teleport','dash']) hold(action,'pad',false);
+      lastPad = {};
+    }
+    return;
+  }
+  const p = i => !!pad.buttons[i]?.pressed;
+  const keys = {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,jump:p(0),teleport:p(1),use:p(2),dash:p(5),start:p(9)};
+  const edge = action => keys[action] && !lastPad[action];
+  if (panel.open) {
+    if (edge('teleport')) closeDialog();
+    else if (edge('jump') && panelJumpButton) panelJumpButton.click();
+  } else {
+    const state = game.getState();
+    if (state.mode === 'demo') {
+      if (state.mapId === hubId && edge('left')) stepDevice(-1);
+      if (state.mapId === hubId && edge('right')) stepDevice(1);
+      if (edge('start') || edge('jump')) takeControl();
+    } else {
+      for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
+      if (edge('use')) game.interact();
+      if (edge('start')) openMenu();
+    }
+  }
+  lastPad = keys;
+}
+try {
+  broadcast = new BroadcastChannel('backup-strats.plate.program.v1');
+  if (program) broadcast.onmessage = event => {
+    if (event.data?.actor && event.data?.map?.platforms && Array.isArray(event.data.devices)) {
+      monitorState = event.data; receivedAt = performance.now();
+    }
+  };
+} catch {}
+const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.has(preferences.device) ? preferences.device : 'subgame-0',
+  unlocked:preferences.unlocked === true, records:preferences.records};
+game.start(startup);
+function frame(time) {
+  pollPad();
+  const local = game.getState();
+  const state = program && monitorState && time - receivedAt < 2200 ? monitorState : local;
+  renderer.draw(state,{screenSource:screenSource?.readyState >= 2 ? screenSource : null,reducedMotion:reducedMotion.matches,program});
+  updateHud(local);
+  if (!program && broadcast && time-lastBroadcast>50) {
+    broadcast.postMessage(local);
+    lastBroadcast=time;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  clearSource(); broadcast?.close(); game.destroy(); renderer.destroy();
+});
