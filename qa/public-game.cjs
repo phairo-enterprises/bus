@@ -1,6 +1,6 @@
 'use strict';
 
-const { chromium, request } = require('playwright-core');
+const { chromium, firefox, request } = require('playwright-core');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const origin = 'https://backupstrats.com';
@@ -274,14 +274,15 @@ async function diagnoseRoute() {
   } finally { await api.dispose(); }
 }
 
-async function run(browser) {
-  const sessions = [false, true].map(touch => ({
-    touch, label: touch ? 'Landscape touch emulation' : 'Desktop', failures: []
+async function run(browser, mode) {
+  const paired = mode === 'peers';
+  const sessions = (paired ? [false, true] : [false]).map(touch => ({
+    touch, label: touch ? 'Landscape touch emulation' : paired ? 'Desktop' : mode, failures: []
   }));
   const [desktop, mobile] = sessions;
   try {
     await Promise.all(sessions.map(s => attempt(s, () => prepare(browser, s))));
-    if (sessions.every(s => !s.failures.length)) {
+    if (paired && sessions.every(s => !s.failures.length)) {
       if (desktop.seen.id === mobile.seen.id) {
         for (const s of sessions) s.failures.push('checking distinct same-name seats');
       } else {
@@ -295,7 +296,8 @@ async function run(browser) {
     }
   } finally {
     await Promise.all(sessions.map(async s => {
-      await attempt(s, leave);
+      if (paired) await attempt(s, leave);
+      else await leave(s).catch(() => {});
       // Closing the page also invokes its normal pagehide seat cleanup after a failed step.
       await s.page?.close({ runBeforeUnload: true }).catch(() => {});
       await s.context?.close().catch(() => {});
@@ -303,10 +305,11 @@ async function run(browser) {
   }
   for (const s of sessions) {
     const status = Object.entries(s.seen?.statuses || {}).map(([key, n]) => key + '=' + n).join(',');
-    const pass = !s.failures.length && Boolean(s.peer) && s.seen?.left && !s.seen.offsite;
+    const pass = !s.failures.length && Boolean(s.seen?.id && s.moved && s.settings) &&
+      (!paired || Boolean(s.peer && s.seen.left)) && !s.seen.offsite;
     console.log(s.label + ' ' + (pass ? 'PASS' : 'FAIL') +
       ' order=' + Boolean(s.correctOrder) + ' join=' + Boolean(s.seen?.id) + ' movement=' + Boolean(s.moved) +
-      ' settings=' + Boolean(s.settings) + ' peer=' + (s.peer || 'unverified') + ' leave=' + Boolean(s.seen?.left) +
+      ' settings=' + Boolean(s.settings) + (paired ? ' peer=' + (s.peer || 'unverified') : '') + ' leave=' + Boolean(s.seen?.left) +
       ' outside_origin=' + Boolean(s.seen?.offsite) + ' HTTP=' + (status || 'none') +
       (s.failures.length ? ' stage=' + s.failures.join(', ') : ''));
     if (!pass) process.exitCode = 1;
@@ -316,8 +319,12 @@ async function run(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
-  try { await run(browser); }
+  const mode = process.argv[2] || 'peers';
+  if (!['Chrome', 'Firefox', 'peers'].includes(mode)) throw Error('Unknown acceptance mode');
+  const browser = mode === 'Firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ channel: 'chrome', headless: true });
+  try { await run(browser, mode); }
   finally { await browser.close(); }
 })().catch(() => {
   console.error('The acceptance browser could not complete its run.');

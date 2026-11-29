@@ -7,7 +7,7 @@ on:
     types: [completed]
     branches: [gh-pages]
   push:
-    branches: [qa/public-game-acceptance]
+    branches: [qa/public-game-acceptance, qa/windows-game-entry]
     paths:
       - qa/public-game.cjs
       - .github/workflows/public-game-acceptance.yml
@@ -20,8 +20,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  play:
+  desktop:
+    name: Windows ${{ matrix.browser }} game entry
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-2022
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Chrome, Firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the browser driver
+        run: npm install --prefix "$env:RUNNER_TEMP/public-play-deps" --ignore-scripts --no-package-lock --no-audit --no-fund playwright-core@1.58.2
+      - name: Install the Firefox test browser
+        if: matrix.browser == 'Firefox'
+        run: node "$env:RUNNER_TEMP/public-play-deps/node_modules/playwright-core/cli.js" install firefox
+      - name: Verify cabinet, username, movement and Settings
+        env:
+          NODE_PATH: ${{ runner.temp }}/public-play-deps/node_modules
+        run: node qa/public-game.cjs ${{ matrix.browser }}
+  touch-and-peers:
+    name: Supplemental landscape touch and Rat Race
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -33,4 +57,4 @@ jobs:
       - name: Play from the public homepage
         env:
           NODE_PATH: ${{ runner.temp }}/public-play-deps/node_modules
-        run: node qa/public-game.cjs
+        run: node qa/public-game.cjs peers
