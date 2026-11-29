@@ -1,56 +1,55 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-<head><script>
-  const entrance = new URLSearchParams(location.search);
-  if (entrance.get('preview') === 'local' || entrance.get('open') === 'hollow-soul')
-    location.replace('/world/classic.html' + location.search + location.hash);
-  </script>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#151326">
-  <meta name="description" content="Enter World's Fastest on the Backup Strats tectonic plate. Take over the title demo and play MAX! Level Madness.">
-  <title>MAX! Level Madness · Backup Strats</title>
-  <link rel="stylesheet" href="/plate/plate.css">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="/arcade.webmanifest">
+    <script>
+        const entrance = new URLSearchParams(location.search);
+        if (entrance.get('preview') === 'local' || entrance.get('open') === 'hollow-soul')
+            location.replace('/world/classic.html' + location.search + location.hash);
+    </script>
+    <title>BackupStrats TCG - v0.09</title>
+    <link rel="stylesheet" href="style.css?v=c3dc2eab10836e06">
+    <link rel="stylesheet" href="arcade-entry.css?v=1">
 </head>
 <body>
-  <main id="plate" class="demo hub">
-    <canvas id="scene" tabindex="-1" aria-label="World’s Fastest game world"></canvas>
-    <div id="chrome">
-      <header class="mast">
-        <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span><strong>BACKUP STRATS</strong></div>
-        <span class="mast-divider" aria-hidden="true"></span><span class="world-name">World’s Fastest</span>
-        <nav aria-label="Game menu"><button type="button" id="help" class="text-btn">Controls</button><button type="button" id="menu" class="menu-btn"><span class="menu-icon" aria-hidden="true"></span>Menu</button></nav>
-      </header>
-      <section id="titlecard" aria-label="Title screen">
-        <div class="mode-tag"><span aria-hidden="true"></span>Attract mode</div>
-        <h1><img class="title-logo" src="/plate/plate-logo.png" width="1408" height="1029" alt="MAX! Level Madness"></h1>
-        <button class="start" id="start" type="button">Start <kbd>Enter</kbd></button>
-      </section>
-      <section id="playhud" aria-label="Current location" hidden>
-        <p id="campaign"></p><h2 id="mapname"></h2><p id="mapobjective"></p><p id="race"></p>
-      </section>
-      <div id="playbar" hidden>
-        <button id="takeover" class="start" hidden>Take control <kbd>Enter</kbd></button>
-        <button id="use" class="action">Interact <kbd>E</kbd></button>
-        <button id="back" class="action" hidden>Return to plate</button>
-        <button id="demobtn" class="action">Demo</button>
-      </div>
-      <section id="selector" aria-label="Subgame device selector">
-        <div class="selector-heading"><h2>Select Sub Game</h2><span id="device-kind"></span></div>
-        <div class="rail-wrap"><button id="previous" class="rail-step" aria-label="Previous device">&#8249;</button><div id="rail" role="group" aria-label="Devices"></div><button id="next" class="rail-step" aria-label="Next device">&#8250;</button></div>
-      </section>
-      <div id="touchpad" aria-label="Touch game controls" hidden>
-        <div><button data-hold="left" aria-label="Move left">&#9664;</button><button data-hold="right" aria-label="Move right">&#9654;</button></div>
-        <div><button data-hold="teleport">Warp</button><button data-hold="dash" id="dashpad" hidden>Dash</button><button data-hold="jump" class="jump-pad">Jump</button></div>
-      </div>
-      <output id="toast" role="status" aria-live="polite"></output>
+    <canvas id="nexus-canvas"></canvas>
+    <div id="shell-overlay">
+        <button id="immersion-prompt" type="button">// INITIATE IMMERSION //</button>
+
+        <!-- The new static handle and the area for the future trackpad are forged. -->
+        <div id="handle"></div>
+        <div id="trackpad-area"></div>
+
+        <!-- The original handle is repurposed as a temporary, draggable pointer. -->
+        <div id="pointer-temp"></div>
+
+        <div id="conduit"></div>
+        <div id="keyboard"></div>
+        <div id="recents-bar"></div>
+        <div id="favorites-bar"></div>
     </div>
-    <dialog id="panel" aria-labelledby="panel-title">
-      <header><h2 id="panel-title"></h2><button id="close-panel" class="close" aria-label="Close dialog">×</button></header>
-      <div id="panel-body"></div>
-    </dialog>
-    <noscript><p class="no-script">JavaScript is required to run the game.</p></noscript>
-  </main>
-  <script type="module" src="/plate/plate-ui.js"></script>
+    <button id="open-game" type="button" aria-label="Play MAX! Level Madness">
+        <img src="/plate/plate-logo.png" alt="" width="1408" height="1029">
+    </button>
+    <p id="entry-status" role="status"></p>
+    <section id="game-player" aria-label="MAX! Level Madness" hidden>
+        <button id="close-game" type="button">Back to arcade</button>
+        <iframe id="game-frame" title="MAX! Level Madness" allowfullscreen></iframe>
+    </section>
+
+    <div id="warningOverlay">// PROTOCOL UNSTABLE // ADAPTING //</div>
+    <div id="consoleContainer">
+        <div id="tutorialStatus" role="status" aria-live="polite" style="padding:10px;display:none;border-bottom:1px solid rgba(0,255,0,.3)"></div>
+        <div id="consoleOutput"></div>
+    </div>
+    <script src="main.js?v=immersion1"></script>
+    <script src="vendor/three-r128.min.js" onerror="reportSceneFailure()"></script>
+    <script src="tutorial-progress.js?v=a6f1203becddc5d8"></script>
+    <script src="qwerty-presentation.js?v=53d9707a8d928df8"></script>
+    <script src="cave-controls.js?v=immersion1"></script>
 </body>
 </html>

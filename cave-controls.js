@@ -9,7 +9,8 @@ const scene = new THREE.Scene();
         const clock = new THREE.Clock(false);
         let frame = null;
         let pageSuspended = false;
-        const isActive = () => document.body.classList.contains('launched') && !document.hidden && !pageSuspended;
+        const isActive = () => document.body.classList.contains('launched') &&
+            !document.body.classList.contains('playing') && !document.hidden && !pageSuspended;
         
         renderer.setPixelRatio(window.devicePixelRatio);
         renderer.setSize(window.innerWidth, window.innerHeight);

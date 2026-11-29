@@ -1,0 +1,9 @@
+{
+    "name": "Backup Strats",
+    "short_name": "Backup Strats",
+    "start_url": "/",
+    "scope": "/",
+    "display": "fullscreen",
+    "background_color": "#000000",
+    "theme_color": "#000000"
+}

@@ -1,52 +1,81 @@
 // main.js - v0.10
 
-let shellStateRevision = 0;
+function fullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement;
+}
 
 function setShellLaunched(launched) {
-    shellStateRevision++;
     document.body.classList.toggle('launched', launched);
     document.body.classList.toggle('paused', !launched);
     const prompt = document.getElementById('immersion-prompt');
-    if (prompt) prompt.textContent = launched ? '// INITIATE IMMERSION //' : '// RESUME //';
+    if (prompt) {
+        prompt.textContent = launched ? '// INITIATE IMMERSION //' : '// RESUME //';
+        if (!launched) prompt.focus({ preventScroll: true });
+    }
     document.dispatchEvent(new Event('shellstatechange'));
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+// This script follows the controls in both entry documents. Bind the tap
+// immediately, even while the 3D scene is still loading on a phone.
+(() => {
     
     const immersionPrompt = document.getElementById('immersion-prompt');
     const pointerTemp = document.getElementById('pointer-temp');
     const trackpadArea = document.getElementById('trackpad-area');
 
     if (immersionPrompt) {
-        immersionPrompt.addEventListener('keydown', event => {
+        if (immersionPrompt.tagName !== 'BUTTON') immersionPrompt.addEventListener('keydown', event => {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); immersionPrompt.click(); }
         });
-        let fullscreenRequestPending = false;
         immersionPrompt.addEventListener('click', () => {
-            if (window.backupStratsRendererUnavailable) return;
-            if (!document.fullscreenElement && !fullscreenRequestPending) {
-                fullscreenRequestPending = true;
-                const requestRevision = shellStateRevision;
-                const enterWindowed = err => {
-                    fullscreenRequestPending = false;
-                    // A newer launch/pause transition supersedes this request.
-                    if (requestRevision !== shellStateRevision || document.fullscreenElement) return;
-                    if (err) console.warn('Fullscreen unavailable; continuing in windowed mode.', err);
-                    setShellLaunched(true);
-                };
-                try {
-                    if (typeof document.documentElement.requestFullscreen !== 'function') {
-                        enterWindowed();
-                        return;
-                    }
-                    Promise.resolve(document.documentElement.requestFullscreen()).then(
-                        () => { fullscreenRequestPending = false; },
-                        enterWindowed
-                    );
-                } catch (err) {
-                    enterWindowed(err);
-                }
+            if (window.backupStratsRendererUnavailable && !document.getElementById('open-game')) return;
+            const root = document.documentElement;
+            const status = document.getElementById('entry-status');
+            const installed = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+            function showWindowedStatus() {
+                if (!status || !document.body.classList.contains('launched') || fullscreenElement()) return;
+                status.textContent = /iPhone|iPod/.test(navigator.userAgent)
+                    ? 'For a view without Safari controls, use Share → Add to Home Screen → Open as Web App.'
+                    : 'This browser is keeping its controls visible.';
             }
+            if (status) status.textContent = '';
+            let windowed = false;
+            try {
+                if (fullscreenElement() || installed) {
+                    // The browser or installed web app already owns the display.
+                } else if (root.requestFullscreen) {
+                    root.requestFullscreen({ navigationUI: 'hide' }).catch(showWindowedStatus);
+                } else if (root.webkitRequestFullscreen) {
+                    root.webkitRequestFullscreen();
+                } else {
+                    windowed = true;
+                }
+            } catch {
+                windowed = true;
+            }
+            setShellLaunched(true);
+            if (windowed) showWindowedStatus();
+        });
+    }
+
+    const openGame = document.getElementById('open-game');
+    if (openGame) {
+        const player = document.getElementById('game-player');
+        const frame = document.getElementById('game-frame');
+        const closeGame = document.getElementById('close-game');
+        openGame.addEventListener('click', () => {
+            document.body.classList.add('playing');
+            player.hidden = false;
+            document.dispatchEvent(new Event('shellstatechange'));
+            frame.src = '/plate/' + location.search + location.hash;
+            frame.focus();
+        });
+        closeGame.addEventListener('click', () => {
+            player.hidden = true;
+            frame.removeAttribute('src');
+            document.body.classList.remove('playing');
+            document.dispatchEvent(new Event('shellstatechange'));
+            openGame.focus();
         });
     }
 
@@ -98,16 +127,20 @@ window.addEventListener('DOMContentLoaded', () => {
         document.addEventListener('visibilitychange', stopDrag);
         window.addEventListener('resize', () => { stopDrag(); place(xOffset, yOffset); });
     }
-});
+})();
 
-document.addEventListener('fullscreenchange', () => {
-    setShellLaunched(Boolean(document.fullscreenElement));
-});
+function syncFullscreen() {
+    setShellLaunched(Boolean(fullscreenElement()));
+}
+document.addEventListener('fullscreenchange', syncFullscreen);
+document.addEventListener('webkitfullscreenchange', syncFullscreen);
 
 function reportSceneFailure(error) {
     window.backupStratsRendererUnavailable = true;
+    console.warn('The renderer could not start.', error);
+    // The homepage's existing 2D game can still run on devices without WebGL.
+    if (document.getElementById('open-game')) return;
     setShellLaunched(false);
     const prompt = document.getElementById('immersion-prompt');
     if (prompt) { prompt.textContent = '// RENDERER UNAVAILABLE: RELOAD PAGE //'; prompt.setAttribute('aria-disabled', 'true'); }
-    console.warn('The renderer could not start.', error);
 }
