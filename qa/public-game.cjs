@@ -22,14 +22,17 @@ function observeFirstParty(context) {
     if (!action || url.origin !== origin || req.method() !== 'POST') return;
     seen.statuses[action] = response.status();
     if (!response.ok() || response.fromServiceWorker()) return;
+    if (action === 'leave') {
+      // Chrome can withhold the unconsumed body of the game's keepalive
+      // request. Its first-party JSON success status and the re-opened entry
+      // form establish the normal leave path without waiting on that body.
+      seen.left = response.status() === 200 && /^application\/json\b/i.test(response.headers()['content-type'] || '');
+      return;
+    }
     try {
       const data = await response.json();
       if (action === 'join') {
         if (data.displayName === name && seatId.test(data.id) && data.token && data.frame?.actor) seen.id = data.id;
-        return;
-      }
-      if (action === 'leave') {
-        seen.left ||= data.ok === true;
         return;
       }
       const cmd = req.postDataJSON();
@@ -226,6 +229,7 @@ async function leave(session) {
   if (!await leave.isVisible()) await activate(session, page.getByRole('button', { name: /^settings$/i }));
   await activate(session, leave);
   await evidence(session.seen, () => session.seen.left);
+  await textField(page).waitFor();
 }
 
 async function attempt(session, operation) {
