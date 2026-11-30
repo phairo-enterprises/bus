@@ -2706,7 +2706,7 @@ function fullscreenOwner() {
   }
 }
 function enterFullscreen(){
-  const target=$('shell');
+  const target=document.documentElement;
   if(fullscreenOwner()||!target.requestFullscreen)return;
   target.requestFullscreen().then(()=>{
     if(matchMedia('(pointer:coarse)').matches)screen.orientation?.lock?.('landscape')?.catch(()=>{});
