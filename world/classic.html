@@ -909,6 +909,7 @@ function isWorldJoinUnavailable(error) {
   // A real server response takes precedence over the exception class or text.
   if (error.status !== undefined) {
     const status = error.status;
+    if (status >= 200 && status < 300 && Number.isInteger(status) && error.code === 'world_static_page') return true;
     return Number.isInteger(status) && (status === 404 || status === 405 || status === 408 || (status >= 500 && status <= 599));
   }
   if (['AbortError', 'TimeoutError', 'NetworkError'].includes(error.name)) return true;
@@ -916,6 +917,12 @@ function isWorldJoinUnavailable(error) {
   // in the join path still belongs to the caller's ordinary error handling.
   return error.name === 'TypeError' && /^(?:failed to fetch|fetch failed|load failed|networkerror when attempting to fetch resource)\.?$/i.test(error.message);
 }
+
+function isGraylistedWorldJoin(error) {
+  return isWorldJoinUnavailable(error) ||
+    (error?.status === 409 && ['name_in_use', 'profile_busy'].includes(error.code));
+}
+
 
 const worldProfileToken = /^[a-f0-9]{64}$/;
 const worldJoinNonce = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -975,7 +982,7 @@ function createWorldProfileClient(browser = globalThis) {
 
   async function post(name, profile, nonce) {
     const headers = {'Content-Type': 'application/json', 'Idempotency-Key': nonce,
-      'X-World-Peers':'1', 'X-World-Pack':'1'};
+      'X-World-Peers':'1', 'X-World-Pack':'1', 'X-World-Guest-Policy':'provisional'};
     if (profile) headers['X-World-Profile'] = profile;
     // Anchor to the page origin even if an embedding document specifies an external base URL.
     const url = new URL('/world/join', browser.location.origin);
@@ -996,7 +1003,15 @@ function createWorldProfileClient(browser = globalThis) {
         }
         throw error;
       }
-      const data = await response.json();
+      const body = await response.text();
+      let data;
+      try { data = JSON.parse(body); }
+      catch (error) {
+        error.status = response.status;
+        if (/^text\/html\b/i.test(response.headers.get('content-type') ?? '') ||
+            /^\s*(?:<!doctype\s+html\b|<html\b)/i.test(body)) error.code = 'world_static_page';
+        throw error;
+      }
       if (!data?.token || !data.frame) throw new Error('The game server returned an incomplete seat.');
       return data;
     } finally { clearTimeout(timer); }
@@ -1039,12 +1054,17 @@ function createWorldProfileClient(browser = globalThis) {
   }
 
   function join(rawName) {
-    const name = rawName.normalize('NFKC').trim().replace(/ +/g, ' ');
+    const name = guestDisplayName(rawName);
+    if (name === null) {
+      const error = new Error('Enter a player name of 1-20 letters, numbers, spaces, underscores, or hyphens.');
+      error.status = 400;
+      error.code = 'invalid_name';
+      return Promise.reject(error);
+    }
     const key = 'wf-world-profile-v1:' + name.toLowerCase();
     if (pending.has(key)) return pending.get(key);
     async function start() {
       if (remembered(key)) return joinWithProfile(key, name, false);
-      if (!/^[\p{L}\p{N}][\p{L}\p{N}_\- ]{0,19}$/u.test(name)) return joinWithProfile(key, name, false);
       let locks;
       try { locks = browser.navigator?.locks; } catch { /* Opaque contexts can deny access. */ }
       if (locks) {
@@ -2126,14 +2146,31 @@ async function syncWorld() {
     else if (onlineSession) scheduleSync(0);
   }
 }
+function fullscreenOwner() {
+  let view = window;
+  for (;;) {
+    try {
+      const doc = view.document;
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) return doc;
+      if (view === view.parent) return null;
+      view = view.parent;
+    } catch {
+      return null;
+    }
+  }
+}
 function enterFullscreen(){
   const target=$('shell');
-  if(document.fullscreenElement||!target.requestFullscreen)return;
+  if(fullscreenOwner()||!target.requestFullscreen)return;
   target.requestFullscreen().then(()=>{
     if(matchMedia('(pointer:coarse)').matches)screen.orientation?.lock?.('landscape')?.catch(()=>{});
   }).catch(()=>{});
 }
-$('toggleFullscreen').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});else enterFullscreen();};
+$('toggleFullscreen').onclick=()=>{
+  const owner = fullscreenOwner();
+  if (owner) (owner.exitFullscreen || owner.webkitExitFullscreen)?.call(owner)?.catch(()=>{});
+  else enterFullscreen();
+};
 function startGraylistedGuest(name) {
   guestSession = {name, component:{...session.component}, practice:{gear:1, gravity:1}};
   writeGuestName(name);
@@ -2188,7 +2225,7 @@ async function startOnline(event) {
     scheduleSync(0);
   } catch (error) {
     if (onlineSession) {leaveQuietly(onlineSession.token); endSession(friendlyError(error));}
-    else if (isWorldJoinUnavailable(error) || (error.status === 409 && error.code === 'profile_busy')) startGraylistedGuest(name);
+    else if (isGraylistedWorldJoin(error)) startGraylistedGuest(name);
     else setEntryMessage(friendlyError(error));
   } finally {
     waitingToJoin = false;
