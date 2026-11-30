@@ -41,12 +41,43 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
 .in-course .heading{max-width:80%}.in-course .heading h1{font-size:clamp(18px,3.8vw,42px)}
 @media(pointer:coarse),(max-height:540px){#coursePad{bottom:6px;left:8px}#coursePad button{min-width:32px;padding:4px 7px}.in-course .heading{top:48px}.in-course .heading p,.in-course .kbdline{display:none}.in-course .heading h1{margin:0}.in-course .heading .chip{margin:0}.in-course .actions{bottom:5px}.in-course .bottom{bottom:30px}}
 .drawer a{color:var(--teal)}
+#shell:has(.max-key-layer:not([hidden])) .actions{top:76px;bottom:auto;max-width:46%}
+canvas.observation-map {
+  position:absolute;
+  inset:auto;
+  left:max(18px,env(safe-area-inset-left));
+  bottom:calc(74px + env(safe-area-inset-bottom));
+  width:144px;
+  height:80px;
+  box-sizing:border-box;
+  pointer-events:none;
+  border:1px solid #70948a99;
+  border-radius:6px;
+  background:#08171ed9;
+  z-index:2;
+}
+canvas.observation-map[hidden],
+body:has(dialog[open],.max-key-editor:not([hidden]),.max-key-editing) canvas.observation-map {
+  display:none;
+}
+@media (pointer:coarse), (max-width:650px) {
+  canvas.observation-map {
+    width:100px;
+    height:56px;
+    left:auto;
+    right:max(16px,env(safe-area-inset-right));
+    bottom:auto;
+    top:calc(74px + env(safe-area-inset-top));
+  }
+}
+
+@media(pointer:coarse),(max-width:650px){#shell #observationMap{left:50%;right:auto;transform:translateX(-50%);}}
 </style>
 <link rel="stylesheet" href="/plate/plate-touch.css">
 <script src="/plate/plate-touch.js"></script>
 <script defer src="/plate/plate-pointer.js"></script>
 </head>
-<body><main id="shell"><canvas id="view" tabindex="0" aria-label="World’s Fastest playable 3D scene"></canvas>
+<body><main id="shell"><canvas id="view" tabindex="0" aria-label="World’s Fastest playable 3D scene"></canvas><canvas id="observationMap" class="observation-map" width="150" height="84" role="img" aria-label="Observed surroundings" hidden></canvas>
 <header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD'S FASTEST <span class="build">SERVER PLAY</span></div><nav class="nav" aria-label="Game panels"><button type="button" id="openTouchKeys" aria-label="Touch controls">Keys</button><button id="demoToggle" type="button" aria-pressed="false" hidden>Demo mode</button><button data-panel="world">World</button><button data-panel="session">Settings</button><button class="local-feature" data-panel="snapshot">Snapshot</button></nav></header>
 <div class="hero" id="hero">
   <div class="overline">MAX! Level Madness</div>
@@ -76,7 +107,7 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
 <section><h3>Distance fields</h3><div class="row"><button id="scope">Scope the far orb</button></div><div id="fieldInfo" class="small"></div></section>
 <section class="local-feature"><h3>Plate support</h3><p>The Dev Spiral has a contracted position. Supporting a community moves its plate toward the center and shifts its neighbor outward.</p><div class="row"><select id="community" aria-label="Community plate"></select><button id="support">Add local support</button></div><div class="small" id="plateInfo"></div></section><section class="local-feature"><h3>Add a link plate</h3><p>Register a game or web page as a place in this world. The URL is a reference; the local preview does not copy the linked software.</p><label>Place name<input type="text" id="plateName" maxlength="54"></label><label>Web address<input type="url" id="plateUrl" maxlength="2048" placeholder="https://"></label><button id="addPlate">Create plate</button><div class="small" id="plateRef"></div></section>
 <section><h3>Reputation & housing</h3><pre class="small log" id="profileInfo"></pre><div class="row"><button id="mission">Send steward on a secret mission</button><button id="startDefense">Challenge the titleholder</button><button id="tradeHouse">Request a voluntary title trade</button></div><p id="housingOffer"></p><p class="local-feature">Training title only. The first seat is reserved for the titleholder unless the holder is already in another match. A return challenge or defense runs against a local 14-second pace target.</p><h3>Recent conduct</h3><div class="small log" id="conduct"></div></section></div>
-<div id="sessionPanel"><section id="worldCameraSettings" class="server-feature"><h3>Camera</h3><div class="row"><label>Camera view <select id="cameraMode"></select></label><label id="cameraSlotField" hidden>Cinematic slot <select id="cameraSlot"></select> <span class="small" id="activeCameraSlot"></span></label></div></section><section class="server-feature"><h3>Movement and camera</h3><button id="editTouchKeys" type="button">Touch controls</button><button id="toggleFullscreen" type="button">Toggle full screen</button><p>Arrow keys or WASD to move. Space to jump. Drag the scene to look around.</p><div class="row"><label>Free-roam gear <select id="playGear"><option>1</option><option>2</option><option>3</option></select></label><label>Free-roam gravity <select id="playGravity"><option>1</option><option>5</option><option>10</option></select></label><label>Mouse turn speed <select id="playTurn"><option value="1">Normal</option><option value="2">Fast</option><option value="3">Very fast</option></select></label></div><p class="small">Gear and gravity are practice settings. Rat Race keeps the same rules for all players.</p></section><section id="characterRendering" class="server-feature"><h3>Character rendering</h3><p id="avatarResolution"></p><p id="middlePixels" class="small"></p>
+<div id="sessionPanel"><section id="worldCameraSettings" class="server-feature"><h3>Camera</h3><div class="row"><label>Camera view <select id="cameraMode"></select></label><label id="cameraSlotField" hidden>Cinematic slot <select id="cameraSlot"></select> <span class="small" id="activeCameraSlot"></span></label></div><div class="row"><button id="worldObserver" aria-pressed="false" type="button">Add observer</button><span id="freeCameraHelp" class="small" hidden>Drag to look. I / K move forward or back. J / L move sideways. U / O change height.</span></div></section><section class="server-feature"><h3>Movement and camera</h3><button id="editTouchKeys" type="button">Touch controls</button><button id="toggleFullscreen" type="button">Toggle full screen</button><p>Arrow keys or WASD to move. Space to jump. Drag the scene to look around.</p><div class="row"><label>Free-roam gear <select id="playGear"><option>1</option><option>2</option><option>3</option></select></label><label>Free-roam gravity <select id="playGravity"><option>1</option><option>5</option><option>10</option></select></label><label>Mouse turn speed <select id="playTurn"><option value="1">Normal</option><option value="2">Fast</option><option value="3">Very fast</option></select></label></div><p class="small">Gear and gravity are practice settings. Rat Race keeps the same rules for all players.</p></section><section id="characterRendering" class="server-feature"><h3>Character rendering</h3><p id="avatarResolution"></p><p id="middlePixels" class="small"></p>
 <label for="middleDistance">Middle field ends at (metres)</label>
 <input id="middleDistance" type="number" min="17" step="1" list="middleRanges" inputmode="numeric" style="width:7em">
 <datalist id="middleRanges"><option value="29"><option value="100"><option value="200"><option value="300"><option value="500"></datalist>
@@ -589,7 +620,7 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
   const midPeriod = 1 / 8, orbPeriod = 2, scopePeriod = 1 / 4;
   let nearRadius, orbRadius;
   const turn = 2 * Math.PI;
-  let mid = new Map(), far = new Map();
+  let mid = new Map(), far = new Map(), detail = new Set(), rear = [], mapMarks = new Map();
   let midTime = -Infinity, farTime = -Infinity, scopeTime = -Infinity;
   let stats = {near: 0, mid: 0, far: 0, midHz: 8, farHz: .5};
   const finite = Number.isFinite;
@@ -655,19 +686,33 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
     const tickScope = zoom && time - scopeTime >= scopePeriod;
     const seenMid = new Set(), seenFar = new Set();
     let near = 0;
-    for (const p of observations(o)) {
-      const distance = Math.hypot(p.x - o.viewer.x, p.z - o.viewer.z);
-      if (distance < nearRadius) { near++; continue; }
+    const points = observations(o);
+    const view = o.observation?.classify(points, o.viewer, time);
+    const marks=new Map();
+    detail.clear();
+    rear = view?.rear || [];
+    for (const p of points) {
+      if (view && !view.observed.has(p.id)) continue;
+      const distance = view ? view.observed.get(p.id) : Math.hypot(p.x - o.viewer.x, p.z - o.viewer.z);
+      if (distance < nearRadius) { near++; detail.add(p.id); marks.set(p.id,{x:p.x,z:p.z,field:'near'}); continue; }
       if (distance < orbRadius) {
         seenMid.add(p.id);
         if (tickMid || !mid.has(p.id)) observe(mid, p, time);
       } else {
         seenFar.add(p.id);
-        if (tickFar || !far.has(p.id) || (tickScope && Math.abs(bearing(p, o.viewer, o.yaw)) < .34)) observe(far, p, time);
+        if (tickFar || !far.has(p.id) || (tickScope && Math.abs(bearing(p, o.viewer, o.observation?.heading ?? o.yaw)) < .34)) observe(far, p, time);
       }
     }
     for (const key of mid.keys()) if (!seenMid.has(key)) mid.delete(key);
     for (const key of far.keys()) if (!seenFar.has(key)) far.delete(key);
+    for(const [id,p] of mid)marks.set(id,{x:p.x,z:p.z,field:'donut'});
+    for(const [id,p] of far)marks.set(id,{x:p.x,z:p.z,field:'orb'});
+    rear=rear.flatMap(p=>{
+      const fix=mapMarks.get(p.id);if(!fix)return [];
+      const mark={x:fix.x,z:fix.z,field:'memory',ageMs:(1-p.alpha)*2000};
+      marks.set(p.id,mark);return [{...p,...mark}];
+    });
+    mapMarks=marks;
     if (tickMid) midTime = time;
     if (tickFar) farTime = time;
     if (tickScope) scopeTime = time;
@@ -765,6 +810,17 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
   function draw(ctx, o) {
     update(o);
     orb(ctx,o);
+    if (rear.length) {
+      ctx.save();
+      for (const mark of rear) {
+        const a = bearing(mark, o.viewer, o.observation.heading);
+        const x = o.width*(.5+.36*Math.sin(a)), y = o.height*.73;
+        ctx.globalAlpha = mark.alpha*.30;
+        ctx.strokeStyle = mark.color || '#80afb1';
+        ctx.beginPath(); ctx.arc(x,y,2.5,0,turn); ctx.stroke();
+      }
+      ctx.restore();
+    }
     const projected = [];
     for (const p of mid.values()) {
       const pos = project(p, o.camera);
@@ -806,14 +862,15 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
       return new Map((Array.isArray(list)?list:[]).filter(p=>p && typeof p.id==='string' && finite(p.x) && finite(p.z))
         .map(p=>[p.id,Object.assign({},p)]));
     }
+    detail.clear(); rear = []; mapMarks.clear();
     s = s || {};
     mid = read(s.mid); far = read(s.far);
     midTime = finite(s.midTime)?s.midTime:-Infinity; farTime = finite(s.farTime)?s.farTime:-Infinity;
     scopeTime = finite(s.scopeTime)?s.scopeTime:-Infinity;
   }
 
-  const api = {draw, isNear, setRanges, snapshot, restore,
-    inspect: () => Object.assign({nearMetres:nearRadius, middleMetres:orbRadius},stats)};
+  const api = {draw, isNear, mapMarks:()=>[...mapMarks.values()].map(p=>({...p})), hasDetail: id=>detail.has(id), setRanges, snapshot, restore,
+    inspect: () => Object.assign({detail:[...detail],rear:rear.length,middle:[...mid.keys()],nearMetres:nearRadius, middleMetres:orbRadius},stats)};
   root.WFFields = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -892,6 +949,215 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
 </script>
 <script>
 'use strict';
+// Positions are metres, heading is radians clockwise from +z, and time is seconds.
+// The caller provides observing bodies independently of the display camera.
+const SCOPE_HALF_ANGLE = 0.34;
+
+function createAvatarVision({retentionSeconds = 2} = {}) {
+  const seen = new Map();
+  function observe(key, target, observers, seconds) {
+    let nearest = Infinity;
+    for (const body of observers) {
+      if (!body || !Number.isFinite(body.heading)) continue;
+      const dx = target.x - body.x, dz = target.z - body.z;
+      const dy = (target.y ?? 0) - (body.y ?? 0);
+      const radius = Math.hypot(dx, dz);
+      const forward = dx * Math.sin(body.heading) + dz * Math.cos(body.heading);
+      const halfAngle = body.halfAngle ?? Math.PI / 2;
+      if (radius > 0 && forward + 1e-9 < radius * Math.cos(halfAngle)) continue;
+      const distance = Math.hypot(radius, dy);
+      if (Number.isFinite(distance) && distance <= (body.range ?? Infinity)) nearest = Math.min(nearest, distance);
+    }
+    if (nearest < Infinity) {
+      if (retentionSeconds > 0) seen.set(key, {seconds, distance:nearest});
+      return {visible:true, current:true, distance:nearest, alpha:1};
+    }
+    const previous = seen.get(key);
+    const age = previous ? seconds - previous.seconds : Infinity;
+    if (previous && age >= 0 && age < retentionSeconds) {
+      return {visible:true, current:false, distance:previous.distance, alpha:1-age/retentionSeconds};
+    }
+    seen.delete(key);
+    return {visible:false, current:false, distance:Infinity, alpha:0};
+  }
+  return {observe, clear:() => seen.clear()};
+}
+
+
+// All positions are in game metres. Rendering cameras are not observation sources.
+function createWorldObservation() {
+  const vision = createAvatarVision();
+  const lastSeen = new Map();
+  let identity = null, room = null, heading = 0, observer = null;
+
+  function context(nextIdentity, nextRoom, initialHeading=0) {
+    if (identity === nextIdentity && room === nextRoom) return;
+    identity = nextIdentity;
+    room = nextRoom;
+    heading = initialHeading;
+    observer = null;
+    lastSeen.clear();
+    vision.clear();
+  }
+
+  function face(x, z) {
+    if (Number.isFinite(x) && Number.isFinite(z) && (x || z)) heading = Math.atan2(x, z);
+  }
+
+  function toggleObserver(actor) {
+    observer = observer ? null : {x:actor.x, y:actor.y, z:actor.z, heading};
+    return observer !== null;
+  }
+
+  function classify(entries, actor, seconds) {
+    const observed = new Map(), rear = [], available = new Set();
+    const observers = [{...actor, heading}];
+    if (observer) observers.push(observer);
+    for (const point of entries) {
+      available.add(point.id);
+      const report = vision.observe(point.id, point, observers, seconds);
+      if (report.current) {
+        lastSeen.set(point.id, {x:point.x, z:point.z, color:point.color});
+        observed.set(point.id, report.distance);
+      } else if (report.visible && lastSeen.has(point.id)) {
+        rear.push({id:point.id,...lastSeen.get(point.id), alpha:report.alpha});
+      } else {
+        lastSeen.delete(point.id);
+      }
+    }
+    // Disconnected peers and visibility revocations disappear immediately.
+    for (const id of lastSeen.keys()) if (!available.has(id)) lastSeen.delete(id);
+    return {observed, rear};
+  }
+
+  // Cut a ground edge exactly where a body's view cone or a field radius
+  // intersects it. Each accepted stretch belongs to just one drawing pass.
+  function groundEdge(a,b,actor,near,limit) {
+    const bodies = [{...actor, heading}, ...(observer ? [observer] : [])];
+    const dx=b.x-a.x, dz=b.z-a.z, length=dx*dx+dz*dz;
+    if (!length) return [];
+    const cuts=[0,1];
+    const add=t=>{if(t>0 && t<1) cuts.push(t);};
+    for (const body of bodies) {
+      const ax=a.x-body.x, az=a.z-body.z;
+      const dot=ax*dx+az*dz;
+      for(const radius of [near,Math.min(limit,body.range??Infinity)]) {
+        const discriminant=dot*dot-length*(ax*ax+az*az-radius*radius);
+        if(discriminant>=0) {const root=Math.sqrt(discriminant);add((-dot-root)/length);add((-dot+root)/length);}
+      }
+      for(const side of [-1,1]) {
+        const angle=body.heading+side*(body.halfAngle??Math.PI/2);
+        const sin=Math.sin(angle), cos=Math.cos(angle), slope=dx*cos-dz*sin;
+        if(Math.abs(slope)>1e-9) add((az*sin-ax*cos)/slope);
+      }
+    }
+    cuts.sort((a,b)=>a-b);
+    const point=t=>({x:a.x+t*dx,z:a.z+t*dz});
+    const result=[];
+    for(let i=1;i<cuts.length;i++) {
+      const t0=cuts[i-1],t1=cuts[i];
+      if(t1-t0<1e-8) continue;
+      const p=point((t0+t1)/2);
+      let distance=Infinity;
+      for(const body of bodies) {
+        const x=p.x-body.x,z=p.z-body.z,d=Math.hypot(x,z);
+        if(d>Math.min(limit,body.range??Infinity) ||
+           x*Math.sin(body.heading)+z*Math.cos(body.heading)<d*Math.cos(body.halfAngle??Math.PI/2)-1e-9) continue;
+        distance=Math.min(distance,d);
+      }
+      if(Number.isFinite(distance)) result.push({a:point(t0),b:point(t1),near:distance<near});
+    }
+    return result;
+  }
+
+  function freeCamera(base, offset) {
+    const yaw = offset.yaw, tilt = offset.pitch;
+    return {...base, x:offset.x, y:offset.y, z:offset.z,
+      sin:Math.sin(yaw), cos:Math.cos(yaw), tiltS:Math.sin(tilt), tiltC:Math.cos(tilt)};
+  }
+
+  return {context, face, toggleObserver, classify, groundEdge, freeCamera,
+    get heading() {return heading;}, get observer() {return observer && {...observer};}};
+}
+
+// Geometry providers supply only objects already admitted to this room. The
+// projector consumes their observations after the bodies choose the fields.
+function createInteriorView() {
+  let minimap=new Map();
+  let config=null, items=[], edges=[], labels=[], painting=false, pausedSamples=new Map();
+  let previousOwner=null, previousRoom=null, previousTime=-1, summary=null;
+  function begin(next) {
+    if(next.owner!==previousOwner || next.room!==previousRoom || next.time<previousTime){pausedSamples.clear();minimap.clear();}
+    previousOwner=next.owner; previousRoom=next.room; previousTime=next.time;
+    config=next; items=[]; edges=[]; labels=[]; summary=null;
+  }
+  function clear() {
+    config=null; painting=false; items=[]; edges=[]; labels=[]; summary=null;
+    previousOwner=null; previousRoom=null; pausedSamples.clear();minimap.clear();
+  }
+  function item(id,x,y,z,color,draw) {
+    if(!config) {draw();return;}
+    items.push({id,x:x*config.scale,y:y*config.scale,z:z*config.scale,color,draw});
+  }
+  function edge(a,b,color,weight=1) {
+    const {scale,field,viewer,near,middle}=config;
+    const start={x:a[0]*scale,z:a[2]*scale},end={x:b[0]*scale,z:b[2]*scale};
+    const dx=end.x-start.x,dz=end.z-start.z;
+    function projected(point) {
+      const t=Math.abs(dx)>=Math.abs(dz)?(point.x-start.x)/dx:(point.z-start.z)/dz;
+      return [point.x/scale,a[1]+(b[1]-a[1])*t,point.z/scale];
+    }
+    for(const span of field.groundEdge(start,end,viewer,near,middle)) {
+      const first=projected(span.a),last=projected(span.b);
+      edges.push({near:span.near,draw:()=>config.line(first,last,color,weight)});
+    }
+  }
+  function flush() {
+    const {field,viewer,time,near,middle}=config;
+    const {observed,rear}=field.classify(items,viewer,time);
+    const nearInk=[],nativeInk=[],far=[];
+    const marks=new Map();
+    const ids={near:[],middle:[],far:[]};
+    for(const edge of edges) (edge.near?nearInk:nativeInk).push(edge.draw);
+    for(const point of items) {
+      const distance=observed.get(point.id);
+      if(distance===undefined)continue;
+      const tier=distance<near?'near':distance<middle?'middle':'far';
+      ids[tier].push(point.id);
+      if(tier==='near'){nearInk.push(point.draw);pausedSamples.delete(point.id);
+        if(point.id!=='self' && point.id!=='observer') marks.set(point.id,{x:point.x,z:point.z,field:'near'});
+        continue;}
+      let sample=pausedSamples.get(point.id);
+      if(!sample || sample.tier!==tier || time-sample.at>=(tier==='middle'?.125:2)){
+        sample={point,tier,at:time};
+        pausedSamples.set(point.id,sample);
+      }
+      marks.set(point.id,{x:sample.point.x,z:sample.point.z,field:tier==='middle'?'donut':'orb'});
+      if(tier==='middle')nativeInk.push(sample.point.draw);
+      else far.push(sample.point);
+    }
+    for(const id of pausedSamples.keys())if(!observed.has(id))pausedSamples.delete(id);
+    painting=true;
+    try {
+      for(const point of far)config.far(point,config.scale);
+      for(const draw of nativeInk)draw();
+      if(nearInk.length)config.low(()=>{for(const draw of nearInk)draw();});
+    } finally {painting=false;}
+    for(const draw of labels)draw();
+    for(const point of rear){
+      const previous=minimap.get(point.id);
+      if(!previous)continue;
+      const remembered={x:previous.x,z:previous.z,field:'memory',ageMs:(1-point.alpha)*2000};
+      marks.set(point.id,remembered);config.rear({...point,...remembered},viewer,field.heading);
+    }
+    minimap=marks;
+    summary={room:config.room,...ids,rear:rear.length};
+    config=null;
+  }
+  return {begin,clear,item,edge,flush, label(draw){labels.push(draw);},
+    get active(){return !!config;},get painting(){return painting;},mapMarks:()=>[...minimap.values()].map(p=>({...p})),inspect:()=>summary};
+}
+
 const guestNameCookie = 'wf-guest-name';
 
 function guestDisplayName(raw) {
@@ -1522,22 +1788,26 @@ function drawWorldCourse(view, course, actor, completed, ghost, peers, clock) {
   const worldX=x=>(x-bounds.minX)/stepMm+.5-halfX;
   const worldZ=z=>halfZ-.5-(z-bounds.minZ)/stepMm;
   const quad=(x,z,hx,hz,y)=>[[x-hx,y,z-hz],[x+hx,y,z-hz],[x+hx,y,z+hz],[x-hx,y,z+hz]];
-  path(quad(0,0,halfX,halfZ,0),'#56807a','#10292a',1.2);
+  const groundLine=view.groundLine || line;
+  const board=quad(0,0,halfX,halfZ,0);
+  if(view.groundLine) {
+    for(let i=0;i<board.length;i++)groundLine(board[i],board[(i+1)%4],'#56807a',1.2);
+  } else path(board,'#56807a','#10292a',1.2);
   for(let i=1;i<columns;i++){
     const x=i-halfX;
-    line([x,0,-halfZ],[x,0,halfZ],'#2c4947');
+    groundLine([x,0,-halfZ],[x,0,halfZ],'#2c4947');
   }
   for(let i=1;i<rows;i++){
     const z=i-halfZ;
-    line([-halfX,0,z],[halfX,0,z],'#2c4947');
+    groundLine([-halfX,0,z],[halfX,0,z],'#2c4947');
   }
   const objects=[];
   for(const [index,g] of course.gates.entries()){
     const x=worldX(g.x), z=worldZ(g.z);
     const tint=index<completed?'#68b9a0':index===completed?'#ffcf7d':'#84a5a7';
     const fill=index<completed?'#17473e':index===completed?'#594824':'#1d3638';
-    path(quad(x,z,.485,.485,.005),null,fill);
-    objects.push({x,z,draw(){
+    objects.push({id:'gate:'+index,x,z,color:tint,draw(){
+      path(quad(x,z,.485,.485,.005),null,fill);
       // A runner crosses eastward through the Z-aligned arch at the server's
       // gate X. The footprint marks exactly the gate's row.
       const face=[[x,0,z-.45],[x,.96,z-.45],[x,1.18,z-.26],
@@ -1549,22 +1819,26 @@ function drawWorldCourse(view, course, actor, completed, ghost, peers, clock) {
       label(x,1.39,z,String(index+1),tint);
     }});
   }
-  function runner(p,tint,isGhost){
+  function runner(p,tint,isGhost,id){
     const x=worldX(p.x), z=worldZ(p.z), y=(p.y||0)/stepMm;
-    objects.push({x,z,draw(){
-      ctx.save();
-      if(isGhost)ctx.globalAlpha=.58;
+    objects.push({id,x,z,color:tint,draw(){
+      const output=view.context?.() ?? ctx;
+      output.save();
+      if(isGhost)output.globalAlpha=.58;
       ring(x,.014,z,isGhost?.39:.25,isGhost?.31:.19,tint,16);
       body(x,y,z,.56,tint,clock,false);
-      ctx.restore();
+      output.restore();
     }});
   }
-  if(ghost)runner(ghost,'#beb6ff',true);
-  for(const peer of peers)if(peer.room==='course')runner(peer,'#dd9c6f',false);
-  if (!view.hidePlayer) runner(actor,'#98ffd4',false);
+  if(ghost)runner(ghost,'#beb6ff',true,'ghost');
+  for(const peer of peers)if(peer.room==='course')runner(peer,'#dd9c6f',false,'peer:'+peer.id);
+  if (!view.hidePlayer) runner(actor,'#98ffd4',false,'self');
   for(const item of objects)item.depth=project(item.x,0,item.z)?.[2]??-Infinity;
   objects.sort((a,b)=>b.depth-a.depth);
-  for(const item of objects)if(Number.isFinite(item.depth))item.draw();
+  for(const item of objects) {
+    if(view.item) view.item(item.id,item.x,0,item.z,item.color,item.draw);
+    else if(Number.isFinite(item.depth)) item.draw();
+  }
 }
 
 const worldViewModes = [
@@ -1870,7 +2144,8 @@ function createHubPresentation() {
   return {observe,clear,localAt:now=>poseAt(local,now),peerAt:(id,now)=>poseAt(peers.get(id),now)};
 }
 
-const $=id=>document.getElementById(id),canvas=$('view'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id),canvas=$('view');
+let ctx=canvas.getContext('2d');
 const localPreview = new URLSearchParams(location.search).get('preview') === 'local';
 document.documentElement.classList.add(localPreview ? 'preview-mode' : 'server-mode');
 let onlineSession = null;
@@ -2012,7 +2287,7 @@ function interact(){if(onlineSession){sendWorldAction('interact');return;}if(!re
 function turn(){if(!requireLive()||app.room!=='cloud')return;if(app.pendingTurn){notice('One action is waiting for the next admitted turn.');return;}app.pendingTurn=app.choice||'Step';notice(app.pendingTurn+' queued for the next admitted turn.');}
 function updateNetwork(){if(!app.started||app.frozen)return;const peer=app.room==='world'&&inRange(places[3],3100);const transport=app.link==='auto'?(peer?'wifi-peer':'internet'):app.link;let load=app.room==='cloud'?'turn':app.load;if(app.room==='world'&&!inRange(cloudSpot,6000))load='open';if(app.room==='rat'||app.room==='house')load='open';const requested=app.rate==='auto'?(transport==='wifi-peer'||transport==='local'?120:30):+app.rate;const regionCap=load==='turn'||load==='closed'?0.5:load==='crowded'?5:120;const hz=Math.min(requested,regionCap);if(session.transport!==transport)session.setTransport(transport);if(session.rate!==hz)session.setRate(hz);}
 function race(dt){if(app.room!=='rat'||!app.racing)return;app.elapsed=(session.tick-app.raceStartTick)*1000/120;const g=raceGates[app.gate];if(!inRange(g,1500))return;app.gate++;if(app.gate<3){notice('Gate '+app.gate+' / 3 · next gate ahead');return;}app.racing=false;app.won=true;app.rep++;app.matchOutcome=houseRaceFinish();app.results.push({kind:app.matchKind,outcome:app.matchOutcome,holder:app.houseOwner,observedTransports:(app.networkLog||[]).filter(v=>v.tick>=app.raceStartTick),networkEvidence:window.WFRelay&&window.WFRelay.exportRecord?window.WFRelay.exportRecord():null,segments:session.receipts.slice(Math.max(0,app.receiptStart)),elapsedMs:Math.round(app.elapsed),tick:session.tick,transport:session.transport,modelHz:session.rate,component:session.component.name});journal('local training finish',app.results[app.results.length-1]);notice(app.matchOutcome);updateHud();}
-function updateHud(){const a=actor(),n=app.room==='world'?closest():null,near=n&&inRange(n,3000),v=({world:'WORLD’S FASTEST',rat:'RAT RACE / LOCAL TRAINING',house:'RAT RACE / HOUSING',cloud:'WORLD’S FASTEST / TURN CLOUD'})[app.room];$('hero').hidden=app.started;$('heading').hidden=!app.started;$('actions').hidden=!app.started;$('touch').hidden=!app.started;$('realm').textContent=v;$('place').textContent=app.room==='world'?(near?n.name:'Dev Spiral'):app.room==='rat'?(app.won?'Finish recorded':'Jungle trial'):app.room==='cloud'?'Inside the cloud':'Jungle Skybox';
+function updateHud(){updateWorldObserverControls();const a=actor(),n=app.room==='world'?closest():null,near=n&&inRange(n,3000),v=({world:'WORLD’S FASTEST',rat:'RAT RACE / LOCAL TRAINING',house:'RAT RACE / HOUSING',cloud:'WORLD’S FASTEST / TURN CLOUD'})[app.room];$('hero').hidden=app.started;$('heading').hidden=!app.started;$('actions').hidden=!app.started;$('touch').hidden=!app.started;$('realm').textContent=v;$('place').textContent=app.room==='world'?(near?n.name:'Dev Spiral'):app.room==='rat'?(app.won?'Finish recorded':'Jungle trial'):app.room==='cloud'?'Inside the cloud':'Jungle Skybox';
 $('objective').textContent=app.room==='world'?'Follow the amber route to Rat Race, or open a destination from World.':app.room==='rat'?(app.won?app.matchOutcome||'Training result saved.':'Cross the lit gates in order.'):app.room==='cloud'?'Take a scripted turn, or trigger a temporary Limit Break.':'Visit the race house and inspect its titleholder in World.';
 $('meter').textContent=app.room==='rat'?'Gates '+app.gate+' / 3  ·  '+(app.elapsed/1000).toFixed(1)+' s · '+(app.matchKind==='challenge'?'challenger · seat 2':app.matchKind==='defense'?'defender · seat 1':seat()):app.room==='cloud'?'Turn '+app.turn+' · '+(app.pendingTurn?'queued '+app.pendingTurn:app.lastMove||'ready'):app.room==='house'?'Titleholder: '+app.houseOwner:'';
 $('interact').hidden=app.room!=='world';$('interact').textContent=near?'Interact · '+n.name:'Enter nearby';$('leave').hidden=app.room==='world';$('cloudAction').hidden=app.room!=='cloud';$('moveChoice').hidden=app.room!=='cloud';$('witness').hidden=app.room!=='cloud';$('witness').textContent=app.witness?'View inside':'Watch outside';$('burst').hidden=!(session.rate<=5&&app.started);
@@ -2025,14 +2300,74 @@ if (demoSource) $('readout').textContent = 'Demo mode · ' + ({course:'Personal 
 if(activePanel)details();}
 function color(hex,a){const h=hex.replace('#','');return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')';}
 let camera={};let backdrop=null;
+// Local horizontal projection. The calling dispatcher supplies observations in
+// metres and headings clockwise from +z. The display keeps no discovery state.
+globalThis.ObservationMap = (() => {
+  const colours = {near:'#94e8d1',donut:'#87a9c3',orb:'#aba2c9',memory:'#858699'};
+  const finitePose = p => p && Number.isFinite(p.x) && Number.isFinite(p.z);
+  function hide(canvas) {
+    if (canvas && !canvas.hidden) canvas.hidden = true;
+  }
+  function draw(canvas, snapshot) {
+    if (!canvas || !finitePose(snapshot?.primary)) { hide(canvas); return; }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { hide(canvas); return; }
+    const {primary,secondary,marks} = snapshot;
+    const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+    const range = Number.isFinite(snapshot.range) && snapshot.range > 0 ? snapshot.range : 24;
+    const scale = (cy - 7) / range;
+    ctx.clearRect(0,0,w,h);
+    ctx.lineWidth=1;
+    ctx.strokeStyle='#6c8c8b65';
+    ctx.beginPath();ctx.arc(cx,cy,(cy-7)/2,0,2*Math.PI);ctx.stroke();
+    ctx.beginPath();ctx.arc(cx,cy,cy-7,0,2*Math.PI);ctx.stroke();
+    for (const mark of marks || []) {
+      if (!finitePose(mark) || !Object.hasOwn(colours,mark.field)) continue;
+      const x=cx+(mark.x-primary.x)*scale, y=cy-(mark.z-primary.z)*scale;
+      if (x<2 || x>w-2 || y<2 || y>h-2) continue;
+      ctx.fillStyle=colours[mark.field];
+      ctx.globalAlpha=mark.field==='memory'
+        ? Math.max(.18,.55/(1+Math.max(0,Number(mark.ageMs)||0)/2000)) : 1;
+      const size=mark.field==='near'?3:2;
+      ctx.fillRect(Math.round(x-size/2),Math.round(y-size/2),size,size);
+    }
+    ctx.globalAlpha=1;
+    // A parked body retains its bearing if the player moves beyond this inset.
+    if (finitePose(secondary)) {
+      const dx=(secondary.x-primary.x)*scale, dy=-(secondary.z-primary.z)*scale;
+      const shrink=Math.max(1,Math.abs(dx)/(cx-8),Math.abs(dy)/(cy-8));
+      const x=cx+dx/shrink, y=cy+dy/shrink;
+      ctx.lineWidth=2;ctx.strokeStyle='#ffce79';
+      ctx.beginPath();ctx.moveTo(x,y-6.5);ctx.lineTo(x+6.5,y);
+      ctx.lineTo(x,y+6.5);ctx.lineTo(x-6.5,y);ctx.closePath();ctx.stroke();
+      if (shrink>1) {
+        const angle=Math.atan2(dy,dx);
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+6*Math.cos(angle),y+6*Math.sin(angle));ctx.stroke();
+      }
+    }
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(Number.isFinite(primary.yaw)?primary.yaw:0);
+    ctx.fillStyle='#d1fff1';ctx.strokeStyle='#123c3d';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(3.8,3.8);ctx.lineTo(0,2.3);
+    ctx.lineTo(-3.8,3.8);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+    if (canvas.hidden) canvas.hidden=false;
+  }
+  return Object.freeze({draw,hide});
+})();
+
+const observation = createWorldObservation();
+const interior=createInteriorView();
+let courseSightPose=null, sightRoom=null, sightOwner=null;
+let freeLens = null;
 const cameraPreferenceKey = 'max.world.camera.v1';
 let savedCamera = {};
 try { savedCamera = JSON.parse(localStorage.getItem(cameraPreferenceKey)) || {}; } catch {}
 let viewMode = worldViewModes.some(([id]) => id === savedCamera.mode) ? savedCamera.mode : 'follow';
+if (savedCamera.mode === 'free') viewMode = 'free';
 const pinnedViews = Object.assign(Object.create(null), savedCamera.slots);
 let viewPitch = 0, cinematicOrbit = 0, currentShot = null, shotRoom = '', nextShotCheck = 0;
 const cameraModeControl = $('cameraMode'), cameraSlotControl = $('cameraSlot');
 let cameraOptionsKey = '';
+worldViewModes.push(['free', 'Free camera']);
 for (const [value,label] of worldViewModes) cameraModeControl.add(new Option(label, value));
 cameraModeControl.value = viewMode;
 function saveCameraView() {
@@ -2040,6 +2375,7 @@ function saveCameraView() {
 }
 function selectWorldView(mode) {
   viewMode = mode;
+  freeLens = null;
   viewPitch = 0; cinematicOrbit = 0; nextShotCheck = 0;
   cameraModeControl.value = mode;
   saveCameraView();
@@ -2053,6 +2389,11 @@ function nextWorldView() {
 function moveWorldView(dx,dy) {
   if (app.frozen || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
   const turn = Number($('playTurn').value) || 1;
+  if (viewMode === 'free' && freeLens) {
+    freeLens.yaw += dx * turn * TAU / 1024;
+    freeLens.pitch = Math.max(-1.15, Math.min(1.3, freeLens.pitch + dy*.005));
+    return;
+  }
   if (viewMode === 'director') cinematicOrbit += dx * turn * TAU / 1024;
   else {
     yawUnits = ((yawUnits+Math.round(dx*turn)) % 1024+1024) % 1024;
@@ -2060,6 +2401,30 @@ function moveWorldView(dx,dy) {
   }
   viewPitch = Math.max(-.7, Math.min(.7, viewPitch + dy*.005));
 }
+$('worldObserver').onclick = () => {
+  if (!app.started || demoSource || app.frozen || app.detached) return;
+  observation.toggleObserver(roomObserverPose());
+  updateWorldObserverControls();
+};
+function updateWorldObserverControls() {
+  const control = $('worldObserver'), deployed = !!observation.observer;
+  control.hidden = !app.started || !!demoSource || app.frozen || app.detached;
+  control.textContent = deployed ? 'Release observer' : 'Add observer';
+  control.setAttribute('aria-pressed', String(deployed));
+  $('freeCameraHelp').hidden = viewMode !== 'free';
+}
+window.addEventListener('keydown', event => {
+  if (viewMode !== 'free' || !freeLens || !app.started || activePanel || event.altKey || event.ctrlKey || event.metaKey) return;
+  const moves = {KeyI:[0,0,1], KeyK:[0,0,-1], KeyJ:[-1,0,0], KeyL:[1,0,0], KeyU:[0,1,0], KeyO:[0,-1,0]};
+  const move = moves[event.code];
+  if (!move) return;
+  event.preventDefault();
+  const [side,up,forward] = move;
+  const sin=Math.sin(freeLens.yaw), cos=Math.cos(freeLens.yaw);
+  freeLens.x += side*cos + forward*sin;
+  freeLens.y += up;
+  freeLens.z += forward*cos - side*sin;
+});
 cameraModeControl.onchange = () => selectWorldView(cameraModeControl.value);
 cameraSlotControl.onchange = () => {
   pinnedViews[shotRoom || app.room] = cameraSlotControl.value;
@@ -2088,6 +2453,10 @@ function displayWorldView(base, target, heading, time, room=app.room, course=onl
   if (slotLabel.hidden === director) slotLabel.hidden = !director;
   const readout = $('activeCameraSlot'), name = director && currentShot ? currentShot.name : '';
   if (readout.textContent !== name) readout.textContent = name;
+  if (viewMode === 'free') {
+    freeLens ??= {x:base.x, y:base.y, z:base.z, yaw:Math.atan2(base.sin,base.cos), pitch:Math.atan2(base.tiltS,base.tiltC)};
+    return observation.freeCamera(base, freeLens);
+  }
   return worldViewCamera(base,viewMode,target,heading,viewPitch,currentShot,cinematicOrbit);
 }
 
@@ -2125,11 +2494,50 @@ function ring(x,y,z,rx,rz,col,n=42){const points=[];for(let i=0;i<=n;i++){const 
 function solid(x,y,z,r,h,n,c,rot=0,taper=.76){const base=[],top=[];for(let j=0;j<n;j++){let a=TAU*j/n+rot;base.push([x+r*Math.cos(a),y,z+r*Math.sin(a)]);top.push([x+r*taper*Math.cos(a+.15),y+h,z+r*taper*Math.sin(a+.15)]);}for(let j=0;j<n;j++){const k=(j+1)%n;path([base[j],base[k],top[k],top[j]],color(c,.41),color(c,j%2?.055:.095));}path(top,color(c,.82),color(c,.08));}
 function terrain(){let horizon=height*.38;ctx.fillStyle=backdrop;ctx.fillRect(0,0,width,height);const offset=Math.round(Math.atan2(camera.sin,camera.cos)*width*.24);
 for(let i=0;i<58;i++){const sx=(((i*127+37-offset*.24)%width)+width)%width,sy=(i*139+21)%Math.max(5,Math.floor(horizon*.86));ctx.fillStyle=i%4?'#577275':'#b3c9bd';ctx.fillRect(sx,sy,i%5===0?1.6:1,1);}
-for(let band=0;band<3;band++){const verts=[];for(let i=-2;i<=34;i++){const xx=i*width/30-((offset*(.2+band*.2))%(width/30)),peak=(Math.sin((i+band)*1.9)+Math.cos(i*.67+band)*.7);verts.push([xx,horizon+(band*13)+peak*(12+band*3)]);}ctx.beginPath();ctx.moveTo(verts[0][0],height);verts.forEach(v=>ctx.lineTo(...v));ctx.lineTo(width+100,height);ctx.fillStyle=['#11252d','#11282d','#0d2227'][band];ctx.fill();ctx.beginPath();verts.forEach((v,i)=>i?ctx.lineTo(...v):ctx.moveTo(...v));ctx.strokeStyle=['#29474d','#284448','#365250'][band];ctx.lineWidth=.8;ctx.stroke();}
+for(let band=0;band<3;band++){const verts=[];for(let i=-2;i<=34;i++){const xx=i*width/30-((offset*(.2+band*.2))%(width/30)),peak=(Math.sin((i+band)*1.9)+Math.cos(i*.67+band)*.7);verts.push([xx,horizon+(band*13)+peak*(12+band*3)]);}ctx.beginPath();ctx.moveTo(verts[0][0],height);verts.forEach(v=>ctx.lineTo(...v));ctx.lineTo(width+100,height);ctx.fillStyle=['rgba(32,76,85,.17)','rgba(31,74,76,.18)','rgba(22,58,58,.24)'][band];ctx.fill();ctx.beginPath();verts.forEach((v,i)=>i?ctx.lineTo(...v):ctx.moveTo(...v));ctx.strokeStyle=['#29474d','#284448','#365250'][band];ctx.lineWidth=.8;ctx.stroke();}
 for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(width*.50,horizon+height*.37,width*(.70+i*.13),height*(.39+i*.095),0,Math.PI,TAU);ctx.strokeStyle='rgba(145,191,185,'+(.105-i*.017)+')';ctx.stroke();}}
-function floor(pocket){const cx=Math.floor(camX/2)*2,cz=Math.floor(camZ/2)*2;if(pocket){const pts=[];for(let i=0;i<8;i++){let t=i*TAU/8;pts.push([camX+4.6*Math.cos(t),-.03,camZ+3*Math.sin(t)]);}path(pts,'#5aaba0','#132e30',1.3);for(let i=1;i<=4;i++)ring(camX,.005,camZ,i*.98,i*.62,color('#7ae2c6',.2+i*.065),8);for(let i=0;i<8;i++){const t=TAU*i/8;line([camX+Math.cos(t)*2.3,-.85,camZ+Math.sin(t)*1.5],pts[i],color('#77baa9',.28));}return;}
+function pocketRing(x,y,z,rx,rz,tint,segments) {
+  for(let i=0;i<segments;i++){
+    const a=i*TAU/segments,b=(i+1)*TAU/segments;
+    interior.edge([x+rx*Math.cos(a),y,z+rz*Math.sin(a)],[x+rx*Math.cos(b),y,z+rz*Math.sin(b)],tint);
+  }
+}
+function floor(pocket){
+const cx=Math.floor(camX/2)*2,cz=Math.floor(camZ/2)*2;
+if(pocket){
+  pocketRing(camX,-.03,camZ,4.6,3,'#5aaba0',8);
+  for(let i=1;i<=4;i++)pocketRing(camX,.005,camZ,i*.98,i*.62,color('#7ae2c6',.2+i*.065),8);
+  for(let i=0;i<8;i++){
+    const a=TAU*i/8;
+    interior.edge([camX+Math.cos(a)*2.3,-.85,camZ+Math.sin(a)*1.5],
+      [camX+4.6*Math.cos(a),-.03,camZ+3*Math.sin(a)],color('#77baa9',.28));
+  }
+  return;
+}
+if(app.room==='world' || interior.active) {
+  const player=actor(), close=[];
+  const x=Math.floor(player.x/2)*2,z=Math.floor(player.z/2)*2;
+  function ground(a,b,opacity,y=0,tint='#65a6a0',weight=1) {
+    if(interior.active){interior.edge([a.x,y,a.z],[b.x,y,b.z],color(tint,opacity),weight);return;}
+    for(const edge of observation.groundEdge(a,b,player,NEAR_METRES,middleDistance)) {
+      const draw=()=>line([edge.a.x,y,edge.a.z],[edge.b.x,y,edge.b.z],color(tint,opacity),weight);
+      if(edge.near) close.push(draw); else draw();
+    }
+  }
+  for(let i=-30;i<=30;i+=2) {
+    const alpha=i%6===0?.22:.10;
+    ground({x:x+i,z:z-30},{x:x+i,z:z+30},alpha);
+    ground({x:x-30,z:z+i},{x:x+30,z:z+i},alpha);
+  }
+  if(app.room==='world')for(let j=0;j<9;j++) {
+    const z=j*1.06+.45;
+    ground({x:-.09,z},{x:0,z:z+.34},.72,.026,'#f2c67f',2);
+  }
+  if(close.length)paintNearGeometry(()=>{for(const draw of close) draw();}, '#65a6a0');
+  return;
+}
 for(let i=-20;i<=26;i+=2){const x=cx+i,z=cz+i;for(let j=-14;j<32;j+=4){line([x,0,cz+j],[x,0,cz+j+4],color('#65a6a0',i%6===0?.22:.10));line([cx+j,0,z],[cx+j+4,0,z],color('#65a6a0',i%6===0?.22:.10));}}}
-function label(x,y,z,t,c){const p=project(x,y,z);if(!p||p[2]>56||p[0]<25||p[0]>width-25||p[1]<75||p[1]>height-75)return;ctx.save();ctx.font='600 '+Math.max(9,Math.min(12,160/p[2]))+'px monospace';ctx.textAlign='center';const w=ctx.measureText(t).width+12;ctx.fillStyle='#0a1a1de0';ctx.fillRect(p[0]-w/2,p[1]-11,w,16);ctx.fillStyle=c;ctx.fillText(t,p[0],p[1]);ctx.restore();}
+function label(x,y,z,t,c){if(interior.painting){interior.label(()=>label(x,y,z,t,c));return;}const p=project(x,y,z);if(!p||p[2]>56||p[0]<25||p[0]>width-25||p[1]<75||p[1]>height-75)return;ctx.save();ctx.font='600 '+Math.max(9,Math.min(12,160/p[2]))+'px monospace';ctx.textAlign='center';const w=ctx.measureText(t).width+12;ctx.fillStyle='#0a1a1de0';ctx.fillRect(p[0]-w/2,p[1]-11,w,16);ctx.fillStyle=c;ctx.fillText(t,p[0],p[1]);ctx.restore();}
 function gate(x,z,c,open=true){const a=[[x-1.15,0,z],[x-1.15,2.1,z],[x-.62,2.65,z],[x+.62,2.65,z],[x+1.15,2.1,z],[x+1.15,0,z]];path(a,color(c,open?.96:.39),null,2.4);path(a.map(p=>[p[0],p[1],p[2]+.28]),color(c,.30),null);for(let j=0;j<a.length;j++)line(a[j],[a[j][0],a[j][1],z+.28],color(c,.3));ring(x,.035,z,1.4,.60,color(c,.5),10);}
 const avatarRaster=createWorldAvatarRaster(document);
 let middleDistance=readMiddleDistance(), displayScaleAtResize=0;
@@ -2152,6 +2560,10 @@ window.addEventListener('storage',event=>{
 $('avatarResolution').textContent=avatarRaster ? avatarRaster.pixels+' × '+avatarRaster.pixels+' pixels per character' : 'Projected character geometry';
 let avatarCapture=null,avatarLineScale=1;
 function body(x,y,z,s,c,t,walk) {
+  if(interior.painting){
+    if(ctx===nearInk){interior.label(()=>body(x,y,z,s,c,t,walk));return;}
+    return drawWorldBody(x,y,z,s,c,t,walk);
+  }
   const center=project(x,y+.915*s,z);
   // Bodies intersecting the near clipping plane retain the original clipped geometry.
   if(!avatarRaster || !center || center[2]<=s*1.3) return drawWorldBody(x,y,z,s,c,t,walk);
@@ -2163,7 +2575,48 @@ function body(x,y,z,s,c,t,walk) {
 }
 function drawWorldBody(x,y,z,s,c,t,walk){const shift=walk?Math.sin(t*7)*.20:Math.sin(t*2)*.035;const q=(a,b,d)=>[x+a*s,y+b*s,z+d*s];const flat=(a,b,d)=>path([q(...a),q(...b),q(...d)],color(c,.94),color(c,.18),1.25);const limb=(a,b,r)=>{flat([a[0]-r,a[1],a[2]],[a[0]+r,a[1]+.025,a[2]],[b[0],b[1],b[2]]);};limb([-.16,.81,0],[-.22,.43,shift],.11);limb([-.22,.45,shift],[-.26,.06,shift+.04],.072);limb([.16,.81,0],[.22,.43,-shift],.11);limb([.22,.45,-shift],[.26,.06,-shift+.04],.072);flat([-.25,1.45,0],[.25,1.45,0],[0,.79,.10]);flat([-.25,1.45,0],[0,.79,.10],[-.16,.83,-.09]);flat([.25,1.45,0],[.16,.83,-.09],[0,.79,.10]);limb([-.28,1.4,0],[-.46,1.15,-shift],.085);limb([-.46,1.15,-shift],[-.51,.93,-shift-.07],.055);limb([.28,1.4,0],[.46,1.15,shift],.085);limb([.46,1.15,shift],[.51,.93,shift-.07],.055);solid(x,y+1.49*s,z,.205*s,.34*s,5,c,.25,.81);line(q(-.12,1.67,-.16),q(.12,1.67,-.16),'#f1fff4',1.5);}
 function drawHouse(x,z,c){solid(x,0,z,2.0,1.8,4,c,Math.PI/4,.99);solid(x,1.8,z,2.1,.91,4,c,Math.PI/4,.04);path([[x-.34,0,z-1.42],[x-.34,.98,z-1.42],[x+.34,.98,z-1.42],[x+.34,0,z-1.42]],color(c,.85),null);}
-function drawCloud(x,z,t,outside){const b=project(x,1.45,z);if(!b)return;const r=Math.min(150,camera.f/b[2]*1.25);ctx.save();for(let i=0;i<10;i++){const a=TAU*i/10+t*.20,xx=b[0]+r*Math.cos(a)*.86,yy=b[1]+r*Math.sin(a)*.44;ctx.beginPath();ctx.arc(xx,yy,r*(.42+Math.sin(i*3.7)*.08),0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.strokeStyle='#96b4ae';ctx.stroke();}ctx.beginPath();ctx.ellipse(b[0],b[1],r*.95,r*.46,0,0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.restore();const observed=app.remoteAction&&t-app.remoteAction.at<1?app.remoteAction:app.resolvedAction;const phase=outside?(observed?(app.remoteAction===observed?t-observed.at:t-app.actionAt):20):t-app.actionAt;if(phase<.9&&phase>=0){const h=Math.sin(phase/.9*Math.PI);body(x+1.55*h,1+h*1.4,z, .72,'#f4c57d',t,true);label(x+1.7*h,2+h*1.6,z,outside?(observed.kind||'Step').toUpperCase():(app.lastMove||'STEP'),'#f4c57d');}}
+function drawCloud(x,z,t,outside){const b=project(x,1.45,z);if(!b)return;const r=Math.min(150,camera.f/b[2]*1.25);ctx.save();for(let i=0;i<10;i++){const a=TAU*i/10+t*.20,xx=b[0]+r*Math.cos(a)*.86,yy=b[1]+r*Math.sin(a)*.44;ctx.beginPath();ctx.arc(xx,yy,r*(.42+Math.sin(i*3.7)*.08),0,TAU);ctx.fillStyle='rgba(65,91,94,.17)';ctx.fill();ctx.strokeStyle='#96b4ae';ctx.stroke();}ctx.beginPath();ctx.ellipse(b[0],b[1],r*.95,r*.46,0,0,TAU);ctx.fillStyle='rgba(65,91,94,.17)';ctx.fill();ctx.restore();const observed=app.remoteAction&&t-app.remoteAction.at<1?app.remoteAction:app.resolvedAction;const phase=outside?(observed?(app.remoteAction===observed?t-observed.at:t-app.actionAt):20):t-app.actionAt;if(phase<.9&&phase>=0){const h=Math.sin(phase/.9*Math.PI);body(x+1.55*h,1+h*1.4,z, .72,'#f4c57d',t,true);label(x+1.7*h,2+h*1.6,z,outside?(observed.kind||'Step').toUpperCase():(app.lastMove||'STEP'),'#f4c57d');}}
+function drawJungleTrack(activeGate) {
+  const ground=interior.active?interior.edge:line;
+  for(const [index,point] of raceGates.entries()) {
+    const active=index===activeGate, tint=active?'#f6cd85':index<activeGate?'#669989':'#83acc9';
+    interior.item('gate:'+index,point.x,0,point.z,tint,()=>{
+      gate(point.x,point.z,tint,active);
+      label(point.x,3,point.z,'GATE '+(index+1),tint);
+    });
+  }
+  for(let z=0;z<14;z+=1.7) {
+    ground([-3.8,.04,z],[-3.8,.04,z+.8],'#61867a');
+    ground([3.8,.04,z],[3.8,.04,z+.8],'#61867a');
+  }
+}
+// Only near geometry is resolved on this low-pixel surface. The sampled
+// middle field, labels and HUD keep the backing display's full resolution.
+const nearSurface=document.createElement('canvas');
+const nearInk=nearSurface.getContext('2d');
+function paintNearGeometry(paint, glow) {
+  const ratio=Math.min(1,320/width,200/height);
+  const w=Math.max(1,Math.round(width*ratio)), h=Math.max(1,Math.round(height*ratio));
+  if (nearSurface.width!==w || nearSurface.height!==h) {
+    nearSurface.width=w; nearSurface.height=h;
+  }
+  nearInk.setTransform(1,0,0,1,0,0);
+  nearInk.clearRect(0,0,w,h);
+  nearInk.setTransform(w/width,0,0,h/height,0,0);
+  nearInk.shadowColor=glow;
+  nearInk.shadowBlur=1;
+  const destination=ctx;
+  avatarCapture=nearInk;ctx=nearInk;
+  try { paint(); }
+  finally { ctx=destination; avatarCapture=null; }
+  ctx.save();
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(nearSurface,0,0,width,height);
+  ctx.restore();
+}
+function drawNearLandmark(point) {
+  paintNearGeometry(()=>drawLandmark(point.type,point.x,point.z,point.c), point.c);
+}
 function drawLandmark(type,x,z,tint) {
   if (type==='gate') return gate(x,z,tint);
   if (type==='house') return drawHouse(x,z,tint);
@@ -2200,9 +2653,8 @@ function drawMiddle(p,depth) {
 function drawRacePack(pack, seconds) {
   for (const proxy of pack.strawmen) {
     const x = proxy.pose.x/1000, y = proxy.pose.y/1000, z = proxy.pose.z/1000;
-    const center = project(x,y+1,z);
-    if (!center || center[0] < -60 || center[0] > width+60 || center[1] < -100 || center[1] > height+100) continue;
     const c = '#cfb3ee';
+    interior.item('proxy:'+proxy.id,x,y,z,c,()=>{
     ring(x,.03,z,.48,.33,color(c,.7),8);
     // Use the contact authority's bounded estimate for this participant.
     path([[x-.32,y+.95,z],[x,y+1.35,z],[x+.32,y+.95,z]],c,null,1.5);
@@ -2210,16 +2662,49 @@ function drawRacePack(pack, seconds) {
     path([[x-.22,y+.06,z],[x,y+.73,z],[x+.22,y+.06,z]],c,null,1.5);
     path([[x,y+1.78,z],[x+.15,y+1.58,z],[x,y+1.40,z],[x-.15,y+1.58,z]],c,color(c,.45));
     label(x,y+2.2,z,'#' + proxy.rank + ' ' + proxy.name + ' / ' + bandName(proxy.band) + ' strawman',c);
+    });
   }
   for (const racer of pack.racers) {
     const x = racer.x/1000, y = racer.y/1000, z = racer.z/1000;
     const c = '#f7bb88';
+    interior.item('racer:'+racer.id,x,y,z,c,()=>{
     body(x,y,z,.94,c,seconds,false);
     label(x,y+2,z,'#' + racer.rank + ' ' + racer.name,c);
+    });
   }
 }
 
+function roomObserverPose() {
+  if(app.room!=='course' || !onlineCourse)return actor();
+  const p=proofCameraPoint(session.actor,onlineCourse), scale=onlineCourse.stepMm/1000;
+  return {x:p.x*scale,y:p.y*scale,z:p.z*scale};
+}
+function addInnerObserver(scale) {
+  const other=observation.observer;
+  if(!other)return;
+  const x=other.x/scale,y=other.y/scale,z=other.z/scale;
+  interior.item('observer',x,y,z,'#9bbfdf',()=>{
+    body(x,y,z,scale===1?.83:.56,'#9bbfdf',0,false);
+    line([x,y+.1,z],[x+Math.sin(other.heading)*.85,y+.1,z+Math.cos(other.heading)*.85],'#9bbfdf');
+  });
+}
+function beginInteriorFrame(owner,room,viewer,scale,t) {
+  interior.begin({owner,room,viewer,scale,time:t/1000,field:observation,near:NEAR_METRES,middle:middleDistance,
+    line,low:paint=>paintNearGeometry(paint,'#65a6a0'),
+    far(point){const q=project(point.x/scale,point.y/scale+.4,point.z/scale);if(!q)return;
+      ctx.fillStyle=point.color;ctx.fillRect(q[0],q[1],2,2);},
+    rear(point,p,yaw){const bearing=Math.atan2(point.x-p.x,point.z-p.z)-yaw;
+      ctx.save();ctx.globalAlpha=.3*point.alpha;ctx.strokeStyle=point.color;ctx.beginPath();
+      ctx.arc(width*(.5+.36*Math.sin(bearing)),height*.73,2.5,0,TAU);ctx.stroke();ctx.restore();}
+  });
+}
 function scene(t){
+const fieldOwner = app.started ? (onlineSession || guestSession || session) : null;
+const currentSight=!app.started?'pocket':demoSource==='course'?'recorded-course':app.room;
+if(sightRoom!==currentSight || sightOwner!==fieldOwner){
+  courseSightPose=null;interior.clear();WFFields.restore();sightRoom=currentSight;sightOwner=fieldOwner;
+}
+observation.context(fieldOwner,currentSight,(demoSource==='course'||app.room==='course')?Math.PI/2:0);
 const hub = onlineSession && app.room==='world' && !app.detached && !app.frozen;
 const demo = currentDemoView(t);
 const shown = demo ? demo.pose : hub && hubPresentation.localAt(t);
@@ -2230,36 +2715,74 @@ if (demo?.kind === 'course' || (onlineCourse && app.room === 'course' && demo?.k
   const course = demo?.kind === 'course' ? personalCourseDemo.course : onlineCourse;
   camera=worldCourseCamera(width,height,course,cameraYaw);
   const coursePose=demo?.pose || session.actor;
+  if(courseSightPose)observation.face(coursePose.x-courseSightPose.x,courseSightPose.z-coursePose.z);
+  courseSightPose={x:coursePose.x,z:coursePose.z};
   camera=displayWorldView(camera,proofCameraPoint(coursePose,course),cameraYaw+Math.PI/2,t,'course',course);
   terrain();
-  drawWorldCourse({ctx,project,path,line,ring,label,body,hidePlayer:viewMode==='first'},course,coursePose,
+  const scale=course.stepMm/1000, anchor=proofCameraPoint(coursePose,course);
+  beginInteriorFrame(fieldOwner,currentSight,{x:anchor.x*scale,y:anchor.y*scale,z:anchor.z*scale},scale,t);
+  drawWorldCourse({ctx,context:()=>ctx,groundLine:interior.edge,item:interior.item,project,path,line,ring,label,body,hidePlayer:viewMode==='first'},course,coursePose,
     demo?.kind === 'course' ? demo.gate : app.gate,demo ? null : onlineGhost,demo ? [] : coursePeers,app.clock);
+  addInnerObserver(scale);interior.flush();
   return;
 }
 const chase=app.frozen?0:1-Math.exp(-Math.max(dt,.001)*9);camX+=(p.x-camX)*chase;camZ+=(p.z-camZ)*chase;
 const cs=Math.cos(cameraYaw),sn=Math.sin(cameraYaw),small=width<680;camera={x:camX-sn*(pocket?6.3:8.7),y:pocket?2.95:3.95,z:camZ-cs*(pocket?6.3:8.7),cos:cs,sin:sn,tiltC:.936,tiltS:.352,cx:width*(pocket?(small?.72:.70):.5),cy:height*(pocket?.50:.52),f:Math.min(width*(small?1.21:.78),height*(pocket?1.5:1.08))};
 camera=displayWorldView(camera,p,cameraYaw,t);
-terrain();floor(pocket);if(!pocket&&app.room==='world'&&window.WFFields){WFFields.draw(ctx,{width,height,displayRatio:dpr,drawMiddle,camera,yaw:cameraYaw,viewer,clock:app.clock,places,support:app.support,peers:visibleRemotes(),bot:session.bot,scope:!!app.scope});}
+terrain();
+if(pocket || app.room!=='world')beginInteriorFrame(fieldOwner,currentSight,viewer,1,t);
+floor(pocket);if(!pocket&&app.room==='world'&&window.WFFields){WFFields.draw(ctx,{width,height,displayRatio:dpr,drawMiddle,camera,yaw:Math.atan2(camera.sin,camera.cos),viewer,observation,clock:app.clock,places,support:app.support,peers:visibleRemotes(),bot:session.bot,scope:!!app.scope});}
 const seconds=app.clock;
-if(pocket){for(let j=0;j<3;j++)ring(camX,1.15+j*.25,camZ,3+j*.17,2.1+j*.13,color('#76c4ba',.09+j*.016),60);ring(p.x,.03,p.z,.55,.39,'#81b8a3',22);body(p.x,p.y,p.z,1.33,'#9bf5d8',seconds,true);label(p.x,p.y+2.95,p.z,'POCKET / AUTOPILOT','#a3d2be');return;}
-if(app.room==='world'){for(let j=0;j<9;j++){const z=j*1.06+.45;line([-.09,.026,z],[0,.026,z+.34],color('#f2c67f',.72),2);}const order=places.slice().sort((a,b)=>{const A=project(a.x,0,a.z),B=project(b.x,0,b.z);return (B?B[2]:0)-(A?A[2]:0);});for(const l of order){if(window.WFFields&&!WFFields.isNear(viewer,l.x,l.z))continue;drawLandmark(l.type,l.x,l.z,l.c);
+if(pocket){
+  for(let j=0;j<3;j++)pocketRing(camX,1.15+j*.25,camZ,3+j*.17,2.1+j*.13,color('#76c4ba',.09+j*.016),40);
+  interior.item('avatar:autopilot',p.x,p.y,p.z,'#9bf5d8',()=>{
+    ring(p.x,.03,p.z,.55,.39,'#81b8a3',22);body(p.x,p.y,p.z,1.33,'#9bf5d8',seconds,true);
+    label(p.x,p.y+2.95,p.z,'POCKET / AUTOPILOT','#a3d2be');
+  });
+  interior.flush();return;
+}
+if(app.room==='world'){const order=places.slice().sort((a,b)=>{const A=project(a.x,0,a.z),B=project(b.x,0,b.z);return (B?B[2]:0)-(A?A[2]:0);});for(const l of order){if(window.WFFields&&!WFFields.hasDetail('place:'+l.id))continue;drawNearLandmark(l);
 if(l.type==='gate' && (app.load==='turn'||app.load==='closed'||(app.remoteAction&&app.clock-app.remoteAction.at<2)))drawCloud(l.x,l.z+.56,seconds,true);
 if(l.id!=='spiral')label(l.x,l.type==='city'?6.1:3.35,l.z,l.name.toUpperCase(),l.c);}}
-if(app.room==='rat'){for(let k=0;k<raceGates.length;k++){const g=raceGates[k];gate(g.x,g.z,k<app.gate?'#669989':k===app.gate?'#f6cd85':'#83acc9',k===app.gate);label(g.x,3,g.z,'GATE '+(k+1),k===app.gate?'#f6cd85':'#9ebcb4');}for(let i=0;i<14;i+=1.7){line([-3.8,.04,i],[-3.8,.04,i+.8],'#61867a');line([3.8,.04,i],[3.8,.04,i+.8],'#61867a');}}
-if(app.room==='house'){drawHouse(0,4,'#94bacc');label(0,3.2,4,'JUNGLE SKYBOX','#b9dcee');}
-if(app.room==='cloud'&&!app.witness){ring(0,.03,2,4,4,'#a8bea9',8);for(let i=-3;i<=3;i++){line([-3,.04,i+2],[3,.04,i+2],'#55766c');line([i,.04,-1],[i,.04,5],'#55766c');}drawCloud(0,5,seconds,false);}
-if(app.room==='cloud'&&app.witness){drawCloud(p.x,p.z,seconds,false);label(p.x,3.5,p.z,'OUTSIDE / TURN '+app.turn,'#d2c899');return;}
+if(app.room==='rat') drawJungleTrack(app.gate);
+if(app.room==='house')interior.item('house:jungle',0,0,4,'#94bacc',()=>{drawHouse(0,4,'#94bacc');label(0,3.2,4,'JUNGLE SKYBOX','#b9dcee');});
+if(app.room==='cloud'){
+  if(!app.witness){
+    for(let i=0;i<8;i++){
+      const a=TAU*i/8,b=TAU*(i+1)/8;
+      interior.edge([4*Math.cos(a),.03,2+4*Math.sin(a)],[4*Math.cos(b),.03,2+4*Math.sin(b)],'#a8bea9');
+    }
+    for(let i=-3;i<=3;i++){
+      interior.edge([-3,.04,i+2],[3,.04,i+2],'#55766c');interior.edge([i,.04,-1],[i,.04,5],'#55766c');
+    }
+    interior.item('cloud:action',0,0,5,'#96b4ae',()=>drawCloud(0,5,seconds,false));
+  } else {
+    interior.item('cloud:witness',p.x,0,p.z,'#96b4ae',()=>{
+      drawCloud(p.x,p.z,seconds,false);label(p.x,3.5,p.z,'OUTSIDE / TURN '+app.turn,'#d2c899');
+    });
+    addInnerObserver(1);interior.flush();return;
+  }
+}
 if (onlinePack) {
   drawRacePack(onlinePack, seconds);
 } else {
-const b=session.bot;if(b&&Number.isFinite(b.x)&&Number.isFinite(b.z)&&(app.room!=='world'||!window.WFFields||WFFields.isNear(viewer,b.x/1000,b.z/1000))){body(b.x/1000,(b.y||0)/1000,b.z/1000,.78,'#b4a4e4',seconds,false);}
+const b=session.bot;if(b&&Number.isFinite(b.x)&&Number.isFinite(b.z)&&(app.room!=='world'||!window.WFFields||WFFields.hasDetail('bot:strawman'))){const x=b.x/1000,y=(b.y||0)/1000,z=b.z/1000;interior.item('bot:strawman',x,y,z,'#b4a4e4',()=>body(x,y,z,.78,'#b4a4e4',seconds,false));}
 for(const peer of visibleRemotes()){
   const cp=peer.checkpoint, q=cp.zone===app.room?cp:app.room==='world'&&cp.outer?cp.outer:cp;
-  if(q.zone!==app.room || (app.room==='world' && window.WFFields && !WFFields.isNear(viewer,q.x/1000,q.z/1000))) continue;
+  if(q.zone!==app.room || (app.room==='world' && window.WFFields && !WFFields.hasDetail('peer:'+peer.id))) continue;
   const pose=(hub && hubPresentation.peerAt(peer.id,t)) || q;
+  interior.item('peer:'+peer.id,pose.x/1000,pose.y/1000,pose.z/1000,'#f7bb88',()=>{
   body(pose.x/1000,pose.y/1000,pose.z/1000,.94,'#f7bb88',seconds,false);
   label(pose.x/1000,pose.y/1000+2,pose.z/1000,(peer.name||'peer')+' / '+peer.transport,'#f7bb88');
+  });
 }
+}
+if(interior.active){addInnerObserver(1);interior.flush();}
+const extra = observation.observer;
+if (extra && app.room === 'world') {
+  body(extra.x,extra.y,extra.z,.83,'#9bbfdf',0,false);
+  line([extra.x,extra.y+.10,extra.z],
+       [extra.x+Math.sin(extra.heading)*.85,extra.y+.10,extra.z+Math.cos(extra.heading)*.85],'#9bbfdf',1);
 }
 const player = demo?.kind === 'bot' ? viewer : p;
 ring(player.x,.02,player.z,.44,.31,color('#9bd0b0',.65),20);if(viewMode!=='first'||demo?.kind==='bot')body(player.x,player.y,player.z,1,session.component.color&&/^#[0-9a-f]{6}$/i.test(session.component.color)?session.component.color:'#9bf5d8',seconds,keys.size>0);}
@@ -2320,7 +2843,7 @@ session=restored;if(window.WFFields)WFFields.restore(pkg.fields||null);app=Objec
 function syncFields(){$('load').value=app.load;$('link').value=app.link;$('rate').value=app.rate;$('retention').value=String(session.retention);$('moveChoice').value=app.choice||'Step';}
 function resize(){const box=canvas.getBoundingClientRect();width=Math.max(1,box.width);height=Math.max(1,box.height);displayScaleAtResize=window.devicePixelRatio||1;dpr=displayPixelRatio(width,height,displayScaleAtResize);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);$('middlePixels').textContent='Middle field · '+canvas.width+' × '+canvas.height+' display pixels';ctx.setTransform(dpr,0,0,dpr,0,0);backdrop=ctx.createLinearGradient(0,0,0,height*.95);backdrop.addColorStop(0,'#07121c');backdrop.addColorStop(.42,'#122b32');backdrop.addColorStop(1,'#102729');}
 const directions8=[[0,1],[1,1],[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[-1,1]];
-function forwardInput(){const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft')),z=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));const base=directions8.findIndex(v=>v[0]===x&&v[1]===z);const direction=base<0?[0,0]:directions8[(base+((yawUnits+64)>>7))%8];return {x:direction[0],z:direction[1],jump:keys.has('Space')};}
+function forwardInput(){const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft')),z=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));const base=directions8.findIndex(v=>v[0]===x&&v[1]===z);const direction=base<0?[0,0]:directions8[(base+((yawUnits+64)>>7))%8];if(app.started && !demoSource && (direction[0] || direction[1])) observation.face(direction[0],direction[1]);return {x:direction[0],z:direction[1],jump:keys.has('Space')};}
 function advance(dt){if(onlineSession)return;if(guestSession && guestSession.room !== app.room) applyGuestSettings();if(!app.frozen){app.clock+=dt/1000;updateNetwork();const before=session.actor.steps,previousTick=session.tick;let cmd=forwardInput();if(app.room==='cloud'&&!session.remainingBreak){cmd.x=0;cmd.z=0;cmd.jump=false;if(app.pendingTurn==='Step'){cmd.z=1;}}
 session.frame(dt,cmd);if(app.pendingTurn&&session.actor.steps>before&&app.room==='cloud'){app.turn++;app.lastMove=app.pendingTurn;app.actionAt=app.clock;app.resolvedAction={seq:app.turn,kind:app.lastMove,tick:session.tick,site:'rat'};app.pendingTurn='';if(app.lastMove==='Grab')app.grabs=(app.grabs||0)+1;if(app.lastMove==='Punch')app.strikes=(app.strikes||0)+1;journal('scripted turn',{number:app.turn,move:app.lastMove,actor:Object.assign({},session.actor)});notice(app.lastMove+' resolved · turn '+app.turn);}
 race((session.tick-previousTick)*1000/120);}}
@@ -2332,10 +2855,25 @@ function beginMovementCapture() {
   capturePlayerMovement = true;
   recordPlayerPose(performance.now());
 }
+function drawObservationMap() {
+  const map=$('observationMap');
+  if(!app.started || app.frozen || app.detached || demoSource || activePanel ||
+     !['follow','close','wide'].includes(viewMode) ||
+     (typeof spectatorViewer!=='undefined' && spectatorViewer.state)) {
+    ObservationMap.hide(map); return;
+  }
+  const pose=roomObserverPose();
+  const marks=app.room==='world'?WFFields.mapMarks():interior.mapMarks();
+  const secondary=observation.observer;
+  ObservationMap.draw(map,{primary:{x:pose.x,z:pose.z,yaw:observation.heading},
+    secondary:secondary && {x:secondary.x,z:secondary.z,yaw:secondary.heading},marks,
+    range:app.room==='course' && onlineCourse ? onlineCourse.stepMm/1000*12 : middleDistance});
+}
 function frame(t){
   if ((window.devicePixelRatio||1)!==displayScaleAtResize) resize();
   if (capturePlayerMovement && !demoSource && !app.frozen && !app.detached) recordPlayerPose(t);
   scene(t);
+  drawObservationMap();
   if(t-lastHud>135){updateHud();lastHud=t;}
   if(t>toastUntil)$('toast').hidden=true;
   requestAnimationFrame(frame);
@@ -2448,7 +2986,7 @@ async function serverRequest(path, body, token) {
   const headers = {'Content-Type':'application/json','X-World-Peers':'1','X-World-Pack':'1'};
   if (peerCursor) headers['X-World-Peer-Cursor'] = peerCursor;
   if (retainedPack?.delta?.cursor) headers['X-World-Pack-Cursor'] = retainedPack.delta.cursor;
-  if (app.scope && app.room === 'world') headers['X-World-Scope-Yaw'] = String(Math.atan2(Math.sin(cameraYaw),Math.cos(cameraYaw)));
+  if (app.scope && app.room === 'world') headers['X-World-Scope-Yaw'] = String(observation.heading);
   if (token) headers.Authorization = 'Bearer ' + token;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 7000);

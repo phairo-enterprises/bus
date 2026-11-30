@@ -14,9 +14,9 @@ const slots = [
   ['MAX! Level Revive','cabinet','server',1056],
   ['Super Jump Adventure','handheld','unavailable',1254],
   ['Super Jump Masters','cabinet','unavailable',1452],
-  ['Max Space Jump Masters','cabinet','unavailable',1650],
+  ['Max Jump Space Masters','cabinet','unavailable',1650],
   ['Super Jump Challenge for Kidz','handheld','unavailable',1848],
-  ['N-E-T Battle','handheld','unavailable',2046]
+  ['Net Battle','handheld','unavailable',2046]
 ];
 export const PLATE_DEVICES = Object.freeze([
   ...slots.map(([name,kind,availability,x],slot) => ({

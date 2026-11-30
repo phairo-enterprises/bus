@@ -1,5 +1,5 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js';
-import {createPlateRenderer} from './plate-render.js';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=ab96f6c94d54';
+import {createPlateRenderer} from './plate-render.js?v=5d68775d3dff';
 import {PLATE_MAPS} from './plate-maps.js';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 
@@ -270,7 +270,16 @@ function openCameraViews() {
     renderer.fields.setDistance(distance.valueAsNumber);
     toast('Middle detail extends to '+distance.value+' m');
   });
-  openDialog('camera','Camera',modeField,slotField,distanceField,apply);
+  const observer=button(renderer.fields.inspect().observer ? 'Release observer' : 'Add observer',()=>{
+    const active=renderer.toggleObserver(game.getState());
+    observer.textContent=active ? 'Release observer' : 'Add observer';
+    observer.setAttribute('aria-pressed',String(active));
+  });
+  observer.setAttribute('aria-pressed',String(Boolean(renderer.fields.inspect().observer)));
+  const panHelp=tex('p','Shift-drag to move the free camera.');
+  panHelp.hidden=view!=='free';
+  mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
+  openDialog('camera','Camera',modeField,slotField,panHelp,distanceField,apply,observer);
 }
 window.addEventListener('storage',event=>{
   if(event.key===MIDDLE_DISTANCE_KEY || event.key===null) renderer?.fields.setDistance(readMiddleDistance());
@@ -594,6 +603,9 @@ if (pDeck && !program) {
   new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
 }
 
+const observationMap = $('observationMap');
+const followViews = new Set(['follow','close','wide']);
+let lastMapDraw = -Infinity;
 game.start(startup);
 function frame(time) {
   pollPad();
@@ -601,8 +613,15 @@ function frame(time) {
   const state = program && monitorState && time - receivedAt < 2200 ? monitorState : local;
   renderer.draw(state,{screenSource:screenSource?.readyState >= 2 ? screenSource : null,reducedMotion:reducedMotion.matches,program});
   updateHud(local);
+  if (program || local.mode!=='play' || panel.open || !followViews.has(renderer.viewState().view)) {
+    ObservationMap.hide(observationMap);
+  } else if (observationMap.hidden || time-lastMapDraw>=125) {
+    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot());
+    lastMapDraw=time;
+  }
   if (!program && broadcast && time-lastBroadcast>50) {
-    broadcast.postMessage(local);
+    const scope=renderer.fields.inspect().observer;
+    broadcast.postMessage({...local, observationAvatar:scope && {...scope,mapId:local.mapId}});
     lastBroadcast=time;
   }
   requestAnimationFrame(frame);

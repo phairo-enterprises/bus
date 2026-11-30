@@ -1,0 +1,28 @@
+canvas.observation-map {
+  position:absolute;
+  inset:auto;
+  left:max(18px,env(safe-area-inset-left));
+  bottom:calc(74px + env(safe-area-inset-bottom));
+  width:144px;
+  height:80px;
+  box-sizing:border-box;
+  pointer-events:none;
+  border:1px solid #70948a99;
+  border-radius:6px;
+  background:#08171ed9;
+  z-index:2;
+}
+canvas.observation-map[hidden],
+body:has(dialog[open],.max-key-editor:not([hidden]),.max-key-editing) canvas.observation-map {
+  display:none;
+}
+@media (pointer:coarse), (max-width:650px) {
+  canvas.observation-map {
+    width:100px;
+    height:56px;
+    left:auto;
+    right:max(16px,env(safe-area-inset-right));
+    bottom:auto;
+    top:calc(74px + env(safe-area-inset-top));
+  }
+}
