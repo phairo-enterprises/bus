@@ -17,16 +17,14 @@
 .entry-form label{display:grid;gap:4px;font-size:13px;color:#d3dfd6}
 .entry-form input{font:inherit;background:#0a191bea;border:1px solid #64857c;border-radius:5px;color:var(--ink);padding:11px 12px;width:min(220px,54vw);line-height:1.5}
 .hero .entry-form button{margin:0}.hero .entry-form[hidden]{display:none}
-html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .server-feature:not(#characterRendering){display:none!important}
+html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .server-feature:not(#characterRendering):not(#worldCameraSettings){display:none!important}
 .guest-mode #courseMenu,.guest-mode #courseBest,.guest-mode #auditFreeRoam{display:none}
 .watching-demo :is(#actions,#coursePad,#touch,#heading,#coord,.kbdline,[data-panel]){display:none!important}
 .server-mode #hero .entry-status{font-weight:550;color:#e7d6aa}
 .server-mode #snapshotPanel,.server-mode #sessionPanel>section:not(.server-feature){display:none!important}
 @media(max-height:680px){.hero{top:16%}.hero h1{font-size:clamp(56px,11vh,90px)}.hero p{margin-block:7px}}
 
-/* Compare the same 16:9 game rectangle across devices; interface sits around it. */
 #shell{min-height:0}
-#view{width:min(100%,calc(100dvh * 16 / 9));height:auto;aspect-ratio:16/9;left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%)}
 #shell:fullscreen{width:100%;height:100%;background:#071318}
 .touch[hidden]{display:none}
 @media(pointer:coarse){.touch:not([hidden]){display:flex;gap:5px;position:absolute;left:10px;bottom:10px;z-index:4;touch-action:none}.touch button{min-width:42px;min-height:38px}.actions{right:10px;bottom:10px}.bottom{bottom:45px;pointer-events:none}.kbdline{display:none}}
@@ -44,9 +42,12 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
 @media(pointer:coarse),(max-height:540px){#coursePad{bottom:6px;left:8px}#coursePad button{min-width:32px;padding:4px 7px}.in-course .heading{top:48px}.in-course .heading p,.in-course .kbdline{display:none}.in-course .heading h1{margin:0}.in-course .heading .chip{margin:0}.in-course .actions{bottom:5px}.in-course .bottom{bottom:30px}}
 .drawer a{color:var(--teal)}
 </style>
+<link rel="stylesheet" href="/plate/plate-touch.css">
+<script src="/plate/plate-touch.js"></script>
+<script defer src="/plate/plate-pointer.js"></script>
 </head>
 <body><main id="shell"><canvas id="view" tabindex="0" aria-label="World’s Fastest playable 3D scene"></canvas>
-<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD'S FASTEST <span class="build">SERVER PLAY</span></div><nav class="nav" aria-label="Game panels"><button id="demoToggle" type="button" aria-pressed="false" hidden>Demo mode</button><button data-panel="world">World</button><button data-panel="session">Settings</button><button class="local-feature" data-panel="snapshot">Snapshot</button></nav></header>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD'S FASTEST <span class="build">SERVER PLAY</span></div><nav class="nav" aria-label="Game panels"><button type="button" id="openTouchKeys" aria-label="Touch controls">Keys</button><button id="demoToggle" type="button" aria-pressed="false" hidden>Demo mode</button><button data-panel="world">World</button><button data-panel="session">Settings</button><button class="local-feature" data-panel="snapshot">Snapshot</button></nav></header>
 <div class="hero" id="hero">
   <div class="overline">MAX! Level Madness</div>
   <h1>World’s<br>Fastest<span style="color:#9df4d0">.</span></h1>
@@ -75,7 +76,11 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
 <section><h3>Distance fields</h3><div class="row"><button id="scope">Scope the far orb</button></div><div id="fieldInfo" class="small"></div></section>
 <section class="local-feature"><h3>Plate support</h3><p>The Dev Spiral has a contracted position. Supporting a community moves its plate toward the center and shifts its neighbor outward.</p><div class="row"><select id="community" aria-label="Community plate"></select><button id="support">Add local support</button></div><div class="small" id="plateInfo"></div></section><section class="local-feature"><h3>Add a link plate</h3><p>Register a game or web page as a place in this world. The URL is a reference; the local preview does not copy the linked software.</p><label>Place name<input type="text" id="plateName" maxlength="54"></label><label>Web address<input type="url" id="plateUrl" maxlength="2048" placeholder="https://"></label><button id="addPlate">Create plate</button><div class="small" id="plateRef"></div></section>
 <section><h3>Reputation & housing</h3><pre class="small log" id="profileInfo"></pre><div class="row"><button id="mission">Send steward on a secret mission</button><button id="startDefense">Challenge the titleholder</button><button id="tradeHouse">Request a voluntary title trade</button></div><p id="housingOffer"></p><p class="local-feature">Training title only. The first seat is reserved for the titleholder unless the holder is already in another match. A return challenge or defense runs against a local 14-second pace target.</p><h3>Recent conduct</h3><div class="small log" id="conduct"></div></section></div>
-<div id="sessionPanel"><section class="server-feature"><h3>Movement and camera</h3><button id="toggleFullscreen" type="button">Toggle full screen</button><p>Arrow keys or WASD to move. Space to jump. Drag the scene to look around.</p><div class="row"><label>Free-roam gear <select id="playGear"><option>1</option><option>2</option><option>3</option></select></label><label>Free-roam gravity <select id="playGravity"><option>1</option><option>5</option><option>10</option></select></label><label>Mouse turn speed <select id="playTurn"><option value="1">Normal</option><option value="2">Fast</option><option value="3">Very fast</option></select></label></div><p class="small">Gear and gravity are practice settings. Rat Race keeps the same rules for all players.</p></section><section id="characterRendering" class="server-feature"><h3>Character rendering</h3><p id="avatarResolution"></p><a class="small" id="avatarFilterCredit" href="https://www.youtube.com/watch?v=d6tp43wZqps" target="_blank" rel="noopener noreferrer">Pixel-art filtering · t3ssel8r</a></section><section class="server-feature"><h3 id="sessionKind">Server session</h3><p id="onlineDetails"></p><p id="profileState"></p><button id="auditFreeRoam" type="button">Audit free-roam movement</button><p id="motionAuditResult" role="status"></p><button id="leaveServer" type="button">Leave session</button></section><section class="local-feature"><h3>Connection & crowd</h3><p>Local transport model. Approaching the nearby peer can change the connection. Load changes the shared update rate independently of the display.</p><div class="row"><select id="link" aria-label="Connection policy"><option value="auto">Automatic handoff</option><option value="internet">Internet</option><option value="wifi-peer">Wi-Fi peer</option><option value="local">Local authority</option></select><select id="load" aria-label="Destination load"><option value="open">Open area</option><option value="crowded">Crowded · 5 Hz</option><option value="turn">Turn cloud · 0.5 Hz</option><option value="closed">At capacity</option></select></div><label>Requested shared rate <select id="rate"><option value="auto">Automatic</option><option>120</option><option>60</option><option>30</option><option>20</option><option>10</option><option>5</option><option>1</option><option>0.5</option></select></label><div class="small log" id="receipts"></div></section>
+<div id="sessionPanel"><section id="worldCameraSettings" class="server-feature"><h3>Camera</h3><div class="row"><label>Camera view <select id="cameraMode"></select></label><label id="cameraSlotField" hidden>Cinematic slot <select id="cameraSlot"></select> <span class="small" id="activeCameraSlot"></span></label></div></section><section class="server-feature"><h3>Movement and camera</h3><button id="editTouchKeys" type="button">Touch controls</button><button id="toggleFullscreen" type="button">Toggle full screen</button><p>Arrow keys or WASD to move. Space to jump. Drag the scene to look around.</p><div class="row"><label>Free-roam gear <select id="playGear"><option>1</option><option>2</option><option>3</option></select></label><label>Free-roam gravity <select id="playGravity"><option>1</option><option>5</option><option>10</option></select></label><label>Mouse turn speed <select id="playTurn"><option value="1">Normal</option><option value="2">Fast</option><option value="3">Very fast</option></select></label></div><p class="small">Gear and gravity are practice settings. Rat Race keeps the same rules for all players.</p></section><section id="characterRendering" class="server-feature"><h3>Character rendering</h3><p id="avatarResolution"></p><p id="middlePixels" class="small"></p>
+<label for="middleDistance">Middle field ends at (metres)</label>
+<input id="middleDistance" type="number" min="17" step="1" list="middleRanges" inputmode="numeric" style="width:7em">
+<datalist id="middleRanges"><option value="29"><option value="100"><option value="200"><option value="300"><option value="500"></datalist>
+<p class="small">The first 16 metres use the close-up grid. Beyond the middle field, the curved orb shows distant activity.</p><a class="small" id="avatarFilterCredit" href="https://www.youtube.com/watch?v=d6tp43wZqps" target="_blank" rel="noopener noreferrer">Pixel-art filtering · t3ssel8r</a></section><section class="server-feature"><h3 id="sessionKind">Server session</h3><p id="onlineDetails"></p><p id="profileState"></p><button id="auditFreeRoam" type="button">Audit free-roam movement</button><p id="motionAuditResult" role="status"></p><button id="leaveServer" type="button">Leave session</button></section><section class="local-feature"><h3>Connection & crowd</h3><p>Local transport model. Approaching the nearby peer can change the connection. Load changes the shared update rate independently of the display.</p><div class="row"><select id="link" aria-label="Connection policy"><option value="auto">Automatic handoff</option><option value="internet">Internet</option><option value="wifi-peer">Wi-Fi peer</option><option value="local">Local authority</option></select><select id="load" aria-label="Destination load"><option value="open">Open area</option><option value="crowded">Crowded · 5 Hz</option><option value="turn">Turn cloud · 0.5 Hz</option><option value="closed">At capacity</option></select></div><label>Requested shared rate <select id="rate"><option value="auto">Automatic</option><option>120</option><option>60</option><option>30</option><option>20</option><option>10</option><option>5</option><option>1</option><option>0.5</option></select></label><div class="small log" id="receipts"></div></section>
 <section class="local-feature"><h3>Character component</h3><p>Load a movement profile with integer speed, jump and gravity. Export the current component as a starting file.</p><div class="row"><label class="file">Load JSON<input id="loadProfile" type="file" accept=".json,application/json"></label><button id="exportProfile">Export component</button></div><div class="small" id="componentInfo"></div></section>
 <section class="local-feature"><h3>Private recorder & Rationalizer</h3><label>Detailed input retention <select id="retention"><option value="30">30 seconds</option><option value="5">5 seconds</option><option value="0">Checkpoints only</option></select></label><div class="row"><button id="audit">Audit session</button><button id="claims">Compare claims</button></div><div id="claimPanel" hidden><p>File claims for one recorded interval, then resolve accepted checkpoints and priority.</p><div class="row"><button id="beginClaim">Choose interval</button><select id="author" aria-label="Claimant"><option value="proxy-a">Proxy A</option><option value="proxy-b">Proxy B</option><option value="self">Owner</option></select><select id="proposal" aria-label="Proposed account"><option value="witness">Compatible path</option><option value="contradiction">Conflicting path</option></select><button id="submitClaim">Submit</button><button id="deadline">Close owner window</button><button id="resolve">Resolve</button></div><div class="small log" id="claimInfo">Choose an interval to begin.</div></div><div class="small log" id="auditInfo">No audit requested.</div></section></div>
 <div id="snapshotPanel"><section><h3>Disconnect this view</h3><p>Freeze the scene, inspect the retained session, and export a local copy. A saved snapshot opens as an independent offline branch.</p><div class="row"><button class="primary" id="freeze">Freeze & inspect</button><button id="saveDevice">Save on this device</button><button id="loadDevice">Resume device save</button><button id="returnLive">Return to live session</button><button id="exportSave">Save snapshot</button><label class="file">Open snapshot<input id="loadSave" type="file" accept=".json,application/json"></label></div><pre class="small log" id="debug"></pre><label>Inspect a past avatar tick <input id="pastTick" type="number" min="0" step="1" value="0"></label><button id="inspectTick">Inspect pose</button><div id="pastPose" class="small log">Select a tick from this session.</div></section></div></aside></main>
@@ -581,12 +586,18 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
 (function (root) {
   'use strict';
 
-  const nearRadius = 16, orbRadius = 29, midPeriod = 1 / 8, orbPeriod = 2, scopePeriod = 1 / 4;
+  const midPeriod = 1 / 8, orbPeriod = 2, scopePeriod = 1 / 4;
+  let nearRadius, orbRadius;
   const turn = 2 * Math.PI;
   let mid = new Map(), far = new Map();
   let midTime = -Infinity, farTime = -Infinity, scopeTime = -Infinity;
   let stats = {near: 0, mid: 0, far: 0, midHz: 8, farHz: .5};
   const finite = Number.isFinite;
+
+  function setRanges(close, middle) {
+    nearRadius = close;
+    orbRadius = middle;
+  }
 
   function isNear(viewer, x, z) {
     return (x - viewer.x) ** 2 + (z - viewer.z) ** 2 < nearRadius ** 2;
@@ -611,16 +622,16 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
         x: p.x, y: 0, z: p.z, color: p.c, support: o.support && finite(o.support[p.id]) ? o.support[p.id] : p.support || 0,
         activity: p.id === 'rat' ? ratTurns.sort().join('|') : ''});
     }
-    function addActor(id, name, pos, color) {
+    function addActor(id, name, pos, color, scale) {
       if (pos && finite(pos.x) && finite(pos.z))
-        result.push({id, name, type: 'actor', x: pos.x / 1000, y: (pos.y || 0) / 1000, z: pos.z / 1000, color});
+        result.push({id, name, type: 'actor', x: pos.x / 1000, y: (pos.y || 0) / 1000, z: pos.z / 1000, color, scale});
     }
-    addActor('bot:strawman', 'Strawman', o.bot, '#b4a4e4');
+    addActor('bot:strawman', 'Strawman', o.bot, '#b4a4e4', .78);
     for (const p of o.peers || []) {
       const cp = p.checkpoint;
       if (!cp || p.visible === false || cp.visible === false) continue;
       const pos = cp.zone === 'world' ? cp : cp.outer && cp.outer.zone === 'world' ? cp.outer : null;
-      addActor('peer:' + p.id, p.name || 'Peer', pos, '#f7bb88');
+      addActor('peer:' + p.id, p.name || 'Peer', pos, '#f7bb88', .94);
     }
     return result;
   }
@@ -682,7 +693,7 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
     ctx.stroke();
   }
 
-  // In the middle field draw one camera-facing silhouette, keeping its world-space foot and identity.
+  // The curved far field projects sampled silhouettes of these same entities.
   const glyph = {
     city: [[-1,0],[-1,-.31],[-.74,-.31],[-.74,-.61],[-.49,-.61],[-.49,-.36],[-.22,-.36],[-.22,-.78],[0,-1.15],[.22,-.78],[.22,-.29],[.42,-.29],[.42,-.73],[.65,-.73],[.65,-.38],[.89,-.38],[.89,0],[-1,0]],
     house: [[-.82,0],[-.82,-.55],[-1,-.55],[0,-1.05],[1,-.55],[.82,-.55],[.82,0],[-.82,0]],
@@ -757,7 +768,10 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
     const projected = [];
     for (const p of mid.values()) {
       const pos = project(p, o.camera);
-      if (pos && pos[0] > -35 && pos[0] < o.width + 35) projected.push([p,pos]);
+      if (!pos) continue;
+      const radius = o.camera.f / pos[2] * (p.type === 'city' ? 7 : 3);
+      if (pos[0] + radius >= 0 && pos[0] - radius <= o.width &&
+          pos[1] + radius >= 0 && pos[1] - radius <= o.height) projected.push([p,pos]);
     }
     projected.sort((a,b) => b[1][2] - a[1][2]);
     ctx.save();
@@ -765,8 +779,14 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
       const p = entry[0], [x,y,depth] = entry[1], size = o.camera.f/depth;
       const w = size*(p.type==='city'?2.75:p.type==='actor'?.85:1.25);
       const h = size*(p.type==='city'?4.1:p.type==='actor'?1.65:2.4);
-      ctx.lineWidth = 1; ctx.globalAlpha = .88;
-      silhouette(ctx,p,x,y,w,h);
+      if (Math.max(w * 2, h) * o.displayRatio < 1) {
+        // A fractional silhouette still contributes its sampled colour to the
+        // covered display pixel, without imposing a fixed one-pixel minimum.
+        ctx.fillStyle = p.color;
+        ctx.fillRect(x-w,y-h,2*w,h);
+      } else {
+        o.drawMiddle(p, depth);
+      }
       if (p.type === 'gate' && p.activity && p.changed !== null && o.clock-p.changed < 2) {
         ctx.strokeStyle=p.color; ctx.beginPath(); ctx.arc(x,y-h*.5,h*.6,0,turn); ctx.stroke();
       }
@@ -792,7 +812,8 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
     scopeTime = finite(s.scopeTime)?s.scopeTime:-Infinity;
   }
 
-  const api = {draw, isNear, snapshot, restore, inspect: () => Object.assign({},stats)};
+  const api = {draw, isNear, setRanges, snapshot, restore,
+    inspect: () => Object.assign({nearMetres:nearRadius, middleMetres:orbRadius},stats)};
   root.WFFields = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1301,6 +1322,40 @@ function createActivityDemo() {
   return {record, start, pose, stop, reset};
 }
 
+// World coordinates are metres. Each plate maps its authored coordinates to
+// metres before sharing these observer-centred presentation ranges.
+const NEAR_METRES = 16;
+const DEFAULT_MIDDLE_METRES = 29;
+const MIDDLE_DISTANCE_KEY = 'max.world.middle-distance-metres.v1';
+
+function validMiddleDistance(value) {
+  return Number.isSafeInteger(value) && value > NEAR_METRES;
+}
+
+function readMiddleDistance(storage) {
+  try {
+    const value = Number((storage || globalThis.localStorage).getItem(MIDDLE_DISTANCE_KEY));
+    if (validMiddleDistance(value)) return value;
+  } catch {}
+  return DEFAULT_MIDDLE_METRES;
+}
+
+function saveMiddleDistance(metres, storage) {
+  if (!validMiddleDistance(metres)) return false;
+  try { (storage || globalThis.localStorage).setItem(MIDDLE_DISTANCE_KEY, String(metres)); }
+  catch {} // This session can still use the selected range if storage is unavailable.
+  return true;
+}
+
+// The CSS box times the browser's display scale is the drawable pixel count.
+// A single canvas stays within a 16-megapixel allocation and the renderer’s
+// maximum supported dimension; 1440p and 4K use their full drawable area.
+function displayPixelRatio(width, height, requested = globalThis.devicePixelRatio || 1, maxSide = 8192) {
+  if (!(width > 0 && height > 0 && maxSide > 0)) return 1;
+  const native = Number.isFinite(requested) && requested > 0 ? requested : 1;
+  return Math.min(native, maxSide / Math.max(width, height), Math.sqrt(16777216 / (width * height)));
+}
+
 // Sample each posed avatar on its own grid; terrain keeps the display resolution.
 // Input and output coordinates of paint() are CSS pixels. The filter integrates
 // premultiplied coverage over actual display pixels, including fractional shifts.
@@ -1506,10 +1561,80 @@ function drawWorldCourse(view, course, actor, completed, ghost, peers, clock) {
   }
   if(ghost)runner(ghost,'#beb6ff',true);
   for(const peer of peers)if(peer.room==='course')runner(peer,'#dd9c6f',false);
-  runner(actor,'#98ffd4',false);
-  for(const item of objects)item.depth=project(item.x,0,item.z)[2];
+  if (!view.hidePlayer) runner(actor,'#98ffd4',false);
+  for(const item of objects)item.depth=project(item.x,0,item.z)?.[2]??-Infinity;
   objects.sort((a,b)=>b.depth-a.depth);
-  for(const item of objects)item.draw();
+  for(const item of objects)if(Number.isFinite(item.depth))item.draw();
+}
+
+const worldViewModes = [
+  ['follow', 'Third person'], ['director', 'Director camera'], ['close', 'Close follow'],
+  ['wide', 'Wide follow'], ['first', 'First person']
+];
+
+function chooseWorldShot(slots, actor, pinned, previous) {
+  const chosen = slots.find(s => s.id === pinned);
+  if (chosen || !slots.length) return chosen || null;
+  const distance = s => Math.hypot(actor.x - s.x, actor.z - s.z);
+  let nearest = slots[0];
+  for (let i = 1; i < slots.length; ++i) {
+    if (distance(slots[i]) < distance(nearest)) nearest = slots[i];
+  }
+  // A small dead band keeps the camera from cutting at every step along a boundary.
+  const last = slots.find(s => s.id === previous);
+  return last && distance(last) <= distance(nearest) + 0.7 ? last : nearest;
+}
+
+function proofCameraPoint(actor, course) {
+  const {bounds, stepMm} = course;
+  return {x:(actor.x - (bounds.maxX + bounds.minX)/2)/stepMm,
+    y:(actor.y || 0)/stepMm, z:((bounds.maxZ + bounds.minZ)/2 - actor.z)/stepMm};
+}
+
+function worldMapShots(room, places, gates, course) {
+  // Each entry pairs a coverage point on the authored map with its camera offset.
+  // Moving plates carry their camera mounts with them.
+  if (room === 'world') {
+    return places.map(p => ({id:p.id, name:p.name, x:p.x, z:p.z,
+      offset:p.type === 'gate' ? [5,3.2,2.5] : p.type === 'city' ? [-7,6,-6] : [-5,3.6,-4]}));
+  }
+  if (room === 'rat' || (room === 'course' && course)) {
+    const targets = room === 'course' ? course.gates.map(g => proofCameraPoint(g, course)) : gates;
+    return targets.map((p,i) => ({id:'gate-'+(i+1),name:'Gate '+(i+1),x:p.x,z:p.z,
+      offset:room === 'course' ? [i % 2 ? -2.1 : 2.1, 2.5, -3] : [i % 2 ? -5 : 5,3.1,-2]}));
+  }
+  return [{id:'entry',name:'Entrance',x:0,z:0,offset:[-4,3,-4]},
+    {id:'inside',name:'Interior',x:0,z:room === 'house' ? 4 : 5,offset:[4,3,1]}];
+}
+
+function worldViewCamera(base, mode, target, heading, pitch, shot, orbit) {
+  const out = {...base};
+  const aimY = target.y + (mode === 'first' ? 1.6 : 1.05);
+  let yaw = heading;
+  let tilt = Math.atan2(base.tiltS, base.tiltC) + pitch;
+  if (mode === 'director' && shot) {
+    const [ox,oy,oz] = shot.offset;
+    const co=Math.cos(orbit), si=Math.sin(orbit);
+    out.x=shot.x+ox*co+oz*si; out.z=shot.z+oz*co-ox*si; out.y=oy;
+    const dx=target.x-out.x, dz=target.z-out.z;
+    yaw=Math.atan2(dx,dz);
+    tilt=Math.atan2(out.y-aimY,Math.max(.01,Math.hypot(dx,dz)))+pitch;
+  } else if (mode === 'first') {
+    out.x=target.x; out.y=aimY; out.z=target.z; tilt=pitch;
+  } else if (mode === 'close' || mode === 'wide') {
+    const distance = mode === 'close' ? 4.8 : 12.3;
+    out.x=target.x-Math.sin(yaw)*distance;
+    out.z=target.z-Math.cos(yaw)*distance;
+    out.y=aimY+distance*Math.tan(Math.atan2(base.tiltS,base.tiltC));
+  } else if (!pitch) {
+    return base;
+  } else {
+    yaw=Math.atan2(base.sin,base.cos);
+  }
+  tilt=Math.max(-1.15,Math.min(1.3,tilt));
+  out.sin=Math.sin(yaw); out.cos=Math.cos(yaw);
+  out.tiltC=Math.cos(tilt); out.tiltS=Math.sin(tilt);
+  return out;
 }
 
 // Samples and their input deadline use the 30 Hz movement clock.
@@ -1900,12 +2025,105 @@ if (demoSource) $('readout').textContent = 'Demo mode · ' + ({course:'Personal 
 if(activePanel)details();}
 function color(hex,a){const h=hex.replace('#','');return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')';}
 let camera={};let backdrop=null;
+const cameraPreferenceKey = 'max.world.camera.v1';
+let savedCamera = {};
+try { savedCamera = JSON.parse(localStorage.getItem(cameraPreferenceKey)) || {}; } catch {}
+let viewMode = worldViewModes.some(([id]) => id === savedCamera.mode) ? savedCamera.mode : 'follow';
+const pinnedViews = Object.assign(Object.create(null), savedCamera.slots);
+let viewPitch = 0, cinematicOrbit = 0, currentShot = null, shotRoom = '', nextShotCheck = 0;
+const cameraModeControl = $('cameraMode'), cameraSlotControl = $('cameraSlot');
+let cameraOptionsKey = '';
+for (const [value,label] of worldViewModes) cameraModeControl.add(new Option(label, value));
+cameraModeControl.value = viewMode;
+function saveCameraView() {
+  try { localStorage.setItem(cameraPreferenceKey, JSON.stringify({mode:viewMode,slots:pinnedViews})); } catch {}
+}
+function selectWorldView(mode) {
+  viewMode = mode;
+  viewPitch = 0; cinematicOrbit = 0; nextShotCheck = 0;
+  cameraModeControl.value = mode;
+  saveCameraView();
+}
+function nextWorldView() {
+  if (!app.started || activePanel) return;
+  const i = worldViewModes.findIndex(([id])=>id === viewMode);
+  selectWorldView(worldViewModes[(i+1) % worldViewModes.length][0]);
+  notice(cameraModeControl.selectedOptions[0].textContent);
+}
+function moveWorldView(dx,dy) {
+  if (app.frozen || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  const turn = Number($('playTurn').value) || 1;
+  if (viewMode === 'director') cinematicOrbit += dx * turn * TAU / 1024;
+  else {
+    yawUnits = ((yawUnits+Math.round(dx*turn)) % 1024+1024) % 1024;
+    cameraYaw = yawUnits*TAU/1024;
+  }
+  viewPitch = Math.max(-.7, Math.min(.7, viewPitch + dy*.005));
+}
+cameraModeControl.onchange = () => selectWorldView(cameraModeControl.value);
+cameraSlotControl.onchange = () => {
+  pinnedViews[shotRoom || app.room] = cameraSlotControl.value;
+  cinematicOrbit = 0; nextShotCheck = 0; saveCameraView();
+};
+window.addEventListener('max-camera-next', nextWorldView);
+window.addEventListener('max-camera-orbit', e => {
+  if (app.started && !activePanel) moveWorldView((e.detail?.x || 0)*28, (e.detail?.y || 0)*20);
+});
+function displayWorldView(base, target, heading, time, room=app.room, course=onlineCourse) {
+  if (!app.started) return base;
+  const director = viewMode === 'director';
+  if (director && (shotRoom !== room || time >= nextShotCheck)) {
+    const slots = worldMapShots(room, places, raceGates, course);
+    const key = room + '|' + slots.map(s=>s.id).join('|');
+    if (cameraOptionsKey !== key) {
+      cameraSlotControl.replaceChildren(new Option('Automatic · nearest', 'auto'));
+      for (const s of slots) cameraSlotControl.add(new Option(s.name,s.id));
+      cameraSlotControl.value = slots.some(s=>s.id === pinnedViews[room]) ? pinnedViews[room] : 'auto';
+      cameraOptionsKey = key;
+    }
+    currentShot = chooseWorldShot(slots,target,cameraSlotControl.value,shotRoom === room ? currentShot?.id : null);
+    shotRoom = room; nextShotCheck = time + 120;
+  }
+  const slotLabel = $('cameraSlotField');
+  if (slotLabel.hidden === director) slotLabel.hidden = !director;
+  const readout = $('activeCameraSlot'), name = director && currentShot ? currentShot.name : '';
+  if (readout.textContent !== name) readout.textContent = name;
+  return worldViewCamera(base,viewMode,target,heading,viewPitch,currentShot,cinematicOrbit);
+}
+
 function project(x,y,z){const dx=x-camera.x,dz=z-camera.z,localX=dx*camera.cos-dz*camera.sin,forward=dx*camera.sin+dz*camera.cos,dy=y-camera.y,ry=dy*camera.tiltC+forward*camera.tiltS,dep=forward*camera.tiltC-dy*camera.tiltS;if(dep<.3)return null;return [camera.cx+localX*camera.f/dep,camera.cy-ry*camera.f/dep,dep];}
-function path(points,stroke,fill,lw=1){const p=points.map(q=>project(q[0],q[1],q[2]));if(p.some(q=>!q))return;const drawCtx=avatarCapture||ctx;drawCtx.beginPath();drawCtx.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)drawCtx.lineTo(p[i][0],p[i][1]);if(fill){drawCtx.closePath();drawCtx.fillStyle=fill;drawCtx.fill();}if(stroke){drawCtx.strokeStyle=stroke;drawCtx.lineWidth=lw*avatarLineScale;drawCtx.stroke();}}
+function clipWorldPath(points,filled,camera) {
+  const near=.3001;
+  const depth=p=>((p[0]-camera.x)*camera.sin+(p[2]-camera.z)*camera.cos)*camera.tiltC-(p[1]-camera.y)*camera.tiltS;
+  const cross=(a,b,da,db)=>{
+    const f=(near-da)/(db-da);
+    return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f];
+  };
+  // A clipped polygon retains its fill. Open outlines retain separate runs so
+  // disjoint visible edges are never joined across the back of the camera.
+  const result=[],polygon=[];
+  let a=filled?points[points.length-1]:points[0], da=depth(a);
+  for(let i=filled?0:1;i<points.length;i++){
+    const b=points[i],db=depth(b),aIn=da>=near,bIn=db>=near;
+    let intersection;
+    if(aIn!==bIn) intersection=cross(a,b,da,db);
+    if(filled){
+      if(intersection)polygon.push(intersection);
+      if(bIn)polygon.push(b);
+    } else if(aIn||bIn) {
+      result.push([aIn?a:intersection,bIn?b:intersection]);
+    }
+    a=b;da=db;
+  }
+  if(filled&&polygon.length>2)result.push(polygon);
+  return result;
+}
+
+function path(points,stroke,fill,lw=1){const p=points.map(q=>project(q[0],q[1],q[2]));if(p.some(q=>!q)){if(p.some(Boolean))for(const run of clipWorldPath(points,!!fill,camera))path(run,stroke,fill,lw);return;}const drawCtx=avatarCapture||ctx;drawCtx.beginPath();drawCtx.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)drawCtx.lineTo(p[i][0],p[i][1]);if(fill){drawCtx.closePath();drawCtx.fillStyle=fill;drawCtx.fill();}if(stroke){drawCtx.strokeStyle=stroke;drawCtx.lineWidth=lw*avatarLineScale;drawCtx.stroke();}}
 function line(a,b,c,w=1){path([a,b],c,null,w);}
 function ring(x,y,z,rx,rz,col,n=42){const points=[];for(let i=0;i<=n;i++){const t=i/n*TAU;points.push([x+Math.cos(t)*rx,y,z+Math.sin(t)*rz]);}path(points,col,null);}
 function solid(x,y,z,r,h,n,c,rot=0,taper=.76){const base=[],top=[];for(let j=0;j<n;j++){let a=TAU*j/n+rot;base.push([x+r*Math.cos(a),y,z+r*Math.sin(a)]);top.push([x+r*taper*Math.cos(a+.15),y+h,z+r*taper*Math.sin(a+.15)]);}for(let j=0;j<n;j++){const k=(j+1)%n;path([base[j],base[k],top[k],top[j]],color(c,.41),color(c,j%2?.055:.095));}path(top,color(c,.82),color(c,.08));}
-function terrain(){let horizon=height*.38;ctx.fillStyle=backdrop;ctx.fillRect(0,0,width,height);const offset=Math.round(cameraYaw*width*.24);
+function terrain(){let horizon=height*.38;ctx.fillStyle=backdrop;ctx.fillRect(0,0,width,height);const offset=Math.round(Math.atan2(camera.sin,camera.cos)*width*.24);
 for(let i=0;i<58;i++){const sx=(((i*127+37-offset*.24)%width)+width)%width,sy=(i*139+21)%Math.max(5,Math.floor(horizon*.86));ctx.fillStyle=i%4?'#577275':'#b3c9bd';ctx.fillRect(sx,sy,i%5===0?1.6:1,1);}
 for(let band=0;band<3;band++){const verts=[];for(let i=-2;i<=34;i++){const xx=i*width/30-((offset*(.2+band*.2))%(width/30)),peak=(Math.sin((i+band)*1.9)+Math.cos(i*.67+band)*.7);verts.push([xx,horizon+(band*13)+peak*(12+band*3)]);}ctx.beginPath();ctx.moveTo(verts[0][0],height);verts.forEach(v=>ctx.lineTo(...v));ctx.lineTo(width+100,height);ctx.fillStyle=['#11252d','#11282d','#0d2227'][band];ctx.fill();ctx.beginPath();verts.forEach((v,i)=>i?ctx.lineTo(...v):ctx.moveTo(...v));ctx.strokeStyle=['#29474d','#284448','#365250'][band];ctx.lineWidth=.8;ctx.stroke();}
 for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(width*.50,horizon+height*.37,width*(.70+i*.13),height*(.39+i*.095),0,Math.PI,TAU);ctx.strokeStyle='rgba(145,191,185,'+(.105-i*.017)+')';ctx.stroke();}}
@@ -1914,6 +2132,23 @@ for(let i=-20;i<=26;i+=2){const x=cx+i,z=cz+i;for(let j=-14;j<32;j+=4){line([x,0
 function label(x,y,z,t,c){const p=project(x,y,z);if(!p||p[2]>56||p[0]<25||p[0]>width-25||p[1]<75||p[1]>height-75)return;ctx.save();ctx.font='600 '+Math.max(9,Math.min(12,160/p[2]))+'px monospace';ctx.textAlign='center';const w=ctx.measureText(t).width+12;ctx.fillStyle='#0a1a1de0';ctx.fillRect(p[0]-w/2,p[1]-11,w,16);ctx.fillStyle=c;ctx.fillText(t,p[0],p[1]);ctx.restore();}
 function gate(x,z,c,open=true){const a=[[x-1.15,0,z],[x-1.15,2.1,z],[x-.62,2.65,z],[x+.62,2.65,z],[x+1.15,2.1,z],[x+1.15,0,z]];path(a,color(c,open?.96:.39),null,2.4);path(a.map(p=>[p[0],p[1],p[2]+.28]),color(c,.30),null);for(let j=0;j<a.length;j++)line(a[j],[a[j][0],a[j][1],z+.28],color(c,.3));ring(x,.035,z,1.4,.60,color(c,.5),10);}
 const avatarRaster=createWorldAvatarRaster(document);
+let middleDistance=readMiddleDistance(), displayScaleAtResize=0;
+WFFields.setRanges(NEAR_METRES,middleDistance);
+$('middleDistance').value=String(middleDistance);
+$('middleDistance').addEventListener('change',()=>{
+  const input=$('middleDistance');
+  if (input.validity.valid && saveMiddleDistance(input.valueAsNumber)) {
+    middleDistance=input.valueAsNumber;
+    WFFields.setRanges(NEAR_METRES,middleDistance);
+  }
+  input.value=String(middleDistance);
+});
+window.addEventListener('storage',event=>{
+  if (event.key !== MIDDLE_DISTANCE_KEY && event.key !== null) return;
+  middleDistance=readMiddleDistance();
+  WFFields.setRanges(NEAR_METRES,middleDistance);
+  $('middleDistance').value=String(middleDistance);
+});
 $('avatarResolution').textContent=avatarRaster ? avatarRaster.pixels+' × '+avatarRaster.pixels+' pixels per character' : 'Projected character geometry';
 let avatarCapture=null,avatarLineScale=1;
 function body(x,y,z,s,c,t,walk) {
@@ -1929,6 +2164,39 @@ function body(x,y,z,s,c,t,walk) {
 function drawWorldBody(x,y,z,s,c,t,walk){const shift=walk?Math.sin(t*7)*.20:Math.sin(t*2)*.035;const q=(a,b,d)=>[x+a*s,y+b*s,z+d*s];const flat=(a,b,d)=>path([q(...a),q(...b),q(...d)],color(c,.94),color(c,.18),1.25);const limb=(a,b,r)=>{flat([a[0]-r,a[1],a[2]],[a[0]+r,a[1]+.025,a[2]],[b[0],b[1],b[2]]);};limb([-.16,.81,0],[-.22,.43,shift],.11);limb([-.22,.45,shift],[-.26,.06,shift+.04],.072);limb([.16,.81,0],[.22,.43,-shift],.11);limb([.22,.45,-shift],[.26,.06,-shift+.04],.072);flat([-.25,1.45,0],[.25,1.45,0],[0,.79,.10]);flat([-.25,1.45,0],[0,.79,.10],[-.16,.83,-.09]);flat([.25,1.45,0],[.16,.83,-.09],[0,.79,.10]);limb([-.28,1.4,0],[-.46,1.15,-shift],.085);limb([-.46,1.15,-shift],[-.51,.93,-shift-.07],.055);limb([.28,1.4,0],[.46,1.15,shift],.085);limb([.46,1.15,shift],[.51,.93,shift-.07],.055);solid(x,y+1.49*s,z,.205*s,.34*s,5,c,.25,.81);line(q(-.12,1.67,-.16),q(.12,1.67,-.16),'#f1fff4',1.5);}
 function drawHouse(x,z,c){solid(x,0,z,2.0,1.8,4,c,Math.PI/4,.99);solid(x,1.8,z,2.1,.91,4,c,Math.PI/4,.04);path([[x-.34,0,z-1.42],[x-.34,.98,z-1.42],[x+.34,.98,z-1.42],[x+.34,0,z-1.42]],color(c,.85),null);}
 function drawCloud(x,z,t,outside){const b=project(x,1.45,z);if(!b)return;const r=Math.min(150,camera.f/b[2]*1.25);ctx.save();for(let i=0;i<10;i++){const a=TAU*i/10+t*.20,xx=b[0]+r*Math.cos(a)*.86,yy=b[1]+r*Math.sin(a)*.44;ctx.beginPath();ctx.arc(xx,yy,r*(.42+Math.sin(i*3.7)*.08),0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.strokeStyle='#96b4ae';ctx.stroke();}ctx.beginPath();ctx.ellipse(b[0],b[1],r*.95,r*.46,0,0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.restore();const observed=app.remoteAction&&t-app.remoteAction.at<1?app.remoteAction:app.resolvedAction;const phase=outside?(observed?(app.remoteAction===observed?t-observed.at:t-app.actionAt):20):t-app.actionAt;if(phase<.9&&phase>=0){const h=Math.sin(phase/.9*Math.PI);body(x+1.55*h,1+h*1.4,z, .72,'#f4c57d',t,true);label(x+1.7*h,2+h*1.6,z,outside?(observed.kind||'Step').toUpperCase():(app.lastMove||'STEP'),'#f4c57d');}}
+function drawLandmark(type,x,z,tint) {
+  if (type==='gate') return gate(x,z,tint);
+  if (type==='house') return drawHouse(x,z,tint);
+  if (type==='peer') {
+    solid(x,.05,z,.7,2,4,tint,.4,.12);
+    for (let i=0;i<3;i++) ring(x,1.95+i*.20,z,.31+i*.22,.31+i*.22,color(tint,.65),20);
+  } else if (type==='city') {
+    ring(x,.025,z,4,3.3,color(tint,.55),8);
+    for (let j=0;j<6;j++) {
+      const a=TAU*j/6;
+      solid(x+2*Math.cos(a),0,z+1.4*Math.sin(a),.55+j*.08,2+(j*3)%5,4+(j%2),tint,j*.33,.56);
+    }
+    solid(x,0,z,.90,5.4,5,tint,.16,.26);
+  } else {
+    for (let i=1;i<5;i++) ring(x,.01,z,i*.48,i*.48,color(tint,.29),24);
+  }
+}
+
+// Reproject each sampled pose against the live camera. The same authored body
+// supplies both fields. The middle projects directly to native display pixels.
+function drawMiddle(p,depth) {
+  if (p.type==='actor') {
+    const scale=p.scale || (p.id==='bot:strawman' ? .78 : .94);
+    avatarLineScale=Math.min(1,2.46*scale*camera.f/depth/64);
+    try {drawWorldBody(p.x,p.y,p.z,scale,p.color,p.sampled,false);}
+    finally {avatarLineScale=1;}
+  } else {
+    avatarLineScale=Math.min(1,camera.f/depth/16);
+    try {drawLandmark(p.type,p.x,p.z,p.color);}
+    finally {avatarLineScale=1;}
+  }
+}
+
 function drawRacePack(pack, seconds) {
   for (const proxy of pack.strawmen) {
     const x = proxy.pose.x/1000, y = proxy.pose.y/1000, z = proxy.pose.z/1000;
@@ -1961,17 +2229,22 @@ const pocket=!app.started;const dt=Math.min(.20,Math.max(0,(t-elapsed)/1000));el
 if (demo?.kind === 'course' || (onlineCourse && app.room === 'course' && demo?.kind !== 'bot')) {
   const course = demo?.kind === 'course' ? personalCourseDemo.course : onlineCourse;
   camera=worldCourseCamera(width,height,course,cameraYaw);
+  const coursePose=demo?.pose || session.actor;
+  camera=displayWorldView(camera,proofCameraPoint(coursePose,course),cameraYaw+Math.PI/2,t,'course',course);
   terrain();
-  drawWorldCourse({ctx,project,path,line,ring,label,body},course,demo?.pose || session.actor,
+  drawWorldCourse({ctx,project,path,line,ring,label,body,hidePlayer:viewMode==='first'},course,coursePose,
     demo?.kind === 'course' ? demo.gate : app.gate,demo ? null : onlineGhost,demo ? [] : coursePeers,app.clock);
   return;
 }
 const chase=app.frozen?0:1-Math.exp(-Math.max(dt,.001)*9);camX+=(p.x-camX)*chase;camZ+=(p.z-camZ)*chase;
 const cs=Math.cos(cameraYaw),sn=Math.sin(cameraYaw),small=width<680;camera={x:camX-sn*(pocket?6.3:8.7),y:pocket?2.95:3.95,z:camZ-cs*(pocket?6.3:8.7),cos:cs,sin:sn,tiltC:.936,tiltS:.352,cx:width*(pocket?(small?.72:.70):.5),cy:height*(pocket?.50:.52),f:Math.min(width*(small?1.21:.78),height*(pocket?1.5:1.08))};
-terrain();floor(pocket);if(!pocket&&app.room==='world'&&window.WFFields){WFFields.draw(ctx,{width,height,camera,yaw:cameraYaw,viewer,clock:app.clock,places,support:app.support,peers:visibleRemotes(),bot:session.bot,scope:!!app.scope});}
+camera=displayWorldView(camera,p,cameraYaw,t);
+terrain();floor(pocket);if(!pocket&&app.room==='world'&&window.WFFields){WFFields.draw(ctx,{width,height,displayRatio:dpr,drawMiddle,camera,yaw:cameraYaw,viewer,clock:app.clock,places,support:app.support,peers:visibleRemotes(),bot:session.bot,scope:!!app.scope});}
 const seconds=app.clock;
 if(pocket){for(let j=0;j<3;j++)ring(camX,1.15+j*.25,camZ,3+j*.17,2.1+j*.13,color('#76c4ba',.09+j*.016),60);ring(p.x,.03,p.z,.55,.39,'#81b8a3',22);body(p.x,p.y,p.z,1.33,'#9bf5d8',seconds,true);label(p.x,p.y+2.95,p.z,'POCKET / AUTOPILOT','#a3d2be');return;}
-if(app.room==='world'){for(let j=0;j<9;j++){const z=j*1.06+.45;line([-.09,.026,z],[0,.026,z+.34],color('#f2c67f',.72),2);}const order=places.slice().sort((a,b)=>{const A=project(a.x,0,a.z),B=project(b.x,0,b.z);return (B?B[2]:0)-(A?A[2]:0);});for(const l of order){if(window.WFFields&&!WFFields.isNear(viewer,l.x,l.z))continue;if(l.type==='gate'){gate(l.x,l.z,l.c);if(app.load==='turn'||app.load==='closed'||(app.remoteAction&&app.clock-app.remoteAction.at<2))drawCloud(l.x,l.z+.56,seconds,true);}else if(l.type==='house')drawHouse(l.x,l.z,l.c);else if(l.type==='peer'){solid(l.x,.05,l.z,.7,2.0,4,l.c,.4,.12);for(let i=0;i<3;i++){ring(l.x,1.95+i*.20,l.z,.31+i*.22,.31+i*.22,color(l.c,.65),20);}}else if(l.type==='city'){ring(l.x,.025,l.z,4,3.3,color(l.c,.55),8);for(let j=0;j<6;j++){const a=TAU*j/6;solid(l.x+2*Math.cos(a),0,l.z+1.4*Math.sin(a),.55+j*.08,2+(j*3)%5,4+(j%2),l.c,j*.33,.56);}solid(l.x,0,l.z,.90,5.4,5,l.c,.16,.26);}else{for(let i=1;i<5;i++)ring(l.x,.01,l.z,i*.48,i*.48,color(l.c,.29),24);}if(l.id!=='spiral')label(l.x,l.type==='city'?6.1:3.35,l.z,l.name.toUpperCase(),l.c);}}
+if(app.room==='world'){for(let j=0;j<9;j++){const z=j*1.06+.45;line([-.09,.026,z],[0,.026,z+.34],color('#f2c67f',.72),2);}const order=places.slice().sort((a,b)=>{const A=project(a.x,0,a.z),B=project(b.x,0,b.z);return (B?B[2]:0)-(A?A[2]:0);});for(const l of order){if(window.WFFields&&!WFFields.isNear(viewer,l.x,l.z))continue;drawLandmark(l.type,l.x,l.z,l.c);
+if(l.type==='gate' && (app.load==='turn'||app.load==='closed'||(app.remoteAction&&app.clock-app.remoteAction.at<2)))drawCloud(l.x,l.z+.56,seconds,true);
+if(l.id!=='spiral')label(l.x,l.type==='city'?6.1:3.35,l.z,l.name.toUpperCase(),l.c);}}
 if(app.room==='rat'){for(let k=0;k<raceGates.length;k++){const g=raceGates[k];gate(g.x,g.z,k<app.gate?'#669989':k===app.gate?'#f6cd85':'#83acc9',k===app.gate);label(g.x,3,g.z,'GATE '+(k+1),k===app.gate?'#f6cd85':'#9ebcb4');}for(let i=0;i<14;i+=1.7){line([-3.8,.04,i],[-3.8,.04,i+.8],'#61867a');line([3.8,.04,i],[3.8,.04,i+.8],'#61867a');}}
 if(app.room==='house'){drawHouse(0,4,'#94bacc');label(0,3.2,4,'JUNGLE SKYBOX','#b9dcee');}
 if(app.room==='cloud'&&!app.witness){ring(0,.03,2,4,4,'#a8bea9',8);for(let i=-3;i<=3;i++){line([-3,.04,i+2],[3,.04,i+2],'#55766c');line([i,.04,-1],[i,.04,5],'#55766c');}drawCloud(0,5,seconds,false);}
@@ -1989,7 +2262,7 @@ for(const peer of visibleRemotes()){
 }
 }
 const player = demo?.kind === 'bot' ? viewer : p;
-ring(player.x,.02,player.z,.44,.31,color('#9bd0b0',.65),20);body(player.x,player.y,player.z,1,session.component.color&&/^#[0-9a-f]{6}$/i.test(session.component.color)?session.component.color:'#9bf5d8',seconds,keys.size>0);}
+ring(player.x,.02,player.z,.44,.31,color('#9bd0b0',.65),20);if(viewMode!=='first'||demo?.kind==='bot')body(player.x,player.y,player.z,1,session.component.color&&/^#[0-9a-f]{6}$/i.test(session.component.color)?session.component.color:'#9bf5d8',seconds,keys.size>0);}
 const housePlayer='Local player', houseSteward='Course steward';
 function freshHouse(owner=houseSteward){return {residents:[owner],away:false,offer:null,uses:0,history:[],challengeTargetTicks:1680};}
 function house(){if(!app.housing)app.housing=freshHouse(app.houseOwner);return app.housing;}
@@ -2045,7 +2318,7 @@ function restore(pkg){if(!pkg||pkg.format!=='wf-local-scene-1'||!pkg.app||!['wor
 const restored=WFCore.Session.restore(pkg.session);if(!Number.isSafeInteger(restored.tick)||!restored.actor||!Number.isFinite(restored.actor.x)||!restored.receipts||!restored.checkpoints.length)throw Error('Invalid session data.');
 session=restored;if(window.WFFields)WFFields.restore(pkg.fields||null);app=Object.assign({},app,JSON.parse(JSON.stringify(pkg.app)),{frozen:true,detached:true});app.housing=pkg.app.housing||freshHouse(pkg.app.houseOwner||houseSteward);app.networkEvidence=pkg.networkEvidence||null;app.seenPeers=pkg.seenPeers||[];rebuildDestinations();yawUnits=pkg.camera?pkg.camera.yawUnits:0;cameraYaw=yawUnits*TAU/1024;camX=pkg.camera?pkg.camera.x:actor().x;camZ=pkg.camera?pkg.camera.z:actor().z;keys.clear();if(simulationClock)simulationClock.reset();snapshotCopy=null;layoutPlates();syncFields();detach();updateHud();notice('Snapshot opened in a detached branch.');}
 function syncFields(){$('load').value=app.load;$('link').value=app.link;$('rate').value=app.rate;$('retention').value=String(session.retention);$('moveChoice').value=app.choice||'Step';}
-function resize(){const box=canvas.getBoundingClientRect();width=Math.max(1,box.width);height=Math.max(1,box.height);dpr=Math.min(window.devicePixelRatio||1,1.75);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);backdrop=ctx.createLinearGradient(0,0,0,height*.95);backdrop.addColorStop(0,'#07121c');backdrop.addColorStop(.42,'#122b32');backdrop.addColorStop(1,'#102729');}
+function resize(){const box=canvas.getBoundingClientRect();width=Math.max(1,box.width);height=Math.max(1,box.height);displayScaleAtResize=window.devicePixelRatio||1;dpr=displayPixelRatio(width,height,displayScaleAtResize);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);$('middlePixels').textContent='Middle field · '+canvas.width+' × '+canvas.height+' display pixels';ctx.setTransform(dpr,0,0,dpr,0,0);backdrop=ctx.createLinearGradient(0,0,0,height*.95);backdrop.addColorStop(0,'#07121c');backdrop.addColorStop(.42,'#122b32');backdrop.addColorStop(1,'#102729');}
 const directions8=[[0,1],[1,1],[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[-1,1]];
 function forwardInput(){const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft')),z=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));const base=directions8.findIndex(v=>v[0]===x&&v[1]===z);const direction=base<0?[0,0]:directions8[(base+((yawUnits+64)>>7))%8];return {x:direction[0],z:direction[1],jump:keys.has('Space')};}
 function advance(dt){if(onlineSession)return;if(guestSession && guestSession.room !== app.room) applyGuestSettings();if(!app.frozen){app.clock+=dt/1000;updateNetwork();const before=session.actor.steps,previousTick=session.tick;let cmd=forwardInput();if(app.room==='cloud'&&!session.remainingBreak){cmd.x=0;cmd.z=0;cmd.jump=false;if(app.pendingTurn==='Step'){cmd.z=1;}}
@@ -2060,6 +2333,7 @@ function beginMovementCapture() {
   recordPlayerPose(performance.now());
 }
 function frame(t){
+  if ((window.devicePixelRatio||1)!==displayScaleAtResize) resize();
   if (capturePlayerMovement && !demoSource && !app.frozen && !app.detached) recordPlayerPose(t);
   scene(t);
   if(t-lastHud>135){updateHud();lastHud=t;}
@@ -2100,6 +2374,7 @@ window.addEventListener('keydown', event => {
   if (event.code === 'Escape') {closePanel();return;}
   if (demoSource || (event.repeat && !keys.has(event.code) && courseDirections[event.code])) return;
   if (['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName) || activePanel) return;
+  if (event.code === 'KeyC' && !event.altKey && !event.ctrlKey && !event.metaKey) {if(!event.repeat)nextWorldView();return;}
   if (courseDirections[event.code]) beginMovementCapture();
   if (onlineSession && app.room === 'course') {
     const move = courseDirections[event.code];
@@ -2118,7 +2393,15 @@ window.addEventListener('keydown', event => {
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => keys.clear());
 document.querySelectorAll('[data-key]').forEach(b=>{b.addEventListener('pointerdown',e=>{if(demoSource)return;e.preventDefault();beginMovementCapture();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);});const end=()=>keys.delete(b.dataset.key);b.onpointerup=end;b.onpointercancel=end;});
-canvas.onpointerdown=e=>{canvas.focus();drag={x:Math.round(e.clientX)};canvas.setPointerCapture(e.pointerId);};canvas.onpointermove=e=>{if(drag&&!app.frozen){const px=Math.round(e.clientX);yawUnits=((yawUnits+(px-drag.x)*Number($('playTurn').value||1))%1024+1024)%1024;cameraYaw=yawUnits*TAU/1024;drag.x=px;}};canvas.onpointerup=()=>drag=null;canvas.onpointercancel=()=>drag=null;
+canvas.onpointerdown=e=>{
+  if (drag || e.button !== 0) return;
+  canvas.focus();drag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove=e=>{
+  if (!drag || drag.id !== e.pointerId) return;
+  moveWorldView(e.clientX-drag.x,e.clientY-drag.y);drag.x=e.clientX;drag.y=e.clientY;
+};
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=null;};
 $('mission').onclick=()=>{if(!requireLive()||app.houseOwner===housePlayer||app.room==='rat')return;const h=house();h.away=!h.away;journal('steward mission',{away:h.away});notice(h.away?'Incumbent away on a secret mission.':'Incumbent returned; earned residency is retained.');details();};
 $('startDefense').onclick=()=>{if(!requireLive()||house().away||app.room==='rat')return;if(app.room!=='world')leave();enter('rat',app.houseOwner===housePlayer?'Title defense':'Title challenge',app.houseOwner===housePlayer?'defense':'challenge');};
 $('tradeHouse').onclick=requestTrade;
@@ -2310,6 +2593,7 @@ function endSession(message) {
   demoSource = null;
   demoRoom = null;
   $('shell').classList.remove('watching-demo');
+  worldTouchDeck?.refresh();
   $('demoToggle').textContent = 'Demo mode';
   $('demoToggle').setAttribute('aria-pressed', 'false');
   clearTimeout(syncTimer);
@@ -2462,6 +2746,7 @@ function toggleDemo() {
     }
   }
   $('shell').classList.toggle('watching-demo', !!demoSource);
+  worldTouchDeck?.refresh();
   $('demoToggle').setAttribute('aria-pressed', String(!!demoSource));
   $('demoToggle').textContent = demoSource ? 'Take control' : 'Demo mode';
   canvas.focus();
@@ -2617,6 +2902,38 @@ if (!localPreview) {
 }
 if (new URLSearchParams(location.search).get('open') === 'hollow-soul') {
   window.addEventListener('DOMContentLoaded', () => $('guestEntrance').click(), {once:true});
+}
+
+let worldTouchDeck;
+const wDeck=window.MAXTouchDeck;
+if (wDeck) {
+  const virtual=(code,label,short,selector)=>wDeck.gameKey(canvas,code,label,short,selector && document.querySelector(selector));
+  const look=direction=>wDeck.command(direction<0?'Look left':'Look right',direction<0?'Look ◀':'Look ▶',
+    ()=>window.dispatchEvent(new CustomEvent('max-camera-orbit',{detail:{x:direction,y:0}})));
+  const action={
+    left:virtual('KeyA','Move left','◀','[data-key="KeyA"]'),right:virtual('KeyD','Move right','▶','[data-key="KeyD"]'),
+    up:virtual('KeyW','Move forward','▲','[data-key="KeyW"]'),down:virtual('KeyS','Move backward','▼','[data-key="KeyS"]'),
+    jump:virtual('Space','Jump','Jump','[data-key="Space"]'),use:virtual('KeyE','Interact','Use'),
+    camera:wDeck.command('Change camera','Camera',()=>window.dispatchEvent(new Event('max-camera-next'))),
+    lookL:look(-1),lookR:look(1),
+    west:virtual('ArrowLeft','West','◀','[data-course-step="west"]'),east:virtual('ArrowRight','East','▶','[data-course-step="east"]'),
+    north:virtual('ArrowUp','North','▲','[data-course-step="north"]'),south:virtual('ArrowDown','South','▼','[data-course-step="south"]'),
+    wait:virtual('Space','Wait','Wait','[data-course-step="wait"]')
+  };
+  const movement=['left','up','right','down','jump','use','camera','lookL','lookR'];
+  const deck=worldTouchDeck=wDeck.create({root:$('shell'),canvas,actions:action,presets:wDeck.positions,
+    getField:()=>!$('hero').hidden?$('playerName'):null,prepare:()=>{if(activePanel)closePanel();},readContext:()=>{
+      if (demoSource) return {id:'demo',keys:[],editKeys:movement,blocked:true};
+      const course=app.room==='course';
+      return {id:course?'proof':'roam',keys:!app.started?[]:course?['west','north','east','south','wait','camera','lookL','lookR']:movement,
+        editKeys:movement,blocked:!!activePanel || (course&&!app.racing)};
+    }
+  });
+  const observe=new MutationObserver(()=>deck.refresh());
+  for(const node of [$('hero'),$('drawer'),$('coursePad'),$('touch')])observe.observe(node,{attributes:true,attributeFilter:['hidden']});
+  $('openTouchKeys').onclick=e=>deck.openMenu(e.currentTarget);
+  $('editTouchKeys').onclick=e=>deck.openMenu(e.currentTarget);
+  deck.refresh();
 }
 
 session.setRetention(30);syncFields();layoutPlates();resize();updateHud();window.addEventListener('resize',resize);simulationClock=WFClock.start(advance,()=>app.frozen);requestAnimationFrame(frame);
