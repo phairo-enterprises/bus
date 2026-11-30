@@ -159,3 +159,48 @@ body:not(.launched) #consoleContainer { visibility: hidden; }
 /* The existing keyboard field owns its temporary view; close it to return to historical controls. */
 body.qwerty-visible #consoleContainer { visibility: hidden; }
 body.qwerty-visible #keyboard { background: transparent; border-color: transparent; }
+
+/* The same bumper invokes the recovered keyboard and steers the mouse. */
+.cave-bumper { display: none; }
+body.launched .cave-bumper {
+    position: absolute;
+    z-index: 122;
+    left: 50%;
+    bottom: max(8%, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    display: flex;
+    align-items: stretch;
+    padding: 2px;
+    background: #081517f0;
+    border: 1px solid #618d8c;
+    border-radius: 7px;
+    pointer-events: auto;
+}
+.cave-bumper button, .cave-bumper #pointer-temp {
+    position: static;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 1px;
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    min-width: 46px;
+    padding: 3px 8px;
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    transform: none;
+    background: transparent;
+    color: #c9fffb;
+    font: 13px/1.2 system-ui, sans-serif;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+}
+.cave-bumper #pointer-temp { cursor: grab; }
+.cave-bumper #pointer-temp small { font-size: 10px; color:#b0c9c6; }
+.cave-bumper button[aria-pressed="true"] { background: #254142; }
+.cave-bumper button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+#shell-overlay:has(.cave-bumper) #handle, #shell-overlay:has(.cave-bumper) #trackpad-area { display:none; }
+.cave-keyboard-fallback { position:fixed; inset:0; z-index:211; pointer-events:none; }

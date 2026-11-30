@@ -79,7 +79,7 @@ function setShellLaunched(launched) {
         });
     }
 
-    if (pointerTemp && trackpadArea) {
+    if (pointerTemp && trackpadArea && !pointerTemp.closest('.cave-bumper')) {
         let active = false, touchId = null, initialX = 0, initialY = 0, xOffset = 0, yOffset = 0, startX = 0, startY = 0, moved = false;
         function place(x, y) {
             const rect = pointerTemp.getBoundingClientRect();

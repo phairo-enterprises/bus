@@ -1,5 +1,8 @@
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createAvatarSurface} from './avatar-surface.js';
+import {displayPixelRatio} from './plate-display.js';
+import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js';
+import {PLATE_HZ} from './plate-movement.js';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Collision stays on their prescribed movement plane. The camera, meshes,
@@ -11,7 +14,7 @@ const logoAspect = 1408 / 1029;
 
 function makeAvatar(T, own) {
   const root = new T.Group();
-  root.scale.setScalar(29);
+  root.scale.setScalar(PLATE_UNITS_PER_METRE);
   const fill = own(new T.MeshBasicMaterial({color:actorColor, side:T.DoubleSide, transparent:true, opacity:.18, depthWrite:false}));
   const edge = own(new T.LineBasicMaterial({color:actorColor}));
   const triangles = own(new T.BufferGeometry());
@@ -75,10 +78,14 @@ export function createPlateRenderer(canvas) {
   const perMap = value => { transient.add(value); return value; };
   const stage = new T.Group();
   scene.add(stage);
-  scene.add(new T.HemisphereLight(0xc8e4ff,0x566078,1.0));
+  const skyLight = new T.HemisphereLight(0xc8e4ff,0x566078,1.0);
+  scene.add(skyLight);
   const sun = new T.DirectionalLight(0xfff0da,1.15);
   sun.position.set(-.35,1,.65);
   scene.add(sun);
+  const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
+  const gl = renderer.getContext();
+  const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const box = own(new T.BoxGeometry(1,1,1));
   const boxEdges = own(new T.EdgesGeometry(box));
   const panel = own(new T.PlaneGeometry(1,1));
@@ -174,11 +181,42 @@ export function createPlateRenderer(canvas) {
     stage.add(mesh);
     return mesh;
   }
+  const plateModes = [['follow','Third person'],['director','Director camera'],['close','Close follow'],['wide','Wide follow']];
+  const cameraStore = 'max.plate.camera.v1';
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(cameraStore)) || {}; } catch {}
+  let view = plateModes.some(([id])=>id===stored.mode) ? stored.mode : 'follow';
+  const pins = Object.assign(Object.create(null),stored.slots);
+  let slots = [], shot = null;
+  function viewState() {
+    return {modes:plateModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || ''};
+  }
+  function setView(mode, slot) {
+    if (!plateModes.some(([id])=>id===mode)) return;
+    view=mode;
+    if (slot !== undefined && (slot === 'auto' || slots.some(s=>s.id===slot))) pins[stageId]=slot;
+    try {localStorage.setItem(cameraStore,JSON.stringify({mode:view,slots:pins}));} catch {}
+    shot=null;
+  }
+  function findShot(x,y) {
+    const pinned=slots.find(s=>s.id===pins[stageId]);
+    if (pinned || !slots.length) return pinned || null;
+    const dist=s=>Math.hypot(x-s.x,y-s.y);
+    let next=slots[0];
+    for(const s of slots) if(dist(s)<dist(next)) next=s;
+    return shot && dist(shot)<=dist(next)+12 ? shot : next;
+  }
+
   function build(state) {
     stage.clear();
     for(const resource of transient) resource.dispose();
     transient.clear();
     const {map}=state,hub=map.id==='backup-strats';
+    slots=hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y}))
+      : [{id:'start',name:'Start',x:map.spawn[0],y:map.spawn[1]},
+         ...(map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y})),
+         ...(map.exit?[{id:'finish',name:'Finish',x:map.exit[0],y:map.exit[1]}]:[])];
+    shot=null;
     for(const [x,y,width] of map.platforms) {
       const thickness=hub?20:12,depth=hub?170:48;
       block(stage,x+width/2,-y-thickness/2,hub?-22:0,width,thickness,depth,plateColor,outlineColor);
@@ -191,6 +229,7 @@ export function createPlateRenderer(canvas) {
     secret=map.secret?marker(pickupShape,actorColor,...map.secret,7):null;
     dash=map.pickup?marker(pickupShape,activeColor,...map.pickup.position,9):null;
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,0xb56049,0xf4ad7e):null;
+    fields.indexStage();
     stageId=map.id;
   }
   function setVideo(source) {
@@ -226,7 +265,7 @@ export function createPlateRenderer(canvas) {
     const {map,actor}=state;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
-    const ratio=Math.min(globalThis.devicePixelRatio||1,2);
+    const ratio=displayPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
     const resized=w!==previousWidth||h!==previousHeight||ratio!==previousScale;
     if(resized) {
       renderer.setPixelRatio(ratio);
@@ -240,10 +279,15 @@ export function createPlateRenderer(canvas) {
     aimX=snap?actor.x:aimX+(actor.x-aimX)*.19;
     aimY=snap?targetY:aimY+(targetY-aimY)*.16;
     lastX=actor.x;
-    const distance=w/h<.85?300:255;
+    const distance=(w/h<.85?300:255)*(view==='close'?.7:view==='wide'?1.45:1);
     const cp=Math.cos(pitch);
     center.set(aimX,aimY,0);
-    camera.position.set(aimX+distance*Math.sin(yaw)*cp,aimY+distance*Math.sin(pitch),distance*Math.cos(yaw)*cp);
+    shot=view==='director'?findShot(actor.x,actor.y):null;
+    if (shot) {
+      const stationAngle=yaw-.95;
+      camera.position.set(shot.x+distance*Math.sin(stationAngle)*cp,
+        -shot.y+48+distance*Math.sin(pitch+.12),distance*Math.cos(stationAngle)*cp);
+    } else camera.position.set(aimX+distance*Math.sin(yaw)*cp,aimY+distance*Math.sin(pitch),distance*Math.cos(yaw)*cp);
     camera.lookAt(center);
     const title=map.id==='backup-strats'&&state.mode==='demo'&&!options.program;
     const horizontal=title?(w/h>1?.64:.57):.50;
@@ -275,6 +319,7 @@ export function createPlateRenderer(canvas) {
       monitor.screen.scale.y=monitor.screen.scale.x/sourceAspect;
     }
     avatarSurface.update(camera,(walking?'walk':'idle')+phase);
+    fields.update(actor, state.tick / PLATE_HZ, camera);
     renderer.render(scene,camera);
   }
   function destroy() {
@@ -285,9 +330,10 @@ export function createPlateRenderer(canvas) {
     canvas.removeEventListener('lostpointercapture',release);
     setVideo(null);
     avatarSurface.dispose();
+    fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,destroy};
+  return {draw,orbit,destroy,viewState,setView,fields};
 }
