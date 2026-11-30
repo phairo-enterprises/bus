@@ -331,12 +331,15 @@ export function createPlateRenderer(canvas) {
     if(reset) build(state);
     const snap=reset||lastX===null||Math.abs(actor.x-lastX)>140||options.reducedMotion;
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
-    const targetY=-actor.y+(hub?28:32);
+    const followHub=hub && ['follow','close','wide'].includes(view);
+    // Frame both the standing sphere and the selected cabinet face.
+    const targetY=-actor.y+(followHub?44:hub?28:32);
     aimX=snap?actor.x:aimX+(actor.x-aimX)*.19;
     aimY=snap?targetY:aimY+(targetY-aimY)*.16;
     aimZ=snap?actorZ:aimZ+(actorZ-aimZ)*.19;
     lastX=actor.x;
-    const distance=(hub ? (w/h<.85?175:145) : (w/h<.85?300:255))*(view==='close'?.7:view==='wide'?1.45:1);
+    const hubDistance=followHub ? (w/h<.85?234:195) : (w/h<.85?175:145);
+    const distance=(hub ? hubDistance : (w/h<.85?300:255))*(view==='close'?.7:view==='wide'?1.45:1);
     const cp=Math.cos(pitch);
     center.set(aimX,aimY,aimZ);
     shot=view==='director'?findShot(actor.x,actor.y):null;

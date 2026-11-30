@@ -79,6 +79,6 @@ html, body { width: 100%; height: 100%; }
     background: #081517eb;
 }
 .single-shell .cave-bumper #pointer-temp { opacity: 1; pointer-events: auto; }
-.single-shell.playing .cave-bumper { bottom: auto; top: max(8px, env(safe-area-inset-top)); }
+.single-shell.game-keyboard-visible .cave-bumper { bottom: auto; top: max(8px, env(safe-area-inset-top)); }
 .single-shell .cave-bumper button { font-family: ui-monospace, monospace; }
 .single-shell .cave-bumper button[aria-pressed="true"] { background: #254142; }

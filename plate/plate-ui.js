@@ -1,5 +1,5 @@
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=spatial-hub-1';
-import {createPlateRenderer} from './plate-render.js?v=spatial-hub-1';
+import {createPlateRenderer} from './plate-render.js?v=spatial-hub-2';
 import {PLATE_MAPS} from './plate-maps.js';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 

@@ -15,6 +15,15 @@
   height: 100%;
 }
 .single-shell #plate #scene { display: block; outline: none; touch-action: none; }
+.single-shell #plate .observation-map {
+  top: max(62px, calc(env(safe-area-inset-top) + 54px));
+  left: max(8px, env(safe-area-inset-left));
+  bottom: auto;
+  right: auto;
+  width: clamp(72px, 14vw, 128px);
+  height: auto;
+  aspect-ratio: 150 / 84;
+}
 .single-shell #plate #chrome { pointer-events: none; }
 .single-shell #plate :is(.brand,.mast-divider,.world-name,#help,#selector,.mode-tag,#playhud,#playbar,#touchpad,#titlecard h1) {
   display: none;
