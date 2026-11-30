@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright-core');
+const { chromium, firefox } = require('playwright-core');
 
 const publicOrigin = 'https://backupstrats.com';
 const worldVerb = /^\/(?:api\/)?world\/(join|sync|leave)\/?$/;
@@ -18,11 +18,14 @@ async function enterWorld(page, origin) {
   finally { await element.dispose(); }
   assert.ok(frame, 'The MAX logo must open the game in its frame');
   await frame.waitForURL(url => url.origin === origin && url.pathname === '/plate/');
-  await frame.getByRole('button', { name:'Menu', exact:true }).click();
-  await frame.getByRole('button', { name:'Four-Gate Proof Course', exact:true }).click();
-  await frame.getByRole('link', { name:'Enter World server', exact:true }).click();
+  const devices = frame.getByRole('group', { name:'Devices', exact:true });
+  const cabinet = devices.getByRole('button', { name:/World['’]s Fastest.*cabinet/i });
+  await cabinet.click();
+  assert.equal(await cabinet.getAttribute('aria-pressed'), 'true', 'The World cabinet must be selected');
+  await frame.getByRole('button', { name:/^start(?:\s+enter)?$/i }).click();
   await frame.waitForURL(url => url.origin === origin && /^\/world\/(?:classic\.html)?$/.test(url.pathname));
   await frame.locator('#entryForm').waitFor();
+  console.log('Reached the player-name form from the selected World cabinet.');
   return frame;
 }
 
@@ -57,6 +60,8 @@ async function verifyGuest(browser, origin = publicOrigin) {
       return document.querySelector('#hero')?.hidden && readout.includes(displayName) && /graylisted guest|\blive\b/i.test(readout);
     }, name);
     const status = await world.locator('#readout').innerText();
+    assert.equal(await page.evaluate(() => document.fullscreenElement === document.documentElement), true,
+      'Submitting a name must preserve the original fullscreen host');
     if (!/graylisted guest/i.test(status)) {
       const response = joinResponses.find(r => r.ok());
       assert.ok(response, 'Live play requires a successful World join');
@@ -84,17 +89,20 @@ async function verifyGuest(browser, origin = publicOrigin) {
     await world.getByRole('heading', { name:'Settings', exact:true }).waitFor();
     await world.locator('#playGear').waitFor();
     assert.ok((await world.locator('#onlineDetails').innerText()).includes(name));
+    console.log('Named guest moved with W and opened Settings.');
     const replaced = world.waitForNavigation({ waitUntil:'domcontentloaded' });
     await world.evaluate(() => { setTimeout(() => location.reload(), 0); });
     await replaced;
     await world.locator('#entryForm').waitFor();
+    assert.equal(await page.evaluate(() => document.fullscreenElement === document.documentElement), true,
+      'The original title must still own fullscreen after reloading the game frame');
     assert.equal(await field.inputValue(), name, 'The name form remembers the guest after game reload');
     assert.ok(await world.evaluate(n => document.cookie.split('; ').includes('wf-guest-name=' + encodeURIComponent(n)), name),
       'The saved name must be present in its guest cookie');
     assert.deepEqual(requests, ['join'], 'Guest movement, Settings and reload must send no further join, sync or leave');
     assert.deepEqual(foreign, [], 'Navigation and World transport must stay on the public origin');
     assert.equal(page.url(), origin + '/');
-    return 'PASS: public title, fullscreen, MAX logo, proof-course entrance, named graylisted guest, W movement, Settings and cookie reload. One join, zero sync or leave.';
+    return 'PASS: public title, fullscreen, MAX logo, selected World cabinet, named graylisted guest, W movement, Settings and cookie reload. One join, zero sync or leave.';
   } finally { await context.close(); }
 }
 
@@ -102,14 +110,16 @@ module.exports = { verifyGuest };
 
 if (require.main === module) {
   (async () => {
-    const browser = await chromium.launch({ channel:'chrome', headless:true });
+    const mode = process.argv[2] || 'Chrome';
+    assert.ok(['Chrome', 'Firefox'].includes(mode));
+    const browser = mode === 'Firefox' ? await firefox.launch({ headless:true }) : await chromium.launch({ channel:'chrome', headless:true });
     try {
       const outcome = await verifyGuest(browser);
       console.log(outcome);
       if (outcome.startsWith('INAPPLICABLE')) console.log('::notice::' + outcome);
     } finally { await browser.close(); }
   })().catch(error => {
-    console.error(error.message);
+    console.error(error.stack);
     process.exitCode = 1;
   });
 }

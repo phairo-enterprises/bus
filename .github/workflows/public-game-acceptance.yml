@@ -61,17 +61,24 @@ jobs:
         run: node qa/public-game.cjs peers
 
   named-guest:
-    name: Windows Chrome named guest through the proof-course entrance
+    name: Windows ${{ matrix.browser }} named guest from the World cabinet
     if: github.ref == 'refs/heads/qa/named-world-guest'
     runs-on: windows-2022
     timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Chrome, Firefox]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Install the browser driver
         run: npm install --prefix "$env:RUNNER_TEMP/public-play-deps" --ignore-scripts --no-package-lock --no-audit --no-fund playwright-core@1.58.2
+      - name: Install the Firefox test browser
+        if: matrix.browser == 'Firefox'
+        run: node "$env:RUNNER_TEMP/public-play-deps/node_modules/playwright-core/cli.js" install firefox
       - name: Play as a named guest from the public homepage
         env:
           NODE_PATH: ${{ runner.temp }}/public-play-deps/node_modules
-        run: node qa/named-world-guest.cjs
+        run: node qa/named-world-guest.cjs ${{ matrix.browser }}
