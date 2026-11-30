@@ -71,7 +71,7 @@ body:has(dialog[open],.max-key-editor:not([hidden]),.max-key-editing) canvas.obs
   }
 }
 
-@media(pointer:coarse),(max-width:650px){#shell #observationMap{left:50%;right:auto;transform:translateX(-50%);}}
+#shell #observationMap{left:50%;right:auto;top:auto;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);max-width:24vw;}
 </style>
 <link rel="stylesheet" href="/plate/plate-touch.css">
 <script src="/plate/plate-touch.js"></script>
