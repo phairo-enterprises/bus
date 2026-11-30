@@ -20,3 +20,14 @@
 .max-key-tools input[type=range]{width:75px;accent-color:#91e6d4;touch-action:pan-y}
 .max-key-footer{margin-top:5px;justify-content:flex-end}
 @media(max-height:500px){.max-key-editor{padding:6px;max-height:37dvh}.max-key-editor p{display:inline}}
+@media (orientation:landscape) and (max-height:540px) {
+  #plate.play:has(> .max-key-layer:not([hidden])) #playbar {
+    left:50%;
+    right:auto;
+    bottom:max(12px,env(safe-area-inset-bottom));
+    width:max-content;
+    max-width:100%;
+    transform:translateX(-50%);
+    justify-content:center;
+  }
+}

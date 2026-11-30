@@ -7,7 +7,9 @@
   <meta name="description" content="Enter World's Fastest on the Backup Strats tectonic plate. Take over the title demo and play MAX! Level Madness.">
   <title>MAX! Level Madness · Backup Strats</title>
   <link rel="stylesheet" href="/plate/plate.css">
-<link rel="stylesheet" href="/plate/plate-touch.css">
+  <link rel="stylesheet" href="/plate/observation-map.css?v=9110fadb12c2">
+  <script src="/plate/observation-map.js?v=a4a1d7d3aae8"></script>
+<link rel="stylesheet" href="/plate/plate-touch.css?v=fd24d74ec4aa">
 <script src="/plate/plate-touch.js"></script>
 <script defer src="/plate/plate-pointer.js"></script>
 </head>
@@ -15,6 +17,7 @@
   <main id="plate" class="demo hub">
     <canvas id="scene" tabindex="-1" aria-label="World’s Fastest game world"></canvas>
     <div id="chrome">
+      <canvas id="observationMap" class="observation-map" width="150" height="84" role="img" aria-label="Observed surroundings" hidden></canvas>
       <header class="mast">
         <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span><strong>BACKUP STRATS</strong></div>
         <span class="mast-divider" aria-hidden="true"></span><span class="world-name">World’s Fastest</span>
@@ -51,6 +54,6 @@
     <noscript><p class="no-script">JavaScript is required to run the game.</p></noscript>
   </main>
   <script src="/vendor/three-r128.min.js"></script>
-  <script type="module" src="/plate/plate-ui.js"></script>
+  <script type="module" src="/plate/plate-ui.js?v=266de36292bb"></script>
 </body>
 </html>
