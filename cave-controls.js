@@ -270,11 +270,8 @@ const scene = new THREE.Scene();
         createControlRow('sensitivity', 'SENSITIVITY', yPos, freecamControls); yPos -= yStep;
         createControlRow('roll', 'ROLL', yPos, freecamControls);
         
-        const isTouchDevice = 'ontouchstart' in window;
-        if (isTouchDevice) {
-            createButton('touch_up', 'UP', new THREE.Vector3(-0.8, -1.5, 0), new THREE.Vector2(0.8, 0.8), freecamControls, colorPalette.neutral);
-            createButton('touch_down', 'DN', new THREE.Vector3(0.8, -1.5, 0), new THREE.Vector2(0.8, 0.8), freecamControls, colorPalette.neutral);
-        }
+        createButton('touch_up', 'UP', new THREE.Vector3(-0.8, -1.5, 0), new THREE.Vector2(0.8, 0.8), freecamControls, colorPalette.neutral);
+        createButton('touch_down', 'DN', new THREE.Vector3(0.8, -1.5, 0), new THREE.Vector2(0.8, 0.8), freecamControls, colorPalette.neutral);
 
         const switchButton = createButton('mode_switch', 'MODE', new THREE.Vector3(0, 2.2, 0), new THREE.Vector2(1, 0.4), hudGroup, colorPalette.mode);
         const tutorialButton = createButton('tutorial', 'TUTORIAL', new THREE.Vector3(0, 2.2, 0), new THREE.Vector2(1.5, 0.4), hudGroup, colorPalette.mode);
@@ -355,7 +352,7 @@ const scene = new THREE.Scene();
             return target ? { ...hit, object: target } : hit;
         }
         const pointer = new THREE.Vector2();
-        let pressedButton = null;
+        const gestures = new Map();
         const freecamState = { forward: 0, right: 0, up: 0 };
         const heldDirections = new Set();
         const keyOwners = new Map();
@@ -384,7 +381,7 @@ const scene = new THREE.Scene();
         }
         function toggleQwerty() {
             if(!isActive())return;
-            releaseVirtualAll();onPointerUp();activeTouches={};artifactRotationVelocity.x=artifactRotationVelocity.y=0;syncTouchMovement();
+            releaseVirtualAll();clearGestures();artifactRotationVelocity.x=artifactRotationVelocity.y=0;
             qwerty.setVisible(!qwerty.visible);
             document.body.classList.toggle('qwerty-visible',qwerty.visible);
         }
@@ -404,16 +401,11 @@ const scene = new THREE.Scene();
         window.addEventListener('pointercancel', event => releaseVirtual('virtual:pointer:'+event.pointerId));
         document.addEventListener('focusin', event => {if(event.target?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName))resetInput();});
         const movementDistance = [0,0,0];
-        let activeTouches = {};
-        let isSwiping = false;
-        let swipeStartX = 0;
         const SWIPE_THRESHOLD = 0.15;
-        let isSpinningArtifact = false;
         let spinOperations = 0;
         const artifactRotationVelocity = { x: 0, y: 0 };
         const SENSITIVITY_DRAG = 0.004;
         let params = { damping: 0.95 };
-        const previousPointerPosition = { x: 0, y: 0 };
         const frameTimes = [];
         const FPS_CHECK_INTERVAL = 120;
         const FPS_TARGET = 30;
@@ -522,244 +514,94 @@ const scene = new THREE.Scene();
             if (logMessage) logToConsole(logMessage);
         }
 
-        function onPointerDown(event) {
+        function startGesture(event) {
             if (!isActive() || qwerty.visible || event.button !== 0) return;
-            const clientX = event.clientX;
-            const clientY = event.clientY;
-            pointer.x = (clientX / window.innerWidth) * 2 - 1;
-            pointer.y = - (clientY / window.innerHeight) * 2 + 1;
+            const {pointerId, clientX, clientY} = event;
+            pointer.set(clientX / innerWidth * 2 - 1, 1 - clientY / innerHeight * 2);
             raycaster.setFromCamera(pointer, camera);
-
-            if (!diagnosticsVisible) {
-                if (raycaster.intersectObject(artifacts[targetArtifactIndex], true).length) {
-                    isSpinningArtifact = true;
-                    previousPointerPosition.x = clientX;
-                    previousPointerPosition.y = clientY;
-                }
-                return;
-            }
-            if(handleSharedHudAction(raycaster.intersectObjects([switchButton,tutorialButton],true).map(resolveControlHit)))return;
-            if (cameraMode === 'bob') {
-                const intersects = raycaster.intersectObjects(bobControls.children, true).map(resolveControlHit);
-                if (intersects.length === 0) return;
-                let hitProcessed = false;
-                for (const intersect of intersects) {
-                    const object = intersect.object;
-                    if (object.name === 'hitbox') {
-                        const buttonGroup = object.parent;
-                        if (buttonGroup.name === 'mode_switch') {
-                            setCameraMode('free');
-                        } else if (buttonGroup.name.includes('_')) {
-                            const [param, action] = buttonGroup.name.split('_');
-                            updateAndLogParameter(param, action);
-                            pressedButton = buttonGroup;
-                            buttonGroup.children[0].scale.set(0.9, 0.9, 0.9);
-                        }
-                        hitProcessed = true;
-                        break;
-                    } else if (object.name === 'swipeTarget') {
-                        isSwiping = true;
-                        swipeStartX = pointer.x;
-                        hitProcessed = true;
-                        break;
-                    }
-                }
-                if (!hitProcessed && intersects.length > 0 && intersects[0].object.name === 'mainUiHandle') {
-                    isSpinningArtifact = true;
-                    renderer.domElement.classList.add('grabbing');
-                    previousPointerPosition.x = clientX;
-                    previousPointerPosition.y = clientY;
-                }
-            } else if (cameraMode === 'free') {
-                const hit=raycaster.intersectObjects(freecamControls.children,true).map(resolveControlHit).find(i=>i.object.name==='hitbox');
-                if(hit) {
-                    const buttonGroup=hit.object.parent;
-                    const [param,action]=buttonGroup.name.split('_');
-                    if(['fov','speed','sensitivity','roll'].includes(param)) {
-                        updateAndLogParameter(param,action);
-                        pressedButton=buttonGroup;
-                        buttonGroup.children[0].scale.set(0.9,0.9,0.9);
-                        return;
-                    }
-                }
-                if (typeof renderer.domElement.requestPointerLock === 'function') {
-                    try { Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => logToConsole('MOUSE LOOK UNAVAILABLE')); }
-                    catch (_) { logToConsole('MOUSE LOOK UNAVAILABLE'); }
-                }
-            }
-        }
-
-        function onPointerMove(event) {
-            if (!isActive()) return;
-            const clientX = event.clientX ?? event.touches[0].clientX;
-            const clientY = event.clientY ?? event.touches[0].clientY;
-            pointer.x = (clientX / window.innerWidth) * 2 - 1;
-            pointer.y = - (clientY / window.innerHeight) * 2 + 1;
-            if (isSwiping) {
-                const deltaX = pointer.x - swipeStartX;
-                if (Math.abs(deltaX) > SWIPE_THRESHOLD) {
-                    if (deltaX > 0) {
-                        targetArtifactIndex = Math.max(0, targetArtifactIndex - 1);
+            let type, button, direction;
+            if (diagnosticsVisible) {
+                if (handleSharedHudAction(raycaster.intersectObjects([switchButton,tutorialButton],true).map(resolveControlHit))) return;
+                const group = cameraMode === 'bob' ? bobControls : freecamControls;
+                const hits = raycaster.intersectObjects(group.children,true).map(resolveControlHit);
+                const hit = hits.find(item => item.object.name === 'hitbox') || hits.find(item => item.object.name === 'swipeTarget') || hits[0];
+                if (hit?.object.name === 'hitbox') {
+                    button = hit.object.parent;
+                    if (button.name === 'touch_up' || button.name === 'touch_down') {
+                        type = 'vertical';
+                        direction = button.name === 'touch_up' ? 1 : -1;
                     } else {
-                        targetArtifactIndex = Math.min(artifacts.length - 1, targetArtifactIndex + 1);
+                        const [parameter, action] = button.name.split('_');
+                        updateAndLogParameter(parameter,action);
+                        type = 'button';
                     }
-                    logToConsole(`// ARTIFACT SELECTED: ${shapeCatalog[targetArtifactIndex].name} //`);
-                    swipeStartX = pointer.x;
-                }
-            } else if (isSpinningArtifact) {
-                const deltaX = clientX - previousPointerPosition.x;
-                const deltaY = clientY - previousPointerPosition.y;
-                if(deltaX!==0 || deltaY!==0)spinOperations++;
-                artifactRotationVelocity.y += deltaX * SENSITIVITY_DRAG;
-                artifactRotationVelocity.x += deltaY * SENSITIVITY_DRAG;
-                previousPointerPosition.x = clientX;
-                previousPointerPosition.y = clientY;
-            }
-        }
-
-        function onPointerUp() { 
-            if (pressedButton) {
-                pressedButton.children[0].scale.set(1, 1, 1);
-                pressedButton = null;
-            }
-            isSwiping = false;
-            isSpinningArtifact = false;
+                    button.children[0].scale.setScalar(.9);
+                } else if (hit?.object.name === 'swipeTarget') type = 'swipe';
+                else if (hit?.object.name === 'mainUiHandle') type = 'spin';
+                else if (cameraMode === 'free') type = 'look';
+            } else if (raycaster.intersectObject(artifacts[targetArtifactIndex], true).length) type = 'spin';
+            if (!type) return;
+            event.preventDefault();
+            gestures.set(pointerId,{type,button,direction,x:clientX,y:clientY});
+            try {renderer.domElement.setPointerCapture(pointerId);} catch {}
+            if (type === 'spin') renderer.domElement.classList.add('grabbing');
             syncTouchMovement();
-            renderer.domElement.classList.remove('grabbing');
         }
 
-        function onPointerLockChange() {
-            if (!isActive()) {
-                document.removeEventListener('mousemove', onPointerLockMove);
-                if (document.pointerLockElement === renderer.domElement && document.exitPointerLock) document.exitPointerLock();
-                return;
+        function moveGesture(event) {
+            const gesture = gestures.get(event.pointerId);
+            if (!gesture || !isActive()) return;
+            const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+            if (gesture.type === 'swipe') {
+                if (Math.abs(dx) * 2 / innerWidth <= SWIPE_THRESHOLD) return;
+                targetArtifactIndex = THREE.MathUtils.clamp(targetArtifactIndex - Math.sign(dx),0,artifacts.length - 1);
+                logToConsole('// ARTIFACT SELECTED: ' + shapeCatalog[targetArtifactIndex].name + ' //');
+            } else if (gesture.type === 'spin') {
+                if (dx || dy) spinOperations++;
+                artifactRotationVelocity.y += dx * SENSITIVITY_DRAG;
+                artifactRotationVelocity.x += dy * SENSITIVITY_DRAG;
+            } else if (gesture.type === 'look') {
+                camera.rotation.y -= dx * SENSITIVITY_LOOK;
+                camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - dy * SENSITIVITY_LOOK,-Math.PI / 2,Math.PI / 2);
             }
-            if (document.pointerLockElement === renderer.domElement) {
-                document.addEventListener('mousemove', onPointerLockMove);
-            } else {
-                document.removeEventListener('mousemove', onPointerLockMove);
-                if (cameraMode === 'free') logToConsole('MOUSE LOOK DISENGAGED (ESC PRESSED)');
-            }
+            gesture.x = event.clientX;
+            gesture.y = event.clientY;
         }
 
-        function onPointerLockMove(event) {
-            if (!isActive() || cameraMode !== 'free') return;
-            camera.rotation.y -= event.movementX * SENSITIVITY_LOOK;
-            camera.rotation.x -= event.movementY * SENSITIVITY_LOOK;
-            camera.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, camera.rotation.x));
-        }
-        
-        function onTouchStart(event) {
-            if (!isActive() || qwerty.visible) return;
-            event.preventDefault();
-            const touches = event.changedTouches;
-            for (let i = 0; i < touches.length; i++) {
-                const touch = touches[i];
-                pointer.x = (touch.clientX / window.innerWidth) * 2 - 1;
-                pointer.y = - (touch.clientY / window.innerHeight) * 2 + 1;
-                raycaster.setFromCamera(pointer, camera);
-                if (!diagnosticsVisible) {
-                    if (raycaster.intersectObject(artifacts[targetArtifactIndex], true).length) {
-                        activeTouches[touch.identifier] = {type:'spin', lastX:touch.clientX, lastY:touch.clientY};
-                    }
-                    continue;
-                }
-                if(handleSharedHudAction(raycaster.intersectObjects([switchButton,tutorialButton],true).map(resolveControlHit)))continue;
-                let intersects = raycaster.intersectObjects((cameraMode === 'bob' ? bobControls : freecamControls).children, true).map(resolveControlHit);
-                intersects.sort((a,b) => Number(b.object.name === 'hitbox') - Number(a.object.name === 'hitbox'));
-                if (intersects.length > 0) {
-                    const object = intersects[0].object;
-                    if (object.name === 'hitbox') {
-                        const buttonGroup = object.parent;
-                        if (buttonGroup.name === 'mode_switch') {
-                           if (cameraMode === 'bob') {
-                                cameraMode = 'free';
-                                cameraRig.position.set(0, 0, 5);
-                                cameraRig.rotation.set(0, 0, 0);
-                                camera.rotation.set(0, 0, 0);
-                            } else {
-                                cameraMode = 'bob';
-                            }
-                           logToConsole(`// UI MODE: ${cameraMode.toUpperCase()} //`);
-                        } else if (['touch_up', 'touch_down'].includes(buttonGroup.name)) {
-                            activeTouches[touch.identifier] = { type: 'vertical', direction: buttonGroup.name === 'touch_up' ? 1 : -1 };
-                            syncTouchMovement();
-                        } else if (buttonGroup.name.includes('_')) {
-                            const [param, action] = buttonGroup.name.split('_');
-                            updateAndLogParameter(param, action);
-                        }
-                    } else if (object.name === 'swipeTarget') {
-                       activeTouches[touch.identifier] = { type: 'swipe', startX: pointer.x };
-                    } else if (object.name === 'mainUiHandle') {
-                       activeTouches[touch.identifier] = { type: 'spin', lastX: touch.clientX, lastY: touch.clientY };
-                    }
-                } else if (cameraMode === 'free') {
-                    activeTouches[touch.identifier] = { type: 'look', lastX: touch.clientX, lastY: touch.clientY };
-                }
-            }
+        function endGesture(id) {
+            const gesture = gestures.get(id);
+            if (!gesture) return;
+            gestures.delete(id);
+            const remaining = [...gestures.values()];
+            if (gesture.button && !remaining.some(other => other.button === gesture.button)) gesture.button.children[0].scale.setScalar(1);
+            if (!remaining.some(other => other.type === 'spin')) renderer.domElement.classList.remove('grabbing');
+            if (renderer.domElement.hasPointerCapture(id)) renderer.domElement.releasePointerCapture(id);
+            syncTouchMovement();
         }
 
-        function onTouchMove(event) {
-            if (!isActive()) return;
-            event.preventDefault();
-            const touches = event.changedTouches;
-            for (let i = 0; i < touches.length; i++) {
-                const touch = touches[i];
-                if(qwerty.visible)continue;
-                const activeTouch = activeTouches[touch.identifier];
-                if (!activeTouch) continue;
-                pointer.x = (touch.clientX / window.innerWidth) * 2 - 1;
-                if (activeTouch.type === 'swipe') {
-                    const deltaX = pointer.x - activeTouch.startX;
-                    if (Math.abs(deltaX) > SWIPE_THRESHOLD) {
-                        if (deltaX > 0) {
-                            targetArtifactIndex = Math.max(0, targetArtifactIndex - 1);
-                        } else {
-                            targetArtifactIndex = Math.min(artifacts.length - 1, targetArtifactIndex + 1);
-                        }
-                        logToConsole(`// ARTIFACT SELECTED: ${shapeCatalog[targetArtifactIndex].name} //`);
-                        activeTouch.startX = pointer.x;
-                    }
-                } else if (activeTouch.type === 'spin') {
-                    if(touch.clientX !== activeTouch.lastX || touch.clientY !== activeTouch.lastY) spinOperations++;
-                    const deltaX = touch.clientX - activeTouch.lastX;
-                    const deltaY = touch.clientY - activeTouch.lastY;
-                    artifactRotationVelocity.y += deltaX * SENSITIVITY_DRAG;
-                    artifactRotationVelocity.x += deltaY * SENSITIVITY_DRAG;
-                    activeTouch.lastX = touch.clientX;
-                    activeTouch.lastY = touch.clientY;
-                } else if (activeTouch.type === 'look') {
-                    const deltaX = touch.clientX - activeTouch.lastX;
-                    const deltaY = touch.clientY - activeTouch.lastY;
-                    camera.rotation.y -= deltaX * SENSITIVITY_LOOK * 2;
-                    camera.rotation.x -= deltaY * SENSITIVITY_LOOK * 2;
-                    camera.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, camera.rotation.x));
-                    activeTouch.lastX = touch.clientX;
-                    activeTouch.lastY = touch.clientY;
-                }
-            }
+        function clearGestures() {
+            for (const id of gestures.keys()) endGesture(id);
         }
 
         function syncTouchMovement() {
             freecamState.forward = Number(heldDirections.has('w')) - Number(heldDirections.has('s'));
             freecamState.right = Number(heldDirections.has('d')) - Number(heldDirections.has('a'));
-            freecamState.up = Math.sign(Number(heldDirections.has('e')) - Number(heldDirections.has('q')) + Object.values(activeTouches).reduce((sum,t) => sum + (t.type === 'vertical' ? t.direction : 0), 0));
-        }
-
-        function onTouchEnd(event) {
-            event.preventDefault();
-            const touches = event.changedTouches;
-            for (let i = 0; i < touches.length; i++) {
-                const touch = touches[i];
-                delete activeTouches[touch.identifier];
-            }
-            syncTouchMovement();
+            let vertical = Number(heldDirections.has('e')) - Number(heldDirections.has('q'));
+            for (const gesture of gestures.values()) if (gesture.type === 'vertical') vertical += gesture.direction;
+            freecamState.up = Math.sign(vertical);
         }
 
         function onKey(event, isDown, source = 'physical') {
             if (!isActive() && isDown) return;
             if (source === 'physical' && isDown && (event.target?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName))) return;
             const key = event.key.toLowerCase();
+            if (immersionEntry && (key === 'm' || key === 'b')) {
+                if (isDown && !event.repeat) {
+                    event.preventDefault?.();
+                    window.dispatchEvent(new Event(key === 'm' ? 'max:toggle-pointer' : 'max:toggle-bumper-lock'));
+                }
+                return;
+            }
             if (immersionEntry && (key === '/' || key === 'f2')) {
                 if (isDown && !event.repeat) {
                     event.preventDefault?.();
@@ -919,24 +761,19 @@ const scene = new THREE.Scene();
         }
 
         onWindowResize();
-        renderer.domElement.addEventListener('mousedown', onPointerDown);
-        renderer.domElement.addEventListener('mousemove', onPointerMove);
-        renderer.domElement.addEventListener('mouseup', onPointerUp);
-        renderer.domElement.addEventListener('mouseleave', onPointerUp);
-        renderer.domElement.addEventListener('touchstart', onTouchStart, { passive: false });
-        renderer.domElement.addEventListener('touchmove', onTouchMove, { passive: false });
-        renderer.domElement.addEventListener('touchend', onTouchEnd, { passive: false });
-        renderer.domElement.addEventListener('touchcancel', onTouchEnd, { passive: false });
+        renderer.domElement.addEventListener('pointerdown',startGesture);
+        renderer.domElement.addEventListener('pointermove',moveGesture);
+        for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+            renderer.domElement.addEventListener(type,event => endGesture(event.pointerId));
+        }
         window.addEventListener('resize', onWindowResize);
         window.addEventListener('keydown', (e) => onKey(e, true));
         window.addEventListener('keyup', (e) => onKey(e, false));
-        document.addEventListener('pointerlockchange', onPointerLockChange);
         function resetInput() {
             releaseVirtualAll();
-            onPointerUp(); activeTouches = {}; heldDirections.clear(); keyOwners.clear();
+            clearGestures(); heldDirections.clear(); keyOwners.clear();
             freecamState.forward = freecamState.right = freecamState.up = 0;
             artifactRotationVelocity.x = artifactRotationVelocity.y = 0;
-            document.removeEventListener('mousemove', onPointerLockMove);
         }
         function syncLaunch() {
             if (!isActive()) {
@@ -954,10 +791,6 @@ const scene = new THREE.Scene();
             clock.start(); animate();
         }
         window.addEventListener('blur', resetInput);
-        renderer.domElement.addEventListener('pointercancel', event => {
-            const source='virtual:pointer:'+event.pointerId;
-            if(virtualKeys.has(source))releaseVirtual(source);else if(!qwerty.visible)resetInput();
-        });
         document.addEventListener('visibilitychange', syncLaunch);
         document.addEventListener('shellstatechange', syncLaunch);
         syncLaunch();

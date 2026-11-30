@@ -1,127 +1,97 @@
-// Presentation-only reuse of the accepted r128 QWERTY. No terminal or navigation owner.
+// A single camera-facing surface keeps the entrance keys square to the player.
+// Hit tests use the same pixel rectangles that paint the keycaps.
 function createRecoveredQwerty({THREE, document, window, camera, mount}) {
-const KEY_ROWS = [
-  ["ESC", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "BACK"],
-  ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
-  ["A", "S", "D", "F", "G", "H", "J", "K", "L", "ENTER"],
-  ["Z", "X", "C", "V", "B", "N", "M", ".", "/"],
-  ["ArrowLeft", "ArrowRight", "[", "]", "-", "="],
-  ["SPACE"],
-];
-function createTextSurface(worldWidth, worldHeight, pixelWidth = 1280, pixelHeight = 720) {
-  const canvas = document.createElement("canvas");
-  canvas.width = pixelWidth;
-  canvas.height = pixelHeight;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas 2D context unavailable");
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.encoding = THREE.sRGBEncoding; // Explicit r128 equivalent; no renderer output changes.
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, toneMapped: false });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldWidth, worldHeight), material);
-  mesh.renderOrder = 200;
-  return { mesh, canvas, context, texture };
-}
-
-function drawLabel(surface, title, subtitle, color = "#00f4ff", options) {
-  const { canvas, context, texture } = surface;
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = options?.dim ? "rgba(0, 7, 12, .88)" : "rgba(0, 7, 12, .72)";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  if (options?.border !== false) {
-    context.strokeStyle = color;
-    context.lineWidth = 4;
-    context.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
-  }
-  context.textAlign = options?.align ?? "center";
-  context.textBaseline = "middle";
-  context.fillStyle = color;
-  context.font = `600 ${Math.round(canvas.height * 0.26)}px ui-monospace, monospace`;
-  const x = options?.align === "left" ? canvas.width * 0.08 : canvas.width / 2;
-  context.fillText(title, x, canvas.height * 0.43);
-  context.fillStyle = "rgba(220, 253, 255, .65)";
-  context.font = `500 ${Math.round(canvas.height * 0.11)}px ui-monospace, monospace`;
-  context.fillText(subtitle, x, canvas.height * 0.7);
-  texture.needsUpdate = true;
-}
-const keys=[];
-    const keyboardGroup = new THREE.Group();
-    keyboardGroup.position.set(0, -2.6, -7.2);
-    keyboardGroup.rotation.x = 0.48; // Face existing key labels toward their camera, not behind nearer rows.
-    keyboardGroup.scale.setScalar(0.7);
-    keyboardGroup.visible = false;
-    camera.add(keyboardGroup);
-
-    const board = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.25, 5.6), new THREE.MeshStandardMaterial({ color: 0x03151d, roughness: 0.35, metalness: 0.6, transparent: true, opacity: 0.93 }));
-    board.position.z = 0.25;
-    keyboardGroup.add(board);
-    const boardEdge = new THREE.LineSegments(new THREE.EdgesGeometry(board.geometry), new THREE.LineBasicMaterial({ color: 0x00f4ff, transparent: true, opacity: 0.34 }));
-    boardEdge.position.copy(board.position);
-    keyboardGroup.add(boardEdge);
-
-    const keyMaterial = new THREE.MeshStandardMaterial({ color: 0x072a34, roughness: 0.3, metalness: 0.45, emissive: 0x001a20, emissiveIntensity: 0.6 });
-    const keyGeometry = new THREE.BoxGeometry(0.82, 0.26, 0.7);
-    KEY_ROWS.forEach((row, rowIndex) => {
-      const widths = row.map((key) => key === "SPACE" ? 5.4 : key === "ENTER" || key === "BACK" ? 1.35 : 0.84);
-      const total = widths.reduce((sum, value) => sum + value, 0) + (row.length - 1) * 0.12;
-      let x = -total / 2;
-      row.forEach((key, keyIndex) => {
-        const width = widths[keyIndex];
-        const mesh = new THREE.Mesh(keyGeometry, keyMaterial.clone());
-        mesh.scale.x = width / 0.82;
-        mesh.position.set(x + width / 2, 0.28, 2.1 - rowIndex * 0.83);
-        mesh.userData.action = "key";
-        mesh.userData.key = key;
-        keyboardGroup.add(mesh);
-        keys.push(mesh);
-        const keyLabel = createTextSurface(width * 0.75, 0.42, 260, 120);
-        const hint = key === "/" && document.body.classList.contains("immersive-entry") ? "Debug" : "";
-        drawLabel(keyLabel, ({ArrowLeft:"←",ArrowRight:"→"})[key] || key, hint, "#93faff", { border: false });
-        keyLabel.mesh.position.set(mesh.position.x, 0.425, mesh.position.z - 0.02);
-        keyLabel.mesh.rotation.x = -Math.PI / 2;
-        keyboardGroup.add(keyLabel.mesh);
-        x += width + 0.12;
+  const rows = [
+    ['ESC', ...'1234567890', 'BACK'],
+    [...'QWERTYUIOP'],
+    [...'ASDFGHJKL','ENTER'],
+    [...'ZXCVBNM','.', '/'],
+    ['ArrowLeft','ArrowRight','[',']','-','=','SPACE']
+  ];
+  const caption = {ESC:'Esc', BACK:'Bksp', ENTER:'Enter', SPACE:'Space', ArrowLeft:'\u2190', ArrowRight:'\u2192'};
+  const sheet = document.createElement('canvas');
+  const ink = sheet.getContext('2d');
+  if (!ink) throw new Error('Keyboard drawing surface unavailable');
+  const texture = new THREE.CanvasTexture(sheet);
+  texture.encoding = THREE.sRGBEncoding;
+  texture.generateMipmaps = false;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  const geometry = new THREE.PlaneGeometry(1,1);
+  const material = new THREE.MeshBasicMaterial({map:texture, depthTest:false, depthWrite:false, transparent:true, toneMapped:false});
+  const board = new THREE.Mesh(geometry,material);
+  board.renderOrder = 999;
+  board.frustumCulled = false;
+  board.visible = false;
+  camera.add(board);
+  let bounds = null, disposed = false;
+  const keys = [];
+  function fit() {
+    if (disposed) return;
+    const r = mount.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const width = Math.min(800, r.width);
+    const height = Math.min(r.height, Math.max(155,width*.29), window.innerHeight*.53);
+    const left = r.left + (r.width-width)/2, top = r.top + (r.height-height)/2;
+    bounds = {left, top, right:left+width, bottom:top+height};
+    const depth = 3;
+    const units = 2 * depth * Math.tan(camera.fov * Math.PI/360) / (window.innerHeight * camera.zoom);
+    board.scale.set(width*units,height*units,1);
+    board.position.set((left+width/2-window.innerWidth/2)*units, (window.innerHeight/2-top-height/2)*units, -depth);
+    const density = Math.min(3,Math.max(1,window.devicePixelRatio || 1));
+    sheet.width = Math.ceil(width*density);
+    sheet.height = Math.ceil(height*density);
+    ink.setTransform(density,0,0,density,0,0);
+    ink.fillStyle = '#0a161d';
+    ink.fillRect(0,0,width,height);
+    ink.strokeStyle = '#518080';
+    ink.strokeRect(.5,.5,width-1,height-1);
+    const pad = width < 420 ? 3 : 6, gap = width < 420 ? 2 : 4;
+    const cellHeight = (height-2*pad-(rows.length-1)*gap)/rows.length;
+    keys.length = 0;
+    rows.forEach((row, index)=>{
+      const widths = row.map(key=>key==='SPACE' ? 5 : ['BACK','ENTER'].includes(key) ? 1.55 : 1);
+      const total = widths.reduce((a,b)=>a+b,0);
+      const unit = Math.min((width-pad*2-gap*(row.length-1))/total,(width-pad*2-gap*9)/10);
+      const y = pad+index*(cellHeight+gap);
+      let x = (width-unit*total-gap*(row.length-1))/2;
+      row.forEach((key,i)=>{
+        const w = widths[i]*unit;
+        keys.push({key,x,y,w,h:cellHeight});
+        const accent = ['W','A','S','D','/'].includes(key);
+        ink.fillStyle = accent ? '#19383b' : '#11242b';
+        ink.fillRect(x,y,w,cellHeight);
+        ink.strokeStyle = accent ? '#689b97' : '#36535a';
+        ink.strokeRect(x+.5,y+.5,w-1,cellHeight-1);
+        ink.fillStyle = accent ? '#c3fff0' : '#e1eeeb';
+        ink.font = '600 '+Math.round(Math.min(19,cellHeight*.46,w*.48))+'px ui-monospace, monospace';
+        ink.textAlign = 'center';
+        ink.textBaseline = 'middle';
+        const hint = document.body.classList.contains('immersive-entry') && ({'/':'Debug',M:'Mouse',B:'Move bar'})[key];
+        ink.fillText(caption[key] || key,x+w/2,y+cellHeight*(hint ? .32 : .50),w-2);
+        if (hint) {
+          ink.font = Math.min(11,cellHeight*.29)+'px system-ui, sans-serif';
+          ink.fillText(hint,x+w/2,y+cellHeight*.75,w-2);
+        }
+        x += w+gap;
       });
     });
- let disposed=false;
- function projectedBounds() {
-   camera.updateWorldMatrix(true,true);
-   let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
-   keyboardGroup.traverse(object=>{
-     if(!object.geometry)return;
-     object.geometry.computeBoundingBox();const b=object.geometry.boundingBox;
-     for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
-       const v=new THREE.Vector3(x,y,z).applyMatrix4(object.matrixWorld).project(camera);
-       const px=(v.x+1)*window.innerWidth/2,py=(1-v.y)*window.innerHeight/2;
-       left=Math.min(left,px);right=Math.max(right,px);top=Math.min(top,py);bottom=Math.max(bottom,py);
-     }
-   });
-   return {left,right,top,bottom};
- }
- function fit() {
-   if(disposed)return;
-   const r=mount.getBoundingClientRect();
-   keyboardGroup.position.set(0,-2.6,-7.2);keyboardGroup.scale.setScalar(.7);
-   for(let i=0;i<12;i++){
-     const b=projectedBounds();
-     const ratio=Math.min((r.width-8)/(b.right-b.left),(r.height-8)/(b.bottom-b.top),1);
-     keyboardGroup.scale.multiplyScalar(Math.max(.001,ratio));
-     const halfH=Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*7.2,halfW=halfH*camera.aspect;
-     keyboardGroup.position.x+=((r.left+r.width/2)-(b.left+b.right)/2)*2/window.innerWidth*halfW;
-     keyboardGroup.position.y-=((r.top+r.height/2)-(b.top+b.bottom)/2)*2/window.innerHeight*halfH;
-   }
- }
- function hit(x,y){
-   if(disposed||!keyboardGroup.visible)return null;
-   const pointer=new THREE.Vector2(x/window.innerWidth*2-1,-y/window.innerHeight*2+1);
-   const raycaster=new THREE.Raycaster();camera.updateWorldMatrix(true,true);raycaster.setFromCamera(pointer,camera);
-   const target=raycaster.intersectObjects(keys,true).find(hit=>{let o=hit.object;while(o){if(!o.visible)return false;o=o.parent;}return true;});
-   return target ? String(target.object.userData.key) : null;
- }
- function dispose(){
-   if(disposed)return;disposed=true;camera.remove(keyboardGroup);
-   const resources=new Set([keyMaterial,keyGeometry]);keyboardGroup.traverse(o=>{if(o.geometry)resources.add(o.geometry);for(const m of [o.material].flat().filter(Boolean)){resources.add(m);if(m.map)resources.add(m.map)}});for(const r of resources)r.dispose();
- }
- return {group:keyboardGroup,keys,fit,hit,projectedBounds,dispose,get visible(){return !disposed&&keyboardGroup.visible},setVisible(value){if(disposed)return;keyboardGroup.visible=Boolean(value);if(value)fit()}};
+    texture.needsUpdate = true;
+  }
+  document.body.classList.add('has-billboard');
+  return {
+    group:board, keys, fit,
+    projectedBounds:()=>bounds,
+    hit(x,y) {
+      if (!board.visible || !bounds) return null;
+      const px=x-bounds.left, py=y-bounds.top;
+      return keys.find(k=>px>=k.x && px<k.x+k.w && py>=k.y && py<k.y+k.h)?.key || null;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed=true; document.body.classList.remove('has-billboard'); board.visible=false; camera.remove(board);
+      geometry.dispose(); material.dispose(); texture.dispose();
+    },
+    get visible(){return board.visible;},
+    setVisible(value){if(!disposed){board.visible=Boolean(value);if(board.visible)fit();}}
+  };
 }

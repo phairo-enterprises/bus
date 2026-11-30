@@ -1,0 +1,98 @@
+// An idle display identifies a station at the near field's coarse resolution.
+// A supplied video feed takes precedence over every idle display.
+export function cabinetArtwork(T,doc,device,own) {
+  const bitmap=doc.createElement('canvas');
+  bitmap.width=192; bitmap.height=128;
+  const c=bitmap.getContext('2d');
+  const slot=device.slot??(device.kind==='handheld'?10:9);
+  const colors=['#e9a555','#53c3c2','#d4ba61','#a8c97e','#bba0d5','#83b2f1',
+    '#8295ef','#dc9da6','#e2a378','#d6b37c','#9abec6'];
+  c.fillStyle='#122831'; c.fillRect(0,0,192,128);
+  c.fillStyle=colors[slot];
+  c.strokeStyle=colors[slot]; c.lineWidth=10; c.lineJoin='round'; c.lineCap='round';
+  const line=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke();};
+  const polygon=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill();};
+  function ring(x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();}
+  if(slot===0) {
+    polygon([[96,13],[108,49],[147,62],[108,76],[96,112],[82,77],[44,62],[83,48]]);
+  } else if(slot===1) {
+    line([[47,92],[88,64],[47,36]]);line([[94,92],[135,64],[94,36]]);
+  } else if(slot===2) {
+    line([[58,100],[58,30]]);
+    for(let y=0;y<3;y++)for(let x=0;x<5;x++)if((x+y)%2===0)c.fillRect(62+x*15,27+y*15,15,15);
+  } else if(slot===3) {
+    c.fillRect(83,25,24,76);c.fillRect(57,51,76,24);
+  } else if(slot===4 || slot===6) {
+    ring(96,63,25);line(slot===4?[[47,90],[145,35]]:[[47,38],[145,88]]);
+  } else if(slot===5 || slot===7) {
+    line([[50,94],[85,43],[108,76],[130,54],[144,87]]);
+    if(slot===7)c.fillRect(128,24,12,12);
+  } else if(slot===8) {
+    line([[48,35],[135,94]]);line([[48,94],[135,35]]);
+  } else {
+    c.strokeRect(55,27,70,66);c.strokeRect(69,40,70,66);
+  }
+  const texture=own(new T.CanvasTexture(bitmap));
+  return own(new T.MeshBasicMaterial({map:texture,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+}
+
+// Cabinet names are navigation text. Keep them legible at the native display
+// resolution while the cabinet itself obeys the world's near/middle/far passes.
+export function courtLabels(T,canvas) {
+  const doc=canvas.ownerDocument, root=doc.createElement('div');
+  root.setAttribute('aria-hidden','true');
+  root.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden';
+  canvas.after(root);
+  const pin=new T.Vector3(), ray=new T.Ray(), box=new T.Box3(), hit=new T.Vector3();
+  const labels=new Map();
+  function clear(){labels.clear();root.replaceChildren();}
+  function build(device) {
+    const label=doc.createElement('span');
+    label.textContent=device.name;
+    label.style.cssText='position:absolute;left:0;top:0;background:#0c202aed;color:#f0f9f6;'+
+      'font:600 clamp(11px,1.2vw,15px)/1.18 system-ui,sans-serif;text-align:center;padding:3px 6px;'+
+      'border-radius:2px;max-width:9.8em;box-sizing:border-box;pointer-events:none;white-space:normal;';
+    label.style.borderBottom='2px solid #'+device.color.toString(16).padStart(6,'0');
+    label.hidden=true;root.append(label);labels.set(device.id,label);
+  }
+  function draw(camera,state,screens,w,h,enabled) {
+    root.hidden=!enabled;
+    if (!enabled) return;
+    const candidates=[];
+    for (const {group,device} of screens) {
+      const label=labels.get(device.id);
+      // Exclude hidden and cached panorama layers. A view from behind a
+      // cabinet cannot read its front marquee.
+      label.hidden=true;
+      if (!(group.layers.mask & 9) || ((camera.position.x-device.x)*device.normalX+
+        (camera.position.z-device.z)*device.normalZ)<=0) continue;
+      const zFace=13;
+      pin.set(device.x+device.normalX*zFace,-device.y+(device.kind==='handheld'?76:105),
+        device.z+device.normalZ*zFace);
+      ray.origin.copy(camera.position);
+      ray.direction.copy(pin).sub(ray.origin);
+      const distance=ray.direction.length(); ray.direction.normalize();
+      if (state.map.space.solids.some(s=>{
+        if (s.x===device.x && s.z===device.z) return false;
+        box.min.set(s.x-s.halfWidth,-device.y,s.z-s.halfDepth);
+        box.max.set(s.x+s.halfWidth,-s.top,s.z+s.halfDepth);
+        return ray.intersectBox(box,hit) && hit.distanceTo(ray.origin)<distance;
+      })) continue;
+      pin.project(camera);
+      if (pin.z<=-1 || pin.z>=1 || Math.abs(pin.x)>.99 || Math.abs(pin.y)>.89) continue;
+      candidates.push({label,x:(pin.x+1)*w/2,y:(1-pin.y)*h/2,
+        weight:(state.nearDeviceId===device.id?-10000:0)+(state.selectedDeviceId===device.id?-1000:0)+Math.abs(pin.x)*100+distance/12});
+    }
+    const placed=[];
+    for (const item of candidates.sort((a,b)=>a.weight-b.weight)) {
+      if (placed.length>=3) break;
+      const room=Math.min(w*.31,140), x=Math.max(room/2+2,Math.min(w-room/2-2,item.x));
+      if (placed.some(p=>Math.abs(p.x-x)<room+5 && Math.abs(p.y-item.y)<50)) continue;
+      item.label.hidden=false;
+      item.label.style.width=room+'px';
+      item.label.style.transform='translate('+Math.round(x)+'px,'+Math.round(item.y)+'px) translate(-50%,-100%)';
+      placed.push({x,y:item.y});
+    }
+  }
+  return {build,draw,clear,destroy:()=>root.remove()};
+}

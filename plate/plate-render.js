@@ -1,9 +1,11 @@
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
 import {displayPixelRatio} from './plate-display.js';
-import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=spatial1';
+import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=court-1';
 import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
-import {PLATE_HZ} from './plate-movement.js';
+import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=court1';
+import {buildCourt, court} from './arcade-court.js?v=court1';
+import {cabinetArtwork, courtLabels} from './court-signage.js?v=court1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins
@@ -51,6 +53,18 @@ export function createPlateRenderer(canvas) {
   const perMap = value => { transient.add(value); return value; };
   const stage = new T.Group();
   scene.add(stage);
+  const sky=new T.Mesh(own(new T.SphereGeometry(1,24,12)),own(new T.ShaderMaterial({
+    side:T.BackSide,depthTest:false,depthWrite:false,
+    vertexShader:'varying vec3 direction; void main(){direction=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+    fragmentShader:`varying vec3 direction;
+      void main(){
+        float altitude=normalize(direction).y;
+        vec3 mist=vec3(.66,.69,.65), upper=vec3(.15,.26,.34), lower=vec3(.26,.34,.36);
+        vec3 skyColor=mix(mist,upper,smoothstep(-.025,.44,altitude));
+        gl_FragColor=vec4(mix(skyColor,lower,smoothstep(.0,.48,-altitude)),1.);
+      }`
+  })));
+  sky.renderOrder=-2000; sky.scale.setScalar(10000); scene.add(sky);
   const skyLight = new T.HemisphereLight(0xc8e4ff,0x566078,1.0);
   scene.add(skyLight);
   const sun = new T.DirectionalLight(0xfff0da,1.15);
@@ -67,9 +81,6 @@ export function createPlateRenderer(canvas) {
   const coinShape = own(new T.CylinderGeometry(1,1,.38,8));
   coinShape.rotateX(Math.PI/2);
   const material = createPlateMaterials(T,own);
-  const galleryStone=own(new T.MeshStandardMaterial({color:0x223366,side:T.DoubleSide,
-    roughness:1,flatShading:true}));
-  const galleryFloor=own(new T.MeshStandardMaterial({color:0x25314d,roughness:.95,flatShading:true}));
   const backing = own(new T.MeshBasicMaterial({color:0x101820,side:T.DoubleSide,depthTest:true,depthWrite:true}));
   const markerEdges = new Map([[coinShape,own(new T.EdgesGeometry(coinShape))],
     [pickupShape,own(new T.EdgesGeometry(pickupShape))]]);
@@ -89,13 +100,12 @@ export function createPlateRenderer(canvas) {
     return mesh;
   }
   const floorEdges = new Map(), floorFaces = new Map();
-  function addFloor(x,y,width,height,depth,z,solidFloor) {
+  function addFloor(x,y,width,height,depth,z) {
     // Split long platforms for sight tests while retaining only their original
     // perimeter edges. The same platform still supplies the collision surface.
     const cells=Math.ceil(width/(PLATE_UNITS_PER_METRE*2)), size=width/cells;
     for (let i=0;i<cells;i++) {
       const tile=block(stage,x+(i+.5)*size,-y-height/2,z,size,height,depth,plateColor,null);
-      if (solidFloor) tile.material=galleryFloor;
       const ends=(i===0?1:0)|(i===cells-1?2:0);
       if (!floorEdges.has(ends)) {
         // Internal end caps would show through the glass as extra vertical
@@ -118,32 +128,6 @@ export function createPlateRenderer(canvas) {
       }
       tile.geometry=floorFaces.get(ends);
       tile.add(new T.LineSegments(floorEdges.get(ends),material(outlineColor,'line')));
-    }
-  }
-  // The original shell encloses the scene in rings of twelve irregular,
-  // triangulated facets. Run that cross-section along the existing plate.
-  // Separate panels give avatar-based visibility real spatial bounds.
-  function addCave(map) {
-    const [start,floor,width]=map.platforms[0];
-    const bands=Math.ceil(width/320), sides=12;
-    const rings=[];
-    for (let row=0;row<=bands;row++) {
-      const ring=[];
-      for (let i=0;i<sides;i++) {
-        const angle=i*2*Math.PI/sides;
-        const radius=1.08+.08*Math.sin(7*i+3*row);
-        ring.push([start-230+row*(width+460)/bands+18*Math.sin(i+row),
-          -floor+60+Math.cos(angle)*radius*225, -22+Math.sin(angle)*radius*320]);
-      }
-      rings.push(ring);
-    }
-    for (let row=0;row<bands;row++) for (let i=0;i<sides;i++) {
-      const j=(i+1)%sides;
-      const a=rings[row][i],b=rings[row+1][i],c=rings[row][j],d=rings[row+1][j];
-      const face=perMap(new T.BufferGeometry());
-      face.setAttribute('position',new T.Float32BufferAttribute([...a,...b,...c,...c,...b,...d],3));
-      face.computeVertexNormals();
-      stage.add(new T.Mesh(face,galleryStone));
     }
   }
   function sign(parent,text,x,y,z,w,h) {
@@ -176,12 +160,15 @@ export function createPlateRenderer(canvas) {
     }
   }));
   let videoSource=null, videoTexture=null, videoMaterial=null;
+  const signage=courtLabels(T,canvas);
   let stageId=null, coinObjects=[], gateObjects=[], screens=[];
   let secret=null, dash=null, sweeper=null;
   const outlineColor=0xffffff, plateColor=0x254049, cabinetColor=0x223366;
   function cabinet(device) {
     const group=new T.Group();
-    group.position.set(device.x,-device.y,-42);
+    group.userData.cabinetId=device.id;
+    group.position.set(device.x,-device.y,device.z);
+    group.rotation.y=device.yaw;
     stage.add(group);
     const small=device.kind==='handheld';
     const faceZ=12, w=small?56:48, displayWidth=small?29:37;
@@ -195,11 +182,22 @@ export function createPlateRenderer(canvas) {
     }
     const centerY=small?49:75;
     const shell=group.children.slice();
+    const enamel=perMap(new T.MeshStandardMaterial({color:0x22363c,roughness:.8,metalness:.2}));
+    // Opaque enclosures separate the display from the scenery. Preserve the
+    // original wire shells and selection treatment around the enclosure.
+    const core=new T.Mesh(box,enamel);
+    core.position.y=small?48:54; core.scale.set(w-3,small?39:83,small?21:18);
+    group.add(core);
+    const accent=perMap(new T.MeshBasicMaterial({color:device.color}));
+    plane(group,0,small?29:18,small?11:10,w-4,2.5,accent);
     plane(group,0,centerY,faceZ+.12,displayWidth,displayWidth/logoAspect,backing);
     const screen=plane(group,0,centerY,faceZ+.22,displayWidth,displayWidth/logoAspect,backing);
-    sign(group,device.name,0,small?64:94,faceZ+.15,w-2,small?6:7);
+    const marqueeY=small?68:98;
+    plane(group,0,marqueeY,faceZ+.12,w-5,2.2,accent);
+    const idle=cabinetArtwork(T,canvas.ownerDocument,device,perMap);
+    signage.build(device);
     const focus = block(group,0,2,0,w+5,2,small?27:40,activeColor);
-    screens.push({id:device.id,slot:device.slot,screen,width:displayWidth,focus,shell,selected:null});
+    screens.push({id:device.id,slot:device.slot,screen,width:displayWidth,focus,shell,selected:null,device,group,idle});
   }
   function gate(x,y,label) {
     const group=new T.Group();
@@ -239,10 +237,10 @@ export function createPlateRenderer(canvas) {
     try {localStorage.setItem(cameraStore,JSON.stringify({mode:view,slots:pins}));} catch {}
     shot=null;
   }
-  function findShot(x,y) {
+  function findShot(x,y,z) {
     const pinned=slots.find(s=>s.id===pins[stageId]);
     if (pinned || !slots.length) return pinned || null;
-    const dist=s=>Math.hypot(x-s.x,y-s.y);
+    const dist=s=>Math.hypot(x-s.x,y-s.y,z-(s.z??0));
     let next=slots[0];
     for(const s of slots) if(dist(s)<dist(next)) next=s;
     return shot && dist(shot)<=dist(next)+12 ? shot : next;
@@ -250,26 +248,23 @@ export function createPlateRenderer(canvas) {
 
   function build(state) {
     stage.clear();
+    signage.clear();
     for(const resource of transient) resource.dispose();
     transient.clear();
     const {map}=state,hub=map.id==='backup-strats';
-    scene.background.setHex(hub ? 0x080812 : 0x101926);
-    skyLight.color.setHex(hub ? 0xb0a4da : 0xc8e4ff);
-    sun.color.setHex(hub ? 0xc2a8e4 : 0xfff0da);
-    if (hub) addCave(map);
+    sky.visible=hub;
+    scene.background.setHex(hub ? 0x627781 : 0x101926);
+    skyLight.color.setHex(hub ? 0xe2f2ef : 0xc8e4ff);
+    sun.color.setHex(hub ? 0xffdbab : 0xfff0da);
+    if (hub) buildCourt(T,stage,perMap,box);
     scopeBody=null;
     freeCenter=null;
-    slots=hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y}))
+    slots=hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y,z:d.z}))
       : [{id:'start',name:'Start',x:map.spawn[0],y:map.spawn[1]},
          ...(map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y})),
          ...(map.exit?[{id:'finish',name:'Finish',x:map.exit[0],y:map.exit[1]}]:[])];
     shot=null;
-    for(const [x,y,width] of map.platforms) {
-      const thickness=hub?20:12;
-      const depth=map.space ? map.space.maxZ-map.space.minZ : hub?170:48;
-      const z=map.space ? (map.space.maxZ+map.space.minZ)/2 : hub?-22:0;
-      addFloor(x,y,width,thickness,depth,z,hub);
-    }
+    if (!hub) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
     screens=[]; gateObjects=[]; coinObjects=[];
     if(hub) for(const device of state.devices) cabinet(device);
     for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
@@ -289,17 +284,26 @@ export function createPlateRenderer(canvas) {
     videoMaterial=videoTexture?new T.MeshBasicMaterial({map:videoTexture,polygonOffset:true,
       polygonOffsetFactor:-1,polygonOffsetUnits:-1}):null;
   }
-  let yaw=.32,pitch=.20,drag=null;
+  let yaw=.32,pitch=.20,drag=null,arrival=null,lastTick=null,lastZ=null;
+  const right={rightX:BASIS_SCALE,rightZ:0};
+  function movementBasis() { return right; }
+  const obstruction=new T.Ray(), obstacle=new T.Box3(), impact=new T.Vector3();
+  const shadow=new T.Mesh(own(new T.CircleGeometry(16,24)),own(new T.MeshBasicMaterial({
+    color:0x11282d, transparent:true,opacity:.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1
+  })));
+  shadow.rotation.x=-Math.PI/2;
+  shadow.layers.set(NEAR_FIELD_LAYER);
+  scene.add(shadow);
   const center=new T.Vector3();
   let previousWidth=0,previousHeight=0,previousScale=0,lastX=null,aimX=0,aimY=0,aimZ=0;
   function orbit(dx,dy) {
     yaw=(yaw-dx*.008)%(Math.PI*2);
-    pitch=clamp(pitch+dy*.006,-.12,1.12);
+    pitch=clamp(pitch+dy*.006,stageId==='backup-strats' && view!=='first'?.18:-.12,1.12);
   }
   function down(event) {
     if(event.button!==0 || drag) return;
     drag={id:event.pointerId,x:event.clientX,y:event.clientY};
-    canvas.setPointerCapture(event.pointerId);
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* Bumper-relayed pointer. */ }
   }
   function move(event) {
     if(drag?.id!==event.pointerId) return;
@@ -314,7 +318,7 @@ export function createPlateRenderer(canvas) {
   function release(event) { if(drag?.id===event.pointerId) drag=null; }
   canvas.addEventListener('pointerdown',down);
   canvas.addEventListener('pointermove',move);
-  canvas.addEventListener('lostpointercapture',release);
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
   function draw(state,options={}) {
     if(disposed || !state?.map || !state.actor) return;
     const {map,actor}=state;
@@ -329,28 +333,41 @@ export function createPlateRenderer(canvas) {
     }
     const reset=stageId!==map.id;
     if(reset) build(state);
-    const snap=reset||lastX===null||Math.abs(actor.x-lastX)>140||options.reducedMotion;
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
+    const arrived=hub && state.arrival!==arrival;
+    if (reset || arrived) {
+      yaw=hub ? Math.atan2(-actor.lookX,-actor.lookZ)+(state.arrival?0:.13) : .32;
+      pitch=hub ? .35 : .20;
+      arrival=state.arrival;
+    }
+    const snap=reset||arrived||lastX===null||Math.hypot(actor.x-lastX,actorZ-lastZ)>100||options.reducedMotion;
     const followHub=hub && ['follow','close','wide'].includes(view);
-    // Frame both the standing sphere and the selected cabinet face.
-    const targetY=-actor.y+(followHub?44:hub?28:32);
-    aimX=snap?actor.x:aimX+(actor.x-aimX)*.19;
-    aimY=snap?targetY:aimY+(targetY-aimY)*.16;
-    aimZ=snap?actorZ:aimZ+(actorZ-aimZ)*.19;
-    lastX=actor.x;
-    const hubDistance=followHub ? (w/h<.85?234:195) : (w/h<.85?175:145);
-    const distance=(hub ? hubDistance : (w/h<.85?300:255))*(view==='close'?.7:view==='wide'?1.45:1);
+    const portrait=w/h<.85;
+    const advance=followHub?(portrait?84:64):0;
+    const targetX=actor.x-Math.sin(yaw)*advance, targetZ=actorZ-Math.cos(yaw)*advance;
+    const targetY=followHub ? -court.floor+60+(court.floor-actor.y)*.72 : -actor.y+(hub?28:32);
+    // The simulation tick clock gives the same tracking delay at 30 and 120 Hz.
+    const ticks=Math.max(0,state.tick-(lastTick??state.tick));
+    const blend=snap ? 1 : 1-Math.exp(-ticks/(PLATE_HZ*.055));
+    aimX+=(targetX-aimX)*blend; aimY+=(targetY-aimY)*blend; aimZ+=(targetZ-aimZ)*blend;
+    lastTick=state.tick; lastX=actor.x; lastZ=actorZ;
+    // Preserve a usable horizontal span on tall screens; a fixed vertical
+    // field of view otherwise reduces the entire court to a single cabinet.
+    const fov=followHub && portrait?58:46;
+    if (camera.fov!==fov) {camera.fov=fov;camera.updateProjectionMatrix();}
+    const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
+    const distance=(hub ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
     const cp=Math.cos(pitch);
     center.set(aimX,aimY,aimZ);
-    shot=view==='director'?findShot(actor.x,actor.y):null;
+    shot=view==='director'?findShot(actor.x,actor.y,actorZ):null;
     if (shot) {
       const stationAngle=yaw-.95;
       camera.position.set(shot.x+distance*Math.sin(stationAngle)*cp,
-        -shot.y+48+distance*Math.sin(pitch+.12),distance*Math.cos(stationAngle)*cp);
+        -shot.y+48+distance*Math.sin(pitch+.12),(shot.z??0)+distance*Math.cos(stationAngle)*cp);
     } else if (view==='first') {
-      const look=heading(actor)+yaw-.32;
+      const look=hub ? yaw+Math.PI : heading(actor)+yaw-.32;
       camera.position.set(actor.x,-actor.y+22,actorZ);
-      center.set(actor.x+Math.sin(look)*cp*60,camera.position.y+Math.sin(pitch-.20)*60,actorZ+Math.cos(look)*cp*60);
+      center.set(actor.x+Math.sin(look)*cp*60,camera.position.y+Math.sin(pitch-(hub?.35:.20))*60,actorZ+Math.cos(look)*cp*60);
     } else {
       if (view==='free') {
         if (!freeCenter) freeCenter=center.clone();
@@ -358,7 +375,35 @@ export function createPlateRenderer(canvas) {
       }
       camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(pitch),center.z+distance*Math.cos(yaw)*cp);
     }
+    if (followHub) {
+      // Lift the orbit over intervening cabinets without zooming into the
+      // avatar or clipping a selected cabinet's marquee at a side arrival.
+      obstruction.origin.set(actor.x,-actor.y+26,actorZ);
+      obstruction.direction.copy(camera.position).sub(obstruction.origin);
+      const reach=obstruction.direction.length(), rise=obstruction.direction.y;
+      obstruction.direction.y=0;
+      const run=obstruction.direction.length();
+      obstruction.direction.normalize();
+      let clearance=Math.atan2(rise,run);
+      for (const solid of map.space.solids) {
+        const top=-solid.top+5-obstruction.origin.y;
+        if (top<=0) continue;
+        obstacle.min.set(solid.x-solid.halfWidth-3,obstruction.origin.y-1,solid.z-solid.halfDepth-3);
+        obstacle.max.set(solid.x+solid.halfWidth+3,obstruction.origin.y+1,solid.z+solid.halfDepth+3);
+        if (!obstruction.intersectBox(obstacle,impact)) continue;
+        const distance=obstruction.origin.distanceTo(impact);
+        if (distance<run) clearance=Math.max(clearance,Math.atan2(top,distance));
+      }
+      obstruction.at(reach*Math.cos(clearance),camera.position);
+      camera.position.y+=reach*Math.sin(clearance);
+    }
     camera.lookAt(center);
+    if (hub) sky.position.copy(camera.position);
+    if (hub) {
+      const bearing=view==='director' && shot ? Math.atan2(camera.position.x-center.x,camera.position.z-center.z) : yaw;
+      right.rightX=Math.round(Math.cos(bearing)*BASIS_SCALE);
+      right.rightZ=Math.round(-Math.sin(bearing)*BASIS_SCALE);
+    }
     camera.setViewOffset(w,h,0,0,w,h);
     camera.updateMatrixWorld();
     const tick=options.reducedMotion?0:state.tick;
@@ -367,6 +412,17 @@ export function createPlateRenderer(canvas) {
     avatar.position.set(actor.x,-actor.y,actorZ);
     avatar.children[0].rotation.set(actorZ/16,0,-actor.x/16);
     avatar.visible=view!=='first';
+    shadow.visible=hub && avatar.visible;
+    if (shadow.visible) {
+      let ground=court.floor;
+      for (const solid of map.space.solids) {
+        if (actor.y<=solid.top && Math.abs(actor.x-solid.x)<=solid.halfWidth && Math.abs(actorZ-solid.z)<=solid.halfDepth) ground=solid.top;
+      }
+      const height=Math.max(0,ground-actor.y);
+      shadow.position.set(actor.x,-ground+1.2,actorZ);
+      shadow.scale.setScalar(1+Math.min(.24,height/450));
+      shadow.material.opacity=.55/(1+height/100);
+    }
     if(secret) secret.visible=!!state.secret;
     if(dash) dash.visible=!!state.pickup;
     if(sweeper&&state.sweeper) sweeper.position.set(state.sweeper.x,-state.sweeper.y+7,0);
@@ -391,7 +447,7 @@ export function createPlateRenderer(canvas) {
         monitor.selected=selected;
       }
       monitor.focus.visible=selected;
-      const content=videoMaterial || (monitor.slot!==null && logoMaterial);
+      const content=videoMaterial || (selected && monitor.slot===0 && logoMaterial) || monitor.idle;
       monitor.screen.visible=Boolean(content);
       if(content) monitor.screen.material=content;
       monitor.screen.scale.x=Math.min(monitor.width,monitor.width/logoAspect*sourceAspect);
@@ -410,19 +466,21 @@ export function createPlateRenderer(canvas) {
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope);
     nearPass.draw(scene,camera,fields.inspect().near>0 || avatar.visible || Boolean(scope));
+    signage.draw(camera,state,screens,w,h,hub && !options.program);
   }
   function destroy() {
     if(disposed) return;
     disposed=true;
     canvas.removeEventListener('pointerdown',down);
     canvas.removeEventListener('pointermove',move);
-    canvas.removeEventListener('lostpointercapture',release);
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.removeEventListener(type,release);
     setVideo(null);
+    signage.destroy();
     nearPass.dispose();
     fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,destroy,viewState,setView,fields,toggleObserver};
+  return {draw,orbit,destroy,viewState,setView,fields,toggleObserver,movementBasis};
 }

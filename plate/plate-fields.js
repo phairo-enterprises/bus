@@ -13,7 +13,9 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   const bounds = new T.Box3(), clearColor = new T.Color();
   let entries = [], farCount = 0, middleCount = 0, hiddenCount = 0;
   let lastScope = null, mapBodies = [];
-  const point = new T.Vector3();
+  const point = new T.Vector3(), cameraForward = new T.Vector3();
+  let mapBearing;
+  let lastGroundSample = -Infinity;
   // Live meshes and video screens have no frozen rear sample. Turning away
   // withdraws them immediately instead of updating them behind the avatar.
   const vision = createAvatarVision({retentionSeconds:0});
@@ -38,6 +40,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         max:bounds.max.clone().sub(object.position), band:null};
     });
     vision.clear();
+    lastGroundSample = -Infinity;
     mapBodies = [];
     lastScope = null;
     for (const field of fields) field.time = -Infinity;
@@ -76,6 +79,11 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       heading:avatar.lookX || avatar.lookZ ? Math.atan2(avatar.lookX,avatar.lookZ) :
         (avatar.facing < 0 ? -Math.PI/2 : Math.PI/2)});
     const bodies = [observeFrom(actor)];
+    if (camera) {
+      camera.getWorldDirection(cameraForward);
+      if (Math.hypot(cameraForward.x,cameraForward.z) > 0.001)
+        mapBearing = Math.atan2(cameraForward.x,cameraForward.z);
+    }
     lastScope = null;
     if (scope && Number.isFinite(scope.x) && Number.isFinite(scope.y) && [-1,1].includes(scope.facing)) {
       lastScope = {x:scope.x, y:scope.y, z:scope.z??0, lookX:scope.lookX, lookZ:scope.lookZ, facing:scope.facing};
@@ -91,8 +99,13 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     farCount = 0;
     middleCount = 0;
     hiddenCount = 0;
+    // Only fixed courtyard paving can reuse a rear sample. The lens can
+    // move between samples without discovering a live screen or cabinet.
+    const sampleGround = seconds < lastGroundSample || seconds-lastGroundSample >= .5;
+    if (sampleGround) lastGroundSample=seconds;
     for (const entry of entries) {
       const {object,min,max} = entry;
+      if (sampleGround) entry.groundSample=null;
       bounds.min.copy(min).add(object.position);
       bounds.max.copy(max).add(object.position);
       let metres = Infinity, nearest = 0;
@@ -104,6 +117,14 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
           // Only the surface sample passed to the observing body is available to the HUD.
           entry.sampleX=point.x; entry.sampleZ=point.z;
         }
+        if (i===0 && object.userData.staticGround && sampleGround && !sight.current) {
+          const distance=Math.hypot(point.x-body.x,point.y-body.y,point.z-body.z);
+          if (distance<NEAR_METRES) entry.groundSample={distance,x:point.x,z:point.z};
+        }
+      }
+      if (metres===Infinity && entry.groundSample) {
+        const sample=entry.groundSample;
+        metres=sample.distance; nearest=0; entry.sampleX=sample.x; entry.sampleZ=sample.z;
       }
       const band = !Number.isFinite(metres) ? 'hidden' : metres < NEAR_METRES ? 'near' : metres < middleDistance ? 'middle' : 'far';
       const layer = {hidden:hiddenLayer, far:fields[nearest].layer, near:NEAR_FIELD_LAYER, middle:0}[band];
@@ -186,16 +207,18 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     }
   }
 
-  function mapSnapshot() {
+  function mapSnapshot(selectedDeviceId) {
     const mapPose = body => body && {x:body.x,z:body.z,yaw:body.heading};
     const marks=[];
     for (const e of entries) {
       if (e.layer===hiddenLayer || e.layer===undefined || !e.object.visible) continue;
       const far=e.layer===farLayer || e.layer===secondFarLayer;
+      const cabinetId=e.object.userData.cabinetId;
       marks.push({x:far?e.captureX:e.sampleX,z:far?e.captureZ:e.sampleZ,
-        field:far?'orb':e.layer===NEAR_FIELD_LAYER?'near':'donut'});
+        field:far?'orb':e.layer===NEAR_FIELD_LAYER?'near':'donut',
+        cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId)});
     }
-    return {primary:mapPose(mapBodies[0]),secondary:mapPose(mapBodies[1]),marks};
+    return {primary:mapPose(mapBodies[0]),secondary:mapPose(mapBodies[1]),bearing:mapBearing,marks};
   }
   return {indexStage, update, dispose, mapSnapshot,
     setDistance(metres) { middleDistance = metres; for (const field of fields) field.time=-Infinity; },

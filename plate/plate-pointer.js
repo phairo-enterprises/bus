@@ -17,7 +17,7 @@
     #max-mouse button{color:inherit;max-width:none;min-width:0;min-height:44px;margin:0;text-transform:none;
       letter-spacing:normal;font:inherit;cursor:pointer;touch-action:none}
     #max-mouse .mouse-point{position:absolute;left:50%;top:45%;width:44px;height:44px;min-height:44px;
-      transform:translate(-50%,-50%);pointer-events:auto;border:0;padding:0;background:transparent;box-shadow:none}
+      transform:translate(-50%,-50%);pointer-events:none;border:0;padding:0;background:transparent;box-shadow:none}
     #max-mouse .mouse-point::before{content:"";position:absolute;left:50%;top:50%;width:15px;height:15px;
       transform:translate(-50%,-50%);border:2px solid #fff;border-radius:100%;background:transparent;
       box-shadow:0 0 0 1.5px #152526,inset 0 0 0 1px #152526}
@@ -31,6 +31,9 @@
     #max-mouse .mouse-pad span{font-size:11px;line-height:1.2;color:#d2e0dd}
     #max-mouse .mouse-close{display:block;width:44px;border:0;border-left:1px solid #91a2a177;
       background:transparent;padding:4px;font-size:12px}
+    .single-shell #max-mouse .mouse-case{display:none}
+    .single-shell.has-billboard .cave-bumper :is(#shell-mouse,#shell-position),
+    .single-shell.playing:has(.command-board) .cave-bumper :is(#shell-mouse,#shell-position){display:none}
     #max-mouse button:focus-visible{outline:2px solid #fff;outline-offset:-3px;border-radius:6px}
   `;
   const overlay = create('div', '', document.body);
@@ -38,14 +41,14 @@
   overlay.hidden = true;
   const popover = typeof overlay.showPopover === 'function';
   if (popover) overlay.setAttribute('popover', 'manual');
-  const cursor = create('button', '', overlay);
+  const cursor = create('div', '', overlay);
   cursor.className = 'mouse-point';
-  cursor.setAttribute('aria-label', 'Mouse pointer. Drag to move, tap to click');
+  cursor.setAttribute('aria-hidden', 'true');
   const controls = create('div', '', overlay);
   controls.className = 'mouse-case';
   const pad = create('button', 'Trackpad', controls);
   pad.className = 'mouse-pad';
-  create('span', 'Slide · tap to click', pad);
+  create('span', 'Slide to point · hold to drag', pad);
   const close = create('button', 'Hide', controls);
   close.className = 'mouse-close';
   close.setAttribute('aria-label', 'Hide trackpad mouse');
@@ -72,74 +75,150 @@
     document.getElementById('shell-mouse')?.setAttribute('aria-pressed','true');
   }
   function hide() {
+    cancelPads();
+    directId=null;
     active=false;
     if(popover && overlay.matches(':popover-open')) overlay.hidePopover();
     overlay.hidden=true;
     document.getElementById('shell-mouse')?.setAttribute('aria-pressed','false');
   }
-  function activate(pointerId) {
-    // The arcade owns its return button above the game's iframe. Direct
-    // touch already reaches it; use the same visible target for the mouse.
-    const frame=window.frameElement;
-    if(frame?.id==='game-frame'){
-      const bounds=frame.getBoundingClientRect(), parentDoc=frame.ownerDocument;
-      const above=parentDoc.elementFromPoint(bounds.left+x,bounds.top+y);
-      const back=parentDoc.getElementById('close-game');
-      if(back && back.contains(above)){back.click();return;}
+  // The crosshair is paint only. Direct presses use the real target and the
+  // browser's native capture, focus, form control and activation semantics.
+  let directId=null;
+  document.addEventListener('pointerdown',event=>{
+    if (!active || event.button!==0 || directId!==null || !event.isTrusted ||
+        event.target.closest?.('.cave-bumper,.mouse-case') || Math.hypot(event.clientX-x,event.clientY-y)>22) return;
+    directId=event.pointerId;
+    place(event.clientX,event.clientY);
+  },true);
+  document.addEventListener('pointermove',event=>{
+    if (event.isTrusted && directId===event.pointerId) place(event.clientX,event.clientY);
+  },true);
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) document.addEventListener(type,event=>{
+    if (!event.isTrusted || directId!==event.pointerId) return;
+    if (type==='pointerup') place(event.clientX,event.clientY);
+    directId=null;
+  },true);
+
+  const hitTarget=()=>document.elementsFromPoint(x,y).find(node=>!overlay.contains(node));
+  const activator=node=>node?.closest('button,a[href],input,textarea,select,label,[role="button"],[tabindex]') || node;
+  const padStops=new Set();
+  const cancelPads=()=>{for (const cancel of padStops) cancel();};
+  function bindPad(surface,{tap,unlocked=()=>false,moveUnlocked,savePosition,onStart}) {
+    let contact=null,ignoreClick=false;
+    function send(type,c=contact) {
+      const {target,id,pointerType,shiftKey,ctrlKey,altKey,metaKey}=c;
+      const down=type==='pointerdown' || type==='pointermove';
+      return target.dispatchEvent(new PointerEvent(type,{
+        view:window,bubbles:true,cancelable:true,composed:true,pointerId:id,pointerType,isPrimary:true,
+        clientX:x,clientY:y,button:type==='pointermove'?-1:0,buttons:down?1:0,
+        pressure:down ? 0.5 : 0,shiftKey,ctrlKey,altKey,metaKey
+      }));
     }
-    const node=document.elementsFromPoint(x,y).find(el=>!overlay.contains(el));
-    if(!node)return;
-    const target=node.closest('button,a[href],input,textarea,select,label,[role="button"],[tabindex]')||node;
-    if(target.disabled || target.closest('[inert],[aria-disabled="true"]')) return;
-    if (target.matches('canvas,[data-key],[data-hold]')) {
-      const init={bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,button:0,pointerId,pointerType:'mouse',isPrimary:true};
-      // A held gameplay button still uses direct touch. A cursor tap is a
-      // single press and release through the game's normal input handlers.
-      if(target.id==='nexus-canvas' || target.hasAttribute('data-key') || target.hasAttribute('data-hold')){
-        target.dispatchEvent(new PointerEvent('pointerdown',{...init,buttons:1}));
-        target.dispatchEvent(new MouseEvent('mousedown',{...init,buttons:1}));
-        target.dispatchEvent(new PointerEvent('pointerup',{...init,buttons:0}));
-        target.dispatchEvent(new MouseEvent('mouseup',{...init,buttons:0}));
+    function startTarget() {
+      const c=contact;
+      if (!c || c.target || c.placing) return;
+      if (!active) show();
+      const target=hitTarget(),control=activator(target);
+      if (!target || surface.contains(target) || control?.disabled || control?.closest('[inert],[aria-disabled="true"]')) return;
+      c.target=target;
+      const focus=send('pointerdown');
+      if (contact!==c) return;
+      // Application handlers may request capture of this active pointer.
+      // Its physical stream still belongs to the pad until release.
+      try {surface.setPointerCapture(c.id);} catch {}
+      if (focus) control?.focus?.({preventScroll:true});
+    }
+    function finish(cancelled) {
+      const c=contact;
+      if (!c) return;
+      clearTimeout(c.timer);
+      contact=null;
+      if (c.target) {
+        const target=c.target;
+        const click=!cancelled && !c.draggedTarget && target.isConnected && activator(hitTarget())===activator(target);
+        // Clear ownership before a click opens another context or hides the pad.
+        send(cancelled?'pointercancel':'pointerup',c);
+        if (click) {
+          const control=activator(target);
+          if (control instanceof HTMLSelectElement && control.showPicker) {
+            try {control.showPicker();return;} catch {}
+          }
+          target.dispatchEvent(new PointerEvent('click',{view:window,bubbles:true,cancelable:true,composed:true,
+            pointerId:c.id,pointerType:c.pointerType,isPrimary:true,clientX:x,clientY:y,button:0,detail:1}));
+        }
+      } else {
+        if (cancelled) return;
+        if (c.moved && c.placing) savePosition?.();
+        else if (!c.moved) tap();
       }
-      target.focus?.({preventScroll:true});
-      target.dispatchEvent(new MouseEvent('click',init));
-      return;
     }
-    if(target instanceof HTMLElement){
-      target.focus({preventScroll:true});
-      if(target instanceof HTMLSelectElement && target.showPicker){
-        try {target.showPicker();return;} catch {}
+    padStops.add(()=>finish(true));
+    surface.addEventListener('pointerdown',event=>{
+      if (event.button!==0 || contact) return;
+      event.preventDefault();event.stopPropagation();
+      ignoreClick=true;
+      surface.setPointerCapture(event.pointerId);
+      contact={id:event.pointerId,pointerType:event.pointerType,x:event.clientX,y:event.clientY,
+        lastX:event.clientX,lastY:event.clientY,placing:unlocked(),moved:false,draggedTarget:false,target:null,
+        shiftKey:event.shiftKey,ctrlKey:event.ctrlKey,altKey:event.altKey,metaKey:event.metaKey};
+      onStart?.();
+      if (!contact.placing) contact.timer=setTimeout(startTarget,300);
+    });
+    function moveContact(event) {
+      const c=contact;
+      if(c?.id!==event.pointerId) return;
+      event.preventDefault();event.stopPropagation();
+      const dx=event.clientX-c.x,dy=event.clientY-c.y;
+      if (!c.moved && Math.hypot(dx,dy)<3) return;
+      if (event.clientX===c.lastX && event.clientY===c.lastY) return;
+      c.moved=true;clearTimeout(c.timer);
+      if (c.placing) moveUnlocked(dx,dy);
+      else {
+        if (!active) show();
+        place(x+event.clientX-c.lastX,y+event.clientY-c.lastY);
+        if (c.target) {
+          c.draggedTarget=true;
+          send('pointermove');
+        }
       }
-      target.click();
+      c.lastX=event.clientX;c.lastY=event.clientY;
     }
+    surface.addEventListener('pointermove',moveContact);
+    function upContact(event) {
+      if (contact?.id!==event.pointerId) return;
+      event.preventDefault();event.stopPropagation();
+      moveContact(event);
+      if (!contact) return;
+      if (surface===pad && !contact.moved && !contact.target) startTarget();
+      finish(false);
+    }
+    surface.addEventListener('pointerup',upContact);
+    for (const type of ['pointercancel','lostpointercapture']) surface.addEventListener(type,event=>{
+      if(contact?.id===event.pointerId) finish(true);
+    });
+    // Fullscreen layout changes can retarget the next hardware event even
+    // after capture was accepted. Finish the same gesture at its owner.
+    for (const [type,handle] of [['pointermove',moveContact],['pointerup',upContact],['pointercancel',()=>finish(true)]]) {
+      window.addEventListener(type,event=>{
+        if (!event.isTrusted || event.pointerId!==contact?.id || surface.contains(event.target)) return;
+        event.stopPropagation();
+        handle(event);
+      },true);
+    }
+    surface.addEventListener('click',event=>{
+      event.preventDefault();event.stopPropagation();
+      if (event.detail===0 || !ignoreClick) tap();
+      ignoreClick=false;
+    });
   }
-  function dragSurface(el, multiplier) {
-    let gesture=null;
-    el.addEventListener('pointerdown',e=>{
-      if(e.button!==0 || gesture)return;
-      e.preventDefault();e.stopPropagation();el.setPointerCapture(e.pointerId);
-      gesture={id:e.pointerId,originX:e.clientX,originY:e.clientY,initialX:x,initialY:y,moved:false};
-    });
-    el.addEventListener('pointermove',e=>{
-      if(gesture?.id!==e.pointerId)return;
-      const dx=e.clientX-gesture.originX,dy=e.clientY-gesture.originY;
-      if(Math.hypot(dx,dy)>3)gesture.moved=true;
-      if(gesture.moved)place(gesture.initialX+dx*multiplier,gesture.initialY+dy*multiplier);
-    });
-    el.addEventListener('pointerup',e=>{
-      if(gesture?.id!==e.pointerId)return;
-      const tap=!gesture.moved;
-      gesture=null;e.preventDefault();e.stopPropagation();
-      if(tap)activate(e.pointerId);
-    });
-    for(const type of ['pointercancel','lostpointercapture'])el.addEventListener(type,()=>{gesture=null});
-    el.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(e.detail===0)activate(-1)});
-    el.addEventListener('keydown',e=>{
-      const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-      if(delta){e.preventDefault();e.stopPropagation();const step=e.shiftKey?16:2;place(x+delta[0]*step,y+delta[1]*step);}
-    });
-  }
-  dragSurface(cursor,1);dragSurface(pad,1.5);
+  // Remote quick taps and long presses end at the displayed cursor. The
+  // shell uses its persistent bumper; standalone documents retain the pad.
+  bindPad(pad,{tap:()=>activator(hitTarget())?.click?.()});
+  window.addEventListener('blur',()=>{cancelPads();directId=null;});
+  window.addEventListener('pagehide',()=>{cancelPads();directId=null;});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelPads();directId=null;}});
+  document.addEventListener('shellstatechange',()=>{cancelPads();directId=null;});
   close.addEventListener('click',hide);
   window.addEventListener('max:toggle-pointer',()=>active?hide():show());
   window.addEventListener('resize',()=>{if(active)place(x,y)});
@@ -197,7 +276,7 @@
   document.addEventListener('shellstatechange',()=>{
     if(!document.body.classList.contains('launched') || document.body.classList.contains('playing'))fallbackKeyboard?.close();
   });
-  let unlocked=false,drag=null,skipClick=false,placement=null;
+  let unlocked=false,placement=null,barOrigin;
   const positionKey='backup-strats.cave-bumper.v1';
   try{const saved=JSON.parse(localStorage.getItem(positionKey));if(saved?.length===2 && saved.every(Number.isFinite))placement=saved;}catch{}
   function moveBar(left,top) {
@@ -209,34 +288,21 @@
   function restore(){if(placement && bar.offsetWidth) moveBar(placement[0]*(innerWidth-bar.offsetWidth),placement[1]*(innerHeight-bar.offsetHeight));}
   window.addEventListener('resize',restore);document.addEventListener('shellstatechange',restore);
   mouse.addEventListener('click',()=>active?hide():show());
-  lock.addEventListener('click',()=>{
+  function toggleLock(){
+    cancelPads();
     unlocked=!unlocked;lock.setAttribute('aria-pressed',String(unlocked));
     lock.textContent=unlocked?'Lock bar':'Move bar';
     hint.textContent=unlocked?'drag to place':'drag for mouse';
-  });
-  keys.addEventListener('pointerdown',e=>{
-    if(e.button!==0 || drag)return;
-    const rect=bar.getBoundingClientRect();keys.setPointerCapture(e.pointerId);
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,cursorX:x,cursorY:y,left:rect.left,top:rect.top,moved:false};
-    skipClick=false;
-  });
-  keys.addEventListener('pointermove',e=>{
-    if(drag?.id!==e.pointerId)return;
-    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if(Math.hypot(dx,dy)>4)drag.moved=true;
-    if(!drag.moved)return;
-    if(unlocked)moveBar(drag.left+dx,drag.top+dy);
-    else{if(!active)show();place(drag.cursorX+dx*1.5,drag.cursorY+dy*1.5);}
-  });
-  keys.addEventListener('pointerup',e=>{
-    if(drag?.id!==e.pointerId)return;
-    skipClick=drag.moved;drag=null;
-    if(skipClick && unlocked)try{localStorage.setItem(positionKey,JSON.stringify(placement));}catch{}
-  });
-  for(const type of ['pointercancel','lostpointercapture'])keys.addEventListener(type,()=>{drag=null;});
-  keys.addEventListener('click',e=>{
-    if(skipClick && e.detail!==0){skipClick=false;return;}
-    toggleKeyboard();
+    keys.title=unlocked?'Drag to reposition the bumper':'Tap for keyboard, drag to point, hold to press';
+  }
+  keys.title='Tap for keyboard, drag to point, hold to press';
+  lock.addEventListener('click',toggleLock);
+  window.addEventListener('max:toggle-bumper-lock',toggleLock);
+  bindPad(keys,{
+    tap:toggleKeyboard,unlocked:()=>unlocked,
+    onStart:()=>{barOrigin=bar.getBoundingClientRect();},
+    moveUnlocked:(dx,dy)=>moveBar(barOrigin.left+dx,barOrigin.top+dy),
+    savePosition:()=>{try{localStorage.setItem(positionKey,JSON.stringify(placement));}catch{}}
   });
   new MutationObserver(syncKeyboard).observe(document.body,{attributes:true,attributeFilter:['class']});
 })();

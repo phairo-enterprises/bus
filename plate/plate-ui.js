@@ -1,5 +1,5 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=spatial-hub-1';
-import {createPlateRenderer} from './plate-render.js?v=spatial-hub-2';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=arcade-ribbons-1';
+import {createPlateRenderer} from './plate-render.js?v=arcade-ribbons-1';
 import {PLATE_MAPS} from './plate-maps.js';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 
@@ -11,6 +11,7 @@ const shellActive = () => !integrated || (!root.hidden && document.body.classLis
   !document.body.classList.contains('paused'));
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
+const commandBoard = integrated && !program && window.MAXCommandBoard;
 const knownMaps = new Map(PLATE_MAPS.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
 const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
@@ -67,6 +68,7 @@ if (!renderer) {
 }
 const game = createPlateGame(canvas, {
   maps:PLATE_MAPS,
+  cameraBasis: () => renderer?.movementBasis?.(),
   onDevice:openDevice,
   onExit(mapId, result) {
     if (!result?.ticks) return;
@@ -92,6 +94,52 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 3600);
 }
+// The standalone plate keeps its native dialogs. The shell presents the same
+// controls and handlers as keyboard choices, including children of select fields.
+function showDialogKeys(id, title) {
+  const pageId = 'plate-' + id;
+  const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const controls = [...panelBody.querySelectorAll('button,a[href],select')];
+  const notes = [...panelBody.querySelectorAll('p,.panel-kicker')];
+  const field = panelBody.querySelector('input[type="number"]')?.parentElement;
+  const labelOf = control => control.tagName === 'SELECT'
+    ? control.parentElement.firstChild.textContent.trim() : control.textContent.trim();
+  const entries = controls.map(control => ({control, id: slug(labelOf(control))}));
+  function render() {
+    const items = entries.filter(({control}) => !control.closest('[hidden]') && !control.disabled).map(entry => {
+      const {control, id: keyId} = entry, label = labelOf(control);
+      if (control.tagName === 'SELECT') {
+        return {id:keyId, label, run:() => touchDeck.openPage({
+          id:pageId + '-' + keyId, title:label, back:render,
+          items:[...control.options].map(option => ({
+            id:option.value, label:option.text, run:() => {
+              control.value = option.value;
+              control.dispatchEvent(new Event('change', {bubbles:true}));
+              render();
+            }
+          })), description:control.selectedOptions[0]?.text || ''
+        })};
+      }
+      return {id:keyId, label, run:() => {
+        control.click();
+        if (touchDeck.pageId === pageId && currentDialog === id) render();
+      }};
+    });
+    const descriptions = notes.filter(n => !n.hidden).map(n => n.textContent.trim()).filter(Boolean);
+    if (id === 'zero-file') {
+      const selected = controls.find(control => control.getAttribute('aria-pressed') === 'true');
+      if (selected) descriptions.unshift(selected.textContent + ' file selected.');
+    }
+    if (id === 'camera') {
+      const active = controls.filter(control => control.tagName === 'SELECT' && !control.closest('[hidden]'));
+      descriptions.unshift(active.map(control => control.selectedOptions[0]?.text).filter(Boolean).join(' / '));
+    }
+    const description = descriptions.join(' ');
+    touchDeck.openPage({id:pageId, title, items, field, description,
+      back:['camera','screens','cabinet','instruments'].includes(id) ? openMenu : closeDialog});
+  }
+  render();
+}
 function openDialog(id, title, ...children) {
   if (program) return;
   releaseInputs();
@@ -99,9 +147,15 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
+  if (commandBoard) { showDialogKeys(id, title); return; }
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
+  if (commandBoard) {
+    currentDialog = '';
+    panelJumpButton = null;
+    touchDeck?.close();
+  }
   if (panel.open) panel.close();
 }
 $('close-panel').onclick = closeDialog;
@@ -293,19 +347,11 @@ window.addEventListener('storage',event=>{
 function openMenu() {
   const state = game.getState();
   if (integrated) {
-    const chooseCabinet = () => {
-      const [field, select] = makeSelect('Cabinet', PLATE_DEVICES.map(device => [device.id, device.name]), state.selectedDeviceId);
-      openDialog('cabinet','Cabinets',field,button('Go to cabinet',() => {
-        if (game.getState().mapId !== hubId) enter(hubId);
-        selectDevice(select.value);
-        takeControl();
-        closeDialog();
-      }));
-    };
+    const gameKeys = commandBoard ? button('Keyboard',openInstruments) : button('Game keys',e=>touchDeck?.openMenu(e.currentTarget));
     openDialog('settings','Settings',list(
       button('Camera',openCameraViews),button('Screens & OBS',openScreens),
-      button('Game keys',e=>touchDeck?.openMenu(e.currentTarget)),button('Full keyboard',()=>touchDeck?.openFull()),
-      button('Cabinets',chooseCabinet),link('Play online','/world/'),
+      gameKeys,button('Full keyboard',()=>touchDeck?.openFull()),
+      button('Cabinets',openCabinets),link('Play online','/world/'),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); })
     ));
     return;
@@ -316,6 +362,33 @@ function openMenu() {
     link('Level Revive server entrance','/revive/'),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); })
+  ));
+}
+function openCabinets() {
+  const go = id => {
+    closeDialog();
+    if (game.getState().mapId !== hubId) enter(hubId);
+    selectDevice(id);
+    takeControl();
+  };
+  if (commandBoard) {
+    const items = PLATE_DEVICES.map(device => {
+      const name = device.slot === null ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
+      return button(name, () => go(device.id));
+    });
+    openDialog('cabinet','Cabinets',list(...items));
+  } else {
+    const [field, select] = makeSelect('Cabinet', PLATE_DEVICES.map(device => [device.id, device.name]), game.getState().selectedDeviceId);
+    openDialog('cabinet','Cabinets',field,button('Go to cabinet',() => go(select.value)));
+  }
+}
+function openInstruments() {
+  openDialog('instruments','Keyboard',list(
+    button('Remap play keys',() => {touchDeck.close(); touchDeck.openRemap();}),
+    button('Size and position',() => touchDeck.openLayout(openInstruments)),
+    button('Search',() => touchDeck.openSearch()), button('Task manager',() => touchDeck.openTasks()),
+    button('Mouse',() => {closeDialog(); window.dispatchEvent(new Event('max:toggle-pointer'));}),
+    button('Move bar',() => {closeDialog(); window.dispatchEvent(new Event('max:toggle-bumper-lock'));})
   ));
 }
 function openMovement() {
@@ -405,7 +478,7 @@ async function setScreen(streamOrFile) {
     video.srcObject = streamOrFile;
     streamOrFile.getVideoTracks()[0].onended = () => {
       clearSource();
-      if (panel.open && currentDialog === 'screens') openScreens();
+      if ((panel.open && currentDialog === 'screens') || touchDeck?.pageId === 'plate-screens') openScreens();
       toast('The device screens returned to their game feeds.');
     };
   }
@@ -426,12 +499,16 @@ function openScreens() {
   async function attach(source) {
     try { await setScreen(source); status.textContent = 'The chosen source is now on the device screens.'; }
     catch (error) { status.textContent = 'Source unavailable. ' + error.message; }
+    if (touchDeck?.pageId === 'plate-screens') showDialogKeys('screens','Screens & OBS');
   }
   input.onchange = () => { if (input.files[0]) attach(input.files[0]); };
   const items = [status, button('Choose a local video', () => input.click()), input];
   if (navigator.mediaDevices?.getDisplayMedia) items.push(button('Choose a window or screen', async () => {
     try { await attach(await navigator.mediaDevices.getDisplayMedia({video:true,audio:false})); }
-    catch (error) { status.textContent = error.name === 'NotAllowedError' ? 'No screen was shared.' : error.message; }
+    catch (error) {
+      status.textContent = error.name === 'NotAllowedError' ? 'No screen was shared.' : error.message;
+      if (touchDeck?.pageId === 'plate-screens') showDialogKeys('screens','Screens & OBS');
+    }
   }));
   items.push(button('Restore game feeds', () => { clearSource(); openScreens(); }),
     document.createElement('hr'), clean,
@@ -510,6 +587,8 @@ function releaseInputs() {
 const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : game.interact();
 function keyboard(event, down) {
   if (!shellActive() || program || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (commandBoard && (touchDeck?.blocking || touchDeck?.ownsCode?.(event.code) ||
+      event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))) return;
   if (panel.open) {
     if (down && !event.repeat && panelJumpButton && ['Space','ArrowUp','KeyW'].includes(event.code) &&
         (event.code !== 'Space' || !(document.activeElement instanceof HTMLButtonElement) || document.activeElement === panelJumpButton)) {
@@ -537,7 +616,8 @@ function keyboard(event, down) {
     }
     return;
   }
-  if (state.mode === 'play') { event.preventDefault(); hold(action,event.code,down); }
+  if (commandBoard && state.mode === 'demo' && down && !event.repeat) takeControl();
+  if (game.getState().mode === 'play') { event.preventDefault(); hold(action,event.code,down); }
 }
 window.addEventListener('keydown', e => keyboard(e,true));
 window.addEventListener('keyup', e => keyboard(e,false));
@@ -574,6 +654,10 @@ function pollPad() {
     forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
     jump:p(0),teleport:p(1),use:p(2),dash:p(5),start:p(9)};
   const edge = action => keys[action] && !lastPad[action];
+  if (touchDeck?.blocking) {
+    lastPad = keys;
+    return;
+  }
   if (panel.open) {
     if (edge('teleport')) closeDialog();
     else if (edge('jump') && panelJumpButton) panelJumpButton.click();
@@ -600,11 +684,52 @@ try {
     }
   };
 } catch {}
-const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.has(preferences.device) ? preferences.device : 'subgame-0',
+const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.has(preferences.device) ? preferences.device : integrated ? undefined : 'subgame-0',
   unlocked:preferences.unlocked === true, records:preferences.records};
 const pDeck=window.MAXTouchDeck;
 let touchDeck=null;
-if (pDeck && !program) {
+if (commandBoard) {
+  function movement(label, action) {
+    return {label, down:source => {
+      if (game.getState().mode === 'demo') takeControl();
+      hold(action,source,true);
+    }, up:source => hold(action,source,false)};
+  }
+  const actions = {
+    up:movement('Forward','forward'), down:movement('Back','backward'),
+    left:movement('Left','left'), right:movement('Right','right'),
+    jump:movement('Jump','jump'), warp:movement('Warp','teleport'), dash:movement('Dash','dash'),
+    use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); game.interact();}},
+    launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera}
+  };
+  const apps = [
+    {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
+    {id:'camera',label:'Camera',run:openCameraViews}, {id:'screens',label:'Screens & OBS',run:openScreens},
+    {id:'online',label:'Play online',run:() => location.assign('/world/')},
+    {id:'keyboard',label:'Keyboard controls',run:openInstruments},
+    {id:'plate',label:'Return to plate',run:() => enter(hubId)},
+    {id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}
+  ];
+  touchDeck=commandBoard.create({root,canvas,actions,apps,isActive:shellActive,
+    tasks:() => {
+      const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
+      if (screenSource) active.push({id:'screen-source',label:'Screen source',run:openScreens,close:clearSource});
+      return active;
+    },
+    onKeyboardChange:visible => document.body.classList.toggle('game-keyboard-visible',visible),
+    readContext:() => {
+      const state=game.getState(), hub=state.mapId===hubId;
+      const keys=['left','right','jump','warp'];
+      if(hub) keys.push('up','down');
+      if(state.hasDash) keys.push('dash');
+      if(!hub || state.nearDeviceId) keys.push('use');
+      if(state.mode==='demo') keys.push('launch');
+      return {id:hub?'arcade':'course',keys,blocked:!shellActive()};
+    }
+  });
+  document.body.classList.add('command-board-ready');
+  document.addEventListener('shellgamekeyboard',() => {if(shellActive()) touchDeck.toggleFull();});
+} else if (pDeck && !program) {
   const virtual=(code,label,short,selector)=>pDeck.gameKey(canvas,code,label,short,selector && root.querySelector(selector));
   const cameraButton=pDeck.command('Change camera','Camera',()=>window.dispatchEvent(new Event('max-camera-next')));
   const look=(direction)=>pDeck.command(direction<0?'Look left':'Look right',direction<0?'Look ◀':'Look ▶',
@@ -642,19 +767,22 @@ const observationMap = $('observationMap');
 const followViews = new Set(['follow','close','wide']);
 let lastMapDraw = -Infinity;
 let displayFrame = null;
+let commandsBlocked = false;
 game.start(startup);
 function frame(time) {
   displayFrame=null;
   if(!shellActive() || document.hidden) return;
+  if (touchDeck?.blocking && !commandsBlocked) releaseInputs();
+  commandsBlocked = Boolean(touchDeck?.blocking);
   pollPad();
   const local = game.getState();
   const state = program && monitorState && time - receivedAt < 2200 ? monitorState : local;
   renderer.draw(state,{screenSource:screenSource?.readyState >= 2 ? screenSource : null,reducedMotion:reducedMotion.matches,program});
   updateHud(local);
-  if (program || local.mode!=='play' || panel.open || !followViews.has(renderer.viewState().view)) {
+  if (program || local.mode!=='play' || panel.open || commandsBlocked || !followViews.has(renderer.viewState().view)) {
     ObservationMap.hide(observationMap);
   } else if (observationMap.hidden || time-lastMapDraw>=125) {
-    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot());
+    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId));
     lastMapDraw=time;
   }
   if (!program && broadcast && time-lastBroadcast>50) {

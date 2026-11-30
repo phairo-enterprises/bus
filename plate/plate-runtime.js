@@ -1,40 +1,35 @@
-import { PLATE_HZ, PLATE_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody } from './plate-movement.js?v=spatial1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody } from './plate-movement.js?v=court1';
+import {court, placeDevice, deviceSolid} from './arcade-court.js?v=court1';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
 const hub = {
   id:hubId, name:'Backup Strats', campaign:'World’s Fastest',
   description:'The Backup Strats arcade on the tectonic plate.',
-  platforms:[[0,430,2200]], spawn:[252,430], exit:null, next:null
+  platforms:[[0,court.floor,court.width]], spawn:[390,court.floor], exit:null, next:null
 };
 const slots = [
-  ['Space Mystery Dungeon Spectacular','cabinet','playable',252],
-  ['World’s Fastest','cabinet','locked',660],
-  ['Rat Race','cabinet','playable',858],
-  ['MAX! Level Revive','cabinet','server',1056],
-  ['Super Jump Adventure','handheld','unavailable',1254],
-  ['Super Jump Masters','cabinet','unavailable',1452],
-  ['Max Jump Space Masters','cabinet','unavailable',1650],
-  ['Super Jump Challenge for Kidz','handheld','unavailable',1848],
-  ['Never Ending Tournament Battle','handheld','unavailable',2046]
+  ['Space Mystery Dungeon Spectacular','cabinet','playable'],
+  ['World’s Fastest','cabinet','locked'],
+  ['Rat Race','cabinet','playable'],
+  ['MAX! Level Revive','cabinet','server'],
+  ['Super Jump Adventure','handheld','unavailable'],
+  ['Super Jump Masters','cabinet','unavailable'],
+  ['Max Jump Space Masters','cabinet','unavailable'],
+  ['Super Jump Challenge for Kidz','handheld','unavailable'],
+  ['Never Ending Tournament Battle','handheld','unavailable']
 ];
 export const PLATE_DEVICES = Object.freeze([
-  ...slots.map(([name,kind,availability,x],slot) => ({
-    id:'subgame-'+slot,slot,name,title:name,kind,availability,x,y:430
+  ...slots.map(([name,kind,availability],slot) => ({
+    id:'subgame-'+slot,slot,name,title:name,kind,availability
   })),
   {id:'backup-strats-card',slot:null,name:'Backup Strats',title:'Backup Strats',
-    kind:'cabinet',availability:'unavailable',x:450,y:430},
+    kind:'cabinet',availability:'unavailable'},
   {id:'backup-strats-pocket',slot:null,name:'Backup Strats',title:'Backup Strats',
-    kind:'handheld',availability:'unavailable',x:60,y:430}
-].map(Object.freeze));
+    kind:'handheld',availability:'unavailable'}
+].map(placeDevice));
 const deviceById = new Map(PLATE_DEVICES.map(device => [device.id,device]));
-// Depth and cabinet positions match the existing rendered platform and devices.
-hub.space = {minZ:-107, maxZ:63, radius:16, cabinetZ:-42,
-  solids:PLATE_DEVICES.map(device => {
-    const small=device.kind==='handheld';
-    return {x:device.x, z:-42, halfWidth:small?28:27, halfDepth:small?12:23, top:device.y-(small?71:100)};
-  })
-};
+hub.space = {...court, spawnZ:116, solids:PLATE_DEVICES.map(deviceSolid)};
 const inputNames = new Set(['left','right','forward','backward','jump','teleport','dash']);
 const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,teleport:false,dash:false});
 const noOp = () => {};
@@ -56,14 +51,14 @@ export function createPlateGame(canvas, options={}) {
   let limitX=2200*scale;
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
   const cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame?.bind(globalThis);
-  let revision=0;
+  let revision=0, arrival=0;
   const clearInput = () => {held=cleanInput(); edges=cleanInput();};
 
   function closestDevice() {
     if (map.id !== hubId) return null;
     let best = null, distanceSquared = (69*scale)**2;
     for (const device of PLATE_DEVICES) {
-      const dx=actor.x-device.x*scale, dz=actor.z-hub.space.cabinetZ*scale;
+      const dx=actor.x-device.x*scale, dz=actor.z-device.z*scale;
       const d2=dx*dx+dz*dz;
       if (d2 < distanceSquared && Math.abs(actor.y-device.y*scale) <= 58*scale) {
         distanceSquared=d2; best=device;
@@ -117,7 +112,7 @@ export function createPlateGame(canvas, options={}) {
   function getState() {
     const closest=closestDevice();
     return {
-      map, mapId:map.id, mode:controller, tick, mapTick, revision,
+      map, mapId:map.id, mode:controller, tick, mapTick, revision, arrival,
       actor:{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
         vz:actor.vz/scale,lookX:actor.lookX,lookZ:actor.lookZ,
         grounded:actor.grounded,facing:actor.facing,name:actorName},
@@ -161,9 +156,10 @@ export function createPlateGame(canvas, options={}) {
     if (!device) return false;
     if (map.id!==hubId) moveToMap(hubId);
     selected=device;
-    teleportBody(actor,device.x*scale,device.y*scale);
-    actor.z=18*scale; actor.vx=0; actor.vy=0; actor.vz=0; actor.grounded=true;
-    actor.lookX=0; actor.lookZ=-1;
+    teleportBody(actor,(device.x+60*device.normalX)*scale,device.y*scale);
+    actor.z=(device.z+60*device.normalZ)*scale; actor.vx=0; actor.vy=0; actor.vz=0; actor.grounded=true;
+    actor.lookX=-device.normalX*BASIS_SCALE; actor.lookZ=-device.normalZ*BASIS_SCALE;
+    arrival++;
     mapTick=0; clearInput();
     notice=device.name;
     emit(); return true;
@@ -232,7 +228,7 @@ export function createPlateGame(canvas, options={}) {
     const input=controller==='demo' ? demoInput() :
       {...held,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
     edges=cleanInput();
-    stepPlateBody(actor,input,movement,map,limitX,hasDash);
+    stepPlateBody(actor,input,movement,map,limitX,hasDash,map.space && controller==='play' ? options.cameraBasis?.() : null);
     const hazard=currentSweeper();
     if (actor.y>650*scale || (hazard && near(hazard.x,hazard.y,9,22))) {
       const previous=map.id;

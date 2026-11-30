@@ -14,15 +14,26 @@ globalThis.ObservationMap = (() => {
     const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
     const range = Number.isFinite(snapshot.range) && snapshot.range > 0 ? snapshot.range : 24;
     const scale = (cy - 7) / range;
+    // The plate supplies the camera's horizontal bearing. Keep the established
+    // north-up projection for clients that do not supply a camera.
+    const followsCamera = Number.isFinite(snapshot.bearing);
+    const sin = followsCamera ? Math.sin(snapshot.bearing) : 0;
+    const cos = followsCamera ? Math.cos(snapshot.bearing) : 1;
+    const offset = p => {
+      const dx=(p.x-primary.x)*scale, dz=(p.z-primary.z)*scale;
+      return followsCamera ? [sin*dz-cos*dx, -sin*dx-cos*dz] : [dx,-dz];
+    };
     ctx.clearRect(0,0,w,h);
     ctx.lineWidth=1;
     ctx.strokeStyle='#6c8c8b65';
     ctx.beginPath();ctx.arc(cx,cy,(cy-7)/2,0,2*Math.PI);ctx.stroke();
     ctx.beginPath();ctx.arc(cx,cy,cy-7,0,2*Math.PI);ctx.stroke();
+    const cabinets=[];
     for (const mark of marks || []) {
       if (!finitePose(mark) || !Object.hasOwn(colours,mark.field)) continue;
-      const x=cx+(mark.x-primary.x)*scale, y=cy-(mark.z-primary.z)*scale;
+      const [dx,dy]=offset(mark), x=cx+dx, y=cy+dy;
       if (x<2 || x>w-2 || y<2 || y>h-2) continue;
+      if (mark.cabinet) { cabinets.push({x,y,selected:mark.selected}); continue; }
       ctx.fillStyle=colours[mark.field];
       ctx.globalAlpha=mark.field==='memory'
         ? Math.max(.18,.55/(1+Math.max(0,Number(mark.ageMs)||0)/2000)) : 1;
@@ -30,9 +41,17 @@ globalThis.ObservationMap = (() => {
       ctx.fillRect(Math.round(x-size/2),Math.round(y-size/2),size,size);
     }
     ctx.globalAlpha=1;
+    for (const {x,y,selected} of cabinets) {
+      ctx.fillStyle=selected?'#ffe194':'#bde3df';
+      ctx.strokeStyle='#122034';
+      ctx.lineWidth=1;
+      const size=selected?4.5:3;
+      ctx.beginPath();ctx.moveTo(x,y-size);ctx.lineTo(x+size,y);
+      ctx.lineTo(x,y+size);ctx.lineTo(x-size,y);ctx.closePath();ctx.fill();ctx.stroke();
+    }
     // A parked body retains its bearing if the player moves beyond this inset.
     if (finitePose(secondary)) {
-      const dx=(secondary.x-primary.x)*scale, dy=-(secondary.z-primary.z)*scale;
+      const [dx,dy]=offset(secondary);
       const shrink=Math.max(1,Math.abs(dx)/(cx-8),Math.abs(dy)/(cy-8));
       const x=cx+dx/shrink, y=cy+dy/shrink;
       ctx.lineWidth=2;ctx.strokeStyle='#ffce79';
@@ -43,7 +62,8 @@ globalThis.ObservationMap = (() => {
         ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+6*Math.cos(angle),y+6*Math.sin(angle));ctx.stroke();
       }
     }
-    ctx.save();ctx.translate(cx,cy);ctx.rotate(Number.isFinite(primary.yaw)?primary.yaw:0);
+    const heading=Number.isFinite(primary.yaw)?primary.yaw:0;
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(followsCamera?snapshot.bearing-heading:heading);
     ctx.fillStyle='#d1fff1';ctx.strokeStyle='#123c3d';ctx.lineWidth=1.5;
     ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(3.8,3.8);ctx.lineTo(0,2.3);
     ctx.lineTo(-3.8,3.8);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();

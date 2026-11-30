@@ -2,6 +2,7 @@
 // per second. Its only pose-writing primitive accepts absolute integer positions.
 export const PLATE_SCALE = 16;
 export const PLATE_HZ = 120;
+export const BASIS_SCALE = 1024;
 const scale = PLATE_SCALE;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
@@ -54,8 +55,8 @@ export function teleportBody(body, x, y) {
 }
 
 export function spawnPlateBody(x, y, map) {
-  const body = {x:0, y:0, z:map.space ? 18*scale : 0, vx:0, vy:0, vz:0,
-    facing:1, lookX:map.space ? 0 : 1, lookZ:map.space ? -1 : 0, grounded:false, coyote:0};
+  const body = {x:0, y:0, z:map.space ? (map.space.spawnZ??18)*scale : 0, vx:0, vy:0, vz:0,
+    facing:1, lookX:map.space ? 0 : 1, lookZ:map.space ? -BASIS_SCALE : 0, grounded:false, coyote:0};
   teleportBody(body, x * scale, y * scale);
   body.grounded = Boolean(map.platforms.find(([left, top, width]) =>
     y === top && x >= left && x <= left + width));
@@ -75,24 +76,29 @@ function slide(from,to,cross,axis,other,solids,y,radius) {
   return to;
 }
 
-export function stepPlateBody(body, input, plan, map, maxX, hasDash = false) {
+export function stepPlateBody(body, input, plan, map, maxX, hasDash = false, basis = null) {
   const previousY = body.y;
-  const sign = Number(input.right) - Number(input.left);
+  const sign = Number(!!input.right) - Number(!!input.left);
   const depthSign = map.space ? Number(!!input.backward)-Number(!!input.forward) : 0;
-  if (sign) body.facing = sign;
-  if (sign || depthSign) { body.lookX=sign; body.lookZ=depthSign; }
-  const diagonal=sign && depthSign;
-  const stride=diagonal ? Math.trunc(plan.stride*181/256) : plan.stride;
-  body.vx = sign * stride;
-  body.vz = depthSign * stride;
+  body.vx = sign * plan.stride;
+  body.vz = 0;
+  if (map.space && (sign || depthSign)) {
+    const rightX=basis?.rightX ?? BASIS_SCALE, rightZ=basis?.rightZ ?? 0;
+    const divisor=sign && depthSign ? 1448 : BASIS_SCALE;
+    body.lookX=Math.round((sign*rightX-depthSign*rightZ)*BASIS_SCALE/divisor);
+    body.lookZ=Math.round((sign*rightZ+depthSign*rightX)*BASIS_SCALE/divisor);
+    body.vx=Math.round(body.lookX*plan.stride/BASIS_SCALE);
+    body.vz=Math.round(body.lookZ*plan.stride/BASIS_SCALE);
+  } else if (!map.space && sign) {
+    body.lookX=sign; body.lookZ=0;
+  }
+  if (body.vx) body.facing=Math.sign(body.vx);
   let x = clamp(body.x + body.vx, 0, maxX);
   if (map.space) {
     const {minZ,maxZ,radius,solids}=map.space;
-    let reach=(input.teleport?plan.blink:0)+(input.dash && hasDash?132:0);
-    reach*=scale;
-    if (body.lookX && body.lookZ) reach=Math.trunc(reach*181/256);
-    x=clamp(x+body.lookX*reach,radius*scale,maxX-radius*scale);
-    const z=clamp(body.z+body.vz+body.lookZ*reach,(minZ+radius)*scale,(maxZ-radius)*scale);
+    const reach=((input.teleport?plan.blink:0)+(input.dash && hasDash?132:0))*scale;
+    x=clamp(x+Math.round(body.lookX*reach/BASIS_SCALE),radius*scale,maxX-radius*scale);
+    const z=clamp(body.z+body.vz+Math.round(body.lookZ*reach/BASIS_SCALE),(minZ+radius)*scale,(maxZ-radius)*scale);
     x=slide(body.x,x,body.z,'x','z',solids,previousY,radius);
     const nextZ=slide(body.z,z,x,'z','x',solids,previousY,radius);
     body.vx=x-body.x; body.vz=nextZ-body.z; body.z=nextZ;
