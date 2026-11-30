@@ -58,7 +58,14 @@ function makeAvatar(T, own) {
 
 export function createPlateRenderer(canvas) {
   const T = globalThis.THREE;
-  const renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false});
+  if (!T) return null;
+  let renderer;
+  try {
+    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false});
+  } catch (error) {
+    if (/creating WebGL context/i.test(error.message)) return null;
+    throw error;
+  }
   canvas.style.imageRendering='auto';
   const scene = new T.Scene();
   scene.background = new T.Color(0x101926);

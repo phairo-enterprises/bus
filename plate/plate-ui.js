@@ -56,6 +56,8 @@ let visibleSelection = null;
 let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const renderer = createPlateRenderer(canvas);
+// The World client can project its 3D scene on devices without WebGL.
+if (!renderer) location.replace('/world/' + location.search + location.hash);
 const game = createPlateGame(canvas, {
   maps:PLATE_MAPS,
   onDevice:openDevice,
@@ -537,8 +539,8 @@ function frame(time) {
   }
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+if (renderer) requestAnimationFrame(frame);
 window.addEventListener('pagehide', event => {
   if (event.persisted) return;
-  clearSource(); broadcast?.close(); game.destroy(); renderer.destroy();
+  clearSource(); broadcast?.close(); game.destroy(); renderer?.destroy();
 });

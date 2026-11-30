@@ -41,6 +41,7 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
 @media(max-height:540px){.in-pack .heading{top:48px}.in-pack .heading h1{font-size:21px;margin:0}.in-pack .heading #objective{display:none}.in-pack .heading .chip{margin:0}}
 .in-course .heading{max-width:80%}.in-course .heading h1{font-size:clamp(18px,3.8vw,42px)}
 @media(pointer:coarse),(max-height:540px){#coursePad{bottom:6px;left:8px}#coursePad button{min-width:32px;padding:4px 7px}.in-course .heading{top:48px}.in-course .heading p,.in-course .kbdline{display:none}.in-course .heading h1{margin:0}.in-course .heading .chip{margin:0}.in-course .actions{bottom:5px}.in-course .bottom{bottom:30px}}
+.drawer a{color:var(--teal)}
 </style>
 </head>
 <body><main id="shell"><canvas id="view" tabindex="0" aria-label="World’s Fastest playable 3D scene"></canvas>
@@ -73,7 +74,7 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
 <section><h3>Distance fields</h3><div class="row"><button id="scope">Scope the far orb</button></div><div id="fieldInfo" class="small"></div></section>
 <section class="local-feature"><h3>Plate support</h3><p>The Dev Spiral has a contracted position. Supporting a community moves its plate toward the center and shifts its neighbor outward.</p><div class="row"><select id="community" aria-label="Community plate"></select><button id="support">Add local support</button></div><div class="small" id="plateInfo"></div></section><section class="local-feature"><h3>Add a link plate</h3><p>Register a game or web page as a place in this world. The URL is a reference; the local preview does not copy the linked software.</p><label>Place name<input type="text" id="plateName" maxlength="54"></label><label>Web address<input type="url" id="plateUrl" maxlength="2048" placeholder="https://"></label><button id="addPlate">Create plate</button><div class="small" id="plateRef"></div></section>
 <section><h3>Reputation & housing</h3><pre class="small log" id="profileInfo"></pre><div class="row"><button id="mission">Send steward on a secret mission</button><button id="startDefense">Challenge the titleholder</button><button id="tradeHouse">Request a voluntary title trade</button></div><p id="housingOffer"></p><p class="local-feature">Training title only. The first seat is reserved for the titleholder unless the holder is already in another match. A return challenge or defense runs against a local 14-second pace target.</p><h3>Recent conduct</h3><div class="small log" id="conduct"></div></section></div>
-<div id="sessionPanel"><section class="server-feature"><h3>Movement and camera</h3><button id="toggleFullscreen" type="button">Toggle full screen</button><p>Arrow keys or WASD to move. Space to jump. Drag the scene to look around.</p><div class="row"><label>Free-roam gear <select id="playGear"><option>1</option><option>2</option><option>3</option></select></label><label>Free-roam gravity <select id="playGravity"><option>1</option><option>5</option><option>10</option></select></label><label>Mouse turn speed <select id="playTurn"><option value="1">Normal</option><option value="2">Fast</option><option value="3">Very fast</option></select></label></div><p class="small">Gear and gravity are practice settings. Rat Race keeps the same rules for all players.</p></section><section class="server-feature"><h3 id="sessionKind">Server session</h3><p id="onlineDetails"></p><p id="profileState"></p><button id="auditFreeRoam" type="button">Audit free-roam movement</button><p id="motionAuditResult" role="status"></p><button id="leaveServer" type="button">Leave session</button></section><section class="local-feature"><h3>Connection & crowd</h3><p>Local transport model. Approaching the nearby peer can change the connection. Load changes the shared update rate independently of the display.</p><div class="row"><select id="link" aria-label="Connection policy"><option value="auto">Automatic handoff</option><option value="internet">Internet</option><option value="wifi-peer">Wi-Fi peer</option><option value="local">Local authority</option></select><select id="load" aria-label="Destination load"><option value="open">Open area</option><option value="crowded">Crowded · 5 Hz</option><option value="turn">Turn cloud · 0.5 Hz</option><option value="closed">At capacity</option></select></div><label>Requested shared rate <select id="rate"><option value="auto">Automatic</option><option>120</option><option>60</option><option>30</option><option>20</option><option>10</option><option>5</option><option>1</option><option>0.5</option></select></label><div class="small log" id="receipts"></div></section>
+<div id="sessionPanel"><section class="server-feature"><h3>Movement and camera</h3><button id="toggleFullscreen" type="button">Toggle full screen</button><p>Arrow keys or WASD to move. Space to jump. Drag the scene to look around.</p><div class="row"><label>Free-roam gear <select id="playGear"><option>1</option><option>2</option><option>3</option></select></label><label>Free-roam gravity <select id="playGravity"><option>1</option><option>5</option><option>10</option></select></label><label>Mouse turn speed <select id="playTurn"><option value="1">Normal</option><option value="2">Fast</option><option value="3">Very fast</option></select></label></div><p class="small">Gear and gravity are practice settings. Rat Race keeps the same rules for all players.</p></section><section><h3>Character rendering</h3><p id="avatarResolution"></p><a class="small" href="https://www.youtube.com/watch?v=d6tp43wZqps" target="_blank" rel="noopener noreferrer">Pixel-art filtering · t3ssel8r</a></section><section class="server-feature"><h3 id="sessionKind">Server session</h3><p id="onlineDetails"></p><p id="profileState"></p><button id="auditFreeRoam" type="button">Audit free-roam movement</button><p id="motionAuditResult" role="status"></p><button id="leaveServer" type="button">Leave session</button></section><section class="local-feature"><h3>Connection & crowd</h3><p>Local transport model. Approaching the nearby peer can change the connection. Load changes the shared update rate independently of the display.</p><div class="row"><select id="link" aria-label="Connection policy"><option value="auto">Automatic handoff</option><option value="internet">Internet</option><option value="wifi-peer">Wi-Fi peer</option><option value="local">Local authority</option></select><select id="load" aria-label="Destination load"><option value="open">Open area</option><option value="crowded">Crowded · 5 Hz</option><option value="turn">Turn cloud · 0.5 Hz</option><option value="closed">At capacity</option></select></div><label>Requested shared rate <select id="rate"><option value="auto">Automatic</option><option>120</option><option>60</option><option>30</option><option>20</option><option>10</option><option>5</option><option>1</option><option>0.5</option></select></label><div class="small log" id="receipts"></div></section>
 <section class="local-feature"><h3>Character component</h3><p>Load a movement profile with integer speed, jump and gravity. Export the current component as a starting file.</p><div class="row"><label class="file">Load JSON<input id="loadProfile" type="file" accept=".json,application/json"></label><button id="exportProfile">Export component</button></div><div class="small" id="componentInfo"></div></section>
 <section class="local-feature"><h3>Private recorder & Rationalizer</h3><label>Detailed input retention <select id="retention"><option value="30">30 seconds</option><option value="5">5 seconds</option><option value="0">Checkpoints only</option></select></label><div class="row"><button id="audit">Audit session</button><button id="claims">Compare claims</button></div><div id="claimPanel" hidden><p>File claims for one recorded interval, then resolve accepted checkpoints and priority.</p><div class="row"><button id="beginClaim">Choose interval</button><select id="author" aria-label="Claimant"><option value="proxy-a">Proxy A</option><option value="proxy-b">Proxy B</option><option value="self">Owner</option></select><select id="proposal" aria-label="Proposed account"><option value="witness">Compatible path</option><option value="contradiction">Conflicting path</option></select><button id="submitClaim">Submit</button><button id="deadline">Close owner window</button><button id="resolve">Resolve</button></div><div class="small log" id="claimInfo">Choose an interval to begin.</div></div><div class="small log" id="auditInfo">No audit requested.</div></section></div>
 <div id="snapshotPanel"><section><h3>Disconnect this view</h3><p>Freeze the scene, inspect the retained session, and export a local copy. A saved snapshot opens as an independent offline branch.</p><div class="row"><button class="primary" id="freeze">Freeze & inspect</button><button id="saveDevice">Save on this device</button><button id="loadDevice">Resume device save</button><button id="returnLive">Return to live session</button><button id="exportSave">Save snapshot</button><label class="file">Open snapshot<input id="loadSave" type="file" accept=".json,application/json"></label></div><pre class="small log" id="debug"></pre><label>Inspect a past avatar tick <input id="pastTick" type="number" min="0" step="1" value="0"></label><button id="inspectTick">Inspect pose</button><div id="pastPose" class="small log">Select a tick from this session.</div></section></div></aside></main>
@@ -1066,66 +1067,215 @@ function createWorldProfileClient(browser = globalThis) {
   return {join};
 }
 
-// The display fits the authored course grid to the viewport. Physics, timing,
-// gate order and ghost position all arrive in the server frame.
-function drawWorldCourse(ctx, width, height, course, actor, completed, ghost, peers) {
-  const {bounds, stepMm} = course;
-  const columns = (bounds.maxX - bounds.minX) / stepMm + 1;
-  const rows = (bounds.maxZ - bounds.minZ) / stepMm + 1;
-  const cell = Math.min(width * 0.88 / columns, height * 0.44 / rows);
-  const left = (width - columns * cell) / 2;
-  const top = height * 0.54 - rows * cell / 2;
-  const px = x => left + ((x - bounds.minX) / stepMm + 0.5) * cell;
-  const pz = z => top + ((z - bounds.minZ) / stepMm + 0.5) * cell;
-  ctx.save();
-  ctx.fillStyle = '#071719';
-  ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#10292a';
-  ctx.fillRect(left, top, cell * columns, cell * rows);
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = '#2c4947';
-  ctx.beginPath();
-  for (let i = 0; i <= columns; i++) {
-    ctx.moveTo(left + i * cell, top);
-    ctx.lineTo(left + i * cell, top + rows * cell);
+// Sample each posed avatar on its own grid; terrain keeps the display resolution.
+// Input and output coordinates of paint() are CSS pixels. The filter integrates
+// premultiplied coverage over actual display pixels, including fractional shifts.
+function createWorldAvatarRaster(document, pixels=64) {
+  const source=document.createElement('canvas');
+  source.dataset.worldAvatar='source';
+  source.width=source.height=pixels;
+  const capture=source.getContext('2d',{willReadFrequently:true});
+  const resolved=document.createElement('canvas');
+  resolved.dataset.worldAvatar='resolved';
+  const output=resolved.getContext('2d');
+  if (!capture || !output) return null;
+  const stride=(pixels+1)*4;
+  const integral=new Float32Array((pixels+1)*stride);
+  let image=null, horizontal=null;
+
+  // The continuous integral of a piecewise constant texel image is bilinear
+  // between its summed-area grid points. One table covers all minification
+  // and magnification ratios, with transparent black outside the capture.
+  function integrate() {
+    const data=capture.getImageData(0,0,pixels,pixels).data;
+    let minX=pixels,minY=pixels,maxX=0,maxY=0;
+    for(let y=0;y<pixels;y++) {
+      let r=0,g=0,b=0,a=0;
+      for(let x=0;x<pixels;x++) {
+        const p=(y*pixels+x)*4;
+        const q=(y+1)*stride+(x+1)*4;
+        const alpha=data[p+3]/255;
+        if(alpha) {
+          if(x<minX) minX=x;
+          if(x+1>maxX) maxX=x+1;
+          if(y<minY) minY=y;
+          maxY=y+1;
+        }
+        r+=data[p]*alpha; g+=data[p+1]*alpha; b+=data[p+2]*alpha; a+=data[p+3];
+        integral[q]=integral[q-stride]+r;
+        integral[q+1]=integral[q-stride+1]+g;
+        integral[q+2]=integral[q-stride+2]+b;
+        integral[q+3]=integral[q-stride+3]+a;
+      }
+    }
+    return {minX,maxX,minY,maxY};
   }
-  for (let i = 0; i <= rows; i++) {
-    ctx.moveTo(left, top + i * cell);
-    ctx.lineTo(left + columns * cell, top + i * cell);
+  function allocate(width,height) {
+    if(image && width<=image.width && height<=image.height) return;
+    resolved.width=Math.max(image?.width||0,Math.ceil(width/32)*32);
+    resolved.height=Math.max(image?.height||0,Math.ceil(height/32)*32);
+    image=output.createImageData(resolved.width,resolved.height);
+    horizontal=new Float32Array((pixels+1)*image.width*4);
   }
-  ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = 'bold ' + Math.max(10, Math.min(18, cell * 0.4)) + 'px system-ui';
-  for (const [i, gate] of course.gates.entries()) {
-    const x = px(gate.x), z = pz(gate.z);
-    ctx.fillStyle = i < completed ? '#17473e' : i === completed ? '#594824' : '#1d3638';
-    ctx.fillRect(x - cell / 2 + 1, z - cell / 2 + 1, cell - 2, cell - 2);
-    ctx.strokeStyle = i < completed ? '#68b9a0' : i === completed ? '#ffcf7d' : '#84a5a7';
-    ctx.lineWidth = i === completed ? 3 : 2;
-    ctx.beginPath();
-    ctx.moveTo(x - 0.38 * cell, z - 0.4 * cell);
-    ctx.lineTo(x - 0.38 * cell, z + 0.4 * cell);
-    ctx.stroke();
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.fillText(String(i + 1), x + 0.17 * cell, z - 0.21 * cell);
-  }
-  function drawRunner(p, color, hollow) {
-    ctx.beginPath();
-    ctx.arc(px(p.x), pz(p.z), cell * (hollow ? 0.36 : 0.23), 0, 2 * Math.PI);
-    if (hollow) {
-      ctx.lineWidth = Math.max(2, cell * 0.055);
-      ctx.strokeStyle = color;
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = color;
-      ctx.fill();
+  const bound=value=>Math.max(0,Math.min(pixels,value));
+  function sample(width,height,startX,startY,step) {
+    const row=image.width*4;
+    for(let x=0;x<width;x++) {
+      const x0=bound(startX+x*step),x1=bound(startX+(x+1)*step);
+      const i0=Math.min(pixels-1,Math.floor(x0)),i1=Math.min(pixels-1,Math.floor(x1));
+      const f0=x0-i0, f1=x1-i1;
+      for(let y=0;y<=pixels;y++) {
+        const first=y*stride+i0*4, last=y*stride+i1*4, target=y*row+x*4;
+        for(let c=0;c<4;c++) {
+          horizontal[target+c]=integral[last+c]+f1*(integral[last+4+c]-integral[last+c])
+            -integral[first+c]-f0*(integral[first+4+c]-integral[first+c]);
+        }
+      }
+    }
+    const inverseArea=1/(step*step), out=image.data;
+    for(let y=0;y<height;y++) {
+      const y0=bound(startY+y*step), y1=bound(startY+(y+1)*step);
+      const j0=Math.min(pixels-1,Math.floor(y0)), j1=Math.min(pixels-1,Math.floor(y1));
+      const f0=y0-j0, f1=y1-j1;
+      for(let x=0;x<width;x++) {
+        const first=j0*row+x*4,last=j1*row+x*4,dst=y*row+x*4;
+        const a=horizontal[last+3]+f1*(horizontal[last+row+3]-horizontal[last+3])
+          -horizontal[first+3]-f0*(horizontal[first+row+3]-horizontal[first+3]);
+        out[dst+3]=a*inverseArea;
+        if(!out[dst+3]) {out[dst]=out[dst+1]=out[dst+2]=0; continue;}
+        const unpremultiply=255/a;
+        for(let c=0;c<3;c++) {
+          const color=horizontal[last+c]+f1*(horizontal[last+row+c]-horizontal[last+c])
+            -horizontal[first+c]-f0*(horizontal[first+row+c]-horizontal[first+c]);
+          out[dst+c]=color*unpremultiply;
+        }
+      }
     }
   }
-  for (const peer of peers) if (peer.room === 'course') drawRunner(peer, '#dd9c6f', false);
-  if (ghost) drawRunner(ghost, '#beb6ff', true);
-  drawRunner(actor, '#98ffd4', false);
-  ctx.restore();
+  function paint(ctx,centerX,centerY,size,ratio,drawModel) {
+    const left=centerX-size/2,top=centerY-size/2;
+    const sampleX=left*ratio,sampleY=top*ratio,diameter=size*ratio;
+    if(!Number.isFinite(diameter) || diameter<=0 || sampleX>=ctx.canvas.width ||
+       sampleY>=ctx.canvas.height || sampleX+diameter<=0 || sampleY+diameter<=0) return;
+    capture.setTransform(1,0,0,1,0,0);
+    capture.clearRect(0,0,pixels,pixels);
+    const scale=pixels/size;
+    capture.setTransform(scale,0,0,scale,-left*scale,-top*scale);
+    drawModel(capture,1/scale);
+    // Work only on rows and columns that can carry ink. The square capture
+    // still fixes a consistent texel density throughout poses and camera moves.
+    const ink=integrate(), nativeTexel=diameter/pixels;
+    const x0=Math.max(0,Math.floor(sampleX+ink.minX*nativeTexel));
+    const y0=Math.max(0,Math.floor(sampleY+ink.minY*nativeTexel));
+    const x1=Math.min(ctx.canvas.width,Math.ceil(sampleX+ink.maxX*nativeTexel));
+    const y1=Math.min(ctx.canvas.height,Math.ceil(sampleY+ink.maxY*nativeTexel));
+    const width=x1-x0,height=y1-y0;
+    if(width<=0 || height<=0) return;
+    // A camera can move arbitrarily close. Clip first, then resolve bounded
+    // tiles so zooming into one texel cannot allocate a display-sized table.
+    const tile=256;
+    allocate(Math.min(tile,width),Math.min(tile,height));
+    const step=pixels/diameter;
+    ctx.save();
+    ctx.setTransform(1,0,0,1,0,0);
+    try {
+      for(let y=y0;y<y1;y+=tile) for(let x=x0;x<x1;x+=tile) {
+        const w=Math.min(tile,x1-x), h=Math.min(tile,y1-y);
+        sample(w,h,(x-sampleX)*step,(y-sampleY)*step,step);
+        output.putImageData(image,0,0,0,0,w,h);
+        ctx.drawImage(resolved,0,0,w,h,x,y,w,h);
+      }
+    } finally { ctx.restore(); }
+  }
+  return {paint,pixels:source.width};
+}
+
+// The authority measures this proof course in small integer cells. Magnify the
+// whole course uniformly for inspection; a north step is upstage at zero yaw.
+function courseExtent(course) {
+  return {
+    columns:(course.bounds.maxX-course.bounds.minX)/course.stepMm+1,
+    rows:(course.bounds.maxZ-course.bounds.minZ)/course.stepMm+1
+  };
+}
+
+function worldCourseCamera(width, height, course, yaw) {
+  const {columns,rows}=courseExtent(course);
+  const cos=Math.cos(yaw+.18), sin=Math.sin(yaw+.18);
+  const tiltS=.64, tiltC=Math.sqrt(1-tiltS*tiltS);
+  const f=Math.min(width*.93,height*1.30);
+  const halfWidth=width*.44, halfHeight=height*.26;
+  const targetY=.55;
+  let distance=1;
+  // Fit all eight corners, including the tops of the gate posts. At every
+  // orbit angle the *nearest* corner remains inside the usable viewport.
+  for(const x of [-columns/2,columns/2]){
+    for(const z of [-rows/2,rows/2]){
+      const forward=x*sin+z*cos;
+      for(const y of [0,1.5]){
+        const dy=y-targetY, depthOffset=forward*tiltC-dy*tiltS;
+        const side=Math.abs(x*cos-z*sin), up=Math.abs(dy*tiltC+forward*tiltS);
+        distance=Math.max(distance, .5-depthOffset,
+          side*f/halfWidth-depthOffset, up*f/halfHeight-depthOffset);
+      }
+    }
+  }
+  return {x:-sin*tiltC*distance, y:targetY+tiltS*distance, z:-cos*tiltC*distance,
+    cos,sin,tiltC,tiltS,f,cx:width*.5,cy:height*.52};
+}
+
+// Feed the running World's projection and body renderer. The visual transform
+// never changes a cell, gate test, recorded pose or server timestamp.
+function drawWorldCourse(view, course, actor, completed, ghost, peers, clock) {
+  const {path,line,body,ring,label,project,ctx}=view;
+  const {columns,rows}=courseExtent(course);
+  const halfX=columns/2, halfZ=rows/2, {bounds,stepMm}=course;
+  const worldX=x=>(x-bounds.minX)/stepMm+.5-halfX;
+  const worldZ=z=>halfZ-.5-(z-bounds.minZ)/stepMm;
+  const quad=(x,z,hx,hz,y)=>[[x-hx,y,z-hz],[x+hx,y,z-hz],[x+hx,y,z+hz],[x-hx,y,z+hz]];
+  path(quad(0,0,halfX,halfZ,0),'#56807a','#10292a',1.2);
+  for(let i=1;i<columns;i++){
+    const x=i-halfX;
+    line([x,0,-halfZ],[x,0,halfZ],'#2c4947');
+  }
+  for(let i=1;i<rows;i++){
+    const z=i-halfZ;
+    line([-halfX,0,z],[halfX,0,z],'#2c4947');
+  }
+  const objects=[];
+  for(const [index,g] of course.gates.entries()){
+    const x=worldX(g.x), z=worldZ(g.z);
+    const tint=index<completed?'#68b9a0':index===completed?'#ffcf7d':'#84a5a7';
+    const fill=index<completed?'#17473e':index===completed?'#594824':'#1d3638';
+    path(quad(x,z,.485,.485,.005),null,fill);
+    objects.push({x,z,draw(){
+      // A runner crosses eastward through the Z-aligned arch at the server's
+      // gate X. The footprint marks exactly the gate's row.
+      const face=[[x,0,z-.45],[x,.96,z-.45],[x,1.18,z-.26],
+        [x,1.18,z+.26],[x,.96,z+.45],[x,0,z+.45]];
+      const back=face.map(([a,b,c])=>[a+.07,b,c]);
+      path(back,tint,null,1);
+      for(let j=0;j<face.length;j++)line(face[j],back[j],tint);
+      path(face,tint,null,index===completed?2.4:1.4);
+      label(x,1.39,z,String(index+1),tint);
+    }});
+  }
+  function runner(p,tint,isGhost){
+    const x=worldX(p.x), z=worldZ(p.z), y=(p.y||0)/stepMm;
+    objects.push({x,z,draw(){
+      ctx.save();
+      if(isGhost)ctx.globalAlpha=.58;
+      ring(x,.014,z,isGhost?.39:.25,isGhost?.31:.19,tint,16);
+      body(x,y,z,.56,tint,clock,false);
+      ctx.restore();
+    }});
+  }
+  if(ghost)runner(ghost,'#beb6ff',true);
+  for(const peer of peers)if(peer.room==='course')runner(peer,'#dd9c6f',false);
+  runner(actor,'#98ffd4',false);
+  for(const item of objects)item.depth=project(item.x,0,item.z)[2];
+  objects.sort((a,b)=>b.depth-a.depth);
+  for(const item of objects)item.draw();
 }
 
 // Samples and their input deadline use the 30 Hz movement clock.
@@ -1510,7 +1660,7 @@ if(activePanel)details();}
 function color(hex,a){const h=hex.replace('#','');return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')';}
 let camera={};let backdrop=null;
 function project(x,y,z){const dx=x-camera.x,dz=z-camera.z,localX=dx*camera.cos-dz*camera.sin,forward=dx*camera.sin+dz*camera.cos,dy=y-camera.y,ry=dy*camera.tiltC+forward*camera.tiltS,dep=forward*camera.tiltC-dy*camera.tiltS;if(dep<.3)return null;return [camera.cx+localX*camera.f/dep,camera.cy-ry*camera.f/dep,dep];}
-function path(points,stroke,fill,lw=1){const p=points.map(q=>project(q[0],q[1],q[2]));if(p.some(q=>!q))return;ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)ctx.lineTo(p[i][0],p[i][1]);if(fill){ctx.closePath();ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke();}}
+function path(points,stroke,fill,lw=1){const p=points.map(q=>project(q[0],q[1],q[2]));if(p.some(q=>!q))return;const drawCtx=avatarCapture||ctx;drawCtx.beginPath();drawCtx.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)drawCtx.lineTo(p[i][0],p[i][1]);if(fill){drawCtx.closePath();drawCtx.fillStyle=fill;drawCtx.fill();}if(stroke){drawCtx.strokeStyle=stroke;drawCtx.lineWidth=lw*avatarLineScale;drawCtx.stroke();}}
 function line(a,b,c,w=1){path([a,b],c,null,w);}
 function ring(x,y,z,rx,rz,col,n=42){const points=[];for(let i=0;i<=n;i++){const t=i/n*TAU;points.push([x+Math.cos(t)*rx,y,z+Math.sin(t)*rz]);}path(points,col,null);}
 function solid(x,y,z,r,h,n,c,rot=0,taper=.76){const base=[],top=[];for(let j=0;j<n;j++){let a=TAU*j/n+rot;base.push([x+r*Math.cos(a),y,z+r*Math.sin(a)]);top.push([x+r*taper*Math.cos(a+.15),y+h,z+r*taper*Math.sin(a+.15)]);}for(let j=0;j<n;j++){const k=(j+1)%n;path([base[j],base[k],top[k],top[j]],color(c,.41),color(c,j%2?.055:.095));}path(top,color(c,.82),color(c,.08));}
@@ -1522,7 +1672,20 @@ function floor(pocket){const cx=Math.floor(camX/2)*2,cz=Math.floor(camZ/2)*2;if(
 for(let i=-20;i<=26;i+=2){const x=cx+i,z=cz+i;for(let j=-14;j<32;j+=4){line([x,0,cz+j],[x,0,cz+j+4],color('#65a6a0',i%6===0?.22:.10));line([cx+j,0,z],[cx+j+4,0,z],color('#65a6a0',i%6===0?.22:.10));}}}
 function label(x,y,z,t,c){const p=project(x,y,z);if(!p||p[2]>56||p[0]<25||p[0]>width-25||p[1]<75||p[1]>height-75)return;ctx.save();ctx.font='600 '+Math.max(9,Math.min(12,160/p[2]))+'px monospace';ctx.textAlign='center';const w=ctx.measureText(t).width+12;ctx.fillStyle='#0a1a1de0';ctx.fillRect(p[0]-w/2,p[1]-11,w,16);ctx.fillStyle=c;ctx.fillText(t,p[0],p[1]);ctx.restore();}
 function gate(x,z,c,open=true){const a=[[x-1.15,0,z],[x-1.15,2.1,z],[x-.62,2.65,z],[x+.62,2.65,z],[x+1.15,2.1,z],[x+1.15,0,z]];path(a,color(c,open?.96:.39),null,2.4);path(a.map(p=>[p[0],p[1],p[2]+.28]),color(c,.30),null);for(let j=0;j<a.length;j++)line(a[j],[a[j][0],a[j][1],z+.28],color(c,.3));ring(x,.035,z,1.4,.60,color(c,.5),10);}
-function body(x,y,z,s,c,t,walk){const shift=walk?Math.sin(t*7)*.20:Math.sin(t*2)*.035;const q=(a,b,d)=>[x+a*s,y+b*s,z+d*s];const flat=(a,b,d)=>path([q(...a),q(...b),q(...d)],color(c,.94),color(c,.18),1.25);const limb=(a,b,r)=>{flat([a[0]-r,a[1],a[2]],[a[0]+r,a[1]+.025,a[2]],[b[0],b[1],b[2]]);};limb([-.16,.81,0],[-.22,.43,shift],.11);limb([-.22,.45,shift],[-.26,.06,shift+.04],.072);limb([.16,.81,0],[.22,.43,-shift],.11);limb([.22,.45,-shift],[.26,.06,-shift+.04],.072);flat([-.25,1.45,0],[.25,1.45,0],[0,.79,.10]);flat([-.25,1.45,0],[0,.79,.10],[-.16,.83,-.09]);flat([.25,1.45,0],[.16,.83,-.09],[0,.79,.10]);limb([-.28,1.4,0],[-.46,1.15,-shift],.085);limb([-.46,1.15,-shift],[-.51,.93,-shift-.07],.055);limb([.28,1.4,0],[.46,1.15,shift],.085);limb([.46,1.15,shift],[.51,.93,shift-.07],.055);solid(x,y+1.49*s,z,.205*s,.34*s,5,c,.25,.81);line(q(-.12,1.67,-.16),q(.12,1.67,-.16),'#f1fff4',1.5);}
+const avatarRaster=createWorldAvatarRaster(document);
+$('avatarResolution').textContent=avatarRaster ? avatarRaster.pixels+' × '+avatarRaster.pixels+' pixels per character' : 'Projected character geometry';
+let avatarCapture=null,avatarLineScale=1;
+function body(x,y,z,s,c,t,walk) {
+  const center=project(x,y+.915*s,z);
+  // Bodies intersecting the near clipping plane retain the original clipped geometry.
+  if(!avatarRaster || !center || center[2]<=s*1.3) return drawWorldBody(x,y,z,s,c,t,walk);
+  const size=2.46*s*camera.f/center[2];
+  avatarRaster.paint(ctx,center[0],center[1],size,dpr,(offscreen,lineScale)=>{
+    avatarCapture=offscreen;avatarLineScale=lineScale;
+    try {drawWorldBody(x,y,z,s,c,t,walk);} finally {avatarCapture=null;avatarLineScale=1;}
+  });
+}
+function drawWorldBody(x,y,z,s,c,t,walk){const shift=walk?Math.sin(t*7)*.20:Math.sin(t*2)*.035;const q=(a,b,d)=>[x+a*s,y+b*s,z+d*s];const flat=(a,b,d)=>path([q(...a),q(...b),q(...d)],color(c,.94),color(c,.18),1.25);const limb=(a,b,r)=>{flat([a[0]-r,a[1],a[2]],[a[0]+r,a[1]+.025,a[2]],[b[0],b[1],b[2]]);};limb([-.16,.81,0],[-.22,.43,shift],.11);limb([-.22,.45,shift],[-.26,.06,shift+.04],.072);limb([.16,.81,0],[.22,.43,-shift],.11);limb([.22,.45,-shift],[.26,.06,-shift+.04],.072);flat([-.25,1.45,0],[.25,1.45,0],[0,.79,.10]);flat([-.25,1.45,0],[0,.79,.10],[-.16,.83,-.09]);flat([.25,1.45,0],[.16,.83,-.09],[0,.79,.10]);limb([-.28,1.4,0],[-.46,1.15,-shift],.085);limb([-.46,1.15,-shift],[-.51,.93,-shift-.07],.055);limb([.28,1.4,0],[.46,1.15,shift],.085);limb([.46,1.15,shift],[.51,.93,shift-.07],.055);solid(x,y+1.49*s,z,.205*s,.34*s,5,c,.25,.81);line(q(-.12,1.67,-.16),q(.12,1.67,-.16),'#f1fff4',1.5);}
 function drawHouse(x,z,c){solid(x,0,z,2.0,1.8,4,c,Math.PI/4,.99);solid(x,1.8,z,2.1,.91,4,c,Math.PI/4,.04);path([[x-.34,0,z-1.42],[x-.34,.98,z-1.42],[x+.34,.98,z-1.42],[x+.34,0,z-1.42]],color(c,.85),null);}
 function drawCloud(x,z,t,outside){const b=project(x,1.45,z);if(!b)return;const r=Math.min(150,camera.f/b[2]*1.25);ctx.save();for(let i=0;i<10;i++){const a=TAU*i/10+t*.20,xx=b[0]+r*Math.cos(a)*.86,yy=b[1]+r*Math.sin(a)*.44;ctx.beginPath();ctx.arc(xx,yy,r*(.42+Math.sin(i*3.7)*.08),0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.strokeStyle='#96b4ae';ctx.stroke();}ctx.beginPath();ctx.ellipse(b[0],b[1],r*.95,r*.46,0,0,TAU);ctx.fillStyle='#405153';ctx.fill();ctx.restore();const observed=app.remoteAction&&t-app.remoteAction.at<1?app.remoteAction:app.resolvedAction;const phase=outside?(observed?(app.remoteAction===observed?t-observed.at:t-app.actionAt):20):t-app.actionAt;if(phase<.9&&phase>=0){const h=Math.sin(phase/.9*Math.PI);body(x+1.55*h,1+h*1.4,z, .72,'#f4c57d',t,true);label(x+1.7*h,2+h*1.6,z,outside?(observed.kind||'Step').toUpperCase():(app.lastMove||'STEP'),'#f4c57d');}}
 function drawRacePack(pack, seconds) {
@@ -1554,7 +1717,10 @@ const viewer = actor();
 const p = shown ? {x:shown.x/1000,y:shown.y/1000,z:shown.z/1000} : viewer;
 const pocket=!app.started;const dt=Math.min(.20,Math.max(0,(t-elapsed)/1000));elapsed=t;
 if (onlineCourse && app.room === 'course') {
-  drawWorldCourse(ctx,width,height,onlineCourse,session.actor,app.gate,onlineGhost,coursePeers);
+  camera=worldCourseCamera(width,height,onlineCourse,cameraYaw);
+  terrain();
+  drawWorldCourse({ctx,project,path,line,ring,label,body},onlineCourse,session.actor,
+    app.gate,onlineGhost,coursePeers,app.clock);
   return;
 }
 const chase=app.frozen?0:1-Math.exp(-Math.max(dt,.001)*9);camX+=(p.x-camX)*chase;camZ+=(p.z-camZ)*chase;
