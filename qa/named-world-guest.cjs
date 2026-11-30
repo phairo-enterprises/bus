@@ -29,6 +29,45 @@ async function enterWorld(page, origin) {
   return frame;
 }
 
+async function verifyRecentMovementDemo(page, world, name) {
+  const toggle = world.locator('#demoToggle');
+  const parked = await world.evaluate(() => ({x:session.actor.x, z:session.actor.z}));
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  assert.match(await toggle.innerText(), /demo mode/i);
+  await toggle.click();
+  await world.waitForFunction(() =>
+    document.querySelector('#demoToggle')?.getAttribute('aria-pressed') === 'true' &&
+    document.querySelector('#readout')?.innerText.includes('Recent movement'));
+  assert.match(await toggle.innerText(), /take control/i);
+
+  const first = await world.evaluate(() => {
+    const {x, z} = currentDemoView().pose;
+    return {x, z};
+  });
+  assert.ok(Number.isFinite(first.x) && Number.isFinite(first.z), 'The demo must present a finite playback pose');
+  await world.waitForFunction(({first, parked}) => {
+    if (session.actor.x !== parked.x || session.actor.z !== parked.z) throw Error('Playback moved the guest body');
+    const pose = currentDemoView()?.pose;
+    return Number.isFinite(pose?.x) && Number.isFinite(pose?.z) && (pose.x !== first.x || pose.z !== first.z);
+  }, {first, parked});
+
+  await toggle.click();
+  await world.waitForFunction(displayName => {
+    const status = document.querySelector('#readout')?.innerText || '';
+    return document.querySelector('#demoToggle')?.getAttribute('aria-pressed') === 'false' &&
+      status.includes(displayName) && /graylisted guest/i.test(status);
+  }, name);
+  assert.deepEqual(await world.evaluate(() => ({x:session.actor.x, z:session.actor.z})), parked,
+    'Take control must resume the guest body at the position where it was parked');
+
+  await world.locator('#view').focus();
+  await page.keyboard.down('w');
+  try {
+    await world.waitForFunction(before => session.actor.z > before.z, parked);
+  } finally { await page.keyboard.up('w'); }
+  console.log('Recent movement played through different poses. The guest body stayed parked and moved again after Take control.');
+}
+
 async function verifyGuest(browser, origin = publicOrigin) {
   const context = await browser.newContext({ viewport:{width:1280, height:800}, serviceWorkers:'block' });
   context.setDefaultTimeout(15000);
@@ -80,11 +119,13 @@ async function verifyGuest(browser, origin = publicOrigin) {
     assert.equal(await world.evaluate(() => Boolean(onlineSession)), false, 'A local guest has no live seat');
     assert.deepEqual(requests, ['join'], 'The guest must come from one normal same-origin join attempt');
     await world.locator('#view').click();
-    const start = await world.evaluate(() => ({ z:session.actor.z, coordinates:document.querySelector('#coord').innerText }));
+    const start = await world.evaluate(() => ({ z:session.actor.z, steps:session.actor.steps, coordinates:document.querySelector('#coord').innerText }));
     await page.keyboard.down('w');
     try {
-      await world.waitForFunction(before => session.actor.z > before.z && document.querySelector('#coord').innerText !== before.coordinates, start);
+      await world.waitForFunction(before => session.actor.z > before.z && session.actor.steps >= before.steps + 18 &&
+        document.querySelector('#coord').innerText !== before.coordinates, start);
     } finally { await page.keyboard.up('w'); }
+    await verifyRecentMovementDemo(page, world, name);
     await world.getByRole('button', { name:'Settings', exact:true }).click();
     await world.getByRole('heading', { name:'Settings', exact:true }).waitFor();
     await world.locator('#playGear').waitFor();
@@ -99,10 +140,10 @@ async function verifyGuest(browser, origin = publicOrigin) {
     assert.equal(await field.inputValue(), name, 'The name form remembers the guest after game reload');
     assert.ok(await world.evaluate(n => document.cookie.split('; ').includes('wf-guest-name=' + encodeURIComponent(n)), name),
       'The saved name must be present in its guest cookie');
-    assert.deepEqual(requests, ['join'], 'Guest movement, Settings and reload must send no further join, sync or leave');
+    assert.deepEqual(requests, ['join'], 'Guest movement, demo playback, Settings and reload must send no further join, sync or leave');
     assert.deepEqual(foreign, [], 'Navigation and World transport must stay on the public origin');
     assert.equal(page.url(), origin + '/');
-    return 'PASS: public title, fullscreen, MAX logo, selected World cabinet, named graylisted guest, W movement, Settings and cookie reload. One join, zero sync or leave.';
+    return 'PASS: public title, fullscreen, MAX logo, selected World cabinet, named graylisted guest, recent movement demo, Take control, Settings and cookie reload. One join, zero sync or leave.';
   } finally { await context.close(); }
 }
 
