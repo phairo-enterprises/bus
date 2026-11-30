@@ -55,8 +55,8 @@ body.launched #game-player:not([hidden]) {
     position: absolute;
     z-index: 1;
     top: max(2px, env(safe-area-inset-top));
-    left: min(50%, calc(100% - 210px));
-    transform: translateX(-50%);
+    left: max(2px, env(safe-area-inset-left));
+    transform: translate(var(--back-dx, 0px), var(--back-dy, 0px));
     width: 44px;
     height: 44px;
     padding: 0;

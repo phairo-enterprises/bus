@@ -63,6 +63,70 @@ function setShellLaunched(launched) {
         const player = document.getElementById('game-player');
         const frame = document.getElementById('game-frame');
         const closeGame = document.getElementById('close-game');
+        // The child changes its controls as a player enters, starts a demo,
+        // opens dialogs or moves touch keys. Keep the shell return target out
+        // of those hit areas without shrinking the game viewport.
+        const controls='button,a[href],input,select,textarea,[role="button"]';
+        let disconnectControls=()=>{};
+        frame.addEventListener('load',()=>{
+            disconnectControls();
+            closeGame.style.removeProperty('--back-dx');
+            closeGame.style.removeProperty('--back-dy');
+            const view=frame.contentDocument;
+            if(!view?.body || player.hidden)return;
+            let pending=0;
+            function placeReturn() {
+                pending=0;
+                if(player.hidden || view!==frame.contentDocument)return;
+                const shellStyle=getComputedStyle(closeGame);
+                const left=parseFloat(shellStyle.left), top=parseFloat(shellStyle.top);
+                const w=closeGame.offsetWidth,h=closeGame.offsetHeight;
+                const maxX=Math.max(0,frame.clientWidth-w-left),maxY=Math.max(0,frame.clientHeight-h-top);
+                const blocked=[];
+                for(const control of view.querySelectorAll(controls)){
+                    // The virtual mouse must be able to point at this button.
+                    if(control.classList.contains('mouse-point'))continue;
+                    const rect=control.getBoundingClientRect();
+                    if(rect.width && rect.height && view.defaultView.getComputedStyle(control).visibility==='visible')blocked.push(rect);
+                }
+                let bestX=left,bestY=top,least=Infinity;
+                function candidate(x,y){
+                    let overlap=0;
+                    for(const r of blocked)overlap+=Math.max(0,Math.min(x+w+2,r.right)-Math.max(x-2,r.left))*
+                        Math.max(0,Math.min(y+h+2,r.bottom)-Math.max(y-2,r.top));
+                    if(overlap<least){bestX=x;bestY=y;least=overlap;}
+                    return overlap===0;
+                }
+                // Top-left normally occupies just the decorative brand mark.
+                // Prefer the same edge when a saved layout puts a key there.
+                if(!candidate(left,top)){
+                    for(let y=top;y<=maxY && least;y+=h+4){
+                        if(candidate(left,y)||candidate(maxX,y))break;
+                    }
+                    for(let x=left;x<=maxX && least;x+=w+4){
+                        if(candidate(x,top)||candidate(x,maxY))break;
+                    }
+                }
+                closeGame.style.setProperty('--back-dx',(bestX-left)+'px');
+                closeGame.style.setProperty('--back-dy',(bestY-top)+'px');
+            }
+            const schedule=()=>{if(!pending)pending=requestAnimationFrame(placeReturn);};
+            const observer=new MutationObserver(records=>{
+                if(records.some(r=>r.type==='attributes'
+                    ? r.oldValue!==r.target.getAttribute(r.attributeName) && !r.target.closest('#max-mouse')
+                    : r.target.closest('button,nav') || [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1)))schedule();
+            });
+            observer.observe(view.body,{subtree:true,childList:true,attributes:true,attributeOldValue:true,
+                attributeFilter:['hidden','open','style','class']});
+            window.addEventListener('resize',schedule);
+            view.addEventListener('scroll',schedule,true);
+            placeReturn();
+            disconnectControls=()=>{
+                observer.disconnect();cancelAnimationFrame(pending);
+                window.removeEventListener('resize',schedule);
+                view.removeEventListener('scroll',schedule,true);
+            };
+        });
         openGame.addEventListener('click', () => {
             document.body.classList.add('playing');
             player.hidden = false;
@@ -71,6 +135,7 @@ function setShellLaunched(launched) {
             frame.focus();
         });
         closeGame.addEventListener('click', () => {
+            disconnectControls();
             player.hidden = true;
             frame.removeAttribute('src');
             document.body.classList.remove('playing');
