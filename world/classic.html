@@ -2372,9 +2372,9 @@ $('exportSave').onclick=()=>download('worlds-fastest-snapshot.json',capture());r
 $('returnLive').onclick=()=>{if(!snapshotCopy){notice('Only a branch created from this live session can return to it.');return;}const live=snapshotCopy;restore(live);app.detached=!!live.app.detached;app.frozen=!!live.app.frozen;if(simulationClock)simulationClock.reset();snapshotCopy=null;session.pendingJump=false;updateHud();details();notice('Live session restored. Link may be reconnected.');};
 window.addEventListener('keydown', event => {
   if (event.code === 'Escape') {closePanel();return;}
-  if (demoSource || (event.repeat && !keys.has(event.code) && courseDirections[event.code])) return;
   if (['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName) || activePanel) return;
   if (event.code === 'KeyC' && !event.altKey && !event.ctrlKey && !event.metaKey) {if(!event.repeat)nextWorldView();return;}
+  if (demoSource || (event.repeat && !keys.has(event.code) && courseDirections[event.code])) return;
   if (courseDirections[event.code]) beginMovementCapture();
   if (onlineSession && app.room === 'course') {
     const move = courseDirections[event.code];
@@ -2921,12 +2921,13 @@ if (wDeck) {
     wait:virtual('Space','Wait','Wait','[data-course-step="wait"]')
   };
   const movement=['left','up','right','down','jump','use','camera','lookL','lookR'];
+  const proof=['west','north','east','south','wait','camera','lookL','lookR'];
   const deck=worldTouchDeck=wDeck.create({root:$('shell'),canvas,actions:action,presets:wDeck.positions,
     getField:()=>!$('hero').hidden?$('playerName'):null,prepare:()=>{if(activePanel)closePanel();},readContext:()=>{
-      if (demoSource) return {id:'demo',keys:[],editKeys:movement,blocked:true};
       const course=app.room==='course';
-      return {id:course?'proof':'roam',keys:!app.started?[]:course?['west','north','east','south','wait','camera','lookL','lookR']:movement,
-        editKeys:movement,blocked:!!activePanel || (course&&!app.racing)};
+      const controls=course?proof:movement;
+      return {id:course?'proof':'roam',keys:app.started&&!demoSource?controls:[],
+        editKeys:controls,blocked:!!demoSource || !!activePanel || (course&&!app.racing)};
     }
   });
   const observe=new MutationObserver(()=>deck.refresh());
