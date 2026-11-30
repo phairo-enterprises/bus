@@ -1,0 +1,22 @@
+.max-key-layer[hidden],.max-key-editor[hidden]{display:none!important}
+.max-key-layer{position:fixed;inset:0;z-index:11;pointer-events:none}
+.max-touch-managed #touch,.max-touch-managed #touchpad,.max-touch-managed #coursePad{display:none!important}
+.max-key-layer .max-game-key{box-sizing:border-box;position:absolute;pointer-events:auto;transform:translate(-50%,-50%);min-width:0;min-height:0;padding:1px;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;text-align:center;white-space:normal;font:600 12px/1.08 system-ui,sans-serif;background:#122228;color:#f0fcfa;border:1px solid #8ab0ad;border-radius:14px;box-shadow:0 1px 3px #0008}
+.max-key-layer .max-key-held,.max-key-layer .max-game-key:active{background:#5b827f;color:white}
+.max-key-layer .max-key-selected{outline:3px solid #ffda92;outline-offset:1px}
+.max-key-editing{pointer-events:auto;z-index:49;background:#06121432;touch-action:none}
+.max-key-menu,.max-key-editor{box-sizing:border-box;color:#eaf5f2;background:#122326;border:1px solid #668681;border-radius:8px;font:14px/1.25 system-ui,sans-serif;padding:12px;box-shadow:0 8px 34px #0008}
+.max-key-menu{width:min(300px,calc(100% - 22px));max-height:86dvh;overflow:auto}
+.max-key-menu::backdrop{background:#0410128a}
+.max-key-menu header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 6px}
+.max-key-menu h2{font:600 17px/1.3 system-ui,sans-serif;margin:0}
+.max-key-menu button,.max-key-editor button,.max-key-editor select{font:inherit;color:#edf7f4;background:#1c383a;border:1px solid #557572;border-radius:5px;padding:6px 10px;cursor:pointer}
+.max-key-menu>button{display:block;width:100%;text-align:left;min-height:44px;margin:4px 0}
+.max-key-editor{position:fixed;z-index:51;top:max(4px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(540px,calc(100vw - 12px));max-height:44dvh;overflow:auto;overscroll-behavior:contain}
+.max-key-editor p{margin:0 0 5px}
+.max-key-tools,.max-key-footer{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:center}
+.max-key-tools label{display:inline-flex;align-items:center;gap:4px;font-size:12px}
+.max-key-tools select{max-width:112px}
+.max-key-tools input[type=range]{width:75px;accent-color:#91e6d4;touch-action:pan-y}
+.max-key-footer{margin-top:5px;justify-content:flex-end}
+@media(max-height:500px){.max-key-editor{padding:6px;max-height:37dvh}.max-key-editor p{display:inline}}
