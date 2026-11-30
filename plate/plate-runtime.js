@@ -1,4 +1,4 @@
-import { PLATE_HZ, PLATE_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody } from './plate-movement.js';
+import { PLATE_HZ, PLATE_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody } from './plate-movement.js?v=spatial1';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -16,7 +16,7 @@ const slots = [
   ['Super Jump Masters','cabinet','unavailable',1452],
   ['Max Jump Space Masters','cabinet','unavailable',1650],
   ['Super Jump Challenge for Kidz','handheld','unavailable',1848],
-  ['Net Battle','handheld','unavailable',2046]
+  ['Never Ending Tournament Battle','handheld','unavailable',2046]
 ];
 export const PLATE_DEVICES = Object.freeze([
   ...slots.map(([name,kind,availability,x],slot) => ({
@@ -28,8 +28,15 @@ export const PLATE_DEVICES = Object.freeze([
     kind:'handheld',availability:'unavailable',x:60,y:430}
 ].map(Object.freeze));
 const deviceById = new Map(PLATE_DEVICES.map(device => [device.id,device]));
-const inputNames = new Set(['left','right','jump','teleport','dash']);
-const cleanInput = () => ({left:false,right:false,jump:false,teleport:false,dash:false});
+// Depth and cabinet positions match the existing rendered platform and devices.
+hub.space = {minZ:-107, maxZ:63, radius:16, cabinetZ:-42,
+  solids:PLATE_DEVICES.map(device => {
+    const small=device.kind==='handheld';
+    return {x:device.x, z:-42, halfWidth:small?28:27, halfDepth:small?12:23, top:device.y-(small?71:100)};
+  })
+};
+const inputNames = new Set(['left','right','forward','backward','jump','teleport','dash']);
+const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,teleport:false,dash:false});
 const noOp = () => {};
 
 // Core state is independent of browser frames. A paused tab discards wall time,
@@ -40,9 +47,9 @@ export function createPlateGame(canvas, options={}) {
   const scale = PLATE_SCALE;
   let map=hub, actor=spawnPlateBody(...hub.spawn,hub);
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
-  let selected=deviceById.get('subgame-0'), demoCenter=hub.spawn[0];
+  let selected=deviceById.get('subgame-0');
   let movement=compileMovement(MOVEMENT_COMPONENTS.runner), parked=null;
-  let unlocked=false, hasDash=false, active=false, frame=null, lastTime=null, accumulator=0;
+  let unlocked=false, hasDash=false, active=false, paused=false, frame=null, lastTime=null, accumulator=0;
   let held=cleanInput(), edges=cleanInput(), notice='', finishReported=false;
   let race=null;
   const bestTimes=new Map();
@@ -54,10 +61,13 @@ export function createPlateGame(canvas, options={}) {
 
   function closestDevice() {
     if (map.id !== hubId) return null;
-    let best = null, distance = 69;
+    let best = null, distanceSquared = (69*scale)**2;
     for (const device of PLATE_DEVICES) {
-      const dx=Math.abs(actor.x/scale-device.x), dy=Math.abs(actor.y/scale-device.y);
-      if (dx < distance && dy <= 58) { distance=dx; best=device; }
+      const dx=actor.x-device.x*scale, dz=actor.z-hub.space.cabinetZ*scale;
+      const d2=dx*dx+dz*dz;
+      if (d2 < distanceSquared && Math.abs(actor.y-device.y*scale) <= 58*scale) {
+        distanceSquared=d2; best=device;
+      }
     }
     return best;
   }
@@ -108,7 +118,8 @@ export function createPlateGame(canvas, options={}) {
     const closest=closestDevice();
     return {
       map, mapId:map.id, mode:controller, tick, mapTick, revision,
-      actor:{x:actor.x/scale,y:actor.y/scale,vx:actor.vx/scale,vy:actor.vy/scale,
+      actor:{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
+        vz:actor.vz/scale,lookX:actor.lookX,lookZ:actor.lookZ,
         grounded:actor.grounded,facing:actor.facing,name:actorName},
       movement:movement.id, movementName:movement.name, selectedDevice:selected,
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
@@ -132,7 +143,6 @@ export function createPlateGame(canvas, options={}) {
     }
     mapTick=0; finishReported=false;
     prepareRace();
-    demoCenter=actor.x/scale;
     if (!keepInput) clearInput();
     notice=map.name;
     return true;
@@ -152,8 +162,9 @@ export function createPlateGame(canvas, options={}) {
     if (map.id!==hubId) moveToMap(hubId);
     selected=device;
     teleportBody(actor,device.x*scale,device.y*scale);
-    actor.vx=0; actor.vy=0; actor.grounded=true;
-    demoCenter=device.x; mapTick=0; clearInput();
+    actor.z=18*scale; actor.vx=0; actor.vy=0; actor.vz=0; actor.grounded=true;
+    actor.lookX=0; actor.lookZ=-1;
+    mapTick=0; clearInput();
     notice=device.name;
     emit(); return true;
   }
@@ -161,7 +172,7 @@ export function createPlateGame(canvas, options={}) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
     if (!component) return false;
     movement=compileMovement(component);
-    actor.vy=0; actor.vx=0;
+    actor.vy=0; actor.vx=0; actor.vz=0;
     notice=movement.name; emit(); return true;
   }
   function near(x,y,radiusX=27,radiusY=48) {
@@ -202,26 +213,24 @@ export function createPlateGame(canvas, options={}) {
     return false;
   }
   function press(action,down=true) {
-    if (controller!=='play' || !inputNames.has(action)) return;
+    if (paused || controller!=='play' || !inputNames.has(action)) return;
     if (down && !held[action]) edges[action]=true;
     held[action]=Boolean(down);
   }
   function demoInput() {
-    const phase=mapTick%128;
-    if (map.id===hubId) {
-      const target=demoCenter + (phase<64 ? 54 : -54);
-      return {...cleanInput(),left:actor.x>target*scale,right:actor.x<target*scale,jump:phase===26||phase===97};
-    }
+    // The title actor watches the selected cabinet. Its live screen may carry
+    // an OBS feed. Taking control continues from that same position.
+    if (map.id===hubId) return cleanInput();
     // Attract input is put through the same program and collision rules.
     const x=actor.x/scale;
     const edge=map.platforms.find(([left,top,width]) => actor.y===top*scale &&
       x>=left-4 && x<=left+width+4 && x+34>=left+width);
-    return {...cleanInput(),right:true,jump:actor.grounded&&(!!edge || mapTick%95===0)};
+    return {...cleanInput(),right:true,jump:actor.grounded&&!!edge};
   }
   function oneTick() {
     tick++; mapTick++;
     const input=controller==='demo' ? demoInput() :
-      {left:held.left,right:held.right,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
+      {...held,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
     edges=cleanInput();
     stepPlateBody(actor,input,movement,map,limitX,hasDash);
     const hazard=currentSweeper();
@@ -242,17 +251,18 @@ export function createPlateGame(canvas, options={}) {
     } else if (map.exit && near(...map.exit,32,60)) moveToMap(map.next&&catalog.has(map.next)?map.next:map.id);
   }
   function step(count=1) {
-    if (!active || !Number.isSafeInteger(count) || count<0) return;
+    if (!active || paused || !Number.isSafeInteger(count) || count<0) return;
     for (let n=0;n<count;n++) oneTick();
     emit();
   }
   function animate(now) {
-    if (!active) return;
+    frame=null;
+    if (!active || paused) return;
     if (lastTime!==null) accumulator+=Math.max(0,Math.min(100,now-lastTime))*PLATE_HZ;
     lastTime=now;
     while (accumulator>=1000) {oneTick();accumulator-=1000;}
     emit();
-    if (active && getFrame) frame=getFrame(animate);
+    if (active && !paused && getFrame) frame=getFrame(animate);
   }
   function start({mapId=hubId,actorName:name='Gravy Guy',mode='demo',deviceId,unlocked:found=false,records}={}) {
     if (frame!==null && cancelFrame) cancelFrame(frame);
@@ -260,7 +270,7 @@ export function createPlateGame(canvas, options={}) {
     actorName=name; selected=deviceById.get(deviceId)??PLATE_DEVICES[0];
     actor=spawnPlateBody(selected.x,selected.y,hub);
     controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); hasDash=false;
-    active=true; tick=0; lastTime=null; accumulator=0;
+    active=true; paused=false; tick=0; lastTime=null; accumulator=0;
     if (records && typeof records==='object') {
       for (const [id,time] of Object.entries(records)) {
         if (catalog.has(id) && Number.isSafeInteger(time) && time>0)
@@ -280,11 +290,17 @@ export function createPlateGame(canvas, options={}) {
   }
   function demo() {
     if (race) race.ranked=false;
-    controller='demo'; clearInput(); demoCenter=actor.x/scale; emit();
+    controller='demo'; clearInput(); emit();
+  }
+  function setPaused(value) {
+    if (!active || paused===Boolean(value)) return;
+    paused=Boolean(value); clearInput(); lastTime=null; accumulator=0;
+    if (frame!==null && cancelFrame) cancelFrame(frame);
+    frame=paused || !getFrame ? null : getFrame(animate);
   }
   function destroy() {
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
   }
   function setHasDash(value) {hasDash=value===true;emit();}
-  return {start,step,press,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput};
+  return {start,step,press,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused};
 }

@@ -1,11 +1,14 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=ab96f6c94d54';
-import {createPlateRenderer} from './plate-render.js?v=5d68775d3dff';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=spatial-hub-1';
+import {createPlateRenderer} from './plate-render.js?v=spatial-hub-1';
 import {PLATE_MAPS} from './plate-maps.js';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 
 const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
 const hubId = 'backup-strats';
+const integrated = document.body.classList.contains('single-shell');
+const shellActive = () => !integrated || (!root.hidden && document.body.classList.contains('playing') &&
+  !document.body.classList.contains('paused'));
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
 const knownMaps = new Map(PLATE_MAPS.map(map => [map.id, map]));
@@ -58,7 +61,10 @@ let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const renderer = createPlateRenderer(canvas);
 // The World client can project its 3D scene on devices without WebGL.
-if (!renderer) location.replace('/world/' + location.search + location.hash);
+if (!renderer) {
+  if (integrated) throw new Error('3D rendering could not start on this device.');
+  location.replace('/world/' + location.search + location.hash);
+}
 const game = createPlateGame(canvas, {
   maps:PLATE_MAPS,
   onDevice:openDevice,
@@ -107,7 +113,7 @@ panel.addEventListener('click', event => {
 panel.addEventListener('close', () => {
   currentDialog = '';
   panelJumpButton = null;
-  canvas.focus({preventScroll:true});
+  if (shellActive()) canvas.focus({preventScroll:true});
 });
 
 const railButtons = new Map();
@@ -144,7 +150,7 @@ function takeControl() {
 }
 function startSelectedGame() {
   const state = game.getState();
-  if (!program && state.mode === 'demo' && state.mapId === hubId && state.selectedDeviceId === 'subgame-1') {
+  if (!integrated && !program && state.mode === 'demo' && state.mapId === hubId && state.selectedDeviceId === 'subgame-1') {
     location.assign('/world/');
     return;
   }
@@ -190,7 +196,7 @@ function openDevice(device) {
         list(link('Open Level Revive', '/revive/'), button('Back to the cabinet', closeDialog)));
       return;
     default:
-      message(device.name, device.slot === null ? 'Out of tokens. The card dealer spent the last one on this machine.' : 'Out of tokens. The change machine is playing another game.');
+      message(device.name, 'This cabinet is unavailable.');
   }
 }
 function zeroFiles(initial = preferences.file) {
@@ -228,7 +234,7 @@ function openHelp() {
   for (const [binding, action] of [
     ['Drag the world view', 'Orbit the camera'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
-    ['Space / W / ↑', 'Jump'], ['T', 'Teleport in the facing direction'], ['Shift', 'Dash after the Doomland pickup'],
+    ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump'], ['T', 'Teleport in the facing direction'], ['Shift', 'Dash after the Doomland pickup'],
     ['E / Enter', 'Use a nearby device'], ['Esc', 'Open the menu or close a panel']
   ]) {
     const row = table.insertRow();
@@ -241,7 +247,7 @@ function openHelp() {
     tex('p', 'Reach a finish portal to advance. Return to plate restores the outer actor.'), pixelArtCredit);
 }
 function nextPlateCamera() {
-  if (!renderer || panel.open || program) return;
+  if (!renderer || panel.open || program || !shellActive()) return;
   const {view,modes}=renderer.viewState();
   const i=modes.findIndex(([id])=>id===view);
   const [next,label]=modes[(i+1)%modes.length];
@@ -249,7 +255,7 @@ function nextPlateCamera() {
 }
 window.addEventListener('max-camera-next',nextPlateCamera);
 window.addEventListener('max-camera-orbit',e=>{
-  if (!program && !panel.open) renderer?.orbit((Number(e.detail?.x)||0)*22,(Number(e.detail?.y)||0)*16);
+  if (shellActive() && !program && !panel.open) renderer?.orbit((Number(e.detail?.x)||0)*22,(Number(e.detail?.y)||0)*16);
 });
 function openCameraViews() {
   if (!renderer) return;
@@ -286,6 +292,24 @@ window.addEventListener('storage',event=>{
 });
 function openMenu() {
   const state = game.getState();
+  if (integrated) {
+    const chooseCabinet = () => {
+      const [field, select] = makeSelect('Cabinet', PLATE_DEVICES.map(device => [device.id, device.name]), state.selectedDeviceId);
+      openDialog('cabinet','Cabinets',field,button('Go to cabinet',() => {
+        if (game.getState().mapId !== hubId) enter(hubId);
+        selectDevice(select.value);
+        takeControl();
+        closeDialog();
+      }));
+    };
+    openDialog('settings','Settings',list(
+      button('Camera',openCameraViews),button('Screens & OBS',openScreens),
+      button('Game keys',e=>touchDeck?.openMenu(e.currentTarget)),button('Full keyboard',()=>touchDeck?.openFull()),
+      button('Cabinets',chooseCabinet),link('Play online','/world/'),
+      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); })
+    ));
+    return;
+  }
   openDialog('menu','Game menu',list(
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews), button('Movement component', openMovement), button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens), button('Four-Gate Proof Course', () => openDialog('proof','Four-Gate Proof Course', tex('p','Enter the World server, then choose Race the gates. This course uses the authoritative game server.'), link('Enter World server', '/world/'))), link('Classic Dev Spiral local preview', '/world/?preview=local'),
@@ -391,7 +415,7 @@ async function setScreen(streamOrFile) {
   if (version === sourceGeneration) toast('The selected source is playing on the plate screens.');
 }
 function openScreens() {
-  const url = new URL(location.href);
+  const url = new URL('/plate/', location.origin);
   url.search = '?view=program'; url.hash = '';
   const clean = link('Open clean program view', url.href);
   clean.target = '_blank'; clean.rel = 'noopener';
@@ -454,7 +478,7 @@ function updateHud(state) {
     const kind = selected.kind === 'handheld' ? 'Handheld' : 'Arcade cabinet';
     $('device-kind').textContent = kind + ' · ' + formatDevice(selected);
     for (const [id,entry] of railButtons) entry.setAttribute('aria-pressed', String(id === selected.id));
-    if (title && visibleSelection !== selected.id) railButtons.get(selected.id).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+    if (!integrated && title && visibleSelection !== selected.id) railButtons.get(selected.id).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
     visibleSelection = title ? selected.id : null;
   }
   if (state.mode === 'play' && activeFile && state.map.campaign === 'Subgame Zero') {
@@ -470,6 +494,7 @@ const bindings = new Map(Object.entries({
   ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
   ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyT:'teleport',ShiftLeft:'dash',ShiftRight:'dash'
 }));
+const hubBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', ArrowDown:'backward'};
 const heldSources = new Map();
 function hold(action, source, down) {
   let holders = heldSources.get(action);
@@ -484,7 +509,7 @@ function releaseInputs() {
 }
 const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : game.interact();
 function keyboard(event, down) {
-  if (program || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (!shellActive() || program || event.altKey || event.ctrlKey || event.metaKey) return;
   if (panel.open) {
     if (down && !event.repeat && panelJumpButton && ['Space','ArrowUp','KeyW'].includes(event.code) &&
         (event.code !== 'Space' || !(document.activeElement instanceof HTMLButtonElement) || document.activeElement === panelJumpButton)) {
@@ -502,9 +527,9 @@ function keyboard(event, down) {
     if (down && !event.repeat) startOrUse();
     return;
   }
-  const action = bindings.get(event.code);
+  const action = (state.mapId === hubId && hubBindings[event.code]) || bindings.get(event.code);
   if (!action) return;
-  if (state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
+  if (!integrated && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
     if (down && !event.repeat) {
       stepDevice(action==='left' ? -1 : 1);
@@ -527,6 +552,7 @@ for (const key of document.querySelectorAll('[data-hold]')) {
   key.addEventListener('pointerup',release); key.addEventListener('lostpointercapture',release);
 }
 $('help').onclick = openHelp; $('menu').onclick = openMenu;
+if (integrated) $('menu').textContent = 'Settings';
 $('start').onclick = startSelectedGame; $('takeover').onclick = takeControl;
 $('use').onclick = () => { game.interact(); canvas.focus({preventScroll:true}); };
 $('back').onclick = () => { enter(hubId); };
@@ -538,13 +564,15 @@ function pollPad() {
   const pad = [...navigator.getGamepads()].find(p => p?.mapping === 'standard');
   if (!pad) {
     if (Object.keys(lastPad).length) {
-      for (const action of ['left','right','jump','teleport','dash']) hold(action,'pad',false);
+      for (const action of ['left','right','forward','backward','jump','teleport','dash']) hold(action,'pad',false);
       lastPad = {};
     }
     return;
   }
   const p = i => !!pad.buttons[i]?.pressed;
-  const keys = {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,jump:p(0),teleport:p(1),use:p(2),dash:p(5),start:p(9)};
+  const keys = {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,
+    forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
+    jump:p(0),teleport:p(1),use:p(2),dash:p(5),start:p(9)};
   const edge = action => keys[action] && !lastPad[action];
   if (panel.open) {
     if (edge('teleport')) closeDialog();
@@ -552,11 +580,12 @@ function pollPad() {
   } else {
     const state = game.getState();
     if (state.mode === 'demo') {
-      if (state.mapId === hubId && edge('left')) stepDevice(-1);
-      if (state.mapId === hubId && edge('right')) stepDevice(1);
+      if (!integrated && state.mapId === hubId && edge('left')) stepDevice(-1);
+      if (!integrated && state.mapId === hubId && edge('right')) stepDevice(1);
       if (edge('start') || edge('jump')) startSelectedGame();
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
+      for (const a of ['forward','backward']) hold(a,'pad',state.mapId===hubId && keys[a]);
       if (edge('use')) game.interact();
       if (edge('start')) openMenu();
     }
@@ -581,6 +610,7 @@ if (pDeck && !program) {
   const look=(direction)=>pDeck.command(direction<0?'Look left':'Look right',direction<0?'Look ◀':'Look ▶',
     ()=>window.dispatchEvent(new CustomEvent('max-camera-orbit',{detail:{x:direction,y:0}})));
   const action={
+    up:virtual('KeyW','Move forward','↑'),down:virtual('KeyS','Move backward','↓'),
     left:virtual('KeyA','Move left','◀','[data-hold="left"]'),right:virtual('KeyD','Move right','▶','[data-hold="right"]'),
     jump:virtual('Space','Jump','Jump','[data-hold="jump"]'),warp:virtual('KeyT','Teleport','Warp','[data-hold="teleport"]'),
     dash:virtual('ShiftLeft','Dash','Dash','[data-hold="dash"]'),use:virtual('KeyE','Use nearby device','Use'),
@@ -588,26 +618,34 @@ if (pDeck && !program) {
     launch:virtual('Enter','Start game','Start'),camera:cameraButton,lookL:look(-1),lookR:look(1)
   };
   touchDeck=pDeck.create({root,canvas,actions:action,presets:pDeck.positions,
+    defaultShown:integrated || undefined,sharedPointer:integrated,isActive:shellActive,
+    onKeyboardChange:visible=>{if(integrated) document.body.classList.toggle('game-keyboard-visible',visible);},
     prepare:()=>{if(panel.open) closeDialog();},readContext:()=>{
       const state=game.getState(),isHub=state.mapId===hubId;
       let keys;
-      if(state.mode==='demo') keys=isHub?['previous','next','launch']:['launch'];
+      if(state.mode==='demo') keys=isHub && !integrated?['previous','next','launch']:['launch'];
       else {
-        keys=['left','right','jump','warp','camera','lookL','lookR'];
+        keys=['left','right','jump','warp'];
+        if(isHub) keys.push('up','down');
+        if(!integrated) keys.push('camera','lookL','lookR');
         if(state.hasDash)keys.push('dash');
         if(isHub && state.nearDeviceId)keys.push('use');
       }
-      return {id:state.mode==='demo'?'title':isHub?'arcade':'course',keys,blocked:panel.open};
+      return {id:state.mode==='demo'?'title':isHub?'arcade':'course',keys,blocked:panel.open || !shellActive()};
     }
   });
   new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
+  if(integrated) document.addEventListener('shellgamekeyboard',()=>{if(shellActive()) touchDeck.toggleFull();});
 }
 
 const observationMap = $('observationMap');
 const followViews = new Set(['follow','close','wide']);
 let lastMapDraw = -Infinity;
+let displayFrame = null;
 game.start(startup);
 function frame(time) {
+  displayFrame=null;
+  if(!shellActive() || document.hidden) return;
   pollPad();
   const local = game.getState();
   const state = program && monitorState && time - receivedAt < 2200 ? monitorState : local;
@@ -624,9 +662,24 @@ function frame(time) {
     broadcast.postMessage({...local, observationAvatar:scope && {...scope,mapId:local.mapId}});
     lastBroadcast=time;
   }
-  requestAnimationFrame(frame);
+  displayFrame=requestAnimationFrame(frame);
 }
-if (renderer) requestAnimationFrame(frame);
+function syncShell() {
+  const active=shellActive() && !document.hidden;
+  game.setPaused(!active);
+  if(!active) {
+    if(displayFrame!==null) cancelAnimationFrame(displayFrame);
+    displayFrame=null;
+    releaseInputs();lastPad={};
+    if(integrated) {closeDialog();touchDeck?.suspend();}
+    return;
+  }
+  touchDeck?.refresh();
+  if(renderer && displayFrame===null) displayFrame=requestAnimationFrame(frame);
+}
+document.addEventListener('shellstatechange',syncShell);
+document.addEventListener('visibilitychange',syncShell);
+syncShell();
 window.addEventListener('pagehide', event => {
   if (event.persisted) return;
   clearSource(); broadcast?.close(); game.destroy(); renderer?.destroy();

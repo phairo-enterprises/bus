@@ -72,12 +72,13 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
 
   function update(actor, seconds, camera, scope = null) {
     const unit = PLATE_UNITS_PER_METRE;
-    const observeFrom = avatar => ({x:avatar.x/unit, y:1-avatar.y/unit, z:0,
-      heading:avatar.facing < 0 ? -Math.PI/2 : Math.PI/2});
+    const observeFrom = avatar => ({x:avatar.x/unit, y:1-avatar.y/unit, z:(avatar.z??0)/unit,
+      heading:avatar.lookX || avatar.lookZ ? Math.atan2(avatar.lookX,avatar.lookZ) :
+        (avatar.facing < 0 ? -Math.PI/2 : Math.PI/2)});
     const bodies = [observeFrom(actor)];
     lastScope = null;
     if (scope && Number.isFinite(scope.x) && Number.isFinite(scope.y) && [-1,1].includes(scope.facing)) {
-      lastScope = {x:scope.x, y:scope.y, facing:scope.facing};
+      lastScope = {x:scope.x, y:scope.y, z:scope.z??0, lookX:scope.lookX, lookZ:scope.lookZ, facing:scope.facing};
       bodies.push(observeFrom(scope));
     }
     mapBodies = bodies;

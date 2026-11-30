@@ -144,7 +144,9 @@
   window.addEventListener('max:toggle-pointer',()=>active?hide():show());
   window.addEventListener('resize',()=>{if(active)place(x,y)});
   document.addEventListener('shellstatechange',()=>{
-    if(!document.body.classList.contains('launched') || document.body.classList.contains('playing'))hide();
+    if(document.body.classList.contains('single-shell')){
+      if(document.body.classList.contains('paused'))hide();
+    }else if(!document.body.classList.contains('launched') || document.body.classList.contains('playing'))hide();
   });
 
   const bar=document.querySelector('.cave-bumper');
@@ -152,7 +154,8 @@
   const keys=bar.querySelector('#pointer-temp'), mouse=bar.querySelector('#shell-mouse'), lock=bar.querySelector('#shell-position');
   const hint=keys.querySelector('small');
   let fallbackKeyboard,loadingKeyboard;
-  const syncKeyboard=()=>keys.setAttribute('aria-pressed',String(document.body.classList.contains('qwerty-visible') || !!fallbackKeyboard?.visible));
+  const syncKeyboard=()=>keys.setAttribute('aria-pressed',String(document.body.classList.contains('qwerty-visible') ||
+    document.body.classList.contains('game-keyboard-visible') || !!fallbackKeyboard?.visible));
   function getSoftwareKeyboard(){
     if(window.MAXTouchDeck?.keyboard)return Promise.resolve();
     if(!loadingKeyboard)loadingKeyboard=new Promise((resolve,reject)=>{
@@ -165,6 +168,10 @@
     return loadingKeyboard;
   }
   async function toggleKeyboard(){
+    if(document.body.classList.contains('single-shell') && document.body.classList.contains('playing')){
+      if(!document.body.classList.contains('paused'))document.dispatchEvent(new Event('shellgamekeyboard'));
+      return;
+    }
     if(!window.backupStratsRendererUnavailable){
       document.dispatchEvent(new Event('shellkeyboardtoggle'));
       return;
@@ -174,7 +181,8 @@
     // software keyboard for browsers that cannot create the cave WebGL context.
     try{await getSoftwareKeyboard();}
     catch{const status=document.getElementById('entry-status');if(status)status.textContent='Keyboard could not load. Tap Keyboard to retry.';return;}
-    if(!document.body.classList.contains('launched') || document.body.classList.contains('playing'))return;
+    if(document.body.classList.contains('paused') || document.body.classList.contains('playing') ||
+        !(document.body.classList.contains('single-shell') || document.body.classList.contains('launched')))return;
     if(!fallbackKeyboard){
       const host=create('div','',document.body),entry=document.getElementById('open-game');
       host.className='cave-keyboard-fallback';

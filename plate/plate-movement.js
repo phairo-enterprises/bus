@@ -54,23 +54,52 @@ export function teleportBody(body, x, y) {
 }
 
 export function spawnPlateBody(x, y, map) {
-  const body = {x:0, y:0, vx:0, vy:0, facing:1, grounded:false, coyote:0};
+  const body = {x:0, y:0, z:map.space ? 18*scale : 0, vx:0, vy:0, vz:0,
+    facing:1, lookX:map.space ? 0 : 1, lookZ:map.space ? -1 : 0, grounded:false, coyote:0};
   teleportBody(body, x * scale, y * scale);
   body.grounded = Boolean(map.platforms.find(([left, top, width]) =>
     y === top && x >= left && x <= left + width));
   return body;
 }
 
+// Slide along a cabinet face one axis at a time. Clamp the whole segment so
+// even a large blink cannot pass through a device and end inside another.
+function slide(from,to,cross,axis,other,solids,y,radius) {
+  const extent=axis==='x'?'halfWidth':'halfDepth', crossExtent=axis==='x'?'halfDepth':'halfWidth';
+  for (const solid of solids) {
+    if (y<=solid.top*scale || Math.abs(cross-solid[other]*scale)>=(solid[crossExtent]+radius)*scale) continue;
+    const low=(solid[axis]-solid[extent]-radius)*scale, high=(solid[axis]+solid[extent]+radius)*scale;
+    if (from<=low && to>low) to=low;
+    else if (from>=high && to<high) to=high;
+  }
+  return to;
+}
+
 export function stepPlateBody(body, input, plan, map, maxX, hasDash = false) {
   const previousY = body.y;
   const sign = Number(input.right) - Number(input.left);
+  const depthSign = map.space ? Number(!!input.backward)-Number(!!input.forward) : 0;
   if (sign) body.facing = sign;
-  body.vx = sign * plan.stride;
+  if (sign || depthSign) { body.lookX=sign; body.lookZ=depthSign; }
+  const diagonal=sign && depthSign;
+  const stride=diagonal ? Math.trunc(plan.stride*181/256) : plan.stride;
+  body.vx = sign * stride;
+  body.vz = depthSign * stride;
   let x = clamp(body.x + body.vx, 0, maxX);
-  if (input.teleport) x = clamp(x + body.facing * plan.blink * scale, 0, maxX);
+  if (map.space) {
+    const {minZ,maxZ,radius,solids}=map.space;
+    let reach=(input.teleport?plan.blink:0)+(input.dash && hasDash?132:0);
+    reach*=scale;
+    if (body.lookX && body.lookZ) reach=Math.trunc(reach*181/256);
+    x=clamp(x+body.lookX*reach,radius*scale,maxX-radius*scale);
+    const z=clamp(body.z+body.vz+body.lookZ*reach,(minZ+radius)*scale,(maxZ-radius)*scale);
+    x=slide(body.x,x,body.z,'x','z',solids,previousY,radius);
+    const nextZ=slide(body.z,z,x,'z','x',solids,previousY,radius);
+    body.vx=x-body.x; body.vz=nextZ-body.z; body.z=nextZ;
+  } else if (input.teleport) x = clamp(x + body.facing * plan.blink * scale, 0, maxX);
   // With every movement script removed a warp can still target a platform's
   // top, including one across a gap or on a different level of the plate.
-  if (input.teleport && !plan.gravity && !plan.stride && !plan.leap) {
+  if (!map.space && input.teleport && !plan.gravity && !plan.stride && !plan.leap) {
     let nearest=null, distance=Infinity;
     for (const [left,top,width] of map.platforms) {
       const landingX=clamp(x,left*scale,(left+width)*scale);
@@ -82,7 +111,7 @@ export function stepPlateBody(body, input, plan, map, maxX, hasDash = false) {
     if (nearest) { teleportBody(body,...nearest); body.grounded=true; }
     return;
   }
-  if (input.dash && hasDash) x = clamp(x + body.facing * 132 * scale, 0, maxX);
+  if (!map.space && input.dash && hasDash) x = clamp(x + body.facing * 132 * scale, 0, maxX);
   if (body.grounded) body.coyote = 5;
   else if (body.coyote > 0) body.coyote--;
   if (input.jump && body.coyote > 0 && plan.leap) {
@@ -99,6 +128,12 @@ export function stepPlateBody(body, input, plan, map, maxX, hasDash = false) {
           x >= left * scale - 4 * scale && x <= (left + width + 4) * scale) {
         landing = Math.min(landing, surface);
       }
+    }
+    if (map.space) for (const solid of map.space.solids) {
+      const surface=solid.top*scale;
+      if (surface>=previousY && surface<=y &&
+          Math.abs(x-solid.x*scale)<(solid.halfWidth+map.space.radius)*scale &&
+          Math.abs(body.z-solid.z*scale)<(solid.halfDepth+map.space.radius)*scale) landing=Math.min(landing,surface);
     }
   }
   body.grounded = Number.isFinite(landing);

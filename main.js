@@ -23,126 +23,98 @@ function setShellLaunched(launched) {
     const pointerTemp = document.getElementById('pointer-temp');
     const trackpadArea = document.getElementById('trackpad-area');
 
+    const openGame = document.getElementById('open-game');
+    const status = document.getElementById('entry-status');
+    const player = document.getElementById('game-player');
+    const closeGame = document.getElementById('close-game');
+    let gameModule;
+    let loadAttempt = 0;
+
+    function requestImmersion() {
+        const root = document.documentElement;
+        if (fullscreenElement() || navigator.standalone ||
+            matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
+        try {
+            if (root.requestFullscreen) {
+                // Some browsers run the experience windowed.
+                root.requestFullscreen({navigationUI:'hide'}).catch(() => {});
+            } else if (root.webkitRequestFullscreen) {
+                root.webkitRequestFullscreen();
+            }
+        } catch {}
+    }
+
+    async function mountGame() {
+        const response = await fetch('/plate/index.html');
+        if (!response.ok) throw new Error('The game could not load.');
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const plate = page.getElementById('plate');
+        if (!plate) throw new Error('The game could not load.');
+        // Reuse the same game markup as the standalone OBS program. The
+        // document, bumper and input focus continue to belong to this shell.
+        const game = document.importNode(plate, true);
+        player.replaceChildren(game);
+        game.hidden = true;
+        loadAttempt++;
+        await import('/plate/plate-ui.js?v=shell2' + (loadAttempt > 1 ? '&retry=' + loadAttempt : ''));
+        return game;
+    }
+
+    function syncGameVisibility() {
+        if (!player) return;
+        const playing = document.body.classList.contains('playing');
+        const paused = document.body.classList.contains('paused');
+        player.hidden = !playing;
+        player.inert = !playing || paused;
+        const game = document.getElementById('plate');
+        if (game) game.hidden = !playing;
+        closeGame.hidden = !playing || paused;
+    }
+
+    async function enter() {
+        if (!openGame && window.backupStratsRendererUnavailable) return;
+        requestImmersion();
+        setShellLaunched(true);
+        if (!openGame) return;
+        if (document.body.classList.contains('playing')) {
+            document.getElementById('scene')?.focus({preventScroll:true});
+            return;
+        }
+        if (document.body.classList.contains('loading-game')) return;
+        document.body.classList.add('loading-game');
+        status.textContent = 'Loading MAX! Level Madness…';
+        try {
+            gameModule ??= mountGame();
+            await gameModule;
+            document.body.classList.add('playing');
+            status.textContent = '';
+            syncGameVisibility();
+            document.dispatchEvent(new Event('shellstatechange'));
+            if (!player.inert) document.getElementById('scene')?.focus({preventScroll:true});
+        } catch (error) {
+            gameModule = null;
+            player.replaceChildren();
+            status.textContent = (/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +
+                'MAX! Level Madness could not open. Select the logo to retry.';
+        } finally {
+            document.body.classList.remove('loading-game');
+        }
+    }
+
     if (immersionPrompt) {
         if (immersionPrompt.tagName !== 'BUTTON') immersionPrompt.addEventListener('keydown', event => {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); immersionPrompt.click(); }
         });
-        immersionPrompt.addEventListener('click', () => {
-            if (window.backupStratsRendererUnavailable && !document.getElementById('open-game')) return;
-            const root = document.documentElement;
-            const status = document.getElementById('entry-status');
-            const installed = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-            function showWindowedStatus() {
-                if (!status || !document.body.classList.contains('launched') || fullscreenElement()) return;
-                status.textContent = /iPhone|iPod/.test(navigator.userAgent)
-                    ? 'For a view without Safari controls, use Share → Add to Home Screen → Open as Web App.'
-                    : 'This browser is keeping its controls visible.';
-            }
-            if (status) status.textContent = '';
-            let windowed = false;
-            try {
-                if (fullscreenElement() || installed) {
-                    // The browser or installed web app already owns the display.
-                } else if (root.requestFullscreen) {
-                    root.requestFullscreen({ navigationUI: 'hide' }).catch(showWindowedStatus);
-                } else if (root.webkitRequestFullscreen) {
-                    root.webkitRequestFullscreen();
-                } else {
-                    windowed = true;
-                }
-            } catch {
-                windowed = true;
-            }
-            setShellLaunched(true);
-            if (windowed) showWindowedStatus();
-        });
+        immersionPrompt.addEventListener('click', enter);
     }
-
-    const openGame = document.getElementById('open-game');
-    if (openGame) {
-        const player = document.getElementById('game-player');
-        const frame = document.getElementById('game-frame');
-        const closeGame = document.getElementById('close-game');
-        // The child changes its controls as a player enters, starts a demo,
-        // opens dialogs or moves touch keys. Keep the shell return target out
-        // of those hit areas without shrinking the game viewport.
-        const controls='button,a[href],input,select,textarea,[role="button"]';
-        let disconnectControls=()=>{};
-        frame.addEventListener('load',()=>{
-            disconnectControls();
-            closeGame.style.removeProperty('--back-dx');
-            closeGame.style.removeProperty('--back-dy');
-            const view=frame.contentDocument;
-            if(!view?.body || player.hidden)return;
-            let pending=0;
-            function placeReturn() {
-                pending=0;
-                if(player.hidden || view!==frame.contentDocument)return;
-                const shellStyle=getComputedStyle(closeGame);
-                const left=parseFloat(shellStyle.left), top=parseFloat(shellStyle.top);
-                const w=closeGame.offsetWidth,h=closeGame.offsetHeight;
-                const maxX=Math.max(0,frame.clientWidth-w-left),maxY=Math.max(0,frame.clientHeight-h-top);
-                const blocked=[];
-                for(const control of view.querySelectorAll(controls)){
-                    // The virtual mouse must be able to point at this button.
-                    if(control.classList.contains('mouse-point'))continue;
-                    const rect=control.getBoundingClientRect();
-                    if(rect.width && rect.height && view.defaultView.getComputedStyle(control).visibility==='visible')blocked.push(rect);
-                }
-                let bestX=left,bestY=top,least=Infinity;
-                function candidate(x,y){
-                    let overlap=0;
-                    for(const r of blocked)overlap+=Math.max(0,Math.min(x+w+2,r.right)-Math.max(x-2,r.left))*
-                        Math.max(0,Math.min(y+h+2,r.bottom)-Math.max(y-2,r.top));
-                    if(overlap<least){bestX=x;bestY=y;least=overlap;}
-                    return overlap===0;
-                }
-                // Top-left normally occupies just the decorative brand mark.
-                // Prefer the same edge when a saved layout puts a key there.
-                if(!candidate(left,top)){
-                    for(let y=top;y<=maxY && least;y+=h+4){
-                        if(candidate(left,y)||candidate(maxX,y))break;
-                    }
-                    for(let x=left;x<=maxX && least;x+=w+4){
-                        if(candidate(x,top)||candidate(x,maxY))break;
-                    }
-                }
-                closeGame.style.setProperty('--back-dx',(bestX-left)+'px');
-                closeGame.style.setProperty('--back-dy',(bestY-top)+'px');
-            }
-            const schedule=()=>{if(!pending)pending=requestAnimationFrame(placeReturn);};
-            const observer=new MutationObserver(records=>{
-                if(records.some(r=>r.type==='attributes'
-                    ? r.oldValue!==r.target.getAttribute(r.attributeName) && !r.target.closest('#max-mouse')
-                    : r.target.closest('button,nav') || [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1)))schedule();
-            });
-            observer.observe(view.body,{subtree:true,childList:true,attributes:true,attributeOldValue:true,
-                attributeFilter:['hidden','open','style','class']});
-            window.addEventListener('resize',schedule);
-            view.addEventListener('scroll',schedule,true);
-            placeReturn();
-            disconnectControls=()=>{
-                observer.disconnect();cancelAnimationFrame(pending);
-                window.removeEventListener('resize',schedule);
-                view.removeEventListener('scroll',schedule,true);
-            };
-        });
-        openGame.addEventListener('click', () => {
-            document.body.classList.add('playing');
-            player.hidden = false;
-            document.dispatchEvent(new Event('shellstatechange'));
-            frame.src = '/plate/' + location.search + location.hash;
-            frame.focus();
-        });
-        closeGame.addEventListener('click', () => {
-            disconnectControls();
-            player.hidden = true;
-            frame.removeAttribute('src');
-            document.body.classList.remove('playing');
-            document.dispatchEvent(new Event('shellstatechange'));
-            openGame.focus();
-        });
-    }
+    openGame?.addEventListener('click', enter);
+    closeGame?.addEventListener('click', () => {
+        document.body.classList.remove('playing');
+        syncGameVisibility();
+        document.dispatchEvent(new Event('shellstatechange'));
+        openGame.focus({preventScroll:true});
+    });
+    document.addEventListener('shellstatechange', syncGameVisibility);
 
     if (pointerTemp && trackpadArea && !pointerTemp.closest('.cave-bumper')) {
         let active = false, touchId = null, initialX = 0, initialY = 0, xOffset = 0, yOffset = 0, startX = 0, startY = 0, moved = false;
@@ -203,7 +175,7 @@ document.addEventListener('webkitfullscreenchange', syncFullscreen);
 function reportSceneFailure(error) {
     window.backupStratsRendererUnavailable = true;
     console.warn('The renderer could not start.', error);
-    // The homepage's existing 2D game can still run on devices without WebGL.
+    // The entrance and its software controls remain available for a retry.
     if (document.getElementById('open-game')) return;
     setShellLaunched(false);
     const prompt = document.getElementById('immersion-prompt');

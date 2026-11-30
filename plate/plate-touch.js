@@ -273,7 +273,8 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
   };
 }
 
-function createTouchDeck({root, canvas, readContext, actions, presets, prepare, getField}) {
+function createTouchDeck({root, canvas, readContext, actions, presets, prepare, getField,
+  defaultShown, onKeyboardChange, isActive=()=>true, sharedPointer=false}) {
   const doc = root.ownerDocument;
   const coarse = matchMedia('(any-pointer: coarse)');
   const storageKey = 'max.touch-controls.v2';
@@ -321,11 +322,11 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
   root.append(stage,menu,editor);
   let fullKeyboard;
   const getQwerty = () => fullKeyboard ||= createFullKeyboard(root, {
-    getField, getGameTarget:()=>canvas, onClose:()=>{refresh(true);}
+    getField, getGameTarget:()=>canvas, onClose:()=>{onKeyboardChange?.(false);refresh(true);}
   });
   const stash=new Map(), active=new Map(), members=new Map();
   let mode='', keyList=[], contextId='', editing=false, selected='', draft=null, drag=null;
-  let shown=typeof memory.shown==='boolean'?memory.shown:coarse.matches;
+  let shown=typeof memory.shown==='boolean'?memory.shown:(defaultShown ?? coarse.matches);
   let hasExplicitShown=typeof memory.shown==='boolean';
   let lastField=null, lastTrigger=null;
   let orientation=innerWidth<innerHeight?'portrait':'landscape';
@@ -468,16 +469,24 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     stage.hidden=!visible||!list.length;
   }
   const closeMenu=()=>{if(menu.open)menu.close();};
+  function closeFull() {
+    if (!fullKeyboard?.visible) return;
+    fullKeyboard.close();
+    onKeyboardChange?.(false);
+    refresh(true);
+  }
   function openFull() {
+    if (!isActive()) return;
     const target=relevantField();
     closeMenu(); prepare?.();
     clear();
-    getQwerty().open(target || undefined);refresh(true);
+    getQwerty().open(target || undefined);onKeyboardChange?.(true);refresh(true);
   }
   function openMenu(trigger) {
+    if (!isActive()) return;
     lastField=relevantField();
     lastTrigger=trigger?.nodeType===1?trigger:doc.activeElement;
-    prepare?.();fullKeyboard?.close();clear();
+    prepare?.();closeFull();clear();
     const title=el('h2','Touch controls');
     const close=button('Close',()=>{closeMenu();lastTrigger?.focus({preventScroll:true});});
     const head=el('header');head.append(title,close);
@@ -487,7 +496,8 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     const arrange=button('Edit game keys',beginEdit);
     const full=button('Full keyboard',openFull);
     const pointer=button('Trackpad mouse',()=>{closeMenu();prepare?.();window.dispatchEvent(new Event('max:toggle-pointer'));});
-    menu.replaceChildren(head,show,arrange,full,pointer);
+    menu.replaceChildren(head,show,arrange,full);
+    if (!sharedPointer) menu.append(pointer);
     if(!menu.open)menu.showModal();
     refresh(true);
   }
@@ -565,10 +575,15 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
   addEventListener('blur',clear);
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden)clear();});
   menu.addEventListener('close',()=>refresh(true));
-  coarse.addEventListener('change',()=>{if(!hasExplicitShown)shown=coarse.matches;refresh(true);});
+  coarse.addEventListener('change',()=>{if(!hasExplicitShown)shown=defaultShown ?? coarse.matches;refresh(true);});
   addEventListener('max:show-controls',()=>openMenu());
   addEventListener('max:show-keyboard',openFull);
-  return {openMenu,openFull,refresh};
+  function suspend() {
+    closeMenu();
+    editing=false;editor.hidden=true;draft=null;
+    closeFull();clear();refresh(true);
+  }
+  return {openMenu,openFull,refresh,suspend,toggleFull:()=>fullKeyboard?.visible?closeFull():openFull()};
 }
 
 // Layout coordinates are viewport pixels until a player saves a normalized position.

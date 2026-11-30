@@ -9,7 +9,8 @@ const scene = new THREE.Scene();
         const clock = new THREE.Clock(false);
         let frame = null;
         let pageSuspended = false;
-        const isActive = () => document.body.classList.contains('launched') &&
+        const immersionEntry = document.body.classList.contains('immersive-entry');
+        const isActive = () => (immersionEntry ? !document.body.classList.contains('paused') : document.body.classList.contains('launched')) &&
             !document.body.classList.contains('playing') && !document.hidden && !pageSuspended;
         
         renderer.setPixelRatio(window.devicePixelRatio);
@@ -42,6 +43,7 @@ const scene = new THREE.Scene();
         let SENSITIVITY_LOOK = 0.002;
         let artifacts = [];
         let targetArtifactIndex = 0;
+        let diagnosticsVisible = !immersionEntry;
         const targetQuaternion = new THREE.Quaternion();
         let swipeHandle;
 
@@ -162,15 +164,18 @@ const scene = new THREE.Scene();
             { name: 'Pyramid', generator: createPyramid },
             { name: 'Hypercube', generator: createHypercube }
         ];
+        const initialArtifact = immersionEntry ? shapeCatalog.findIndex(shape => shape.name === 'Hypercube') : 0;
+        targetArtifactIndex = initialArtifact;
 
         function createArtifacts() {
             const totalAngle = (shapeCatalog.length - 1) * ANGLE_STEP;
-            const startAngle = -totalAngle / 2;
+            const startAngle = immersionEntry ? -initialArtifact * ANGLE_STEP : -totalAngle / 2;
             shapeCatalog.forEach((shapeDef, index) => {
                 const artifact = shapeDef.generator();
                 artifact.name = shapeDef.name;
                 const angle = startAngle + index * ANGLE_STEP;
-                artifact.position.set(CAROUSEL_RADIUS * Math.sin(angle), 0, -CAROUSEL_RADIUS + CAROUSEL_RADIUS * Math.cos(angle));
+                artifact.position.set(CAROUSEL_RADIUS * Math.sin(angle), 0, CAROUSEL_RADIUS * Math.cos(angle) - (immersionEntry ? 0 : CAROUSEL_RADIUS));
+                if (immersionEntry && index === initialArtifact) artifact.rotation.set(0.27, 0.42, 0);
                 artifact.visible = true;
                 artifactGroup.add(artifact);
                 artifacts.push(artifact);
@@ -326,18 +331,22 @@ const scene = new THREE.Scene();
 
         function engageDiagnostic() {
             if (advancedProtocolsLoaded) return;
-            document.getElementById('consoleContainer').classList.add('visible');
             logToConsole('// CONSOLE BOOT SEQUENCE INITIATED //');
             logToConsole('// DRAG SWIPE BAR TO SELECT ARTIFACT //');
             advancedProtocolsLoaded = true;
-            hudGroup.visible = true;
             setTimeout(() => logToConsole('PERFORMANCE MONITOR: ACTIVE'), 250);
             setTimeout(() => logToConsole('SYSTEM MODE: DIAGNOSTIC'), 500);
             setTimeout(() => {
                 logToConsole('UI PROTOCOLS: ENGAGED');
             }, 750);
         }
-        // Shell launch activates the existing diagnostic exactly once.
+        function showDiagnostics(visible) {
+            diagnosticsVisible = visible;
+            hudGroup.visible = visible;
+            document.getElementById('consoleContainer').classList.toggle('visible', visible);
+            if (immersionEntry) document.body.classList.toggle('cave-debug', visible);
+            if (visible) engageDiagnostic();
+        }
 
         const raycaster = new THREE.Raycaster();
         function resolveControlHit(hit) {
@@ -514,15 +523,22 @@ const scene = new THREE.Scene();
         }
 
         function onPointerDown(event) {
-            if (!isActive() || !advancedProtocolsLoaded) return;
+            if (!isActive() || qwerty.visible || event.button !== 0) return;
             const clientX = event.clientX;
             const clientY = event.clientY;
             pointer.x = (clientX / window.innerWidth) * 2 - 1;
             pointer.y = - (clientY / window.innerHeight) * 2 + 1;
             raycaster.setFromCamera(pointer, camera);
 
+            if (!diagnosticsVisible) {
+                if (raycaster.intersectObject(artifacts[targetArtifactIndex], true).length) {
+                    isSpinningArtifact = true;
+                    previousPointerPosition.x = clientX;
+                    previousPointerPosition.y = clientY;
+                }
+                return;
+            }
             if(handleSharedHudAction(raycaster.intersectObjects([switchButton,tutorialButton],true).map(resolveControlHit)))return;
-            if(qwerty.visible)return;
             if (cameraMode === 'bob') {
                 const intersects = raycaster.intersectObjects(bobControls.children, true).map(resolveControlHit);
                 if (intersects.length === 0) return;
@@ -574,7 +590,7 @@ const scene = new THREE.Scene();
         }
 
         function onPointerMove(event) {
-            if (!isActive() || !advancedProtocolsLoaded) return;
+            if (!isActive()) return;
             const clientX = event.clientX ?? event.touches[0].clientX;
             const clientY = event.clientY ?? event.touches[0].clientY;
             pointer.x = (clientX / window.innerWidth) * 2 - 1;
@@ -634,7 +650,7 @@ const scene = new THREE.Scene();
         }
         
         function onTouchStart(event) {
-            if (!isActive() || !advancedProtocolsLoaded) return;
+            if (!isActive() || qwerty.visible) return;
             event.preventDefault();
             const touches = event.changedTouches;
             for (let i = 0; i < touches.length; i++) {
@@ -642,8 +658,13 @@ const scene = new THREE.Scene();
                 pointer.x = (touch.clientX / window.innerWidth) * 2 - 1;
                 pointer.y = - (touch.clientY / window.innerHeight) * 2 + 1;
                 raycaster.setFromCamera(pointer, camera);
+                if (!diagnosticsVisible) {
+                    if (raycaster.intersectObject(artifacts[targetArtifactIndex], true).length) {
+                        activeTouches[touch.identifier] = {type:'spin', lastX:touch.clientX, lastY:touch.clientY};
+                    }
+                    continue;
+                }
                 if(handleSharedHudAction(raycaster.intersectObjects([switchButton,tutorialButton],true).map(resolveControlHit)))continue;
-                if(qwerty.visible)continue;
                 let intersects = raycaster.intersectObjects((cameraMode === 'bob' ? bobControls : freecamControls).children, true).map(resolveControlHit);
                 intersects.sort((a,b) => Number(b.object.name === 'hitbox') - Number(a.object.name === 'hitbox'));
                 if (intersects.length > 0) {
@@ -679,7 +700,7 @@ const scene = new THREE.Scene();
         }
 
         function onTouchMove(event) {
-            if (!isActive() || !advancedProtocolsLoaded) return;
+            if (!isActive()) return;
             event.preventDefault();
             const touches = event.changedTouches;
             for (let i = 0; i < touches.length; i++) {
@@ -736,9 +757,24 @@ const scene = new THREE.Scene();
         }
 
         function onKey(event, isDown, source = 'physical') {
-            if ((!isActive() || !advancedProtocolsLoaded) && isDown) return;
+            if (!isActive() && isDown) return;
             if (source === 'physical' && isDown && (event.target?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName))) return;
             const key = event.key.toLowerCase();
+            if (immersionEntry && (key === '/' || key === 'f2')) {
+                if (isDown && !event.repeat) {
+                    event.preventDefault?.();
+                    if (qwerty.visible) toggleQwerty();
+                    if (cameraMode === 'free') setCameraMode('bob');
+                    resetInput();
+                    showDiagnostics(!diagnosticsVisible);
+                }
+                return;
+            }
+            if (immersionEntry && source !== 'physical' && isDown && key === 'enter') {
+                document.getElementById('open-game')?.click();
+                return;
+            }
+            if (!diagnosticsVisible) return;
             if (cameraMode === 'free' && ['w','s','a','d','q','e'].includes(key)) {
                 movementKey(key,source,isDown); return;
             }
@@ -833,7 +869,8 @@ const scene = new THREE.Scene();
                 cameraRig.position.y = Math.cos(elapsedTime * 0.3) * 1.0;
                 cameraRig.position.z = 5;
                 camera.lookAt(0,0,0);
-                const targetAngle = -targetArtifactIndex * ANGLE_STEP;
+                if (immersionEntry) artifactGroup.position.z = -CAROUSEL_RADIUS * artifactGroup.scale.z;
+                const targetAngle = (initialArtifact - targetArtifactIndex) * ANGLE_STEP;
                 targetQuaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), targetAngle);
                 artifactGroup.quaternion.slerp(targetQuaternion, 0.05);
                 artifacts.forEach((artifact, index) => {
@@ -905,10 +942,14 @@ const scene = new THREE.Scene();
             if (!isActive()) {
                 if (frame !== null) cancelAnimationFrame(frame);
                 frame = null; clock.stop(); resetInput();
+                if (immersionEntry && document.body.classList.contains('playing') && qwerty.visible) {
+                    qwerty.setVisible(false);
+                    document.body.classList.remove('qwerty-visible');
+                }
                 if (document.pointerLockElement === renderer.domElement && document.exitPointerLock) document.exitPointerLock();
                 return;
             }
-            engageDiagnostic();
+            if (!immersionEntry) showDiagnostics(true);
             if (frame !== null) return;
             clock.start(); animate();
         }
