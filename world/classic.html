@@ -19,6 +19,7 @@
 .hero .entry-form button{margin:0}.hero .entry-form[hidden]{display:none}
 html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .server-feature:not(#characterRendering){display:none!important}
 .guest-mode #courseMenu,.guest-mode #courseBest,.guest-mode #auditFreeRoam{display:none}
+.watching-demo :is(#actions,#coursePad,#touch,#heading,#coord,.kbdline,[data-panel]){display:none!important}
 .server-mode #hero .entry-status{font-weight:550;color:#e7d6aa}
 .server-mode #snapshotPanel,.server-mode #sessionPanel>section:not(.server-feature){display:none!important}
 @media(max-height:680px){.hero{top:16%}.hero h1{font-size:clamp(56px,11vh,90px)}.hero p{margin-block:7px}}
@@ -45,7 +46,7 @@ html:not(.preview-mode) .local-feature{display:none!important}.preview-mode .ser
 </style>
 </head>
 <body><main id="shell"><canvas id="view" tabindex="0" aria-label="World’s Fastest playable 3D scene"></canvas>
-<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD’S FASTEST <span class="build">SERVER PLAY</span></div><nav class="nav" aria-label="Game panels"><button data-panel="world">World</button><button data-panel="session">Settings</button><button class="local-feature" data-panel="snapshot">Snapshot</button></nav></header>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>WORLD'S FASTEST <span class="build">SERVER PLAY</span></div><nav class="nav" aria-label="Game panels"><button id="demoToggle" type="button" aria-pressed="false" hidden>Demo mode</button><button data-panel="world">World</button><button data-panel="session">Settings</button><button class="local-feature" data-panel="snapshot">Snapshot</button></nav></header>
 <div class="hero" id="hero">
   <div class="overline">MAX! Level Madness</div>
   <h1>World’s<br>Fastest<span style="color:#9df4d0">.</span></h1>
@@ -1087,6 +1088,219 @@ function createWorldProfileClient(browser = globalThis) {
   return {join};
 }
 
+const proofCourseDefinition = {"id":"cns-fastest-proof-v1","provenance":"new proof course; not recovered original rules","tick_ms":20,"start":[0,2],"bounds":[0,12,0,4],"gates":[[3,2],[6,1],[9,3],[12,2]],"movement":"one integer cell per accepted cardinal input; wait consumes one tick; no player collision"};
+
+// The installed authority uses x/y cells. Only the conversion to hosted x/z
+// millimetres and the presentation name are specific to this edition.
+function buildProofCourse(courseDefinition) {
+  const stepMm = 30;
+  const point = (column, row) => Object.freeze({x: column * stepMm, z: row * stepMm});
+  const [minColumn, maxColumn, minRow, maxRow] = courseDefinition.bounds;
+
+  return Object.freeze({
+    id: courseDefinition.id + '.hosted-' + stepMm + 'mm-v1',
+    sourceId: courseDefinition.id,
+    name: 'World’s Fastest · Four-Gate Proof Course',
+    stepMm,
+    modelHz: 1000 / courseDefinition.tick_ms,
+    tickMs: courseDefinition.tick_ms,
+    spawn: point(...courseDefinition.start),
+    bounds: Object.freeze({minX: minColumn * stepMm, maxX: maxColumn * stepMm,
+      minZ: minRow * stepMm, maxZ: maxRow * stepMm}),
+    gates: Object.freeze(courseDefinition.gates.map(cell => point(...cell)))
+  });
+}
+
+const PROOF_COURSE = buildProofCourse(proofCourseDefinition);
+
+// Null marks a rejected command. A wait is a valid tick at the same position.
+function stepCourseCell(from, x, z) {
+  if (!Number.isInteger(x) || !Number.isInteger(z) || Math.abs(x) + Math.abs(z) > 1) {
+    return null;
+  }
+  const next = {x: from.x + x * PROOF_COURSE.stepMm, z: from.z + z * PROOF_COURSE.stepMm};
+  const {minX, maxX, minZ, maxZ} = PROOF_COURSE.bounds;
+  if (next.x < minX || next.x > maxX || next.z < minZ || next.z > maxZ) return null;
+  return next;
+}
+
+// The source checks this after one accepted cardinal move and only against
+// the next gate. Walking onto the gate from either side on the z axis is a miss.
+function crossesProofGate(from, to, gate) {
+  return from.x < gate.x && to.x >= gate.x && to.z === gate.z;
+}
+
+
+const courseMoveLimit = 2048;
+const courseTickStride = 128;
+
+function courseResultValid(record) {
+  if (record?.courseId !== PROOF_COURSE.id || !Number.isSafeInteger(record.elapsedTicks) ||
+      !Array.isArray(record.splits) || record.splits.length !== PROOF_COURSE.gates.length) return false;
+  let last = 0;
+  for (const tick of record.splits) {
+    if (!Number.isSafeInteger(tick) || tick <= last) return false;
+    last = tick;
+  }
+  return last === record.elapsedTicks;
+}
+
+// The 13 by 5 cell rectangle fits in seven bits. A changed cell plus its
+// server tick reconstructs the exact pose at every slot, including long waits.
+const courseWidth = (PROOF_COURSE.bounds.maxX-PROOF_COURSE.bounds.minX)/PROOF_COURSE.stepMm+1;
+function packCourseMove(tick, pose) {
+  const col = (pose.x-PROOF_COURSE.bounds.minX)/PROOF_COURSE.stepMm;
+  const row = (pose.z-PROOF_COURSE.bounds.minZ)/PROOF_COURSE.stepMm;
+  return tick*courseTickStride + row*courseWidth + col;
+}
+
+function unpackCourseMove(entry) {
+  const cell = entry%courseTickStride;
+  return {x:PROOF_COURSE.bounds.minX+(cell%courseWidth)*PROOF_COURSE.stepMm,
+    z:PROOF_COURSE.bounds.minZ+Math.floor(cell/courseWidth)*PROOF_COURSE.stepMm};
+}
+
+function readCourseRecordPose(record, tick) {
+  const moves=record.moves;
+  let first=0, end=moves.length;
+  while (first<end) {
+    const mid=Math.floor((first+end)/2);
+    if (Math.floor(moves[mid]/courseTickStride)<=tick) first=mid+1;
+    else end=mid;
+  }
+  return first ? unpackCourseMove(moves[first-1]) : {...PROOF_COURSE.spawn};
+}
+
+function courseRecordValid(record) {
+  if (!courseResultValid(record) || record.encoding!=='cell7-tick-v1' ||
+      !Array.isArray(record.moves) || record.moves.length>courseMoveLimit) return false;
+  let pose=PROOF_COURSE.spawn, lastTick=0, gate=0;
+  for (const entry of record.moves) {
+    if (!Number.isSafeInteger(entry)) return false;
+    const tick=Math.floor(entry/courseTickStride);
+    if (tick<=lastTick || tick>record.elapsedTicks || gate===PROOF_COURSE.gates.length) return false;
+    const next=unpackCourseMove(entry), dx=next.x-pose.x, dz=next.z-pose.z;
+    if (Math.abs(dx)+Math.abs(dz)!==PROOF_COURSE.stepMm ||
+        !stepCourseCell(pose,dx/PROOF_COURSE.stepMm,dz/PROOF_COURSE.stepMm)) return false;
+    if (crossesProofGate(pose,next,PROOF_COURSE.gates[gate]) && record.splits[gate++]!==tick) return false;
+    pose=next; lastTick=tick;
+  }
+  return gate===PROOF_COURSE.gates.length;
+}
+
+function createCourseDemo(record) {
+  if (!courseRecordValid(record)) return null;
+  const {elapsedTicks} = record;
+  const splits = [...record.splits];
+  const captured = {moves:[...record.moves]};
+  const {tickMs} = PROOF_COURSE;
+  // Slot zero is the spawn. Give the finish slot the same duration as every move.
+  const loopMs = (elapsedTicks + 1) * tickMs;
+  function at(elapsedMs) {
+    const time = Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs : 0;
+    const tick = Math.floor((time % loopMs) / tickMs);
+    const pose = readCourseRecordPose(captured, tick);
+    let gate = 0;
+    while (gate < splits.length && splits[gate] <= tick) gate++;
+    return {actor:{x:pose.x, y:0, z:pose.z}, gate, tick, elapsedMs:tick*tickMs, finished:tick === elapsedTicks};
+  }
+  return {course:PROOF_COURSE, at};
+}
+
+
+const activitySampleLimit = 901;
+const activityLastFrameMs = 34;
+// The loop includes one 30 Hz frame at the final observed position.
+const activityMaxSpanMs = 30_000 - activityLastFrameMs;
+
+function activityRoomValid(room) {
+  return typeof room === 'string' && room.length > 0 && room.length <= 96 && !/[\u0000-\u001F\u007F]/.test(room);
+}
+function activityCoordinateValid(n) {
+  return Number.isSafeInteger(n) && Math.abs(n) <= WORLD_COORDINATE_LIMIT;
+}
+function activityTimeValid(n) {
+  return Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER;
+}
+
+function createActivityDemo() {
+  let room = null, history = [], lastTick = -1, lastObserved = -1;
+  let clip = [], started = null;
+
+  function reset() {
+    room = null;
+    history = [];
+    lastTick = -1;
+    lastObserved = -1;
+    clip = [];
+    started = null;
+  }
+
+  function record(frame, nowMs) {
+    if (!frame || !Number.isSafeInteger(frame.tick) || frame.tick < 0 || !activityTimeValid(nowMs) ||
+        !activityCoordinateValid(frame.x) || !activityCoordinateValid(frame.y) || !activityCoordinateValid(frame.z)) return false;
+    nowMs = Math.floor(nowMs);
+    if (nowMs < lastObserved) return false;
+    if (room !== frame.room) {
+      if (!activityRoomValid(frame.room)) return false;
+      reset();
+      room = frame.room;
+    }
+    if (room === null || started !== null || frame.tick < lastTick) return false;
+    // At most one pose can be displayed at one time. Keep the latest one.
+    if (history.at(-1)?.at === nowMs) history.pop();
+    const previous = history.at(-1);
+    lastTick = frame.tick;
+    if (previous && previous.x === frame.x && previous.y === frame.y && previous.z === frame.z) {
+      // Discard idle time before the first movement. Holds between movements
+      // remain encoded by their actual timestamps.
+      if (history.length === 1) previous.at = nowMs;
+    } else {
+      if (previous && nowMs - previous.at > activityMaxSpanMs) {
+        // The held position may still have been observed very recently.
+        history = nowMs > lastObserved && nowMs - lastObserved <= activityMaxSpanMs
+          ? [{...previous, at:lastObserved}] : [];
+      }
+      history.push({at:nowMs, x:frame.x, y:frame.y, z:frame.z});
+      while (history.length > activitySampleLimit || nowMs - history[0].at > activityMaxSpanMs) history.shift();
+    }
+    lastObserved = nowMs;
+    return true;
+  }
+
+  function start(nowMs) {
+    if (!activityTimeValid(nowMs)) return false;
+    if (started !== null) return true;
+    if (history.length >= 2) clip = history;
+    if (!clip.length) return false;
+    history = [];
+    started = nowMs;
+    return true;
+  }
+
+  function pose(nowMs) {
+    if (started === null || !activityTimeValid(nowMs)) return null;
+    const duration = clip.at(-1).at - clip[0].at + activityLastFrameMs;
+    const at = Math.max(0, nowMs - started) % duration;
+    // Sample-and-hold preserves pauses, teleports and the cut at the loop seam.
+    // It never moves the live actor or invents a position between observations.
+    let low = 0, high = clip.length;
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if (clip[middle].at - clip[0].at <= at) low = middle;
+      else high = middle;
+    }
+    const {x,y,z} = clip[low];
+    return {x,y,z};
+  }
+
+  function stop() {
+    started = null;
+  }
+
+  return {record, start, pose, stop, reset};
+}
+
 // Sample each posed avatar on its own grid; terrain keeps the display resolution.
 // Input and output coordinates of paint() are CSS pixels. The filter integrates
 // premultiplied coverage over actual display pixels, including fractional shifts.
@@ -1536,6 +1750,10 @@ const localPreview = new URLSearchParams(location.search).get('preview') === 'lo
 document.documentElement.classList.add(localPreview ? 'preview-mode' : 'server-mode');
 let onlineSession = null;
 let guestSession = null;
+const activityDemo = createActivityDemo();
+let demoSource = null, demoStartedAt = 0, demoRoom = null;
+let capturePlayerMovement = false;
+let personalCourseDemo = null;
 const motionReplay = createMotionReplay();
 const hubPresentation = createHubPresentation();
 let onlineCourse = null, onlineGhost = null, coursePeers = [];
@@ -1548,6 +1766,7 @@ const coursePresses = new Map();
 const courseHoldDelayMs = 220;
 function pressCourseDirection(source, direction) {
   if (!onlineSession || app.room !== 'course' || !app.racing || coursePresses.has(source)) return;
+  beginMovementCapture();
   if (!sendWorldAction('courseStep:' + direction)) return;
   coursePresses.set(source, {direction, since:performance.now()});
 }
@@ -1676,6 +1895,8 @@ $('readout').textContent=app.started?(app.frozen?'◼ FROZEN':app.detached?'◇ 
 if (guestSession) $('readout').textContent = 'Graylisted guest · ' + guestSession.name + ' · Local play';
 refreshCourseHud();
 refreshPackHud();
+$('demoToggle').hidden = !app.started || app.frozen || app.detached;
+if (demoSource) $('readout').textContent = 'Demo mode · ' + ({course:'Personal course replay',recent:'Recent movement',bot:'Watching the bot'})[demoSource];
 if(activePanel)details();}
 function color(hex,a){const h=hex.replace('#','');return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+a+')';}
 let camera={};let backdrop=null;
@@ -1732,15 +1953,17 @@ function drawRacePack(pack, seconds) {
 
 function scene(t){
 const hub = onlineSession && app.room==='world' && !app.detached && !app.frozen;
-const shown = hub && hubPresentation.localAt(t);
+const demo = currentDemoView(t);
+const shown = demo ? demo.pose : hub && hubPresentation.localAt(t);
 const viewer = actor();
 const p = shown ? {x:shown.x/1000,y:shown.y/1000,z:shown.z/1000} : viewer;
 const pocket=!app.started;const dt=Math.min(.20,Math.max(0,(t-elapsed)/1000));elapsed=t;
-if (onlineCourse && app.room === 'course') {
-  camera=worldCourseCamera(width,height,onlineCourse,cameraYaw);
+if (demo?.kind === 'course' || (onlineCourse && app.room === 'course' && demo?.kind !== 'bot')) {
+  const course = demo?.kind === 'course' ? personalCourseDemo.course : onlineCourse;
+  camera=worldCourseCamera(width,height,course,cameraYaw);
   terrain();
-  drawWorldCourse({ctx,project,path,line,ring,label,body},onlineCourse,session.actor,
-    app.gate,onlineGhost,coursePeers,app.clock);
+  drawWorldCourse({ctx,project,path,line,ring,label,body},course,demo?.pose || session.actor,
+    demo?.kind === 'course' ? demo.gate : app.gate,demo ? null : onlineGhost,demo ? [] : coursePeers,app.clock);
   return;
 }
 const chase=app.frozen?0:1-Math.exp(-Math.max(dt,.001)*9);camX+=(p.x-camX)*chase;camZ+=(p.z-camZ)*chase;
@@ -1765,7 +1988,8 @@ for(const peer of visibleRemotes()){
   label(pose.x/1000,pose.y/1000+2,pose.z/1000,(peer.name||'peer')+' / '+peer.transport,'#f7bb88');
 }
 }
-ring(p.x,.02,p.z,.44,.31,color('#9bd0b0',.65),20);body(p.x,p.y,p.z,1,session.component.color&&/^#[0-9a-f]{6}$/i.test(session.component.color)?session.component.color:'#9bf5d8',seconds,keys.size>0);}
+const player = demo?.kind === 'bot' ? viewer : p;
+ring(player.x,.02,player.z,.44,.31,color('#9bd0b0',.65),20);body(player.x,player.y,player.z,1,session.component.color&&/^#[0-9a-f]{6}$/i.test(session.component.color)?session.component.color:'#9bf5d8',seconds,keys.size>0);}
 const housePlayer='Local player', houseSteward='Course steward';
 function freshHouse(owner=houseSteward){return {residents:[owner],away:false,offer:null,uses:0,history:[],challengeTargetTicks:1680};}
 function house(){if(!app.housing)app.housing=freshHouse(app.houseOwner);return app.housing;}
@@ -1827,7 +2051,21 @@ function forwardInput(){const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))
 function advance(dt){if(onlineSession)return;if(guestSession && guestSession.room !== app.room) applyGuestSettings();if(!app.frozen){app.clock+=dt/1000;updateNetwork();const before=session.actor.steps,previousTick=session.tick;let cmd=forwardInput();if(app.room==='cloud'&&!session.remainingBreak){cmd.x=0;cmd.z=0;cmd.jump=false;if(app.pendingTurn==='Step'){cmd.z=1;}}
 session.frame(dt,cmd);if(app.pendingTurn&&session.actor.steps>before&&app.room==='cloud'){app.turn++;app.lastMove=app.pendingTurn;app.actionAt=app.clock;app.resolvedAction={seq:app.turn,kind:app.lastMove,tick:session.tick,site:'rat'};app.pendingTurn='';if(app.lastMove==='Grab')app.grabs=(app.grabs||0)+1;if(app.lastMove==='Punch')app.strikes=(app.strikes||0)+1;journal('scripted turn',{number:app.turn,move:app.lastMove,actor:Object.assign({},session.actor)});notice(app.lastMove+' resolved · turn '+app.turn);}
 race((session.tick-previousTick)*1000/120);}}
-function frame(t){scene(t);if(t-lastHud>135){updateHud();lastHud=t;}if(t>toastUntil)$('toast').hidden=true;requestAnimationFrame(frame);}
+function recordPlayerPose(now) {
+  activityDemo.record({room:app.room, tick:session.tick, x:session.actor.x, y:session.actor.y, z:session.actor.z}, now);
+}
+function beginMovementCapture() {
+  if (!app.started || demoSource || app.frozen || app.detached || capturePlayerMovement) return;
+  capturePlayerMovement = true;
+  recordPlayerPose(performance.now());
+}
+function frame(t){
+  if (capturePlayerMovement && !demoSource && !app.frozen && !app.detached) recordPlayerPose(t);
+  scene(t);
+  if(t-lastHud>135){updateHud();lastHud=t;}
+  if(t>toastUntil)$('toast').hidden=true;
+  requestAnimationFrame(frame);
+}
 function takeOverLocalAvatar() {
   session.start();
   app.started = true;
@@ -1860,7 +2098,9 @@ $('exportSave').onclick=()=>download('worlds-fastest-snapshot.json',capture());r
 $('returnLive').onclick=()=>{if(!snapshotCopy){notice('Only a branch created from this live session can return to it.');return;}const live=snapshotCopy;restore(live);app.detached=!!live.app.detached;app.frozen=!!live.app.frozen;if(simulationClock)simulationClock.reset();snapshotCopy=null;session.pendingJump=false;updateHud();details();notice('Live session restored. Link may be reconnected.');};
 window.addEventListener('keydown', event => {
   if (event.code === 'Escape') {closePanel();return;}
+  if (demoSource || (event.repeat && !keys.has(event.code) && courseDirections[event.code])) return;
   if (['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName) || activePanel) return;
+  if (courseDirections[event.code]) beginMovementCapture();
   if (onlineSession && app.room === 'course') {
     const move = courseDirections[event.code];
     if (move && app.racing && document.activeElement === canvas) {
@@ -1877,7 +2117,7 @@ window.addEventListener('keydown', event => {
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => keys.clear());
-document.querySelectorAll('[data-key]').forEach(b=>{b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);});const end=()=>keys.delete(b.dataset.key);b.onpointerup=end;b.onpointercancel=end;});
+document.querySelectorAll('[data-key]').forEach(b=>{b.addEventListener('pointerdown',e=>{if(demoSource)return;e.preventDefault();beginMovementCapture();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);});const end=()=>keys.delete(b.dataset.key);b.onpointerup=end;b.onpointercancel=end;});
 canvas.onpointerdown=e=>{canvas.focus();drag={x:Math.round(e.clientX)};canvas.setPointerCapture(e.pointerId);};canvas.onpointermove=e=>{if(drag&&!app.frozen){const px=Math.round(e.clientX);yawUnits=((yawUnits+(px-drag.x)*Number($('playTurn').value||1))%1024+1024)%1024;cameraYaw=yawUnits*TAU/1024;drag.x=px;}};canvas.onpointerup=()=>drag=null;canvas.onpointercancel=()=>drag=null;
 $('mission').onclick=()=>{if(!requireLive()||app.houseOwner===housePlayer||app.room==='rat')return;const h=house();h.away=!h.away;journal('steward mission',{away:h.away});notice(h.away?'Incumbent away on a secret mission.':'Incumbent returned; earned residency is retained.');details();};
 $('startDefense').onclick=()=>{if(!requireLive()||house().away||app.room==='rat')return;if(app.room!=='world')leave();enter('rat',app.houseOwner===housePlayer?'Title defense':'Title challenge',app.houseOwner===housePlayer?'defense':'challenge');};
@@ -1977,6 +2217,20 @@ function applyServerFrame(frame, command = null) {
   session.transport = frame.transport;
   if (frame.component) session.component = frame.component;
   Object.assign(app, frame.app, {started:true, detached:false, frozen:false});
+  if (frame.replay && personalCourseDemo?.elapsedTicks !== frame.replay.elapsedTicks) {
+    const playback = createCourseDemo(frame.replay);
+    if (playback) {
+      personalCourseDemo = {...playback, elapsedTicks:frame.replay.elapsedTicks};
+      if (demoSource) {
+        demoSource = 'course';
+        demoStartedAt = performance.now();
+      }
+    }
+  }
+  if (demoSource === 'recent' && priorRoom !== app.room) {
+    activityDemo.stop();
+    demoSource = 'bot';
+  }
   $('playGear').value=String(app.practice?.gear??1);
   $('playGravity').value=String(app.practice?.gravity??1);
   $('playGear').disabled=$('playGravity').disabled=app.room!=='world';
@@ -2017,7 +2271,7 @@ function wakeForInput() {
   if (!requestInFlight) scheduleSync(0);
 }
 function sendWorldAction(action,keepPanel=false) {
-  if (!onlineSession) return;
+  if (!onlineSession || (demoSource && action !== 'courseReplay')) return;
   if (queuedActions.length >= 8) {notice('Waiting for the server to accept the previous actions.'); return false;}
   queuedActions.push(action);
   keys.clear();
@@ -2050,6 +2304,14 @@ function showMotionAudit() {
   }
 }
 function endSession(message) {
+  activityDemo.reset();
+  capturePlayerMovement = false;
+  personalCourseDemo = null;
+  demoSource = null;
+  demoRoom = null;
+  $('shell').classList.remove('watching-demo');
+  $('demoToggle').textContent = 'Demo mode';
+  $('demoToggle').setAttribute('aria-pressed', 'false');
   clearTimeout(syncTimer);
   nextHubPacketAt = 0;
   hubTap = null;
@@ -2166,6 +2428,47 @@ function enterFullscreen(){
     if(matchMedia('(pointer:coarse)').matches)screen.orientation?.lock?.('landscape')?.catch(()=>{});
   }).catch(()=>{});
 }
+function currentDemoView(now = performance.now()) {
+  if (demoSource === 'course') {
+    const sample = personalCourseDemo.at(Math.max(0, now - demoStartedAt));
+    return {kind:'course', pose:sample.actor, gate:sample.gate};
+  }
+  if (demoSource === 'recent' && demoRoom === app.room) {
+    const pose = activityDemo.pose(now);
+    if (pose) return {kind:'recent', pose};
+  }
+  return demoSource ? {kind:'bot', pose:session.bot} : null;
+}
+function toggleDemo() {
+  if (!app.started || app.detached || app.frozen) return;
+  keys.clear();
+  jumpPressed = false;
+  hubTap = null;
+  session.pendingJump = false;
+  coursePresses.clear();
+  queuedActions = queuedActions.filter(action => !action.startsWith('courseStep:'));
+  if (activePanel) closePanel();
+  if (demoSource) {
+    activityDemo.stop();
+    demoSource = null;
+  } else {
+    demoStartedAt = performance.now();
+    demoRoom = app.room;
+    if (personalCourseDemo && personalCourseDemo.elapsedTicks === app.courseReplay?.elapsedTicks) {
+      demoSource = 'course';
+    } else {
+      demoSource = activityDemo.start(demoStartedAt) ? 'recent' : 'bot';
+      if (onlineSession && app.courseReplay) sendWorldAction('courseReplay', true);
+    }
+  }
+  $('shell').classList.toggle('watching-demo', !!demoSource);
+  $('demoToggle').setAttribute('aria-pressed', String(!!demoSource));
+  $('demoToggle').textContent = demoSource ? 'Take control' : 'Demo mode';
+  canvas.focus();
+  wakeForInput();
+  updateHud();
+}
+$('demoToggle').onclick = toggleDemo;
 $('toggleFullscreen').onclick=()=>{
   const owner = fullscreenOwner();
   if (owner) (owner.exitFullscreen || owner.webkitExitFullscreen)?.call(owner)?.catch(()=>{});
@@ -2260,6 +2563,7 @@ if (!localPreview) {
     endSession('Session closed.');
   };
   window.addEventListener('keydown', event => {
+    if (demoSource) return;
     if (onlineSession && event.code === 'Space' && !event.repeat && !activePanel && document.activeElement === canvas) jumpPressed = true;
     if (!event.repeat && keys.has(event.code)) wakeForInput();
   });
