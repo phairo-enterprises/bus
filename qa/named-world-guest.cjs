@@ -211,6 +211,18 @@ async function verifyGuest(browser, origin = publicOrigin) {
     }, name);
     const status = await world.locator('#readout').innerText();
     await verifyObservationMap(world,false);
+    const mapLayout = await world.evaluate(() => {
+      const map = document.querySelector('#observationMap').getBoundingClientRect();
+      const controls = document.querySelectorAll('.nav button,#actions button,.max-game-key,#toast,#readout,#coord');
+      const covered = [...controls].filter(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility !== 'hidden' &&
+          rect.left < map.right && rect.right > map.left && rect.top < map.bottom && rect.bottom > map.top;
+      }).map(node => node.id || node.getAttribute('aria-label') || node.textContent.trim());
+      return {centerError:Math.abs((map.left+map.right-innerWidth)/2),covered};
+    });
+    assert.ok(mapLayout.centerError <= 2 && mapLayout.covered.length === 0,
+      'Third-person World minimap must be horizontally centered and clear of controls, toast and status: ' + JSON.stringify(mapLayout));
     assert.equal(await page.evaluate(() => document.fullscreenElement === document.documentElement), true,
       'Submitting a name must preserve the original fullscreen host');
     if (!/graylisted guest/i.test(status)) {
