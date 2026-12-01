@@ -47,6 +47,12 @@
       </div>
       <output id="toast" role="status" aria-live="polite"></output>
     </div>
+    <link rel="stylesheet" href="/plate/guest-cabinet.css">
+    <dialog id="guest-cabinet" aria-label="Hollow Soul">
+      <header><strong>Hollow Soul</strong><button type="button" id="guest-return">Return to cabinet</button></header>
+      <p id="guest-status" role="status"></p>
+      <div id="guest-screen"></div>
+    </dialog>
     <dialog id="panel" aria-labelledby="panel-title">
       <header><h2 id="panel-title"></h2><button id="close-panel" class="close" aria-label="Close dialog">×</button></header>
       <div id="panel-body"></div>
@@ -54,6 +60,6 @@
     <noscript><p class="no-script">JavaScript is required to run the game.</p></noscript>
   </main>
   <script src="/vendor/three-r128.min.js"></script>
-  <script type="module" src="/plate/plate-ui.js?v=courtyard-2"></script>
+  <script type="module" src="/plate/plate-ui.js?v=hollow-cabinet-1"></script>
 </body>
 </html>

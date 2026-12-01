@@ -1,5 +1,5 @@
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion } from './plate-movement.js?v=courtyard-2';
-import {court, placeDevice, deviceSolid} from './arcade-court.js?v=courtyard-2';
+import {court, placeDevice, deviceSolid} from './arcade-court.js?v=hollow-cabinet-1';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -26,7 +26,9 @@ export const PLATE_DEVICES = Object.freeze([
   {id:'backup-strats-card',slot:null,name:'Backup Strats',title:'Backup Strats',
     kind:'cabinet',availability:'unavailable'},
   {id:'backup-strats-pocket',slot:null,name:'Backup Strats',title:'Backup Strats',
-    kind:'handheld',availability:'unavailable'}
+    kind:'handheld',availability:'unavailable'},
+  {id:'hollow-soul',slot:null,name:'Hollow Soul',title:'Hollow Soul',
+    kind:'cabinet',availability:'server',category:'Guest game',badge:'HS'}
 ].map(placeDevice));
 const deviceById = new Map(PLATE_DEVICES.map(device => [device.id,device]));
 hub.space = {...court, spawnZ:116, solids:PLATE_DEVICES.map(deviceSolid)};

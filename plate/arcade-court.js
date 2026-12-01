@@ -10,7 +10,7 @@ const positions = {
   'subgame-0':['north',390,-120], 'subgame-1':['north',246,-120], 'subgame-2':['north',534,-120],
   'subgame-3':['west',76,-112], 'subgame-4':['west',76,-4], 'subgame-5':['west',76,104],
   'subgame-6':['east',704,-112], 'subgame-7':['east',704,-4], 'subgame-8':['east',704,104],
-  'backup-strats-card':['west',76,212], 'backup-strats-pocket':['east',704,212]
+  'hollow-soul':['north',144,-120], 'backup-strats-card':['west',76,212], 'backup-strats-pocket':['east',704,212]
 };
 export function placeDevice(device) {
   const [bank,x,z]=positions[device.id];
@@ -63,7 +63,7 @@ export function buildCourt(T,stage,own,unitBox) {
   for (const z of [-30,0,30,60,90,120,150,180,210]) {
     strip(0x46646b,383,z,7,2); strip(0x46646b,397,z,7,2);
   }
-  for (const x of [246,390,534]) {
+  for (const x of [144,246,390,534]) {
     strip(0xd69a66,x,-88,66,3);
     for (const dx of [-32,32]) strip(0xc49469,x+dx,-83,2,10);
   }
