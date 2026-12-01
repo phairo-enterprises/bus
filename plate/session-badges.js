@@ -1,0 +1,90 @@
+// Only acknowledged actors enter the named-seat view. A strawman is the
+// gateway's sampled representative for a player in another race band.
+export function sessionActorViews(frame,roster,mapPose) {
+  const room=frame.app.room, actors=[];
+  for (const peer of roster) {
+    const pose=mapPose(room,peer);
+    if (pose) actors.push({...pose,id:peer.id,name:peer.name,
+      kind:peer.strawman?'strawman':'player',rank:peer.rank,band:peer.band,parkedIn:peer.parkedIn});
+  }
+  if (room==='world' && frame.bot && [frame.bot.x,frame.bot.y,frame.bot.z].every(Number.isFinite)) {
+    actors.push({...mapPose(room,frame.bot),id:'world:autopilot',name:'Strawman bot',kind:'bot'});
+  }
+  return actors;
+}
+
+function nameplate(peer) {
+  if (!peer.name) return '';
+  const rank=Number.isInteger(peer.rank)?'#'+peer.rank+' ':'';
+  if (peer.kind==='strawman') return rank+peer.name+' · '+peer.band+' strawman';
+  if (peer.parkedIn) return peer.name+' · Parked';
+  return rank+peer.name;
+}
+
+export function createSessionBadges(T,doc) {
+  const entries=new Map(), point=new T.Vector3(), visible=[], placed=[];
+  const palette={player:'#f4c695',strawman:'#cfb3ee',bot:'#aabac1',ghost:'#9edbe2'};
+  function remove(body) {
+    const entry=entries.get(body);
+    if (!entry) return;
+    body.remove(entry.sprite);
+    entry.sprite.material.dispose();
+    entry.texture.dispose();
+    entries.delete(body);
+  }
+  function update(body,peer) {
+    const text=nameplate(peer), color=palette[peer.kind] || palette.player;
+    if (!text) {remove(body);return;}
+    let entry=entries.get(body);
+    if (entry && entry.text===text && entry.color===color) return;
+    if (!entry) {
+      const canvas=doc.createElement('canvas');
+      canvas.width=512;canvas.height=64;
+      const texture=new T.CanvasTexture(canvas);
+      const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false,alphaTest:.03}));
+      sprite.position.y=46;
+      sprite.layers.mask=body.layers.mask;
+      sprite.userData.peerLabel=true;
+      body.add(sprite);
+      entry={canvas,sprite,texture,body};
+      entries.set(body,entry);
+    }
+    const ctx=entry.canvas.getContext('2d');
+    ctx.clearRect(0,0,512,64);
+    ctx.font='600 27px sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const width=Math.min(512,Math.ceil(ctx.measureText(text).width)+18);
+    ctx.fillStyle='rgba(10,26,29,.88)';ctx.fillRect((512-width)/2,9,width,46);
+    ctx.fillStyle=color;ctx.fillText(text,256,32,490);
+    entry.sprite.scale.set(128,16,1);
+    Object.assign(entry,{text,color,width,priority:peer.kind==='ghost'?0:peer.kind==='player'?1:2});
+    entry.texture.needsUpdate=true;
+  }
+  function frame(camera) {
+    visible.length=placed.length=0;
+    for(const e of entries.values()) {
+      e.sprite.visible=false;
+      // Layer zero is the live middle field; three is the close field.
+      if (!e.body.visible || !(e.body.layers.mask & 9)) continue;
+      point.copy(e.body.position);
+      point.y+=e.sprite.position.y;
+      const depth=point.distanceTo(camera.position);
+      point.project(camera);
+      if (point.z< -1 || point.z>1 || Math.abs(point.x)>1 || Math.abs(point.y)>1) continue;
+      e.onX=point.x;e.onY=point.y;e.distance=depth;
+      const perspective=camera.projectionMatrix.elements;
+      e.halfX=64*(e.width/512)*perspective[0]/Math.max(1,depth);
+      e.halfY=8*perspective[5]/Math.max(1,depth);
+      visible.push(e);
+    }
+    visible.sort((a,b)=>a.priority-b.priority || a.distance-b.distance);
+    for (const e of visible) {
+      if (placed.some(p=>Math.abs(e.onX-p.onX)<e.halfX+p.halfX+.012 &&
+        Math.abs(e.onY-p.onY)<e.halfY+p.halfY+.012)) continue;
+      e.sprite.visible=true;placed.push(e);
+      if (placed.length===8) break;
+    }
+  }
+  function clear() { for(const body of entries.keys()) remove(body); }
+  return {update,remove,frame,clear};
+}

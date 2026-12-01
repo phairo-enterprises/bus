@@ -1,0 +1,246 @@
+// The plate uses its own camera and ball. The same-origin gateway owns online
+// seats, acknowledged controls, peer membership, and the authoritative pose.
+import {createWorldProfileClient, guestDisplayName, isGraylistedWorldJoin, writeGuestName} from './online-profile.js';
+import {applyPackDelta, displayPack} from './online-pack.js';
+import {createMotionReplay} from './session-motion-replay.js';
+export {readGuestName as readWorldGuestName} from './online-profile.js';
+
+const rest = () => ({x:0,z:0,jump:false});
+const validPose = pose => pose && ['x','y','z'].every(axis => Number.isSafeInteger(pose[axis]));
+function validFrame(frame) {
+  return frame && validPose(frame.actor) && Number.isSafeInteger(frame.tick) && typeof frame.app?.room === 'string';
+}
+
+function joinMessage(error) {
+  if (error.code === 'invalid_profile') return 'The server could not restore this browser’s saved player.';
+  if (error.code === 'name_limit') return 'The server has reached its limit for new names.';
+  return error.message || 'The game server could not be reached.';
+}
+
+export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=globalThis}={}) {
+  const profiles = createWorldProfileClient(browser);
+  const replay = createMotionReplay();
+  let current = {mode:'idle', name:'', message:''};
+  let seat = null, pendingJoin = null, released = Promise.resolve(), generation = 0;
+  let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
+  let motion, tap, jumped, actions, cursor, room, retainedPack, packView;
+  const peers = new Map();
+  const now = () => browser.performance.now();
+
+  function publish(mode, name, message, extra={}) {
+    current = {mode,name,message,...extra};
+    onStatus(current);
+    return current;
+  }
+  function reset() {
+    replay.clear();
+    browser.clearTimeout(timer);
+    nextSync = retryUntil = 0;
+    retryMs = 200;
+    busy = false;
+    command = acknowledgedRest = tap = null;
+    motion = rest();
+    jumped = false;
+    actions = [];
+    cursor = room = retainedPack = packView = null;
+    peers.clear();
+  }
+  reset();
+
+  function release(token) {
+    // Release is best effort on pagehide. Normal rejoins wait for it so that
+    // this browser does not race its own old seat on a saved profile.
+    const controller = new AbortController();
+    const timeout = browser.setTimeout(()=>controller.abort(),7000);
+    return browser.fetch(new URL('/world/leave',browser.location.origin),{
+      method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+      body:'{}', credentials:'omit', mode:'same-origin', redirect:'error',
+      cache:'no-store', keepalive:true, signal:controller.signal
+    }).catch(()=>{}).finally(()=>browser.clearTimeout(timeout));
+  }
+  function leave() {
+    generation++;
+    const previous = seat;
+    seat = null;
+    reset();
+    if (previous) released = release(previous.token);
+    return publish('idle','','');
+  }
+
+  function accept(frame, acceptedCommand=null) {
+    replay.observe(frame,acceptedCommand);
+    const view = frame.peerView;
+    const sameRoster = room === frame.app.room && view?.version === 1 && !view.reset && cursor;
+    if (!sameRoster) peers.clear();
+    if (frame.app.room !== room || !frame.packRace) retainedPack = packView = null;
+    room = frame.app.room;
+    cursor = view?.version === 1 ? view.cursor : null;
+    for (const peer of frame.peers || []) {
+      if (peer.id === seat.id || !peer.id) continue;
+      // Older gateways send a player inside another room plus a parked outer
+      // body. Negotiated hub views already contain the parked coordinates.
+      const pose = peer.room === room ? peer :
+        room === 'world' && peer.outer ? {...peer,...peer.outer,room,parkedIn:peer.room} : null;
+      if (validPose(pose)) peers.set(peer.id,pose);
+    }
+    if (room === 'rat' && frame.packRace) {
+      // A broken delta chain asks for a complete packet on the next poll.
+      // Keep presenting the last complete roster until that arrives.
+      retainedPack = applyPackDelta(retainedPack,frame.packRace);
+      if (retainedPack) packView = displayPack(retainedPack);
+      if (packView) {
+        for (const racer of packView.racers) {
+          if (validPose(racer)) peers.set(racer.id,{...racer,room});
+        }
+        for (const proxy of packView.strawmen) {
+          if (validPose(proxy.pose)) peers.set(proxy.id,{...proxy,...proxy.pose,room,strawman:true});
+        }
+      }
+      frame = {...frame,packRace:packView};
+    }
+    onFrame(frame,Array.from(peers.values()));
+  }
+
+  function schedule(delay=0) {
+    if (!seat || busy) return;
+    browser.clearTimeout(timer);
+    timer = browser.setTimeout(sync,Math.max(delay,nextSync-now(),retryUntil-now(),0));
+  }
+  function makeCommand() {
+    const dir = motion.x || motion.z ? motion : tap || motion;
+    const jump = jumped || motion.jump;
+    const action = actions.shift() || '';
+    tap = null;
+    jumped = false;
+    if (!dir.x && !dir.z && !jump && !action && acknowledgedRest) return acknowledgedRest;
+    return {seq:seq++,x:dir.x,z:dir.z,jump,action};
+  }
+  async function sync() {
+    const owner = seat;
+    if (!owner || busy) return;
+    busy = true;
+    const packet = command ??= makeCommand();
+    nextSync = now() + (room === 'world' ? 200 : 50);
+    const headers = {'Content-Type':'application/json',Authorization:'Bearer '+owner.token,
+      'X-World-Peers':'1','X-World-Pack':'1'};
+    if (cursor) headers['X-World-Peer-Cursor'] = cursor;
+    if (retainedPack?.delta?.cursor) headers['X-World-Pack-Cursor'] = retainedPack.delta.cursor;
+    const controller = new AbortController();
+    const timeout = browser.setTimeout(()=>controller.abort(),7000);
+    let delay = 0;
+    try {
+      const response = await browser.fetch(new URL('/world/sync',browser.location.origin), {
+        method:'POST',headers,body:JSON.stringify(packet),credentials:'omit',mode:'same-origin',
+        redirect:'error',cache:'no-store',signal:controller.signal
+      });
+      const data = await response.json().catch(()=>null);
+      if (seat !== owner) return;
+      if (!response.ok) throw Object.assign(new Error(data?.error || 'Game server returned HTTP '+response.status+'.'),
+        {status:response.status,code:data?.code});
+      if (!validFrame(data?.frame) || data.accepted !== packet.seq) {
+        throw Object.assign(new Error('The game server returned an invalid movement acknowledgement.'),{protocol:true});
+      }
+      command = null;
+      acknowledgedRest = !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
+      retryMs = 200;
+      retryUntil = 0;
+      if (current.connection !== 'connected') publish('live',owner.name,owner.name+' · Online',
+        {connection:'connected',profileStatus:owner.profileStatus});
+      accept(data.frame,packet);
+      if (acknowledgedRest && !motion.x && !motion.z && !motion.jump && !tap && !jumped && !actions.length) {
+        delay = browser.document?.hidden ? 1500 : peers.size || data.frame.actor.y ? 200 : 600;
+      }
+    } catch (error) {
+      if (seat !== owner) return;
+      if (error.protocol || [400,401,403,404,405,409,410,422].includes(error.status)) {
+        seat = null;
+        reset();
+        released = release(owner.token);
+        publish('error',owner.name,joinMessage(error));
+        return;
+      }
+      if (current.connection !== 'retrying') publish('live',owner.name,'Connection interrupted · retrying',
+        {connection:'retrying',profileStatus:owner.profileStatus});
+      // The previous request may already have committed. Resend the exact
+      // packet and sequence until acknowledged before sampling another input.
+      retryUntil = now() + retryMs;
+      retryMs = Math.min(2000,retryMs * 2);
+    } finally {
+      browser.clearTimeout(timeout);
+      if (seat === owner) { busy = false; schedule(delay); }
+    }
+  }
+
+  function join(rawName) {
+    if (seat) return Promise.resolve(current);
+    if (current.mode === 'joining' && pendingJoin) return pendingJoin;
+    const name = guestDisplayName(rawName);
+    if (!name) return Promise.resolve(publish('error','','Enter a name of 1–20 letters, numbers, spaces, underscores, or hyphens.'));
+    const attempt = ++generation;
+    const previous = pendingJoin;
+    publish('joining',name,'Joining the game server…');
+    const run = (async () => {
+      await previous;
+      await released;
+      if (attempt !== generation) return current;
+      let joined;
+      try {
+        joined = await profiles.join(name);
+        if (attempt !== generation) { await release(joined.token); return current; }
+        if (!validFrame(joined.frame)) throw new Error('The server returned an incomplete World frame.');
+        reset();
+        seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus};
+        // A redelivered join may already carry an acknowledged motion sequence.
+        seq = (joined.frame.motionReceipt?.seq ?? 0) + 1;
+        writeGuestName(seat.name,browser);
+        publish('live',seat.name,seat.name+' · Online',{connection:'connected',profileStatus:joined.profileStatus});
+        accept(joined.frame);
+        schedule();
+      } catch (error) {
+        if (attempt !== generation) return current;
+        if (joined) {
+          seat = null;
+          reset();
+          released = release(joined.token);
+        }
+        if (isGraylistedWorldJoin(error)) {
+          const busyName = error.code === 'profile_busy' || error.code === 'name_in_use';
+          writeGuestName(name,browser);
+          publish('local',name,(busyName ? 'Name already in use' : 'Game server unavailable')+' · Local play only');
+        } else publish('error',name,joinMessage(error));
+      }
+      return current;
+    })();
+    pendingJoin = run;
+    run.finally(()=>{ if (run === pendingJoin) pendingJoin = null; });
+    return run;
+  }
+
+  function input(value={}) {
+    if (!seat) return;
+    const x = Math.sign(Number(value.x) || 0), z = Math.sign(Number(value.z) || 0);
+    const jump = Boolean(value.jump);
+    if (x === motion.x && z === motion.z && jump === motion.jump) return;
+    if (jump && !motion.jump) jumped = true;
+    if (x || z) tap = {x,z};
+    motion = {x,z,jump};
+    schedule();
+  }
+  function clearInput() {
+    motion = rest();
+    jumped = false;
+    tap = null;
+    schedule();
+  }
+  function action(value) {
+    if (!seat || typeof value !== 'string' || !value || actions.length >= 8) return false;
+    actions.push(value);
+    schedule();
+    return true;
+  }
+
+  browser.addEventListener?.('pagehide',leave);
+  browser.addEventListener?.('blur',clearInput);
+  browser.document?.addEventListener?.('visibilitychange',()=>{ if (browser.document.hidden) clearInput(); });
+  return {join,leave,input,clearInput,action,audit:replay.audit,state:()=>current};
+}

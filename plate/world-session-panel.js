@@ -1,0 +1,104 @@
+function element(tag,text) {
+  const node=document.createElement(tag);
+  if (text!==undefined) node.textContent=text;
+  return node;
+}
+
+const role='Local player';
+function formatHouseName(name,player) { return name===role?player:name; }
+
+function standingRows(pack,name) {
+  if (!pack) return [];
+  const entries=[{name,rank:pack.rank,role:'Player'},
+    ...pack.racers.map(p=>({name:p.name,rank:p.rank,role:'Packmate'})),
+    ...pack.strawmen.map(p=>({name:p.name,rank:p.rank,role:p.band+' strawman'}))];
+  return entries.sort((a,b)=>a.rank-b.rank).map(p=>'#'+p.rank+' '+p.name+' · '+p.role);
+}
+
+function replayText(result) {
+  if (result.status==='verified') return 'Matched '+result.steps+' movement steps across '+result.checkpoints+' checkpoints.';
+  if (result.status==='mismatch') return 'Movement differed from the server at tick '+result.tick+'.';
+  if (result.status==='empty') return 'Move around the world, then run the audit again.';
+  return 'Movement receipts are unavailable for this session.';
+}
+
+export function createWorldSessionPanel(world) {
+  const root=element('section'), title=element('p'), standing=element('details');
+  const order=element('ol'), ranking=element('summary','Race standings');
+  order.style.listStyle='none';
+  standing.append(ranking,order);
+  const settings=element('div');
+  function setting(title,key,values) {
+    const label=element('label',title+' '), select=element('select');
+    for (const value of values) select.append(new Option(String(value),String(value)));
+    select.addEventListener('change',()=>world.action(key+':'+select.value));
+    label.append(select);settings.append(label);
+    return select;
+  }
+  const gear=setting('Free-roam gear','gear',[1,2,3]),gravity=setting('Free-roam gravity','gravity',[1,5,10]);
+  const audit=element('button','Audit free-roam movement'),result=element('p');
+  audit.type='button';result.setAttribute('role','status');
+  audit.addEventListener('click',()=>{result.textContent=replayText(world.audit());});
+  settings.append(audit,result);
+  const house=element('details'),owner=element('p'),access=element('p'),offer=element('p');
+  const conduct=element('ul');
+  house.append(element('summary','Jungle Skybox register'),owner,access,offer,conduct);
+  root.append(title,standing,settings,house);
+  let previousRows='',previousConduct='',previousFrame,previousStatus;
+  function render() {
+    const status=world.status(),f=world.frame;
+    if (f===previousFrame && status===previousStatus) return;
+    previousFrame=f;previousStatus=status;
+    const name=status.name||'Player';
+    const mode=status.mode, active=mode==='live' && !!f;
+    settings.hidden=house.hidden=!active;
+    standing.hidden=!active || !f.packRace;
+    if (!active) {title.textContent=status.message || 'Session closed.';return;}
+    const app=f.app;
+    const profile={device:'Progress saved on this device.',tab:'Progress available in this tab.',
+      unavailable:'Playing without a saved device profile.'}[status.profileStatus];
+    title.textContent=[name,status.message?.startsWith(name)?'Online':status.message,profile].filter(Boolean).join(' · ');
+    gear.disabled=gravity.disabled=audit.disabled=app.room!=='world';
+    gear.value=String(app.practice?.gear??1);
+    gravity.value=String(app.practice?.gravity??1);
+    if (!standing.hidden) {
+      const pack=f.packRace;
+      ranking.textContent='Race standings · '+pack.band+' pack · '+pack.rank+' of '+pack.population;
+      // Build the order on demand; frequent movement frames share one list.
+      if (standing.open) {
+        const rows=standingRows(pack,name), key=JSON.stringify(rows);
+        if (key!==previousRows) {
+          order.replaceChildren(...rows.map(row=>element('li',row)));
+          previousRows=key;
+        }
+      }
+    }
+    const h=app.housing;
+    house.hidden=!h;
+    if (!h) return;
+    const titleholder=formatHouseName(app.houseOwner,name);
+    owner.textContent='Titleholder '+titleholder+' · '+(h.away?'Away on a mission':'Seat 1 in the next defense');
+    const resident=h.residents?.includes(role), position=app.houseOwner===role?'Titleholder':resident?'Resident':'Visitor';
+    access.textContent='Residents '+(h.residents||[]).map(n=>formatHouseName(n,name)).join(', ')+
+      ' · '+position+' · Visits '+app.visits+' · Display uses '+h.uses+' · Reputation '+app.rep;
+    offer.hidden=!h.offer;
+    if (h.offer) offer.textContent='Pending deed transfer from '+formatHouseName(h.offer.from,name)+' to '+
+      formatHouseName(h.offer.to,name)+'. The prior holder retains residency.';
+    const rows=(h.history||[]).slice(-7).map(e=>[e.tick,e.action,e.detail]);
+    const key=JSON.stringify(rows);
+    if (key!==previousConduct) {
+      conduct.replaceChildren(...rows.map(([tick,action,detail])=>element('li','Tick '+tick+' · '+action+' · '+detail)));
+      previousConduct=key;
+    }
+  }
+  standing.addEventListener('toggle',()=>{previousFrame=null;render();});
+  render();
+  // The dialog owns this view. Closing it ends refresh, including on touch.
+  function refresh() {
+    if (!root.isConnected || !root.closest('dialog[open]')) return;
+    render();
+    setTimeout(refresh,200);
+  }
+  setTimeout(refresh,200);
+  return root;
+}

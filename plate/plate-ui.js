@@ -1,6 +1,13 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=hollow-cabinet-1';
-import {createPlateRenderer} from './plate-render.js?v=hollow-cabinet-1';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=world-integrated-1';
+import {createFallbackRenderer} from './render-fallback.js';
+import {createPlateRenderer} from './plate-render.js?v=world-integrated-1';
 import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
+import {WORLD_PLACES} from './world-landmarks.js';
+import {WORLD_ACTIVITY_MAPS} from './activities-world.js';
+import {createWorldSessionPanel} from './world-session-panel.js';
+import {readWorldGuestName} from './world-online.js';
+import {createWorldPlay} from './world-play.js';
+import {createSnapshotPanel} from '../world/scene-snapshots.js';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 
 const $ = id => document.getElementById(id);
@@ -14,7 +21,8 @@ const shellActive = () => shellVisible() && !guestCabinet.open;
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
 const commandBoard = integrated && !program && window.MAXCommandBoard;
-const knownMaps = new Map(PLATE_MAPS.map(map => [map.id, map]));
+const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS];
+const knownMaps = new Map(maps.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
 const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
 const preferenceKey = 'max-level-madness.plate.v1';
@@ -65,17 +73,20 @@ let panelJumpButton = null, activeFile = null, lastNotice = '', previousHud = ''
 let visibleSelection = null;
 let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const renderer = createPlateRenderer(canvas, {
+const rendererOptions = {
   onCabinet:pickCabinet,
+  onLandmark:pickLandmark,
   canControl:() => shellActive() && !panel.open && !touchDeck?.blocking
-});
-// The World client can project its 3D scene on devices without WebGL.
+};
+const renderer = createPlateRenderer(canvas, rendererOptions) ?? createFallbackRenderer(canvas, rendererOptions);
 if (!renderer) {
-  if (integrated) throw new Error('3D rendering could not start on this device.');
-  location.replace('/world/' + location.search + location.hash);
+  if (!integrated) $('titlecard').replaceChildren(tex('p','3D rendering could not start on this device.'));
+  throw new Error('3D rendering could not start on this device.');
 }
+let world;
 const game = createPlateGame(canvas, {
-  maps:PLATE_MAPS,
+  maps,
+  externalDriver:map => world?.drives(map),
   cameraBasis: () => renderer?.movementBasis?.(),
   onDevice:openDevice,
   onAbility(map, abilities) {
@@ -96,6 +107,7 @@ const game = createPlateGame(canvas, {
     toast('Secret found. World’s Fastest is open on the plate.');
   }
 });
+world=createWorldPlay(game,()=>renderer.movementBasis(),toast);
 function saveStory(map, abilities) {
   const slot = preferences.files[activeFile] || {};
   preferences.files[activeFile] = {...slot, map, abilities, hasDash:abilities.groundDash};
@@ -163,7 +175,8 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard) { showDialogKeys(id, title); return; }
+  if (commandBoard && !['online','snapshots','world-session'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
@@ -190,6 +203,7 @@ panel.addEventListener('click', event => {
 });
 panel.addEventListener('close', () => {
   pressedBackdrop=false;
+  if (world.status().mode==='joining') world.leave();
   currentDialog = '';
   panelJumpButton = null;
   if (shellActive()) canvas.focus({preventScroll:true});
@@ -230,28 +244,26 @@ $('next').onclick = () => stepDevice(1);
 function takeControl() {
   if (program) return;
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  game.takeControl();
+  world.takeOver();
   canvas.focus({preventScroll:true});
   updateHud(game.getState());
 }
 function startSelectedGame() {
-  const state = game.getState();
-  if (!integrated && !program && state.mode === 'demo' && state.mapId === hubId && state.selectedDeviceId === 'subgame-1') {
-    location.assign('/world/');
-    return;
-  }
   takeControl();
 }
 function switchToDemo() {
   closeDialog();
   releaseInputs();
-  game.demo();
+  world.beginDemo();
   updateHud(game.getState());
   canvas.focus({preventScroll:true});
 }
 function enter(id, storyFile) {
   const map = knownMaps.get(id);
   if (!map && id !== hubId) return;
+  if (id===hubId && game.getState().map.worldActivity) {
+    closeDialog(); world.action('leaveRoom'); return;
+  }
   if (map?.campaign === 'Dev Spiral' && !game.getState().unlocked) {
     message('World’s Fastest', 'Find the secret in Subgame Zero to enter the Dev Spiral.');
     return;
@@ -259,6 +271,81 @@ function enter(id, storyFile) {
   closeDialog();
   takeControl();
   if (game.enterMap(id, storyFile)) updateHud(game.getState());
+}
+function openOnline() {
+  const session=world.status();
+  if (session.mode==='live' || session.mode==='local') {
+    openDialog('session','Online session',tex('p',session.message),
+      ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
+        button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
+      button('World destinations',openWorld),button('Demo mode',switchToDemo),
+      button(session.mode==='local'?'Reconnect':'Leave online session',()=>{
+        const retry=session.mode==='local';
+        world.leave(); closeDialog();
+        if (retry) openOnline(); else toast('Online session closed.');
+      }));
+    return;
+  }
+  const form=document.createElement('form');
+  form.className='menu-list';
+  const field=tex('label','Player name','field-label'), name=document.createElement('input');
+  name.name='name';name.required=true;name.maxLength=40;name.autocomplete='off';
+  name.value=readWorldGuestName() || '';
+  field.append(name);
+  const submit=tex('button','Play','start');submit.type='submit';
+  const status=tex('p','');status.setAttribute('role','status');
+  form.append(field,submit,status);
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled=true;
+    status.textContent='Joining the game server…';
+    const result=await world.join(name.value);
+    if (!panel.open || !form.isConnected) return;
+    submit.disabled=false;
+    if (result.mode!=='live' && result.mode!=='local') {status.textContent=result.message;return;}
+    closeDialog();
+    if (game.getState().mapId!==hubId && result.mode==='local') game.enterMap(hubId);
+    takeControl();
+    toast(result.message);
+  });
+  openDialog('online','Play online',form);
+  name.focus({preventScroll:true});
+  return form;
+}
+function openWorld() {
+  const activity=game.getState().map.worldActivity;
+  const choices=activity ? [] : WORLD_PLACES.map(place=>button(place.name,()=>{
+    closeDialog();world.go(place);
+  }));
+  for (const [label,cmd] of world.actions) choices.push(button(label,()=>{
+    closeDialog();world.action(cmd);
+  }));
+  choices.push(button('Demo mode',switchToDemo),button('Scene snapshots',openSnapshots),
+    button('Back to play',closeDialog));
+  openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
+}
+function openSnapshots() {
+  openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
+    closeDialog(); world.restore(snapshot); takeControl(); toast('Resumed local scene.');
+  }));
+}
+function pickLandmark(id) {
+  if (program || !shellActive()) return;
+  const place=WORLD_PLACES.find(p=>p.id===id);
+  if (!place) return;
+  if (world.nearby(game.getState().actor)?.id===id) {takeControl();world.interact(place);}
+  else openDialog('landmark',place.name,button('Visit '+place.name,()=>{closeDialog();world.go(place);}));
+}
+function interact() {
+  if (game.interact()) return true;
+  const local=game.getState();
+  if (local.mapId===hubId) {
+    const place=world.nearby(local.actor);
+    if (place) return world.interact(place);
+  }
+  if (local.map.worldActivity) {openWorld();return true;}
+  return false;
 }
 function message(title, text) {
   openDialog('message', title, tex('p', text), button('Back to play', closeDialog));
@@ -476,7 +563,7 @@ function openMenu() {
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       gameKeys,button('Full keyboard',()=>touchDeck?.openFull()),
-      button('Cabinets',openCabinets),link('Play online','/world/'),
+      button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); })
     ));
     return;
@@ -484,7 +571,7 @@ function openMenu() {
   openDialog('menu','Game menu',list(
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
-    button('Screens & OBS', openScreens), button('Four-Gate Proof Course', () => openDialog('proof','Four-Gate Proof Course', tex('p','Enter the World server, then choose Race the gates. This course uses the authoritative game server.'), link('Enter World server', '/world/'))), link('Classic Dev Spiral local preview', '/world/?preview=local'),
+    button('Screens & OBS', openScreens),button('World destinations',openWorld),button('Play online',openOnline),
     link('Level Revive server entrance','/revive/'),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); })
@@ -494,8 +581,9 @@ function openCabinets() {
   const go = id => {
     closeDialog();
     if (game.getState().mapId !== hubId) enter(hubId);
-    selectDevice(id);
     takeControl();
+    if (world.live()) {openDevice(devices.get(id));return;}
+    selectDevice(id);
   };
   if (commandBoard) {
     const items = PLATE_DEVICES.map(device => {
@@ -649,7 +737,7 @@ function raceTime(ticks) {
 let lastWarpSequence = 0;
 function updateHud(state) {
   if (program) return;
-  const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub;
+  const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
   if (state.race && !hub) {
     const race = state.race;
     const lines = [raceTime(race.elapsedTicks)];
@@ -663,7 +751,10 @@ function updateHud(state) {
     lastWarpSequence = state.warpSequence;
     toast(state.warpDistance ? 'Warp · moved '+state.warpDistance+' world pixels' : 'Warp blocked');
   }
-  const fingerprint = [state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.unlocked,
+  const nearPlace=hub ? world.nearby(state.actor) : null;
+  const session=world.status();
+  const worldSummary=world.summary;
+  const fingerprint = [nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.unlocked,
     state.hasDash,state.hasJump,state.movement,state.passage?.to,state.pickup?.kind].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
@@ -677,7 +768,8 @@ function updateHud(state) {
   $('playhud').hidden = title; $('playbar').hidden = title; $('touchpad').hidden = demo;
   $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub; $('use').hidden = demo || !hub;
   $('use').hidden = demo || (!hub && !state.passage);
-  $('use').disabled = !state.nearDeviceId && !state.passage; $('dashpad').hidden = !state.hasDash;
+  if (nearPlace || state.map.worldActivity) $('use').hidden=demo;
+  $('use').disabled = !nearPlace && !state.map.worldActivity && !state.nearDeviceId && !state.passage; $('dashpad').hidden = !state.hasDash;
   root.querySelector('.jump-pad').hidden = !state.hasJump;
   root.querySelector('[data-hold="teleport"]').hidden = !state.canWarp;
   $('campaign').textContent = state.map.campaign + (demo ? ' · Demo' : '');
@@ -685,6 +777,10 @@ function updateHud(state) {
   const nearby = devices.get(state.nearDeviceId);
   $('mapobjective').textContent = hub ? (nearby ? formatDevice(nearby) + ' · ' + nearby.name : 'Explore the arcade.')
     : state.passage ? 'Use to enter '+state.passage.label : (state.pickup && state.map.objective || 'Reach the finish portal.');
+  if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
+  if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
+  if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';
+  $('world-session').textContent=['local','live','error'].includes(session.mode) ? session.message : '';
   canvas.setAttribute('aria-label', state.map.name + ', ' + (demo ? 'attract mode' : 'playing') + ', ' + state.actor.name);
   const selected = devices.get(state.selectedDeviceId);
   if (selected) {
@@ -711,13 +807,18 @@ function hold(action, source, down) {
   if (!holders) { holders = new Set(); heldSources.set(action, holders); }
   const wasHeld = holders.size > 0;
   if (down) holders.add(source); else holders.delete(source);
-  if (wasHeld !== (holders.size > 0)) game.press(action, holders.size > 0);
+  if (wasHeld !== (holders.size > 0)) {
+    const downNow=holders.size>0;
+    if (downNow && world.watching) takeControl();
+    world.input(action,downNow);
+    game.press(action,downNow);
+  }
 }
 function releaseInputs() {
-  heldSources.clear(); game.clearInput();
+  heldSources.clear(); game.clearInput(); world?.clear();
   for (const button of document.querySelectorAll('[data-hold].held')) button.classList.remove('held');
 }
-const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : game.interact();
+const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : interact();
 function keyboard(event, down) {
   if (!shellActive() || program || event.altKey || event.ctrlKey || event.metaKey) return;
   if (commandBoard && (touchDeck?.blocking || touchDeck?.ownsCode?.(event.code) ||
@@ -739,9 +840,9 @@ function keyboard(event, down) {
     if (down && !event.repeat) startOrUse();
     return;
   }
-  const action = (state.mapId === hubId && hubBindings[event.code]) || bindings.get(event.code);
+  const action = (state.map.space && hubBindings[event.code]) || bindings.get(event.code);
   if (!action) return;
-  if (!integrated && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
+  if (!integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
     if (down && !event.repeat) {
       stepDevice(action==='left' ? -1 : 1);
@@ -749,7 +850,7 @@ function keyboard(event, down) {
     }
     return;
   }
-  if (commandBoard && state.mode === 'demo' && down && !event.repeat) takeControl();
+  if ((commandBoard || world.watching) && state.mode === 'demo' && down && !event.repeat) takeControl();
   if (game.getState().mode === 'play') {
     event.preventDefault();
     if (!event.repeat) hold(action,event.code,down);
@@ -770,7 +871,7 @@ for (const key of document.querySelectorAll('[data-hold]')) {
 $('help').onclick = openHelp; $('menu').onclick = openMenu;
 if (integrated) $('menu').textContent = 'Settings';
 $('start').onclick = startSelectedGame; $('takeover').onclick = takeControl;
-$('use').onclick = () => { game.interact(); canvas.focus({preventScroll:true}); };
+$('use').onclick = () => { interact(); canvas.focus({preventScroll:true}); };
 $('back').onclick = () => { enter(hubId); };
 $('demobtn').onclick = switchToDemo;
 
@@ -817,11 +918,11 @@ function pollPad() {
     if (state.mode === 'demo') {
       if (!integrated && state.mapId === hubId && edge('left')) stepDevice(-1);
       if (!integrated && state.mapId === hubId && edge('right')) stepDevice(1);
-      if (edge('start') || edge('jump')) startSelectedGame();
+      if (edge('start') || edge('jump') || (world.watching && ['left','right','forward','backward'].some(edge))) startSelectedGame();
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
-      for (const a of ['forward','backward']) hold(a,'pad',state.mapId===hubId && keys[a]);
-      if (edge('use')) game.interact();
+      for (const a of ['forward','backward']) hold(a,'pad',Boolean(state.map.space) && keys[a]);
+      if (edge('use')) interact();
       if (edge('start')) openMenu();
     }
   }
@@ -850,18 +951,20 @@ if (commandBoard) {
     up:movement('Forward','forward'), down:movement('Back','backward'),
     left:movement('Left','left'), right:movement('Right','right'),
     jump:movement('Jump','jump'), warp:movement('Warp','teleport'), dash:movement('Dash','dash'),
-    use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); game.interact();}},
+    use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); interact();}},
     launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera}
   };
   const apps = [
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
     {id:'camera',label:'Camera',run:openCameraViews}, {id:'screens',label:'Screens & OBS',run:openScreens},
-    {id:'online',label:'Play online',run:() => location.assign('/world/')},
+    {id:'online',label:'Play online',run:openOnline},
+    {id:'world',label:'World destinations',run:openWorld},
+    {id:'demo',label:'Demo mode',run:switchToDemo},
     {id:'keyboard',label:'Keyboard controls',run:openInstruments},
     {id:'plate',label:'Return to plate',run:() => enter(hubId)},
     {id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}
   ];
-  touchDeck=commandBoard.create({root,canvas,actions,apps,isActive:shellActive,
+  touchDeck=commandBoard.create({root,canvas,actions,apps,isActive:()=>shellActive() && !panel.open,
     tasks:() => {
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
       if (screenSource) active.push({id:'screen-source',label:'Screen source',run:openScreens,close:clearSource});
@@ -873,9 +976,9 @@ if (commandBoard) {
       const keys=['left','right'];
       if(state.hasJump) keys.push('jump');
       if(state.canWarp) keys.push('warp');
-      if(hub) keys.push('up','down');
+      if(state.map.space) keys.push('up','down');
       if(state.hasDash) keys.push('dash');
-      if(!hub || state.nearDeviceId) keys.push('use');
+      if(!hub || state.nearDeviceId || world.nearby(state.actor)) keys.push('use');
       if(state.mode==='demo') keys.push('launch');
       return {id:hub?'arcade':'course',keys,blocked:!shellActive()};
     }
@@ -906,7 +1009,7 @@ if (commandBoard) {
         keys=['left','right'];
         if(state.hasJump) keys.push('jump');
         if(state.canWarp) keys.push('warp');
-        if(isHub) keys.push('up','down');
+        if(state.map.space) keys.push('up','down');
         if(!integrated) keys.push('camera','lookL','lookR');
         if(state.hasDash)keys.push('dash');
         if(state.nearDeviceId || state.passage)keys.push('use');
@@ -930,7 +1033,8 @@ function frame(time) {
   if (touchDeck?.blocking && !commandsBlocked) releaseInputs();
   commandsBlocked = Boolean(touchDeck?.blocking);
   pollPad();
-  const local = game.getState();
+  if (!program) world.tick(time);
+  const local = world.view(game.getState());
   const state = program && monitorState && time - receivedAt < 2200 ? monitorState : local;
   renderer.draw(state,{screenSource:screenSource?.readyState >= 2 ? screenSource : null,reducedMotion:reducedMotion.matches,program});
   updateHud(local);
@@ -964,6 +1068,26 @@ function syncShell() {
   touchDeck?.refresh();
   if(renderer && displayFrame===null) displayFrame=requestAnimationFrame(frame);
 }
+function openEntry() {
+  if (program) return;
+  const url=new URL(location.href), entry=url.searchParams;
+  if (entry.get('open')==='hollow-soul') {
+    entry.delete('open');
+    history.replaceState(history.state,'',url);
+    takeControl();selectDevice('hollow-soul');openHollowSoul();
+  } else if (entry.get('preview')==='local') {
+    world.go(WORLD_PLACES.find(place=>place.id==='spiral'));
+  } else if (entry.get('play')==='online') {
+    const form=openOnline();
+    const hash=new URLSearchParams(url.hash.slice(1)), name=hash.get('name');
+    if (form && name) {
+      hash.delete('name');url.hash=hash.toString();history.replaceState(history.state,'',url);
+      form.elements.namedItem('name').value=name;form.requestSubmit();
+    }
+  }
+}
+document.addEventListener('max-plate-entry',openEntry);
+if (!integrated && !program) openEntry();
 document.addEventListener('shellstatechange',syncShell);
 document.addEventListener('visibilitychange',syncShell);
 syncShell();

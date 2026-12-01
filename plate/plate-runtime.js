@@ -1,12 +1,13 @@
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion } from './plate-movement.js?v=courtyard-2';
-import {court, placeDevice, deviceSolid} from './arcade-court.js?v=hollow-cabinet-1';
+import {court, placeDevice, deviceSolid} from './arcade-court.js?v=unified-world-2';
+import {worldSpace} from './world-landmarks.js';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
 const hub = {
   id:hubId, name:'Backup Strats', campaign:'World’s Fastest',
   description:'The Backup Strats arcade on the tectonic plate.',
-  platforms:[[0,court.floor,court.width]], spawn:[390,court.floor], exit:null, next:null
+  platforms:[[0,court.floor,worldSpace.width]], spawn:[390,court.floor], exit:null, next:null
 };
 const slots = [
   ['Space Mystery Dungeon Spectacular','cabinet','playable'],
@@ -31,7 +32,7 @@ export const PLATE_DEVICES = Object.freeze([
     kind:'cabinet',availability:'server',category:'Guest game',badge:'HS'}
 ].map(placeDevice));
 const deviceById = new Map(PLATE_DEVICES.map(device => [device.id,device]));
-hub.space = {...court, spawnZ:116, solids:PLATE_DEVICES.map(deviceSolid)};
+hub.space = {...worldSpace, spawnZ:116, solids:[...PLATE_DEVICES.map(deviceSolid), ...worldSpace.solids]};
 const inputNames = new Set(['left','right','forward','backward','jump','teleport','dash']);
 const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,teleport:false,dash:false});
 const noOp = () => {};
@@ -187,6 +188,27 @@ export function createPlateGame(canvas, options={}) {
     notice=device.name;
     emit(); return true;
   }
+  // A server checkpoint, an authored destination and a demo handoff all place
+  // the existing body on the current plate, using its integer position units.
+  function placeActor(pose, {arrival: arrived = false} = {}) {
+    if (!pose || ![pose.x,pose.y,pose.z].every(Number.isFinite)) return false;
+    const x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
+    if (![x,y,z].every(Number.isSafeInteger)) return false;
+    if (arrived) {
+      resetPlateMotion(actor);
+      clearInput();
+      arrival++;
+    }
+    actor.vx=0; actor.vy=0; actor.vz=0;
+    teleportBody(actor,x,y);
+    actor.z=z;
+    actor.grounded=y===(map.space?.floor ?? map.spawn[1])*scale;
+    if (Number.isFinite(pose.lookX) && Number.isFinite(pose.lookZ)) {
+      actor.lookX=Math.round(pose.lookX); actor.lookZ=Math.round(pose.lookZ);
+      if (actor.lookX) actor.facing=Math.sign(actor.lookX);
+    }
+    return true;
+  }
   function setMovement(id) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
     if (!component || map.campaign==='Subgame Zero') return false;
@@ -253,6 +275,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function oneTick() {
     tick++; mapTick++;
+    if (options.externalDriver?.(map)) return;
     const input=controller==='demo' ? demoInput() :
       {...held,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
     edges=cleanInput();
@@ -335,5 +358,5 @@ export function createPlateGame(canvas, options={}) {
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
   }
   function setHasDash(value) {abilities.groundDash=value===true;emit();}
-  return {start,step,press,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused};
+  return {start,step,press,placeActor,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused};
 }

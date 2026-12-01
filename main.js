@@ -29,6 +29,9 @@ function setShellLaunched(launched) {
     const closeGame = document.getElementById('close-game');
     let gameModule;
     let loadAttempt = 0;
+    const route = new URLSearchParams(location.search);
+    let pendingWorldEntry = route.get('play') === 'online' || route.get('preview') === 'local' ||
+        route.get('open') === 'hollow-soul';
 
     function requestImmersion() {
         const root = document.documentElement;
@@ -45,7 +48,7 @@ function setShellLaunched(launched) {
     }
 
     async function mountGame() {
-        const response = await fetch('/plate/index.html?v=hollow-cabinet-2');
+        const response = await fetch('/plate/index.html?v=unified-world-2');
         if (!response.ok) throw new Error('The game could not load.');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         const plate = page.getElementById('plate');
@@ -56,7 +59,7 @@ function setShellLaunched(launched) {
         player.replaceChildren(game);
         game.hidden = true;
         loadAttempt++;
-        await import('/plate/plate-ui.js?v=hollow-cabinet-2' + (loadAttempt > 1 ? '&retry=' + loadAttempt : ''));
+        await import('/plate/plate-ui.js?v=unified-world-2' + (loadAttempt > 1 ? '&retry=' + loadAttempt : ''));
         return game;
     }
 
@@ -71,9 +74,9 @@ function setShellLaunched(launched) {
         closeGame.hidden = !playing || paused;
     }
 
-    async function enter() {
+    async function enter(event) {
         if (!openGame && window.backupStratsRendererUnavailable) return;
-        requestImmersion();
+        if (event) requestImmersion();
         setShellLaunched(true);
         if (!openGame) return;
         if (document.body.classList.contains('playing')) {
@@ -91,6 +94,10 @@ function setShellLaunched(launched) {
             syncGameVisibility();
             document.dispatchEvent(new Event('shellstatechange'));
             if (!player.inert) document.getElementById('scene')?.focus({preventScroll:true});
+            if (pendingWorldEntry) {
+                pendingWorldEntry = false;
+                document.dispatchEvent(new Event('max-plate-entry'));
+            }
         } catch (error) {
             gameModule = null;
             player.replaceChildren();
@@ -115,6 +122,9 @@ function setShellLaunched(launched) {
         openGame.focus({preventScroll:true});
     });
     document.addEventListener('shellstatechange', syncGameVisibility);
+    if (openGame && pendingWorldEntry) {
+        document.addEventListener('DOMContentLoaded', () => enter(), {once:true});
+    }
 
     if (pointerTemp && trackpadArea && !pointerTemp.closest('.cave-bumper')) {
         let active = false, touchId = null, initialX = 0, initialY = 0, xOffset = 0, yOffset = 0, startX = 0, startY = 0, moved = false;
