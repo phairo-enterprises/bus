@@ -7,17 +7,18 @@
   <meta name="description" content="Enter World's Fastest on the Backup Strats tectonic plate. Take over the title demo and play MAX! Level Madness.">
   <title>MAX! Level Madness · Backup Strats</title>
   <link rel="stylesheet" href="/plate/plate.css">
-  <link rel="stylesheet" href="/plate/observation-map.css?v=courtyard-2">
-  <script src="/plate/observation-map.js?v=courtyard-2"></script>
-<link rel="stylesheet" href="/plate/plate-touch.css?v=board-1">
-<script src="/plate/plate-touch.js?v=board-1"></script>
+  <link rel="stylesheet" href="/plate/observation-map.css?v=arcade-playability-1">
+  <script src="/plate/observation-map.js?v=arcade-playability-1"></script>
+<link rel="stylesheet" href="/plate/plate-touch.css?v=arcade-playability-1">
+<script src="/plate/plate-touch.js?v=arcade-playability-1"></script>
 <script defer src="/plate/plate-pointer.js?v=board-1"></script>
 </head>
 <body>
   <main id="plate" class="demo hub">
     <canvas id="scene" tabindex="-1" aria-label="World’s Fastest game world"></canvas>
     <div id="chrome">
-      <canvas id="observationMap" class="observation-map" width="150" height="84" role="img" aria-label="Observed surroundings" hidden></canvas>
+      <canvas id="observationMap" class="observation-map" role="img" aria-label="3D map of the surrounding plate" hidden></canvas>
+      <button id="map-view" type="button" aria-controls="observationMap" aria-pressed="false" hidden>Map view</button>
       <header class="mast">
         <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span><strong>BACKUP STRATS</strong></div>
         <span class="mast-divider" aria-hidden="true"></span><span class="world-name">World’s Fastest</span>
@@ -60,6 +61,6 @@
     <noscript><p class="no-script">JavaScript is required to run the game.</p></noscript>
   </main>
   <script src="/vendor/three-r128.min.js"></script>
-  <script type="module" src="/plate/plate-ui.js?v=hollow-cabinet-2"></script>
+  <script type="module" src="/plate/plate-ui.js?v=arcade-playability-1"></script>
 </body>
 </html>

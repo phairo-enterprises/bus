@@ -2,13 +2,13 @@
 // Hit tests use the same pixel rectangles that paint the keycaps.
 function createRecoveredQwerty({THREE, document, window, camera, mount}) {
   const rows = [
-    ['ESC', ...'1234567890', 'BACK'],
+    [...'1234567890', 'BACK'],
     [...'QWERTYUIOP'],
     [...'ASDFGHJKL','ENTER'],
     [...'ZXCVBNM','.', '/'],
     ['ArrowLeft','ArrowRight','[',']','-','=','SPACE']
   ];
-  const caption = {ESC:'Esc', BACK:'Bksp', ENTER:'Enter', SPACE:'Space', ArrowLeft:'\u2190', ArrowRight:'\u2192'};
+  const caption = {BACK:'Bksp', ENTER:'Enter', SPACE:'Space', ArrowLeft:'\u2190', ArrowRight:'\u2192'};
   const sheet = document.createElement('canvas');
   const ink = sheet.getContext('2d');
   if (!ink) throw new Error('Keyboard drawing surface unavailable');

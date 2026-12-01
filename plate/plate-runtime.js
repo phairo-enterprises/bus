@@ -1,5 +1,5 @@
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion } from './plate-movement.js?v=courtyard-2';
-import {court, placeDevice, deviceSolid} from './arcade-court.js?v=hollow-cabinet-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion } from './plate-movement.js?v=arcade-playability-1';
+import {court, placeDevice, deviceSolid} from './arcade-court.js?v=arcade-playability-1';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -56,14 +56,14 @@ export function createPlateGame(canvas, options={}) {
   let movement=gravyPlan, parked=null;
   let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null, lastTime=null, accumulator=0;
   let warpSequence=0, warpDistance=0;
-  let held=cleanInput(), edges=cleanInput(), notice='', finishReported=false;
+  let held=cleanInput(), edges=cleanInput(), stick=null, notice='', finishReported=false;
   let race=null;
   const bestTimes=new Map();
   let limitX=2200*scale;
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
   const cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame?.bind(globalThis);
   let revision=0, arrival=0;
-  const clearInput = () => {held=cleanInput(); edges=cleanInput();};
+  const clearInput = () => {held=cleanInput(); edges=cleanInput(); stick=null;};
 
   function closestDevice(requestedId) {
     if (map.id !== hubId) return null;
@@ -241,6 +241,13 @@ export function createPlateGame(canvas, options={}) {
     if (down && !held[action]) edges[action]=true;
     held[action]=Boolean(down);
   }
+  function setAnalog(x,y) {
+    if (paused || controller!=='play' || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    x=Math.max(-1,Math.min(1,x)); y=Math.max(-1,Math.min(1,y));
+    const length=Math.hypot(x,y);
+    const strength=Math.round(Math.min(1,length)*BASIS_SCALE);
+    stick=strength ? {x:Math.round(x*BASIS_SCALE/length),z:Math.round(y*BASIS_SCALE/length),strength} : null;
+  }
   function demoInput() {
     // The title actor watches the selected cabinet. Its live screen may carry
     // an OBS feed. Taking control continues from that same position.
@@ -254,12 +261,14 @@ export function createPlateGame(canvas, options={}) {
   function oneTick() {
     tick++; mapTick++;
     const input=controller==='demo' ? demoInput() :
-      {...held,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
+      {...held,stick,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
     edges=cleanInput();
     if (map.campaign==='Subgame Zero') input.teleport=false;
     const x=actor.x, z=actor.z;
     const skills=movement===gravyPlan ? abilities : abilities.groundDash || abilities.airDash;
-    stepPlateBody(actor,input,movement,map,limitX,skills,map.space && controller==='play' ? options.cameraBasis?.() : null,tick-1);
+    const basis=map.space && controller==='play' ?
+      options.cameraBasis?.(map.id,arrival) ?? {rightX:-actor.lookZ,rightZ:actor.lookX} : null;
+    stepPlateBody(actor,input,movement,map,limitX,skills,basis,tick-1);
     if (input.teleport && controller==='play') {
       warpSequence++;
       warpDistance=Math.round(Math.hypot(actor.x-x,actor.z-z)/scale);
@@ -335,5 +344,5 @@ export function createPlateGame(canvas, options={}) {
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
   }
   function setHasDash(value) {abilities.groundDash=value===true;emit();}
-  return {start,step,press,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused};
+  return {start,step,press,setAnalog,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused};
 }

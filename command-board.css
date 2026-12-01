@@ -134,6 +134,12 @@
 .command-board[data-size=small] .cb-key {min-height:27px;}
 .command-board[data-size=large] .cb-key {min-height:46px;}
 .command-board[data-size=large] .cb-key kbd:not([data-short]) {font-size:16px;}
+.command-board[data-touch-directions] {display:flex;align-items:stretch;gap:3px}
+.command-board[data-touch-directions] .cb-grid {display:flex;flex-wrap:wrap}
+.command-board[data-touch-directions] .cb-row {display:contents}
+.command-board[data-touch-directions] .cb-key {width:auto;min-width:44px;min-height:40px;justify-items:center;text-align:center}
+.command-board[data-touch-directions][data-size=small] .cb-key {min-width:40px;min-height:36px}
+.command-board[data-touch-directions][data-size=large] .cb-key {min-width:49px;min-height:48px}
 @media(min-width:550px) {
   .command-board.cb-expanded[data-size=small] {width:min(45vw,540px);}
   .command-board.cb-expanded[data-size=large] {width:min(88vw,850px);}
