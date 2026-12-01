@@ -23,7 +23,7 @@ export function deviceSolid(device) {
     halfDepth:device.normalX?width:depth,top:device.y-(small?71:100)};
 }
 
-export function buildCourt(T,stage,own,unitBox) {
+export function buildCourt(T,stage,own,unitBox,perimeter=court) {
   const baseY=-court.floor;
   const finishes=new Map();
   function finish(color,lit=true) {
@@ -109,12 +109,12 @@ export function buildCourt(T,stage,own,unitBox) {
   }
   ridge(390,-460,1540,0,0x425961,1.6);
   ridge(-250,20,1120,Math.PI/2,0x37505b,1.7);
-  ridge(1020,20,1120,-Math.PI/2,0x3c4a62,1.5);
-  ridge(390,570,1540,Math.PI,0x455660,1.4);
+  ridge(perimeter.width+240,20,1120,-Math.PI/2,0x3c4a62,1.5);
+  ridge(390,perimeter.maxZ+314,1540,Math.PI,0x455660,1.4);
   // The outer silhouettes sit beyond the default 29-metre middle band
   // from anywhere in the courtyard. The avatar's far capture owns them.
   ridge(150,-1540,3660,0,0x758591,5.4);
   ridge(-1470,-190,3500,Math.PI/2,0x738792,5.8);
-  ridge(2260,120,3760,-Math.PI/2,0x7d899c,6.1);
-  ridge(630,1760,3920,Math.PI,0x809196,5.2);
+  ridge(perimeter.width+1480,120,3760,-Math.PI/2,0x7d899c,6.1);
+  ridge(630,perimeter.maxZ+1504,3920,Math.PI,0x809196,5.2);
 }

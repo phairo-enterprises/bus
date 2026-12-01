@@ -34,16 +34,31 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       entry.object.traverse(child => child.layers.set(0));
     }
     stage.updateWorldMatrix(true, true);
-    entries = stage.children.map(object => {
-      bounds.setFromObject(object);
-      return {object, min:bounds.min.clone().sub(object.position),
-        max:bounds.max.clone().sub(object.position), band:null};
-    });
+    entries = stage.children.map(measureObject);
     vision.clear();
     lastGroundSample = -Infinity;
     mapBodies = [];
     lastScope = null;
     for (const field of fields) field.time = -Infinity;
+  }
+
+  function measureObject(object) {
+    bounds.setFromObject(object);
+    return {object, min:bounds.min.clone().sub(object.position),
+      max:bounds.max.clone().sub(object.position)};
+  }
+
+  // A newly admitted or departing sphere only changes its own observation.
+  // Reindexing the static stage would erase both observers' existing captures.
+  function trackObject(object) {
+    entries.push(measureObject(object));
+  }
+
+  function untrackObject(object) {
+    const i=entries.findIndex(entry=>entry.object===object);
+    if (i<0) return;
+    const [removed]=entries.splice(i,1);
+    for (const field of fields) if (field.layer===removed.layer) field.time=-Infinity;
   }
 
   function buildOrb(field) {
@@ -129,7 +144,10 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       const band = !Number.isFinite(metres) ? 'hidden' : metres < NEAR_METRES ? 'near' : metres < middleDistance ? 'middle' : 'far';
       const layer = {hidden:hiddenLayer, far:fields[nearest].layer, near:NEAR_FIELD_LAYER, middle:0}[band];
       if (layer !== entry.layer) {
-        object.traverse(child => child.layers.set(layer));
+        // A frozen panorama contains remote bodies. Live name labels belong
+        // to the observed near or middle image and never enter a cube capture.
+        const showLabels=band==='near' || band==='middle';
+        object.traverse(child=>child.layers.set(child.userData.peerLabel && !showLabels ? hiddenLayer : layer));
         for (const field of fields) if (entry.layer===field.layer || layer===field.layer) field.time=-Infinity;
         entry.layer=layer;
       }
@@ -220,7 +238,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     }
     return {primary:mapPose(mapBodies[0]),secondary:mapPose(mapBodies[1]),bearing:mapBearing,marks};
   }
-  return {indexStage, update, dispose, mapSnapshot,
+  return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
     setDistance(metres) { middleDistance = metres; for (const field of fields) field.time=-Infinity; },
     inspect() { return {near:entries.length-middleCount-farCount-hiddenCount, middle:middleCount, far:farCount,
       hidden:hiddenCount, middleDistance, observer:lastScope && {...lastScope}}; }
