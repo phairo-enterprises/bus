@@ -11,8 +11,8 @@
     <link rel="stylesheet" href="/plate/observation-map.css?v=courtyard-2">
     <link rel="stylesheet" href="/plate/plate-touch.css?v=board-1">
     <link rel="stylesheet" href="/plate/shell-game.css?v=courtyard-2">
-    <link rel="stylesheet" href="arcade-entry.css?v=board-1">
-    <link rel="stylesheet" href="command-board.css?v=courtyard-2">
+    <link rel="stylesheet" href="arcade-entry.css?v=shared-trackpad-1">
+    <link rel="stylesheet" href="command-board.css?v=shared-keys-1">
 </head>
 <body class="immersive-entry single-shell">
     <canvas id="nexus-canvas"></canvas>
@@ -21,11 +21,10 @@
 
         <div class="cave-bumper" role="group" aria-label="Input bumper">
             <button type="button" id="pointer-temp" aria-pressed="false" aria-label="Keyboard" title="Tap for keyboard · Drag for mouse · Hold to press">QWERTY</button>
-            <button type="button" id="shell-mouse" aria-pressed="false">Mouse</button>
+            <button type="button" id="shell-mouse" aria-pressed="false" aria-controls="max-mouse">Trackpad</button>
             <button type="button" id="shell-position" aria-pressed="false" title="Move the bumper">Move bar</button>
         </div>
 
-        <div id="keyboard"></div>
     </div>
     <button id="open-game" type="button" aria-label="Enter World’s Fastest">
         <img src="/plate/plate-logo.png" alt="" width="1408" height="1029">
@@ -42,11 +41,11 @@
     <script src="main.js?v=unified-world-2"></script>
     <script src="vendor/three-r128.min.js" onerror="reportSceneFailure()"></script>
     <script src="tutorial-progress.js?v=a6f1203becddc5d8"></script>
-    <script src="qwerty-presentation.js?v=board-1"></script>
-    <script src="command-board.js?v=courtyard-2"></script>
-    <script src="cave-controls.js?v=board-1"></script>
+    <script src="qwerty-presentation.js?v=shared-keys-1"></script>
+    <script src="command-board.js?v=shared-keys-1"></script>
+    <script src="cave-controls.js?v=shared-keys-1"></script>
     <script src="/plate/plate-touch.js?v=board-1"></script>
     <script src="/plate/observation-map.js?v=courtyard-2"></script>
-    <script src="/plate/plate-pointer.js?v=board-1"></script>
+    <script src="/plate/plate-pointer.js?v=shared-trackpad-1"></script>
 </body>
 </html>

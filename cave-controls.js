@@ -1,5 +1,44 @@
 // Complete recovered historical controls; shell owns launch/pause.
 (() => {
+const immersionEntry = document.body.classList.contains('immersive-entry');
+const caveCanvas = document.getElementById('nexus-canvas');
+let pageSuspended = false;
+let caveBoard;
+const isActive = () => (immersionEntry ? !document.body.classList.contains('paused') : document.body.classList.contains('launched')) &&
+    !document.body.classList.contains('playing') && !document.hidden && !pageSuspended;
+function entryActions() {
+    const actions = [];
+    const entry = immersionEntry && document.getElementById('immersion-prompt');
+    if (entry) actions.push({id:'cave.play',code:'Enter',label:'Enter World’s Fastest',run:()=>entry.click()});
+    if (immersionEntry) {
+        actions.push(
+            {id:'cave.mouse',code:'KeyM',label:'Mouse',run:()=>window.dispatchEvent(new Event('max:toggle-pointer'))},
+            {id:'cave.bar',code:'KeyB',label:'Move bar',run:()=>window.dispatchEvent(new Event('max:toggle-bumper-lock'))}
+        );
+    }
+    return actions;
+}
+function connectCaveKeyboard(rawActions) {
+    if (!window.MAXCommandBoard || caveBoard) return;
+    caveBoard = window.MAXCommandBoard.create({
+        root:document.getElementById('shell-overlay'),canvas:caveCanvas,mode:'cave',
+        isActive,rawActions,readContext:()=>({id:'cave',keys:[]}),
+        onKeyboardChange:visible=>{
+            document.body.classList.toggle('qwerty-visible',visible);
+            document.body.classList.toggle('game-keyboard-visible',visible);
+        }
+    });
+    document.addEventListener('shellkeyboardtoggle',event=>{
+        if (!isActive()) return;
+        event.preventDefault();
+        caveBoard.toggleFull();
+    });
+    const sync = () => { if (isActive()) caveBoard.refresh(true); else caveBoard.suspend(); };
+    document.addEventListener('shellstatechange',sync);
+    document.addEventListener('visibilitychange',sync);
+    window.addEventListener('pagehide',()=>{pageSuspended=true;sync();});
+    window.addEventListener('pageshow',()=>{pageSuspended=false;sync();});
+}
 try {
 const scene = new THREE.Scene();
         const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('nexus-canvas'), antialias: true });
@@ -8,10 +47,6 @@ const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 1000);
         const clock = new THREE.Clock(false);
         let frame = null;
-        let pageSuspended = false;
-        const immersionEntry = document.body.classList.contains('immersive-entry');
-        const isActive = () => (immersionEntry ? !document.body.classList.contains('paused') : document.body.classList.contains('launched')) &&
-            !document.body.classList.contains('playing') && !document.hidden && !pageSuspended;
         
         renderer.setPixelRatio(window.devicePixelRatio);
         renderer.setSize(window.innerWidth, window.innerHeight);
@@ -293,6 +328,7 @@ const scene = new THREE.Scene();
             if(mode==='free') {cameraRig.position.set(0,0,5);cameraRig.rotation.set(0,0,0);camera.rotation.set(0,0,0);}
             else if(document.pointerLockElement) document.exitPointerLock();
             logToConsole('// CAMERA MODE: '+mode.toUpperCase()+' //');
+            caveBoard?.refresh(true);
         }
         function handleSharedHudAction(intersects) {
             const hit=intersects.find(i=>i.object.name==='hitbox' && ['tutorial','mode_switch'].includes(i.object.parent.name));
@@ -338,10 +374,12 @@ const scene = new THREE.Scene();
             }, 750);
         }
         function showDiagnostics(visible) {
+            const changed = diagnosticsVisible !== visible;
             diagnosticsVisible = visible;
             hudGroup.visible = visible;
             document.getElementById('consoleContainer').classList.toggle('visible', visible);
             if (immersionEntry) document.body.classList.toggle('cave-debug', visible);
+            if (changed) caveBoard?.refresh(true);
             if (visible) engageDiagnostic();
         }
 
@@ -356,9 +394,6 @@ const scene = new THREE.Scene();
         const freecamState = { forward: 0, right: 0, up: 0 };
         const heldDirections = new Set();
         const keyOwners = new Map();
-        const virtualKeys = new Map();
-        const qwerty = createRecoveredQwerty({THREE,document,window,camera,mount:document.getElementById('keyboard')});
-        let inputEpoch = 0;
         function movementKey(key, source, down) {
             let owners=keyOwners.get(key);
             if(down){if(!owners){owners=new Set();keyOwners.set(key,owners)}owners.add(source)}
@@ -366,39 +401,8 @@ const scene = new THREE.Scene();
             if(keyOwners.has(key))heldDirections.add(key);else heldDirections.delete(key);
             syncTouchMovement();
         }
-        function releaseVirtual(source) {
-            const held=virtualKeys.get(source);if(!held)return;
-            virtualKeys.delete(source);onKey({key:held.key},false,source);
-            const id=Number(source.slice('virtual:pointer:'.length));
-            if(source.startsWith('virtual:pointer:') && renderer.domElement.hasPointerCapture?.(id))renderer.domElement.releasePointerCapture(id);
-        }
-        function releaseVirtualAll() { for(const source of [...virtualKeys.keys()])releaseVirtual(source); inputEpoch++; }
-        function pressVirtual(x,y,source) {
-            if(!isActive()||virtualKeys.has(source))return false;
-            const label=qwerty.hit(x,y);if(!label)return false;
-            const key=({ESC:'Escape',BACK:'Backspace',ENTER:'Enter',SPACE:' ',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight'})[label]||label.toLowerCase();
-            virtualKeys.set(source,{key,epoch:inputEpoch});onKey({key},true,source);return true;
-        }
-        function toggleQwerty() {
-            if(!isActive())return;
-            releaseVirtualAll();clearGestures();artifactRotationVelocity.x=artifactRotationVelocity.y=0;
-            qwerty.setVisible(!qwerty.visible);
-            document.body.classList.toggle('qwerty-visible',qwerty.visible);
-        }
-        function disposeQwerty() {releaseVirtualAll();qwerty.setVisible(false);qwerty.dispose();document.body.classList.remove('qwerty-visible');}
-        document.addEventListener('shellkeyboardtoggle',toggleQwerty);
-        window.addEventListener('pagehide',event=>{pageSuspended=true;syncLaunch();if(!event.persisted)disposeQwerty();});
+        window.addEventListener('pagehide',()=>{pageSuspended=true;syncLaunch();});
         window.addEventListener('pageshow',event=>{if(event.persisted){pageSuspended=false;syncLaunch();}});
-        renderer.domElement.addEventListener('lostpointercapture', event => releaseVirtual('virtual:pointer:'+event.pointerId));
-        renderer.domElement.addEventListener('pointerdown', event => {
-            if(!isActive() || !qwerty.visible || (event.pointerType === 'mouse' && event.button !== 0))return;
-            if(!qwerty.hit(event.clientX,event.clientY))return;
-            event.preventDefault();
-            try { renderer.domElement.setPointerCapture?.(event.pointerId); } catch (_) {}
-            pressVirtual(event.clientX,event.clientY,'virtual:pointer:'+event.pointerId);
-        });
-        window.addEventListener('pointerup', event => releaseVirtual('virtual:pointer:'+event.pointerId));
-        window.addEventListener('pointercancel', event => releaseVirtual('virtual:pointer:'+event.pointerId));
         document.addEventListener('focusin', event => {if(event.target?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName))resetInput();});
         const movementDistance = [0,0,0];
         const SWIPE_THRESHOLD = 0.15;
@@ -515,7 +519,7 @@ const scene = new THREE.Scene();
         }
 
         function startGesture(event) {
-            if (!isActive() || qwerty.visible || event.button !== 0) return;
+            if (!isActive() || caveBoard?.visible || event.button !== 0) return;
             const {pointerId, clientX, clientY} = event;
             pointer.set(clientX / innerWidth * 2 - 1, 1 - clientY / innerHeight * 2);
             raycaster.setFromCamera(pointer, camera);
@@ -605,7 +609,7 @@ const scene = new THREE.Scene();
             if (immersionEntry && (key === '/' || key === 'f2')) {
                 if (isDown && !event.repeat) {
                     event.preventDefault?.();
-                    if (qwerty.visible) toggleQwerty();
+                    if (caveBoard?.visible) caveBoard.toggleFull();
                     if (cameraMode === 'free') setCameraMode('bob');
                     resetInput();
                     showDiagnostics(!diagnosticsVisible);
@@ -613,7 +617,7 @@ const scene = new THREE.Scene();
                 return;
             }
             if (immersionEntry && source !== 'physical' && isDown && key === 'enter') {
-                document.getElementById('open-game')?.click();
+                document.getElementById('immersion-prompt')?.click();
                 return;
             }
             if (!diagnosticsVisible) return;
@@ -690,7 +694,6 @@ const scene = new THREE.Scene();
             tutorialButton.scale.setScalar(buttonScale);
             switchButton.position.set(portrait ? -w + 55 * unitPerPixel : -w + 1.2 * scale, portrait ? h - 35 * unitPerPixel : 2.2 * scale, 0);
             tutorialButton.position.set(portrait ? w - 90 * unitPerPixel : w - 1.4 * scale, portrait ? h - 35 * unitPerPixel : 2.2 * scale, 0);
-            qwerty.fit();
         }
         
         function animate() {
@@ -703,8 +706,8 @@ const scene = new THREE.Scene();
             if (frameTimes.length > 60) frameTimes.shift();
             if (advancedProtocolsLoaded && ++frameCounter >= FPS_CHECK_INTERVAL) checkPerformanceAndAdapt();
             
-            bobControls.visible = (cameraMode === 'bob' && !qwerty.visible);
-            freecamControls.visible = (cameraMode === 'free' && !qwerty.visible);
+            bobControls.visible = (cameraMode === 'bob' && !caveBoard?.visible);
+            freecamControls.visible = (cameraMode === 'free' && !caveBoard?.visible);
             
             if (cameraMode === 'bob') {
                 cameraRig.position.x = Math.sin(elapsedTime * 0.2) * 1.5;
@@ -767,10 +770,36 @@ const scene = new THREE.Scene();
             renderer.domElement.addEventListener(type,event => endGesture(event.pointerId));
         }
         window.addEventListener('resize', onWindowResize);
-        window.addEventListener('keydown', (e) => onKey(e, true));
-        window.addEventListener('keyup', (e) => onKey(e, false));
+        function rawActions() {
+            const actions = entryActions();
+            function action(id,code,key,label) {
+                actions.push({id:'cave.'+id,code,label,
+                    down:source=>onKey({key},true,source),up:source=>onKey({key},false,source)});
+            }
+            if (immersionEntry) action('diagnostics','Slash','/','Diagnostics');
+            if (!diagnosticsVisible) return actions;
+            if (cameraMode === 'bob') {
+                action('previous','ArrowLeft','ArrowLeft','Previous artifact');
+                action('next','ArrowRight','ArrowRight','Next artifact');
+                action('camera','KeyC','c','Free camera');
+            } else {
+                action('forward','KeyW','w','Forward'); action('back','KeyS','s','Back');
+                action('left','KeyA','a','Left'); action('right','KeyD','d','Right');
+                action('down','KeyQ','q','Descend'); action('up','KeyE','e','Ascend');
+                action('faster','Equal','=','Speed up'); action('slower','Minus','-','Slow down');
+                action('wider','BracketRight',']','Widen view'); action('narrower','BracketLeft','[','Narrow view');
+            }
+            return actions;
+        }
+        connectCaveKeyboard(rawActions);
+        function physicalKey(event,down) {
+            if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+            if (caveBoard?.ownsCode?.(event.code)) return;
+            onKey(event,down);
+        }
+        window.addEventListener('keydown',e=>physicalKey(e,true));
+        window.addEventListener('keyup',e=>physicalKey(e,false));
         function resetInput() {
-            releaseVirtualAll();
             clearGestures(); heldDirections.clear(); keyOwners.clear();
             freecamState.forward = freecamState.right = freecamState.up = 0;
             artifactRotationVelocity.x = artifactRotationVelocity.y = 0;
@@ -779,10 +808,6 @@ const scene = new THREE.Scene();
             if (!isActive()) {
                 if (frame !== null) cancelAnimationFrame(frame);
                 frame = null; clock.stop(); resetInput();
-                if (immersionEntry && document.body.classList.contains('playing') && qwerty.visible) {
-                    qwerty.setVisible(false);
-                    document.body.classList.remove('qwerty-visible');
-                }
                 if (document.pointerLockElement === renderer.domElement && document.exitPointerLock) document.exitPointerLock();
                 return;
             }
@@ -797,5 +822,6 @@ const scene = new THREE.Scene();
     
 } catch (error) {
     reportSceneFailure(error);
+    connectCaveKeyboard(entryActions);
 }
 })();

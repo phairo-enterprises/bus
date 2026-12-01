@@ -31,9 +31,12 @@
     #max-mouse .mouse-pad span{font-size:11px;line-height:1.2;color:#d2e0dd}
     #max-mouse .mouse-close{display:block;width:44px;border:0;border-left:1px solid #91a2a177;
       background:transparent;padding:4px;font-size:12px}
-    .single-shell #max-mouse .mouse-case{display:none}
-    .single-shell.has-billboard .cave-bumper :is(#shell-mouse,#shell-position),
-    .single-shell.playing:has(.command-board) .cave-bumper :is(#shell-mouse,#shell-position){display:none}
+    .single-shell #max-mouse .mouse-case{bottom:auto;top:max(90px,calc(env(safe-area-inset-top) + 64px))}
+    .single-shell #max-mouse .mouse-pad{width:clamp(116px,28vw,180px);height:clamp(60px,11dvh,92px)}
+    @media(max-height:470px){
+      .single-shell #max-mouse .mouse-case{top:max(8px,env(safe-area-inset-top))}
+      .single-shell:not(.playing) #max-mouse .mouse-case{left:max(8px,env(safe-area-inset-left));right:auto}
+    }
     #max-mouse button:focus-visible{outline:2px solid #fff;outline-offset:-3px;border-radius:6px}
   `;
   const overlay = create('div', '', document.body);
@@ -48,10 +51,12 @@
   controls.className = 'mouse-case';
   const pad = create('button', 'Trackpad', controls);
   pad.className = 'mouse-pad';
-  create('span', 'Slide to point · hold to drag', pad);
+  pad.setAttribute('aria-label','Trackpad surface');
+  create('span', 'Slide to point · tap to click', pad);
+  create('span', 'Hold to drag', pad);
   const close = create('button', 'Hide', controls);
   close.className = 'mouse-close';
-  close.setAttribute('aria-label', 'Hide trackpad mouse');
+  close.setAttribute('aria-label', 'Hide trackpad');
   const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
   let x=innerWidth/2, y=innerHeight*.45, active=false;
   function place(nextX, nextY) {
@@ -212,8 +217,7 @@
       ignoreClick=false;
     });
   }
-  // Remote quick taps and long presses end at the displayed cursor. The
-  // shell uses its persistent bumper; standalone documents retain the pad.
+  // Remote quick taps and long presses end at the displayed cursor.
   bindPad(pad,{tap:()=>activator(hitTarget())?.click?.()});
   window.addEventListener('blur',()=>{cancelPads();directId=null;});
   window.addEventListener('pagehide',()=>{cancelPads();directId=null;});
@@ -251,13 +255,10 @@
       if(!document.body.classList.contains('paused'))document.dispatchEvent(new Event('shellgamekeyboard'));
       return;
     }
-    if(!window.backupStratsRendererUnavailable){
-      document.dispatchEvent(new Event('shellkeyboardtoggle'));
-      return;
-    }
+    // A renderer failure still leaves the shared entrance keyboard operational.
+    if(!document.dispatchEvent(new Event('shellkeyboardtoggle',{cancelable:true})))return;
     if(fallbackKeyboard?.visible){fallbackKeyboard.close();syncKeyboard();return;}
-    // The original cave keyboard is part of its 3D scene. Reuse the game's
-    // software keyboard for browsers that cannot create the cave WebGL context.
+    // Older shells without the command board can still open their software keyboard.
     try{await getSoftwareKeyboard();}
     catch{const status=document.getElementById('entry-status');if(status)status.textContent='Keyboard could not load. Tap Keyboard to retry.';return;}
     if(document.body.classList.contains('paused') || document.body.classList.contains('playing') ||
@@ -292,7 +293,7 @@
     cancelPads();
     unlocked=!unlocked;lock.setAttribute('aria-pressed',String(unlocked));
     lock.textContent=unlocked?'Lock bar':'Move bar';
-    hint.textContent=unlocked?'drag to place':'drag for mouse';
+    if(hint)hint.textContent=unlocked?'drag to place':'drag for mouse';
     keys.title=unlocked?'Drag to reposition the bumper':'Tap for keyboard, drag to point, hold to press';
   }
   keys.title='Tap for keyboard, drag to point, hold to press';

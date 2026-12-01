@@ -4,18 +4,22 @@
   const digitCode = digit => 'Digit'+digit;
   const alphaRows = ['QWERTYUIOP','ASDFGHJKL','ZXCVBNM'].map(row=>Array.from(row,letterCode));
   const digits = Array.from('1234567890',digitCode);
-  const rows = [digits,...alphaRows,['ShiftLeft','Space','Enter','ArrowLeft','ArrowDown','ArrowUp','ArrowRight']];
-  const slots = [...alphaRows.flat(),...digits,'Space','ShiftLeft','Enter','ArrowLeft','ArrowDown','ArrowUp','ArrowRight'];
+  const layout = window.MAXKeyboardLayout;
+  const physical = layout.rows.flat();
+  const keyNames = new Map(physical.map(key=>[key.code,key.label]));
+  const reserved = new Set(['Escape','F2','F3','F4','Tab','MetaLeft','MetaRight','AltLeft','AltRight','ControlLeft','ControlRight','ContextMenu','PrintScreen','ScrollLock','Pause']);
+  const originalSlots = [...alphaRows.flat(),...digits,'Space','ShiftLeft','Enter','ArrowLeft','ArrowDown','ArrowUp','ArrowRight'];
+  const slots = [...new Set([...originalSlots,...physical.map(key=>key.code).filter(code=>!reserved.has(code))])];
   const slotSet = new Set(slots);
   const menuSlots = [...alphaRows.flatMap(row=>row.slice(0,5)),...alphaRows.flatMap(row=>row.slice(5)),...slots.slice(alphaRows.flat().length)];
-  const symbols = {Space:'Space',ShiftLeft:'Shift',Enter:'Enter',ArrowLeft:'\u2190',ArrowDown:'\u2193',ArrowUp:'\u2191',ArrowRight:'\u2192',Escape:'Esc',Backspace:'Bksp'};
-  const glyph = code => symbols[code] || code.replace(/^(Key|Digit)/,'');
+  const glyph = code => keyNames.get(code) || code.replace(/^(Key|Digit)/,'');
   const movementSlots = {launch:'Enter', up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',use:'KeyE',
     warp:'KeyT',jump:'Space',dash:'ShiftLeft',previous:'ArrowLeft',next:'ArrowRight',camera:'KeyC'};
   const shortGlyph = {Space:'\u2423',ShiftLeft:'\u21e7',Enter:'\u21b5',Backspace:'\u232b'};
   const shortCaption = {up:'\u2191',down:'\u2193',left:'\u2190',right:'\u2192',warp:'Warp',jump:'\u2912',launch:'Go',use:'Use'};
   const captions = {up:'Forward',down:'Back',left:'Left',right:'Right',warp:'Warp forward',jump:'Jump',dash:'Dash',use:'Use',launch:'Start'};
-  function create({root,canvas,readContext,actions,apps=[],tasks,isActive=()=>true,onKeyboardChange}) {
+  function createKeyboard(options) {
+    let {root,canvas,readContext,actions={},apps=[],tasks,isActive=()=>true,onKeyboardChange,mode,rawActions} = options;
     const doc = root.ownerDocument, win = doc.defaultView;
     const createElement = (tag,cls) => Object.assign(doc.createElement(tag),{className:cls});
     const storageKey = 'max.command-board.v1';
@@ -24,23 +28,51 @@
     if (!prefs || typeof prefs!=='object') prefs={};
     function save() { try {win.localStorage.setItem(storageKey,JSON.stringify(prefs));} catch {} }
     const panel=createElement('section','command-board');
+    let mount=root;
     panel.setAttribute('aria-label','Command keyboard');
     const head=createElement('div','cb-head');
     const title=createElement('strong','cb-title');
     const location=createElement('span','cb-location');
+    const moveHandle=createElement('button','cb-move');
+    moveHandle.type='button';
+    moveHandle.textContent='Move keyboard';
+    moveHandle.title='Drag to move the keyboard, or open size and position';
     const description=createElement('div','cb-description');
     const fieldSlot=createElement('div','cb-field');
+    const bindings=createElement('div','cb-bindings');
+    bindings.setAttribute('aria-label','Key bindings');
     const grid=createElement('div','cb-grid');
-    const tools=createElement('div','cb-tools');
-    const typing=createElement('div','cb-typing');
+    const results=createElement('div','cb-results');
+    results.setAttribute('aria-label','Search results');
     const feedback=createElement('div','cb-feedback');
     feedback.setAttribute('role','status');
-    head.append(title,location);
-    panel.append(head,description,fieldSlot,grid,tools,typing,feedback);
+    head.append(title,location,moveHandle);
+    panel.append(head,description,fieldSlot,results,bindings,grid,feedback);
     root.append(panel);
+    grid.style.setProperty('--cb-units',layout.width);
+    const caps=new Map();
+    for(const keys of layout.rows) {
+      const row=createElement('div','cb-row');
+      for(const physicalKey of keys) {
+        const {code,label,x,width}=physicalKey;
+        const cap=createElement('button','cb-key');
+        cap.type='button';
+        cap.dataset.code=code;
+        cap.style.setProperty('--cb-x',x);
+        cap.style.setProperty('--cb-width',width);
+        const legend=doc.createElement('kbd');
+        legend.textContent=label;
+        if(shortGlyph[code])legend.dataset.short=shortGlyph[code];
+        const name=createElement('span','cb-key-name');
+        cap.append(legend,name);
+        row.append(cap);
+        caps.set(code,{cap,name});
+      }
+      grid.append(row);
+    }
     let view='play', full=false, page=null, remap=null, closeTaskMode=false;
     let signature='', activeTable=new Map(), toolTable=new Map(), currentItems=[], currentScope='';
-    let searchStarted=false, query='', lastContext='';
+    let searchStarted=false, query='', lastContext='',shifted=false,capsLock=false;
     let launcher=null, feedbackTimer;
     const held=new Map(), pending=new Map(), externalTasks=()=>typeof tasks==='function'?tasks():tasks||[];
     const searchField=createElement('input','cb-search');
@@ -49,7 +81,7 @@
     const builtin=(id,label,run,code)=>({id,label,run,code});
     const appList=()=>typeof apps==='function'?apps():apps;
     const tool=(id,label,run,code)=>builtin('board.'+id,label,run,code);
-    const gameContext=()=>readContext()||{id:'game',keys:[]};
+    const gameContext=()=>readContext?.()||{id:mode==='cave'?'cave':'game',keys:[]};
     const expanded=()=>view!=='play'||full;
     function announce(message) {
       win.clearTimeout(feedbackTimer);
@@ -61,7 +93,7 @@
       const assigned=new Map(), used=new Set();
       const choices=prefs.layouts?.[scope];
       function reserve(item,code) {
-        if(!slotSet.has(code)||assigned.has(code)||used.has(item.id))return;
+        if(!(slotSet.has(code) || (mode==='cave'&&reserved.has(code)&&code===item.code))||assigned.has(code)||used.has(item.id))return;
         assigned.set(code,item);used.add(item.id);
       }
       for(const item of items)reserve(item,choices?.[item.id]);
@@ -121,6 +153,7 @@
       return [tool('apps','Apps',openApps,'KeyQ'),tool('search','Search',openSearch,'KeyR')];
     }
     function movement(context) {
+      if(rawActions) return typeof rawActions==='function'?rawActions():rawActions;
       return context.keys.filter(id=>actions[id]).map(id=>({id:'play.'+id,code:movementSlots[id],label:actions[id].boardLabel || captions[id] || actions[id].label,
         title:id==='warp'?'Warp forward in the direction you face':actions[id].label,
         down:source=>actions[id].down(source),up:source=>actions[id].up?.(source)}));
@@ -140,7 +173,7 @@
       return items.map(app=>({...app,id:'app.'+app.id,run:()=>launchApp(app)}));
     }
     function readFace(context) {
-      if(view==='play')return {scope:'play.'+context.id,title:full?'Game keyboard':'Game keys',items:[...navigation(),...movement(context)]};
+      if(view==='play')return {scope:'play.'+context.id,title:'Keyboard',items:mode==='cave'?movement(context):[...navigation(),...movement(context)]};
       if(view==='apps')return {scope:'apps',title:'Apps',items:[...applicationItems(),tool('search','Search',openSearch),tool('tasks','Task manager',openTasks)]};
       if(view==='page')return {scope:'page.'+page.id,title:page.title,description:page.description,field:page.field,items:page.items};
       if(view==='tasks') {
@@ -215,56 +248,42 @@
       prefs.typing=prefs.typing===false;save();refresh(true);
       searchField.focus({preventScroll:true});
     }
-    function button(code,item,kind) {
-      const key=createElement('button','cb-key');
-      key.type='button';key.dataset.code=code;key.dataset.kind=kind;
-      if(item)key.dataset.command=item.id;
-      const legend=createElement('kbd','');legend.textContent=glyph(code);
-      if(shortGlyph[code])legend.dataset.short=shortGlyph[code];
-      const name=createElement('span','cb-key-name');
-      name.textContent=item?.label||'';
-      if(item?.id.startsWith('play.'))name.dataset.short=shortCaption[item.id.slice(5)]||item.label;
-      if(item?.id==='board.search')name.dataset.short='Find';
-      key.append(legend,name);key.toggleAttribute('data-bound',!!item || view==='remap');
-      key.setAttribute('aria-label',glyph(code)+(item?' · '+(item.title||item.label):''));
-      if(item?.title)key.title=item.title;
-      if(typeof item?.pressed==='boolean')key.setAttribute('aria-pressed',String(item.pressed));
-      if(view==='remap' && remap.selected?.code===code)key.setAttribute('aria-pressed','true');
-      if(item && [...held.values()].some(other=>other.id===item.id))key.dataset.held='';
-      if(!item && kind!=='type' && !(view==='remap'&&remap.selected))key.disabled=true;
-      if(kind==='type')key.setAttribute('aria-label','Type '+glyph(code));
-      return key;
+    function paintKey(code,item,kind,showAll) {
+      const {cap,name}=caps.get(code);
+      const text=item?.label||'';
+      cap.dataset.kind=kind;
+      if(item)cap.dataset.command=item.id;else delete cap.dataset.command;
+      name.textContent=text;
+      if(item?.id.startsWith('play.'))name.dataset.short=shortCaption[item.id.slice(5)]||text;
+      else if(item?.id==='board.search')name.dataset.short='Find';else delete name.dataset.short;
+      const destination=view==='remap' && remap.selected && slotSet.has(code);
+      cap.disabled=!item && kind!=='type' && !destination;
+      cap.toggleAttribute('data-concealed',!showAll && cap.disabled);
+      cap.toggleAttribute('data-bound',!!item);
+      cap.toggleAttribute('data-held',!!item && [...held.values()].some(other=>other.id===item.id));
+      const pressed=view==='remap' && remap.selected?.code===code?true:item?.pressed;
+      if(typeof pressed==='boolean')cap.setAttribute('aria-pressed',String(pressed));else cap.removeAttribute('aria-pressed');
+      cap.title=item?.title || text || '';
+      cap.setAttribute('aria-label',(kind==='type'?'Type ':'')+glyph(code)+(item?' · '+(item.title||text):''));
     }
     function utilities() {
       const list=[];
       if(view!=='play' || full)list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Escape'));
-      if(view!=='remap' && activeTable.size)list.push(tool('remap','Remap keys',openRemap,'F2'));
+      if(view!=='remap' && activeTable.size && !(mode==='cave' && !full) && !typingMode())list.push(tool('remap','Remap keys',openRemap,'F2'));
       if(view==='search')list.push(tool('typing',prefs.typing!==false?'Hide typing keys':'Show typing keys',toggleTyping,'F3'));
       if(view==='play'&&full)list.push(tool('tasks','Tasks',openTasks,'F4'));
       return list;
     }
-    function renderTyping() {
-      typing.replaceChildren();
-      typing.hidden=view!=='search'||prefs.typing===false;
-      if(typing.hidden)return;
-      typing.setAttribute('aria-label','Typing keyboard');
-      for(const keys of [...alphaRows,['Space','Backspace','Enter']]){
-        const row=createElement('div','cb-type-row');
-        for(const code of keys)row.append(button(code,null,'type'));
-        typing.append(row);
-      }
+    const typingMode=()=>view==='search'&&prefs.typing!==false;
+    const punctuation={Backquote:['`','~'],Minus:['-','_'],Equal:['=','+'],BracketLeft:['[','{'],BracketRight:[']','}'],Backslash:['\\','|'],Semicolon:[';',':'],Quote:["'",'"'],Comma:[',','<'],Period:['.','>'],Slash:['/','?']};
+    function typeable(code) {
+      return /^(Key[A-Z]|Digit[0-9])$/.test(code)||Object.hasOwn(punctuation,code)||['Space','Backspace','Enter','CapsLock','ShiftLeft','ShiftRight'].includes(code);
     }
     const orientation=()=>win.innerWidth<win.innerHeight?'portrait':'landscape';
     function layoutPrefs(){return prefs.board?.[orientation()]||{};}
-    function positionBoard() {
-      if(panel.hidden)return;
-      const pref=layoutPrefs();
-      panel.dataset.size=pref.size||'normal';
-      const width=root.clientWidth||win.innerWidth, height=root.clientHeight||win.innerHeight;
-      const wide=width>=900 && width>height;
-      const baseX=expanded() && wide ? 0 : .5;
-      const x=pref.x ?? baseX, y=pref.y ?? 1;
-      const bounds=root.getBoundingClientRect();
+    function placementBounds() {
+      const width=mount.clientWidth||win.innerWidth, height=mount.clientHeight||win.innerHeight;
+      const bounds=mount.getBoundingClientRect();
       const bumper=doc.querySelector('.cave-bumper');
       const bar=bumper?.getBoundingClientRect();
       let top=6, bottom=6;
@@ -274,11 +293,59 @@
       }
       panel.style.maxHeight=Math.max(40,height-top-bottom)+'px';
       const maxLeft=Math.max(6,width-panel.offsetWidth-6), maxTop=Math.max(top,height-panel.offsetHeight-bottom);
-      panel.style.left=Math.round(6+x*(maxLeft-6))+'px';
-      panel.style.top=Math.round(top+y*(maxTop-top))+'px';
+      return {bounds,left:6,top,travelX:maxLeft-6,travelY:maxTop-top};
+    }
+    function positionBoard() {
+      if(panel.hidden)return;
+      const pref=layoutPrefs();
+      panel.dataset.size=pref.size||'normal';
+      const range=placementBounds();
+      panel.style.left=Math.round(range.left+(pref.x??.5)*range.travelX)+'px';
+      panel.style.top=Math.round(range.top+(pref.y??1)*range.travelY)+'px';
       panel.style.bottom='auto';
       panel.style.transform='none';
     }
+    let drag=null, suppressMoveClick=false;
+    function endMove() {
+      if(!drag)return;
+      const {id,moved}=drag;
+      drag=null;
+      moveHandle.removeAttribute('data-dragging');
+      if(moveHandle.hasPointerCapture(id))moveHandle.releasePointerCapture(id);
+      if(moved){save();suppressMoveClick=true;}
+    }
+    moveHandle.addEventListener('pointerdown',event=>{
+      if(event.button!==0 || drag)return;
+      const rect=panel.getBoundingClientRect();
+      suppressMoveClick=false;
+      drag={id:event.pointerId,mount,orientation:orientation(),x:event.clientX,y:event.clientY,
+        grabX:event.clientX-rect.left,grabY:event.clientY-rect.top,moved:false};
+      moveHandle.setPointerCapture(event.pointerId);
+    });
+    moveHandle.addEventListener('pointermove',event=>{
+      if(drag?.id!==event.pointerId)return;
+      if(drag.mount!==mount || drag.orientation!==orientation() || panel.hidden){endMove();return;}
+      if(!drag.moved && Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<4)return;
+      drag.moved=true;
+      moveHandle.setAttribute('data-dragging','');
+      const range=placementBounds();
+      const relative=(pixel,travel,fallback)=>travel?Math.max(0,Math.min(1,pixel/travel)):fallback;
+      const prev=layoutPrefs();
+      const x=relative(event.clientX-range.bounds.left-drag.grabX-range.left,range.travelX,prev.x??.5);
+      const y=relative(event.clientY-range.bounds.top-drag.grabY-range.top,range.travelY,prev.y??1);
+      (prefs.board ||= {})[drag.orientation]={...prev,x,y};
+      positionBoard();
+    });
+    for(const type of ['pointerup','pointercancel','lostpointercapture']){
+      moveHandle.addEventListener(type,event=>{if(event.pointerId===drag?.id)endMove();});
+    }
+    win.addEventListener('blur',endMove);
+    moveHandle.addEventListener('click',event=>{
+      if(suppressMoveClick && event.detail!==0){suppressMoveClick=false;return;}
+      if(view==='page' && page?.id==='keyboard-layout')return;
+      const previous={view,full,page};
+      openLayout(()=>setView(previous.view,{full:previous.full,page:previous.page}));
+    });
     function openLayout(backTo) {
       const pref=layoutPrefs();
       const change=(key,value)=>{
@@ -291,7 +358,8 @@
         ...['Left','Centre','Right'].map((s,i)=>builtin('align.'+i,s,()=>change('x',i/2),['KeyA','KeyS','KeyD'][i])),
         ...['Top','Middle','Bottom'].map((s,i)=>builtin('height.'+i,s,()=>change('y',i/2),['KeyZ','KeyX','KeyC'][i])),
         builtin('reset','Reset',reset,'KeyR')];
-      const placement=(pref.x==null?'Automatic':['Left','Centre','Right'][pref.x*2])+' / '+['Top','Middle','Bottom'][(pref.y??1)*2];
+      const axis=(value,names)=>names[value*2]||Math.round(100*value)+'%';
+      const placement=(pref.x==null?'Automatic':axis(pref.x,['Left','Centre','Right']))+' / '+axis(pref.y??1,['Top','Middle','Bottom']);
       openPage({id:'keyboard-layout',title:'Keyboard size and position',description:({small:'Small',normal:'Medium',large:'Large'})[pref.size||'normal']+' · '+placement,items,back:backTo});
     }
     function openMapSize(backTo) {
@@ -303,7 +371,7 @@
       }),pressed:map.size===size}));
       openPage({id:'observation-map-size',title:'Map size',items,back:backTo});
     }
-    win.addEventListener('resize',()=>{refresh(true);positionBoard();});
+    win.addEventListener('resize',()=>{endMove();refresh(true);positionBoard();});
     if(win.ResizeObserver)new win.ResizeObserver(positionBoard).observe(panel);
     function refresh(force=false) {
       const context=gameContext();
@@ -311,8 +379,8 @@
         if(!panel.hidden){releaseAll();panel.hidden=true;onKeyboardChange?.(false);}
         signature='';return;
       }
-      const contextKey=context.id+'|'+context.keys.join(',');
-      if(view==='play' && !force && signature && !panel.hidden && contextKey===lastContext)return;
+      const contextKey=context.id+'|'+(context.keys||[]).join(',');
+      if(view==='play' && !force && signature && contextKey===lastContext)return;
       lastContext=contextKey;
       const face=readFace(context);
       const table=view==='remap'?remap.table:keyLayout(face.items,face.scope);
@@ -324,12 +392,12 @@
         for(const [token,item] of held)if(!available.has(item.id))release(token);
       }
       if(signature===sig && !force && !panel.hidden)return;
-      signature=sig; panel.hidden=false;
+      signature=sig; panel.hidden=mode==='cave' && view==='play' && !full;
       const isExpanded=expanded();
       onKeyboardChange?.(isExpanded);
       panel.dataset.view=view;
       panel.classList.toggle('cb-expanded',isExpanded);
-      const showAll=(view==='play'&&full)||view==='remap';
+      const showAll=full&&view==='play'||view==='remap'||typingMode();
       title.textContent=face.title;
       location.textContent=view==='remap'?remap.label:view==='page'&&launcher
         ? (launcher.origin==='search'?'Search':'Apps')+(launcher.pageId===page.id?'':' / '+launcher.label) : '';
@@ -343,36 +411,55 @@
         searchField.inputMode='none';
         if(searchField.value!==query)searchField.value=query;
       }
-      grid.replaceChildren();
-      const columnCount = showAll ? 10 : Math.max(1,...rows.map(codes=>codes.findLastIndex(code=>table.has(code))+1));
-      grid.style.setProperty('--cb-columns',columnCount);
-      for(const codes of rows) {
-        const has=codes.some(code=>table.has(code));
-        if(!showAll&&!has)continue;
-        const row=createElement('div','cb-row');
-        const last=showAll?codes.length-1:codes.findLastIndex(code=>table.has(code));
-        for(const [index,code] of codes.entries()) {
-          if(index>last)break;
-          const item=table.get(code);
-          if(!showAll&&!item) {
-            const space=createElement('span','cb-gap');
-            row.append(space);
-          } else row.append(button(code,item,'key'));
-        }
-        grid.append(row);
-      }
       toolTable=new Map(utilities().map(item=>[item.code,item]));
-      tools.replaceChildren(...[...toolTable].map(([code,item])=>button(code,item,'tool')));
-      renderTyping();positionBoard();
+      for(const code of caps.keys()) {
+        const tool=toolTable.get(code);
+        if(tool)paintKey(code,tool,'tool',showAll);
+        else if(typingMode())paintKey(code,null,typeable(code)?'type':'key',true);
+        else paintKey(code,table.get(code),'key',showAll);
+      }
+      results.replaceChildren();
+      results.hidden=!typingMode();
+      if(typingMode())for(const item of face.items) {
+        const result=createElement('button','cb-result');
+        result.type='button';result.textContent=item.label;result.addEventListener('click',()=>item.run?.());
+        results.append(result);
+      }
+      bindings.replaceChildren();
+      bindings.hidden=!isExpanded||typingMode();
+      if(!bindings.hidden)for(const code of caps.keys()) {
+        const item=toolTable.get(code)||table.get(code);
+        if(!item)continue;
+        const entry=createElement('span','cb-binding');
+        const key=doc.createElement('kbd');
+        key.textContent=glyph(code);
+        entry.append(key,doc.createTextNode(item.label));
+        bindings.append(entry);
+      }
+      positionBoard();
     }
     function typeKey(code) {
       searchField.focus({preventScroll:true});
       const start=searchField.selectionStart??query.length, end=searchField.selectionEnd??start;
+      if(code==='CapsLock'){capsLock=!capsLock;caps.get(code).cap.setAttribute('aria-pressed',String(capsLock));return;}
+      if(code==='ShiftLeft'||code==='ShiftRight'){
+        shifted=!shifted;
+        for(const id of ['ShiftLeft','ShiftRight'])caps.get(id).cap.setAttribute('aria-pressed',String(shifted));
+        return;
+      }
       if(code==='Enter'){[...activeTable.values()][0]?.run?.();return;}
       if(code==='Backspace'){
         const previous=Array.from(query.slice(0,start)).at(-1);
         searchField.setRangeText('',start===end?Math.max(0,start-(previous?.length||0)):start,end,'end');
-      }else searchField.setRangeText(code==='Space'?' ':glyph(code).toLowerCase(),start,end,'end');
+      }else {
+        let value;
+        if(code==='Space')value=' ';
+        else if(punctuation[code])value=punctuation[code][Number(shifted)];
+        else if(code.startsWith('Digit'))value=shifted?')!@#$%^&*('[Number(code.slice(5))]:code.slice(5);
+        else value=shifted!==capsLock?code.slice(3):code.slice(3).toLowerCase();
+        searchField.setRangeText(value,start,end,'end');
+        shifted=false;
+      }
       searchField.dispatchEvent(new Event('input',{bubbles:true}));
     }
     function activate(code,kind) {
@@ -422,19 +509,20 @@
       if(!down&&(held.has(token)||pending.has(token))){
         e.preventDefault();e.stopImmediatePropagation();finish(token,true);return;
       }
-      if(!down||panel.hidden||!isActive()||e.metaKey||e.ctrlKey||e.isComposing)return;
-      if(view!=='remap' && (code==='Space'||code==='Enter') && panel.contains(e.target) && e.target.closest?.('button'))return;
+      if(!down||(!isActive())||(panel.hidden&&mode!=='cave')||e.metaKey||e.ctrlKey||e.isComposing)return;
+      if(view!=='remap' && (code==='Space'||code==='Enter') && e.target.closest?.('button,a[href]'))return;
       const editing=e.target.matches?.('input,textarea,select,[contenteditable=true]');
       const tool=toolTable.get(code);
       if(editing&&!tool && !(view==='search'&&e.altKey)) {
         if(view==='search'&&code==='Enter'&&e.target===searchField){e.preventDefault();e.stopImmediatePropagation();activeTable.values().next().value?.run?.();}
         else if(view==='search'&&code==='ArrowDown'&&e.target===searchField){
-          e.preventDefault();e.stopImmediatePropagation();grid.querySelector('button:not(:disabled)')?.focus();
+          e.preventDefault();e.stopImmediatePropagation();(results.querySelector('button')||grid.querySelector('button:not(:disabled)'))?.focus();
         }
         return;
       }
       if(e.altKey&&view!=='search')return;
       if(!tool && view!=='remap' && !ownsCode(code))return;
+      if(typingMode() && !tool && !e.altKey)return;
       if(view==='remap'&&!tool&&!slotSet.has(code))return;
       e.preventDefault();e.stopImmediatePropagation();
       if(e.repeat)return;
@@ -446,17 +534,64 @@
     win.addEventListener('keyup',e=>keyEvent(e,false),true);
     searchField.addEventListener('input',()=>{query=searchField.value;refresh(true);});
     function suspend(){
-      releaseAll();view='play';full=false;page=null;signature='';panel.hidden=true;onKeyboardChange?.(false);
+      releaseAll();view='play';full=false;page=null;remap=null;launcher=null;signature='';panel.hidden=true;onKeyboardChange?.(false);
+    }
+    function setMount(container){
+      const destination=container||root;
+      if(mount===destination)return;
+      releaseAll();
+      mount=destination;
+      mount.append(panel);
+      refresh(true);
+    }
+    function attach(next){
+      if(options===next)return;
+      suspend();
+      options=next;
+      ({root,canvas,readContext,actions={},apps=[],tasks,isActive=()=>true,onKeyboardChange,mode,rawActions}=next);
+      mount=root;
+      mount.append(panel);
+      refresh(true);
     }
     win.addEventListener('blur',releaseAll);
     win.addEventListener('pagehide',releaseAll);
     doc.addEventListener('visibilitychange',()=>{if(doc.hidden)releaseAll();});
     refresh();
-    return {openFull,toggleFull:()=>expanded()?close():openFull(),openMenu:openApps,openApps,openSearch,openTasks,
+    return {attach,setMount,openFull,toggleFull:()=>expanded()?close():openFull(),openMenu:openApps,openApps,openSearch,openTasks,
       openRemap,openPage,openLayout,openMapSize,close,refresh,suspend,ownsCode,
       get visible(){return expanded()&&!panel.hidden;},
       get pageId(){return view==='page'?page.id:null;},
       get blocking(){return view!=='play';}};
+  }
+  const keyboards=new WeakMap();
+  function create(options) {
+    const doc=options.root.ownerDocument;
+    let shared=keyboards.get(doc);
+    if(!shared){
+      shared={owner:options,keyboard:createKeyboard(options)};
+      keyboards.set(doc,shared);
+    }
+    const active=()=>options.isActive?.()!==false;
+    const connected=()=>shared.owner===options;
+    function invoke(action,...args) {
+      if(!active()){
+        if(connected() && action==='setMount')return shared.keyboard.setMount(...args);
+        if(connected() && (action==='suspend'||action==='refresh'))shared.keyboard.suspend();
+        return;
+      }
+      if(!connected()){
+        shared.owner=options;
+        shared.keyboard.attach(options);
+      }
+      return shared.keyboard[action](...args);
+    }
+    const handle={};
+    for(const action of ['setMount','openFull','toggleFull','openMenu','openApps','openSearch','openTasks','openRemap','openPage','openLayout','openMapSize','close','refresh','suspend','ownsCode'])
+      handle[action]=(...args)=>invoke(action,...args);
+    for(const name of ['visible','pageId','blocking'])
+      Object.defineProperty(handle,name,{get:()=>connected()&&active()?shared.keyboard[name]:name==='pageId'?null:false});
+    handle.refresh();
+    return handle;
   }
   window.MAXCommandBoard={create};
 })();
