@@ -3,8 +3,10 @@ canvas.observation-map {
   inset:auto;
   left:max(18px,env(safe-area-inset-left));
   bottom:calc(74px + env(safe-area-inset-bottom));
-  width:144px;
-  height:80px;
+  width:var(--map-width,clamp(155px,28vw,250px));
+  max-width:calc(100% - 28px);
+  height:auto;
+  aspect-ratio:150 / 84;
   box-sizing:border-box;
   pointer-events:none;
   border:1px solid #70948a99;
@@ -12,14 +14,14 @@ canvas.observation-map {
   background:#08171ed9;
   z-index:2;
 }
+canvas.observation-map[data-size="small"] { --map-width:clamp(105px,19vw,160px); }
+canvas.observation-map[data-size="large"] { --map-width:clamp(210px,43vw,370px); }
 canvas.observation-map[hidden],
 body:has(dialog[open],.max-key-editor:not([hidden]),.max-key-editing) canvas.observation-map {
   display:none;
 }
 @media (pointer:coarse), (max-width:650px) {
   canvas.observation-map {
-    width:100px;
-    height:56px;
     left:auto;
     right:max(16px,env(safe-area-inset-right));
     bottom:auto;

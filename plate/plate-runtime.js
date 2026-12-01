@@ -1,5 +1,5 @@
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody } from './plate-movement.js?v=court1';
-import {court, placeDevice, deviceSolid} from './arcade-court.js?v=court1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion } from './plate-movement.js?v=courtyard-2';
+import {court, placeDevice, deviceSolid} from './arcade-court.js?v=courtyard-2';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -33,6 +33,14 @@ hub.space = {...court, spawnZ:116, solids:PLATE_DEVICES.map(deviceSolid)};
 const inputNames = new Set(['left','right','forward','backward','jump','teleport','dash']);
 const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,teleport:false,dash:false});
 const noOp = () => {};
+const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
+const runnerPlan = compileMovement(MOVEMENT_COMPONENTS.runner);
+const abilityNames = Object.freeze({groundJump:'Ground jump',airJump:'Air jump',groundDash:'Ground dash',airDash:'Air dash'});
+export function readStoryAbilities(file) {
+  return Object.fromEntries(Object.keys(abilityNames).map(key => [
+    key, file?.abilities?.[key] === true || (key === 'groundDash' && !file?.abilities && file?.hasDash === true)
+  ]));
+}
 
 // Core state is independent of browser frames. A paused tab discards wall time,
 // and a manual driver can advance the identical simulation with step(ticks).
@@ -43,8 +51,9 @@ export function createPlateGame(canvas, options={}) {
   let map=hub, actor=spawnPlateBody(...hub.spawn,hub);
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
   let selected=deviceById.get('subgame-0');
-  let movement=compileMovement(MOVEMENT_COMPONENTS.runner), parked=null;
-  let unlocked=false, hasDash=false, active=false, paused=false, frame=null, lastTime=null, accumulator=0;
+  let movement=gravyPlan, parked=null;
+  let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null, lastTime=null, accumulator=0;
+  let warpSequence=0, warpDistance=0;
   let held=cleanInput(), edges=cleanInput(), notice='', finishReported=false;
   let race=null;
   const bestTimes=new Map();
@@ -54,10 +63,11 @@ export function createPlateGame(canvas, options={}) {
   let revision=0, arrival=0;
   const clearInput = () => {held=cleanInput(); edges=cleanInput();};
 
-  function closestDevice() {
+  function closestDevice(requestedId) {
     if (map.id !== hubId) return null;
     let best = null, distanceSquared = (69*scale)**2;
     for (const device of PLATE_DEVICES) {
+      if (requestedId && device.id!==requestedId) continue;
       const dx=actor.x-device.x*scale, dz=actor.z-device.z*scale;
       const d2=dx*dx+dz*dz;
       if (d2 < distanceSquared && Math.abs(actor.y-device.y*scale) <= 58*scale) {
@@ -79,12 +89,16 @@ export function createPlateGame(canvas, options={}) {
     return {x:axis(hazard.from[0],hazard.to[0]),y:axis(hazard.from[1],hazard.to[1])};
   }
   function currentPickup() {
-    return map.pickup?.kind === 'dash' && !hasDash ? map.pickup : null;
+    const item=map.pickup;
+    return item && Object.hasOwn(abilityNames,item.kind) && !abilities[item.kind] ? item : null;
+  }
+  function nearbyPassage() {
+    return map.passages?.find(p => near(p.x,p.y,23,24)) ?? null;
   }
   function prepareRace() {
     race=null;
     if (map.campaign!=='Dev Spiral' && map.campaign!=='Rat Race') return;
-    race={start:tick,ranked:controller==='play',gateIndex:0,coins:0,found:new Set()};
+    race={start:tick,ranked:controller==='play' && (movement===gravyPlan || movement===runnerPlan),gateIndex:0,coins:0,found:new Set()};
   }
   function raceDisplay() {
     if (!race) return null;
@@ -117,9 +131,13 @@ export function createPlateGame(canvas, options={}) {
         vz:actor.vz/scale,lookX:actor.lookX,lookZ:actor.lookZ,
         grounded:actor.grounded,facing:actor.facing,name:actorName},
       movement:movement.id, movementName:movement.name, selectedDevice:selected,
+      gear:actor.motion?.gear ?? 1, retainedGear:actor.motion?.retainedGear ?? 0,
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
-      pickup:currentPickup(), sweeper:currentSweeper(), hasDash, race:raceDisplay(), notice
+      pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...abilities},
+      hasJump:movement!==gravyPlan ? movement.leap>0 : abilities.groundJump || abilities.airJump,
+      hasDash:abilities.groundDash || abilities.airDash, canWarp:map.campaign!=='Subgame Zero',
+      passage:nearbyPassage(), warpSequence, warpDistance, race:raceDisplay(), notice
     };
   }
   function emit() { revision++; onChange(getState()); }
@@ -128,10 +146,13 @@ export function createPlateGame(canvas, options={}) {
     if (!target) return false;
     if (map.id===hubId && target.id!==hubId) parked={actor:{...actor},movement};
     map=target;
+    if (map.campaign==='Subgame Zero') movement=gravyPlan;
+    else if (map.campaign==='Rat Race') movement=runnerPlan;
     limitX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*scale;
     if (map.id===hubId && parked) {
       actor=parked.actor;
       movement=parked.movement;
+      resetPlateMotion(actor);
       parked=null;
     } else {
       actor=spawnPlateBody(...map.spawn,map);
@@ -142,21 +163,21 @@ export function createPlateGame(canvas, options={}) {
     notice=map.name;
     return true;
   }
-  function enterMap(id) {
+  function enterMap(id, storyFile) {
     if (!catalog.has(id)) return false;
-    if (map.id===hubId && id!==hubId && catalog.get(id).campaign==='Subgame Zero') {
-      moveToMap(id);
-      movement=compileMovement(MOVEMENT_COMPONENTS.gravy);
-    } else moveToMap(id);
+    if (storyFile && catalog.get(id).campaign==='Subgame Zero') abilities=readStoryAbilities(storyFile);
+    moveToMap(id);
     emit();
     return true;
   }
-  function selectDevice(id) {
+  function selectDevice(id, travel=true) {
     const device=deviceById.get(id);
-    if (!device) return false;
+    if (!device || (!travel && map.id!==hubId)) return false;
     if (map.id!==hubId) moveToMap(hubId);
     selected=device;
+    if (!travel) {emit(); return true;}
     teleportBody(actor,(device.x+60*device.normalX)*scale,device.y*scale);
+    resetPlateMotion(actor);
     actor.z=(device.z+60*device.normalZ)*scale; actor.vx=0; actor.vy=0; actor.vz=0; actor.grounded=true;
     actor.lookX=-device.normalX*BASIS_SCALE; actor.lookZ=-device.normalZ*BASIS_SCALE;
     arrival++;
@@ -166,8 +187,10 @@ export function createPlateGame(canvas, options={}) {
   }
   function setMovement(id) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
-    if (!component) return false;
-    movement=compileMovement(component);
+    if (!component || map.campaign==='Subgame Zero') return false;
+    movement=component===MOVEMENT_COMPONENTS.gravy ? gravyPlan : compileMovement(component);
+    if (race) race.ranked=false;
+    resetPlateMotion(actor);
     actor.vy=0; actor.vx=0; actor.vz=0;
     notice=movement.name; emit(); return true;
   }
@@ -201,10 +224,13 @@ export function createPlateGame(canvas, options={}) {
     if (!point || !near(point.x,point.y,24,38)) return false;
     unlocked=true; notice='Secret found · World’s Fastest unlocked'; onSecret(); return true;
   }
-  function interact() {
+  function interact(deviceId) {
     if (!active || controller!=='play') return false;
-    const device=closestDevice();
+    const device=closestDevice(deviceId);
     if (device) {selected=device; emit(); onDevice(device); return true;}
+    if (deviceId) return false;
+    const passage=nearbyPassage();
+    if (passage && moveToMap(passage.to)) {emit(); return true;}
     if (findSecret() || finish()) {emit(); return true;}
     return false;
   }
@@ -228,7 +254,14 @@ export function createPlateGame(canvas, options={}) {
     const input=controller==='demo' ? demoInput() :
       {...held,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
     edges=cleanInput();
-    stepPlateBody(actor,input,movement,map,limitX,hasDash,map.space && controller==='play' ? options.cameraBasis?.() : null);
+    if (map.campaign==='Subgame Zero') input.teleport=false;
+    const x=actor.x, z=actor.z;
+    const skills=movement===gravyPlan ? abilities : abilities.groundDash || abilities.airDash;
+    stepPlateBody(actor,input,movement,map,limitX,skills,map.space && controller==='play' ? options.cameraBasis?.() : null,tick-1);
+    if (input.teleport && controller==='play') {
+      warpSequence++;
+      warpDistance=Math.round(Math.hypot(actor.x-x,actor.z-z)/scale);
+    }
     const hazard=currentSweeper();
     if (actor.y>650*scale || (hazard && near(hazard.x,hazard.y,9,22))) {
       const previous=map.id;
@@ -239,8 +272,10 @@ export function createPlateGame(canvas, options={}) {
     if (controller==='play') {
       checkRace();
       const pickup=currentPickup();
-      if (pickup && near(...pickup.position,30,64)) {
-        hasDash=true; notice='Dash acquired';
+      if (pickup && near(...pickup.position,18,20)) {
+        abilities[pickup.kind]=true;
+        notice=abilityNames[pickup.kind]+' acquired';
+        options.onAbility?.(map.id,{...abilities});
       }
       findSecret();
       finish();
@@ -260,12 +295,13 @@ export function createPlateGame(canvas, options={}) {
     emit();
     if (active && !paused && getFrame) frame=getFrame(animate);
   }
-  function start({mapId=hubId,actorName:name='Gravy Guy',mode='demo',deviceId,unlocked:found=false,records}={}) {
+  function start({mapId=hubId,actorName:name='Gravy Guy',mode='demo',deviceId,unlocked:found=false,records,storyFile}={}) {
     if (frame!==null && cancelFrame) cancelFrame(frame);
     clearInput(); parked=null; map=hub;
     actorName=name; selected=deviceById.get(deviceId)??PLATE_DEVICES[0];
-    actor=spawnPlateBody(selected.x,selected.y,hub);
-    controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); hasDash=false;
+    actor=spawnPlateBody(...hub.spawn,hub);
+    controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); abilities=readStoryAbilities(storyFile);
+    warpSequence=0; warpDistance=0;
     active=true; paused=false; tick=0; lastTime=null; accumulator=0;
     if (records && typeof records==='object') {
       for (const [id,time] of Object.entries(records)) {
@@ -273,9 +309,8 @@ export function createPlateGame(canvas, options={}) {
           bestTimes.set(id,Math.min(bestTimes.get(id)??Infinity,time));
       }
     }
-    movement=compileMovement(MOVEMENT_COMPONENTS.runner);
+    movement=gravyPlan;
     moveToMap(catalog.has(mapId)?mapId:hubId);
-    if (map.campaign==='Subgame Zero') movement=compileMovement(MOVEMENT_COMPONENTS.gravy);
     if (deviceId && map.id===hubId) selectDevice(selected.id);
     else emit();
     if (getFrame) frame=getFrame(animate);
@@ -297,6 +332,6 @@ export function createPlateGame(canvas, options={}) {
   function destroy() {
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
   }
-  function setHasDash(value) {hasDash=value===true;emit();}
+  function setHasDash(value) {abilities.groundDash=value===true;emit();}
   return {start,step,press,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused};
 }

@@ -3,6 +3,17 @@
 globalThis.ObservationMap = (() => {
   const colours = {near:'#94e8d1',donut:'#87a9c3',orb:'#aba2c9',memory:'#858699'};
   const finitePose = p => p && Number.isFinite(p.x) && Number.isFinite(p.z);
+  const storageKey = 'max.observation-map.size';
+  let size = 'medium';
+  function setSize(value) {
+    if (!['small','medium','large'].includes(value)) return;
+    size=value;
+    try { localStorage.setItem(storageKey,value); } catch {}
+  }
+  try {
+    const saved=localStorage.getItem(storageKey);
+    if (saved==='small' || saved==='large') size=saved;
+  } catch {}
   function hide(canvas) {
     if (canvas && !canvas.hidden) canvas.hidden = true;
   }
@@ -10,8 +21,17 @@ globalThis.ObservationMap = (() => {
     if (!canvas || !finitePose(snapshot?.primary)) { hide(canvas); return; }
     const ctx = canvas.getContext('2d');
     if (!ctx) { hide(canvas); return; }
+    if (canvas.dataset.size!==size) canvas.dataset.size=size;
+    if (canvas.hidden) canvas.hidden=false;
+    // Keep symbols and world coverage in logical units at every display size.
+    const w=150, h=84, cx=w/2, cy=h/2;
+    const density=canvas.ownerDocument.defaultView.devicePixelRatio||1;
+    const width=Math.max(1,Math.round(canvas.clientWidth*density));
+    const height=Math.max(1,Math.round(canvas.clientHeight*density));
+    if (canvas.width!==width) canvas.width=width;
+    if (canvas.height!==height) canvas.height=height;
+    ctx.setTransform(width/w,0,0,height/h,0,0);
     const {primary,secondary,marks} = snapshot;
-    const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
     const range = Number.isFinite(snapshot.range) && snapshot.range > 0 ? snapshot.range : 24;
     const scale = (cy - 7) / range;
     // The plate supplies the camera's horizontal bearing. Keep the established
@@ -67,7 +87,6 @@ globalThis.ObservationMap = (() => {
     ctx.fillStyle='#d1fff1';ctx.strokeStyle='#123c3d';ctx.lineWidth=1.5;
     ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(3.8,3.8);ctx.lineTo(0,2.3);
     ctx.lineTo(-3.8,3.8);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
-    if (canvas.hidden) canvas.hidden=false;
   }
-  return Object.freeze({draw,hide});
+  return Object.freeze({draw,hide,setSize,get size(){return size;}});
 })();

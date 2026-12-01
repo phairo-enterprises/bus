@@ -101,6 +101,9 @@
   color:white;background:#2c5553;border-color:#a8ead4;
 }
 .command-board .cb-key:focus-visible,.command-board :is(input,select):focus-visible {outline:2px solid #c5ffe9;outline-offset:-2px;}
+.command-board .cb-feedback {grid-column:1/-1;color:var(--cb-ink);font-size:13px;padding:2px 4px;}
+.command-board .cb-feedback:empty {display:none;}
+.command-board .cb-key[aria-pressed="true"] {border-color:#a8ead4;background:#254648;}
 @media (hover:hover) {.command-board .cb-key:not(:disabled):hover {background:#234046;border-color:#799793;}}
 @media (max-width:530px) {
   .command-board.cb-expanded {padding:5px;}

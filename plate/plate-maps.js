@@ -1,4 +1,4 @@
-import { ZERO_MAPS } from './zero-maps.js';
+import { ZERO_MAPS } from './zero-maps.js?v=courtyard-2';
 import { RAT_MAPS } from './rat-maps.js';
 
 // The July 2025 "Game Design: Implementation Details" describes the Dev

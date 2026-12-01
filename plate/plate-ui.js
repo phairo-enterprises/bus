@@ -1,6 +1,6 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=arcade-ribbons-1';
-import {createPlateRenderer} from './plate-render.js?v=arcade-ribbons-1';
-import {PLATE_MAPS} from './plate-maps.js';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=courtyard-2';
+import {createPlateRenderer} from './plate-render.js?v=courtyard-2';
+import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 
 const $ = id => document.getElementById(id);
@@ -50,6 +50,7 @@ function makeSelect(label, items, value) {
   wrapper.className = 'field-label';
   wrapper.textContent = label;
   const select = document.createElement('select');
+  select.setAttribute('aria-label',label);
   for (const [id, name] of items) select.add(new Option(name, id));
   if ([...select.options].some(option => option.value === value)) select.value = value;
   wrapper.append(select);
@@ -60,7 +61,10 @@ let panelJumpButton = null, activeFile = null, lastNotice = '', previousHud = ''
 let visibleSelection = null;
 let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const renderer = createPlateRenderer(canvas);
+const renderer = createPlateRenderer(canvas, {
+  onCabinet:pickCabinet,
+  canControl:() => shellActive() && !panel.open && !touchDeck?.blocking
+});
 // The World client can project its 3D scene on devices without WebGL.
 if (!renderer) {
   if (integrated) throw new Error('3D rendering could not start on this device.');
@@ -70,6 +74,9 @@ const game = createPlateGame(canvas, {
   maps:PLATE_MAPS,
   cameraBasis: () => renderer?.movementBasis?.(),
   onDevice:openDevice,
+  onAbility(map, abilities) {
+    if (activeFile) saveStory(map, abilities);
+  },
   onExit(mapId, result) {
     if (!result?.ticks) return;
     if (result.ranked && Number.isFinite(result.bestTicks)) {
@@ -85,6 +92,11 @@ const game = createPlateGame(canvas, {
     toast('Secret found. World’s Fastest is open on the plate.');
   }
 });
+function saveStory(map, abilities) {
+  const slot = preferences.files[activeFile] || {};
+  preferences.files[activeFile] = {...slot, map, abilities, hasDash:abilities.groundDash};
+  save();
+}
 root.classList.toggle('program', program);
 
 function toast(message) {
@@ -159,12 +171,21 @@ function closeDialog() {
   if (panel.open) panel.close();
 }
 $('close-panel').onclick = closeDialog;
+let pressedBackdrop=false;
+function isBackdrop(event) {
+  if (event.target!==panel) return false;
+  const bounds=panel.getBoundingClientRect();
+  return event.clientX<bounds.left || event.clientX>bounds.right || event.clientY<bounds.top || event.clientY>bounds.bottom;
+}
+panel.addEventListener('pointerdown',event=>{pressedBackdrop=event.button===0 && isBackdrop(event);});
 panel.addEventListener('click', event => {
-  if (event.target !== panel) return;
-  const bounds = panel.getBoundingClientRect();
-  if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog();
+  // Mobile browsers can deliver a cabinet tap's compatibility click to the
+  // dialog it just opened. Only a press begun on this backdrop can dismiss it.
+  if (pressedBackdrop && isBackdrop(event)) closeDialog();
+  pressedBackdrop=false;
 });
 panel.addEventListener('close', () => {
+  pressedBackdrop=false;
   currentDialog = '';
   panelJumpButton = null;
   if (shellActive()) canvas.focus({preventScroll:true});
@@ -181,12 +202,19 @@ for (const device of PLATE_DEVICES) {
   $('rail').append(entry);
   railButtons.set(device.id, entry);
 }
-function selectDevice(id) {
+function selectDevice(id, travel=true) {
   if (!devices.has(id) || program) return;
-  game.selectDevice(id);
+  game.selectDevice(id,travel);
   preferences.device = id;
   save();
   updateHud(game.getState());
+}
+function pickCabinet(id) {
+  const state=game.getState();
+  if (program || state.mapId!==hubId || !devices.has(id)) return;
+  if (state.mode==='demo') takeControl();
+  selectDevice(id,false);
+  if (!game.interact(id)) toast(devices.get(id).name+' selected. Move closer, then tap it or press Use.');
 }
 function stepDevice(delta) {
   const index = PLATE_DEVICES.findIndex(d => d.id === game.getState().selectedDeviceId);
@@ -217,7 +245,7 @@ function switchToDemo() {
   updateHud(game.getState());
   canvas.focus({preventScroll:true});
 }
-function enter(id) {
+function enter(id, storyFile) {
   const map = knownMaps.get(id);
   if (!map && id !== hubId) return;
   if (map?.campaign === 'Dev Spiral' && !game.getState().unlocked) {
@@ -226,7 +254,7 @@ function enter(id) {
   }
   closeDialog();
   takeControl();
-  if (game.enterMap(id)) updateHud(game.getState());
+  if (game.enterMap(id, storyFile)) updateHud(game.getState());
 }
 function message(title, text) {
   openDialog('message', title, tex('p', text), button('Back to play', closeDialog));
@@ -268,17 +296,22 @@ function zeroFiles(initial = preferences.file) {
     element.style.setProperty('--slot-color', color);
     files.append(element);
   }
-  const confirm = button('Jump again for final confirmation', () => {
+  const loadFile = (resume) => {
     activeFile = file;
     preferences.file = file;
     save();
-    const savedMap = knownMaps.get(preferences.files[file]?.map);
-    const hasDash = Boolean(preferences.files[file]?.hasDash);
-    enter(savedMap?.campaign === 'Subgame Zero' ? savedMap.id : 'safeside-jungle');
-    game.setHasDash(hasDash);
-  }, 'start');
+    const slot = preferences.files[file] || {};
+    const savedMap = knownMaps.get(slot.map);
+    previousHud = '';
+    enter(resume && savedMap?.campaign === 'Subgame Zero' ? savedMap.id : 'safeside-jungle', slot);
+  };
+  const confirm = button('Play selected file', () => loadFile(true), 'start');
+  const visitEntrance = button('Return to Safeside Jungle', () => loadFile(false));
+  const refreshFile = () => { visitEntrance.hidden = !preferences.files[file]?.map || preferences.files[file].map === 'safeside-jungle'; };
+  files.addEventListener('click', refreshFile);
+  refreshFile();
   update();
-  openDialog('zero-file', 'Select a file', location, files, list(confirm));
+  openDialog('zero-file', 'Select a file', location, files, list(confirm,visitEntrance));
   panelJumpButton = confirm;
 }
 
@@ -286,9 +319,10 @@ function openHelp() {
   const table = document.createElement('table');
   table.className = 'help-table';
   for (const [binding, action] of [
-    ['Drag the world view', 'Orbit the camera'],
+    ['Drag the world view', 'Orbit the camera'], ['Wheel / pinch', 'Zoom'],
+    ['Click or tap a cabinet', 'Select it from afar or use it up close'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
-    ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump'], ['T', 'Teleport in the facing direction'], ['Shift', 'Dash after the Doomland pickup'],
+    ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Use an earned jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
     ['E / Enter', 'Use a nearby device'], ['Esc', 'Open the menu or close a panel']
   ]) {
     const row = table.insertRow();
@@ -313,11 +347,18 @@ window.addEventListener('max-camera-orbit',e=>{
 });
 function openCameraViews() {
   if (!renderer) return;
-  const {view,modes,slots,slot}=renderer.viewState();
+  const {view,modes,slots,slot,zoom}=renderer.viewState();
   const [modeField,mode]=makeSelect('Camera view',modes,view);
+  const percent=Math.round(zoom*100);
+  const zoomStops=[...new Set([40,65,85,100,125,160,200,250,percent])].sort((a,b)=>a-b);
+  const [zoomField,zoomSelect]=makeSelect('Zoom',zoomStops.map(n=>[String(n),n+'%']),String(percent));
+  zoomSelect.onchange=()=>renderer.setZoom(Number(zoomSelect.value)/100);
   const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic · nearest'],...slots.map(s=>[s.id,s.name])],slot);
   slotField.hidden=view!=='director';
-  mode.onchange=()=>{renderer.setView(mode.value);slotField.hidden=mode.value!=='director';};
+  mode.onchange=()=>{
+    renderer.setView(mode.value);slotField.hidden=mode.value!=='director';
+    zoomSelect.value=String(Math.round(renderer.viewState().zoom*100));
+  };
   station.onchange=()=>renderer.setView(mode.value,station.value);
   const distanceField=tex('label','Middle detail distance (metres)','field-label');
   const distance=document.createElement('input');
@@ -339,17 +380,21 @@ function openCameraViews() {
   const panHelp=tex('p','Shift-drag to move the free camera.');
   panHelp.hidden=view!=='free';
   mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
-  openDialog('camera','Camera',modeField,slotField,panHelp,distanceField,apply,observer);
+  const reset=button('Reset camera',()=>{renderer.resetView();closeDialog();});
+  openDialog('camera','Camera',modeField,zoomField,reset,slotField,tex('p','Drag to orbit. Use the wheel or pinch to zoom.'),panHelp,distanceField,apply,observer);
 }
 window.addEventListener('storage',event=>{
   if(event.key===MIDDLE_DISTANCE_KEY || event.key===null) renderer?.fields.setDistance(readMiddleDistance());
 });
 function openMenu() {
   const state = game.getState();
+  const canChooseMovement=state.mapId===hubId || state.map.campaign==='Dev Spiral';
   if (integrated) {
     const gameKeys = commandBoard ? button('Keyboard',openInstruments) : button('Game keys',e=>touchDeck?.openMenu(e.currentTarget));
     openDialog('settings','Settings',list(
-      button('Camera',openCameraViews),button('Screens & OBS',openScreens),
+      button('Camera',openCameraViews),...(commandBoard?[button('Map size',()=>touchDeck.openMapSize(openMenu))]:[]),
+      ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
+      ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       gameKeys,button('Full keyboard',()=>touchDeck?.openFull()),
       button('Cabinets',openCabinets),link('Play online','/world/'),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); })
@@ -357,7 +402,8 @@ function openMenu() {
     return;
   }
   openDialog('menu','Game menu',list(
-    button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews), button('Movement component', openMovement), button('Map blockouts', openMaps),
+    button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),
+    ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens), button('Four-Gate Proof Course', () => openDialog('proof','Four-Gate Proof Course', tex('p','Enter the World server, then choose Race the gates. This course uses the authoritative game server.'), link('Enter World server', '/world/'))), link('Classic Dev Spiral local preview', '/world/?preview=local'),
     link('Level Revive server entrance','/revive/'),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
@@ -520,6 +566,7 @@ function raceTime(ticks) {
   const centis = Math.floor(ticks * 100 / 120);
   return Math.floor(centis / 6000) + ':' + String(Math.floor(centis / 100) % 60).padStart(2,'0') + '.' + String(centis % 100).padStart(2,'0');
 }
+let lastWarpSequence = 0;
 function updateHud(state) {
   if (program) return;
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub;
@@ -532,10 +579,15 @@ function updateHud(state) {
     $('race').textContent = lines.join('   ·   ');
   } else if ($('race').textContent) $('race').textContent = '';
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
-  const fingerprint = [state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.unlocked,state.hasDash,state.movement].join('/');
+  if (state.warpSequence !== lastWarpSequence) {
+    lastWarpSequence = state.warpSequence;
+    toast(state.warpDistance ? 'Warp · moved '+state.warpDistance+' world pixels' : 'Warp blocked');
+  }
+  const fingerprint = [state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.unlocked,
+    state.hasDash,state.hasJump,state.movement,state.passage?.to,state.pickup?.kind].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
-    if (/^(Dash acquired|Fell to)/.test(lastNotice)) toast(lastNotice);
+    if (lastNotice.endsWith(' acquired') || lastNotice.startsWith('Fell to')) toast(lastNotice);
   }
   if (fingerprint === previousHud) return;
   previousHud = fingerprint;
@@ -544,11 +596,15 @@ function updateHud(state) {
   $('titlecard').hidden = !title; $('selector').hidden = !title;
   $('playhud').hidden = title; $('playbar').hidden = title; $('touchpad').hidden = demo;
   $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub; $('use').hidden = demo || !hub;
-  $('use').disabled = !state.nearDeviceId; $('dashpad').hidden = !state.hasDash;
+  $('use').hidden = demo || (!hub && !state.passage);
+  $('use').disabled = !state.nearDeviceId && !state.passage; $('dashpad').hidden = !state.hasDash;
+  root.querySelector('.jump-pad').hidden = !state.hasJump;
+  root.querySelector('[data-hold="teleport"]').hidden = !state.canWarp;
   $('campaign').textContent = state.map.campaign + (demo ? ' · Demo' : '');
   $('mapname').textContent = state.map.name;
   const nearby = devices.get(state.nearDeviceId);
-  $('mapobjective').textContent = hub ? (nearby ? formatDevice(nearby) + ' · ' + nearby.name : 'Explore the arcade.') : (state.map.objective || 'Reach the finish portal.');
+  $('mapobjective').textContent = hub ? (nearby ? formatDevice(nearby) + ' · ' + nearby.name : 'Explore the arcade.')
+    : state.passage ? 'Use to enter '+state.passage.label : (state.pickup && state.map.objective || 'Reach the finish portal.');
   canvas.setAttribute('aria-label', state.map.name + ', ' + (demo ? 'attract mode' : 'playing') + ', ' + state.actor.name);
   const selected = devices.get(state.selectedDeviceId);
   if (selected) {
@@ -560,10 +616,7 @@ function updateHud(state) {
   }
   if (state.mode === 'play' && activeFile && state.map.campaign === 'Subgame Zero') {
     const slot = preferences.files[activeFile] || {};
-    if (slot.map !== state.mapId || !!slot.hasDash !== !!state.hasDash) {
-      preferences.files[activeFile] = {map:state.mapId,hasDash:state.hasDash};
-      save();
-    }
+    if (slot.map !== state.mapId || !slot.abilities) saveStory(state.mapId,state.abilities);
   }
 }
 
@@ -685,7 +738,7 @@ try {
   };
 } catch {}
 const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.has(preferences.device) ? preferences.device : integrated ? undefined : 'subgame-0',
-  unlocked:preferences.unlocked === true, records:preferences.records};
+  unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
 const pDeck=window.MAXTouchDeck;
 let touchDeck=null;
 if (commandBoard) {
@@ -719,7 +772,9 @@ if (commandBoard) {
     onKeyboardChange:visible => document.body.classList.toggle('game-keyboard-visible',visible),
     readContext:() => {
       const state=game.getState(), hub=state.mapId===hubId;
-      const keys=['left','right','jump','warp'];
+      const keys=['left','right'];
+      if(state.hasJump) keys.push('jump');
+      if(state.canWarp) keys.push('warp');
       if(hub) keys.push('up','down');
       if(state.hasDash) keys.push('dash');
       if(!hub || state.nearDeviceId) keys.push('use');
@@ -750,11 +805,13 @@ if (commandBoard) {
       let keys;
       if(state.mode==='demo') keys=isHub && !integrated?['previous','next','launch']:['launch'];
       else {
-        keys=['left','right','jump','warp'];
+        keys=['left','right'];
+        if(state.hasJump) keys.push('jump');
+        if(state.canWarp) keys.push('warp');
         if(isHub) keys.push('up','down');
         if(!integrated) keys.push('camera','lookL','lookR');
         if(state.hasDash)keys.push('dash');
-        if(isHub && state.nearDeviceId)keys.push('use');
+        if(state.nearDeviceId || state.passage)keys.push('use');
       }
       return {id:state.mode==='demo'?'title':isHub?'arcade':'course',keys,blocked:panel.open || !shellActive()};
     }

@@ -139,6 +139,26 @@ function buildStage([sourceNumber, name, contour, note], index) {
   };
   if (note) map.sourceNotes = note;
 
+  // The four abilities belong to their authored stages. This blockout links
+  // their entrances by an optional lower trail reachable by walking off a lip.
+  const trail = {
+    'safeside-jungle': ['groundJump', 'Ground jump'],
+    'doomland': ['groundDash', 'Ground dash'],
+    'cartown': ['airJump', 'Air jump'],
+    'golden-greens': ['airDash', 'Air dash']
+  }[id];
+  if (trail) {
+    const jungle = id === 'safeside-jungle', floor = first[1] + 58;
+    map.platforms.push([180, floor, jungle ? 416 : 210]);
+    map.pickup = {kind:trail[0], position:[jungle ? 548 : 338, floor]};
+    map.passages = jungle
+      ? [{x:252,y:floor,to:'doomland',label:'Doomland'},
+         {x:346,y:floor,to:'cartown',label:'Cartown'},
+         {x:440,y:floor,to:'golden-greens',label:'Golden Greens'}]
+      : [{x:248,y:floor,to:'safeside-jungle',label:'Safeside Jungle'}];
+    map.objective = jungle ? 'Walk off the first ledge. Follow the lower trail to find moves.'
+      : 'Follow the lower trail for '+trail[1].toLowerCase()+'.';
+  }
   if (id === 'safeside-jungle') {
     map.feature = 'jump';
     map.description = 'Cross the jungle terraces or climb the high shelf above the clearing.';
@@ -150,9 +170,7 @@ function buildStage([sourceNumber, name, contour, note], index) {
   }
   if (id === 'doomland') {
     map.feature = 'dash';
-    map.description = 'Follow the lower terraces to the Dash pickup, then climb the far bank.';
-    const [ledgeX, ledgeY, ledgeWidth] = platforms[3];
-    map.pickup = { kind: 'dash', position: [ledgeX + Math.floor(ledgeWidth / 2), ledgeY] };
+    map.description = 'Drop to the lower trail for the Dash pickup, then climb the far bank.';
   }
   if (id === 'sweeper-slide') {
     map.feature = 'sweeper';

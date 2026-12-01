@@ -6,6 +6,14 @@ export const BASIS_SCALE = 1024;
 const scale = PLATE_SCALE;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
+// Playtest tuning. Magnitudes are sixteenth-pixels per normal three-tick
+// input blend. Gain, coast and brake are changes per admitted blend.
+const gravyGears = [
+  {at:0, add:2, limit:30, coast:5, brake:8},
+  {at:30, add:3, limit:62, coast:10, brake:15},
+  {at:62, add:5, limit:108, coast:18, brake:24}
+];
+
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
 export const MOVEMENT_COMPONENTS = Object.freeze({
@@ -13,7 +21,8 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
     ['stride', 44], ['leap', 106], ['gravity', 3], ['blink', 96]
   ]},
   gravy: {id:'gravy', name:'Gravy Guy', script:[
-    ['stride', 42], ['leap', 108], ['gravity', 3], ['blink', 96]
+    ['stride', 3], ['leap', 108], ['gravity', 3], ['blink', 96],
+    ['gears', gravyGears], ['retain', {maxSpeed:62, holdTicks:24}]
   ]},
   spring: {id:'spring', name:'Spring Step', script:[
     ['stride', 38], ['leap', 118], ['gravity', 3], ['blink', 80]
@@ -22,13 +31,33 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
 });
 
 const limits = {stride:[1,300], leap:[1,450], gravity:[1,100], blink:[16,160]};
+const inRange = (n, low, high) => Number.isSafeInteger(n) && n >= low && n <= high;
+function compileGears(rows) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > 8) throw new RangeError('Invalid gear table');
+  return Object.freeze(rows.map((row, index) => {
+    const previous = rows[index - 1];
+    if (!row || !inRange(row.at, 0, 300) || !inRange(row.add, 0, 300) ||
+        !inRange(row.limit, Math.max(1, row.at), 300) ||
+        (index === 0 ? row.at !== 0 : row.at <= previous.at || row.at > previous.limit ||
+          row.limit < previous.limit || !previous.add)) throw new RangeError('Invalid gear thresholds');
+    // Older portable gear files specify three columns. Derive release and
+    // reverse responses for those files; newly authored profiles can set both.
+    const coast = row.coast ?? Math.max(1, 2 * row.add);
+    const brake = row.brake ?? Math.max(1, 3 * row.add);
+    if (!inRange(coast, 1, 900) || !inRange(brake, 1, 900)) throw new RangeError('Invalid gear response');
+    return Object.freeze({at:row.at, add:row.add, limit:row.limit, coast, brake});
+  }));
+}
 export function compileMovement(component) {
   if (!component || typeof component !== 'object' || Array.isArray(component) ||
       typeof component.name !== 'string' || !component.name.trim()) throw new TypeError('Movement needs a name');
   // Accept files exported by the existing World's Fastest character component panel.
-  if (!Object.hasOwn(component,'script') && ['speed','jump','gravity'].some(key=>Object.hasOwn(component,key))) {
+  if ((!Object.hasOwn(component,'script') || !Object.hasOwn(component,'id')) &&
+      ['speed','jump','gravity'].some(key=>Object.hasOwn(component,key))) {
+    const extra = component.script ?? [];
+    if (!Array.isArray(extra)) throw new TypeError('Invalid movement script');
     component = {id:'imported',name:component.name,script:[
-      ['stride',component.speed??30],['leap',component.jump??78],['gravity',component.gravity??3]
+      ['stride',component.speed??30],['leap',component.jump??78],['gravity',component.gravity??3],...extra
     ]};
   }
   if (typeof component.id !== 'string' || !component.id.trim() ||
@@ -40,11 +69,18 @@ export function compileMovement(component) {
   for (const instruction of component.script) {
     if (!Array.isArray(instruction) || instruction.length !== 2) throw new TypeError('Invalid movement instruction');
     const [op, arg] = instruction;
-    if (!Object.hasOwn(limits, op) || used.has(op) || !Number.isInteger(arg) ||
-        arg < limits[op][0] || arg > limits[op][1]) throw new RangeError('Invalid movement operand');
-    plan[op] = arg;
+    if (used.has(op)) throw new RangeError('Duplicate movement instruction');
+    if (op === 'gears') plan.gears = compileGears(arg);
+    else if (op === 'retain') {
+      if (!arg || !inRange(arg.maxSpeed,0,300) || !inRange(arg.holdTicks,0,3600)) throw new RangeError('Invalid gear retention');
+      plan.retain = Object.freeze({maxSpeed:arg.maxSpeed, holdTicks:arg.holdTicks});
+    } else {
+      if (!Object.hasOwn(limits, op) || !inRange(arg, ...limits[op])) throw new RangeError('Invalid movement operand');
+      plan[op] = arg;
+    }
     used.add(op);
   }
+  if (plan.retain && (!plan.gears || plan.retain.maxSpeed > plan.gears.at(-1).limit)) throw new RangeError('Retention exceeds gear table');
   return Object.freeze(plan);
 }
 
@@ -54,9 +90,133 @@ export function teleportBody(body, x, y) {
   body.y = y;
 }
 
+export function resetPlateMotion(body) {
+  body.motion = null;
+  body.dashTicks = 0;
+  body.vx = 0;
+  body.vz = 0;
+}
+
+function newMotion() {
+  return {speed:0, gear:1, retainedSpeed:0, retainedGear:0, retentionTicks:0,
+    dirX:0, dirZ:0, remainderX:0, remainderZ:0, samples:[], pending:[], followup:[],
+    scanLength:0, scanStartup:false, startup:true, activeCode:0, steering:false,
+    retainUntil:0, nextAdmission:0, blendLength:0};
+}
+
+function heading(side, depth, basis) {
+  const rightX = basis?.rightX ?? BASIS_SCALE, rightZ = basis?.rightZ ?? 0;
+  const divisor = side && depth ? 1448 : BASIS_SCALE;
+  return [Math.round((side*rightX-depth*rightZ)*BASIS_SCALE/divisor),
+    Math.round((side*rightZ+depth*rightX)*BASIS_SCALE/divisor)];
+}
+
+const gearAt = (rows, speed) => 1 + rows.findLastIndex(row => speed >= row.at);
+
+// Digital input votes over the preceding blend, with the latest sample
+// breaking ties. The startup lookup also recognizes one precise tap from rest.
+function votedCode(samples) {
+  const votes = Array(10).fill(0);
+  for (const code of samples) votes[code]++;
+  const count = Math.max(...votes);
+  return samples.findLast(code => votes[code] === count);
+}
+
+const inputDelay = 3;
+function startupFollowup(effectStart) {
+  const remaining = PLATE_HZ - effectStart % PLATE_HZ;
+  if (remaining === 8) return [2,2];
+  if (remaining === 9) return [2,3];
+  // Ten ticks also aligns exactly. At every other phase a 4+(2|3)+(2|3)
+  // sequence cannot end at this boundary. Use the ordinary two threes as
+  // provisional behavior, preserving the global clock and all input samples.
+  return [3,3];
+}
+
+function sampleBlend(motion, code, tick) {
+  if (!motion.scanLength) {
+    if (motion.startup && !code && !motion.followup.length) return;
+    motion.scanStartup = motion.startup && Boolean(code);
+    if (motion.scanStartup) {
+      motion.scanLength = 4;
+      motion.followup = startupFollowup(tick + inputDelay);
+      motion.startup = false;
+    } else motion.scanLength = motion.followup.shift() ?? 3;
+  }
+  motion.samples.push(code);
+  if (motion.samples.length !== motion.scanLength) return;
+  const voted = votedCode(motion.samples);
+  const selected = motion.scanStartup && !voted ? motion.samples.find(Boolean) ?? 0 : voted;
+  motion.pending.push({at:tick+1-motion.scanLength+inputDelay, code:selected, length:motion.scanLength});
+  if (!motion.samples.some(Boolean)) motion.startup = true;
+  motion.samples = [];
+  motion.scanLength = 0;
+}
+
+function stepGears(body, side, depth, basis, plan, tick) {
+  const motion = body.motion ??= newMotion();
+  const raw = side || depth ? 1 + (depth+1)*3 + side+1 : 0;
+  sampleBlend(motion,raw,tick);
+  const command = motion.pending[0]?.at === tick ? motion.pending.shift() : null;
+  motion.retentionTicks = Math.max(0, motion.retainUntil-tick);
+  if (command || tick >= motion.nextAdmission) {
+    const code = command?.code ?? 0;
+    const resume = code && !motion.activeCode && motion.retentionTicks > 0;
+    if (!code && motion.activeCode && motion.gear > 1 && plan.retain?.holdTicks) {
+      motion.retainedSpeed = Math.min(motion.speed, plan.retain.maxSpeed);
+      motion.retainedGear = gearAt(plan.gears, motion.retainedSpeed);
+      motion.retentionTicks = plan.retain.holdTicks;
+      motion.retainUntil = tick + motion.retentionTicks;
+    }
+    motion.activeCode = code;
+    motion.blendLength = command?.length ?? 3;
+    motion.nextAdmission = tick + motion.blendLength;
+    const row = plan.gears[motion.gear - 1];
+    motion.steering = false;
+    if (!code) {
+      motion.speed = Math.max(0, motion.speed - row.coast);
+    } else {
+      const [dx, dz] = heading((code-1)%3-1, Math.floor((code-1)/3)-1, basis);
+      const dot = motion.dirX*dx + motion.dirZ*dz;
+      if (motion.speed && dot < -BASIS_SCALE*BASIS_SCALE/2) {
+        // Reversal first spends the old momentum. The following admission
+        // can set the new heading once the previous travel has run out.
+        motion.speed = Math.max(0, motion.speed - row.brake);
+      } else {
+        if (resume && motion.retentionTicks) motion.speed = motion.retainedSpeed;
+        else if (!motion.speed) motion.speed = Math.min(plan.stride, plan.gears[0].limit);
+        else {
+          motion.speed = Math.min(row.limit, motion.speed + row.add);
+          if (plan.retain && dot < BASIS_SCALE*BASIS_SCALE/2) {
+            motion.speed = Math.min(motion.speed, plan.retain.maxSpeed);
+          }
+        }
+        motion.steering = true;
+      }
+      if (resume) { motion.retentionTicks = 0; motion.retainUntil = 0; }
+    }
+    motion.gear = gearAt(plan.gears, motion.speed);
+  }
+  if (!motion.retentionTicks) { motion.retainedGear = 0; motion.retainedSpeed = 0; }
+  if (motion.steering) {
+    const code = motion.activeCode - 1;
+    [motion.dirX,motion.dirZ] = heading(code%3-1, Math.floor(code/3)-1, basis);
+  }
+  // Keep the signed rounding residue across ticks. Diagonal steps near rest
+  // can then travel less than one position subunit on either axis on average.
+  const divisor = 3*BASIS_SCALE;
+  motion.remainderX += motion.speed*motion.dirX;
+  motion.remainderZ += motion.speed*motion.dirZ;
+  body.vx = Math.trunc(motion.remainderX/divisor);
+  body.vz = Math.trunc(motion.remainderZ/divisor);
+  motion.remainderX -= body.vx*divisor;
+  motion.remainderZ -= body.vz*divisor;
+}
+
 export function spawnPlateBody(x, y, map) {
   const body = {x:0, y:0, z:map.space ? (map.space.spawnZ??18)*scale : 0, vx:0, vy:0, vz:0,
-    facing:1, lookX:map.space ? 0 : 1, lookZ:map.space ? -BASIS_SCALE : 0, grounded:false, coyote:0};
+    facing:1, lookX:map.space ? 0 : 1, lookZ:map.space ? -BASIS_SCALE : 0, grounded:false, coyote:0,
+    motion:null, airJumpSpent:false, airDashSpent:false, dashTicks:0};
   teleportBody(body, x * scale, y * scale);
   body.grounded = Boolean(map.platforms.find(([left, top, width]) =>
     y === top && x >= left && x <= left + width));
@@ -76,33 +236,71 @@ function slide(from,to,cross,axis,other,solids,y,radius) {
   return to;
 }
 
-export function stepPlateBody(body, input, plan, map, maxX, hasDash = false, basis = null) {
+// An ability object is the earned loadout of this particular character.
+// A boolean retains the original stride-component calling convention.
+export function stepPlateBody(body, input, plan, map, maxX, abilities = false, basis = null, tick = body.logicTick ?? 0) {
+  // A parked avatar may return many global ticks later. Buffered directions
+  // belonged to its old interval; fresh input starts at the current phase.
+  if (body.logicTick !== undefined && body.logicTick !== tick) resetPlateMotion(body);
+  body.logicTick = tick+1;
   const previousY = body.y;
   const sign = Number(!!input.right) - Number(!!input.left);
   const depthSign = map.space ? Number(!!input.backward)-Number(!!input.forward) : 0;
-  body.vx = sign * plan.stride;
-  body.vz = 0;
-  if (map.space && (sign || depthSign)) {
-    const rightX=basis?.rightX ?? BASIS_SCALE, rightZ=basis?.rightZ ?? 0;
-    const divisor=sign && depthSign ? 1448 : BASIS_SCALE;
-    body.lookX=Math.round((sign*rightX-depthSign*rightZ)*BASIS_SCALE/divisor);
-    body.lookZ=Math.round((sign*rightZ+depthSign*rightX)*BASIS_SCALE/divisor);
+  if (sign || depthSign) {
+    [body.lookX,body.lookZ] = heading(sign,depthSign,map.space ? basis : null);
+    if (!map.space) body.lookX = sign;
+    if (body.lookX) body.facing = Math.sign(body.lookX);
+  }
+  if (plan.gears) stepGears(body,sign,depthSign,map.space ? basis : null,plan,tick);
+  else if (map.space && (sign || depthSign)) {
     body.vx=Math.round(body.lookX*plan.stride/BASIS_SCALE);
     body.vz=Math.round(body.lookZ*plan.stride/BASIS_SCALE);
-  } else if (!map.space && sign) {
-    body.lookX=sign; body.lookZ=0;
+  } else {
+    body.vx = sign * plan.stride;
+    body.vz = 0;
   }
-  if (body.vx) body.facing=Math.sign(body.vx);
-  let x = clamp(body.x + body.vx, 0, maxX);
+  const explicit = abilities !== null && typeof abilities === 'object';
+  const legacy = !explicit && !(plan.id === 'gravy' && plan.gears);
+  const aimX = map.space ? body.lookX : (sign || body.facing)*BASIS_SCALE;
+  const aimZ = map.space ? body.lookZ : 0;
+  let reach = (input.teleport ? plan.blink : 0)*scale;
+  if (input.dash && legacy && abilities === true) reach += 132*scale;
+  if (input.dash && explicit && !body.dashTicks &&
+      (body.grounded ? abilities.groundDash === true : abilities.airDash === true && !body.airDashSpent)) {
+    body.dashTicks = 12;
+    body.airDashing = !body.grounded;
+    if (body.airDashing) body.airDashSpent = true;
+    body.dashX = aimX; body.dashZ = aimZ;
+  }
+  let advanceX = body.vx + Math.round(aimX*reach/BASIS_SCALE);
+  let advanceZ = body.vz + Math.round(aimZ*reach/BASIS_SCALE);
+  if (body.dashTicks) {
+    // A short fixed-direction burst. Air Dash levels the fall first, then
+    // trades forward distance for lift across the second half of the move.
+    const phase = 12 - body.dashTicks;
+    const distance = body.airDashing && phase >= 6 ? (12-phase)*scale : 8*scale;
+    advanceX += Math.round(body.dashX*distance/BASIS_SCALE);
+    advanceZ += Math.round(body.dashZ*distance/BASIS_SCALE);
+    if (body.airDashing) body.vy = phase < 6 ? -plan.gravity : -(phase-5)*12;
+    body.dashTicks--;
+  }
+  let x = clamp(body.x + advanceX, 0, maxX);
   if (map.space) {
     const {minZ,maxZ,radius,solids}=map.space;
-    const reach=((input.teleport?plan.blink:0)+(input.dash && hasDash?132:0))*scale;
-    x=clamp(x+Math.round(body.lookX*reach/BASIS_SCALE),radius*scale,maxX-radius*scale);
-    const z=clamp(body.z+body.vz+Math.round(body.lookZ*reach/BASIS_SCALE),(minZ+radius)*scale,(maxZ-radius)*scale);
+    x=clamp(x,radius*scale,maxX-radius*scale);
+    const z=clamp(body.z+advanceZ,(minZ+radius)*scale,(maxZ-radius)*scale);
     x=slide(body.x,x,body.z,'x','z',solids,previousY,radius);
     const nextZ=slide(body.z,z,x,'z','x',solids,previousY,radius);
     body.vx=x-body.x; body.vz=nextZ-body.z; body.z=nextZ;
-  } else if (input.teleport) x = clamp(x + body.facing * plan.blink * scale, 0, maxX);
+  } else if (plan.gears) body.vx = x-body.x;
+  if (body.motion) {
+    const blockedX = body.vx !== advanceX, blockedZ = body.vz !== advanceZ;
+    if (blockedX) body.motion.remainderX = 0;
+    if (blockedZ) body.motion.remainderZ = 0;
+    // Hitting a wall head-on must not bank speed for the next turn. A
+    // diagonal path can still slide along its unobstructed axis.
+    if (input.teleport || ((blockedX || blockedZ) && !body.vx && !body.vz)) body.motion = null;
+  }
   // With every movement script removed a warp can still target a platform's
   // top, including one across a gap or on a different level of the plate.
   if (!map.space && input.teleport && !plan.gravity && !plan.stride && !plan.leap) {
@@ -117,12 +315,16 @@ export function stepPlateBody(body, input, plan, map, maxX, hasDash = false, bas
     if (nearest) { teleportBody(body,...nearest); body.grounded=true; }
     return;
   }
-  if (!map.space && input.dash && hasDash) x = clamp(x + body.facing * 132 * scale, 0, maxX);
   if (body.grounded) body.coyote = 5;
   else if (body.coyote > 0) body.coyote--;
-  if (input.jump && body.coyote > 0 && plan.leap) {
-    body.vy = -plan.leap;
-    body.coyote = 0;
+  if (input.jump && plan.leap) {
+    const groundJump = body.coyote > 0 && (legacy || abilities?.groundJump === true);
+    const airJump = !body.grounded && abilities?.airJump === true && !body.airJumpSpent;
+    if (groundJump || airJump) {
+      body.vy = -plan.leap;
+      body.coyote = 0;
+      if (!groundJump) body.airJumpSpent = true;
+    }
   }
   body.vy = Math.min(210, body.vy + plan.gravity);
   let y = previousY + body.vy;
@@ -143,6 +345,10 @@ export function stepPlateBody(body, input, plan, map, maxX, hasDash = false, bas
     }
   }
   body.grounded = Number.isFinite(landing);
-  if (body.grounded) { y = landing; body.vy = 0; }
+  if (body.grounded) {
+    y = landing; body.vy = 0;
+    body.airJumpSpent = false; body.airDashSpent = false;
+    if (body.airDashing) body.dashTicks = 0;
+  }
   teleportBody(body, x, y);
 }

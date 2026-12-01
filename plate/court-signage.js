@@ -94,5 +94,14 @@ export function courtLabels(T,canvas) {
       placed.push({x,y:item.y});
     }
   }
-  return {build,draw,clear,destroy:()=>root.remove()};
+  function pick(x,y) {
+    if (root.hidden) return null;
+    for (const [id,label] of labels) {
+      if (label.hidden) continue;
+      const rect=label.getBoundingClientRect();
+      if (x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom) return id;
+    }
+    return null;
+  }
+  return {build,draw,clear,pick,destroy:()=>root.remove()};
 }
