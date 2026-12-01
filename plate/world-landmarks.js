@@ -1,5 +1,5 @@
-import {court} from './arcade-court.js?v=unified-world-2';
-import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=world-peers-1';
+import {court} from './arcade-court.js?v=unified-arcade-3';
+import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=unified-arcade-2';
 
 // The public World's Fastest map uses metres, increasing height upward.
 // Anchor its Dev Spiral just past the cabinet court in the same simulation.

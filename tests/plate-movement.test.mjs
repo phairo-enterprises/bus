@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement, resetPlateMotion,
   spawnPlateBody, stepPlateBody} from '../plate/plate-movement.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
 
 const scale = PLATE_SCALE;
 const floor = {platforms:[[0,200,4000]]};
@@ -132,6 +133,43 @@ test('camera-relative diagonals keep their subpixel remainder and replay produce
   for (const [keys,n] of tape.slice(1)) run(a,keys,n,court,{},plan,basis);
   for (const [keys,n] of tape.slice(1)) run(snapshot,keys,n,court,{},plan,basis);
   assert.deepEqual(a,snapshot);
+});
+
+test('backpedal and strafes keep the avatar facing the camera heading', () => {
+  const basis={rightX:0,rightZ:BASIS_SCALE};
+  const runner=compileMovement(MOVEMENT_COMPONENTS.runner);
+  for (const [action,dx,dz] of [['forward',1,0],['backward',-1,0],['left',0,-1],['right',0,1]]) {
+    for (const component of [plan,runner]) {
+      const body=fresh(court);
+      run(body,{[action]:true},24,court,{},component,basis);
+      assert.equal(Math.sign(body.x-500*scale),dx,action);
+      assert.equal(Math.sign(body.z),dz,action);
+      assert.deepEqual([body.lookX,body.lookZ],[BASIS_SCALE,0],action);
+    }
+  }
+  const body=fresh(court);
+  run(body,{},1,court,{},plan,basis);
+  assert.equal(body.lookX,BASIS_SCALE);
+});
+
+test('detached camera input follows the cabinet-facing avatar and uses proportional stick movement', () => {
+  const runFromCabinet=(x,y,key) => {
+    const game=createPlateGame(null);
+    const start=game.start({mode:'play',deviceId:'subgame-3'}).actor;
+    game.setAnalog(x,y);
+    if (key) game.press(key);
+    game.step(100);
+    return [start,game.getState().actor];
+  };
+  const [start,slow]=runFromCabinet(.25,0);
+  const [,fast]=runFromCabinet(.75,0);
+  assert.equal(slow.x,start.x);
+  assert.ok(start.z > slow.z && slow.z > fast.z);
+  assert.equal(fast.lookX,-BASIS_SCALE);
+  assert.ok(fast.lookZ===0);
+  const [,back]=runFromCabinet(.75,0,'backward');
+  assert.ok(back.x>start.x);
+  assert.equal(back.z,start.z);
 });
 
 test('cabinet collision cannot bank speed; Warp respects the same solid', () => {

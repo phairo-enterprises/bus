@@ -109,7 +109,7 @@ body:has(dialog[open],.max-key-editor:not([hidden]),.max-key-editing) canvas.obs
 <div id="coursePad" role="group" aria-label="Course steps" hidden><button type="button" data-course-step="west" aria-label="West">◀</button><button type="button" data-course-step="north" aria-label="North">▲</button><button type="button" data-course-step="south" aria-label="South">▼</button><button type="button" data-course-step="east" aria-label="East">▶</button><button type="button" data-course-step="wait">Wait</button></div>
 <div class="touch" id="touch" hidden><button data-key="KeyA">◀</button><button data-key="KeyW">▲</button><button data-key="KeyS">▼</button><button data-key="KeyD">▶</button><button class="jump" data-key="Space">Jump</button></div>
 <div id="toast" class="toast" role="status" hidden></div><footer class="bottom"><div><div class="status" id="readout">○ AUTOPILOT · POCKET DIMENSION</div><div class="kbdline">WASD move &nbsp;·&nbsp; Space jump &nbsp;·&nbsp; Drag orbit &nbsp;·&nbsp; E interact</div></div><span class="small" id="coord"></span></footer>
-<aside class="drawer" id="drawer" hidden aria-label="Game settings"><div class="drawer-head"><h2 id="panelTitle"></h2><button id="close">Close</button></div>
+<aside class="drawer" id="drawer" hidden aria-label="Game settings"><div class="drawer-head"><h2 id="panelTitle"></h2><button id="close" aria-keyshortcuts="M">Close</button></div>
 <div id="worldPanel"><section><h3>Destinations</h3><p>Teleport the outer avatar to a plate, or enter Rat Race from its menu and leave the body here.</p><div class="row"><select id="destination" aria-label="Plate destination"></select><button id="teleport">Teleport</button></div><div class="row"><button type="button" id="courseMenu" class="server-feature">Race the gates</button><button id="ratMenu">Open Rat Race</button><button id="enterHouse">Visit race house</button></div><div id="courseBest" class="small server-feature"></div></section>
 <section><h3>Distance fields</h3><div class="row"><button id="scope">Scope the far orb</button></div><div id="fieldInfo" class="small"></div></section>
 <section class="local-feature"><h3>Plate support</h3><p>The Dev Spiral has a contracted position. Supporting a community moves its plate toward the center and shifts its neighbor outward.</p><div class="row"><select id="community" aria-label="Community plate"></select><button id="support">Add local support</button></div><div class="small" id="plateInfo"></div></section><section class="local-feature"><h3>Add a link plate</h3><p>Register a game or web page as a place in this world. The URL is a reference; the local preview does not copy the linked software.</p><label>Place name<input type="text" id="plateName" maxlength="54"></label><label>Web address<input type="url" id="plateUrl" maxlength="2048" placeholder="https://"></label><button id="addPlate">Create plate</button><div class="small" id="plateRef"></div></section>
@@ -2399,10 +2399,16 @@ function nextWorldView() {
   selectWorldView(worldViewModes[(i+1) % worldViewModes.length][0]);
   notice(cameraModeControl.selectedOptions[0].textContent);
 }
+function faceWorldAvatar() {
+  if (app.started && !demoSource && app.room !== 'course') {
+    observation.face(Math.sin(cameraYaw), Math.cos(cameraYaw));
+  }
+}
 function moveWorldView(dx,dy) {
   if (app.frozen || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
   const turn = Number($('playTurn').value) || 1;
-  if (viewMode === 'free' && freeLens) {
+  if (viewMode === 'free') {
+    if (!freeLens) return;
     freeLens.yaw += dx * turn * TAU / 1024;
     freeLens.pitch = Math.max(-1.15, Math.min(1.3, freeLens.pitch + dy*.005));
     return;
@@ -2411,6 +2417,7 @@ function moveWorldView(dx,dy) {
   else {
     yawUnits = ((yawUnits+Math.round(dx*turn)) % 1024+1024) % 1024;
     cameraYaw = yawUnits*TAU/1024;
+    faceWorldAvatar();
   }
   viewPitch = Math.max(-.7, Math.min(.7, viewPitch + dy*.005));
 }
@@ -2572,21 +2579,34 @@ window.addEventListener('storage',event=>{
 });
 $('avatarResolution').textContent=avatarRaster ? avatarRaster.pixels+' × '+avatarRaster.pixels+' pixels per character' : 'Projected character geometry';
 let avatarCapture=null,avatarLineScale=1;
-function body(x,y,z,s,c,t,walk) {
+function body(x,y,z,s,c,t,walk,rotation=0) {
   if(interior.painting){
-    if(ctx===nearInk){interior.label(()=>body(x,y,z,s,c,t,walk));return;}
-    return drawWorldBody(x,y,z,s,c,t,walk);
+    if(ctx===nearInk){interior.label(()=>body(x,y,z,s,c,t,walk,rotation));return;}
+    return drawWorldBody(x,y,z,s,c,t,walk,rotation);
   }
   const center=project(x,y+.915*s,z);
   // Bodies intersecting the near clipping plane retain the original clipped geometry.
-  if(!avatarRaster || !center || center[2]<=s*1.3) return drawWorldBody(x,y,z,s,c,t,walk);
+  if(!avatarRaster || !center || center[2]<=s*1.3) return drawWorldBody(x,y,z,s,c,t,walk,rotation);
   const size=2.46*s*camera.f/center[2];
   avatarRaster.paint(ctx,center[0],center[1],size,dpr,(offscreen,lineScale)=>{
     avatarCapture=offscreen;avatarLineScale=lineScale;
-    try {drawWorldBody(x,y,z,s,c,t,walk);} finally {avatarCapture=null;avatarLineScale=1;}
+    try {drawWorldBody(x,y,z,s,c,t,walk,rotation);} finally {avatarCapture=null;avatarLineScale=1;}
   });
 }
-function drawWorldBody(x,y,z,s,c,t,walk){const shift=walk?Math.sin(t*7)*.20:Math.sin(t*2)*.035;const q=(a,b,d)=>[x+a*s,y+b*s,z+d*s];const flat=(a,b,d)=>path([q(...a),q(...b),q(...d)],color(c,.94),color(c,.18),1.25);const limb=(a,b,r)=>{flat([a[0]-r,a[1],a[2]],[a[0]+r,a[1]+.025,a[2]],[b[0],b[1],b[2]]);};limb([-.16,.81,0],[-.22,.43,shift],.11);limb([-.22,.45,shift],[-.26,.06,shift+.04],.072);limb([.16,.81,0],[.22,.43,-shift],.11);limb([.22,.45,-shift],[.26,.06,-shift+.04],.072);flat([-.25,1.45,0],[.25,1.45,0],[0,.79,.10]);flat([-.25,1.45,0],[0,.79,.10],[-.16,.83,-.09]);flat([.25,1.45,0],[.16,.83,-.09],[0,.79,.10]);limb([-.28,1.4,0],[-.46,1.15,-shift],.085);limb([-.46,1.15,-shift],[-.51,.93,-shift-.07],.055);limb([.28,1.4,0],[.46,1.15,shift],.085);limb([.46,1.15,shift],[.51,.93,shift-.07],.055);solid(x,y+1.49*s,z,.205*s,.34*s,5,c,.25,.81);line(q(-.12,1.67,-.16),q(.12,1.67,-.16),'#f1fff4',1.5);}
+function drawWorldBody(x,y,z,s,c,t,walk,rotation=0){
+  const shift=walk?Math.sin(t*7)*.20:Math.sin(t*2)*.035;
+  const cos=Math.cos(rotation), sin=Math.sin(rotation);
+  const q=(a,b,d)=>[x+(a*cos-d*sin)*s,y+b*s,z+(a*sin+d*cos)*s];
+  const flat=(a,b,d)=>path([q(...a),q(...b),q(...d)],color(c,.94),color(c,.18),1.25);
+  const limb=(a,b,r)=>{flat([a[0]-r,a[1],a[2]],[a[0]+r,a[1]+.025,a[2]],[b[0],b[1],b[2]]);};
+  limb([-.16,.81,0],[-.22,.43,shift],.11);limb([-.22,.45,shift],[-.26,.06,shift+.04],.072);
+  limb([.16,.81,0],[.22,.43,-shift],.11);limb([.22,.45,-shift],[.26,.06,-shift+.04],.072);
+  flat([-.25,1.45,0],[.25,1.45,0],[0,.79,.10]);flat([-.25,1.45,0],[0,.79,.10],[-.16,.83,-.09]);flat([.25,1.45,0],[.16,.83,-.09],[0,.79,.10]);
+  limb([-.28,1.4,0],[-.46,1.15,-shift],.085);limb([-.46,1.15,-shift],[-.51,.93,-shift-.07],.055);
+  limb([.28,1.4,0],[.46,1.15,shift],.085);limb([.46,1.15,shift],[.51,.93,shift-.07],.055);
+  solid(x,y+1.49*s,z,.205*s,.34*s,5,c,.25+rotation,.81);
+  line(q(-.12,1.67,-.16),q(.12,1.67,-.16),'#f1fff4',1.5);
+}
 function drawHouse(x,z,c){solid(x,0,z,2.0,1.8,4,c,Math.PI/4,.99);solid(x,1.8,z,2.1,.91,4,c,Math.PI/4,.04);path([[x-.34,0,z-1.42],[x-.34,.98,z-1.42],[x+.34,.98,z-1.42],[x+.34,0,z-1.42]],color(c,.85),null);}
 function drawCloud(x,z,t,outside){const b=project(x,1.45,z);if(!b)return;const r=Math.min(150,camera.f/b[2]*1.25);ctx.save();for(let i=0;i<10;i++){const a=TAU*i/10+t*.20,xx=b[0]+r*Math.cos(a)*.86,yy=b[1]+r*Math.sin(a)*.44;ctx.beginPath();ctx.arc(xx,yy,r*(.42+Math.sin(i*3.7)*.08),0,TAU);ctx.fillStyle='rgba(65,91,94,.17)';ctx.fill();ctx.strokeStyle='#96b4ae';ctx.stroke();}ctx.beginPath();ctx.ellipse(b[0],b[1],r*.95,r*.46,0,0,TAU);ctx.fillStyle='rgba(65,91,94,.17)';ctx.fill();ctx.restore();const observed=app.remoteAction&&t-app.remoteAction.at<1?app.remoteAction:app.resolvedAction;const phase=outside?(observed?(app.remoteAction===observed?t-observed.at:t-app.actionAt):20):t-app.actionAt;if(phase<.9&&phase>=0){const h=Math.sin(phase/.9*Math.PI);body(x+1.55*h,1+h*1.4,z, .72,'#f4c57d',t,true);label(x+1.7*h,2+h*1.6,z,outside?(observed.kind||'Step').toUpperCase():(app.lastMove||'STEP'),'#f4c57d');}}
 function drawJungleTrack(activeGate) {
@@ -2739,6 +2759,7 @@ if (demo?.kind === 'course' || (onlineCourse && app.room === 'course' && demo?.k
   addInnerObserver(scale);interior.flush();
   return;
 }
+faceWorldAvatar();
 const chase=app.frozen?0:1-Math.exp(-Math.max(dt,.001)*9);camX+=(p.x-camX)*chase;camZ+=(p.z-camZ)*chase;
 const cs=Math.cos(cameraYaw),sn=Math.sin(cameraYaw),small=width<680;camera={x:camX-sn*(pocket?6.3:8.7),y:pocket?2.95:3.95,z:camZ-cs*(pocket?6.3:8.7),cos:cs,sin:sn,tiltC:.936,tiltS:.352,cx:width*(pocket?(small?.72:.70):.5),cy:height*(pocket?.50:.52),f:Math.min(width*(small?1.21:.78),height*(pocket?1.5:1.08))};
 camera=displayWorldView(camera,p,cameraYaw,t);
@@ -2798,7 +2819,11 @@ if (extra && app.room === 'world') {
        [extra.x+Math.sin(extra.heading)*.85,extra.y+.10,extra.z+Math.cos(extra.heading)*.85],'#9bbfdf',1);
 }
 const player = demo?.kind === 'bot' ? viewer : p;
-ring(player.x,.02,player.z,.44,.31,color('#9bd0b0',.65),20);if(viewMode!=='first'||demo?.kind==='bot')body(player.x,player.y,player.z,1,session.component.color&&/^#[0-9a-f]{6}$/i.test(session.component.color)?session.component.color:'#9bf5d8',seconds,keys.size>0);}
+ring(player.x,.02,player.z,.44,.31,color('#9bd0b0',.65),20);
+if(viewMode!=='first'||demo?.kind==='bot') {
+  // The visor is on the model's negative Z side.
+  body(player.x,player.y,player.z,1,session.component.color&&/^#[0-9a-f]{6}$/i.test(session.component.color)?session.component.color:'#9bf5d8',seconds,keys.size>0,Math.PI-observation.heading);
+}}
 const housePlayer='Local player', houseSteward='Course steward';
 function freshHouse(owner=houseSteward){return {residents:[owner],away:false,offer:null,uses:0,history:[],challengeTargetTicks:1680};}
 function house(){if(!app.housing)app.housing=freshHouse(app.houseOwner);return app.housing;}
@@ -2856,7 +2881,15 @@ session=restored;if(window.WFFields)WFFields.restore(pkg.fields||null);app=Objec
 function syncFields(){$('load').value=app.load;$('link').value=app.link;$('rate').value=app.rate;$('retention').value=String(session.retention);$('moveChoice').value=app.choice||'Step';}
 function resize(){const box=canvas.getBoundingClientRect();width=Math.max(1,box.width);height=Math.max(1,box.height);displayScaleAtResize=window.devicePixelRatio||1;dpr=displayPixelRatio(width,height,displayScaleAtResize);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);$('middlePixels').textContent='Middle field · '+canvas.width+' × '+canvas.height+' display pixels';ctx.setTransform(dpr,0,0,dpr,0,0);backdrop=ctx.createLinearGradient(0,0,0,height*.95);backdrop.addColorStop(0,'#07121c');backdrop.addColorStop(.42,'#122b32');backdrop.addColorStop(1,'#102729');}
 const directions8=[[0,1],[1,1],[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[-1,1]];
-function forwardInput(){const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft')),z=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));const base=directions8.findIndex(v=>v[0]===x&&v[1]===z);const direction=base<0?[0,0]:directions8[(base+((yawUnits+64)>>7))%8];if(app.started && !demoSource && (direction[0] || direction[1])) observation.face(direction[0],direction[1]);return {x:direction[0],z:direction[1],jump:keys.has('Space')};}
+function forwardInput() {
+  const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+  const z=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
+  const base=directions8.findIndex(v=>v[0]===x&&v[1]===z);
+  // Follow views turn the avatar with the camera. Free and Director views
+  // orbit independently, leaving this avatar-relative basis fixed.
+  const [dx,dz]=base<0?[0,0]:directions8[(base+((yawUnits+64)>>7))%8];
+  return {x:dx,z:dz,jump:keys.has('Space')};
+}
 function advance(dt){if(onlineSession)return;if(guestSession && guestSession.room !== app.room) applyGuestSettings();if(!app.frozen){app.clock+=dt/1000;updateNetwork();const before=session.actor.steps,previousTick=session.tick;let cmd=forwardInput();if(app.room==='cloud'&&!session.remainingBreak){cmd.x=0;cmd.z=0;cmd.jump=false;if(app.pendingTurn==='Step'){cmd.z=1;}}
 session.frame(dt,cmd);if(app.pendingTurn&&session.actor.steps>before&&app.room==='cloud'){app.turn++;app.lastMove=app.pendingTurn;app.actionAt=app.clock;app.resolvedAction={seq:app.turn,kind:app.lastMove,tick:session.tick,site:'rat'};app.pendingTurn='';if(app.lastMove==='Grab')app.grabs=(app.grabs||0)+1;if(app.lastMove==='Punch')app.strikes=(app.strikes||0)+1;journal('scripted turn',{number:app.turn,move:app.lastMove,actor:Object.assign({},session.actor)});notice(app.lastMove+' resolved · turn '+app.turn);}
 race((session.tick-previousTick)*1000/120);}}
@@ -2922,8 +2955,14 @@ $('inspectTick').onclick=wire(()=>{const r=session.inspectTick(Number($('pastTic
 $('exportSave').onclick=()=>download('worlds-fastest-snapshot.json',capture());readJson($('loadSave'),restore);
 $('returnLive').onclick=()=>{if(!snapshotCopy){notice('Only a branch created from this live session can return to it.');return;}const live=snapshotCopy;restore(live);app.detached=!!live.app.detached;app.frozen=!!live.app.frozen;if(simulationClock)simulationClock.reset();snapshotCopy=null;session.pendingJump=false;updateHud();details();notice('Live session restored. Link may be reconnected.');};
 window.addEventListener('keydown', event => {
-  if (event.code === 'Escape') {closePanel();return;}
-  if (['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName) || activePanel) return;
+  if (event.defaultPrevented || ['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
+  if (activePanel) {
+    if (event.code === 'KeyM' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      closePanel();
+    }
+    return;
+  }
   if (event.code === 'KeyC' && !event.altKey && !event.ctrlKey && !event.metaKey) {if(!event.repeat)nextWorldView();return;}
   if (demoSource || (event.repeat && !keys.has(event.code) && courseDirections[event.code])) return;
   if (courseDirections[event.code]) beginMovementCapture();

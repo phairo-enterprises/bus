@@ -1,10 +1,10 @@
-import {buildCourt} from './arcade-court.js?v=unified-world-2';
-import {buildWorldLandmarks,worldSpace} from './world-landmarks.js';
+import {buildCourt} from './arcade-court.js?v=unified-arcade-3';
+import {buildWorldLandmarks, worldSpace} from './world-landmarks.js?v=unified-arcade-3';
 import {buildWorldActivity} from './activities-world.js';
 import {cabinetArtwork} from './court-signage.js';
 import {createAvatarVision} from './avatar-vision.js';
 import {readMiddleDistance, NEAR_METRES} from './plate-display.js';
-import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=world-peers-1';
+import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js';
 import {BASIS_SCALE} from './plate-movement.js';
 
 const modes=[['follow','Third person'],['director','Director camera'],['close','Close follow'],['wide','Wide follow'],['first','First person'],['free','Free camera']];
@@ -30,7 +30,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const camera=new T.PerspectiveCamera(48,1,1,16000), viewProjection=new T.Matrix4();
   const resources=new Set(), own=value=>{resources.add(value);return value;};
   const vision=createAvatarVision({retentionSeconds:0});
-  let all=[], mapId, updateActivity, scope=null, marks=[], targets=[];
+  let all=[], mapId, roomSignature, updateActivity, scope=null, marks=[], targets=[];
   let insetAnchor=null;
   let yaw=0,pitch=.33,zoom=1,view='follow',free=null,arrival=null,body=null,middle=readMiddleDistance();
   let saved = {};
@@ -72,6 +72,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         screen.userData.cabinetScreen=true;screen.position.set(0,small?49:74,12.3);
         screen.scale.set(36,26,1);group.add(screen);
       }
+    } else if (state.map.room) {
+      const {floor,width,depth,landmarks,barriers}=state.map.room;
+      block(stage,width/2,-floor-6,depth/2,width,12,depth,0x314732);
+      for (const mark of landmarks) block(stage,mark.x,-floor+12,mark.z,6,24,6,0xbc9462);
+      for (const {from,to} of barriers) {
+        const x=to.x-from.x, z=to.z-from.z;
+        if (x || z) block(stage,from.x+x/2,-floor+18,from.z+z/2,Math.hypot(x,z),6,6,0xb87845)
+          .rotation.y=Math.atan2(-z,x);
+      }
     } else if (!state.map.space) {
       for (const [x,y,w] of state.map.platforms) block(stage,x+w/2,-y-6,0,w,12,48,0x476271);
       for (const p of [...(state.map.checkpoints||[]),...(state.map.passages||[]),...(state.map.exit?[{x:state.map.exit[0],y:state.map.exit[1]}]:[])]) {
@@ -108,20 +117,21 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       ...(state.map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y,z:0})),
       ...(state.map.exit?[{id:'finish',name:'Finish',x:state.map.exit[0],y:state.map.exit[1],z:0}]:[])
     ];
-    mapId=state.mapId;free=null;dirty=true;
+    if (mapId!==state.mapId) arrival=null;
+    mapId=state.mapId;roomSignature=state.map.room?.signature;free=null;dirty=true;
   }
 
   const direction=new T.Vector3(), center=new T.Vector3();
   function draw(state,options={}) {
     if(!state?.map||!state.actor) return;
-    if(mapId!==state.mapId)build(state);
+    if(mapId!==state.mapId || roomSignature!==state.map.room?.signature)build(state);
     const a=state.actor, w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();
     if(!dirty && now-lastDraw<1000/24 && surface.width===w && surface.height===h)return;
     dirty=false;lastDraw=now;
     if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h;}
-    if(arrival!==state.arrival){arrival=state.arrival;yaw=state.map.space?bearing(a)+Math.PI:.32;free=null;}
+    if(arrival!==state.arrival){arrival=state.arrival;yaw=state.map.space || state.map.room?bearing(a)+Math.PI:.32;free=null;}
     center.set(a.x,-a.y+31,a.z||0);
     if(view==='free'){free??=center.clone();center.copy(free);}
     const cp=Math.cos(pitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
@@ -201,6 +211,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     for(const peer of state.peers||[]) {
       const seen=vision.observe(peer.id,{x:peer.x/unit,y:1-peer.y/unit,z:peer.z/unit},observers,now/1000);
       if(seen.current)ball(peer,'#82bcdb',16,true);
+    }
+    for (const marker of state.markers || []) {
+      if (marker.kind==='shot') ball({...marker,y:marker.y-14},'#ffbd6e',3);
+      else ball(marker,marker.kind==='drop'?'#8aead5':'#e7ba59',7);
     }
     for(const coin of state.race?.pickups||[])ball(coin,'#ffce74',6);
     if(state.pickup)ball({x:state.pickup.position[0],y:state.pickup.position[1]},'#ffce74',9);
