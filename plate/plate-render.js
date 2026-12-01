@@ -1,3 +1,4 @@
+import {createAvatarSurface} from './avatar-surface.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
 import {displayPixelRatio} from './plate-display.js';
@@ -25,7 +26,7 @@ function makeAvatar(T, own) {
     roughness:.72, metalness:.08, emissive:0x0b2829}));
   const sphere = new T.Mesh(geometry, surface);
   sphere.position.y = radius;
-  sphere.layers.set(NEAR_FIELD_LAYER);
+
   root.add(sphere);
   return root;
 }
@@ -143,6 +144,8 @@ export function createPlateRenderer(canvas, {onCabinet, canControl=()=>true}={})
   }
   const avatar=makeAvatar(T,own);
   scene.add(avatar);
+  const avatarImage=createAvatarSurface(T,renderer,avatar,{bodyHeight:32,frameHeight:36,lights:[skyLight,sun]});
+  scene.add(avatarImage.object);
   let scopeBody = null, scopeAvatar = null;
   function toggleObserver(state) {
     if (scopeBody) { scopeBody=null; return false; }
@@ -321,7 +324,7 @@ export function createPlateRenderer(canvas, {onCabinet, canControl=()=>true}={})
     if (labelId) {onCabinet(labelId); return;}
     ndc.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height);
     raycaster.setFromCamera(ndc,camera);
-    const roots=[stage,avatar];
+    const roots=[stage,avatarImage.object];
     if (scopeAvatar) roots.push(scopeAvatar);
     for (const {object} of raycaster.intersectObjects(roots,true)) {
       // Respect live observation layers and the frontmost visible surface.
@@ -488,8 +491,9 @@ export function createPlateRenderer(canvas, {onCabinet, canControl=()=>true}={})
     const time=phase/30;
     avatar.position.set(actor.x,-actor.y,actorZ);
     avatar.children[0].rotation.set(actorZ/16,0,-actor.x/16);
-    avatar.visible=view!=='first';
-    shadow.visible=hub && avatar.visible;
+    avatarImage.object.visible=view!=='first';
+    if (avatarImage.object.visible) avatarImage.update(camera,avatar.children[0].rotation.toArray().slice(0,3).join(','));
+    shadow.visible=hub && avatarImage.object.visible;
     if (shadow.visible) {
       let ground=court.floor;
       for (const solid of map.space.solids) {
@@ -542,7 +546,7 @@ export function createPlateRenderer(canvas, {onCabinet, canControl=()=>true}={})
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope);
-    nearPass.draw(scene,camera,fields.inspect().near>0 || avatar.visible || Boolean(scope));
+    nearPass.draw(scene,camera,fields.inspect().near>0 || shadow.visible || Boolean(scope));
     signage.draw(camera,state,screens,w,h,hub && !options.program);
   }
   function destroy() {
@@ -555,6 +559,7 @@ export function createPlateRenderer(canvas, {onCabinet, canControl=()=>true}={})
     for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.removeEventListener(type,release);
     setVideo(null);
     signage.destroy();
+    avatarImage.dispose();
     nearPass.dispose();
     fields.dispose();
     for(const resource of transient) resource.dispose();
