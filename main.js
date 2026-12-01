@@ -31,7 +31,7 @@ function setShellLaunched(launched) {
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
     let pendingWorldEntry = route.get('play') === 'online' || route.get('preview') === 'local' ||
-        route.get('open') === 'hollow-soul';
+        ['hollow-soul','revive'].includes(route.get('open'));
 
     function requestImmersion() {
         const root = document.documentElement;
@@ -48,7 +48,7 @@ function setShellLaunched(launched) {
     }
 
     async function mountGame() {
-        const response = await fetch('/plate/index.html?v=unified-world-2');
+        const response = await fetch('/plate/index.html?v=unified-arcade-3');
         if (!response.ok) throw new Error('The game could not load.');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         const plate = page.getElementById('plate');
@@ -59,7 +59,7 @@ function setShellLaunched(launched) {
         player.replaceChildren(game);
         game.hidden = true;
         loadAttempt++;
-        await import('/plate/plate-ui.js?v=unified-world-2' + (loadAttempt > 1 ? '&retry=' + loadAttempt : ''));
+        await import('/plate/plate-ui.js?v=unified-arcade-3' + (loadAttempt > 1 ? '&retry=' + loadAttempt : ''));
         return game;
     }
 
@@ -76,7 +76,7 @@ function setShellLaunched(launched) {
 
     async function enter(event) {
         if (!openGame && window.backupStratsRendererUnavailable) return;
-        if (event) requestImmersion();
+        if (event?.isTrusted) requestImmersion();
         setShellLaunched(true);
         if (!openGame) return;
         if (document.body.classList.contains('playing')) {

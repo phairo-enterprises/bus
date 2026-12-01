@@ -1,6 +1,7 @@
 // Each bank faces its aisle. Positions, collisions and cabinet arrivals share
 // the same placement; the side-view course maps keep their own coordinates.
-export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, radius:16});
+export const court = Object.freeze({width:2260, floor:430, minZ:-810, maxZ:1390, radius:16});
+const cabinetCourt = {width:780,minZ:-210,maxZ:256};
 const banks = {
   north:{yaw:0, normalX:0, normalZ:1, color:0xffbc74},
   west:{yaw:Math.PI/2, normalX:1, normalZ:0, color:0x69d5c9},
@@ -8,7 +9,7 @@ const banks = {
 };
 const positions = {
   'subgame-0':['north',390,-120], 'subgame-1':['north',246,-120], 'subgame-2':['north',534,-120],
-  'subgame-3':['west',76,-112], 'subgame-4':['west',76,-4], 'subgame-5':['west',76,104],
+  'subgame-3':['west',76,-184], 'subgame-4':['west',76,-4], 'subgame-5':['west',76,104],
   'subgame-6':['east',704,-112], 'subgame-7':['east',704,-4], 'subgame-8':['east',704,104],
   'hollow-soul':['north',144,-120], 'backup-strats-card':['west',76,212], 'backup-strats-pocket':['east',704,212]
 };
@@ -40,18 +41,33 @@ export function buildCourt(T,stage,own,unitBox,perimeter=court) {
     stage.add(object);
     return object;
   }
+  const ground=own(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2));
   function strip(color,x,z,w,d) {
-    const surface=part(unitBox,color,x,.35,z,w,.50,d,false);
+    const surface=part(ground,color,x,.35,z,w,1,d,false);
     surface.userData.staticGround=true;
     return surface;
   }
-  // Split the floor into large inlaid slabs so the avatar's sight pass can
-  // sample the court around corners. Every top coincides with the collision plane.
-  const columns=6, rows=4, w=court.width/columns, d=(court.maxZ-court.minZ)/rows;
-  for (let j=0;j<rows;j++) for (let i=0;i<columns;i++) {
-    const x=(i+.5)*w, z=court.minZ+(j+.5)*d;
-    const slab=part(unitBox,(i+j)%2?0x20323c:0x243943,x,-9,z,w,18,d);
-    slab.userData.staticGround=true;
+  // One-sided paving lets the camera see through from below while retaining
+  // the fixed-point collision plane for the player.
+  function pavingGrid(x,z,w,d,columns,rows,colours) {
+    const dx=w/columns,dz=d/rows;
+    for(let row=0;row<rows;row++) for(let col=0;col<columns;col++) {
+      const tile=part(ground,colours[(col+row)%colours.length],x+(col+.5)*dx,0,z+(row+.5)*dz,dx,1,dz);
+      tile.userData.staticGround=true;
+    }
+  }
+  const {width,minZ,maxZ}=cabinetCourt;
+  pavingGrid(0,minZ,width,maxZ-minZ,6,4,[0x243943,0x20323c]);
+  pavingGrid(0,court.minZ,width,minZ-court.minZ,5,4,[0x293d47,0x2b414b]);
+  pavingGrid(0,maxZ,width,court.maxZ-maxZ,5,7,[0x2c424b,0x304750]);
+  pavingGrid(width,court.minZ,court.width-width,court.maxZ-court.minZ,8,11,[0x293c45,0x30454d]);
+  for (const [x,colour] of [[388,0x8a765a],[1220,0x617d8b],[1870,0x617d8b]]) {
+    strip(colour,x,800,3,1040);
+    for (let z=315;z<1320;z+=100) strip(colour,x,z,28,2);
+  }
+  for (const z of [-570,358,903]) {
+    strip(0x8a765a,1495,z,1390,3);
+    for (let x=840;x<2220;x+=130) strip(0x8a765a,x,z,2,20);
   }
   // A warm cross-aisle joins the cool-colored branch routes. Short dashes
   // supply motion parallax while leaving the center of the floor quiet.
@@ -107,14 +123,14 @@ export function buildCourt(T,stage,own,unitBox,perimeter=court) {
     const mesh=part(shape,color,cx,0,cz,1,1,1,false);
     mesh.rotation.y=yaw;
   }
-  ridge(390,-460,1540,0,0x425961,1.6);
-  ridge(-250,20,1120,Math.PI/2,0x37505b,1.7);
-  ridge(perimeter.width+240,20,1120,-Math.PI/2,0x3c4a62,1.5);
-  ridge(390,perimeter.maxZ+314,1540,Math.PI,0x455660,1.4);
+  ridge(1130,perimeter.minZ-250,2800,0,0x425961,1.6);
+  ridge(-250,290,2700,Math.PI/2,0x37505b,1.7);
+  ridge(perimeter.width+250,290,2700,-Math.PI/2,0x3c4a62,1.5);
+  ridge(1130,perimeter.maxZ+250,2800,Math.PI,0x455660,1.4);
   // The outer silhouettes sit beyond the default 29-metre middle band
   // from anywhere in the courtyard. The avatar's far capture owns them.
-  ridge(150,-1540,3660,0,0x758591,5.4);
+  ridge(1130,perimeter.minZ-1460,3660,0,0x758591,5.4);
   ridge(-1470,-190,3500,Math.PI/2,0x738792,5.8);
-  ridge(perimeter.width+1480,120,3760,-Math.PI/2,0x7d899c,6.1);
-  ridge(630,perimeter.maxZ+1504,3920,Math.PI,0x809196,5.2);
+  ridge(perimeter.width+1460,120,3760,-Math.PI/2,0x7d899c,6.1);
+  ridge(1130,perimeter.maxZ+1460,3920,Math.PI,0x809196,5.2);
 }

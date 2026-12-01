@@ -1,10 +1,9 @@
-// Local horizontal projection. The calling dispatcher supplies observations in
-// metres and headings clockwise from +z. The display keeps no discovery state.
+// Positions and box dimensions are in metres. Project primitive scene geometry
+// with the game camera's bearing and an independent, fixed downward pitch.
 globalThis.ObservationMap = (() => {
-  const colours = {near:'#94e8d1',donut:'#87a9c3',orb:'#aba2c9',memory:'#858699'};
-  const finitePose = p => p && Number.isFinite(p.x) && Number.isFinite(p.z);
-  const storageKey = 'max.observation-map.size';
-  let size = 'medium';
+  const finitePose = p => p && [p.x,p.y,p.z].every(Number.isFinite);
+  const storageKey='max.observation-map.size';
+  let size='medium';
   function setSize(value) {
     if (!['small','medium','large'].includes(value)) return;
     size=value;
@@ -14,79 +13,94 @@ globalThis.ObservationMap = (() => {
     const saved=localStorage.getItem(storageKey);
     if (saved==='small' || saved==='large') size=saved;
   } catch {}
+
   function hide(canvas) {
-    if (canvas && !canvas.hidden) canvas.hidden = true;
+    if (canvas) canvas.hidden=true;
   }
-  function draw(canvas, snapshot) {
-    if (!canvas || !finitePose(snapshot?.primary)) { hide(canvas); return; }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) { hide(canvas); return; }
+
+  function draw(canvas,snapshot,{main=false}={}) {
+    if (!canvas || !finitePose(snapshot?.primary)) {hide(canvas);return;}
+    const ctx=canvas.getContext('2d');
+    if (!ctx) {hide(canvas);return;}
     if (canvas.dataset.size!==size) canvas.dataset.size=size;
-    if (canvas.hidden) canvas.hidden=false;
-    // Keep symbols and world coverage in logical units at every display size.
-    const w=150, h=84, cx=w/2, cy=h/2;
-    const density=canvas.ownerDocument.defaultView.devicePixelRatio||1;
-    const width=Math.max(1,Math.round(canvas.clientWidth*density));
-    const height=Math.max(1,Math.round(canvas.clientHeight*density));
+    canvas.hidden=false;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if (!w || !h) return;
+    const density=Math.min(2,canvas.ownerDocument.defaultView.devicePixelRatio||1);
+    const width=Math.round(w*density),height=Math.round(h*density);
     if (canvas.width!==width) canvas.width=width;
     if (canvas.height!==height) canvas.height=height;
     ctx.setTransform(width/w,0,0,height/h,0,0);
-    const {primary,secondary,marks} = snapshot;
-    const range = Number.isFinite(snapshot.range) && snapshot.range > 0 ? snapshot.range : 24;
-    const scale = (cy - 7) / range;
-    // The plate supplies the camera's horizontal bearing. Keep the established
-    // north-up projection for clients that do not supply a camera.
-    const followsCamera = Number.isFinite(snapshot.bearing);
-    const sin = followsCamera ? Math.sin(snapshot.bearing) : 0;
-    const cos = followsCamera ? Math.cos(snapshot.bearing) : 1;
-    const offset = p => {
-      const dx=(p.x-primary.x)*scale, dz=(p.z-primary.z)*scale;
-      return followsCamera ? [sin*dz-cos*dx, -sin*dx-cos*dz] : [dx,-dz];
-    };
     ctx.clearRect(0,0,w,h);
-    ctx.lineWidth=1;
-    ctx.strokeStyle='#6c8c8b65';
-    ctx.beginPath();ctx.arc(cx,cy,(cy-7)/2,0,2*Math.PI);ctx.stroke();
-    ctx.beginPath();ctx.arc(cx,cy,cy-7,0,2*Math.PI);ctx.stroke();
-    const cabinets=[];
-    for (const mark of marks || []) {
-      if (!finitePose(mark) || !Object.hasOwn(colours,mark.field)) continue;
-      const [dx,dy]=offset(mark), x=cx+dx, y=cy+dy;
-      if (x<2 || x>w-2 || y<2 || y>h-2) continue;
-      if (mark.cabinet) { cabinets.push({x,y,selected:mark.selected}); continue; }
-      ctx.fillStyle=colours[mark.field];
-      ctx.globalAlpha=mark.field==='memory'
-        ? Math.max(.18,.55/(1+Math.max(0,Number(mark.ageMs)||0)/2000)) : 1;
-      const size=mark.field==='near'?3:2;
-      ctx.fillRect(Math.round(x-size/2),Math.round(y-size/2),size,size);
+    const {primary,secondary,bearing,solids=[]}=snapshot;
+    const yaw=Number.isFinite(bearing)?bearing:primary.yaw||0;
+    const sin=Math.sin(yaw),cos=Math.cos(yaw);
+    const pitch=.68,sp=Math.sin(pitch),cp=Math.cos(pitch);
+    const cx=w/2,cy=h*.53;
+    const range=main?65:13;
+    const scale=Math.min(w*.47,h*.44/sp)/range;
+    function project(x,y,z) {
+      const dx=x-primary.x,dy=y-primary.y,dz=z-primary.z;
+      const depth=sin*dx+cos*dz;
+      return [cx+scale*(sin*dz-cos*dx),cy-scale*(depth*sp+dy*cp),depth*cp-dy*sp];
     }
-    ctx.globalAlpha=1;
-    for (const {x,y,selected} of cabinets) {
-      ctx.fillStyle=selected?'#ffe194':'#bde3df';
-      ctx.strokeStyle='#122034';
-      ctx.lineWidth=1;
-      const size=selected?4.5:3;
-      ctx.beginPath();ctx.moveTo(x,y-size);ctx.lineTo(x+size,y);
-      ctx.lineTo(x,y+size);ctx.lineTo(x-size,y);ctx.closePath();ctx.fill();ctx.stroke();
+    function polygon(points,fill,edge) {
+      ctx.beginPath(); ctx.moveTo(points[0][0],points[0][1]);
+      for (const point of points.slice(1)) ctx.lineTo(point[0],point[1]);
+      ctx.closePath(); ctx.fillStyle=fill; ctx.fill();
+      if (edge) {ctx.strokeStyle=edge;ctx.stroke();}
     }
-    // A parked body retains its bearing if the player moves beyond this inset.
-    if (finitePose(secondary)) {
-      const [dx,dy]=offset(secondary);
-      const shrink=Math.max(1,Math.abs(dx)/(cx-8),Math.abs(dy)/(cy-8));
-      const x=cx+dx/shrink, y=cy+dy/shrink;
-      ctx.lineWidth=2;ctx.strokeStyle='#ffce79';
-      ctx.beginPath();ctx.moveTo(x,y-6.5);ctx.lineTo(x+6.5,y);
-      ctx.lineTo(x,y+6.5);ctx.lineTo(x-6.5,y);ctx.closePath();ctx.stroke();
-      if (shrink>1) {
-        const angle=Math.atan2(dy,dx);
-        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+6*Math.cos(angle),y+6*Math.sin(angle));ctx.stroke();
+
+    const blocks=[];
+    for (const solid of solids) {
+      if (!finitePose(solid)) continue;
+      if (Math.hypot(solid.x-primary.x,solid.z-primary.z)>range*1.75+Math.hypot(solid.w,solid.d)/2) continue;
+      const {x,y,z,w:boxW,h:boxH,d:boxD}=solid;
+      const corners=[
+        [x-boxW/2,z-boxD/2],[x+boxW/2,z-boxD/2],
+        [x+boxW/2,z+boxD/2],[x-boxW/2,z+boxD/2]
+      ];
+      const top=corners.map(([x,z])=>project(x,y+boxH/2,z));
+      if (solid.ground) {
+        polygon(top,'#203841','#324b54');
+        continue;
       }
+      const bottom=corners.map(([x,z])=>project(x,y-boxH/2,z));
+      if (Math.max(...top.map(p=>p[0]),...bottom.map(p=>p[0]))<0 ||
+          Math.min(...top.map(p=>p[0]),...bottom.map(p=>p[0]))>w) continue;
+      blocks.push({solid,top,bottom,depth:project(x,y,z)[2]});
     }
-    const heading=Number.isFinite(primary.yaw)?primary.yaw:0;
-    ctx.save();ctx.translate(cx,cy);ctx.rotate(followsCamera?snapshot.bearing-heading:heading);
-    ctx.fillStyle='#d1fff1';ctx.strokeStyle='#123c3d';ctx.lineWidth=1.5;
-    ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(3.8,3.8);ctx.lineTo(0,2.3);
-    ctx.lineTo(-3.8,3.8);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+    ctx.lineWidth=1;
+    for (const distance of [range/2,range]) {
+      const floor=project(primary.x,primary.y-1,primary.z);
+      ctx.beginPath();ctx.ellipse(floor[0],floor[1],distance*scale,distance*scale*sp,0,0,Math.PI*2);
+      ctx.strokeStyle='#66879070';ctx.stroke();
+    }
+    blocks.sort((a,b)=>b.depth-a.depth);
+    for (const {solid,top,bottom} of blocks) {
+      const sides=top.map((p,i)=>[p,top[(i+1)%4],bottom[(i+1)%4],bottom[i]]);
+      const sideDepth=face=>face[0][2]+face[1][2];
+      sides.sort((a,b)=>sideDepth(b)-sideDepth(a));
+      const edge=solid.selected?'#f3ca7e':'#719caa';
+      for (const side of sides.slice(2)) polygon(side,solid.cabinet?'#305565':'#2e4656',edge);
+      polygon(top,solid.selected?'#d7aa62':solid.cabinet?'#80bbc5':'#536e7b',edge);
+    }
+
+    function avatar(pose,colour) {
+      if (!finitePose(pose)) return;
+      const heading=pose.yaw||0;
+      const [x,y]=project(pose.x,pose.y,pose.z);
+      const r=main?8:5;
+      const [dx,dy]=project(pose.x+Math.sin(heading),pose.y,pose.z+Math.cos(heading));
+      const angle=Math.atan2(dy-y,dx-x);
+      ctx.fillStyle=colour;ctx.strokeStyle='#10262f';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+Math.cos(angle)*(r+7),y+Math.sin(angle)*(r+7));
+      ctx.strokeStyle=colour;ctx.stroke();
+    }
+    avatar(secondary,'#ffd287');
+    avatar(primary,'#a2f5dd');
   }
+
   return Object.freeze({draw,hide,setSize,get size(){return size;}});
 })();

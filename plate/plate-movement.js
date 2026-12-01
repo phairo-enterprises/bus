@@ -100,6 +100,7 @@ export function resetPlateMotion(body) {
 function newMotion() {
   return {speed:0, gear:1, retainedSpeed:0, retainedGear:0, retentionTicks:0,
     dirX:0, dirZ:0, remainderX:0, remainderZ:0, samples:[], pending:[], followup:[],
+    sampleStick:null, activeStick:null,
     scanLength:0, scanStartup:false, startup:true, activeCode:0, steering:false,
     retainUntil:0, nextAdmission:0, blendLength:0};
 }
@@ -111,12 +112,23 @@ function heading(side, depth, basis) {
     Math.round((side*rightZ+depth*rightX)*BASIS_SCALE/divisor)];
 }
 
+function stickHeading(stick, basis) {
+  const rightX=basis?.rightX ?? BASIS_SCALE, rightZ=basis?.rightZ ?? 0;
+  return [Math.round((stick.x*rightX-stick.z*rightZ)/BASIS_SCALE),
+    Math.round((stick.x*rightZ+stick.z*rightX)/BASIS_SCALE)];
+}
+
+const stickCode = 10;
+function commandHeading(code, stick, basis) {
+  return stick ? stickHeading(stick,basis) : heading((code-1)%3-1,Math.floor((code-1)/3)-1,basis);
+}
+
 const gearAt = (rows, speed) => 1 + rows.findLastIndex(row => speed >= row.at);
 
 // Digital input votes over the preceding blend, with the latest sample
 // breaking ties. The startup lookup also recognizes one precise tap from rest.
 function votedCode(samples) {
-  const votes = Array(10).fill(0);
+  const votes = Array(stickCode+1).fill(0);
   for (const code of samples) votes[code]++;
   const count = Math.max(...votes);
   return samples.findLast(code => votes[code] === count);
@@ -133,7 +145,7 @@ function startupFollowup(effectStart) {
   return [3,3];
 }
 
-function sampleBlend(motion, code, tick) {
+function sampleBlend(motion, code, tick, stick) {
   if (!motion.scanLength) {
     if (motion.startup && !code && !motion.followup.length) return;
     motion.scanStartup = motion.startup && Boolean(code);
@@ -144,19 +156,21 @@ function sampleBlend(motion, code, tick) {
     } else motion.scanLength = motion.followup.shift() ?? 3;
   }
   motion.samples.push(code);
+  if (stick) motion.sampleStick=stick;
   if (motion.samples.length !== motion.scanLength) return;
   const voted = votedCode(motion.samples);
   const selected = motion.scanStartup && !voted ? motion.samples.find(Boolean) ?? 0 : voted;
-  motion.pending.push({at:tick+1-motion.scanLength+inputDelay, code:selected, length:motion.scanLength});
+  motion.pending.push({at:tick+1-motion.scanLength+inputDelay, code:selected, length:motion.scanLength,
+    stick:selected===stickCode ? motion.sampleStick : null});
   if (!motion.samples.some(Boolean)) motion.startup = true;
-  motion.samples = [];
+  motion.samples = []; motion.sampleStick=null;
   motion.scanLength = 0;
 }
 
-function stepGears(body, side, depth, basis, plan, tick) {
+function stepGears(body, side, depth, basis, plan, tick, stick) {
   const motion = body.motion ??= newMotion();
-  const raw = side || depth ? 1 + (depth+1)*3 + side+1 : 0;
-  sampleBlend(motion,raw,tick);
+  const raw = stick ? stickCode : side || depth ? 1 + (depth+1)*3 + side+1 : 0;
+  sampleBlend(motion,raw,tick,stick);
   const command = motion.pending[0]?.at === tick ? motion.pending.shift() : null;
   motion.retentionTicks = Math.max(0, motion.retainUntil-tick);
   if (command || tick >= motion.nextAdmission) {
@@ -169,6 +183,7 @@ function stepGears(body, side, depth, basis, plan, tick) {
       motion.retainUntil = tick + motion.retentionTicks;
     }
     motion.activeCode = code;
+    motion.activeStick = command?.stick ?? null;
     motion.blendLength = command?.length ?? 3;
     motion.nextAdmission = tick + motion.blendLength;
     const row = plan.gears[motion.gear - 1];
@@ -176,17 +191,20 @@ function stepGears(body, side, depth, basis, plan, tick) {
     if (!code) {
       motion.speed = Math.max(0, motion.speed - row.coast);
     } else {
-      const [dx, dz] = heading((code-1)%3-1, Math.floor((code-1)/3)-1, basis);
+      const [dx,dz]=commandHeading(code,motion.activeStick,basis);
       const dot = motion.dirX*dx + motion.dirZ*dz;
       if (motion.speed && dot < -BASIS_SCALE*BASIS_SCALE/2) {
         // Reversal first spends the old momentum. The following admission
         // can set the new heading once the previous travel has run out.
         motion.speed = Math.max(0, motion.speed - row.brake);
       } else {
-        if (resume && motion.retentionTicks) motion.speed = motion.retainedSpeed;
-        else if (!motion.speed) motion.speed = Math.min(plan.stride, plan.gears[0].limit);
+        const stickLimit=motion.activeStick ?
+          Math.round(plan.gears.at(-1).limit*motion.activeStick.strength/BASIS_SCALE) : Infinity;
+        if (motion.speed > stickLimit) motion.speed=Math.max(stickLimit,motion.speed-row.coast);
+        else if (resume && motion.retentionTicks) motion.speed=Math.min(motion.retainedSpeed,stickLimit);
+        else if (!motion.speed) motion.speed=Math.min(plan.stride,plan.gears[0].limit,stickLimit);
         else {
-          motion.speed = Math.min(row.limit, motion.speed + row.add);
+          motion.speed = Math.min(row.limit,stickLimit,motion.speed+row.add);
           if (plan.retain && dot < BASIS_SCALE*BASIS_SCALE/2) {
             motion.speed = Math.min(motion.speed, plan.retain.maxSpeed);
           }
@@ -199,8 +217,7 @@ function stepGears(body, side, depth, basis, plan, tick) {
   }
   if (!motion.retentionTicks) { motion.retainedGear = 0; motion.retainedSpeed = 0; }
   if (motion.steering) {
-    const code = motion.activeCode - 1;
-    [motion.dirX,motion.dirZ] = heading(code%3-1, Math.floor(code/3)-1, basis);
+    [motion.dirX,motion.dirZ]=commandHeading(motion.activeCode,motion.activeStick,basis);
   }
   // Keep the signed rounding residue across ticks. Diagonal steps near rest
   // can then travel less than one position subunit on either axis on average.
@@ -246,23 +263,38 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const previousY = body.y;
   const sign = Number(!!input.right) - Number(!!input.left);
   const depthSign = map.space ? Number(!!input.backward)-Number(!!input.forward) : 0;
-  if (sign || depthSign) {
-    [body.lookX,body.lookZ] = heading(sign,depthSign,map.space ? basis : null);
-    if (!map.space) body.lookX = sign;
-    if (body.lookX) body.facing = Math.sign(body.lookX);
+  const hasDigital=input.left || input.right || input.forward || input.backward;
+  const stick=map.space && !hasDigital ? input.stick : null;
+  let moveX=0, moveZ=0;
+  if (map.space) {
+    if (stick) [moveX,moveZ]=stickHeading(stick,basis);
+    else if (sign || depthSign) [moveX,moveZ]=heading(sign,depthSign,basis);
+    if (basis) {
+      const {rightX=BASIS_SCALE,rightZ=0}=basis;
+      body.lookX=rightZ || 0;
+      body.lookZ=-rightX || 0;
+    } else if (stick || sign || depthSign) {
+      body.lookX=moveX;
+      body.lookZ=moveZ;
+    }
+  } else if (sign) {
+    body.lookX=sign;
   }
-  if (plan.gears) stepGears(body,sign,depthSign,map.space ? basis : null,plan,tick);
-  else if (map.space && (sign || depthSign)) {
-    body.vx=Math.round(body.lookX*plan.stride/BASIS_SCALE);
-    body.vz=Math.round(body.lookZ*plan.stride/BASIS_SCALE);
+  if (body.lookX) body.facing=Math.sign(body.lookX);
+  if (plan.gears) stepGears(body,sign,depthSign,map.space ? basis : null,plan,tick,stick);
+  else if (map.space) {
+    const speed=stick ? Math.round(plan.stride*stick.strength/BASIS_SCALE) : plan.stride;
+    body.vx=Math.round(moveX*speed/BASIS_SCALE);
+    body.vz=Math.round(moveZ*speed/BASIS_SCALE);
   } else {
     body.vx = sign * plan.stride;
     body.vz = 0;
   }
   const explicit = abilities !== null && typeof abilities === 'object';
   const legacy = !explicit && !(plan.id === 'gravy' && plan.gears);
-  const aimX = map.space ? body.lookX : (sign || body.facing)*BASIS_SCALE;
-  const aimZ = map.space ? body.lookZ : 0;
+  const aimed = Boolean(stick || sign || depthSign);
+  const aimX = map.space ? (aimed ? moveX : body.lookX) : (sign || body.facing)*BASIS_SCALE;
+  const aimZ = map.space ? (aimed ? moveZ : body.lookZ) : 0;
   let reach = (input.teleport ? plan.blink : 0)*scale;
   if (input.dash && legacy && abilities === true) reach += 132*scale;
   if (input.dash && explicit && !body.dashTicks &&

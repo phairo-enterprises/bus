@@ -1,0 +1,39 @@
+{
+  "name": "backupstrats-game-routes",
+  "main": "first-party.mjs",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [
+    {
+      "binding": "MAX_GAME",
+      "service": "backupstrats-max-gateway"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "https://backupstrats.com/world/join*",
+      "zone_name": "backupstrats.com"
+    },
+    {
+      "pattern": "https://backupstrats.com/world/sync*",
+      "zone_name": "backupstrats.com"
+    },
+    {
+      "pattern": "https://backupstrats.com/world/leave*",
+      "zone_name": "backupstrats.com"
+    },
+    {
+      "pattern": "https://backupstrats.com/world/spectate*",
+      "zone_name": "backupstrats.com"
+    },
+    {
+      "pattern": "https://backupstrats.com/api/world/*",
+      "zone_name": "backupstrats.com"
+    },
+    {
+      "pattern": "https://backupstrats.com/revive/*",
+      "zone_name": "backupstrats.com"
+    }
+  ]
+}
