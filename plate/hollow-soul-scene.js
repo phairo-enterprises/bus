@@ -1,4 +1,5 @@
 import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=courtyard-2';
+import {projectHollowSoulFloor} from './hollow-soul-floor.js';
 
 const guestBase = '/guest/api/hollow-soul/';
 const firstOpenLock = 'hollow-soul:/guest/api/hollow-soul/session';
@@ -39,7 +40,9 @@ function projectCampaign(view, heading) {
   const barriers = (view.lowWalks ?? []).filter(walk=>walk.barred).map(walk => ({
     from:point(walk.bar.from), to:point(walk.bar.to)
   }));
-  const layout = {floor, width:roomWidth, depth:roomDepth, landmarks, barriers};
+  const floorMesh=projectHollowSoulFloor(room,bounds,plateUnitsPerCampaignUnit,floor);
+  const layout = {floor, width:roomWidth, depth:roomDepth, landmarks, barriers,
+    ...(floorMesh ? {floorMesh} : {})};
   const map = {id:'hollow-soul:'+room, name:roomLabel || room, campaign:'Hollow Soul',
     platforms:[[0,floor,roomWidth]], spawn:[roomWidth/2,floor],
     room:{...layout, signature:JSON.stringify(layout)}};

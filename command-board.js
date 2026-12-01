@@ -19,13 +19,20 @@
   const shortCaption = {up:'\u2191',down:'\u2193',left:'\u2190',right:'\u2192',warp:'Warp',jump:'\u2912',launch:'Go',use:'Use'};
   const captions = {up:'Forward',down:'Back',left:'Left',right:'Right',warp:'Warp forward',jump:'Jump',dash:'Dash',use:'Use',launch:'Start'};
   function createKeyboard(options) {
-    let {root,canvas,readContext,actions={},apps=[],tasks,isActive=()=>true,onKeyboardChange,mode,rawActions} = options;
+    let {root,canvas,readContext,actions={},apps=[],tasks,isActive=()=>true,onKeyboardChange,onStick,mode,rawActions} = options;
     const doc = root.ownerDocument, win = doc.defaultView;
     const createElement = (tag,cls) => Object.assign(doc.createElement(tag),{className:cls});
     const storageKey = 'max.command-board.v1';
     let prefs;
     try { prefs=JSON.parse(win.localStorage.getItem(storageKey)); } catch {}
     if (!prefs || typeof prefs!=='object') prefs={};
+    let previousMovement;
+    try {previousMovement=JSON.parse(win.localStorage.getItem('max.touch-controls.v2'))?.movementMode;} catch {}
+    const movementModes=['keys','stick','both'];
+    const previousMode=previousMovement==='buttons'?'keys':previousMovement;
+    const defaultMovementMode=movementModes.includes(previousMode)?previousMode:
+      win.matchMedia?.('(any-pointer: coarse)').matches?'both':'keys';
+    const movementMode=()=>movementModes.includes(prefs.movementMode)?prefs.movementMode:defaultMovementMode;
     function save() { try {win.localStorage.setItem(storageKey,JSON.stringify(prefs));} catch {} }
     const panel=createElement('section','command-board');
     let mount=root;
@@ -37,17 +44,47 @@
     moveHandle.type='button';
     moveHandle.textContent='Move keyboard';
     moveHandle.title='Drag to move the keyboard, or open size and position';
+    const movementOptions=createElement('div','cb-movement-options');
+    movementOptions.setAttribute('role','group');
+    movementOptions.setAttribute('aria-label','Touch movement');
+    const modeButtons=new Map(movementModes.map(id=>{
+      const button=createElement('button','cb-control');
+      button.type='button';button.textContent=id[0].toUpperCase()+id.slice(1);
+      button.dataset.movementMode=id;
+      button.title=id==='keys'?'Direction keys; hold two for diagonals':id==='stick'?'Movement stick':'Direction keys and movement stick';
+      button.addEventListener('click',()=>setMovementMode(id));
+      movementOptions.append(button);
+      return [id,button];
+    }));
+    const sizeButton=createElement('button','cb-control cb-size');
+    sizeButton.type='button';sizeButton.title='Change keyboard and stick size';
+    sizeButton.addEventListener('click',()=>{
+      releaseAll();
+      const sizes=['small','normal','large'],pref=layoutPrefs();
+      const size=sizes[(sizes.indexOf(pref.size||'normal')+1)%sizes.length];
+      (prefs.board ||= {})[orientation()]={...pref,size};
+      save();refresh(true);canvas.focus({preventScroll:true});
+    });
+    movementOptions.append(sizeButton);
     const description=createElement('div','cb-description');
     const fieldSlot=createElement('div','cb-field');
     const bindings=createElement('div','cb-bindings');
     bindings.setAttribute('aria-label','Key bindings');
     const grid=createElement('div','cb-grid');
+    const inputs=createElement('div','cb-inputs');
+    const stick=createElement('button','cb-stick');
+    stick.type='button';stick.setAttribute('aria-label','Movement stick. Drag in any direction.');
+    stick.title='Drag to move; release to stop';
+    const stickThumb=createElement('span','cb-stick-thumb');
+    stickThumb.setAttribute('aria-hidden','true');
+    stick.append(stickThumb);
+    inputs.append(grid,stick);
     const results=createElement('div','cb-results');
     results.setAttribute('aria-label','Search results');
     const feedback=createElement('div','cb-feedback');
     feedback.setAttribute('role','status');
-    head.append(title,location,moveHandle);
-    panel.append(head,description,fieldSlot,results,bindings,grid,feedback);
+    head.append(title,location,movementOptions,moveHandle);
+    panel.append(head,description,fieldSlot,results,bindings,inputs,feedback);
     root.append(panel);
     grid.style.setProperty('--cb-units',layout.width);
     const caps=new Map();
@@ -72,7 +109,8 @@
     }
     let view='play', full=false, page=null, remap=null, closeTaskMode=false;
     let signature='', activeTable=new Map(), toolTable=new Map(), currentItems=[], currentScope='';
-    let searchStarted=false, query='', lastContext='',shifted=false,capsLock=false;
+    let searchStarted=false, query='', lastContext='',lastInputContext='',shifted=false,capsLock=false;
+    let stickPointer=null, analogAvailable=false;
     let launcher=null, feedbackTimer;
     const held=new Map(), pending=new Map(), externalTasks=()=>typeof tasks==='function'?tasks():tasks||[];
     const searchField=createElement('input','cb-search');
@@ -117,6 +155,52 @@
     function releaseAll() {
       for(const token of [...held.keys()]) release(token);
       pending.clear();
+      releaseStick();
+    }
+    function releaseStick() {
+      if(stickPointer===null)return;
+      const pointer=stickPointer;
+      stickPointer=null;
+      stick.removeAttribute('data-held');
+      stick.style.setProperty('--cb-stick-x','0px');
+      stick.style.setProperty('--cb-stick-y','0px');
+      if(stick.hasPointerCapture?.(pointer))stick.releasePointerCapture(pointer);
+      onStick?.(0,0);
+    }
+    function setMovementMode(next) {
+      if(!movementModes.includes(next))return;
+      releaseAll();prefs.movementMode=next;save();refresh(true);canvas.focus({preventScroll:true});
+    }
+    function stickAllowed(context) {
+      return typeof onStick==='function' && context.analog!==false &&
+        ['left','right'].every(id=>context.keys?.includes(id));
+    }
+    function moveStick(event) {
+      const context=gameContext();
+      if(!isActive() || context.blocked || view!=='play' || !stickAllowed(context) ||
+          (context.inputContext??context.id)!==lastInputContext || panel.hidden) {releaseStick();return;}
+      const rect=stick.getBoundingClientRect(), radius=Math.min(rect.width,rect.height)*.34;
+      if(!radius)return;
+      const x=(event.clientX-rect.left-rect.width/2)/radius;
+      const y=(event.clientY-rect.top-rect.height/2)/radius;
+      const length=Math.hypot(x,y),limit=Math.max(1,length);
+      const strength=Math.max(0,Math.min(1,(length-.14)/.86));
+      stick.style.setProperty('--cb-stick-x',x/limit*radius+'px');
+      stick.style.setProperty('--cb-stick-y',y/limit*radius+'px');
+      onStick(length?x/length*strength:0,length?y/length*strength:0);
+    }
+    stick.addEventListener('pointerdown',event=>{
+      if(event.button!==0 || stickPointer!==null || stick.hidden || panel.hidden)return;
+      event.preventDefault();
+      stickPointer=event.pointerId;
+      stick.setAttribute('data-held','');
+      try{stick.setPointerCapture(event.pointerId);}catch{}
+      canvas.focus({preventScroll:true});
+      moveStick(event);
+    });
+    stick.addEventListener('pointermove',event=>{if(stickPointer===event.pointerId)moveStick(event);});
+    for(const type of ['pointerup','pointercancel','lostpointercapture']) {
+      win.addEventListener(type,event=>{if(stickPointer===event.pointerId)releaseStick();});
     }
     function setView(next,options={}) {
       releaseAll();
@@ -258,7 +342,9 @@
       else if(item?.id==='board.search')name.dataset.short='Find';else delete name.dataset.short;
       const destination=view==='remap' && remap.selected && slotSet.has(code);
       cap.disabled=!item && kind!=='type' && !destination;
-      cap.toggleAttribute('data-concealed',!showAll && cap.disabled);
+      const direction=['play.up','play.down','play.left','play.right'].includes(item?.id);
+      cap.toggleAttribute('data-concealed',!showAll && (cap.disabled ||
+        (direction && analogAvailable && movementMode()==='stick')));
       cap.toggleAttribute('data-bound',!!item);
       cap.toggleAttribute('data-held',!!item && [...held.values()].some(other=>other.id===item.id));
       const pressed=view==='remap' && remap.selected?.code===code?true:item?.pressed;
@@ -371,7 +457,7 @@
       }),pressed:map.size===size}));
       openPage({id:'observation-map-size',title:'Map size',items,back:backTo});
     }
-    win.addEventListener('resize',()=>{endMove();refresh(true);positionBoard();});
+    win.addEventListener('resize',()=>{endMove();releaseAll();refresh(true);positionBoard();});
     if(win.ResizeObserver)new win.ResizeObserver(positionBoard).observe(panel);
     function refresh(force=false) {
       const context=gameContext();
@@ -379,12 +465,17 @@
         if(!panel.hidden){releaseAll();panel.hidden=true;onKeyboardChange?.(false);}
         signature='';return;
       }
-      const contextKey=context.id+'|'+(context.keys||[]).join(',');
+      const inputContext=context.inputContext??context.id;
+      const canUseStick=stickAllowed(context);
+      if(inputContext!==lastInputContext || canUseStick!==analogAvailable)releaseAll();
+      lastInputContext=inputContext;analogAvailable=canUseStick;
+      const contextKey=context.id+'|'+inputContext+'|'+canUseStick+'|'+(context.keys||[]).join(',');
       if(view==='play' && !force && signature && contextKey===lastContext)return;
       lastContext=contextKey;
       const face=readFace(context);
       const table=view==='remap'?remap.table:keyLayout(face.items,face.scope);
-      const sig=JSON.stringify([view,full,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,Array.from(table,([k,v])=>[k,v.id,v.label])]);
+      const sig=JSON.stringify([view,full,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,
+        canUseStick,movementMode(),Array.from(table,([k,v])=>[k,v.id,v.label])]);
       // Registered pages may refresh their closures even when their visual state is identical.
       activeTable=table;currentItems=face.items;currentScope=face.scope;
       if(held.size){
@@ -397,6 +488,11 @@
       onKeyboardChange?.(isExpanded);
       panel.dataset.view=view;
       panel.classList.toggle('cb-expanded',isExpanded);
+      movementOptions.hidden=view!=='play'||!canUseStick;
+      stick.hidden=view!=='play'||!canUseStick||movementMode()==='keys';
+      panel.toggleAttribute('data-stick',!stick.hidden);
+      for(const [id,button] of modeButtons)button.setAttribute('aria-pressed',String(id===movementMode()));
+      sizeButton.textContent='Size: '+({small:'S',normal:'M',large:'L'})[layoutPrefs().size||'normal'];
       const showAll=full&&view==='play'||view==='remap'||typingMode();
       title.textContent=face.title;
       location.textContent=view==='remap'?remap.label:view==='page'&&launcher
@@ -548,7 +644,7 @@
       if(options===next)return;
       suspend();
       options=next;
-      ({root,canvas,readContext,actions={},apps=[],tasks,isActive=()=>true,onKeyboardChange,mode,rawActions}=next);
+      ({root,canvas,readContext,actions={},apps=[],tasks,isActive=()=>true,onKeyboardChange,onStick,mode,rawActions}=next);
       mount=root;
       mount.append(panel);
       refresh(true);
@@ -558,7 +654,7 @@
     doc.addEventListener('visibilitychange',()=>{if(doc.hidden)releaseAll();});
     refresh();
     return {attach,setMount,openFull,toggleFull:()=>expanded()?close():openFull(),openMenu:openApps,openApps,openSearch,openTasks,
-      openRemap,openPage,openLayout,openMapSize,close,refresh,suspend,ownsCode,
+      openRemap,openPage,openLayout,openMapSize,close,refresh,suspend,ownsCode,releaseInputs:releaseAll,
       get visible(){return expanded()&&!panel.hidden;},
       get pageId(){return view==='page'?page.id:null;},
       get blocking(){return view!=='play';}};
@@ -576,6 +672,7 @@
     function invoke(action,...args) {
       if(!active()){
         if(connected() && action==='setMount')return shared.keyboard.setMount(...args);
+        if(connected() && action==='releaseInputs')return shared.keyboard.releaseInputs();
         if(connected() && (action==='suspend'||action==='refresh'))shared.keyboard.suspend();
         return;
       }
@@ -586,7 +683,7 @@
       return shared.keyboard[action](...args);
     }
     const handle={};
-    for(const action of ['setMount','openFull','toggleFull','openMenu','openApps','openSearch','openTasks','openRemap','openPage','openLayout','openMapSize','close','refresh','suspend','ownsCode'])
+    for(const action of ['setMount','openFull','toggleFull','openMenu','openApps','openSearch','openTasks','openRemap','openPage','openLayout','openMapSize','close','refresh','suspend','ownsCode','releaseInputs'])
       handle[action]=(...args)=>invoke(action,...args);
     for(const name of ['visible','pageId','blocking'])
       Object.defineProperty(handle,name,{get:()=>connected()&&active()?shared.keyboard[name]:name==='pageId'?null:false});
