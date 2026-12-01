@@ -8,14 +8,16 @@
   const slots = [...alphaRows.flat(),...digits,'Space','ShiftLeft','Enter','ArrowLeft','ArrowDown','ArrowUp','ArrowRight'];
   const slotSet = new Set(slots);
   const menuSlots = [...alphaRows.flatMap(row=>row.slice(0,5)),...alphaRows.flatMap(row=>row.slice(5)),...slots.slice(alphaRows.flat().length)];
-  const symbols = {Space:'Space',ShiftLeft:'Shift',Enter:'Enter',ArrowLeft:'\u2190',ArrowDown:'\u2193',ArrowUp:'\u2191',ArrowRight:'\u2192',Escape:'Esc',Backspace:'Bksp'};
+  const symbols = {Space:'Space',ShiftLeft:'Shift',Enter:'Enter',ArrowLeft:'\u2190',ArrowDown:'\u2193',ArrowUp:'\u2191',ArrowRight:'\u2192',Backspace:'Bksp'};
   const glyph = code => symbols[code] || code.replace(/^(Key|Digit)/,'');
   const movementSlots = {launch:'Enter', up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',use:'KeyE',
     warp:'KeyT',jump:'Space',dash:'ShiftLeft',previous:'ArrowLeft',next:'ArrowRight',camera:'KeyC'};
   const shortGlyph = {Space:'\u2423',ShiftLeft:'\u21e7',Enter:'\u21b5',Backspace:'\u232b'};
   const shortCaption = {up:'\u2191',down:'\u2193',left:'\u2190',right:'\u2192',warp:'Warp',jump:'\u2912',launch:'Go',use:'Use'};
   const captions = {up:'Forward',down:'Back',left:'Left',right:'Right',warp:'Warp forward',jump:'Jump',dash:'Dash',use:'Use',launch:'Start'};
-  function create({root,canvas,readContext,actions,apps=[],tasks,isActive=()=>true,onKeyboardChange}) {
+  const directionalCommands=new Set(['play.up','play.down','play.left','play.right']);
+  function create({root,canvas,readContext,actions,apps=[],tasks,isActive=()=>true,onKeyboardChange,
+    openSettings,useTouchDirections=()=>false,canDispatch=()=>true}) {
     const doc = root.ownerDocument, win = doc.defaultView;
     const createElement = (tag,cls) => Object.assign(doc.createElement(tag),{className:cls});
     const storageKey = 'max.command-board.v1';
@@ -237,8 +239,9 @@
     }
     function utilities() {
       const list=[];
-      if(view!=='play' || full)list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Escape'));
-      if(view!=='remap' && activeTable.size)list.push(tool('remap','Remap keys',openRemap,'F2'));
+      if(view!=='play' || full)list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Backspace'));
+      else if(openSettings && !activeTable.has('KeyM'))list.push(tool('settings','Settings',openSettings,'KeyM'));
+      if(view!=='remap' && activeTable.size && (expanded() || !useTouchDirections()))list.push(tool('remap','Remap keys',openRemap,'F2'));
       if(view==='search')list.push(tool('typing',prefs.typing!==false?'Hide typing keys':'Show typing keys',toggleTyping,'F3'));
       if(view==='play'&&full)list.push(tool('tasks','Tasks',openTasks,'F4'));
       return list;
@@ -311,12 +314,13 @@
         if(!panel.hidden){releaseAll();panel.hidden=true;onKeyboardChange?.(false);}
         signature='';return;
       }
-      const contextKey=context.id+'|'+context.keys.join(',');
+      const touchDirections=view==='play' && !full && useTouchDirections();
+      const contextKey=context.id+'|'+context.keys.join(',')+'|'+touchDirections;
       if(view==='play' && !force && signature && !panel.hidden && contextKey===lastContext)return;
       lastContext=contextKey;
       const face=readFace(context);
       const table=view==='remap'?remap.table:keyLayout(face.items,face.scope);
-      const sig=JSON.stringify([view,full,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,Array.from(table,([k,v])=>[k,v.id,v.label])]);
+      const sig=JSON.stringify([view,full,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,touchDirections,Array.from(table,([k,v])=>[k,v.id,v.label])]);
       // Registered pages may refresh their closures even when their visual state is identical.
       activeTable=table;currentItems=face.items;currentScope=face.scope;
       if(held.size){
@@ -328,6 +332,7 @@
       const isExpanded=expanded();
       onKeyboardChange?.(isExpanded);
       panel.dataset.view=view;
+      panel.toggleAttribute('data-touch-directions',touchDirections);
       panel.classList.toggle('cb-expanded',isExpanded);
       const showAll=(view==='play'&&full)||view==='remap';
       title.textContent=face.title;
@@ -344,17 +349,19 @@
         if(searchField.value!==query)searchField.value=query;
       }
       grid.replaceChildren();
-      const columnCount = showAll ? 10 : Math.max(1,...rows.map(codes=>codes.findLastIndex(code=>table.has(code))+1));
+      const displayTable=touchDirections ? new Map([...table].filter(([,item])=>!directionalCommands.has(item.id))) : table;
+      const columnCount = showAll ? 10 : Math.max(1,...rows.map(codes=>codes.findLastIndex(code=>displayTable.has(code))+1));
       grid.style.setProperty('--cb-columns',columnCount);
       for(const codes of rows) {
-        const has=codes.some(code=>table.has(code));
+        const has=codes.some(code=>displayTable.has(code));
         if(!showAll&&!has)continue;
         const row=createElement('div','cb-row');
-        const last=showAll?codes.length-1:codes.findLastIndex(code=>table.has(code));
+        const last=showAll?codes.length-1:codes.findLastIndex(code=>displayTable.has(code));
         for(const [index,code] of codes.entries()) {
           if(index>last)break;
-          const item=table.get(code);
+          const item=displayTable.get(code);
           if(!showAll&&!item) {
+            if(touchDirections) continue;
             const space=createElement('span','cb-gap');
             row.append(space);
           } else row.append(button(code,item,'key'));
@@ -422,11 +429,11 @@
       if(!down&&(held.has(token)||pending.has(token))){
         e.preventDefault();e.stopImmediatePropagation();finish(token,true);return;
       }
-      if(!down||panel.hidden||!isActive()||e.metaKey||e.ctrlKey||e.isComposing)return;
+      if(!down||panel.hidden||!isActive()||!canDispatch()||e.metaKey||e.ctrlKey||e.isComposing)return;
       if(view!=='remap' && (code==='Space'||code==='Enter') && panel.contains(e.target) && e.target.closest?.('button'))return;
       const editing=e.target.matches?.('input,textarea,select,[contenteditable=true]');
       const tool=toolTable.get(code);
-      if(editing&&!tool && !(view==='search'&&e.altKey)) {
+      if(editing&&(!tool||code==='Backspace'||code==='KeyM') && !(view==='search'&&e.altKey)) {
         if(view==='search'&&code==='Enter'&&e.target===searchField){e.preventDefault();e.stopImmediatePropagation();activeTable.values().next().value?.run?.();}
         else if(view==='search'&&code==='ArrowDown'&&e.target===searchField){
           e.preventDefault();e.stopImmediatePropagation();grid.querySelector('button:not(:disabled)')?.focus();

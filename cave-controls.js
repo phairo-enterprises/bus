@@ -376,7 +376,7 @@ const scene = new THREE.Scene();
         function pressVirtual(x,y,source) {
             if(!isActive()||virtualKeys.has(source))return false;
             const label=qwerty.hit(x,y);if(!label)return false;
-            const key=({ESC:'Escape',BACK:'Backspace',ENTER:'Enter',SPACE:' ',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight'})[label]||label.toLowerCase();
+            const key=({BACK:'Backspace',ENTER:'Enter',SPACE:' ',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight'})[label]||label.toLowerCase();
             virtualKeys.set(source,{key,epoch:inputEpoch});onKey({key},true,source);return true;
         }
         function toggleQwerty() {

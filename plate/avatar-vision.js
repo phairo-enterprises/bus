@@ -1,6 +1,7 @@
 // Positions are metres, heading is radians clockwise from +z, and time is seconds.
 // The caller provides observing bodies independently of the display camera.
 export const SCOPE_HALF_ANGLE = 0.34;
+export const AVATAR_HALF_ANGLE = Math.PI / 2;
 
 export function createAvatarVision({retentionSeconds = 2} = {}) {
   const seen = new Map();
@@ -12,7 +13,7 @@ export function createAvatarVision({retentionSeconds = 2} = {}) {
       const dy = (target.y ?? 0) - (body.y ?? 0);
       const radius = Math.hypot(dx, dz);
       const forward = dx * Math.sin(body.heading) + dz * Math.cos(body.heading);
-      const halfAngle = body.halfAngle ?? Math.PI / 2;
+      const halfAngle = body.halfAngle ?? AVATAR_HALF_ANGLE;
       if (radius > 0 && forward + 1e-9 < radius * Math.cos(halfAngle)) continue;
       const distance = Math.hypot(radius, dy);
       if (Number.isFinite(distance) && distance <= (body.range ?? Infinity)) nearest = Math.min(nearest, distance);
