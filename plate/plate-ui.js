@@ -1019,7 +1019,8 @@ function syncShell() {
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
-    if(integrated) {closeDialog();touchDeck?.suspend();}
+    if(integrated) closeDialog();
+    if(integrated || guestCabinet.open) touchDeck?.suspend();
     movementDeck?.suspend();
     return;
   }
