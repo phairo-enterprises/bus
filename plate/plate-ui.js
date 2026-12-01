@@ -1074,7 +1074,8 @@ function openEntry() {
   if (entry.get('open')==='hollow-soul') {
     entry.delete('open');
     history.replaceState(history.state,'',url);
-    takeControl();selectDevice('hollow-soul');openHollowSoul();
+    takeControl();
+    game.selectDevice('hollow-soul');
   } else if (entry.get('preview')==='local') {
     world.go(WORLD_PLACES.find(place=>place.id==='spiral'));
   } else if (entry.get('play')==='online') {
