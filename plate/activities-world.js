@@ -39,9 +39,10 @@ export function activitySummary(frame) {
   return parts.join(' · ');
 }
 // The strings match the same-origin World authority's action vocabulary.
-export function activityActions(frame) {
+export function activityActions(frame, {local=false}={}) {
   const app=frame?.app || {room:'world'};
-  if (app.room==='world') return [['Four-Gate Proof Course','enterCourse'],['Rat Race · Jungle trial','enterRace'],['Visit Jungle Skybox','enterHouse']];
+  if (app.room==='world') return [['Four-Gate Proof Course','enterCourse'],['Rat Race · Jungle trial','enterRace'],['Visit Jungle Skybox','enterHouse'],
+    ...(local ? [['Turn Cloud','enterCloud']] : [])];
   const actions=[];
   if (app.room==='course' && !app.racing) actions.push(['Race again','enterCourse']);
   if (app.room==='house') {

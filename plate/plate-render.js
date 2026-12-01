@@ -7,10 +7,12 @@ import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=arcade-playability-1';
 import {buildCourt, court} from './arcade-court.js?v=unified-arcade-3';
 import {buildWorldLandmarks, worldSpace} from './world-landmarks.js?v=unified-arcade-3';
-import {buildWorldActivity} from './activities-world.js';
+import {buildWorldActivity} from './activities-world.js?v=recovery-20261201-1';
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
 import {AVATAR_HALF_ANGLE} from './avatar-vision.js?v=arcade-playability-1';
+import {createCameraAim} from './camera-aim.js';
+import {addHollowSoulFloor} from './hollow-soul-floor.js';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins
@@ -53,6 +55,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const scene = new T.Scene();
   scene.background = new T.Color(0x101926);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
+  const aimCamera = createCameraAim(T,camera);
   const fixed = new Set(), transient = new Set();
   const own = value => { fixed.add(value); return value; };
   const perMap = value => { transient.add(value); return value; };
@@ -364,7 +367,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     shot=null;
     if (map.room) {
       const {floor,width,depth,landmarks,barriers}=map.room;
-      block(stage,width/2,-floor-6,depth/2,width,12,depth,0x314732,null).userData.staticGround=true;
+      if (!addHollowSoulFloor(T,stage,perMap,map.room,material)) {
+        block(stage,width/2,-floor-6,depth/2,width,12,depth,0x314732,null).userData.staticGround=true;
+      }
       for (const mark of landmarks) {
         block(stage,mark.x,-floor+12,mark.z,6,24,6,0xbc9462,null);
         if (mark.label) sign(stage,mark.label,mark.x,-floor+34,mark.z,112,19);
@@ -432,8 +437,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const center=new T.Vector3();
   let previousWidth=0,previousHeight=0,previousScale=0,previousZoom=1,lastX=null,aimX=0,aimY=0,aimZ=0;
   function orbit(dx,dy) {
-    yaw=(yaw-dx*.008)%(Math.PI*2);
-    pitch=clamp(pitch+dy*.006,-1.45,1.45);
+    if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);
+    if (Number.isFinite(dy)) pitch=(pitch+dy*.006)%(Math.PI*2);
   }
   const raycaster=new T.Raycaster();
   raycaster.layers.enable(NEAR_FIELD_LAYER);
@@ -547,7 +552,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const recenter=resetFraming;
     if (reset || arrived || recenter) {
       yaw=spatialStage ? Math.atan2(-actor.lookX,-actor.lookZ)+(state.arrival?0:.13) : .32;
-      pitch=spatialStage ? .35 : .20;
+      if (lastX===null || recenter) pitch=spatialStage ? .35 : .20;
       arrival=state.arrival;
       resetFraming=false;
     }
@@ -575,12 +580,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const cp=Math.cos(pitch);
     center.set(aimX,aimY,aimZ);
     shot=view==='director'?findShot(actor.x,actor.y,actorZ):null;
+    let viewYaw=yaw;
     if (shot) {
       const stationAngle=yaw-.95;
+      viewYaw=stationAngle;
       camera.position.set(shot.x+distance*Math.sin(stationAngle)*cp,
         -shot.y+48+distance*Math.sin(pitch+.12),(shot.z??0)+distance*Math.cos(stationAngle)*cp);
     } else if (view==='first') {
       const look=spatialStage ? yaw+Math.PI : heading(actor)+yaw-.32;
+      viewYaw=look+Math.PI;
       camera.position.set(actor.x,-actor.y+22,actorZ);
       center.set(actor.x+Math.sin(look)*cp*60,camera.position.y+Math.sin(pitch-(spatialStage?.35:.20))*60,actorZ+Math.cos(look)*cp*60);
     } else {
@@ -590,7 +598,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
       camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(pitch),center.z+distance*Math.cos(yaw)*cp);
     }
-    camera.lookAt(center);
+    aimCamera(center,viewYaw,Boolean(shot));
     if (spatialStage) sky.position.copy(camera.position);
     camera.setViewOffset(w,h,0,0,w,h);
     camera.updateMatrixWorld();

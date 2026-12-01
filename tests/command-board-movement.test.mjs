@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+
+// A small event/DOM fixture exercises the shared keyboard without a renderer.
+class Events {
+  listeners=new Map();
+  addEventListener(type,fn) {this.listeners.set(type,[...(this.listeners.get(type)||[]),fn]);}
+  emit(type,values={}) {
+    const event={type,target:this,button:0,detail:0,preventDefault(){},stopImmediatePropagation(){},...values};
+    for(const fn of this.listeners.get(type)||[])fn(event);
+  }
+}
+const dataKey=name=>name.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
+class Element extends Events {
+  constructor(tag,doc) {
+    super();this.tagName=tag.toUpperCase();this.ownerDocument=doc;this.children=[];
+    this.dataset={};this.attributes=new Map();this.captures=new Set();this.className='';
+    this.hidden=false;this.disabled=false;this.style={setProperty(name,value){this[name]=value;}};
+    this.clientWidth=800;this.clientHeight=600;this.offsetWidth=600;this.offsetHeight=300;
+    this.classList={toggle:(name,on)=>{
+      const set=new Set(this.className.split(' ').filter(Boolean));
+      if(on??!set.has(name))set.add(name);else set.delete(name);
+      this.className=[...set].join(' ');
+    }};
+  }
+  append(...nodes) {
+    for(const node of nodes){
+      if(node.parentElement)node.parentElement.children=node.parentElement.children.filter(n=>n!==node);
+      this.children.push(node);node.parentElement=this;
+    }
+  }
+  replaceChildren(...nodes){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...nodes);}
+  get firstElementChild(){return this.children[0]||null;}
+  setAttribute(name,value){if(name.startsWith('data-'))this.dataset[dataKey(name)]=String(value);else this.attributes.set(name,String(value));}
+  getAttribute(name){return name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes.get(name)??null;}
+  hasAttribute(name){return this.getAttribute(name)!==null;}
+  removeAttribute(name){if(name.startsWith('data-'))delete this.dataset[dataKey(name)];else this.attributes.delete(name);}
+  toggleAttribute(name,on){if(on??!this.hasAttribute(name))this.setAttribute(name,'');else this.removeAttribute(name);}
+  matches(selector){
+    return selector.split(',').some(piece=>{
+      const s=piece.trim();
+      if(s.startsWith('.'))return this.className.split(' ').includes(s.slice(1));
+      const match=/^(\w+)?(?:\[([^=\]]+)(?:="?([^"\]]*)"?)?\])?$/.exec(s);
+      return !!match && (!match[1]||this.tagName===match[1].toUpperCase()) &&
+        (!match[2]||(match[3]===undefined?this.hasAttribute(match[2]):this.getAttribute(match[2])===match[3]));
+    });
+  }
+  closest(selector){return this.matches(selector)?this:this.parentElement?.closest(selector)||null;}
+  querySelectorAll(selector){return this.children.flatMap(child=>[...(child.matches(selector)?[child]:[]),...child.querySelectorAll(selector)]);}
+  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
+  getBoundingClientRect(){return this.rect||{left:0,top:0,width:100,height:100,right:100,bottom:100};}
+  focus(){this.ownerDocument.activeElement=this;}
+  setPointerCapture(id){this.captures.add(id);}
+  hasPointerCapture(id){return this.captures.has(id);}
+  releasePointerCapture(id){this.captures.delete(id);}
+}
+function fixture() {
+  const win=new Events(), doc=new Events(), memory=new Map();
+  Object.assign(win,{innerWidth:390,innerHeight:844,localStorage:{
+    getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value)
+  },setTimeout:()=>0,clearTimeout(){},matchMedia:()=>({matches:true})});
+  Object.assign(doc,{defaultView:win,hidden:false,createElement:tag=>new Element(tag,doc),
+    createTextNode:text=>Object.assign(new Element('span',doc),{textContent:text}),
+    querySelector:()=>null,elementFromPoint:()=>doc.hit});
+  const root=doc.createElement('main'),canvas=doc.createElement('canvas');
+  const moves=[],keys=[];
+  let context={id:'arcade',inputContext:'courtyard',keys:['up','down','left','right','use']},active=true;
+  const actions=Object.fromEntries(context.keys.map(id=>[id,{label:id,
+    down:token=>keys.push([id,true,token]),up:token=>keys.push([id,false,token])}]));
+  runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
+  runInNewContext(readFileSync(new URL('../command-board.js',import.meta.url),'utf8'),{window:win});
+  const board=win.MAXCommandBoard.create({root,canvas,actions,readContext:()=>context,isActive:()=>active,
+    onStick:(x,y)=>moves.push([x,y])});
+  const panel=root.querySelector('.command-board'),stick=root.querySelector('.cb-stick');
+  const cap=code=>root.querySelector('button[data-code="'+code+'"]');
+  const mode=id=>root.querySelector('button[data-movement-mode="'+id+'"]');
+  const start=(id=1)=>stick.emit('pointerdown',{pointerId:id,clientX:80,clientY:80});
+  return {win,doc,root,canvas,board,panel,stick,cap,mode,start,moves,keys,memory,
+    context:value=>{context={...context,...value};board.refresh();},active:value=>{active=value;board.refresh();}};
+}
+
+test('Keys / Stick / Both preserve QWERTY mapping and release simultaneous direction keys',()=>{
+  const f=fixture(),w=f.cap('KeyW'),a=f.cap('KeyA');
+  const placement=[w.style['--cb-x'],a.style['--cb-x']];
+  assert.deepEqual(placement,[2.5,1.75]);
+  assert.equal(f.mode('both').getAttribute('aria-pressed'),'true');
+  f.panel.emit('pointerdown',{target:w,pointerId:11});
+  f.panel.emit('pointerdown',{target:a,pointerId:12});
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['left',true]]);
+  f.win.emit('pointercancel',{pointerId:11});
+  assert.equal(a.hasAttribute('data-held'),true);
+  f.mode('stick').emit('click');
+  assert.deepEqual(f.keys.slice(-2).map(([id,down])=>[id,down]),[['up',false],['left',false]]);
+  assert.equal(w.hasAttribute('data-concealed'),true);
+  f.board.openFull();
+  assert.equal(w.hasAttribute('data-concealed'),false);
+  assert.deepEqual([w.style['--cb-x'],a.style['--cb-x']],placement);
+  f.board.close();f.mode('keys').emit('click');
+  assert.equal(f.stick.hidden,true);
+  assert.equal(w.hasAttribute('data-concealed'),false);
+  f.board.openRemap();
+  f.panel.emit('click',{target:w});
+  f.panel.emit('click',{target:f.cap('KeyI')});
+  assert.equal(f.cap('KeyI').dataset.command,'play.up');
+  f.panel.emit('pointerdown',{target:f.cap('KeyI'),pointerId:13});
+  assert.equal(f.keys.at(-1)[0],'up');
+  f.win.emit('pointerup',{pointerId:13});
+  assert.equal(JSON.parse(f.memory.get('max.command-board.v1')).layouts['play.arcade']['play.up'],'KeyI');
+  assert.equal(f.root.querySelectorAll('.cb-grid').length,1);
+});
+
+test('stick strength is bounded and every interruption releases it before later input',()=>{
+  for(const event of ['pointerup','pointercancel','lostpointercapture','blur','pagehide','resize']) {
+    const f=fixture();f.start();
+    const [x,y]=f.moves.at(-1);
+    assert.ok(x>0&&y>0&&Math.abs(Math.hypot(x,y)-1)<1e-12,event);
+    f.win.emit(event,{pointerId:1});
+    assert.deepEqual(f.moves.at(-1),[0,0],event);
+    const count=f.moves.length;
+    f.stick.emit('pointermove',{pointerId:1,clientX:15,clientY:15});
+    assert.equal(f.moves.length,count,event);
+  }
+  for(const interrupt of [f=>f.active(false),f=>{f.doc.hidden=true;f.doc.emit('visibilitychange');},
+    f=>f.context({blocked:true}),f=>f.context({inputContext:'another-room'}),f=>f.board.suspend(),
+    f=>f.board.releaseInputs(),f=>f.board.openApps(),f=>f.mode('keys').emit('click'),
+    f=>f.root.querySelector('.cb-size').emit('click')]) {
+    const f=fixture();f.start();interrupt(f);assert.deepEqual(f.moves.at(-1),[0,0]);
+  }
+});
+
+test('Hollow Soul keeps shared discrete bindings while hiding unsupported analog controls',()=>{
+  const f=fixture();f.mode('stick').emit('click');f.start();
+  f.context({inputContext:'hollow-soul:forecourt',analog:false});
+  assert.deepEqual(f.moves.at(-1),[0,0]);
+  assert.equal(f.stick.hidden,true);
+  assert.equal(f.root.querySelector('.cb-movement-options').hidden,true);
+  assert.equal(f.cap('KeyW').hasAttribute('data-concealed'),false);
+  const count=f.moves.length;
+  f.start();assert.equal(f.moves.length,count);
+  f.panel.emit('pointerdown',{target:f.cap('KeyW'),pointerId:2});
+  assert.equal(f.keys.at(-1)[0],'up');
+  f.context({inputContext:'hollow-soul:next-room'});
+  assert.equal(f.keys.at(-1)[1],false);
+});
+
+test('size changes persist by orientation and shared-owner switches release the old stick',()=>{
+  const f=fixture();f.start();f.root.querySelector('.cb-size').emit('click');
+  assert.equal(f.panel.dataset.size,'large');
+  assert.equal(JSON.parse(f.memory.get('max.command-board.v1')).board.portrait.size,'large');
+  f.start();
+  const nextRoot=f.doc.createElement('main');
+  f.win.MAXCommandBoard.create({root:nextRoot,canvas:f.canvas,mode:'cave',rawActions:[],
+    readContext:()=>({id:'cave',keys:[]})});
+  assert.deepEqual(f.moves.at(-1),[0,0]);
+  assert.equal(nextRoot.querySelectorAll('.command-board').length,1);
+  assert.equal(f.root.querySelectorAll('.command-board').length,0);
+  assert.equal(nextRoot.querySelector('.cb-stick').hidden,true);
+});

@@ -1,8 +1,9 @@
 import {sessionActorViews} from './session-badges.js';
 import {WORLD_PLACES,worldToPlate} from './world-landmarks.js';
 import {createWorldOnline} from './world-online.js';
-import {createActivityPractice,activityMapId,activityPose,activitySummary,activityActions} from './activities-world.js';
+import {createActivityPractice,activityMapId,activityPose,activitySummary,activityActions} from './activities-world.js?v=recovery-20261201-1';
 import {createWorldDemo} from './world-demo.js';
+import {BASIS_SCALE} from './plate-movement.js';
 
 const hub='backup-strats';
 const cardinal={left:'west',right:'east',forward:'north',backward:'south',jump:'wait'};
@@ -15,7 +16,7 @@ function mapId(room) { return room==='world'?hub:activityMapId(room); }
 // The seat and the local practice driver share the plate's actor, level catalog,
 // controls and renderer. The server retains authority for an admitted session.
 export function createWorldPlay(game, basis, notify) {
-  const demo=createWorldDemo(), practice=createActivityPractice(), held=new Set();
+  const demo=createWorldDemo(), practice=createActivityPractice(), held=new Set(), keys=new Set();
   const coursePresses=new Map();
   let stickX=0,stickY=0,stickKey=null;
   let blend=null;
@@ -63,7 +64,7 @@ export function createWorldPlay(game, basis, notify) {
       (live() && mapId(frame?.app.room)===map.id);
   }
   function clear() {
-    practice.clearInput();coursePresses.clear();held.clear();stickX=stickY=0;stickKey=null;seat.clearInput();
+    practice.clearInput();coursePresses.clear();held.clear();keys.clear();stickX=stickY=0;stickKey=null;seat.clearInput();
   }
   function wireMotion() {
     if (!live() || demo.active) return;
@@ -93,12 +94,18 @@ export function createWorldPlay(game, basis, notify) {
       const key=dominant<.3 ? null : Math.abs(stickX)>Math.abs(stickY) ?
         (stickX>0?'right':'left') : (stickY>0?'backward':'forward');
       if (key===stickKey) return;
-      if (stickKey) input(stickKey,false);
-      if (key) input(key,true);
+      const previous=stickKey;
       stickKey=key;
+      if (previous) updateKey(previous);
+      if (key) updateKey(key);
     } else wireMotion();
   }
   function input(key,down) {
+    if (down) keys.add(key); else keys.delete(key);
+    updateKey(key);
+  }
+  function updateKey(key) {
+    const down=keys.has(key)||stickKey===key;
     if (held.has(key)===down) return;
     if (down) held.add(key); else held.delete(key);
     if (demo.active) return;
@@ -192,6 +199,10 @@ export function createWorldPlay(game, basis, notify) {
     game.placeActor(mapPose('world',outer),{arrival:true});
     const next=practice.restore(snapshot,practiceNow());
     if (next) localFrame(next,true);
+    const units=snapshot.camera?.yawUnits;
+    const yaw=Number.isSafeInteger(units) ? (units%1024)*Math.PI*2/1024 :
+      Number.isFinite(snapshot.cameraYaw) ? snapshot.cameraYaw%(Math.PI*2) : null;
+    if (yaw!==null) game.faceActor(Math.round(Math.sin(yaw)*BASIS_SCALE)||0,Math.round(Math.cos(yaw)*BASIS_SCALE)||0);
     notify('Resumed '+state().map.name+' on this device.');
     return true;
   }
@@ -241,5 +252,5 @@ export function createWorldPlay(game, basis, notify) {
   return {join,leave,restore,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     status:seat.state, audit:seat.audit, get watching(){return demo.active;},get demoSource(){return demo.source;},
     get frame(){return frame;}, get peerCount(){return peers.filter(p=>p.kind==='player').length;},
-    get summary(){return activitySummary(frame);}, get actions(){return activityActions(frame);}};
+    get summary(){return activitySummary(frame);}, get actions(){return activityActions(frame,{local:!live()});}};
 }

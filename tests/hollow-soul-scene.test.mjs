@@ -32,6 +32,8 @@ test('the canonical opening, movement and journal use one MAX room projection ac
   const opening=scene.getState().plate;
   assert.equal(opening.map.id,'hollow-soul:starter:K0');
   assert.equal(opening.map.room.depth,280);
+  assert.deepEqual(opening.map.room.floorMesh.vertices[0],[16,-430,232]);
+  assert.deepEqual(opening.map.room.landmarks.map(({x,z})=>[x,z]),[[112,136],[96,152]]);
   assert.deepEqual(opening.map.room.landmarks.map(mark=>mark.id),['kilnreach-board','brin']);
   assert.deepEqual(opening.map.room.barriers,[{from:{x:120,z:128},to:{x:152,z:128}}]);
   assert.equal(scene.input(brin.action),false);
@@ -47,6 +49,20 @@ test('the canonical opening, movement and journal use one MAX room projection ac
   assert.equal(await scene.open(),true);
   assert.deepEqual(scene.getState().view.records,[notice]);
   assert.equal(scene.getState().view.revision,1253);
+});
+
+test('unknown campaign rooms retain their existing rectangular projection and authority data',async()=>{
+  const saved={...room,room:'later:unknown',records:[notice]};
+  const scene=createHollowSoulScene({loadClient:async()=>({open:async()=>saved})});
+  assert.equal(await scene.open(),true);
+  const state=scene.getState(),layout=state.plate.map.room;
+  assert.equal(state.view,saved);
+  assert.equal(Object.hasOwn(layout,'floorMesh'),false);
+  assert.deepEqual(state.plate.map.platforms,[[0,430,200]]);
+  assert.deepEqual([layout.width,layout.depth],[200,280]);
+  assert.deepEqual([state.plate.actor.x,state.plate.actor.y,state.plate.actor.z],[104,430,160]);
+  assert.deepEqual(state.view.records,[notice]);
+  assert.ok(state.actions.some(action=>action.action===board.action));
 });
 
 test('a late acknowledgment completes before the same campaign reopens',async()=>{

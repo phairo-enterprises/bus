@@ -1,16 +1,16 @@
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=unified-arcade-3';
-import {createPlateRenderer} from './plate-render.js?v=unified-arcade-3';
-import {createFallbackRenderer} from './render-fallback.js?v=unified-arcade-3';
+import {createPlateRenderer} from './plate-render.js?v=recovery-20261201-1';
+import {createFallbackRenderer} from './render-fallback.js?v=recovery-20261201-1';
 import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
 import {WORLD_PLACES} from './world-landmarks.js?v=unified-arcade-3';
-import {WORLD_ACTIVITY_MAPS} from './activities-world.js';
+import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=recovery-20261201-1';
 import {createWorldSessionPanel} from './world-session-panel.js';
 import {readWorldGuestName} from './world-online.js';
-import {createWorldPlay} from './world-play.js?v=unified-arcade-3';
+import {createWorldPlay} from './world-play.js?v=recovery-20261201-1';
 import {createReviveScene} from './revive-scene.js';
 import {createSnapshotPanel} from '../world/scene-snapshots.js';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
-import {createHollowSoulScene} from './hollow-soul-scene.js';
+import {createHollowSoulScene} from './hollow-soul-scene.js?v=recovery-20261201-1';
 import {createScreenFeeds} from './plate-screen-feeds.js';
 
 const $ = id => document.getElementById(id);
@@ -977,6 +977,8 @@ function hold(action, source, down) {
   game.press(action,downNow);
 }
 function releaseInputs() {
+  touchDeck?.releaseInputs?.();
+  reviveStick.x=reviveStick.y=0;
   heldSources.clear(); pressedKeys.clear(); game.clearInput(); world?.clear();
   if (reviveActive()) revive.pause();
   for (const button of document.querySelectorAll('[data-hold].held')) button.classList.remove('held');
@@ -1131,9 +1133,18 @@ const directions={
   up:movement('Move forward','↑','forward'), down:movement('Move backward','↓','backward'),
   left:movement('Move left','←','left'), right:movement('Move right','→','right')
 };
+const reviveStick={x:0,y:0};
 function moveWithStick(x,y) {
+  if (isHollowSoul()) return;
+  if (reviveActive()) {
+    const threshold=Math.max(Math.abs(x),Math.abs(y))*.41421356237;
+    reviveStick.x=Math.abs(x)>threshold?Math.sign(x):0;
+    reviveStick.y=Math.abs(y)>threshold?Math.sign(y):0;
+    return;
+  }
   if ((x || y) && game.getState().mode === 'demo') takeControl();
   game.setAnalog(x,y);
+  world.analog(x,y);
 }
 if (commandBoard) {
   const actions = {
@@ -1153,7 +1164,8 @@ if (commandBoard) {
     {id:'plate',label:'Return to plate',run:() => isHollowSoul() ? closeHollowSoul() : enter(hubId)},
     ...(integrated?[{id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}]:[])
   ];
-  touchDeck=commandBoard.create({root,canvas,actions,apps,isActive:()=>shellActive() && !panel.open,openSettings:openMenu,
+  touchDeck=commandBoard.create({root,canvas,actions,apps,onStick:moveWithStick,
+    isActive:()=>shellActive() && !panel.open,openSettings:openMenu,
     tasks:() => {
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
       if (screenFeeds.hasSources()) active.push({id:'screen-source',label:'Screen source',run:openScreens,close:screenFeeds.clear});
@@ -1162,7 +1174,7 @@ if (commandBoard) {
     onKeyboardChange:visible => document.body.classList.toggle('game-keyboard-visible',visible),
     readContext:() => {
       if (isHollowSoul()) return hollowControlContext();
-      if (reviveActive()) return {id:'revive',keys:['up','down','left','right','fire','grab'],blocked:!shellActive()};
+      if (reviveActive()) return {id:'revive',inputContext:'revive',keys:['up','down','left','right','fire','grab'],blocked:!shellActive()};
       const state=world.view(game.getState()), hub=state.mapId===hubId;
       const keys=['left','right'];
       if(state.hasJump) keys.push('jump');
@@ -1172,7 +1184,7 @@ if (commandBoard) {
       if(!hub || state.nearDeviceId || world.nearby(state.actor)) keys.push('use');
       keys.push('camera');
       if(state.mode==='demo') keys.push('launch');
-      return {id:hub?'arcade':'course',keys,blocked:!shellActive()};
+      return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live(),keys,blocked:!shellActive()};
     }
   });
   document.body.classList.add('command-board-ready');
@@ -1224,7 +1236,7 @@ function hollowControlContext() {
   const keys=room.view && !room.view.atLoadedControl ? ['left','right','up','down'] : [];
   if (room.actions.some(action=>action.shortcut)) keys.push('use');
   // Use the same remap scope as the courtyard for the shared movement keys.
-  return {id:'arcade',keys,blocked:!shellActive()};
+  return {id:'arcade',inputContext:'hollow-soul:'+room.view?.room,analog:false,keys,blocked:!shellActive()};
 }
 
 const observationMap = $('observationMap');
@@ -1254,7 +1266,8 @@ function frame(time) {
   let practice = revive.getState();
   if (practice.visible && !panel.open && !commandsBlocked) {
     const pressed = action => Number(Boolean(heldSources.get(action)?.size));
-    const x=pressed('right')-pressed('left'), y=pressed('backward')-pressed('forward');
+    const x=pressed('right')-pressed('left') || reviveStick.x;
+    const y=pressed('backward')-pressed('forward') || reviveStick.y;
     practice=revive.advance(time,{x,y,dx:x,dy:y});
   }
   const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
@@ -1303,7 +1316,8 @@ function syncShell() {
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
-    if(integrated) {closeDialog();touchDeck?.suspend();}
+    if(integrated) closeDialog();
+    touchDeck?.suspend();
     return;
   }
   touchDeck?.refresh();
