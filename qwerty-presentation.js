@@ -1,14 +1,38 @@
-// A single camera-facing surface keeps the entrance keys square to the player.
-// Hit tests use the same pixel rectangles that paint the keycaps.
-function createRecoveredQwerty({THREE, document, window, camera, mount}) {
+// ANSI US tenkeyless geometry. Coordinates and widths use one letter key as a unit.
+window.MAXKeyboardLayout = (() => {
+  function group(x, specs) {
+    return specs.map(spec => {
+      const [code, label, width = 1] = spec;
+      const key = {code, label, x, width};
+      x += width;
+      return key;
+    });
+  }
+  const letters = text => Array.from(text, letter => ['Key'+letter, letter]);
+  const functions = first => Array.from({length:4}, (_, i) => ['F'+(first+i), 'F'+(first+i)]);
   const rows = [
-    ['ESC', ...'1234567890', 'BACK'],
-    [...'QWERTYUIOP'],
-    [...'ASDFGHJKL','ENTER'],
-    [...'ZXCVBNM','.', '/'],
-    ['ArrowLeft','ArrowRight','[',']','-','=','SPACE']
+    [...group(0, [['Escape','Esc']]), ...group(2, functions(1)), ...group(6.5, functions(5)),
+      ...group(11, functions(9)), ...group(15.5, [['PrintScreen','PrtSc'],['ScrollLock','ScrLk'],['Pause','Pause']])],
+    [...group(0, [['Backquote','`'], ...Array.from('1234567890', digit => ['Digit'+digit, digit]),
+      ['Minus','-'],['Equal','='],['Backspace','Backspace',2]]),
+      ...group(15.5, [['Insert','Ins'],['Home','Home'],['PageUp','PgUp']])],
+    [...group(0, [['Tab','Tab',1.5], ...letters('QWERTYUIOP'), ['BracketLeft','['],['BracketRight',']'],['Backslash','\\',1.5]]),
+      ...group(15.5, [['Delete','Del'],['End','End'],['PageDown','PgDn']])],
+    group(0, [['CapsLock','Caps',1.75], ...letters('ASDFGHJKL'), ['Semicolon',';'],['Quote',"'"],['Enter','Enter',2.25]]),
+    [...group(0, [['ShiftLeft','Shift',2.25], ...letters('ZXCVBNM'), ['Comma',','],['Period','.'],['Slash','/'],['ShiftRight','Shift',2.75]]),
+      ...group(16.5, [['ArrowUp','↑']])],
+    [...group(0, [['ControlLeft','Ctrl',1.25],['MetaLeft','Win',1.25],['AltLeft','Alt',1.25],['Space','Space',6.25],
+      ['AltRight','Alt',1.25],['MetaRight','Win',1.25],['ContextMenu','Menu',1.25],['ControlRight','Ctrl',1.25]]),
+      ...group(15.5, [['ArrowLeft','←'],['ArrowDown','↓'],['ArrowRight','→']])]
   ];
-  const caption = {ESC:'Esc', BACK:'Bksp', ENTER:'Enter', SPACE:'Space', ArrowLeft:'\u2190', ArrowRight:'\u2192'};
+  return {rows, width:18.5};
+})();
+
+// The standalone entrance paints and hit-tests the same key rectangles.
+function createRecoveredQwerty({THREE, document, window, camera, mount}) {
+  const layout = window.MAXKeyboardLayout;
+  const legacyNames = {Escape:'ESC', Backspace:'BACK', Enter:'ENTER', Space:'SPACE',
+    ArrowUp:'ArrowUp', ArrowDown:'ArrowDown', ArrowLeft:'ArrowLeft', ArrowRight:'ArrowRight'};
   const sheet = document.createElement('canvas');
   const ink = sheet.getContext('2d');
   if (!ink) throw new Error('Keyboard drawing surface unavailable');
@@ -45,17 +69,16 @@ function createRecoveredQwerty({THREE, document, window, camera, mount}) {
     ink.fillRect(0,0,width,height);
     ink.strokeStyle = '#518080';
     ink.strokeRect(.5,.5,width-1,height-1);
-    const pad = width < 420 ? 3 : 6, gap = width < 420 ? 2 : 4;
-    const cellHeight = (height-2*pad-(rows.length-1)*gap)/rows.length;
+    const pad = width < 420 ? 3 : 6, gap = width < 420 ? 1 : 3;
+    const cellHeight = (height-2*pad-(layout.rows.length-1)*gap)/layout.rows.length;
+    const unit = (width-2*pad)/layout.width;
     keys.length = 0;
-    rows.forEach((row, index)=>{
-      const widths = row.map(key=>key==='SPACE' ? 5 : ['BACK','ENTER'].includes(key) ? 1.55 : 1);
-      const total = widths.reduce((a,b)=>a+b,0);
-      const unit = Math.min((width-pad*2-gap*(row.length-1))/total,(width-pad*2-gap*9)/10);
+    layout.rows.forEach((row, index)=>{
       const y = pad+index*(cellHeight+gap);
-      let x = (width-unit*total-gap*(row.length-1))/2;
-      row.forEach((key,i)=>{
-        const w = widths[i]*unit;
+      row.forEach(cap=>{
+        const x = pad+cap.x*unit;
+        const w = cap.width*unit-gap;
+        const key = legacyNames[cap.code] || cap.label;
         keys.push({key,x,y,w,h:cellHeight});
         const accent = ['W','A','S','D','/'].includes(key);
         ink.fillStyle = accent ? '#19383b' : '#11242b';
@@ -67,12 +90,11 @@ function createRecoveredQwerty({THREE, document, window, camera, mount}) {
         ink.textAlign = 'center';
         ink.textBaseline = 'middle';
         const hint = document.body.classList.contains('immersive-entry') && ({'/':'Debug',M:'Mouse',B:'Move bar'})[key];
-        ink.fillText(caption[key] || key,x+w/2,y+cellHeight*(hint ? .32 : .50),w-2);
+        ink.fillText(cap.label,x+w/2,y+cellHeight*(hint ? .32 : .50),w-2);
         if (hint) {
           ink.font = Math.min(11,cellHeight*.29)+'px system-ui, sans-serif';
           ink.fillText(hint,x+w/2,y+cellHeight*.75,w-2);
         }
-        x += w+gap;
       });
     });
     texture.needsUpdate = true;

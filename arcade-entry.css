@@ -82,8 +82,14 @@ html, body { width: 100%; height: 100%; }
 .single-shell.game-keyboard-visible .cave-bumper { bottom: auto; top: max(8px, env(safe-area-inset-top)); }
 .single-shell .cave-bumper button { font-family: ui-monospace, monospace; }
 .single-shell .cave-bumper button[aria-pressed="true"] { background: #254142; }
-.single-shell.playing.command-board-ready :is(#close-game, #shell-mouse, #shell-position),
-.single-shell.has-billboard:not(.playing) :is(#shell-mouse, #shell-position) { display: none; }
+.single-shell.playing.command-board-ready :is(#close-game, #shell-position),
+.single-shell.has-billboard:not(.playing) #shell-position { display: none; }
+.single-shell .cave-bumper #shell-mouse {
+    min-width: 78px;
+    min-height: 44px;
+    padding-inline: 10px;
+    font-weight: 650;
+}
 .single-shell .cave-bumper #pointer-temp {
     min-width: 76px;
     padding-inline: 12px;
