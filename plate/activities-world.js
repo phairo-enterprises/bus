@@ -320,7 +320,16 @@ export function createActivityPractice() {
     state.app.elapsed=Number.isFinite(app.elapsed)?Math.max(0,app.elapsed):0;
     start-=state.app.elapsed;
     state.app.turn=Number.isSafeInteger(app.turn)?Math.max(0,app.turn):0;
-    state.app.lastMove=['Step','Grab','Punch'].includes(app.lastMove)?app.lastMove:'';
+    const cloudMoves=['Step','Grab','Punch'];
+    state.app.lastMove=cloudMoves.includes(app.lastMove)?app.lastMove:'';
+    if (room==='cloud' && cloudMoves.includes(app.pendingTurn)) {
+      const {tick,phase,boostUntil}=snapshot.session;
+      // Classic Turn Cloud admits one step per 240 ticks, or the next tick during a boost.
+      const savedPhase=Number.isInteger(phase) && phase>=0 && phase<240 ? phase : 0;
+      const boosted=Number.isSafeInteger(boostUntil) && boostUntil>tick;
+      state.app.pendingTurn=app.pendingTurn;
+      state.app.nextTurnTick=Math.floor(state.app.elapsed*120/1000)+(boosted?1:240-savedPhase);
+    }
     return state;
   }
   return {enter:enterActivity,action,input,update,clearInput,restore,state:()=>current};
