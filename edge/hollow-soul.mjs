@@ -32,7 +32,9 @@ function responseHeaders(upstream, cookieName) {
   headers.delete('Clear-Site-Data');
   headers.delete('Service-Worker-Allowed');
   headers.set('Cache-Control', 'private, no-store');
-  for (const cookie of upstream.headers.getSetCookie()) {
+  const cookies = typeof upstream.headers.getSetCookie === 'function'
+    ? upstream.headers.getSetCookie() : upstream.headers.getAll('Set-Cookie');
+  for (const cookie of cookies) {
     const parts = cookie.split(';');
     if (parts[0].slice(0, parts[0].indexOf('=')).trim() !== cookieName) continue;
     // Re-issue the adapter's own cookie on the browser's first-party host.
