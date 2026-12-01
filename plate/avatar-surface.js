@@ -5,6 +5,7 @@ import { createPixelSurfaceMaterial } from './pixel-surface.js';
 // The caller owns the source group and its mesh resources.
 export function createAvatarSurface(THREE, renderer, sourceGroup, {
     pixels = 64,
+    lights = [],
     bodyHeight = 1.83,
     frameHeight = bodyHeight * 1.34
 } = {}) {
@@ -17,6 +18,7 @@ export function createAvatarSurface(THREE, renderer, sourceGroup, {
         depthBuffer: true,
         stencilBuffer: false
     });
+    target.texture.encoding = renderer.outputEncoding;
     const material = createPixelSurfaceMaterial(THREE, target.texture, {
         width: pixels, height: pixels, renderTarget: true,
         alphaCutoff: 1 / 255, depthWrite: true, doubleSided: true
@@ -39,6 +41,7 @@ export function createAvatarSurface(THREE, renderer, sourceGroup, {
     cast.matrix.identity();
     cast.visible = true;
     studio.add(cast);
+    for (const light of lights) studio.add(light.clone());
     const originalVisibility = sourceGroup.visible;
     sourceGroup.visible = false;
 
