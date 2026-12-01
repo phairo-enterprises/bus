@@ -34,15 +34,15 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
   const shifts = new Map(Array.from("1234567890-=[]\\;',./`", (c,i) => [c, Array.from('!@#$%^&*()_+{}|:"<>?~')[i]]));
   const symbolCodes = {'-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight','\\':'Backslash',
     ';':'Semicolon',"'":'Quote',',':'Comma','.':'Period','/':'Slash','`':'Backquote'};
-  const labels = {Backspace:'⌫',Enter:'Enter',Shift:'Shift',Escape:'Esc',CapsLock:'Caps',Control:'Ctrl',Alt:'Alt',
+  const labels = {Backspace:'⌫',Enter:'Enter',Shift:'Shift',CapsLock:'Caps',Control:'Ctrl',Alt:'Alt',
     ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',PageUp:'PgUp',PageDown:'PgDn',Delete:'Del',Space:'Space'};
   const alphaRows = [
     [...'1234567890','Backspace'], [...'qwertyuiop'], ['CapsLock',...'asdfghjkl','Enter'],
-    ['Shift',...'zxcvbnm',',','.'], ['More','Escape','Tab','Control','Alt','Space','ArrowLeft','ArrowDown','ArrowUp','ArrowRight']
+    ['Shift',...'zxcvbnm',',','.'], ['More','Tab','Control','Alt','Space','ArrowLeft','ArrowDown','ArrowUp','ArrowRight']
   ];
   const moreRows = [
     Array.from({length:12},(_,i)=>'F'+(i+1)), [..."`-=[]\\;',./",'Backspace'], ['Shift','Home','End','PageUp','PageDown','Delete','Enter'],
-    ['More','Escape','Tab','Control','Alt','Space','ArrowLeft','ArrowDown','ArrowUp','ArrowRight']
+    ['More','Tab','Control','Alt','Space','ArrowLeft','ArrowDown','ArrowUp','ArrowRight']
   ];
   const textSelector = 'textarea,input:not([type]),input[type=text],input[type=search],input[type=tel],input[type=url],input[type=email],input[type=password]';
   const held = new Map();
@@ -155,7 +155,6 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
       form?.requestSubmit();
       return;
     }
-    if (id==='Escape') {dismiss();return;}
     if (active('Control') && id==='a') {el.select();return;}
     if (active('Control')||active('Alt')) return;
     if (['Home','End','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(id)) {
@@ -255,9 +254,6 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
     if(editable(e.target))setField(e.target);
     else if(e.target===getGameTarget?.())setField(null);
   },{signal});
-  doc.addEventListener('keydown',e=>{
-    if (!panel.hidden && e.isTrusted && e.key==='Escape') {e.preventDefault();e.stopPropagation();dismiss();}
-  },{capture:true,signal});
   win.addEventListener('blur',releaseAll,{signal});
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden)releaseAll();},{signal});
   return {
@@ -273,11 +269,19 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
   };
 }
 
+const cardinalKeys = ['up','down','left','right'];
+const diagonalKeys = {
+  upLeft:['up','left','↖'], upRight:['up','right','↗'],
+  downLeft:['down','left','↙'], downRight:['down','right','↘']
+};
+const movementModes = [['buttons','Direction keys'],['stick','Stick'],['both','Both']];
+
 function createTouchDeck({root, canvas, readContext, actions, presets, prepare, getField,
-  defaultShown, onKeyboardChange, isActive=()=>true, sharedPointer=false}) {
+  defaultShown, onKeyboardChange, isActive=()=>true, sharedPointer=false,
+  onStick, onMovementChange, movementOnly=false, allowKeyboard=true}) {
   const doc = root.ownerDocument;
   const coarse = matchMedia('(any-pointer: coarse)');
-  const storageKey = 'max.touch-controls.v2';
+  const storageKey = movementOnly ? 'max.plate-movement-controls.v1' : 'max.touch-controls.v2';
   const loadMemory = () => {
     try {
       const value = JSON.parse(localStorage.getItem(storageKey));
@@ -289,6 +293,7 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     try {
       const latest=loadMemory();
       latest.shown=memory.shown;
+      latest.movementMode=memory.movementMode;
       if(layoutKey) {
         if(!latest.layouts || typeof latest.layouts!=='object' || Array.isArray(latest.layouts)) latest.layouts={};
         latest.layouts[layoutKey]={...latest.layouts[layoutKey],slot,[slot]:memory.layouts[layoutKey][slot]};
@@ -315,7 +320,8 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
   stage.setAttribute('role','group');
   stage.setAttribute('aria-label','Game keys');
   const menu=el('dialog','','max-key-menu');
-  menu.setAttribute('aria-label','Touch controls');
+  const menuTitle=movementOnly?'Touch movement':'Touch controls';
+  menu.setAttribute('aria-label',menuTitle);
   const editor=el('section','','max-key-editor');
   editor.setAttribute('aria-label','Edit touch layout');
   editor.hidden=true;
@@ -329,6 +335,27 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
   let shown=typeof memory.shown==='boolean'?memory.shown:(defaultShown ?? coarse.matches);
   let hasExplicitShown=typeof memory.shown==='boolean';
   let lastField=null, lastTrigger=null;
+  let stickPointer=null;
+  const currentMovementMode=()=>movementModes.some(([id])=>id===memory.movementMode) ? memory.movementMode : 'both';
+  const labels={up:'forward',down:'back',left:'left',right:'right'};
+  if (onStick) {
+    actions={...actions};
+    for (const [id,[vertical,horizontal,short]] of Object.entries(diagonalKeys)) {
+      actions[id]={label:`Move ${labels[vertical]} and ${labels[horizontal]}`,short,
+        down:()=>{actions[vertical].down(id);actions[horizontal].down(id);},
+        up:()=>{actions[vertical].up(id);actions[horizontal].up(id);}};
+    }
+    actions.stick={label:'Move with touch stick',stick:true};
+    actions.moveMode={label:'Change touch movement controls',short:'Mode',down:()=>openMenu()};
+  }
+  const supportsMovement=keys=>Boolean(onStick && cardinalKeys.every(id=>keys.includes(id)));
+  function adaptKeys(keys, editingLayout=false) {
+    if (!supportsMovement(keys)) return keys;
+    const mode=currentMovementMode();
+    return [...keys.filter(id=>mode!=='stick' || editingLayout || !cardinalKeys.includes(id)),
+      ...(mode!=='stick' || editingLayout ? Object.keys(diagonalKeys) : []),
+      ...(mode!=='buttons' || editingLayout ? ['stick'] : []),'moveMode'];
+  }
   let orientation=innerWidth<innerHeight?'portrait':'landscape';
   const appKey=canvas.id==='scene'?'plate':'world';
   const shape=()=>appKey+'/'+(editing?contextId:readContext().id)+'/'+orientation;
@@ -343,10 +370,12 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
   }
   function resolved(id) {
     const config=currentConfig()||{};
-    const all=presets(config.preset || 'split', innerWidth,innerHeight);
+    const mode=supportsMovement(readContext().keys)?currentMovementMode():undefined;
+    const all=presets(config.preset || 'split', innerWidth,innerHeight,mode);
     const [x,y]=all[id]||[innerWidth*.5,innerHeight*.6];
     const individual=config.keys?.[id]||{};
-    const size=Math.max(44,Math.min(96,Number(individual.size)||48));
+    const stick=id==='stick';
+    const size=Math.max(stick?72:38,Math.min(stick?144:96,Number(individual.size)||(stick?96:all[id]?.[2]||48)));
     const alpha=Number.isFinite(individual.alpha)?Math.max(0,Math.min(1,individual.alpha)):.86;
     const clamp=(n,total)=>Math.max(size/2+3,Math.min(total-size/2-3,n));
     return {x:clamp(Number.isFinite(individual.x)?individual.x*innerWidth:x,innerWidth),
@@ -374,10 +403,19 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     active.delete(pointer);
     if (![...active.values()].includes(held)) {
       members.get(held)?.classList.remove('max-key-held');
-      actions[held].up?.();
+      actions[held].up?.(held);
     }
   }
-  function clear() {for(const pointer of [...active.keys()])release(pointer);drag=null;}
+  function releaseStick() {
+    if (stickPointer===null) return;
+    stickPointer=null;
+    const node=members.get('stick');
+    node?.classList.remove('max-key-held');
+    node?.style.setProperty('--stick-x','0px');
+    node?.style.setProperty('--stick-y','0px');
+    onStick(0,0);
+  }
+  function clear() {for(const pointer of [...active.keys()])release(pointer);releaseStick();drag=null;}
   function capture(node,id) {try {node.setPointerCapture(id);} catch {}}
   function updatePoint(e) {
     const {id,dx,dy}=drag;
@@ -394,8 +432,19 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     if(!already) {
       members.get(id)?.classList.add('max-key-held');
       canvas.focus({preventScroll:true});
-      actions[id].down();
+      actions[id].down(id);
     }
+  }
+  function moveStick(node,event) {
+    const bounds=node.getBoundingClientRect();
+    const radius=bounds.width*.34;
+    const x=(event.clientX-bounds.left-bounds.width/2)/radius;
+    const y=(event.clientY-bounds.top-bounds.height/2)/radius;
+    const length=Math.hypot(x,y), limit=Math.max(1,length);
+    node.style.setProperty('--stick-x',x/limit*radius+'px');
+    node.style.setProperty('--stick-y',y/limit*radius+'px');
+    const strength=Math.max(0,Math.min(1,(length-.14)/.86));
+    onStick(length?x/length*strength:0,length?y/length*strength:0);
   }
   function connect(id) {
     const action=actions[id];
@@ -413,7 +462,7 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
         event.stopImmediatePropagation();
         if(event.cancelable)event.preventDefault();
         if(type==='click'){
-          if(!event.detail && !event.pointerType && !editing){useKey(id,'activate');release('activate');}
+          if(!event.detail && !event.pointerType && !editing && !action.stick){useKey(id,'activate');release('activate');}
           else if(editing)selectKey(id);
           return;
         }
@@ -424,10 +473,18 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
             selectKey(id);
             const r=node.getBoundingClientRect();
             drag={id,pointer:event.pointerId,dx:event.clientX-r.left-r.width/2,dy:event.clientY-r.top-r.height/2};
+          } else if (action.stick) {
+            if (stickPointer!==null) return;
+            stickPointer=event.pointerId;
+            canvas.focus({preventScroll:true});
+            node.classList.add('max-key-held');
+            moveStick(node,event);
           } else useKey(id,event.pointerId);
         } else if(type==='pointermove' && editing && drag?.pointer===event.pointerId) updatePoint(event);
+        else if (type==='pointermove' && action.stick && stickPointer===event.pointerId) moveStick(node,event);
         else if(type!=='pointermove') {
           if(drag?.pointer===event.pointerId)drag=null;
+          if(action.stick && stickPointer===event.pointerId)releaseStick();
           release(event.pointerId);
         }
       },true);
@@ -435,8 +492,9 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     if(!action.node)action.nodeCreated=node;
     node.hidden=false;
     node.classList.add('max-game-key');
+    node.classList.toggle('max-game-stick',Boolean(action.stick));
     node.setAttribute('aria-label',action.label);
-    node.textContent=action.short || action.label;
+    node.textContent=action.stick?'':action.short || action.label;
     stage.append(node); members.set(id,node); place(id,node);
   }
   function removeKeys() {
@@ -457,13 +515,13 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     if(editing && !force)return;
     const context=readContext();
     const visible=editing || (shown && !context.blocked && !menu.open && !fullKeyboard?.visible);
-    const list=editing?keyList:context.keys;
-    const signature=[visible,context.id,list.join(','),editing,orientation].join('|');
+    const list=editing?keyList:adaptKeys(context.keys);
+    const signature=[visible,context.id,list.join(','),editing,orientation,currentMovementMode()].join('|');
     if(signature===mode && !force)return;
     mode=signature;
     if(!editing){contextId=context.id;keyList=list;}
     removeKeys();
-    root.classList.toggle('max-touch-managed',coarse.matches || shown || hasExplicitShown || editing);
+    if (!movementOnly) root.classList.toggle('max-touch-managed',coarse.matches || shown || hasExplicitShown || editing);
     if(visible)for(const id of list)connect(id);
     stage.classList.toggle('max-key-editing',editing);
     stage.hidden=!visible||!list.length;
@@ -487,16 +545,32 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     lastField=relevantField();
     lastTrigger=trigger?.nodeType===1?trigger:doc.activeElement;
     prepare?.();closeFull();clear();
-    const title=el('h2','Touch controls');
+    const title=el('h2',menuTitle);
     const close=button('Close',()=>{closeMenu();lastTrigger?.focus({preventScroll:true});});
     const head=el('header');head.append(title,close);
     const show=button(shown?'Hide game keys':'Show game keys',()=>{
       shown=!shown;hasExplicitShown=true;memory.shown=shown;persist();closeMenu();refresh(true);
+      onMovementChange?.();
     });
-    const arrange=button('Edit game keys',beginEdit);
+    const arrange=button('Resize and move keys',beginEdit);
     const full=button('Full keyboard',openFull);
     const pointer=button('Trackpad mouse',()=>{closeMenu();prepare?.();window.dispatchEvent(new Event('max:toggle-pointer'));});
-    menu.replaceChildren(head,show,arrange,full);
+    menu.replaceChildren(head);
+    if(supportsMovement(readContext().keys)) {
+      const styles=el('div','','max-key-movement-modes');
+      styles.setAttribute('role','group');styles.setAttribute('aria-label','Movement control style');
+      for(const [id,label] of movementModes) {
+        const option=button(label,()=>{
+          shown=true;hasExplicitShown=true;memory.shown=true;memory.movementMode=id;
+          persist();closeMenu();refresh(true);onMovementChange?.();canvas.focus({preventScroll:true});
+        });
+        option.setAttribute('aria-pressed',String(id===currentMovementMode()));
+        styles.append(option);
+      }
+      menu.append(styles);
+    }
+    menu.append(show,arrange);
+    if (allowKeyboard) menu.append(full);
     if (!sharedPointer) menu.append(pointer);
     if(!menu.open)menu.showModal();
     refresh(true);
@@ -504,6 +578,7 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
   // Modal and editor keydown events still perform their native UI actions.
   // Keep them out of the game's window bindings. Keyup can release held motion.
   doc.addEventListener('keydown',event=>{
+    if(event.code==='KeyM' && !event.repeat && menu.open) {event.preventDefault();closeMenu();}
     if(menu.open || editing) event.stopPropagation();
   });
   function selectKey(id) {
@@ -513,14 +588,15 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     const resolvedKey=resolved(id);
     for(const [name,v] of [['size',resolvedKey.size],['alpha',Math.round(resolvedKey.alpha*100)]]){
       const inp=editor.querySelector('[data-tune='+name+']');
+      if(name==='size'){inp.min=id==='stick'?72:38;inp.max=id==='stick'?144:96;}
       inp.value=v;inp.nextElementSibling.value=v+(name==='size'?' px':'%');
     }
   }
   function beginEdit() {
     closeMenu();prepare?.();clear();
     const context=readContext();
-    contextId=context.id;keyList=context.keys.length?context.keys:context.editKeys||[];
-    if(!keyList.length){openFull();return;}
+    contextId=context.id;keyList=adaptKeys(context.keys.length?context.keys:context.editKeys||[],true);
+    if(!keyList.length){if(allowKeyboard)openFull();return;}
     editing=true;selected=keyList[0];const data=record();
     let slot=data.slot||'1';
     const copy=(value)=>JSON.parse(JSON.stringify(value||{}));
@@ -534,7 +610,7 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     pick.onchange=()=>selectKey(pick.value);
     const sliders=['size','alpha'].map(name=>{
       const range=el('input');range.type='range';range.dataset.tune=name;
-      range.min=name==='size'?44:0;range.max=name==='size'?96:100;
+      range.min=name==='size'?38:0;range.max=name==='size'?96:100;
       const output=el('output');
       range.oninput=()=>{
         const s=(draft.keys ||= {})[selected] ||= {};
@@ -547,7 +623,7 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
       savedLayouts()[shape()]={...record(),slot,[slot]:draft};
       memory.shown=true;shown=true;hasExplicitShown=true;
       if(!persist(shape(),slot)){message.textContent='Storage unavailable. This layout will last for this visit.';return;}
-      finishEdit();
+      finishEdit();onMovementChange?.();
     });
     const message=el('p','Drag a game key to move it.');
     const cancel=button('Done without saving',finishEdit);
@@ -575,23 +651,48 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
   addEventListener('blur',clear);
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden)clear();});
   menu.addEventListener('close',()=>refresh(true));
-  coarse.addEventListener('change',()=>{if(!hasExplicitShown)shown=defaultShown ?? coarse.matches;refresh(true);});
-  addEventListener('max:show-controls',()=>openMenu());
-  addEventListener('max:show-keyboard',openFull);
+  coarse.addEventListener('change',()=>{if(!hasExplicitShown)shown=defaultShown ?? coarse.matches;refresh(true);onMovementChange?.();});
+  if (!movementOnly) {
+    addEventListener('max:show-controls',()=>openMenu());
+    addEventListener('max:show-keyboard',openFull);
+  }
+  menu.addEventListener('cancel',event=>event.preventDefault());
   function suspend() {
     closeMenu();
     editing=false;editor.hidden=true;draft=null;
     closeFull();clear();refresh(true);
   }
-  return {openMenu,openFull,refresh,suspend,toggleFull:()=>fullKeyboard?.visible?closeFull():openFull()};
+  return {openMenu,openFull,refresh,suspend,editKeys:beginEdit,toggleFull:()=>fullKeyboard?.visible?closeFull():openFull(),
+    get movementShown(){return shown && supportsMovement(readContext().keys);},
+    get blocking(){return menu.open || editing;}};
 }
 
 // Layout coordinates are viewport pixels until a player saves a normalized position.
-function defaultKeyPositions(preset,w,h) {
+function directionalKeyPositions(preset,w,h,mode) {
+  const near=(x,y,size)=>[preset==='left'?w-x:x,y,size];
+  const gap=preset==='compact'?42:48;
+  const cx=gap+27, cy=h-(h<520?127:200);
+  const key=(x,y)=>near(cx+x*gap,cy+y*gap,gap-4);
+  const showBoth=mode!=='stick';
+  return {
+    upLeft:key(-1,-1),up:key(0,-1),upRight:key(1,-1),
+    left:key(-1,0),right:key(1,0),
+    downLeft:key(-1,1),down:key(0,1),downRight:key(1,1),
+    moveMode:showBoth?key(0,0):near(cx+gap+27,cy,gap-5),
+    stick:near(showBoth?w-58:cx,cy)
+  };
+}
+function defaultKeyPositions(preset,w,h,mode) {
   const gap=preset==='compact'?47:55;
   const cx=gap+30, cy=h-(h<520?105:155);
   const item=(x,y)=>[preset==='left'?w-x:x,y];
   const onPlate=document.querySelector('#plate')!==null;
+  if (mode) {
+    const stride=Math.min(49,Math.floor((w-6)/7));
+    const actionKeys=['lookL','warp','dash','jump','use','camera','lookR'];
+    const actionPositions=Object.fromEntries(actionKeys.map((id,index)=>[id,[...item(w/2+(index-3)*stride,h-80),stride-3]]));
+    return {...directionalKeyPositions(preset,w,h,mode),...actionPositions};
+  }
   return {
     left:item(cx-gap,cy),right:item(cx+gap,cy),up:item(cx,cy-gap),down:item(cx,cy+gap),
     jump:item(w-32,cy),use:item(w-32,cy-gap),warp:item(w-32-gap,cy),dash:item(w-32-gap,cy-gap),
@@ -606,7 +707,8 @@ function gameKey(canvas,code,label,short,node){
   return {label,short,node,down:()=>fire('keydown'),up:()=>fire('keyup')};
 }
 function touchCommand(label,short,down){return {label,short,down};}
-window.MAXTouchDeck={create:createTouchDeck,keyboard:createFullKeyboard,positions:defaultKeyPositions,gameKey,command:touchCommand};
+window.MAXTouchDeck={create:createTouchDeck,keyboard:createFullKeyboard,positions:defaultKeyPositions,
+  directionPositions:directionalKeyPositions,gameKey,command:touchCommand};
 
 
 })();

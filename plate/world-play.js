@@ -71,7 +71,9 @@ export function createWorldPlay(game, basis, notify) {
     if (local.mapId!==mapId(room) || room==='course') return;
     const side=Number(held.has('right'))-Number(held.has('left')) || stickX;
     const depth=Number(held.has('backward'))-Number(held.has('forward')) || stickY;
-    const axes=basis() || {rightX:1024,rightZ:0};
+    const camera=basis(local.mapId,local.arrival);
+    if (camera) game.faceActor(camera.rightZ,-camera.rightX);
+    const axes=camera ?? {rightX:-local.actor.lookZ,rightZ:local.actor.lookX};
     const dx=side*axes.rightX-depth*axes.rightZ, dz=side*axes.rightZ+depth*axes.rightX;
     // Quantize the camera-relative vector to the gateway's eight directions.
     const threshold=Math.max(Math.abs(dx),Math.abs(dz))*.41421356237;
@@ -229,7 +231,7 @@ export function createWorldPlay(game, basis, notify) {
     }
     let base=local;
     if (shared) {
-      const axes=live() && basis(), pose=live() && smoothed(clock());
+      const axes=live() && basis(local.mapId,local.arrival), pose=live() && smoothed(clock());
       const facing=axes ? {lookX:axes.rightZ,lookZ:-axes.rightX} : {};
       base={...local,actor:{...local.actor,...pose,...facing},peers:displayPeers,
         hasJump:local.hasJump || live() || localRoom==='course',worldActivity:{completedGates:frame.app.gate??0}};

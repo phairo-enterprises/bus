@@ -1,14 +1,17 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=world-integrated-1';
-import {createFallbackRenderer} from './render-fallback.js';
-import {createPlateRenderer} from './plate-render.js?v=world-integrated-1';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=unified-arcade-3';
+import {createPlateRenderer} from './plate-render.js?v=unified-arcade-3';
+import {createFallbackRenderer} from './render-fallback.js?v=unified-arcade-3';
 import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
-import {WORLD_PLACES} from './world-landmarks.js';
+import {WORLD_PLACES} from './world-landmarks.js?v=unified-arcade-3';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js';
 import {createWorldSessionPanel} from './world-session-panel.js';
 import {readWorldGuestName} from './world-online.js';
-import {createWorldPlay} from './world-play.js';
+import {createWorldPlay} from './world-play.js?v=unified-arcade-3';
+import {createReviveScene} from './revive-scene.js';
 import {createSnapshotPanel} from '../world/scene-snapshots.js';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
+import {createHollowSoulScene} from './hollow-soul-scene.js';
+import {createScreenFeeds} from './plate-screen-feeds.js';
 
 const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
@@ -20,7 +23,9 @@ const shellVisible = () => !integrated || (!root.hidden && document.body.classLi
 const shellActive = () => shellVisible() && !guestCabinet.open;
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
-const commandBoard = integrated && !program && window.MAXCommandBoard;
+const commandBoard = !program && window.MAXCommandBoard;
+const revive = createReviveScene();
+const reviveActive = () => revive.getState().visible;
 const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS];
 const knownMaps = new Map(maps.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
@@ -68,7 +73,7 @@ function makeSelect(label, items, value) {
   wrapper.append(select);
   return [wrapper, select];
 }
-let toastTimer, currentDialog = '', screenSource = null, screenObjectURL = '', sourceGeneration = 0;
+let toastTimer, currentDialog = '', screenTarget = '', refreshScreenOptions;
 let panelJumpButton = null, activeFile = null, lastNotice = '', previousHud = '';
 let visibleSelection = null;
 let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
@@ -76,9 +81,14 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
   onCabinet:pickCabinet,
   onLandmark:pickLandmark,
-  canControl:() => shellActive() && !panel.open && !touchDeck?.blocking
+  onScreen:openScreens,
+  canControl:() => shellActive() && !panel.open && !controlsBlocked()
 };
 const renderer = createPlateRenderer(canvas, rendererOptions) ?? createFallbackRenderer(canvas, rendererOptions);
+const screenFeeds = createScreenFeeds(document, id => {
+  if (currentDialog === 'screens') refreshScreenOptions?.();
+  toast(id ? deviceName(devices.get(id)) + ' capture ended.' : 'The shared capture ended.');
+});
 if (!renderer) {
   if (!integrated) $('titlecard').replaceChildren(tex('p','3D rendering could not start on this device.'));
   throw new Error('3D rendering could not start on this device.');
@@ -87,7 +97,7 @@ let world;
 const game = createPlateGame(canvas, {
   maps,
   externalDriver:map => world?.drives(map),
-  cameraBasis: () => renderer?.movementBasis?.(),
+  cameraBasis: (mapId,arrival) => renderer.movementBasis(mapId,arrival),
   onDevice:openDevice,
   onAbility(map, abilities) {
     if (activeFile) saveStory(map, abilities);
@@ -107,7 +117,7 @@ const game = createPlateGame(canvas, {
     toast('Secret found. World’s Fastest is open on the plate.');
   }
 });
-world=createWorldPlay(game,()=>renderer.movementBasis(),toast);
+world=createWorldPlay(game,renderer.movementBasis,toast);
 function saveStory(map, abilities) {
   const slot = preferences.files[activeFile] || {};
   preferences.files[activeFile] = {...slot, map, abilities, hasDash:abilities.groundDash};
@@ -188,6 +198,7 @@ function closeDialog() {
   if (panel.open) panel.close();
 }
 $('close-panel').onclick = closeDialog;
+panel.addEventListener('cancel', event => event.preventDefault());
 let pressedBackdrop=false;
 function isBackdrop(event) {
   if (event.target!==panel) return false;
@@ -221,7 +232,7 @@ for (const device of PLATE_DEVICES) {
   railButtons.set(device.id, entry);
 }
 function selectDevice(id, travel=true) {
-  if (!devices.has(id) || program) return;
+  if (!devices.has(id) || program || isHollowSoul()) return;
   game.selectDevice(id,travel);
   preferences.device = id;
   save();
@@ -229,7 +240,7 @@ function selectDevice(id, travel=true) {
 }
 function pickCabinet(id) {
   const state=game.getState();
-  if (program || state.mapId!==hubId || !devices.has(id)) return;
+  if (program || isHollowSoul() || state.mapId!==hubId || !devices.has(id)) return;
   if (state.mode==='demo') takeControl();
   selectDevice(id,false);
   if (!game.interact(id)) toast(devices.get(id).name+' selected. Move closer, then tap it or press Use.');
@@ -252,6 +263,8 @@ function startSelectedGame() {
   takeControl();
 }
 function switchToDemo() {
+  if (isHollowSoul() || reviveActive()) return;
+  if (isHollowSoul()) return;
   closeDialog();
   releaseInputs();
   world.beginDemo();
@@ -259,6 +272,11 @@ function switchToDemo() {
   canvas.focus({preventScroll:true});
 }
 function enter(id, storyFile) {
+  if (isHollowSoul()) return;
+  if (reviveActive()) {
+    if (id === hubId) closeRevive();
+    return;
+  }
   const map = knownMaps.get(id);
   if (!map && id !== hubId) return;
   if (id===hubId && game.getState().map.worldActivity) {
@@ -273,6 +291,7 @@ function enter(id, storyFile) {
   if (game.enterMap(id, storyFile)) updateHud(game.getState());
 }
 function openOnline() {
+  if (isHollowSoul() || reviveActive()) return;
   const session=world.status();
   if (session.mode==='live' || session.mode==='local') {
     openDialog('session','Online session',tex('p',session.message),
@@ -314,6 +333,7 @@ function openOnline() {
   return form;
 }
 function openWorld() {
+  if (isHollowSoul() || reviveActive()) return;
   const activity=game.getState().map.worldActivity;
   const choices=activity ? [] : WORLD_PLACES.map(place=>button(place.name,()=>{
     closeDialog();world.go(place);
@@ -338,6 +358,8 @@ function pickLandmark(id) {
   else openDialog('landmark',place.name,button('Visit '+place.name,()=>{closeDialog();world.go(place);}));
 }
 function interact() {
+  if (isHollowSoul()) return hollowScene.input('use');
+  if (reviveActive()) return revive.pulse('grab');
   if (game.interact()) return true;
   const local=game.getState();
   if (local.mapId===hubId) {
@@ -355,7 +377,114 @@ const guestRetry = button('Try again', checkHollowSoul, 'guest-retry');
 guestRetry.hidden = true;
 $('guest-status').after(guestRetry);
 
+const hollowHud=tex('section','','hollow-soul-hud');
+hollowHud.setAttribute('aria-label','Hollow Soul');
+hollowHud.hidden=true;
+const hollowTitle=tex('h2','Hollow Soul');
+const hollowReturn=button('Return to cabinet',closeHollowSoul);
+const hollowStatus=tex('p','','hollow-soul-status');
+hollowStatus.setAttribute('role','status');
+const hollowActions=tex('div','','hollow-soul-actions');
+const hollowStory=tex('div','','hollow-soul-story');
+hollowHud.append(hollowTitle,hollowReturn,hollowStatus,hollowActions,hollowStory);
+root.append(hollowHud);
+let hollowView;
+const hollowScene=createHollowSoulScene({onChange: showHollowSoul});
+const hollowMovement=['forward','backward','left','right'];
+const isHollowSoul=()=>hollowScene.getState().visible;
+
+function showHollowSoul({visible,busy,status,canRetry,view,actions}) {
+  hollowHud.hidden=!visible;
+  root.classList.toggle('hollow-soul-playing',visible);
+  hollowTitle.textContent=view?.roomLabel || 'Hollow Soul';
+  hollowStatus.textContent=status;
+  hollowStatus.hidden=!status;
+  const directionIds=['north','south','west','east'];
+  const shown=actions.filter(action=>!action.shortcut && !directionIds.includes(action.action));
+  if (canRetry) shown.push({action:'retry',label:'Try again'});
+  if (canRetry) shown.push({action:'guest',label:'Open campaign fallback'});
+  const active=hollowHud.ownerDocument.activeElement?.dataset.hollowAction;
+  if (hollowActions.childElementCount!==shown.length || shown.some((action,index)=>{
+    const item=hollowActions.children[index];
+    return item?.dataset.hollowAction!==action.action || item.textContent!==action.label;
+  })) {
+    hollowActions.replaceChildren(...shown.map(({action,label})=>{
+      const control=button(label,()=>{
+        if (action==='retry') hollowScene.retry();
+        else if (action==='guest') {closeHollowSoul();openGuestFallback();}
+        else hollowScene.input(action);
+      });
+      control.dataset.hollowAction=action;
+      return control;
+    }));
+  }
+  for (const item of hollowActions.children) {
+    item.setAttribute('aria-disabled',String(busy));
+    if (!busy && item.dataset.hollowAction===active && document.activeElement===document.body) item.focus();
+  }
+  if (hollowView!==view) {
+    const journalWasOpen=hollowStory.querySelector('details')?.open;
+    hollowStory.replaceChildren();
+    hollowView=view;
+    const chapter=view?.chapter;
+    if (chapter) {
+      hollowStory.append(tex('strong','Mission '+chapter.number+' · '+chapter.title),
+        tex('p',view.nextChapter || chapter.current));
+      for (const prep of chapter.preparations || []) hollowStory.append(tex('p',prep.title+' · '+prep.objective));
+    } else if (view?.returnWorks?.objective) hollowStory.append(tex('p',view.returnWorks.objective));
+    const instrument=view?.transferInstrument;
+    if (instrument) {
+      const gauge=document.createElement('meter');
+      gauge.max=instrument.max; gauge.value=instrument.value;
+      gauge.setAttribute('aria-label',instrument.label);
+      hollowStory.append(gauge,tex('p',instrument.description));
+    }
+    if (view?.waterlineSurvey) hollowStory.append(tex('p',view.waterlineSurvey));
+    function entry(record) {
+      const section=tex('section');
+      section.append(tex('strong',record.label || (record.id==='ASK_BRIN'?'Brin':'Kilnreach board')));
+      for (const line of record.lines || []) {
+        section.append(tex('p',line.speaker ? line.speaker+' '+line.text : line.text));
+      }
+      return section;
+    }
+    if (view?.conversation) {
+      const conversation=entry(view.conversation);
+      conversation.setAttribute('aria-live','polite');
+      hollowStory.append(conversation);
+    }
+    if (view?.records?.length) {
+      const journal=tex('details');
+      journal.open=Boolean(journalWasOpen);
+      journal.append(tex('summary','Journal'),...[...view.records].reverse().map(entry));
+      hollowStory.append(journal);
+    }
+  }
+  touchDeck?.refresh();
+}
+
 function openHollowSoul() {
+  if (isHollowSoul() || reviveActive() || guestCabinet.open) return;
+  closeDialog();
+  releaseInputs();
+  const opening=hollowScene.open();
+  syncShell();
+  canvas.focus({preventScroll:true});
+  return opening;
+}
+
+function closeHollowSoul() {
+  if (!isHollowSoul()) return;
+  hollowScene.close();
+  releaseInputs();
+  const pad=readPadKeys() || {};
+  heldOnGuestExit=new Set(Object.keys(pad).filter(action=>pad[action]));
+  previousHud='';
+  syncShell();
+  if (shellActive()) canvas.focus({preventScroll:true});
+}
+
+function openGuestFallback() {
   if (guestCabinet.open) return;
   releaseGuest();
   closeDialog();
@@ -386,14 +515,6 @@ async function checkHollowSoul() {
     }
     const frame = document.createElement('iframe');
     frame.title = 'Hollow Soul';
-    frame.addEventListener('load', () => {
-      if (!guestCabinet.open || !frame.isConnected) return;
-      frame.contentDocument?.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        event.preventDefault();
-        guestCabinet.close();
-      });
-    });
     frame.src = '/guest/';
     status.hidden = true;
     $('guest-screen').replaceChildren(frame);
@@ -415,6 +536,7 @@ function releaseGuest() {
   $('guest-screen').replaceChildren();
 }
 $('guest-return').onclick = () => guestCabinet.close();
+guestCabinet.addEventListener('cancel', event => event.preventDefault());
 guestCabinet.addEventListener('close', () => {
   if (guestCabinet.open) return;
   releaseGuest();
@@ -424,6 +546,23 @@ guestCabinet.addEventListener('close', () => {
   if (shellActive()) canvas.focus({preventScroll:true});
 });
 
+function startRevive() {
+  if (isHollowSoul() || reviveActive()) return;
+  closeDialog();
+  releaseInputs();
+  revive.start(game.getState().actor.name);
+  syncShell();
+  canvas.focus({preventScroll:true});
+}
+function closeRevive() {
+  closeDialog();
+  releaseInputs();
+  revive.stop();
+  const pad=readPadKeys();
+  heldOnGuestExit=new Set(Object.keys(pad || {}).filter(action=>pad[action]));
+  syncShell();
+  canvas.focus({preventScroll:true});
+}
 function openDevice(device) {
   if (!device || program) return;
   switch (device.id) {
@@ -441,8 +580,8 @@ function openDevice(device) {
     case 'subgame-2':
       return enter('rat-001');
     case 'subgame-3':
-      openDialog('revive', device.name, tex('p', 'The multiplayer playtest runs on the game server. Entry depends on server availability and admission.'),
-        list(link('Open Level Revive', '/revive/'), button('Back to the cabinet', closeDialog)));
+      openDialog('revive', device.name, list(button('Solo practice',startRevive,'start'),
+        button('Back to the cabinet',closeDialog)));
       return;
     default:
       message(device.name, 'This cabinet is unavailable.');
@@ -490,7 +629,7 @@ function openHelp() {
     ['Click or tap a cabinet', 'Select it from afar or use it up close'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Use an earned jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
-    ['E / Enter', 'Use a nearby device'], ['Esc', 'Open the menu or close a panel']
+    ['E / Enter', 'Use a nearby device'], ['M', 'Open the menu or close a panel']
   ]) {
     const row = table.insertRow();
     row.append(tex('th', binding), tex('td', action));
@@ -517,7 +656,7 @@ function openCameraViews() {
   const {view,modes,slots,slot,zoom}=renderer.viewState();
   const [modeField,mode]=makeSelect('Camera view',modes,view);
   const percent=Math.round(zoom*100);
-  const zoomStops=[...new Set([40,65,85,100,125,160,200,250,percent])].sort((a,b)=>a-b);
+  const zoomStops=[...new Set([10,20,40,65,85,100,125,160,200,250,350,500,percent])].sort((a,b)=>a-b);
   const [zoomField,zoomSelect]=makeSelect('Zoom',zoomStops.map(n=>[String(n),n+'%']),String(percent));
   zoomSelect.onchange=()=>renderer.setZoom(Number(zoomSelect.value)/100);
   const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic · nearest'],...slots.map(s=>[s.id,s.name])],slot);
@@ -554,15 +693,20 @@ window.addEventListener('storage',event=>{
   if(event.key===MIDDLE_DISTANCE_KEY || event.key===null) renderer?.fields.setDistance(readMiddleDistance());
 });
 function openMenu() {
+  if (reviveActive()) {
+    openDialog('revive-session','MAX! Level Revive',list(button('Restart round',()=>{
+      closeDialog(); revive.restart();
+    }),button('Return to cabinet',closeRevive),button('Camera',openCameraViews),button('Screens & OBS',openScreens)));
+    return;
+  }
   const state = game.getState();
   const canChooseMovement=state.mapId===hubId || state.map.campaign==='Dev Spiral';
-  if (integrated) {
-    const gameKeys = commandBoard ? button('Keyboard',openInstruments) : button('Game keys',e=>touchDeck?.openMenu(e.currentTarget));
+  if (commandBoard) {
     openDialog('settings','Settings',list(
-      button('Camera',openCameraViews),...(commandBoard?[button('Map size',()=>touchDeck.openMapSize(openMenu))]:[]),
+      button('Camera',openCameraViews),button('Map size',()=>touchDeck.openMapSize(openMenu)),
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
-      gameKeys,button('Full keyboard',()=>touchDeck?.openFull()),
+      button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); })
     ));
@@ -572,12 +716,12 @@ function openMenu() {
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens),button('World destinations',openWorld),button('Play online',openOnline),
-    link('Level Revive server entrance','/revive/'),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); })
   ));
 }
 function openCabinets() {
+  if (isHollowSoul() || reviveActive()) return;
   const go = id => {
     closeDialog();
     if (game.getState().mapId !== hubId) enter(hubId);
@@ -599,7 +743,7 @@ function openCabinets() {
 function openInstruments() {
   openDialog('instruments','Keyboard',list(
     button('Remap play keys',() => {touchDeck.close(); touchDeck.openRemap();}),
-    button('Size and position',() => touchDeck.openLayout(openInstruments)),
+    button('Keyboard size and position',() => touchDeck.openLayout(openInstruments)),
     button('Search',() => touchDeck.openSearch()), button('Task manager',() => touchDeck.openTasks()),
     button('Mouse',() => {closeDialog(); window.dispatchEvent(new Event('max:toggle-pointer'));}),
     button('Move bar',() => {closeDialog(); window.dispatchEvent(new Event('max:toggle-bumper-lock'));})
@@ -663,70 +807,79 @@ function openMaps() {
   openDialog('maps', 'Map blockouts', groupField, mapField, detail, launch);
 }
 
-function clearSource() {
-  sourceGeneration++;
-  if (screenSource) {
-    screenSource.onended = null;
-    screenSource.pause();
-    for (const track of screenSource.srcObject?.getTracks() || []) {
-      track.onended = null;
-      track.stop();
-    }
-    screenSource.srcObject = null;
-    screenSource.removeAttribute('src');
-    screenSource.load();
-    screenSource = null;
-  }
-  if (screenObjectURL) URL.revokeObjectURL(screenObjectURL);
-  screenObjectURL = '';
-}
-async function setScreen(streamOrFile) {
-  clearSource();
-  const version = sourceGeneration;
-  const video = document.createElement('video');
-  video.playsInline = true; video.muted = true; video.autoplay = true;
-  if (streamOrFile instanceof Blob) {
-    video.src = screenObjectURL = URL.createObjectURL(streamOrFile);
-    video.loop = true;
-  } else {
-    video.srcObject = streamOrFile;
-    streamOrFile.getVideoTracks()[0].onended = () => {
-      clearSource();
-      if ((panel.open && currentDialog === 'screens') || touchDeck?.pageId === 'plate-screens') openScreens();
-      toast('The device screens returned to their game feeds.');
-    };
-  }
-  screenSource = video;
-  try { await video.play(); }
-  catch (error) { if (version === sourceGeneration) clearSource(); throw error; }
-  if (version === sourceGeneration) toast('The selected source is playing on the plate screens.');
-}
-function openScreens() {
+function openScreens(displayId) {
+  if (program) return;
+  if (devices.has(displayId)) screenTarget = displayId;
   const url = new URL('/plate/', location.origin);
   url.search = '?view=program'; url.hash = '';
   const clean = link('Open clean program view', url.href);
   clean.target = '_blank'; clean.rel = 'noopener';
-  const status = tex('p', screenSource ? 'Device screens are using the selected local source.' : 'Device screens are showing their game feeds.');
+  const [displayField, display] = makeSelect('Display',
+    [['','Shared feed · all linked displays'], ...PLATE_DEVICES.map(d => [d.id, deviceName(d)])], screenTarget);
+  const status = tex('p','');
   status.setAttribute('role','status');
   const input = document.createElement('input');
   input.type = 'file'; input.accept = 'video/*'; input.hidden = true;
-  async function attach(source) {
-    try { await setScreen(source); status.textContent = 'The chosen source is now on the device screens.'; }
-    catch (error) { status.textContent = 'Source unavailable. ' + error.message; }
-    if (touchDeck?.pageId === 'plate-screens') showDialogKeys('screens','Screens & OBS');
+  let fileTarget = screenTarget;
+  const restore = button('Restore game feed', () => {
+    screenFeeds.setRoute(display.value, 'game');
+    update();
+  });
+  const inherit = button('Use shared feed', () => {
+    screenFeeds.setRoute(display.value, 'shared');
+    update();
+  });
+  const lower = button('Lower resolution', () => {
+    screenFeeds.changeResolution(display.value, -1);
+    update();
+  });
+  const raise = button('Raise resolution', () => {
+    screenFeeds.changeResolution(display.value, 1);
+    update();
+  });
+  const resetResolution = button('Use shared resolution', () => {
+    screenFeeds.resetResolution(display.value);
+    update();
+  });
+  function update() {
+    screenTarget = display.value;
+    const info = screenFeeds.info(screenTarget);
+    const feed = info.mode === 'shared' ? 'Shared feed' : info.mode === 'local' ? 'Local source' : 'Game feed';
+    const size = info.outputHeight ? ` · ${info.outputWidth} × ${info.outputHeight}${info.native ? ' · native' : ''}` : '';
+    status.textContent = feed + size;
+    restore.disabled = info.mode === 'game';
+    inherit.disabled = !screenTarget || info.mode === 'shared';
+    lower.disabled = !info.lower;
+    raise.disabled = !info.higher;
+    resetResolution.disabled = !screenTarget || info.inherited;
   }
-  input.onchange = () => { if (input.files[0]) attach(input.files[0]); };
-  const items = [status, button('Choose a local video', () => input.click()), input];
-  if (navigator.mediaDevices?.getDisplayMedia) items.push(button('Choose a window or screen', async () => {
-    try { await attach(await navigator.mediaDevices.getDisplayMedia({video:true,audio:false})); }
-    catch (error) {
-      status.textContent = error.name === 'NotAllowedError' ? 'No screen was shared.' : error.message;
-      if (touchDeck?.pageId === 'plate-screens') showDialogKeys('screens','Screens & OBS');
+  function refresh() {
+    update();
+    if (touchDeck?.pageId === 'plate-screens' && panelBody.contains(display)) showDialogKeys('screens','Screens & OBS');
+  }
+  async function attach(id, source) {
+    try {
+      if (!await screenFeeds.attach(id, source)) return;
+      toast(id ? 'The source is playing at ' + deviceName(devices.get(id)) + '.' : 'The source is playing on linked displays.');
+      if (currentDialog === 'screens') refreshScreenOptions?.();
+    } catch (error) {
+      if (panelBody.contains(status)) {
+        status.textContent = error.name === 'NotAllowedError' ? 'No screen was shared.' : 'Source unavailable. ' + error.message;
+        if (touchDeck?.pageId === 'plate-screens') showDialogKeys('screens','Screens & OBS');
+      }
     }
-  }));
-  items.push(button('Restore game feeds', () => { clearSource(); openScreens(); }),
+  }
+  display.onchange = update;
+  input.onchange = () => { if (input.files[0]) attach(fileTarget, input.files[0]); input.value=''; };
+  const local = button('Choose a local video', () => {fileTarget=display.value;input.click();});
+  const items = [displayField, status, lower, raise, resetResolution, local, input];
+  if (navigator.mediaDevices?.getDisplayMedia) items.push(button('Choose a window or screen', () =>
+    attach(display.value, navigator.mediaDevices.getDisplayMedia({video:true,audio:false}))));
+  items.push(restore, inherit,
     document.createElement('hr'), clean,
     tex('p','Use the clean URL in an OBS Browser Source for an independent title demo. A clean tab in the same browser profile follows the active game. To include a chosen video feed in OBS, capture the game window.'));
+  refreshScreenOptions = refresh;
+  update();
   openDialog('screens','Screens & OBS',list(...items));
 }
 
@@ -765,7 +918,7 @@ function updateHud(state) {
   touchDeck?.refresh();
   root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
   $('titlecard').hidden = !title; $('selector').hidden = !title;
-  $('playhud').hidden = title; $('playbar').hidden = title; $('touchpad').hidden = demo;
+  $('playhud').hidden = title; $('playbar').hidden = title; $('touchpad').hidden = demo || Boolean(commandBoard);
   $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub; $('use').hidden = demo || !hub;
   $('use').hidden = demo || (!hub && !state.passage);
   if (nearPlace || state.map.worldActivity) $('use').hidden=demo;
@@ -800,29 +953,49 @@ const bindings = new Map(Object.entries({
   ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
   ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyT:'teleport',ShiftLeft:'dash',ShiftRight:'dash'
 }));
-const hubBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', ArrowDown:'backward'};
+const fourWayBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', ArrowDown:'backward'};
+const alternateCodes=new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftRight']);
+const pressedKeys=new Map();
 const heldSources = new Map();
 function hold(action, source, down) {
   let holders = heldSources.get(action);
   if (!holders) { holders = new Set(); heldSources.set(action, holders); }
   const wasHeld = holders.size > 0;
   if (down) holders.add(source); else holders.delete(source);
-  if (wasHeld !== (holders.size > 0)) {
-    const downNow=holders.size>0;
-    if (downNow && world.watching) takeControl();
-    world.input(action,downNow);
-    game.press(action,downNow);
+  if (wasHeld === (holders.size > 0)) return;
+  const downNow = holders.size > 0;
+  if (isHollowSoul()) {
+    if (downNow) hollowScene.input(action);
+    return;
   }
+  if (reviveActive()) {
+    if (downNow && action==='jump') revive.pulse('fire');
+    return;
+  }
+  if (downNow && world.watching) takeControl();
+  world.input(action,downNow);
+  game.press(action,downNow);
 }
 function releaseInputs() {
-  heldSources.clear(); game.clearInput(); world?.clear();
+  heldSources.clear(); pressedKeys.clear(); game.clearInput(); world?.clear();
+  if (reviveActive()) revive.pause();
   for (const button of document.querySelectorAll('[data-hold].held')) button.classList.remove('held');
 }
 const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : interact();
 function keyboard(event, down) {
+  if (!down && pressedKeys.has(event.code)) {
+    hold(pressedKeys.get(event.code),event.code,false);
+    pressedKeys.delete(event.code);
+    return;
+  }
   if (!shellActive() || program || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (commandBoard && (touchDeck?.blocking || touchDeck?.ownsCode?.(event.code) ||
-      event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))) return;
+  if (controlsBlocked() || event.target?.closest?.('input,textarea,select,[contenteditable="true"]') ||
+      (commandBoard && touchDeck?.ownsCode?.(event.code))) return;
+  if (event.code === 'KeyM' && down && !event.repeat) {
+    event.preventDefault();
+    if (panel.open) closeDialog(); else openMenu();
+    return;
+  }
   if (panel.open) {
     if (down && !event.repeat && panelJumpButton && ['Space','ArrowUp','KeyW'].includes(event.code) &&
         (event.code !== 'Space' || !(document.activeElement instanceof HTMLButtonElement) || document.activeElement === panelJumpButton)) {
@@ -831,16 +1004,16 @@ function keyboard(event, down) {
     return;
   }
   const state = game.getState();
-  if (event.code === 'KeyC' && down && !event.repeat) {event.preventDefault();nextPlateCamera();return;}
-  if (event.code === 'Escape' && down && !event.repeat) { event.preventDefault(); openMenu(); return; }
-  if (event.code === 'Enter' || event.code === 'KeyE') {
+  if (!commandBoard && event.code === 'KeyC' && down && !event.repeat) {event.preventDefault();nextPlateCamera();return;}
+  if (!commandBoard && (event.code === 'Enter' || event.code === 'KeyE')) {
     if (event.code === 'Enter' && document.activeElement instanceof HTMLButtonElement &&
         document.activeElement.dataset.device !== state.selectedDeviceId) return;
     event.preventDefault();
     if (down && !event.repeat) startOrUse();
     return;
   }
-  const action = (state.map.space && hubBindings[event.code]) || bindings.get(event.code);
+  if (commandBoard && !alternateCodes.has(event.code)) return;
+  const action = ((state.map.space || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
   if (!action) return;
   if (!integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
@@ -853,7 +1026,10 @@ function keyboard(event, down) {
   if ((commandBoard || world.watching) && state.mode === 'demo' && down && !event.repeat) takeControl();
   if (game.getState().mode === 'play') {
     event.preventDefault();
-    if (!event.repeat) hold(action,event.code,down);
+    if (down && !event.repeat) {
+      pressedKeys.set(event.code,action);
+      hold(action,event.code,true);
+    }
   }
 }
 window.addEventListener('keydown', e => keyboard(e,true));
@@ -906,11 +1082,15 @@ function pollPad() {
     keys[action] = false;
   }
   const edge = action => keys[action] && !lastPad[action];
-  if (touchDeck?.blocking) {
+  if (controlsBlocked()) {
     lastPad = keys;
     return;
   }
-  if (panel.open) {
+  if (isHollowSoul()) {
+    for (const action of hollowMovement) if (edge(action)) hollowScene.input(action);
+    if (edge('use')) hollowScene.input('use');
+    if (edge('start')) closeHollowSoul();
+  } else if (panel.open) {
     if (edge('teleport')) closeDialog();
     else if (edge('jump') && panelJumpButton) panelJumpButton.click();
   } else {
@@ -921,7 +1101,7 @@ function pollPad() {
       if (edge('start') || edge('jump') || (world.watching && ['left','right','forward','backward'].some(edge))) startSelectedGame();
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
-      for (const a of ['forward','backward']) hold(a,'pad',Boolean(state.map.space) && keys[a]);
+      for (const a of ['forward','backward']) hold(a,'pad',(Boolean(state.map.space) || reviveActive()) && keys[a]);
       if (edge('use')) interact();
       if (edge('start')) openMenu();
     }
@@ -940,17 +1120,26 @@ const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
 const pDeck=window.MAXTouchDeck;
 let touchDeck=null;
+const controlsBlocked=()=>Boolean(touchDeck?.blocking);
+function movement(label,short,action) {
+  return {label,short,down:source => {
+    if (game.getState().mode === 'demo') takeControl();
+    hold(action,source,true);
+  },up:source => hold(action,source,false)};
+}
+const directions={
+  up:movement('Move forward','↑','forward'), down:movement('Move backward','↓','backward'),
+  left:movement('Move left','←','left'), right:movement('Move right','→','right')
+};
+function moveWithStick(x,y) {
+  if ((x || y) && game.getState().mode === 'demo') takeControl();
+  game.setAnalog(x,y);
+}
 if (commandBoard) {
-  function movement(label, action) {
-    return {label, down:source => {
-      if (game.getState().mode === 'demo') takeControl();
-      hold(action,source,true);
-    }, up:source => hold(action,source,false)};
-  }
   const actions = {
-    up:movement('Forward','forward'), down:movement('Back','backward'),
-    left:movement('Left','left'), right:movement('Right','right'),
-    jump:movement('Jump','jump'), warp:movement('Warp','teleport'), dash:movement('Dash','dash'),
+    ...directions,
+    jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'), dash:movement('Dash','Dash','dash'),
+    fire:{label:'Fire',down:()=>revive.pulse('fire')}, grab:{label:'Grab',down:()=>revive.pulse('grab')},
     use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); interact();}},
     launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera}
   };
@@ -961,29 +1150,33 @@ if (commandBoard) {
     {id:'world',label:'World destinations',run:openWorld},
     {id:'demo',label:'Demo mode',run:switchToDemo},
     {id:'keyboard',label:'Keyboard controls',run:openInstruments},
-    {id:'plate',label:'Return to plate',run:() => enter(hubId)},
-    {id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}
+    {id:'plate',label:'Return to plate',run:() => isHollowSoul() ? closeHollowSoul() : enter(hubId)},
+    ...(integrated?[{id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}]:[])
   ];
-  touchDeck=commandBoard.create({root,canvas,actions,apps,isActive:()=>shellActive() && !panel.open,
+  touchDeck=commandBoard.create({root,canvas,actions,apps,isActive:()=>shellActive() && !panel.open,openSettings:openMenu,
     tasks:() => {
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
-      if (screenSource) active.push({id:'screen-source',label:'Screen source',run:openScreens,close:clearSource});
+      if (screenFeeds.hasSources()) active.push({id:'screen-source',label:'Screen source',run:openScreens,close:screenFeeds.clear});
       return active;
     },
     onKeyboardChange:visible => document.body.classList.toggle('game-keyboard-visible',visible),
     readContext:() => {
-      const state=game.getState(), hub=state.mapId===hubId;
+      if (isHollowSoul()) return hollowControlContext();
+      if (reviveActive()) return {id:'revive',keys:['up','down','left','right','fire','grab'],blocked:!shellActive()};
+      const state=world.view(game.getState()), hub=state.mapId===hubId;
       const keys=['left','right'];
       if(state.hasJump) keys.push('jump');
       if(state.canWarp) keys.push('warp');
       if(state.map.space) keys.push('up','down');
       if(state.hasDash) keys.push('dash');
       if(!hub || state.nearDeviceId || world.nearby(state.actor)) keys.push('use');
+      keys.push('camera');
       if(state.mode==='demo') keys.push('launch');
       return {id:hub?'arcade':'course',keys,blocked:!shellActive()};
     }
   });
   document.body.classList.add('command-board-ready');
+  new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
   document.addEventListener('shellgamekeyboard',() => {if(shellActive()) touchDeck.toggleFull();});
 } else if (pDeck && !program) {
   const virtual=(code,label,short,selector)=>pDeck.gameKey(canvas,code,label,short,selector && root.querySelector(selector));
@@ -991,17 +1184,22 @@ if (commandBoard) {
   const look=(direction)=>pDeck.command(direction<0?'Look left':'Look right',direction<0?'Look ◀':'Look ▶',
     ()=>window.dispatchEvent(new CustomEvent('max-camera-orbit',{detail:{x:direction,y:0}})));
   const action={
-    up:virtual('KeyW','Move forward','↑'),down:virtual('KeyS','Move backward','↓'),
-    left:virtual('KeyA','Move left','◀','[data-hold="left"]'),right:virtual('KeyD','Move right','▶','[data-hold="right"]'),
+    ...directions,
+    left:{...directions.left,node:root.querySelector('[data-hold="left"]')},
+    right:{...directions.right,node:root.querySelector('[data-hold="right"]')},
     jump:virtual('Space','Jump','Jump','[data-hold="jump"]'),warp:virtual('KeyT','Teleport','Warp','[data-hold="teleport"]'),
+    fire:virtual('Space','Fire','Fire'),grab:virtual('KeyE','Grab','Grab'),
     dash:virtual('ShiftLeft','Dash','Dash','[data-hold="dash"]'),use:virtual('KeyE','Use nearby device','Use'),
     previous:virtual('ArrowLeft','Previous game','◀'),next:virtual('ArrowRight','Next game','▶'),
     launch:virtual('Enter','Start game','Start'),camera:cameraButton,lookL:look(-1),lookR:look(1)
   };
   touchDeck=pDeck.create({root,canvas,actions:action,presets:pDeck.positions,
+    onStick:moveWithStick,
     defaultShown:integrated || undefined,sharedPointer:integrated,isActive:shellActive,
     onKeyboardChange:visible=>{if(integrated) document.body.classList.toggle('game-keyboard-visible',visible);},
     prepare:()=>{if(panel.open) closeDialog();},readContext:()=>{
+      if (isHollowSoul()) return hollowControlContext();
+      if (reviveActive()) return {id:'revive',keys:['up','down','left','right','fire','grab'],blocked:panel.open || !shellActive()};
       const state=game.getState(),isHub=state.mapId===hubId;
       let keys;
       if(state.mode==='demo') keys=isHub && !integrated?['previous','next','launch']:['launch'];
@@ -1021,43 +1219,86 @@ if (commandBoard) {
   if(integrated) document.addEventListener('shellgamekeyboard',()=>{if(shellActive()) touchDeck.toggleFull();});
 }
 
+function hollowControlContext() {
+  const room=hollowScene.getState();
+  const keys=room.view && !room.view.atLoadedControl ? ['left','right','up','down'] : [];
+  if (room.actions.some(action=>action.shortcut)) keys.push('use');
+  // Use the same remap scope as the courtyard for the shared movement keys.
+  return {id:'arcade',keys,blocked:!shellActive()};
+}
+
 const observationMap = $('observationMap');
-const followViews = new Set(['follow','close','wide']);
+const mapView = $('map-view');
+let mapPrimary = false;
 let lastMapDraw = -Infinity;
 let displayFrame = null;
 let commandsBlocked = false;
+function setMapPrimary(active) {
+  mapPrimary=active;
+  root.classList.toggle('map-primary',active);
+  mapView.setAttribute('aria-pressed',String(active));
+  mapView.textContent=active?'Game view':'Map view';
+  lastMapDraw=-Infinity;
+}
+mapView.addEventListener('click',()=>setMapPrimary(!mapPrimary));
 game.start(startup);
 function frame(time) {
   displayFrame=null;
   if(!shellActive() || document.hidden) return;
-  if (touchDeck?.blocking && !commandsBlocked) releaseInputs();
-  commandsBlocked = Boolean(touchDeck?.blocking);
+  const blocked=controlsBlocked();
+  if (blocked && !commandsBlocked) releaseInputs();
+  commandsBlocked=blocked;
   pollPad();
   if (!program) world.tick(time);
-  const local = world.view(game.getState());
-  const state = program && monitorState && time - receivedAt < 2200 ? monitorState : local;
-  renderer.draw(state,{screenSource:screenSource?.readyState >= 2 ? screenSource : null,reducedMotion:reducedMotion.matches,program});
-  updateHud(local);
-  if (program || local.mode!=='play' || panel.open || commandsBlocked || !followViews.has(renderer.viewState().view)) {
+  const outer = world.view(game.getState());
+  let practice = revive.getState();
+  if (practice.visible && !panel.open && !commandsBlocked) {
+    const pressed = action => Number(Boolean(heldSources.get(action)?.size));
+    const x=pressed('right')-pressed('left'), y=pressed('backward')-pressed('forward');
+    practice=revive.advance(time,{x,y,dx:x,dy:y});
+  }
+  const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
+    hasJump:false,hasDash:false,canWarp:false} : outer;
+  const hollow = hollowScene.getState();
+  const state = program && monitorState && time - receivedAt < 2200 ? monitorState : hollow.plate || local;
+  const mapAvailable=!program && !hollow.visible && local.mode==='play';
+  if (!mapAvailable && mapPrimary) setMapPrimary(false);
+  mapView.hidden=!mapAvailable || panel.open || commandsBlocked;
+  renderer.draw(state,{screenFeed:screenFeeds.drawable,reducedMotion:reducedMotion.matches,program,mapPrimary});
+  if (!hollow.visible) updateHud(local);
+  else {
+    const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';
+    if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
+  }
+  if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
+  if (!mapAvailable || (!mapPrimary && (panel.open || commandsBlocked))) {
     ObservationMap.hide(observationMap);
-  } else if (observationMap.hidden || time-lastMapDraw>=125) {
-    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId));
-    lastMapDraw=time;
+  } else {
+    const anchor=renderer.mapAnchor();
+    if (anchor) {
+      observationMap.style.setProperty('--map-x',`${Math.round(anchor.x)}px`);
+      observationMap.style.setProperty('--map-y',`${Math.round(anchor.y+8)}px`);
+    } else observationMap.removeAttribute('style');
+    if (observationMap.hidden || time-lastMapDraw>=80) {
+      ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{main:mapPrimary});
+      lastMapDraw=time;
+    }
   }
   if (!program && broadcast && time-lastBroadcast>50) {
     const scope=renderer.fields.inspect().observer;
-    broadcast.postMessage({...local, observationAvatar:scope && {...scope,mapId:local.mapId}});
+    broadcast.postMessage({...state, observationAvatar:scope && {...scope,mapId:state.mapId}});
     lastBroadcast=time;
   }
   displayFrame=requestAnimationFrame(frame);
 }
 function syncShell() {
+  if (!shellVisible() && isHollowSoul()) hollowScene.close();
   if (!shellVisible() && guestCabinet.open) {
     guestCabinet.close();
     releaseGuest();
   }
   const active=shellActive() && !document.hidden;
-  game.setPaused(!active);
+  game.setPaused(!active || isHollowSoul() || reviveActive());
   if(!active) {
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
@@ -1076,6 +1317,11 @@ function openEntry() {
     history.replaceState(history.state,'',url);
     takeControl();
     game.selectDevice('hollow-soul');
+  } else if (entry.get('open')==='revive') {
+    entry.delete('open');
+    history.replaceState(history.state,'',url);
+    takeControl();
+    game.selectDevice('subgame-3');
   } else if (entry.get('preview')==='local') {
     world.go(WORLD_PLACES.find(place=>place.id==='spiral'));
   } else if (entry.get('play')==='online') {
@@ -1093,10 +1339,12 @@ document.addEventListener('shellstatechange',syncShell);
 document.addEventListener('visibilitychange',syncShell);
 syncShell();
 window.addEventListener('pagehide', event => {
+  if (reviveActive()) revive.pause();
+  if (isHollowSoul()) hollowScene.close();
   if (guestCabinet.open) {
     guestCabinet.close();
     releaseGuest();
   }
   if (event.persisted) return;
-  clearSource(); broadcast?.close(); game.destroy(); renderer?.destroy();
+  screenFeeds.clear(); broadcast?.close(); game.destroy(); renderer?.destroy();
 });

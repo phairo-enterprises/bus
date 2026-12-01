@@ -1,5 +1,5 @@
 import {NEAR_METRES, readMiddleDistance} from './plate-display.js';
-import {createAvatarVision} from './avatar-vision.js?v=2bc5dc7f320d';
+import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
 import {NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 
 // The plate draws the World model at 29 authored units per metre. Classify
@@ -120,7 +120,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     if (sampleGround) lastGroundSample=seconds;
     for (const entry of entries) {
       const {object,min,max} = entry;
-      if (sampleGround) entry.groundSample=null;
+      if (sampleGround) entry.groundSample=Infinity;
       bounds.min.copy(min).add(object.position);
       bounds.max.copy(max).add(object.position);
       let metres = Infinity, nearest = 0;
@@ -129,18 +129,13 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         const sight = vision.observe(object,point,[body],seconds);
         if (sight.current && sight.distance < metres) {
           metres=sight.distance; nearest=i;
-          // Only the surface sample passed to the observing body is available to the HUD.
-          entry.sampleX=point.x; entry.sampleZ=point.z;
         }
         if (i===0 && object.userData.staticGround && sampleGround && !sight.current) {
           const distance=Math.hypot(point.x-body.x,point.y-body.y,point.z-body.z);
-          if (distance<NEAR_METRES) entry.groundSample={distance,x:point.x,z:point.z};
+          if (distance<NEAR_METRES) entry.groundSample=distance;
         }
       }
-      if (metres===Infinity && entry.groundSample) {
-        const sample=entry.groundSample;
-        metres=sample.distance; nearest=0; entry.sampleX=sample.x; entry.sampleZ=sample.z;
-      }
+      if (metres===Infinity && Number.isFinite(entry.groundSample)) metres=entry.groundSample;
       const band = !Number.isFinite(metres) ? 'hidden' : metres < NEAR_METRES ? 'near' : metres < middleDistance ? 'middle' : 'far';
       const layer = {hidden:hiddenLayer, far:fields[nearest].layer, near:NEAR_FIELD_LAYER, middle:0}[band];
       if (layer !== entry.layer) {
@@ -209,10 +204,8 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     }
     orb.position.copy(origin);
     field.time=seconds;
-    // Freeze map fixes on the same refresh as the far image. Moving geometry
-    // cannot publish a newer position between cube captures.
-    for (const entry of entries) if (entry.layer === field.layer && entry.object.visible) {
-      entry.captureX=entry.sampleX; entry.captureZ=entry.sampleZ;
+    for (const entry of entries) if (entry.layer===field.layer && entry.object.visible) {
+      entry.capturedPosition=entry.object.position.clone();
     }
   }
 
@@ -226,17 +219,24 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   }
 
   function mapSnapshot(selectedDeviceId) {
-    const mapPose = body => body && {x:body.x,z:body.z,yaw:body.heading};
-    const marks=[];
+    const unit=PLATE_UNITS_PER_METRE;
+    const mapPose = body => body && {x:body.x,y:body.y,z:body.z,yaw:body.heading};
+    const solids=[];
     for (const e of entries) {
-      if (e.layer===hiddenLayer || e.layer===undefined || !e.object.visible) continue;
+      const {object,min,max}=e;
+      if (!object.visible || e.layer===undefined || e.layer===hiddenLayer) continue;
       const far=e.layer===farLayer || e.layer===secondFarLayer;
-      const cabinetId=e.object.userData.cabinetId;
-      marks.push({x:far?e.captureX:e.sampleX,z:far?e.captureZ:e.sampleZ,
-        field:far?'orb':e.layer===NEAR_FIELD_LAYER?'near':'donut',
-        cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId)});
+      const position=far ? e.capturedPosition : object.position;
+      if (!position) continue;
+      const {cabinetId,staticGround}=object.userData;
+      solids.push({x:(position.x+(min.x+max.x)/2)/unit,
+        y:(position.y+(min.y+max.y)/2)/unit,
+        z:(position.z+(min.z+max.z)/2)/unit,
+        w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
+        cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
+        ground:Boolean(staticGround)});
     }
-    return {primary:mapPose(mapBodies[0]),secondary:mapPose(mapBodies[1]),bearing:mapBearing,marks};
+    return {primary:mapPose(mapBodies[0]),secondary:mapPose(mapBodies[1]),bearing:mapBearing,solids};
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
     setDistance(metres) { middleDistance = metres; for (const field of fields) field.time=-Infinity; },
