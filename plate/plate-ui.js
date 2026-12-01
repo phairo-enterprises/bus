@@ -264,16 +264,26 @@ function message(title, text) {
   openDialog('message', title, tex('p', text), button('Back to play', closeDialog));
 }
 let guestProbe = null;
-async function openHollowSoul() {
+const guestRetry = button('Try again', checkHollowSoul, 'guest-retry');
+guestRetry.hidden = true;
+$('guest-status').after(guestRetry);
+
+function openHollowSoul() {
   if (guestCabinet.open) return;
   releaseGuest();
   closeDialog();
+  guestCabinet.showModal();
+  syncShell();
+  return checkHollowSoul();
+}
+
+async function checkHollowSoul() {
+  if (!guestCabinet.open || guestProbe) return;
   const status = $('guest-status');
   status.hidden = false;
   status.textContent = 'Opening Hollow Soul…';
-  guestCabinet.showModal();
-  syncShell();
-
+  if (document.activeElement === guestRetry) $('guest-return').focus({preventScroll:true});
+  guestRetry.hidden = true;
   const probe = new AbortController();
   guestProbe = probe;
   const timer = setTimeout(() => probe.abort(), 2500);
@@ -285,8 +295,7 @@ async function openHollowSoul() {
     if (guestProbe !== probe || !guestCabinet.open) return;
     if (probe.signal.aborted || response.status !== 200 ||
         response.headers.get('X-Hollow-Soul-Entry') !== 'isolated-guest-v1') {
-      status.textContent = 'Hollow Soul is currently unavailable.';
-      return;
+      throw new Error('Guest unavailable');
     }
     const frame = document.createElement('iframe');
     frame.title = 'Hollow Soul';
@@ -303,14 +312,19 @@ async function openHollowSoul() {
     $('guest-screen').replaceChildren(frame);
     frame.focus();
   } catch {
-    if (guestProbe === probe && guestCabinet.open) status.textContent = 'Hollow Soul is currently unavailable.';
+    if (guestProbe === probe && guestCabinet.open) {
+      status.textContent = 'Hollow Soul is currently unavailable.';
+      guestRetry.hidden = false;
+    }
   } finally {
     clearTimeout(timer);
+    if (guestProbe === probe) guestProbe = null;
   }
 }
 function releaseGuest() {
   guestProbe?.abort();
   guestProbe = null;
+  guestRetry.hidden = true;
   $('guest-screen').replaceChildren();
 }
 $('guest-return').onclick = () => guestCabinet.close();
