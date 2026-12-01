@@ -577,7 +577,7 @@ export function createPlateRenderer(canvas, {onCabinet, onScreen, canControl=()=
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope);
     nearPass.draw(scene,camera,fields.inspect().near>0 || avatar.visible || Boolean(scope));
-    signage.draw(camera,state,screens,w,h,hub && !options.program);
+    signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary);
   }
   function destroy() {
     if(disposed) return;
