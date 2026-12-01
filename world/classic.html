@@ -138,6 +138,12 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
     });
     if (!pending.signal.aborted && !title.hidden && result.status === 200 &&
         result.headers.get('X-Hollow-Soul-Entry') === 'isolated-guest-v1') {
+      const entrance = new URL(location.href);
+      if (entrance.searchParams.get('open') === 'hollow-soul') {
+        entrance.searchParams.delete('open');
+        history.replaceState(history.state, '', entrance);
+      }
+      status.textContent = '';
       location.assign('/guest/');
       return;
     }
