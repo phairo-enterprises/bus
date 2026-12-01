@@ -279,7 +279,7 @@ async function openHollowSoul() {
   const timer = setTimeout(() => probe.abort(), 2500);
   try {
     const response = await fetch('/guest/', {
-      method:'HEAD', mode:'same-origin', credentials:'omit', redirect:'error',
+      method:'HEAD', mode:'same-origin', credentials:'same-origin', redirect:'error',
       cache:'no-store', signal:probe.signal
     });
     if (guestProbe !== probe || !guestCabinet.open) return;
