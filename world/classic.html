@@ -133,7 +133,7 @@ document.getElementById('guestEntrance').addEventListener('click', async functio
   status.textContent = 'Checking the guest entrance…';
   try {
     const result = await fetch('/guest/', {
-      method: 'HEAD', mode: 'same-origin', credentials: 'omit',
+      method: 'HEAD', mode: 'same-origin', credentials: 'same-origin',
       redirect: 'error', cache: 'no-store', signal: pending.signal
     });
     if (!pending.signal.aborted && !title.hidden && result.status === 200 &&
