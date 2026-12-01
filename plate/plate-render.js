@@ -4,8 +4,8 @@ import {displayPixelRatio} from './plate-display.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=court-1';
 import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=courtyard-2';
-import {buildCourt, court} from './arcade-court.js?v=courtyard-2';
-import {cabinetArtwork, courtLabels} from './court-signage.js?v=courtyard-2';
+import {buildCourt, court} from './arcade-court.js?v=hollow-cabinet-1';
+import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins

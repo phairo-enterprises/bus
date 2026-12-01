@@ -1,5 +1,5 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=courtyard-2';
-import {createPlateRenderer} from './plate-render.js?v=courtyard-2';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=hollow-cabinet-1';
+import {createPlateRenderer} from './plate-render.js?v=hollow-cabinet-1';
 import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 
@@ -7,8 +7,10 @@ const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
 const hubId = 'backup-strats';
 const integrated = document.body.classList.contains('single-shell');
-const shellActive = () => !integrated || (!root.hidden && document.body.classList.contains('playing') &&
+const guestCabinet = $('guest-cabinet');
+const shellVisible = () => !integrated || (!root.hidden && document.body.classList.contains('playing') &&
   !document.body.classList.contains('paused'));
+const shellActive = () => shellVisible() && !guestCabinet.open;
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
 const commandBoard = integrated && !program && window.MAXCommandBoard;
@@ -21,7 +23,9 @@ try { preferences = JSON.parse(localStorage.getItem(preferenceKey)) || {}; } cat
 if (typeof preferences !== 'object' || Array.isArray(preferences)) preferences = {};
 if (!preferences.files || typeof preferences.files !== 'object') preferences.files = {};
 const save = () => { try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); } catch {} };
-const formatDevice = device => device.slot === null ? 'Card game' : 'Subgame ' + device.slot;
+const formatDevice = device => device.category ?? (device.slot === null ? 'Card game' : 'Subgame ' + device.slot);
+const deviceName = device => device.slot === null && !device.category
+  ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
 const tex = (tag, value, className='') => {
   const element = document.createElement(tag);
   element.textContent = value;
@@ -195,8 +199,8 @@ const railButtons = new Map();
 for (const device of PLATE_DEVICES) {
   const entry = button('', () => selectDevice(device.id), 'slot');
   entry.dataset.device = device.id;
-  const name = device.slot === null ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
-  const tag = device.slot ?? (device.kind === 'handheld' ? 'HH' : 'BS');
+  const name = deviceName(device);
+  const tag = device.slot ?? device.badge ?? (device.kind === 'handheld' ? 'HH' : 'BS');
   entry.setAttribute('aria-label', formatDevice(device) + ', ' + name + ', ' + device.kind);
   entry.append(tex('span', tag, 'slot-tag'), tex('span', name, 'slot-name'));
   $('rail').append(entry);
@@ -259,9 +263,69 @@ function enter(id, storyFile) {
 function message(title, text) {
   openDialog('message', title, tex('p', text), button('Back to play', closeDialog));
 }
+let guestProbe = null;
+async function openHollowSoul() {
+  if (guestCabinet.open) return;
+  releaseGuest();
+  closeDialog();
+  const status = $('guest-status');
+  status.hidden = false;
+  status.textContent = 'Opening Hollow Soul…';
+  guestCabinet.showModal();
+  syncShell();
+
+  const probe = new AbortController();
+  guestProbe = probe;
+  const timer = setTimeout(() => probe.abort(), 2500);
+  try {
+    const response = await fetch('/guest/', {
+      method:'HEAD', mode:'same-origin', credentials:'omit', redirect:'error',
+      cache:'no-store', signal:probe.signal
+    });
+    if (guestProbe !== probe || !guestCabinet.open) return;
+    if (probe.signal.aborted || response.status !== 200 ||
+        response.headers.get('X-Hollow-Soul-Entry') !== 'isolated-guest-v1') {
+      status.textContent = 'Hollow Soul is currently unavailable.';
+      return;
+    }
+    const frame = document.createElement('iframe');
+    frame.title = 'Hollow Soul';
+    frame.addEventListener('load', () => {
+      if (!guestCabinet.open || !frame.isConnected) return;
+      frame.contentDocument?.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        guestCabinet.close();
+      });
+    });
+    frame.src = '/guest/';
+    status.hidden = true;
+    $('guest-screen').replaceChildren(frame);
+    frame.focus();
+  } catch {
+    if (guestProbe === probe && guestCabinet.open) status.textContent = 'Hollow Soul is currently unavailable.';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function releaseGuest() {
+  guestProbe?.abort();
+  guestProbe = null;
+  $('guest-screen').replaceChildren();
+}
+$('guest-return').onclick = () => guestCabinet.close();
+guestCabinet.addEventListener('close', () => {
+  if (guestCabinet.open) return;
+  releaseGuest();
+  syncShell();
+  if (shellActive()) canvas.focus({preventScroll:true});
+});
+
 function openDevice(device) {
   if (!device || program) return;
   switch (device.id) {
+    case 'hollow-soul':
+      return openHollowSoul();
     case 'subgame-0': {
       const begin = button('Press Jump to Begin', () => zeroFiles(), 'start');
       openDialog('zero-begin', device.name, tex('div', 'Subgame Zero · Gravy Guy', 'panel-kicker'), begin);
@@ -419,7 +483,7 @@ function openCabinets() {
   };
   if (commandBoard) {
     const items = PLATE_DEVICES.map(device => {
-      const name = device.slot === null ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
+      const name = deviceName(device);
       return button(name, () => go(device.id));
     });
     openDialog('cabinet','Cabinets',list(...items));
@@ -850,6 +914,10 @@ function frame(time) {
   displayFrame=requestAnimationFrame(frame);
 }
 function syncShell() {
+  if (!shellVisible() && guestCabinet.open) {
+    guestCabinet.close();
+    releaseGuest();
+  }
   const active=shellActive() && !document.hidden;
   game.setPaused(!active);
   if(!active) {
@@ -866,6 +934,10 @@ document.addEventListener('shellstatechange',syncShell);
 document.addEventListener('visibilitychange',syncShell);
 syncShell();
 window.addEventListener('pagehide', event => {
+  if (guestCabinet.open) {
+    guestCabinet.close();
+    releaseGuest();
+  }
   if (event.persisted) return;
   clearSource(); broadcast?.close(); game.destroy(); renderer?.destroy();
 });
