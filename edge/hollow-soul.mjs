@@ -38,7 +38,9 @@ function responseHeaders(upstream, cookieName) {
     const parts = cookie.split(';');
     if (parts[0].slice(0, parts[0].indexOf('=')).trim() !== cookieName) continue;
     // Re-issue the adapter's own cookie on the browser's first-party host.
-    const attributes = parts.slice(1).filter(value => !/^\s*domain\s*=/i.test(value));
+    const attributes = parts.slice(1).filter(value => !/^\s*(domain|path)\s*=/i.test(value));
+    // Admission happens on a nested API path. Resume from any guest page.
+    attributes.push(' Path=' + (cookieName.startsWith('__Host-') ? '/' : mount));
     if (!attributes.some(value => value.trim().toLowerCase() === 'secure')) attributes.push(' Secure');
     headers.append('Set-Cookie', [parts[0], ...attributes].join(';'));
   }

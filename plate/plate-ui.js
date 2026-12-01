@@ -317,6 +317,8 @@ $('guest-return').onclick = () => guestCabinet.close();
 guestCabinet.addEventListener('close', () => {
   if (guestCabinet.open) return;
   releaseGuest();
+  const pad = readPadKeys();
+  heldOnGuestExit = new Set(Object.keys(pad || {}).filter(action => pad[action]));
   syncShell();
   if (shellActive()) canvas.focus({preventScroll:true});
 });
@@ -734,7 +736,10 @@ function keyboard(event, down) {
     return;
   }
   if (commandBoard && state.mode === 'demo' && down && !event.repeat) takeControl();
-  if (game.getState().mode === 'play') { event.preventDefault(); hold(action,event.code,down); }
+  if (game.getState().mode === 'play') {
+    event.preventDefault();
+    if (!event.repeat) hold(action,event.code,down);
+  }
 }
 window.addEventListener('keydown', e => keyboard(e,true));
 window.addEventListener('keyup', e => keyboard(e,false));
@@ -756,20 +761,35 @@ $('back').onclick = () => { enter(hubId); };
 $('demobtn').onclick = switchToDemo;
 
 let lastPad = {};
+let heldOnGuestExit = new Set();
+function readPadKeys() {
+  let pad;
+  try {
+    pad = navigator.getGamepads && [...navigator.getGamepads()].find(p => p?.mapping === 'standard');
+  } catch {
+    return null;
+  }
+  if (!pad) return null;
+  const p = i => !!pad.buttons[i]?.pressed;
+  return {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,
+    forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
+    jump:p(0),teleport:p(1),use:p(2),dash:p(5),start:p(9)};
+}
 function pollPad() {
-  if (program || !navigator.getGamepads || document.hidden) return;
-  const pad = [...navigator.getGamepads()].find(p => p?.mapping === 'standard');
-  if (!pad) {
+  if (program || document.hidden) return;
+  const keys = readPadKeys();
+  if (!keys) {
+    heldOnGuestExit.clear();
     if (Object.keys(lastPad).length) {
       for (const action of ['left','right','forward','backward','jump','teleport','dash']) hold(action,'pad',false);
       lastPad = {};
     }
     return;
   }
-  const p = i => !!pad.buttons[i]?.pressed;
-  const keys = {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,
-    forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
-    jump:p(0),teleport:p(1),use:p(2),dash:p(5),start:p(9)};
+  for (const action of heldOnGuestExit) {
+    if (!keys[action]) heldOnGuestExit.delete(action);
+    keys[action] = false;
+  }
   const edge = action => keys[action] && !lastPad[action];
   if (touchDeck?.blocking) {
     lastPad = keys;

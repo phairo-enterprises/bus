@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import edge from './hollow-soul.mjs';
 
 const publicRoot = 'https://backupstrats.com';
-const env = {HOLLOW_SOUL_ORIGIN:'https://guest.example', HOLLOW_SOUL_COOKIE:'campaign'};
+const env = {HOLLOW_SOUL_ORIGIN:'https://guest.example', HOLLOW_SOUL_COOKIE:'__Secure-hollow-soul-guest'};
 const ready = {'X-Hollow-Soul-Entry':'isolated-guest-v1'};
 const call = (path, options) => edge.fetch(new Request(publicRoot+path,options), env);
 
@@ -24,35 +24,46 @@ test('readiness comes from the native HEAD response', async t => {
 });
 
 test('the upstream owns both sessions and receives only its own visitor cookie', async t => {
+  const sessionPath = '/guest/api/hollow-soul/session';
+  const inputPath = '/guest/api/hollow-soul/input';
   const sessions = new Map();
   t.mock.method(globalThis,'fetch',async request => {
     const visitor=request.headers.get('Cookie');
     assert.equal(request.headers.has('Authorization'),false);
+    assert.equal(request.headers.get('Origin'),publicRoot);
+    assert.equal(request.method,'POST');
+    const path = new URL(request.url).pathname;
     if (!visitor) {
-      const cookie='campaign=v'+(sessions.size+1);
+      assert.equal(path,sessionPath);
+      const cookie=env.HOLLOW_SOUL_COOKIE+'=v'+(sessions.size+1);
       sessions.set(cookie,'opening');
       const headers=new Headers(ready);
-      headers.append('Set-Cookie',cookie+'; Domain=guest.example; Path=/guest/; HttpOnly; SameSite=Lax');
+      // Either upstream form must resume on the whole public guest mount.
+      const pathAttribute=sessions.size===1?'':'; Path=/';
+      headers.append('Set-Cookie',cookie+'; Domain=guest.example'+pathAttribute+'; HttpOnly; SameSite=Lax');
       headers.append('Set-Cookie','other=unrelated; Path=/');
       return new Response('campaign',{headers});
     }
     assert.ok(sessions.has(visitor));
-    if(request.method==='POST') sessions.set(visitor,await request.text());
+    assert.ok(path===inputPath||path===sessionPath);
+    if(path===inputPath) sessions.set(visitor,await request.text());
     return new Response(sessions.get(visitor));
   });
   async function enter() {
-    const result=await call('/guest/',{headers:{Cookie:'unrelated=1'}});
+    const result=await call(sessionPath,{method:'POST',headers:{Origin:publicRoot,Cookie:'unrelated=1'}});
     const fields=result.headers.getSetCookie();
     assert.equal(fields.length,1);
-    assert.match(fields[0],/HttpOnly/); assert.match(fields[0],/Secure/);
+    assert.match(fields[0],/;\s*HttpOnly(?:;|$)/i);
+    assert.match(fields[0],/;\s*Secure(?:;|$)/i);
     assert.doesNotMatch(fields[0],/Domain=/i);
+    assert.deepEqual(fields[0].split(';').map(field=>field.trim()).filter(field=>/^Path=/i.test(field)),['Path=/guest/']);
     return fields[0].split(';')[0];
   }
   const [a,b]=await Promise.all([enter(),enter()]);
-  const forVisitor=cookie=>({Cookie:'world=outside; '+cookie,Authorization:'Bearer outer-seat'});
-  assert.equal((await call('/guest/action',{method:'POST',headers:forVisitor(a),body:'kilnreach'})).status,200);
-  assert.equal(await (await call('/guest/state',{headers:forVisitor(b)})).text(),'opening');
-  assert.equal(await (await call('/guest/state',{headers:forVisitor(a)})).text(),'kilnreach');
+  const forVisitor=cookie=>({Origin:publicRoot,Cookie:'world=outside; '+cookie,Authorization:'Bearer outer-seat'});
+  assert.equal((await call(inputPath,{method:'POST',headers:forVisitor(a),body:'kilnreach'})).status,200);
+  assert.equal(await (await call(sessionPath,{method:'POST',headers:forVisitor(b)})).text(),'opening');
+  assert.equal(await (await call(sessionPath,{method:'POST',headers:forVisitor(a)})).text(),'kilnreach');
 });
 
 test('outer game paths and cross-site writes never reach the guest service',async t=>{
