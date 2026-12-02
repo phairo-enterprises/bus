@@ -516,7 +516,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     let displayPeers=hiddenPeers.size?peers.filter(p=>!hiddenPeers.has(p.id) || (frame?.plateId && p.plateId===frame.plateId)):peers;
     if (shared && frame.app.room==='course' && frame.ghost) {
       const ghost=activityPose('course',frame.ghost);
-      if (ghost) displayPeers=[...peers,{...ghost,id:'world:proof-ghost',ghost:true,
+      if (ghost) displayPeers=[...displayPeers,{...ghost,id:'world:proof-ghost',ghost:true,
         name:frame.ghost.source==='personal'?'Personal ghost':'Reference ghost'}];
     }
     let base=local;
@@ -542,9 +542,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     if(sandbox && base.mapId===hub && base.mode==='play' && !demo.active){
       sandbox.mobile.attach(base.map);
-      const confirmed=base.peers??[];
+      const visible=base.peers??[];
+      // Hiding a player changes the view. Their admitted seat still occupies
+      // its sandbox slot and displaces the corresponding local approximation.
+      const confirmed=shared?peers:visible;
       const localPopulation=sandbox.population.view(base.map,base.actor,confirmed);
-      base={...base,peers:[...confirmed,...localPopulation],markers:[...(base.markers??[]),...sandbox.population.far(base.actor,confirmed)],
+      base={...base,peers:[...visible,...localPopulation],markers:[...(base.markers??[]),...sandbox.population.far(base.actor,confirmed)],
         mobilePlates:sandbox.mobile.bodies};
     }
     return demo.active ? demo.view(base) : base;

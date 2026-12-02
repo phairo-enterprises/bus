@@ -123,8 +123,7 @@ export function* platesInBounds(map,minX,maxX,minZ,maxZ) {
   for(const p of map.space?.movingPlates??[])if(p.hp && minX<=p.maxX && maxX>=p.minX && minZ<=p.maxZ && maxZ>=p.minZ)yield p;
 }
 
-export function* solidsInBounds(map,minX,maxX,minZ,maxZ) {
-  const solids=map.space?.solids;
+export function* solidsInBounds(map,minX,maxX,minZ,maxZ,solids=map.space?.solids) {
   if (!solids?.length) return;
   let rects=solidRects.get(solids);
   if (!rects) {

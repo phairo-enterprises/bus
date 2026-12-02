@@ -17,14 +17,15 @@ function mergeStatic(T,source,stage,own) {
     }
     const line=Boolean(object.isLineSegments),ground=Boolean(object.userData.staticGround);
     object.getWorldPosition(center);
-    const key=[Math.floor(center.x/928),Math.floor(center.z/928),line,ground,m.type,m.roughness,m.metalness,m.opacity,m.transparent,m.depthWrite,m.side,m.flatShading,m.polygonOffset,m.polygonOffsetFactor,m.polygonOffsetUnits].join('/');
+    const key=[Math.floor(center.x/928),Math.floor(center.y/928),Math.floor(center.z/928),line,ground,m.type,m.roughness,m.metalness,m.opacity,m.transparent,m.depthWrite,m.side,m.flatShading,m.polygonOffset,m.polygonOffsetFactor,m.polygonOffsetUnits].join('/');
     let batch=batches.get(key);
-    if(!batch){batch={line,ground,material:m,position:[],normal:[],color:[]};batches.set(key,batch);}
+    if(!batch){batch={line,ground,origin:center.clone(),material:m,position:[],normal:[],color:[]};batches.set(key,batch);}
     const {position,normal:normals,color}=geometry.attributes,index=geometry.index;
     normalMatrix.getNormalMatrix(object.matrixWorld);
     for(let i=0,n=index?.count??position.count;i<n;i++){
       const j=index?index.getX(i):i;
-      point.fromBufferAttribute(position,j).applyMatrix4(object.matrixWorld);
+      // Subtract in world precision before the local vertices become float32.
+      point.fromBufferAttribute(position,j).applyMatrix4(object.matrixWorld).sub(batch.origin);
       batch.position.push(point.x,point.y,point.z);
       if(!line){
         if(normals)normal.fromBufferAttribute(normals,j).applyNormalMatrix(normalMatrix);else normal.set(0,1,0);
@@ -42,7 +43,7 @@ function mergeStatic(T,source,stage,own) {
     if(b.normal.length)geo.setAttribute('normal',new T.Float32BufferAttribute(b.normal,3));
     geo.computeBoundingBox();geo.boundingBox.getCenter(center);geo.translate(-center.x,-center.y,-center.z);
     const mesh=b.line?new T.LineSegments(geo,material):new T.Mesh(geo,material);
-    mesh.position.copy(center);mesh.userData.staticGround=b.ground;stage.add(mesh);
+    mesh.position.copy(center).add(b.origin);mesh.userData.staticGround=b.ground;stage.add(mesh);
   }
   for(const o of separate){
     const copy=o.clone(false);o.matrixWorld.decompose(copy.position,copy.quaternion,copy.scale);stage.add(copy);

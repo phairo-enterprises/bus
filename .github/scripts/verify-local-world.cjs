@@ -293,8 +293,6 @@ async function run() {
     game=start(data);
     await game.ready;
     await verifyMapAssets();
-    await require('./verify-nearby-peers.cjs')(browser,host);
-    await require('./verify-glob-authority.cjs')(browser,host);
     const [first,second]=await Promise.all([browser.newContext(),browser.newContext()]);
     const [a,b]=await Promise.all([openGame(first),openGame(second)]);
     const initial={x:1100,y:0,z:-2000}, below={x:1500,y:-3100,z:-1850}, neighbor={x:2400,y:0,z:-2075};
@@ -346,6 +344,8 @@ async function run() {
       await leaveUi(visitor);
     } finally { await visitor.context.close(); }
     console.log('Verified signed peer poses, profile restoration, browser menu admission and peers, and shared plate creation and voting across restart.');
+    await require('./verify-nearby-peers.cjs')(browser,host);
+    await require('./verify-glob-authority.cjs')(browser,host);
   } finally {
     await browser.close();
     if (game) await game.stop();

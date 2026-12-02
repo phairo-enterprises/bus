@@ -2,6 +2,7 @@ import {airJumpBudget} from './zero-jumps.js';
 import {courseDepthSlice,courseHalfWidth} from './course-depth.js';
 import {wallProfiles,slideWalls,wallsAt} from './chamber-collision.js';
 import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds} from './tectonic-plates.js';
+import {workshopVerticalSpan,slideWorkshopShape,workshopWireContact} from './workshop-contacts.js';
 
 // Each pixel contains 16 subpixels, each split twice more into sixteenths.
 // Coordinates are integer lattice positions. The simulation advances 120 times
@@ -419,6 +420,9 @@ export function restsOnSurface(map,body) {
     const plate=floorBeneath(map,body.x,body.y,body.z);
     if (plate && plateHeight(plate,body.x,body.z)===body.y) return true;
     const radius=map.space.radius;
+    if(map.space.roundSolids)for(const s of solidsInBounds(map,x-radius,x+radius,z-radius,z+radius,map.space.roundSolids)){
+      if(workshopVerticalSpan(s,body.x,body.z,radius*scale,scale)?.top===body.y)return true;
+    }
     const walls=wallProfiles(map.space,scale);
     if(walls)for(const w of wallsAt(walls,body.x,body.z))if(body.y===w.top)return true;
     for (const solid of solidsInBounds(map,x-radius,x+radius,z-radius,z+radius)) {
@@ -439,6 +443,13 @@ export function restsOnSurface(map,body) {
 export function wireSlopeContact(map,pose,pitch){
   const x=Math.round(pose.x*scale),z=Math.round(pose.z*scale);
   const y=pose.y*scale,half=pitch*scale/2;
+  if(map.space?.roundSolids){
+    const radius=map.space.radius,reach=radius+pitch/2;
+    for(const solid of solidsInBounds(map,pose.x-reach,pose.x+reach,pose.z-reach,pose.z+reach,map.space.roundSolids)){
+      const contact=workshopWireContact(solid,pose,radius*scale,scale,half);
+      if(contact)return contact;
+    }
+  }
   for(const p of platesAtFixed(map,x,z,scale)){
     const grade=p.gradeZ||p.gradeX;
     if(!grade)continue;
@@ -540,31 +551,34 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const minX=(map.space?.minX ?? 0)*scale;
   let x = plates ? body.x+advanceX : clamp(body.x + advanceX, minX, maxX);
   let contactSolids=map.space?.solids;
+  let roundContacts;
   const walls=wallProfiles(map.space,scale);
   if (map.space) {
     const {minZ,maxZ,radius}=map.space;
     let nextZ=body.z+advanceZ;
+    let nearbyPlates;
     if (plates) {
       const bounds=[Math.min(body.x,x)/scale-radius,Math.max(body.x,x)/scale+radius,
         Math.min(body.z,nextZ)/scale-radius,Math.max(body.z,nextZ)/scale+radius];
-      if (advanceX || advanceZ) {
-        const nearbyPlates=[...platesInBounds(map,...bounds)];
-        x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support);
-        nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius,support);
-      }
+      if(advanceX || advanceZ)nearbyPlates=[...platesInBounds(map,...bounds)];
       contactSolids=[...solidsInBounds(map,...bounds)];
+      if(map.space.roundSolids)roundContacts=[...solidsInBounds(map,...bounds,map.space.roundSolids)];
     } else {
       x=clamp(x,minX+radius*scale,maxX-radius*scale);
       nextZ=clamp(nextZ,(minZ+radius)*scale,(maxZ-radius)*scale);
     }
-    if (!plates || previousY<=map.space.floor*scale) {
-      x=slide(body.x,x,body.z,'x','z',contactSolids,previousY,radius);
-      nextZ=slide(body.z,nextZ,x,'z','x',contactSolids,previousY,radius);
-    }
-    if(walls){
-      x=slideWalls(body.x,x,body.z,0,walls,previousY,bodyHeight*scale);
-      nextZ=slideWalls(body.z,nextZ,x,1,walls,previousY,bodyHeight*scale);
-    }
+    const rectangles=!plates || previousY<=map.space.floor*scale,reach=radius*scale;
+    const blockers=roundContacts?.length && (advanceX || advanceZ)
+      ? roundContacts.filter(s=>!body.grounded || workshopVerticalSpan(s,body.x,body.z,reach,scale)?.top!==previousY) : null;
+    // Finish clipping X against every collider before sweeping Z at the final X.
+    if(nearbyPlates)x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support);
+    if(rectangles)x=slide(body.x,x,body.z,'x','z',contactSolids,previousY,radius);
+    if(walls)x=slideWalls(body.x,x,body.z,0,walls,previousY,bodyHeight*scale);
+    if(blockers)for(const s of blockers)x=slideWorkshopShape(s,body.x,x,body.z,0,previousY,bodyHeight*scale,reach,scale);
+    if(nearbyPlates)nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius,support);
+    if(rectangles)nextZ=slide(body.z,nextZ,x,'z','x',contactSolids,previousY,radius);
+    if(walls)nextZ=slideWalls(body.z,nextZ,x,1,walls,previousY,bodyHeight*scale);
+    if(blockers)for(const s of blockers)nextZ=slideWorkshopShape(s,body.z,nextZ,x,2,previousY,bodyHeight*scale,reach,scale);
     body.vx=x-body.x; body.vz=nextZ-body.z; body.z=nextZ;
   } else if (map.depthCourse) {
     body.vx=x-body.x;body.vz=advanceZ;body.z+=advanceZ;
@@ -688,6 +702,16 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     if(previousY<=w.top && y>=w.top)landing=Math.min(landing,w.top);
     const underside=w.bottom+bodyHeight*scale;
     if(previousY>=underside && feet<=underside)ceiling=Math.max(ceiling,underside);
+  }
+  if(roundContacts)for(const solid of roundContacts){
+    const reach=map.space.radius*scale,next=workshopVerticalSpan(solid,x,body.z,reach,scale);
+    if(!next)continue;
+    const prior=workshopVerticalSpan(solid,body.x,previousZ,reach,scale)??next;
+    if((body.grounded && !launched && previousY===prior.top) || (previousY<=prior.top && y>=next.top)){
+      landing=Math.min(landing,next.top);
+    }
+    const underside=next.bottom+bodyHeight*scale;
+    if(previousY>=prior.bottom+bodyHeight*scale && feet<=underside)ceiling=Math.max(ceiling,underside);
   }
   if(Number.isFinite(ceiling)){
     if(ceiling>landing && support){
