@@ -4,6 +4,12 @@
 export const courseHalfWidth=24;
 const profiles=new WeakMap();
 
+function course(style,terraces) {
+  const plates=terraces.map(([id,minX,maxX,minZ,maxZ,floor,gradeX,color])=>
+    ({id,minX,maxX,minZ,maxZ,floor,gradeX,color}));
+  return {style,minZ:Math.min(...plates.map(p=>p.minZ)),maxZ:Math.max(...plates.map(p=>p.maxZ)),plates};
+}
+
 export function createSafesideDepth(map) {
   const first=map.spawn[1],trail=map.pickup.position[1],high=map.secret[1];
   const terraces=[
@@ -35,13 +41,65 @@ export function createSafesideDepth(map) {
     ['far-canopy-traverse',969,1115,126,169,425,0,0x6b8462],
     ['far-canopy-return',1080,1140,24,126,425,0,0x668566]
   ];
-  return {minZ:-246,maxZ:260,plates:terraces.map(([id,minX,maxX,minZ,maxZ,floor,gradeX,color])=>
-    ({id,minX,maxX,minZ,maxZ,floor,gradeX,color}))};
+  return course('canopy',terraces);
+}
+
+export function createDoomlandDepth(map) {
+  const entrance=map.spawn[1],dash=map.pickup.position[1],bottom=map.platforms[2][1],exit=map.exit[1];
+  return course('hollow',[
+    // The cut in the north lip descends to the original Dash on its lower
+    // landing. The rim above and hollow below reconnect on the opposite bank.
+    ['doom-notch',62,124,-101,-24,entrance,0,0x755d61],
+    ['doom-cut',124,240,-100,-50,entrance,30,0x865e5a],
+    ['doom-cut-turn',240,289,-158,-50,412,0,0x755c64],
+    ['doom-cut-descent',289,355,-153,-101,412,dash-412,0x826366],
+    ['doom-cut-bench',355,397,-153,-101,dash,0,0x6e5963],
+    ['doom-dash-recess',355,388,-101,-24,dash,0,0x77626d],
+    ['doom-rim-rise',397,483,-147,-111,dash,413-dash,0x8a6961],
+    ['doom-rim-turn',483,555,-223,-111,413,0,0x796370],
+    ['doom-rim-climb',555,686,-220,-165,413,-18,0x986f68],
+    ['doom-rim-crown',686,759,-234,-160,395,0,0x9c796e],
+    ['doom-rim-overlook',716,754,-160,-95,395,0,0xa28376],
+    ['doom-rim-descent',759,882,-219,-180,395,39,0x86646a],
+    ['doom-rim-fork',882,948,-221,-145,434,0,0x836778],
+    ['doom-rim-return',908,948,-145,-92,434,0,0x7e6574],
+    ['doom-rim-return-bend',887,955,-92,-55,434,0,0x786370],
+    ['doom-rim-return-grade',761,887,-90,-56,bottom,434-bottom,0x6c5868],
+    ['doom-rim-return-foot',718,761,-96,-24,bottom,0,0x756170],
+    ['doom-rim-crossing',948,1101,-215,-172,434,-29,0x927270],
+    ['doom-rim-bridgehead',1101,1164,-215,-123,405,0,0x9a7c75],
+    ['doom-rim-bridge',1113,1158,-123,-74,405,0,0x896c6c],
+    ['doom-rim-bridge-turn',1113,1164,-74,-33,405,0,0x856575],
+    ['doom-rim-final-grade',1164,1240,-74,-42,405,20,0x806675],
+    ['doom-upper-bank',1240,1282,-74,-24,425,0,0x8e7078],
+    ['doom-inner-access',340,390,24,108,dash,0,0x76606b],
+    ['doom-inner-bank',390,510,64,106,dash,480-dash,0x795e63],
+    ['doom-inner-turn',510,583,64,189,480,0,0x69555f],
+    ['doom-hollow-grade',583,704,128,188,480,26,0x65515d],
+    ['doom-hollow-bottom',704,804,112,188,506,0,0x594e60],
+    ['doom-hollow-finger',734,798,188,279,506,0,0x685867],
+    ['doom-far-bank-ascent',804,950,120,175,506,bottom-506,0x826570],
+    ['doom-far-bank',950,1014,78,180,bottom,0,0x826d79],
+    ['doom-far-bank-return',915,979,24,78,bottom,0,0x8b7078],
+    ['doom-runway-grade',1014,1090,91,152,bottom,442-bottom,0x97736f],
+    ['doom-dash-lip',1090,1158,98,150,442,0,0xa67d70],
+    ['doom-dash-landing',1220,1294,88,156,454,0,0x946e6d],
+    ['doom-exit-ascent',1294,1410,107,146,454,-49,0x94736d],
+    ['doom-exit-bend',1410,1470,84,158,405,0,0x9c8171],
+    ['doom-exit-ramp-foot',1410,1460,40,84,405,0,0x8c7077],
+    ['doom-exit-ramp',1460,1502,40,80,405,exit-405,0x997f75],
+    ['doom-exit-rim',1502,1548,24,80,exit,0,0x9a8277]
+  ]);
 }
 
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
-  for(const p of map.depthCourse.plates){bounds.add(p.minZ);bounds.add(p.maxZ);}
+  const ledges=map.depthCourse.plates.map(p=>{
+    bounds.add(p.minZ);bounds.add(p.maxZ);
+    const profile=[p.minX,p.floor,p.maxX-p.minX];
+    if(p.gradeX)profile.push(p.floor+p.gradeX);
+    return {p,profile};
+  });
   const levels=[...bounds].sort((a,b)=>a-b);
   // Exact seams contain the touching surfaces on both sides. Cache only one
   // profile per interval and boundary, independent of subpixel precision.
@@ -50,14 +108,10 @@ function depthProfiles(map) {
     const i=n>>1;
     const z=n%2 ? levels[i] : i===0 ? -Infinity : i===levels.length ? Infinity : (levels[i-1]+levels[i])/2;
     const central=Math.abs(z)<=courseHalfWidth;
-    const plates=map.depthCourse.plates.filter(p=>p.minZ<=z && z<=p.maxZ);
-    if(central && !plates.length){slices.push(map);continue;}
+    const active=ledges.filter(({p})=>p.minZ<=z && z<=p.maxZ);
+    if(central && !active.length){slices.push(map);continue;}
     const platforms=central?[...map.platforms]:[],slopes=central?[...(map.slopes??[])]:[];
-    for(const p of plates){
-      const w=p.maxX-p.minX;
-      if(p.gradeX)slopes.push([p.minX,p.floor,w,p.floor+p.gradeX]);
-      else platforms.push([p.minX,p.floor,w]);
-    }
+    for(const {p,profile} of active)(p.gradeX?slopes:platforms).push(profile);
     slices.push({...map,platforms,slopes});
   }
   const profile={levels,slices};profiles.set(map,profile);return profile;

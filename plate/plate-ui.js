@@ -14,6 +14,7 @@ import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-202
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution} from './plate-display.js';
 import {createHollowSoulScene} from './hollow-soul-scene.js?v=void-20261202-1';
+import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
 import {transactionPanel} from './transaction-panel.js';
@@ -92,10 +93,17 @@ const rendererOptions = {
   canControl:() => shellActive() && !panel.open && !controlsBlocked()
 };
 const renderer = createPlateRenderer(canvas, rendererOptions) ?? createFallbackRenderer(canvas, rendererOptions);
+function cabinetDestination(id){
+  if(id==='subgame-2')return 'rat-001';
+  if(id!=='subgame-0')return null;
+  const saved=knownMaps.get(preferences.files[preferences.file??'Blue']?.map);
+  return saved?.campaign==='Subgame Zero'?saved.id:'safeside-jungle';
+}
+const cabinetPreview=createCabinetPreview(document,cabinetDestination,id=>game.prepareMap(id));
 const screenFeeds = createScreenFeeds(document, id => {
   if (currentDialog === 'screens') refreshScreenOptions?.();
   toast(id ? deviceName(devices.get(id)) + ' capture ended.' : 'The shared capture ended.');
-});
+},cabinetPreview);
 if (!renderer) {
   if (!integrated) $('titlecard').replaceChildren(tex('p','3D rendering could not start on this device.'));
   throw new Error('3D rendering could not start on this device.');
@@ -1532,7 +1540,7 @@ const observationMap = $('observationMap');
 const mapView = $('map-view');
 let mapPrimary = false;
 let compactOverview = false;
-let displayFrame = null;
+let displayFrame = null, lastPaint=-Infinity, paintedMap=null;
 let commandsBlocked = false;
 function setMapPrimary(active) {
   mapPrimary=active;
@@ -1596,8 +1604,12 @@ function frame(time) {
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
   if (!mapAvailable && mapPrimary) setMapPrimary(false);
   mapView.hidden=!mapAvailable || panel.open || commandsBlocked;
-  renderer.draw(state,{screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
-    reducedMotion:reducedMotion.matches,program,mapPrimary,cabinetStills:transfer?.stills});
+  // The open menu receives input at full rate. Its obscured 3D background can share CPU with a local host.
+  if(program || (!panel.open && !commandsBlocked) || state.map!==paintedMap || time-lastPaint>=100){
+    renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
+      reducedMotion:reducedMotion.matches,program,mapPrimary,cabinetStills:transfer?.stills});
+    paintedMap=state.map;lastPaint=time;
+  }
   if (!hollow.visible) updateHud(local);
   else {
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';

@@ -297,9 +297,9 @@ export function createPlateGame(canvas, options={}) {
   async function prepareMap(id) {
     const target=catalog.get(id);
     if(!target)throw new Error('Unknown destination');
-    if(target.platforms || !options.loadMap)return;
+    if(target.platforms || !options.loadMap)return target;
     const course=await options.loadMap(target);
-    catalog.set(id,course);
+    catalog.set(id,course);return course;
   }
   function enterExhibit(zone) {
     if(map.id!==hubId || !zone?.cabinetExhibit)return false;

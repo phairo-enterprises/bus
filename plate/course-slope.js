@@ -31,12 +31,17 @@ export function addDepthCourse(T,stage,own,course){
       const j=(i+1)%4;
       face([rim[i],foot[i],foot[j],rim[j]],base.clone().multiplyScalar(i%2?.68:.76));
     }
-    // Pairs of leaf marks follow the shelf face, including on the steepest
-    // ramps. They are paint on the walking surface and have no collision.
-    const leaf=base.clone().lerp(new T.Color(0xd4d791),.33);
-    for(let x=16;x<w-8;x+=35){
-      face([corner(x,7,-.35),corner(x+2,10,-.35),corner(x+9,5,-.35)],leaf);
-      face([corner(x+1,10,-.35),corner(x-3,15,-.35),corner(x+3,12,-.35)],leaf);
+    // The clearing carries small leaf prints. The hollow exposes a single
+    // mineral seam along each ledge. Both finishes conform to the collision grade.
+    if(course.style==='hollow'){
+      const seam=base.clone().lerp(new T.Color(0xc6a29d),.38);
+      face([corner(0,d+.2,4),corner(0,d+.2,6),corner(w,d+.2,8),corner(w,d+.2,6)],seam);
+    }else{
+      const leaf=base.clone().lerp(new T.Color(0xd4d791),.33);
+      for(let x=16;x<w-8;x+=35){
+        face([corner(x,7,-.35),corner(x+2,10,-.35),corner(x+9,5,-.35)],leaf);
+        face([corner(x+1,10,-.35),corner(x-3,15,-.35),corner(x+3,12,-.35)],leaf);
+      }
     }
     const g=own(new T.BufferGeometry());
     g.setAttribute('position',new T.Float32BufferAttribute(points,3));

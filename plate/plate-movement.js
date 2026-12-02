@@ -1,4 +1,4 @@
-import {courseDepthSlice} from './course-depth.js';
+import {courseDepthSlice,courseHalfWidth} from './course-depth.js';
 import {wallProfiles,slideWalls,wallsAt} from './chamber-collision.js';
 import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds} from './tectonic-plates.js';
 
@@ -389,6 +389,29 @@ function slopeHeight(slope,x) {
   return start*scale+Math.round((x-left*scale)*(end-start)/width);
 }
 const onSlope=(slope,x)=>x>=slope[0]*scale && x<=(slope[0]+slope[2])*scale;
+// A grounded body can traverse a joined course ramp even when the previous
+// tick's feet were a fraction lower than the next flat. Require both actual
+// footprints at the swept seam and equal heights there; gaps keep their lips.
+function courseJoinHeight(map,from,destination,oldX,x,oldZ,z) {
+  if(!from || oldX===x || !map.depthCourse ||
+     Math.max(Math.abs(oldZ),Math.abs(z))<=courseHalfWidth*scale)return null;
+  const edge=(from[0]+(x>oldX?from[2]:0))*scale;
+  if((x>oldX && (oldX>edge || x<edge)) || (x<oldX && (oldX<edge || x>edge)))return null;
+  const seamZ=oldZ+Math.round((z-oldZ)*(edge-oldX)/(x-oldX));
+  const seam=courseDepthSlice(map,seamZ,scale);
+  const height=(surface,at)=>surface.length===3?surface[1]*scale:slopeHeight(surface,at);
+  const atSeam=from.length===3?seam.platforms:seam.slopes;
+  const source=atSeam?.find(p=>p===from || (p.length===from.length && p.every((value,i)=>value===from[i])));
+  if(!source)return null;
+  const elevation=height(source,edge);
+  for(const kind of ['platforms','slopes'])for(const to of destination[kind]??[]){
+    if(to===source || !onSlope(to,x) || !onSlope(to,edge) || height(to,edge)!==elevation ||
+        !seam[kind]?.includes(to))continue;
+    return height(to,x);
+  }
+  return null;
+}
+
 export function restsOnSurface(map,body) {
   const x=body.x/scale, y=body.y/scale, z=body.z/scale;
   if (map.space?.plates) {
@@ -572,6 +595,10 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const departure=map.depthCourse ? courseDepthSlice(map,previousZ,scale) : map;
   const destination=map.depthCourse ? courseDepthSlice(map,body.z,scale) : map;
   const slope=body.grounded && departure.slopes?.find(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===previousY);
+  const sideCourse=map.depthCourse && Math.max(Math.abs(previousZ),Math.abs(body.z))>courseHalfWidth*scale;
+  const courseSupport=sideCourse && body.grounded && !input.teleport && (slope ??
+    departure.platforms.find(p=>previousY===p[1]*scale && onSlope(p,body.x)));
+  const courseFloor=courseSupport ? courseJoinHeight(map,courseSupport,destination,body.x,x,previousZ,body.z) : null;
   const destinations=plates ? [...platesAtFixed(map,x,body.z,scale)] : [];
   const joined=support && (destinations.includes(support) ? support :
     destinations.find(p=>walkAcrossSeam(support,p,body.x,previousZ,x,body.z)));
@@ -583,15 +610,16 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     incline ? Math.round((end-start)*incline/(support['max'+span]-support['min'+span])) : 0;
   const edge=slope ? (slope[0]+(x>body.x?slope[2]:0))*scale :
     incline ? support[(end>start?'max':'min')+span]*scale : null;
-  const risingLip=gradeStep<0 && !input.teleport && !joined && (end-edge)*Math.sign(end-start)>0;
+  const risingLip=gradeStep<0 && !input.teleport && !joined && courseFloor===null && (end-edge)*Math.sign(end-start)>0;
   // A ground jump on the last approach step is already airborne when its
   // next admitted horizontal sweep reaches the uphill end of the ramp.
   if(body.pendingLip){
-    const {edge,direction,axis,from}=body.pendingLip;
+    const {edge,direction,axis,from,fromCourse}=body.pendingLip;
     const prior=axis==='z'?previousZ:body.x, next=axis==='z'?body.z:x;
     body.pendingLip=null;
     if(!body.grounded && !input.teleport && (next-prior)*direction>0 &&
         (prior-edge)*direction<=0 && (next-edge)*direction>=0 &&
+        (!fromCourse || courseJoinHeight(map,fromCourse,destination,body.x,x,previousZ,body.z)===null) &&
         !destinations.some(p=>walkAcrossSeam(from,p,body.x,previousZ,x,body.z))){
       body.lipJump=true;body.coyote=5;body.airJumpSpent=false;
     }
@@ -630,13 +658,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       if (!groundJump) body.airJumpSpent = true;
       if (risingLip && groundJump) {body.lipJump=true;body.coyote=5;body.airJumpSpent=false;}
       else if(groundJump && input.jump && !input.teleport && gradeStep<0){
-        body.pendingLip={edge,direction:Math.sign(end-start),axis,from:support};
+        body.pendingLip={edge,direction:Math.sign(end-start),axis,from:support,fromCourse:sideCourse?slope:null};
       }
     }
   }
   if (fluid ? !belowFluid : !inVoid) body.vy = Math.min(210*scriptUnit, body.vy + plan.gravity);
   let y = previousY + body.vy;
-  let landing = Infinity;
+  let landing = !launched && courseFloor!==null ? courseFloor : Infinity;
   for (const surface of destination.slopes ?? []) {
     if (!onSlope(surface,x)) continue;
     const oldTop=slopeHeight(surface,clamp(body.x,surface[0]*scale,(surface[0]+surface[2])*scale));

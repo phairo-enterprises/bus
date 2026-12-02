@@ -3,7 +3,7 @@
 const SHARED = '';
 const SOURCE_HEIGHTS = [72, 144, 240, 360, 480, 720, 1080, 1440];
 
-export function createScreenFeeds(document, onEnded) {
+export function createScreenFeeds(document,onEnded,preview) {
   const sources = new Map();
   const pending = new Map();
   const resolutions = new Map();
@@ -123,12 +123,14 @@ export function createScreenFeeds(document, onEnded) {
   // capture scheduler requests drawable pixels only when replacing a snapshot.
   function revision(id) {
     const source=sourceFor(id), video=source?.video;
+    if(!source)return preview?.revision(id) || '';
     if(!(video?.readyState>=2 && video.videoWidth && video.videoHeight))return '';
     const frame=video.requestVideoFrameCallback ? source.frame : video.currentTime;
     return [source.id,frame,heightFor(id),video.videoWidth,video.videoHeight].join(',');
   }
   function drawable(id) {
     const source = sourceFor(id);
+    if(!source)return preview?.drawable(id) || null;
     const video = source?.video;
     if (!(video?.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0)) return null;
     const height = heightFor(id);
@@ -158,5 +160,6 @@ export function createScreenFeeds(document, onEnded) {
     for (const id of sources.keys()) route(id, undefined);
     resolutions.clear();
   }
-  return {attach, setRoute, info, changeResolution, resetResolution, revision, drawable, hasSources, clear};
+  return {attach,setRoute,info,changeResolution,resetResolution,revision,drawable,hasSources,clear,
+    observe:(state,camera,height)=>preview?.observe(state,camera,height,sourceFor)};
 }

@@ -1,5 +1,5 @@
 import {addZeroLandmarks} from './zero-cast.js';
-import {createSafesideDepth} from './course-depth.js';
+import {createSafesideDepth,createDoomlandDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -178,6 +178,7 @@ function buildStage([sourceNumber, name, contour, note], index) {
   if (id === 'doomland') {
     map.feature = 'dash';
     map.description = 'Drop to the lower trail for the Dash pickup, then climb the far bank.';
+    map.depthCourse=createDoomlandDepth(map);
   }
   if (id === 'sweeper-slide') {
     map.feature = 'sweeper';

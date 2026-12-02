@@ -207,10 +207,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function enqueue(item,project,focal,w,h,queue) {
     const {object,points,indices}=item;
     if(item.screenRight || object?.userData.frozenCabinetScreen) {
-      const feed=item.screenRight && (item.screenOptions?.screenFeed?.(item.id)?.image || item.screenOptions?.screenSource);
+      const source=item.screenRight && item.screenOptions?.screenFeed?.(item.id);
+      const feed=item.screenRight && (source?.image || item.screenOptions?.screenSource);
       const picture=feed||object.material.map?.image;
       const width=picture?.videoWidth||picture?.width,height=picture?.videoHeight||picture?.height;
-      item.screenActive=Boolean(feed);
+      item.screenActive=Boolean(feed && !source?.destination);
       if(!width || !height)return;
       const aspect=feed?width/height:cabinetScreenAspect, uv=object.geometry.getAttribute('uv');
       const sx=Math.min(1,aspect/cabinetScreenAspect),sy=Math.min(1,cabinetScreenAspect/aspect);
@@ -312,6 +313,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     zoomAnchor.set(a.x,-a.y+16,a.z||0);
     if(view!=='first')zoomAbout(camera,view==='free'?free:zoomAnchor,zoom);
     setAvatarClip(camera,a.x,-a.y+16,a.z||0,view==='first');
+    options.observeCabinet?.(state,camera,canvas.clientHeight);
     viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     cameraBasis=opticalBasis(camera);
     const m=viewProjection.elements;

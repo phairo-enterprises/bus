@@ -439,7 +439,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const aspect=source ? (source.image.videoWidth || source.image.width)/(source.image.videoHeight || source.image.height) : logoAspect;
     const content=(source && feedMaterial(source)) || (monitor.selected && monitor.slot===0 && logoMaterial) || monitor.idle;
     monitor.screen.visible=Boolean(content);
-    monitor.screen.userData.liveScreen=Boolean(source);
+    monitor.screen.userData.liveScreen=Boolean(source && !source.destination);
     if(content)monitor.screen.material=content;
     monitor.screen.scale.x=Math.min(monitor.width,monitor.width/logoAspect*aspect);
     monitor.screen.scale.y=monitor.screen.scale.x/aspect;
@@ -636,6 +636,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (spatialStage) sky.position.copy(camera.position);
     camera.setViewOffset(w,h,0,0,w,h);
     setAvatarClip(camera,actor.x,avatarCenter,actorZ,view==='first');
+    options.observeCabinet?.(state,camera,h);
     const tick=options.reducedMotion?0:state.tick;
     const phase=Math.floor(tick/4);
     const time=phase/30;
