@@ -32,6 +32,7 @@ import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
 import {transactionPanel} from './transaction-panel.js';
+import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {keepGlobSet,latestGlobSets} from './gravy-history.js';
 
@@ -283,7 +284,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','link-plates','receipts','world-host','gravy-globs','plate-editor','sandbox','restaurant','routing'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','restaurant','routing'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -392,6 +393,7 @@ function enter(id, storyFile) {
     updateHud(game.getState());
   }
 }
+function openTextMe(){openDialog('textme','TextMe',textMePanel());}
 function openReceipts(){openDialog('receipts','Network receipts',transactionPanel());}
 function stopSpectating(){
   if(!raceSpectator)return;
@@ -1227,7 +1229,7 @@ function openMenu() {
       button('Camera',openCameraViews),button('Minimap',openMapSettings),
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
-      button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+      button('TextMe',openTextMe),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField
@@ -1238,7 +1240,7 @@ function openMenu() {
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens),button('World destinations',openWorld),button('Play online',openOnline),
-    button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+    button('TextMe',openTextMe),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField
   ));
@@ -1731,6 +1733,7 @@ if (commandBoard) {
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
     {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Minimap settings',keywords:'opacity size maximum full fidelity geometry',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
+    {id:'textme',label:'TextMe',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:openTextMe},
     {id:'world',label:'World destinations',run:openWorld},
     {id:'plate-editor',label:'Tectonic plate editor',run:openWorkshop},
     {id:'demo',label:'Demo mode',run:switchToDemo},

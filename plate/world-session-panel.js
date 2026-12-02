@@ -33,9 +33,17 @@ export function createWorldSessionPanel(world) {
   const direct=element('section'),choices=element('div'),peerStatus=element('p'),whisper=element('form');
   direct.append(element('h3','Nearby players'),choices,peerStatus,whisper);
   const text=element('input'),send=element('button','Send whisper'),received=element('p');
-  text.maxLength=500;text.setAttribute('aria-label','Private whisper');send.type='submit';
-  whisper.append(text,send,received);
-  whisper.onsubmit=e=>{e.preventDefault();if(world.peerSession.whisper(text.value))text.value='';};
+  text.maxLength=500;text.setAttribute('aria-label','Spatial whisper');send.type='submit';
+  whisper.append(element('p','The speaker visits the recipient, speaks within earshot, then returns.'),text,send);
+  received.setAttribute('role','status');direct.append(received);
+  whisper.onsubmit=async e=>{
+    e.preventDefault();
+    if(send.disabled)return;
+    send.disabled=true;
+    const message=text.value;
+    try {if(await world.peerSession.whisper(message) && text.value===message)text.value='';}
+    finally {send.disabled=false;}
+  };
   let lastChoices='';
   function peerPanel(active){
     const p=world.peerSession?.state();
@@ -53,10 +61,14 @@ export function createWorldSessionPanel(world) {
       if(!p.links.length)for(const player of p.peers)for(const kind of player.kinds)
         add((kind==='race'?'Invite to peer race · ':'Whisper with ')+player.name,'invite',player.id,kind);
     }
-    whisper.hidden=!p.open || !p.links.some(l=>l.kind==='whisper');
-    received.textContent=p.lastWhisper;
+    whisper.hidden=!p.canSpeak;
+    const speech=p.lastWhisper?p.lastSpeaker+' · '+p.lastWhisper:'';
+    if(received.textContent!==speech)received.textContent=speech;
     peerStatus.textContent=p.race?'Confirmed movement steps '+p.race.confirmed+' · confirmed contacts '+p.race.hits:
-      p.note || (p.links.length?'Waiting for peer connection.':p.peers.length?'':'No eligible players here.');
+      p.note || (p.links.length ? (p.open ?
+        (p.links.some(l=>l.kind==='visit' && l.initiator) && !p.canSpeak?'Connecting nearby listeners…':'Connected.') :
+        'Waiting for peer connection.') :
+        !p.spatial?'Spatial whispering is unavailable on this host.':p.peers.length?'':'No eligible players here.');
   }
   function setting(title,key,values) {
     const label=element('label',title+' '), select=element('select');

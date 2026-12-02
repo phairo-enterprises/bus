@@ -105,6 +105,16 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     lastNotice=next.notice;
   }
   let lastNotice='', previousWarp;
+  const visitingSpeakers=new Map();
+  const nextFrame=callback=>browser.requestAnimationFrame ? browser.requestAnimationFrame(callback) : browser.setTimeout(callback,16);
+  function hearUtterance(event) {
+    if(!live() || !frame || frame.app.room!==event.room || frame.plateId || state().mapId!==mapId(event.room))return;
+    notify(event.name+' · '+event.text);
+    visitingSpeakers.set(event.speaker,event);
+    nextFrame(()=>nextFrame(()=>{
+      if(visitingSpeakers.get(event.speaker)===event)visitingSpeakers.delete(event.speaker);
+    }));
+  }
   const seat=createWorldOnline({browser,onFrame(next,roster){
     applyingReceipt=true;
     try {applyFrame(next,roster);} finally {applyingReceipt=false;}
@@ -115,6 +125,13 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       if (seat.state().mode==='live') game.setWorldLayout(sharedPlates.layout);
     },
     readPose:()=>state().mapId===hub ? outerCoordinates(state().actor) : null,
+    readSpeechPose(room){
+      const current=state();
+      if(!room || current.mapId!==mapId(room))return null;
+      return room==='world'?outerCoordinates(current.actor):activityCoordinates(current.actor);
+    },
+    visitForUtterance:(anchor,speak,room)=>game.visitForUtterance(mapPose(room,anchor),speak),
+    hearUtterance,
     readScopeYaw() {
       const local=state(), view=basis(local.mapId,local.arrival);
       return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
@@ -123,7 +140,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     onStatus(status){
     if (status.mode==='live') parkPlate();
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
-      sharedPlates=null;sharedSession=null;hiddenPeers.clear();departingShared=false;
+      sharedPlates=null;sharedSession=null;hiddenPeers.clear();visitingSpeakers.clear();departingShared=false;
     }
     game.setWorldLayout(status.mode==='live' ? sharedPlates?.layout ?? null : localPlates.layout);
     if (status.mode==='error' || status.mode==='local' || status.connection==='retrying') notify(status.message);
@@ -514,6 +531,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function view(local) {
     const shared=local.mapId===mapId(frame?.app.room);
     let displayPeers=hiddenPeers.size?peers.filter(p=>!hiddenPeers.has(p.id) || (frame?.plateId && p.plateId===frame.plateId)):peers;
+    if(shared && !frame.plateId && visitingSpeakers.size){
+      displayPeers=displayPeers.filter(p=>visitingSpeakers.get(p.id)?.room!==frame.app.room);
+      for(const event of visitingSpeakers.values())if(event.room===frame.app.room && !hiddenPeers.has(event.speaker)){
+        displayPeers.push({...mapPose(event.room,event.anchor),id:event.speaker,name:event.name,kind:'player'});
+      }
+    }
     if (shared && frame.app.room==='course' && frame.ghost) {
       const ghost=activityPose('course',frame.ghost);
       if (ghost) displayPeers=[...displayPeers,{...ghost,id:'world:proof-ghost',ghost:true,
