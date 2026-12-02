@@ -37,7 +37,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if(seat===owner)schedule();
     return receipt;
   },()=>room==='world' && seat?.courtyardPose ? readPose() : lastPeerPose,()=>seat?.networkTariff);
-  let reconnectTimer, reconnectDelay = 2000, reconnectName = '';
+  let reconnectTimer, reconnectDelay = 2000, reconnectName = '', reconnectResume = false;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
   let poseReceipts, lastPoseSeq;
@@ -172,16 +172,18 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   function stopReconnect() {
     browser.clearTimeout(reconnectTimer);
     reconnectName='';
+    reconnectResume=false;
     reconnectDelay=2000;
   }
-  function retryAdmission(name) {
+  function retryAdmission(name,resume=false) {
     reconnectName=name;
+    reconnectResume=resume;
     browser.clearTimeout(reconnectTimer);
     if (browser.document?.hidden || browser.navigator?.onLine===false) return;
     reconnectTimer=browser.setTimeout(()=>{
       if (reconnectName!==name || seat) return;
-      const pose=readPose();
-      if (pose) void join(name,pose,true);
+      const pose=resume ? null : readPose();
+      if (resume || pose) void join(name,pose,true);
       else retryAdmission(name);
     },reconnectDelay);
     reconnectDelay=Math.min(60000,reconnectDelay*2);
@@ -255,7 +257,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         released = release(owner.token);
         if (owner.courtyardPose && error.status===401 && roomBeforeSync==='world') {
           publish('local',owner.name,'Seat expired · Reconnecting',{connection:'retrying'});
-          retryAdmission(owner.name);
+          retryAdmission(owner.name,Boolean(owner.resumePose));
           return;
         }
         publish('error',owner.name,joinMessage(error));
@@ -326,14 +328,14 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         } else if (isGraylistedWorldJoin(error)) {
           const busyName = error.code === 'profile_busy' || error.code === 'name_in_use';
           writeGuestName(name,browser);
-          if (busyName || !position) {
+          if (busyName) {
             stopReconnect();
-            publish('local',name,(busyName ? 'Name already in use' : 'Game server unavailable')+' · Local play only');
+            publish('local',name,'Name already in use · Local play only');
           } else {
             if (current.mode!=='local' || current.connection!=='retrying') {
               publish('local',name,'Local play · Retrying game server',{connection:'retrying'});
             }
-            retryAdmission(name);
+            retryAdmission(name,!position);
           }
         } else {
           stopReconnect();
@@ -375,7 +377,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   browser.addEventListener?.('pagehide',leave);
   browser.addEventListener?.('blur',clearInput);
   function wakeReconnect() {
-    if (reconnectName && !pendingJoin) {reconnectDelay=2000;retryAdmission(reconnectName);}
+    if (reconnectName && !pendingJoin) {reconnectDelay=2000;retryAdmission(reconnectName,reconnectResume);}
   }
   browser.addEventListener?.('online',wakeReconnect);
   browser.document?.addEventListener?.('visibilitychange',()=>{
