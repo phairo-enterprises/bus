@@ -5,6 +5,7 @@ import {
 import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
 import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
 import { peerDiscovery } from './world/peer-rendezvous.mjs';
+import {editorVersion} from './editor-library.mjs';
 
 const leaseMs = 30_000;
 const heartbeatMs = 5_000;
@@ -172,7 +173,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     for (const other of changed) commitSeat(db, rows.get(other.id), other);
   }
   const catalog = plateCatalog(db, options.catalogVersion);
-  return { accepted: seat.lastSeq, frame, ...(catalog ? { catalog } : {}) };
+  return { accepted: seat.lastSeq, frame, editorVersion:editorVersion(db,admission.profileKey), ...(catalog ? { catalog } : {}) };
 }
 
 export function editWorldPlate(db, sender, now, sessionId, editJSON) {

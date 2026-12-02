@@ -200,6 +200,9 @@ export function createSpacetimeWorld(browser) {
   function editPlate(id,command) {
     return call(connection(id),'world_plate_edit',[id,JSON.stringify(command)]);
   }
+  function editorLibrary(id,packet){
+    return call(connection(id),'world_editor_library',[id,JSON.stringify(packet)]);
+  }
   function peerSignal(id,message) {
     return call(connection(id),'world_peer_signal',[id,JSON.stringify(message)]);
   }
@@ -257,5 +260,5 @@ export function createSpacetimeWorld(browser) {
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,editPlate,peerSignal,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet};
+  return {join,sync,leave,editPlate,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet};
 }
