@@ -1,3 +1,4 @@
+import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
@@ -123,13 +124,19 @@ let world;
 let raceSpectator=null;
 const sandbox=createWorldSandbox(window);
 const workshop=createWorkshop({storage:localStorage,library:createPieceLibrary(PLATE_DEVICES,globalThis.THREE)});
-let editorPanel=null,editorRequest=0,editorParts=workshop.projected();
+let editorPanel=null,editorRequest=0,editorParts=[],editorGeneration=0;
 let editorFingerprint=JSON.stringify(editorParts),editorSerial=workshopKey(editorFingerprint);
 function refreshWorkshopWorld(){
   const parts=workshop.projected(),fingerprint=JSON.stringify(parts);
-  if(fingerprint===editorFingerprint)return;
-  editorParts=parts;editorFingerprint=fingerprint;editorSerial=workshopKey(fingerprint);
-  game.refreshWorldLayout();
+  const generation=++editorGeneration;
+  const terrain=parts.filter(p=>p.asset.startsWith('terrain/')).map(p=>p.asset.slice(8));
+  const apply=()=>{
+    if(generation!==editorGeneration || fingerprint===editorFingerprint)return;
+    editorParts=parts;editorFingerprint=fingerprint;editorSerial=workshopKey(fingerprint);
+    game.refreshWorldLayout();
+  };
+  if(terrain.every(hasTerrainTemplate))apply();
+  void loadTerrainTemplates(terrain).then(apply).catch(()=>{if(generation===editorGeneration)toast('Connect to load the workshop terrain.');});
 }
 async function readWorkshopNetwork(){
   const serial=++editorRequest;
@@ -190,6 +197,7 @@ const game = createPlateGame(canvas, {
     toast('Secret found. World’s Fastest is open on the plate.');
   }
 });
+refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
 backgroundWorkshopRead();
 function saveStory(map, abilities,cast=game.storyCast()) {
