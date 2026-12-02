@@ -46,6 +46,13 @@ export function addDepthCourse(T,stage,own,course){
       }else if(p.id==='cartown-station-platform'){
         paint(0,5,w,2);
       }
+    }else if(course.style==='garden' && p.id.endsWith('-bed')){
+      const soil=base.clone().multiplyScalar(.72), leaves=base.clone().lerp(new T.Color(0x9cbc7c),.75);
+      for(let x=6;x+7<w;x+=15){
+        face([corner(x,6,-.25),corner(x,d-6,-.25),corner(x+7,d-6,-.25),corner(x+7,6,-.25)],soil);
+        for(let z=11;z+5<d;z+=15)
+          face([corner(x+1,z,-.4),corner(x+3,z+5,-.4),corner(x+6,z,-.4)],leaves);
+      }
     }else if(course.style==='meadow'){
       const grass=base.clone().multiplyScalar(.83);
       const blossom=base.clone().lerp(new T.Color(0xf0d399),.7);

@@ -57,7 +57,7 @@ test('a shield save and a chunked replay agree on the exact first Glob contact t
   assert.equal(replay(4,false).send(0,0,12).found,0);
 });
 
-test('only the new Meadows terrain requires revision 5 and older Meadows recordings stay on their strip',()=>{
+test('each course records its earliest compatible revision and earlier tapes retain their original terrain',()=>{
   function recorded(level,shield){
     const map=ZERO_MAPS.find(m=>m.id===level);
     let proof;
@@ -69,20 +69,23 @@ test('only the new Meadows terrain requires revision 5 and older Meadows recordi
   assert.equal(recorded('song-of-ages',false).physicsRevision,3);
   assert.equal(recorded('song-of-ages',true).physicsRevision,4);
   assert.equal(recorded('cartown',false).physicsRevision,4);
-  const level='laughing-meadows';
-  for(const revision of [2,3,4]){
-    const old=replay(revision,revision===4?true:undefined,level);
-    assert.equal(old.send(0,128,20).accepted,20);
-    assert.equal(old.state().actor.z,0);
-  }
-  for(const shield of [false,true]){
-    assert.equal(recorded(level,shield).physicsRevision,5);
-    const current=replay(5,shield,level);
-    assert.equal(current.send(0,128,20).accepted,20);
-    const game=createPlateGame(null,{maps:ZERO_MAPS});
-    game.start({mode:'play',mapId:level,storyFile:{equipment:{gravy:{magnetShield:shield}}}});
-    game.press('backward');game.step(20);
-    assert.ok(game.getState().actor.z>0);
-    assert.equal(current.state().actor.z,game.getState().actor.z*PLATE_SCALE);
+  assert.equal(recorded('hardland',false).physicsRevision,3);
+  for(const [level,introduced] of [['laughing-meadows',5],['garden-grows',6]]){
+    for(let revision=1;revision<introduced;revision++){
+      const old=replay(revision,revision>=4?true:undefined,level);
+      // Revision 1 recorded four input bits before depth controls existed.
+      assert.equal(old.send(0,revision===1?0:128,20).accepted,20);
+      assert.equal(old.state().actor.z,0);
+    }
+    for(const shield of [false,true]){
+      assert.equal(recorded(level,shield).physicsRevision,introduced);
+      const current=replay(introduced,shield,level);
+      assert.equal(current.send(0,128,20).accepted,20);
+      const game=createPlateGame(null,{maps:ZERO_MAPS});
+      game.start({mode:'play',mapId:level,storyFile:{equipment:{gravy:{magnetShield:shield}}}});
+      game.press('backward');game.step(20);
+      assert.ok(game.getState().actor.z>0);
+      assert.equal(current.state().actor.z,game.getState().actor.z*PLATE_SCALE);
+    }
   }
 });

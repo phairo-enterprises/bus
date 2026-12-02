@@ -1,3 +1,3 @@
 // Generated from the verified static map and shell assets.
-export const version="cb4dfaf336bec9e90fef24b3a31c6d6444fa82cfd6c5719c985aa48a62ea7b1a";
-export const integrity="sha256-y0368za+yekP7ySzoxxtZET6gs/WxXGcmFqkimLqexo=";
+export const version="818c5e40a7eeaf01002896c289dd73e4cddd5e5123ec56c655985dc30c90bb28";
+export const integrity="sha256-gYxeQKfurwEAKJbCid1z5M3dXlEj7FbGVZhdwwyQuyg=";
