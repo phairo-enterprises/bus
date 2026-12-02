@@ -101,13 +101,16 @@ const rendererOptions = {
 };
 const renderer = createPlateRenderer(canvas, rendererOptions) ?? createFallbackRenderer(canvas, rendererOptions);
 function cabinetDestination(id){
-  id=devices.get(id)?.targetId??id;
   if(id==='subgame-2')return 'rat-001';
+  if(id==='subgame-3')return 'revive:solo';
   if(id!=='subgame-0')return null;
   const saved=knownMaps.get(preferences.files[preferences.file??'Blue']?.map);
   return saved?.campaign==='Subgame Zero'?saved.id:'safeside-jungle';
 }
-const cabinetPreview=createCabinetPreview(document,cabinetDestination,id=>game.prepareMap(id));
+const cabinetPreview=createCabinetPreview(document,cabinetDestination,async id=>{
+  if(id==='revive:solo')return createReviveScene().start().plate;
+  return {map:await game.prepareMap(id)};
+});
 const screenFeeds = createScreenFeeds(document, id => {
   if (currentDialog === 'screens') refreshScreenOptions?.();
   toast(id ? deviceName(devices.get(id)) + ' capture ended.' : 'The shared capture ended.');
@@ -534,7 +537,7 @@ function openLinkPlates(selectedId) {
   const scope=world.plateScope;
   let displayed=world.places;
   const cities=displayed.filter(p=>p.type==='city');
-  const [field,select]=makeSelect('Community plate',cities.map(p=>[p.id,p.name]),selectedId ?? world.activePlateId ?? cities[0].id);
+  const [field,select]=makeSelect('Community plate',cities.map(p=>[p.id,p.name]),selectedId ?? world.sharedPlateId ?? world.activePlateId ?? cities[0].id);
   const detail=tex('p','');
   detail.style.overflowWrap='anywhere';
   const selected=()=>world.places.find(p=>p.id===select.value);
@@ -579,7 +582,35 @@ function openLinkPlates(selectedId) {
     if(!p || !currentScope()){closeDialog();openWorld();return;}
     closeDialog();world.go(p);
   });
-  if (!world.live()) {
+  if (world.live()) {
+    const participate=button('Play on shared plate',()=>{
+      if (currentScope() && world.playSharedPlate(select.value)) closeDialog();
+    });
+    const leave=button('Leave shared plate',()=>{
+      if (currentScope() && world.leaveSharedPlate()) closeDialog();
+    });
+    const visibility=document.createElement('div');
+    let previousRoster;
+    refreshCharacter=()=>{
+      participate.hidden=!world.canPlaySharedPlate || world.sharedPlateId===select.value;
+      leave.hidden=world.sharedPlateId!==select.value;
+      const roster=world.visibilityPeers, signature=JSON.stringify(roster);
+      if (signature===previousRoster) return;
+      previousRoster=signature;
+      visibility.replaceChildren();
+      for (const peer of roster) {
+        const toggle=button(peer.forced?peer.name+' · Visible on this plate':(peer.hidden?'Show ':'Hide ')+peer.name,()=>{
+          if (!currentScope()) return;
+          world.setPeerHidden(peer.id,!peer.hidden);
+          refreshCharacter();
+        });
+        toggle.disabled=peer.forced;
+        visibility.append(toggle);
+      }
+    };
+    characterControls=list(participate,leave,visibility);
+    refreshCharacter();
+  } else {
     let pendingDelete=null;
     const play=button('Play on plate',()=>{
       if (currentScope() && world.enterPlate(select.value)) closeDialog();
@@ -622,7 +653,10 @@ function openLinkPlates(selectedId) {
   }
   refreshLinkOptions=id=>{
     if (!currentScope()) {closeDialog();return;}
-    if (displayed===world.places && !id) return;
+    if (displayed===world.places && !id) {
+      if (world.live()) refreshCharacter?.();
+      return;
+    }
     displayed=world.places;
     const value=id ?? select.value;
     select.replaceChildren(...displayed.filter(p=>p.type==='city').map(p=>new Option(p.name,p.id)));
@@ -1304,6 +1338,7 @@ function updateHud(state) {
   } else if (state.globRun) {
     const gear=state.equipment;
     $('race').textContent='Gravy Globs '+state.globRun.found+'/'+state.globRun.total+
+      (gear?.magnetShield?' · Magnet Shield':'')+
       (gear?.gun?' · '+gear.mode+' · '+gear.ammo+' charges'+(gear.units?'':' · Find a Gun Power Unit'):'');
   } else if ($('race').textContent) $('race').textContent = '';
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.

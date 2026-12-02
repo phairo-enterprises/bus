@@ -342,13 +342,19 @@ export function createPlateGame(canvas, options={}) {
     beforeDeparture=callback;
     attachedPlace=current;
   }
-  function setWorldLayout(layout=null,force=false) {
+  function setWorldLayout(layout=null,force=false,attached=null) {
     if (!force && baseWorldLayout===layout) return;
     baseWorldLayout=layout;
     hub=courtyard(options.composeWorldLayout?.(layout) ?? layout);
     catalog.set(hubId,hub);
     if (map.id===hubId) {
       map=hub;
+      if (attached) {
+        // The same foundation moved. Keep its body, held controls and gear phase.
+        for (const axis of ['x','y','z']) {
+          actor[axis]+=Math.round(attached.next[axis]*scale)-Math.round(attached.previous[axis]*scale);
+        }
+      }
       actor.voidTrail=null;
       limitX=hub.space.width*scale;
       emit();
@@ -401,7 +407,7 @@ export function createPlateGame(canvas, options={}) {
     movementTick=tick; mapTick=0; finishReported=false;
     claimableRun=cast.active==='gravy' && entry!=='backtrack';
     globRun=controller==='play' ? startGravyRun(map,claimableRun?options.onGlobBegin:null,
-      (...args)=>{if(claimableRun)options.onGlobSet?.(...args);}) : null;
+      (...args)=>{if(claimableRun)options.onGlobSet?.(...args);},equipment.hasMagnet(cast.active)) : null;
     prepareRace();
     if (!keepInput) clearInput();
     notice=map.name;
@@ -635,7 +641,7 @@ export function createPlateGame(canvas, options={}) {
       storyContact();
       checkRace();
       const priorGlobs=globRun?.found??0;
-      if(globRun?.contact(actor.x/scale,actor.y/scale,actor.z/scale) && globRun.found===globRun.total) notice='Complete Gravy Glob set';
+      if(globRun?.contact(actor.x/scale,actor.y/scale,actor.z/scale,equipment.hasMagnet(cast.active)) && globRun.found===globRun.total) notice='Complete Gravy Glob set';
       if(map.campaign==='Subgame Zero'){
         const change=equipment.tick(map,cast.active,actor.x/scale,actor.y/scale,actor.facing,mapTick,
           input,(globRun?.found??0)-priorGlobs,actor.z/scale);

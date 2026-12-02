@@ -74,14 +74,19 @@ export function createWorldSeat(id, displayName, now, admissionPose) {
 export function parseWorldCommand(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const equipping = body.action === 'equipComponent';
-  const allowed = equipping ? ['seq','x','z','jump','action','component'] : ['seq','x','z','jump','action','released','pose'];
+  const allowed = equipping ? ['seq','x','z','jump','action','component'] : ['seq','x','z','jump','action','released','pose','plateMove'];
   if (Object.keys(body).some(k => !allowed.includes(k)) ||
       !Number.isSafeInteger(body.seq) || body.seq < 1 ||
       ![-1,0,1].includes(body.x) || ![-1,0,1].includes(body.z) ||
       typeof body.jump !== 'boolean') return null;
   const action = Object.hasOwn(body,'action') ? body.action : '';
-  if (!worldActions.has(action)) return null;
+  if (!worldActions.has(action) && action!=='plateLeave' &&
+      !(typeof action==='string' && /^platePlay:(?:halo|gears|link-[1-9]\d{0,15})$/.test(action))) return null;
   const command = {seq:body.seq, x:body.x, z:body.z, jump:body.jump, action};
+  if (Object.hasOwn(body,'plateMove')) {
+    if (action || body.pose || !['dash','dive'].includes(body.plateMove)) return null;
+    command.plateMove=body.plateMove;
+  }
   if (Object.hasOwn(body,'pose')) {
     const pose=parseWorldPose(body.pose);
     if (action || !pose) return null;
@@ -524,7 +529,7 @@ export function worldFrame(seat, others, now, options={}) {
   const inCourse=seat.app.room==='course';
   const frame={tick:seat.tick,rate:inCourse?WORLD_COURSE.modelHz:WORLD_RATE,transport:'internet',actor:seat.actor,
     bot:worldBot(seat.tick),component:worldMovementModel(seat),app:seat.app,notice:seat.notice,
-    course:WORLD_COURSE,ghost:courseGhost(seat),
+    course:WORLD_COURSE,ghost:courseGhost(seat),...(seat.plateRun?{plateId:seat.plateRun.id}:{}),
     ...(seat.admissionPose ? {warp:seat.warp ?? 0} : {}),
     ...(seat.lastCommand?.action==='courseReplay' && seat.courseRecord?{replay:seat.courseRecord}:{})};
   if (seat.app.room === 'world') {

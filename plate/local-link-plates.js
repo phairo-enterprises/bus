@@ -1,3 +1,4 @@
+import {communitySlot,rankedCities} from './community-geometry.js';
 import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
 
@@ -55,10 +56,9 @@ export function createLocalPlates(app={}) {
     if (!links.length && support.halo===3 && support.gears===2) {layout=null;return;}
     const places=WORLD_PLACES.map(p=>({...p}));
     for (const link of links) places.push({...link,type:'city',color:swatchCss(arcadeFinish(arcadeColors.green).accent)});
-    const cities=places.filter(p=>p.type==='city').sort((a,b)=>support[b.id]-support[a.id] || byId(a,b));
+    const cities=rankedCities(places.filter(p=>p.type==='city'),support);
     cities.forEach((p,i)=>{
-      const x=i<2?[-12,14][i]:Math.round(Math.cos(i*2.4)*(13+i*1.4));
-      const z=i<2?[20,29][i]:Math.round(26+Math.sin(i*2.4)*(11+i*1.2));
+      const {x,z}=communitySlot(i);
       Object.assign(p,worldToPlate(x,0,z));
       p.arrival=worldToPlate(x,0,z-(p.url?1.4:3.9));
     });

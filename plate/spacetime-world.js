@@ -179,14 +179,14 @@ export function createSpacetimeWorld(browser) {
     const db=target(browser);
     if (!db) throw Object.assign(new Error('Playing on this device. Choose a shared host to connect this sphere.'),{code:'local_host_required'});
     const accountInfo=await account(db,name);
-    const admissionKey=db.base+'\n'+name;
+    const admissionKey=db.base+'\n'+name.toLowerCase();
     let seat=pending.get(admissionKey);
     if (!seat) {
-      seat={...accountInfo,base:db.base,id:browser.crypto.randomUUID(),pose:pose ? JSON.stringify(pose) : ''};
+      seat={...accountInfo,base:db.base,id:browser.crypto.randomUUID(),name,pose:pose ? JSON.stringify(pose) : ''};
       pending.set(admissionKey,seat);
     }
     try {
-      const joined=await call(seat,'world_join',[name,seat.id,seat.pose]);
+      const joined=await call(seat,'world_join',[seat.name,seat.id,seat.pose]);
       seat.policy=networkTariff(joined.networkTariff);
       connections.set(seat.id,seat);
       pending.delete(admissionKey);
@@ -247,7 +247,7 @@ export function createSpacetimeWorld(browser) {
           groups.push([mask,delta,n]);steps+=n;used+=n;
           if(used===total){groupIndex++;used=0;}
         }
-        const packet=JSON.stringify({offset,physicsRevision:proof.physicsRevision,startTick:proof.startTick,abilities:proof.abilities,runs:groups});
+        const packet=JSON.stringify({offset,physicsRevision:proof.physicsRevision,startTick:proof.startTick,abilities:proof.abilities,magnetShield:proof.magnetShield,runs:groups});
         try { last=await runCall(seat,'world_glob_inputs',[id,runId,packet]); }
         catch(error){
           // A prior submission may have committed this entire chunk. Continue

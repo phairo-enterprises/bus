@@ -669,8 +669,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
     const availableGlobs=state.globRun?.remaining;
     if(availableGlobs!==lastGlobs) {
-      const visible=new Set(availableGlobs?.map(glob=>glob.id));
-      for(const [id,mesh] of globObjects) mesh.visible=visible.has(id);
+      for(const mesh of globObjects.values())mesh.visible=false;
+      for(const glob of availableGlobs??[]){
+        const mesh=globObjects.get(glob.id);
+        if(mesh){mesh.visible=true;mesh.position.set(glob.x,4-glob.y,glob.z??0);}
+      }
       lastGlobs=availableGlobs;
     }
     if(recruit)recruit.visible=Boolean(state.recruit);

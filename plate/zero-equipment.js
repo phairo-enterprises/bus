@@ -36,13 +36,18 @@ function loadout(data) {
   const gun=data?.gun===true;
   const modes=gun?unique(['standard',...(Array.isArray(data.modes)?data.modes:[])],Object.keys(weapons)):[];
   const acquired=gun?unique(data.units,units):[];
-  return {gun,units:acquired,modes,mode:modes.includes(data?.mode)?data.mode:'standard',
+  return {gun,magnetShield:data?.magnetShield===true,units:acquired,modes,mode:modes.includes(data?.mode)?data.mode:'standard',
     ammo:acquired.length && Number.isSafeInteger(data?.ammo)?Math.max(0,data.ammo):0};
 }
 
 export function equipmentSite(map) {
   if(map?.campaign!=='Subgame Zero')return null;
   if(sites.has(map))return sites.get(map);
+  if(map.magnetShield){
+    const [x,y]=map.magnetShield;
+    const site={key:'magnetShield',id:map.id,kind:'shield',name:'Magnet Shield',x,y};
+    sites.set(map,site);return site;
+  }
   const key=units.includes(map.id)?'unit':finds[map.id];
   if(!key)return null;
   // In the Empire this item sits at the bottom of the hollow. Other finds
@@ -63,18 +68,20 @@ export function createStoryEquipment() {
   function item(map,gear){
     const p=equipmentSite(map);
     if(!p)return null;
+    if(p.key==='magnetShield')return gear.magnetShield?null:p;
     if(p.key==='standard')return gear.gun?null:p;
     if(!gear.gun)return null;
     return (p.key==='unit'?gear.units.includes(p.id):gear.modes.includes(p.key))?null:p;
   }
   return {
     restore,
+    hasMagnet(id){return get(id).magnetShield;},
     save:()=>Object.fromEntries(Object.entries(files).map(([id,g])=>[id,{...g,units:[...g.units],modes:[...g.modes]}])),
     enter(){shots=[];nextShot=0;},
     view(map,id){
       if(map.campaign!=='Subgame Zero')return null;
       const gear=get(id);
-      return {gun:gear.gun,ammo:gear.ammo,units:gear.units.length,mode:weapons[gear.mode].name,
+      return {gun:gear.gun,magnetShield:gear.magnetShield,ammo:gear.ammo,units:gear.units.length,mode:weapons[gear.mode].name,
         modeCount:gear.modes.length,item:item(map,gear),shots};
     },
     tick(map,id,x,y,facing,tick,input,globCount,z=0){
@@ -82,7 +89,8 @@ export function createStoryEquipment() {
       let changed=false,notice='';
       const p=item(map,gear);
       if(p && Math.abs(x-p.x)<=18 && Math.abs(y-p.y)<=20 && Math.abs(z)<=20){
-        if(p.key==='unit')gear.units.push(p.id);
+        if(p.key==='magnetShield')gear.magnetShield=true;
+        else if(p.key==='unit')gear.units.push(p.id);
         else {gear.gun=true;gear.mode=p.key;gear.modes.push(p.key);}
         notice=p.name+' acquired';changed=true;
       }

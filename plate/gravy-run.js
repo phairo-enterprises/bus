@@ -1,4 +1,3 @@
-import {GRAVY_PHYSICS_REVISION} from './plate-movement.js';
 const layouts=new WeakMap();
 
 export function gravyGlobs(map) {
@@ -13,12 +12,44 @@ export function gravyGlobs(map) {
   return globs;
 }
 
+// Earlier tapes used the original central strip before each depth course arrived.
+// Both the recorder and the authority select the terrain by this revision.
+export function gravyTerrainRevision(map) {
+  if(!map?.depthCourse)return 1;
+  if(map.id==='laughing-meadows')return 5;
+  if(map.id==='cartown')return 4;
+  return 2;
+}
+
+// The field extends 64 world pixels from a point eight pixels above the feet. Moved Globs
+// remain at their new position if the carrier leaves their range.
+export function advanceGravyGlobs(globs,x,y,z,magnetShield) {
+  let changed;
+  const toward=d=>Math.max(-3,Math.min(3,d));
+  for(let i=0;i<globs.length;i++){
+    let g=globs[i];
+    if(magnetShield){
+      const dx=Math.trunc(x)-g.x,dy=Math.trunc(y)-8-g.y,dz=Math.trunc(z)-(g.z??0);
+      if(dx*dx+dy*dy+dz*dz<=64*64 && (dx||dy||dz)){
+        g={...g,x:g.x+toward(dx),y:g.y+toward(dy),z:(g.z??0)+toward(dz)};
+      }
+    }
+    const hit=Math.abs(x-g.x)<=18 && Math.abs(y-g.y)<=20 && Math.abs(z-(g.z??0))<=20;
+    if(!changed && (hit || g!==globs[i]))changed=globs.slice(0,i);
+    if(changed && !hit)changed.push(g);
+  }
+  return changed??globs;
+}
+
 // Inputs are recorded at admitted simulation steps. Render frames and
 // positions are deliberately absent from the evidence a replayer receives.
-export function startGravyRun(map,onBegin,onComplete) {
+export function startGravyRun(map,onBegin,onComplete,initialMagnet=false) {
   const layout=gravyGlobs(map);
   if(!layout.length) return null;
-  const id=crypto.randomUUID(), found=new Set(), runs=[];
+  // Choose the earliest revision that reproduces this run's terrain, shield
+  // contacts and extra-jump inventory. Other levels keep their existing tapes.
+  const revision=Math.max(gravyTerrainRevision(map),initialMagnet || map.magnetShield?4:3);
+  const id=crypto.randomUUID(),runs=[];
   let startTick,initialAbilities,previousTick=0,completed=false;
   let remaining=layout;
   onBegin?.(id,map.id);
@@ -34,18 +65,19 @@ export function startGravyRun(map,onBegin,onComplete) {
       if(last && last[0]===mask && last[1]===delta) last[2]++;
       else runs.push([mask,delta,1]);
     },
-    contact(x,y,z=0) {
-      if(completed || Math.abs(z)>20) return false;
-      const previous=found.size;
-      for(const glob of remaining) if(Math.abs(x-glob.x)<=18 && Math.abs(y-glob.y)<=20) found.add(glob.id);
-      if(previous===found.size) return false;
-      remaining=layout.filter(g=>!found.has(g.id));
+    contact(x,y,z=0,magnetShield=false) {
+      if(completed)return false;
+      const previous=remaining.length;
+      remaining=advanceGravyGlobs(remaining,x,y,z,magnetShield);
+      if(previous===remaining.length)return false;
       if(!remaining.length){
         completed=true;
-        onComplete?.(id,map.id,{physicsRevision:GRAVY_PHYSICS_REVISION,startTick,abilities:initialAbilities,runs},layout.length);
+        const proof={physicsRevision:revision,startTick,abilities:initialAbilities,runs};
+        if(revision>=4)proof.magnetShield=initialMagnet;
+        onComplete?.(id,map.id,proof,layout.length);
       }
       return true;
     },
-    get remaining(){return remaining;},get total(){return layout.length;}, get found(){return found.size;}
+    get remaining(){return remaining;},get total(){return layout.length;}, get found(){return layout.length-remaining.length;}
   };
 }

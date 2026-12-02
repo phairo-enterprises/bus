@@ -2,12 +2,34 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldSandbox} from '../plate/world-sandbox.js';
+import {courtyardCadence} from '../plate/courtyard-cadence.js';
 import {platesAtFixed} from '../plate/tectonic-plates.js';
 
 function device(){
   const data=new Map([['max.sandbox.v1.seed','318']]);
   return {localStorage:{getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)}};
 }
+
+test('stationary courtyard coasts while local inhabitants walk and refreshes immediately for a moving shared peer',()=>{
+  const sandbox=createWorldSandbox(device());
+  const game=createPlateGame(null,{mobilePlates:sandbox.mobile});
+  const state=game.start({mode:'play'});
+  const interval=courtyardCadence();
+  const shared={...state.actor,id:'visitor',kind:'player'};
+  function scene(peer){
+    const locals=sandbox.population.view(state.map,state.actor,[peer]);
+    return {...state,peers:[peer,...locals]};
+  }
+  const before=scene(shared);
+  assert.equal(interval(0,before,[0,0],[]),0);
+  game.step(60);
+  const after=scene(shared);
+  assert.ok(after.peers.length>1);
+  assert.notDeepEqual(after.peers.slice(1),before.peers.slice(1));
+  assert.ok(interval(500,after,[0,0],[])>0);
+  assert.equal(interval(501,scene({...shared,x:shared.x+1}),[0,0],[]),0);
+  game.destroy();
+});
 
 test('local slots yield to covered peers; observations and paid discoveries survive reopening',async()=>{
   const browser=device(),s=createWorldSandbox(browser),p=s.population;
