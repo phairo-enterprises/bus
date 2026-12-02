@@ -81,7 +81,7 @@ const leave = page => page.evaluate(() => window.connection.leave(window.seat.to
 
 const command = (page,id) => page.locator('[data-command="'+id+'"]:visible').first().click();
 async function app(page,id) {
-  await command(page,'board.apps');
+  if (!await page.locator('[data-command="app.'+id+'"]:visible').count()) await command(page,'board.apps');
   await command(page,'app.'+id);
 }
 
@@ -106,6 +106,7 @@ async function inspectPeers(page) {
   for (;;) {
     await app(page,'online');
     const summary=await page.locator('.cb-description:visible').innerText();
+    await page.keyboard.press('Escape');
     if (/\b1 nearby players?\b/.test(summary)) return;
     if (Date.now()>deadline) throw new Error('The session menu did not show the other player: '+summary);
     await new Promise(resolve=>setTimeout(resolve,250));
