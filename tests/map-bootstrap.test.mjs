@@ -8,7 +8,7 @@ const marker='a'.repeat(64);
 function boot(service,{offline=false,timeout=false}={}){
   const requests=[];
   const page={
-    navigator:{serviceWorker:service,onLine:!offline},isSecureContext:true,URL,AbortController,
+    navigator:{serviceWorker:service,onLine:!offline},isSecureContext:true,URL,AbortController,MessageChannel,
     crypto:{randomUUID:()=> 'marker-probe'},location:new URL('https://example.org/'),
     document:{documentElement:{dataset:{}}},localStorage:{getItem:()=>null},
     sessionStorage:{removeItem(){}},clearTimeout,
@@ -46,4 +46,19 @@ test('a slow replacement installs in the background while the verified current g
 test('a first install that fails verification cannot start the protected game',async()=>{
   const service={getRegistration:async()=>null,register:async()=>({installing:{state:'redundant'}})};
   await assert.rejects(boot(service).ready,/could not be verified/);
+});
+
+test('a fresh install claims the existing title and preserves its first Play click',async()=>{
+  const worker={state:'activated',scriptURL:'https://example.org/map-stream-worker.js?release='+marker,postMessage(){}};
+  const service={controller:null,getRegistration:async()=>null,
+    async register(){this.controller=worker;return {active:worker};}};
+  await boot(service).ready;
+});
+
+test('an active compatibility worker reporting the current release needs no second install',async()=>{
+  const worker={scriptURL:'https://example.org/map-stream-worker.js',postMessage(op,ports){
+    if(op==='map-stream:release')ports[0].postMessage(marker);
+  }};
+  const service={controller:worker,getRegistration:async()=>({active:worker}),register(){assert.fail('redundant install');}};
+  await boot(service).ready;
 });

@@ -53,6 +53,8 @@ async function openGame(context) {
   const response = await page.goto(host+'/',{waitUntil:'domcontentloaded'});
   assert.equal(response.status(),200);
   assert.match(await page.title(),/World.s Fastest|Backup Strats/i);
+  // Bind the seat to the verified document that will retain its game state.
+  await page.waitForFunction(() => globalThis.mapStreamReady?.then(() => true));
   await page.evaluate(async () => {
     const {createSpacetimeWorld} = await import('/plate/spacetime-world.js');
     window.connection = createSpacetimeWorld(window);
