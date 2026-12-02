@@ -30,7 +30,12 @@ async function receive(url,integrity,cache,address,chunk) {
     // Browser integrity verification covers the entire resource before it may
     // become a local game input. This request bypasses the HTTP cache, so a
     // receipt corresponds to an actual fetch initiated by the map stream.
-    response=await fetch(url,{integrity,cache:'no-store',credentials:'same-origin',redirect:'error'});
+    const source=new URL(url,location.origin);
+    // Give a CDN a separate key for each verified body, including changed JS
+    // files whose browser import specifier has stayed the same across releases.
+    if(!source.searchParams.has('v'))source.searchParams.set('asset',
+      integrity.slice(7).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,''));
+    response=await fetch(source,{integrity,cache:'no-store',credentials:'same-origin',redirect:'error'});
     if(!response.ok){
       read=(await response.arrayBuffer()).byteLength;complete=true;
       throw new Error('Map resource returned '+response.status);
