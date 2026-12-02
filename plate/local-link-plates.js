@@ -1,4 +1,4 @@
-import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=local-world-20261202-2';
+import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 
 const initialSupport={halo:3,gears:2};
 function linkURL(value) {

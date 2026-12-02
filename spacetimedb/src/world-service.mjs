@@ -1,0 +1,170 @@
+import {
+  WORLD_HZ, advanceWorldSeat, applyWorldCommand, captureWorldProgress, createWorldSeat,
+  parseWorldCommand, parseWorldPose, restoreWorldProgress, worldFrame, worldReleaseAllowed
+} from './world/authority.mjs';
+import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
+
+const leaseMs = 30_000;
+const seatLimit = 100; // The existing three-band race protocol supports 100 entrants.
+const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const failure = (status, code, error, extra = {}) => ({ status, code, error, ...extra });
+const invalidSession = () => failure(400, 'invalid_join', 'Invalid world session identifier.');
+const expired = () => failure(401, 'seat_expired', 'Seat expired. Join again.');
+
+function parseJSON(text, limit) {
+  if (typeof text !== 'string' || text.length > limit) return null;
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+function displayName(raw) {
+  if (typeof raw !== 'string' || raw.length > 160) return null;
+  const name = raw.normalize('NFKC').trim().replace(/ +/g, ' ');
+  return /^[\p{L}\p{N}][\p{L}\p{N}_\- ]{0,19}$/u.test(name) ? name : null;
+}
+
+function storeProgress(db, profileKey, seat) {
+  const progress = captureWorldProgress(seat);
+  if (seat.admissionPose) {
+    progress.plateControlled = true;
+    if (seat.app.room === 'world') {
+      const { x, y, z } = seat.actor;
+      progress.worldBody = { x, y, z };
+    }
+  }
+  const encoded = JSON.stringify(progress);
+  const previous = db.worldProfile.key.find(profileKey);
+  if (!previous) db.worldProfile.insert({ key: profileKey, progress: encoded });
+  else if (previous.progress !== encoded) db.worldProfile.key.update({ key: profileKey, progress: encoded });
+}
+
+function retire(db, row, seat, now) {
+  if (!seat.packRace) advanceWorldSeat(seat, Math.min(now, seat.lastSeen + leaseMs));
+  storeProgress(db, row.profileKey, seat);
+  db.worldSeat.id.delete(row.id);
+}
+
+function readRoster(db, now) {
+  const rows = new Map(), seats = [];
+  for (const row of Array.from(db.worldSeat.iter())) {
+    const seat = JSON.parse(row.body);
+    if (now - seat.lastSeen >= leaseMs) retire(db, row, seat, now);
+    else {
+      rows.set(row.id, row);
+      seats.push(seat);
+    }
+  }
+  return { rows, seats };
+}
+
+function commitSeat(db, row, seat) {
+  const body = JSON.stringify(seat);
+  if (row.body === body) return;
+  db.worldSeat.id.update({ ...row, body });
+  // A live seat is durable. Its last committed progress moves to the profile
+  // in the same transaction that retires it, including after a host restart.
+  if (!row.body) storeProgress(db, row.profileKey, seat);
+}
+
+function viewOptions(peerCursor = '', packCursor = '') {
+  const options = { peerProtocol: 1, packProtocol: 1, peerCursor, packCursor };
+  if (peerCursor.startsWith('{')) {
+    const view = parseJSON(peerCursor, 256);
+    options.peerCursor = typeof view?.cursor === 'string' ? view.cursor : '';
+    if (Number.isFinite(view?.scopeYaw) && Math.abs(view.scopeYaw) <= Math.PI) options.scopeYaw = view.scopeYaw;
+  }
+  return options;
+}
+
+function joined(db, row, seat, seats, now) {
+  const frame = worldFrame(seat, seats, now, viewOptions());
+  commitSeat(db, row, seat);
+  return {
+    id: seat.id, displayName: seat.displayName, componentProtocol: 1, accepted: seat.lastSeq, frame,
+    ...(seat.admissionPose ? { courtyardPose: 1, admissionPose: seat.admissionPose } : {})
+  };
+}
+
+export function joinWorld(db, sender, now, rawName, sessionId, poseJSON) {
+  if (!uuidV4.test(sessionId)) return invalidSession();
+  const name = displayName(rawName);
+  if (!name) return failure(400, 'invalid_name', 'Enter a player name of 1–20 letters, numbers, spaces, underscores, or hyphens.');
+  const pose = poseJSON ? parseWorldPose(parseJSON(poseJSON, 128)) : null;
+  if (poseJSON && !pose) return failure(400, 'invalid_pose', 'Invalid courtyard position.');
+
+  const sessionKey = sender + '/' + sessionId.toLowerCase();
+  const profileKey = sender + '/' + name.toLowerCase();
+  const { rows, seats } = readRoster(db, now);
+  const previous = db.worldAdmission.sessionKey.find(sessionKey);
+  if (previous) {
+    if (previous.profileKey !== profileKey) return failure(409, 'join_conflict', 'This session already used another name.');
+    const id = previous.serial.toString(16).padStart(16, '0');
+    const seat = seats.find(s => s.id === id);
+    if (!seat) return failure(409, 'join_ended', 'The previous join ended. Use a fresh session identifier.');
+    const committedTime = Math.ceil((seat.epochTick + seat.tick) * 1000 / WORLD_HZ);
+    return joined(db, rows.get(id), seat, seats, committedTime);
+  }
+  if (seats.some(s => rows.get(s.id).profileKey === profileKey)) return failure(409, 'profile_busy', 'Another seat is using this profile.');
+  if (seats.some(s => s.displayName.toLowerCase() === name.toLowerCase())) return failure(409, 'name_in_use', 'That display name is already in use.');
+  if (seats.length >= seatLimit) return failure(429, 'room_full', 'World is full.');
+
+  const savedRow = db.worldProfile.key.find(profileKey);
+  const saved = savedRow && JSON.parse(savedRow.progress);
+  let initialPose = pose;
+  if (saved?.parkedBody) {
+    const { x, y, z } = saved.parkedBody;
+    const parked = parseWorldPose({ x, y, z });
+    if (parked && pose && (x !== pose.x || y !== pose.y || z !== pose.z)) {
+      return failure(409, 'resume_required', 'Resume the saved World body to continue.');
+    }
+    initialPose = parked ?? initialPose;
+  } else if (!initialPose && saved?.plateControlled) initialPose = parseWorldPose(saved.worldBody);
+  const admission = db.worldAdmission.insert({ serial: 0n, sessionKey, profileKey });
+  const id = admission.serial.toString(16).padStart(16, '0');
+  const seat = createWorldSeat(id, name, now, initialPose);
+  if (saved) restoreWorldProgress(seat, saved);
+  const row = db.worldSeat.insert({ id, profileKey, body: '' });
+  seats.push(seat);
+  return joined(db, row, seat, seats, now);
+}
+
+export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, packCursor) {
+  if (!uuidV4.test(sessionId)) return invalidSession();
+  const command = parseWorldCommand(parseJSON(commandJSON, 2048));
+  if (!command || peerCursor.length > 256 || packCursor.length > 128) return failure(400, 'invalid_input', 'Invalid world control input.');
+  const admission = db.worldAdmission.sessionKey.find(sender + '/' + sessionId.toLowerCase());
+  if (!admission) return expired();
+  const { rows, seats } = readRoster(db, now);
+  const id = admission.serial.toString(16).padStart(16, '0');
+  const seat = seats.find(s => s.id === id);
+  if (!seat) return expired();
+  if (command.pose && (!seat.admissionPose || seat.app.room !== 'world')) return failure(409, 'pose_unavailable', 'This seat uses its own movement.');
+  if (command.action === 'equipComponent' && seat.app.room !== 'world') return failure(409, 'component_room', 'Components apply in free roam.');
+  if (command.released && !worldReleaseAllowed(seat)) return failure(409, 'release_unavailable', 'Release edges require equipped free-roam gears.');
+  const replay = command.seq === seat.lastSeq && JSON.stringify(command) === JSON.stringify(seat.lastCommand);
+  if (!replay && command.seq !== seat.lastSeq + 1) return failure(409, 'sequence_conflict', 'World input sequence mismatch.', { expected: seat.lastSeq + 1 });
+
+  const racing = packParticipant(seat);
+  const changed = racing ? seats.filter(packParticipant) : [seat];
+  if (racing) advancePackRace(seats, now, advanceWorldSeat);
+  if (!applyWorldCommand(seat, command, now, racing)) throw new Error('An admitted control failed World simulation.');
+  seat.lastSeen = now;
+  if (!replay && !racing && packParticipant(seat)) placePackRacer(seat, seats);
+  if (!packParticipant(seat)) {
+    delete seat.packRace;
+    delete seat.packViewBase;
+  }
+  const frame = worldFrame(seat, seats, now, viewOptions(peerCursor, packCursor));
+  for (const other of changed) commitSeat(db, rows.get(other.id), other);
+  return { accepted: seat.lastSeq, frame };
+}
+
+export function leaveWorld(db, sender, now, sessionId) {
+  if (!uuidV4.test(sessionId)) return invalidSession();
+  const admission = db.worldAdmission.sessionKey.find(sender + '/' + sessionId.toLowerCase());
+  if (admission) {
+    const id = admission.serial.toString(16).padStart(16, '0');
+    const row = db.worldSeat.id.find(id);
+    if (row) retire(db, row, JSON.parse(row.body), now);
+  }
+  return { ok: true };
+}

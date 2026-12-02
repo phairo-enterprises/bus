@@ -1,10 +1,10 @@
 import {sessionActorViews} from './session-badges.js';
-import {WORLD_PLACES,worldToPlate,plateToWorld} from './world-landmarks.js?v=local-world-20261202-2';
-import {createLocalPlates} from './local-link-plates.js?v=local-world-20261202-2';
-import {createWorldOnline} from './world-online.js?v=local-world-20261202-2';
+import {WORLD_PLACES,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
+import {createLocalPlates} from './local-link-plates.js?v=void-20261202-1';
+import {createWorldOnline} from './world-online.js?v=void-20261202-1';
 import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions} from './activities-world.js?v=local-world-20261202-2';
-import {createWorldDemo} from './world-demo.js?v=local-world-20261202-2';
-import {BASIS_SCALE} from './plate-movement.js?v=local-world-20261202-2';
+import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
+import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createLocalCadence} from './local-cadence.js?v=local-world-20261202-2';
 import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-20261202-2';
 
@@ -75,6 +75,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
   let lastNotice='', previousWarp;
   const seat=createWorldOnline({browser,onFrame:applyFrame,
     readPose:()=>state().mapId===hub ? outerCoordinates(state().actor) : null,
+    restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true}),
     onStatus(status){
     game.setWorldLayout(status.mode==='live' && !seat.courtyardPose ? null : localPlates.layout);
     if (status.mode==='error' || status.mode==='local' || status.connection==='retrying') notify(status.message);

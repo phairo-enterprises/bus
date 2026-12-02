@@ -1,6 +1,7 @@
-// The plate uses its own camera and ball. The same-origin gateway owns online
-// seats, acknowledged controls, peer membership, and the authoritative pose.
-import {createWorldProfileClient, guestDisplayName, isGraylistedWorldJoin, writeGuestName} from './online-profile.js?v=courtyard-20261202-1';
+// The plate simulates the local sphere. SpacetimeDB commits the shared seats,
+// motion receipts, activity state and peer positions.
+import {guestDisplayName, isGraylistedWorldJoin, writeGuestName} from './online-profile.js?v=courtyard-20261202-1';
+import {createSpacetimeWorld} from './spacetime-world.js?v=void-20261202-1';
 import {applyPackDelta, displayPack} from './online-pack.js';
 import {createMotionReplay} from './session-motion-replay.js';
 export {readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
@@ -19,8 +20,8 @@ function joinMessage(error) {
 
 const samePose = (a,b) => a?.x===b?.x && a?.y===b?.y && a?.z===b?.z;
 
-export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=>null, browser=globalThis}={}) {
-  const profiles = createWorldProfileClient(browser);
+export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
+  const transport = createSpacetimeWorld(browser);
   const replay = createMotionReplay();
   let current = {mode:'idle', name:'', message:''};
   let seat = null, pendingJoin = null, released = Promise.resolve(), generation = 0;
@@ -58,13 +59,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
   function release(token) {
     // Release is best effort on pagehide. Normal rejoins wait for it so that
     // this browser does not race its own old seat on a saved profile.
-    const controller = new AbortController();
-    const timeout = browser.setTimeout(()=>controller.abort(),7000);
-    return browser.fetch(new URL('/world/leave',browser.location.origin),{
-      method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-      body:'{}', credentials:'omit', mode:'same-origin', redirect:'error',
-      cache:'no-store', keepalive:true, signal:controller.signal
-    }).catch(()=>{}).finally(()=>browser.clearTimeout(timeout));
+    return transport.leave(token);
   }
   function leave() {
     generation++;
@@ -158,22 +153,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
     busy = true;
     const packet = command ??= makeCommand();
     nextSync = now() + (room === 'world' ? 200 : 50);
-    const headers = {'Content-Type':'application/json',Authorization:'Bearer '+owner.token,
-      'X-World-Peers':'1','X-World-Pack':'1'};
-    if (cursor) headers['X-World-Peer-Cursor'] = cursor;
-    if (retainedPack?.delta?.cursor) headers['X-World-Pack-Cursor'] = retainedPack.delta.cursor;
-    const controller = new AbortController();
-    const timeout = browser.setTimeout(()=>controller.abort(),7000);
     let delay = 0;
     try {
-      const response = await browser.fetch(new URL('/world/sync',browser.location.origin), {
-        method:'POST',headers,body:JSON.stringify(packet),credentials:'omit',mode:'same-origin',
-        redirect:'error',cache:'no-store',signal:controller.signal
-      });
-      const data = await response.json().catch(()=>null);
+      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor);
       if (seat !== owner) return;
-      if (!response.ok) throw Object.assign(new Error(data?.error || 'Game server returned HTTP '+response.status+'.'),
-        {status:response.status,code:data?.code});
       if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
           (packet.pose && (data.frame.app.room!=='world' || !samePose(data.frame.actor,packet.pose)))) {
         throw Object.assign(new Error('The game server returned an invalid movement acknowledgement.'),{protocol:true});
@@ -214,7 +197,6 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
       retryUntil = now() + retryMs;
       retryMs = Math.min(2000,retryMs * 2);
     } finally {
-      browser.clearTimeout(timeout);
       if (seat === owner) { busy = false; schedule(delay); }
     }
   }
@@ -236,7 +218,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
       if (attempt !== generation) return current;
       let joined;
       try {
-        joined = await profiles.join(name,position);
+        joined = await transport.join(name,position);
         if (attempt !== generation) { await release(joined.token); return current; }
         if (!validFrame(joined.frame)) throw new Error('The server returned an incomplete World frame.');
         if (position && (joined.courtyardPose!==1 || !validPose(joined.admissionPose) || joined.frame.app.room!=='world')) {
@@ -245,7 +227,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
         reset();
         stopReconnect();
         seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,
-          courtyardPose:Boolean(position)};
+          courtyardPose:joined.courtyardPose===1};
+        if (!position && seat.courtyardPose && validPose(joined.frame.actor)) restorePose(joined.frame.actor);
         // A redelivered join may already carry an acknowledged motion sequence.
         seq = (joined.frame.motionReceipt?.seq ?? 0) + 1;
         writeGuestName(seat.name,browser);
@@ -259,7 +242,11 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
           reset();
           released = release(joined.token);
         }
-        if (isGraylistedWorldJoin(error)) {
+        if (error.code==='local_host_required') {
+          stopReconnect();
+          writeGuestName(name,browser);
+          publish('local',name,error.message,{localHost:true});
+        } else if (isGraylistedWorldJoin(error)) {
           const busyName = error.code === 'profile_busy' || error.code === 'name_in_use';
           writeGuestName(name,browser);
           if (busyName || !position) {

@@ -244,7 +244,7 @@
     if(window.MAXTouchDeck?.keyboard)return Promise.resolve();
     if(!loadingKeyboard)loadingKeyboard=new Promise((resolve,reject)=>{
       const script=document.createElement('script');
-      script.src='/plate/plate-touch.js';
+      script.src='/plate/plate-touch.js?v=void-20261202-1';
       script.onload=()=>window.MAXTouchDeck?.keyboard?resolve():reject(new Error('Keyboard unavailable'));
       script.onerror=()=>{script.remove();loadingKeyboard=null;reject(new Error('Keyboard unavailable'));};
       document.head.append(script);

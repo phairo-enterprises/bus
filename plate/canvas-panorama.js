@@ -1,0 +1,223 @@
+import {createPanoramaArchive} from './panorama-archive.js?v=void-20261202-1';
+
+// The Canvas renderer stores transparent cube faces. Both capture and display
+// use the same right/up basis, including the two faces above and below a plate.
+const size=192, capacity=48, divisions=4;
+const components=['x','y','z'];
+const axes=[
+  [[1,0,0],[0,1,0]],[[-1,0,0],[0,1,0]],[[0,1,0],[0,0,-1]],
+  [[0,-1,0],[0,0,1]],[[0,0,1],[0,1,0]],[[0,0,-1],[0,1,0]]
+];
+
+export function screenPoint(hx,hy,d) {
+  return {hx,hy,d,x:hx/d,y:hy/d};
+}
+
+// Clip at the near plane before dividing by depth. Plate edges can span two
+// face cameras even when one or more original vertices are behind either lens.
+function intersection(a,b) {
+  const t=(1-a.d)/(b.d-a.d);
+  const p=screenPoint(a.hx+(b.hx-a.hx)*t,a.hy+(b.hy-a.hy)*t,1);
+  if(a.u!==undefined){p.u=a.u+(b.u-a.u)*t;p.v=a.v+(b.v-a.v)*t;}
+  return p;
+}
+
+function clipTriangle(a,b,c) {
+  const vertices=[a,b,c], polygon=[];
+  for(let i=0;i<3;i++) {
+    const p=vertices[i], q=vertices[(i+1)%3];
+    if(p.d>=1) polygon.push(p);
+    if((p.d>=1)!==(q.d>=1)) polygon.push(intersection(p,q));
+  }
+  return polygon;
+}
+
+export function visiblePrimitive(a,b,c,width,height,emit) {
+  function draw(p,q,r) {
+    if(Math.max(p.x,q.x,r?.x??q.x)<0 || Math.min(p.x,q.x,r?.x??q.x)>width ||
+       Math.max(p.y,q.y,r?.y??q.y)<0 || Math.min(p.y,q.y,r?.y??q.y)>height)return;
+    emit(p,q,r);
+  }
+  if(a.d>=1 && b.d>=1 && (!c||c.d>=1)){draw(a,b,c);return;}
+  if(a.d<1 && b.d<1 && (!c||c.d<1))return;
+  if(!c){draw(a.d<1?intersection(a,b):a,b.d<1?intersection(a,b):b,null);return;}
+  const p=clipTriangle(a,b,c);
+  for(let i=1;i+1<p.length;i++)draw(p[0],p[i],p[i+1]);
+}
+
+function textureTriangle(ctx,image,a,b,c) {
+  // Affine patches approximate perspective across a spherical cube face.
+  const u1=b.u-a.u,v1=b.v-a.v,u2=c.u-a.u,v2=c.v-a.v;
+  const det=u1*v2-u2*v1;
+  if(Math.abs(det)<1e-6)return;
+  const x1=b.x-a.x,y1=b.y-a.y,x2=c.x-a.x,y2=c.y-a.y;
+  const ax=(x1*v2-x2*v1)/det,ay=(y1*v2-y2*v1)/det;
+  const bx=(x2*u1-x1*u2)/det,by=(y2*u1-y1*u2)/det;
+  ctx.save();
+  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.closePath();ctx.clip();
+  ctx.transform(ax,ay,bx,by,a.x-ax*a.u-bx*a.v,a.y-ay*a.u-by*a.v);
+  ctx.drawImage(image,0,0);ctx.restore();
+}
+
+export function createCanvasPanorama(T,doc,cellWidth) {
+  const faces=axes.map(([axis,up])=>{
+    const forward=new T.Vector3(...axis), vertical=new T.Vector3(...up);
+    const right=new T.Vector3().crossVectors(forward,vertical);
+    const directions=[];
+    for(let y=0;y<=divisions;y++) for(let x=0;x<=divisions;x++) {
+      directions.push(forward.clone().addScaledVector(right,x*2/divisions-1)
+        .addScaledVector(vertical,1-y*2/divisions).normalize());
+    }
+    return {forward,vertical,right,directions,dimension:axis.findIndex(Boolean),sign:axis.find(Boolean)};
+  });
+  const cache=new Map(), offset=new T.Vector3(), world=new T.Vector3(), gaze=new T.Vector3();
+  const archive=createPanoramaArchive(), loading=new Set(), decodeFailures=new Set();
+  let groups=[], wanted=new Set(), generation=0, captures=0, restores=0, refreshes=0, lastCapture=-Infinity, cost=2;
+
+  function begin(origins) {
+    groups=origins.map(p=>{
+      const origin=p.clone().divideScalar(cellWidth).round().multiplyScalar(cellWidth);
+      return {origin,key:origin.toArray().join(','),items:faces.map(()=>[])};
+    });
+  }
+
+  function include(index,item) {
+    const {origin,items}=groups[index], {min,max}=item.bounds;
+    const closest=components.map(k=>Math.max(min[k]-origin[k],origin[k]-max[k],0));
+    for(let i=0;i<6;i++) {
+      const {dimension:d,sign}=faces[i], k=components[d];
+      const depth=sign>0?max[k]-origin[k]:origin[k]-min[k];
+      if(depth>=Math.max(1,closest[(d+1)%3],closest[(d+2)%3]))items[i].push(item);
+    }
+  }
+
+  function makeRoom() {
+    if(cache.size<capacity)return;
+    const key=cache.keys().next().value, entry=cache.get(key);
+    cache.delete(key);
+    if(entry.archived || entry.privateFeed || typeof createImageBitmap!=='function') {
+      entry.image.width=0;
+      return;
+    }
+    const positions=Array.from(entry.positions,([id,p])=>[id,p.toArray()]);
+    const value=new Promise((resolve,reject)=>{
+      entry.image.toBlob(blob=>blob ? resolve({blob,positions,updated:entry.updated,revision:entry.revision})
+        : reject(new Error('Empty panorama image')));
+    });
+    archive.put(key,value);
+    value.then(()=>{entry.image.width=0;},()=>{entry.image.width=0;});
+  }
+
+  function restore(key) {
+    const current=generation;
+    loading.add(key);
+    archive.restore(key,async value=>{
+      let bitmap;
+      try {
+        if(!value || !wanted.has(key) || current!==generation)return;
+        bitmap=await createImageBitmap(value.blob);
+        if(!wanted.has(key) || current!==generation || cache.has(key))return;
+        const image=doc.createElement('canvas');image.width=image.height=size;
+        const ctx=image.getContext('2d');ctx.drawImage(bitmap,0,0);
+        const positions=new Map(value.positions.map(([id,p])=>[id,new T.Vector3(...p)]));
+        makeRoom();
+        cache.set(key,{image,ctx,positions,updated:value.updated,revision:value.revision,archived:true});
+        restores++;
+      } catch {
+        // A browser can reject a corrupt or unsupported image after IDB read
+        // succeeds. Permit the renderer to replace that face from the scene.
+        if(current===generation)decodeFailures.add(key);
+      } finally {
+        bitmap?.close();
+        if(current===generation)loading.delete(key);
+      }
+    });
+  }
+
+  function capture(job,enqueue,paint,now) {
+    const {face,origin,items,key}=job;
+    let entry=cache.get(key);
+    if(!entry) {
+      makeRoom();
+      const image=doc.createElement('canvas');image.width=image.height=size;
+      entry={image,ctx:image.getContext('2d')};
+    } else refreshes++;
+    const project=p=>{
+      offset.copy(p).sub(origin);
+      const d=offset.dot(face.forward);
+      return screenPoint((d+offset.dot(face.right))*size/2,(d-offset.dot(face.vertical))*size/2,d);
+    };
+    const queue=[];
+    for(const item of items)enqueue(item,project,size/2,size,size,queue);
+    entry.ctx.clearRect(0,0,size,size);
+    paint(entry.ctx,queue);
+    entry.revision=job.revision;
+    entry.positions=new Map(items.map(item=>[item.key,item.center.clone()]));
+    entry.updated=now;
+    entry.archived=false;
+    entry.privateFeed=items.some(item=>item.screenActive);
+    decodeFailures.delete(key);
+    cache.set(key,entry);job.entry=entry;
+    captures++;lastCapture=now;
+  }
+
+  function draw(ctx,camera,project,w,h,radius,now,frameGap,work,enqueue,paint,observed) {
+    const jobs=[];
+    camera.getWorldDirection(gaze);
+    for(const group of groups) {
+      for(const [i,items] of group.items.entries()) {
+        if(!items.length)continue;
+        const key=JSON.stringify([group.key,i,...items.map(item=>item.key)]);
+        const entry=cache.get(key), face=faces[i];
+        if(entry){cache.delete(key);cache.set(key,entry);}
+        jobs.push({key,entry,items,face,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
+          priority:face.forward.dot(gaze)});
+      }
+    }
+    const elapsed=performance.now()-now;
+    const busy=frameGap>1000/16 || Math.max(work,elapsed)>1000/24*.70;
+    wanted=new Set(jobs.map(job=>job.key));
+    const candidates=jobs.filter(job=>{
+      if(job.entry)return job.revision!==job.entry.revision && now-job.entry.updated>(busy?8000:500);
+      if(!decodeFailures.has(job.key) && archive.has(job.key)) {
+        if(!loading.has(job.key) && loading.size<2)restore(job.key);
+        return false;
+      }
+      return !loading.has(job.key);
+    });
+    candidates.sort((a,b)=>Number(!!a.entry)-Number(!!b.entry) ||
+      (a.entry?.updated??0)-(b.entry?.updated??0) || b.priority-a.priority);
+    const budget=1000/24-Math.max(work,elapsed)-4;
+    if(candidates.length && (busy?now-lastCapture>=160:cost<=budget || now-lastCapture>=160)){
+      const start=performance.now();
+      capture(candidates[0],enqueue,paint,now);
+      cost=.8*cost+.2*(performance.now()-start);
+    }
+    // Composite the scope first, as in the WebGL sphere render order.
+    for(const job of jobs.reverse()) {
+      const {entry,origin,face}=job;
+      if(!entry)continue;
+      for(const item of job.items)observed(item,entry.positions.get(item.key));
+      const shellRadius=Math.max(radius,camera.position.distanceTo(origin)+10);
+      const vertices=face.directions.map((dir,i)=>{
+        const p=project(world.copy(origin).addScaledVector(dir,shellRadius));
+        p.u=i%(divisions+1)*size/divisions;p.v=Math.floor(i/(divisions+1))*size/divisions;
+        return p;
+      });
+      const paintTile=(a,b,c)=>textureTriangle(ctx,entry.image,a,b,c);
+      for(let y=0;y<divisions;y++)for(let x=0;x<divisions;x++) {
+        const i=y*(divisions+1)+x, j=i+divisions+1;
+        visiblePrimitive(vertices[i],vertices[i+1],vertices[j+1],w,h,paintTile);
+        visiblePrimitive(vertices[i],vertices[j+1],vertices[j],w,h,paintTile);
+      }
+    }
+  }
+  return {begin,include,draw,
+    inspect:()=>({faces:cache.size,archived:archive.size,captures,restores,refreshes}),
+    clear(){
+      generation++;wanted.clear();loading.clear();decodeFailures.clear();archive.clear();
+      for(const entry of cache.values())entry.image.width=0;
+      cache.clear();groups=[];lastCapture=-Infinity;
+    }
+  };
+}

@@ -1,3 +1,5 @@
+import {plateAt,platesInBounds,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
+
 // Coordinates use sixteenth-pixels. The simulation advances exactly 120 times
 // per second. Its only pose-writing primitive accepts absolute integer positions.
 export const PLATE_SCALE = 16;
@@ -5,6 +7,42 @@ export const PLATE_HZ = 120;
 export const BASIS_SCALE = 1024;
 const scale = PLATE_SCALE;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const bodyHeight = 32;
+
+export function bodyInVoid(map, body) {
+  if (!Array.isArray(map.space?.plates)) return false;
+  if (body.inVoid) return true;
+  const plate=plateAt(map,body.x/scale,body.z/scale);
+  return !plate || body.y>plate.floor*scale;
+}
+
+// One second of admitted movement at full speed, tagged by world tick so
+// throttled scenes can rewind to a recent sample as well. Discontinuous travel
+// starts a new trail. All samples are actual integer simulation coordinates.
+function rememberVoidPose(body, tick) {
+  const capacity=PLATE_HZ+1;
+  const trail=body.voidTrail ??= {samples:new Float64Array(capacity*4),first:0,count:0};
+  while (trail.count>1 && (trail.count===capacity || trail.samples[trail.first*4]<tick-PLATE_HZ)) {
+    trail.first=(trail.first+1)%capacity;
+    trail.count--;
+  }
+  const i=((trail.first+trail.count++)%capacity)*4;
+  trail.samples[i]=tick;
+  trail.samples[i+1]=body.x; trail.samples[i+2]=body.y; trail.samples[i+3]=body.z;
+}
+
+function recallVoidPose(body, map) {
+  const trail=body.voidTrail;
+  const i=trail.first*4;
+  teleportBody(body,trail.samples[i+1],trail.samples[i+2]);
+  body.z=trail.samples[i+3];
+  resetPlateMotion(body);
+  body.vy=0; body.coyote=0; body.airDashing=false;
+  body.airJumpSpent=false; body.airDashSpent=false; body.voidTrail=null;
+  const plate=plateAt(map,body.x/scale,body.z/scale);
+  body.grounded=Boolean(plate && body.y===plate.floor*scale);
+  body.inVoid=!body.grounded;
+}
 
 // Playtest tuning. Magnitudes are sixteenth-pixels per normal three-tick
 // input blend. Gain, coast and brake are changes per admitted blend.
@@ -167,7 +205,7 @@ function sampleBlend(motion, code, tick, stick) {
   motion.scanLength = 0;
 }
 
-function stepGears(body, side, depth, basis, plan, tick, stick) {
+function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
   const motion = body.motion ??= newMotion();
   const raw = stick ? stickCode : side || depth ? 1 + (depth+1)*3 + side+1 : 0;
   sampleBlend(motion,raw,tick,stick);
@@ -189,7 +227,7 @@ function stepGears(body, side, depth, basis, plan, tick, stick) {
     const row = plan.gears[motion.gear - 1];
     motion.steering = false;
     if (!code) {
-      motion.speed = Math.max(0, motion.speed - row.coast);
+      if (!drift) motion.speed = Math.max(0, motion.speed - row.coast);
     } else {
       const [dx,dz]=commandHeading(code,motion.activeStick,basis);
       const dot = motion.dirX*dx + motion.dirZ*dz;
@@ -235,8 +273,8 @@ export function spawnPlateBody(x, y, map) {
     facing:1, lookX:map.space ? 0 : 1, lookZ:map.space ? -BASIS_SCALE : 0, grounded:false, coyote:0,
     motion:null, airJumpSpent:false, airDashSpent:false, dashTicks:0};
   teleportBody(body, x * scale, y * scale);
-  body.grounded = Boolean(map.platforms.find(([left, top, width]) =>
-    y === top && x >= left && x <= left + width));
+  body.grounded = Array.isArray(map.space?.plates) ? plateAt(map,x,body.z/scale)?.floor===y :
+    Boolean(map.platforms.find(([left, top, width]) => y === top && x >= left && x <= left + width));
   return body;
 }
 
@@ -253,14 +291,35 @@ function slide(from,to,cross,axis,other,solids,y,radius) {
   return to;
 }
 
+function slidePlateRims(from,to,cross,axis,other,plates,y,radius) {
+  for (const plate of plates) {
+    if (y<=plate.floor*scale || y>=(plate.floor+plate.thickness+bodyHeight)*scale ||
+        cross<=(plate['min'+other]-radius)*scale || cross>=(plate['max'+other]+radius)*scale) continue;
+    const lowerEdge=plate['min'+axis]*scale, upperEdge=plate['max'+axis]*scale;
+    const low=lowerEdge-radius*scale, high=upperEdge+radius*scale;
+    if (from<lowerEdge && to>from && to>low) to=Math.max(from,low);
+    else if (from>upperEdge && to<from && to<high) to=Math.min(from,high);
+  }
+  return to;
+}
+
 // An ability object is the earned loadout of this particular character.
 // A boolean retains the original stride-component calling convention.
-export function stepPlateBody(body, input, plan, map, maxX, abilities = false, basis = null, tick = body.logicTick ?? 0) {
+export function stepPlateBody(body, input, plan, map, maxX, abilities = false, basis = null, tick = body.logicTick ?? 0, worldTick = tick) {
   // A parked avatar may return many global ticks later. Buffered directions
   // belonged to its old interval; fresh input starts at the current phase.
   if (body.logicTick !== undefined && body.logicTick !== tick) resetPlateMotion(body);
   body.logicTick = tick+1;
   const previousY = body.y;
+  const plates=map.space?.plates;
+  const wasVoid=bodyInVoid(map,body);
+  if (wasVoid) {
+    rememberVoidPose(body,worldTick);
+    if (input.teleport) {
+      recallVoidPose(body,map);
+      return;
+    }
+  } else body.voidTrail=null;
   const sign = Number(!!input.right) - Number(!!input.left);
   const depthSign = map.space ? Number(!!input.backward)-Number(!!input.forward) : 0;
   const hasDigital=input.left || input.right || input.forward || input.backward;
@@ -281,11 +340,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.lookX=sign;
   }
   if (body.lookX) body.facing=Math.sign(body.lookX);
-  if (plan.gears) stepGears(body,sign,depthSign,map.space ? basis : null,plan,tick,stick);
+  if (plan.gears) stepGears(body,sign,depthSign,map.space ? basis : null,plan,tick,stick,wasVoid);
   else if (map.space) {
-    const speed=stick ? Math.round(plan.stride*stick.strength/BASIS_SCALE) : plan.stride;
-    body.vx=Math.round(moveX*speed/BASIS_SCALE);
-    body.vz=Math.round(moveZ*speed/BASIS_SCALE);
+    if (!wasVoid || stick || sign || depthSign) {
+      const speed=stick ? Math.round(plan.stride*stick.strength/BASIS_SCALE) : plan.stride;
+      body.vx=Math.round(moveX*speed/BASIS_SCALE);
+      body.vz=Math.round(moveZ*speed/BASIS_SCALE);
+    }
   } else {
     body.vx = sign * plan.stride;
     body.vz = 0;
@@ -298,9 +359,9 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   let reach = (input.teleport ? plan.blink : 0)*scale;
   if (input.dash && legacy && abilities === true) reach += 132*scale;
   if (input.dash && explicit && !body.dashTicks &&
-      (body.grounded ? abilities.groundDash === true : abilities.airDash === true && !body.airDashSpent)) {
+      (body.grounded || wasVoid ? abilities.groundDash === true : abilities.airDash === true && !body.airDashSpent)) {
     body.dashTicks = 12;
-    body.airDashing = !body.grounded;
+    body.airDashing = !body.grounded && !wasVoid;
     if (body.airDashing) body.airDashSpent = true;
     body.dashX = aimX; body.dashZ = aimZ;
   }
@@ -317,13 +378,28 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.dashTicks--;
   }
   const minX=(map.space?.minX ?? 0)*scale;
-  let x = clamp(body.x + advanceX, minX, maxX);
+  let x = plates ? body.x+advanceX : clamp(body.x + advanceX, minX, maxX);
+  let contactSolids=map.space?.solids;
   if (map.space) {
-    const {minZ,maxZ,radius,solids}=map.space;
-    x=clamp(x,minX+radius*scale,maxX-radius*scale);
-    const z=clamp(body.z+advanceZ,(minZ+radius)*scale,(maxZ-radius)*scale);
-    x=slide(body.x,x,body.z,'x','z',solids,previousY,radius);
-    const nextZ=slide(body.z,z,x,'z','x',solids,previousY,radius);
+    const {minZ,maxZ,radius}=map.space;
+    let nextZ=body.z+advanceZ;
+    if (plates) {
+      const bounds=[Math.min(body.x,x)/scale-radius,Math.max(body.x,x)/scale+radius,
+        Math.min(body.z,nextZ)/scale-radius,Math.max(body.z,nextZ)/scale+radius];
+      if (advanceX || advanceZ) {
+        const nearbyPlates=[...platesInBounds(map,...bounds)];
+        x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius);
+        nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius);
+      }
+      contactSolids=[...solidsInBounds(map,...bounds)];
+    } else {
+      x=clamp(x,minX+radius*scale,maxX-radius*scale);
+      nextZ=clamp(nextZ,(minZ+radius)*scale,(maxZ-radius)*scale);
+    }
+    if (!plates || previousY<=map.space.floor*scale) {
+      x=slide(body.x,x,body.z,'x','z',contactSolids,previousY,radius);
+      nextZ=slide(body.z,nextZ,x,'z','x',contactSolids,previousY,radius);
+    }
     body.vx=x-body.x; body.vz=nextZ-body.z; body.z=nextZ;
   } else if (plan.gears) body.vx = x-body.x;
   if (body.motion) {
@@ -350,27 +426,51 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   if (body.grounded) body.coyote = 5;
   else if (body.coyote > 0) body.coyote--;
-  if (input.jump && plan.leap) {
+  const plate=plates ? plateAt(map,x/scale,body.z/scale) : null;
+  // A distant foundation passing underneath a flying body exerts no force.
+  // The plate's movement regime resumes on actual top-surface contact.
+  const inVoid=Boolean(plates && (wasVoid || !plate || previousY>plate.floor*scale));
+  if (inVoid && plan.leap) {
+    if (Boolean(input.jump)!==Boolean(input.dive)) {
+      if (input.jump && body.vy<0 && abilities?.airJump && !body.airJumpSpent) {
+        body.vy*=2;
+        body.airJumpSpent=true;
+      } else if (input.jump) body.vy=Math.min(body.vy,-plan.leap);
+      else {
+        body.vy=Math.max(body.vy,plan.leap);
+        body.airJumpSpent=false;
+      }
+    }
+  } else if (input.jump && plan.leap) {
     const groundJump = body.coyote > 0 && (legacy || abilities?.groundJump === true);
-    const airJump = !body.grounded && abilities?.airJump === true && !body.airJumpSpent;
+    const risingJump=map.campaign==='Subgame Zero' || (plates && plan.id==='gravy');
+    const airJump = !body.grounded && abilities?.airJump === true && !body.airJumpSpent && (!risingJump || body.vy<0);
     if (groundJump || airJump) {
-      body.vy = -plan.leap;
+      // Extra lift follows the remaining upward speed. The earliest rising
+      // press gives the largest boost, the last rising press the smallest.
+      body.vy = !groundJump && risingJump ? 2*body.vy : -plan.leap;
       body.coyote = 0;
       if (!groundJump) body.airJumpSpent = true;
     }
   }
-  body.vy = Math.min(210, body.vy + plan.gravity);
+  if (!inVoid) body.vy = Math.min(210, body.vy + plan.gravity);
   let y = previousY + body.vy;
   let landing = Infinity;
+  if (plate && body.vy<0) {
+    const underside=(plate.floor+plate.thickness+bodyHeight)*scale;
+    if (previousY>=underside && y<=underside) {y=underside; body.vy=0;}
+  }
   if (body.vy >= 0) {
-    for (const [left, top, width] of map.platforms) {
+    if (plates) {
+      if (plate && previousY<=plate.floor*scale && y>=plate.floor*scale) landing=plate.floor*scale;
+    } else for (const [left, top, width] of map.platforms) {
       const surface = top * scale;
       if (surface >= previousY && surface <= y &&
           x >= left * scale - 4 * scale && x <= (left + width + 4) * scale) {
         landing = Math.min(landing, surface);
       }
     }
-    if (map.space) for (const solid of map.space.solids) {
+    if (map.space) for (const solid of contactSolids) {
       const surface=solid.top*scale;
       if (surface>=previousY && surface<=y &&
           Math.abs(x-solid.x*scale)<(solid.halfWidth+map.space.radius)*scale &&
@@ -378,6 +478,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     }
   }
   body.grounded = Number.isFinite(landing);
+  body.inVoid=inVoid && !body.grounded;
   if (body.grounded) {
     y = landing; body.vy = 0;
     body.airJumpSpent = false; body.airDashSpent = false;

@@ -1,17 +1,18 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=local-world-20261202-2';
-import {createPlateRenderer} from './plate-render.js?v=local-world-20261202-2';
-import {createFallbackRenderer} from './render-fallback.js?v=local-world-20261202-2';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
+import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
+import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
-import {WORLD_PLACES} from './world-landmarks.js?v=local-world-20261202-2';
+import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldSessionPanel} from './world-session-panel.js?v=courtyard-20261202-1';
 import {guestDisplayName,readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
-import {createWorldPlay} from './world-play.js?v=local-world-20261202-2';
-import {createReviveScene} from './revive-scene.js?v=local-world-20261202-2';
+import {createWorldPlay} from './world-play.js?v=void-20261202-1';
+import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
-import {createHollowSoulScene} from './hollow-soul-scene.js?v=local-world-20261202-2';
-import {createScreenFeeds} from './plate-screen-feeds.js';
+import {createHollowSoulScene} from './hollow-soul-scene.js?v=void-20261202-1';
+import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
+import {localWorldUrl} from './spacetime-world.js?v=void-20261202-1';
 
 const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
@@ -299,6 +300,7 @@ function openOnline() {
   }
   if (session.mode==='live' || session.mode==='local') {
     openDialog('session','Online session',tex('p',session.message),
+      ...(session.localHost?[button('Open local world',()=>location.assign(localWorldUrl))]:[]),
       ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
       button('World destinations',openWorld),button('Demo mode',switchToDemo),
@@ -681,6 +683,7 @@ function openHelp() {
     ['Click or tap a cabinet', 'Select it from afar or use it up close'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Use an earned jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
+    ['Space / F', 'Rise or dive in the void (gamepad A / Y)'], ['T / gamepad B', 'Recall a recent void position and stop drifting'],
     ['E / Enter', 'Use a nearby device'], ['M', 'Open the menu or close a panel']
   ]) {
     const row = table.insertRow();
@@ -954,13 +957,14 @@ function updateHud(state) {
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
-    toast(state.warpDistance ? 'Warp · moved '+state.warpDistance+' world pixels' : 'Warp blocked');
+    toast(state.lastWarpWasRecall ? 'Void recall · drift stopped' :
+      state.warpDistance ? 'Warp · moved '+state.warpDistance+' world pixels' : 'Warp blocked');
   }
   const nearPlace=hub ? world.nearby(state.actor) : null;
   const session=world.status();
   const worldSummary=world.summary;
   const fingerprint = [nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.unlocked,
-    state.hasDash,state.hasJump,state.movement,state.passage?.to,state.pickup?.kind].join('/');
+    state.hasDash,state.hasJump,state.canDive,state.canRecall,state.movement,state.passage?.to,state.pickup?.kind].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
     if (lastNotice.endsWith(' acquired') || lastNotice.startsWith('Fell to')) toast(lastNotice);
@@ -976,7 +980,11 @@ function updateHud(state) {
   if (nearPlace || state.map.worldActivity) $('use').hidden=demo;
   $('use').disabled = !nearPlace && !state.map.worldActivity && !state.nearDeviceId && !state.passage; $('dashpad').hidden = !state.hasDash;
   root.querySelector('.jump-pad').hidden = !state.hasJump;
-  root.querySelector('[data-hold="teleport"]').hidden = !state.canWarp;
+  const warpButton=root.querySelector('[data-hold="teleport"]');
+  warpButton.hidden = !state.canWarp;
+  warpButton.textContent=state.canRecall ? 'Recall' : 'Warp';
+  warpButton.title=state.canRecall ? 'Recall a recent position and stop drifting' : 'Warp forward';
+  root.querySelector('[data-hold="dive"]').hidden = !state.canDive;
   $('campaign').textContent = state.map.campaign + (demo ? ' · Demo' : '');
   $('mapname').textContent = state.map.name;
   const nearby = devices.get(state.nearDeviceId);
@@ -984,6 +992,7 @@ function updateHud(state) {
     : state.passage ? 'Use to enter '+state.passage.label : (state.pickup && state.map.objective || 'Reach the finish portal.');
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
+  if (state.canRecall) $('mapobjective').textContent='Void · Recall to stop drifting';
   if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';
   $('world-session').textContent=session.mode==='idle' ? '' : session.message;
   canvas.setAttribute('aria-label', state.map.name + ', ' + (demo ? 'attract mode' : 'playing') + ', ' + state.actor.name);
@@ -1003,7 +1012,7 @@ function updateHud(state) {
 
 const bindings = new Map(Object.entries({
   ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
-  ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyT:'teleport',ShiftLeft:'dash',ShiftRight:'dash'
+  ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyF:'dive',KeyT:'teleport',ShiftLeft:'dash',ShiftRight:'dash'
 }));
 const fourWayBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', ArrowDown:'backward'};
 const alternateCodes=new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftRight']);
@@ -1068,7 +1077,7 @@ function keyboard(event, down) {
   }
   if (commandBoard && !alternateCodes.has(event.code)) return;
   const action = ((state.map.space || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
-  if (!action) return;
+  if (!action || (action==='dive' && !state.canDive)) return;
   if (!integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
     if (down && !event.repeat) {
@@ -1118,7 +1127,7 @@ function readPadKeys() {
   const p = i => !!pad.buttons[i]?.pressed;
   return {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,
     forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
-    jump:p(0),teleport:p(1),use:p(2),dash:p(5),start:p(9)};
+    jump:p(0),teleport:p(1),use:p(2),dive:p(3),dash:p(5),start:p(9)};
 }
 function pollPad() {
   if (program || document.hidden) return;
@@ -1126,7 +1135,7 @@ function pollPad() {
   if (!keys) {
     heldOnGuestExit.clear();
     if (Object.keys(lastPad).length) {
-      for (const action of ['left','right','forward','backward','jump','teleport','dash']) hold(action,'pad',false);
+      for (const action of ['left','right','forward','backward','jump','dive','teleport','dash']) hold(action,'pad',false);
       lastPad = {};
     }
     return;
@@ -1155,6 +1164,7 @@ function pollPad() {
       if (edge('start') || edge('jump') || (world.watching && ['left','right','forward','backward'].some(edge))) startSelectedGame();
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
+      hold('dive','pad',state.canDive && keys.dive);
       for (const a of ['forward','backward']) hold(a,'pad',(Boolean(state.map.space) || reviveActive()) && keys[a]);
       if (edge('use')) interact();
       if (edge('start')) openMenu();
@@ -1202,6 +1212,7 @@ if (commandBoard) {
   const actions = {
     ...directions,
     jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'), dash:movement('Dash','Dash','dash'),
+    dive:movement('Dive','Dive','dive'), recall:{...movement('Recall a recent position and stop drifting','Recall','teleport'),boardLabel:'Recall'},
     fire:{label:'Fire',down:()=>revive.pulse('fire')}, grab:{label:'Grab',down:()=>revive.pulse('grab')},
     use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); interact();}},
     launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera}
@@ -1230,7 +1241,8 @@ if (commandBoard) {
       const state=world.view(game.getState()), hub=state.mapId===hubId;
       const keys=['left','right'];
       if(state.hasJump) keys.push('jump');
-      if(state.canWarp) keys.push('warp');
+      if(state.canWarp) keys.push(state.canRecall?'recall':'warp');
+      if(state.canDive) keys.push('dive');
       if(state.map.space) keys.push('up','down');
       if(state.hasDash) keys.push('dash');
       if(!hub || state.nearDeviceId || world.nearby(state.actor)) keys.push('use');
@@ -1252,6 +1264,7 @@ if (commandBoard) {
     left:{...directions.left,node:root.querySelector('[data-hold="left"]')},
     right:{...directions.right,node:root.querySelector('[data-hold="right"]')},
     jump:virtual('Space','Jump','Jump','[data-hold="jump"]'),warp:virtual('KeyT','Teleport','Warp','[data-hold="teleport"]'),
+    dive:virtual('KeyF','Dive','Dive','[data-hold="dive"]'),recall:virtual('KeyT','Recall a recent position and stop drifting','Recall'),
     fire:virtual('Space','Fire','Fire'),grab:virtual('KeyE','Grab','Grab'),
     dash:virtual('ShiftLeft','Dash','Dash','[data-hold="dash"]'),use:virtual('KeyE','Use nearby device','Use'),
     previous:virtual('ArrowLeft','Previous game','◀'),next:virtual('ArrowRight','Next game','▶'),
@@ -1270,7 +1283,8 @@ if (commandBoard) {
       else {
         keys=['left','right'];
         if(state.hasJump) keys.push('jump');
-        if(state.canWarp) keys.push('warp');
+        if(state.canWarp) keys.push(state.canRecall?'recall':'warp');
+        if(state.canDive) keys.push('dive');
         if(state.map.space) keys.push('up','down');
         if(!integrated) keys.push('camera','lookL','lookR');
         if(state.hasDash)keys.push('dash');
@@ -1323,13 +1337,14 @@ function frame(time) {
     practice=revive.advance(time,{x,y,dx:x,dy:y});
   }
   const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
-    hasJump:false,hasDash:false,canWarp:false} : outer;
+    hasJump:false,hasDash:false,canWarp:false,canRecall:false,canDive:false} : outer;
   const hollow = hollowScene.getState();
   const state = program && monitorState && time - receivedAt < 2200 ? monitorState : hollow.plate || local;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
   if (!mapAvailable && mapPrimary) setMapPrimary(false);
   mapView.hidden=!mapAvailable || panel.open || commandsBlocked;
-  renderer.draw(state,{screenFeed:screenFeeds.drawable,reducedMotion:reducedMotion.matches,program,mapPrimary});
+  renderer.draw(state,{screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
+    reducedMotion:reducedMotion.matches,program,mapPrimary});
   if (!hollow.visible) updateHud(local);
   else {
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';

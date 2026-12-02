@@ -1,0 +1,107 @@
+// Simulation coordinates are unscaled pixels, with y increasing downward.
+// A layout replacement creates a new plates array, including after a support vote.
+const indices = new WeakMap();
+const solidRects = new WeakMap();
+const cellSize = 512;
+const cell = value => Math.floor(value/cellSize);
+
+function indexPlates(plates) {
+  const rows = new Map();
+  for (const plate of plates) {
+    for (let z=cell(plate.minZ); z<=cell(plate.maxZ); z++) {
+      if (!rows.has(z)) rows.set(z,new Map());
+      const row=rows.get(z);
+      for (let x=cell(plate.minX); x<=cell(plate.maxX); x++) {
+        if (!row.has(x)) row.set(x,[]);
+        row.get(x).push(plate);
+      }
+    }
+  }
+  indices.set(plates,rows);
+  return rows;
+}
+
+export function plateAt(map,x,z) {
+  const plates=map.space?.plates;
+  if (!plates) return null;
+  const index=indices.get(plates) ?? indexPlates(plates);
+  const candidates=index.get(cell(z))?.get(cell(x));
+  if (!candidates) return null;
+  let surface=null;
+  for (const plate of candidates) {
+    if (x>=plate.minX && x<=plate.maxX && z>=plate.minZ && z<=plate.maxZ &&
+        (!surface || plate.floor<surface.floor)) surface=plate;
+  }
+  return surface;
+}
+
+export function plateSurfaceAt(map,x,z) {
+  return plateAt(map,x,z)?.floor ?? null;
+}
+
+function* intersecting(plates,minX,maxX,minZ,maxZ) {
+  if (!plates?.length || minX>maxX || minZ>maxZ) return;
+  const x0=cell(minX),x1=cell(maxX),z0=cell(minZ),z1=cell(maxZ);
+  let candidates=plates;
+  // A very large sweep can span millions of empty cells. Visiting occupied
+  // plates then costs less than enumerating the entire search rectangle.
+  if ((x1-x0+1)*(z1-z0+1)<plates.length) {
+    const index=indices.get(plates) ?? indexPlates(plates);
+    const nearby=new Set();
+    for (let z=z0;z<=z1;z++) {
+      const row=index.get(z);
+      if (!row) continue;
+      for (let x=x0;x<=x1;x++) {
+        for (const p of row.get(x) ?? []) nearby.add(p);
+      }
+    }
+    candidates=nearby;
+  }
+  for (const p of candidates) {
+    if (minX<=p.maxX && maxX>=p.minX && minZ<=p.maxZ && maxZ>=p.minZ) yield p;
+  }
+}
+
+export function platesInBounds(map,minX,maxX,minZ,maxZ) {
+  return intersecting(map.space?.plates,minX,maxX,minZ,maxZ);
+}
+
+export function* solidsInBounds(map,minX,maxX,minZ,maxZ) {
+  const solids=map.space?.solids;
+  if (!solids?.length) return;
+  let rects=solidRects.get(solids);
+  if (!rects) {
+    rects=solids.map(solid=>({solid,minX:solid.x-solid.halfWidth,maxX:solid.x+solid.halfWidth,
+      minZ:solid.z-solid.halfDepth,maxZ:solid.z+solid.halfDepth}));
+    solidRects.set(solids,rects);
+  }
+  for (const rect of intersecting(rects,minX,maxX,minZ,maxZ)) yield rect.solid;
+}
+
+// Joined plates can share part of a footprint. Subtract already drawn slabs
+// at the same height so neither top faces nor undersides fight for depth.
+function uncovered(rect,covered) {
+  const x0=Math.max(rect.minX,covered.minX),x1=Math.min(rect.maxX,covered.maxX);
+  const z0=Math.max(rect.minZ,covered.minZ),z1=Math.min(rect.maxZ,covered.maxZ);
+  if (x0>=x1 || z0>=z1) return [rect];
+  const pieces=[];
+  if (rect.minX<x0) pieces.push({...rect,maxX:x0});
+  if (rect.maxX>x1) pieces.push({...rect,minX:x1});
+  if (rect.minZ<z0) pieces.push({...rect,minX:x0,maxX:x1,maxZ:z0});
+  if (rect.maxZ>z1) pieces.push({...rect,minX:x0,maxX:x1,minZ:z1});
+  return pieces;
+}
+
+export function* platePatches(plates) {
+  const drawn=new Set();
+  for (const plate of plates) {
+    let pieces=[plate];
+    for (const other of intersecting(plates,plate.minX,plate.maxX,plate.minZ,plate.maxZ)) {
+      if (drawn.has(other) && plate.floor===other.floor && plate.thickness===other.thickness) {
+        pieces=pieces.flatMap(piece=>uncovered(piece,other));
+      }
+    }
+    yield* pieces;
+    drawn.add(plate);
+  }
+}

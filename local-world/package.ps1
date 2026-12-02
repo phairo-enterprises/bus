@@ -1,0 +1,45 @@
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Archive)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$bundle = Join-Path ([System.IO.Path]::GetTempPath()) ('backup-strats-package-' + [guid]::NewGuid())
+$local = Join-Path $bundle 'local-world'
+$runtime = Join-Path $local 'runtime'
+$licenses = Join-Path $local 'licenses'
+New-Item -ItemType Directory -Path $runtime, $licenses | Out-Null
+
+foreach ($folder in @('plate','world','revive','vendor','axiom-gauge')) {
+  Copy-Item -LiteralPath (Join-Path $root $folder) -Destination $bundle -Recurse
+}
+Get-ChildItem -LiteralPath $root -File | Where-Object {
+  $_.Extension -in @('.css','.html','.js','.webmanifest','.png','.ico') -or
+    $_.Name -match '^(?:(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$'
+} | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $bundle }
+Copy-Item -LiteralPath (Join-Path $root 'Play-Local-World.cmd') -Destination $bundle
+foreach ($file in @('start.ps1','server.mjs')) {
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $local
+}
+foreach ($file in @('spacetimedb-standalone.exe','world.js')) {
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot "runtime/$file") -Destination $runtime
+}
+
+$node = (Get-Command 'node.exe' -CommandType Application -ErrorAction Stop).Source
+if ((& $node -p 'process.arch') -ne 'x64') { throw 'The Windows game needs the x64 Node.js runtime.' }
+Copy-Item -LiteralPath $node -Destination (Join-Path $runtime 'node.exe')
+$nodeLicense = Join-Path (Split-Path -Parent $node) 'LICENSE'
+if (Test-Path -LiteralPath $nodeLicense -PathType Leaf) {
+  Copy-Item -LiteralPath $nodeLicense -Destination (Join-Path $licenses 'Node-LICENSE.txt')
+} else {
+  $version = & $node -p 'process.version'
+  Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/nodejs/node/$version/LICENSE" -OutFile (Join-Path $licenses 'Node-LICENSE.txt')
+}
+$dbLicense = Join-Path $licenses 'SpacetimeDB-LICENSE.txt'
+Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/clockworklabs/SpacetimeDB/v2.14.1/LICENSE.txt' -OutFile $dbLicense
+if ((& git hash-object --no-filters -- $dbLicense) -ne '2e74e5c7f0f90f0e2174bd6c5370913ee5ed43c3') {
+  throw 'The SpacetimeDB license did not match release 2.14.1.'
+}
+
+$destination = [IO.Path]::GetFullPath($Archive)
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($bundle, $destination)
+Write-Host "Created $destination"

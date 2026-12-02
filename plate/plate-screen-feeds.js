@@ -7,6 +7,7 @@ export function createScreenFeeds(document, onEnded) {
   const sources = new Map();
   const pending = new Map();
   const resolutions = new Map();
+  let nextSourceId=0;
   const streamVideo = input => typeof input.getVideoTracks === 'function';
   const stopInput = input => {
     if (streamVideo(input)) for (const track of input.getTracks()) track.stop();
@@ -38,7 +39,7 @@ export function createScreenFeeds(document, onEnded) {
   }
   async function attach(id, inputOrRequest) {
     cancel(id);
-    const source = {};
+    const source = {id:++nextSourceId};
     pending.set(id, source);
     try {
       const input = await inputOrRequest;
@@ -118,6 +119,14 @@ export function createScreenFeeds(document, onEnded) {
   function resetResolution(id) {
     resolutions.delete(id);
   }
+  // Inspecting a distant screen must not downsample its video frame. The
+  // capture scheduler requests drawable pixels only when replacing a snapshot.
+  function revision(id) {
+    const source=sourceFor(id), video=source?.video;
+    if(!(video?.readyState>=2 && video.videoWidth && video.videoHeight))return '';
+    const frame=video.requestVideoFrameCallback ? source.frame : video.currentTime;
+    return [source.id,frame,heightFor(id),video.videoWidth,video.videoHeight].join(',');
+  }
   function drawable(id) {
     const source = sourceFor(id);
     const video = source?.video;
@@ -149,5 +158,5 @@ export function createScreenFeeds(document, onEnded) {
     for (const id of sources.keys()) route(id, undefined);
     resolutions.clear();
   }
-  return {attach, setRoute, info, changeResolution, resetResolution, drawable, hasSources, clear};
+  return {attach, setRoute, info, changeResolution, resetResolution, revision, drawable, hasSources, clear};
 }
