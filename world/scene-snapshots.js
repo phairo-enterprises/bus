@@ -5,17 +5,21 @@ export function parseSceneSnapshot(text) {
   const data = JSON.parse(text);
   const session = data?.session;
   const validPose = pose => pose && [pose.x, pose.y, pose.z].every(Number.isSafeInteger);
-  if (data?.format !== 'wf-local-scene-1' || !rooms.has(data.app?.room) ||
-      session?.format !== 'worlds-fastest-session-v1' || !Number.isSafeInteger(session.tick) ||
+  const legacy = data?.format === 'wf-local-scene-1' && session?.format === 'worlds-fastest-session-v1' &&
+    Array.isArray(session.receipts) && Array.isArray(session.checkpoints) && session.checkpoints.length > 0;
+  const native = data?.format === 'wf-plate-scene-1' && session?.format === 'wf-plate-session-1';
+  if (!(legacy || native) || !rooms.has(data.app?.room) || !Number.isSafeInteger(session.tick) ||
       session.tick < 0 || !validPose(session.actor) ||
-      (data.app.room !== 'world' && !validPose(data.app.outer)) ||
-      !Array.isArray(session.receipts) || !Array.isArray(session.checkpoints) || !session.checkpoints.length) {
+      (data.app.room !== 'world' && !validPose(data.app.outer))) {
     throw new Error('This file is not a World’s Fastest scene snapshot.');
   }
   return data;
 }
 
-export function createSnapshotPanel(onResume) {
+// The selected file belongs to the page, so closing the dialog to play does not discard it.
+let selectedFile = null;
+
+export function createSnapshotPanel(onResume, capture, canCapture) {
   const section = document.createElement('section');
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
@@ -32,12 +36,22 @@ export function createSnapshotPanel(onResume) {
   download.type = 'button';
   download.textContent = 'Export original snapshot';
   resume.disabled = download.disabled = true;
-  section.append(status, importLabel, resume, download);
+  const save = document.createElement('button');
+  const current = document.createElement('button');
+  const device = document.createElement('button');
+  for (const button of [save, current, device]) button.type = 'button';
+  current.textContent = 'Export current scene';
+  save.textContent = 'Save current scene on this device';
+  device.textContent = 'Open device save';
+  current.disabled = save.disabled = !canCapture;
+  if (!canCapture) current.title = save.title = 'Available during local World, Rat Race, Jungle Skybox or Turn Cloud play.';
+  section.append(status, importLabel, resume, download, current, save, device);
 
   let original, snapshot;
   let name = 'worlds-fastest-snapshot.json';
-  function select(text, filename) {
+  function select(text, filename, remember = false) {
     const next = parseSceneSnapshot(text);
+    if (remember) selectedFile = {text, filename};
     original = text;
     snapshot = next;
     name = filename;
@@ -46,20 +60,28 @@ export function createSnapshotPanel(onResume) {
     resume.disabled = download.disabled = false;
   }
 
-  try {
+  function loadDevice() {
     const stored = localStorage.getItem(storageKey);
-    if (stored) select(stored, name);
-    else status.textContent = 'Open an exported World’s Fastest snapshot to resume it here.';
-  } catch {
-    status.textContent = 'The saved scene on this device could not be opened. A snapshot file can still be opened.';
+    if (stored) select(stored, 'worlds-fastest-snapshot.json');
+    else status.textContent = 'Open a snapshot or save the current local scene.';
   }
+  function report(error) {
+    status.textContent = error instanceof SyntaxError ? 'The file is not valid JSON.' : error.message;
+  }
+  try {
+    if (selectedFile) select(selectedFile.text, selectedFile.filename);
+    else loadDevice();
+  } catch (error) { report(error); }
 
+  device.addEventListener('click', () => {
+    try { loadDevice(); } catch (error) { report(error); }
+  });
   input.addEventListener('change', async () => {
     const file = input.files[0];
     if (!file) return;
     try {
       if (file.size > 36e6) throw new Error('The snapshot exceeds 36 MB.');
-      select(await file.text(), file.name);
+      select(await file.text(), file.name, true);
     } catch (error) {
       status.textContent = error instanceof SyntaxError ? 'The file is not valid JSON.' : error.message;
     } finally {
@@ -69,16 +91,30 @@ export function createSnapshotPanel(onResume) {
   resume.addEventListener('click', () => {
     if (snapshot) onResume(snapshot);
   });
-  download.addEventListener('click', () => {
-    if (!original) return;
-    const url = URL.createObjectURL(new Blob([original], {type:'application/json'}));
+  function downloadText(text, filename) {
+    const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = name;
+    anchor.download = filename;
     section.append(anchor);
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
+  }
+  download.addEventListener('click', () => { if (original) downloadText(original, name); });
+  function writeCurrent(toDevice) {
+    try {
+      const scene = capture();
+      if (!scene) throw new Error('This scene is no longer available for local capture.');
+      const text = JSON.stringify(scene);
+      if (new Blob([text]).size > 36e6) throw new Error('The current scene exceeds the 36 MB snapshot limit.');
+      if (toDevice) {
+        localStorage.setItem(storageKey, text);
+        status.textContent = 'Saved current scene on this device at tick ' + scene.session.tick + '.';
+      } else downloadText(text, 'worlds-fastest-' + scene.app.room + '-' + scene.session.tick + '.json');
+    } catch (error) { report(error); }
+  }
+  current.addEventListener('click', () => writeCurrent(false));
+  save.addEventListener('click', () => writeCurrent(true));
   return section;
 }

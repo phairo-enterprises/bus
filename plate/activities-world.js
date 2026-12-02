@@ -38,6 +38,10 @@ export function activitySummary(frame) {
   if (app.matchOutcome && app.room==='rat') parts.push(app.matchOutcome);
   return parts.join(' · ');
 }
+export function activityCoordinates(plateActor) {
+  return {x:Math.round((plateActor.x-originX)*1000/metre),y:Math.round((floor-plateActor.y)*1000/metre),
+    z:Math.round(plateActor.z*1000/metre)};
+}
 // The strings match the same-origin World authority's action vocabulary.
 export function activityActions(frame, {local=false}={}) {
   const app=frame?.app || {room:'world'};
@@ -260,8 +264,7 @@ export function createActivityPractice() {
     current.tick=Math.max(0,Math.floor((now-start)*120/1000));
     if (app.room==='course') { if (app.racing) advanceCourse(now); return current; }
     if (!plateActor || !Number.isFinite(plateActor.x) || !Number.isFinite(plateActor.z)) return current;
-    current.actor={x:Math.round((plateActor.x-originX)*1000/metre),y:Math.round((floor-plateActor.y)*1000/metre),
-      z:Math.round(plateActor.z*1000/metre)};
+    current.actor=activityCoordinates(plateActor);
     if (app.room==='rat' && app.racing) {
       app.elapsed=Math.max(0,now-start);
       const [x,z]=raceGates[app.gate];
@@ -299,12 +302,26 @@ export function createActivityPractice() {
     }
     return current;
   }
+  function snapshotApp() {
+    const room = current?.app.room ?? 'world';
+    const app = {room, houseOwner, housing, visits, rep, pendingTurn:'', racing:false};
+    if (current) {
+      for (const key of ['gate','racing','won','elapsed','matchKind','matchOutcome','turn','lastMove','pendingTurn']) {
+        if (current.app[key] !== undefined) app[key] = current.app[key];
+      }
+    }
+    return app;
+  }
   function restore(snapshot,now) {
     const app=snapshot?.app, room=app?.room;
     const pose=snapshot?.session?.actor;
     if (!['world','rat','house','cloud'].includes(room)||!['x','y','z'].every(axis=>Number.isSafeInteger(pose?.[axis]))) return null;
     houseOwner=app.houseOwner===role?role:steward;
+    housing={residents:[houseOwner],away:false,uses:0,offer:null,history:[],challengeTargetTicks:1680};
     if (Array.isArray(app.housing?.residents)) {
+      if (Array.isArray(app.housing.history)) housing.history=app.housing.history.slice();
+      if (Number.isSafeInteger(app.housing.challengeTargetTicks) && app.housing.challengeTargetTicks>=0)
+        housing.challengeTargetTicks=app.housing.challengeTargetTicks;
       housing.residents=[...new Set([houseOwner,...app.housing.residents.filter(x=>x===role||x===steward)])];
       housing.away=app.housing.away===true;
       housing.uses=Math.max(0,Number.isSafeInteger(app.housing.uses)?app.housing.uses:0);
@@ -318,7 +335,9 @@ export function createActivityPractice() {
     state.app.gate=Math.min(3,Math.max(0,Number.isInteger(app.gate)?app.gate:0));
     state.app.won=app.won===true || (room==='rat' && state.app.gate===3);
     state.app.racing=room==='rat' && !state.app.won && app.racing!==false;
+    if (typeof app.matchOutcome==='string') state.app.matchOutcome=app.matchOutcome;
     state.app.elapsed=Number.isFinite(app.elapsed)?Math.max(0,app.elapsed):0;
+    state.tick=Math.floor(state.app.elapsed*120/1000);
     start-=state.app.elapsed;
     state.app.turn=Number.isSafeInteger(app.turn)?Math.max(0,app.turn):0;
     const cloudMoves=['Step','Grab','Punch'];
@@ -333,5 +352,5 @@ export function createActivityPractice() {
     }
     return state;
   }
-  return {enter:enterActivity,action,input,update,clearInput,restore,state:()=>current};
+  return {enter:enterActivity,action,input,update,clearInput,restore,snapshotApp,state:()=>current};
 }

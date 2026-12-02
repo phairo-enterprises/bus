@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {setImmediate as settle} from 'node:timers/promises';
+import test from 'node:test';
+import {createWorldOnline} from '../plate/world-online.js';
+
+const start = {x:-6800,y:0,z:1200};
+const moving = {x:-6650,y:96,z:1280};
+const airborne = {x:-6500,y:154,z:1350};
+const json = (body,status=200) => Response.json(body,{status});
+const unavailable = () => new Response('Method Not Allowed',{status:405});
+const frame = pose => ({tick:1,app:{room:'world'},actor:pose});
+
+function joined(pose,token='first-seat') {
+  return json({id:token,token,displayName:'Indigo',courtyardPose:1,admissionPose:pose,frame:frame(pose)},201);
+}
+
+function setup(t,respond) {
+  let clock=0, id=0, pose=start;
+  const scheduled=new Map(), calls=[], frames=[];
+  const browser={
+    location:new URL('https://backupstrats.com/'),document:{cookie:''},
+    navigator:{onLine:true},crypto:{randomUUID},performance:{now:()=>clock},
+    setTimeout(callback,ms) {
+      scheduled.set(++id,{callback,time:clock+ms});
+      return id;
+    },
+    clearTimeout(key) { scheduled.delete(key); },
+    async fetch(url,init) {
+      const call={path:new URL(url).pathname,body:JSON.parse(init.body),headers:new Headers(init.headers)};
+      calls.push(call);
+      return call.path==='/world/leave' ? json({ok:true}) : respond(call);
+    }
+  };
+  const client=createWorldOnline({browser,readPose:()=>pose,onFrame:next=>frames.push(next)});
+  t.after(()=>client.leave());
+  async function advance(ms) {
+    const end=clock+ms;
+    for (;;) {
+      const next=[...scheduled.entries()].sort((a,b)=>a[1].time-b[1].time)[0];
+      if (!next || next[1].time>end) break;
+      const [key,event]=next;
+      clock=event.time;
+      scheduled.delete(key);
+      event.callback();
+      await settle();
+    }
+    clock=end;
+  }
+  return {client,calls,frames,advance,move:point=>{pose=point;}};
+}
+
+test('a 405 keeps the sphere local and reconnects its latest position before reporting online',async t=>{
+  const admission=Promise.withResolvers(), receipt=Promise.withResolvers();
+  let joins=0;
+  const {client,calls,frames,advance,move}=setup(t,call=>{
+    if (call.path==='/world/join') return ++joins===1 ? unavailable() : admission.promise;
+    return receipt.promise;
+  });
+  const failed=await client.join('Indigo',start);
+  assert.equal(failed.mode,'local');
+  assert.equal(failed.connection,'retrying');
+  move(moving);
+  await advance(1999);
+  assert.equal(joins,1);
+  await advance(1);
+  assert.equal(joins,2);
+  assert.deepEqual(JSON.parse(calls[1].headers.get('X-World-Admission-Pose')),moving);
+  move(airborne);
+  admission.resolve(joined(moving));
+  await settle();
+  assert.equal(client.state().connection,'confirming');
+  assert.equal(frames.length,0);
+  await advance(0);
+  const packet=calls.at(-1);
+  assert.equal(packet.path,'/world/sync');
+  assert.deepEqual(packet.body.pose,airborne);
+  assert.equal(client.state().connection,'confirming');
+  receipt.resolve(json({accepted:packet.body.seq,frame:frame(airborne)}));
+  await settle();
+  assert.equal(client.state().mode,'live');
+  assert.equal(client.state().connection,'connected');
+  assert.deepEqual(frames.map(value=>value.actor),[airborne]);
+});
+
+test('a name conflict leaves local play available without repeatedly claiming the name',async t=>{
+  const {client,calls,advance}=setup(t,()=>json({code:'name_in_use'},409));
+  assert.equal((await client.join('Indigo',start)).mode,'local');
+  await advance(60000);
+  assert.equal(calls.length,1);
+});
+
+test('leaving while the background join is pending releases its late seat once',async t=>{
+  const admission=Promise.withResolvers();
+  let joins=0;
+  const {client,calls,frames,advance}=setup(t,()=>++joins===1 ? unavailable() : admission.promise);
+  await client.join('Indigo',start);
+  await advance(2000);
+  assert.equal(joins,2);
+  client.leave();
+  admission.resolve(joined(start,'late-seat'));
+  await settle();
+  await advance(60000);
+  assert.equal(client.state().mode,'idle');
+  assert.deepEqual(calls.map(call=>call.path),['/world/join','/world/join','/world/leave']);
+  assert.equal(calls.at(-1).headers.get('Authorization'),'Bearer late-seat');
+  assert.equal(frames.length,0);
+});
+
+test('a 401 on a courtyard receipt recovers a new seat at the moving sphere',async t=>{
+  let joins=0,syncs=0;
+  const {client,calls,advance,move}=setup(t,call=>{
+    if (call.path==='/world/join') {
+      return joined(JSON.parse(call.headers.get('X-World-Admission-Pose')),'seat-'+(++joins));
+    }
+    if (++syncs===2) return json({code:'seat_expired'},401);
+    return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+  });
+  await client.join('Indigo',start);
+  await advance(0);
+  assert.equal(client.state().mode,'live');
+  move(moving);
+  await advance(600);
+  assert.equal(client.state().mode,'local');
+  move(airborne);
+  await advance(2000);
+  assert.equal(client.state().mode,'live');
+  const admissions=calls.filter(call=>call.path==='/world/join');
+  assert.equal(admissions.length,2);
+  assert.deepEqual(JSON.parse(admissions[1].headers.get('X-World-Admission-Pose')),airborne);
+  assert.equal(calls.at(-1).headers.get('Authorization'),'Bearer seat-2');
+  assert.deepEqual(calls.at(-1).body.pose,airborne);
+});

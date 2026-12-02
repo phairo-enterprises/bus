@@ -48,7 +48,7 @@ function setShellLaunched(launched) {
     }
 
     async function mountGame() {
-        const response = await fetch('/plate/index.html?v=recovery-20261201-1');
+        const response = await fetch('/plate/index.html?v=courtyard-20261202-1');
         if (!response.ok) throw new Error('The game could not load.');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         const plate = page.getElementById('plate');
@@ -59,7 +59,7 @@ function setShellLaunched(launched) {
         player.replaceChildren(game);
         game.hidden = true;
         loadAttempt++;
-        await import('/plate/plate-ui.js?v=recovery-20261201-1' + (loadAttempt > 1 ? '&retry=' + loadAttempt : ''));
+        await import('/plate/plate-ui.js?v=courtyard-20261202-1' + (loadAttempt > 1 ? '&retry=' + loadAttempt : ''));
         return game;
     }
 
