@@ -5,17 +5,23 @@ globalThis.ObservationMap=(()=>{
   const sizes={small:.48,medium:1,large:1.35};
   const saved=key=>{try{return localStorage.getItem('max.observation-map.'+key);}catch{return null;}};
   const save=(key,value)=>{try{localStorage.setItem('max.observation-map.'+key,value);}catch{}};
-  let size=saved('size'),detail=saved('detail')==='full'?'full':'low',opacity=.58;
+  const levels={
+    low:{cap:216,density:1,models:0,primitives:0,solids:150,refresh:100},
+    medium:{cap:512,density:1,models:2,primitives:2400,solids:300,refresh:80},
+    full:{cap:1500,density:1.35,models:Infinity,primitives:18000,solids:500,refresh:65}
+  };
+  let size=saved('size'),detail=saved('detail'),opacity=.58;
+  if(!Object.hasOwn(levels,detail))detail='low';
   if(!Object.hasOwn(sizes,size))size='medium';
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const finite=p=>p && [p.x,p.y,p.z].every(Number.isFinite);
   const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
   const faces=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
   function setSize(v){if(Object.hasOwn(sizes,v)){size=v;save('size',v);}}
-  function setDetail(v){if(['low','full'].includes(v)){detail=v;save('detail',v);}}
+  function setDetail(v){if(Object.hasOwn(levels,v)){detail=v;save('detail',v);}}
   function setOpacity(v){if(Number.isFinite(v))opacity=clamp(v,0,1);}
   function hide(canvas){if(canvas){canvas.hidden=true;views.delete(canvas);}}
-  function plateauShapes(terrain,unit) {
+  function plateauShapes(terrain,unit,projector) {
     if (!Array.isArray(terrain)) return [];
     let shapes=terrainMeshes.get(terrain);
     if (shapes) return shapes;
@@ -26,7 +32,7 @@ globalThis.ObservationMap=(()=>{
       }));
       const bottom=top.map(v=>({...v,y:v.y-p.thickness/unit}));
       const lo=Math.min(...bottom.map(v=>v.y)),hi=Math.max(...top.map(v=>v.y));
-      const color=p.color??0x485d60;
+      const color=Number.isInteger(p.color)?projector.terrainPaint(p):projector.ink.ground;
       const channels=[color>>16 & 255,color>>8 & 255,color & 255];
       const tint=(brightness,alpha)=>'rgba('+channels.map(v=>Math.min(255,Math.round(v*brightness+26))).join(',')+','+alpha+')';
       return {tint:tint(1.42,.59),edge:tint(2.05,.89),plateId:p.id,x:(p.minX+p.maxX)/(2*unit),z:(p.minZ+p.maxZ)/(2*unit),y:(lo+hi)/2,
@@ -38,6 +44,19 @@ globalThis.ObservationMap=(()=>{
   }
   function corners(x0,x1,y0,y1,z0,z1) {
     return [y0,y1].flatMap(y=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([x,z])=>({x,y,z})));
+  }
+  // From any pitch, only silhouette edges of the projected housing constrain
+  // the portrait. Internal diagonals and rear ribs must never shrink it.
+  function frameClearance(center,outline){
+    let radius=Infinity;
+    for(const [i,j] of [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]){
+      const a=outline[i],b=outline[j],dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
+      if(length<.001)continue;
+      const side=p=>dx*(p.y-a.y)-dy*(p.x-a.x);
+      if(outline.some(p=>side(p)>.001) && outline.some(p=>side(p)<-.001))continue;
+      radius=Math.min(radius,Math.abs(side(center))/length);
+    }
+    return Math.max(0,radius-1);
   }
   function cut(polygon,axis,edge,side) {
     if(!polygon.length)return polygon;
@@ -139,16 +158,17 @@ globalThis.ObservationMap=(()=>{
     const width=Math.max(1,Math.min(w,Math.ceil(Math.max(...points.map(p=>p.x)))+3)-left);
     const height=Math.max(1,Math.min(h,Math.ceil(Math.max(...points.map(p=>p.y)))+3)-top);
     const range=(7*5**progress)/(Math.max(ratio,1)*rangeScale);
-    const ballRadius=16/unitsPerMetre/range*magnification*f/(1+magnification*optical({x:0,y:0,z:0}).z);
-    const full=detail==='full',cap=full?Math.min(1500,Math.max(w,h)):216;
-    const density=Math.min(full?1.35:1,cap/Math.max(width,height));
+    const projectedBall=16/unitsPerMetre/range*magnification*f/(1+magnification*optical({x:0,y:0,z:0}).z);
+    const ballRadius=Math.min(projectedBall,frameClearance(hand,outline));
+    const quality=levels[detail],full=detail==='full',cap=Math.min(quality.cap,Math.max(w,h));
+    const density=Math.min(quality.density,cap/Math.max(width,height));
     const layerW=Math.max(1,Math.round(width*density)),layerH=Math.max(1,Math.round(height*density));
     const state=[primary.x,primary.y,primary.z,primary.yaw,actorColor,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
       b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,ex,ey,bodyRadius,range,ratio,opacity,detail,zoom,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
     const changed=!v.state || state.some((value,i)=>value!==v.state[i]);
     // Geometry and screens can move under a stationary camera; refresh those
     // samples on a bounded cadence. Focus, look and sizing stay immediate.
-    if(!changed && time-v.last<(full?65:100))return;
+    if(!changed && time-v.last<quality.refresh)return;
     v.state=state;v.last=time;canvas.hidden=false;canvas.dataset.size=size;
     canvas.style.width=width+'px';canvas.style.height=height+'px';canvas.style.transform='translate('+left+'px,'+top+'px)';
     const dp=Math.min(1.5,canvas.ownerDocument.defaultView.devicePixelRatio||1);
@@ -190,14 +210,14 @@ globalThis.ObservationMap=(()=>{
       const horizontal=Math.abs(R.x)*ww+Math.abs(R.z)*dd,depth=Math.abs(F.x)*ww+Math.abs(F.z)*dd;
       return Math.abs(c.x)<=breadth+horizontal && c.y+hh>=lo && c.y-hh<=hi && c.z+depth>=back && c.z-depth<=progress;
     }
-    const shapes=plateauShapes(terrain,unitsPerMetre),plateIds=new Set(shapes.map(s=>s.plateId));
+    const shapes=plateauShapes(terrain,unitsPerMetre,projector),plateIds=new Set(shapes.map(s=>s.plateId));
     const seen=[...shapes,...(snapshot.solids??[]).filter(s=>!s.plateId || !plateIds.has(s.plateId))].filter(s=>finite(s)&&inVolume(s));
     seen.sort((a,b)=>Math.hypot(a.x-primary.x,a.y-primary.y,a.z-primary.z)-Math.hypot(b.x-primary.x,b.y-primary.y,b.z-primary.z));
     let triangles=0,models=0,drawn=0;
     for(const s of seen){
-      if(full && s.cabinetRoot && snapshot.cabinetHologram && triangles<18000){
+      if(models<quality.models && s.cabinetRoot && snapshot.cabinetHologram && triangles<quality.primitives){
         const model=snapshot.cabinetHologram(s.cabinetRoot,unitsPerMetre);
-        if(triangles+model.cost<=18000){
+        if(triangles+model.cost<=quality.primitives){
           triangles+=model.cost;models++;
           for(const part of model.parts){
             if(!part.visible)continue;
@@ -213,11 +233,11 @@ globalThis.ObservationMap=(()=>{
           continue;
         }
       }
-      if(++drawn>(full?500:150))break;
+      if(++drawn>quality.solids)break;
       const pts=(s.corners??corners(s.x-s.w/2,s.x+s.w/2,s.y-s.h/2,s.y+s.h/2,s.z-s.d/2,s.z+s.d/2)).map(local);
       const edge=s.cabinetRoot?.userData.enamelAccent;
       const outline=Number.isInteger(edge)?'#'+edge.toString(16).padStart(6,'0'):null;
-      for(const face of faces)primitive(face.map(i=>pts[i]),s.tint??(s.cabinet?'#34405b':'#37515a'),s.edge??(s.selected?'#ead08b':outline??'#8fbdc0'));
+      for(const face of faces)primitive(face.map(i=>pts[i]),s.tint??(s.cabinet?projector.ink.cabinet:projector.ink.block),s.edge??(s.selected?projector.ink.selected:outline??projector.ink.edge));
     }
     scene.sort((a,b)=>b.depth-a.depth);
     paint.lineJoin='round';
@@ -237,13 +257,13 @@ globalThis.ObservationMap=(()=>{
     if(finite(secondary)){
       const p=local(secondary);
       if(planes.every(([axis,edge,side])=>(p[axis]-edge)*side>=0)){
-        const at=screen(p);paint.fillStyle='#ffce72';paint.fillRect(at.x-2/dx,at.y-2/dy,4/dx,4/dy);
+        const at=screen(p);paint.fillStyle=projector.ink.observer;paint.fillRect(at.x-2/dx,at.y-2/dy,4/dx,4/dy);
       }
     }
     paint.globalAlpha=1;
     const sx=outW/width,sy=outH/height;
     ctx.setTransform(sx,0,0,sy,-left*sx,-top*sy);ctx.clearRect(left,top,width,height);
-    ctx.imageSmoothingEnabled=full;ctx.globalAlpha=alpha;ctx.drawImage(v.layer,left,top,width,height);
+    ctx.imageSmoothingEnabled=detail!=='low';ctx.globalAlpha=alpha;ctx.drawImage(v.layer,left,top,width,height);
     // Draw the same scene meshes from the unoccluded optical lens. Geometry
     // submitted to this pass lives on the projector's dedicated world layer.
     const housing=[];
@@ -266,7 +286,7 @@ globalThis.ObservationMap=(()=>{
       for(const [axis,tangent] of [['x','y'],['y','z'],['z','x']])for(const sign of [-1,1]){
         const a={x:0,y:0,z:0},b={x:0,y:0,z:0};
         a[axis]=b[axis]=physical*sign;a[tangent]=-physical*.14;b[tangent]=physical*.14;
-        line(ctx,[world(a),world(b)],'#b6c9bd',1.3);
+        line(ctx,[world(a),world(b)],projector.ink.body,1.3);
       }
     }
     ctx.globalAlpha=1;

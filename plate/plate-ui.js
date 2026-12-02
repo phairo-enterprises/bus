@@ -1,3 +1,4 @@
+import {getArcadeLook,setArcadeLook} from './arcade-look.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
@@ -15,6 +16,11 @@ import {createWorldSessionPanel} from './world-session-panel.js?v=courtyard-2026
 import {raceSpectatorPanel,localRaceSnapshot} from './race-spectator-panel.js';
 import {guestDisplayName,readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
 import {createWorldPlay} from './world-play.js?v=void-20261202-1';
+import {restaurantSections} from './restaurant-sections.js';
+import {nearestRestaurant} from './restaurant-scene.js';
+import {createRestaurantOrders} from './restaurant-orders.js';
+import {createFoodCustodyPanel} from './food-custody-panel.js';
+import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
@@ -123,6 +129,15 @@ if (!renderer) {
 let world;
 let raceSpectator=null;
 const sandbox=createWorldSandbox(window);
+let orderStorage;
+try{orderStorage=window.sessionStorage;}catch{}
+const restaurantOrders=createRestaurantOrders(orderStorage);
+const sections=()=>restaurantSections(world.places);
+function atRestaurant(){
+  const state=game.getState();
+  return state.mapId===hubId && state.mode==='play' && !world.watching
+    ? nearestRestaurant(sections(),state.actor) : null;
+}
 const workshop=createWorkshop({storage:localStorage,library:createPieceLibrary(PLATE_DEVICES,globalThis.THREE)});
 let editorPanel=null,editorRequest=0,editorParts=[],editorGeneration=0;
 let editorFingerprint=JSON.stringify(editorParts),editorSerial=workshopKey(editorFingerprint);
@@ -232,7 +247,7 @@ function showDialogKeys(id, title) {
         return {id:keyId, label, run:() => touchDeck.openPage({
           id:pageId + '-' + keyId, title:label, back:render,
           items:[...control.options].map(option => ({
-            id:option.value, label:option.text, run:() => {
+            id:option.value, label:option.text, pressed:option.selected, run:() => {
               control.value = option.value;
               control.dispatchEvent(new Event('change', {bubbles:true}));
               render();
@@ -268,7 +283,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','link-plates','receipts','world-host','gravy-globs','plate-editor','sandbox'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','link-plates','receipts','world-host','gravy-globs','plate-editor','sandbox','restaurant','routing'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -528,11 +543,10 @@ function openWorld() {
   const choices=activity ? [] : world.places.filter(place=>!place.url).map(place=>button(place.name,()=>{
     closeDialog();world.go(place);
   }));
-  if(!activity)choices.unshift(button('Tectonic plate editor',openWorkshop));
+  if(!activity)choices.unshift(button('Restaurants & routing',openRouting),button('Tectonic plate editor',openWorkshop));
   if (world.canSpectate && (!activity || activity==='rat'))choices.push(button('Watch Rat Race',watchRatRace));
   if (world.canEditPlaces()) choices.push(button('Community plates',()=>openLinkPlates()));
-  if(!activity)choices.push(button('Local world & Bot-Bot Mafia',()=>openDialog('sandbox','Local world',
-    sandboxPanel(sandbox),button('Back to destinations',openWorld))));
+  if(!activity)choices.push(button('Local world & Bot-Bot Mafia',openLocalPopulation));
   for (const [label,cmd] of world.actions) choices.push(button(label,()=>{
     closeDialog();world.action(cmd);
   }));
@@ -678,8 +692,63 @@ function openSnapshots() {
     if (world.restore(snapshot)) { closeDialog(); takeControl(); }
   },world.capture,world.canCapture()));
 }
+function openLocalPopulation(){
+  openDialog('sandbox','Local world',sandboxPanel(sandbox),button('Back to destinations',openWorld));
+}
+function openRouting(){
+  const stops=sections();
+  const [field,select]=makeSelect('Restaurant',stops.map(s=>[s.id,s.name]),atRestaurant()?.id);
+  const inspect=button('View restaurant',()=>{
+    const stop=sections().find(s=>s.id===select.value);
+    if(stop)openRestaurant(stop);
+  });
+  const order=restaurantOrders.current;
+  openDialog('routing','Restaurants & routing',field,inspect,
+    ...(order?[tex('p',describeFoodOrder(order))]:[]),button('Inspect resident routes and hunger',openLocalPopulation),
+    createRouteImportPanel(),createFoodCustodyPanel(),button('Back to destinations',openWorld));
+}
+function describeFoodOrder(order){
+  const receiver=sections().find(s=>s.id===order.recipient)?.name ?? order.recipient;
+  return order.status==='delivered' ? 'Received intact · '+order.payloadId+' · '+receiver :
+    'In transit · '+order.payloadId+' → '+receiver;
+}
+function openRestaurant(stop){
+  const stops=sections(),present=atRestaurant()?.id===stop.id;
+  const items=[tex('p','Menu · '+stop.menu.join(' / '))];
+  const order=restaurantOrders.current;
+  if(order)items.push(tex('p',describeFoodOrder(order)));
+  function atCounter(act){
+    const current=atRestaurant();
+    if(current?.id!==stop.id){toast('Approach the restaurant counter.');return;}
+    try{act(current);openRestaurant(current);}
+    catch(error){toast(error.message);}
+  }
+  if(present && order?.status==='in-transit' && order.recipient===stop.id){
+    items.push(button('Hand over intact food',()=>atCounter(current=>
+      restaurantOrders.receive(current,sandbox.population.counts().clock))));
+  }else if(present && order?.status!=='in-transit'){
+    // In-game orders always have a receiving counter that survives catalog changes.
+    const destinations=stops.filter(s=>s.id!==stop.id && !s.placeId.startsWith('link-'));
+    const [menu,food]=makeSelect('Food to carry',stop.menu.map(dish=>[dish,dish]),stop.menu[0]);
+    const [field,recipient]=makeSelect('Deliver to',destinations.map(s=>[s.id,s.name]),destinations[0].id);
+    items.push(menu,field,button('Pick up food for delivery',()=>atCounter(current=>{
+      const dest=sections().find(s=>s.id===recipient.value);
+      if(!dest)throw new Error('This destination has moved.');
+      sandbox.population.checkpoint();
+      restaurantOrders.pickUp(current,dest,food.value,sandbox.population.counts().clock);
+    })));
+  }else if(!present){
+    const place=world.places.find(p=>p.id===stop.placeId);
+    items.push(tex('p',place?'Approach the marked counter inside '+place.name+'.':'The counter is on the south side of the Backup Strats arcade.'));
+    if(place)items.push(button('Visit '+place.name,()=>{closeDialog();world.go(place);}));
+  }
+  items.push(button('Restaurants & routing',openRouting),button('Back to play',closeDialog));
+  openDialog('restaurant',stop.name,...items);
+}
 function pickLandmark(id) {
   if (program || !shellActive()) return;
+  const stop=sections().find(s=>s.id===id);
+  if(stop){openRestaurant(stop);return;}
   const place=world.places.find(p=>p.id===id);
   if (!place) return;
   if(id==='rat'){
@@ -700,6 +769,8 @@ function interact() {
   }
   if (isHollowSoul()) return hollowScene.input('use');
   if (reviveActive()) return revive.pulse('grab');
+  const stop=atRestaurant();
+  if (stop){openRestaurant(stop);return true;}
   if (game.interact()) return true;
   const local=game.getState();
   if (local.mapId===hubId) {
@@ -1064,7 +1135,7 @@ function zoomAction(label,ratio){
 function openMapSettings(){
   const [sizeField,size]=makeSelect('Minimap size',['small','medium','large'].map(n=>[n,n[0].toUpperCase()+n.slice(1)]),ObservationMap.size);
   size.onchange=()=>ObservationMap.setSize(size.value);
-  const [detailField,detail]=makeSelect('Minimap geometry',[['low','Low detail'],['full','Maximum detail']],ObservationMap.detail);
+  const [detailField,detail]=makeSelect('Minimap geometry',[['low','Low detail'],['medium','Medium detail'],['full','Maximum detail']],ObservationMap.detail);
   detail.onchange=()=>ObservationMap.setDetail(detail.value);
   const levels=[.25,.4,.58,.75,.9,1];
   const [opacityField,opacity]=makeSelect('Resting opacity',levels.map(n=>[String(n),Math.round(n*100)+'%']),String(restingOpacity));
@@ -1135,10 +1206,18 @@ window.addEventListener('storage',event=>{
   if(event.key===WORLD_RASTER_KEY || event.key===null)setWorldRaster(event.newValue??'standard',false);
 });
 function openMenu() {
+  const [lookField,look]=makeSelect('Color scheme (applies on reload)',[
+    ['tesseract','Backup Strats Tesseract'],['vanilla','Vanilla']
+  ],getArcadeLook());
+  look.onchange=()=>{
+    if(setArcadeLook(look.value))return;
+    look.value=getArcadeLook();
+    toast('Color scheme could not be saved on this device.');
+  };
   if (reviveActive()) {
     openDialog('revive-session','MAX! Level Revive',list(button('Restart round',()=>{
       closeDialog(); revive.restart();
-    }),button('Return to cabinet',closeRevive),button('Camera',openCameraViews),button('Screens & OBS',openScreens)));
+    }),button('Return to cabinet',closeRevive),button('Camera',openCameraViews),button('Screens & OBS',openScreens),lookField));
     return;
   }
   const state = game.getState();
@@ -1151,7 +1230,7 @@ function openMenu() {
       button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
-      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); })
+      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField
     ));
     return;
   }
@@ -1161,7 +1240,7 @@ function openMenu() {
     button('Screens & OBS', openScreens),button('World destinations',openWorld),button('Play online',openOnline),
     button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
-      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); })
+      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField
   ));
 }
 function openCabinets() {
@@ -1355,7 +1434,7 @@ function updateHud(state) {
     toast(state.lastWarpWasRecall ? 'Void recall · drift stopped' :
       state.warpDistance ? 'Warp · moved '+state.warpDistance+' world pixels' : 'Warp blocked');
   }
-  const nearPlace=hub ? world.nearby(state.actor) : null;
+  const nearPlace=hub ? nearestRestaurant(sections(),state.actor) ?? world.nearby(state.actor) : null;
   const session=world.status();
   const worldSummary=world.summary;
   const fingerprint = [nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
@@ -1679,7 +1758,7 @@ if (commandBoard) {
       if(state.hasDash) keys.push('dash');
       if(state.equipment?.gun)keys.push('shoot');
       if(state.equipment?.modeCount>1)keys.push('switchMode');
-      if(!hub || state.nearDeviceId || world.nearby(state.actor)) keys.push('use');
+      if(!hub || state.nearDeviceId || atRestaurant() || world.nearby(state.actor)) keys.push('use');
       keys.push('camera','zoomIn','zoomOut');
       if(state.mode==='play')keys.push('mapFocus');
       if(state.mode==='demo') keys.push('launch');

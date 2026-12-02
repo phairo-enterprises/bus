@@ -1,3 +1,5 @@
+import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
+import {buildRestaurantSections} from './restaurant-scene.js';
 import {cityTowers,landmarkPlate,landmarkSolids} from './community-geometry.js';
 export {landmarkSolids} from './community-geometry.js';
 import {court,courtPlate,archFootings} from './arcade-court.js?v=void-20261202-1';
@@ -6,7 +8,7 @@ import {worldToPlate,plateToWorld} from './world-coordinates.js';
 export {worldToPlate,plateToWorld} from './world-coordinates.js';
 import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
-import {arcadeColors,arcadeFinish,courseColors,swatchCss} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // Standalone deterministic simulation callers can step the full authored world synchronously.
@@ -29,14 +31,23 @@ const destinations = [
   ['gears','Gears of War city','city',14,29,arcadeColors.red,3.9]
 ];
 export const WORLD_PLACES = destinations.map(([id,name,type,x,z,color,approach]) => ({
-  id,name,type,color:swatchCss(arcadeFinish(color).accent),...worldToPlate(x,0,z),arrival:worldToPlate(x,0,z-approach)
+  id,name,type,color:swatchCss(vanillaFinish(color).accent),...worldToPlate(x,0,z),arrival:worldToPlate(x,0,z-approach)
 }));
+
+// Network and saved places retain their original colors. Only the authored
+// swatch is replaced; a player-painted landmark keeps its supplied paint.
+const landmarkColors=new Map(destinations.map(([id,,,,,accent])=>
+  [id,{source:swatchCss(vanillaFinish(accent).accent),paint:swatchCss(arcadeFinish(accent).accent)}]));
+function landmarkInk(place){
+  const entry=landmarkColors.get(place.id);
+  return entry && entry.source===place.color?entry.paint:place.color;
+}
 
 const tau=2*Math.PI;
 export function createWorldLayout(places) {
   const plates=[courtPlate,...places.map(landmarkPlate),...terrain,...arcadeDistrictPlates];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
-    maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...places.flatMap(landmarkSolids)]};
+    maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...places.flatMap(landmarkSolids),...restaurantSections(places).map(restaurantCounter)]};
   for (const plate of [TERRAIN_BOUNDS,...plates]) {
     space.minX=Math.min(space.minX,plate.minX);
     space.width=Math.max(space.width,plate.maxX);
@@ -51,8 +62,30 @@ const foundations=WORLD_PLACES.length+1;
 export const workshopSlabs=standalone?worldSpace.plates:
   [...worldSpace.plates.slice(0,foundations),...TERRAIN_OVERVIEW,...worldSpace.plates.slice(foundations)];
 
+// Shallow bevels keep the edges of the two checker tiles readable from a
+// low camera. The walkable top keeps its authored elevation and footprint.
+function checkerTile(T) {
+  const position=[],indices=[];
+  const ring=(r,y)=>[[-r,y,-r],[-r,y,r],[r,y,r],[r,y,-r]];
+  const top=ring(.487,.5),lip=ring(.5,.30),base=ring(.5,-.5);
+  function face(a,b,c,d){
+    const first=position.length/3;
+    position.push(...a,...b,...c,...d);indices.push(first,first+1,first+2,first,first+2,first+3);
+  }
+  face(...top);face(...base.slice().reverse());
+  for(let i=0;i<4;i++){
+    const next=(i+1)%4;
+    face(top[i],lip[i],lip[next],top[next]);
+    face(lip[i],base[i],base[next],lip[next]);
+  }
+  const geo=new T.BufferGeometry();geo.setIndex(indices);
+  geo.setAttribute('position',new T.Float32BufferAttribute(position,3));geo.computeVertexNormals();
+  return geo;
+}
+
 export function buildPaving(T,stage,own,space) {
   const tile=own(new T.BoxGeometry(1,1,1));
+  const checker=tesseractLook?own(checkerTile(T)):tile;
   const colors=(space.paving??courseColors.paving).map(color=>
     own(new T.MeshStandardMaterial({color,roughness:.88})));
   const regionMaterials=new Map();
@@ -66,14 +99,24 @@ export function buildPaving(T,stage,own,space) {
     const cap=layer(Math.min(.25*unit,plate.thickness*.08));
     const strata=layer(plate.thickness*.55);
     const base=layer(plate.thickness);
-    const swatch=new T.Color(plate.color);
+    const swatch=new T.Color(terrainPaint(plate));
     function quad(a,b,c,d,shade) {
       const start=points.length/3;
       points.push(...a,...b,...c,...d);
       for(let i=0;i<4;i++)colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
       indices.push(start,start+1,start+2,start,start+2,start+3);
     }
-    quad(...corners,1);quad(base[3],base[2],base[1],base[0],.53);
+    if(tesseractLook){
+      // Two planes of slightly different value expose the diagonal fracture
+      // in a cliff without moving its walkable surface or adding a draw call.
+      const start=points.length/3;
+      for(const [a,b,c,tone] of [[0,1,2,1],[0,2,3,.94]]){
+        points.push(...corners[a],...corners[b],...corners[c]);
+        for(let j=0;j<3;j++)colors.push(swatch.r*tone,swatch.g*tone,swatch.b*tone);
+      }
+      indices.push(start,start+1,start+2,start+3,start+4,start+5);
+    }else quad(...corners,1);
+    quad(base[3],base[2],base[1],base[0],.53);
     // Only the exposed rock faces carry strata. Adjacent chunks share their
     // four corner elevations exactly and introduce no internal cliff walls.
     const outside=[x0===plate.minX,z1===plate.maxZ,x1===plate.maxX,z0===plate.minZ];
@@ -92,10 +135,11 @@ export function buildPaving(T,stage,own,space) {
   function paintTerrain(plate,x0,x1,z0,z1){
     const w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,floor=plateFloorAt(plate,cx,cz);
     const cliff=plate.thickness>=unit;
-    let material=cliff?rock:regionMaterials.get(plate.color);
+    const paint=terrainPaint(plate);
+    let material=cliff?rock:regionMaterials.get(paint);
     if(!material){
-      material=own(new T.MeshStandardMaterial({color:plate.color,roughness:.91,flatShading:true}));
-      regionMaterials.set(plate.color,material);
+      material=own(new T.MeshStandardMaterial({color:paint,roughness:.91,flatShading:true}));
+      regionMaterials.set(paint,material);
     }
     let geometry=tile;
     if(cliff){
@@ -154,8 +198,9 @@ export function buildPaving(T,stage,own,space) {
   }
   if (space.terrainPreview) {
     for (const p of space.terrainPreview) {
-      let material=regionMaterials.get('far-'+p.color);
-      if (!material) {material=own(new T.MeshBasicMaterial({color:p.color}));regionMaterials.set('far-'+p.color,material);}
+      const paint=terrainPaint(p);
+      let material=regionMaterials.get('far-'+paint);
+      if (!material) {material=own(new T.MeshBasicMaterial({color:paint}));regionMaterials.set('far-'+paint,material);}
       const mesh=new T.Mesh(tile,material);
       mesh.scale.set(p.maxX-p.minX,p.thickness,p.maxZ-p.minZ);
       mesh.position.set((p.minX+p.maxX)/2,-p.previewFloor-p.thickness/2,(p.minZ+p.maxZ)/2);
@@ -175,7 +220,7 @@ export function buildPaving(T,stage,own,space) {
     const nx=Math.ceil(width/145),nz=Math.ceil(depth/125);
     const w=width/nx,d=depth/nz;
     for (let i=0;i<nx;i++) for (let j=0;j<nz;j++) {
-      const mesh=new T.Mesh(tile,colors[(plate.id===courtPlate.id?0:2)+(i+j)%2]);
+      const mesh=new T.Mesh(checker,colors[(plate.id===courtPlate.id?0:2)+(i+j)%2]);
       mesh.position.set(plate.minX+(i+.5)*w,-plate.floor-plate.thickness/2,plate.minZ+(j+.5)*d);
       mesh.scale.set(w,plate.thickness,d);
       mesh.userData.plateId=plate.id;
@@ -191,8 +236,8 @@ function makeLabel(T,own,place) {
   const ctx=canvas.getContext('2d');
   ctx.font='600 30px monospace';
   const text=place.name.toUpperCase(), ink=Math.min(384,Math.ceil(ctx.measureText(text).width)+18);
-  ctx.fillStyle='#0a1a1de0'; ctx.fillRect((384-ink)/2,8,ink,46);
-  ctx.fillStyle=place.color; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=tesseractLook?'#0b1033e8':'#0a1a1de0'; ctx.fillRect((384-ink)/2,8,ink,46);
+  ctx.fillStyle=landmarkInk(place); ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillText(text,192,32,376);
   const texture=own(new T.CanvasTexture(canvas));
   const label=new T.Sprite(own(new T.SpriteMaterial({map:texture,transparent:true,alphaTest:.03,depthWrite:false})));
@@ -274,9 +319,13 @@ export function buildLandmark(T,place,own) {
     geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
     return geo;
   }
-  const faceMaterial=own(new T.MeshBasicMaterial({color:place.color,transparent:true,opacity:.14,depthWrite:false,side:T.DoubleSide}));
-  group.add(new T.Mesh(geometry(faces),faceMaterial));
-  const lineMaterial=own(new T.LineBasicMaterial({color:place.color,transparent:true,opacity:.86,depthWrite:false}));
+  const ink=landmarkInk(place),panes=geometry(faces);
+  const faceParameters={color:ink,transparent:true,opacity:tesseractLook?.34:.14,depthWrite:false,side:T.DoubleSide};
+  if(tesseractLook)panes.computeVertexNormals();
+  const faceMaterial=tesseractLook
+    ?new T.MeshLambertMaterial({...faceParameters,flatShading:true}):new T.MeshBasicMaterial(faceParameters);
+  group.add(new T.Mesh(panes,own(faceMaterial)));
+  const lineMaterial=own(new T.LineBasicMaterial({color:ink,transparent:true,opacity:.86,depthWrite:false}));
   group.add(new T.LineSegments(geometry(edges),lineMaterial));
   group.add(makeLabel(T,own,place));
   return group;
@@ -285,7 +334,9 @@ export function buildLandmark(T,place,own) {
 export function buildWorldLandmarks(T,stage,own,layout) {
   const map={space:layout?.space ?? worldSpace};
   buildPaving(T,stage,own,map.space);
-  for(const place of layout?.places ?? WORLD_PLACES) stage.add(buildLandmark(T,place,own));
+  const places=layout?.places ?? WORLD_PLACES;
+  for(const place of places) stage.add(buildLandmark(T,place,own));
+  buildRestaurantSections(T,stage,own,restaurantSections(places));
   const paint=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.orange).accent}));
   const dash=own(new T.PlaneGeometry(.09*unit,.35*unit).rotateX(-Math.PI/2));
   for(let i=0;i<9;i++) {

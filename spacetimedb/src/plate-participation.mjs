@@ -1,3 +1,4 @@
+import {restaurantServicePoint,restaurantCounter} from '../../plate/restaurant-sections.js';
 import {PLATE_SCALE,PLATE_HZ,compileMovement,MOVEMENT_COMPONENTS,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
 import {unitsPerMetre,communitySlot,rankedCities,landmarkPlate,landmarkSolids} from '../../plate/community-geometry.js';
 import {court} from '../../plate/arcade-court.js';
@@ -13,7 +14,7 @@ function plateMap(id) {
     const place={id:'city',type:'city',x:0,y:0,z:0,arrival:{x:0,z:-(custom?1.4:3.9)*unit}};
     const foundation=landmarkPlate(place);
     maps.set(custom,{foundation,space:{...court,floor:0,gravityFluid:{bottom:0},spawnZ:place.arrival.z,
-      plates:[foundation],solids:landmarkSolids(place)},platforms:[],spawn:[0,0]});
+      plates:[foundation],solids:[...landmarkSolids(place),restaurantCounter(restaurantServicePoint(place))]},platforms:[],spawn:[0,0]});
   }
   return maps.get(custom);
 }

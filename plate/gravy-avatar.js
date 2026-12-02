@@ -1,3 +1,6 @@
+import {actorInks} from './actor-inks.js';
+import {getArcadeLook} from './arcade-look.js';
+
 // The production Gravy Guy from bf71d9a. Its orthographic portrait framed
 // 36 authored units in 64 texels. The body itself was 32 units tall.
 const radius=16, frame=36, pixels=64, unitsPerMetre=29;
@@ -6,12 +9,13 @@ const studioLight={sky:0xc8e4ff,ground:0x566078,sun:0xfff0da,sunIntensity:1.15};
 
 // All restorative and ammunition pickups share the Gravy figure's flat lighting.
 // Radii are in simulation pixels. The artwork can change without moving a contact.
+const vanilla=getArcadeLook()==='vanilla';
 export const pickupLook=Object.freeze({
-  glob:{radius:12,color:0xb5eabf},
-  unit:{radius:10,color:0xb9a8eb},
-  gun:{radius:11,color:0xe6be9a},
-  shield:{radius:12,color:0x7fc9e0},
-  move:{radius:9,color:0xffd586}
+  glob:{radius:12,color:vanilla?0xb5eabf:actorInks.drop},
+  unit:{radius:10,color:vanilla?0xb9a8eb:actorInks.ghost},
+  gun:{radius:11,color:vanilla?0xe6be9a:actorInks.shot},
+  shield:{radius:12,color:vanilla?0x7fc9e0:actorInks.zeroShot},
+  move:{radius:9,color:vanilla?0xffd586:actorInks.loot}
 });
 export function makePickupMesh(T,own,kind='avatar'){
   const tint=pickupLook[kind]?.color??surface.color;

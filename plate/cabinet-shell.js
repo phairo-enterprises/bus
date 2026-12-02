@@ -1,6 +1,6 @@
 // The glass envelopes, screen and selection target are independent. This is
 // the solid enamel and trim inside them, shared by both world renderers.
-import {arcadeFinish} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,tesseractLook} from './arcade-palette.js';
 export const cabinetScreenAspect=1408/1029;
 const pedestal=[[0,14,0,12,28,12],[0,49,0,56,43,24]];
 const upright=[[0,21,0,43,42,35],[0,46,4,54,8,37],[0,75,0,48,50,24]];
@@ -65,16 +65,25 @@ function enclosure(T,small,accent) {
     }
     bezel(0,24,[[31,20,15.62],[29,18,16.15,[edge,dark,dark,enamel]],
       [27,16,15.7,[dark,shadow,shadow,dark]]]);
-    panel(0,24,15.72,27,16,0x2b434b);
+    panel(0,24,15.72,27,16,tesseractLook?shadow:0x2b434b);
     panel(0,17.3,16.18,24,.8,accent);
   }
   casing([[small?28:49,width-5,19,0],[small?30:52,width-2,22,0,edge],
     [top-3,width-2,22,0,enamel],[top-1,width-3,21,0,edge],
     [top,width-5,19,0,dark]],enamel);
   bezel(0,cy,[[screen+5,sh+5,11.02],[screen+3,sh+3,13.5,[edge,enamel,shine,edge]],
-    [screen+.4,sh+.4,12.26,[0x48616b,0x344c55,shadow,dark]]]);
-  panel(0,cy,12.10,screen+.4,sh+.4,0x101820);
+    [screen+.4,sh+.4,12.26,[tesseractLook?edge:0x48616b,tesseractLook?enamel:0x344c55,shadow,dark]]]);
+  panel(0,cy,12.10,screen+.4,sh+.4,tesseractLook?shadow:0x101820);
   panel(0,top-2.8,11.15,width-6,2.0,accent);
+  if(tesseractLook){
+    // A narrow spectrum label follows the physical marquee, including its
+    // coarse capture. Gameplay footage always has the full screen rectangle.
+    const lamps=[arcadeColors.red,arcadeColors.orange,arcadeColors.yellow,
+      arcadeColors.green,arcadeColors.cyan,arcadeColors.blue,arcadeColors.purple];
+    const cell=(width-8)/lamps.length;
+    for(const [i,ink] of lamps.entries())
+      panel((i-3)*cell,top-2.8,11.19,cell-.35,.78,arcadeFinish(ink).accent);
+  }
   panel(0,top-4.55,11.08,width-8,.6,shadow);
   // Rear service panel has a raised cover with a shadowed return. Its three
   // short ventilation slots read from the reverse aisle as well as up close.

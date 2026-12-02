@@ -1,4 +1,4 @@
-import {arcadeColors,arcadeFinish,stoneTone} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,stageStone,tesseractLook} from './arcade-palette.js';
 
 // Course tuples use positive-down map y. The rendered top joins the same
 // authored endpoint heights as the continuous collision surface.
@@ -15,11 +15,11 @@ export function addCourseSlope(T,stage,own,[x,leftY,width,rightY],surface){
 // One faceted mesh per ledge retains the individual near/mid/far transitions.
 export function addDepthCourse(T,stage,own,course){
   if(!course)return;
-  const hollow=course.style==='hollow',accent=hollow?arcadeColors.purple:arcadeColors.green;
+  const hollow=course.style==='hollow';
   const surface=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.94}));
   for(const p of course.plates){
     const w=p.maxX-p.minX,d=p.maxZ-p.minZ,thickness=14;
-    const points=[],colors=[],indices=[],base=new T.Color(stoneTone(p.color,accent));
+    const points=[],colors=[],indices=[],base=new T.Color(stageStone(p.color,course.style));
     const corner=(x,z,below=0)=>[x,-p.gradeX*x/w-below,z];
     const face=(vertices,color)=>{
       const start=points.length/3;
@@ -36,7 +36,7 @@ export function addDepthCourse(T,stage,own,course){
     }
     // Painted roads, mineral seams and leaf prints follow the same terrace grade.
     if(course.style==='streets'){
-      const stripe=base.clone().lerp(new T.Color(0xf0e1b4),.8);
+      const stripe=base.clone().lerp(new T.Color(tesseractLook?arcadeFinish(arcadeColors.yellow).shine:0xf0e1b4),.8);
       const paint=(x,z,width,depth)=>face([corner(x,z,-.3),corner(x,z+depth,-.3),
         corner(x+width,z+depth,-.3),corner(x+width,z,-.3)],stripe);
       if(p.id.endsWith('-crossing')){
@@ -47,7 +47,7 @@ export function addDepthCourse(T,stage,own,course){
         paint(0,5,w,2);
       }
     }else if(course.style==='garden' && p.id.endsWith('-bed')){
-      const soil=base.clone().multiplyScalar(.72), leaves=base.clone().lerp(new T.Color(0x9cbc7c),.75);
+      const soil=base.clone().multiplyScalar(.72), leaves=base.clone().lerp(new T.Color(tesseractLook?arcadeFinish(arcadeColors.green).accent:0x9cbc7c),.75);
       for(let x=6;x+7<w;x+=15){
         face([corner(x,6,-.25),corner(x,d-6,-.25),corner(x+7,d-6,-.25),corner(x+7,6,-.25)],soil);
         for(let z=11;z+5<d;z+=15)
@@ -55,7 +55,7 @@ export function addDepthCourse(T,stage,own,course){
       }
     }else if(course.style==='meadow'){
       const grass=base.clone().multiplyScalar(.83);
-      const blossom=base.clone().lerp(new T.Color(0xf0d399),.7);
+      const blossom=base.clone().lerp(new T.Color(tesseractLook?arcadeFinish(arcadeColors.purple).accent:0xf0d399),.7);
       for(let x=13;x+6<w;x+=28){
         const z=6+(x*7)%Math.max(1,d-16);
         face([corner(x,z,-.3),corner(x+3,z+7,-.3),corner(x+6,z+1,-.3)],grass);

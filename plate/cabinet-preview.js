@@ -3,7 +3,8 @@ import {buildTeleportPads} from './zero-pad-mesh.js';
 import {gravyGlobs} from './gravy-run.js';
 import {drawGravyPickup,pickupLook} from './gravy-avatar.js';
 import {cabinetScreenAspect} from './cabinet-shell.js';
-import {courseColors} from './arcade-palette.js';
+import {courseColors,sceneColors,swatchCss} from './arcade-palette.js';
+import {actorInks} from './actor-inks.js';
 
 const panelWidth=37,panelHeight=panelWidth/cabinetScreenAspect;
 // A cabinet displays the entrance at miniature scale. Axes are fixed to its
@@ -29,7 +30,7 @@ function compileDestination(T,{map,actor,peers,markers}){
     const loot=own(new T.OctahedronGeometry(7));
     for(const marker of markers){
       if(marker.kind!=='loot')continue;
-      const mesh=new T.Mesh(loot,paint(0xe7ba59));
+      const mesh=new T.Mesh(loot,paint(actorInks.loot));
       mesh.position.set(marker.x,-marker.y+10,marker.z);group.add(mesh);
     }
     for(const body of [actor,...peers]){
@@ -53,7 +54,7 @@ function compileDestination(T,{map,actor,peers,markers}){
     const lateral=x*sy-z*cy;
     return {x:(x*cy+z*sy)/units,y:(lateral*sp+y*cp)/units,d:(lateral*cp-y*sp)/units};
   };
-  const faces=[],normal=new T.Vector3(),edge=new T.Vector3(),v=new T.Vector3(),swatch=new T.Color();
+  const faces=[],normal=new T.Vector3(),edge=new T.Vector3(),v=new T.Vector3(),swatch=new T.Color(),edgeColor=new T.Color();
   function clipFace(points){
     const out=[];let a=points.at(-1);
     for(const b of points){
@@ -65,18 +66,31 @@ function compileDestination(T,{map,actor,peers,markers}){
     return out;
   }
   group.traverse(obj=>{
-    if(!obj.isMesh)return;
+    if((!obj.isMesh && !obj.isLineSegments) || !obj.visible || !obj.material?.visible)return;
     const pos=obj.geometry.getAttribute('position'),colors=obj.geometry.getAttribute('color'),indices=obj.geometry.index?.array;
     const points=Array.from({length:pos.count},(_,i)=>new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(obj.matrixWorld));
     const transformed=points.map(portal),count=indices?.length??points.length;
-    for(let i=0;i<count;i+=3){
+    const line=obj.isLineSegments;
+    for(let i=0;i<count;i+=line?2:3){
       const ia=indices?.[i]??i,ib=indices?.[i+1]??i+1,ic=indices?.[i+2]??i+2;
+      if(line){
+        let a=transformed[ia],b=transformed[ib];
+        if(a.d<0 && b.d<0)continue;
+        if(a.d<0 || b.d<0){
+          const t=a.d/(a.d-b.d),p={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,d:0};
+          if(a.d<0)a=p;else b=p;
+        }
+        faces.push({poly:[a,b],line:true,fill:'#'+obj.material.color.getHexString(),
+          opacity:obj.material.opacity,d:(a.d+b.d)/2});
+        continue;
+      }
       const poly=clipFace([transformed[ia],transformed[ib],transformed[ic]]);
       if(poly.length<3)continue;
       normal.subVectors(points[ib],points[ia]).cross(edge.subVectors(points[ic],points[ia])).normalize();
-      if(colors)swatch.fromBufferAttribute(colors,ia);else swatch.copy(obj.material.color);
+      swatch.copy(obj.material.color);
+      if(colors && obj.material.vertexColors)swatch.multiply(edgeColor.fromBufferAttribute(colors,ia));
       swatch.multiplyScalar(.67+.32*Math.max(0,normal.y)+.15*Math.max(0,-normal.x));
-      faces.push({poly,fill:'#'+swatch.getHexString(),d:map.room && obj.geometry===box?Infinity:poly.reduce((sum,p)=>sum+p.d,0)/poly.length});
+      faces.push({poly,side:obj.material.side,opacity:obj.material.opacity,fill:'#'+swatch.getHexString(),d:map.room && obj.geometry===box?Infinity:poly.reduce((sum,p)=>sum+p.d,0)/poly.length});
     }
   });
   for(const p of pickups) {
@@ -94,16 +108,17 @@ export function createCabinetPreview(doc,destination,load) {
   let current=null,course=null,pending=null,failed=null,lastEye='',lastPaint=-Infinity,frame=0,visible=false;
   function paint(eyeX,eyeY,eyeDepth){
     const w=image.width,h=image.height;
-    ctx.fillStyle='#101926';ctx.fillRect(0,0,w,h);
+    ctx.fillStyle=swatchCss(sceneColors.void);ctx.fillRect(0,0,w,h);
     const sx=w/panelWidth,sy=h/panelHeight;
     const project=p=>({x:w/2+sx*(p.x*eyeDepth+eyeX*p.d)/(eyeDepth+p.d),
       y:h/2-sy*(p.y*eyeDepth+eyeY*p.d)/(eyeDepth+p.d)});
     for(const face of course.faces){
+      ctx.globalAlpha=face.opacity??1;
       if(face.kind){
         const p=project(face),radius=face.radius*sx*eyeDepth/(eyeDepth+face.d);
         if(p.x<-radius || p.x>w+radius || p.y<-radius || p.y>h+radius)continue;
         if(face.kind==='coin'){
-          ctx.fillStyle='#ffce74';ctx.beginPath();ctx.moveTo(p.x,p.y-radius);ctx.lineTo(p.x+radius,p.y);
+          ctx.fillStyle=swatchCss(actorInks.coin);ctx.beginPath();ctx.moveTo(p.x,p.y-radius);ctx.lineTo(p.x+radius,p.y);
           ctx.lineTo(p.x,p.y+radius);ctx.lineTo(p.x-radius,p.y);ctx.fill();
         }else drawGravyPickup(ctx,p.x,p.y,radius,axes,face.kind);
         continue;
@@ -111,11 +126,14 @@ export function createCabinetPreview(doc,destination,load) {
       const pts=face.poly.map(project);
       if(pts.every(p=>p.x<0)||pts.every(p=>p.x>w)||pts.every(p=>p.y<0)||pts.every(p=>p.y>h))continue;
       const [a,b,c]=pts;
-      if((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)>=0)continue;
+      if(face.line){ctx.strokeStyle=face.fill;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();continue;}
+      const area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+      if(face.side!==T.DoubleSide && (face.side===T.BackSide?area<=0:area>=0))continue;
       ctx.fillStyle=face.fill;ctx.beginPath();ctx.moveTo(a.x,a.y);
       for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y);
       ctx.closePath();ctx.fill();
     }
+    ctx.globalAlpha=1;
   }
   return {
     observe(state,camera,height,hasFeed) {

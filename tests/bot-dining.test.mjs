@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createResidentDining,residentPosition,diningStatus} from '../plate/bot-dining.js';
+import {createWorldSandbox} from '../plate/world-sandbox.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {restaurantSections} from '../plate/restaurant-sections.js';
+import {WORLD_PLACES} from '../plate/world-landmarks.js';
+
+const home={id:'district',minX:-400,minZ:-400,maxX:400,maxZ:400,floor:430};
+const entry={id:'B0005',ordinal:4,home,x:80,z:80,spanX:96,spanZ:80};
+const section={id:'restaurant-district',placeId:'district',name:'District restaurant',
+  x:-80,y:430,z:-80,menu:['Soup','Noodles','Salad']};
+
+test('hunger triggers a real trip, food is consumed at arrival and boredom changes the next orders',()=>{
+  const d=createResidentDining(entry,[section],[],[home],0x456789);
+  const depart=d.duty-d.offset,arrival=depart+d.travel;
+  assert.equal(d.mode,'walking');
+  assert.equal(diningStatus(d,depart-1).activity,'Patrolling');
+  assert.equal(diningStatus(d,depart).activity,'Going to eat');
+  assert.ok(diningStatus(d,arrival-1).hunger>=95);
+  assert.equal(diningStatus(d,arrival-1).meals,0);
+  assert.equal(diningStatus(d,arrival).hunger,0);
+  assert.deepEqual(residentPosition(d,arrival,home),{x:section.x,y:section.y,z:section.z});
+  assert.equal(diningStatus(d,arrival+d.dwell).activity,'Returning to patrol');
+  assert.deepEqual(residentPosition(d,depart+d.period-d.duty,home),d.base);
+  const meals=[0,1,2].map(i=>diningStatus(d,arrival+i*d.period));
+  assert.equal(new Set(meals.map(s=>s.lastFood)).size,3);
+  assert.equal(meals[2].meals,3);
+  assert.deepEqual(meals[2].recentFoods,[meals[2].lastFood,meals[1].lastFood]);
+});
+
+test('a wall or a disconnected slab requires a flight with vertical departure and arrival legs',()=>{
+  const wall={x:0,z:0,halfWidth:12,halfDepth:35,top:200};
+  const d=createResidentDining(entry,[section],[wall],[home],31);
+  assert.equal(d.mode,'flying');
+  const t=d.duty-d.offset+d.trips[0].duration;
+  assert.ok(residentPosition(d,t,home).y<=wall.top-16);
+  assert.deepEqual(residentPosition(d,t+d.travel-d.trips[0].duration,home),{x:section.x,y:430,z:section.z});
+  const remote=createResidentDining(entry,[{...section,x:4000}],[],[home],32);
+  assert.equal(remote.mode,'flying');
+});
+
+test('all local bots have per-bot dining histories, including Halo and Gears, restored at the saved clock',()=>{
+  const values=new Map([['max.sandbox.v1.seed','318']]);
+  const browser={localStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)}};
+  const game=createPlateGame(null),{map,actor}=game.start({mode:'play'});
+  const p=createWorldSandbox(browser).population;
+  p.view(map,actor);
+  const restaurants=new Set();
+  for(let i=0;i<1000;i++){
+    const d=p.briefing(i).dining;
+    assert.ok(d);restaurants.add(d.restaurantId);
+  }
+  assert.deepEqual(restaurants,new Set(restaurantSections(WORLD_PLACES).map(r=>r.id)));
+  for(let i=1;i<100;i++)assert.ok(p.residentDining('human',i));
+  assert.equal(p.residentDining('human',0),null);
+  p.view(map,actor,[{...actor,id:'admitted-human',kind:'player'}]);
+  assert.equal(Array.from({length:99},(_,i)=>p.residentDining('human',i+1)).filter(Boolean).length,98);
+  p.view(map,actor);
+  for(const r of restaurantSections(WORLD_PLACES).filter(r=>['halo','gears'].includes(r.placeId))){
+    const locals=p.view(map,{...actor,x:r.x,y:r.y,z:r.z-66});
+    const customer=locals.find(e=>e.dining?.activity==='Eating' && e.dining.restaurantId===r.id);
+    assert.ok(customer,r.name+' has a visible customer at its counter');
+    assert.deepEqual([customer.x,customer.y,customer.z],[r.x,r.y,r.z]);
+  }
+  p.elapsed(95131);p.checkpoint();
+  const restored=createWorldSandbox(browser).population;restored.view(map,actor);
+  for(const bot of [0,100,799,999])assert.deepEqual(restored.briefing(bot).dining,p.briefing(bot).dining);
+  game.destroy();
+});

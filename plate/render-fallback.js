@@ -14,7 +14,9 @@ import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2
 import {cabinetArtwork} from './court-signage.js';
 import {cabinetBodies,cabinetGlass,cabinetScreenAspect} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
-import {courseColors} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,courseColors,sceneColors,swatchCss} from './arcade-palette.js';
+import {actorInks} from './actor-inks.js';
+import {getArcadeLook} from './arcade-look.js';
 import {createAvatarVision} from './avatar-vision.js';
 import {readMiddleDistance, NEAR_METRES,worldPixelRatio} from './plate-display.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
@@ -25,6 +27,11 @@ import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from 
 
 const modes=[['follow','Third person'],['director','Director camera'],['close','Close follow'],['wide','Wide follow'],['first','First person'],['free','Free camera']];
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const vanilla=getArcadeLook()==='vanilla';
+const actorCss=Object.fromEntries(Object.entries(actorInks).map(([id,color])=>[id,swatchCss(color)]));
+const sphereGlint=vanilla?'#d0ffea':swatchCss(arcadeFinish(arcadeColors.cyan).shine);
+const sphereShade=vanilla?'#28504f':swatchCss(arcadeFinish(arcadeColors.blue).shadow);
+const skyStops=[sceneColors.skyUpper,sceneColors.skyHorizon,sceneColors.skyLower].map(swatchCss);
 const bearing=actor=>actor.lookX || actor.lookZ ? Math.atan2(actor.lookX,actor.lookZ) : (actor.facing<0?-1:1)*Math.PI/2;
 
 // Rebuilding a Three scene gives every object a new process-local ID. Retain
@@ -198,12 +205,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         item.indices=geo.index?.array ?? item.points.map((_,i)=>i);
         const colors=geo.getAttribute('color');
         if(object.material.vertexColors && colors) {
-          if(!paints.has(geo)) {
+          let colorsByTint=paints.get(geo);
+          if(!colorsByTint){colorsByTint=new Map();paints.set(geo,colorsByTint);}
+          const tint=object.material.color.getHex();
+          if(!colorsByTint.has(tint)) {
             const paint=[],swatch=new T.Color(),stride=object.isLineSegments?2:3;
-            for(let i=0;i<item.indices.length;i+=stride)paint.push('#'+swatch.fromBufferAttribute(colors,item.indices[i]).getHexString());
-            paints.set(geo,paint);
+            for(let i=0;i<item.indices.length;i+=stride)paint.push('#'+swatch.fromBufferAttribute(colors,item.indices[i]).multiply(object.material.color).getHexString());
+            colorsByTint.set(tint,paint);
           }
-          item.facePaint=paints.get(geo);
+          item.facePaint=colorsByTint.get(tint);
         }
         if(object.userData.cabinetScreen) {
           object.userData.hologramSource=()=>item.screenOptions?.screenFeed?.(id)?.image??item.screenOptions?.screenSource;
@@ -231,7 +241,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if (mapId!==state.mapId || state.mapId!=='backup-strats') {free=null;scope=null;}
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
     plateLayout=state.map.space?.plates;
-    panorama.activate(JSON.stringify([mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]));
+    panorama.activate(JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]));
     dirty=true;
   }
 
@@ -280,7 +290,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     let color='#'+material.color.getHexString();
     const opacity=material.opacity??1;
     const emit=(p,q,r)=>{
-      if(r && material.side!==T.DoubleSide && (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)>=0)return;
+      if(r && material.side!==T.DoubleSide){
+        const area=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+        if(material.side===T.BackSide?area<=0:area>=0)return;
+      }
       queue.push({d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item});
     };
     for(let i=0;i<indices.length;i+=stride) {
@@ -305,7 +318,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         let paint=f.color;
         if(f.sphere) {
           paint=context.createRadialGradient(p.x-f.r*.36,p.y-f.r*.4,0,p.x,p.y,f.r);
-          paint.addColorStop(0,'#d0ffea');paint.addColorStop(.58,f.color);paint.addColorStop(1,'#28504f');
+          paint.addColorStop(0,sphereGlint);paint.addColorStop(.58,f.color);paint.addColorStop(1,sphereShade);
         }
         context.fillStyle=paint;context.beginPath();context.arc(p.x,p.y,f.r,0,Math.PI*2);context.fill();
       } else {
@@ -362,7 +375,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         (d-m[1]*x-m[5]*y-m[9]*z-m[13])*h/2,d,camera.near);
     };
     const focal=h/2/Math.tan(camera.fov*Math.PI/360);
-    const grad=ctx.createLinearGradient(0,0,0,h);grad.addColorStop(0,'#466778');grad.addColorStop(.57,'#a3b6b5');grad.addColorStop(1,'#304b52');
+    const grad=ctx.createLinearGradient(0,0,0,h);
+    grad.addColorStop(0,vanilla?'#466778':skyStops[0]);grad.addColorStop(.57,vanilla?'#a3b6b5':skyStops[1]);grad.addColorStop(1,vanilla?'#304b52':skyStops[2]);
     ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
     const queue=[], observed=new Set();targets=[];solids=[];
     body={x:a.x/unit,y:1-a.y/unit,z:(a.z||0)/unit,heading:bearing(a),halfAngle:Math.PI};
@@ -412,7 +426,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     for(const item of all) {
       const {object,id}=item;
-      if (!object.visible) continue;
+      if (!object.visible || !object.material.visible) continue;
       if (item.lastPosition && (!item.lastPosition.equals(object.position) || (item.lastYaw!==undefined && item.lastYaw!==object.rotation.y))) {
         object.updateWorldMatrix(true,false);
         item.bounds.setFromObject(object);
@@ -446,27 +460,27 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       else classify(item);
     }
     insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
-    for(const peer of options.peers??state.peers??[])ball(peer,peer.approximate?(peer.bot?'#89979e':'#ac93cb'):'#82bcdb',16,'peer:'+peer.id,true);
+    for(const peer of options.peers??state.peers??[])ball(peer,peer.approximate?(peer.bot?actorCss.localBots:actorCss.localPeople):peer.ghost?actorCss.ghost:actorCss.player,16,'peer:'+peer.id,true);
     for(const marker of state.markers||[]) {
-      if(marker.kind==='shot')ball({...marker,y:marker.y-14},'#ffbd6e',3,'marker:'+marker.id);
-      else if(marker.kind==='localRegion')ball(marker,'#a89cba',9,marker.id,false,24);
-      else ball(marker,marker.kind==='drop'?'#8aead5':'#e7ba59',7,'marker:'+marker.id);
+      if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
+      else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
+      else ball(marker,marker.kind==='drop'?actorCss.drop:actorCss.loot,7,'marker:'+marker.id);
     }
-    for(const coin of state.race?.pickups||[])ball(coin,'#ffce74',6,'coin:'+coin.x+','+coin.y);
+    for(const coin of state.race?.pickups||[])ball(coin,actorCss.coin,6,'coin:'+coin.x+','+coin.y);
     for(const glob of state.globRun?.remaining??[])ball(glob,pickupLook.glob.color,pickupLook.glob.radius,glob.id,false,4,'glob');
     if(state.recruit){
       const [x,y]=state.recruit.position, tint='#'+ZERO_CAST[state.recruit.id].color.toString(16);
       ball({x,y},tint,16,'recruit',true);
     }
     if(state.recruitTagPosition){
-      const [x,y,z=0]=state.recruitTagPosition;ball({x,y,z},'#ddcea1',6,'recruit-tag',false,2);
+      const [x,y,z=0]=state.recruitTagPosition;ball({x,y,z},actorCss.tag,6,'recruit-tag',false,2);
     }
-    if(state.tagPosition)ball({x:state.tagPosition[0],y:state.tagPosition[1],z:state.tagPosition[2]??0},'#ddcea1',6,'tag-pad',false,2);
+    if(state.tagPosition)ball({x:state.tagPosition[0],y:state.tagPosition[1],z:state.tagPosition[2]??0},actorCss.tag,6,'tag-pad',false,2);
     if(state.pickup)ball({x:state.pickup.position[0],y:state.pickup.position[1]},pickupLook.move.color,pickupLook.move.radius,'pickup',false,14,'move');
     const item=state.equipment?.item;
     if(item)ball(item,pickupLook[item.kind].color,pickupLook[item.kind].radius,item.id+'/equipment',false,14,item.kind);
-    for(const shot of state.equipment?.shots??[])ball(shot,'#9dcdf6',3,shot.id,false,0);
-    ball(state.secret,'#77efd2',7,'secret');ball(state.sweeper,'#cb785b',11,'sweeper');
+    for(const shot of state.equipment?.shots??[])ball(shot,actorCss.zeroShot,3,shot.id,false,0);
+    ball(state.secret,actorCss.secret,7,'secret');ball(state.sweeper,actorCss.sweeper,11,'sweeper');
     panorama.draw(ctx,camera,project,w,h,middle*unit,now,frameGap,lastWork,enqueue,paintQueue,record);
     paintQueue(ctx,queue,targets);
     lastWork=performance.now()-now;

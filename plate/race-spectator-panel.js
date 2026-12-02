@@ -1,9 +1,20 @@
+import {arcadeColors,arcadeFinish,sceneColors,swatchCss} from './arcade-palette.js';
+import {actorInks} from './actor-inks.js';
+import {getArcadeLook} from './arcade-look.js';
 import {createRaceViewer} from './race-viewer.js';
 import {RAT_RACE_GATES} from './activities-world.js';
 
 const start={x:0,z:0},finishGate=RAT_RACE_GATES.at(-1);
 const landmarks={start,finish:{x:finishGate[0]*1000,z:finishGate[1]*1000}};
-const tints={front:'#f7bb88',middle:'#cfb3ee',back:'#9bdaca'};
+const vanilla=getArcadeLook()==='vanilla',cyan=arcadeFinish(arcadeColors.cyan),blue=arcadeFinish(arcadeColors.blue);
+const tints=vanilla?{front:'#f7bb88',middle:'#cfb3ee',back:'#9bdaca'}:
+  {front:swatchCss(actorInks.shot),middle:swatchCss(actorInks.ghost),back:swatchCss(actorInks.drop)};
+const ink={sky:vanilla?'#263f4a':swatchCss(sceneColors.skyUpper),ground:vanilla?'#20393a':swatchCss(blue.dark),
+  grid:vanilla?'#36504f':swatchCss(blue.enamel),lane:vanilla?'#61867a':swatchCss(cyan.accent),
+  rear:vanilla?'#66859a':swatchCss(cyan.edge),front:vanilla?'#a2c6d6':swatchCss(cyan.shine),
+  start:vanilla?'#93dfc1':swatchCss(actorInks.drop),finish:vanilla?'#f6cd85':swatchCss(actorInks.coin),
+  outline:vanilla?'#193039':swatchCss(blue.shadow),eye:vanilla?'#172d34':swatchCss(blue.shadow)
+};
 
 export function localRaceSnapshot(racer) {
   return {version:1,room:'rat',pollAfterMs:1000,landmarks,population:racer?1:0,racers:racer?[racer]:[]};
@@ -37,32 +48,32 @@ function drawTrack(canvas,view) {
     ctx.beginPath();ctx.moveTo(...project(p));ctx.lineTo(...project(q));
     ctx.strokeStyle=color;ctx.lineWidth=size;ctx.stroke();
   }
-  ctx.fillStyle='#263f4a';ctx.fillRect(0,0,width,height);
+  ctx.fillStyle=ink.sky;ctx.fillRect(0,0,width,height);
   const horizon=Math.max(0,cy-f*tiltS/tiltC);
-  ctx.fillStyle='#20393a';ctx.fillRect(0,horizon,width,height-horizon);
+  ctx.fillStyle=ink.ground;ctx.fillRect(0,horizon,width,height-horizon);
   for(let i=-12;i<=24;i+=2){
-    line([i,0,-10],[i,0,24],'#36504f');line([-12,0,i],[12,0,i],'#36504f');
+    line([i,0,-10],[i,0,24],ink.grid);line([-12,0,i],[12,0,i],ink.grid);
   }
-  for(let pz=0;pz<14;pz+=1.7)for(const px of [-3.8,3.8])line([px,.035,pz],[px,.035,pz+.8],'#61867a',2);
+  for(let pz=0;pz<14;pz+=1.7)for(const px of [-3.8,3.8])line([px,.035,pz],[px,.035,pz+.8],ink.lane,2);
   const scene=[];
   function at(position,paint){const p=camera(position);if(p[2]>.3)scene.push({depth:p[2],paint:()=>paint(project(p),p[2])});}
   const gates=[[-1.15,0],[-1.15,2.1],[-.62,2.65],[.62,2.65],[1.15,2.1],[1.15,0]];
   for(const [gx,gz] of RAT_RACE_GATES)at([gx,1,gz],()=>{
     for(let i=0;i<gates.length;i++){
-      const [dx,dy]=gates[i],point=[gx+dx,dy,gz];line(point,[gx+dx,dy,gz+.28],'#66859a');
+      const [dx,dy]=gates[i],point=[gx+dx,dy,gz];line(point,[gx+dx,dy,gz+.28],ink.rear);
       if(i===0)continue;
       const [ax,ay]=gates[i-1];
-      line([gx+ax,ay,gz+.28],[gx+dx,dy,gz+.28],'#66859a');line([gx+ax,ay,gz],point,'#a2c6d6',2);
+      line([gx+ax,ay,gz+.28],[gx+dx,dy,gz+.28],ink.rear);line([gx+ax,ay,gz],point,ink.front,2);
     }
   });
-  for(const [id,color] of [['start','#93dfc1'],['finish','#f6cd85']]){
+  for(const [id,color] of [['start',ink.start],['finish',ink.finish]]){
     const p=(view.frame?.landmarks??landmarks)[id];
     line([p.x/1000-3.8,.035,p.z/1000],[p.x/1000+3.8,.035,p.z/1000],color,2);
   }
   for(const racer of view.frame?.racers??[])at([racer.x/1000,racer.y/1000+.46,racer.z/1000],([px,py],depth)=>{
     const radius=Math.max(2,.46*f/depth),color=tints[racer.band];
-    ctx.beginPath();ctx.arc(px,py,radius,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#193039';ctx.stroke();
-    ctx.fillStyle='#172d34';ctx.fillRect(px-radius*.3,py-radius*.22,radius*.17,radius*.22);
+    ctx.beginPath();ctx.arc(px,py,radius,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=ink.outline;ctx.stroke();
+    ctx.fillStyle=ink.eye;ctx.fillRect(px-radius*.3,py-radius*.22,radius*.17,radius*.22);
     ctx.fillRect(px+radius*.13,py-radius*.22,radius*.17,radius*.22);
     const label='#'+racer.rank+' '+racer.name;
     ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.lineWidth=3;ctx.strokeText(label,px,py-radius-4);

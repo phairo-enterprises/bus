@@ -1,4 +1,5 @@
 import {setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera} from './plate-camera.js';
+import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {createGravyAvatar,makePickupMesh,pickupLook} from './gravy-avatar.js';
@@ -21,7 +22,7 @@ import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
 import {cabinetBodies,cabinetGlass,cabinetScreenAspect as logoAspect} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
-import {arcadeFinish,courseColors} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {plateFloorAt,platesInBounds} from './tectonic-plates.js?v=void-20261202-1';
@@ -30,8 +31,8 @@ import {plateFloorAt,platesInBounds} from './tectonic-plates.js?v=void-20261202-
 // Height is negative map y. The plate also carries feet and vision origins
 // in z. Authored side-view courses keep their own movement rules.
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
-const actorColor = 0x9bf5d8;
-const activeColor = 0xffdb92;
+const secretColor = tesseractLook?actorInks.secret:0x9bf5d8;
+const activeColor = tesseractLook?actorInks.coin:0xffdb92;
 
 
 export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true}={}) {
@@ -46,7 +47,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   canvas.style.imageRendering='auto';
   const scene = new T.Scene();
-  scene.background = new T.Color(0x101926);
+  scene.background = new T.Color(sceneColors.void);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
   const aimCamera = createCameraAim(T,camera);
   const drawingCamera=createDrawingCamera(T),zoomAnchor=new T.Vector3();
@@ -57,22 +58,23 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(stage);
   const sky=new T.Mesh(own(new T.SphereGeometry(1,24,12)),own(new T.ShaderMaterial({
     side:T.BackSide,depthTest:false,depthWrite:false,
+    uniforms:{upper:{value:new T.Color(sceneColors.skyUpper)},mist:{value:new T.Color(sceneColors.skyHorizon)},
+      lower:{value:new T.Color(sceneColors.skyLower)}},
     vertexShader:`varying vec3 direction; void main(){
       direction=position;vec3 ray=mat3(viewMatrix)*position;
       gl_Position=vec4(projectionMatrix[0][0]*ray.x+projectionMatrix[2][0]*ray.z,
         projectionMatrix[1][1]*ray.y+projectionMatrix[2][1]*ray.z,-ray.z*.99999,-ray.z);}`,
-    fragmentShader:`varying vec3 direction;
+    fragmentShader:`varying vec3 direction;uniform vec3 upper,mist,lower;
       void main(){
         float altitude=normalize(direction).y;
-        vec3 mist=vec3(.66,.69,.65), upper=vec3(.15,.26,.34), lower=vec3(.26,.34,.36);
         vec3 skyColor=mix(mist,upper,smoothstep(-.025,.44,altitude));
         gl_FragColor=vec4(mix(skyColor,lower,smoothstep(.0,.48,-altitude)),1.);
       }`
   })));
   sky.frustumCulled=false;sky.renderOrder=-2000; sky.scale.setScalar(10000); scene.add(sky);
-  const skyLight = new T.HemisphereLight(0xc8e4ff,0x566078,1.0);
+  const skyLight = new T.HemisphereLight(sceneColors.skyLight,sceneColors.groundLight,1.0);
   scene.add(skyLight);
-  const sun = new T.DirectionalLight(0xfff0da,1.15);
+  const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
   sun.position.set(-.35,1,.65);
   scene.add(sun);
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
@@ -90,11 +92,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   coinShape.rotateX(Math.PI/2);
   const material = createPlateMaterials(T,own);
   const cabinetBody=cabinetBodies(T,own);
-  const backing = own(new T.MeshBasicMaterial({color:0x101820,side:T.DoubleSide,depthTest:true,depthWrite:true}));
+  const backing = own(new T.MeshBasicMaterial({color:tesseractLook?sceneColors.void:0x101820,side:T.DoubleSide,depthTest:true,depthWrite:true}));
   const markerEdges = new Map([[coinShape,own(new T.EdgesGeometry(coinShape))],
     [pickupShape,own(new T.EdgesGeometry(pickupShape))]]);
-  function block(parent,x,y,z,w,h,d,face,edge=0xffffff) {
-    const mesh=new T.Mesh(box,material(face));
+  function block(parent,x,y,z,w,h,d,face,edge=0xffffff,role='face') {
+    const mesh=new T.Mesh(box,material(face,role));
     mesh.position.set(x,y,z);
     mesh.scale.set(w,h,d);
     if (edge !== null) mesh.add(new T.LineSegments(boxEdges,material(edge,'line')));
@@ -114,7 +116,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // perimeter edges. The same platform still supplies the collision surface.
     const cells=Math.ceil(width/(PLATE_UNITS_PER_METRE*2)), size=width/cells;
     for (let i=0;i<cells;i++) {
-      const tile=block(stage,x+(i+.5)*size,-y-height/2,z,size,height,depth,plateColor,null);
+      const tile=block(stage,x+(i+.5)*size,-y-height/2,z,size,height,depth,stagePaint.platform,null,'platform');
       const ends=(i===0?1:0)|(i===cells-1?2:0);
       if (!floorEdges.has(ends)) {
         // Internal end caps would show through the glass as extra vertical
@@ -137,14 +139,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         floorEdges.set(ends,own(geometry));
       }
       tile.geometry=floorFaces.get(ends);
-      tile.add(new T.LineSegments(floorEdges.get(ends),material(outlineColor,'line')));
+      tile.add(new T.LineSegments(floorEdges.get(ends),material(stagePaint.wire,'line')));
     }
   }
   function sign(parent,text,x,y,z,w,h) {
     const bitmap=canvas.ownerDocument.createElement('canvas');
     bitmap.width=384; bitmap.height=64;
     const ctx=bitmap.getContext('2d');
-    ctx.fillStyle='#dfede9'; ctx.font='bold 36px sans-serif';
+    ctx.fillStyle=tesseractLook?'#f0efff':'#dfede9'; ctx.font='bold 36px sans-serif';
     ctx.textAlign='center'; ctx.textBaseline='middle';
     ctx.fillText(text,192,33,360);
     const texture=perMap(new T.CanvasTexture(bitmap));
@@ -188,13 +190,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       mesh.visible=p.hp>0;mesh.material=material(plateTint(p));
     }
   }
-  const markerStyle={loot:[0xe7ba59,7,10],drop:[0x8aead5,7,10],shot:[0xffbd6e,3,17],zeroShot:[0x9dcdf6,3,0],
-    localRegion:[0xa89cba,9,24]};
+  const markerStyle={loot:[actorInks.loot,7,10],drop:[actorInks.drop,7,10],shot:[actorInks.shot,3,17],zeroShot:[actorInks.zeroShot,3,0],
+    localRegion:[actorInks.localRegion,9,24]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
-  const ghostSurface=own(new T.MeshStandardMaterial({color:0xbeb6ff,emissive:0x302757,
+  const ghostSurface=own(new T.MeshStandardMaterial({color:actorInks.ghost,emissive:0x302757,
     roughness:.72,flatShading:true,transparent:true,opacity:.45,depthWrite:false}));
-  const localPeople=own(new T.MeshStandardMaterial({color:0xac93cb,roughness:.8,flatShading:true}));
-  const localBots=own(new T.MeshStandardMaterial({color:0x89979e,roughness:.8,flatShading:true}));
+  const localPeople=own(new T.MeshStandardMaterial({color:actorInks.localPeople,roughness:.8,flatShading:true}));
+  const localBots=own(new T.MeshStandardMaterial({color:actorInks.localBots,roughness:.8,flatShading:true}));
   function placePeers(poses) {
     const present=new Set();
     for (const peer of poses) {
@@ -253,7 +255,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     mesh.scale.setScalar(pickupLook[kind].radius/16);
     stage.add(mesh);return mesh;
   }
-  const outlineColor=courseColors.wire, plateColor=courseColors.platform;
+  const outlineColor=courseColors.wire;
+  let stagePaint=courseColors;
   function cabinet(device) {
     const group=new T.Group();
     group.userData.cabinetId=device.id;group.userData.enamelAccent=device.color;
@@ -281,7 +284,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const group=new T.Group();
     group.position.set(x,-y,-6);
     stage.add(group);
-    const body=courseColors.gate;
+    const body=stagePaint.gate;
     block(group,-19,26,0,3,52,6,body);
     block(group,19,26,0,3,52,6,body);
     const lintel=block(group,0,55,0,42,8,6,body);
@@ -340,11 +343,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of transient) resource.dispose();
     transient.clear();
     const {map}=state,hub=map.id==='backup-strats', exhibit=map.cabinetExhibit;
+    stagePaint=stageColors(map.depthCourse?.style);
     spatialStage=Boolean(map.space || map.room);
     sky.visible=Boolean(map.space);
-    scene.background.setHex(hub ? 0x627781 : 0x101926);
-    skyLight.color.setHex(hub ? 0xe2f2ef : 0xc8e4ff);
-    sun.color.setHex(hub ? 0xffdbab : 0xfff0da);
+    scene.background.setHex(hub ? sceneColors.backdrop : sceneColors.void);
+    skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
+    sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
     updateArcade=null;
     if (hub || exhibit) {
       buildCourt(T,stage,perMap,box,map.space);
@@ -372,7 +376,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (map.room) {
       const {floor,width,depth,landmarks,barriers}=map.room;
       if (!addHollowSoulFloor(T,stage,perMap,map.room,material)) {
-        block(stage,width/2,-floor-6,depth/2,width,12,depth,courseColors.roomFloor,null).userData.staticGround=true;
+        block(stage,width/2,-floor-6,depth/2,width,12,depth,courseColors.roomFloor,null,'platform').userData.staticGround=true;
       }
       for (const mark of landmarks) {
         block(stage,mark.x,-floor+12,mark.z,6,24,6,courseColors.roomMark,null);
@@ -384,7 +388,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           .rotation.y=Math.atan2(-z,x);
       }
     } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
-    for(const slope of map.slopes??[])addCourseSlope(T,stage,perMap,slope,material(courseColors.slope));
+    for(const slope of map.slopes??[])addCourseSlope(T,stage,perMap,slope,material(stagePaint.slope,'platform'));
     addDepthCourse(T,stage,perMap,map.depthCourse);
     for(const object of stage.children.slice(beforeTerrain))authoredTerrain.add(object);
     screens=[]; gateObjects=[]; coinObjects=[];
@@ -408,8 +412,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
     if(map.exit) gate(...map.exit,'Finish').material=material(activeColor);
     buildTeleportPads(T,stage,perMap,map);
-    tag=map.tagPad?block(stage,0,0,0,30,3,19,0xddcea1,0xffefe3):null;
-    recruitTag=map.recruit?block(stage,0,0,0,30,3,19,0xddcea1,0xffefe3):null;
+    tag=map.tagPad?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;
+    recruitTag=map.recruit?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;
     recruit=null;
     if(map.recruit){
       recruit=createGravyAvatar(T,perMap);
@@ -423,11 +427,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const glob of gravyGlobs(map)) {
       globObjects.set(glob.id,stagePickup('glob',glob.x,glob.y,4));
     }
-    secret=map.secret?marker(pickupShape,actorColor,...map.secret,7):null;
+    secret=map.secret?marker(pickupShape,secretColor,...map.secret,7):null;
     dash=map.pickup?stagePickup('move',...map.pickup.position,14):null;
     const equipment=equipmentSite(map);
     gearMarker=equipment?stagePickup(equipment.kind,equipment.x,equipment.y,14):null;
-    sweeper=map.sweeper?block(stage,0,0,0,32,14,22,0xb56049,0xf4ad7e):null;
+    sweeper=map.sweeper?block(stage,0,0,0,32,14,22,tesseractLook?actorInks.sweeper:0xb56049,tesseractLook?arcadeFinish(arcadeColors.red).shine:0xf4ad7e):null;
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain);
@@ -689,7 +693,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       coin.object.rotation.y=time*1.6;
     }
     for(const [i,gate] of gateObjects.entries()) {
-      gate.material=material(i===state.race?.gateIndex?activeColor:courseColors.gate);
+      gate.material=material(i===state.race?.gateIndex?activeColor:stagePaint.gate);
     }
     const activeScreens=new Set();
     for(const monitor of screens) {

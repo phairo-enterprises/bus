@@ -34,7 +34,7 @@ export function addHollowSoulFloor(T, parent, own, room, material) {
   geometry.setAttribute('position',new T.Float32BufferAttribute(floor.vertices.flat(),3));
   geometry.setIndex(floor.triangles);
   geometry.computeVertexNormals();
-  const mesh = new T.Mesh(geometry,material(courseColors.roomFloor));
+  const mesh = new T.Mesh(geometry,material(courseColors.roomFloor,'platform'));
   mesh.name=floor.id;
   mesh.userData.staticGround=true;
   parent.add(mesh);

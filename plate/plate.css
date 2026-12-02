@@ -101,27 +101,3 @@ dialog h2{font:800 1.55rem/1.12 "Barlow","Segoe UI",sans-serif;letter-spacing:-.
 #titlecard h1{margin:7px 0 13px;line-height:0}.title-logo{display:block;width:clamp(180px,min(29vw,44vh),460px);height:auto;filter:drop-shadow(1px 0 1px #fff2bd) drop-shadow(-1px 1px 1px #fff2bd) drop-shadow(2px 4px 1px #191426b3)}
 #playhud #race{font:650 .96rem/1.4 Consolas,monospace;color:var(--amber);font-variant-numeric:tabular-nums}#playhud{max-width:min(80vw,480px)}.slot-files+.menu-list{margin-top:13px}
 @media(max-height:540px) and (orientation:landscape){.title-logo{width:clamp(125px,34vh,180px)}#titlecard h1{margin:3px 0 7px}}
-.transaction-panel ol {list-style:none;margin:.7rem 0;padding:0}
-.transaction-panel li {display:grid;gap:.25rem;padding:.65rem 0;border-bottom:1px solid #67647c}
-.transaction-panel small {color:#c7bfce}
-.transaction-nav {display:flex;gap:.6rem;flex-wrap:wrap}
-#panel:has(.plate-workshop){width:min(900px,96vw);max-height:90dvh;overflow:auto}
-.plate-workshop{display:grid;gap:.7rem;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));color:inherit}
-.plate-workshop fieldset{min-width:0;margin:0;padding:.65rem;border:1px solid #56717c;border-radius:.4rem}
-.plate-workshop legend{padding:0 .3rem;color:#c2ebe0;font-weight:bold}
-.plate-workshop label{display:grid;gap:.14rem;margin:.36rem 0;font-size:.85rem}
-.plate-workshop input,.plate-workshop select{min-width:0;width:100%;box-sizing:border-box;color:inherit;background:#17272d;border:1px solid #526871;border-radius:.22rem;padding:.24rem}
-.plate-workshop select option{color:#eff6f4;background:#17272d}
-.workshop-actions{display:flex;gap:.34rem;flex-wrap:wrap;margin-top:.45rem}
-.workshop-actions button{width:auto;min-height:2rem;flex:1 1 auto;padding:.25rem .4rem;font-size:.82rem}
-.plate-workshop details[hidden],.plate-workshop label[hidden]{display:none}
-.plate-workshop [role=status]{margin:0;grid-column:1/-1}
-.plate-workshop label:has(input[type=checkbox]){display:flex;align-items:center;gap:.4rem}
-.plate-workshop input[type=checkbox]{width:auto;order:-1}
-.plate-workshop input[type=color]{min-height:1.8rem}
-
-#panel:has(.race-spectator){width:min(780px,94vw);max-height:90dvh}
-.race-spectator canvas{display:block;width:100%;height:auto;aspect-ratio:100/53;border:1px solid #61867a}
-.race-spectator .transaction-nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.race-spectator button[aria-pressed="true"]{border-color:#93dfc1;color:#b1ead8}
-.race-spectator ol{max-height:22dvh;overflow:auto}

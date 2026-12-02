@@ -5,7 +5,7 @@ import {cabinetBodies,cabinetGlass,cabinetScreenAspect} from './cabinet-shell.js
 import {cabinetArtwork} from './court-signage.js';
 import {cockpitBody} from './arcade-district.js';
 import {captureCourt,shapeDefaults} from './plate-workshop.js';
-import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,mixSwatches,swatchCss,tesseractLook} from './arcade-palette.js';
 
 function mergeStatic(T,source,stage,own) {
   source.updateMatrixWorld(true);
@@ -61,7 +61,11 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
     const finish=Number.isInteger(part.color)?arcadeFinish(part.color):null;
     if(type==='shape'){
       const defaults=shapeDefaults[id];if(!defaults)return group;
-      const [w,h,d]=part.size??defaults.size,mat=own(new T.MeshStandardMaterial({color:part.color??defaults.color,roughness:.88,flatShading:true}));
+      const raw=part.color??defaults.color;
+      const accents={box:arcadeColors.blue,ramp:arcadeColors.green,sphere:arcadeColors.cyan,column:arcadeColors.purple};
+      const factoryPaint=tesseractLook && raw===defaults.color && !Object.hasOwn(part,'baseColor');
+      const color=factoryPaint?arcadeFinish(accents[id]).enamel:raw;
+      const [w,h,d]=part.size??defaults.size,mat=own(new T.MeshStandardMaterial({color,roughness:.88,flatShading:true}));
       if(id==='box'||id==='ramp'){
         const geo=own(new T.BoxGeometry(w,h,d)),pos=geo.attributes.position,[rx,rz]=part.rise??defaults.rise??[0,0];
         for(let i=0;i<pos.count;i++){

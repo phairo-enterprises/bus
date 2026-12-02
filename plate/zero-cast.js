@@ -1,3 +1,6 @@
+import {actorInks} from './actor-inks.js';
+import {getArcadeLook} from './arcade-look.js';
+
 export const ZERO_CAST=Object.freeze({
   gravy:{name:'Gravy Guy',color:0x9bf5d8},
   tangy:{name:'Tangy Tie',color:0xf1b269},
@@ -54,7 +57,8 @@ export function readZeroCast(file,readAbilities) {
   return {active,members,pads,moved};
 }
 
-export const telepadColors=[0x76b4e0,0xc692d5,0x99cf82,0xf1bc7d,0x91d6c2];
+export const telepadColors=getArcadeLook()==='vanilla'?[0x76b4e0,0xc692d5,0x99cf82,0xf1bc7d,0x91d6c2]:
+  [actorInks.zeroShot,actorInks.ghost,actorInks.drop,actorInks.shot,actorInks.loot];
 export function padDestination(map,mask,source) {
   const group=map.telepads[source].group, count=map.telepads.length;
   for(let offset=1;offset<count;offset++){
