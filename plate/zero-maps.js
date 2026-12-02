@@ -1,6 +1,6 @@
 import {EXTRA_JUMP_STAGES} from './zero-jumps.js';
 import {addZeroLandmarks} from './zero-cast.js';
-import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth,createMeadowsDepth} from './course-depth.js';
+import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth,createMeadowsDepth,createGardenDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -210,6 +210,10 @@ function buildStage([sourceNumber, name, contour, note], index) {
   if (id === 'laughing-meadows') {
     map.depthCourse=createMeadowsDepth(map);
     map.description='Deadly Skywalk hangs above this clearing. Climb the grassy knoll for the path to Garden Grows, or jump the break in the outer bank to reach Carton Expeller.';
+  }
+  if (id === 'garden-grows') {
+    map.depthCourse=createGardenDepth(map);
+    map.description='Climb the planting terraces. The upper bed holds the second extra jump. Both crossings reach the orchard path to Hardland.';
   }
   if (id === 'deadly-skywalk') {
     map.fallTo = 'laughing-meadows';

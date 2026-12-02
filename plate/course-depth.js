@@ -189,6 +189,34 @@ export function createMeadowsDepth(map) {
   ]);
 }
 
+export function createGardenDepth(map) {
+  const gate=map.spawn[1],low=map.platforms[1][1],high=map.pickup.position[1],exit=map.exit[1];
+  // The northern terraces reach the existing extra jump. The crossing from
+  // the third center ledge reaches the orchard without passing the pickup.
+  return course('garden',[
+    ['garden-entry',87,183,-154,-24,gate,0,0x9aa385],
+    ['garden-lower-grade',183,337,-140,-63,gate,low-gate,0x949e78],
+    ['garden-west-bed',337,465,-189,-56,low,0,0x799267],
+    ['garden-west-gate',338,390,-56,-24,low,0,0xa3a985],
+    ['garden-terrace-grade',465,710,-179,-103,low,high-low,0x9aa37b],
+    ['garden-herb-bed',710,828,-200,-78,high,0,0x858d69],
+    ['garden-middle-crossing',714,775,-78,-24,high,0,0xb3ab89],
+    ['garden-high-walk',828,975,-173,-88,high,0,0x9eaa81],
+    ['garden-jump-landing',901,966,-88,-24,high,0,0xc2b68a],
+    ['garden-south-crossing',702,775,24,127,high,0,0xb2ac8c],
+    ['garden-cross-path',775,898,78,127,high,0,0xa0a783],
+    ['garden-upper-court',898,967,24,167,high,0,0xa7af84],
+    ['garden-orchard-grade',967,1143,78,158,high,low-high,0x9ea576],
+    ['garden-orchard-bed',1143,1193,78,224,low,0,0x899672],
+    ['garden-east-grade',1193,1324,137,216,low,high-low,0xa1ac7d],
+    ['garden-east-turn',1324,1383,79,225,high,0,0xa6ae83],
+    ['garden-east-crossing',1324,1375,24,79,high,0,0xb4b391],
+    ['garden-final-grade',1383,1525,116,196,high,exit-high,0x9faa80],
+    ['garden-hardland-terrace',1525,1608,71,211,exit,0,0xb6b48b],
+    ['garden-hardland-gate',1525,1605,24,71,exit,0,0xbeb996]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{
