@@ -2,7 +2,7 @@ import {recordNetworkReceipt} from './network-receipts.js';
 
 export const assetCache='plate-map-assets-v1', chunkCache='plate-map-chunks-v1';
 const chunkBudget=32*1024*1024, pending=new Map();
-const cacheAddress=integrity=>new URL('/.plate-content/'+encodeURIComponent(integrity),location.origin).href;
+export const cacheAddress=integrity=>new URL('/.plate-content/'+encodeURIComponent(integrity),location.origin).href;
 let trimming=Promise.resolve();
 
 function trimChunks(cache) {
@@ -76,7 +76,8 @@ export async function readMapResource(url,asset) {
 }
 
 export async function removeObsolete(files,manifestIntegrity) {
-  const wanted=new Set([cacheAddress(manifestIntegrity),...Object.values(files).map(file=>cacheAddress(file.integrity))]);
+  const manifest=cacheAddress(manifestIntegrity);
+  const wanted=new Set([manifest,manifest+'?offline',...Object.values(files).map(file=>cacheAddress(file.integrity))]);
   for(const name of [assetCache,chunkCache]){
     const cache=await caches.open(name);
     for(const key of await cache.keys())if(!wanted.has(key.url))await cache.delete(key);

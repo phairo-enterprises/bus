@@ -1,5 +1,5 @@
 import {version,integrity} from './map-stream-version.js';
-import {readMapResource,removeObsolete} from './plate/map-storage.js';
+import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js';
 
 let manifest;
 function currentManifest() {
@@ -9,13 +9,28 @@ function currentManifest() {
   }
   return manifest;
 }
-self.addEventListener('install',event=>{
-  event.waitUntil((async()=>{
+let preparation;
+function prepareOffline() {
+  if(!preparation) preparation=(async()=>{
+    const cache=await caches.open(assetCache), marker=cacheAddress(integrity)+'?offline';
+    if(await cache.match(marker))return;
     const {startup,files}=await currentManifest(), queue=[...startup];
     await Promise.all(Array.from({length:4},async()=>{
       while(queue.length){const url=queue.shift();await readMapResource(url,files[url]);}
     }));
-  })());
+    // A verified read can succeed in memory when storage is full. Only a
+    // complete durable release may be marked ready or replace an older one.
+    const stored=new Set((await cache.keys()).map(key=>key.url));
+    if(!stored.has(cacheAddress(integrity)) || startup.some(url=>!stored.has(cacheAddress(files[url].integrity))))
+      throw new Error('The offline release could not be saved.');
+    await cache.put(marker,new Response('complete'));
+  })().catch(error=>{preparation=null;throw error;});
+  return preparation;
+}
+self.addEventListener('install',event=>{
+  // The first controller can serve verified assets on demand. A replacement
+  // must have the complete release on disk before it can become active.
+  event.waitUntil(self.registration.active ? prepareOffline() : currentManifest());
 });
 self.addEventListener('activate',event=>{
   event.waitUntil((async()=>{
@@ -25,6 +40,10 @@ self.addEventListener('activate',event=>{
   })());
 });
 self.addEventListener('message',event=>{
+  if(event.data==='map-stream:prepare-offline' && event.source?.id){
+    event.waitUntil(prepareOffline().catch(()=>{}));
+    return;
+  }
   if(event.data!=='map-stream:activate-at-boot' || !event.source?.id || !event.ports[0])return;
   event.waitUntil((async()=>{
     const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
