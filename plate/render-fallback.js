@@ -206,6 +206,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           item.facePaint=paints.get(geo);
         }
         if(object.userData.cabinetScreen) {
+          object.userData.hologramSource=()=>item.screenOptions?.screenFeed?.(id)?.image??item.screenOptions?.screenSource;
           item.screenRight=new T.Vector3().setFromMatrixColumn(object.matrixWorld,0);
           item.screenUp=new T.Vector3().setFromMatrixColumn(object.matrixWorld,1);
         }
@@ -246,6 +247,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(!width || !height)return;
       const aspect=feed?width/height:cabinetScreenAspect, uv=object.geometry.getAttribute('uv');
       const sx=Math.min(1,aspect/cabinetScreenAspect),sy=Math.min(1,cabinetScreenAspect/aspect);
+      if(item.screenRight){
+        object.scale.x=item.screenRight.length()*sx;
+        object.scale.y=item.screenUp.length()*sy;
+      }
       const samples=points.map((p,i)=>{
         const u=uv.getX(i),v=uv.getY(i);
         const at=item.screenRight ? project(direction.copy(item.center).addScaledVector(item.screenRight,(u-.5)*sx)
