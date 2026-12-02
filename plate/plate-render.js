@@ -1,4 +1,5 @@
-import {setAvatarClip} from './plate-camera.js';
+import {setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera} from './plate-camera.js';
+import {createGravyAvatar} from './gravy-avatar.js';
 import {addCourseSlope} from './course-slope.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
@@ -14,7 +15,7 @@ import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
 import {createCameraAim} from './camera-aim.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
-import {platesInBounds} from './tectonic-plates.js?v=void-20261202-1';
+import {plateFloorAt,platesInBounds} from './tectonic-plates.js?v=void-20261202-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins
@@ -24,20 +25,6 @@ const actorColor = 0x9bf5d8;
 const activeColor = 0xffdb92;
 const logoAspect = 1408 / 1029;
 
-function makeAvatar(T, own) {
-  const root = new T.Group();
-  // The shell's spherical character has a physical silhouette at every camera
-  // angle. The existing near-field pass provides close-up pixels and depth.
-  const radius = 16;
-  const geometry = own(new T.SphereGeometry(radius, 24, 16));
-  const surface = own(new T.MeshStandardMaterial({color:actorColor, flatShading:true,
-    roughness:.72, metalness:.08, emissive:0x0b2829}));
-  const sphere = new T.Mesh(geometry, surface);
-  sphere.position.y = radius;
-
-  root.add(sphere);
-  return root;
-}
 
 function heading(actor) {
   return actor.lookX || actor.lookZ ? Math.atan2(actor.lookX,actor.lookZ) : (actor.facing<0?-1:1)*Math.PI/2;
@@ -58,6 +45,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.background = new T.Color(0x101926);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
   const aimCamera = createCameraAim(T,camera);
+  const drawingCamera=createDrawingCamera(T),zoomAnchor=new T.Vector3();
   const fixed = new Set(), transient = new Set();
   const own = value => { fixed.add(value); return value; };
   const perMap = value => { transient.add(value); return value; };
@@ -65,7 +53,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(stage);
   const sky=new T.Mesh(own(new T.SphereGeometry(1,24,12)),own(new T.ShaderMaterial({
     side:T.BackSide,depthTest:false,depthWrite:false,
-    vertexShader:'varying vec3 direction; void main(){direction=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+    vertexShader:`varying vec3 direction; void main(){
+      direction=position;vec3 ray=mat3(viewMatrix)*position;
+      gl_Position=vec4(projectionMatrix[0][0]*ray.x+projectionMatrix[2][0]*ray.z,
+        projectionMatrix[1][1]*ray.y+projectionMatrix[2][1]*ray.z,-ray.z*.99999,-ray.z);}`,
     fragmentShader:`varying vec3 direction;
       void main(){
         float altitude=normalize(direction).y;
@@ -74,7 +65,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         gl_FragColor=vec4(mix(skyColor,lower,smoothstep(.0,.48,-altitude)),1.);
       }`
   })));
-  sky.renderOrder=-2000; sky.scale.setScalar(10000); scene.add(sky);
+  sky.frustumCulled=false;sky.renderOrder=-2000; sky.scale.setScalar(10000); scene.add(sky);
   const skyLight = new T.HemisphereLight(0xc8e4ff,0x566078,1.0);
   scene.add(skyLight);
   const sun = new T.DirectionalLight(0xfff0da,1.15);
@@ -156,7 +147,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const mat=perMap(new T.MeshBasicMaterial({map:texture,transparent:true,alphaTest:1/255,depthWrite:false}));
     plane(parent,x,y,z,w,h,mat);
   }
-  const avatar=makeAvatar(T,own);
+  const avatar=createGravyAvatar(T,own);
   const avatarPoint=new T.Vector3();
   let insetAnchor=null;
   let scopeBody = null, scopeAvatar = null;
@@ -444,7 +435,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return right;
   }
   const center=new T.Vector3();
-  let previousWidth=0,previousHeight=0,previousScale=0,previousZoom=1,lastX=null,aimX=0,aimY=0,aimZ=0;
+  let previousWidth=0,previousHeight=0,previousScale=0,lastX=null,aimX=0,aimY=0,aimZ=0;
   function orbit(dx,dy) {
     if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);
     if (Number.isFinite(dy)) pitch=(pitch+dy*.006)%(Math.PI*2);
@@ -556,7 +547,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const floor=map.room?.floor??map.space?.floor??court.floor;
     let surface=map.space?.plates ? null : floor;
     if(map.space?.plates)for(const plate of platesInBounds(map,actor.x,actor.x,actorZ,actorZ)){
-      if(plate.floor>=actor.y && (surface===null || plate.floor<surface))surface=plate.floor;
+      const height=plateFloorAt(plate,actor.x,actorZ);
+      if(height>=actor.y && (surface===null || height<surface))surface=height;
     }
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     const peerPoses=options.peers??state.peers;
@@ -570,17 +562,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       arrival=state.arrival;
       resetFraming=false;
     }
-    const snap=reset||arrived||recenter||zoom!==previousZoom||lastX===null||Math.hypot(actor.x-lastX,actorZ-lastZ)>100||options.reducedMotion;
-    previousZoom=zoom;
+    const snap=reset||arrived||recenter||lastX===null||Math.hypot(actor.x-lastX,actorZ-lastZ)>100||options.reducedMotion;
     const followHub=spatialStage && ['follow','close','wide'].includes(view);
     const portrait=w/h<.85;
-    const closeZoom=Math.max(1,zoom);
-    const advance=followHub?(portrait?84:64)/closeZoom:0;
+    const advance=followHub?(portrait?84:64):0;
     const targetX=actor.x-Math.sin(yaw)*advance, targetZ=actorZ-Math.cos(yaw)*advance;
     const avatarCenter=-actor.y+16;
     const aboveSurface=surface===null ? 0 : Math.max(0,surface-actor.y);
     const courtAim=avatarCenter+44-Math.min(44,aboveSurface*.28);
-    const targetY=followHub ? avatarCenter+(courtAim-avatarCenter)/closeZoom : -actor.y+(spatialStage?28:32);
+    const targetY=followHub ? courtAim : -actor.y+(spatialStage?28:32);
     // The simulation tick clock gives the same tracking delay at 30 and 120 Hz.
     const ticks=Math.max(0,state.tick-(lastTick??state.tick));
     const blend=snap ? 1 : 1-Math.exp(-ticks/(PLATE_HZ*.055));
@@ -591,7 +581,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const fov=view==='first' ? 2*Math.atan(Math.tan(23*Math.PI/180)/zoom)*180/Math.PI : followHub && portrait?58:46;
     if (camera.fov!==fov) {camera.fov=fov;camera.updateProjectionMatrix();}
     const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
-    const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1)/zoom;
+    const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
     const cp=Math.cos(pitch);
     center.set(aimX,aimY,aimZ);
     shot=view==='director'?findShot(actor.x,actor.y,actorZ):null;
@@ -614,15 +604,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(pitch),center.z+distance*Math.cos(yaw)*cp);
     }
     aimCamera(center,viewYaw,Boolean(shot));
+    zoomAnchor.set(actor.x,avatarCenter,actorZ);
+    if(view!=='first')zoomAbout(camera,view==='free'?freeCenter:zoomAnchor,zoom);
     if (spatialStage) sky.position.copy(camera.position);
     camera.setViewOffset(w,h,0,0,w,h);
     setAvatarClip(camera,actor.x,avatarCenter,actorZ,view==='first');
     const tick=options.reducedMotion?0:state.tick;
     const phase=Math.floor(tick/4);
     const time=phase/30;
-    avatarPoint.set(actor.x,avatarCenter,actorZ).project(camera);
-    insetAnchor=view==='first' ? {x:w/2,y:h/2} : Math.abs(avatarPoint.x)<=1 && Math.abs(avatarPoint.y)<=1 &&
-      avatarPoint.z>=-1.00001 && avatarPoint.z<=1 ? {x:(avatarPoint.x+1)*w/2,y:(1-avatarPoint.y)*h/2} : null;
+    insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
     const availableGlobs=state.globRun?.remaining;
     if(availableGlobs!==lastGlobs) {
       const visible=new Set(availableGlobs?.map(glob=>glob.id));
@@ -660,7 +650,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       Number.isFinite(requestedScope.y) && [-1,1].includes(requestedScope.facing) ? requestedScope : null;
     if (scope) {
       if (!scopeAvatar) {
-        scopeAvatar=makeAvatar(T,own);
+        scopeAvatar=createGravyAvatar(T,own);
         scene.add(scopeAvatar);
       }
       scopeAvatar.position.set(scope.x,-scope.y,scope.z??0);
@@ -673,7 +663,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
-    nearPass.draw(scene,camera,fields.inspect().near>0 || Boolean(scope));
+    nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.inspect().near>0 || Boolean(scope));
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary);
     fields.endFrame();
   }

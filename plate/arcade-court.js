@@ -4,6 +4,12 @@ export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, r
 // The outermost fins and the north arch have footings just past the aisles.
 export const courtPlate = Object.freeze({id:'backup-strats',minX:-24,maxX:806,
   minZ:-234,maxZ:court.maxZ,floor:court.floor,thickness:12});
+const archZ=court.minZ-15;
+// Keep the northern ridge entrance open between the two loaded footings.
+export const archFootings=[302,478].flatMap(x=>[
+  {x,z:archZ,halfWidth:33,halfDepth:9,top:court.floor-46},
+  {x,z:archZ,halfWidth:5,halfDepth:8,top:court.floor-138}
+]);
 const banks = {
   north:{yaw:0, normalX:0, normalZ:1, color:0xffbc74},
   west:{yaw:Math.PI/2, normalX:1, normalZ:0, color:0x69d5c9},
@@ -72,8 +78,8 @@ export function buildCourt(T,stage,own,unitBox) {
   }
   const ring=own(new T.TorusGeometry(1,.055,8,48));
   const copper=0xd79c64, dark=0x233e47;
-  const north=court.minZ-15;
-  part(unitBox,dark,390,23,north,276,46,18);
+  const north=archZ;
+  for(const x of [302,478])part(unitBox,dark,x,23,north,66,46,18);
   for (const x of [302,478]) part(unitBox,0x4a5c60,x,69,north,10,138,16);
   part(unitBox,copper,390,136,north,186,4,12);
   part(ring,copper,390,138,north,58,58,58,false);

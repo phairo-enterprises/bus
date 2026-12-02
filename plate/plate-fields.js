@@ -96,7 +96,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       field.count=0; field.extent=0;
       panorama.prepare(field);
     }
-    let liveExtent = 0;
+    let liveDepth = 0;
     farCount = 0;
     middleCount = 0;
     hiddenCount = 0;
@@ -131,14 +131,18 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         panorama.observe(field,entry,bounds);
         field.extent=Math.max(field.extent,bounds.min.distanceTo(field.origin),bounds.max.distanceTo(field.origin));
       } else if (camera) {
-        liveExtent = Math.max(liveExtent, bounds.min.distanceTo(camera.position), bounds.max.distanceTo(camera.position));
+        const f=cameraForward,p=camera.position;
+        const depth=((f.x>=0?bounds.max:bounds.min).x-p.x)*f.x+
+          ((f.y>=0?bounds.max:bounds.min).y-p.y)*f.y+
+          ((f.z>=0?bounds.max:bounds.min).z-p.z)*f.z;
+        liveDepth=Math.max(liveDepth,depth);
       }
       if (band === 'middle') middleCount++;
     }
-    if (camera && liveExtent * Math.sqrt(2) >= camera.far) {
-      // Opposite corners bound the diameter. The diagonal pair also bounds
-      // distance to any mixed corner within sqrt(2) of its maximum length.
-      camera.far = Math.ceil(liveExtent * 1.6);
+    if (camera && liveDepth >= camera.far) {
+      // Extend by the visible depth beyond the primary plane. The long
+      // optical-eye offset at deep zoom consumes none of the depth range.
+      camera.far = camera.near+Math.ceil((liveDepth-camera.near)*1.1)+1;
       camera.updateProjectionMatrix();
     }
     basis=camera ? cameraBasis(camera) : null;
@@ -167,7 +171,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         z:(position.z+(min.z+max.z)/2)/unit,
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
         cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
-        ground:Boolean(staticGround)});
+        ground:Boolean(staticGround),plateId:object.userData.plateId});
     }
     const primary=mapPose(mapBodies[0]);
     if(primary)primary.y+=(16-unit)/unit;

@@ -48,6 +48,31 @@ async function verify() {
     await page.locator('#plate:visible #scene:visible').waitFor();
     const command=id=>page.locator('[data-command="'+id+'"]:visible').first().click();
     await command('play.jump');
+    const map=page.locator('#observationMap:visible');
+    await map.waitFor();
+    // Reading the transparent overlay isolates the portrait from the main
+    // scene. A one-color position marker must not pass as the restored sphere.
+    await page.waitForFunction(()=>{
+      const canvas=document.getElementById('observationMap');
+      if(canvas.hidden || canvas.width<64 || canvas.height<64)return false;
+      const rgba=canvas.getContext('2d').getImageData((canvas.width-64)>>1,(canvas.height-64)>>1,64,64).data;
+      const shades=new Set();
+      let opaque=0;
+      for(let i=0;i<rgba.length;i+=4){
+        if(rgba[i+3]<245 || rgba[i+1]<=rgba[i])continue;
+        opaque++;shades.add(rgba[i]*65536+rgba[i+1]*256+rgba[i+2]);
+      }
+      return opaque>400 && shades.size>8;
+    });
+    const lock=page.locator('#map-zoom-controls [data-map-lock]');
+    await lock.click();
+    assert.equal(await lock.getAttribute('aria-pressed'),'false');
+    const width=await map.evaluate(canvas=>canvas.getBoundingClientRect().width);
+    await page.locator('#map-zoom-controls [data-map-smaller]').click();
+    await page.waitForFunction(before=>document.getElementById('observationMap').getBoundingClientRect().width<before-1,width);
+    await page.locator('#map-zoom-controls [data-map-larger]').click();
+    await lock.click();
+    assert.equal(await lock.getAttribute('aria-pressed'),'true');
     async function settings() { await command('board.apps'); await command('app.settings'); }
     await settings();
     await command('gravy-globs');
@@ -61,7 +86,7 @@ async function verify() {
     await dialog.getByText(/^(?:Network transactions recorded on this device\.|No network transactions recorded on this device yet\.)$/).waitFor();
     assert.deepEqual(errors,[],'JavaScript errors on the published game');
     assert.deepEqual(writes,[],'Unexpected requests during the read-only public check');
-    console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, Gravy Globs and Network receipts.');
+    console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, minimap lock and resize, Gravy Globs and Network receipts.');
   } finally { await browser.close(); }
 }
 

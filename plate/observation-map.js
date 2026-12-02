@@ -3,8 +3,9 @@
 globalThis.ObservationMap = (() => {
   const tau=2*Math.PI;
   const storageKey='max.observation-map.size';
-  const sizeLimits={small:[.21,166],medium:[.29,238],large:[.38,310]};
+  const sizeLimits={small:[.46,355],medium:[.62,480],large:[.76,650]};
   const views=new WeakMap();
+  const terrainMeshes=new WeakMap();
   let size='medium';
   function setSize(value) {
     if (!Object.hasOwn(sizeLimits,value)) return;
@@ -15,6 +16,27 @@ globalThis.ObservationMap = (() => {
 
   const finite=p=>p && [p.x,p.y,p.z].every(Number.isFinite);
   const dot=(p,q)=>p.x*q.x+p.y*q.y+p.z*q.z;
+  function plateauShapes(terrain,unit) {
+    if (!Array.isArray(terrain)) return [];
+    let shapes=terrainMeshes.get(terrain);
+    if (shapes) return shapes;
+    shapes=terrain.map(p=>{
+      const top=[[0,0],[1,0],[1,1],[0,1]].map(([ix,iz])=>({
+        x:(ix?p.maxX:p.minX)/unit,z:(iz?p.maxZ:p.minZ)/unit,
+        y:-(p.floor+ix*(p.gradeX || 0)+iz*(p.gradeZ || 0))/unit
+      }));
+      const bottom=top.map(v=>({...v,y:v.y-p.thickness/unit}));
+      const lo=Math.min(...bottom.map(v=>v.y)),hi=Math.max(...top.map(v=>v.y));
+      return {plateId:p.id,x:(p.minX+p.maxX)/(2*unit),z:(p.minZ+p.maxZ)/(2*unit),y:(lo+hi)/2,
+        w:(p.maxX-p.minX)/unit,d:(p.maxZ-p.minZ)/unit,h:hi-lo,ground:true,
+        graded:Boolean(p.gradeX || p.gradeZ),corners:[...bottom,...top]};
+    });
+    terrainMeshes.set(terrain,shapes);
+    return shapes;
+  }
+  function extent(s,origin) {
+    return Math.hypot(Math.abs(s.x-origin.x)+s.w/2,Math.abs(s.y-origin.y)+s.h/2,Math.abs(s.z-origin.z)+s.d/2);
+  }
   function hide(canvas) {
     if (canvas) {canvas.hidden=true;views.delete(canvas);}
   }
@@ -37,7 +59,8 @@ globalThis.ObservationMap = (() => {
     return result;
   }
 
-  function draw(canvas,snapshot,{main=false,anchor,viewport,zoom=1,time=performance.now(),reducedMotion=false}={}) {
+  function draw(canvas,snapshot,{main=false,anchor,viewport,available,zoom=1,scale=1,rangeScale=1,position,terrain,
+      unitsPerMetre=29,time=performance.now(),reducedMotion=false}={}) {
     const primary=snapshot?.primary,basis=snapshot?.cameraBasis;
     const pullback=Math.max(0,Math.min(1,-Math.log2(zoom)/3));
     if (!canvas || !finite(primary) || !finite(basis?.right) || !finite(basis?.up) || !finite(basis?.forward) ||
@@ -54,16 +77,25 @@ globalThis.ObservationMap = (() => {
     view.progress=view.from+(Number(main)-view.from)*t*t*(3-2*t);
     const p=Math.max(view.progress,pullback);
     const [fraction,maximum]=sizeLimits[size];
-    const compact=Math.max(96,Math.min(w*fraction,h*.43,maximum));
-    const startX=anchor?.x ?? w/2,startY=anchor?.y ?? h/2;
-    const margin=Math.min(8,w*.02,h*.02);
-    const minimumExpanded=Math.min(w*.94,h*.77,compact*1.35);
-    const lower=Math.min(h-margin-minimumExpanded/2,Math.max(minimumExpanded/2+margin,
-      h*.60,startY+Math.min(32,(h-startY)*.10)));
-    const expanded=Math.min(w*.94,h*.77,2*Math.min(lower-margin,h-lower-margin));
-    const diameter=Math.max(1,Math.round(compact+(expanded-compact)*p));
-    const x=startX+(w/2-startX)*p;
-    const y=startY+(lower-startY)*p;
+    const startX=position?.x ?? anchor?.x ?? w/2,startY=position?.y ?? anchor?.y ?? h/2;
+    const box=available?.left<=startX && startX<=available?.right && available?.top<=startY && startY<=available?.bottom ?
+      available : {left:0,top:0,right:w,bottom:h};
+    const aw=box.right-box.left,ah=box.bottom-box.top,margin=Math.min(8,aw*.02,ah*.02);
+    // Allow the recovered 57-texel body to remain legible at ordinary zoom,
+    // including first person, whose camera lies within the physical sphere.
+    const bodyRadius=Math.max(anchor?.radius || 0,28.5*Math.min(1,zoom));
+    const desired=Math.max(Math.min(180,w*.55),Math.min(w*fraction,h*.62,maximum),bodyRadius*8);
+    const clamp=(v,low,high)=>Math.max(low,Math.min(high,v));
+    const fitAt=(x,y)=>Math.max(1,2*(Math.min(x-box.left,box.right-x,y-box.top,box.bottom-y)-margin));
+    const compact=Math.min(desired,aw*.97,ah*.94,fitAt(startX,startY)*.96);
+    const middleX=(box.left+box.right)/2;
+    const lower=clamp(Math.max(box.top+ah*.60,startY+Math.min(28,(box.bottom-startY)*.08)),
+      box.top+compact/2+margin,box.bottom-compact/2-margin);
+    const endX=position?startX:middleX,endY=position?startY:lower;
+    const expanded=Math.max(compact,Math.min(aw*.95,ah*.90,fitAt(endX,endY)));
+    const x=startX+(endX-startX)*p,y=startY+(endY-startY)*p;
+    const requested=Math.max(1,(compact+(expanded-compact)*p)*scale);
+    const diameter=Math.max(1,Math.floor(Math.min(requested,fitAt(x,y))));
     canvas.hidden=false;
     if (canvas.dataset.size!==size) canvas.dataset.size=size;
     if (view.diameter!==diameter) {
@@ -74,15 +106,25 @@ globalThis.ObservationMap = (() => {
     const dpr=Math.min(2,canvas.ownerDocument.defaultView.devicePixelRatio||1);
     const pixels=Math.max(1,Math.round(diameter*dpr));
     const {right,up,forward}=basis,secondary=snapshot.secondary;
+    const rangeSolids=snapshot.solids || [],shapes=plateauShapes(terrain,unitsPerMetre);
+    let fit=13;
+    if (p>0) {
+      for(const s of shapes) fit=Math.max(fit,extent(s,primary));
+      for(const s of rangeSolids) if(finite(s) && Number.isFinite(s.w+s.h+s.d)) fit=Math.max(fit,extent(s,primary));
+    }
+    const automaticRange=13*(fit*1.05/13)**p;
+    const range=automaticRange/(rangeScale*Math.max(1,requested/diameter));
+    const aperture=Math.max(.25,diameter/2-2);
+    const ballRadius=Math.min(aperture*.78,bodyRadius*scale*(1-(1-13/(fit*1.05))*view.progress));
+    view.placement={x,y,radius:aperture,ballRadius,progress:p,range};
     const state=[primary.x,primary.y,primary.z,primary.yaw,right.x,right.y,right.z,up.x,up.y,up.z,
-      forward.x,forward.y,forward.z,secondary?.x,secondary?.y,secondary?.z,secondary?.yaw,p,zoom,pixels,basis.fov];
+      forward.x,forward.y,forward.z,secondary?.x,secondary?.y,secondary?.z,secondary?.yaw,p,zoom,pixels,basis.fov,ballRadius,range];
     if (time-view.last<80 && view.state && state.every((v,i)=>v===view.state[i])) return;
     view.last=time;view.state=state;
     if (canvas.width!==pixels || canvas.height!==pixels) {canvas.width=pixels;canvas.height=pixels;}
     ctx.setTransform(pixels/diameter,0,0,pixels/diameter,0,0);
     ctx.clearRect(0,0,diameter,diameter);
-    const mid=diameter/2,radius=mid-2;
-    const range=Math.max(13+(65-13)*p,13/zoom);
+    const mid=diameter/2,radius=aperture;
     const angle=Math.max(25,Math.min(90,basis.fov || 48))*Math.PI/180;
     const lens=range/Math.sin(angle/2);
     const focal=radius/Math.tan(angle/2);
@@ -97,24 +139,12 @@ globalThis.ObservationMap = (() => {
     }
     ctx.save();
     ctx.beginPath();ctx.arc(mid,mid,radius,0,tau);ctx.clip();
-    // Where rearward ground projects on screen depends on camera pitch.
-    // At the horizon keep the lower half open for the ground beneath the eye.
-    const horizontal=Math.hypot(forward.x,forward.z);
-    if (p<1 && horizontal>.01) {
-      const backward={x:-forward.x/horizontal,y:0,z:-forward.z/horizontal};
-      let nx=dot(backward,right),ny=-dot(backward,up);
-      const length=Math.hypot(nx,ny);
-      if(length>.001){nx/=length;ny/=length;}else{nx=0;ny=up.y<0?-1:1;}
-      const bx=mid-nx*radius*p,by=mid-ny*radius*p;
-      ctx.beginPath();ctx.moveTo(bx-ny*diameter,by+nx*diameter);
-      ctx.lineTo(bx+ny*diameter,by-nx*diameter);
-      ctx.lineTo(bx+(ny+nx)*diameter,by+(ny-nx)*diameter);
-      ctx.lineTo(bx+(nx-ny)*diameter,by+(ny+nx)*diameter);
-      ctx.closePath();ctx.clip();
-    }
     const surfaces=[];
     const faces=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
-    for (const s of snapshot.solids || []) {
+    const renderTiles=new Set(rangeSolids.map(s=>s.plateId).filter(Boolean));
+    const resolved=shapes.filter(s=>s.graded || !renderTiles.has(s.plateId));
+    const replaced=new Set(resolved.map(s=>s.plateId));
+    for (const s of [...rangeSolids.filter(s=>!replaced.has(s.plateId)),...resolved]) {
       if (!finite(s) || ![s.w,s.h,s.d].every(Number.isFinite)) continue;
       const rx=s.x-primary.x,ry=s.y-primary.y,rz=s.z-primary.z;
       const depth=rx*forward.x+ry*forward.y+rz*forward.z;
@@ -127,8 +157,8 @@ globalThis.ObservationMap = (() => {
       const vx=[Math.max(primary.x-range,s.x-s.w/2),Math.min(primary.x+range,s.x+s.w/2)];
       const vy=[Math.max(primary.y-range,s.y-s.h/2),Math.min(primary.y+range,s.y+s.h/2)];
       const vz=[Math.max(primary.z-range,s.z-s.d/2),Math.min(primary.z+range,s.z+s.d/2)];
-      const corners=[];
-      for (const y of vy) for (const [ix,iz] of [[0,0],[1,0],[1,1],[0,1]]) corners.push(local(vx[ix],y,vz[iz]));
+      const corners=s.corners?s.corners.map(v=>local(v.x,v.y,v.z)):[];
+      if (!s.corners) for (const y of vy) for (const [ix,iz] of [[0,0],[1,0],[1,1],[0,1]]) corners.push(local(vx[ix],y,vz[iz]));
       for (const face of faces) {
         let clipped=face.map(i=>corners[i]);
         if(depth+extent>frontLimit) clipped=clipDepth(clipped,frontLimit);
@@ -149,17 +179,29 @@ globalThis.ObservationMap = (() => {
       ctx.beginPath();ctx.moveTo(...points[0]);for(let i=1;i<points.length;i++)ctx.lineTo(...points[i]);ctx.closePath();
       ctx.fillStyle=solid.selected?'rgba(222,165,76,.35)':solid.cabinet?'rgba(70,155,171,.36)':
         solid.ground?'rgba(41,74,86,.20)':'rgba(71,108,127,.31)';
-      ctx.strokeStyle=solid.selected?'rgba(255,213,138,.85)':solid.ground?'rgba(128,187,193,.24)':'rgba(167,219,223,.59)';
-      ctx.fill();ctx.stroke();
+      ctx.fill();
+      ctx.strokeStyle='rgba(9,29,38,.38)';ctx.lineWidth=1.8;ctx.stroke();
+      ctx.strokeStyle=solid.selected?'rgba(255,213,138,.85)':solid.ground?'rgba(145,202,205,.43)':'rgba(185,231,231,.67)';
+      ctx.lineWidth=.8;ctx.stroke();
     }
-    // Concentric range marks stay on the world's horizontal plane as the
-    // lens pitches through horizontal and vertical orientations.
-    ctx.lineWidth=.8;ctx.strokeStyle='rgba(174,220,219,.34)';
-    for (const metres of [range/2,range]) {
+    // The intersection of the spherical volume and its depth cutoff is a
+    // circle facing the lens. Its far edge closes as the whole sphere opens.
+    if(p<1) {
+      const rim=focal*Math.sqrt(Math.max(0,range*range-frontLimit*frontLimit))/(lens+frontLimit);
+      ctx.beginPath();ctx.arc(mid,mid,rim,0,tau);
+      ctx.strokeStyle='rgba(9,29,38,.50)';ctx.lineWidth=2.4;ctx.stroke();
+      ctx.strokeStyle='rgba(171,226,227,.54)';ctx.lineWidth=1;ctx.stroke();
+    }
+    // The horizontal range ring can be seen edge-on. Two world-vertical
+    // meridians preserve the shape of the rear hemisphere at that angle.
+    ctx.lineWidth=.8;
+    for (const [a,b,metres] of [['x','z',range/2],['x','z',range],['x','y',range],['y','z',range]]) {
       ctx.beginPath();
       let last=null;
       for(let i=0;i<=64;i++) {
-        const a=tau*i/64, v=local(primary.x+metres*Math.sin(a),primary.y-.5,primary.z+metres*Math.cos(a));
+        const angle=tau*i/64;
+        const delta={x:0,y:0,z:0};delta[a]=metres*Math.sin(angle);delta[b]=metres*Math.cos(angle);
+        const v={right:dot(delta,right),up:dot(delta,up),depth:dot(delta,forward)};
         if(last && (last.depth<=frontLimit || v.depth<=frontLimit)) {
           const ends=clipDepth([last,v],frontLimit);
           if(ends.length>1) {
@@ -169,7 +211,9 @@ globalThis.ObservationMap = (() => {
         }
         last=v;
       }
-      ctx.stroke();
+      ctx.strokeStyle='rgba(9,29,38,.50)';ctx.lineWidth=2.4;ctx.stroke();
+      ctx.strokeStyle=(a==='y'||b==='y')?'rgba(171,226,227,.54)':'rgba(189,231,227,.62)';
+      ctx.lineWidth=1;ctx.stroke();
     }
     if(finite(secondary)) {
       const v=local(secondary.x,secondary.y,secondary.z);
@@ -178,16 +222,8 @@ globalThis.ObservationMap = (() => {
       }
     }
     ctx.restore();
-    const r=(6.5-2.5*p)*Math.min(1,Math.sqrt(zoom*8));
-    if (r<.5) return;
-    ctx.fillStyle='rgba(156,244,218,.93)';ctx.strokeStyle='rgba(14,41,49,.85)';ctx.lineWidth=1.4;
-    ctx.beginPath();ctx.arc(mid,mid,r,0,tau);ctx.fill();ctx.stroke();
-    const yaw=primary.yaw ?? 0, nose=local(primary.x+Math.sin(yaw),primary.y,primary.z+Math.cos(yaw));
-    const n=Math.hypot(nose.right,nose.up);
-    if (n>.12) {
-      ctx.strokeStyle='rgba(176,255,232,.93)';ctx.lineWidth=1.7;
-      ctx.beginPath();ctx.moveTo(mid,mid);ctx.lineTo(mid+nose.right/n*(r+4),mid-nose.up/n*(r+4));ctx.stroke();
-    }
+    if (ballRadius>=.5) globalThis.drawGravyAvatar(ctx,mid,mid,ballRadius,basis,primary);
   }
-  return Object.freeze({draw,hide,setSize,get size(){return size;}});
+  function placement(canvas) {return !canvas?.hidden && views.get(canvas)?.placement || null;}
+  return Object.freeze({draw,hide,setSize,placement,get size(){return size;}});
 })();

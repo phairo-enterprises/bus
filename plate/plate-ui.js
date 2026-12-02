@@ -1,6 +1,7 @@
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
+import {createMapZoomControls} from './map-zoom-controls.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
@@ -1276,7 +1277,13 @@ try {
   broadcast = new BroadcastChannel('backup-strats.plate.program.v1');
   if (program) broadcast.onmessage = event => {
     if (event.data?.actor && event.data?.map?.platforms && Array.isArray(event.data.devices)) {
-      monitorState = event.data; receivedAt = performance.now();
+      const next=event.data, previous=monitorState?.map;
+      // BroadcastChannel clones arrays. Keep the same courtyard geometry
+      // between movement samples so OBS retains its built stage and far images.
+      if(next.map.id===hubId && previous?.id===hubId && next.map.space?.terrainRevision &&
+          next.map.space.terrainRevision===previous.space?.terrainRevision &&
+          next.map.worldLayout?.signature===previous.worldLayout?.signature) next.map=previous;
+      monitorState=next;receivedAt=performance.now();
     }
   };
 } catch {}
@@ -1421,9 +1428,10 @@ function mapZoom() {
   const {view,zoom}=renderer.viewState();
   return view==='first'?1:zoom;
 }
+const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'),mapZoom);
 mapView.addEventListener('click',()=>{
-  const wide=mapZoom()<=.125;
-  if (wide) renderer.setZoom(1);
+  const wide=mapControls.zoom()<=.125;
+  if (wide) {if(mapControls.locked)renderer.setZoom(1);else mapControls.compact();}
   setMapPrimary(!mapPrimary && !wide);
 });
 game.start(startup);
@@ -1461,16 +1469,18 @@ function frame(time) {
   if (!mapAvailable || panel.open || commandsBlocked) {
     ObservationMap.hide(observationMap);
   } else {
-    const anchor=renderer.mapAnchor(),zoom=mapZoom(),expanded=mapPrimary || zoom<=.125;
+    const {anchor,available}=mapControls.layout(renderer.mapAnchor(),canvas);
+    const zoom=mapControls.zoom(),expanded=mapPrimary || zoom<=.125;
     if(mapView.getAttribute('aria-pressed')!==String(expanded)) {
       mapView.setAttribute('aria-pressed',String(expanded));
       mapView.textContent=expanded?'Compact map':'Expand map';
     }
-    if (!anchor && !expanded) ObservationMap.hide(observationMap);
-    else ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{
-      main:mapPrimary,anchor,zoom,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time,reducedMotion:reducedMotion.matches
+    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{
+      main:mapPrimary,anchor,available,zoom,scale:mapControls.scale,terrain:state.map.space?.plates,
+      viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time,reducedMotion:reducedMotion.matches
     });
   }
+  mapControls.update(observationMap.hidden?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);
   if (!program && broadcast && time-lastBroadcast>50) {
     const scope=renderer.fields.inspect().observer;
     broadcast.postMessage({...state, observationAvatar:scope && {...scope,mapId:state.mapId}});

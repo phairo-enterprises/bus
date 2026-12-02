@@ -1,4 +1,5 @@
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, bodyInVoid, restsOnSurface } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {court, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
 import {worldSpace} from './world-landmarks.js?v=void-20261202-1';
 import {startGravyRun} from './gravy-run.js';
@@ -46,6 +47,7 @@ const noOp = () => {};
 const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const runnerPlan = compileMovement(MOVEMENT_COMPONENTS.runner);
 const abilityNames = Object.freeze({groundJump:'Ground jump',airJump:'Air jump',groundDash:'Ground dash',airDash:'Air dash'});
+const courtyardGravy = Object.freeze({groundJump:true,airJump:true,groundDash:true,airDash:true});
 export function readStoryAbilities(file) {
   return Object.fromEntries(Object.keys(abilityNames).map(key => [
     key, file?.abilities?.[key] === true || (key === 'groundDash' && !file?.abilities && file?.hasDash === true)
@@ -137,9 +139,13 @@ export function createPlateGame(canvas, options={}) {
       } else notice=(gate.requiredCoins-race.coins)+' more coins for gate '+(race.gateIndex+1);
     }
   }
+  function currentAbilities() {
+    return map.id===hubId && movement===gravyPlan ? courtyardGravy : abilities;
+  }
   function getState() {
     const closest=closestDevice();
     const inVoid=bodyInVoid(map,actor);
+    const skills=currentAbilities();
     return {
       map, mapId:map.id, mode:controller, tick, mapTick, revision, arrival,
       actor:{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
@@ -149,12 +155,12 @@ export function createPlateGame(canvas, options={}) {
       gear:actor.motion?.gear ?? 1, retainedGear:actor.motion?.retainedGear ?? 0,
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
-      pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...abilities},
+      pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...skills},
       globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining} : null,
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
         ? movement.leap>0 : abilities.groundJump || abilities.airJump,
       canDive:inVoid && movement.leap>0, canRecall:inVoid,
-      hasDash:abilities.groundDash || abilities.airDash, canWarp:inVoid || map.campaign!=='Subgame Zero',
+      hasDash:skills.groundDash || skills.airDash, canWarp:inVoid || map.campaign!=='Subgame Zero',
       passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice
     };
   }
@@ -246,10 +252,15 @@ export function createPlateGame(canvas, options={}) {
   }
   // A server checkpoint, an authored destination and a demo handoff all place
   // the existing body on the current plate, using its integer position units.
-  function placeActor(pose, {arrival: arrived = false} = {}) {
+  function placeActor(pose, {arrival: arrived = false, wireMillimetres = false} = {}) {
     if (!pose || ![pose.x,pose.y,pose.z].every(Number.isFinite)) return false;
-    const x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
+    let x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
     if (![x,y,z].every(Number.isSafeInteger)) return false;
+    const flying=wireMillimetres && (pose.inVoid===true || pose.grounded===false);
+    if(wireMillimetres && map.space?.plates && !flying){
+      const contact=wireSlopeContact(map,pose,PLATE_UNITS_PER_METRE/1000);
+      if(contact)({x,y,z}=contact);
+    }
     if (arrived) {
       resetPlateMotion(actor);
       movementTick=tick;
@@ -259,7 +270,7 @@ export function createPlateGame(canvas, options={}) {
     actor.vx=0; actor.vy=0; actor.vz=0; actor.voidTrail=null;
     teleportBody(actor,x,y);
     actor.z=z;
-    actor.grounded=restsOnSurface(map,actor);
+    actor.grounded=!flying && restsOnSurface(map,actor);
     actor.inVoid=Boolean(map.space?.plates && !actor.grounded && pose.inVoid!==false);
     faceActor(pose.lookX,pose.lookZ);
     return true;
@@ -349,8 +360,9 @@ export function createPlateGame(canvas, options={}) {
     const x=actor.x, y=actor.y, z=actor.z;
     const recall=input.teleport && bodyInVoid(map,actor);
     if (map.campaign==='Subgame Zero' && !recall) input.teleport=false;
+    const available=currentAbilities();
     const skills=movement===gravyPlan ?
-      (map.campaign==='Subgame Zero' || abilities.groundJump ? abilities : {...abilities,groundJump:true}) :
+      (map.campaign==='Subgame Zero' || available.groundJump ? available : {...available,groundJump:true}) :
       abilities.groundDash || abilities.airDash;
     const basis=map.space && controller==='play' ?
       options.cameraBasis?.(map.id,arrival) ?? {rightX:-actor.lookZ,rightZ:actor.lookX} : null;
