@@ -17,13 +17,13 @@ export function courtyardCadence(){
   let last,peers,markers,activeUntil=0;
   return function displayInterval(time,state,view,overlay){
     const a=state.actor;
-    // Sandbox inhabitants keep walking on simulation ticks. Sample them on
-    // the idle paints so their patrols do not hold a stationary view at full rate.
-    const confirmed=(state.peers??empty).filter(body=>!body.approximate);
     const values=[state.map,state.arrival,a.x,a.y,a.z,a.lookX,a.lookZ,a.facing,a.color,state.selectedDeviceId,state.nearDeviceId,
       ...view,...overlay];
-    if(!last || values.some((v,i)=>v!==last[i]) || !sameVisibleBodies(peers,confirmed) || !sameVisibleBodies(markers,state.markers)){
-      last=values;peers=confirmed;markers=state.markers;
+    // Local population walks continuously, even beside a stationary player.
+    // The idle paints show that motion. Shared seats still wake the full view.
+    const observed=state.peers?.filter(body=>!body.approximate);
+    if(!last || values.some((v,i)=>v!==last[i]) || !sameVisibleBodies(peers,observed) || !sameVisibleBodies(markers,state.markers)){
+      last=values;peers=observed;markers=state.markers;
       activeUntil=time+350;
     }
     return time<activeUntil?0:1000/15;

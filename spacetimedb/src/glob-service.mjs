@@ -1,12 +1,12 @@
 import {validExtraJumps,collectMovePickup} from '../../plate/zero-jumps.js';
 import {ZERO_MAPS} from '../../plate/zero-maps.js';
-import {advanceGravyGlobs,gravyGlobs} from '../../plate/gravy-run.js';
+import {advanceGravyGlobs,gravyGlobs,gravyTerrainRevision} from '../../plate/gravy-run.js';
 import {networkTariff} from '../../plate/network-tariff.js';
 import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
 
 const maps=new Map(ZERO_MAPS.map(map=>[map.id,map]));
 const originalMaps=new Map(ZERO_MAPS.map(map=>[map.id,map.depthCourse?{...map,depthCourse:null}:map]));
-const motionPlans=new Map([1,2,3,GRAVY_PHYSICS_REVISION].map(revision=>[revision,gravyReplayPlan(revision)]));
+const motionPlans=new Map([1,2,3,4,GRAVY_PHYSICS_REVISION].map(revision=>[revision,gravyReplayPlan(revision)]));
 // The four original move flags occupy the low four bits in globPlayer.abilities.
 // Extra jumps have their own table. This bit certifies a replayed shield pickup.
 const shieldBit=16;
@@ -106,8 +106,8 @@ export function submitRun(tx,session,nonce,text){
   if(steps>960||!Number.isSafeInteger(msg.startTick+state.steps+steps))return fail(400,'proof_size','Replay packet is too large.');
   const due=row.began+BigInt(Math.ceil(clock*1000/PLATE_HZ)),now=nowOf(tx);
   if(now<due)return fail(425,'proof_clock','Replay is ahead of the server clock.',{retryAfterMs:Number(due-now)});
-  const oldTerrain=revision===1 || (row.level==='cartown' && revision<4);
-  const map=(oldTerrain?originalMaps:maps).get(row.level),globs=gravyGlobs(map);
+  const current=maps.get(row.level);
+  const map=revision<gravyTerrainRevision(current)?originalMaps.get(row.level):current,globs=gravyGlobs(map);
   if(!globs.length)return fail(409,'level_unavailable','No authored collection set is available for this level.');
   if(!state.actor){
     state.physicsRevision=revision;

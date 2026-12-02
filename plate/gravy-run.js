@@ -1,4 +1,3 @@
-import {GRAVY_PHYSICS_REVISION} from './plate-movement.js';
 const layouts=new WeakMap();
 
 export function gravyGlobs(map) {
@@ -11,6 +10,15 @@ export function gravyGlobs(map) {
   }));
   layouts.set(map,Object.freeze(globs));
   return globs;
+}
+
+// Earlier tapes used the original central strip before each depth course arrived.
+// Both the recorder and the authority select the terrain by this revision.
+export function gravyTerrainRevision(map) {
+  if(!map?.depthCourse)return 1;
+  if(map.id==='laughing-meadows')return 5;
+  if(map.id==='cartown')return 4;
+  return 2;
 }
 
 // The field extends 64 world pixels from a point eight pixels above the feet. Moved Globs
@@ -38,9 +46,9 @@ export function advanceGravyGlobs(globs,x,y,z,magnetShield) {
 export function startGravyRun(map,onBegin,onComplete,initialMagnet=false) {
   const layout=gravyGlobs(map);
   if(!layout.length) return null;
-  // An ordinary route outside Cartown has the same terrain and contacts as
-  // revision 3. Keep it usable on hosts that have not upgraded yet.
-  const revision=map.magnetShield || initialMagnet?GRAVY_PHYSICS_REVISION:3;
+  // Choose the earliest revision that reproduces this run's terrain, shield
+  // contacts and extra-jump inventory. Other levels keep their existing tapes.
+  const revision=Math.max(gravyTerrainRevision(map),initialMagnet || map.magnetShield?4:3);
   const id=crypto.randomUUID(),runs=[];
   let startTick,initialAbilities,previousTick=0,completed=false;
   let remaining=layout;

@@ -164,6 +164,31 @@ export function createCartownDepth(map) {
   ]);
 }
 
+export function createMeadowsDepth(map) {
+  const clearing=map.spawn[1],hill=map.platforms[3][1],garden=map.exit[1];
+  const shelf=hill+23;
+  // The rise divides the garden footpath from the open jump to the shortcut.
+  // Both paths meet the center terraces at the height of their existing gates.
+  return course('meadow',[
+    ['meadow-landing-green',24,208,24,174,clearing,0,0x82a271],
+    ['meadow-low-walk',208,542,94,170,clearing,0,0x9cae7a],
+    ['meadow-lower-path',283,363,24,94,clearing,0,0x7f9c72],
+    ['meadow-knoll-grade',542,661,107,166,clearing,hill-clearing,0x9ea875],
+    ['meadow-knoll',661,743,24,177,hill,0,0xa4ae77],
+    ['meadow-north-ridge',659,733,-193,-24,hill,0,0x95ab79],
+    ['meadow-garden-grade',733,890,-185,-78,hill,garden-hill,0x8fa77d],
+    ['meadow-north-common',890,1184,-186,-72,garden,0,0x8da883],
+    ['meadow-center-path',998,1070,-78,-24,garden,0,0x829b78],
+    ['meadow-garden-walk',1184,1582,-181,-84,garden,0,0xb2ad7f],
+    ['meadow-garden-gate',1494,1582,-84,-24,garden,0,0xb4b88c],
+    ['meadow-outer-grade',743,930,107,158,hill,shelf-hill,0xabba82],
+    ['meadow-jump-lip',930,1045,92,164,shelf,0,0xaab17a],
+    ['meadow-broken-bank',1092,1195,113,166,shelf,0,0x9f9d70],
+    ['meadow-shortcut-grade',1195,1307,114,162,shelf,clearing-shelf,0xb3a177],
+    ['meadow-shortcut-turn',1307,1350,24,167,clearing,0,0xb39e78]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{
