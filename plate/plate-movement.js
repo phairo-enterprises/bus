@@ -1,4 +1,4 @@
-import {plateAt,platesInBounds,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
+import {plateAt,platesInBounds,solidsInBounds} from './tectonic-plates.js';
 
 // Each pixel contains 16 subpixels, each split twice more into sixteenths.
 // Coordinates are integer lattice positions. The simulation advances 120 times
