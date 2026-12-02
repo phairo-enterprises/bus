@@ -1,4 +1,4 @@
-import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=local-world-20261202-2';
+import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
 import {projectHollowSoulFloor} from './hollow-soul-floor.js';
 
 const guestBase = '/guest/api/hollow-soul/';

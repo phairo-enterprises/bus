@@ -1,6 +1,7 @@
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion } from './plate-movement.js?v=local-world-20261202-2';
-import {court, placeDevice, deviceSolid} from './arcade-court.js?v=local-world-20261202-2';
-import {worldSpace} from './world-landmarks.js?v=local-world-20261202-2';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, bodyInVoid } from './plate-movement.js?v=void-20261202-1';
+import {plateSurfaceAt} from './tectonic-plates.js?v=void-20261202-1';
+import {court, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
+import {worldSpace} from './world-landmarks.js?v=void-20261202-1';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -34,12 +35,13 @@ function courtyard(layout) {
   return {
     id:hubId, name:'Backup Strats', campaign:'World’s Fastest',
     description:'The Backup Strats arcade on the tectonic plate.',
-    platforms:[[minX,court.floor,space.width-minX]], spawn:[390,court.floor], exit:null, next:null,
+    platforms:space.plates?.map(plate=>[plate.minX,plate.floor,plate.maxX-plate.minX]) ??
+      [[minX,court.floor,space.width-minX]], spawn:[390,court.floor], exit:null, next:null,
     worldLayout:layout, space:{...space,spawnZ:116,solids:[...cabinetSolids,...space.solids]}
   };
 }
-const inputNames = new Set(['left','right','forward','backward','jump','teleport','dash']);
-const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,teleport:false,dash:false});
+const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash']);
+const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false});
 const noOp = () => {};
 const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const runnerPlan = compileMovement(MOVEMENT_COMPONENTS.runner);
@@ -63,7 +65,7 @@ export function createPlateGame(canvas, options={}) {
   let selected=deviceById.get('subgame-0');
   let movement=gravyPlan, parked=null;
   let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null, lastTime=null, accumulator=0;
-  let warpSequence=0, warpDistance=0;
+  let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
   let held=cleanInput(), edges=cleanInput(), stick=null, notice='', finishReported=false;
   let race=null;
   const bestTimes=new Map();
@@ -135,19 +137,21 @@ export function createPlateGame(canvas, options={}) {
   }
   function getState() {
     const closest=closestDevice();
+    const inVoid=bodyInVoid(map,actor);
     return {
       map, mapId:map.id, mode:controller, tick, mapTick, revision, arrival,
       actor:{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
         vz:actor.vz/scale,lookX:actor.lookX,lookZ:actor.lookZ,
-        grounded:actor.grounded,facing:actor.facing,name:actorName},
+        grounded:actor.grounded,groundEligible:actor.grounded || inVoid,inVoid,facing:actor.facing,name:actorName},
       movement:movement.id, movementName:movement.name, selectedDevice:selected,
       gear:actor.motion?.gear ?? 1, retainedGear:actor.motion?.retainedGear ?? 0,
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
       pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...abilities},
-      hasJump:movement!==gravyPlan ? movement.leap>0 : abilities.groundJump || abilities.airJump,
-      hasDash:abilities.groundDash || abilities.airDash, canWarp:map.campaign!=='Subgame Zero',
-      passage:nearbyPassage(), warpSequence, warpDistance, race:raceDisplay(), notice
+      hasJump:inVoid || movement!==gravyPlan ? movement.leap>0 : abilities.groundJump || abilities.airJump,
+      canDive:inVoid && movement.leap>0, canRecall:inVoid,
+      hasDash:abilities.groundDash || abilities.airDash, canWarp:inVoid || map.campaign!=='Subgame Zero',
+      passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice
     };
   }
   function emit() { revision++; onChange(getState()); }
@@ -157,6 +161,7 @@ export function createPlateGame(canvas, options={}) {
     catalog.set(hubId,hub);
     if (map.id===hubId) {
       map=hub;
+      actor.voidTrail=null;
       limitX=hub.space.width*scale;
       emit();
     }
@@ -171,6 +176,7 @@ export function createPlateGame(canvas, options={}) {
     limitX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*scale;
     if (map.id===hubId && parked) {
       actor=parked.actor;
+      actor.voidTrail=null;
       movement=parked.movement;
       resetPlateMotion(actor);
       parked=null;
@@ -198,6 +204,8 @@ export function createPlateGame(canvas, options={}) {
     if (!travel) {emit(); return true;}
     teleportBody(actor,(device.x+60*device.normalX)*scale,device.y*scale);
     resetPlateMotion(actor);
+    actor.voidTrail=null;
+    actor.inVoid=false;
     movementTick=tick;
     actor.z=(device.z+60*device.normalZ)*scale; actor.vx=0; actor.vy=0; actor.vz=0; actor.grounded=true;
     actor.lookX=-device.normalX*BASIS_SCALE; actor.lookZ=-device.normalZ*BASIS_SCALE;
@@ -223,10 +231,12 @@ export function createPlateGame(canvas, options={}) {
       clearInput();
       arrival++;
     }
-    actor.vx=0; actor.vy=0; actor.vz=0;
+    actor.vx=0; actor.vy=0; actor.vz=0; actor.voidTrail=null;
     teleportBody(actor,x,y);
     actor.z=z;
-    actor.grounded=y===(map.space?.floor ?? map.spawn[1])*scale;
+    const floor=map.space?.plates ? plateSurfaceAt(map,pose.x,pose.z) : map.space?.floor ?? map.spawn[1];
+    actor.grounded=floor!=null && y===floor*scale;
+    actor.inVoid=Boolean(map.space?.plates && !actor.grounded && pose.inVoid!==false);
     faceActor(pose.lookX,pose.lookZ);
     return true;
   }
@@ -307,23 +317,26 @@ export function createPlateGame(canvas, options={}) {
     if (admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick)) return;
     if (options.externalDriver?.(map)) return;
     const input=controller==='demo' ? demoInput() :
-      {...held,stick,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
+      {...held,stick,jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash};
     edges=cleanInput();
-    if (map.campaign==='Subgame Zero') input.teleport=false;
-    const x=actor.x, z=actor.z;
+    const x=actor.x, y=actor.y, z=actor.z;
+    const recall=input.teleport && bodyInVoid(map,actor);
+    if (map.campaign==='Subgame Zero' && !recall) input.teleport=false;
     const skills=movement===gravyPlan ? abilities : abilities.groundDash || abilities.airDash;
     const basis=map.space && controller==='play' ?
       options.cameraBasis?.(map.id,arrival) ?? {rightX:-actor.lookZ,rightZ:actor.lookX} : null;
     // Gear transitions use exact step deadlines. Waiting for an admitted
     // step must not skip one of those deadlines or consume a pending jump.
     if (!admitLocalStep) movementTick=tick-1;
-    stepPlateBody(actor,input,movement,map,limitX,skills,basis,movementTick++);
+    stepPlateBody(actor,input,movement,map,limitX,skills,basis,movementTick++,tick);
     if (input.teleport && controller==='play') {
       warpSequence++;
-      warpDistance=Math.round(Math.hypot(actor.x-x,actor.z-z)/scale);
+      lastWarpWasRecall=recall;
+      warpDistance=Math.round(Math.hypot(actor.x-x,actor.y-y,actor.z-z)/scale);
+      if (recall) clearInput();
     }
     const hazard=currentSweeper();
-    if (actor.y>650*scale || (hazard && near(hazard.x,hazard.y,9,22))) {
+    if ((!map.space?.plates && actor.y>650*scale) || (hazard && near(hazard.x,hazard.y,9,22))) {
       const previous=map.id;
       moveToMap(map.fallTo&&catalog.has(map.fallTo) ? map.fallTo : map.id,true);
       if (previous!==map.id) notice='Fell to '+map.name;
@@ -361,7 +374,7 @@ export function createPlateGame(canvas, options={}) {
     actorName=name; selected=deviceById.get(deviceId)??PLATE_DEVICES[0];
     actor=spawnPlateBody(...hub.spawn,hub);
     controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); abilities=readStoryAbilities(storyFile);
-    warpSequence=0; warpDistance=0;
+    warpSequence=0; warpDistance=0; lastWarpWasRecall=false;
     active=true; paused=false; tick=0; movementTick=0; lastTime=null; accumulator=0;
     if (records && typeof records==='object') {
       for (const [id,time] of Object.entries(records)) {

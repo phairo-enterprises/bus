@@ -1,11 +1,26 @@
-import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=local-world-20261202-2';
+import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 
 const initialSupport={halo:3,gears:2};
+const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
 function linkURL(value) {
   let url;
   try { url=new URL(value); } catch {}
   if (!url || !['http:','https:'].includes(url.protocol)) throw new Error('Enter an HTTP or HTTPS web address.');
   return url.href;
+}
+
+export function createSharedPlates(catalog) {
+  if (!catalog || !Number.isSafeInteger(catalog.version) || catalog.version<0 ||
+      !Array.isArray(catalog.linkPlates) || !catalog.support) throw new Error('Invalid shared plate catalogue.');
+  // Imported private scenes preserve unknown records. Every shared record
+  // contributes to the same world geometry for every connected seat.
+  const plates=createLocalPlates({...catalog,linkPlates:catalog.linkPlates.slice().sort(byId)});
+  if (plates.places.filter(p=>p.url).length!==catalog.linkPlates.length ||
+      !['halo','gears',...catalog.linkPlates.map(p=>p.id)].every(id=>
+        Number.isSafeInteger(catalog.support[id]) && catalog.support[id]>=0)) {
+    throw new Error('Incomplete shared plate catalogue.');
+  }
+  return plates;
 }
 
 export function createLocalPlates(app={}) {
@@ -39,7 +54,7 @@ export function createLocalPlates(app={}) {
     if (!links.length && support.halo===3 && support.gears===2) {layout=null;return;}
     const places=WORLD_PLACES.map(p=>({...p}));
     for (const link of links) places.push({...link,type:'city',color:'#a8d7b3'});
-    const cities=places.filter(p=>p.type==='city').sort((a,b)=>support[b.id]-support[a.id]||a.id.localeCompare(b.id));
+    const cities=places.filter(p=>p.type==='city').sort((a,b)=>support[b.id]-support[a.id] || byId(a,b));
     cities.forEach((p,i)=>{
       const x=i<2?[-12,14][i]:Math.round(Math.cos(i*2.4)*(13+i*1.4));
       const z=i<2?[20,29][i]:Math.round(26+Math.sin(i*2.4)*(11+i*1.2));

@@ -2,17 +2,18 @@ import {createAvatarSurface} from './avatar-surface.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
 import {displayPixelRatio} from './plate-display.js';
-import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=unified-arcade-3';
+import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
 import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
-import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=local-world-20261202-2';
-import {buildCourt, court} from './arcade-court.js?v=local-world-20261202-2';
-import {buildWorldLandmarks} from './world-landmarks.js?v=local-world-20261202-2';
+import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
+import {buildCourt, court} from './arcade-court.js?v=void-20261202-1';
+import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
 import {AVATAR_HALF_ANGLE} from './avatar-vision.js?v=arcade-playability-1';
 import {createCameraAim} from './camera-aim.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
+import {platesInBounds,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins
@@ -190,7 +191,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }));
   const screenMaterials = new Map();
   const signage=courtLabels(T,canvas);
-  let stageId=null, roomLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
+  let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
   const peers=new Map();
   const roomMarkers=new Map();
   const markerStyle={loot:[0xe7ba59,7,10],drop:[0x8aead5,7,10],shot:[0xffbd6e,3,17]};
@@ -235,12 +236,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         mesh=new T.Mesh(pickupShape,material(color));
         mesh.scale.setScalar(size);
         stage.add(mesh);
+        fields.trackObject(mesh);
         roomMarkers.set(id,mesh);
       }
       mesh.position.set(x,-y+height,z);
     }
     for (const [id,mesh] of roomMarkers) {
       if (present.has(id)) continue;
+      fields.untrackObject(mesh);
       stage.remove(mesh);
       roomMarkers.delete(id);
     }
@@ -280,7 +283,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const idle=cabinetArtwork(T,canvas.ownerDocument,device,perMap);
     signage.build(device);
     const focus = block(group,0,2,0,w+5,2,small?27:40,activeColor);
-    screens.push({id:device.id,slot:device.slot,screen,width:displayWidth,focus,shell,selected:null,device,group,idle});
+    const monitor={id:device.id,slot:device.slot,screen,width:displayWidth,focus,shell,selected:null,device,group,idle};
+    group.userData.prepareFarCapture=()=>updateScreen(monitor);
+    screens.push(monitor);
   }
   function gate(x,y,label) {
     const group=new T.Group();
@@ -354,6 +359,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       buildCourt(T,stage,perMap,box,map.space);
       buildWorldLandmarks(T,stage,perMap,map.worldLayout);
     }
+    const authoredTerrain=new Set(stage.children);
     badges.clear();
     peers.clear();
     roomMarkers.clear();
@@ -367,6 +373,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
          ...(map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y})),
          ...(map.exit?[{id:'finish',name:'Finish',x:map.exit[0],y:map.exit[1]}]:[])];
     shot=null;
+    const beforeTerrain=stage.children.length;
     if (map.room) {
       const {floor,width,depth,landmarks,barriers}=map.room;
       if (!addHollowSoulFloor(T,stage,perMap,map.room,material)) {
@@ -382,6 +389,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           .rotation.y=Math.atan2(-z,x);
       }
     } else if (!spatialStage) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
+    for(const object of stage.children.slice(beforeTerrain))authoredTerrain.add(object);
     screens=[]; gateObjects=[]; coinObjects=[];
     if(hub) for(const device of state.devices) cabinet(device);
     for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
@@ -391,9 +399,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     secret=map.secret?marker(pickupShape,actorColor,...map.secret,7):null;
     dash=map.pickup?marker(pickupShape,activeColor,...map.pickup.position,9):null;
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,0xb56049,0xf4ad7e):null;
-    fields.indexStage();
+    const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
+      skyLight.color.getHex(),sun.color.getHex()]);
+    fields.indexStage(layoutKey,authoredTerrain);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
+    plateLayout=map.space?.plates;
   }
   function feedMaterial({image,frame}) {
     let entry=screenMaterials.get(image);
@@ -415,6 +426,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       entry.texture.dispose();
       screenMaterials.delete(image);
     }
+  }
+  function updateScreen(monitor) {
+    const source=monitor.feed?.(monitor.id);
+    monitor.image=source?.image;
+    const aspect=source ? (source.image.videoWidth || source.image.width)/(source.image.videoHeight || source.image.height) : logoAspect;
+    const content=(source && feedMaterial(source)) || (monitor.selected && monitor.slot===0 && logoMaterial) || monitor.idle;
+    monitor.screen.visible=Boolean(content);
+    monitor.screen.userData.liveScreen=Boolean(source);
+    if(content)monitor.screen.material=content;
+    monitor.screen.scale.x=Math.min(monitor.width,monitor.width/logoAspect*aspect);
+    monitor.screen.scale.y=monitor.screen.scale.x/aspect;
   }
   let yaw=.32,pitch=.20,arrival=null,lastTick=null,lastZ=null;
   const right={rightX:BASIS_SCALE,rightZ:0};
@@ -535,6 +557,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const {map,actor}=state;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
+    fields.beginFrame();
     const ratio=displayPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
     const resized=w!==previousWidth||h!==previousHeight||ratio!==previousScale;
     if(resized) {
@@ -543,9 +566,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
     const reset=stageId!==map.id;
-    if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature)) build(state);
+    if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state);
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
     const floor=map.room?.floor??map.space?.floor??court.floor;
+    let surface=map.space?.plates ? null : floor;
+    if(map.space?.plates)for(const plate of platesInBounds(map,actor.x,actor.x,actorZ,actorZ)){
+      if(plate.floor>=actor.y && (surface===null || plate.floor<surface))surface=plate.floor;
+    }
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     const peerPoses=options.peers??state.peers;
     if (peerPoses?.length || peers.size) placePeers(peerPoses??[]);
@@ -566,7 +593,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const advance=followHub?(portrait?84:64)/closeZoom:0;
     const targetX=actor.x-Math.sin(yaw)*advance, targetZ=actorZ-Math.cos(yaw)*advance;
     const avatarCenter=-actor.y+16;
-    const courtAim=-floor+60+(floor-actor.y)*.72;
+    const aboveSurface=surface===null ? 0 : Math.max(0,surface-actor.y);
+    const courtAim=avatarCenter+44-Math.min(44,aboveSurface*.28);
     const targetY=followHub ? avatarCenter+(courtAim-avatarCenter)/closeZoom : -actor.y+(spatialStage?28:32);
     // The simulation tick clock gives the same tracking delay at 30 and 120 Hz.
     const ticks=Math.max(0,state.tick-(lastTick??state.tick));
@@ -623,12 +651,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         ? {x:(insetPoint.x+1)*w/2,y:(1-Math.min(insetPoint.y,avatarPoint.y))*h/2}
         : null;
     } else insetAnchor=null;
-    shadow.visible=spatialStage && avatarImage.object.visible;
-    if (shadow.visible) {
-      let ground=floor;
-      for (const solid of map.space?.solids ?? []) {
-        if (actor.y<=solid.top && Math.abs(actor.x-solid.x)<=solid.halfWidth && Math.abs(actorZ-solid.z)<=solid.halfDepth) ground=solid.top;
+    let ground=surface!==null && actor.y<=surface ? surface : null;
+    if (spatialStage && avatarImage.object.visible) {
+      for (const solid of solidsInBounds(map,actor.x,actor.x,actorZ,actorZ)) {
+        if (actor.y<=solid.top && (ground===null || solid.top<ground)) ground=solid.top;
       }
+    }
+    shadow.visible=spatialStage && avatarImage.object.visible && ground!==null;
+    if (shadow.visible) {
       const height=Math.max(0,ground-actor.y);
       shadow.position.set(actor.x,-ground+1.2,actorZ);
       shadow.scale.setScalar(1+Math.min(.24,height/450));
@@ -655,17 +685,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         monitor.selected=selected;
       }
       monitor.focus.visible=selected;
-      const source=options.screenFeed?.(monitor.id);
-      if(source) activeScreens.add(source.image);
-      const aspect=source ? (source.image.videoWidth || source.image.width)/(source.image.videoHeight || source.image.height) : logoAspect;
-      const content=(source && feedMaterial(source)) || (selected && monitor.slot===0 && logoMaterial) || monitor.idle;
-      monitor.screen.visible=Boolean(content);
-      monitor.screen.userData.liveScreen=Boolean(source);
-      if(content) monitor.screen.material=content;
-      monitor.screen.scale.x=Math.min(monitor.width,monitor.width/logoAspect*aspect);
-      monitor.screen.scale.y=monitor.screen.scale.x/aspect;
+      monitor.feed=options.screenFeed;
+      const revision=options.screenFeedRevision?.(monitor.id);
+      monitor.group.userData.screenRevision=revision ?? (monitor.feed ? state.tick : '');
+      if(revision==='')monitor.image=null;
     }
-    releaseScreenMaterials(activeScreens);
     const requestedScope = options.program ? state.observationAvatar : scopeBody;
     const scope = requestedScope && requestedScope.mapId===stageId && Number.isFinite(requestedScope.x) &&
       Number.isFinite(requestedScope.y) && [-1,1].includes(requestedScope.facing) ? requestedScope : null;
@@ -678,9 +702,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope);
+    for(const monitor of screens){
+      if(monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER)))updateScreen(monitor);
+      if(monitor.image)activeScreens.add(monitor.image);
+    }
+    releaseScreenMaterials(activeScreens);
     badges.frame(camera);
     nearPass.draw(scene,camera,fields.inspect().near>0 || shadow.visible || Boolean(scope));
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary);
+    fields.endFrame();
   }
   function destroy() {
     if(disposed) return;

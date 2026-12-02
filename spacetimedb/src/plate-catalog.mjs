@@ -1,0 +1,101 @@
+import stateMachine from './vendor/whatwg-url/url-state-machine.cjs';
+
+const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
+const fail = (status, code, error, extra = {}) => ({ status, code, error, ...extra });
+// Every current player can receive a complete catalogue in one HTTP receipt.
+// Reserve the maximum score width for each link so a future vote always fits.
+const catalogByteBudget = 2 * 1024 * 1024;
+const emptyCatalog = () => ({ id: 1, version: 0n, nextLink: 1n, halo: 3n, gears: 2n, byteBudgetUsed: 128 });
+
+export function plateCatalog(db, knownVersion) {
+  const state = db.worldCatalog.id.find(1) ?? emptyCatalog();
+  const version = Number(state.version);
+  if (version === knownVersion) return undefined;
+  const support = { halo: Number(state.halo), gears: Number(state.gears) };
+  const linkPlates = [];
+  const rows = Array.from(db.worldLink.iter());
+  rows.sort((a, b) => a.ordinal < b.ordinal ? -1 : a.ordinal > b.ordinal ? 1 : 0);
+  for (const { ordinal, name, url, votes } of rows) {
+    const id = 'link-' + ordinal;
+    support[id] = Number(votes);
+    linkPlates.push({ id, name, url });
+  }
+  return { version, linkPlates, support };
+}
+
+function linkSize(id, name, url) {
+  const json = JSON.stringify({ id, name, url }) + JSON.stringify(id);
+  let bytes = 19; // Two entry separators, the colon and a 16-digit score.
+  for (const char of json) {
+    const point = char.codePointAt(0);
+    bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+export function parsePlateEdit(text) {
+  if (typeof text !== 'string' || text.length > 8192) return null;
+  let edit;
+  try { edit = JSON.parse(text); } catch { return null; }
+  if (!edit || !Number.isSafeInteger(edit.seq) || edit.seq < 1) return null;
+  if (edit.op === 'vote') {
+    if (Object.keys(edit).length !== 3 || typeof edit.id !== 'string' ||
+        !/^(?:halo|gears|link-[1-9]\d{0,15})$/.test(edit.id)) return null;
+    return { seq: edit.seq, op: 'vote', id: edit.id };
+  }
+  if (edit.op !== 'add' || Object.keys(edit).length !== 4 ||
+      typeof edit.name !== 'string' || !edit.name.trim() || edit.name.length > 54 ||
+      /[\u0000-\u001f\u007f]/u.test(edit.name) || typeof edit.url !== 'string' ||
+      edit.url.length > 2048 || /[\u0000-\u001f\u007f]/u.test(edit.url)) return null;
+  const url = stateMachine.basicURLParse(edit.url);
+  if (!url || !['http', 'https'].includes(url.scheme) || url.host === null || url.host === '' ||
+      url.username || url.password) return null;
+  const href = stateMachine.serializeURL(url);
+  if (href.length > 2048) return null;
+  return { seq: edit.seq, op: 'add', name: edit.name.trim(), url: href };
+}
+
+// The caller persists seat and catalogue changes in the same SpacetimeDB transaction.
+export function applyPlateEdit(db, seat, edit) {
+  const last = seat.lastPlateEdit;
+  const key = JSON.stringify(edit);
+  if (last?.request === key) {
+    return { plateSeq: last.seq, id: last.id, catalog: plateCatalog(db) };
+  }
+  const expected = (last?.seq ?? 0) + 1;
+  if (edit.seq !== expected) return fail(409, 'plate_sequence_conflict', 'Plate edit sequence mismatch.', { expected });
+  const previous = db.worldCatalog.id.find(1);
+  const state = previous ? { ...previous } : emptyCatalog();
+  if (state.version >= maxSafe) return fail(409, 'plate_limit', 'The catalogue has reached its version limit.');
+
+  let id;
+  if (edit.op === 'add') {
+    if (db.worldLink.url.find(edit.url)) return fail(409, 'duplicate_plate', 'This link already has a plate.');
+    const ordinal = state.nextLink;
+    id = 'link-' + ordinal;
+    const size = linkSize(id, edit.name, edit.url);
+    if (ordinal >= maxSafe || state.byteBudgetUsed + size > catalogByteBudget) {
+      return fail(409, 'plate_limit', 'The shared plate catalogue is full.');
+    }
+    db.worldLink.insert({ ordinal, name: edit.name, url: edit.url, votes: 1n });
+    state.byteBudgetUsed += size;
+    state.nextLink++;
+  } else {
+    id = edit.id;
+    if (id === 'halo' || id === 'gears') {
+      if (state[id] >= maxSafe) return fail(409, 'plate_limit', 'This plate has reached its support limit.');
+      state[id]++;
+    } else {
+      const row = db.worldLink.ordinal.find(BigInt(id.slice(5)));
+      if (!row) return fail(404, 'plate_not_found', 'Choose a community plate.');
+      if (row.votes >= maxSafe) return fail(409, 'plate_limit', 'This plate has reached its support limit.');
+      db.worldLink.ordinal.update({ ...row, votes: row.votes + 1n });
+    }
+  }
+  state.version++;
+  if (previous) db.worldCatalog.id.update(state);
+  else db.worldCatalog.insert(state);
+  seat.lastPlateEdit = { seq: edit.seq, request: key, id };
+  return { plateSeq: edit.seq, id, catalog: plateCatalog(db) };
+}
+

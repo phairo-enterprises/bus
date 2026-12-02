@@ -1,5 +1,6 @@
-import {court} from './arcade-court.js?v=local-world-20261202-2';
-import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=unified-arcade-2';
+import {court,courtPlate} from './arcade-court.js?v=void-20261202-1';
+import {plateAt,platePatches} from './tectonic-plates.js?v=void-20261202-1';
+import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // The public World's Fastest map uses metres, increasing height upward.
 // Anchor its Dev Spiral just past the cabinet court in the same simulation.
@@ -38,7 +39,7 @@ function landmarkSolids(place) {
     // Quantize authored polar geometry once so physics stays on the integer grid.
     solids.push({x:Math.round(place.x+x*unit),z:Math.round(place.z+z*unit),
       halfWidth:Math.round(halfWidth*unit),halfDepth:Math.round(halfDepth*unit),
-      top:Math.round(court.floor-height*unit)});
+      top:Math.round(place.y-height*unit)});
   }
   if (place.type==='city') {
     for (const t of cityTowers) box(t.x,t.z,t.r*.76,t.r*.76,t.h);
@@ -51,47 +52,51 @@ function landmarkSolids(place) {
   }
   return solids;
 }
-export const worldSpace = {...court,width:Math.max(court.width,1250),
-  maxZ:Math.max(court.maxZ,1330),solids:WORLD_PLACES.flatMap(landmarkSolids)};
-
-// A saved local scene owns its ranked cities. The shared online courtyard
-// always uses the six authored landmarks above.
-export function createWorldLayout(places) {
-  const space={...worldSpace,minX:0,solids:[]};
-  for (const place of places) {
-    const margin=5*unit;
-    space.minX=Math.min(space.minX,Math.floor(place.x-margin));
-    space.width=Math.max(space.width,Math.ceil(place.x+margin));
-    space.minZ=Math.min(space.minZ,Math.floor(place.z-margin));
-    space.maxZ=Math.max(space.maxZ,Math.ceil(place.z+margin));
-    space.solids.push(...landmarkSolids(place));
-  }
-  const signature=JSON.stringify(places.map(p=>[p.id,p.name,p.x,p.z,p.color]));
-  return {places,space,signature};
+// Extents of the authored rings, roofs and towers, in metres. Each foundation
+// also carries the full body at its destination's actual arrival point.
+const footprint={spiral:[1.92,1.92],gate:[1.4,.6],house:[2.1,2.1],peer:[.75,.75],city:[4,3.3]};
+function landmarkPlate(place) {
+  const [w,d]=footprint[place.type];
+  const arrival=place.arrival ?? place;
+  return {id:place.id,floor:place.y,thickness:courtPlate.thickness,
+    minX:Math.floor(Math.min(place.x-w*unit,arrival.x-court.radius)),
+    maxX:Math.ceil(Math.max(place.x+w*unit,arrival.x+court.radius)),
+    minZ:Math.floor(Math.min(place.z-d*unit,arrival.z-court.radius)),
+    maxZ:Math.ceil(Math.max(place.z+d*unit,arrival.z+court.radius))};
 }
 
+export function createWorldLayout(places) {
+  const plates=[courtPlate,...places.map(landmarkPlate)];
+  const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
+    maxZ:courtPlate.maxZ,plates,solids:places.flatMap(landmarkSolids)};
+  for (const plate of plates) {
+    space.minX=Math.min(space.minX,plate.minX);
+    space.width=Math.max(space.width,plate.maxX);
+    space.minZ=Math.min(space.minZ,plate.minZ);
+    space.maxZ=Math.max(space.maxZ,plate.maxZ);
+  }
+  const signature=JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color]));
+  return {places,space,signature};
+}
+export const worldSpace=createWorldLayout(WORLD_PLACES).space;
+
 function buildPaving(T,stage,own,space) {
-  // Older editions of the cabinet court end at its cross aisles. The larger
-  // court already supplies these tiles, so there is never overlapping paving.
-  const tile=own(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2));
-  const colors=[0x293d47,0x2c424b].map(color=>own(new T.MeshStandardMaterial({color,roughness:.88})));
-  function pave(left,right,front,back) {
-    if (left>=right || front>=back) return;
-    const nx=Math.min(16,Math.ceil((right-left)/185)), nz=Math.min(16,Math.ceil((back-front)/185));
-    const w=(right-left)/nx,d=(back-front)/nz;
+  const tile=own(new T.BoxGeometry(1,1,1));
+  const colors=[0x243943,0x20323c,0x293d47,0x2c424b].map(color=>
+    own(new T.MeshStandardMaterial({color,roughness:.88})));
+  for (const plate of platePatches(space.plates)) {
+    const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;
+    const nx=Math.ceil(width/145),nz=Math.ceil(depth/125);
+    const w=width/nx,d=depth/nz;
     for (let i=0;i<nx;i++) for (let j=0;j<nz;j++) {
-      const mesh=new T.Mesh(tile,colors[(i+j)%2]);
-      mesh.position.set(left+(i+.5)*w,-court.floor,front+(j+.5)*d);
-      mesh.scale.set(w,1,d);
+      const mesh=new T.Mesh(tile,colors[(plate.id===courtPlate.id?0:2)+(i+j)%2]);
+      mesh.position.set(plate.minX+(i+.5)*w,-plate.floor-plate.thickness/2,plate.minZ+(j+.5)*d);
+      mesh.scale.set(w,plate.thickness,d);
+      mesh.userData.plateId=plate.id;
       mesh.userData.staticGround=true;
       stage.add(mesh);
     }
   }
-  const left=space.minX ?? 0;
-  pave(left,space.width,space.minZ,court.minZ);
-  pave(left,space.width,court.maxZ,space.maxZ);
-  pave(left,0,court.minZ,court.maxZ);
-  pave(court.width,space.width,court.minZ,court.maxZ);
 }
 
 function makeLabel(T,own,place) {
@@ -192,12 +197,15 @@ function buildLandmark(T,place,own) {
 }
 
 export function buildWorldLandmarks(T,stage,own,layout) {
-  buildPaving(T,stage,own,layout?.space ?? worldSpace);
+  const map={space:layout?.space ?? worldSpace};
+  buildPaving(T,stage,own,map.space);
   for(const place of layout?.places ?? WORLD_PLACES) stage.add(buildLandmark(T,place,own));
   const paint=own(new T.MeshBasicMaterial({color:0xf2c67f}));
   const dash=own(new T.PlaneGeometry(.09*unit,.35*unit).rotateX(-Math.PI/2));
   for(let i=0;i<9;i++) {
     const p=worldToPlate(-.045,.045,.62+i*1.06);
+    // Route markings end at the edge of the supporting slab.
+    if (!plateAt(map,p.x,p.z-.18*unit) || !plateAt(map,p.x,p.z+.18*unit)) continue;
     const mesh=new T.Mesh(dash,paint);
     mesh.position.set(p.x,-p.y,p.z);
     mesh.rotation.y=.26;
