@@ -3,12 +3,12 @@ import {createPlateRenderer} from './plate-render.js?v=recovery-20261201-1';
 import {createFallbackRenderer} from './render-fallback.js?v=recovery-20261201-1';
 import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
 import {WORLD_PLACES} from './world-landmarks.js?v=unified-arcade-3';
-import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=recovery-20261201-1';
-import {createWorldSessionPanel} from './world-session-panel.js';
-import {readWorldGuestName} from './world-online.js';
-import {createWorldPlay} from './world-play.js?v=recovery-20261201-1';
+import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=courtyard-20261202-1';
+import {createWorldSessionPanel} from './world-session-panel.js?v=courtyard-20261202-1';
+import {guestDisplayName,readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
+import {createWorldPlay} from './world-play.js?v=courtyard-20261202-1';
 import {createReviveScene} from './revive-scene.js';
-import {createSnapshotPanel} from '../world/scene-snapshots.js';
+import {createSnapshotPanel} from '../world/scene-snapshots.js?v=courtyard-20261202-1';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 import {createHollowSoulScene} from './hollow-soul-scene.js?v=recovery-20261201-1';
 import {createScreenFeeds} from './plate-screen-feeds.js';
@@ -214,7 +214,6 @@ panel.addEventListener('click', event => {
 });
 panel.addEventListener('close', () => {
   pressedBackdrop=false;
-  if (world.status().mode==='joining') world.leave();
   currentDialog = '';
   panelJumpButton = null;
   if (shellActive()) canvas.focus({preventScroll:true});
@@ -293,14 +292,22 @@ function enter(id, storyFile) {
 function openOnline() {
   if (isHollowSoul() || reviveActive()) return;
   const session=world.status();
+  if (session.mode==='joining') {
+    openDialog('session','Connecting',tex('p',session.message),
+      button('Keep playing',closeDialog),button('Cancel connection',()=>{world.disconnect();closeDialog();}));
+    return;
+  }
   if (session.mode==='live' || session.mode==='local') {
     openDialog('session','Online session',tex('p',session.message),
       ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
       button('World destinations',openWorld),button('Demo mode',switchToDemo),
+      ...(session.mode==='local' && session.connection==='retrying' ? [
+        button('Stay offline',()=>{world.disconnect();closeDialog();})] : []),
       button(session.mode==='local'?'Reconnect':'Leave online session',()=>{
         const retry=session.mode==='local';
-        world.leave(); closeDialog();
+        if (retry) world.disconnect(); else world.leave();
+        closeDialog();
         if (retry) openOnline(); else toast('Online session closed.');
       }));
     return;
@@ -309,25 +316,27 @@ function openOnline() {
   form.className='menu-list';
   const field=tex('label','Player name','field-label'), name=document.createElement('input');
   name.name='name';name.required=true;name.maxLength=40;name.autocomplete='off';
-  name.value=readWorldGuestName() || '';
+  name.value=session.name || readWorldGuestName() || '';
   field.append(name);
   const submit=tex('button','Play','start');submit.type='submit';
   const status=tex('p','');status.setAttribute('role','status');
-  form.append(field,submit,status);
-  form.addEventListener('submit',async event=>{
-    event.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled=true;
-    status.textContent='Joining the game server…';
-    const result=await world.join(name.value);
-    if (!panel.open || !form.isConnected) return;
-    submit.disabled=false;
-    if (result.mode!=='live' && result.mode!=='local') {status.textContent=result.message;return;}
+  function connect(resume=false) {
+    const player=guestDisplayName(name.value);
+    if (!player) {status.textContent='Enter a name of 1–20 letters, numbers, spaces, underscores, or hyphens.';return;}
+    if (game.getState().mapId!==hubId) {status.textContent='Return to Backup Strats to connect the courtyard sphere.';return;}
     closeDialog();
-    if (game.getState().mapId!==hubId && result.mode==='local') game.enterMap(hubId);
-    takeControl();
-    toast(result.message);
-  });
+    world.join(player,{resume});
+    canvas.focus({preventScroll:true});
+  }
+  form.append(field,submit,status);
+  if (session.canResume) {
+    status.textContent=session.message;
+    const resume=button('Resume saved World position',()=>connect(true));
+    name.addEventListener('input',()=>{resume.hidden=guestDisplayName(name.value)!==session.name;});
+    form.append(resume);
+  }
+  if (game.getState().unlocked) form.append(button('Play Dev Spiral',()=>enter('dev-spiral')));
+  form.addEventListener('submit',event=>{event.preventDefault();connect();});
   openDialog('online','Play online',form);
   name.focus({preventScroll:true});
   return form;
@@ -347,8 +356,8 @@ function openWorld() {
 }
 function openSnapshots() {
   openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
-    closeDialog(); world.restore(snapshot); takeControl(); toast('Resumed local scene.');
-  }));
+    if (world.restore(snapshot)) { closeDialog(); takeControl(); }
+  },world.capture,world.canCapture()));
 }
 function pickLandmark(id) {
   if (program || !shellActive()) return;
@@ -576,7 +585,7 @@ function openDevice(device) {
       return;
     }
     case 'subgame-1':
-      return enter('dev-spiral');
+      return openOnline();
     case 'subgame-2':
       return enter('rat-001');
     case 'subgame-3':
@@ -933,7 +942,7 @@ function updateHud(state) {
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
   if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';
-  $('world-session').textContent=['local','live','error'].includes(session.mode) ? session.message : '';
+  $('world-session').textContent=session.mode==='idle' ? '' : session.message;
   canvas.setAttribute('aria-label', state.map.name + ', ' + (demo ? 'attract mode' : 'playing') + ', ' + state.actor.name);
   const selected = devices.get(state.selectedDeviceId);
   if (selected) {

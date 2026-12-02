@@ -109,10 +109,11 @@ export function createWorldProfileClient(browser = globalThis) {
     return write('localStorage', key, JSON.stringify(record)) ? record : null;
   }
 
-  async function post(name, profile, nonce) {
+  async function post(name, profile, nonce, position) {
     const headers = {'Content-Type': 'application/json', 'Idempotency-Key': nonce,
       'X-World-Peers':'1', 'X-World-Pack':'1', 'X-World-Guest-Policy':'provisional'};
     if (profile) headers['X-World-Profile'] = profile;
+    if (position) headers['X-World-Admission-Pose'] = JSON.stringify(position);
     // Anchor to the page origin even if an embedding document specifies an external base URL.
     const url = new URL('/world/join', browser.location.origin);
     const timeout = new AbortController();
@@ -146,18 +147,18 @@ export function createWorldProfileClient(browser = globalThis) {
     } finally { clearTimeout(timer); }
   }
 
-  async function joinWithProfile(key, name, mayEnroll) {
+  async function joinWithProfile(key, name, mayEnroll, position) {
     let profile = remembered(key);
     const claim = !profile && mayEnroll ? enrollment(key, name) : null;
     if (claim) { profile = 'new'; name = claim.name; }
     for (let round = 0; ; round++) {
       let attempt = attempts.get(key);
       if (!attempt || attempt.profile !== profile || attempt.name !== name) {
-        attempt = {name, profile, nonce:profile === 'new' ? claim.nonce : nonce()};
+        attempt = {name, profile, nonce:profile === 'new' ? claim.nonce : nonce(), position};
         attempts.set(key, attempt);
       }
       try {
-        const joined = await post(name, profile, attempt.nonce);
+        const joined = await post(name, profile, attempt.nonce, attempt.position);
         attempts.delete(key);
         let profileStatus = 'unavailable';
         if (profile && worldProfileToken.test(joined.profileToken)) {
@@ -182,7 +183,7 @@ export function createWorldProfileClient(browser = globalThis) {
     }
   }
 
-  function join(rawName) {
+  function join(rawName, position) {
     const name = guestDisplayName(rawName);
     if (name === null) {
       const error = new Error('Enter a player name of 1-20 letters, numbers, spaces, underscores, or hyphens.');
@@ -193,7 +194,7 @@ export function createWorldProfileClient(browser = globalThis) {
     const key = 'wf-world-profile-v1:' + name.toLowerCase();
     if (pending.has(key)) return pending.get(key);
     async function start() {
-      if (remembered(key)) return joinWithProfile(key, name, false);
+      if (remembered(key)) return joinWithProfile(key, name, false, position);
       let locks;
       try { locks = browser.navigator?.locks; } catch { /* Opaque contexts can deny access. */ }
       if (locks) {
@@ -201,12 +202,12 @@ export function createWorldProfileClient(browser = globalThis) {
         try {
           return await locks.request(key, () => {
             entered = true;
-            return joinWithProfile(key, name, true);
+            return joinWithProfile(key, name, true, position);
           });
         } catch (error) { if (entered) throw error; }
       }
       // A browser without shared locking can still resume a saved profile or play anonymously.
-      return joinWithProfile(key, name, false);
+      return joinWithProfile(key, name, false, position);
     }
     const result = start().finally(() => pending.delete(key));
     pending.set(key, result);

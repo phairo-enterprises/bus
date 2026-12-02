@@ -1,7 +1,7 @@
 import {sessionActorViews} from './session-badges.js';
-import {WORLD_PLACES,worldToPlate} from './world-landmarks.js';
-import {createWorldOnline} from './world-online.js';
-import {createActivityPractice,activityMapId,activityPose,activitySummary,activityActions} from './activities-world.js?v=recovery-20261201-1';
+import {WORLD_PLACES,worldToPlate,plateToWorld} from './world-landmarks.js';
+import {createWorldOnline} from './world-online.js?v=courtyard-20261202-1';
+import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions} from './activities-world.js?v=courtyard-20261202-1';
 import {createWorldDemo} from './world-demo.js';
 import {BASIS_SCALE} from './plate-movement.js';
 
@@ -15,7 +15,7 @@ function mapId(room) { return room==='world'?hub:activityMapId(room); }
 
 // The seat and the local practice driver share the plate's actor, level catalog,
 // controls and renderer. The server retains authority for an admitted session.
-export function createWorldPlay(game, basis, notify) {
+export function createWorldPlay(game, basis, notify, browser=globalThis) {
   const demo=createWorldDemo(), practice=createActivityPractice(), held=new Set(), keys=new Set();
   const coursePresses=new Map();
   let stickX=0,stickY=0,stickKey=null;
@@ -27,6 +27,12 @@ export function createWorldPlay(game, basis, notify) {
   }
   let frame=null, peers=[], localRoom=null, pausedAt=null, pauseTicks=0;
   const state=()=>game.getState();
+  let snapshotSource=null, snapshotStart=0, outerPose=null;
+  const activeTick=()=>(pausedAt ?? state().tick)-pauseTicks;
+  function outerCoordinates(actor) {
+    const {x,y,z}=plateToWorld(actor.x,actor.y,actor.z);
+    return {x:Math.round(x*1000),y:Math.round(y*1000),z:Math.round(z*1000)};
+  }
   // Local trials measure the plate's active simulation time, including its tab pause.
   const practiceNow=()=>( (pausedAt ?? state().tick)-pauseTicks )*1000/120;
   function applyFrame(next,roster) {
@@ -39,6 +45,15 @@ export function createWorldPlay(game, basis, notify) {
     peers=sessionActorViews(next,roster,mapPose);
     // A local story or cabinet keeps the outer seat parked while that body is away.
     if (local.mapId!==hub && !local.map.worldActivity && room==='world') return;
+    // Free-roam receipts describe an earlier local tick. Only an explicit
+    // server trip or activity return can reposition the local simulation.
+    const checkpoint=seat.courtyardPose && room==='world' && local.mapId===hub &&
+      (!oldRoom || (oldRoom==='world' && previousWarp===next.warp));
+    if (checkpoint) {
+      previousWarp=next.warp;
+      blend=null;
+      return;
+    }
     if (local.mapId!==target) game.enterMap(target);
     const position=mapPose(room,next.actor), now=clock();
     const from=smoothed(now) ?? local.actor;
@@ -51,17 +66,22 @@ export function createWorldPlay(game, basis, notify) {
     lastNotice=next.notice;
   }
   let lastNotice='', previousWarp;
-  const seat=createWorldOnline({onFrame:applyFrame,onStatus(status){
-    if (status.mode==='error' || status.connection==='retrying') notify(status.message);
-    if (status.mode==='idle' || status.mode==='error') {
-      if (frame && !localRoom && state().map.worldActivity) game.enterMap(hub);
-      coursePresses.clear();peers=[];frame=null;blend=null;
+  const seat=createWorldOnline({browser,onFrame:applyFrame,
+    readPose:()=>state().mapId===hub ? outerCoordinates(state().actor) : null,
+    onStatus(status){
+    if (status.mode==='error' || status.mode==='local' || status.connection==='retrying') notify(status.message);
+    if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
+      if (!localRoom) {
+        if (frame && state().map.worldActivity) game.enterMap(hub);
+        coursePresses.clear();frame=null;
+      }
+      peers=[];blend=null;previousWarp=undefined;
     }
   }});
   const live=()=>seat.state().mode==='live';
   function drives(map) {
     return demo.active || (localRoom===map.worldActivity && ['course','cloud'].includes(localRoom)) ||
-      (live() && mapId(frame?.app.room)===map.id);
+      (live() && mapId(frame?.app.room)===map.id && !(seat.courtyardPose && map.id===hub));
   }
   function clear() {
     practice.clearInput();coursePresses.clear();held.clear();keys.clear();stickX=stickY=0;stickKey=null;seat.clearInput();
@@ -69,7 +89,7 @@ export function createWorldPlay(game, basis, notify) {
   function wireMotion() {
     if (!live() || demo.active) return;
     const local=state(),room=frame?.app.room;
-    if (local.mapId!==mapId(room) || room==='course') return;
+    if (local.mapId!==mapId(room) || room==='course' || (room==='world' && seat.courtyardPose)) return;
     const side=Number(held.has('right'))-Number(held.has('left')) || stickX;
     const depth=Number(held.has('backward'))-Number(held.has('forward')) || stickY;
     const camera=basis(local.mapId,local.arrival);
@@ -171,6 +191,7 @@ export function createWorldPlay(game, basis, notify) {
     return true;
   }
   function action(command) {
+    if (seat.state().mode==='joining' || seat.state().mode==='local') seat.leave();
     clear();takeOver();
     if (live()) {
       if (state().mapId!==mapId(frame?.app.room) && frame?.app.room==='world') game.enterMap(hub);
@@ -178,6 +199,7 @@ export function createWorldPlay(game, basis, notify) {
     }
     const room={enterCourse:'course',enterRace:'rat',enterHouse:'house',enterCloud:'cloud'}[command];
     if (room && !localRoom && state().mapId!==hub) game.enterMap(hub);
+    if (room && !localRoom) outerPose=outerCoordinates(state().actor);
     const stamp=practiceNow();
     const next=room ? practice.enter(room,stamp) : practice.action(command,stamp);
     if (next) localFrame(next,Boolean(room));
@@ -197,6 +219,9 @@ export function createWorldPlay(game, basis, notify) {
     game.takeControl();
     if (state().mapId!==hub) game.enterMap(hub);
     game.placeActor(mapPose('world',outer),{arrival:true});
+    snapshotSource=snapshot;
+    snapshotStart=activeTick();
+    outerPose=room==='world'?null:{...outer};
     const next=practice.restore(snapshot,practiceNow());
     if (next) localFrame(next,true);
     const units=snapshot.camera?.yawUnits;
@@ -205,6 +230,39 @@ export function createWorldPlay(game, basis, notify) {
     if (yaw!==null) game.faceActor(Math.round(Math.sin(yaw)*BASIS_SCALE)||0,Math.round(Math.cos(yaw)*BASIS_SCALE)||0);
     notify('Resumed '+state().map.name+' on this device.');
     return true;
+  }
+  function canCapture() {
+    const local=state();
+    if (local.mode!=='play' || demo.active || !['idle','local','error'].includes(seat.state().mode)) return false;
+    return local.mapId===hub || (['rat','house','cloud'].includes(localRoom) && local.map.worldActivity===localRoom && !!outerPose);
+  }
+  function capture() {
+    if (!canCapture()) return null;
+    const local=state(), prior=snapshotSource, oldSession=prior?.session;
+    const room=local.mapId===hub?'world':localRoom;
+    const current=practice.snapshotApp();
+    const pose=room==='world'?outerCoordinates(local.actor):activityCoordinates(local.actor);
+    const elapsedTicks=Math.max(0,activeTick()-snapshotStart);
+    const tick=(oldSession?.tick ?? 0)+elapsedTicks;
+    if (!Number.isSafeInteger(tick)) throw new Error('This scene exceeds the supported tick range.');
+    const app={...prior?.app,...current,room,outer:room==='world'?null:{...outerPose},
+      housing:{...prior?.app.housing,...current.housing}};
+    if (room==='rat') app.raceStartTick=tick-Math.round(app.elapsed*120/1000);
+    const camera=basis(local.mapId,local.arrival);
+    const yaw=camera?Math.atan2(-camera.rightZ,camera.rightX):Math.atan2(local.actor.lookX,local.actor.lookZ);
+    const yawUnits=(Math.round(yaw*1024/(Math.PI*2))+1024)%1024;
+    const session={...oldSession,format:oldSession?.format ?? 'wf-plate-session-1',
+      tick,actor:{...oldSession?.actor,...pose,tick}};
+    // Classic receipts describe the imported prefix only; a local continuation supplies no new receipts.
+    // Preserve a queued cloud action's remaining active ticks across independent reloads.
+    if (room==='cloud' && app.pendingTurn) {
+      const remaining=Math.max(1,Math.min(240,frame.app.nextTurnTick-frame.tick));
+      session.phase=(240-remaining)%240;
+      session.boostUntil=remaining===1 && oldSession?.boostUntil>oldSession?.tick?tick+1:0;
+    }
+    return {...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
+      camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits},cameraYaw:yaw,
+      sharedPlate:{...prior?.sharedPlate,recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null)}};
   }
   function nearby(actor) {
     let closest=null, best=3*29;
@@ -221,16 +279,18 @@ export function createWorldPlay(game, basis, notify) {
     notify(place.name);
     return true;
   }
-  async function join(name) {
-    clear();
-    if (localRoom) action('leaveRoom');
-    demo.reset();
-    return seat.join(name);
+  function join(name,{resume=false}={}) {
+    if (state().mapId!==hub || localRoom) {
+      return Promise.resolve({mode:'error',message:'Return to Backup Strats to connect the courtyard sphere.'});
+    }
+    if (demo.active || state().mode==='demo') takeOver();
+    return seat.join(name,resume ? undefined : outerCoordinates(state().actor));
   }
   function leave() {
     clear();demo.reset();seat.leave();pausedAt=null;pauseTicks=0;practice.action('leaveRoom',practiceNow());
     if (localRoom || state().map.worldActivity) game.enterMap(hub);
     localRoom=null;frame=null;peers=[];
+    snapshotSource=null;snapshotStart=activeTick();outerPose=null;
   }
   function view(local) {
     const shared=local.mapId===mapId(frame?.app.room);
@@ -242,15 +302,17 @@ export function createWorldPlay(game, basis, notify) {
     }
     let base=local;
     if (shared) {
-      const axes=live() && basis(local.mapId,local.arrival), pose=live() && smoothed(clock());
+      const localSphere=seat.courtyardPose && local.mapId===hub;
+      const axes=live() && !localSphere && basis(local.mapId,local.arrival), pose=live() && smoothed(clock());
       const facing=axes ? {lookX:axes.rightZ,lookZ:-axes.rightX} : {};
       base={...local,actor:{...local.actor,...pose,...facing},peers:displayPeers,
-        hasJump:local.hasJump || live() || localRoom==='course',worldActivity:{completedGates:frame.app.gate??0}};
+        hasJump:local.hasJump || (live() && !localSphere) || localRoom==='course',worldActivity:{completedGates:frame.app.gate??0}};
     }
     return demo.active ? demo.view(base) : base;
   }
-  return {join,leave,restore,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
-    status:seat.state, audit:seat.audit, get watching(){return demo.active;},get demoSource(){return demo.source;},
+  return {join,leave,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
+    status:seat.state, audit:seat.audit, get courtyardPose(){return seat.courtyardPose;},
+    get watching(){return demo.active;},get demoSource(){return demo.source;},
     get frame(){return frame;}, get peerCount(){return peers.filter(p=>p.kind==='player').length;},
     get summary(){return activitySummary(frame);}, get actions(){return activityActions(frame,{local:!live()});}};
 }

@@ -16,6 +16,7 @@ function standingRows(pack,name) {
 }
 
 function replayText(result) {
+  if (result.status==='pose-receipts') return result.count+' courtyard position reports matched the server. Latest sequence '+result.seq+'.';
   if (result.status==='verified') return 'Matched '+result.steps+' movement steps across '+result.checkpoints+' checkpoints.';
   if (result.status==='mismatch') return 'Movement differed from the server at tick '+result.tick+'.';
   if (result.status==='empty') return 'Move around the world, then run the audit again.';
@@ -58,7 +59,9 @@ export function createWorldSessionPanel(world) {
     const profile={device:'Progress saved on this device.',tab:'Progress available in this tab.',
       unavailable:'Playing without a saved device profile.'}[status.profileStatus];
     title.textContent=[name,status.message?.startsWith(name)?'Online':status.message,profile].filter(Boolean).join(' · ');
-    gear.disabled=gravity.disabled=audit.disabled=app.room!=='world';
+    audit.disabled=app.room!=='world';
+    gear.disabled=gravity.disabled=audit.disabled || world.courtyardPose;
+    audit.textContent=world.courtyardPose?'Check position receipts':'Audit free-roam movement';
     gear.value=String(app.practice?.gear??1);
     gravity.value=String(app.practice?.gravity??1);
     if (!standing.hidden) {

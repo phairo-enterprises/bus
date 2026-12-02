@@ -41,6 +41,8 @@ export default {
       if (worldOperation.test(path) && path.endsWith('/join') &&
           request.headers.get('X-World-Guest-Policy') === 'provisional') {
         headers.set('X-World-Guest-Policy','provisional');
+        const pose = request.headers.get('X-World-Admission-Pose');
+        if (pose !== null) headers.set('X-World-Admission-Pose', pose);
       }
       const seat = request.headers.get('authorization');
       if (!path.endsWith('/join') && /^Bearer [\da-f-]{36}$/i.test(seat ?? '')) headers.set('Authorization', seat);

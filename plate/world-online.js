@@ -1,9 +1,9 @@
 // The plate uses its own camera and ball. The same-origin gateway owns online
 // seats, acknowledged controls, peer membership, and the authoritative pose.
-import {createWorldProfileClient, guestDisplayName, isGraylistedWorldJoin, writeGuestName} from './online-profile.js';
+import {createWorldProfileClient, guestDisplayName, isGraylistedWorldJoin, writeGuestName} from './online-profile.js?v=courtyard-20261202-1';
 import {applyPackDelta, displayPack} from './online-pack.js';
 import {createMotionReplay} from './session-motion-replay.js';
-export {readGuestName as readWorldGuestName} from './online-profile.js';
+export {readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
 
 const rest = () => ({x:0,z:0,jump:false});
 const validPose = pose => pose && ['x','y','z'].every(axis => Number.isSafeInteger(pose[axis]));
@@ -17,13 +17,17 @@ function joinMessage(error) {
   return error.message || 'The game server could not be reached.';
 }
 
-export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=globalThis}={}) {
+const samePose = (a,b) => a?.x===b?.x && a?.y===b?.y && a?.z===b?.z;
+
+export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=>null, browser=globalThis}={}) {
   const profiles = createWorldProfileClient(browser);
   const replay = createMotionReplay();
   let current = {mode:'idle', name:'', message:''};
   let seat = null, pendingJoin = null, released = Promise.resolve(), generation = 0;
+  let reconnectTimer, reconnectDelay = 2000, reconnectName = '';
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
-  let motion, tap, jumped, actions, cursor, room, retainedPack, packView;
+  let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
+  let poseReceipts, lastPoseSeq;
   const peers = new Map();
   const now = () => browser.performance.now();
 
@@ -42,6 +46,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=glob
     motion = rest();
     jumped = false;
     actions = [];
+    reportedPose = null;
+    actionReady = false;
+    poseReceipts=0;
+    lastPoseSeq=0;
     cursor = room = retainedPack = packView = null;
     peers.clear();
   }
@@ -60,6 +68,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=glob
   }
   function leave() {
     generation++;
+    stopReconnect();
     const previous = seat;
     seat = null;
     reset();
@@ -106,18 +115,46 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=glob
     browser.clearTimeout(timer);
     timer = browser.setTimeout(sync,Math.max(delay,nextSync-now(),retryUntil-now(),0));
   }
+  function stopReconnect() {
+    browser.clearTimeout(reconnectTimer);
+    reconnectName='';
+    reconnectDelay=2000;
+  }
+  function retryAdmission(name) {
+    reconnectName=name;
+    browser.clearTimeout(reconnectTimer);
+    if (browser.document?.hidden || browser.navigator?.onLine===false) return;
+    reconnectTimer=browser.setTimeout(()=>{
+      if (reconnectName!==name || seat) return;
+      const pose=readPose();
+      if (pose) void join(name,pose,true);
+      else retryAdmission(name);
+    },reconnectDelay);
+    reconnectDelay=Math.min(60000,reconnectDelay*2);
+  }
   function makeCommand() {
+    if (seat.courtyardPose && room==='world') {
+      const pose=readPose();
+      // Park at the last visible point before handing an activity to the server.
+      if (pose && (!actions.length || (!actionReady && !samePose(pose,reportedPose)))) {
+        if (actions.length) actionReady=true;
+        if (acknowledgedRest?.pose && samePose(acknowledgedRest.pose,pose)) return acknowledgedRest;
+        return {seq:seq++, ...rest(), action:'', pose};
+      }
+    }
+    actionReady=false;
     const dir = motion.x || motion.z ? motion : tap || motion;
     const jump = jumped || motion.jump;
     const action = actions.shift() || '';
     tap = null;
     jumped = false;
-    if (!dir.x && !dir.z && !jump && !action && acknowledgedRest) return acknowledgedRest;
+    if (!dir.x && !dir.z && !jump && !action && acknowledgedRest && !acknowledgedRest.pose) return acknowledgedRest;
     return {seq:seq++,x:dir.x,z:dir.z,jump,action};
   }
   async function sync() {
     const owner = seat;
     if (!owner || busy) return;
+    const roomBeforeSync=room;
     busy = true;
     const packet = command ??= makeCommand();
     nextSync = now() + (room === 'world' ? 200 : 50);
@@ -137,10 +174,16 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=glob
       if (seat !== owner) return;
       if (!response.ok) throw Object.assign(new Error(data?.error || 'Game server returned HTTP '+response.status+'.'),
         {status:response.status,code:data?.code});
-      if (!validFrame(data?.frame) || data.accepted !== packet.seq) {
+      if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
+          (packet.pose && (data.frame.app.room!=='world' || !samePose(data.frame.actor,packet.pose)))) {
         throw Object.assign(new Error('The game server returned an invalid movement acknowledgement.'),{protocol:true});
       }
       command = null;
+      if (packet.pose && packet.seq!==lastPoseSeq) {
+        lastPoseSeq=packet.seq;
+        poseReceipts++;
+      }
+      reportedPose = data.frame.app.room==='world' ? data.frame.actor : null;
       acknowledgedRest = !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
       retryMs = 200;
       retryUntil = 0;
@@ -156,10 +199,15 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=glob
         seat = null;
         reset();
         released = release(owner.token);
+        if (owner.courtyardPose && error.status===401 && roomBeforeSync==='world') {
+          publish('local',owner.name,'Seat expired · Reconnecting',{connection:'retrying'});
+          retryAdmission(owner.name);
+          return;
+        }
         publish('error',owner.name,joinMessage(error));
         return;
       }
-      if (current.connection !== 'retrying') publish('live',owner.name,'Connection interrupted · retrying',
+      if (current.connection !== 'retrying') publish(current.mode,owner.name,'Connection interrupted · retrying',
         {connection:'retrying',profileStatus:owner.profileStatus});
       // The previous request may already have committed. Resend the exact
       // packet and sequence until acknowledged before sampling another input.
@@ -171,30 +219,38 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=glob
     }
   }
 
-  function join(rawName) {
+  function join(rawName,position,background=false) {
     if (seat) return Promise.resolve(current);
-    if (current.mode === 'joining' && pendingJoin) return pendingJoin;
+    if (pendingJoin && (current.mode==='joining' || (background && current.mode==='local'))) return pendingJoin;
     const name = guestDisplayName(rawName);
     if (!name) return Promise.resolve(publish('error','','Enter a name of 1–20 letters, numbers, spaces, underscores, or hyphens.'));
     const attempt = ++generation;
     const previous = pendingJoin;
-    publish('joining',name,'Joining the game server…');
+    if (!background) {
+      stopReconnect();
+      publish('joining',name,'Joining the game server…');
+    }
     const run = (async () => {
       await previous;
       await released;
       if (attempt !== generation) return current;
       let joined;
       try {
-        joined = await profiles.join(name);
+        joined = await profiles.join(name,position);
         if (attempt !== generation) { await release(joined.token); return current; }
         if (!validFrame(joined.frame)) throw new Error('The server returned an incomplete World frame.');
+        if (position && (joined.courtyardPose!==1 || !validPose(joined.admissionPose) || joined.frame.app.room!=='world')) {
+          throw new Error('This server cannot connect the current sphere. Local play continues.');
+        }
         reset();
-        seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus};
+        stopReconnect();
+        seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,
+          courtyardPose:Boolean(position)};
         // A redelivered join may already carry an acknowledged motion sequence.
         seq = (joined.frame.motionReceipt?.seq ?? 0) + 1;
         writeGuestName(seat.name,browser);
-        publish('live',seat.name,seat.name+' · Online',{connection:'connected',profileStatus:joined.profileStatus});
-        accept(joined.frame);
+        room=joined.frame.app.room;
+        publish('joining',seat.name,'Waiting for the first server acknowledgement…',{connection:'confirming'});
         schedule();
       } catch (error) {
         if (attempt !== generation) return current;
@@ -206,8 +262,17 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=glob
         if (isGraylistedWorldJoin(error)) {
           const busyName = error.code === 'profile_busy' || error.code === 'name_in_use';
           writeGuestName(name,browser);
-          publish('local',name,(busyName ? 'Name already in use' : 'Game server unavailable')+' · Local play only');
-        } else publish('error',name,joinMessage(error));
+          if (busyName || !position) {
+            stopReconnect();
+            publish('local',name,(busyName ? 'Name already in use' : 'Game server unavailable')+' · Local play only');
+          } else {
+            publish('local',name,'Local play · Retrying game server',{connection:'retrying'});
+            retryAdmission(name);
+          }
+        } else {
+          stopReconnect();
+          publish('error',name,joinMessage(error),{canResume:error.code==='resume_required'});
+        }
       }
       return current;
     })();
@@ -241,6 +306,18 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, browser=glob
 
   browser.addEventListener?.('pagehide',leave);
   browser.addEventListener?.('blur',clearInput);
-  browser.document?.addEventListener?.('visibilitychange',()=>{ if (browser.document.hidden) clearInput(); });
-  return {join,leave,input,clearInput,action,audit:replay.audit,state:()=>current};
+  function wakeReconnect() {
+    if (reconnectName && !pendingJoin) {reconnectDelay=2000;retryAdmission(reconnectName);}
+  }
+  browser.addEventListener?.('online',wakeReconnect);
+  browser.document?.addEventListener?.('visibilitychange',()=>{
+    if (browser.document.hidden) {clearInput();browser.clearTimeout(reconnectTimer);}
+    else wakeReconnect();
+  });
+  function audit() {
+    if (seat?.courtyardPose && room==='world') return {status:'pose-receipts',count:poseReceipts,seq:lastPoseSeq};
+    return replay.audit();
+  }
+  return {join,leave,input,clearInput,action,audit,state:()=>current,
+    get courtyardPose(){return Boolean(seat?.courtyardPose);}};
 }
