@@ -15,9 +15,10 @@ module.exports=async function verifyGlobAuthority(browser,host){
       try{
         const before=await api.globEconomy(seat.token);
         await api.beginGlobRun(seat.token,runId,'safeside-jungle');
-        const runs=[[2,1,303],[5,1,1],[1,1,220],[2,1,116],[6,1,1],[2,1,91],[6,1,1],[2,1,81],[6,1,1],
-          [2,1,101],[6,1,1],[2,1,77],[6,1,1],[2,1,89],[6,1,1],[2,1,65],[6,1,1],[2,1,73]];
-        const proof={startTick:0,abilities:{groundJump:false,groundDash:false,airJump:false,airDash:false},runs};
+        // This route enters the northern fern bank, returns to the clearing and collects all nine Globs.
+        const runs=[[2,1,209],[64,1,90],[128,1,222],[0,1,21],[2,1,303],[5,1,1],[1,1,325],[5,1,1],[1,1,103],
+          [2,1,242],[6,1,1],[2,1,165],[6,1,1],[2,1,87],[6,1,1],[2,1,102],[6,1,1],[2,1,76],[6,1,1],[2,1,90],[6,1,1],[2,1,64],[6,1,1],[2,1,74]];
+        const proof={physicsRevision:2,startTick:0,abilities:{groundJump:false,groundDash:false,airJump:false,airDash:false},runs};
         const receipt=await api.completeGlobRun(seat.token,runId,proof);
         const retry=await api.completeGlobRun(seat.token,runId,proof);
         const unenrolledClaim=await api.collectGlobSet(seat.token,receipt.completionId);
@@ -40,7 +41,7 @@ module.exports=async function verifyGlobAuthority(browser,host){
     });
     assert.equal(data.receipt.total,9);
     assert.equal(data.receipt.found,9);
-    assert.equal(data.receipt.steps,'1224');
+    assert.equal(data.receipt.steps,'2182');
     assert.equal(data.receipt.startingAbilitiesCorroborated,true);
     assert.equal(data.receipt.proof,'server_replayed');
     assert.equal(data.receipt.humanProof,'pending');

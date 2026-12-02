@@ -73,6 +73,33 @@ async function verify() {
     await page.locator('#map-zoom-controls [data-map-larger]').click();
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'true');
+    const worldPoint=await page.evaluate(()=>{
+      for(let y=55;y<innerHeight/2;y+=32)for(let x=32;x<innerWidth-32;x+=48){
+        if(document.elementFromPoint(x,y)?.id==='scene')return {x,y};
+      }
+      throw Error('The world viewport has no open camera control surface.');
+    });
+    await page.mouse.move(worldPoint.x,worldPoint.y);
+    for(let i=0;i<8;i++)await page.mouse.wheel(0,2200);
+    await page.waitForFunction(before=>{
+      const canvas=document.getElementById('observationMap'),box=canvas.getBoundingClientRect();
+      if(document.getElementById('map-view').getAttribute('aria-pressed')!=='true' ||
+        box.width<before-1 || box.width<box.height*1.25 || box.y+box.height/2<innerHeight*.55)return false;
+      const {width:w,height:h}=canvas,ctx=canvas.getContext('2d');
+      const pixels=ctx.getImageData(0,0,w,h).data;
+      // Count drawn terrain, excluding the centered player marker. The frame
+      // itself is CSS, so a large empty frame cannot satisfy this check.
+      let filled=0;
+      for(let y=0;y<h;y+=4)for(let x=0;x<w;x+=4){
+        if(Math.abs(x-w/2)<8 && Math.abs(y-h/2)<8)continue;
+        if(pixels[(y*w+x)*4+3]>32)filled++;
+      }
+      return filled>Math.ceil(w/4)*Math.ceil(h/4)*.015;
+    },width);
+    await page.locator('#map-view').click();
+    await page.waitForFunction(()=>document.getElementById('map-view').getAttribute('aria-pressed')==='false');
+    await command('board.apps');await command('app.camera');await command('zoom');await command('100');
+    for(let i=0;i<4 && !await map.isVisible();i++)await page.keyboard.press('Escape');
     async function settings() { await command('board.apps'); await command('app.settings'); }
     await settings();
     await command('gravy-globs');
@@ -86,7 +113,7 @@ async function verify() {
     await dialog.getByText(/^(?:Network transactions recorded on this device\.|No network transactions recorded on this device yet\.)$/).waitFor();
     assert.deepEqual(errors,[],'JavaScript errors on the published game');
     assert.deepEqual(writes,[],'Unexpected requests during the read-only public check');
-    console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, minimap lock and resize, Gravy Globs and Network receipts.');
+    console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, minimap lock, resize and deep overview, Gravy Globs and Network receipts.');
   } finally { await browser.close(); }
 }
 

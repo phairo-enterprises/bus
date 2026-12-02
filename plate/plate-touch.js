@@ -692,6 +692,8 @@ function defaultKeyPositions(preset,w,h,mode) {
     const actionKeys=['lookL','warp','dash','jump','use','camera','lookR'];
     const actionPositions=Object.fromEntries(actionKeys.map((id,index)=>[id,[...item(w/2+(index-3)*stride,h-80),stride-3]]));
     actionPositions.recall=actionPositions.warp;
+    actionPositions.shoot=[...item(w/2+stride,h-80-stride),stride-3];
+    actionPositions.switchMode=[...item(w/2+2*stride,h-80-stride),stride-3];
     actionPositions.dive=[...item(w/2,h-80-stride),stride-3];
     return {...directionalKeyPositions(preset,w,h,mode),...actionPositions};
   }
@@ -699,6 +701,7 @@ function defaultKeyPositions(preset,w,h,mode) {
     left:item(cx-gap,cy),right:item(cx+gap,cy),up:item(cx,cy-gap),down:item(cx,cy+gap),
     jump:item(w-32,cy),use:item(w-32,cy-gap),warp:item(w-32-gap,cy),dash:item(w-32-gap,cy-gap),
     recall:item(w-32-gap,cy),dive:item(w-32-2*gap,cy-gap),
+    shoot:item(w-32-gap,cy-2*gap),switchMode:item(w-32,cy-2*gap),
     camera:item(w-32,cy+gap),lookL:item(w-32-2*gap,cy+(onPlate?0:gap)),lookR:item(w-32-gap,cy+gap),
     west:item(cx-gap,cy),north:item(cx,cy-gap),south:item(cx,cy+gap),east:item(cx+gap,cy),
     wait:item(w-32,cy),previous:item(34,Math.round(h*.56)),launch:item(w-34,Math.round(h*.56)),next:item(34+gap,Math.round(h*.56))

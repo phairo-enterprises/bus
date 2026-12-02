@@ -1,6 +1,10 @@
 import {setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera} from './plate-camera.js';
-import {createGravyAvatar} from './gravy-avatar.js';
-import {addCourseSlope} from './course-slope.js';
+import {ZERO_CAST} from './zero-cast.js';
+import {buildTeleportPads} from './zero-pad-mesh.js';
+import {createGravyAvatar,makePickupMesh,pickupLook} from './gravy-avatar.js';
+import {equipmentSite} from './zero-equipment.js';
+import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
+import {addCourseSlope,addDepthCourse} from './course-slope.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
@@ -13,6 +17,7 @@ import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
+import {cabinetBodies,cabinetGlass,cabinetScreenAspect as logoAspect} from './cabinet-shell.js';
 import {createCameraAim} from './camera-aim.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {plateFloorAt,platesInBounds} from './tectonic-plates.js?v=void-20261202-1';
@@ -23,7 +28,6 @@ import {plateFloorAt,platesInBounds} from './tectonic-plates.js?v=void-20261202-
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const actorColor = 0x9bf5d8;
 const activeColor = 0xffdb92;
-const logoAspect = 1408 / 1029;
 
 
 function heading(actor) {
@@ -79,16 +83,16 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const boxEdges = own(new T.EdgesGeometry(box));
   const panel = own(new T.PlaneGeometry(1,1));
   const pickupShape = own(new T.OctahedronGeometry(1));
-  const globShape = own(new T.IcosahedronGeometry(1,1));
+  const pickups=Object.fromEntries(Object.keys(pickupLook).map(kind=>[kind,makePickupMesh(T,own,kind)]));
   const globObjects=new Map();
   let lastGlobs;
   const coinShape = own(new T.CylinderGeometry(1,1,.38,8));
   coinShape.rotateX(Math.PI/2);
   const material = createPlateMaterials(T,own);
+  const cabinetBody=cabinetBodies(T,own);
   const backing = own(new T.MeshBasicMaterial({color:0x101820,side:T.DoubleSide,depthTest:true,depthWrite:true}));
   const markerEdges = new Map([[coinShape,own(new T.EdgesGeometry(coinShape))],
-    [pickupShape,own(new T.EdgesGeometry(pickupShape))],
-    [globShape,own(new T.EdgesGeometry(globShape,35))]]);
+    [pickupShape,own(new T.EdgesGeometry(pickupShape))]]);
   function block(parent,x,y,z,w,h,d,face,edge=0xffffff) {
     const mesh=new T.Mesh(box,material(face));
     mesh.position.set(x,y,z);
@@ -171,7 +175,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
   const peers=new Map();
   const roomMarkers=new Map();
-  const markerStyle={loot:[0xe7ba59,7,10],drop:[0x8aead5,7,10],shot:[0xffbd6e,3,17]};
+  const markerStyle={loot:[0xe7ba59,7,10],drop:[0x8aead5,7,10],shot:[0xffbd6e,3,17],zeroShot:[0x9dcdf6,3,0]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
   const ghostSurface=own(new T.MeshStandardMaterial({color:0xbeb6ff,emissive:0x302757,
     roughness:.72,flatShading:true,transparent:true,opacity:.45,depthWrite:false}));
@@ -225,7 +229,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       roomMarkers.delete(id);
     }
   }
-  let secret=null, dash=null, sweeper=null;
+  let secret=null, dash=null, sweeper=null, tag=null, recruitTag=null, recruit=null;
+  let gearMarker=null;
+  function stagePickup(kind,x,y,height){
+    const mesh=pickups[kind].clone();
+    mesh.position.set(x,-y+height,0);
+    mesh.scale.setScalar(pickupLook[kind].radius/16);
+    stage.add(mesh);return mesh;
+  }
   const outlineColor=0xffffff, plateColor=0x254049, cabinetColor=0x223366;
   function cabinet(device) {
     const group=new T.Group();
@@ -235,28 +246,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     stage.add(group);
     const small=device.kind==='handheld';
     const faceZ=12, w=small?56:48, displayWidth=small?29:37;
-    if (small) {
-      block(group,0,14,0,12,28,12,plateColor,outlineColor);
-      block(group,0,49,0,w,43,24,cabinetColor,outlineColor);
-    } else {
-      block(group,0,21,0,43,42,35,cabinetColor,outlineColor);
-      block(group,0,46,4,54,8,37,cabinetColor,outlineColor);
-      block(group,0,75,0,w,50,24,cabinetColor,outlineColor);
-    }
+    for(const [i,dimensions] of cabinetGlass(small).entries())
+      block(group,...dimensions,small && i===0?plateColor:cabinetColor,outlineColor);
     const centerY=small?49:75;
     const shell=group.children.slice();
-    const enamel=perMap(new T.MeshStandardMaterial({color:0x22363c,roughness:.8,metalness:.2}));
-    // Opaque enclosures separate the display from the scenery. Preserve the
-    // original wire shells and selection treatment around the enclosure.
-    const core=new T.Mesh(box,enamel);
-    core.position.y=small?48:54; core.scale.set(w-3,small?39:83,small?21:18);
-    group.add(core);
-    const accent=perMap(new T.MeshBasicMaterial({color:device.color}));
-    plane(group,0,small?29:18,small?11:10,w-4,2.5,accent);
-    plane(group,0,centerY,faceZ+.12,displayWidth,displayWidth/logoAspect,backing);
+    group.add(cabinetBody(device));
     const screen=plane(group,0,centerY,faceZ+.22,displayWidth,displayWidth/logoAspect,backing);
-    const marqueeY=small?68:98;
-    plane(group,0,marqueeY,faceZ+.12,w-5,2.2,accent);
     const idle=cabinetArtwork(T,canvas.ownerDocument,device,perMap);
     signage.build(device);
     const focus = block(group,0,2,0,w+5,2,small?27:40,activeColor);
@@ -321,20 +316,20 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return shot && dist(shot)<=dist(next)+12 ? shot : next;
   }
 
-  function build(state) {
+  function build(state,stills) {
     stage.clear();
     signage.clear();
     for(const resource of transient) resource.dispose();
     transient.clear();
-    const {map}=state,hub=map.id==='backup-strats';
+    const {map}=state,hub=map.id==='backup-strats', exhibit=map.cabinetExhibit;
     spatialStage=Boolean(map.space || map.room);
     sky.visible=Boolean(map.space);
     scene.background.setHex(hub ? 0x627781 : 0x101926);
     skyLight.color.setHex(hub ? 0xe2f2ef : 0xc8e4ff);
     sun.color.setHex(hub ? 0xffdbab : 0xfff0da);
-    if (hub) {
+    if (hub || exhibit) {
       buildCourt(T,stage,perMap,box,map.space);
-      buildWorldLandmarks(T,stage,perMap,map.worldLayout);
+      buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout);
     }
     const authoredTerrain=new Set(stage.children);
     badges.clear();
@@ -365,24 +360,53 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         if (x || z) block(stage,from.x+x/2,-floor+18,from.z+z/2,Math.hypot(x,z),6,6,0xb87845,null)
           .rotation.y=Math.atan2(-z,x);
       }
-    } else if (!spatialStage) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
+    } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
     for(const slope of map.slopes??[])addCourseSlope(T,stage,perMap,slope,material(0x476271));
+    addDepthCourse(T,stage,perMap,map.depthCourse);
     for(const object of stage.children.slice(beforeTerrain))authoredTerrain.add(object);
     screens=[]; gateObjects=[]; coinObjects=[];
     globObjects.clear();lastGlobs=null;
-    if(hub) for(const device of state.devices) cabinet(device);
+    if(hub || exhibit) for(const device of exhibit?.devices ?? state.devices) cabinet(device);
+    if(exhibit){
+      for(const monitor of screens){
+        monitor.selected=monitor.id===exhibit.selected;monitor.focus.visible=monitor.selected;updateScreen(monitor);
+        const image=stills?.get(monitor.id);
+        if(image){
+          const aspect=image.width/image.height;
+          monitor.screen.material=exhibitScreenMaterial(T,perMap,image);
+          monitor.screen.scale.x=Math.min(monitor.width,monitor.width/logoAspect*aspect);
+          monitor.screen.scale.y=monitor.screen.scale.x/aspect;
+        }
+      }
+      mountCabinetExhibit(T,stage,perMap,box,map);
+      screens=[];signage.clear();authoredTerrain.clear();
+      for(const object of stage.children)authoredTerrain.add(object);
+    }
     for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
     if(map.exit) gate(...map.exit,'Finish').material=material(activeColor);
+    buildTeleportPads(T,stage,perMap,map);
+    tag=map.tagPad?block(stage,0,0,0,30,3,19,0xddcea1,0xffefe3):null;
+    recruitTag=map.recruit?block(stage,0,0,0,30,3,19,0xddcea1,0xffefe3):null;
+    recruit=null;
+    if(map.recruit){
+      recruit=createGravyAvatar(T,perMap);
+      recruit.children[0].material.color.setHex(ZERO_CAST[map.recruit.id].color);
+      recruit.position.set(map.recruit.position[0],-map.recruit.position[1],0);
+      stage.add(recruit);
+      sign(recruit,ZERO_CAST[map.recruit.id].name,0,39,0,68,12);
+    }
     for(const p of map.passages || []) gate(p.x,p.y,p.label);
     for(const coin of map.coins||[]) coinObjects.push({x:coin.x,y:coin.y,object:marker(coinShape,activeColor,coin.x,coin.y,6)});
     for(const glob of gravyGlobs(map)) {
-      globObjects.set(glob.id,marker(globShape,0xefad66,glob.x,glob.y,6,0));
+      globObjects.set(glob.id,stagePickup('glob',glob.x,glob.y,4));
     }
     secret=map.secret?marker(pickupShape,actorColor,...map.secret,7):null;
-    dash=map.pickup?marker(pickupShape,activeColor,...map.pickup.position,9):null;
+    dash=map.pickup?stagePickup('move',...map.pickup.position,14):null;
+    const equipment=equipmentSite(map);
+    gearMarker=equipment?stagePickup(equipment.kind,equipment.x,equipment.y,14):null;
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,0xb56049,0xf4ad7e):null;
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
-      skyLight.color.getHex(),sun.color.getHex()]);
+      skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
@@ -415,7 +439,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const aspect=source ? (source.image.videoWidth || source.image.width)/(source.image.videoHeight || source.image.height) : logoAspect;
     const content=(source && feedMaterial(source)) || (monitor.selected && monitor.slot===0 && logoMaterial) || monitor.idle;
     monitor.screen.visible=Boolean(content);
-    monitor.screen.userData.liveScreen=Boolean(source);
+    monitor.screen.userData.liveScreen=Boolean(source && !source.destination);
     if(content)monitor.screen.material=content;
     monitor.screen.scale.x=Math.min(monitor.width,monitor.width/logoAspect*aspect);
     monitor.screen.scale.y=monitor.screen.scale.x/aspect;
@@ -542,7 +566,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
     const reset=stageId!==map.id;
-    if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state);
+    if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state,options.cabinetStills);
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
     const floor=map.room?.floor??map.space?.floor??court.floor;
     let surface=map.space?.plates ? null : floor;
@@ -553,11 +577,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     const peerPoses=options.peers??state.peers;
     if (peerPoses?.length || peers.size) placePeers(peerPoses??[]);
-    if (state.markers?.length || roomMarkers.size) placeRoomMarkers(state.markers??[]);
+    const shots=state.equipment?.shots;
+    if (shots?.length || state.markers?.length || roomMarkers.size)
+      placeRoomMarkers(shots?.length?[...(state.markers??[]),...shots]:(state.markers??[]));
     const arrived=spatialStage && state.arrival!==arrival;
     const recenter=resetFraming;
     if (reset || arrived || recenter) {
-      yaw=spatialStage ? Math.atan2(-actor.lookX,-actor.lookZ)+(state.arrival?0:.13) : .32;
+      if(!map.cabinetExhibit || lastX===null || recenter)
+        yaw=spatialStage ? Math.atan2(-actor.lookX,-actor.lookZ)+(state.arrival?0:.13) : .32;
       if (lastX===null || recenter) pitch=spatialStage ? .35 : .20;
       arrival=state.arrival;
       resetFraming=false;
@@ -595,7 +622,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const look=spatialStage ? yaw+Math.PI : heading(actor)+yaw-.32;
       viewYaw=look+Math.PI;
       camera.position.set(actor.x,-actor.y+22,actorZ);
-      center.set(actor.x+Math.sin(look)*cp*60,camera.position.y+Math.sin(pitch-(spatialStage?.35:.20))*60,actorZ+Math.cos(look)*cp*60);
+      center.set(actor.x+Math.sin(look)*cp*60,camera.position.y-Math.sin(pitch)*60,actorZ+Math.cos(look)*cp*60);
     } else {
       if (view==='free') {
         if (!freeCenter) freeCenter=center.clone();
@@ -603,12 +630,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
       camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(pitch),center.z+distance*Math.cos(yaw)*cp);
     }
-    aimCamera(center,viewYaw,Boolean(shot));
+    aimCamera(center,viewYaw,shot?.id);
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
     if(view!=='first')zoomAbout(camera,view==='free'?freeCenter:zoomAnchor,zoom);
     if (spatialStage) sky.position.copy(camera.position);
     camera.setViewOffset(w,h,0,0,w,h);
     setAvatarClip(camera,actor.x,avatarCenter,actorZ,view==='first');
+    options.observeCabinet?.(state,camera,h);
     const tick=options.reducedMotion?0:state.tick;
     const phase=Math.floor(tick/4);
     const time=phase/30;
@@ -619,8 +647,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       for(const [id,mesh] of globObjects) mesh.visible=visible.has(id);
       lastGlobs=availableGlobs;
     }
+    if(recruit)recruit.visible=Boolean(state.recruit);
+    for(const [mesh,p] of [[tag,state.tagPosition],[recruitTag,state.recruitTagPosition]]){
+      if(mesh){mesh.visible=Boolean(p);if(p)mesh.position.set(p[0],1.5-p[1],p[2]??0);}
+    }
     if(secret) secret.visible=!!state.secret;
     if(dash) dash.visible=!!state.pickup;
+    if(gearMarker)gearMarker.visible=!!state.equipment?.item;
     if(sweeper&&state.sweeper) sweeper.position.set(state.sweeper.x,-state.sweeper.y+7,0);
     for(const coin of coinObjects) {
       coin.object.visible=!!state.race?.pickups.some(p=>p.x===coin.x&&p.y===coin.y);
@@ -684,6 +717,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,destroy,viewState,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
+  return {draw,orbit,destroy,viewState,viewAngles:()=>[view,yaw,pitch,zoom],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
     mapAnchor:()=>insetAnchor};
 }

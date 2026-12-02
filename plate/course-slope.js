@@ -8,3 +8,45 @@ export function addCourseSlope(T,stage,own,[x,leftY,width,rightY],surface){
   mesh.position.set(x,-leftY,-24);mesh.userData.staticGround=true;stage.add(mesh);
   return mesh;
 }
+
+// Both renderers read the same finite terrace footprints as the input replay.
+// One faceted mesh per ledge retains the individual near/mid/far transitions.
+export function addDepthCourse(T,stage,own,course){
+  if(!course)return;
+  const surface=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.94}));
+  for(const p of course.plates){
+    const w=p.maxX-p.minX,d=p.maxZ-p.minZ,thickness=14;
+    const points=[],colors=[],indices=[],base=new T.Color(p.color);
+    const corner=(x,z,below=0)=>[x,-p.gradeX*x/w-below,z];
+    const face=(vertices,color)=>{
+      const start=points.length/3;
+      for(const v of vertices){points.push(...v);colors.push(color.r,color.g,color.b);}
+      for(let i=2;i<vertices.length;i++)indices.push(start,start+i-1,start+i);
+    };
+    const rim=[corner(0,0),corner(0,d),corner(w,d),corner(w,0)];
+    const foot=rim.map(([x,y,z])=>[x,y-thickness,z]);
+    face(rim,base);
+    face([...foot].reverse(),base.clone().multiplyScalar(.48));
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      face([rim[i],foot[i],foot[j],rim[j]],base.clone().multiplyScalar(i%2?.68:.76));
+    }
+    // The clearing carries small leaf prints. The hollow exposes a single
+    // mineral seam along each ledge. Both finishes conform to the collision grade.
+    if(course.style==='hollow'){
+      const seam=base.clone().lerp(new T.Color(0xc6a29d),.38);
+      face([corner(0,d+.2,4),corner(0,d+.2,6),corner(w,d+.2,8),corner(w,d+.2,6)],seam);
+    }else{
+      const leaf=base.clone().lerp(new T.Color(0xd4d791),.33);
+      for(let x=16;x<w-8;x+=35){
+        face([corner(x,7,-.35),corner(x+2,10,-.35),corner(x+9,5,-.35)],leaf);
+        face([corner(x+1,10,-.35),corner(x-3,15,-.35),corner(x+3,12,-.35)],leaf);
+      }
+    }
+    const g=own(new T.BufferGeometry());
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
+    const mesh=new T.Mesh(g,surface);mesh.position.set(p.minX,-p.floor,p.minZ);
+    mesh.userData.staticGround=true;mesh.userData.plateId=p.id;stage.add(mesh);
+  }
+}

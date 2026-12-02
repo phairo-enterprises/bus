@@ -1,9 +1,10 @@
 import {radialBand} from './plate-camera.js';
+import {FAR_FACE_CAPACITY,FAR_RESOLUTIONS,farFaceSizes,farPixelBudget,readFarResolution} from './plate-display.js';
 import {createPanoramaArchive,createStaticPanoramaArchive} from './panorama-archive.js?v=void-20261202-1';
 
 // The Canvas renderer stores transparent cube faces. Both capture and display
 // use the same right/up basis, including the two faces above and below a plate.
-const size=192, capacity=72, divisions=8;
+const baseSize=192, divisions=8;
 const components=['x','y','z'];
 const axes=[
   [[1,0,0],[0,1,0]],[[-1,0,0],[0,1,0]],[[0,1,0],[0,0,-1]],
@@ -46,8 +47,8 @@ export function visiblePrimitive(a,b,c,width,height,emit) {
   for(let i=1;i+1<p.length;i++)draw(p[0],p[i],p[i+1]);
 }
 
-function textureTriangle(ctx,image,a,b,c) {
-  // Affine patches approximate perspective across a spherical cube face.
+export function textureTriangle(ctx,image,a,b,c) {
+  // Affine patches approximate perspective across a projected textured face.
   const u1=b.u-a.u,v1=b.v-a.v,u2=c.u-a.u,v2=c.v-a.v;
   const det=u1*v2-u2*v1;
   if(Math.abs(det)<1e-6)return;
@@ -63,6 +64,7 @@ function textureTriangle(ctx,image,a,b,c) {
 // Only warp occupied image patches. A finer subdivision reduces edge drift
 // without issuing transparent triangle draws across the rest of the sphere.
 function occupiedPatches(ctx){
+  const size=ctx.canvas.width;
   const mask=new Uint8Array(divisions*divisions);
   try{
     const pixels=ctx.getImageData(0,0,size,size).data, step=size/divisions;
@@ -87,6 +89,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
   const frustum=new T.Frustum(), viewProjection=new T.Matrix4();
   const archive=createPanoramaArchive(), loading=new Set(), decodeFailures=new Set(), previousFaces=new Map();
   const stable=createStaticPanoramaArchive('canvas-raster-cube-192-v1'), checked=new Set();
+  let quality=readFarResolution(),residentPixels=0;
   let groups=[], wanted=new Set(), generation=0, captures=0, restores=0, staticRestores=0, evictions=0,
     refreshes=0, lastCapture=-Infinity, cost=2;
 
@@ -120,21 +123,23 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     });
   }
 
-  function makeRoom() {
-    if(cache.size<capacity)return;
-    // An incoming wanted key leaves at least one resident outside the working set.
-    let key;
-    for(const resident of cache.keys())if(!wanted.has(resident)){key=resident;break;}
-    if(key===undefined)key=cache.keys().next().value;
-    const entry=cache.get(key);
+  function remove(key,entry) {
+    residentPixels-=entry.image.width*entry.image.height;
     cache.delete(key);evictions++;
     if(entry.stable || entry.archived || entry.privateFeed || typeof createImageBitmap!=='function') {
       entry.image.width=0;
       return;
     }
-    const value=encode(entry);
-    archive.put(key,value);
-    value.then(()=>{entry.image.width=0;},()=>{entry.image.width=0;});
+    // toBlob takes its snapshot at invocation, before completing asynchronously.
+    archive.put(key,encode(entry));
+    entry.image.width=0;
+  }
+  function makeRoom(size) {
+    for(const [key,entry] of cache){
+      if(cache.size<FAR_FACE_CAPACITY && residentPixels+size*size<=farPixelBudget(baseSize,quality))return true;
+      if(!wanted.has(key))remove(key,entry);
+    }
+    return cache.size<FAR_FACE_CAPACITY && residentPixels+size*size<=farPixelBudget(baseSize,quality);
   }
 
   function restore(job,fromStable=false) {
@@ -148,11 +153,14 @@ export function createCanvasPanorama(T,doc,cellWidth) {
         if(!value || !wanted.has(key) || current!==generation)return;
         bitmap=await createImageBitmap(value.blob);
         if(!wanted.has(key) || current!==generation || cache.has(key))return;
+        const size=job.size;
+        if(bitmap.width!==size || bitmap.height!==size)throw Error('Panorama dimensions changed');
+        if(!makeRoom(size))return;
         const image=doc.createElement('canvas');image.width=image.height=size;
         const ctx=image.getContext('2d');ctx.drawImage(bitmap,0,0);
         const positions=new Map(fromStable ? job.items.map(item=>[item.key,item.center.clone()]) :
           value.positions.map(([id,p])=>[id,new T.Vector3(...p)]));
-        makeRoom();
+        residentPixels+=size*size;
         cache.set(key,{image,ctx,positions,updated:fromStable?performance.now():value.updated,
           revision:fromStable?job.revision:value.revision,archived:true,stable:fromStable});
         if(fromStable)staticRestores++;
@@ -169,12 +177,13 @@ export function createCanvasPanorama(T,doc,cellWidth) {
   }
 
   function capture(job,enqueue,paint,now) {
-    const {face,origin,items,key}=job;
+    const {face,origin,items,key,size}=job;
     let entry=cache.get(key);
     if(!entry) {
-      makeRoom();
+      if(!makeRoom(size))return;
       const image=doc.createElement('canvas');image.width=image.height=size;
       entry={image,ctx:image.getContext('2d')};
+      residentPixels+=size*size;
     } else refreshes++;
     const project=p=>{
       offset.copy(p).sub(origin);
@@ -208,18 +217,25 @@ export function createCanvasPanorama(T,doc,cellWidth) {
         const eligible=typeof createImageBitmap==='function' && items.every(item=>item.staticKey);
         const key=JSON.stringify([group.key,i,...items.map(item=>
           eligible ? [item.key,item.staticKey,item.revision] : item.key)]);
-        const entry=cache.get(key), face=faces[i];
-        jobs.push({slot:[owner,level,i].join(','),radius:(band.min+band.max)/2,key,entry,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
+        const face=faces[i];
+        jobs.push({slot:[owner,level,i].join(','),radius:(band.min+band.max)/2,key,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
           visible:items.some(item=>frustum.intersectsBox(item.bounds)),priority:face.forward.dot(gaze)});
       }
     }
     const elapsed=performance.now()-now;
     const busy=frameGap>1000/16 || Math.max(work,elapsed)>1000/24*.70;
     jobs.sort((a,b)=>Number(b.visible)-Number(a.visible) || b.priority-a.priority || a.radius-b.radius);
+    const sizes=farFaceSizes(jobs,baseSize,quality);
     wanted=new Set();
     for(const job of jobs){
-      wanted.add(job.key);
-      if(wanted.size===capacity)break;
+      job.size=sizes.get(job.key);
+      if(quality)job.key+='|'+quality+'/'+(job.size??baseSize);
+      job.entry=cache.get(job.key);
+      if(job.size)wanted.add(job.key);
+    }
+    if(residentPixels>farPixelBudget(baseSize,quality))for(const [key,entry] of cache) {
+      if(!wanted.has(key))remove(key,entry);
+      if(residentPixels<=farPixelBudget(baseSize,quality))break;
     }
     for(const key of checked)if(!wanted.has(key) || cache.has(key))checked.delete(key);
     const candidates=jobs.filter(job=>{
@@ -261,6 +277,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
         }
       }
       if(!entry)continue;
+      const size=entry.image.width;
       entry.coverage??=occupiedPatches(entry.ctx);
       let nearest=Infinity,farthest=0;
       for(const item of job.items){
@@ -284,12 +301,13 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     }
   }
   return {begin,include,draw,activate:key=>stable.activate(key),
-    inspect:()=>({faces:cache.size,archived:archive.size,captures,restores,staticRestores,evictions,refreshes}),
+    farResolution:()=>quality,setFarResolution(size){if(FAR_RESOLUTIONS.includes(size))quality=size;},
+    inspect:()=>({faces:cache.size,residentPixels,archived:archive.size,captures,restores,staticRestores,evictions,refreshes}),
     clear(){
       generation++;wanted.clear();loading.clear();checked.clear();decodeFailures.clear();previousFaces.clear();
       archive.clear();stable.close();
       for(const entry of cache.values())entry.image.width=0;
-      cache.clear();groups=[];lastCapture=-Infinity;
+      cache.clear();groups=[];lastCapture=-Infinity;residentPixels=0;
     }
   };
 }

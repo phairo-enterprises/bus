@@ -64,7 +64,7 @@ export function createMapZoomControls(map,group,cameraZoom) {
   window.addEventListener('blur',resetGesture);showState();
   return {
     get scale(){return scale;},get locked(){return locked;},
-    zoom:()=>locked?cameraZoom():projection,compact(){projection=1;},
+    zoom:()=>locked?cameraZoom():projection,
     layout(projected,canvas){
       const width=canvas.clientWidth,height=canvas.clientHeight;
       if(projected && Number.isFinite(projected.x) && Number.isFinite(projected.y))

@@ -4,10 +4,17 @@
   max-width:none;
   max-height:none;
   box-sizing:border-box;
-  border:0;
-  background:transparent;
+  border:1px solid #a7c4bf;
+  border-radius:5px;
+  background:linear-gradient(160deg,rgba(14,34,43,.24),rgba(10,24,35,.48));
+  box-shadow:inset 0 0 0 1px #172b36,0 0 0 1px #192b33,0 2px 8px #05131d44;
   pointer-events:none;
   z-index:2;
+}
+#plate.play:not(.program) #chrome::before {
+  content:"";position:absolute;inset:2px;z-index:1;pointer-events:none;
+  border:1px solid #afc6bf9e;border-radius:5px;
+  box-shadow:0 0 0 2px #192c36,inset 0 0 0 1px #172b369c;
 }
 #plate .observation-map[hidden] { display:none; }
 #plate #map-view {
@@ -27,7 +34,7 @@
 .single-shell #plate #map-view { top:max(8px,env(safe-area-inset-top)); }
 .single-shell:not(.command-board-ready) #plate #map-view { right:max(95px,env(safe-area-inset-right)); }
 
-#plate #observationMap.map-zoom-input {pointer-events:auto;touch-action:none;border-radius:50%;}
+#plate #observationMap.map-zoom-input {pointer-events:auto;touch-action:none;}
 #plate #map-zoom-controls {
   position:absolute;inset:0 auto auto 0;z-index:4;width:0;height:0;
   pointer-events:none;touch-action:manipulation;
