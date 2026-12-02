@@ -1,5 +1,9 @@
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 import {readPopulationSupport} from './courtyard-stream.js';
+import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
+import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
+import {createResidentDining,residentPosition,diningStatus} from './bot-dining.js';
+import {surveyPaymentReceipt} from './dire-custody.js';
 
 const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=8;
 const regionSize=1024, vicinity=880, clearance=100;
@@ -27,8 +31,9 @@ export function createSandboxPopulation(browser=globalThis){
   const owners=makeRegister(seed);
   let state=read('economy',null)??{credits:10,reserve:10000,locked:0,reveals:{},misses:{},observed:{},receipts:[],sequence:0};
   let activeClock=Number(read('clock',0))||0,lastFlush=activeClock,source=null,index=new Map(),entries=[];
-  let nearest=[],previousCell,previousFrame=-Infinity,lastSeen=new Set(),onlineHumans=1,knownBots=0;
-  const witnessed=new Map(),regions=new Map();
+  let nearest=[],previousCell,previousX,previousY,previousZ,previousFrame=-Infinity,lastSeen=new Set(),onlineHumans=1,knownBots=0;
+  const witnessed=new Map();
+  let farAt=-Infinity,farRegions=[];
   let coveredHumans=new Set(),coveredBots=new Set(),lastNetwork='';
   function checkpoint(){
     if(activeClock>lastFlush){write('clock',Math.max(activeClock,Number(read('clock',0))||0));lastFlush=activeClock;}
@@ -59,20 +64,31 @@ export function createSandboxPopulation(browser=globalThis){
     // authored support under its route and sells the survey to a second bot.
     // No off-screen entity needs a per-frame movement or pathfinding call.
     if(entries.length && !settlement && Math.floor(activeClock/1200)>Math.floor(previous/1200)){
-      const epoch=Math.floor(activeClock/1200),seller=mix(seed+epoch)%bots,buyer=(seller+1+mix(seed^epoch)%999)%bots;
-      const bot=entries[humans-1+seller];
+      const epoch=Math.floor(activeClock/1200),first=mix(seed+epoch)%bots;
+      // A survey can be sold by a bot working on its home plate. A bot in
+      // transit or eating cannot simultaneously survey its home terrain.
+      let bot;
+      for(let i=0;i<bots;i++){
+        const candidate=entries[humans-1+(first+i)%bots];
+        if(!coveredBots.has(candidate.ordinal) && (!candidate.dining ||
+          (activeClock+candidate.dining.offset)%candidate.dining.period<candidate.dining.duty)){bot=candidate;break;}
+      }
+      if(!bot)return;
+      const seller=bot.ordinal,buyer=(seller+1+mix(seed^epoch)%999)%bots;
+      const surveyClock=activeClock;
       const support=supportSpace?.residentSupport?.get(bot.home.id) ??
         (bot.home.owner?readPopulationSupport(bot.home):bot.home);
       const settle=ground=>serial(()=>{
         state=read('economy',state);
         if(!ground || (state.workEpoch??0)>=epoch)return;
-        const p=position(bot,null,ground);
+        const p=position(bot,null,ground,surveyClock);
         const firm=state.firms??={},from=firm[buyer]??10,to=firm[seller]??10;
         state.workEpoch=epoch;
         if(from>0 && !coveredBots.has(seller) && !coveredBots.has(buyer)){
           firm[buyer]=from-1;firm[seller]=to+1;state.tasks=(state.tasks??0)+1;
           state.survey={from:botName(buyer),to:botName(seller),plate:bot.home.id,
-            x:p.x,y:Math.round(p.y),z:p.z,price:1};
+            x:p.x,y:Math.round(p.y),z:p.z,price:1,
+            custody:surveyPaymentReceipt({epoch,buyer:botName(buyer),seller:botName(seller)})};
         }
         write('economy',state);
       });
@@ -80,10 +96,13 @@ export function createSandboxPopulation(browser=globalThis){
     }
   }
   function arrange(map){
-    source=map.space.populationSites??map.space.plates;index=new Map();entries=[];regions.clear();
+    source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
     const grounds=source.filter(p=>p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
-    if(!grounds.length)return;
+    previousFrame=-Infinity;
+    if(!grounds.length){nearest=[];return;}
+    const restaurants=restaurantSections(map.worldLayout?.places??WORLD_PLACES);
+    const obstacles=[...(map.space.solids??[]),...restaurants.map(restaurantCounter)];
     for(let i=0;i<humans-1+bots;i++){
       const isHuman=i<humans-1, ordinal=isHuman?i+1:i-(humans-1);
       const hash=mix(seed+i), home=grounds[i<4 || i>=99 && i<105?0:hash%grounds.length];
@@ -93,19 +112,30 @@ export function createSandboxPopulation(browser=globalThis){
       const z=home.minZ+14+mix(hash)%Math.max(1,Math.floor(home.maxZ-home.minZ-28-spanZ));
       const entry={id:'sandbox-'+(isHuman?humanName(ordinal):botName(ordinal)),ordinal,isHuman,home,x,z,spanX,spanZ,phase:hash%65536};
       entries.push(entry);
-      const region=home.region??home.id;
-      let group=regions.get(region);
-      if(!group){group={id:'sandbox-area-'+region,region,home,people:[],bots:[]};regions.set(region,group);}
-      (isHuman?group.people:group.bots).push(ordinal);
-      const key=cell(x,z);if(!index.has(key))index.set(key,[]);index.get(key).push(entry);
+      entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash);
+      if(!entry.dining){
+        // A completely occupied slab has no departure lane. This resident
+        // starts from the public arcade aisle instead of passing through walls.
+        entry.home=grounds[0];entry.x=390;entry.z=116;
+        entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash);
+      }
+      const start=entry.dining?.base??entry,end=entry.dining?.section??entry;
+      // One static index covers the full outbound and return corridor. Query
+      // neighbouring cells for moving bodies; home-only indexing hides diners.
+      const steps=Math.max(1,Math.ceil(Math.max(Math.abs(start.x-end.x),Math.abs(start.z-end.z))/(regionSize/2)));
+      let previous;
+      for(let k=0;k<=steps;k++){
+        const key=cell(start.x+(end.x-start.x)*k/steps,start.z+(end.z-start.z)*k/steps);
+        if(key===previous)continue;
+        previous=key;if(!index.has(key))index.set(key,[]);index.get(key).push(entry);
+      }
     }
-    previousFrame=-Infinity;
   }
   function coveredSlots(peers){
     const records=peers.filter(p=>p.kind==='player' || p.kind==='strawman' || p.kind==='bot');
     const key=records.map(p=>p.kind+':'+p.id).sort().join('|');
     if(key===lastNetwork)return;
-    lastNetwork=key;coveredHumans=new Set();coveredBots=new Set();
+    lastNetwork=key;farAt=-Infinity;coveredHumans=new Set();coveredBots=new Set();
     for(const p of records.sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
       const bot=p.kind==='bot', pool=bot?coveredBots:coveredHumans, n=bot?bots:humans-1;
       if(pool.size===n)continue;
@@ -116,7 +146,8 @@ export function createSandboxPopulation(browser=globalThis){
     }
     onlineHumans=1+coveredHumans.size;knownBots=coveredBots.size;
   }
-  function position(e,actor,ground=supportSpace?.residentSupport?.get(e.home.id)??e.home){
+  function position(e,actor,ground=supportSpace?.residentSupport?.get(e.home.id)??e.home,clock=activeClock){
+    if(e.dining)return residentPosition(e.dining,clock,ground);
     const t=e.phase+Math.floor(activeClock/2);
     let x=e.x+triangle(t,e.spanX),z=e.z+triangle(Math.floor(t/2),e.spanZ);
     const dx=actor?x-actor.x:0,dz=actor?z-actor.z:0,len=Math.max(Math.abs(dx),Math.abs(dz),1);
@@ -132,12 +163,17 @@ export function createSandboxPopulation(browser=globalThis){
     if((map.space.populationSites??map.space.plates)!==source)arrange(map);
     coveredSlots(peers);
     const key=cell(actor.x,actor.z);
-    if(key!==previousCell || activeClock-previousFrame>=24){
-      previousCell=key;previousFrame=activeClock;nearest=[];
+    if(key!==previousCell || activeClock-previousFrame>=24 ||
+      Math.max(Math.abs(actor.x-previousX),Math.abs(actor.y-previousY),Math.abs(actor.z-previousZ))>=64){
+      previousCell=key;previousX=actor.x;previousY=actor.y;previousZ=actor.z;
+      previousFrame=activeClock;nearest=[];
       const bx=Math.floor(actor.x/regionSize),bz=Math.floor(actor.z/regionSize);
+      const seen=new Set();
       for(let ix=bx-2;ix<=bx+2;ix++)for(let iz=bz-2;iz<=bz+2;iz++)
         for(const e of index.get(ix+','+iz)??[]){
-          const d=(e.x-actor.x)**2+(e.z-actor.z)**2;
+          if(seen.has(e))continue;
+          seen.add(e);
+          const p=position(e,null),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
           if(d<=(vicinity+250)**2)nearest.push({e,d});
         }
       nearest.sort((a,b)=>a.d-b.d);
@@ -149,32 +185,66 @@ export function createSandboxPopulation(browser=globalThis){
       if(local.length>=limit)break;
       if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
       const p=position(e,actor),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
-      if(d>radius2 || d<clearance**2 || realNearby.some(r=>(r.x-p.x)**2+(r.z-p.z)**2+(r.y-p.y)**2<200**2))continue;
+      // Keep a guest at the counter visible from across it. Both bodies still
+      // need clearance, even when the player stands inside the service point.
+      const atTable=e.dining && p.x===e.dining.section.x && p.y===e.dining.section.y && p.z===e.dining.section.z;
+      if(d>radius2 || d<(atTable?32:clearance)**2 || realNearby.some(r=>(r.x-p.x)**2+(r.z-p.z)**2+(r.y-p.y)**2<200**2))continue;
+      // Several customers can share a service point. One projected sphere
+      // occupies that footprint; the remaining render slots show other bodies.
+      if(local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<30**2))continue;
       const name=e.isHuman?humanName(e.ordinal):botName(e.ordinal);
-      local.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,name:name+' · Local approximation',ordinal:e.ordinal});
+      const dining=e.dining && diningStatus(e.dining,activeClock);
+      local.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,name:name+' · Local approximation',ordinal:e.ordinal,
+        ...(dining?{dining}:{})});
       if(!e.isHuman){lastSeen.add(e.ordinal);witnessed.set(e.ordinal,{tick:activeClock,x:p.x,y:Math.round(p.y),z:p.z});}
     }
     return local;
   }
   function far(actor,peers){
+    // Far summaries sample current grid cells once a second. Counts follow
+    // the actual route rather than reporting a traveller twice in two regions.
+    if(activeClock-farAt>=120){
+      const groups=new Map();farAt=activeClock;
+      for(const e of entries){
+        if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
+        const p=position(e,null),d=e.dining;
+        const phase=d?(activeClock+d.offset)%d.period:0;
+        const region=!d || phase<d.duty?e.home.region??e.home.id:
+          phase>=d.duty+d.travel && phase<d.duty+d.travel+d.dwell?d.section.name:'Vector Traversal';
+        const key=cell(p.x,p.z)+'/'+region;
+        let group=groups.get(key);
+        if(!group){group={id:'sandbox-area-'+key,kind:'localRegion',name:region,x:0,y:0,z:0,people:0,bots:0};groups.set(key,group);}
+        group.x+=p.x;group.y+=p.y;group.z+=p.z;
+        if(e.isHuman)group.people++;else group.bots++;
+      }
+      farRegions=[...groups.values()].map(g=>{
+        const count=g.people+g.bots;
+        return {...g,x:Math.round(g.x/count),y:Math.round(g.y/count),z:Math.round(g.z/count)};
+      });
+    }
     const summary=[];
-    for(const group of regions.values()){
-      const p=group.home,x=Math.round((p.minX+p.maxX)/2),z=Math.round((p.minZ+p.maxZ)/2),
-        y=plateFloorAt(supportSpace?.residentSupport?.get(p.id)??p,x,z);
+    for(const group of farRegions){
+      const {x,y,z}=group;
       const distance=(actor.x-x)**2+(actor.y-y)**2+(actor.z-z)**2;
-      if(distance<(vicinity+250)**2 || peers.some(peer=>(peer.x-x)**2+(peer.z-z)**2+(peer.y-y)**2<vicinity**2))continue;
-      const people=group.people.length-(coveredHumans.size?group.people.filter(id=>coveredHumans.has(id)).length:0);
-      const botCount=group.bots.length-(coveredBots.size?group.bots.filter(id=>coveredBots.has(id)).length:0);
-      if(people+botCount)summary.push({id:group.id,kind:'localRegion',name:group.region,x,y,z,people,bots:botCount,distance});
+      if(distance>=(vicinity+250)**2 && !peers.some(p=>(p.x-x)**2+(p.y-y)**2+(p.z-z)**2<vicinity**2))
+        summary.push({...group,distance});
     }
     return summary.sort((a,b)=>a.distance-b.distance).slice(0,8);
   }
   function counts(){return {people:humans,bots,networkPeople:onlineHumans-1,localPeople:humans-onlineHumans,
     networkBots:knownBots,localBots:bots-knownBots,renderLimit:nearbyLimit,nearbyBots:[...lastSeen],clock:activeClock};}
   function clue(bot){return {group:Math.floor(owners[bot]/10),lane:owners[bot]%10};}
+  function residentDining(kind,ordinal){
+    const human=kind==='human';
+    if(!human && kind!=='bot')return null;
+    if(!Number.isInteger(ordinal) || (human?ordinal<1 || ordinal>=humans:ordinal<0 || ordinal>=bots))return null;
+    if((human?coveredHumans:coveredBots).has(ordinal))return null;
+    const d=entries[human?ordinal-1:humans-1+ordinal]?.dining;
+    return d?diningStatus(d,activeClock):null;
+  }
   function briefing(bot){
     const e=state.observed[bot],c=clue(bot),owner=state.reveals[bot];
-    return {bot:botName(bot),recorded:!!e,clue:'Assignment register '+(c.group+1)+' of 10',
+    return {bot:botName(bot),dining:residentDining('bot',bot),recorded:!!e,clue:'Assignment register '+(c.group+1)+' of 10',
       trace:e?'Assignment signature '+(c.lane+1)+' of 10':'',owner:owner==null?'':humanName(owner),
       fee:1+Math.min(3,state.misses[bot]??0)};
   }
@@ -210,5 +280,5 @@ export function createSandboxPopulation(browser=globalThis){
   }
   function economy(){state=read('economy',state);return {credits:state.credits,locked:state.locked,reserve:state.reserve,
     persistent:!!storage,revealed:Object.keys(state.reveals).length,receipts:state.receipts.slice(-12).reverse(),tasks:state.tasks??0,survey:state.survey};}
-  return {elapsed,view,far,counts,briefing,economy,transact,seed,checkpoint};
+  return {elapsed,view,far,counts,briefing,residentDining,economy,transact,seed,checkpoint};
 }

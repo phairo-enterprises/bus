@@ -1,5 +1,30 @@
 import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
 
+import {getArcadeLook} from './arcade-look.js';
+
+const vanilla=getArcadeLook()==='vanilla';
+// The title projects the sixteen corners through W = ±1 at distance two.
+// The idle glass carries that same wire lattice behind its station symbol.
+function glassLattice(ctx,finish){
+  const points=Array.from({length:16},(_,i)=>{
+    const x=i&1?1:-1,y=i&2?1:-1,z=i&4?1:-1,k=i&8?1:1/3;
+    return [96+68*k*(x+.34*z),64+45*k*(y-.3*z)];
+  });
+  ctx.fillStyle=swatchCss(finish.accent)+'24';
+  ctx.beginPath();
+  for(const [i,j] of [8,9,11,10].entries()){
+    const [x,y]=points[j];if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }
+  ctx.closePath();ctx.fill();
+  ctx.strokeStyle=swatchCss(arcadeColors.wire)+'50';ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let i=0;i<16;i++)for(const axis of [1,2,4,8]){
+    if(i&axis)continue;
+    ctx.moveTo(...points[i]);ctx.lineTo(...points[i|axis]);
+  }
+  ctx.stroke();
+}
+
 // An idle display identifies a station at the near field's coarse resolution.
 // A supplied video feed takes precedence over every idle display.
 export function cabinetArtwork(T,doc,device,own) {
@@ -10,6 +35,7 @@ export function cabinetArtwork(T,doc,device,own) {
   const slot=device.slot??(device.kind==='handheld'?10:9);
   const finish=arcadeFinish(device.color),ink=swatchCss(mixSwatches(finish.accent,arcadeColors.wire,.22));
   c.fillStyle=swatchCss(finish.shadow); c.fillRect(0,0,192,128);
+  if(!vanilla)glassLattice(c,finish);
   c.fillStyle=ink;
   c.strokeStyle=ink; c.lineWidth=10; c.lineJoin='round'; c.lineCap='round';
   const line=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke();};
@@ -55,7 +81,7 @@ export function courtLabels(T,canvas) {
     label.textContent=device.name;
     const finish=arcadeFinish(device.color);
     label.style.cssText='position:absolute;left:0;top:0;background:'+swatchCss(finish.shadow)+'ed;color:#f0f9f6;'+
-      'font:600 clamp(11px,1.2vw,15px)/1.18 system-ui,sans-serif;text-align:center;padding:3px 6px;'+
+      'font:600 clamp(11px,1.2vw,15px)/1.18 '+(vanilla?'system-ui,sans-serif':'monospace')+';text-align:center;padding:3px 6px;'+
       'border-radius:2px;max-width:9.8em;box-sizing:border-box;pointer-events:none;white-space:normal;';
     label.style.borderBottom='2px solid '+swatchCss(finish.accent);
     label.hidden=true;root.append(label);labels.set(device.id,label);

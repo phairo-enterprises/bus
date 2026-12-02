@@ -1,10 +1,10 @@
-import {arcadeColors,arcadeFinish} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,authoredTerrainColor} from './arcade-palette.js';
 import {court} from './arcade-court.js';
 
 const courtFloor=court.floor,upper=courtFloor-48;
 const floor=(id,minX,maxX,minZ,maxZ,y,gradeZ=0)=>Object.freeze({
   id:'arcade-'+id,minX,maxX,minZ,maxZ,floor:y,gradeZ,gradeX:0,thickness:11,
-  region:'arcade',color:arcadeFinish(arcadeColors.blue).enamel
+  region:'arcade',color:authoredTerrainColor('arcade')
 });
 export const arcadeDistrictPlates=Object.freeze([
   floor('west-bridge',-82,-24,44,87,courtFloor),floor('motor-hall',-484,-82,-60,112,courtFloor),

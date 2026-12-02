@@ -9,17 +9,25 @@ export function createWorldSandbox(browser) {
 export function sandboxPanel(sandbox){
   const node=(tag,text='')=>{const e=document.createElement(tag);e.textContent=text;return e;};
   const root=node('section'),counts=node('p'),scenario=node('p'),ledger=node('p'),clue=node('p');
-  const status=node('p'),work=node('p'),receipts=node('ol');status.setAttribute('role','status');
+  const status=node('p'),work=node('p'),receipts=node('ol');
+  const hunger=node('meter'),meal=node('p'),recent=node('p'),hungerLabel=node('label','Hunger ');
+  hunger.min=0;hunger.max=100;hungerLabel.append(hunger);status.setAttribute('role','status');
   const bots=node('select'),human=node('input'),observe=node('button','Record field observation'),
     guess=node('button','Investigate assignment'),refresh=node('button','Refresh local register');
   human.type='number';human.min='1';human.max='100';human.value='1';
-  const botLabel=node('label','Bot '),humanLabel=node('label','Human number (1–100) ');
+  const botLabel=node('label','Resident '),humanLabel=node('label','Human number (1–100) ');
   botLabel.append(bots);humanLabel.append(human);
   const sim=sandbox.population;
-  for(let i=0;i<1000;i++)bots.add(new Option('B'+String(i+1).padStart(4,'0'),i));
+  const botOptions=node('optgroup'),residents=node('optgroup');
+  botOptions.label='Bots';residents.label='Simulated residents';
+  for(let i=0;i<1000;i++)botOptions.append(new Option('B'+String(i+1).padStart(4,'0'),String(i)));
+  for(let i=1;i<100;i++)residents.append(new Option('H'+String(i+1).padStart(3,'0'),'human:'+i));
+  bots.append(botOptions,residents);
   const nearby=sim.counts().nearbyBots;if(nearby.length)bots.value=String(nearby[0]);
   function render(){
-    const c=sim.counts(),m=sandbox.mobile.counts(),wallet=sim.economy(),b=sim.briefing(Number(bots.value));
+    const c=sim.counts(),m=sandbox.mobile.counts(),wallet=sim.economy();
+    const isHuman=bots.value.startsWith('human:'),ordinal=Number(isHuman?bots.value.slice(6):bots.value);
+    const b=isHuman?null:sim.briefing(ordinal);
     counts.textContent='100 human slots · this player + '+c.networkPeople+' network + '+c.localPeople+
       ' local approximations. '+c.networkBots+' network bots + '+c.localBots+' approximate bots. Nearby local limit '+c.renderLimit+'.';
     scenario.textContent='Dev Spiral approach · '+m.duels+' similar-mass encounters · '+m.impacts+' heavier impacts'+
@@ -28,9 +36,18 @@ export function sandboxPanel(sandbox){
       ' · Creator-locked bounty '+wallet.locked+' · '+wallet.revealed+' confirmed assignments.';
     const s=wallet.survey;
     work.textContent=s?wallet.tasks+' local route surveys · '+s.from+' paid '+s.to+' one credit for '+s.plate+'.':'';
-    clue.textContent=b.owner?b.bot+' belongs to '+b.owner:[b.clue,b.trace,'Local fee '+b.fee+' · bounty 10 locked credits'].filter(Boolean).join(' · ');
-    observe.disabled=b.recorded || !c.nearbyBots.includes(Number(bots.value));
-    guess.disabled=!!b.owner || wallet.credits<b.fee;
+    if(s?.custody?.status==='delivered')work.textContent+=' Dire Custody receipt · '+s.custody.amount+' '+s.custody.unit+'.';
+    const d=isHuman?sim.residentDining('human',ordinal):b.dining;
+    hungerLabel.hidden=!d;
+    if(d){
+      hunger.value=d.hunger;hunger.textContent=d.hunger+' / 100';
+      meal.textContent=bots.selectedOptions[0].text+' · '+d.activity+' · Hunger '+d.hunger+'/100 · '+d.mode+' · '+d.restaurant+' · '+d.food;
+      recent.textContent=d.meals+' meals'+(d.recentFoods.length?' · Recently eaten: '+d.recentFoods.join(', '):'');
+    }else{meal.textContent='No local dining record for this resident.';recent.textContent='';}
+    clue.textContent=isHuman?'Select a bot to investigate its assignment.':b.owner?b.bot+' belongs to '+b.owner:[b.clue,b.trace,'Local fee '+b.fee+' · bounty 10 locked credits'].filter(Boolean).join(' · ');
+    observe.disabled=isHuman || b.recorded || !c.nearbyBots.includes(ordinal);
+    guess.disabled=isHuman || !!b.owner || wallet.credits<b.fee;
+    humanLabel.hidden=isHuman;
     receipts.replaceChildren(...wallet.receipts.map(t=>node('li','#'+t.n+' '+t.bot+' · '+t.event+' · '+t.credits+
       ' credits'+(t.locked?' · +'+t.locked+' locked':''))));
   }
@@ -39,6 +56,16 @@ export function sandboxPanel(sandbox){
   }
   observe.type=guess.type=refresh.type='button';
   observe.onclick=()=>act(true);guess.onclick=()=>act(false);refresh.onclick=render;bots.onchange=render;
-  root.append(counts,scenario,node('h3','Bot-Bot Mafia'),ledger,work,botLabel,humanLabel,clue,observe,guess,refresh,status,receipts);
+  root.append(counts,scenario,node('h3','Vector Traversal'),botLabel,hungerLabel,meal,recent,refresh,
+    node('h3','Bot-Bot Mafia'),ledger,work,humanLabel,clue,observe,guess,status,receipts);
+  let timer;
+  // Refresh the selected actor while this panel is open. Stop on close or navigation.
+  const dialog=()=>root.closest('dialog');
+  const watch=()=>{
+    if(!root.isConnected || !dialog()?.open)return;
+    render();timer=setTimeout(watch,1000);
+  };
+  queueMicrotask(()=>{if(!root.isConnected || !dialog()?.open)return;
+    timer=setTimeout(watch,1000);dialog().addEventListener('close',()=>clearTimeout(timer),{once:true});});
   render();return root;
 }

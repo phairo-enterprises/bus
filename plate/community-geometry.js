@@ -1,4 +1,5 @@
 import {court,courtPlate} from './arcade-court.js';
+import {restaurantCounter,restaurantServicePoint} from './restaurant-sections.js';
 export const unitsPerMetre=29;
 const unit=unitsPerMetre;
 
@@ -39,14 +40,16 @@ export function landmarkSolids(place) {
   return solids;
 }
 // Extents of the authored rings, roofs and towers, in metres. Each foundation
-// also carries the full body at its destination's actual arrival point.
+// also carries the full body at its arrival and service points. The side
+// patio keeps the counter off the normal visit-to-enter path.
 const footprint={spiral:[1.92,1.92],gate:[1.4,.6],house:[2.1,2.1],peer:[.75,.75],city:[4,3.3]};
 export function landmarkPlate(place) {
   const [w,d]=footprint[place.type];
   const arrival=place.arrival ?? place;
+  const service=restaurantServicePoint(place),counter=restaurantCounter(service);
   return {id:place.id,floor:place.y,thickness:courtPlate.thickness,
-    minX:Math.floor(Math.min(place.x-w*unit,arrival.x-court.radius)),
-    maxX:Math.ceil(Math.max(place.x+w*unit,arrival.x+court.radius)),
-    minZ:Math.floor(Math.min(place.z-d*unit,arrival.z-court.radius)),
-    maxZ:Math.ceil(Math.max(place.z+d*unit,arrival.z+court.radius))};
+    minX:Math.floor(Math.min(place.x-w*unit,arrival.x-court.radius,service.x-court.radius,counter.x-counter.halfWidth)),
+    maxX:Math.ceil(Math.max(place.x+w*unit,arrival.x+court.radius,service.x+court.radius,counter.x+counter.halfWidth)),
+    minZ:Math.floor(Math.min(place.z-d*unit,arrival.z-court.radius,service.z-court.radius,counter.z-counter.halfDepth)),
+    maxZ:Math.ceil(Math.max(place.z+d*unit,arrival.z+court.radius,service.z+court.radius,counter.z+counter.halfDepth))};
 }

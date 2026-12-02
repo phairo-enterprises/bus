@@ -1,7 +1,12 @@
+import {getArcadeLook} from './arcade-look.js';
 import {PROOF_MAP, PROOF_COURSE, proofPosition, buildProofCourseScene} from './demo-proof-course.js';
-import {arcadeColors,arcadeFinish,courseColors} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,courseColors,swatchCss} from './arcade-palette.js';
 
 const floor=430, metre=29, originX=320;
+const activityInk=getArcadeLook()==='vanilla'?{board:'#101c27',heading:'#66ffff',text:'#dbe4eb',turn:'#d2c899',action:'#f4c57d'}:{
+  board:swatchCss(arcadeFinish(arcadeColors.blue).shadow),heading:swatchCss(arcadeColors.cyan),
+  text:swatchCss(arcadeColors.wire),turn:swatchCss(arcadeFinish(arcadeColors.green).shine),action:swatchCss(arcadeFinish(arcadeColors.orange).accent)
+};
 export const RAT_RACE_GATES=[[-2,4],[2,8],[0,12]];
 const role='Local player', steward='Course steward';
 const finishCount=n=>n+(n===1?' finish':' finishes');
@@ -152,9 +157,9 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
     return (_,activity)=>{
       const record=activity?.houseResults,signature=JSON.stringify(record??null);
       if(signature===drawn)return;
-      drawn=signature;ink.fillStyle='#101c27';ink.fillRect(0,0,256,176);
-      ink.fillStyle='#66ffff';ink.font='bold 17px monospace';ink.fillText('JUNGLE SKYBOX',12,26);
-      ink.fillStyle='#dbe4eb';ink.font='14px monospace';
+      drawn=signature;ink.fillStyle=activityInk.board;ink.fillRect(0,0,256,176);
+      ink.fillStyle=activityInk.heading;ink.font='bold 17px monospace';ink.fillText('JUNGLE SKYBOX',12,26);
+      ink.fillStyle=activityInk.text;ink.font='14px monospace';
       if(record){
         ink.fillText(finishCount(record.finishes),12,52);
         record.rows.forEach((line,i)=>ink.fillText(line,12,75+18*i,232));
@@ -198,14 +203,14 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
         previous=text;
         ink.clearRect(0,0,384,56);
         ink.font='600 28px sans-serif';ink.textAlign='center';ink.textBaseline='middle';
-        ink.strokeStyle='#25302b';ink.lineWidth=5;
+        ink.strokeStyle=activityInk.board;ink.lineWidth=5;
         ink.strokeText(text,192,28,376);
         ink.fillStyle=color;ink.fillText(text,192,28,376);
         texture.needsUpdate=true;
       }
       return {sprite,show};
     }
-    const turnLabel=caption('#d2c899'), actionLabel=caption('#f4c57d');
+    const turnLabel=caption(activityInk.turn), actionLabel=caption(activityInk.action);
     const pulse=mesh(spots,finish(orange.accent),0,1,5,.40,.40,.40);
     pulse.userData.translatedActivity=true;
     pulse.visible=false;

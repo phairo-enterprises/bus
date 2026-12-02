@@ -1,6 +1,6 @@
 // Each bank faces its aisle. Positions, collisions and cabinet arrivals share
 // the same placement; the side-view course maps keep their own coordinates.
-import {arcadeColors,arcadeFinish} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,tesseractLook} from './arcade-palette.js';
 export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, radius:16});
 // The outermost fins and the north arch have footings just past the aisles.
 export const courtPlate = Object.freeze({id:'backup-strats',minX:-24,maxX:806,
@@ -87,7 +87,21 @@ export function buildCourt(T,stage,own,unitBox) {
   for (const x of [302,478]) part(unitBox,blue.enamel,x,69,north,10,138,16);
   part(unitBox,copper,390,136,north,186,4,12);
   part(ring,copper,390,138,north,58,58,58,false);
-  part(ring,cyan.edge,390,138,north+2,48,48,48);
+  const bezel=part(ring,cyan.edge,390,138,north+2,48,48,48);
+  if(tesseractLook){
+    // The entrance tesseract projects W=±1 from a distance of two. Mount its
+    // sixteen vertices inside the existing ring without adding a workshop slot.
+    const points=[],segments=[];
+    for(let i=0;i<16;i++){
+      const r=(i&8)?.52:.52/3;
+      points.push(new T.Vector3((i&1)?r:-r,(i&2)?r:-r,(i&4)?r:-r));
+      for(const axis of [1,2,4,8])if(!(i&axis))segments.push(i,i|axis);
+    }
+    const frame=own(new T.BufferGeometry().setFromPoints(points));frame.setIndex(segments);
+    const ink=own(new T.LineBasicMaterial({color:arcadeColors.wire,opacity:.62,transparent:true,depthWrite:false}));
+    const lattice=new T.LineSegments(frame,ink);
+    lattice.rotation.set(.32,.55,.10);bezel.add(lattice);
+  }
   for (let j=0;j<5;j++) {
     const z=-160+j*90, height=106-j*12;
     part(unitBox,cyan.enamel,-14,height/2,z,18,height,22);

@@ -1,3 +1,7 @@
+import {actorInks} from './actor-inks.js';
+import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
+import {getArcadeLook} from './arcade-look.js';
+
 // Only acknowledged actors enter the named-seat view. A strawman is the
 // gateway's sampled representative for a player in another race band.
 export function sessionActorViews(frame,roster,mapPose) {
@@ -23,7 +27,11 @@ function nameplate(peer) {
 
 export function createSessionBadges(T,doc) {
   const entries=new Map(), point=new T.Vector3(), visible=[], placed=[];
-  const palette={player:'#f4c695',strawman:'#cfb3ee',bot:'#aabac1',ghost:'#9edbe2',approximation:'#b6b2c6'};
+  const vanilla=getArcadeLook()==='vanilla';
+  const badgeGlow=color=>swatchCss(mixSwatches(color,arcadeColors.wire,.48));
+  const glass=vanilla?'rgba(10,26,29,.88)':swatchCss(arcadeFinish(arcadeColors.blue).shadow)+'dd';
+  const palette=vanilla?{player:'#f4c695',strawman:'#cfb3ee',bot:'#aabac1',ghost:'#9edbe2',approximation:'#b6b2c6'}:{player:badgeGlow(actorInks.player),strawman:badgeGlow(actorInks.localPeople),
+    bot:badgeGlow(actorInks.localBots),ghost:badgeGlow(actorInks.ghost),approximation:badgeGlow(actorInks.localRegion)};
   function remove(body) {
     const entry=entries.get(body);
     if (!entry) return;
@@ -51,10 +59,10 @@ export function createSessionBadges(T,doc) {
     }
     const ctx=entry.canvas.getContext('2d');
     ctx.clearRect(0,0,512,64);
-    ctx.font='600 27px sans-serif';
+    ctx.font=vanilla?'600 27px sans-serif':'600 27px monospace';
     ctx.textAlign='center';ctx.textBaseline='middle';
     const width=Math.min(512,Math.ceil(ctx.measureText(text).width)+18);
-    ctx.fillStyle='rgba(10,26,29,.88)';ctx.fillRect((512-width)/2,9,width,46);
+    ctx.fillStyle=glass;ctx.fillRect((512-width)/2,9,width,46);
     ctx.fillStyle=color;ctx.fillText(text,256,32,490);
     entry.sprite.scale.set(128,16,1);
     Object.assign(entry,{text,color,width,priority:peer.kind==='ghost'?0:peer.kind==='player'?1:2});

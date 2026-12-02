@@ -1,4 +1,4 @@
-import {arcadeColors,arcadeFinish,stoneTone} from './arcade-palette.js';
+import {authoredTerrainColor} from './arcade-palette.js';
 
 // Rectangles are authored in the same metres as the existing World landmarks.
 // Entries give X and Z bounds, the elevation at the minimum corner and the
@@ -6,7 +6,7 @@ import {arcadeColors,arcadeFinish,stoneTone} from './arcade-palette.js';
 // Terrain names identify stable ground
 // geometry in the renderer and its cached far-field snapshots.
 const regions=[
-  ['concourse',stoneTone(0x485d60,arcadeColors.cyan),[
+  ['concourse',[
     ['court-link',-1.6,1.6,-2.5,-1.4,0],
     ['spiral-walk',-1.3,1.3,1.8,9.7,0],
     ['peer-walk',1.3,7.6,3.2,5.5,0],
@@ -15,7 +15,7 @@ const regions=[
     ['halo-walk',-12.5,-1.9,15.6,17.4,0],
     ['gears-walk',1.9,15,24.3,26.3,0]
   ]],
-  ['north-ridge',stoneTone(0x536c79,arcadeColors.blue),[
+  ['north-ridge',[
     ['north-approach',-11,-3,-35,-18,0],
     ['north-climb',-11,-3,-75,-35,8,0,-8],
     ['north-crest',-28,12,-90,-75,8],
@@ -28,7 +28,7 @@ const regions=[
     ['north-return-grade',-50,-44,-44,-17,4,0,-4],
     ['court-west-return',-56,-21,-17,-13,0]
   ]],
-  ['east-ridge',stoneTone(0x79624c,arcadeColors.orange),[
+  ['east-ridge',[
     ['east-approach',6.9,19,-9,-4,0],
     ['east-climb',19,55,-9,-4,0,7],
     ['east-mesa',55,93,-15,7,7],
@@ -40,7 +40,7 @@ const regions=[
     ['east-runway-landing',127.35,149,-10,1,15],
     ['east-balcony',149,163,-17,6,15]
   ]],
-  ['west-quarry',stoneTone(0x5c705e,arcadeColors.green),[
+  ['west-quarry',[
     ['quarry-approach',-35,-21.2,-7,-2,0],
     ['quarry-descent',-63,-35,-7,-2,-6,6],
     ['quarry-basin',-89,-63,-16,5,-6],
@@ -53,7 +53,7 @@ const regions=[
     ['quarry-overlook',-96,-84,12,26,6],
     ['quarry-low-spur',-81,-60,28,35,-6]
   ]],
-  ['south-viaduct',stoneTone(0x5b637a,arcadeColors.blue),[
+  ['south-viaduct',[
     ['south-approach',-3,3,37,54,0],
     ['south-climb',-3,3,54,100,0,0,10],
     ['south-deck',-19,12,100,117,10],
@@ -66,7 +66,7 @@ const regions=[
     ['south-grade-return',39,45,44,92,0,0,4],
     ['south-return-corner',28,45,41,44,0]
   ]],
-  ['outer-ridge',stoneTone(0x6f6980,arcadeColors.purple),[
+  ['outer-ridge',[
     ['ridge-step-one',29,54,-206,-177,24],
     ['ridge-step-two',45,74,-272,-228,29,0,-5],
     ['ridge-step-three',74,110,-315,-277,29],
@@ -74,7 +74,7 @@ const regions=[
     ['ridge-summit',67,120,-441,-405,42],
     ['ridge-horn',111,130,-478,-441,48,0,-6]
   ]],
-  ['outer-shelf',stoneTone(0x596f70,arcadeColors.cyan),[
+  ['outer-shelf',[
     ['eastern-sill',203,239,-26,2,10],
     ['eastern-backstep',288,339,-49,-13,5,-4],
     ['eastern-shelf',399,458,-68,-28,-6],
@@ -84,7 +84,7 @@ const regions=[
   ]],
   // From the north crest, both switchbacks meet at the same high saddle.
   // A third route stays low and passes through the rock below the east path.
-  ['split-mountain',stoneTone(0x63767a,arcadeColors.blue),[
+  ['split-mountain',[
     ['mountain-footslope',-24,-13,-115,-90,14,0,-6,3],
     ['mountain-lower-traverse',-80,-12,-127,-115,14,0,0,7],
     ['west-face-ramp',-113,-80,-126,-117,22,-8,0,5],
@@ -114,7 +114,7 @@ const regions=[
     ['grotto-shelf',-45,-30,-186,-179,14,0,0,3],
     ['grotto-spur',-60,-51,-213,-188,18,0,-4,3]
   ]],
-  ['ochre-basin',stoneTone(0x967859,arcadeColors.orange),[
+  ['ochre-basin',[
     ['basin-southern-rise',63,75,-45,-15,12,0,-5,3],
     ['basin-fork',57,86,-57,-45,12,0,0,5],
     ['basin-east-bridge',86,125,-53,-46,12,6,0,3],
@@ -140,7 +140,7 @@ const regions=[
   ]],
   // A low continuous approach from the viaduct meets the bank beyond its
   // three jumping ledges. Above it the ridge splits into long and short climbs.
-  ['southern-escarpment',stoneTone(0x786f80,arcadeColors.purple),[
+  ['southern-escarpment',[
     ['viaduct-bypass-west',-46,-19,105,113,8,2,0,3],
     ['viaduct-bypass-corner',-55,-46,102,117,8,0,0,4],
     ['viaduct-bypass-ridge',-54,-47,117,150,8,0,3,4],
@@ -162,7 +162,7 @@ const regions=[
     ['escarpment-return-chute',0,8,280,305,31,0,6,4],
     ['escarpment-return-to-bridge',-1,10,276,280,31,0,0,5]
   ]],
-  ['quarry-headland',stoneTone(0x718071,arcadeColors.green),[
+  ['quarry-headland',[
     ['headland-link',-207,-170,53,64,4,-4,0,3],
     ['headland-fork',-225,-207,45,64,4,0,0,5],
     ['headland-inner-fork',-215,-207,64,73,4,0,0,5],
@@ -180,7 +180,7 @@ const regions=[
   ]],
   // A walkable lower bowl catches departures around the cabinet court.
   // The separated southern benches leave a drain all the way into the void.
-  ['undercourt-basin',arcadeFinish(arcadeColors.cyan).edge,[
+  ['undercourt-basin',[
     ['basin-court-descent',-18,-12,-2.2,18,0,0,-6,1.5],
     ['basin-south-bend',-24,-10,18,28,-6,0,0,2],
     ['basin-south-descent',-10,24,20,26,-6,-7,0,2],
@@ -207,7 +207,7 @@ const regions=[
   // The rim is a single traversable circuit. Each grade meets a genuine
   // saddle or shoulder at its endpoint. Four long approaches connect it to
   // existing routes without a jump, boundary teleport, or world transition.
-  ['mountain-rim',arcadeFinish(arcadeColors.blue).shine,[
+  ['mountain-rim',[
     ['rim-northwest-wall',-388,-330,-479,-420,92,0,0,53],
     ['rim-northwest-stair',-365,-338,-513,-479,112,0,-20,60],
     ['rim-northwest-peak',-380,-328,-541,-513,112,0,0,74],
@@ -280,12 +280,12 @@ const regions=[
 ];
 
 export function createWorldTerrain(project){
-  return regions.flatMap(([region,color,entries])=>entries.map(([id,x0,x1,z0,z1,h,dx=0,dz=0,depth])=>{
+  return regions.flatMap(([region,entries])=>entries.map(([id,x0,x1,z0,z1,h,dx=0,dz=0,depth])=>{
     const a=project(x0,h,z0),b=project(x1,h,z1);
     // Authored extents are snapped once to simulation pixels. Sloped motion
     // samples an exact integer quotient at the body's finer lattice position.
     const thickness=depth===undefined?12:Math.round(project(x0,h-depth,z0).y-a.y);
-    const plate={id,region,color,minX:Math.round(a.x),maxX:Math.round(b.x),minZ:Math.round(a.z),maxZ:Math.round(b.z),floor:a.y,thickness};
+    const plate={id,region,color:authoredTerrainColor(region),minX:Math.round(a.x),maxX:Math.round(b.x),minZ:Math.round(a.z),maxZ:Math.round(b.z),floor:a.y,thickness};
     if(dx)plate.gradeX=project(x0,h+dx,z0).y-a.y;
     if(dz)plate.gradeZ=project(x0,h+dz,z0).y-a.y;
     return Object.freeze(plate);

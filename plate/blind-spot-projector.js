@@ -1,3 +1,15 @@
+import {arcadeColors,arcadeFinish,swatchCss,terrainPaint} from './arcade-palette.js';
+import {getArcadeLook} from './arcade-look.js';
+
+const vanilla=getArcadeLook()==='vanilla';
+const violet=arcadeFinish(arcadeColors.purple),cyan=arcadeFinish(arcadeColors.cyan);
+const mapInk=Object.freeze(vanilla?{
+  ground:0x485d60,cabinet:'#34405b',block:'#37515a',selected:'#ead08b',edge:'#8fbdc0',body:'#b6c9bd',observer:'#ffce72'
+}:{
+  ground:arcadeColors.cave,cabinet:swatchCss(violet.enamel),block:swatchCss(cyan.dark),
+  selected:swatchCss(arcadeColors.yellow),edge:swatchCss(cyan.accent),body:swatchCss(cyan.shine),observer:swatchCss(arcadeColors.purple)
+});
+
 // A spatial attachment in the arcade scene. Layer 30 has its own blind-spot
 // lens because the main lens deliberately clips geometry behind the avatar.
 export function createBlindSpotProjector(T,scene){
@@ -19,7 +31,8 @@ export function createBlindSpotProjector(T,scene){
     const m=new T.MeshBasicMaterial({color,opacity,transparent:true,side:T.DoubleSide,depthWrite:false});
     materials.push(m);return m;
   }
-  const rail=coat(0x819a9b,.80),bracket=coat(0xbbccc5,.84),foil=coat(0x345564,.10),bronze=coat(0xf5d08b,.98);
+  const rail=coat(vanilla?0x819a9b:arcadeColors.wire,.80),bracket=coat(vanilla?0xbbccc5:cyan.accent,.84);
+  const foil=coat(vanilla?0x345564:violet.accent,.10),lock=coat(vanilla?0xf5d08b:arcadeColors.yellow,.98);
   function part(parent,geometry,material){
     const mesh=new T.Mesh(geometry,material);parent.add(mesh);parts.push(mesh);return mesh;
   }
@@ -47,7 +60,7 @@ export function createBlindSpotProjector(T,scene){
   plane.setAttribute('position',new T.Float32BufferAttribute(rim.flatMap(([x,z])=>[x,0,z]),3));
   plane.setIndex([0,1,2,0,2,3,0,3,4,0,4,5,0,5,6,0,6,7]);
   part(frame,plane,foil).name='Hologram datum';
-  const socketGeometry=new T.OctahedronGeometry(.057,0),socket=part(surface,socketGeometry,bronze);
+  const socketGeometry=new T.OctahedronGeometry(.057,0),socket=part(surface,socketGeometry,lock);
   socket.position.z=-.32;socket.name='Minimap lock';socket.userData.mapLock=true;
   const pin=part(surface,box,rail);pin.position.z=-.32;pin.position.y=-.035;pin.scale.set(.09,.06,.09);
   object.traverse(n=>n.layers.set(30));
@@ -81,5 +94,5 @@ export function createBlindSpotProjector(T,scene){
     }
   }
   function dispose(){scene.remove(object);box.dispose();plane.dispose();socketGeometry.dispose();for(const m of materials)m.dispose();}
-  return {object,socket,lens,configure,aim,localPoint,geometry,dispose};
+  return {ink:mapInk,terrainPaint,object,socket,lens,configure,aim,localPoint,geometry,dispose};
 }

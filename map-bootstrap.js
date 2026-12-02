@@ -1,3 +1,7 @@
+// The title and in-world materials share the saved presentation on first paint.
+try {
+  document.documentElement.dataset.arcadeLook=localStorage.getItem('backup-strats.arcade-look')==='vanilla'?'vanilla':'tesseract';
+} catch {}
 // Install the authored map stream before the game starts importing terrain.
 // Embedded clients without worker support use the same verified chunk reader.
 globalThis.mapStreamReady=(async()=>{
