@@ -99,16 +99,16 @@ globalThis.mapStreamReady=(async()=>{
       if(candidate.state==='installing' && await duringBoot(settled(candidate))===timedOut)return;
       if(candidate.state==='installed' && registration.active &&
         await askWorker(candidate,'map-stream:activate-at-boot',1500)!==true){
-        if(!service.controller)return reloadOnControl(registration.active);
+        if(!service.controller)return await reloadOnControl(registration.active);
         return;
       }
       if(candidate.state==='redundant'){
         if(previous || registration.active)return;
         throw Error('The game release could not be verified.');
       }
-      if(candidate!==previous)return reloadOnControl(candidate);
+      if(candidate!==previous)return await reloadOnControl(candidate);
     }
-    if(registration.active && registration.active!==previous)return reloadOnControl(registration.active);
+    if(registration.active && registration.active!==previous)return await reloadOnControl(registration.active);
     if(!previous && !registration.active)throw Error('No verified game release is available.');
     if(previous)sessionStorage.removeItem('map-stream:recover-control');
   }finally{

@@ -49,10 +49,17 @@ test('a first install that fails verification cannot start the protected game',a
 });
 
 test('a fresh install claims the existing title and preserves its first Play click',async()=>{
-  const worker={state:'activated',scriptURL:'https://example.org/map-stream-worker.js?release='+marker,postMessage(){}};
+  const sent=[],worker={state:'installed',scriptURL:'https://example.org/map-stream-worker.js?release='+marker,
+    postMessage:value=>sent.push(value)};
   const service={controller:null,getRegistration:async()=>null,
-    async register(){this.controller=worker;return {active:worker};}};
+    async register(){return {installing:worker};},
+    addEventListener(event,callback){
+      assert.equal(event,'controllerchange');
+      setTimeout(()=>{this.controller=worker;callback();},0);
+    },
+    removeEventListener(){}};
   await boot(service).ready;
+  assert.deepEqual(sent,['map-stream:prepare-offline']);
 });
 
 test('an active compatibility worker reporting the current release needs no second install',async()=>{
