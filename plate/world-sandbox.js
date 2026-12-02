@@ -35,14 +35,14 @@ export function sandboxPanel(sandbox){
     ledger.textContent=(wallet.persistent?'Sandbox credits ':'Session-only sandbox credits ')+wallet.credits+
       ' · Creator-locked bounty '+wallet.locked+' · '+wallet.revealed+' confirmed assignments.';
     const s=wallet.survey;
-    work.textContent=s?wallet.tasks+' local route surveys · '+s.from+' paid '+s.to+' one credit for '+s.plate+'.':'';
+    work.textContent=s?wallet.tasks+(wallet.tasks===1?' local route survey · ':' local route surveys · ')+s.from+' paid '+s.to+' one credit for '+s.plate+'.':'';
     if(s?.custody?.status==='delivered')work.textContent+=' Dire Custody receipt · '+s.custody.amount+' '+s.custody.unit+'.';
     const d=isHuman?sim.residentDining('human',ordinal):b.dining;
     hungerLabel.hidden=!d;
     if(d){
       hunger.value=d.hunger;hunger.textContent=d.hunger+' / 100';
       meal.textContent=bots.selectedOptions[0].text+' · '+d.activity+' · Hunger '+d.hunger+'/100 · '+d.mode+' · '+d.restaurant+' · '+d.food;
-      recent.textContent=d.meals+' meals'+(d.recentFoods.length?' · Recently eaten: '+d.recentFoods.join(', '):'');
+      recent.textContent=d.meals+(d.meals===1?' meal':' meals')+(d.recentFoods.length?' · Recently eaten: '+d.recentFoods.join(', '):'');
     }else{meal.textContent='No local dining record for this resident.';recent.textContent='';}
     clue.textContent=isHuman?'Select a bot to investigate its assignment.':b.owner?b.bot+' belongs to '+b.owner:[b.clue,b.trace,'Local fee '+b.fee+' · bounty 10 locked credits'].filter(Boolean).join(' · ');
     observe.disabled=isHuman || b.recorded || !c.nearbyBots.includes(ordinal);

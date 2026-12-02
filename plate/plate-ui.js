@@ -543,7 +543,7 @@ function openWorld() {
   const choices=activity ? [] : world.places.filter(place=>!place.url).map(place=>button(place.name,()=>{
     closeDialog();world.go(place);
   }));
-  if(!activity)choices.unshift(button('Restaurants & routing',openRouting),button('Tectonic plate editor',openWorkshop));
+  if(!activity)choices.unshift(button('Tectonic plate editor',openWorkshop));
   if (world.canSpectate && (!activity || activity==='rat'))choices.push(button('Watch Rat Race',watchRatRace));
   if (world.canEditPlaces()) choices.push(button('Community plates',()=>openLinkPlates()));
   if(!activity)choices.push(button('Local world & Bot-Bot Mafia',openLocalPopulation));
@@ -552,6 +552,8 @@ function openWorld() {
   }));
   choices.push(button('Demo mode',switchToDemo),button('Scene snapshots',openSnapshots),
     button('Back to play',closeDialog));
+  // The command board assigns unused physical keys in menu order. Append new destinations.
+  if(!activity)choices.push(button('Restaurants & routing',openRouting));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
