@@ -1,3 +1,4 @@
+import {radialBand} from './plate-camera.js';
 import {createPanoramaArchive,createStaticPanoramaArchive} from './panorama-archive.js?v=void-20261202-1';
 
 // Each resident texture is one 90-degree face of the spherical far image.
@@ -61,6 +62,7 @@ export function createStaticIdentifier(){
 
 export function createFarPanoramas(T, renderer, scene, layers) {
   const faces = new Map(), clearColor = new T.Color();
+  const patches=new Map();
   const archive=createPanoramaArchive(), restoring=new Set();
   const permanent=createStaticPanoramaArchive('webgl-r128-256-v1'), durableLookups=new Map();
   let generation=0;
@@ -71,8 +73,8 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   const cameraTarget=new T.WebGLCubeRenderTarget(1);
   const fields = layers.map(layer => {
     const capture = new T.CubeCamera(1,24000,cameraTarget);
-    capture.layers.set(layer);
-    return {layer,origin:new T.Vector3(),anchor:new T.Vector3(),capture,slots:Array.from({length:6},()=>({items:[]}))};
+    capture.layers.set(5);
+    return {layer,origin:new T.Vector3(),anchor:new T.Vector3(),capture,bands:new Map()};
   });
   let lastStart, frameStart, frameStep=maxStep, frameCost=0, pressure=0, faceCost=1;
   let captures=0, reuses=0, staticRestores=0, lastCapture=-Infinity;
@@ -96,14 +98,26 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   function prepare(field) {
     field.anchor.copy(field.origin).divideScalar(cellSize).round().multiplyScalar(cellSize);
     field.cell=field.anchor.toArray().join(',');
-    for (const slot of field.slots) slot.items.length=0;
+    for(const band of field.bands.values()){
+      band.count=0;band.min=Infinity;band.max=0;
+      for(const slot of band.slots)slot.items.length=0;
+    }
   }
   function observe(field,entry,bounds) {
     const a=field.anchor, lo=bounds.min, hi=bounds.max;
     const x=Math.max(0,lo.x-a.x,a.x-hi.x), y=Math.max(0,lo.y-a.y,a.y-hi.y), z=Math.max(0,lo.z-a.z,a.z-hi.z);
     const yz=Math.max(y,z), xz=Math.max(x,z), xy=Math.max(x,y);
     // Intersect the box with each 90-degree face conservatively, including seams.
-    const f=field.slots;
+    const distance=Math.hypot((lo.x+hi.x)/2-a.x,(lo.y+hi.y)/2-a.y,(lo.z+hi.z)/2-a.z);
+    const level=radialBand(distance);
+    let band=field.bands.get(level);
+    if(!band){
+      band={owner:field,anchor:field.anchor,capture:field.capture,layer:field.layer,
+        slots:Array.from({length:6},()=>({items:[]})),count:0,min:Infinity,max:0};
+      field.bands.set(level,band);
+    }
+    band.cell=field.cell;band.count++;band.min=Math.min(band.min,distance);band.max=Math.max(band.max,distance);
+    const f=band.slots;
     if(hi.x-a.x>=yz)f[0].items.push(entry);
     if(a.x-lo.x>=yz)f[1].items.push(entry);
     if(hi.y-a.y>=xz)f[2].items.push(entry);
@@ -113,14 +127,15 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   }
   function buildOrb(field) {
     const uniforms=Object.fromEntries(field.slots.map((_,i)=>['f'+i,{value:clear}]));
+    uniforms.primaryNear={value:1};
     const material=new T.ShaderMaterial({
       uniforms,side:T.BackSide,depthTest:false,depthWrite:false,
       blending:T.CustomBlending,blendEquation:T.AddEquation,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,
-      vertexShader:`varying vec3 dir;
-        void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      vertexShader:`varying vec3 dir;varying float lensDepth;
+        void main(){dir=position;vec4 mv=modelViewMatrix*vec4(position,1.0);lensDepth=-mv.z;gl_Position=projectionMatrix*mv;
           gl_Position.z=gl_Position.w*0.99999;}`,
-      fragmentShader:`varying vec3 dir;uniform sampler2D f0,f1,f2,f3,f4,f5;
-        void main(){vec3 a=abs(dir);vec4 c;
+      fragmentShader:`varying vec3 dir;varying float lensDepth;uniform float primaryNear;uniform sampler2D f0,f1,f2,f3,f4,f5;
+        void main(){if(lensDepth<primaryNear)discard;vec3 a=abs(dir);vec4 c;
           if(a.x>=a.y && a.x>=a.z){
             if(dir.x>=0.)c=texture2D(f0,.5+.5*vec2(-dir.z,-dir.y)/a.x);
             else c=texture2D(f1,.5+.5*vec2(dir.z,-dir.y)/a.x);
@@ -133,9 +148,32 @@ export function createFarPanoramas(T, renderer, scene, layers) {
           }
           if(c.a<.004)discard;gl_FragColor=c;}`
     });
-    field.orb=new T.Mesh(new T.SphereGeometry(1,48,24),material);
-    field.orb.renderOrder=field===fields[0] ? -1000 : -1001;
+    field.orb=new T.Mesh(spherePatches(0),material);
+    field.orb.frustumCulled=false;
     scene.add(field.orb);
+  }
+  // A distant depth band often occupies just one direction. Submit only its
+  // occupied patches; empty sides cost no fullscreen texture reads.
+  function spherePatches(mask){
+    if(patches.has(mask))return patches.get(mask);
+    const positions=[],indices=[],steps=12;
+    for(let face=0;face<6;face++){
+      if(!(mask & (1<<face)))continue;
+      const start=positions.length/3;
+      for(let j=0;j<=steps;j++)for(let i=0;i<=steps;i++){
+        const u=i*2/steps-1,v=j*2/steps-1;
+        const pos=[[1,-v,-u],[-1,-v,u],[u,1,v],[u,-1,-v],[u,-v,1],[-u,-v,-1]][face];
+        const length=Math.hypot(...pos);
+        positions.push(pos[0]/length,pos[1]/length,pos[2]/length);
+        if(i<steps && j<steps){
+          const a=start+j*(steps+1)+i,b=a+steps+1;
+          indices.push(a,b,a+1,a+1,b,b+1);
+        }
+      }
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    geometry.setIndex(indices);patches.set(mask,geometry);return geometry;
   }
 
   // Detect pose, appearance, screen content and visibility changes only when
@@ -169,8 +207,8 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     const lens=field.capture.children[index];
     field.capture.position.copy(field.anchor);
     field.capture.updateMatrixWorld(true);
-    if(field.extent+cellSize*2>=lens.far){
-      lens.far=Math.ceil((field.extent+cellSize*2)*1.1);
+    if(field.owner.extent+cellSize*2>=lens.far){
+      lens.far=Math.ceil((field.owner.extent+cellSize*2)*1.1);
       lens.updateProjectionMatrix();
     }
     const previous=renderer.getRenderTarget(), side=renderer.getActiveCubeFace(), mip=renderer.getActiveMipmapLevel();
@@ -182,11 +220,13 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       renderer.autoClear=true;
       renderer.setClearColor(0,0);
       renderer.setRenderTarget(target);
+      for(const {object} of slot.items)object.traverse(p=>{if(p.layers.mask & (1<<field.layer))p.layers.enable(5);});
       renderer.render(scene,lens);
     } catch(error) {
       if(!tile?.target)target.dispose();
       throw error;
     } finally {
+      for(const {object} of slot.items)object.traverse(p=>p.layers.disable(5));
       renderer.setRenderTarget(previous,side,mip);
       renderer.setClearColor(clearColor,alpha);
       renderer.autoClear=auto;
@@ -229,7 +269,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
         const bytes=saved.compressed ?
           await new Response(saved.blob.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer() :
           await saved.blob.arrayBuffer();
-        const current=fields.filter(f=>f.count).flatMap(f=>f.slots).find(s=>s.key===key);
+        const current=fields.flatMap(f=>Array.from(f.bands.values())).filter(b=>b.count).flatMap(b=>b.slots).find(s=>s.key===key);
         if(epoch!==generation || faces.has(key) || !current)return;
         const texture=new T.DataTexture(new Uint8Array(bytes),faceSize,faceSize,T.RGBAFormat);
         texture.minFilter=texture.magFilter=T.LinearFilter;
@@ -244,18 +284,22 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     };
     if(persistKey)permanent.lookup(persistKey,receive);else archive.restore(key,receive);
   }
-  function display(camera,forward,middleRadius) {
+  function display(camera,forward) {
     if(frameStart===undefined)beginFrame();
     const full=Math.max(pressure,Math.min(1,Math.max(0,(frameCost/frameStep-.5)*2)));
     const spare=frameStep-Math.max(frameCost,performance.now()-frameStart);
     const interval=350+7650*full*full;
     const jobs=[];
-    for(const field of fields){
+    const bands=fields.flatMap(f=>Array.from(f.bands.values()));
+    for(const field of bands){
       if(!field.count){if(field.orb)field.orb.visible=false;continue;}
       if(!field.orb)buildOrb(field);
       field.orb.visible=true;
-      field.orb.position.copy(camera?.position ?? field.anchor);
-      field.orb.scale.setScalar(middleRadius);
+      const radius=(field.min+field.max)/2;
+      field.orb.position.copy(field.anchor);
+      field.orb.scale.setScalar(radius);
+      field.orb.renderOrder=-1000-Math.log2(Math.max(1,radius));
+      field.orb.material.uniforms.primaryNear.value=camera?.near??1;
       for(const [index,slot] of field.slots.entries()){
         const members=slot.items.map(e=>e.object.id).join(',');
         const key=members ? field.cell+'|'+index+'|'+members : null;
@@ -303,18 +347,30 @@ export function createFarPanoramas(T, renderer, scene, layers) {
         }
       }
     }
-    for(const field of fields){
+    for(const field of bands){
       if(!field.orb?.visible)continue;
+      let nearest=Infinity,farthest=0,mask=0;
       for(const [i,slot] of field.slots.entries()){
         const tile=faces.get(slot.key) ?? faces.get(slot.preview);
         field.orb.material.uniforms['f'+i].value=tile?.texture ?? clear;
+        if(tile)mask|=1<<i;
         if(tile) for(let j=0;j<slot.items.length;j++){
-          const entry=slot.items[j];
+          const entry=slot.items[j],p=tile.poses[j];
+          const d=Math.hypot(p.x+(entry.min.x+entry.max.x)/2-field.anchor.x,
+            p.y+(entry.min.y+entry.max.y)/2-field.anchor.y,p.z+(entry.min.z+entry.max.z)/2-field.anchor.z);
+          nearest=Math.min(nearest,d);farthest=Math.max(farthest,d);
           if(tile.captured>=entry.capturedTime){
             entry.capturedTime=tile.captured;
             entry.capturedPosition=tile.poses[j];
           }
         }
+      }
+      field.orb.geometry=spherePatches(mask);
+      field.orb.visible=mask!==0;
+      if(nearest!==Infinity){
+        const distance=(nearest+farthest)/2;
+        field.orb.scale.setScalar(distance);
+        field.orb.renderOrder=-1000-Math.log2(Math.max(1,distance));
       }
     }
     while(faces.size>maxFaces){
@@ -331,13 +387,16 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     }
     faces.clear();
     for(const field of fields){
-      if(field.orb)field.orb.visible=false;
-      for(const slot of field.slots){slot.key=null;slot.preview=null;slot.persistKey=null;slot.items.length=0;}
+      for(const {orb} of field.bands.values())if(orb){
+        scene.remove(orb);orb.material.dispose();
+      }
+      field.bands.clear();
     }
   }
   function dispose(){
     clearStage();
-    for(const {orb} of fields)if(orb){scene.remove(orb);orb.geometry.dispose();orb.material.dispose();}
+    for(const geometry of patches.values())geometry.dispose();
+    patches.clear();
     clear.dispose();
     cameraTarget.dispose();
   }

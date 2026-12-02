@@ -1,3 +1,4 @@
+import {cameraBasis} from './plate-camera.js';
 import {NEAR_METRES, readMiddleDistance} from './plate-display.js';
 import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
 import {createFarPanoramas,createStaticIdentifier} from './far-panorama.js?v=void-20261202-1';
@@ -15,10 +16,9 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   let entries = [], farCount = 0, middleCount = 0, hiddenCount = 0;
   let lastScope = null, mapBodies = [];
   const point = new T.Vector3(), cameraForward = new T.Vector3();
-  let mapBearing;
-  let lastGroundSample = -Infinity;
-  // Live meshes and video screens have no frozen rear sample. Turning away
-  // withdraws them immediately instead of updating them behind the avatar.
+  let mapBearing, basis;
+  // The map observes local geometry in all directions. Only the primary
+  // projection clips that geometry against the avatar plane.
   const vision = createAvatarVision({retentionSeconds:0});
   let middleDistance = readMiddleDistance();
   const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer]);
@@ -27,6 +27,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   const resetGraphics=()=>panorama.clearStage(layoutKey);
   renderer.domElement?.addEventListener('webglcontextrestored',resetGraphics);
   for (const light of lights) {
+    light.layers.enable(5);
     light.layers.enable(farLayer);
     light.layers.enable(secondFarLayer);
     light.layers.enable(NEAR_FIELD_LAYER);
@@ -47,7 +48,6 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       }
     }
     vision.clear();
-    lastGroundSample = -Infinity;
     mapBodies = [];
     lastScope = null;
     resetGraphics();
@@ -78,6 +78,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       heading:avatar.lookX || avatar.lookZ ? Math.atan2(avatar.lookX,avatar.lookZ) :
         (avatar.facing < 0 ? -Math.PI/2 : Math.PI/2)});
     const bodies = [observeFrom(actor)];
+    bodies[0].halfAngle=Math.PI;
     if (camera) {
       camera.getWorldDirection(cameraForward);
       if (Math.hypot(cameraForward.x,cameraForward.z) > 0.001)
@@ -99,13 +100,8 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     farCount = 0;
     middleCount = 0;
     hiddenCount = 0;
-    // Only fixed courtyard paving can reuse a rear sample. The lens can
-    // move between samples without discovering a live screen or cabinet.
-    const sampleGround = seconds < lastGroundSample || seconds-lastGroundSample >= .5;
-    if (sampleGround) lastGroundSample=seconds;
     for (const entry of entries) {
       const {object,min,max} = entry;
-      if (sampleGround) entry.groundSample=Infinity;
       entry.capturedPosition=null; entry.capturedTime=-Infinity;
       bounds.min.copy(min).add(object.position);
       bounds.max.copy(max).add(object.position);
@@ -116,12 +112,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         if (sight.current && sight.distance < metres) {
           metres=sight.distance; nearest=i;
         }
-        if (i===0 && object.userData.staticGround && sampleGround && !sight.current) {
-          const distance=Math.hypot(point.x-body.x,point.y-body.y,point.z-body.z);
-          if (distance<NEAR_METRES) entry.groundSample=distance;
-        }
       }
-      if (metres===Infinity && Number.isFinite(entry.groundSample)) metres=entry.groundSample;
       const band = !Number.isFinite(metres) ? 'hidden' : metres < NEAR_METRES ? 'near' : metres < middleDistance ? 'middle' : 'far';
       const layer = {hidden:hiddenLayer, far:fields[nearest].layer, near:NEAR_FIELD_LAYER, middle:0}[band];
       if (layer !== entry.layer) {
@@ -150,7 +141,8 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       camera.far = Math.ceil(liveExtent * 1.6);
       camera.updateProjectionMatrix();
     }
-    panorama.display(camera,cameraForward,middleDistance*unit);
+    basis=camera ? cameraBasis(camera) : null;
+    panorama.display(camera,cameraForward);
     if(!timedFrame)panorama.endFrame();
   }
 
@@ -177,7 +169,9 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
         ground:Boolean(staticGround)});
     }
-    return {primary:mapPose(mapBodies[0]),secondary:mapPose(mapBodies[1]),bearing:mapBearing,solids};
+    const primary=mapPose(mapBodies[0]);
+    if(primary)primary.y+=(16-unit)/unit;
+    return {primary,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
     beginFrame(now) { timedFrame=true; panorama.beginFrame(now); },

@@ -12,7 +12,8 @@ foreach ($folder in @('plate','world','revive','vendor','axiom-gauge')) {
   Copy-Item -LiteralPath (Join-Path $root $folder) -Destination $bundle -Recurse
 }
 Get-ChildItem -LiteralPath $root -File | Where-Object {
-  $_.Extension -in @('.css','.html','.js','.webmanifest','.png','.ico') -or
+  $_.Extension -in @('.css','.html','.js','.mjs','.webmanifest','.png','.ico') -or
+    $_.Name -eq 'map-stream-manifest.json' -or
     $_.Name -match '^(?:(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$'
 } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $bundle }
 Copy-Item -LiteralPath (Join-Path $root 'Play-Local-World.cmd') -Destination $bundle

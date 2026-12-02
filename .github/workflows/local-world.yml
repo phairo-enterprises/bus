@@ -1,4 +1,4 @@
-name: Windows local world
+name: Windows native world verification
 
 on:
   pull_request:
@@ -14,10 +14,9 @@ jobs:
   windows-x64:
     runs-on: windows-2025
     timeout-minutes: 30
-    outputs:
-      game_artifact: ${{ steps.game.outputs.artifact-id }}
-      game_digest: ${{ steps.game.outputs.artifact-digest }}
     steps:
+      - name: Preserve published asset bytes
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -26,65 +25,24 @@ jobs:
           node-version: '24.x'
           architecture: x64
           package-manager-cache: false
+      - name: Verify map chunks and shell integrity
+        run: node tools/build-map-stream.mjs --check
       - name: Build the production SpacetimeDB module
         shell: pwsh
         run: ./local-world/start.ps1 -PrepareOnly
-      - name: Package Windows game
-        shell: pwsh
-        run: ./local-world/package.ps1 -Archive "$env:RUNNER_TEMP/Backup-Strats-Windows-x64.zip"
-      - name: Extract game and install verification browser
+      - name: Install the verification browser
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Expand-Archive -LiteralPath "$env:RUNNER_TEMP/Backup-Strats-Windows-x64.zip" -DestinationPath "$env:RUNNER_TEMP/extracted-game"
           $toolsDir = Join-Path $env:RUNNER_TEMP 'browser-verification'
           npm install --prefix "$toolsDir" --no-audit --no-fund --ignore-scripts --no-package-lock playwright-core@1.65.1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$toolsDir/node_modules/.bin/playwright-core.cmd" install chromium --only-shell
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "NODE_PATH=$toolsDir/node_modules" >> $env:GITHUB_ENV
-      - name: Verify two players and saved progress in the extracted game
-        shell: pwsh
-        run: node .github/scripts/verify-local-world.cjs "$env:RUNNER_TEMP/extracted-game"
-      - name: Downloadable Windows game
-        id: game
-        uses: actions/upload-artifact@v7
-        with:
-          path: ${{ runner.temp }}/Backup-Strats-Windows-x64.zip
-          archive: false
-          if-no-files-found: error
-      - name: Show download
-        shell: pwsh
-        env:
-          ARCHIVE_URL: ${{ steps.game.outputs.artifact-url }}
-        run: |
-          $hash = (Get-FileHash "$env:RUNNER_TEMP/Backup-Strats-Windows-x64.zip").Hash.ToLowerInvariant()
-          "[Download Backup Strats for Windows x64]($env:ARCHIVE_URL)" >> $env:GITHUB_STEP_SUMMARY
-          "" >> $env:GITHUB_STEP_SUMMARY
-          "Extract the ZIP and open **Play-Local-World.cmd**. SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
-
-  publish-windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages'
-    needs: windows-x64
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - name: Publish the verified Windows game
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ needs.windows-x64.outputs.game_artifact }}
-          ARTIFACT_DIGEST: ${{ needs.windows-x64.outputs.game_digest }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          name=Backup-Strats-Windows-x64.zip
-          tag="local-world-${GITHUB_SHA:0:12}"
-          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$name"
-          printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$name" | sha256sum --check
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" "$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-              --title "Backup Strats local world for Windows x64" \
-              --notes "Extract the ZIP and open Play-Local-World.cmd. The game hosts its own disk-backed SpacetimeDB world on this computer."
-          fi
+      - name: Verify shared play and persistence against native SpacetimeDB
+        run: node .github/scripts/verify-local-world.cjs
+      - name: Verify the published homepage and game controls
+        if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages'
+        timeout-minutes: 8
+        run: node .github/scripts/verify-published-world.cjs

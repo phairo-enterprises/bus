@@ -1,5 +1,8 @@
 import { schema, table, t } from 'spacetimedb/server';
 import { joinWorld, syncWorld, leaveWorld, editWorldPlate } from './world-service.mjs';
+import { signalWorldPeer } from './world/peer-rendezvous.mjs';
+import * as globTables from './glob-tables';
+import {beginRun,submitRun,globEconomy,recordGlobFunding,attestGlobPlay,meteringPolicy,collectGlobSet} from './glob-service.mjs';
 
 // Admissions remain after a lease ends so replaying a delayed join cannot
 // resurrect a closed seat. Only the admitted sender can use its session ID.
@@ -36,15 +39,47 @@ const worldLink = table({ name: 'world_link' }, {
   votes: t.u64(),
 });
 
-const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink });
+const worldPeerLink = table({name:'world_peer_link'}, {id:t.string().primaryKey(),state:t.string()});
+const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldPeerLink, ...globTables }, {
+  env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
+});
 export default world;
+
+export const world_glob_begin=world.procedure(
+  {sessionId:t.string(),runId:t.string(),level:t.string()},t.string(),
+  (ctx,{sessionId,runId,level})=>ctx.withTx(tx=>JSON.stringify(beginRun(tx,sessionId,runId,level)))
+);
+export const world_glob_inputs=world.procedure(
+  {sessionId:t.string(),runId:t.string(),packet:t.string()},t.string(),
+  (ctx,{sessionId,runId,packet})=>ctx.withTx(tx=>JSON.stringify(submitRun(tx,sessionId,runId,packet)))
+);
+export const world_glob_economy=world.procedure(
+  {sessionId:t.string()},t.string(),(ctx,{sessionId})=>ctx.withTx(tx=>JSON.stringify(globEconomy(tx,sessionId)))
+);
+export const world_glob_collect=world.procedure(
+  {sessionId:t.string(),completionId:t.string()},t.string(),
+  (ctx,{sessionId,completionId})=>ctx.withTx(tx=>JSON.stringify(collectGlobSet(tx,sessionId,completionId)))
+);
+export const world_glob_record_funding=world.procedure(
+  {settlement:t.string()},t.string(),(ctx,{settlement})=>ctx.withTx(tx=>JSON.stringify(recordGlobFunding(tx,settlement)))
+);
+export const world_glob_attest_play=world.procedure(
+  {attestation:t.string()},t.string(),(ctx,{attestation})=>ctx.withTx(tx=>JSON.stringify(attestGlobPlay(tx,attestation)))
+);
+
+export const world_peer_signal = world.procedure(
+  {sessionId:t.string(),messageJSON:t.string()},t.string(),
+  (ctx,{sessionId,messageJSON})=>ctx.withTx(tx=>JSON.stringify(
+    signalWorldPeer(tx.db,tx.sender.toHexString(),Number(tx.timestamp.microsSinceUnixEpoch/1000n),sessionId,messageJSON)
+  ))
+);
 
 export const world_join = world.procedure(
   { displayName: t.string(), sessionId: t.string(), poseJSON: t.string() }, t.string(),
-  (ctx, { displayName, sessionId, poseJSON }) => ctx.withTx(tx => JSON.stringify(
-    joinWorld(tx.db, tx.sender.toHexString(), Number(tx.timestamp.microsSinceUnixEpoch / 1000n),
-      displayName, sessionId, poseJSON)
-  ))
+  (ctx, { displayName, sessionId, poseJSON }) => ctx.withTx(tx => {
+    const result=joinWorld(tx.db,tx.sender.toHexString(),Number(tx.timestamp.microsSinceUnixEpoch/1000n),displayName,sessionId,poseJSON);
+    return JSON.stringify({...result,networkTariff:meteringPolicy(tx)});
+  })
 );
 
 export const world_sync = world.procedure(

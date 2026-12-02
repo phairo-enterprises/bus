@@ -1,0 +1,231 @@
+import {ZERO_MAPS} from '../../plate/zero-maps.js';
+import {gravyGlobs} from '../../plate/gravy-run.js';
+import {networkTariff} from '../../plate/network-tariff.js';
+import {MOVEMENT_COMPONENTS,PLATE_SCALE,PLATE_HZ,compileMovement,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
+
+const maps=new Map(ZERO_MAPS.map(map=>[map.id,map]));
+const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const evidence=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const skillNames=['groundJump','groundDash','airJump','airDash'];
+const u64max=(1n<<64n)-1n;
+const fail=(status,code,error,extra={})=>({status,code,error,...extra});
+const missing=()=>fail(401,'seat_expired','An active World seat is required.');
+const amount=s=>typeof s==='string'&&/^[1-9]\d{0,19}$/.test(s)&&BigInt(s)<=u64max?BigInt(s):null;
+const ownerOf=tx=>tx.sender.toHexString();
+const nowOf=tx=>tx.timestamp.microsSinceUnixEpoch/1000n;
+function json(raw,max) {if(typeof raw!=='string'||raw.length>max)return null;try{return JSON.parse(raw);}catch{return null;}}
+export function meteringPolicy(tx){
+  return networkTariff(json(tx.env.NETWORK_COST_POLICY,8192));
+}
+function live(tx,session){
+  if(!uuid.test(session))return false;
+  const admission=tx.db.worldAdmission.sessionKey.find(ownerOf(tx)+'/'+session.toLowerCase());
+  if(!admission)return false;
+  const row=tx.db.worldSeat.id.find(admission.serial.toString(16).padStart(16,'0'));
+  return row&&Number(nowOf(tx))-JSON.parse(row.body).lastSeen<30000;
+}
+function account(db,owner){
+  return db.globPlayer.owner.find(owner)??{owner,balance:0n,sets:0n,mined:0n,latest:'',abilities:0};
+}
+function saveAccount(db,row){
+  if(db.globPlayer.owner.find(row.owner))db.globPlayer.owner.update(row);else db.globPlayer.insert(row);
+}
+function receipt(row){
+  return {completionId:row.id,runId:row.nonce,levelId:row.level,complete:true,found:row.count,total:row.count,
+    steps:row.steps.toString(),proof:'server_replayed',humanProof:row.humanEvidence?'verified':'pending',
+    startingAbilitiesCorroborated:row.skillsCorroborated,minedUnits:row.minedUnits.toString(),
+    status:row.minedUnits?'mined':row.humanEvidence?'awaiting_funding':'awaiting_human_proof'};
+}
+function parseSkills(value){
+  if(!value||typeof value!=='object'||Object.keys(value).length!==4||
+     !skillNames.every(k=>typeof value[k]==='boolean'))return null;
+  return skillNames.reduce((mask,name,i)=>mask|(Number(value[name])<<i),0);
+}
+function near(actor,x,y,rx=18,ry=20){
+  return Math.abs(actor.x-x*PLATE_SCALE)<=rx*PLATE_SCALE&&Math.abs(actor.y-y*PLATE_SCALE)<=ry*PLATE_SCALE;
+}
+function hitHazard(map,actor,mapTick){
+  if(actor.y>650*PLATE_SCALE)return true;
+  if(!map.sweeper)return false;
+  const h=map.sweeper,period=Math.max(2,h.periodTicks||180),phase=mapTick%period;
+  const t=2*Math.min(phase,period-phase);
+  return near(actor,...h.from.map((v,i)=>v+Math.trunc((h.to[i]-v)*t/period)),9,22);
+}
+export function beginRun(tx,session,nonce,level){
+  if(!live(tx,session))return missing();
+  if(!uuid.test(nonce)||!maps.has(level))return fail(400,'invalid_run','Unknown Subgame Zero level or run identifier.');
+  const db=tx.db,owner=ownerOf(tx),existing=db.globCompletion.id.find(owner+'/'+nonce);
+  if(existing)return existing.level===level?receipt(existing):fail(409,'run_conflict','Run belongs to another level.');
+  const row=db.globRun.owner.find(owner);
+  if(row?.nonce===nonce)return row.level===level?{runId:nonce,levelId:level,accepted:JSON.parse(row.state).steps}:fail(409,'run_conflict','Run belongs to another level.');
+  const state={steps:0,clock:0,found:[],actor:null};
+  const next={owner,nonce,level,began:nowOf(tx),state:JSON.stringify(state)};
+  if(row)db.globRun.owner.update(next);else db.globRun.insert(next);
+  return {runId:nonce,levelId:level,accepted:0};
+}
+export function submitRun(tx,session,nonce,text){
+  if(!live(tx,session))return missing();
+  if(!uuid.test(nonce))return fail(400,'invalid_run','Invalid run identifier.');
+  const db=tx.db,owner=ownerOf(tx),id=owner+'/'+nonce;
+  const finished=db.globCompletion.id.find(id);if(finished)return receipt(finished);
+  const row=db.globRun.owner.find(owner);
+  if(!row||row.nonce!==nonce)return fail(409,'run_superseded','This run has ended or another level was entered.');
+  const msg=json(text,16384),state=JSON.parse(row.state);
+  if(!msg||!Number.isSafeInteger(msg.offset)||msg.offset<0||!Array.isArray(msg.runs)||!msg.runs.length||
+     msg.runs.length>256||!Number.isSafeInteger(msg.startTick)||msg.startTick<0||parseSkills(msg.abilities)===null){
+    return fail(400,'invalid_proof','Invalid replay input.');
+  }
+  if(msg.offset!==state.steps){
+    if(msg.offset===state.lastOffset&&text===state.lastPacket)return {runId:nonce,accepted:state.steps,found:state.found.length};
+    return fail(409,'proof_sequence','Replay offset mismatch.',{expected:state.steps});
+  }
+  let steps=0,clock=state.clock;
+  for(const group of msg.runs){
+    if(!Array.isArray(group)||group.length!==3)return fail(400,'invalid_proof','Invalid movement group.');
+    const [mask,delta,count]=group;
+    if(!Number.isSafeInteger(mask)||mask<0||mask>15||!Number.isSafeInteger(delta)||delta<1||
+       !Number.isSafeInteger(count)||count<1||count>960||!Number.isSafeInteger(clock+count*delta))return fail(400,'invalid_proof','Invalid movement group.');
+    steps+=count;clock+=count*delta;
+  }
+  if(steps>960||!Number.isSafeInteger(msg.startTick+state.steps+steps))return fail(400,'proof_size','Replay packet is too large.');
+  const due=row.began+BigInt(Math.ceil(clock*1000/PLATE_HZ)),now=nowOf(tx);
+  if(now<due)return fail(425,'proof_clock','Replay is ahead of the server clock.',{retryAfterMs:Number(due-now)});
+  const map=maps.get(row.level),globs=gravyGlobs(map);
+  if(!globs.length)return fail(409,'level_unavailable','No authored collection set is available for this level.');
+  if(!state.actor){
+    state.actor=spawnPlateBody(...map.spawn,map);
+    state.startTick=msg.startTick;state.initialSkills=parseSkills(msg.abilities);state.skills={...msg.abilities};
+  }else if(msg.startTick!==state.startTick||parseSkills(msg.abilities)!==state.initialSkills){
+    return fail(409,'proof_conflict','The replay starting state changed.');
+  }
+  const maxX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*PLATE_SCALE;
+  const found=new Set(state.found);
+  for(const [mask,delta,count] of msg.runs){
+    const input={left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4),dash:!!(mask&8)};
+    for(let i=0;i<count;i++){
+      state.clock+=delta;
+      stepPlateBody(state.actor,input,plan,map,maxX,state.skills,null,state.startTick+state.steps,state.clock);
+      state.steps++;
+      if(hitHazard(map,state.actor,state.clock))return fail(409,'run_reset','The recorded body left this level or hit its sweeper.');
+      if(map.pickup&&near(state.actor,...map.pickup.position))state.skills[map.pickup.kind]=true;
+      for(const g of globs)if(!found.has(g.id)&&near(state.actor,g.x,g.y))found.add(g.id);
+      if(found.size===globs.length){
+        const p=account(db,owner),newSkills=parseSkills(state.skills),corroborated=(p.abilities&state.initialSkills)===state.initialSkills;
+        const completion=db.globCompletion.insert({id,owner,nonce,level:row.level,at:now,count:globs.length,
+          steps:BigInt(state.steps),initialSkills:state.initialSkills,skillsCorroborated:corroborated,
+          humanEvidence:'',fundingRef:'',minedUnits:0n,pendingOwner:''});
+        if(corroborated)p.abilities|=newSkills;
+        p.sets++;p.latest=id;saveAccount(db,p);db.globRun.owner.delete(owner);
+        return receipt(completion);
+      }
+      if(map.exit&&near(state.actor,...map.exit,32,60)){
+        return fail(409,'run_reset','The recorded body left the level before collecting every Glob.');
+      }
+    }
+  }
+  state.found=[...found];state.lastOffset=msg.offset;state.lastPacket=text;
+  db.globRun.owner.update({...row,state:JSON.stringify(state)});
+  return {runId:nonce,accepted:state.steps,found:found.size,total:globs.length};
+}
+
+export function globEconomy(tx,session){
+  if(!live(tx,session))return missing();
+  const db=tx.db,p=account(db,ownerOf(tx));
+  const latest=p.latest&&db.globCompletion.id.find(p.latest);
+  const pending=[];
+  for(const row of db.globCompletion.pendingOwner.filter(p.owner)){
+    pending.push(receipt(row));if(pending.length===24)break;
+  }
+  return {balance:p.balance.toString(),completedSets:p.sets.toString(),minedSets:p.mined.toString(),pending,
+    unminedFundedUnits:(db.globReserve.key.find(1)?.remaining??0n).toString(),
+    latest:latest?receipt(latest):null,tariff:meteringPolicy(tx)};
+}
+
+function authorized(tx,key){
+  const authority=tx.env[key];
+  return typeof authority==='string'&&authority.toLowerCase()===ownerOf(tx).toLowerCase();
+}
+const denied=()=>fail(403,'issuer_required','This operation requires the configured independent issuer.');
+
+// Accept only externally certified, already settled cash and its explicit unit
+// allocation. No funds are collected here and no exchange rate is inferred.
+export function recordGlobFunding(tx,text){
+  if(!authorized(tx,'GLOB_FUNDING_ISSUER'))return denied();
+  const record=json(text,2048);
+  if(!record||typeof record.reference!=='string'||!evidence.test(record.reference)||
+     typeof record.currency!=='string'||!/^[A-Z]{3}$/.test(record.currency))return fail(400,'invalid_funding','Invalid settled-cash reference.');
+  const funded=amount(record.units),cashMinor=amount(record.cashMinor),unitsPerSet=amount(record.unitsPerSet);
+  if(!funded||!cashMinor||!unitsPerSet||unitsPerSet>funded)return fail(400,'invalid_funding','Certified cash, funded units and per-set allocation must be positive.');
+  const db=tx.db,prior=db.globFunding.reference.find(record.reference);
+  if(prior){
+    if(prior.currency!==record.currency||prior.funded!==funded||prior.cashMinor!==cashMinor||prior.unitsPerSet!==unitsPerSet){
+      return fail(409,'funding_conflict','A different allocation already uses that cash settlement reference.');
+    }
+    return {reference:prior.reference,unmined:prior.remaining.toString()};
+  }
+  const reserve=db.globReserve.key.find(1);
+  const remaining=(reserve?.remaining??0n)+funded;
+  if(remaining>u64max)return fail(409,'reserve_capacity','Funded reserve exceeds the supported integer range.');
+  db.globFunding.insert({reference:record.reference,issuer:ownerOf(tx),currency:record.currency,cashMinor,funded,
+    remaining:funded,unitsPerSet,opened:nowOf(tx),available:true});
+  if(reserve)db.globReserve.key.update({key:1,remaining});else db.globReserve.insert({key:1,remaining});
+  return {reference:record.reference,unmined:funded.toString()};
+}
+
+function firstEligibleLot(db){
+  let first=null;
+  for(const lot of db.globFunding.available.filter(true)){
+    if(!first||lot.opened<first.opened||(lot.opened===first.opened&&lot.reference<first.reference))first=lot;
+  }
+  return first;
+}
+function award(db,row,lot){
+  if(row.minedUnits||!row.humanEvidence)return receipt(row);
+  const next={...row,pendingOwner:row.owner};
+  if(lot&&lot.remaining>=lot.unitsPerSet){
+    const p=account(db,row.owner),reserve=db.globReserve.key.find(1);
+    if(!reserve||reserve.remaining<lot.unitsPerSet||p.balance+lot.unitsPerSet>u64max)return fail(409,'reserve_conflict','Funded reserve or player balance cannot support this allocation.');
+    next.fundingRef=lot.reference;next.minedUnits=lot.unitsPerSet;next.pendingOwner='';
+    const remaining=lot.remaining-lot.unitsPerSet;
+    db.globFunding.reference.update({...lot,remaining,available:remaining>=lot.unitsPerSet});
+    db.globReserve.key.update({...reserve,remaining:reserve.remaining-lot.unitsPerSet});
+    p.balance+=lot.unitsPerSet;p.mined++;saveAccount(db,p);
+  }
+  db.globCompletion.id.update(next);
+  return receipt(next);
+}
+export function collectGlobSet(tx,session,id){
+  if(!live(tx,session))return missing();
+  if(typeof id!=='string'||id.length>128)return fail(400,'invalid_completion','Invalid completion identifier.');
+  const db=tx.db,row=db.globCompletion.id.find(id);
+  if(!row||row.owner!==ownerOf(tx))return fail(404,'completion_missing','No matching complete set exists for this player.');
+  return row.minedUnits||!row.humanEvidence?receipt(row):award(db,row,firstEligibleLot(db));
+}
+
+// A deterministic replay proves the route and contact set. The trusted
+// independent attestation must cover genuine human play and starting inventory
+// for this particular completion. A player identity alone cannot certify either.
+export function attestGlobPlay(tx,text){
+  if(!authorized(tx,'GLOB_PLAY_VERIFIER'))return denied();
+  const proof=json(text,2048);
+  if(!proof||typeof proof.completionId!=='string'||proof.completionId.length>128||
+     typeof proof.evidence!=='string'||!evidence.test(proof.evidence)||
+     (proof.fundingRef!=null&&(typeof proof.fundingRef!=='string'||!evidence.test(proof.fundingRef))))return fail(400,'invalid_attestation','Invalid verified-play reference.');
+  const db=tx.db,row=db.globCompletion.id.find(proof.completionId);
+  if(!row)return fail(404,'completion_missing','No server-replayed complete set exists.');
+  const prior=db.globHumanProof.evidence.find(proof.evidence);
+  if((prior&&prior.completion!==row.id)||(row.humanEvidence&&row.humanEvidence!==proof.evidence)){
+    return fail(409,'evidence_conflict','This proof or completion already has another attestation.');
+  }
+  if(row.minedUnits){
+    if(proof.fundingRef&&row.fundingRef!==proof.fundingRef)return fail(409,'already_mined','This set already drew from another funded allocation.');
+    return receipt(row);
+  }
+  const lot=proof.fundingRef?db.globFunding.reference.find(proof.fundingRef):firstEligibleLot(db);
+  if(proof.fundingRef&&!lot)return fail(404,'funding_missing','The specified settled cash allocation does not exist.');
+  const next={...row,humanEvidence:proof.evidence};
+  const result=award(db,next,lot);
+  if(!result.error&&!prior)db.globHumanProof.insert({evidence:proof.evidence,completion:row.id,issuer:ownerOf(tx)});
+  return result;
+}

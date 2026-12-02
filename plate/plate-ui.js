@@ -1,7 +1,7 @@
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
-import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
+import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldSessionPanel} from './world-session-panel.js?v=courtyard-20261202-1';
@@ -12,7 +12,9 @@ import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-202
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
 import {createHollowSoulScene} from './hollow-soul-scene.js?v=void-20261202-1';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
-import {localWorldUrl} from './spacetime-world.js?v=void-20261202-1';
+import {saveWorldHost,savedWorldHost} from './spacetime-world.js?v=void-20261202-1';
+import {transactionPanel} from './transaction-panel.js';
+import {keepGlobSet,latestGlobSets} from './gravy-history.js';
 
 const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
@@ -96,8 +98,10 @@ if (!renderer) {
 }
 let world;
 const game = createPlateGame(canvas, {
-  maps,
+  maps,loadMap:loadCourse,
   externalDriver:map => world?.drives(map),
+  onGlobBegin:(id,level)=>world?.beginGlobRun(id,level),
+  onGlobSet:(id,level,proof,count)=>{void recordGlobSet(id,level,proof,count);},
   cameraBasis: (mapId,arrival) => renderer.movementBasis(mapId,arrival),
   onDevice:openDevice,
   onAbility(map, abilities) {
@@ -186,7 +190,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && !['online','snapshots','world-session','link-plates'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && !['online','snapshots','world-session','link-plates','receipts','world-host','gravy-globs'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -290,6 +294,69 @@ function enter(id, storyFile) {
   takeControl();
   if (game.enterMap(id, storyFile)) updateHud(game.getState());
 }
+function openReceipts(){openDialog('receipts','Network receipts',transactionPanel());}
+async function recordGlobSet(id,level,proof,count) {
+  const record={id,level,proof,count,at:Date.now(),status:'Collected on this device'};
+  const receipt=Promise.resolve(world?.completeGlobRun(id,proof)).then(
+    value=>({value}),error=>({error:error.message || 'Verification unavailable'}));
+  const durable=await keepGlobSet(record);
+  toast('All '+count+' Gravy Globs collected.'+(durable?' Replay saved.':' Replay held for this session.'));
+  const {value,error}=await receipt;
+  if(value || error) await keepGlobSet({...record,status:value?.status ?? 'Verification incomplete',receipt:value,error});
+}
+function openGlobs() {
+  const claims=tex('div','');
+  const balance=tex('p','Reading mining balance…'),history=tex('ol','');
+  const description=tex('p','Collect every Gravy Glob in a Subgame Zero level. A shared host can replay the inputs. Mining requires verified human play and available funded Globs.');
+  openDialog('gravy-globs','Gravy Globs',description,balance,claims,history);
+  void latestGlobSets().then(records=>{
+    if(!records.length) {history.replaceWith(tex('p','No complete sets recorded on this device yet.'));return;}
+    const labels={awaiting_human_proof:'Replay verified · awaiting human verification',awaiting_funding:'Human play verified · awaiting funding',mined:'Mined'};
+    for(const record of records) {
+      const level=knownMaps.get(record.level)?.name ?? record.level;
+      history.append(tex('li',level+' · '+record.count+' collected · '+(labels[record.status]??record.status)+
+        (record.receipt?.status==='mined'?' · '+record.receipt.minedUnits+' units':'')+
+        (record.error?' · '+record.error:'')+' · '+new Date(record.at).toLocaleString()));
+    }
+  });
+  Promise.resolve(world?.globEconomy()).then(data=>{
+    for(const set of data?.pending??[]){
+      const line=tex('div',''),note=tex('p',(knownMaps.get(set.levelId)?.name??set.levelId)+' · Human play verified');
+      const collect=button('Collect funded Globs',async()=>{
+        collect.disabled=true;
+        try{
+          const awarded=await world.collectGlobSet(set.completionId);
+          if(awarded.status!=='mined'){
+            note.textContent='No funded allocation can cover this set yet.';
+            collect.disabled=false;return;
+          }
+          const local=(await latestGlobSets()).find(r=>r.id===awarded.runId);
+          if(local)await keepGlobSet({...local,status:awarded.status,receipt:awarded});
+          if(claims.isConnected)openGlobs();
+        }catch(error){note.textContent=error.message||'Collection could not be confirmed.';collect.disabled=false;}
+      });
+      line.append(note,collect);claims.append(line);
+    }
+    balance.textContent=data?'Balance '+data.balance+' units · '+data.completedSets+' complete sets · '+data.minedSets+' mined sets':
+      'Connect to a shared host to read the mining balance.';
+  },()=>{balance.textContent='The shared host could not return the mining balance.';});
+}
+function openHost() {
+  const saved=savedWorldHost(),form=document.createElement('form'),status=tex('p','');
+  form.className='menu-list';status.setAttribute('role','status');
+  const address=tex('label','SpacetimeDB server','field-label'),server=document.createElement('input');
+  server.type='url';server.value=saved?.server??'';server.autocomplete='off';address.append(server);
+  const id=tex('label','Database name or identity','field-label'),db=document.createElement('input');
+  db.value=saved?.database??'';db.autocomplete='off';id.append(db);
+  const save=tex('button','Save connection','start');save.type='submit';
+  form.append(address,id,button('Use host on this computer',()=>{server.value='http://127.0.0.1:3180';db.value='backup-strats-world';}),save,status);
+  form.onsubmit=event=>{
+    event.preventDefault();
+    try {saveWorldHost(window,server.value,db.value);world.disconnect();closeDialog();openOnline();}
+    catch(error){status.textContent=error.message;}
+  };
+  openDialog('world-host','Shared host',form);
+}
 function openOnline() {
   if (isHollowSoul() || reviveActive()) return;
   const session=world.status();
@@ -300,8 +367,7 @@ function openOnline() {
   }
   if (session.mode==='live' || session.mode==='local') {
     openDialog('session','Online session',tex('p',session.message),
-      ...(session.localHost?[button('Open local world',()=>location.assign(localWorldUrl)),
-        button('Download Windows host',()=>location.assign('https://github.com/phairo-enterprises/bus/releases?q=local-world'))]:[]),
+      ...(session.localHost?[button('Choose shared host',openHost)]:[]),
       ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
       button('World destinations',openWorld),button('Demo mode',switchToDemo),
@@ -332,7 +398,7 @@ function openOnline() {
     world.join(player,{resume});
     canvas.focus({preventScroll:true});
   }
-  form.append(field,submit,status);
+    form.append(field,submit,status,button('Choose shared host',openHost));
   if (session.canResume) {
     status.textContent=session.message;
     const resume=button('Resume saved World position',()=>connect(true));
@@ -700,7 +766,7 @@ function openHelp() {
     ['Drag the world view', 'Orbit the camera'], ['Wheel / pinch', 'Zoom'],
     ['Click or tap a cabinet', 'Select it from afar or use it up close'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
-    ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Use an earned jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
+    ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump in the courtyard or use an earned story jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
     ['Space / F', 'Rise or dive in the void (gamepad A / Y)'], ['T / gamepad B', 'Recall a recent void position and stop drifting'],
     ['E / Enter', 'Use a nearby device'], ['M', 'Open the menu or close a panel']
   ]) {
@@ -726,17 +792,24 @@ window.addEventListener('max-camera-orbit',e=>{
 });
 function openCameraViews() {
   if (!renderer) return;
-  const {view,modes,slots,slot,zoom}=renderer.viewState();
+  const {view,modes,slots,slot}=renderer.viewState();
   const [modeField,mode]=makeSelect('Camera view',modes,view);
-  const percent=Math.round(zoom*100);
-  const zoomStops=[...new Set([10,20,40,65,85,100,125,160,200,250,350,500,percent])].sort((a,b)=>a-b);
-  const [zoomField,zoomSelect]=makeSelect('Zoom',zoomStops.map(n=>[String(n),n+'%']),String(percent));
+  const asPercent=value=>Number((value*100).toPrecision(3));
+  const [zoomField,zoomSelect]=makeSelect('Zoom',[]);
+  function fillZoomStops() {
+    const {zoom,minZoom=.1}=renderer.viewState(),percent=asPercent(zoom),minimum=asPercent(minZoom);
+    const stops=[...new Set([minimum,.0001,.001,.01,.1,1,3,5,10,20,40,65,85,100,125,160,200,250,350,500,percent])]
+      .filter(n=>n>=minimum).sort((a,b)=>a-b);
+    zoomSelect.replaceChildren(...stops.map(n=>new Option(n+'%',String(n))));
+    zoomSelect.value=String(percent);
+  }
+  fillZoomStops();
   zoomSelect.onchange=()=>renderer.setZoom(Number(zoomSelect.value)/100);
   const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic · nearest'],...slots.map(s=>[s.id,s.name])],slot);
   slotField.hidden=view!=='director';
   mode.onchange=()=>{
     renderer.setView(mode.value);slotField.hidden=mode.value!=='director';
-    zoomSelect.value=String(Math.round(renderer.viewState().zoom*100));
+    fillZoomStops();
   };
   station.onchange=()=>renderer.setView(mode.value,station.value);
   const distanceField=tex('label','Middle detail distance (metres)','field-label');
@@ -779,6 +852,7 @@ function openMenu() {
       button('Camera',openCameraViews),button('Map size',()=>touchDeck.openMapSize(openMenu)),
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
+      button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); })
@@ -789,6 +863,7 @@ function openMenu() {
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens),button('World destinations',openWorld),button('Play online',openOnline),
+    button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); })
   ));
@@ -972,6 +1047,8 @@ function updateHud(state) {
     if (race.gateCount) lines.push('Gates ' + race.gateIndex + '/' + race.gateCount);
     if (race.coins) lines.push('Coins ' + race.coins);
     $('race').textContent = lines.join('   ·   ');
+  } else if (state.globRun) {
+    $('race').textContent='Gravy Globs '+state.globRun.found+'/'+state.globRun.total;
   } else if ($('race').textContent) $('race').textContent = '';
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
@@ -1105,7 +1182,8 @@ function keyboard(event, down) {
     }
     return;
   }
-  if ((commandBoard || world.watching) && state.mode === 'demo' && down && !event.repeat) takeControl();
+  if ((commandBoard || world.watching || (action==='jump' && state.hasJump)) &&
+      state.mode === 'demo' && down && !event.repeat) takeControl();
   if (game.getState().mode === 'play') {
     event.preventDefault();
     if (down && !event.repeat) {
@@ -1180,7 +1258,10 @@ function pollPad() {
     if (state.mode === 'demo') {
       if (!integrated && state.mapId === hubId && edge('left')) stepDevice(-1);
       if (!integrated && state.mapId === hubId && edge('right')) stepDevice(1);
-      if (edge('start') || edge('jump') || (world.watching && ['left','right','forward','backward'].some(edge))) startSelectedGame();
+      if (edge('start') || edge('jump') || (world.watching && ['left','right','forward','backward'].some(edge))) {
+        startSelectedGame();
+        if (edge('jump') && game.getState().hasJump) hold('jump','pad',true);
+      }
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
       hold('dive','pad',state.canDive && keys.dive);
@@ -1298,7 +1379,10 @@ if (commandBoard) {
       if (reviveActive()) return {id:'revive',keys:['up','down','left','right','fire','grab'],blocked:panel.open || !shellActive()};
       const state=game.getState(),isHub=state.mapId===hubId;
       let keys;
-      if(state.mode==='demo') keys=isHub && !integrated?['previous','next','launch']:['launch'];
+      if(state.mode==='demo') {
+        keys=isHub && !integrated?['previous','next','launch']:['launch'];
+        if (state.hasJump) keys.push('jump');
+      }
       else {
         keys=['left','right'];
         if(state.hasJump) keys.push('jump');
@@ -1327,17 +1411,21 @@ function hollowControlContext() {
 const observationMap = $('observationMap');
 const mapView = $('map-view');
 let mapPrimary = false;
-let lastMapDraw = -Infinity;
 let displayFrame = null;
 let commandsBlocked = false;
 function setMapPrimary(active) {
   mapPrimary=active;
   root.classList.toggle('map-primary',active);
-  mapView.setAttribute('aria-pressed',String(active));
-  mapView.textContent=active?'Game view':'Map view';
-  lastMapDraw=-Infinity;
 }
-mapView.addEventListener('click',()=>setMapPrimary(!mapPrimary));
+function mapZoom() {
+  const {view,zoom}=renderer.viewState();
+  return view==='first'?1:zoom;
+}
+mapView.addEventListener('click',()=>{
+  const wide=mapZoom()<=.125;
+  if (wide) renderer.setZoom(1);
+  setMapPrimary(!mapPrimary && !wide);
+});
 game.start(startup);
 function frame(time) {
   displayFrame=null;
@@ -1370,18 +1458,18 @@ function frame(time) {
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
   }
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
-  if (!mapAvailable || (!mapPrimary && (panel.open || commandsBlocked))) {
+  if (!mapAvailable || panel.open || commandsBlocked) {
     ObservationMap.hide(observationMap);
   } else {
-    const anchor=renderer.mapAnchor();
-    if (anchor) {
-      observationMap.style.setProperty('--map-x',`${Math.round(anchor.x)}px`);
-      observationMap.style.setProperty('--map-y',`${Math.round(anchor.y+8)}px`);
-    } else observationMap.removeAttribute('style');
-    if (observationMap.hidden || time-lastMapDraw>=80) {
-      ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{main:mapPrimary});
-      lastMapDraw=time;
+    const anchor=renderer.mapAnchor(),zoom=mapZoom(),expanded=mapPrimary || zoom<=.125;
+    if(mapView.getAttribute('aria-pressed')!==String(expanded)) {
+      mapView.setAttribute('aria-pressed',String(expanded));
+      mapView.textContent=expanded?'Compact map':'Expand map';
     }
+    if (!anchor && !expanded) ObservationMap.hide(observationMap);
+    else ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{
+      main:mapPrimary,anchor,zoom,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time,reducedMotion:reducedMotion.matches
+    });
   }
   if (!program && broadcast && time-lastBroadcast>50) {
     const scope=renderer.fields.inspect().observer;

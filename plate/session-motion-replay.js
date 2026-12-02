@@ -2,7 +2,7 @@
 const WORLD_CONTROL_HOLD_TICKS = 42;
 const WORLD_COORDINATE_LIMIT = 1_000_000_000;
 
-function worldMove(actor, x, z, jump, model) {
+export function worldMove(actor, x, z, jump, model) {
   actor.x = Math.max(-WORLD_COORDINATE_LIMIT, Math.min(WORLD_COORDINATE_LIMIT, actor.x + x * model.speed));
   actor.z = Math.max(-WORLD_COORDINATE_LIMIT, Math.min(WORLD_COORDINATE_LIMIT, actor.z + z * model.speed));
   if (actor.y === 0 && actor.vy === 0 && jump) actor.vy = model.jump;

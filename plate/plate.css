@@ -101,3 +101,7 @@ dialog h2{font:800 1.55rem/1.12 "Barlow","Segoe UI",sans-serif;letter-spacing:-.
 #titlecard h1{margin:7px 0 13px;line-height:0}.title-logo{display:block;width:clamp(180px,min(29vw,44vh),460px);height:auto;filter:drop-shadow(1px 0 1px #fff2bd) drop-shadow(-1px 1px 1px #fff2bd) drop-shadow(2px 4px 1px #191426b3)}
 #playhud #race{font:650 .96rem/1.4 Consolas,monospace;color:var(--amber);font-variant-numeric:tabular-nums}#playhud{max-width:min(80vw,480px)}.slot-files+.menu-list{margin-top:13px}
 @media(max-height:540px) and (orientation:landscape){.title-logo{width:clamp(125px,34vh,180px)}#titlecard h1{margin:3px 0 7px}}
+.transaction-panel ol {list-style:none;margin:.7rem 0;padding:0}
+.transaction-panel li {display:grid;gap:.25rem;padding:.65rem 0;border-bottom:1px solid #67647c}
+.transaction-panel small {color:#c7bfce}
+.transaction-nav {display:flex;gap:.6rem;flex-wrap:wrap}

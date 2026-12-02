@@ -1,22 +1,53 @@
+import {recordNetworkReceipt} from './network-receipts.js';
+import {networkTariff} from './network-tariff.js';
+
 // Player credentials belong to the selected SpacetimeDB instance. The local
 // launcher serves this same client and publishes the same database module.
 const localGame = 'http://127.0.0.1:3181';
-export const localWorldUrl = localGame + '/';
+const hostPreference='max.world.shared-host.v1';
+
+export function savedWorldHost(browser=globalThis) {
+  try { return JSON.parse(browser.localStorage.getItem(hostPreference) || 'null'); } catch {return null;}
+}
+
+function validatedHost(server,database) {
+  const url=new URL(server);
+  const loopback=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+  if(url.username || url.password || url.pathname!=='/' || url.search || url.hash ||
+      (url.protocol!=='https:' && !(loopback && url.protocol==='http:'))) throw new Error('Enter an HTTPS server origin or an HTTP loopback address.');
+  if(!/^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/.test(database)) throw new Error('Enter the SpacetimeDB database name or identity.');
+  return {server:url.origin,database};
+}
+
+export function saveWorldHost(browser,server,database) {
+  if(!server.trim() && !database.trim()) browser.localStorage.removeItem(hostPreference);
+  else {
+    const host=validatedHost(server.trim(),database.trim());
+    browser.localStorage.setItem(hostPreference,JSON.stringify(host));
+  }
+  if(browser.location?.href && browser.history){
+    const url=new URL(browser.location.href);
+    if(url.searchParams.has('local-world')){
+      url.searchParams.delete('local-world');
+      browser.history.replaceState(browser.history.state,'',url);
+    }
+  }
+}
 
 function target(browser) {
   const meta = name => browser.document?.querySelector?.('meta[name="'+name+'"]')?.content;
   let server = meta('spacetimedb-server'), database = meta('spacetimedb-database');
+  const localLaunch=browser.location.origin==='https://backupstrats.com' &&
+    new URLSearchParams(browser.location.search).get('local-world')==='1';
+  const chosen=localLaunch ? {server:'http://127.0.0.1:3180',database:'backup-strats-world'} : savedWorldHost(browser);
+  if(chosen) ({server,database}=chosen);
   if (!server && !database && browser.location.origin === localGame) {
     server = 'http://127.0.0.1:3180';
     database = 'backup-strats-world';
   }
   if (!server || !database) return null;
-  const url = new URL(server);
-  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
-      (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))) {
-    throw new Error('Invalid SpacetimeDB server address.');
-  }
-  return {origin:url.origin, base:url.origin+'/v1/database/'+encodeURIComponent(database)};
+  const host=validatedHost(server,database);
+  return {origin:host.server, base:host.server+'/v1/database/'+encodeURIComponent(host.database)};
 }
 
 function stored(browser, key) {
@@ -37,17 +68,39 @@ function save(browser, key, token) {
 
 export function createSpacetimeWorld(browser) {
   const connections = new Map(), identities = new Map(), pending = new Map();
-  async function post(url, args, token, keepalive=false) {
+  async function post(url, args, token, keepalive=false,policy=null) {
     const abort = new AbortController();
     const timer = browser.setTimeout(()=>abort.abort(),8000);
+    const body=args?JSON.stringify(args):undefined;
+    const measurement={id:browser.crypto.randomUUID(),at:Date.now(),transport:'spacetimedb',policy,
+      operation:args?new URL(url).pathname.split('/').pop():'identity',
+      status:null,requestBytes:body?new TextEncoder().encode(body).byteLength:0,responseBytes:null};
+    const record=outcome=>recordNetworkReceipt(browser,{...measurement,outcome}).catch(()=>{});
+    void record('pending');
+    let outcome='unknown';
     try {
       const response = await browser.fetch(url,{method:'POST',mode:'cors',credentials:'omit',
         referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',keepalive,signal:abort.signal,
         headers:{...(args ? {'Content-Type':'application/json'} : {}),...(token ? {Authorization:'Bearer '+token} : {})},
-        ...(args ? {body:JSON.stringify(args)} : {})});
+        ...(args ? {body} : {})});
+      measurement.status=response.status;
+      measurement.energy=response.headers?.get('spacetime-energy-used');
+      measurement.executionUs=response.headers?.get('spacetime-execution-duration-micros');
+      let decoded;
+      if(typeof response.arrayBuffer==='function'){
+        const bytes=await response.arrayBuffer();
+        measurement.responseBytes=bytes.byteLength;
+        if(response.ok)decoded=JSON.parse(new TextDecoder().decode(bytes));
+      }else if(response.ok)decoded=await response.json();
+      outcome=response.ok?'ok':'rejected';
       if (!response.ok) throw Object.assign(new Error('SpacetimeDB returned HTTP '+response.status+'.'),{status:response.status});
-      return await response.json();
-    } finally { browser.clearTimeout(timer); }
+      if(typeof decoded==='string'){
+        const reply=JSON.parse(decoded);
+        if(measurement.operation==='world_join'&&reply&&!reply.error)measurement.policy=networkTariff(reply.networkTariff);
+        if(reply?.error||reply?.status>=400)outcome='rejected';
+      }
+      return decoded;
+    } finally { browser.clearTimeout(timer);void record(outcome); }
   }
   async function account(db,name) {
     const key='max.spacetime.identity.v1:'+db.base+':'+name.toLowerCase();
@@ -67,28 +120,31 @@ export function createSpacetimeWorld(browser) {
     return locks ? locks.request(key,acquire) : acquire();
   }
   async function call(seat,name,args,keepalive=false) {
-    const encoded=await post(seat.base+'/call/'+name,args,seat.token,keepalive);
+    const encoded=await post(seat.base+'/call/'+name,args,seat.token,keepalive,seat.policy);
     const data=typeof encoded==='string'?JSON.parse(encoded):encoded;
     if (!data || typeof data!=='object') throw Object.assign(new Error('SpacetimeDB returned an invalid world receipt.'),{protocol:true});
-    if (data.error || data.status>=400) throw Object.assign(new Error(data.error || 'The database declined the command.'),{status:data.status,code:data.code});
+    if (data.error || data.status>=400) throw Object.assign(new Error(data.error || 'The database declined the command.'),{
+      status:data.status,code:data.code,expected:data.expected,retryAfterMs:data.retryAfterMs});
     return data;
   }
   async function join(name,pose) {
     const db=target(browser);
-    if (!db) throw Object.assign(new Error('Local play · Open the local server to join a shared world.'),{code:'local_host_required'});
+    if (!db) throw Object.assign(new Error('Playing on this device. Choose a shared host to connect this sphere.'),{code:'local_host_required'});
     const accountInfo=await account(db,name);
-    let seat=pending.get(name);
+    const admissionKey=db.base+'\n'+name;
+    let seat=pending.get(admissionKey);
     if (!seat) {
       seat={...accountInfo,base:db.base,id:browser.crypto.randomUUID(),pose:pose ? JSON.stringify(pose) : ''};
-      pending.set(name,seat);
+      pending.set(admissionKey,seat);
     }
     try {
       const joined=await call(seat,'world_join',[name,seat.id,seat.pose]);
+      seat.policy=networkTariff(joined.networkTariff);
       connections.set(seat.id,seat);
-      pending.delete(name);
+      pending.delete(admissionKey);
       return {...joined,token:seat.id,profileStatus:seat.profileStatus};
     } catch(error) {
-      if (error.status>=400 && error.status<500 && error.status!==408 && error.status!==429) pending.delete(name);
+      if (error.status>=400 && error.status<500 && error.status!==408 && error.status!==429) pending.delete(admissionKey);
       throw error;
     }
   }
@@ -105,10 +161,62 @@ export function createSpacetimeWorld(browser) {
   function editPlate(id,command) {
     return call(connection(id),'world_plate_edit',[id,JSON.stringify(command)]);
   }
+  function peerSignal(id,message) {
+    return call(connection(id),'world_peer_signal',[id,JSON.stringify(message)]);
+  }
+  function queueRun(id,operation) {
+    const seat=connection(id);
+    const next=(seat.runPending??Promise.resolve()).catch(()=>{}).then(()=>operation(seat));
+    seat.runPending=next;
+    return next;
+  }
+  async function runCall(seat,method,args) {
+    for(let attempt=0;;attempt++){
+      try{return await call(seat,method,args);}
+      catch(error){
+        const clock=error.code==='proof_clock'&&Number.isSafeInteger(error.retryAfterMs)&&error.retryAfterMs<=15000;
+        if(attempt>=2||(!clock&&error.status&&error.status<500&&error.status!==408))throw error;
+        const delay=clock?Math.max(1,error.retryAfterMs+10):200*(attempt+1);
+        await new Promise(resolve=>browser.setTimeout(resolve,delay));
+      }
+    }
+  }
+  function beginGlobRun(id,runId,levelId) {
+    return queueRun(id,seat=>runCall(seat,'world_glob_begin',[id,runId,levelId]));
+  }
+  function completeGlobRun(id,runId,proof) {
+    return queueRun(id,async seat=>{
+      let offset=0,groupIndex=0,used=0,last=null;
+      while(groupIndex<proof.runs.length){
+        const groups=[];let steps=0;
+        while(groupIndex<proof.runs.length&&steps<960&&groups.length<256){
+          const [mask,delta,total]=proof.runs[groupIndex];
+          if(!Number.isSafeInteger(total)||total<1)throw new Error('Invalid recorded movement group.');
+          const n=Math.min(960-steps,total-used);
+          groups.push([mask,delta,n]);steps+=n;used+=n;
+          if(used===total){groupIndex++;used=0;}
+        }
+        const packet=JSON.stringify({offset,startTick:proof.startTick,abilities:proof.abilities,runs:groups});
+        try { last=await runCall(seat,'world_glob_inputs',[id,runId,packet]); }
+        catch(error){
+          // A prior submission may have committed this entire chunk. Continue
+          // with exactly the locally retained stream at the acknowledged offset.
+          if(error.code!=='proof_sequence'||!Number.isSafeInteger(error.expected)||error.expected<offset+steps)throw error;
+          offset+=steps;continue;
+        }
+        if(last.complete)return last;
+        if(last.accepted!==offset+steps)throw new Error('Invalid verified replay offset.');
+        offset=last.accepted;
+      }
+      throw new Error('The recorded controls did not collect every Glob in this level.');
+    });
+  }
+  function globEconomy(id){return call(connection(id),'world_glob_economy',[id]);}
+  function collectGlobSet(id,completionId){return call(connection(id),'world_glob_collect',[id,completionId]);}
   async function leave(id) {
     const seat=connections.get(id);
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,editPlate};
+  return {join,sync,leave,editPlate,peerSignal,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet};
 }

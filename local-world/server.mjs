@@ -16,12 +16,13 @@ const runtime = path.join(here,'runtime');
 const host = '127.0.0.1', dbPort = 3180, gamePort = 3181;
 const game = 'http://'+host+':'+gamePort;
 const server = 'http://'+host+':'+dbPort;
+const homepage='https://backupstrats.com/?local-world=1';
 const base = server+'/v1/database/backup-strats-world';
 const types = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json',
-  '.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.txt':'text/plain',
-  '.woff2':'font/woff2','.mp4':'video/mp4','.webm':'video/webm','.ico':'image/x-icon'};
+  '.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp',
+  '.svg':'image/svg+xml','.txt':'text/plain','.woff':'font/woff','.woff2':'font/woff2','.mp4':'video/mp4','.webm':'video/webm','.ico':'image/x-icon'};
 const publicDirs = new Set(['plate','world','vendor','axiom-gauge','revive']);
-const publicRoot = /^(?:[\w-]+\.(?:html|js|css|webmanifest|png|ico)|(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$/;
+const publicRoot = /^(?:[\w-]+\.(?:html|m?js|css|webmanifest|png|ico)|map-stream-manifest\.json|(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$/;
 let engine, site, stopping = false;
 let resolveEngineClosed;
 const engineClosed = new Promise(resolve=>{resolveEngineClosed=resolve;});
@@ -127,11 +128,13 @@ async function start() {
   await ensureDatabase();
   if (stopping) return;
   ready=true;
-  console.log('Backup Strats is ready at '+game+'/');
+  console.log('SpacetimeDB is ready. Open '+homepage+' and choose Play online to join this world.');
+  console.log('Shared host: '+server+'   Database: backup-strats-world');
+  console.log('Offline copy: '+game+'/');
   console.log('World data: '+data);
   process.send?.({ready:true,url:game+'/'});
   if (process.platform==='win32' && !process.argv.includes('--no-browser')) {
-    const browser=spawn('rundll32.exe',['url.dll,FileProtocolHandler',game+'/'],{detached:true,stdio:'ignore',windowsHide:true});
+    const browser=spawn('rundll32.exe',['url.dll,FileProtocolHandler',homepage],{detached:true,stdio:'ignore',windowsHide:true});
     browser.on('error',()=>{});browser.unref();
   }
 }

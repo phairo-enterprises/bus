@@ -3,12 +3,44 @@ import assert from 'node:assert/strict';
 import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement, resetPlateMotion,
   spawnPlateBody, stepPlateBody} from '../plate/plate-movement.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {ZERO_MAPS} from '../plate/zero-maps.js';
 
 const scale = PLATE_SCALE;
 const floor = {platforms:[[0,200,4000]]};
 const court = {...floor, space:{spawnZ:0,minZ:-1000,maxZ:1000,radius:16,solids:[]}};
 const plan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const cap = 4000*scale;
+
+test('Safeside uphill lip restores one ground jump on the next admitted crossing',()=>{
+  const map=ZERO_MAPS.find(course=>course.id==='safeside-jungle');
+  const [left,,width]=map.slopes[0], edge=(left+width)*scale;
+  const skills={groundJump:false,groundDash:false,airJump:false,airDash:false};
+  const walk=spawnPlateBody(...map.spawn,map), approach=[];
+  for(let tick=0;tick<1000 && walk.x<=edge;tick++){
+    approach.push(structuredClone(walk));
+    stepPlateBody(walk,{right:true},plan,map,cap,skills);
+    if(Math.abs(walk.x/scale-map.pickup.position[0])<=18 &&
+       Math.abs(walk.y/scale-map.pickup.position[1])<=20)skills.groundJump=true;
+  }
+  assert.ok(walk.x>edge && skills.groundJump && walk.lipJump);
+  function cross(offsets){
+    const actor=structuredClone(approach.at(-3)), states=[];
+    for(let step=-2;step<=5;step++){
+      stepPlateBody(actor,{right:true,jump:offsets.includes(step)},plan,map,cap,skills);
+      states.push({vy:actor.vy,credit:Boolean(actor.lipJump),eligible:actor.coyote>0});
+    }
+    return states;
+  }
+  const automatic=cross([]), early=cross([-1]), second=cross([-1,1,2]);
+  assert.equal(cross([-2])[2].credit,false);
+  assert.equal(early[1].credit,false);
+  assert.equal(early[2].credit,true);
+  assert.deepEqual(cross([0]),automatic);
+  assert.ok(second[3].vy<early[3].vy);
+  assert.equal(second[3].eligible,false);
+  assert.equal(second[4].vy,second[3].vy+plan.gravity);
+  assert.deepEqual(cross([-1,5]),early);
+});
 const fresh = (map = floor) => spawnPlateBody(500,200,map);
 function run(body, input, count, map = floor, abilities = {}, component = plan, basis = null) {
   for (let i = 0; i < count; i++) stepPlateBody(body,input,component,map,cap,abilities,basis);
@@ -237,7 +269,7 @@ test('legacy stride, portable gear files and teleport-only movement retain their
   const legacy = compileMovement(MOVEMENT_COMPONENTS.runner);
   const a = fresh();
   run(a,{right:true,jump:true},1,floor,false,legacy);
-  assert.equal(a.vx,44);
+  assert.equal(a.vx/scale,44/16);
   assert.ok(a.vy<0);
   const from = a.x;
   run(a,{dash:true},1,floor,true,legacy);
