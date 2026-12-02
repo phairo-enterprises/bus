@@ -1,14 +1,9 @@
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion } from './plate-movement.js?v=arcade-playability-1';
-import {court, placeDevice, deviceSolid} from './arcade-court.js?v=unified-arcade-3';
-import {worldSpace} from './world-landmarks.js?v=unified-arcade-3';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion } from './plate-movement.js?v=local-world-20261202-2';
+import {court, placeDevice, deviceSolid} from './arcade-court.js?v=local-world-20261202-2';
+import {worldSpace} from './world-landmarks.js?v=local-world-20261202-2';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
-const hub = {
-  id:hubId, name:'Backup Strats', campaign:'World’s Fastest',
-  description:'The Backup Strats arcade on the tectonic plate.',
-  platforms:[[0,court.floor,worldSpace.width]], spawn:[390,court.floor], exit:null, next:null
-};
 const slots = [
   ['Space Mystery Dungeon Spectacular','cabinet','playable'],
   ['World’s Fastest','cabinet','locked'],
@@ -32,7 +27,17 @@ export const PLATE_DEVICES = Object.freeze([
     kind:'cabinet',availability:'server',category:'Guest game',badge:'HS'}
 ].map(placeDevice));
 const deviceById = new Map(PLATE_DEVICES.map(device => [device.id,device]));
-hub.space = {...worldSpace, spawnZ:116, solids:[...PLATE_DEVICES.map(deviceSolid), ...worldSpace.solids]};
+const cabinetSolids=PLATE_DEVICES.map(deviceSolid);
+function courtyard(layout) {
+  const space=layout?.space ?? worldSpace;
+  const minX=space.minX ?? 0;
+  return {
+    id:hubId, name:'Backup Strats', campaign:'World’s Fastest',
+    description:'The Backup Strats arcade on the tectonic plate.',
+    platforms:[[minX,court.floor,space.width-minX]], spawn:[390,court.floor], exit:null, next:null,
+    worldLayout:layout, space:{...space,spawnZ:116,solids:[...cabinetSolids,...space.solids]}
+  };
+}
 const inputNames = new Set(['left','right','forward','backward','jump','teleport','dash']);
 const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,teleport:false,dash:false});
 const noOp = () => {};
@@ -49,10 +54,12 @@ export function readStoryAbilities(file) {
 // and a manual driver can advance the identical simulation with step(ticks).
 export function createPlateGame(canvas, options={}) {
   const {maps=[], onChange=noOp, onDevice=noOp, onExit=noOp, onSecret=noOp} = options;
+  let hub=courtyard(null);
   const catalog = new Map([[hubId,hub], ...maps.filter(m=>m.id!==hubId).map(m=>[m.id,m])]);
   const scale = PLATE_SCALE;
   let map=hub, actor=spawnPlateBody(...hub.spawn,hub);
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
+  let admitLocalStep=options.admitLocalStep, movementTick=0;
   let selected=deviceById.get('subgame-0');
   let movement=gravyPlan, parked=null;
   let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null, lastTime=null, accumulator=0;
@@ -144,6 +151,16 @@ export function createPlateGame(canvas, options={}) {
     };
   }
   function emit() { revision++; onChange(getState()); }
+  function setWorldLayout(layout=null) {
+    if (hub.worldLayout===layout) return;
+    hub=courtyard(layout);
+    catalog.set(hubId,hub);
+    if (map.id===hubId) {
+      map=hub;
+      limitX=hub.space.width*scale;
+      emit();
+    }
+  }
   function moveToMap(id, keepInput=false) {
     const target=catalog.get(id);
     if (!target) return false;
@@ -160,7 +177,7 @@ export function createPlateGame(canvas, options={}) {
     } else {
       actor=spawnPlateBody(...map.spawn,map);
     }
-    mapTick=0; finishReported=false;
+    movementTick=tick; mapTick=0; finishReported=false;
     prepareRace();
     if (!keepInput) clearInput();
     notice=map.name;
@@ -181,6 +198,7 @@ export function createPlateGame(canvas, options={}) {
     if (!travel) {emit(); return true;}
     teleportBody(actor,(device.x+60*device.normalX)*scale,device.y*scale);
     resetPlateMotion(actor);
+    movementTick=tick;
     actor.z=(device.z+60*device.normalZ)*scale; actor.vx=0; actor.vy=0; actor.vz=0; actor.grounded=true;
     actor.lookX=-device.normalX*BASIS_SCALE; actor.lookZ=-device.normalZ*BASIS_SCALE;
     arrival++;
@@ -201,6 +219,7 @@ export function createPlateGame(canvas, options={}) {
     if (![x,y,z].every(Number.isSafeInteger)) return false;
     if (arrived) {
       resetPlateMotion(actor);
+      movementTick=tick;
       clearInput();
       arrival++;
     }
@@ -217,6 +236,7 @@ export function createPlateGame(canvas, options={}) {
     movement=component===MOVEMENT_COMPONENTS.gravy ? gravyPlan : compileMovement(component);
     if (race) race.ranked=false;
     resetPlateMotion(actor);
+    movementTick=tick;
     actor.vy=0; actor.vx=0; actor.vz=0;
     notice=movement.name; emit(); return true;
   }
@@ -284,6 +304,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function oneTick() {
     tick++; mapTick++;
+    if (admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick)) return;
     if (options.externalDriver?.(map)) return;
     const input=controller==='demo' ? demoInput() :
       {...held,stick,jump:edges.jump,teleport:edges.teleport,dash:edges.dash};
@@ -293,7 +314,10 @@ export function createPlateGame(canvas, options={}) {
     const skills=movement===gravyPlan ? abilities : abilities.groundDash || abilities.airDash;
     const basis=map.space && controller==='play' ?
       options.cameraBasis?.(map.id,arrival) ?? {rightX:-actor.lookZ,rightZ:actor.lookX} : null;
-    stepPlateBody(actor,input,movement,map,limitX,skills,basis,tick-1);
+    // Gear transitions use exact step deadlines. Waiting for an admitted
+    // step must not skip one of those deadlines or consume a pending jump.
+    if (!admitLocalStep) movementTick=tick-1;
+    stepPlateBody(actor,input,movement,map,limitX,skills,basis,movementTick++);
     if (input.teleport && controller==='play') {
       warpSequence++;
       warpDistance=Math.round(Math.hypot(actor.x-x,actor.z-z)/scale);
@@ -338,7 +362,7 @@ export function createPlateGame(canvas, options={}) {
     actor=spawnPlateBody(...hub.spawn,hub);
     controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); abilities=readStoryAbilities(storyFile);
     warpSequence=0; warpDistance=0;
-    active=true; paused=false; tick=0; lastTime=null; accumulator=0;
+    active=true; paused=false; tick=0; movementTick=0; lastTime=null; accumulator=0;
     if (records && typeof records==='object') {
       for (const [id,time] of Object.entries(records)) {
         if (catalog.has(id) && Number.isSafeInteger(time) && time>0)
@@ -369,5 +393,6 @@ export function createPlateGame(canvas, options={}) {
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
   }
   function setHasDash(value) {abilities.groundDash=value===true;emit();}
-  return {start,step,press,setAnalog,placeActor,faceActor,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused};
+  function setLocalStepAdmission(fn) {admitLocalStep=fn;}
+  return {start,step,press,setAnalog,placeActor,faceActor,enterMap,selectDevice,interact,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout};
 }

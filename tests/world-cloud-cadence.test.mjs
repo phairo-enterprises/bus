@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {createWorldPlay} from '../plate/world-play.js';
+import {WORLD_ACTIVITY_MAPS} from '../plate/activities-world.js';
+import {WORLD_PLACES,worldToPlate} from '../plate/world-landmarks.js';
+
+function start() {
+  let world;
+  const game=createPlateGame(null,{maps:WORLD_ACTIVITY_MAPS,externalDriver:map=>world?.drives(map)});
+  game.start({mode:'play'});
+  world=createWorldPlay(game,()=>null,()=>{});
+  const advance=ticks=>{game.step(ticks);world.tick(game.getState().tick*1000/120);};
+  return {game,world,advance};
+}
+
+test('crowded region ends six metres from the gate and its shared cadence continues through a four-second player break',()=>{
+  const {game,world,advance}=start();
+  const rat=WORLD_PLACES.find(p=>p.id==='rat');
+  world.action('load:crowded');
+  world.go(rat);
+  game.setMovement('runner');
+  assert.ok(world.actions.some(([,command])=>command==='limitBreak'));
+  game.press('right');
+  const x=()=>game.getState().actor.x;
+  const initial=x();
+  advance(23);assert.equal(x(),initial);
+  advance(1);assert.notEqual(x(),initial);
+  const first=x();
+  advance(23);assert.equal(x(),first);
+  game.press('right',false);
+  assert.equal(world.action('limitBreak'),true);
+  const beforeBreak=world.capture();
+  assert.equal(beforeBreak.session.boostUntil-beforeBreak.session.tick,480);
+  advance(479);
+  assert.equal(world.capture().session.boostUntil-world.capture().session.tick,1);
+  advance(1);
+  assert.equal(world.capture().session.boostUntil,0);
+  assert.equal(world.capture().session.phase,beforeBreak.session.phase);
+  game.placeActor(worldToPlate(6,0,10));
+  assert.equal(world.capture().session.rate,5);
+  game.placeActor(worldToPlate(6.01,0,10));
+  assert.equal(world.capture().session.rate,120);
+  assert.equal(world.action('limitBreak'),false);
+  game.destroy();
+});
+
+test('cloud witness changes the view while a queued move and boost keep their tick and player',()=>{
+  const {game,world,advance}=start();
+  world.action('enterCloud');
+  world.action('cloud:Grab');
+  advance(120);
+  const before=world.capture();
+  world.action('witness');
+  assert.deepEqual(world.capture().session.actor,before.session.actor);
+  assert.equal(world.view(game.getState()).worldActivity.witness,true);
+  assert.ok(world.actions.some(([label])=>label==='View inside'));
+  advance(119);
+  assert.equal(world.frame.app.turn,0);
+  advance(1);
+  assert.equal(world.frame.app.grabs,1);
+  assert.equal(world.frame.app.resolvedAction.tick,240);
+  world.action('cloud:Punch');
+  world.action('limitBreak');
+  advance(1);
+  assert.equal(world.frame.app.turn,2);
+  assert.equal(world.frame.app.strikes,1);
+  assert.equal(world.view(game.getState()).worldActivity.actionAge,0);
+  const saved=JSON.parse(JSON.stringify(world.capture()));
+  assert.equal(saved.session.rate,.5);
+  assert.equal(saved.session.boostUntil-saved.session.tick,479);
+  const reopened=start();
+  assert.ok(reopened.world.restore(saved));
+  assert.equal(reopened.world.view(reopened.game.getState()).worldActivity.witness,true);
+  reopened.world.action('witness');
+  assert.equal(reopened.world.view(reopened.game.getState()).worldActivity.witness,false);
+  reopened.advance(479);
+  reopened.world.action('cloud:Step');
+  const z=reopened.world.capture().session.actor.z;
+  reopened.advance(239);
+  assert.equal(reopened.world.frame.app.turn,2);
+  reopened.advance(1);
+  assert.equal(reopened.world.frame.app.turn,3);
+  assert.ok(reopened.world.capture().session.actor.z>z);
+  assert.equal(reopened.world.capture().app.grabs,1);
+  game.destroy();reopened.game.destroy();
+});

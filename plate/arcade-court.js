@@ -94,7 +94,8 @@ export function buildCourt(T,stage,own,unitBox,perimeter=court) {
   const copper=0xd79c64, dark=0x233e47;
   // The far ring, stepped fins and pitched frames give each side a distinct
   // silhouette. All standing architecture lies outside the walkable boundary.
-  const north=court.minZ-15;
+  const left=perimeter.minX ?? 0;
+  const north=perimeter.minZ-15;
   part(unitBox,dark,390,23,north,276,46,18);
   for (const x of [302,478]) part(unitBox,0x4a5c60,x,69,north,10,138,16);
   part(unitBox,copper,390,136,north,186,4,12);
@@ -102,9 +103,9 @@ export function buildCourt(T,stage,own,unitBox,perimeter=court) {
   part(ring,0x446568,390,138,north+2,48,48,48);
   for (let j=0;j<5;j++) {
     const z=-160+j*90, height=106-j*12;
-    part(unitBox,0x2e6569,-14,height/2,z,18,height,22);
-    part(unitBox,0x71bab0,-14,height,z,19,3,24);
-    const x=court.width+16;
+    part(unitBox,0x2e6569,left-14,height/2,z,18,height,22);
+    part(unitBox,0x71bab0,left-14,height,z,19,3,24);
+    const x=perimeter.width+16;
     part(unitBox,0x45577a,x,48,z,18,96,13);
     const cap=part(unitBox,0x7f93bf,x,104,z+13,17,38,9);
     cap.rotation.x=.72;
@@ -124,13 +125,13 @@ export function buildCourt(T,stage,own,unitBox,perimeter=court) {
     mesh.rotation.y=yaw;
   }
   ridge(1130,perimeter.minZ-250,2800,0,0x425961,1.6);
-  ridge(-250,290,2700,Math.PI/2,0x37505b,1.7);
+  ridge(left-250,290,2700,Math.PI/2,0x37505b,1.7);
   ridge(perimeter.width+250,290,2700,-Math.PI/2,0x3c4a62,1.5);
   ridge(1130,perimeter.maxZ+250,2800,Math.PI,0x455660,1.4);
   // The outer silhouettes sit beyond the default 29-metre middle band
   // from anywhere in the courtyard. The avatar's far capture owns them.
   ridge(1130,perimeter.minZ-1460,3660,0,0x758591,5.4);
-  ridge(-1470,-190,3500,Math.PI/2,0x738792,5.8);
+  ridge(left-1470,-190,3500,Math.PI/2,0x738792,5.8);
   ridge(perimeter.width+1460,120,3760,-Math.PI/2,0x7d899c,6.1);
   ridge(1130,perimeter.maxZ+1460,3920,Math.PI,0x809196,5.2);
 }

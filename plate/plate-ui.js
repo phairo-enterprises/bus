@@ -1,16 +1,16 @@
-import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=unified-arcade-3';
-import {createPlateRenderer} from './plate-render.js?v=recovery-20261201-1';
-import {createFallbackRenderer} from './render-fallback.js?v=recovery-20261201-1';
+import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=local-world-20261202-2';
+import {createPlateRenderer} from './plate-render.js?v=local-world-20261202-2';
+import {createFallbackRenderer} from './render-fallback.js?v=local-world-20261202-2';
 import {PLATE_MAPS} from './plate-maps.js?v=courtyard-2';
-import {WORLD_PLACES} from './world-landmarks.js?v=unified-arcade-3';
-import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=courtyard-20261202-1';
+import {WORLD_PLACES} from './world-landmarks.js?v=local-world-20261202-2';
+import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldSessionPanel} from './world-session-panel.js?v=courtyard-20261202-1';
 import {guestDisplayName,readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
-import {createWorldPlay} from './world-play.js?v=courtyard-20261202-1';
-import {createReviveScene} from './revive-scene.js';
-import {createSnapshotPanel} from '../world/scene-snapshots.js?v=courtyard-20261202-1';
+import {createWorldPlay} from './world-play.js?v=local-world-20261202-2';
+import {createReviveScene} from './revive-scene.js?v=local-world-20261202-2';
+import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance} from './plate-display.js';
-import {createHollowSoulScene} from './hollow-soul-scene.js?v=recovery-20261201-1';
+import {createHollowSoulScene} from './hollow-soul-scene.js?v=local-world-20261202-2';
 import {createScreenFeeds} from './plate-screen-feeds.js';
 
 const $ = id => document.getElementById(id);
@@ -185,7 +185,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && !['online','snapshots','world-session'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && !['online','snapshots','world-session','link-plates'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -302,6 +302,7 @@ function openOnline() {
       ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
       button('World destinations',openWorld),button('Demo mode',switchToDemo),
+      ...(game.getState().unlocked ? [button('Play Dev Spiral',()=>enter('dev-spiral'))] : []),
       ...(session.mode==='local' && session.connection==='retrying' ? [
         button('Stay offline',()=>{world.disconnect();closeDialog();})] : []),
       button(session.mode==='local'?'Reconnect':'Leave online session',()=>{
@@ -344,15 +345,57 @@ function openOnline() {
 function openWorld() {
   if (isHollowSoul() || reviveActive()) return;
   const activity=game.getState().map.worldActivity;
-  const choices=activity ? [] : WORLD_PLACES.map(place=>button(place.name,()=>{
+  const choices=activity ? [] : world.places.filter(place=>!place.url).map(place=>button(place.name,()=>{
     closeDialog();world.go(place);
   }));
+  if (world.canEditPlaces()) choices.push(button('Community plates',()=>openLinkPlates()));
   for (const [label,cmd] of world.actions) choices.push(button(label,()=>{
     closeDialog();world.action(cmd);
   }));
   choices.push(button('Demo mode',switchToDemo),button('Scene snapshots',openSnapshots),
     button('Back to play',closeDialog));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
+}
+function openLinkPlates(selectedId) {
+  if (!world.canEditPlaces()) {closeDialog();openWorld();return;}
+  const cities=world.places.filter(p=>p.type==='city');
+  const [field,select]=makeSelect('Community plate',cities.map(p=>[p.id,p.name]),selectedId ?? cities[0].id);
+  const detail=tex('p','');
+  detail.style.overflowWrap='anywhere';
+  const selected=()=>world.places.find(p=>p.id===select.value);
+  function describe() {
+    const p=selected();
+    if(p) detail.textContent='Local support '+world.placeSupport(p.id)+(p.url?' · '+p.url:'');
+  }
+  select.addEventListener('change',describe);
+  describe();
+  const form=document.createElement('form');
+  form.className='menu-list';
+  function entry(title,type,length) {
+    const label=tex('label',title,'field-label'), input=document.createElement('input');
+    input.type=type;input.required=true;input.maxLength=length;
+    label.append(input);form.append(label);
+    return input;
+  }
+  const name=entry('Place name','text',54),url=entry('Web address','url',2048);
+  const submit=tex('button','Create link plate','start');submit.type='submit';
+  const status=tex('p','');status.setAttribute('role','status');
+  form.append(submit,status);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    try {openLinkPlates(world.addPlace(name.value,url.value));}
+    catch(error){status.textContent=error.message;}
+  });
+  const vote=button('Add local support',()=>{
+    try {world.supportPlace(select.value);describe();}
+    catch(error){status.textContent=error.message;}
+  });
+  const visit=button('Visit plate',()=>{
+    const p=selected();
+    if(!p || !world.canEditPlaces()){closeDialog();openWorld();return;}
+    closeDialog();world.go(p);
+  });
+  openDialog('link-plates','Community plates',field,detail,visit,vote,form);
 }
 function openSnapshots() {
   openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
@@ -361,7 +404,7 @@ function openSnapshots() {
 }
 function pickLandmark(id) {
   if (program || !shellActive()) return;
-  const place=WORLD_PLACES.find(p=>p.id===id);
+  const place=world.places.find(p=>p.id===id);
   if (!place) return;
   if (world.nearby(game.getState().actor)?.id===id) {takeControl();world.interact(place);}
   else openDialog('landmark',place.name,button('Visit '+place.name,()=>{closeDialog();world.go(place);}));

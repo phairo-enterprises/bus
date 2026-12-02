@@ -316,10 +316,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     if (body.airDashing) body.vy = phase < 6 ? -plan.gravity : -(phase-5)*12;
     body.dashTicks--;
   }
-  let x = clamp(body.x + advanceX, 0, maxX);
+  const minX=(map.space?.minX ?? 0)*scale;
+  let x = clamp(body.x + advanceX, minX, maxX);
   if (map.space) {
     const {minZ,maxZ,radius,solids}=map.space;
-    x=clamp(x,radius*scale,maxX-radius*scale);
+    x=clamp(x,minX+radius*scale,maxX-radius*scale);
     const z=clamp(body.z+advanceZ,(minZ+radius)*scale,(maxZ-radius)*scale);
     x=slide(body.x,x,body.z,'x','z',solids,previousY,radius);
     const nextZ=slide(body.z,z,x,'z','x',solids,previousY,radius);

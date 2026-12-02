@@ -1,3 +1,5 @@
+import {readClassicRecorder} from './classic-recorder.js?v=local-world-20261202-2';
+
 const storageKey = 'wf-local-save-v1';
 const rooms = new Map([['world', 'Dev Spiral'], ['rat', 'Rat Race'], ['house', 'Jungle Skybox'], ['cloud', 'Turn cloud']]);
 
@@ -47,13 +49,66 @@ export function createSnapshotPanel(onResume, capture, canCapture) {
   if (!canCapture) current.title = save.title = 'Available during local World, Rat Race, Jungle Skybox or Turn Cloud play.';
   section.append(status, importLabel, resume, download, current, save, device);
 
-  let original, snapshot;
+  const history=document.createElement('details'), heading=document.createElement('summary');
+  heading.textContent='Historical recorder';
+  const coverage=document.createElement('p'), tickLabel=document.createElement('label');
+  const tick=document.createElement('input');
+  tick.type='number'; tick.min='0'; tick.step='1';
+  tickLabel.append('Recorded tick ',tick);
+  const inspect=document.createElement('button'), audit=document.createElement('button'), claims=document.createElement('button');
+  for (const button of [inspect,audit,claims]) button.type='button';
+  inspect.textContent='Inspect tick'; audit.textContent='Audit recording'; claims.textContent='Compare saved claims';
+  const result=document.createElement('p');
+  result.setAttribute('role','status');
+  history.append(heading,coverage,tickLabel,inspect,audit,claims,result);
+  history.hidden=true;
+  section.append(history);
+
+  let original, snapshot, recorder;
+  function openRecorder() {
+    if (!snapshot || history.hidden || recorder) return;
+    try {
+      recorder=readClassicRecorder(snapshot);
+      tick.max=String(recorder.lastTick);
+      tick.value=tick.max;
+      coverage.textContent='Recorded ticks 0–'+recorder.lastTick+'.'+(recorder.lastTick<recorder.through
+        ? ' The original endpoint at tick '+recorder.through+' was unavailable in this save.' : '');
+      tick.disabled=inspect.disabled=audit.disabled=false;
+      claims.hidden=!snapshot.session.claimRound;
+    } catch (error) {
+      coverage.textContent=error.message;
+      tick.disabled=inspect.disabled=audit.disabled=true;
+      claims.hidden=true;
+    }
+  }
+  history.addEventListener('toggle',()=>{if(history.open) openRecorder();});
+  function reportReview(fn) {
+    try { result.textContent=fn(); } catch(error) { result.textContent=error.message; }
+  }
+  inspect.addEventListener('click',()=>reportReview(()=>{
+    const {mode,actor}=recorder.inspect(tick.valueAsNumber);
+    const basis={checkpoint:'Stored checkpoint',exact:'Retained inputs',reconstructed:'One compatible reconstruction'}[mode];
+    return 'Tick '+actor.tick+' · '+basis+' · x '+actor.x+', y '+actor.y+', z '+actor.z+' mm.';
+  }));
+  audit.addEventListener('click',()=>reportReview(()=>{
+    const r=recorder.audit();
+    return r.steps+' admitted steps · '+r.exact+' exact intervals · '+r.reconstructed+' reconstructed intervals.';
+  }));
+  claims.addEventListener('click',()=>reportReview(()=>{
+    const r=recorder.compareSavedClaims();
+    return 'Saved local claim window '+r.from+'–'+r.to+' · '+r.matched+' of '+r.total+' paths match.'+
+      (r.winner?' '+r.winner+' wins by '+r.basis+'.':'');
+  }));
   let name = 'worlds-fastest-snapshot.json';
   function select(text, filename, remember = false) {
     const next = parseSceneSnapshot(text);
     if (remember) selectedFile = {text, filename};
     original = text;
     snapshot = next;
+    recorder=null;
+    result.textContent='';
+    history.hidden=next.format!=='wf-local-scene-1';
+    if (history.open) openRecorder();
     name = filename;
     const place = next.app.room === 'world' ? next.app.outerName || 'Dev Spiral' : rooms.get(next.app.room);
     status.textContent = String(place) + ' · Tick ' + next.session.tick.toLocaleString();

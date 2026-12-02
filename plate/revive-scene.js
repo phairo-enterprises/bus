@@ -1,4 +1,4 @@
-import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=courtyard-2';
+import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=local-world-20261202-2';
 import {createRevivePractice, REVIVE_BOT_NAMES, REVIVE_HEIGHT, REVIVE_HZ, REVIVE_PLAYER,
   REVIVE_SCALE, REVIVE_WIDTH} from './revive/practice.js';
 
