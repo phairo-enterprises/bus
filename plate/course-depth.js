@@ -92,6 +92,53 @@ export function createDoomlandDepth(map) {
   ]);
 }
 
+export function createSweeperDepth(map) {
+  const entrance=map.spawn[1], sweep=map.sweeper.from[1], summit=map.exit[1];
+  return course('drill',[
+    // The lower switchback joins the near end of the patrolled stair.
+    // The opposing switchback starts at its far end; the gap remains open.
+    ['drill-foot',86,158,-104,-24,entrance,0,0x687b80],
+    ['drill-lower-grade',158,329,-102,-58,entrance,-43,0x708790],
+    ['drill-lower-turn',329,394,-198,-58,entrance-43,0,0x78909b],
+    ['drill-exposed-grade',394,523,-196,-143,entrance-43,sweep-entrance+43,0x748c98],
+    ['drill-approach',523,656,-194,-141,sweep,0,0x81929a],
+    ['drill-stair-entry',618,656,-141,-24,sweep,0,0xb18e63],
+    ['drill-stair-exit',701,727,24,97,sweep,0,0xb18e63],
+    ['drill-upper-grade',727,912,55,97,sweep,-43,0x84939d],
+    ['drill-upper-turn',912,979,55,183,sweep-43,0,0x8197a1],
+    ['drill-high-grade',979,1138,132,183,sweep-43,-43,0x8095a0],
+    ['drill-lookout',1138,1212,122,208,sweep-86,0,0x95a8a9],
+    ['drill-summit-grade',1212,1404,133,181,sweep-86,summit-sweep+86,0x92a3a7],
+    ['drill-summit-turn',1404,1534,105,187,summit,0,0xa8b2a9],
+    ['drill-summit-return',1482,1534,24,105,summit,0,0x9eafad],
+    // A missed step off the outside of the approach can land on this chute.
+    // Its exposed end falls through the stage's existing Doomland transition.
+    ['drill-chute-mouth',523,590,-249,-194,sweep+52,0,0x926957],
+    ['drill-chute',323,523,-245,-203,sweep+152,-100,0xa66b51],
+    ['drill-chute-lip',261,323,-245,-203,sweep+152,0,0xaa7659]
+  ]);
+}
+
+export function createSongOfAgesDepth(map) {
+  const entrance=map.spawn[1], first=map.platforms[1][1], middle=map.platforms[3][1], top=map.exit[1];
+  // Each gallery meets the original stairs at floor height. A player who has
+  // yet to acquire Jump can still visit the practice gate or reach Cartown.
+  return course('terraces',[
+    ['song-entrance',100,174,24,106,entrance,0,0x627f7a],
+    ['song-first-ascent',174,291,57,102,entrance,first-entrance,0x75938a],
+    ['song-practice-landing',291,370,24,168,first,0,0xa8a17c],
+    ['song-gallery-ascent',370,646,117,168,first,middle-first,0x79968e],
+    ['song-gallery',646,782,117,178,middle,0,0x8aa69c],
+    ['song-middle-landing',732,782,24,117,middle,0,0x92a9a0],
+    ['song-far-terrace',732,795,-111,-24,middle,0,0x829e99],
+    ['song-far-ascent',795,1000,-107,-57,middle,-23,0x87a19d],
+    ['song-overlook',1000,1060,-178,-57,middle-23,0,0x9cb1a8],
+    ['song-crest-ascent',1060,1286,-173,-111,middle-23,top-middle+23,0x92a99b],
+    ['song-crest',1286,1557,-173,-111,top,0,0xa6b49d],
+    ['song-cartown-landing',1499,1557,-111,-24,top,0,0xb5bba1]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{

@@ -1,5 +1,6 @@
 // The glass envelopes, screen and selection target are independent. This is
 // the solid enamel and trim inside them, shared by both world renderers.
+import {arcadeFinish} from './arcade-palette.js';
 export const cabinetScreenAspect=1408/1029;
 const pedestal=[[0,14,0,12,28,12],[0,49,0,56,43,24]];
 const upright=[[0,21,0,43,42,35],[0,46,4,54,8,37],[0,75,0,48,50,24]];
@@ -7,7 +8,8 @@ export const cabinetGlass=small=>small?pedestal:upright;
 
 function enclosure(T,small,accent) {
   const positions=[], colors=[], indices=[], swatches=new Map();
-  const shadow=0x172a32, dark=0x273d48, enamel=0x324c56, edge=0x607982, shine=0x789098;
+  const colorset=arcadeFinish(accent),{shadow,dark,enamel,edge,shine}=colorset;
+  accent=colorset.accent;
   function quad(a,b,c,d,color) {
     if(!swatches.has(color))swatches.set(color,new T.Color(color));
     const {r,g,b:blue}=swatches.get(color),start=positions.length/3;

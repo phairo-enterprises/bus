@@ -33,11 +33,11 @@ export function plateFloorAtFixed(plate,x,z,scale){
   return floor;
 }
 export function* platesAtFixed(map,x,z,scale){
+  for(const p of map.space?.movingPlates??[])if(p.hp && x>=p.minX*scale && x<=p.maxX*scale && z>=p.minZ*scale && z<=p.maxZ*scale)yield p;
   const plates=map.space?.plates;
   if(!plates)return;
   const index=indices.get(plates)??indexPlates(plates);
-  const nearby=index.get(cell(z/scale))?.get(cell(x/scale));
-  for(const p of nearby??[]){
+  for(const p of cellCandidates(index,cell(x/scale),cell(z/scale))){
     if(x<Math.round(p.minX*scale)||x>Math.round(p.maxX*scale)||
         z<Math.round(p.minZ*scale)||z>Math.round(p.maxZ*scale))continue;
     yield p;
@@ -54,7 +54,10 @@ export function plateAtFixed(map,x,z,scale){
 
 function indexPlates(plates) {
   const rows = new Map();
+  rows.large=[];
   for (const plate of plates) {
+    const columns=cell(plate.maxX)-cell(plate.minX)+1,depth=cell(plate.maxZ)-cell(plate.minZ)+1;
+    if(columns*depth>256){rows.large.push(plate);continue;}
     for (let z=cell(plate.minZ); z<=cell(plate.maxZ); z++) {
       if (!rows.has(z)) rows.set(z,new Map());
       const row=rows.get(z);
@@ -68,12 +71,16 @@ function indexPlates(plates) {
   return rows;
 }
 
+function* cellCandidates(index,x,z){
+  yield* index.get(z)?.get(x)??[];
+  yield* index.large;
+}
+
 export function plateAt(map,x,z) {
   const plates=map.space?.plates;
   if (!plates) return null;
   const index=indices.get(plates) ?? indexPlates(plates);
-  const candidates=index.get(cell(z))?.get(cell(x));
-  if (!candidates) return null;
+  const candidates=cellCandidates(index,cell(x),cell(z));
   let surface=null,highest=Infinity;
   for (const plate of candidates) {
     if(x<plate.minX||x>plate.maxX||z<plate.minZ||z>plate.maxZ)continue;
@@ -96,7 +103,7 @@ function* intersecting(plates,minX,maxX,minZ,maxZ) {
   // plates then costs less than enumerating the entire search rectangle.
   if ((x1-x0+1)*(z1-z0+1)<plates.length) {
     const index=indices.get(plates) ?? indexPlates(plates);
-    const nearby=new Set();
+    const nearby=new Set(index.large);
     for (let z=z0;z<=z1;z++) {
       const row=index.get(z);
       if (!row) continue;
@@ -111,8 +118,9 @@ function* intersecting(plates,minX,maxX,minZ,maxZ) {
   }
 }
 
-export function platesInBounds(map,minX,maxX,minZ,maxZ) {
-  return intersecting(map.space?.plates,minX,maxX,minZ,maxZ);
+export function* platesInBounds(map,minX,maxX,minZ,maxZ) {
+  yield* intersecting(map.space?.plates,minX,maxX,minZ,maxZ);
+  for(const p of map.space?.movingPlates??[])if(p.hp && minX<=p.maxX && maxX>=p.minX && minZ<=p.maxZ && maxZ>=p.minZ)yield p;
 }
 
 export function* solidsInBounds(map,minX,maxX,minZ,maxZ) {

@@ -1,3 +1,4 @@
+import {validExtraJumps,collectMovePickup} from '../../plate/zero-jumps.js';
 import {ZERO_MAPS} from '../../plate/zero-maps.js';
 import {gravyGlobs} from '../../plate/gravy-run.js';
 import {networkTariff} from '../../plate/network-tariff.js';
@@ -5,7 +6,7 @@ import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBo
 
 const maps=new Map(ZERO_MAPS.map(map=>[map.id,map]));
 const originalMaps=new Map(ZERO_MAPS.map(map=>[map.id,map.depthCourse?{...map,depthCourse:null}:map]));
-const motionPlans=new Map([1,GRAVY_PHYSICS_REVISION].map(revision=>[revision,gravyReplayPlan(revision)]));
+const motionPlans=new Map([1,2,GRAVY_PHYSICS_REVISION].map(revision=>[revision,gravyReplayPlan(revision)]));
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const evidence=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const skillNames=['groundJump','groundDash','airJump','airDash'];
@@ -38,10 +39,13 @@ function receipt(row){
     startingAbilitiesCorroborated:row.skillsCorroborated,minedUnits:row.minedUnits.toString(),
     status:row.minedUnits?'mined':row.humanEvidence?'awaiting_funding':'awaiting_human_proof'};
 }
-function parseSkills(value){
-  if(!value||typeof value!=='object'||Object.keys(value).length!==4||
-     !skillNames.every(k=>typeof value[k]==='boolean'))return null;
-  return skillNames.reduce((mask,name,i)=>mask|(Number(value[name])<<i),0);
+function parseSkills(value,revision){
+  if(!value||typeof value!=='object' || !skillNames.every(k=>typeof value[k]==='boolean'))return null;
+  const extended=Object.hasOwn(value,'extraJumps');
+  if(Object.keys(value).length!==skillNames.length+Number(extended) ||
+     (extended && (revision<3 || !validExtraJumps(value.extraJumps))))return null;
+  const base=skillNames.reduce((mask,name,i)=>mask|(Number(value[name])<<i),0);
+  return base|((value.extraJumps??0)<<4);
 }
 function near(actor,x,y,rx=18,ry=20,z=0){
   return Math.abs(actor.x-x*PLATE_SCALE)<=rx*PLATE_SCALE && Math.abs(actor.y-y*PLATE_SCALE)<=ry*PLATE_SCALE &&
@@ -75,7 +79,7 @@ export function submitRun(tx,session,nonce,text){
   if(!row||row.nonce!==nonce)return fail(409,'run_superseded','This run has ended or another level was entered.');
   const msg=json(text,16384),state=JSON.parse(row.state);
   if(!msg||!Number.isSafeInteger(msg.offset)||msg.offset<0||!Array.isArray(msg.runs)||!msg.runs.length||
-     msg.runs.length>256||!Number.isSafeInteger(msg.startTick)||msg.startTick<0||parseSkills(msg.abilities)===null){
+     msg.runs.length>256||!Number.isSafeInteger(msg.startTick)||msg.startTick<0||parseSkills(msg.abilities,msg.physicsRevision??1)===null){
     return fail(400,'invalid_proof','Invalid replay input.');
   }
   const revision=msg.physicsRevision??1,plan=motionPlans.get(revision);
@@ -101,8 +105,8 @@ export function submitRun(tx,session,nonce,text){
   if(!state.actor){
     state.physicsRevision=revision;
     state.actor=spawnPlateBody(...map.spawn,map);
-    state.startTick=msg.startTick;state.initialSkills=parseSkills(msg.abilities);state.skills={...msg.abilities};
-  }else if(msg.startTick!==state.startTick||parseSkills(msg.abilities)!==state.initialSkills){
+    state.startTick=msg.startTick;state.initialSkills=parseSkills(msg.abilities,revision);state.skills={...msg.abilities};
+  }else if(msg.startTick!==state.startTick||parseSkills(msg.abilities,revision)!==state.initialSkills){
     return fail(409,'proof_conflict','The replay starting state changed.');
   }
   const maxX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*PLATE_SCALE;
@@ -114,14 +118,24 @@ export function submitRun(tx,session,nonce,text){
       stepPlateBody(state.actor,input,plan,map,maxX,state.skills,null,state.startTick+state.steps,state.clock);
       state.steps++;
       if(hitHazard(map,state.actor,state.clock))return fail(409,'run_reset','The recorded body left this level or hit its sweeper.');
-      if(map.pickup&&near(state.actor,...map.pickup.position))state.skills[map.pickup.kind]=true;
+      if(map.pickup && (!map.pickup.tier || revision>=3) && near(state.actor,...map.pickup.position))collectMovePickup(state.skills,map.pickup);
       for(const g of globs)if(!found.has(g.id)&&near(state.actor,g.x,g.y,18,20,g.z??0))found.add(g.id);
       if(found.size===globs.length){
-        const p=account(db,owner),newSkills=parseSkills(state.skills),corroborated=(p.abilities&state.initialSkills)===state.initialSkills;
+        const p=account(db,owner),newSkills=parseSkills(state.skills,revision);
+        const initialExtra=state.initialSkills>>4,earnedExtra=newSkills>>4;
+        const jumps=(initialExtra || earnedExtra)?db.globJumpUnlock.owner.find(owner):null;
+        const known=p.abilities|((jumps?.pickups??0)<<4);
+        const corroborated=(known&state.initialSkills)===state.initialSkills;
         const completion=db.globCompletion.insert({id,owner,nonce,level:row.level,at:now,count:globs.length,
-          steps:BigInt(state.steps),initialSkills:state.initialSkills,skillsCorroborated:corroborated,
+          steps:BigInt(state.steps),initialSkills:state.initialSkills&15,skillsCorroborated:corroborated,
           humanEvidence:'',fundingRef:'',minedUnits:0n,pendingOwner:''});
-        if(corroborated)p.abilities|=newSkills;
+        if(corroborated){
+          p.abilities|=newSkills&15;
+          if(earnedExtra && (earnedExtra&(jumps?.pickups??0))!==earnedExtra){
+            const entry={owner,pickups:(jumps?.pickups??0)|earnedExtra};
+            if(jumps)db.globJumpUnlock.owner.update(entry);else db.globJumpUnlock.insert(entry);
+          }
+        }
         p.sets++;p.latest=id;saveAccount(db,p);db.globRun.owner.delete(owner);
         return receipt(completion);
       }

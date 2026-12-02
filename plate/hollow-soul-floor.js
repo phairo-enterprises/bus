@@ -1,3 +1,5 @@
+import {courseColors} from './arcade-palette.js';
+
 // Authored starter:K0 display mesh from Kilnreach_Forecourt_Source.json.
 // Attachment SHA-256: 4e005957431008537655bf3273c12152fb0e308916d1648ffecdfdea36a6b6df.
 // Original asset: art/original-starter-floor-meshes.json, floorSets.A, floor-starter:K0.
@@ -32,7 +34,7 @@ export function addHollowSoulFloor(T, parent, own, room, material) {
   geometry.setAttribute('position',new T.Float32BufferAttribute(floor.vertices.flat(),3));
   geometry.setIndex(floor.triangles);
   geometry.computeVertexNormals();
-  const mesh = new T.Mesh(geometry,material(0x314732));
+  const mesh = new T.Mesh(geometry,material(courseColors.roomFloor));
   mesh.name=floor.id;
   mesh.userData.staticGround=true;
   parent.add(mesh);

@@ -1,3 +1,4 @@
+import {arcadeColors,arcadeFinish} from './arcade-palette.js';
 // The hosted proof course is a 13 × 5 grid. Its authority encodes changed
 // cells in seven bits after the server tick, including waits between moves.
 const COLUMNS = 13, ROWS = 5, TICK_STRIDE = 128;
@@ -22,6 +23,7 @@ export const PROOF_MAP = Object.freeze({
 });
 
 export function buildProofCourseScene(T,stage,own,box) {
+  const cyan=arcadeFinish(arcadeColors.cyan),orange=arcadeFinish(arcadeColors.orange),green=arcadeFinish(arcadeColors.green);
   const shades=new Map();
   function paint(color) {
     if (!shades.has(color)) shades.set(color,own(new T.MeshBasicMaterial({color})));
@@ -37,13 +39,13 @@ export function buildProofCourseScene(T,stage,own,box) {
   // Tile borders and the colored gate footprints represent exact authority cells.
   for(let col=0;col<COLUMNS;col++) for(let row=0;row<ROWS;row++) {
     const p=proofPosition(col*STEP_MM,row*STEP_MM);
-    part(p.x,-3,p.z,CELL-1.2,6,CELL-1.2,0x203e40).userData.staticGround=true;
+    part(p.x,-3,p.z,CELL-1.2,6,CELL-1.2,cyan.enamel).userData.staticGround=true;
   }
   const gates=PROOF_COURSE.gates.map((gate,index)=>{
     const {x,z}=proofPosition(gate.x,gate.z);
-    const foot=part(x,.35,z,CELL*.96,.7,CELL*.96,0x1d3638);
-    const frame=[part(x,31,z-26,3,62,3,0x84a5a7),part(x,31,z+26,3,62,3,0x84a5a7),
-      part(x,62,z,3,3,55,0x84a5a7)];
+    const foot=part(x,.35,z,CELL*.96,.7,CELL*.96,cyan.dark);
+    const frame=[part(x,31,z-26,3,62,3,cyan.edge),part(x,31,z+26,3,62,3,cyan.edge),
+      part(x,62,z,3,3,55,cyan.edge)];
     const labelCanvas=globalThis.document?.createElement('canvas');
     if(labelCanvas) {
       labelCanvas.width=64;labelCanvas.height=64;
@@ -63,9 +65,9 @@ export function buildProofCourseScene(T,stage,own,box) {
     if(drawn===index) return;
     drawn=index;
     gates.forEach(({frame,foot},i)=>{
-      const color=i<index?0x68b9a0:i===index?0xffcf7d:0x84a5a7;
+      const color=i<index?green.accent:i===index?orange.accent:cyan.edge;
       for(const beam of frame) beam.material=paint(color);
-      foot.material=paint(i<index?0x17473e:i===index?0x594824:0x1d3638);
+      foot.material=paint(i<index?green.dark:i===index?orange.enamel:cyan.dark);
     });
   }
   updateGate();

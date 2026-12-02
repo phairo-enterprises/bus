@@ -23,7 +23,7 @@ function nameplate(peer) {
 
 export function createSessionBadges(T,doc) {
   const entries=new Map(), point=new T.Vector3(), visible=[], placed=[];
-  const palette={player:'#f4c695',strawman:'#cfb3ee',bot:'#aabac1',ghost:'#9edbe2'};
+  const palette={player:'#f4c695',strawman:'#cfb3ee',bot:'#aabac1',ghost:'#9edbe2',approximation:'#b6b2c6'};
   function remove(body) {
     const entry=entries.get(body);
     if (!entry) return;

@@ -1,3 +1,5 @@
+import {arcadeColors,arcadeFinish,stoneTone} from './arcade-palette.js';
+
 // Course tuples use positive-down map y. The rendered top joins the same
 // authored endpoint heights as the continuous collision surface.
 export function addCourseSlope(T,stage,own,[x,leftY,width,rightY],surface){
@@ -13,10 +15,11 @@ export function addCourseSlope(T,stage,own,[x,leftY,width,rightY],surface){
 // One faceted mesh per ledge retains the individual near/mid/far transitions.
 export function addDepthCourse(T,stage,own,course){
   if(!course)return;
+  const hollow=course.style==='hollow',accent=hollow?arcadeColors.purple:arcadeColors.green;
   const surface=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.94}));
   for(const p of course.plates){
     const w=p.maxX-p.minX,d=p.maxZ-p.minZ,thickness=14;
-    const points=[],colors=[],indices=[],base=new T.Color(p.color);
+    const points=[],colors=[],indices=[],base=new T.Color(stoneTone(p.color,accent));
     const corner=(x,z,below=0)=>[x,-p.gradeX*x/w-below,z];
     const face=(vertices,color)=>{
       const start=points.length/3;
@@ -33,11 +36,11 @@ export function addDepthCourse(T,stage,own,course){
     }
     // The clearing carries small leaf prints. The hollow exposes a single
     // mineral seam along each ledge. Both finishes conform to the collision grade.
-    if(course.style==='hollow'){
-      const seam=base.clone().lerp(new T.Color(0xc6a29d),.38);
+    if(hollow){
+      const seam=base.clone().lerp(new T.Color(arcadeFinish(arcadeColors.red).edge),.38);
       face([corner(0,d+.2,4),corner(0,d+.2,6),corner(w,d+.2,8),corner(w,d+.2,6)],seam);
-    }else{
-      const leaf=base.clone().lerp(new T.Color(0xd4d791),.33);
+    }else if(course.style==='canopy'){
+      const leaf=base.clone().lerp(new T.Color(arcadeFinish(arcadeColors.yellow).accent),.33);
       for(let x=16;x<w-8;x+=35){
         face([corner(x,7,-.35),corner(x+2,10,-.35),corner(x+9,5,-.35)],leaf);
         face([corner(x+1,10,-.35),corner(x-3,15,-.35),corner(x+3,12,-.35)],leaf);

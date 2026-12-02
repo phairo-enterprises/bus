@@ -5,7 +5,7 @@ const key='max.observation-map.scale';
 export function createMapZoomControls(map,group,cameraZoom) {
   const lock=group.querySelector('[data-map-lock]'),smaller=group.querySelector('[data-map-smaller]'),
     larger=group.querySelector('[data-map-larger]');
-  let locked=true,scale=1,projection=1,lastPosition='';
+  let locked=true,focused=false,scale=1,projection=1,lastPosition='';
   let lastAnchor=null,keyboard=null,revision=0;
   const invalidate=()=>{revision++;};
   const keyboardChanges=new MutationObserver(invalidate),resizes=new ResizeObserver(invalidate);
@@ -16,12 +16,12 @@ export function createMapZoomControls(map,group,cameraZoom) {
   function showState(){
     lock.setAttribute('aria-pressed',String(locked));
     lock.title=locked?'Unlock minimap zoom':'Lock minimap zoom';
-    smaller.hidden=larger.hidden=locked;
+    smaller.hidden=larger.hidden=locked&&!focused;
     smaller.disabled=scale<=minScale;larger.disabled=scale>=maxScale;
     map.classList.toggle('map-zoom-input',!locked && !group.hidden);
   }
   function resize(value){
-    if(locked || !Number.isFinite(value))return;
+    if(!Number.isFinite(value))return;
     scale=clamp(value,minScale,maxScale);showState();
   }
   function save(){try{localStorage.setItem(key,String(scale));}catch{}}
@@ -64,6 +64,7 @@ export function createMapZoomControls(map,group,cameraZoom) {
   window.addEventListener('blur',resetGesture);showState();
   return {
     get scale(){return scale;},get locked(){return locked;},
+    setFocused(value){focused=Boolean(value);invalidate();showState();},
     zoom:()=>locked?cameraZoom():projection,
     layout(projected,canvas){
       const width=canvas.clientWidth,height=canvas.clientHeight;
@@ -87,8 +88,9 @@ export function createMapZoomControls(map,group,cameraZoom) {
         return;
       }
       if(group.hidden){group.hidden=false;showState();invalidate();}
-      const {x,y,radius,ballRadius}=placement;
-      const state=[x,y,radius,ballRadius,width,height].map(Math.round).join('/')+'/'+locked+'/'+revision;
+      const {x,y,radius,ballRadius,lockPoint}=placement;
+      const socket=lockPoint && Number.isFinite(lockPoint.x) && Number.isFinite(lockPoint.y)?lockPoint:null;
+      const state=[x,y,radius,ballRadius,width,height,socket?.x??-1,socket?.y??-1,socket?.radius??0].map(Math.round).join('/')+'/'+locked+'/'+revision;
       if(state===lastPosition)return;lastPosition=state;
       const box=group.parentElement.getBoundingClientRect(),half=lock.offsetWidth/2;
       const inner=Math.max(half+3,ballRadius+half),outer=Math.max(inner,radius-half-2);
@@ -108,9 +110,11 @@ export function createMapZoomControls(map,group,cameraZoom) {
         }
         return true;
       }
-      function place(button,ideal){
+      function place(button,ideal,snap=false){
         const order=(a,b)=>(a.x-ideal.x)**2+(a.y-ideal.y)**2-((b.x-ideal.x)**2+(b.y-ideal.y)**2);
-        let p=candidates.sort(order).find(clear);
+        const onSocket=snap && clear(ideal);
+        if(button===lock)button.toggleAttribute('data-at-socket',onSocket);
+        let p=onSocket?ideal:candidates.sort(order).find(clear);
         if(!p){
           const beside=[];
           for(let v=half;v<=height-half;v+=half*1.5)for(let u=half;u<=width-half;u+=half*1.5)beside.push({x:u,y:v});
@@ -120,8 +124,8 @@ export function createMapZoomControls(map,group,cameraZoom) {
         button.style.transform='translate('+Math.round(p.x)+'px,'+Math.round(p.y)+'px) translate(-50%,-50%)';
         return p;
       }
-      const point=place(lock,{x,y:y+(inner+outer)*.5});
-      if(!locked){place(smaller,{x:point.x-half*2-4,y:point.y});place(larger,{x:point.x+half*2+4,y:point.y});}
+      const point=place(lock,socket??{x,y:y+(inner+outer)*.5},Boolean(socket));
+      if(!locked || focused){place(smaller,{x:point.x-half*2-4,y:point.y});place(larger,{x:point.x+half*2+4,y:point.y});}
     }
   };
 }

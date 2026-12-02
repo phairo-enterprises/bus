@@ -1,0 +1,123 @@
+import {court} from './arcade-court.js';
+import {buildPaving,buildLandmark,worldSpace,WORLD_PLACES} from './world-landmarks.js';
+import {cabinetBodies,cabinetGlass,cabinetScreenAspect} from './cabinet-shell.js';
+import {cabinetArtwork} from './court-signage.js';
+import {cockpitBody} from './arcade-district.js';
+import {captureCourt,shapeDefaults} from './plate-workshop.js';
+import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
+
+function mergeStatic(T,source,stage,own) {
+  source.updateMatrixWorld(true);
+  const batches=new Map(),separate=[],point=new T.Vector3(),normal=new T.Vector3(),center=new T.Vector3(),normalMatrix=new T.Matrix3();
+  source.traverse(object=>{
+    const geometry=object.geometry,m=object.material;
+    if(!m)return;
+    if(!geometry||!geometry.attributes.position||object.isSprite||m.map||Array.isArray(m)){
+      separate.push(object);return;
+    }
+    const line=Boolean(object.isLineSegments),ground=Boolean(object.userData.staticGround);
+    object.getWorldPosition(center);
+    const key=[Math.floor(center.x/928),Math.floor(center.z/928),line,ground,m.type,m.roughness,m.metalness,m.opacity,m.transparent,m.depthWrite,m.side,m.flatShading,m.polygonOffset,m.polygonOffsetFactor,m.polygonOffsetUnits].join('/');
+    let batch=batches.get(key);
+    if(!batch){batch={line,ground,material:m,position:[],normal:[],color:[]};batches.set(key,batch);}
+    const {position,normal:normals,color}=geometry.attributes,index=geometry.index;
+    normalMatrix.getNormalMatrix(object.matrixWorld);
+    for(let i=0,n=index?.count??position.count;i<n;i++){
+      const j=index?index.getX(i):i;
+      point.fromBufferAttribute(position,j).applyMatrix4(object.matrixWorld);
+      batch.position.push(point.x,point.y,point.z);
+      if(!line){
+        if(normals)normal.fromBufferAttribute(normals,j).applyNormalMatrix(normalMatrix);else normal.set(0,1,0);
+        batch.normal.push(normal.x,normal.y,normal.z);
+      }
+      const c=m.color;
+      batch.color.push(c.r*(color?color.getX(j):1),c.g*(color?color.getY(j):1),c.b*(color?color.getZ(j):1));
+    }
+  });
+  for(const b of batches.values()){
+    if(!b.position.length)continue;
+    const geo=own(new T.BufferGeometry()),material=own(b.material.clone());material.color.setHex(0xffffff);material.vertexColors=true;
+    geo.setAttribute('position',new T.Float32BufferAttribute(b.position,3));
+    geo.setAttribute('color',new T.Float32BufferAttribute(b.color,3));
+    if(b.normal.length)geo.setAttribute('normal',new T.Float32BufferAttribute(b.normal,3));
+    geo.computeBoundingBox();geo.boundingBox.getCenter(center);geo.translate(-center.x,-center.y,-center.z);
+    const mesh=b.line?new T.LineSegments(geo,material):new T.Mesh(geo,material);
+    mesh.position.copy(center);mesh.userData.staticGround=b.ground;stage.add(mesh);
+  }
+  for(const o of separate){
+    const copy=o.clone(false);o.matrixWorld.decompose(copy.position,copy.quaternion,copy.scale);stage.add(copy);
+  }
+}
+export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
+  if(!layout?.workshopParts?.length)return;
+  const source=new T.Group(),cache=new Map(),cabinet=cabinetBodies(T,own);
+  const box=own(new T.BoxGeometry(1,1,1)),edges=own(new T.EdgesGeometry(box));
+  const wire=own(new T.LineBasicMaterial({color:arcadeColors.wire,transparent:true,opacity:.36}));
+  let architecture;
+  function build(part){
+    const group=new T.Group(),[type,id,layer]=part.asset.split('/');
+    const finish=Number.isInteger(part.color)?arcadeFinish(part.color):null;
+    if(type==='shape'){
+      const defaults=shapeDefaults[id];if(!defaults)return group;
+      const [w,h,d]=part.size??defaults.size,mat=own(new T.MeshStandardMaterial({color:part.color??defaults.color,roughness:.88,flatShading:true}));
+      if(id==='box'||id==='ramp'){
+        const geo=own(new T.BoxGeometry(w,h,d)),pos=geo.attributes.position,[rx,rz]=part.rise??defaults.rise??[0,0];
+        for(let i=0;i<pos.count;i++){
+          const x=pos.getX(i)+w/2,z=pos.getZ(i)+d/2;
+          pos.setXYZ(i,x,pos.getY(i)-h/2+(id==='ramp'?rx*x/w+rz*z/d:0),z);
+        }
+        geo.computeVertexNormals();const mesh=new T.Mesh(geo,mat);mesh.userData.staticGround=true;group.add(mesh);
+      }else{
+        const geo=own(id==='sphere'?new T.SphereGeometry(.5,12,8):new T.CylinderGeometry(.5,.5,1,12));
+        const mesh=new T.Mesh(geo,mat);mesh.scale.set(w,h,d);mesh.position.y=h/2;group.add(mesh);
+      }
+    }else if(type==='terrain'){
+      const plate=worldSpace.plates.find(row=>row.id===id);if(!plate)return group;
+      const tinted=finish?{...plate,color:mixSwatches(finish.enamel,finish.accent,.45)}:plate;
+      buildPaving(T,group,own,{plates:[tinted],paving:finish?[finish.dark,finish.enamel,finish.enamel,finish.edge]:undefined});
+      for(const m of group.children){m.position.x-=Math.round(plate.minX);m.position.y+=court.floor-Math.round(court.floor-plate.floor);m.position.z-=Math.round(plate.minZ);}
+    }else if(type==='court'){
+      architecture??=captureCourt(T,own);
+      const element=architecture[Number(id)];if(!element)return group;
+      const object=element.clone();
+      if(finish)object.traverse(piece=>{
+        if(!piece.material?.color)return;
+        const mat=own(piece.material.clone()),source=mat.color;
+        const light=.25*source.r+.50*source.g+.25*source.b;
+        mat.color.setHex(mixSwatches(finish.shadow,finish.accent,Math.min(1,light*1.55)));
+        piece.material=mat;
+      });
+      object.position.x-=Math.round(object.position.x);object.position.y+=court.floor-Math.round(object.position.y+court.floor);
+      object.position.z-=Math.round(object.position.z);group.add(object);
+    }else if(type==='cabinet'){
+      const original=devices.find(row=>row.id===id);if(!original)return group;
+      const device=finish?{...original,color:part.color}:original;
+      const small=device.kind==='handheld';
+      if(layer==='body'){group.add(cabinet(device));if(device.form==='cockpit')group.add(cockpitBody(T,own,device));}
+      if(layer==='glass'){
+        const tint=finish?own(wire.clone()):wire;
+        if(finish)tint.color.setHex(mixSwatches(arcadeColors.wire,finish.lamp,.32));
+        for(const [x,y,z,w,h,d] of cabinetGlass(small)){
+          const mesh=new T.LineSegments(edges,tint);mesh.position.set(x,y,z);mesh.scale.set(w,h,d);group.add(mesh);
+        }
+      }
+      if(layer==='screen'){
+        const mesh=new T.Mesh(own(new T.PlaneGeometry(1,1)),cabinetArtwork(T,doc,device,own)),width=small?29:37;
+        mesh.scale.set(width,width/cabinetScreenAspect,1);mesh.position.set(0,small?49:75,12.22);group.add(mesh);
+      }
+    }else if(type==='landmark'){
+      const target=WORLD_PLACES.find(row=>row.id===id);if(!target)return group;
+      const object=buildLandmark(T,{...target,x:0,y:0,z:0,color:finish?swatchCss(finish.accent):target.color},own);
+      for(const child of object.children.slice())if(Boolean(child.isSprite)!==(layer==='label'))object.remove(child);
+      group.add(object);
+    }
+    return group;
+  }
+  for(const part of layout.workshopParts){
+    const key=JSON.stringify([part.asset,part.size,part.rise,part.color]);
+    if(!cache.has(key))cache.set(key,build(part));
+    const group=cache.get(key).clone(true);
+    group.position.set(part.x,part.y-court.floor,part.z);group.rotation.y=part.turn*Math.PI/2;source.add(group);
+  }
+  mergeStatic(T,source,stage,own);
+}

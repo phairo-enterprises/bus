@@ -18,11 +18,15 @@ function geometry(input){
   const part={asset:input.asset,...pose};
   for(const key of ['size','rise','color']){
     if(input[key]===undefined)continue;
-    if(!input.asset.startsWith('shape/'))return null;
+    if(key!=='color'&&!input.asset.startsWith('shape/'))return null;
     if(key==='size'&&dimensions(input.size,3,1))part.size=input.size.slice();
     else if(key==='rise'&&dimensions(input.rise,2,-65536))part.rise=input.rise.slice();
     else if(key==='color'&&Number.isInteger(input.color)&&input.color>=0&&input.color<=0xffffff)part.color=input.color;
     else return null;
+  }
+  if(input.baseColor!==undefined){
+    if(input.baseColor!==null&&(!Number.isInteger(input.baseColor)||input.baseColor<0||input.baseColor>0xffffff))return null;
+    part.baseColor=input.baseColor;
   }
   return part;
 }

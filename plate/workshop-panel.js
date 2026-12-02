@@ -1,0 +1,114 @@
+
+
+import {colorParts} from './plate-workshop.js';
+
+export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
+  const panel=document.createElement('section');panel.className='plate-workshop';
+  const status=document.createElement('p');status.role='status';
+  function el(tag,text=''){const n=document.createElement(tag);n.textContent=text;return n;}
+  function section(title){const s=el('fieldset');s.append(el('legend',title));panel.append(s);return s;}
+  function field(s,title,n){const label=el('label',title);n.setAttribute('aria-label',title);label.append(n);s.append(label);return n;}
+  function input(type,value=''){const n=el('input');n.type=type;n.value=value;return n;}
+  function options(select,rows,preserve=select.value){
+    select.replaceChildren(...rows.map(([id,label])=>new Option(label,id)));
+    if(rows.some(r=>r[0]===preserve))select.value=preserve;
+  }
+  function button(s,title,run){const b=el('button',title);b.type='button';b.className='panel-option';s.append(b);
+    b.onclick=async()=>{b.disabled=true;try{const msg=await run();if(msg)status.textContent=msg;}
+      catch(e){status.textContent=e.message||String(e);}finally{b.disabled=false;}};return b;}
+  function belt(s){const row=el('div');row.className='workshop-actions';s.append(row);return row;}
+  const plate=section('Tectonic plate'),plates=field(plate,'Local plate',el('select')),name=field(plate,'Name',input('text'));
+  name.maxLength=64;
+  const pa=belt(plate);
+  button(pa,'Create plate',()=>{workshop.newPlate(name.value.trim());repaint();return 'Plate created.';});
+  button(pa,'Rename',()=>{workshop.rename(name.value.trim());repaint();return 'Plate renamed.';});
+  plates.onchange=()=>{workshop.select(plates.value);repaint();};
+  const catalog=section('Piece library'),search=field(catalog,'Find pieces',input('search')),assets=field(catalog,'Library piece',el('select'));
+  assets.size=5;
+  const details=el('details');details.append(el('summary','Shape dimensions and color'));catalog.append(details);
+  const dimensionFields=['Width','Height','Depth','Rise along X','Rise along Z'].map(k=>field(details,k,input('number')));
+  const tint=field(details,'Base color',input('color'));
+  const appearance=el('div');catalog.append(appearance);
+  const useTint=field(appearance,'Tint new placements',input('checkbox'));
+  const palette=field(appearance,'Tint color',input('color','#6fe2cb'));
+  const position=section('Placement'),axes=['X','Height','Z'].map(t=>field(position,t,input('number','0'))),
+    turn=field(position,'Rotation',el('select'));
+  options(turn,[['0','0°'],['1','90°'],['2','180°'],['3','270°']]);
+  const pActions=belt(position);
+  function useActor(){const a=actor();[a.x,430-a.y,a.z].forEach((v,i)=>{axes[i].value=Math.round(v);});}
+  useActor();
+  button(pActions,'Use avatar position',()=>{useActor();return 'Position copied.';});
+  function pose(){const [x,y,z]=axes.map(n=>n.valueAsNumber);return {x,y,z,turn:Number(turn.value)};}
+  function entry(){return available.find(i=>i.id===assets.value);}
+  function shapeForm(){
+    const e=entry(),s=e?.id.startsWith('shape/')?e.parts[0]:null;
+    details.hidden=!s;if(!s)return;
+    const shape=s.asset.slice(6),values=[...s.size,...(s.rise??[0,0])];
+    dimensionFields.forEach((n,i)=>{n.value=values[i];n.parentElement.hidden=i>2&&shape!=='ramp';});
+    tint.value='#'+s.color.toString(16).padStart(6,'0');
+  }
+  button(pActions,'Place piece',()=>{
+    let e=entry();if(!e)throw Error('Select a library piece.');
+    if(e.id.startsWith('shape/')){
+      const [w,h,d,rx,rz]=dimensionFields.map(n=>n.valueAsNumber),shape=e.id.slice(6);
+      e={...e,parts:[{...e.parts[0],size:[w,h,d],color:parseInt(tint.value.slice(1),16),...(shape==='ramp'?{rise:[rx,rz]}:{})}]};
+    }
+    if(useTint.checked)e={...e,parts:colorParts(e.parts,parseInt(palette.value.slice(1),16))};
+    const id=workshop.place(e,pose());changed();repaint([id]);return e.name+' placed.';
+  });
+  const objects=section('Placed pieces'),placed=field(objects,'Select one or more placements',el('select'));
+  placed.multiple=true;placed.size=5;
+  const groupName=field(objects,'Library item name',input('text'));groupName.maxLength=64;
+  const edit=belt(objects),selected=()=>Array.from(placed.selectedOptions,o=>o.value);
+  function apply(fn,message){const selection=fn();changed();repaint(Array.isArray(selection)?selection:selection?[selection]:[]);return message;}
+  button(edit,'Move / rotate',()=>apply(()=>{const ids=selected();workshop.move(ids,pose());return ids;},'Placement updated.'));
+  button(edit,'Compile selection',()=>apply(()=>workshop.compile(selected(),groupName.value.trim()),'Reusable item compiled.'));
+  button(edit,'Compile entire plate',()=>apply(()=>workshop.compile(workshop.document.placements.map(p=>p.id),groupName.value.trim()),'Whole plate compiled into a reusable item.'));
+  button(edit,'Decompile',()=>apply(()=>workshop.decompile(selected()),'Constituent pieces restored.'));
+  button(edit,'Tint selection',()=>apply(()=>workshop.recolor(selected(),parseInt(palette.value.slice(1),16)),'Selection tinted.'));
+  button(edit,'Restore original colors',()=>apply(()=>workshop.recolor(selected(),null),'Original colors restored.'));
+  button(edit,'Remove selection',()=>apply(()=>workshop.remove(selected()),'Selected placements removed.'));
+  button(edit,'Undo last edit',()=>{if(!workshop.canUndo)throw Error('No edit available to undo.');return apply(()=>workshop.undo(),'Last edit undone.');});
+  function showPlaced(){
+    const p=workshop.document.placements.find(x=>x.id===placed.value);
+    if(p){[p.x,p.y,p.z].forEach((v,i)=>axes[i].value=v);turn.value=String(p.turn);}
+  }
+  placed.onchange=showPlaced;
+  const shared=section('Shared World library'),hostStatus=el('p');shared.append(hostStatus);
+  const packages=field(shared,'Published plate',el('select')),items=field(shared,'Published item',el('select'));
+  const netActions=belt(shared);
+  button(netActions,'Publish current plate',async()=>{const doc=workshop.document,r=await network.publish(doc,workshop.published.some(p=>p.id===doc.id)?workshop.revision:0);
+    workshop.savedRevision(doc.id,r.revision);await refresh();return doc.name+' published.';});
+  button(netActions,'Refresh library',async()=>{await refresh();return 'Shared library refreshed.';});
+  const subs=[];
+  function subscription(whole){
+    return async()=>{const plateId=packages.value,itemId=whole?'':items.value;if(!plateId||(!whole&&!itemId))throw Error('Select a published item.');
+      const enabled=!subscribed(plateId,itemId);await network.subscribe(plateId,itemId,enabled);await refresh();
+      return enabled?'Subscription active.':'Subscription removed.';};
+  }
+  subs.push(button(netActions,'Subscribe to plate',subscription(true)),button(netActions,'Subscribe to item',subscription(false)));
+  function subscribed(p,i){return workshop.subscriptions.some(row=>row.plateId===p&&row.itemId===i);}
+  function drawShares(){
+    options(packages,workshop.published.map(p=>[p.id,p.name+' · r'+p.revision]));
+    const current=workshop.published.find(p=>p.id===packages.value);
+    options(items,(current?.items??[]).map(i=>[i.id,i.name]));
+    subs[0].textContent=(subscribed(packages.value,'')?'Unsubscribe from':'Subscribe to')+' plate';
+    subs[1].textContent=(subscribed(packages.value,items.value)?'Unsubscribe from':'Subscribe to')+' item';
+    hostStatus.textContent=network.connected?'Connected to shared World.':'Local editing is active. Join a shared World to publish or subscribe.';
+    for(const item of netActions.children)item.disabled=!network.connected;
+  }
+  packages.onchange=drawShares;items.onchange=drawShares;
+  let available=[];
+  function filter(){const q=search.value.toLowerCase().trim(),rows=available.filter(e=>(e.name+' '+e.group+' '+e.id).toLowerCase().includes(q));
+    options(assets,rows.map(e=>[e.id,e.group+' / '+e.name]));shapeForm();}
+  function repaint(selection=selected()){
+    available=workshop.entries();filter();
+    options(plates,workshop.documents.map(d=>[d.id,d.name]),workshop.document.id);
+    name.value=workshop.document.name;
+    options(placed,workshop.document.placements.map((p,i)=>[p.id,(i+1)+'. '+workshop.document.items.find(it=>it.id===p.item).name+' ('+[p.x,p.y,p.z].join(', ')+')']));
+    for(const opt of placed.options)opt.selected=selection.includes(opt.value);
+    drawShares();
+  }
+  search.oninput=filter;assets.onchange=shapeForm;
+  panel.append(status);panel.refresh=repaint;repaint();return panel;
+}

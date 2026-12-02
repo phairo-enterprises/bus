@@ -1,20 +1,20 @@
-// Project nearby geometry from the avatar along the active camera's actual
-// axes. The compact aperture is the rear half of that volume.
-globalThis.ObservationMap = (() => {
-  const storageKey='max.observation-map.size';
-  const sizeLimits={small:[.46,355],medium:[.62,480],large:[.76,650]};
-  const views=new WeakMap();
-  const terrainMeshes=new WeakMap();
-  let size='medium';
-  function setSize(value) {
-    if (!Object.hasOwn(sizeLimits,value)) return;
-    size=value;
-    try { localStorage.setItem(storageKey,value); } catch {}
-  }
-  try {const saved=localStorage.getItem(storageKey);if(Object.hasOwn(sizeLimits,saved))size=saved;} catch {}
-
+// The blind spot carries a horizontal projector at the avatar's elevation.
+// Both world renderers supply the same optical basis and observed geometry.
+globalThis.ObservationMap=(()=>{
+  const views=new WeakMap(),terrainMeshes=new WeakMap();
+  const sizes={small:.48,medium:1,large:1.35};
+  const saved=key=>{try{return localStorage.getItem('max.observation-map.'+key);}catch{return null;}};
+  const save=(key,value)=>{try{localStorage.setItem('max.observation-map.'+key,value);}catch{}};
+  let size=saved('size'),detail=saved('detail')==='full'?'full':'low',opacity=.58;
+  if(!Object.hasOwn(sizes,size))size='medium';
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const finite=p=>p && [p.x,p.y,p.z].every(Number.isFinite);
-  const dot=(p,q)=>p.x*q.x+p.y*q.y+p.z*q.z;
+  const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
+  const faces=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
+  function setSize(v){if(Object.hasOwn(sizes,v)){size=v;save('size',v);}}
+  function setDetail(v){if(['low','full'].includes(v)){detail=v;save('detail',v);}}
+  function setOpacity(v){if(Number.isFinite(v))opacity=clamp(v,0,1);}
+  function hide(canvas){if(canvas){canvas.hidden=true;views.delete(canvas);}}
   function plateauShapes(terrain,unit) {
     if (!Array.isArray(terrain)) return [];
     let shapes=terrainMeshes.get(terrain);
@@ -36,180 +36,245 @@ globalThis.ObservationMap = (() => {
     terrainMeshes.set(terrain,shapes);
     return shapes;
   }
-  function extent(s,origin) {
-    return Math.hypot(Math.abs(s.x-origin.x)+s.w/2,Math.abs(s.y-origin.y)+s.h/2,Math.abs(s.z-origin.z)+s.d/2);
+  function corners(x0,x1,y0,y1,z0,z1) {
+    return [y0,y1].flatMap(y=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([x,z])=>({x,y,z})));
   }
-  function hide(canvas) {
-    if (canvas) {canvas.hidden=true;views.delete(canvas);}
-  }
-
-  // Clip in 3D before projection so a wall crossing the rear aperture keeps
-  // exactly its rear portion even when all of its original vertices lie offscreen.
-  function clipDepth(points,limit,upper=true) {
+  function cut(polygon,axis,edge,side) {
+    if(!polygon.length)return polygon;
     const result=[];
-    let a=points.at(-1);
-    let aInside=a && (upper ? a.depth<=limit : a.depth>=limit);
-    for (const b of points) {
-      const bInside=upper ? b.depth<=limit : b.depth>=limit;
-      if (aInside!==bInside) {
-        const f=(limit-a.depth)/(b.depth-a.depth);
-        result.push({right:a.right+(b.right-a.right)*f,up:a.up+(b.up-a.up)*f,depth:limit});
+    let a=polygon.at(-1),da=side*(a[axis]-edge);
+    for(const b of polygon){
+      const db=side*(b[axis]-edge);
+      if((da<0)!==(db<0)){
+        const t=da/(da-db);
+        result.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,
+          u:a.u+(b.u-a.u)*t,v:a.v+(b.v-a.v)*t});
       }
-      if (bInside) result.push(b);
-      a=b;aInside=bInside;
+      if(db>=0)result.push(b);
+      a=b;da=db;
     }
     return result;
   }
-
-  function draw(canvas,snapshot,{main=false,anchor,viewport,available,actorColor,zoom=1,scale=1,rangeScale=1,position,terrain,
-      unitsPerMetre=29,time=performance.now(),reducedMotion=false}={}) {
-    const primary=snapshot?.primary,basis=snapshot?.cameraBasis;
-    const pullback=Math.max(0,Math.min(1,-Math.log2(zoom)/3));
-    if (!canvas || !finite(primary) || !finite(basis?.right) || !finite(basis?.up) || !finite(basis?.forward) ||
-        !viewport?.width || !viewport?.height || (!main && !anchor && pullback<1)) {hide(canvas);return;}
-    const ctx=canvas.getContext('2d');
-    if (!ctx) {hide(canvas);return;}
-    const w=viewport.width,h=viewport.height;
-    let view=views.get(canvas);
-    if (!view) {view={progress:main?1:0,target:main,start:time,from:main?1:0,last:-Infinity};views.set(canvas,view);}
-    if (view.target!==main) {
-      view.target=main;view.from=view.progress;view.start=time;
-    }
-    const t=reducedMotion?1:Math.min(1,Math.max(0,(time-view.start)/260));
-    view.progress=view.from+(Number(main)-view.from)*t*t*(3-2*t);
-    const p=Math.max(view.progress,pullback);
-    const [fraction,maximum]=sizeLimits[size];
-    const startX=position?.x ?? anchor?.x ?? w/2,startY=position?.y ?? anchor?.y ?? h/2;
-    const box=available?.left<=startX && startX<=available?.right && available?.top<=startY && startY<=available?.bottom ?
-      available : {left:0,top:0,right:w,bottom:h};
-    const aw=box.right-box.left,ah=box.bottom-box.top,margin=Math.min(8,aw*.02,ah*.02);
-    // Allow the recovered 57-texel body to remain legible at ordinary zoom,
-    // including first person, whose camera lies within the physical sphere.
-    const bodyRadius=Math.max(anchor?.radius || 0,28.5*Math.min(1,zoom));
-    const desired=Math.max(Math.min(180,w*.55),Math.min(w*fraction,h*.62,maximum),bodyRadius*8);
-    const fitX=x=>Math.max(1,2*(Math.min(x-box.left,box.right-x)-margin));
-    const fitY=y=>Math.max(1,2*(Math.min(y-box.top,box.bottom-y)-margin));
-    const compact=Math.min(desired,aw*.97,fitX(startX),fitY(startY)*1.35);
-    // The overview owns a screen-space frame, independent of the projected
-    // sphere even when that sphere is less than one display pixel across.
-    const wide=Math.min(aw*.94,ah*1.5,maximum+170);
-    const wideHeight=Math.min(ah*.52,wide*.64);
-    const endX=position?startX:(box.left+box.right)/2;
-    const endY=position?startY:box.bottom-wideHeight/2-Math.max(margin,ah*.075);
-    const x=startX+(endX-startX)*p,y=startY+(endY-startY)*p;
-    const requested=(compact+(wide-compact)*p)*scale;
-    const width=Math.max(1,Math.floor(Math.min(requested,fitX(x))));
-    const requestedHeight=(compact*.74+(wideHeight-compact*.74)*p)*scale;
-    const height=Math.max(1,Math.floor(Math.min(requestedHeight,fitY(y))));
-    canvas.hidden=false;
-    if (canvas.dataset.size!==size) canvas.dataset.size=size;
-    if (view.width!==width || view.height!==height) {
-      canvas.style.width=width+'px';canvas.style.height=height+'px';view.width=width;view.height=height;
-    }
-    const location='translate('+x.toFixed(2)+'px,'+y.toFixed(2)+'px) translate(-50%,-50%)';
-    if(view.location!==location) {canvas.style.transform=location;view.location=location;}
-    const dpr=Math.min(2,canvas.ownerDocument.defaultView.devicePixelRatio||1);
-    const pixelWidth=Math.max(1,Math.round(width*dpr)),pixelHeight=Math.max(1,Math.round(height*dpr));
-    const {right,up,forward}=basis,secondary=snapshot.secondary;
-    const rangeSolids=snapshot.solids || [],shapes=plateauShapes(terrain,unitsPerMetre);
-    let fit=13;
-    if (main) {
-      for(const s of shapes) fit=Math.max(fit,extent(s,primary));
-      for(const s of rangeSolids) if(finite(s) && Number.isFinite(s.w+s.h+s.d)) fit=Math.max(fit,extent(s,primary));
-    }
-    // Deep world zoom reveals the local overview. The explicit expanded map
-    // can still frame the entire authored terrain independently.
-    const localRange=13*4**pullback;
-    const automaticRange=localRange*(Math.max(localRange,fit*1.05)/localRange)**view.progress;
-    const range=automaticRange/(rangeScale*Math.max(1,requested/width,requestedHeight/height));
-    const midX=width/2,midY=height/2,radius=Math.max(1,midY-2);
-    const ballRadius=Math.min(radius*.78,bodyRadius*scale*(1-view.progress));
-    const locator=Math.min(1,Math.max(0,1-ballRadius/7)*p);
-    view.placement={x,y,radius,ballRadius,progress:p,range,width,height};
-    const state=[primary.x,primary.y,primary.z,primary.yaw,right.x,right.y,right.z,up.x,up.y,up.z,
-      forward.x,forward.y,forward.z,secondary?.x,secondary?.y,secondary?.z,secondary?.yaw,p,zoom,
-      pixelWidth,pixelHeight,basis.fov,ballRadius,range];
-    if (time-view.last<80 && view.state && state.every((v,i)=>v===view.state[i])) return;
-    view.last=time;view.state=state;
-    if (canvas.width!==pixelWidth || canvas.height!==pixelHeight) {canvas.width=pixelWidth;canvas.height=pixelHeight;}
-    ctx.setTransform(pixelWidth/width,0,0,pixelHeight/height,0,0);
-    ctx.clearRect(0,0,width,height);
-    const angle=Math.max(25,Math.min(90,basis.fov || 48))*Math.PI/180;
-    const lens=range/Math.sin(angle/2),focal=radius/Math.tan(angle/2);
-    const frontLimit=range*p;
-    // Lift the independent overview eye and shift its lens to keep the player
-    // centered. This reveals level ground at the horizon, fades over either
-    // pole and retains the primary camera's exact yaw and pitch axes.
-    const lift=p*.68*Math.hypot(forward.x,forward.z);
-    function local(x,y,z) {
-      const delta={x:x-primary.x,y:y-primary.y,z:z-primary.z};
-      return {right:dot(delta,right),up:dot(delta,up),depth:dot(delta,forward)};
-    }
-    function screen(v) {
-      const scale=focal/(lens+v.depth);
-      return [midX+scale*v.right,midY-scale*(v.up+lift*v.depth)];
-    }
-    ctx.save();
-    ctx.beginPath();ctx.rect(2,2,Math.max(0,width-4),Math.max(0,height-4));ctx.clip();
-    const surfaces=[];
-    const faces=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
-    const renderTiles=new Set(rangeSolids.map(s=>s.plateId).filter(Boolean));
-    const resolved=shapes.filter(s=>p>=.5 || s.graded || !renderTiles.has(s.plateId));
-    const replaced=new Set(resolved.map(s=>s.plateId));
-    for (const s of [...rangeSolids.filter(s=>!replaced.has(s.plateId)),...resolved]) {
-      if (!finite(s) || ![s.w,s.h,s.d].every(Number.isFinite)) continue;
-      const rx=s.x-primary.x,ry=s.y-primary.y,rz=s.z-primary.z;
-      const depth=rx*forward.x+ry*forward.y+rz*forward.z;
-      const extent=(Math.abs(forward.x)*s.w+Math.abs(forward.y)*s.h+Math.abs(forward.z)*s.d)/2;
-      if(depth-extent>frontLimit || depth+extent < -range) continue;
-      const dx=Math.max(0,Math.abs(rx)-s.w/2);
-      const dy=Math.max(0,Math.abs(ry)-s.h/2);
-      const dz=Math.max(0,Math.abs(rz)-s.d/2);
-      if (dx*dx+dy*dy+dz*dz>range*range) continue;
-      const vx=[Math.max(primary.x-range,s.x-s.w/2),Math.min(primary.x+range,s.x+s.w/2)];
-      const vy=[Math.max(primary.y-range,s.y-s.h/2),Math.min(primary.y+range,s.y+s.h/2)];
-      const vz=[Math.max(primary.z-range,s.z-s.d/2),Math.min(primary.z+range,s.z+s.d/2)];
-      const corners=s.corners?s.corners.map(v=>local(v.x,v.y,v.z)):[];
-      if (!s.corners) for (const y of vy) for (const [ix,iz] of [[0,0],[1,0],[1,1],[0,1]]) corners.push(local(vx[ix],y,vz[iz]));
-      for (const face of faces) {
-        let clipped=face.map(i=>corners[i]);
-        if(depth+extent>frontLimit) clipped=clipDepth(clipped,frontLimit);
-        if(depth-extent < -range) clipped=clipDepth(clipped,-range,false);
-        if (clipped.length<3) continue;
-        const points=clipped.map(screen);
-        let area=0;
-        for(let i=0;i<points.length;i++) {
-          const a=points[i],b=points[(i+1)%points.length];area+=a[0]*b[1]-a[1]*b[0];
-        }
-        if (area<=.01) continue;
-        surfaces.push({points,depth:clipped.reduce((sum,v)=>sum+v.depth,0)/clipped.length,solid:s});
-      }
-    }
-    surfaces.sort((a,b)=>b.depth-a.depth);
-    ctx.lineWidth=.8;
-    for(const {points,solid} of surfaces) {
-      ctx.beginPath();ctx.moveTo(...points[0]);for(let i=1;i<points.length;i++)ctx.lineTo(...points[i]);ctx.closePath();
-      ctx.fillStyle=solid.selected?'rgba(222,165,76,.35)':solid.cabinet?'rgba(70,155,171,.36)':
-        solid.tint || (solid.ground?'rgba(75,120,128,.37)':'rgba(95,148,162,.36)');
-      ctx.fill();
-      ctx.strokeStyle='rgba(9,29,38,.38)';ctx.lineWidth=1.8;ctx.stroke();
-      ctx.strokeStyle=solid.selected?'rgba(255,213,138,.85)':solid.edge || (solid.ground?'rgba(157,218,221,.63)':'rgba(202,244,243,.80)');
-      ctx.lineWidth=.8;ctx.stroke();
-    }
-    if(finite(secondary)) {
-      const v=local(secondary.x,secondary.y,secondary.z);
-      if (v.depth<=frontLimit && Math.hypot(v.right,v.up,v.depth)<=range) {
-        const [x,y]=screen(v);ctx.fillStyle='#ffd287';ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.fill();
-      }
-    }
-    ctx.restore();
-    if (ballRadius>=.5) globalThis.drawGravyAvatar(ctx,midX,midY,ballRadius,basis,primary,actorColor);
-    if (locator>0) {
-      ctx.save();ctx.globalAlpha=locator;ctx.beginPath();
-      ctx.moveTo(midX,midY-5);ctx.lineTo(midX+5,midY);ctx.lineTo(midX,midY+5);ctx.lineTo(midX-5,midY);ctx.closePath();
-      ctx.fillStyle='#bcffe5';ctx.strokeStyle='#19383d';ctx.lineWidth=2;ctx.fill();ctx.stroke();ctx.restore();
-    }
+  function line(ctx,points,color,width) {
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);
+    for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
+    ctx.stroke();
   }
-  function placement(canvas) {return !canvas?.hidden && views.get(canvas)?.placement || null;}
-  return Object.freeze({draw,hide,setSize,placement,get size(){return size;}});
+  function draw(canvas,snapshot,{anchor,viewport,actorColor,zoom=1,scale=1,rangeScale=1,terrain,
+      unitsPerMetre=29,time=performance.now()}={}) {
+    const primary=snapshot?.primary,b=snapshot?.cameraBasis,w=viewport?.width,h=viewport?.height;
+    if(!canvas||!finite(primary)||!finite(b?.right)||!finite(b?.up)||!finite(b?.forward)||!w||!h){hide(canvas);return;}
+    const ctx=canvas.getContext('2d');
+    if(!ctx){hide(canvas);return;}
+    let v=views.get(canvas);
+    if(!v){v={layer:canvas.ownerDocument.createElement('canvas'),last:-Infinity};views.set(canvas,v);}
+    const progress=clamp(-Math.log2(zoom)/3,0,1),ratio=clamp(sizes[size]*scale,.16,3.4);
+    const azimuth=Math.atan2(b.right.z,-b.right.x);
+    // right = (cos yaw,0,-sin yaw); the instrument remains horizontal even
+    // when the lens passes a pole. A strafe never spins its horizontal axes.
+    const F={x:Math.sin(azimuth),y:0,z:Math.cos(azimuth)},R={x:-F.z,y:0,z:F.x};
+    const projector=snapshot.projector;
+    if(!projector || !finite(b.eye)){hide(canvas);return;}
+    const breadth=clamp(w/h*1.35,1,2.4);
+    const f=h/(2*Math.tan(clamp(b.fov||48,2,175)*Math.PI/360));
+    const worldEye={x:primary.x-b.eye.x/unitsPerMetre,y:primary.y-b.eye.y/unitsPerMetre,z:primary.z-b.eye.z/unitsPerMetre};
+    const worldDepth=dot(worldEye,b.forward);
+    let eye=b.eye,depth=worldDepth;
+    let ex=w/2+f*dot(worldEye,b.right)/depth,ey=h/2-f*dot(worldEye,b.up)/depth;
+    const pupil=depth<1.3 || !(ex>w*.04 && ex<w*.96 && ey>h*.04 && ey<h*.96);
+    // An eye inside the Gravy (or a free camera facing away) cannot see
+    // its rear attachment. A separate matching lens looks through it.
+    if(pupil){
+      depth=4;ex=w/2;ey=h/2;
+      eye={x:(primary.x-b.forward.x*depth)*unitsPerMetre,y:(primary.y-b.forward.y*depth)*unitsPerMetre,z:(primary.z-b.forward.z*depth)*unitsPerMetre};
+    }
+    const margin=Math.max(4,Math.min(w,h)*.025),front=.11+.89*progress,back=-1;
+    const offset=-.21*(1-progress),lo=-.39,hi=.49;
+    const hull=corners(-breadth,breadth,lo,hi,back,front);
+    function optical(point){
+      const z=point.z+offset;
+      const pos={x:R.x*point.x+F.x*z,y:point.y,z:R.z*point.x+F.z*z};
+      return {x:dot(pos,b.right),y:dot(pos,b.up),z:dot(pos,b.forward)};
+    }
+    // Solve the four edges against each physical hull corner *before*
+    // perspective divide. Every intermediate pitch and zoom has a finite fit.
+    let limit=Infinity;
+    for(const corner of hull){
+      const q=optical(corner);
+      for(const [space,slope] of [[w-margin-ex,f*q.x-(w/2-margin)*q.z],
+          [ex-margin,-f*q.x-(w/2-margin)*q.z],[h-margin-ey,-f*q.y-(h/2-margin)*q.z],
+          [ey-margin,f*q.y-(h/2-margin)*q.z],[.85,-q.z]]){
+        if(slope>0)limit=Math.min(limit,space/slope);
+      }
+    }
+    const magnification=limit*Math.min(1,ratio);
+    let gain=depth*magnification;
+    // At astronomical world zoom, move the dedicated lens along its real
+    // avatar sightline. Equivalent triangles retain the exact image without
+    // growing an avatar attachment to the size of the entire map.
+    const maxPhysicalHalfDepth=3.5;
+    if(gain>maxPhysicalHalfDepth){
+      const factor=maxPhysicalHalfDepth/gain;
+      eye={x:primary.x*unitsPerMetre*(1-factor)+eye.x*factor,
+        y:primary.y*unitsPerMetre*(1-factor)+eye.y*factor,z:primary.z*unitsPerMetre*(1-factor)+eye.z*factor};
+      gain=maxPhysicalHalfDepth;
+    }
+    projector.configure(primary,azimuth,unitsPerMetre,gain,breadth,front,back,offset);
+    projector.aim(eye,b,w/h);
+    function projectWorld(p){
+      const delta={x:p.x-eye.x,y:p.y-eye.y,z:p.z-eye.z},dz=dot(delta,b.forward);
+      if(dz<=0)return null;
+      return {x:w/2+f*dot(delta,b.right)/dz,y:h/2-f*dot(delta,b.up)/dz,depth:dz};
+    }
+    function screen(p){return {...projectWorld(projector.localPoint(p)),u:p.u,v:p.v};}
+    const hand=screen({x:0,y:0,z:0}),outline=hull.map(screen);
+    // The physical body remains clear inside its full-sized extent. Its three-
+    // dimensional corner marks follow the world lens, separately from the map.
+    const bodyRadius=anchor?.radius??0;
+    const showBody=bodyRadius>3 && worldDepth>1.3 && Number.isFinite(anchor?.x+anchor?.y);
+    const points=[...outline];if(showBody)points.push({x:anchor.x-bodyRadius*1.3,y:anchor.y-bodyRadius*1.3},
+      {x:anchor.x+bodyRadius*1.3,y:anchor.y+bodyRadius*1.3});
+    const left=clamp(Math.floor(Math.min(...points.map(p=>p.x)))-3,0,w-1);
+    const top=clamp(Math.floor(Math.min(...points.map(p=>p.y)))-3,0,h-1);
+    const width=Math.max(1,Math.min(w,Math.ceil(Math.max(...points.map(p=>p.x)))+3)-left);
+    const height=Math.max(1,Math.min(h,Math.ceil(Math.max(...points.map(p=>p.y)))+3)-top);
+    const range=(7*5**progress)/(Math.max(ratio,1)*rangeScale);
+    const ballRadius=16/unitsPerMetre/range*magnification*f/(1+magnification*optical({x:0,y:0,z:0}).z);
+    const full=detail==='full',cap=full?Math.min(1500,Math.max(w,h)):216;
+    const density=Math.min(full?1.35:1,cap/Math.max(width,height));
+    const layerW=Math.max(1,Math.round(width*density)),layerH=Math.max(1,Math.round(height*density));
+    const state=[primary.x,primary.y,primary.z,primary.yaw,actorColor,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
+      b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,ex,ey,bodyRadius,range,ratio,opacity,detail,zoom,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
+    const changed=!v.state || state.some((value,i)=>value!==v.state[i]);
+    // Geometry and screens can move under a stationary camera; refresh those
+    // samples on a bounded cadence. Focus, look and sizing stay immediate.
+    if(!changed && time-v.last<(full?65:100))return;
+    v.state=state;v.last=time;canvas.hidden=false;canvas.dataset.size=size;
+    canvas.style.width=width+'px';canvas.style.height=height+'px';canvas.style.transform='translate('+left+'px,'+top+'px)';
+    const dp=Math.min(1.5,canvas.ownerDocument.defaultView.devicePixelRatio||1);
+    const outW=Math.max(1,Math.round(width*dp)),outH=Math.max(1,Math.round(height*dp));
+    if(canvas.width!==outW||canvas.height!==outH){canvas.width=outW;canvas.height=outH;}
+    if(v.layer.width!==layerW||v.layer.height!==layerH){v.layer.width=layerW;v.layer.height=layerH;}
+    const paint=v.layer.getContext('2d'),dx=layerW/width,dy=layerH/height;
+    paint.setTransform(dx,0,0,dy,-left*dx,-top*dy);paint.clearRect(left,top,width,height);
+    const angle=Math.abs(b.forward.y),alpha=opacity*(opacity+(1-opacity)*(.2+.8*angle));
+    function local(point) {
+      const x=point.x-primary.x,z=point.z-primary.z;
+      return {x:(x*R.x+z*R.z)/range,y:(point.y-primary.y)/range,z:(x*F.x+z*F.z)/range,u:point.u??0,v:point.v??0};
+    }
+    const planes=[['x',-breadth,1],['x',breadth,-1],['y',lo,1],['y',hi,-1],['z',back,1],['z',progress,-1]];
+    const scene=[];let rearFaces=0;
+    function primitive(vertices,color,edge,texture,lines=false,material){
+      let cropped=vertices;
+      for(const [axis,val,side] of planes){
+        if(cropped.every(a=>(a[axis]-val)*side>=0))continue;
+        if(cropped.every(a=>(a[axis]-val)*side<0))return;
+        if(lines){
+          const [a,b]=cropped,t=(val-a[axis])/(b[axis]-a[axis]);
+          const point={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,u:0,v:0};
+          cropped=(a[axis]-val)*side<0?[point,b]:[a,point];continue;
+        }
+        cropped=cut(cropped,axis,val,side);
+        if(cropped.length<3)return;
+      }
+      const points=cropped.map(screen);
+      if(material && !lines && material.side!==2){
+        const [a,b,c]=points,area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+        if(material.side===0 ? area>=0 : area<=0)return;
+      }
+      if(cropped.some(q=>q.z<-.001))rearFaces++;
+      scene.push({points,color,edge,texture,lines,opacity:material?.opacity??1,depth:points.reduce((a,p)=>a+p.depth,0)/points.length});
+    }
+    function inVolume(s){
+      const c=local(s),ww=s.w/(2*range),hh=s.h/(2*range),dd=s.d/(2*range);
+      const horizontal=Math.abs(R.x)*ww+Math.abs(R.z)*dd,depth=Math.abs(F.x)*ww+Math.abs(F.z)*dd;
+      return Math.abs(c.x)<=breadth+horizontal && c.y+hh>=lo && c.y-hh<=hi && c.z+depth>=back && c.z-depth<=progress;
+    }
+    const shapes=plateauShapes(terrain,unitsPerMetre),plateIds=new Set(shapes.map(s=>s.plateId));
+    const seen=[...shapes,...(snapshot.solids??[]).filter(s=>!s.plateId || !plateIds.has(s.plateId))].filter(s=>finite(s)&&inVolume(s));
+    seen.sort((a,b)=>Math.hypot(a.x-primary.x,a.y-primary.y,a.z-primary.z)-Math.hypot(b.x-primary.x,b.y-primary.y,b.z-primary.z));
+    let triangles=0,models=0,drawn=0;
+    for(const s of seen){
+      if(full && s.cabinetRoot && snapshot.cabinetHologram && triangles<18000){
+        const model=snapshot.cabinetHologram(s.cabinetRoot,unitsPerMetre);
+        if(triangles+model.cost<=18000){
+          triangles+=model.cost;models++;
+          for(const part of model.parts){
+            const verts=part.vertices.map(local),{step,indices}=part;
+            if(!part.mesh.visible)continue;
+            const material=part.mesh.material;
+            const texture=(material.map??material.uniforms?.surfaceMap?.value)?.image;
+            for(let i=0;i<indices.length;i+=step){
+              const points=[verts[indices[i]],verts[indices[i+1]]];
+              if(step===3)points.push(verts[indices[i+2]]);
+              primitive(points,part.paint[i/step]??part.base,null,texture&&step===3?{image:texture,paint:model.textureTriangle}:null,step===2,material);
+            }
+          }
+          continue;
+        }
+      }
+      if(++drawn>(full?500:150))break;
+      const pts=(s.corners??corners(s.x-s.w/2,s.x+s.w/2,s.y-s.h/2,s.y+s.h/2,s.z-s.d/2,s.z+s.d/2)).map(local);
+      const edge=s.cabinetRoot?.userData.enamelAccent;
+      const outline=Number.isInteger(edge)?'#'+edge.toString(16).padStart(6,'0'):null;
+      for(const face of faces)primitive(face.map(i=>pts[i]),s.tint??(s.cabinet?'#34405b':'#37515a'),s.edge??(s.selected?'#ead08b':outline??'#8fbdc0'));
+    }
+    scene.sort((a,b)=>b.depth-a.depth);
+    paint.lineJoin='round';
+    for(const item of scene){
+      const {points,color,edge,texture,lines}=item;
+      paint.globalAlpha=item.opacity;
+      if(lines){line(paint,points,color,.85);continue;}
+      paint.beginPath();paint.moveTo(points[0].x,points[0].y);for(const p of points.slice(1))paint.lineTo(p.x,p.y);paint.closePath();
+      if(texture && texture.image.width && texture.image.height){
+        const tex=points.map(p=>({...p,u:p.u*texture.image.width,v:(1-p.v)*texture.image.height}));
+        for(let j=1;j<tex.length-1;j++)texture.paint(paint,texture.image,tex[0],tex[j],tex[j+1]);
+      }else {paint.fillStyle=color;paint.fill();}
+      if(edge){paint.strokeStyle=edge;paint.lineWidth=full?1:Math.max(1,1/dx*.56);paint.stroke();}
+    }
+    const secondary=snapshot.secondary;
+    if(finite(secondary)){
+      const p=local(secondary);
+      if(planes.every(([axis,edge,side])=>(p[axis]-edge)*side>=0)){
+        const at=screen(p);paint.fillStyle='#ffce72';paint.fillRect(at.x-2/dx,at.y-2/dy,4/dx,4/dy);
+      }
+    }
+    paint.globalAlpha=1;
+    const sx=outW/width,sy=outH/height;
+    ctx.setTransform(sx,0,0,sy,-left*sx,-top*sy);ctx.clearRect(left,top,width,height);
+    ctx.imageSmoothingEnabled=full;ctx.globalAlpha=alpha;ctx.drawImage(v.layer,left,top,width,height);
+    // Draw the same scene meshes from the unoccluded optical lens. Geometry
+    // submitted to this pass lives on the projector's dedicated world layer.
+    const housing=[];
+    projector.geometry((points,color,opacity)=>housing.push({points,color,opacity,depth:points.reduce((n,p)=>n+p.depth,0)/3}),projectWorld);
+    housing.sort((a,b)=>b.depth-a.depth);
+    for(const {points,color,opacity:materialOpacity} of housing){
+      ctx.globalAlpha=alpha*materialOpacity;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);
+      ctx.lineTo(points[1].x,points[1].y);ctx.lineTo(points[2].x,points[2].y);ctx.closePath();ctx.fill();
+    }
+    ctx.globalAlpha=alpha;
+    if(showBody){
+      const physical=16/unitsPerMetre;
+      function world(delta){
+        const depth=worldDepth+dot(delta,b.forward);
+        return {x:w/2+f*dot({x:worldEye.x+delta.x,y:worldEye.y+delta.y,z:worldEye.z+delta.z},b.right)/depth,
+          y:h/2-f*dot({x:worldEye.x+delta.x,y:worldEye.y+delta.y,z:worldEye.z+delta.z},b.up)/depth};
+      }
+      // Six short tangential edges give the true physical sphere its extent;
+      // the center, surface and intervening world pixels stay transparent.
+      for(const [axis,tangent] of [['x','y'],['y','z'],['z','x']])for(const sign of [-1,1]){
+        const a={x:0,y:0,z:0},b={x:0,y:0,z:0};
+        a[axis]=b[axis]=physical*sign;a[tangent]=-physical*.14;b[tangent]=physical*.14;
+        line(ctx,[world(a),world(b)],'#b6c9bd',1.3);
+      }
+    }
+    ctx.globalAlpha=1;
+    if(ballRadius>.32)globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor);
+    v.placement={x:hand.x,y:hand.y,radius:Math.max(ballRadius+4,Math.min(width,height)/2),ballRadius,progress,range,width,height,
+      planeY:primary.y,detail,opacity,physicalScale:gain,pupil,rearFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
+      lockPoint:{...screen({x:0,y:0,z:-.32}),radius:Math.max(4,.057*magnification*f)},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
+      rasterWidth:layerW,rasterHeight:layerH,frame:outline.map(q=>[q.x,q.y])};
+  }
+  function placement(canvas){return !canvas?.hidden && views.get(canvas)?.placement || null;}
+  return Object.freeze({draw,hide,placement,setSize,setOpacity,setDetail,get size(){return size;},get opacity(){return opacity;},get detail(){return detail;}});
 })();

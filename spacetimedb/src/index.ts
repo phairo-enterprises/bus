@@ -1,5 +1,5 @@
 import { schema, table, t } from 'spacetimedb/server';
-import { joinWorld, syncWorld, leaveWorld, editWorldPlate } from './world-service.mjs';
+import { joinWorld, syncWorld, leaveWorld, editWorldPlate, spectateWorld } from './world-service.mjs';
 import { signalWorldPeer } from './world/peer-rendezvous.mjs';
 import {editorLibrary} from './editor-library.mjs';
 import * as globTables from './glob-tables';
@@ -50,6 +50,10 @@ const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, wo
   env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
 export default world;
+
+export const world_spectate=world.procedure({},t.string(),ctx=>ctx.withTx(tx=>JSON.stringify({
+  ...spectateWorld(tx.db,Number(tx.timestamp.microsSinceUnixEpoch/1000n)),networkTariff:meteringPolicy(tx)
+})));
 
 export const world_editor_library=world.procedure(
   {sessionId:t.string(),request:t.string()},t.string(),

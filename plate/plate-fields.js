@@ -1,3 +1,5 @@
+import {createBlindSpotProjector} from './blind-spot-projector.js';
+import {cabinetHologram} from './cabinet-hologram.js';
 import {cameraBasis} from './plate-camera.js';
 import {NEAR_METRES, readMiddleDistance} from './plate-display.js';
 import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
@@ -13,6 +15,7 @@ const secondFarLayer = 4;
 
 export function createPlateFields(T, renderer, scene, stage, lights) {
   const bounds = new T.Box3();
+  const projector=createBlindSpotProjector(T,scene);
   let entries = [], farCount = 0, middleCount = 0, hiddenCount = 0;
   let lastScope = null, mapBodies = [];
   const point = new T.Vector3(), cameraForward = new T.Vector3();
@@ -152,7 +155,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
 
   function dispose() {
     renderer.domElement?.removeEventListener('webglcontextrestored',resetGraphics);
-    panorama.dispose();
+    projector.dispose();panorama.dispose();
   }
 
   function mapSnapshot(selectedDeviceId) {
@@ -170,12 +173,12 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         y:(position.y+(min.y+max.y)/2)/unit,
         z:(position.z+(min.z+max.z)/2)/unit,
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
-        cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
+        cabinetRoot:cabinetId && !far ? object : null,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
         ground:Boolean(staticGround),plateId:object.userData.plateId});
     }
     const primary=mapPose(mapBodies[0]);
     if(primary)primary.y+=(16-unit)/unit;
-    return {primary,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
+    return {primary,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
     farResolution:panorama.farResolution,setFarResolution:panorama.setFarResolution,

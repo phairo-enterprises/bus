@@ -26,6 +26,36 @@ function usePassage(game, direction, destination) {
 }
 const jungle='safeside-jungle';
 const locations={groundJump:jungle, groundDash:'doomland', airJump:'cartown', airDash:'golden-greens'};
+test('the six extra jumps can be collected independently and reset on landing',()=>{
+  const game=play(),routes=['infiltration','garden-grows','skyview-isle','open-maze','lost-heartway','cartown'];
+  for(const level of routes){
+    game.enterMap(level);
+    const pickup=game.getState().pickup;
+    assert.ok(pickup,level);
+    game.placeActor({x:pickup.position[0],y:pickup.position[1],z:0},{arrival:true});
+    game.step();
+    assert.equal(game.getState().pickup,null);
+    assert.equal(game.getState().hasJump,true);
+  }
+  const abilities={...game.getState().abilities};
+  assert.equal(abilities.extraJumps,31);
+  assert.equal(abilities.airJump,true);
+  game.enterMap('safeside-jungle',{abilities:{...abilities,groundJump:true}});
+  const press=()=>{game.press('jump',true);game.step();game.press('jump',false);game.step();};
+  press();
+  for(let i=0;i<6;i++){
+    while(game.getState().actor.vy < -2)game.step();
+    const before=game.getState().actor.vy;
+    press();
+    assert.ok(game.getState().actor.vy<before,i+1);
+  }
+  const spent=game.getState().actor.vy;
+  press();assert.ok(game.getState().actor.vy>spent);
+  for(let i=0;i<7000&&!game.getState().actor.grounded;i++)game.step();
+  assert.equal(game.getState().actor.grounded,true);
+  press();const next=game.getState().actor.vy;press();assert.ok(game.getState().actor.vy<next);
+});
+
 function orders(keys) {
   return keys.length ? keys.flatMap(key=>orders(keys.filter(k=>k!==key)).map(rest=>[key,...rest])) : [[]];
 }
