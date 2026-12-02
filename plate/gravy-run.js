@@ -16,6 +16,7 @@ export function gravyGlobs(map) {
 // Both the recorder and the authority select the terrain by this revision.
 export function gravyTerrainRevision(map) {
   if(!map?.depthCourse)return 1;
+  if(map.id==='garden-grows')return 6;
   if(map.id==='laughing-meadows')return 5;
   if(map.id==='cartown')return 4;
   return 2;

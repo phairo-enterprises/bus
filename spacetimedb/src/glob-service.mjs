@@ -6,7 +6,8 @@ import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBo
 
 const maps=new Map(ZERO_MAPS.map(map=>[map.id,map]));
 const originalMaps=new Map(ZERO_MAPS.map(map=>[map.id,map.depthCourse?{...map,depthCourse:null}:map]));
-const motionPlans=new Map([1,2,3,4,GRAVY_PHYSICS_REVISION].map(revision=>[revision,gravyReplayPlan(revision)]));
+const motionPlans=new Map();
+for(let revision=1;revision<=GRAVY_PHYSICS_REVISION;revision++)motionPlans.set(revision,gravyReplayPlan(revision));
 // The four original move flags occupy the low four bits in globPlayer.abilities.
 // Extra jumps have their own table. This bit certifies a replayed shield pickup.
 const shieldBit=16;
