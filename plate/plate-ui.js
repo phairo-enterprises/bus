@@ -474,13 +474,16 @@ function openLinkPlates(selectedId) {
   const scope=world.plateScope;
   let displayed=world.places;
   const cities=displayed.filter(p=>p.type==='city');
-  const [field,select]=makeSelect('Community plate',cities.map(p=>[p.id,p.name]),selectedId ?? cities[0].id);
+  const [field,select]=makeSelect('Community plate',cities.map(p=>[p.id,p.name]),selectedId ?? world.activePlateId ?? cities[0].id);
   const detail=tex('p','');
   detail.style.overflowWrap='anywhere';
   const selected=()=>world.places.find(p=>p.id===select.value);
+  const currentScope=()=>scope===world.plateScope && world.canEditPlaces();
+  let characterControls,refreshCharacter;
   function describe() {
     const p=selected();
     if(p) detail.textContent=(world.live()?'Shared support ':'Local support ')+world.placeSupport(p.id)+(p.url?' · '+p.url:'');
+    refreshCharacter?.();
   }
   select.addEventListener('change',describe);
   describe();
@@ -498,7 +501,7 @@ function openLinkPlates(selectedId) {
   form.append(submit,status);
   const vote=button(world.live()?'Add shared support':'Add local support',()=>change('vote'));
   async function change(kind) {
-    if (scope!==world.plateScope || !world.canEditPlaces() || submit.disabled) return;
+    if (!currentScope() || submit.disabled) return;
     submit.disabled=vote.disabled=true;
     status.textContent=world.live()?'Saving to the shared world…':'';
     try {
@@ -513,11 +516,52 @@ function openLinkPlates(selectedId) {
   form.addEventListener('submit',event=>{event.preventDefault();void change('add');});
   const visit=button('Visit plate',()=>{
     const p=selected();
-    if(!p || scope!==world.plateScope || !world.canEditPlaces()){closeDialog();openWorld();return;}
+    if(!p || !currentScope()){closeDialog();openWorld();return;}
     closeDialog();world.go(p);
   });
+  if (!world.live()) {
+    let pendingDelete=null;
+    const play=button('Play on plate',()=>{
+      if (currentScope() && world.enterPlate(select.value)) closeDialog();
+    });
+    const park=button('Leave plate and park character',()=>{
+      if (currentScope() && world.activePlateId===select.value && world.leavePlate()) closeDialog();
+    });
+    const remove=button('Delete plate character',()=>{
+      const place=selected();
+      if (!currentScope() || !place || !world.hasPlate(place.id)) return;
+      pendingDelete=place.id;
+      question.textContent='Delete the character at '+place.name+'?';
+      confirmBox.hidden=false;
+      remove.hidden=true;
+      keep.focus();
+    });
+    const question=tex('p','');
+    const keep=button('Keep character',()=>{refreshCharacter();remove.focus();});
+    const confirm=button('Confirm deletion',()=>{
+      const id=pendingDelete;
+      if (!currentScope() || !id || id!==select.value || !world.hasPlate(id)) return;
+      if (world.deletePlate(id)) {
+        status.textContent='Character deleted at '+selected().name+'.';
+        refreshCharacter();
+        play.focus();
+      }
+    });
+    const confirmBox=list(question,keep,confirm);
+    characterControls=list(play,park,remove,confirmBox);
+    refreshCharacter=()=>{
+      const active=world.activePlateId===select.value, saved=world.hasPlate(select.value);
+      play.textContent=saved?'Resume on plate':'Play on plate';
+      play.hidden=active;
+      park.hidden=!active;
+      remove.hidden=!saved;
+      pendingDelete=null;
+      confirmBox.hidden=true;
+    };
+    refreshCharacter();
+  }
   refreshLinkOptions=id=>{
-    if (scope!==world.plateScope || !world.canEditPlaces()) {closeDialog();return;}
+    if (!currentScope()) {closeDialog();return;}
     if (displayed===world.places && !id) return;
     displayed=world.places;
     const value=id ?? select.value;
@@ -525,7 +569,7 @@ function openLinkPlates(selectedId) {
     if (displayed.some(p=>p.id===value)) select.value=value;
     describe();
   };
-  openDialog('link-plates','Community plates',field,detail,visit,vote,form);
+  openDialog('link-plates','Community plates',field,detail,visit,...(characterControls?[characterControls]:[]),vote,form);
 }
 function openSnapshots() {
   openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
