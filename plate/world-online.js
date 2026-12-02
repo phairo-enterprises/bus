@@ -186,7 +186,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
   function makeCommand() {
     if (seat.courtyardPose && room==='world') {
-      const pose=readPose();
+      const pose=seat.resumePose ?? readPose();
       // Park at the last visible point before handing an activity to the server.
       if (pose && (!actions.length || (!actionReady && !samePose(pose,reportedPose)))) {
         if (actions.length) actionReady=true;
@@ -233,6 +233,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       retryUntil = 0;
       if (current.connection !== 'connected') publish('live',owner.name,owner.name+' · Online',
         {connection:'connected',profileStatus:owner.profileStatus});
+      if (owner.resumePose) {
+        restorePose(owner.resumePose);
+        owner.resumePose=null;
+      }
       accept(data.frame,packet);
       if (acknowledgedRest && !motion.x && !motion.z && !motion.jump && !tap && !jumped && !actions.length) {
         delay = browser.document?.hidden ? 1500 : peers.size || data.frame.actor.y ? 200 : 600;
@@ -290,7 +294,12 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,
             courtyardPose:joined.courtyardPose===1,plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff};
         acceptCatalog(joined.catalog);
-        if (!position && seat.courtyardPose && validPose(joined.frame.actor)) restorePose(joined.frame.actor);
+        // Confirm the saved server position on the wire first. Until its
+        // receipt arrives, the local character can keep playing on its plate.
+        if (!position && seat.courtyardPose && joined.frame.app.room==='world' && validPose(joined.frame.actor)) {
+          const {x,y,z}=joined.frame.actor;
+          seat.resumePose={x,y,z};
+        }
         // A redelivered join may already carry an acknowledged motion sequence.
         seq = (joined.frame.motionReceipt?.seq ?? 0) + 1;
         writeGuestName(seat.name,browser);

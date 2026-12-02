@@ -1,5 +1,5 @@
 import {addZeroLandmarks} from './zero-cast.js';
-import {createSafesideDepth,createDoomlandDepth,createSweeperDepth} from './course-depth.js';
+import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -187,6 +187,12 @@ function buildStage([sourceNumber, name, contour, note], index) {
     const [ledgeX, ledgeY, ledgeWidth] = platforms[3];
     map.sweeper = { from: [ledgeX + 10, ledgeY], to: [ledgeX + ledgeWidth - 10, ledgeY], periodTicks: 180 };
     map.depthCourse = createSweeperDepth(map);
+  }
+  if (id === 'song-of-ages') {
+    map.depthCourse=createSongOfAgesDepth(map);
+    map.description='Follow the terraces to Cartown. The practice gate on the first raised landing returns to the foot of Sweeper Slide.';
+    const [left,floor,width]=platforms[1];
+    map.passages=[{x:left+width-35,y:floor,label:'Sweeper Slide practice',to:'sweeper-slide'}];
   }
   if (id === 'deadly-skywalk') {
     map.fallTo = 'laughing-meadows';

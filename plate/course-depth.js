@@ -119,6 +119,26 @@ export function createSweeperDepth(map) {
   ]);
 }
 
+export function createSongOfAgesDepth(map) {
+  const entrance=map.spawn[1], first=map.platforms[1][1], middle=map.platforms[3][1], top=map.exit[1];
+  // Each gallery meets the original stairs at floor height. A player who has
+  // yet to acquire Jump can still visit the practice gate or reach Cartown.
+  return course('terraces',[
+    ['song-entrance',100,174,24,106,entrance,0,0x627f7a],
+    ['song-first-ascent',174,291,57,102,entrance,first-entrance,0x75938a],
+    ['song-practice-landing',291,370,24,168,first,0,0xa8a17c],
+    ['song-gallery-ascent',370,646,117,168,first,middle-first,0x79968e],
+    ['song-gallery',646,782,117,178,middle,0,0x8aa69c],
+    ['song-middle-landing',732,782,24,117,middle,0,0x92a9a0],
+    ['song-far-terrace',732,795,-111,-24,middle,0,0x829e99],
+    ['song-far-ascent',795,1000,-107,-57,middle,-23,0x87a19d],
+    ['song-overlook',1000,1060,-178,-57,middle-23,0,0x9cb1a8],
+    ['song-crest-ascent',1060,1286,-173,-111,middle-23,top-middle+23,0x92a99b],
+    ['song-crest',1286,1557,-173,-111,top,0,0xa6b49d],
+    ['song-cartown-landing',1499,1557,-111,-24,top,0,0xb5bba1]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{
