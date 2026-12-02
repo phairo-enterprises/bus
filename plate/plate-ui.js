@@ -1,6 +1,7 @@
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
+import {courtyardCadence} from './courtyard-cadence.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
@@ -1540,7 +1541,8 @@ const observationMap = $('observationMap');
 const mapView = $('map-view');
 let mapPrimary = false;
 let compactOverview = false;
-let displayFrame = null, lastPaint=-Infinity, paintedMap=null;
+let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
+const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
 function setMapPrimary(active) {
   mapPrimary=active;
@@ -1604,10 +1606,19 @@ function frame(time) {
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
   if (!mapAvailable && mapPrimary) setMapPrimary(false);
   mapView.hidden=!mapAvailable || panel.open || commandsBlocked;
-  // The open menu receives input at full rate. Its obscured 3D background can share CPU with a local host.
-  if(program || (!panel.open && !commandsBlocked) || state.map!==paintedMap || time-lastPaint>=100){
+  const displayGap=lastDisplayTime===null?undefined:time-lastDisplayTime;
+  lastDisplayTime=time;
+  const obscured=panel.open || commandsBlocked;
+  const regularCourt=!program && state.mapId===hubId && state.mode==='play';
+  const liveFeed=regularCourt && screenFeeds.hasSources();
+  const idle=regularCourt?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
+    devicePixelRatio,mapPrimary,compactOverview,mapControls.scale,mapControls.locked,ObservationMap.size,
+    reducedMotion.matches,obscured,liveFeed]):0;
+  const interval=program || liveFeed?0:obscured?100:idle;
+  const paint=state.map!==paintedMap || time-lastPaint>=interval;
+  if(paint){
     renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
-      reducedMotion:reducedMotion.matches,program,mapPrimary,cabinetStills:transfer?.stills});
+      reducedMotion:reducedMotion.matches,program,mapPrimary,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills});
     paintedMap=state.map;lastPaint=time;
   }
   if (!hollow.visible) updateHud(local);
@@ -1618,7 +1629,7 @@ function frame(time) {
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
   if (!mapAvailable || panel.open || commandsBlocked) {
     ObservationMap.hide(observationMap);
-  } else {
+  } else if(paint || observationMap.hidden) {
     const {anchor,available}=mapControls.layout(renderer.mapAnchor(),canvas);
     const projection=mapControls.zoom();
     if(projection>=1)compactOverview=false;

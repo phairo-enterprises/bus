@@ -81,9 +81,9 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   let lastStart, frameStart, frameStep=maxStep, frameCost=0, pressure=0, faceCost=1;
   let captures=0, reuses=0, staticRestores=0, lastCapture=-Infinity;
 
-  function beginFrame(now=performance.now()) {
+  function beginFrame(now=performance.now(),displayGap) {
     if (lastStart!==undefined) {
-      const interval=now-lastStart;
+      const interval=displayGap??(now-lastStart);
       if (interval>=4 && interval<250) {
         // A faster display establishes its shorter deadline immediately.
         frameStep=Math.min(maxStep,frameStep*1.001,Math.max(4,interval));

@@ -31,6 +31,7 @@ jobs:
         shell: pwsh
         run: ./local-world/start.ps1 -PrepareOnly
       - name: Install the verification browser
+        id: browser
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -43,6 +44,6 @@ jobs:
       - name: Verify shared play and persistence against native SpacetimeDB
         run: node .github/scripts/verify-local-world.cjs
       - name: Verify the published homepage and game controls
-        if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages'
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/gh-pages' }}
         timeout-minutes: 8
         run: node .github/scripts/verify-published-world.cjs

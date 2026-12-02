@@ -7,6 +7,7 @@ import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mj
 import { peerDiscovery } from './world/peer-rendezvous.mjs';
 
 const leaseMs = 30_000;
+const heartbeatMs = 5_000;
 const seatLimit = 100; // The existing three-band race protocol supports 100 entrants.
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const failure = (status, code, error, extra = {}) => ({ status, code, error, ...extra });
@@ -72,6 +73,7 @@ function viewOptions(peerCursor = '', packCursor = '') {
   if (peerCursor.startsWith('{')) {
     const view = parseJSON(peerCursor, 256);
     options.peerCursor = typeof view?.cursor === 'string' ? view.cursor : '';
+    options.observe = view?.observe===true;
     if (Number.isSafeInteger(view?.catalogVersion) && view.catalogVersion >= 0) options.catalogVersion = view.catalogVersion;
     if (Number.isFinite(view?.scopeYaw) && Math.abs(view.scopeYaw) <= Math.PI) options.scopeYaw = view.scopeYaw;
   }
@@ -147,6 +149,13 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   const replay = command.seq === seat.lastSeq && JSON.stringify(command) === JSON.stringify(seat.lastCommand);
   if (!replay && command.seq !== seat.lastSeq + 1) return failure(409, 'sequence_conflict', 'World input sequence mismatch.', { expected: seat.lastSeq + 1 });
 
+  const options=viewOptions(peerCursor,packCursor);
+  // A repeated neutral plate pose asks for a fresh observation. Its rendered
+  // clock is derived from committed time. Moving, changing roster/scope,
+  // and the periodic lease heartbeat still commit in this transaction.
+  const observing=options.observe && replay && command.pose && !command.x && !command.z && !command.jump &&
+    !seat.app.racing && now-seat.lastSeen<heartbeatMs;
+  const priorRoster=seat.peerRoster;
   const racing = packParticipant(seat);
   const changed = racing ? seats.filter(packParticipant) : [seat];
   if (racing) advancePackRace(seats, now, advanceWorldSeat);
@@ -157,10 +166,11 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     delete seat.packRace;
     delete seat.packViewBase;
   }
-  const options = viewOptions(peerCursor, packCursor);
   const frame = worldFrame(seat, seats, now, options);
   frame.nearbyPeers = peerDiscovery(db,seat,seats,now);
-  for (const other of changed) commitSeat(db, rows.get(other.id), other);
+  if(!observing || priorRoster!==seat.peerRoster){
+    for (const other of changed) commitSeat(db, rows.get(other.id), other);
+  }
   const catalog = plateCatalog(db, options.catalogVersion);
   return { accepted: seat.lastSeq, frame, ...(catalog ? { catalog } : {}) };
 }
