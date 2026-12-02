@@ -101,13 +101,16 @@ const rendererOptions = {
 };
 const renderer = createPlateRenderer(canvas, rendererOptions) ?? createFallbackRenderer(canvas, rendererOptions);
 function cabinetDestination(id){
-  id=devices.get(id)?.targetId??id;
   if(id==='subgame-2')return 'rat-001';
+  if(id==='subgame-3')return 'revive:solo';
   if(id!=='subgame-0')return null;
   const saved=knownMaps.get(preferences.files[preferences.file??'Blue']?.map);
   return saved?.campaign==='Subgame Zero'?saved.id:'safeside-jungle';
 }
-const cabinetPreview=createCabinetPreview(document,cabinetDestination,id=>game.prepareMap(id));
+const cabinetPreview=createCabinetPreview(document,cabinetDestination,async id=>{
+  if(id==='revive:solo')return createReviveScene().start().plate;
+  return {map:await game.prepareMap(id)};
+});
 const screenFeeds = createScreenFeeds(document, id => {
   if (currentDialog === 'screens') refreshScreenOptions?.();
   toast(id ? deviceName(devices.get(id)) + ' capture ended.' : 'The shared capture ended.');
@@ -1304,6 +1307,7 @@ function updateHud(state) {
   } else if (state.globRun) {
     const gear=state.equipment;
     $('race').textContent='Gravy Globs '+state.globRun.found+'/'+state.globRun.total+
+      (gear?.magnetShield?' · Magnet Shield':'')+
       (gear?.gun?' · '+gear.mode+' · '+gear.ammo+' charges'+(gear.units?'':' · Find a Gun Power Unit'):'');
   } else if ($('race').textContent) $('race').textContent = '';
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.

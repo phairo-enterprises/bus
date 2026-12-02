@@ -139,6 +139,56 @@ export function createSongOfAgesDepth(map) {
   ]);
 }
 
+export function createCartownDepth(map) {
+  const street=map.spawn[1], trail=map.pickup.position[1], station=map.exit[1];
+  // The southern market and the lower service lane meet the original upper
+  // and lower landings separately. Crossing above the alley does not take its pickup.
+  return course('streets',[
+    ['cartown-entry-walk',94,164,24,125,street,0,0xb6ab94],
+    ['cartown-market-street',164,448,75,125,street,0,0x7e8284],
+    ['cartown-market-front',303,406,24,75,street,0,0xc3966e],
+    ['cartown-loading-dock',354,405,-131,-24,street,0,0x9b9889],
+    ['cartown-service-grade',405,585,-127,-76,street,trail-street,0x877f74],
+    ['cartown-service-turn',585,652,-201,-76,trail,0,0x92816b],
+    ['cartown-lower-alley',307,585,-201,-147,trail,0,0x757374],
+    ['cartown-trail-entrance',307,342,-147,-24,trail,0,0xb99973],
+    ['cartown-station-grade',652,852,-195,-146,trail,street-trail,0x8e8b80],
+    ['cartown-crossroads',852,940,-196,-121,street,0,0xb0aa93],
+    ['cartown-north-crossing',881,932,-121,-24,street,0,0x969792],
+    ['cartown-south-crossing',881,932,24,134,street,0,0x969792],
+    ['cartown-terminal-grade',932,1169,86,134,street,station-street,0x888281],
+    ['cartown-station-platform',1169,1312,79,145,station,0,0xb29980],
+    ['cartown-local-stop',1272,1312,24,79,station,0,0xbdac95],
+    ['cartown-terminal-walk',1312,1549,84,137,station,0,0x988e81],
+    ['cartown-meadows-gate',1492,1549,24,84,station,0,0xb5ad93]
+  ]);
+}
+
+export function createMeadowsDepth(map) {
+  const clearing=map.spawn[1],hill=map.platforms[3][1],garden=map.exit[1];
+  const shelf=hill+23;
+  // The rise divides the garden footpath from the open jump to the shortcut.
+  // Both paths meet the center terraces at the height of their existing gates.
+  return course('meadow',[
+    ['meadow-landing-green',24,208,24,174,clearing,0,0x82a271],
+    ['meadow-low-walk',208,542,94,170,clearing,0,0x9cae7a],
+    ['meadow-lower-path',283,363,24,94,clearing,0,0x7f9c72],
+    ['meadow-knoll-grade',542,661,107,166,clearing,hill-clearing,0x9ea875],
+    ['meadow-knoll',661,743,24,177,hill,0,0xa4ae77],
+    ['meadow-north-ridge',659,733,-193,-24,hill,0,0x95ab79],
+    ['meadow-garden-grade',733,890,-185,-78,hill,garden-hill,0x8fa77d],
+    ['meadow-north-common',890,1184,-186,-72,garden,0,0x8da883],
+    ['meadow-center-path',998,1070,-78,-24,garden,0,0x829b78],
+    ['meadow-garden-walk',1184,1582,-181,-84,garden,0,0xb2ad7f],
+    ['meadow-garden-gate',1494,1582,-84,-24,garden,0,0xb4b88c],
+    ['meadow-outer-grade',743,930,107,158,hill,shelf-hill,0xabba82],
+    ['meadow-jump-lip',930,1045,92,164,shelf,0,0xaab17a],
+    ['meadow-broken-bank',1092,1195,113,166,shelf,0,0x9f9d70],
+    ['meadow-shortcut-grade',1195,1307,114,162,shelf,clearing-shelf,0xb3a177],
+    ['meadow-shortcut-turn',1307,1350,24,167,clearing,0,0xb39e78]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{

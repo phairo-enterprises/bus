@@ -75,7 +75,7 @@ const gravyGears = [
   {at:30, add:1, every:2, limit:62, coast:9, brake:13},
   {at:62, add:2, limit:108, coast:15, brake:18}
 ];
-export const GRAVY_PHYSICS_REVISION=3;
+export const GRAVY_PHYSICS_REVISION=5;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
@@ -96,7 +96,7 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
 
 // Untagged archived tapes and saved partial submissions used the original profile.
 export function gravyReplayPlan(revision) {
-  if (revision===2 || revision===GRAVY_PHYSICS_REVISION) return compileMovement(MOVEMENT_COMPONENTS.gravy);
+  if ([2,3,4,GRAVY_PHYSICS_REVISION].includes(revision)) return compileMovement(MOVEMENT_COMPONENTS.gravy);
   if (revision!==1) throw new RangeError('Unknown Gravy physics revision');
   return compileMovement({id:'gravy',name:'Gravy Guy',script:[
     ['stride',3],['leap',108],['gravity',3],['blink',96],['gears',originalGears],

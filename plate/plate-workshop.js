@@ -212,7 +212,20 @@ export function createWorkshop({storage,library,makeId=uuid}){
       }
       if(modified)persist();
     },
-    savedRevision(id,value){const row=documents.find(r=>r.document.id===id);if(row){row.revision=value;row.committed=workshopKey(JSON.stringify(row.document));persist();}},
+    async publish(network,expectedRevision){
+      const row=own(),sent=row.document,base=row.revision;
+      const receipt=await network.publish(sent,expectedRevision);
+      const committed=workshopKey(JSON.stringify(sent));
+      // Edits replace the document object. The host acknowledged only the
+      // snapshot sent above, even if this plate changed while waiting.
+      if(row.revision===base || receipt.revision>row.revision){
+        row.revision=receipt.revision;
+        row.committed=committed;
+        persist();
+      }
+      return {name:sent.name,hasLaterEdits:row.document!==sent &&
+        workshopKey(JSON.stringify(row.document))!==committed};
+    },
     projected(){
       const docs=documents.map(row=>row.document),ids=new Set(docs.map(d=>d.id));
       for(const row of remote)if(!ids.has(row.id)&&row.document){const d=normalizeEditorDocument(row.document);if(d)docs.push(d);}

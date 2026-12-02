@@ -1,4 +1,5 @@
 import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
+import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
 
 const initialSupport={halo:3,gears:2};
 const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
@@ -53,7 +54,7 @@ export function createLocalPlates(app={}) {
   function arrange() {
     if (!links.length && support.halo===3 && support.gears===2) {layout=null;return;}
     const places=WORLD_PLACES.map(p=>({...p}));
-    for (const link of links) places.push({...link,type:'city',color:'#a8d7b3'});
+    for (const link of links) places.push({...link,type:'city',color:swatchCss(arcadeFinish(arcadeColors.green).accent)});
     const cities=places.filter(p=>p.type==='city').sort((a,b)=>support[b.id]-support[a.id] || byId(a,b));
     cities.forEach((p,i)=>{
       const x=i<2?[-12,14][i]:Math.round(Math.cos(i*2.4)*(13+i*1.4));

@@ -200,10 +200,10 @@ globalThis.ObservationMap=(()=>{
         if(triangles+model.cost<=18000){
           triangles+=model.cost;models++;
           for(const part of model.parts){
+            if(!part.visible)continue;
             const verts=part.vertices.map(local),{step,indices}=part;
-            if(!part.mesh.visible)continue;
             const material=part.mesh.material;
-            const texture=(material.map??material.uniforms?.surfaceMap?.value)?.image;
+            const texture=part.mesh.userData.hologramSource?.()??(material.map??material.uniforms?.surfaceMap?.value)?.image;
             for(let i=0;i<indices.length;i+=step){
               const points=[verts[indices[i]],verts[indices[i+1]]];
               if(step===3)points.push(verts[indices[i+2]]);
@@ -226,8 +226,9 @@ globalThis.ObservationMap=(()=>{
       paint.globalAlpha=item.opacity;
       if(lines){line(paint,points,color,.85);continue;}
       paint.beginPath();paint.moveTo(points[0].x,points[0].y);for(const p of points.slice(1))paint.lineTo(p.x,p.y);paint.closePath();
-      if(texture && texture.image.width && texture.image.height){
-        const tex=points.map(p=>({...p,u:p.u*texture.image.width,v:(1-p.v)*texture.image.height}));
+      const tw=texture && (texture.image.videoWidth || texture.image.width),th=texture && (texture.image.videoHeight || texture.image.height);
+      if(tw && th){
+        const tex=points.map(p=>({...p,u:p.u*tw,v:(1-p.v)*th}));
         for(let j=1;j<tex.length-1;j++)texture.paint(paint,texture.image,tex[0],tex[j],tex[j+1]);
       }else {paint.fillStyle=color;paint.fill();}
       if(edge){paint.strokeStyle=edge;paint.lineWidth=full?1:Math.max(1,1/dx*.56);paint.stroke();}
