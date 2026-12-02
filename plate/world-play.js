@@ -104,7 +104,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     },
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
-    if (status.mode==='joining' || status.mode==='live') parkPlate();
+    if (status.mode==='live') parkPlate();
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       sharedPlates=null;sharedSession=null;
     }
@@ -515,7 +515,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
       base={...base,actor:{...base.actor,...mapPose('rat',direct.local)},
         peers:[...base.peers.filter(p=>p.id!==direct.id),confirmed]};
     }
-    if (!demo.active && local.mode==='play' && local.mapId===hub && localPlateMode() && plateBodies.size) {
+    if (!demo.active && local.mode==='play' && local.mapId===hub && !live() && plateBodies.size) {
       const parked=parkedBodiesAt(base.actor);
       if (parked.length) base={...base,peers:base.peers?.length?[...base.peers,...parked]:parked};
     }

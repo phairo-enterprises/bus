@@ -132,44 +132,151 @@ test('resuming mid-jump keeps vertical motion and the spent air jump',()=>{
   assert.ok(game.getState().actor.vy>resumed.vy);
 });
 
-test('joining sends only the courtyard pose and keeps private bodies out of the shared seat',async()=>{
+function delayedRequest() {
+  const sent=Promise.withResolvers(), response=Promise.withResolvers();
+  return {
+    sent:sent.promise,
+    receive(args){sent.resolve(args);return response.promise;},
+    reply(value){response.resolve(Response.json(JSON.stringify(value)));},
+  };
+}
+
+function onlineScene(configured=true) {
   const timers=new Set(), calls=[];
+  const admission=delayedRequest(), receipt=delayedRequest();
   const browser={
     location:new URL('https://backupstrats.com/'),document:{cookie:''},crypto:globalThis.crypto,performance,
-    localStorage:{getItem:key=>key==='max.world.shared-host.v1' ? '{"server":"https://example.org","database":"test-world"}' : null},
+    localStorage:{getItem:key=>configured && key==='max.world.shared-host.v1' ? '{"server":"https://example.org","database":"test-world"}' : null},
     setTimeout(fn){timers.add(fn);return fn;},clearTimeout(fn){timers.delete(fn);},
     async fetch(url,init) {
       const path=new URL(url).pathname;
+      assert.ok(configured,'An unconfigured browser should remain on this device.');
       if (path==='/v1/identity') return Response.json({identity:'guest',token:'token'});
       const method=path.split('/').pop(), args=JSON.parse(init.body);
       calls.push({method,args});
-      const pose=method==='world_join' ? JSON.parse(args[2]) : method==='world_sync' ? JSON.parse(args[1]).pose : null;
-      const frame={tick:1,app:{room:'world'},actor:pose};
-      const reply=method==='world_join' ? {id:args[1],displayName:'Guest',courtyardPose:1,admissionPose:pose,frame} :
-        method==='world_sync' ? {accepted:JSON.parse(args[1]).seq,frame} : {ok:true};
-      return Response.json(JSON.stringify(reply));
+      if (method==='world_join') return admission.receive(args);
+      if (method==='world_sync') return receipt.receive(args);
+      assert.equal(method,'world_leave');
+      return Response.json(JSON.stringify({ok:true}));
     }
   };
-  const {game,world}=scene(browser);
-  assert.ok(world.enterPlate('halo'));game.press('jump');game.step();
-  assert.equal(game.getState().actor.grounded,false);
-  const privateSave=world.capture();
+  function runFirstSync() {
+    const [next]=timers;
+    assert.equal(timers.size,1);
+    timers.delete(next);
+    return next();
+  }
+  return {...scene(browser),admission,receipt,calls,runFirstSync};
+}
+const frame=actor=>({tick:1,app:{room:'world'},actor});
+function admit(request,args,pose=JSON.parse(args[2])) {
+  request.reply({id:args[1],displayName:'Guest',courtyardPose:1,admissionPose:pose,frame:frame(pose)});
+}
+
+test('an unconfigured browser keeps the active community plate through a device-only join',async()=>{
+  const {world,pose,walk,calls}=onlineScene(false);
+  assert.ok(world.enterPlate('halo'));walk();
+  const before=pose(), status=await world.join('Guest');
+  assert.equal(status.mode,'local');
+  assert.equal(status.localHost,true);
+  assert.equal(world.activePlateId,'halo');
+  assert.deepEqual(pose(),before);
+  walk();
+  assert.notDeepEqual(pose(),before);
+  assert.equal(world.capture().app.platePresences.activeId,'halo');
+  assert.equal(calls.length,0);
+});
+
+for (const outcome of ['rejection','cancellation']) {
+  test('a delayed admission '+outcome+' preserves the active component at its current position',async()=>{
+    const {world,pose,walk,admission,calls}=onlineScene();
+    assert.ok(world.enterPlate('halo'));
+    const before=pose(), joining=world.join('Guest');
+    const args=await admission.sent;
+    assert.equal(world.activePlateId,'halo');
+    walk();
+    const moved=pose();
+    assert.notDeepEqual(moved,before);
+    if (outcome==='cancellation') {
+      world.disconnect();
+      admit(admission,args); // The cancelled request still returns a seat.
+    } else admission.reply({error:'Declined',code:'declined',status:403});
+    await joining;
+    assert.equal(world.status().mode,outcome==='cancellation'?'idle':'error');
+    assert.equal(world.activePlateId,'halo');
+    assert.deepEqual(pose(),moved);
+    assert.deepEqual(calls.map(c=>c.method),outcome==='cancellation'?['world_join','world_leave']:['world_join']);
+  });
+}
+
+test('first confirmed shared pose parks the latest local body while only coordinates travel',async()=>{
+  const {game,world,walk,pose,admission,receipt,calls,runFirstSync}=onlineScene();
+  assert.ok(world.enterPlate('halo'));game.setMovement('spring');
+  const start=pose();
   const joining=world.join('Guest');
-  assert.equal(world.activePlateId,null);
-  assert.equal(world.hasPlate('halo'),false);
-  assert.equal((await joining).mode,'joining');
-  const sync=[...timers][0];
-  await sync();
+  const args=await admission.sent;
+  assert.equal(world.activePlateId,'halo');walk();
+  assert.notDeepEqual(pose(),start);
+  const initial=JSON.parse(args[2]);
+  assert.deepEqual(Object.keys(initial).sort(),['x','y','z']);
+  admit(admission,args);
+  assert.equal((await joining).connection,'confirming');
+  assert.equal(world.activePlateId,'halo');walk();
+  const sampled=pose(), sync=runFirstSync();
+  const packet=JSON.parse((await receipt.sent)[1]);
+  assert.deepEqual(Object.keys(packet.pose).sort(),['x','y','z']);
+  assert.notDeepEqual(packet.pose,initial);
+  assert.equal(packet.action,'');
+  game.press('jump');game.step();game.press('jump',false);
+  const latest=pose();
+  assert.notDeepEqual(sampled,latest);
+  assert.equal(game.getState().actor.grounded,false);
+  assert.equal(world.activePlateId,'halo');
+  receipt.reply({accepted:packet.seq,frame:frame(packet.pose)});
+  await sync;
   assert.equal(world.status().mode,'live');
+  assert.equal(world.activePlateId,null);
   assert.equal(world.enterPlate('halo'),false);
   assert.equal(world.deletePlate('halo'),false);
   assert.equal(world.capture(),null);
   assert.deepEqual(calls.map(c=>c.method),['world_join','world_sync']);
-  const admission=JSON.parse(calls[0].args[2]), packet=JSON.parse(calls[1].args[1]);
-  assert.deepEqual(Object.keys(admission).sort(),['x','y','z']);
-  assert.deepEqual(packet.pose,admission);
-  assert.equal(packet.action,'');
-  assert.ok(world.restore(privateSave));
-  assert.equal(world.status().mode,'idle');
-  assert.equal(world.activePlateId,'halo');
+  assert.doesNotMatch(JSON.stringify(calls),/platePresences|forcedVisibility|airJumpSpent|plate-body:halo|spring/);
+  world.disconnect();
+  assert.ok(world.enterPlate('halo'));
+  assert.deepEqual(pose(),latest);
+  assert.equal(game.getState().movement,'spring');
 });
+
+for (const accepted of [false,true]) {
+  test('a saved server pose '+(accepted?'applies after a valid receipt':'cannot replace local position on an invalid first receipt'),async()=>{
+    const {world,pose,walk,place,admission,receipt,runFirstSync}=onlineScene();
+    assert.ok(world.enterPlate('halo'));walk();
+    const before=pose(), remote={x:0,y:0,z:0};
+    const joining=world.join('Guest',{resume:true});
+    const args=await admission.sent;
+    assert.equal(args[2],'');
+    admit(admission,args,remote);
+    assert.equal((await joining).connection,'confirming');
+    assert.equal(world.activePlateId,'halo');
+    assert.deepEqual(pose(),before);
+    const sync=runFirstSync();
+    const packet=JSON.parse((await receipt.sent)[1]);
+    assert.deepEqual(packet.pose,remote);
+    walk();
+    const latest=pose();
+    receipt.reply({accepted:accepted?packet.seq:packet.seq+1,frame:frame(remote)});
+    await sync;
+    if (accepted) {
+      assert.equal(world.status().mode,'live');
+      assert.equal(world.activePlateId,null);
+      assert.equal(pose().x,place('spiral').x);
+      assert.equal(pose().z,place('spiral').z);
+      world.disconnect();
+      assert.ok(world.enterPlate('halo'));
+    } else {
+      assert.equal(world.status().mode,'error');
+      assert.equal(world.activePlateId,'halo');
+    }
+    assert.deepEqual(pose(),latest);
+  });
+}
