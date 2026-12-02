@@ -1,0 +1,23 @@
+#plate #panel:has(.textme-panel) {width:min(37rem,calc(100% - 24px))}
+.textme-panel {display:grid;gap:.75rem;overflow-wrap:anywhere;min-width:0}
+.textme-panel :is(nav,.textme-actions) {display:flex;flex-wrap:wrap;gap:.5rem}
+.textme-panel nav {padding-bottom:.6rem;border-bottom:1px solid #47727a}
+.textme-panel [aria-pressed=true] {font-weight:700;border-bottom:2px solid currentColor!important}
+.textme-panel :is(form,.textme-field) {display:grid;gap:.35rem}
+.textme-panel form {gap:.7rem}
+.textme-panel :is(input,textarea,select) {width:100%;max-width:100%;min-width:0;font:inherit;box-sizing:border-box}
+.textme-panel textarea {padding:.5rem;color:inherit;background:#102028;border:1px solid #49717a;min-height:3rem;resize:vertical}
+.textme-panel :is(h3,h4) {margin:.6rem 0}
+.textme-panel dl {display:grid;grid-template-columns:minmax(6rem,1fr) 2fr;gap:.35rem .8rem}
+.textme-panel :is(dd,ul) {margin:0}
+.textme-panel :is(button,summary,label) {font-size:1rem}
+.textme-panel .textme-list {list-style:none;padding:0;display:grid;gap:.4rem;margin-top:.7rem}
+.textme-list button {width:100%;display:grid;grid-template-columns:1fr auto;gap:.2rem .7rem}
+.textme-list small {grid-column:1/-1}
+.textme-panel small,.textme-panel dt {opacity:.85}
+.textme-panel [role=status]:empty {display:none}
+
+.textme-panel pre {white-space:pre-wrap;overflow-wrap:anywhere}
+.textme-panel input[type=checkbox] {width:auto;justify-self:start}
+.textme-panel details > summary {cursor:pointer;padding-block:.35rem}
+.textme-panel details[open] {margin-bottom:.7rem}

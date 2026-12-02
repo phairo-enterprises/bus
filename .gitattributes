@@ -7,6 +7,7 @@
 /arcade.webmanifest -text
 /map-stream-manifest.json -text
 /plate/** -text
+/axiom-gauge/model.js -text
 /vendor/three-r128.min.js -text
 /world/*.js -text
 /world/index.html -text

@@ -23,7 +23,7 @@ function joinMessage(error) {
 const samePose = (a,b) => a?.x===b?.x && a?.y===b?.y && a?.z===b?.z;
 
 export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{},
-    readPose=()=>null, readScopeYaw=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
+    readPose=()=>null, readSpeechPose, visitForUtterance, hearUtterance, readScopeYaw=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
   const transport = createSpacetimeWorld(browser);
   const replay = createMotionReplay();
   let current = {mode:'idle', name:'', message:''};
@@ -36,7 +36,13 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const receipt=await transport.peerSignal(owner.token,message);
     if(seat===owner)schedule();
     return receipt;
-  },()=>room==='world' && seat?.courtyardPose ? readPose() : lastPeerPose,()=>seat?.networkTariff);
+  },()=>readSpeechPose ? readSpeechPose(room) : room==='world' && seat?.courtyardPose ? readPose() : lastPeerPose,()=>seat?.networkTariff,{
+    visit(anchor,speak,visitRoom){
+      if(!seat || room!==visitRoom || (room==='world' && !seat.courtyardPose) || seat.plateId)return false;
+      return visitForUtterance?.(anchor,speak,room)===true;
+    },
+    hear:hearUtterance
+  });
   let reconnectTimer, reconnectDelay = 2000, reconnectName = '', reconnectResume = false;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;

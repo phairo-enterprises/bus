@@ -1,88 +1,232 @@
 import {packParticipant} from './pack-race.mjs';
 import {worldMovementModel} from './authority.mjs';
 
-const near = 16000;
-const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const denied=(status,error)=>({status,error});
-function purposes(a,b) {
-  if(!a || !b || a.id===b.id || a.app.room!==b.app.room)return [];
-  const dx=a.actor.x-b.actor.x,dy=a.actor.y-b.actor.y,dz=a.actor.z-b.actor.z;
-  const allowed=[];
-  const sharedRace=packParticipant(a) && packParticipant(b);
-  if((a.app.room==='world' || sharedRace) && dx===0 && dy===0 && dz===0)allowed.push('whisper');
-  if(sharedRace && dx*dx+dy*dy+dz*dz<near*near)allowed.push('race');
-  return allowed;
+const leaseMs = 30000;
+const raceContactRadiusMm = 16000;
+// Earshot is a spatial speech setting. Camera and discovery rings can vary independently.
+export const WHISPER_HEARING_RADIUS_MM = 16000;
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const denied = (status,error) => ({status,error});
+const pose = ({x,y,z}) => ({x,y,z});
+const samePlace = (a,b) => a.x===b.x && a.y===b.y && a.z===b.z;
+const distanceSquared = (a,b) => (a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
+// Private plate runs and challenge races have no shared speaking space.
+const speechRoom = s => s?.app.room==='world' && !s.plateRun ? 'world' :
+  s && packParticipant(s) ? 'rat' : null;
+const canVisit = s => s?.spatialWhisper===1 && (speechRoom(s)==='rat' || (speechRoom(s)==='world' && s.admissionPose));
+const primary = l => l.kind==='visit' || l.kind==='race';
+const involves = (l,id) => l.from===id || l.to===id;
+const hearingId = (visit,listener) => visit.id+'/'+listener;
+const insert = (db,record) => db.worldPeerLink.insert({id:record.id,state:JSON.stringify(record)});
+const update = (db,record) => db.worldPeerLink.id.update({id:record.id,state:JSON.stringify(record)});
+
+function eligible(a,b,kind) {
+  if (!a || !b || a.id===b.id) return false;
+  if (kind==='visit') return canVisit(a) && canVisit(b) && speechRoom(a)===speechRoom(b);
+  return kind==='race' && packParticipant(a) && packParticipant(b) && distanceSquared(a.actor,b.actor) < raceContactRadiusMm**2;
 }
-function activeLinks(db,seats,now) {
-  const records=[];
-  for(const row of Array.from(db.worldPeerLink.iter())) {
-    const link=JSON.parse(row.state);
-    if((link.phase!=='open' && link.until<=now) ||
-      !purposes(seats.get(link.from),seats.get(link.to)).includes(link.kind))db.worldPeerLink.id.delete(row.id);
-    else records.push(link);
+
+function audience(visit,seats,location=visit.anchor) {
+  return Array.from(seats.values()).filter(s=>s.id!==visit.from && s.id!==visit.to &&
+    speechRoom(s)===visit.room && distanceSquared(s.actor,location) < WHISPER_HEARING_RADIUS_MM**2);
+}
+
+function activeRecords(db,seats,now) {
+  const links=new Map(), grants=[];
+  for (const row of Array.from(db.worldPeerLink.iter())) {
+    const record=JSON.parse(row.state);
+    if (record.kind==='utterance') {
+      if (record.until>now) grants.push(record);
+      else db.worldPeerLink.id.delete(row.id);
+    } else links.set(row.id,record);
   }
-  return records;
+  function drop(id) {
+    links.delete(id);
+    db.worldPeerLink.id.delete(id);
+  }
+  for (const link of links.values()) {
+    if (link.kind==='hearing') continue;
+    const recipient=seats.get(link.to);
+    if (!eligible(seats.get(link.from),recipient,link.kind) ||
+        (link.phase!=='open' && link.until<=now) ||
+        (link.kind==='visit' && (link.room!==speechRoom(recipient) || (link.anchor && !samePlace(link.anchor,recipient.actor))))) drop(link.id);
+  }
+  // A hearing channel belongs to this visit and this public earshot. A player
+  // who enters after acceptance must also be able to hear the next utterance.
+  for (const visit of links.values()) {
+    if (visit.kind!=='visit' || !visit.anchor) continue;
+    for (const listener of audience(visit,seats)) {
+      if (!canVisit(listener)) continue;
+      const id=hearingId(visit,listener.id);
+      const existing=links.get(id);
+      if (existing) {
+        if (!['open','unavailable'].includes(existing.phase) && existing.until<=now) {
+          existing.phase='unavailable';
+          delete existing.offer; delete existing.answer;
+          update(db,existing);
+        }
+      } else {
+        const link={id,visitId:visit.id,kind:'hearing',from:visit.from,to:listener.id,
+          anchor:visit.anchor,room:visit.room,phase:'accepted',until:now+leaseMs};
+        insert(db,link);
+        links.set(id,link);
+      }
+    }
+  }
+  for (const link of links.values()) {
+    if (link.kind!=='hearing') continue;
+    const listener=seats.get(link.to);
+    if (!links.has(link.visitId) || !canVisit(listener) || speechRoom(listener)!==link.room || distanceSquared(listener.actor,link.anchor) >= WHISPER_HEARING_RADIUS_MM**2) drop(link.id);
+  }
+  return {links,grants};
 }
+
+function closeLink(db,links,link) {
+  if (link.kind==='hearing') {
+    // A listener can leave a channel without vetoing somebody else's visit.
+    link.phase='unavailable';
+    delete link.offer; delete link.answer;
+    update(db,link);
+    return;
+  }
+  const visitId=link.id;
+  for (const record of links.values()) {
+    if (record.id===visitId || record.visitId===visitId) db.worldPeerLink.id.delete(record.id);
+  }
+}
+
 export function peerDiscovery(db,own,roster,now) {
-  if(!db.worldPeerLink)return undefined;
+  if (!db.worldPeerLink) return undefined;
   const seats=new Map(roster.map(s=>[s.id,s]));
+  const {links,grants}=activeRecords(db,seats,now);
   const peers=[];
-  for(const s of roster){
-    const kinds=purposes(own,s);
-    if(kinds.length)peers.push({id:s.id,name:s.displayName,kinds});
+  for (const s of roster) {
+    const kinds=[];
+    if (eligible(own,s,'visit')) kinds.push('whisper');
+    if (eligible(own,s,'race')) kinds.push('race');
+    if (kinds.length) peers.push({id:s.id,name:s.displayName,kinds});
   }
-  const links=activeLinks(db,seats,now).filter(l=>l.from===own.id || l.to===own.id).map(l=>{
-    const initiator=l.from===own.id, peer=initiator?l.to:l.from;
-    return {id:l.id,kind:l.kind,phase:l.phase,peer,name:seats.get(peer).displayName,initiator,anchor:l.anchor,
-      ...(!initiator && l.phase==='offer'?{description:l.offer}:{}),
-      ...(initiator && l.phase==='answer'?{description:l.answer}:{})};
-  });
-  return {peers,links};
+  const whisperGrants=[];
+  for (const grant of grants) {
+    const linkId=grant.listeners[own.id];
+    if (linkId) whisperGrants.push({linkId,eventId:grant.eventId,visitId:grant.visitId,
+      anchor:grant.anchor,room:grant.room,speaker:grant.speaker,name:grant.name});
+  }
+  const visible=[];
+  for (const link of links.values()) {
+    if (link.phase==='unavailable' || !involves(link,own.id)) continue;
+    const initiator=link.from===own.id, peer=initiator?link.to:link.from;
+    visible.push({id:link.id,kind:link.kind,phase:link.phase,peer,name:seats.get(peer).displayName,
+      initiator,anchor:link.anchor,
+      ...(link.kind!=='race'?{room:link.room,visitId:link.visitId??link.id,
+        utterances:whisperGrants.filter(g=>g.linkId===link.id).slice(-8).map(g=>g.eventId)}:{}),
+      ...(!initiator && link.phase==='offer'?{description:link.offer}:{}),
+      ...(initiator && link.phase==='answer'?{description:link.answer}:{})});
+  }
+  return {peers,links:visible,spatialWhisper:1,hearingRadiusMm:WHISPER_HEARING_RADIUS_MM,whisperGrants};
 }
+
+function utteranceReply(grant) {
+  return {ok:true,anchor:grant.anchor,room:grant.room,eventId:grant.eventId,listeners:Object.values(grant.listeners),
+    unavailableListeners:grant.unavailableListeners};
+}
+
+function authorizeUtterance(db,seats,records,visit,eventId,now) {
+  if (typeof eventId!=='string' || !uuid.test(eventId)) return denied(400,'Invalid utterance identifier.');
+  const recent=records.grants.filter(g=>g.visitId===visit.id);
+  const prior=recent.find(g=>g.eventId===eventId);
+  if (prior) return utteranceReply(prior);
+  if (visit.phase!=='open') return {status:409,code:'whisper_connecting',error:'The recipient is still connecting.'};
+  // Resolve the audience at the instant the speaking actor occupies the recipient’s
+  // coordinates. Its durable seat, held controls, and return position stay intact.
+  const speaker=seats.get(visit.from), origin=pose(speaker.actor);
+  try {
+    Object.assign(speaker.actor,visit.anchor);
+    const listeners={[visit.to]:visit.id};
+    let unavailableListeners=0;
+    for (const seat of audience(visit,seats,speaker.actor)) {
+      const id=hearingId(visit,seat.id), phase=records.links.get(id)?.phase;
+      if (!canVisit(seat) || phase==='unavailable') { unavailableListeners++; continue; }
+      if (phase!=='open') return {status:409,code:'whisper_connecting',error:'A nearby listener is still connecting.'};
+      listeners[seat.id]=id;
+    }
+    // Preserve a bounded receipt window without blocking ordinary speech.
+    if (recent.length>=128) {
+      recent.sort((a,b)=>a.until-b.until);
+      db.worldPeerLink.id.delete(recent[0].id);
+    }
+    const grant={id:'utterance/'+visit.id+'/'+eventId,kind:'utterance',until:now+leaseMs,
+      visitId:visit.id,eventId,speaker:speaker.id,name:speaker.displayName,anchor:pose(speaker.actor),
+      room:visit.room,listeners,unavailableListeners};
+    insert(db,grant);
+    return utteranceReply(grant);
+  } finally { Object.assign(speaker.actor,origin); }
+}
+
 export function signalWorldPeer(db,sender,now,sessionId,messageJSON) {
-  if(!uuid.test(sessionId) || messageJSON.length>65536)return denied(400,'Invalid rendezvous request.');
-  let message;try{message=JSON.parse(messageJSON);}catch{return denied(400,'Invalid rendezvous request.');}
-  if(!message || !uuid.test(message.id))return denied(400,'Invalid rendezvous identifier.');
+  if (!uuid.test(sessionId) || typeof messageJSON!=='string' || messageJSON.length>65536)
+    return denied(400,'Invalid rendezvous request.');
+  let message;
+  try { message=JSON.parse(messageJSON); } catch { return denied(400,'Invalid rendezvous request.'); }
+  if (typeof message?.id!=='string' || message.id.length>53) return denied(400,'Invalid rendezvous identifier.');
+  const parts=message.id.split('/');
+  if (!uuid.test(parts[0]) || parts.length>2 || (parts.length===2 && !/^[a-f0-9]{16}$/.test(parts[1])))
+    return denied(400,'Invalid rendezvous identifier.');
   const admission=db.worldAdmission.sessionKey.find(sender+'/'+sessionId.toLowerCase());
   const id=admission?.serial.toString(16).padStart(16,'0');
   const seats=new Map();
-  for(const row of db.worldSeat.iter()){
-    const s=JSON.parse(row.body);if(now-s.lastSeen<30000)seats.set(s.id,s);
+  for (const row of db.worldSeat.iter()) {
+    const s=JSON.parse(row.body);
+    if (now-s.lastSeen<leaseMs) seats.set(s.id,s);
   }
-  if(!seats.has(id))return denied(401,'World seat expired.');
-  const active=activeLinks(db,seats,now);
-  const own=active.filter(l=>l.from===id || l.to===id);
-  let link=active.find(l=>l.id===message.id);
-  if(message.op==='invite'){
-    if(link)return link.from===id && link.to===message.peer && link.kind===message.kind?{ok:true}:denied(409,'Invitation conflict.');
-    if(!purposes(seats.get(id),seats.get(message.peer)).includes(message.kind))return denied(409,'Players are outside the eligible coordinates.');
-    if(own.some(l=>l.from===id || l.phase!=='invited') || active.filter(l=>l.to===message.peer).length>=4)
-      return denied(409,'Another connection or invitation is already pending.');
-    link={id:message.id,from:id,to:message.peer,kind:message.kind,phase:'invited',until:now+30000};
-    db.worldPeerLink.insert({id:link.id,state:JSON.stringify(link)});return {ok:true};
+  if (!seats.has(id)) return denied(401,'World seat expired.');
+  const records=activeRecords(db,seats,now), active=records.links;
+  let link=active.get(message.id);
+  const primaries=Array.from(active.values()).filter(primary);
+  if (message.op==='invite') {
+    if (parts.length!==1) return denied(400,'Invalid invitation identifier.');
+    if (!link && records.grants.some(g=>g.visitId===message.id)) return denied(409,'Invitation identifier already used.');
+    if (link) return link.from===id && link.to===message.peer && link.kind===message.kind?{ok:true}:denied(409,'Invitation conflict.');
+    if (!eligible(seats.get(id),seats.get(message.peer),message.kind)) return denied(409,'Players cannot meet here.');
+    if (primaries.some(l=>involves(l,id) && (l.from===id || l.phase!=='invited')) ||
+        primaries.filter(l=>l.to===message.peer).length>=4) return denied(409,'Another connection or invitation is already pending.');
+    link={id:message.id,from:id,to:message.peer,kind:message.kind,phase:'invited',until:now+leaseMs,
+      ...(message.kind==='visit'?{room:speechRoom(seats.get(id))}:{})};
+    insert(db,link);
+    return {ok:true};
   }
-  if(!link || (link.from!==id && link.to!==id))return message.op==='close'?{ok:true}:denied(404,'Peer invitation ended.');
-  if(message.op==='close'){db.worldPeerLink.id.delete(link.id);return {ok:true};}
-  if(message.op==='accept' && id===link.to && link.phase==='invited'){
-    if(active.some(l=>l!==link && l.phase!=='invited' && [link.from,link.to].some(p=>p===l.from || p===l.to)))return denied(409,'A participant is busy.');
-    for(const l of active)if(l!==link && [link.from,link.to].some(p=>p===l.from || p===l.to))db.worldPeerLink.id.delete(l.id);
+  if (!link || !involves(link,id)) return message.op==='close'?{ok:true}:denied(404,'Peer invitation ended.');
+  if (message.op==='close') { closeLink(db,active,link); return {ok:true}; }
+  if (message.op==='utter') {
+    if (link.kind!=='visit' || id!==link.from) return denied(403,'Only the visiting speaker can speak on this visit.');
+    if (Object.keys(message).some(k=>!['op','id','eventId'].includes(k))) return denied(400,'Unexpected utterance data.');
+    return authorizeUtterance(db,seats,records,link,message.eventId,now);
+  }
+  if (message.op==='accept' && id===link.to && link.phase==='invited') {
+    const competing=primaries.filter(l=>l!==link && (involves(l,link.from) || involves(l,link.to)));
+    if (competing.some(l=>l.phase!=='invited')) return denied(409,'A participant is busy.');
+    for (const l of competing) closeLink(db,active,l);
     link.phase='accepted';
-    if(link.kind==='race')link.anchor=[link.from,link.to].map(p=>{
+    if (link.kind==='race') link.anchor=[link.from,link.to].map(p=>{
       const s=seats.get(p),{x,y,z,vy}=s.actor,{speed,jump,gravity}=worldMovementModel(s);
       return {pose:{x,y,z,vy,steps:0},component:{speed,jump,gravity}};
     });
-    else {const {x,y,z}=seats.get(id).actor;link.anchor={x,y,z};}
-  }else if((message.op==='offer' && id===link.from && link.phase==='accepted') ||
-           (message.op==='answer' && id===link.to && link.phase==='offer')){
-    if(typeof message.sdp!=='string' || message.sdp.length>60000 || !message.sdp.startsWith('v=0') ||
-       !/^m=application /m.test(message.sdp) || /^m=(audio|video) /m.test(message.sdp))return denied(400,'Invalid data-channel description.');
-    link[message.op]=message.sdp;link.phase=message.op;
-    if(message.op==='answer')delete link.offer;
-  }else if(message.op==='open' && id===link.from && link.phase==='answer'){
-    link.phase='open';delete link.offer;delete link.answer;
-  }else if(message.op===link.phase && ((id===link.from && ['open','offer'].includes(message.op)) ||
-    (id===link.to && message.op==='answer')))return {ok:true};
+    else link.anchor=pose(seats.get(id).actor);
+  } else if ((message.op==='offer' && id===link.from && link.phase==='accepted') ||
+             (message.op==='answer' && id===link.to && link.phase==='offer')) {
+    if (typeof message.sdp!=='string' || message.sdp.length>60000 || !message.sdp.startsWith('v=0') ||
+        !/^m=application /m.test(message.sdp) || /^m=(audio|video) /m.test(message.sdp)) return denied(400,'Invalid data-channel description.');
+    link[message.op]=message.sdp;
+    link.phase=message.op;
+    if (message.op==='answer') delete link.offer;
+  } else if (message.op==='open' && id===link.from && link.phase==='answer') {
+    link.phase='open';
+    delete link.offer;
+    delete link.answer;
+  } else if (message.op===link.phase && ((id===link.from && ['open','offer'].includes(message.op)) ||
+    (id===link.to && message.op==='answer'))) return {ok:true};
   else return denied(409,'Peer invitation has changed.');
-  link.until=now+30000;
-  db.worldPeerLink.id.update({id:link.id,state:JSON.stringify(link)});return {ok:true};
+  link.until=now+leaseMs;
+  update(db,link);
+  return {ok:true};
 }

@@ -511,6 +511,17 @@ export function createPlateGame(canvas, options={}) {
     faceActor(pose.lookX,pose.lookZ);
     return true;
   }
+  // A spatial utterance runs at the destination on the existing sphere within
+  // one simulation turn. Preserve all movement, input and plate membership.
+  function visitForUtterance(pose,speak) {
+    if((map.id!==hubId && map.worldActivity!=='rat') || controller!=='play' || waitingForTerrain || !pose)return false;
+    const point=['x','y','z'].map(axis=>Math.round(pose[axis]*scale));
+    if(!point.every(Number.isSafeInteger))return false;
+    const {x,y,z}=actor;
+    [actor.x,actor.y,actor.z]=point;
+    try {speak();return true;}
+    finally {Object.assign(actor,{x,y,z});}
+  }
   function setMovement(id) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
     if (!component || map.campaign==='Subgame Zero') return false;
@@ -758,5 +769,5 @@ export function createPlateGame(canvas, options={}) {
   function setHasDash(value) {abilities.groundDash=value===true;emit();}
   function setLocalStepAdmission(fn) {admitLocalStep=fn;}
   return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    onBeforePlateDeparture,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
+    onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
 }

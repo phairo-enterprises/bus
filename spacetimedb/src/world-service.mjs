@@ -81,6 +81,7 @@ function viewOptions(peerCursor = '', packCursor = '') {
     const view = parseJSON(peerCursor, 256);
     options.peerCursor = typeof view?.cursor === 'string' ? view.cursor : '';
     options.observe = view?.observe===true;
+    options.spatialWhisper = view?.spatialWhisper === 1;
     if (Number.isSafeInteger(view?.catalogVersion) && view.catalogVersion >= 0) options.catalogVersion = view.catalogVersion;
     if (Number.isFinite(view?.scopeYaw) && Math.abs(view.scopeYaw) <= Math.PI) options.scopeYaw = view.scopeYaw;
   }
@@ -162,6 +163,9 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     if (failure) return failure;
   }
   const options=viewOptions(peerCursor,packCursor);
+  const capabilityChanged=Boolean(seat.spatialWhisper) !== Boolean(options.spatialWhisper);
+  if (options.spatialWhisper) seat.spatialWhisper=1;
+  else delete seat.spatialWhisper;
   // A repeated neutral plate pose asks for a fresh observation. Its rendered
   // clock is derived from committed time. Moving, changing roster/scope,
   // and the periodic lease heartbeat still commit in this transaction.
@@ -180,7 +184,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   }
   const frame = worldFrame(seat, seats, now, options);
   frame.nearbyPeers = peerDiscovery(db,seat,seats,now);
-  if(!observing || priorRoster!==seat.peerRoster){
+  if(!observing || capabilityChanged || priorRoster!==seat.peerRoster){
     for (const other of changed) commitSeat(db, rows.get(other.id), other);
   }
   const catalog = plateCatalog(db, options.catalogVersion);
