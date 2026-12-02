@@ -91,3 +91,47 @@ test('loading a file replaces its inventory and migrates the old earned Dash',()
   assert.equal(game.getState().movement,'guest');
   assert.equal(game.getState().race.ranked,false);
 });
+
+test('story recruits, independent moves and matching pads survive a file round trip',()=>{
+  let tagOpen;
+  const game=createPlateGame(null,{maps:PLATE_MAPS,onTagPad:(members,id)=>{tagOpen=[members,id];}});
+  game.start({mapId:jungle,mode:'play'});
+  // Walk the complete authored lower trail and use its lip to reach Tangy's raised shelf.
+  game.press('right');
+  let lip=0,landed=false,lastJump=-2;
+  for(let i=0;i<1500 && game.getState().recruit;i++){
+    const s=game.getState(),a=s.actor;
+    if(!lip && a.x>596 && !a.grounded)lip=i;
+    let right=!(lip && i>=lip+10 && i<lip+17),left=false,jump=false;
+    if(lip && !landed && a.grounded && a.x>=765 && a.x<802){jump=true;landed=true;}
+    if(landed && a.x>850 && a.grounded && i>lastJump+1){
+      right=a.x<902;left=a.x>934;jump=true;lastJump=i;
+    }
+    game.press('right',right);game.press('left',left);game.press('jump',jump);game.step();
+  }
+  assert.ok(game.storyCast().members.tangy);
+  assert.equal(game.getState().abilities.groundJump,true);
+  assert.equal(game.storyCast().members.tangy.groundJump,false);
+  const stand=(pt)=>game.placeActor({x:pt[0],y:pt[1],z:pt[2]??0},{arrival:true});
+  stand(game.getState().map.recruit.position);
+  assert.ok(game.interact());assert.deepEqual(tagOpen,[['gravy','tangy'],'gravy']);
+  assert.ok(game.tagMember('tangy'));assert.equal(game.getState().actor.name,'Tangy Tie');
+  assert.equal(game.getState().abilities.groundJump,false);
+  assert.equal(game.tagMember('janky'),false);
+  assert.ok(game.moveTag());stand([480,425,0]);assert.ok(game.moveTag());
+  const pads=game.getState().map.telepads;
+  for(const i of [0,5,0]){stand(pads[i].position);game.step();}
+  assert.ok(game.interact());
+  assert.equal(game.getState().actor.x,pads[5].position[0]);
+  for(const [id,member] of [['carton-expeller','spicy'],['core-exchange-labyrinth','dicey'],['severed-land','janky']]){
+    game.enterMap(id);stand(game.getState().map.recruit.position);game.step();
+    assert.ok(game.tagMember(member));assert.equal(game.getState().castMember,member);
+  }
+  const saved={cast:game.storyCast()};
+  const next=createPlateGame(null,{maps:PLATE_MAPS});
+  next.start({mapId:jungle,mode:'play',storyFile:saved});
+  assert.equal(next.getState().castMember,'janky');
+  assert.deepEqual(next.getState().recruitTagPosition,[480,425,0]);
+  assert.equal(next.storyCast().members.gravy.groundJump,true);
+  assert.ok(next.getState().activatedPads & 32);
+});

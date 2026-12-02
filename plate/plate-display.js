@@ -3,6 +3,44 @@
 export const NEAR_METRES = 16;
 export const DEFAULT_MIDDLE_METRES = 29;
 export const MIDDLE_DISTANCE_KEY = 'max.world.middle-distance-metres.v1';
+export const FAR_RESOLUTION_KEY='max.world.far-snapshot-pixels.v1';
+export const FAR_RESOLUTIONS=Object.freeze([0,512,1024,2048]);
+export const FAR_FACE_CAPACITY=72;
+
+export function readFarResolution() {
+  try {
+    const value=Number(localStorage.getItem(FAR_RESOLUTION_KEY));
+    return FAR_RESOLUTIONS.includes(value)?value:0;
+  } catch {return 0;}
+}
+export function saveFarResolution(value) {
+  if(!FAR_RESOLUTIONS.includes(value))return false;
+  try{localStorage.setItem(FAR_RESOLUTION_KEY,String(value));}catch{}
+  return true;
+}
+
+// Reserve a normal face for every admitted direction/depth band. A larger
+// ceiling first sharpens the leading visible face, then shares the remaining
+// backing pixels among the other faces. A stationary ranking is deterministic.
+export function farPixelBudget(base,maximum) {
+  return maximum>base ? 16*1024*1024 : FAR_FACE_CAPACITY*base*base;
+}
+export function farFaceSizes(requests,base,maximum) {
+  const sizes=new Map();
+  for(const {key} of requests){
+    sizes.set(key,base);
+    if(sizes.size===FAR_FACE_CAPACITY)break;
+  }
+  if(!sizes.size || maximum<=base)return sizes;
+  let spare=farPixelBudget(base,maximum)-sizes.size*base*base;
+  function promote(key,size){
+    const cost=size*size-sizes.get(key)**2;
+    if(cost>0 && cost<=spare){spare-=cost;sizes.set(key,size);}
+  }
+  promote(sizes.keys().next().value,maximum);
+  for(let size=512;size<=maximum;size*=2)for(const key of sizes.keys())promote(key,size);
+  return sizes;
+}
 
 function validMiddleDistance(value) {
   return Number.isSafeInteger(value) && value > NEAR_METRES;

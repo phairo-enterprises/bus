@@ -1,0 +1,105 @@
+// The glass envelopes, screen and selection target are independent. This is
+// the solid enamel and trim inside them, shared by both world renderers.
+export const cabinetScreenAspect=1408/1029;
+const pedestal=[[0,14,0,12,28,12],[0,49,0,56,43,24]];
+const upright=[[0,21,0,43,42,35],[0,46,4,54,8,37],[0,75,0,48,50,24]];
+export const cabinetGlass=small=>small?pedestal:upright;
+
+function enclosure(T,small,accent) {
+  const positions=[], colors=[], indices=[], swatches=new Map();
+  const shadow=0x172a32, dark=0x273d48, enamel=0x324c56, edge=0x607982, shine=0x789098;
+  function quad(a,b,c,d,color) {
+    if(!swatches.has(color))swatches.set(color,new T.Color(color));
+    const {r,g,b:blue}=swatches.get(color),start=positions.length/3;
+    for(const vertex of [a,b,c,d]){positions.push(...vertex);colors.push(r,g,blue);}
+    indices.push(start,start+1,start+2,start,start+2,start+3);
+  }
+  function rim(y,w,d,z,x) {
+    return [[x-w/2,y,z+d/2],[x+w/2,y,z+d/2],[x+w/2,y,z-d/2],[x-w/2,y,z-d/2]];
+  }
+  // Each station is one cross section through the body. Adjacent sections
+  // fold into a bevel, a shadow under a lip, or the vertical enamel panel.
+  function casing(sections,cap,x=0) {
+    const rings=sections.map(([y,w,d,z])=>rim(y,w,d,z,x));
+    const base=rings[0];quad(base[3],base[2],base[1],base[0],shadow);
+    for(let j=1;j<rings.length;j++) {
+      const a=rings[j-1],b=rings[j],front=sections[j][4];
+      const toned=new T.Color(front);
+      const side=toned.multiplyScalar(.80).getHex(),back=toned.multiplyScalar(.78).getHex();
+      for(let i=0;i<4;i++) {
+        const n=(i+1)%4;quad(a[i],a[n],b[n],b[i],i===0?front:i===2?back:side);
+      }
+    }
+    quad(...rings.at(-1),cap);
+  }
+  function faceRect(x,y,z,w,h,back=false) {
+    const dx=(back?-1:1)*w/2;
+    return [[x-dx,y-h/2,z],[x+dx,y-h/2,z],[x+dx,y+h/2,z],[x-dx,y+h/2,z]];
+  }
+  function panel(x,y,z,w,h,color,back=false) {quad(...faceRect(x,y,z,w,h,back),color);}
+  // Front-facing bands around an open hole. The innermost edge retreats to
+  // the glass, leaving every point of the live video rectangle unobstructed.
+  function bezel(x,y,rings,back=false) {
+    let previous;
+    for(const [w,h,z,tones] of rings) {
+      const current=faceRect(x,y,z,w,h,back);
+      if(previous)for(let i=0;i<4;i++){const n=(i+1)%4;quad(previous[i],previous[n],current[n],current[i],tones[i]);}
+      previous=current;
+    }
+  }
+  const width=small?56:48,screen=small?29:37,cy=small?49:75,top=small?69.5:99;
+  const sh=screen/cabinetScreenAspect;
+  if(small) {
+    casing([[1,12,11,0],[3,12,11,0,edge],[4,9,9,0,dark],[28,9,9,0,enamel]],dark);
+  } else {
+    casing([[2,39,30,0],[5,41,32,0,dark],[7,38,29,0,edge],[39,40,30,0,enamel],
+      [42,41,31,0,dark]],shadow);
+    // The original projecting control shelf gets a rolled nose and two
+    // inset stations. The switches sit below the monitor's bottom edge.
+    casing([[42,48,30,3],[44,52,34,4,dark],[47.5,52,35,4,enamel],[49.5,49,32,4,edge]],enamel);
+    panel(0,46.5,21.55,46,.65,shine);
+    for(const [x,w,color] of [[-12,3.6,accent],[8,3.0,accent],[14,3.0,shine]]) {
+      casing([[49.52,w+1,3.9,16],[50.1,w+1,3.9,16,shadow],[51,w,3.1,16,dark]],color,x);
+    }
+    bezel(0,24,[[31,20,15.62],[29,18,16.15,[edge,dark,dark,enamel]],
+      [27,16,15.7,[dark,shadow,shadow,dark]]]);
+    panel(0,24,15.72,27,16,0x2b434b);
+    panel(0,17.3,16.18,24,.8,accent);
+  }
+  casing([[small?28:49,width-5,19,0],[small?30:52,width-2,22,0,edge],
+    [top-3,width-2,22,0,enamel],[top-1,width-3,21,0,edge],
+    [top,width-5,19,0,dark]],enamel);
+  bezel(0,cy,[[screen+5,sh+5,11.02],[screen+3,sh+3,13.5,[edge,enamel,shine,edge]],
+    [screen+.4,sh+.4,12.26,[0x48616b,0x344c55,shadow,dark]]]);
+  panel(0,cy,12.10,screen+.4,sh+.4,0x101820);
+  panel(0,top-2.8,11.15,width-6,2.0,accent);
+  panel(0,top-4.55,11.08,width-8,.6,shadow);
+  // Rear service panel has a raised cover with a shadowed return. Its three
+  // short ventilation slots read from the reverse aisle as well as up close.
+  const rearY=small?48:75,rearW=small?36:30;
+  bezel(0,rearY,[[rearW,24,-11.04],[rearW-2,22,-11.75,[dark,edge,edge,dark]]],true);
+  panel(0,rearY,-11.76,rearW-2,22,dark,true);
+  for(let i=0;i<3;i++) {
+    panel(0,rearY+i*3-1,-11.81,rearW*.62-i,1.2,shadow,true);
+    panel(0,rearY+i*3-1.75,-11.82,rearW*.62-i,.3,edge,true);
+  }
+  if(small) {
+    panel(0,30.6,11.12,40,1.4,accent);
+    panel(-21,49,11.12,7,2.1,edge);panel(-21,49,11.15,2.1,7,edge);
+    panel(20,47.7,11.12,2.4,2.4,accent);panel(23.5,50.2,11.12,2.4,2.4,shine);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+export function cabinetBodies(T,own) {
+  const shapes=new Map(), finish=own(new T.MeshBasicMaterial({vertexColors:true}));
+  return device=>{
+    const small=device.kind==='handheld',key=device.bank+':'+small+':'+device.color;
+    if(!shapes.has(key)) shapes.set(key,own(enclosure(T,small,device.color)));
+    return new T.Mesh(shapes.get(key),finish);
+  };
+}

@@ -4,9 +4,41 @@ const radius=16, frame=36, pixels=64, unitsPerMetre=29;
 const surface={color:0x9bf5d8,roughness:.72,metalness:.08,emissive:0x0b2829,flatShading:true};
 const studioLight={sky:0xc8e4ff,ground:0x566078,sun:0xfff0da,sunIntensity:1.15};
 
+// All restorative and ammunition pickups share the Gravy figure's flat lighting.
+// Radii are in simulation pixels. The artwork can change without moving a contact.
+export const pickupLook=Object.freeze({
+  glob:{radius:12,color:0xb5eabf},
+  unit:{radius:10,color:0xb9a8eb},
+  gun:{radius:11,color:0xe6be9a},
+  move:{radius:9,color:0xffd586}
+});
+export function makePickupMesh(T,own,kind='avatar'){
+  const tint=pickupLook[kind]?.color??surface.color;
+  let geometry;
+  if(kind==='unit') {
+    const profile=[[0,-16],[9,-10],[9,8],[6,14],[0,14]];
+    geometry=new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),8);
+  } else if(kind==='gun') {
+    geometry=new T.OctahedronGeometry(16);
+    geometry.scale(.72,1,.72);
+  } else if(kind==='move') {
+    // A faceted star with a raised face on each side, readable edge-on as well.
+    const vertices=[0,0,5,0,0,-5],faces=[];
+    for(let i=0;i<10;i++){
+      const angle=Math.PI/2+i*Math.PI/5,r=i%2?7:16;
+      vertices.push(Math.cos(angle)*r,Math.sin(angle)*r,0);
+      const a=i+2,b=(i+1)%10+2;
+      faces.push(0,a,b,1,b,a);
+    }
+    geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    geometry.setIndex(faces);geometry.computeVertexNormals();
+  } else geometry=new T.SphereGeometry(radius,24,16);
+  return new T.Mesh(own(geometry),own(new T.MeshStandardMaterial({...surface,color:tint})));
+}
 export function createGravyAvatar(T,own){
   const root=new T.Group();
-  const sphere=new T.Mesh(own(new T.SphereGeometry(radius,24,16)),own(new T.MeshStandardMaterial(surface)));
+  const sphere=makePickupMesh(T,own);
   sphere.position.y=radius;
   root.add(sphere);
   return root;
@@ -15,12 +47,13 @@ export function createGravyAvatar(T,own){
 // Both map backends use the original mesh and a CPU raster of the r128
 // flat-shaded standard material. This keeps the fixed pixel grid available
 // when the browser cannot create a WebGL context.
-function createPortrait(T,document){
+function createPortrait(T,document,kind,tint){
   const image=document.createElement('canvas');
   image.width=image.height=pixels;
   const ctx=image.getContext('2d'), raster=ctx.createImageData(pixels,pixels);
-  const body=createGravyAvatar(T,resource=>resource).children[0];
-  const vertices=body.geometry.getAttribute('position'), indices=body.geometry.index.array;
+  const body=makePickupMesh(T,resource=>resource,kind);
+  if(Number.isInteger(tint))body.material.color.setHex(tint);
+  const vertices=body.geometry.getAttribute('position'), indices=body.geometry.index?.array??Array.from({length:vertices.count},(_,i)=>i);
   const rotated=Array.from({length:vertices.count},()=>new T.Vector3());
   const screenX=new Float64Array(vertices.count),screenY=new Float64Array(vertices.count);
   const sun=new T.Vector3(-.35,1,.65).normalize(),eye=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3();
@@ -85,13 +118,32 @@ function createPortrait(T,document){
   return {image,update};
 }
 
-let portrait;
-export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose){
+const castPortraits=new Map();
+export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color){
   if(!(screenRadius>0) || !basis || !pose)return;
-  portrait??=createPortrait(globalThis.THREE,ctx.canvas.ownerDocument);
+  let portrait=castPortraits.get(tint);
+  if(!portrait){
+    portrait=createPortrait(globalThis.THREE,ctx.canvas.ownerDocument,'avatar',tint);
+    castPortraits.set(tint,portrait);
+  }
   portrait.update(basis,pose);
   const side=screenRadius*frame/radius;
   ctx.save();ctx.imageSmoothingEnabled=side<pixels;
   ctx.drawImage(portrait.image,x-side/2,y-side/2,side,side);ctx.restore();
 }
 globalThis.drawGravyAvatar=drawGravyAvatar;
+
+const pickupPortraits=new Map(), stationary={x:0,y:0,z:0};
+export function drawGravyPickup(ctx,x,y,screenRadius,basis,kind){
+  let portrait=pickupPortraits.get(kind);
+  if(!portrait){
+    portrait=createPortrait(globalThis.THREE,ctx.canvas.ownerDocument,kind);
+    pickupPortraits.set(kind,portrait);
+  }
+  // Fixed stage pickups have no rolling pose. All instances with the same
+  // camera orientation reuse one shaded portrait, including the far captures.
+  portrait.update({right:basis.right,up:basis.up,forward:basis.forward},stationary);
+  const side=screenRadius*frame/radius;
+  ctx.save();ctx.imageSmoothingEnabled=side<pixels;
+  ctx.drawImage(portrait.image,x-side/2,y-side/2,side,side);ctx.restore();
+}

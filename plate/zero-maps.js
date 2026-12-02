@@ -1,3 +1,5 @@
+import {addZeroLandmarks} from './zero-cast.js';
+import {createSafesideDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -171,6 +173,7 @@ function buildStage([sourceNumber, name, contour, note], index) {
     const ledge = [baseX + Math.floor((baseWidth - 90) / 2), baseY - 74, 90];
     map.platforms.push(ledge);
     map.secret = [ledge[0] + 45, ledge[1]];
+    map.depthCourse=createSafesideDepth(map);
   }
   if (id === 'doomland') {
     map.feature = 'dash';
@@ -187,6 +190,11 @@ function buildStage([sourceNumber, name, contour, note], index) {
     map.fallTo = 'laughing-meadows';
     map.description = 'Cross the upper spans. Laughing Meadows lies below the open drops.';
   }
+  if(index>0){
+    const previous=stages[index-1][1];
+    (map.passages??=[]).push({x:first[0]+12,y:first[1],label:previous,to:stageId(previous),arrival:'backtrack'});
+  }
+  addZeroLandmarks(map);
   return map;
 }
 

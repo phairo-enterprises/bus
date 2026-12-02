@@ -1,3 +1,5 @@
+import {courseDepthSlice} from './course-depth.js';
+import {wallProfiles,slideWalls,wallsAt} from './chamber-collision.js';
 import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds} from './tectonic-plates.js';
 
 // Each pixel contains 16 subpixels, each split twice more into sixteenths.
@@ -25,6 +27,8 @@ function floorBeneath(map,x,y,z) {
 }
 export function bodyInVoid(map, body, below) {
   if (!Array.isArray(map.space?.plates)) return false;
+  const fluid=map.space.gravityFluid;
+  if (fluid) return !body.grounded && body.y>fluid.bottom*scale;
   if (body.inVoid) return true;
   return !(below===undefined ? floorBeneath(map,body.x,body.y,body.z) : below);
 }
@@ -53,16 +57,24 @@ function recallVoidPose(body, map) {
   body.vy=0; body.coyote=0; body.airDashing=false;
   body.airJumpSpent=false; body.airDashSpent=false; body.voidTrail=null;
   body.grounded=restsOnSurface(map,body);
-  body.inVoid=!body.grounded;
+  body.inVoid=map.space.gravityFluid ? bodyInVoid(map,body) : !body.grounded;
 }
 
 // Playtest tuning. Magnitudes are sixteenth-pixels per normal three-tick
 // input blend. Gain, coast and brake are changes per admitted blend.
-const gravyGears = [
+const originalGears = [
   {at:0, add:2, limit:30, coast:5, brake:8},
   {at:30, add:3, limit:62, coast:10, brake:15},
   {at:62, add:5, limit:108, coast:18, brake:24}
 ];
+
+// Early gears accumulate a whole script unit over two input blends.
+const gravyGears = [
+  {at:0, add:1, every:2, limit:30, coast:5, brake:8},
+  {at:30, add:1, every:2, limit:62, coast:9, brake:13},
+  {at:62, add:2, limit:108, coast:15, brake:18}
+];
+export const GRAVY_PHYSICS_REVISION=2;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
@@ -72,13 +84,24 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
   ]},
   gravy: {id:'gravy', name:'Gravy Guy', script:[
     ['stride', 3], ['leap', 108], ['gravity', 3], ['blink', 96],
-    ['gears', gravyGears], ['retain', {maxSpeed:62, holdTicks:24}]
+    ['gears', gravyGears], ['retain', {maxSpeed:62, holdTicks:24}],
+    ['handling', {turnTicks:12, carryDescent:true}]
   ]},
   spring: {id:'spring', name:'Spring Step', script:[
     ['stride', 38], ['leap', 118], ['gravity', 3], ['blink', 80]
   ]},
   teleport: {id:'teleport', name:'Teleport Only', script:[]}
 });
+
+// Untagged archived tapes and saved partial submissions used the original profile.
+export function gravyReplayPlan(revision) {
+  if (revision===GRAVY_PHYSICS_REVISION) return compileMovement(MOVEMENT_COMPONENTS.gravy);
+  if (revision!==1) throw new RangeError('Unknown Gravy physics revision');
+  return compileMovement({id:'gravy',name:'Gravy Guy',script:[
+    ['stride',3],['leap',108],['gravity',3],['blink',96],['gears',originalGears],
+    ['retain',{maxSpeed:62,holdTicks:24}]
+  ]});
+}
 
 const limits = {stride:[1,300], leap:[1,450], gravity:[1,100], blink:[16,160]};
 const inRange = (n, low, high) => Number.isSafeInteger(n) && n >= low && n <= high;
@@ -95,7 +118,9 @@ function compileGears(rows) {
     const coast = row.coast ?? Math.max(1, 2 * row.add);
     const brake = row.brake ?? Math.max(1, 3 * row.add);
     if (!inRange(coast, 1, 900) || !inRange(brake, 1, 900)) throw new RangeError('Invalid gear response');
-    return Object.freeze({at:row.at, add:row.add, limit:row.limit, coast, brake});
+    const every=row.every??1;
+    if(!inRange(every,1,120))throw new RangeError('Invalid gear gain interval');
+    return Object.freeze({at:row.at, add:row.add, limit:row.limit, coast, brake,every});
   }));
 }
 export function compileMovement(component) {
@@ -121,7 +146,11 @@ export function compileMovement(component) {
     const [op, arg] = instruction;
     if (used.has(op)) throw new RangeError('Duplicate movement instruction');
     if (op === 'gears') plan.gears = compileGears(arg);
-    else if (op === 'retain') {
+    else if (op === 'handling') {
+      if (!arg || !inRange(arg.turnTicks,1,120) || typeof arg.carryDescent!=='boolean')
+        throw new RangeError('Invalid movement handling');
+      plan.handling=Object.freeze({turnTicks:arg.turnTicks,carryDescent:arg.carryDescent});
+    } else if (op === 'retain') {
       if (!arg || !inRange(arg.maxSpeed,0,300) || !inRange(arg.holdTicks,0,3600)) throw new RangeError('Invalid gear retention');
       plan.retain = Object.freeze({maxSpeed:arg.maxSpeed, holdTicks:arg.holdTicks});
     } else {
@@ -145,12 +174,13 @@ export function resetPlateMotion(body) {
   body.lipJump = false;
   body.pendingLip = null;
   body.dashTicks = 0;
+  body.dashDescending = false;
   body.vx = 0;
   body.vz = 0;
 }
 
 function newMotion() {
-  return {speed:0, gear:1, retainedSpeed:0, retainedGear:0, retentionTicks:0,
+  return {speed:0, gainBlend:0, gear:1, retainedSpeed:0, retainedGear:0, retentionTicks:0,
     dirX:0, dirZ:0, remainderX:0, remainderZ:0, samples:[], pending:[], followup:[],
     sampleStick:null, activeStick:null,
     scanLength:0, scanStartup:false, startup:true, activeCode:0, steering:false,
@@ -241,6 +271,7 @@ function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
     const row = plan.gears[motion.gear - 1];
     motion.steering = false;
     if (!code) {
+      motion.gainBlend=0;
       if (!drift) motion.speed = Math.max(0, motion.speed - row.coast);
     } else {
       const [dx,dz]=commandHeading(code,motion.activeStick,basis);
@@ -249,17 +280,31 @@ function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
         // Reversal first spends the old momentum. The following admission
         // can set the new heading once the previous travel has run out.
         motion.speed = Math.max(0, motion.speed - row.brake);
+        motion.gainBlend=0;
       } else {
         const stickLimit=motion.activeStick ?
           Math.round(plan.gears.at(-1).limit*motion.activeStick.strength/BASIS_SCALE) : Infinity;
         if (motion.speed > stickLimit) motion.speed=Math.max(stickLimit,motion.speed-row.coast);
         else if (resume && motion.retentionTicks) motion.speed=Math.min(motion.retainedSpeed,stickLimit);
-        else if (!motion.speed) motion.speed=Math.min(plan.stride,plan.gears[0].limit,stickLimit);
+        else if (!motion.speed) {
+          const stride=plan.handling && motion.activeStick ? Math.ceil(plan.stride*motion.activeStick.strength/BASIS_SCALE) : plan.stride;
+          motion.speed=Math.min(stride,plan.gears[0].limit,stickLimit);
+        }
         else {
-          motion.speed = Math.min(row.limit,stickLimit,motion.speed+row.add);
+          const interval=row.every*BASIS_SCALE;
+          motion.gainBlend=(motion.gainBlend??0)+(plan.handling && motion.activeStick ? motion.activeStick.strength : BASIS_SCALE);
+          if (motion.gainBlend>=interval) {
+            motion.gainBlend-=interval;
+            motion.speed=Math.min(row.limit,stickLimit,motion.speed+row.add);
+          }
           if (plan.retain && dot < BASIS_SCALE*BASIS_SCALE/2) {
             motion.speed = Math.min(motion.speed, plan.retain.maxSpeed);
           }
+        }
+        // A retained corner takes the newly admitted heading immediately.
+        // A held turn keeps lateral velocity until the heading settles.
+        if (plan.handling && (resume || (!body.vx && !body.vz))) {
+          motion.dirX=dx;motion.dirZ=dz;
         }
         motion.steering = true;
       }
@@ -269,7 +314,12 @@ function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
   }
   if (!motion.retentionTicks) { motion.retainedGear = 0; motion.retainedSpeed = 0; }
   if (motion.steering) {
-    [motion.dirX,motion.dirZ]=commandHeading(motion.activeCode,motion.activeStick,basis);
+    const [x,z]=commandHeading(motion.activeCode,motion.activeStick,basis);
+    if (plan.handling) {
+      const turnStep=Math.ceil(BASIS_SCALE/plan.handling.turnTicks);
+      motion.dirX+=clamp(x-motion.dirX,-turnStep,turnStep);
+      motion.dirZ+=clamp(z-motion.dirZ,-turnStep,turnStep);
+    } else { motion.dirX=x;motion.dirZ=z; }
   }
   // Keep the signed rounding residue across ticks. Diagonal steps near rest
   // can then travel less than one position subunit on either axis on average.
@@ -345,14 +395,17 @@ export function restsOnSurface(map,body) {
     const plate=floorBeneath(map,body.x,body.y,body.z);
     if (plate && plateHeight(plate,body.x,body.z)===body.y) return true;
     const radius=map.space.radius;
+    const walls=wallProfiles(map.space,scale);
+    if(walls)for(const w of wallsAt(walls,body.x,body.z))if(body.y===w.top)return true;
     for (const solid of solidsInBounds(map,x-radius,x+radius,z-radius,z+radius)) {
       if (solid.top===y && Math.abs(x-solid.x)<solid.halfWidth+radius &&
           Math.abs(z-solid.z)<solid.halfDepth+radius) return true;
     }
     return false;
   }
-  return map.platforms.some(([left,top,width])=>y===top && x>=left && x<=left+width) ||
-    Boolean(map.slopes?.some(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===body.y));
+  const slice=map.depthCourse ? courseDepthSlice(map,body.z,scale) : map;
+  return slice.platforms.some(([left,top,width])=>y===top && x>=left && x<=left+width) ||
+    Boolean(slice.slopes?.some(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===body.y));
 }
 
 // The wire rounds all three world coordinates independently to millimetres.
@@ -390,6 +443,8 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const plates=map.space?.plates;
   const previousPlate=plates ? floorBeneath(map,body.x,previousY,previousZ) : null;
   const support=body.grounded && previousPlate && previousY===plateHeight(previousPlate,body.x,previousZ) ? previousPlate : null;
+  const fluid=map.space?.gravityFluid;
+  const belowFluid=fluid && previousY>fluid.bottom*scale;
   const wasVoid=bodyInVoid(map,body,previousPlate);
   if (wasVoid) {
     rememberVoidPose(body,worldTick);
@@ -399,11 +454,12 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     }
   } else body.voidTrail=null;
   const sign = Number(!!input.right) - Number(!!input.left);
-  const depthSign = map.space ? Number(!!input.backward)-Number(!!input.forward) : 0;
+  const spatial=map.space || map.depthCourse;
+  const depthSign = spatial ? Number(!!input.backward)-Number(!!input.forward) : 0;
   const hasDigital=input.left || input.right || input.forward || input.backward;
   const stick=map.space && !hasDigital ? input.stick : null;
   let moveX=0, moveZ=0;
-  if (map.space) {
+  if (spatial) {
     if (stick) [moveX,moveZ]=stickHeading(stick,basis);
     else if (sign || depthSign) [moveX,moveZ]=heading(sign,depthSign,basis);
     if (basis) {
@@ -419,7 +475,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   if (body.lookX) body.facing=Math.sign(body.lookX);
   if (plan.gears) stepGears(body,sign,depthSign,map.space ? basis : null,plan,tick,stick,wasVoid);
-  else if (map.space) {
+  else if (spatial) {
     if (!wasVoid || stick || sign || depthSign) {
       const speed=stick ? Math.round(plan.stride*scriptUnit*stick.strength/BASIS_SCALE) : plan.stride*scriptUnit;
       body.vx=Math.round(moveX*speed/BASIS_SCALE);
@@ -432,32 +488,35 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const explicit = abilities !== null && typeof abilities === 'object';
   const legacy = !explicit && !(plan.id === 'gravy' && plan.gears);
   const aimed = Boolean(stick || sign || depthSign);
-  const aimX = map.space ? (aimed ? moveX : body.lookX) : (sign || body.facing)*BASIS_SCALE;
-  const aimZ = map.space ? (aimed ? moveZ : body.lookZ) : 0;
+  const lookX=map.depthCourse && Math.abs(body.lookX)===1 && !body.lookZ ? body.lookX*BASIS_SCALE : body.lookX;
+  const aimX = spatial ? (aimed ? moveX : lookX) : (sign || body.facing)*BASIS_SCALE;
+  const aimZ = spatial ? (aimed ? moveZ : body.lookZ) : 0;
   let reach = (input.teleport ? plan.blink : 0)*scale;
   if (input.dash && legacy && abilities === true) reach += 132*scale;
   if (input.dash && explicit && !body.dashTicks &&
       (body.grounded || wasVoid ? abilities.groundDash === true : abilities.airDash === true && !body.airDashSpent)) {
     body.dashTicks = 12;
     body.airDashing = !body.grounded && !wasVoid;
+    body.dashDescending=body.airDashing && plan.handling?.carryDescent && body.vy>=0;
     if (body.airDashing) body.airDashSpent = true;
     body.dashX = aimX; body.dashZ = aimZ;
   }
   let advanceX = body.vx + Math.round(aimX*reach/BASIS_SCALE);
   let advanceZ = body.vz + Math.round(aimZ*reach/BASIS_SCALE);
   if (body.dashTicks) {
-    // A short fixed-direction burst. Air Dash levels the fall first, then
-    // trades forward distance for lift across the second half of the move.
+    // A rising dash trades forward travel for lift in its finishing curl.
+    // A descending dash carries its fall through the burst.
     const phase = 12 - body.dashTicks;
-    const distance = body.airDashing && phase >= 6 ? (12-phase)*scale : 8*scale;
+    const distance = body.airDashing && !body.dashDescending && phase >= 6 ? (12-phase)*scale : 8*scale;
     advanceX += Math.round(body.dashX*distance/BASIS_SCALE);
     advanceZ += Math.round(body.dashZ*distance/BASIS_SCALE);
-    if (body.airDashing) body.vy = phase < 6 ? -plan.gravity : -(phase-5)*12*scriptUnit;
+    if (body.airDashing && !body.dashDescending) body.vy = phase < 6 ? -plan.gravity : -(phase-5)*12*scriptUnit;
     body.dashTicks--;
   }
   const minX=(map.space?.minX ?? 0)*scale;
   let x = plates ? body.x+advanceX : clamp(body.x + advanceX, minX, maxX);
   let contactSolids=map.space?.solids;
+  const walls=wallProfiles(map.space,scale);
   if (map.space) {
     const {minZ,maxZ,radius}=map.space;
     let nextZ=body.z+advanceZ;
@@ -478,7 +537,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       x=slide(body.x,x,body.z,'x','z',contactSolids,previousY,radius);
       nextZ=slide(body.z,nextZ,x,'z','x',contactSolids,previousY,radius);
     }
+    if(walls){
+      x=slideWalls(body.x,x,body.z,0,walls,previousY,bodyHeight*scale);
+      nextZ=slideWalls(body.z,nextZ,x,1,walls,previousY,bodyHeight*scale);
+    }
     body.vx=x-body.x; body.vz=nextZ-body.z; body.z=nextZ;
+  } else if (map.depthCourse) {
+    body.vx=x-body.x;body.vz=advanceZ;body.z+=advanceZ;
   } else if (plan.gears) body.vx = x-body.x;
   if (body.motion) {
     const blockedX = body.vx !== advanceX, blockedZ = body.vz !== advanceZ;
@@ -504,7 +569,9 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   if (body.grounded) body.coyote = 5;
   else if (body.coyote > 0) body.coyote--;
-  const slope=body.grounded && map.slopes?.find(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===previousY);
+  const departure=map.depthCourse ? courseDepthSlice(map,previousZ,scale) : map;
+  const destination=map.depthCourse ? courseDepthSlice(map,body.z,scale) : map;
+  const slope=body.grounded && departure.slopes?.find(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===previousY);
   const destinations=plates ? [...platesAtFixed(map,x,body.z,scale)] : [];
   const joined=support && (destinations.includes(support) ? support :
     destinations.find(p=>walkAcrossSeam(support,p,body.x,previousZ,x,body.z)));
@@ -530,14 +597,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     }
   }
   let launched=false;
-  // A distant foundation passing underneath a flying body exerts no force.
-  // The plate's movement regime resumes on actual top-surface contact.
-  const inVoid=Boolean(plates && !joined && (wasVoid ||
+  // The gravity plane spans the whole courtyard, including open sky between slabs.
+  const inVoid=fluid ? Boolean(belowFluid && !body.grounded) : Boolean(plates && !joined && (wasVoid ||
     !destinations.some(p=>previousY<=plateHeight(p,body.x,previousZ))));
   const useLip=body.lipJump && body.coyote>0 && input.jump;
   if (inVoid && plan.leap && !risingLip && !useLip) {
     if (Boolean(input.jump)!==Boolean(input.dive)) {
-      if (input.jump && body.vy<0 && abilities?.airJump && !body.airJumpSpent) {
+      if (!fluid && input.jump && body.vy<0 && abilities?.airJump && !body.airJumpSpent) {
         body.vy*=2;
         body.airJumpSpent=true;
       } else if (input.jump) body.vy=Math.min(body.vy,-plan.leap);
@@ -555,7 +621,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       // Extra lift follows the remaining upward speed. The earliest rising
       // press gives the largest boost, the last rising press the smallest.
       if (groundJump) {
-        const pullBack=gradeStep>0 && (map.space ? moveX*body.vx+moveZ*body.vz<0 : sign*Math.sign(body.vx)<0);
+        const pullBack=gradeStep>0 && (spatial ? moveX*body.vx+moveZ*body.vz<0 : sign*Math.sign(body.vx)<0);
         const transfer=pullBack ? -Math.round(Math.hypot(body.vx,body.vz)) : Math.min(0,gradeStep);
         body.vy=(body.lipJump && !body.grounded ? Math.min(0,body.vy) : 0)-plan.leap+transfer;
       } else body.vy=risingJump ? 2*body.vy : -plan.leap;
@@ -568,10 +634,10 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       }
     }
   }
-  if (!inVoid) body.vy = Math.min(210*scriptUnit, body.vy + plan.gravity);
+  if (fluid ? !belowFluid : !inVoid) body.vy = Math.min(210*scriptUnit, body.vy + plan.gravity);
   let y = previousY + body.vy;
   let landing = Infinity;
-  for (const surface of map.slopes ?? []) {
+  for (const surface of destination.slopes ?? []) {
     if (!onSlope(surface,x)) continue;
     const oldTop=slopeHeight(surface,clamp(body.x,surface[0]*scale,(surface[0]+surface[2])*scale));
     const newTop=slopeHeight(surface,x);
@@ -588,6 +654,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     if(previousY>=oldTop+offset && feet<=newTop+offset) ceiling=Math.max(ceiling,newTop+offset);
     if((joined===plate && !launched) || (previousY<=oldTop && y>=newTop)) landing=Math.min(landing,newTop);
   }
+  if(walls)for(const w of wallsAt(walls,x,body.z)){
+    if(previousY<=w.top && y>=w.top)landing=Math.min(landing,w.top);
+    const underside=w.bottom+bodyHeight*scale;
+    if(previousY>=underside && feet<=underside)ceiling=Math.max(ceiling,underside);
+  }
   if(Number.isFinite(ceiling)){
     if(ceiling>landing && support){
       // The traversed gap narrows below the body height. Retain the valid
@@ -597,7 +668,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.vy=0;
   }
   if (body.vy >= 0) {
-    if (!plates) for (const [left, top, width] of map.platforms) {
+    if (!plates) for (const [left, top, width] of destination.platforms) {
       const surface = top * scale;
       if (surface >= previousY && surface <= y &&
           x >= left * scale - 4 * scale && x <= (left + width + 4) * scale) {
@@ -612,7 +683,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     }
   }
   body.grounded = Number.isFinite(landing);
-  body.inVoid=inVoid && !body.grounded;
+  body.inVoid=!body.grounded && (fluid ? y>fluid.bottom*scale : inVoid);
+  if (fluid && body.inVoid) {
+    body.airJumpSpent=false; body.airDashSpent=false;
+    if (!wasVoid && body.airDashing) {body.dashTicks=0;body.airDashing=false;}
+  }
   if (body.grounded) {
     y = landing; body.vy = 0;
     body.lipJump=false;

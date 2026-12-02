@@ -15,8 +15,40 @@ function validatedHost(server,database) {
   const loopback=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
   if(url.username || url.password || url.pathname!=='/' || url.search || url.hash ||
       (url.protocol!=='https:' && !(loopback && url.protocol==='http:'))) throw new Error('Enter an HTTPS server origin or an HTTP loopback address.');
-  if(!/^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/.test(database)) throw new Error('Enter the SpacetimeDB database name or identity.');
+  if(typeof database!=='string' || !/^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/.test(database)) throw new Error('Enter the SpacetimeDB database name or identity.');
   return {server:url.origin,database};
+}
+
+function shareableHost(server,database) {
+  try {
+    const host=validatedHost(server,database),url=new URL(host.server);
+    const local=url.hostname==='localhost' || url.hostname.endsWith('.localhost') || /^127\./.test(url.hostname) ||
+      ['[::1]','[::]','0.0.0.0'].includes(url.hostname);
+    if(url.protocol==='https:' && !local)return host;
+  } catch {}
+  return null;
+}
+
+export function worldInvitationUrl(server,database) {
+  const host=shareableHost(server,database);
+  if(!host)return null;
+  const url=new URL('https://backupstrats.com/?play=online');
+  url.hash=new URLSearchParams({'world-host':host.server,'world-db':host.database}).toString();
+  return url.href;
+}
+
+// Reading an invitation only prefills Shared host. The transport continues
+// using its current selection until the player saves the proposed connection.
+export function invitedWorldHost(browser=globalThis) {
+  const fields=new URLSearchParams(browser.location?.hash?.slice(1));
+  return shareableHost(fields.get('world-host'),fields.get('world-db'));
+}
+
+export function clearWorldInvitation(browser=globalThis) {
+  const url=new URL(browser.location.href),fields=new URLSearchParams(url.hash.slice(1));
+  if(!fields.has('world-host'))return;
+  fields.delete('world-host');fields.delete('world-db');fields.delete('name');
+  url.hash=fields.toString();browser.history.replaceState(browser.history.state,'',url);
 }
 
 export function saveWorldHost(browser,server,database) {
@@ -26,6 +58,7 @@ export function saveWorldHost(browser,server,database) {
     browser.localStorage.setItem(hostPreference,JSON.stringify(host));
   }
   if(browser.location?.href && browser.history){
+    clearWorldInvitation(browser);
     const url=new URL(browser.location.href);
     if(url.searchParams.has('local-world')){
       url.searchParams.delete('local-world');
@@ -34,7 +67,7 @@ export function saveWorldHost(browser,server,database) {
   }
 }
 
-function target(browser) {
+export function currentWorldHost(browser=globalThis) {
   const meta = name => browser.document?.querySelector?.('meta[name="'+name+'"]')?.content;
   let server = meta('spacetimedb-server'), database = meta('spacetimedb-database');
   const localLaunch=browser.location.origin==='https://backupstrats.com' &&
@@ -46,7 +79,13 @@ function target(browser) {
     database = 'backup-strats-world';
   }
   if (!server || !database) return null;
-  const host=validatedHost(server,database);
+  return {server,database};
+}
+
+function target(browser) {
+  const selected=currentWorldHost(browser);
+  if(!selected)return null;
+  const host=validatedHost(selected.server,selected.database);
   return {origin:host.server, base:host.server+'/v1/database/'+encodeURIComponent(host.database)};
 }
 
@@ -196,7 +235,7 @@ export function createSpacetimeWorld(browser) {
           groups.push([mask,delta,n]);steps+=n;used+=n;
           if(used===total){groupIndex++;used=0;}
         }
-        const packet=JSON.stringify({offset,startTick:proof.startTick,abilities:proof.abilities,runs:groups});
+        const packet=JSON.stringify({offset,physicsRevision:proof.physicsRevision,startTick:proof.startTick,abilities:proof.abilities,runs:groups});
         try { last=await runCall(seat,'world_glob_inputs',[id,runId,packet]); }
         catch(error){
           // A prior submission may have committed this entire chunk. Continue

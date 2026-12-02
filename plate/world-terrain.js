@@ -1,6 +1,7 @@
 // Rectangles are authored in the same metres as the existing World landmarks.
 // Entries give X and Z bounds, the elevation at the minimum corner and the
-// elevation gained across each axis. Terrain names identify stable ground
+// elevation gained across each axis, and optionally slab depth in metres.
+// Terrain names identify stable ground
 // geometry in the renderer and its cached far-field snapshots.
 const regions=[
   ['concourse',0x485d60,[
@@ -78,15 +79,112 @@ const regions=[
     ['shelf-ramp',458,503,-53,-43,-6,13],
     ['shelf-lip',503,542,-62,-36,7],
     ['shelf-split',545,592,-58,-39,7]
+  ]],
+  // From the north crest, both switchbacks meet at the same high saddle.
+  // A third route stays low and passes through the rock below the east path.
+  ['split-mountain',0x63767a,[
+    ['mountain-footslope',-24,-13,-115,-90,14,0,-6,3],
+    ['mountain-lower-traverse',-80,-12,-127,-115,14,0,0,7],
+    ['west-face-ramp',-113,-80,-126,-117,22,-8,0,5],
+    ['west-face-bend',-125,-113,-128,-111,22,0,0,9],
+    ['west-face-climb',-124,-115,-170,-128,34,0,-12,6],
+    ['west-face-terrace',-128,-99,-180,-170,34,0,0,12],
+    ['west-face-rim',-112,-102,-200,-180,36,0,-2,6],
+    ['west-saddle',-122,-100,-210,-200,36,0,0,13],
+    ['east-face-ramp',-26,-16,-161,-127,22,0,-8,4],
+    ['east-face-balcony',-32,-12,-173,-161,22,0,0,8],
+    ['east-face-traverse',-69,-32,-171,-163,30,-8,0,4],
+    ['east-face-bend',-79,-69,-175,-161,30,0,0,8],
+    ['east-face-final',-78,-70,-200,-175,36,0,-6,7],
+    ['mountain-saddle',-100,-58,-210,-200,36,0,0,12],
+    ['summit-ramp',-92,-78,-246,-210,46,0,-10,9],
+    ['split-mountain-summit',-102,-70,-261,-246,46,0,0,19],
+    ['split-mountain-horn',-119,-102,-259,-251,50,-4,0,9],
+    ['mountain-window-floor',-57,-48,-164,-127,14,0,0,4],
+    ['mountain-window-exit',-57,-48,-175,-164,14,0,0,5],
+    ['mountain-window-chamber',-65,-45,-188,-175,14,0,0,6],
+    ['mountain-window-west-wall',-63,-57,-155,-140,22,0,0,10],
+    ['mountain-window-east-wall',-48,-44,-155,-140,22,0,0,10],
+    ['mountain-window-roof',-57,-48,-155,-140,22,0,0,3.25],
+    ['window-stair',-35,-29,-140,-127,19,0,-5,3],
+    ['window-stair-bend',-35,-29,-155,-140,19,0,0,5],
+    ['window-stair-top',-44,-35,-153,-144,22,-3,0,4],
+    ['grotto-shelf',-45,-30,-186,-179,14,0,0,3],
+    ['grotto-spur',-60,-51,-213,-188,18,0,-4,3]
+  ]],
+  ['ochre-basin',0x967859,[
+    ['basin-southern-rise',63,75,-45,-15,12,0,-5,3],
+    ['basin-fork',57,86,-57,-45,12,0,0,5],
+    ['basin-east-bridge',86,125,-53,-46,12,6,0,3],
+    ['basin-east-turn',125,148,-61,-43,18,0,0,6],
+    ['basin-east-cliff',133,142,-104,-61,30,0,-12,6],
+    ['basin-crown',117,156,-118,-104,30,0,0,12],
+    ['basin-rim-grade',84,117,-116,-108,18,12,0,7],
+    ['basin-west-turn',73,84,-120,-103,18,0,0,7],
+    ['basin-west-grade',75,82,-103,-57,18,0,-6,4],
+    ['basin-to-north-ridge',75,82,-142,-120,24,0,-6,3],
+    ['basin-to-north-landing',63,87,-152,-142,24,0,0,5],
+    ['basin-tunnel-approach',79,91,-40,-15,7,0,0,3],
+    ['basin-tunnel-turn',86,110,-46,-40,7,0,0,3],
+    ['basin-tunnel-floor',102,110,-74,-46,7,0,0,5],
+    ['basin-tunnel-west-wall',97,102,-67,-54,16,0,0,11],
+    ['basin-tunnel-east-wall',110,115,-67,-54,16,0,0,11],
+    ['basin-tunnel-roof',102,110,-66,-54,16,0,0,3],
+    ['basin-dry-wash',102,110,-95,-74,10,0,-3,3],
+    ['basin-inner-shelf',97,114,-103,-95,10,0,0,5],
+    ['basin-escape-ramp',114,160,-102,-96,10,7,0,3],
+    ['basin-lookout',160,174,-111,-90,17,0,0,7],
+    ['basin-outward-spur',166,172,-90,-67,17,0,-2,4]
+  ]],
+  // A low continuous approach from the viaduct meets the bank beyond its
+  // three jumping ledges. Above it the ridge splits into long and short climbs.
+  ['southern-escarpment',0x786f80,[
+    ['viaduct-bypass-west',-46,-19,105,113,8,2,0,3],
+    ['viaduct-bypass-corner',-55,-46,102,117,8,0,0,4],
+    ['viaduct-bypass-ridge',-54,-47,117,150,8,0,3,4],
+    ['viaduct-bypass-bank',-54,-22,150,158,11,0,0,5],
+    ['escarpment-approach',-20,-9,162,203,11,0,7,4],
+    ['escarpment-first-bench',-45,3,203,217,18,0,0,9],
+    ['escarpment-short-face',-42,-33,217,255,18,0,13,6],
+    ['escarpment-west-shoulder',-56,-28,255,271,31,0,0,12],
+    ['escarpment-hilltop-ramp',-53,-43,271,306,31,0,10,6],
+    ['escarpment-hilltop',-63,-32,306,325,41,0,0,16],
+    ['escarpment-long-shelf',3,44,206,214,18,5,0,4],
+    ['escarpment-long-bend',44,56,201,218,23,0,0,8],
+    ['escarpment-east-rise',45,53,218,269,23,0,8,5],
+    ['escarpment-east-shoulder',32,59,269,280,31,0,0,9],
+    ['escarpment-bridge-landing',-40,-28,271,276,31,0,0,8],
+    ['escarpment-sky-bridge',-28,32,269,276,31,0,0,2],
+    ['escarpment-top-gully',-32,-12,312,320,41,-4,0,8],
+    ['escarpment-ledge-steps',-12,8,305,321,37,0,0,9],
+    ['escarpment-return-chute',0,8,280,305,31,0,6,4],
+    ['escarpment-return-to-bridge',-1,10,276,280,31,0,0,5]
+  ]],
+  ['quarry-headland',0x718071,[
+    ['headland-link',-207,-170,53,64,4,-4,0,3],
+    ['headland-fork',-225,-207,45,64,4,0,0,5],
+    ['headland-inner-fork',-215,-207,64,73,4,0,0,5],
+    ['headland-cliff-road',-271,-225,47,55,13,-9,0,6],
+    ['headland-window-bench',-293,-271,37,60,13,0,0,9],
+    ['headland-west-steps',-289,-278,60,94,13,0,8,4],
+    ['headland-south-crown',-296,-267,94,108,21,0,0,10],
+    ['headland-final-grade',-329,-296,98,105,28,-7,0,6],
+    ['headland-nose',-352,-329,89,112,28,0,0,14],
+    ['headland-curved-descent',-267,-241,99,106,21,-6,0,5],
+    ['headland-middle-turn',-241,-230,95,108,15,0,0,7],
+    ['headland-inner-grade',-240,-232,73,95,7,0,8,4],
+    ['headland-inner-balcony',-242,-227,64,73,7,0,0,5],
+    ['headland-last-cut',-227,-215,66,72,7,-3,0,4]
   ]]
 ];
 
 export function createWorldTerrain(project){
-  return regions.flatMap(([region,color,entries])=>entries.map(([id,x0,x1,z0,z1,h,dx=0,dz=0])=>{
+  return regions.flatMap(([region,color,entries])=>entries.map(([id,x0,x1,z0,z1,h,dx=0,dz=0,depth])=>{
     const a=project(x0,h,z0),b=project(x1,h,z1);
     // Authored extents are snapped once to simulation pixels. Sloped motion
     // samples an exact integer quotient at the body's finer lattice position.
-    const plate={id,region,color,minX:Math.round(a.x),maxX:Math.round(b.x),minZ:Math.round(a.z),maxZ:Math.round(b.z),floor:a.y,thickness:12};
+    const thickness=depth===undefined?12:Math.round(project(x0,h-depth,z0).y-a.y);
+    const plate={id,region,color,minX:Math.round(a.x),maxX:Math.round(b.x),minZ:Math.round(a.z),maxZ:Math.round(b.z),floor:a.y,thickness};
     if(dx)plate.gradeX=project(x0,h+dx,z0).y-a.y;
     if(dz)plate.gradeZ=project(x0,h+dz,z0).y-a.y;
     return Object.freeze(plate);

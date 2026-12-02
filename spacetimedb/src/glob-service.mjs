@@ -1,10 +1,11 @@
 import {ZERO_MAPS} from '../../plate/zero-maps.js';
 import {gravyGlobs} from '../../plate/gravy-run.js';
 import {networkTariff} from '../../plate/network-tariff.js';
-import {MOVEMENT_COMPONENTS,PLATE_SCALE,PLATE_HZ,compileMovement,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
+import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
 
 const maps=new Map(ZERO_MAPS.map(map=>[map.id,map]));
-const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
+const originalMaps=new Map(ZERO_MAPS.map(map=>[map.id,map.depthCourse?{...map,depthCourse:null}:map]));
+const motionPlans=new Map([1,GRAVY_PHYSICS_REVISION].map(revision=>[revision,gravyReplayPlan(revision)]));
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const evidence=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const skillNames=['groundJump','groundDash','airJump','airDash'];
@@ -42,8 +43,9 @@ function parseSkills(value){
      !skillNames.every(k=>typeof value[k]==='boolean'))return null;
   return skillNames.reduce((mask,name,i)=>mask|(Number(value[name])<<i),0);
 }
-function near(actor,x,y,rx=18,ry=20){
-  return Math.abs(actor.x-x*PLATE_SCALE)<=rx*PLATE_SCALE&&Math.abs(actor.y-y*PLATE_SCALE)<=ry*PLATE_SCALE;
+function near(actor,x,y,rx=18,ry=20,z=0){
+  return Math.abs(actor.x-x*PLATE_SCALE)<=rx*PLATE_SCALE && Math.abs(actor.y-y*PLATE_SCALE)<=ry*PLATE_SCALE &&
+    Math.abs((actor.z??0)-z*PLATE_SCALE)<=20*PLATE_SCALE;
 }
 function hitHazard(map,actor,mapTick){
   if(actor.y>650*PLATE_SCALE)return true;
@@ -76,6 +78,9 @@ export function submitRun(tx,session,nonce,text){
      msg.runs.length>256||!Number.isSafeInteger(msg.startTick)||msg.startTick<0||parseSkills(msg.abilities)===null){
     return fail(400,'invalid_proof','Invalid replay input.');
   }
+  const revision=msg.physicsRevision??1,plan=motionPlans.get(revision);
+  if(!plan)return fail(400,'invalid_proof','Unknown movement revision.');
+  if(state.actor && revision!==(state.physicsRevision??1))return fail(409,'proof_conflict','The replay movement revision changed.');
   if(msg.offset!==state.steps){
     if(msg.offset===state.lastOffset&&text===state.lastPacket)return {runId:nonce,accepted:state.steps,found:state.found.length};
     return fail(409,'proof_sequence','Replay offset mismatch.',{expected:state.steps});
@@ -84,16 +89,17 @@ export function submitRun(tx,session,nonce,text){
   for(const group of msg.runs){
     if(!Array.isArray(group)||group.length!==3)return fail(400,'invalid_proof','Invalid movement group.');
     const [mask,delta,count]=group;
-    if(!Number.isSafeInteger(mask)||mask<0||mask>15||!Number.isSafeInteger(delta)||delta<1||
+    if(!Number.isSafeInteger(mask)||mask<0||mask>(revision===1?15:255)||!Number.isSafeInteger(delta)||delta<1||
        !Number.isSafeInteger(count)||count<1||count>960||!Number.isSafeInteger(clock+count*delta))return fail(400,'invalid_proof','Invalid movement group.');
     steps+=count;clock+=count*delta;
   }
   if(steps>960||!Number.isSafeInteger(msg.startTick+state.steps+steps))return fail(400,'proof_size','Replay packet is too large.');
   const due=row.began+BigInt(Math.ceil(clock*1000/PLATE_HZ)),now=nowOf(tx);
   if(now<due)return fail(425,'proof_clock','Replay is ahead of the server clock.',{retryAfterMs:Number(due-now)});
-  const map=maps.get(row.level),globs=gravyGlobs(map);
+  const map=(revision===1?originalMaps:maps).get(row.level),globs=gravyGlobs(map);
   if(!globs.length)return fail(409,'level_unavailable','No authored collection set is available for this level.');
   if(!state.actor){
+    state.physicsRevision=revision;
     state.actor=spawnPlateBody(...map.spawn,map);
     state.startTick=msg.startTick;state.initialSkills=parseSkills(msg.abilities);state.skills={...msg.abilities};
   }else if(msg.startTick!==state.startTick||parseSkills(msg.abilities)!==state.initialSkills){
@@ -102,14 +108,14 @@ export function submitRun(tx,session,nonce,text){
   const maxX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*PLATE_SCALE;
   const found=new Set(state.found);
   for(const [mask,delta,count] of msg.runs){
-    const input={left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4),dash:!!(mask&8)};
+    const input={left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4),dash:!!(mask&8),shoot:!!(mask&16),switchMode:!!(mask&32),forward:!!(mask&64),backward:!!(mask&128)};
     for(let i=0;i<count;i++){
       state.clock+=delta;
       stepPlateBody(state.actor,input,plan,map,maxX,state.skills,null,state.startTick+state.steps,state.clock);
       state.steps++;
       if(hitHazard(map,state.actor,state.clock))return fail(409,'run_reset','The recorded body left this level or hit its sweeper.');
       if(map.pickup&&near(state.actor,...map.pickup.position))state.skills[map.pickup.kind]=true;
-      for(const g of globs)if(!found.has(g.id)&&near(state.actor,g.x,g.y))found.add(g.id);
+      for(const g of globs)if(!found.has(g.id)&&near(state.actor,g.x,g.y,18,20,g.z??0))found.add(g.id);
       if(found.size===globs.length){
         const p=account(db,owner),newSkills=parseSkills(state.skills),corroborated=(p.abilities&state.initialSkills)===state.initialSkills;
         const completion=db.globCompletion.insert({id,owner,nonce,level:row.level,at:now,count:globs.length,

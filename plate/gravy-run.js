@@ -1,3 +1,4 @@
+import {GRAVY_PHYSICS_REVISION} from './plate-movement.js';
 const layouts=new WeakMap();
 
 export function gravyGlobs(map) {
@@ -25,22 +26,23 @@ export function startGravyRun(map,onBegin,onComplete) {
     sample(input,abilities,movementTick,mapTick) {
       if(completed) return;
       if(startTick===undefined){startTick=movementTick;initialAbilities={...abilities};}
-      const mask=(input.left?1:0)|(input.right?2:0)|(input.jump?4:0)|(input.dash?8:0);
+      const mask=(input.left?1:0)|(input.right?2:0)|(input.jump?4:0)|(input.dash?8:0)|
+        ((input.shoot || input.shootHeld)?16:0)|(input.switchMode?32:0)|(input.forward?64:0)|(input.backward?128:0);
       const delta=mapTick-previousTick;
       previousTick=mapTick;
       const last=runs.at(-1);
       if(last && last[0]===mask && last[1]===delta) last[2]++;
       else runs.push([mask,delta,1]);
     },
-    contact(x,y) {
-      if(completed) return false;
+    contact(x,y,z=0) {
+      if(completed || Math.abs(z)>20) return false;
       const previous=found.size;
       for(const glob of remaining) if(Math.abs(x-glob.x)<=18 && Math.abs(y-glob.y)<=20) found.add(glob.id);
       if(previous===found.size) return false;
       remaining=layout.filter(g=>!found.has(g.id));
       if(!remaining.length){
         completed=true;
-        onComplete?.(id,map.id,{startTick,abilities:initialAbilities,runs},layout.length);
+        onComplete?.(id,map.id,{physicsRevision:GRAVY_PHYSICS_REVISION,startTick,abilities:initialAbilities,runs},layout.length);
       }
       return true;
     },

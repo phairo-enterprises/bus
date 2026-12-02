@@ -2,8 +2,9 @@
 // A supplied video feed takes precedence over every idle display.
 export function cabinetArtwork(T,doc,device,own) {
   const bitmap=doc.createElement('canvas');
-  bitmap.width=192; bitmap.height=128;
+  bitmap.width=216; bitmap.height=144;
   const c=bitmap.getContext('2d');
+  c.scale(bitmap.width/192,bitmap.height/128);
   const slot=device.slot??(device.kind==='handheld'?10:9);
   const colors=['#e9a555','#53c3c2','#d4ba61','#a8c97e','#bba0d5','#83b2f1',
     '#8295ef','#dc9da6','#e2a378','#d6b37c','#9abec6'];
@@ -61,7 +62,7 @@ export function courtLabels(T,canvas) {
     root.hidden=!enabled;
     if (!enabled) return;
     const candidates=[];
-    for (const {group,device} of screens) {
+    for (const {group,device,width} of screens) {
       const label=labels.get(device.id);
       // Exclude hidden and cached panorama layers. A view from behind a
       // cabinet cannot read its front marquee.
@@ -73,17 +74,20 @@ export function courtLabels(T,canvas) {
         device.z+device.normalZ*zFace);
       ray.origin.copy(camera.position);
       ray.direction.copy(pin).sub(ray.origin);
-        const distance=ray.direction.length(); ray.direction.normalize();
-        const m=camera.matrixWorld.elements;
-        const cosine=-(ray.direction.x*m[8]+ray.direction.y*m[9]+ray.direction.z*m[10]);
-        if(cosine<=0 || distance*cosine<=camera.near)continue;
-        const start=camera.near/cosine;
-        ray.origin.addScaledVector(ray.direction,start);
+      const distance=ray.direction.length();ray.direction.normalize();
+      const m=camera.matrixWorld.elements;
+      const cosine=-(ray.direction.x*m[8]+ray.direction.y*m[9]+ray.direction.z*m[10]);
+      const depth=distance*cosine;
+      // CSS labels have a fixed reading size. Release them as the actual
+      // marquee leaves reading range, even if the avatar is beside it.
+      if(depth<=camera.near || width*h*camera.projectionMatrix.elements[5]/(2*depth)<18)continue;
+      const start=camera.near/cosine;
+      ray.origin.addScaledVector(ray.direction,start);
       if (state.map.space.solids.some(s=>{
         if (s.x===device.x && s.z===device.z) return false;
         box.min.set(s.x-s.halfWidth,-device.y,s.z-s.halfDepth);
         box.max.set(s.x+s.halfWidth,-s.top,s.z+s.halfDepth);
-          return ray.intersectBox(box,hit) && hit.distanceTo(ray.origin)<distance-start;
+        return ray.intersectBox(box,hit) && hit.distanceTo(ray.origin)<distance-start;
       })) continue;
       pin.project(camera);
       if (pin.z<=-1 || pin.z>=1 || Math.abs(pin.x)>.99 || Math.abs(pin.y)>.89) continue;

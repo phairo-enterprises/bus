@@ -1,0 +1,11 @@
+import {addCourseSlope,addDepthCourse} from './course-slope.js';
+
+export function buildCourseTerrain(T,stage,own,map,block,material) {
+  for(const slope of map.slopes??[])addCourseSlope(T,stage,own,slope,material(0x476271));
+  addDepthCourse(T,stage,own,map.depthCourse);
+  for(const [x,y,w] of map.platforms)block(stage,x+w/2,-y-6,0,w,12,48,0x476271);
+  for(const p of [...(map.checkpoints??[]),...(map.passages??[]),...(map.exit?[{x:map.exit[0],y:map.exit[1]}]:[])]) {
+    for(const dx of [-19,19])block(stage,p.x+dx,-p.y+26,-6,3,52,6,0xe9ba70);
+    block(stage,p.x,-p.y+54,-6,42,6,6,0xe9ba70);
+  }
+}

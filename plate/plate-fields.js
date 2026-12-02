@@ -178,6 +178,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     return {primary,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
+    farResolution:panorama.farResolution,setFarResolution:panorama.setFarResolution,
     beginFrame(now) { timedFrame=true; panorama.beginFrame(now); },
     endFrame(now) { timedFrame=false; panorama.endFrame(now); },
     setDistance(metres) { middleDistance = metres; },

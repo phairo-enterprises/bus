@@ -14,7 +14,7 @@ export function plateToWorld(x, y, z) {
 }
 
 const terrain=Object.freeze(createWorldTerrain(worldToPlate));
-const terrainRevision='tectonic-archipelago-1';
+const terrainRevision='tectonic-archipelago-2';
 
 const destinations = [
   ['spiral','Dev Spiral','spiral',0,0,'#91f3d1',1.4],
@@ -90,15 +90,50 @@ function buildPaving(T,stage,own,space) {
     own(new T.MeshStandardMaterial({color,roughness:.88})));
   const regionMaterials=new Map();
   const markings=own(new T.MeshBasicMaterial({color:0xa7b29e,side:T.DoubleSide}));
+  const rock=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.94,flatShading:true}));
+  function cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor){
+    const points=[],colors=[],indices=[];
+    const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(([x,z])=>
+      [x-cx,floor-plateFloorAt(plate,x,z)+plate.thickness/2,z-cz]);
+    const layer=depth=>corners.map(([x,y,z])=>[x,y-depth,z]);
+    const cap=layer(Math.min(.25*unit,plate.thickness*.08));
+    const strata=layer(plate.thickness*.55);
+    const base=layer(plate.thickness);
+    const swatch=new T.Color(plate.color);
+    function quad(a,b,c,d,shade) {
+      const start=points.length/3;
+      points.push(...a,...b,...c,...d);
+      for(let i=0;i<4;i++)colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
+      indices.push(start,start+1,start+2,start,start+2,start+3);
+    }
+    quad(...corners,1);quad(base[3],base[2],base[1],base[0],.53);
+    // Only the exposed rock faces carry strata. Adjacent chunks share their
+    // four corner elevations exactly and introduce no internal cliff walls.
+    const outside=[x0===plate.minX,z1===plate.maxZ,x1===plate.maxX,z0===plate.minZ];
+    for(let i=0;i<4;i++)if(outside[i]){
+      const j=(i+1)%4;
+      quad(corners[i],cap[i],cap[j],corners[j],.93);
+      quad(cap[i],strata[i],strata[j],cap[j],.78);
+      quad(strata[i],base[i],base[j],strata[j],.65);
+    }
+    const geometry=own(new T.BufferGeometry());
+    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geometry.setIndex(indices);geometry.computeVertexNormals();
+    return geometry;
+  }
   function paintTerrain(plate,x0,x1,z0,z1){
     const w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,floor=plateFloorAt(plate,cx,cz);
-    let material=regionMaterials.get(plate.color);
+    const cliff=plate.thickness>=unit;
+    let material=cliff?rock:regionMaterials.get(plate.color);
     if(!material){
       material=own(new T.MeshStandardMaterial({color:plate.color,roughness:.91,flatShading:true}));
       regionMaterials.set(plate.color,material);
     }
     let geometry=tile;
-    if(plate.gradeX||plate.gradeZ){
+    if(cliff){
+      geometry=cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor);
+    }else if(plate.gradeX||plate.gradeZ){
       geometry=own(new T.BoxGeometry(w,plate.thickness,d));
       const pos=geometry.getAttribute('position');
       for(let i=0;i<pos.count;i++){

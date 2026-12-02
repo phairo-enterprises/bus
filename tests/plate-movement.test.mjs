@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement, resetPlateMotion,
-  spawnPlateBody, stepPlateBody} from '../plate/plate-movement.js';
-import {createPlateGame} from '../plate/plate-runtime.js';
+  gravyReplayPlan, restsOnSurface, spawnPlateBody, stepPlateBody} from '../plate/plate-movement.js';
+import {createPlateGame,PLATE_DEVICES} from '../plate/plate-runtime.js';
+import {cabinetExhibit,exhibitGate} from '../plate/cabinet-exhibit.js';
+import {gravyGlobs} from '../plate/gravy-run.js';
 import {ZERO_MAPS} from '../plate/zero-maps.js';
 import {worldToPlate,plateToWorld} from '../plate/world-landmarks.js';
 import {plateFloorAtFixed} from '../plate/tectonic-plates.js';
@@ -19,7 +21,7 @@ test('courtyard Gravy runs an uninterrupted grade and launches at a detached uph
   const climb=map.space.plates.find(p=>p.id==='north-climb');
   game.placeActor(worldToPlate(-7,0,-34),{arrival:true});
   game.press('forward');
-  for(let i=0;i<680;i++){
+  for(let i=0;i<1200 && game.getState().actor.z>=climb.minZ;i++){
     game.step();
     const a=game.getState().actor;
     assert.ok(a.grounded && !a.inVoid);
@@ -32,9 +34,9 @@ test('courtyard Gravy runs an uninterrupted grade and launches at a detached uph
   start.y=plateFloorAtFixed(launch,start.x*scale,start.z*scale,scale)/scale;
   game.placeActor(start,{arrival:true});
   game.press('right');
-  for(let i=0;i<220 && game.getState().actor.grounded;i++)game.step();
+  for(let i=0;i<520 && game.getState().actor.grounded;i++)game.step();
   const lip=game.getState().actor;
-  assert.ok(lip.x>launch.maxX && lip.inVoid && lip.vy<0);
+  assert.ok(lip.x>launch.maxX && !lip.inVoid && lip.vy<0);
   game.press('jump');game.step();game.press('jump',false);
   const renewed=game.getState().actor.vy;
   game.press('jump');game.step();
@@ -50,15 +52,20 @@ test('a fresh courtyard Gravy jumps beneath the Quarry Overlook and keeps story 
   assert.ok(game.getState().actor.grounded);
   game.press('jump');game.step();game.press('jump',false);
   const first=game.getState().actor.vy;
+  assert.ok(first<0 && game.getState().actor.inVoid);
   game.press('jump');game.step();game.press('jump',false);
-  assert.ok(game.getState().actor.vy<first && first<0);
+  assert.equal(game.getState().actor.vy,first);
+  while(game.getState().actor.inVoid)game.step();
+  game.press('jump');game.step();game.press('jump',false);
+  assert.ok(game.getState().actor.vy<first);
   const roof=map.space.plates.find(p=>p.id==='quarry-overlook');
   const clearance=roof.floor+roof.thickness+32;
   let hit=false;
   for(let i=0;i<220;i++){
     game.step();
     const a=game.getState().actor;
-    assert.ok(a.y>=clearance && !a.inVoid);
+    assert.ok(a.y>=clearance);
+    assert.equal(a.inVoid,!a.grounded && a.y>map.space.gravityFluid.bottom);
     hit ||= a.y===clearance && a.vy===0;
   }
   assert.ok(hit && game.getState().actor.grounded);
@@ -86,9 +93,9 @@ test('restored millimetre poses stay in their signed wire cell on a grade, with 
     assert.ok(game.getState().actor.grounded);
     assert.deepEqual(encode(game.getState().actor),mm);
     game.placeActor({...pose,y:pose.y-1},{wireMillimetres:true});
-    assert.ok(game.getState().actor.inVoid && !game.getState().actor.grounded);
+    assert.ok(!game.getState().actor.inVoid && !game.getState().actor.grounded);
     game.placeActor({...pose,inVoid:true},{wireMillimetres:true});
-    assert.ok(game.getState().actor.inVoid && !game.getState().actor.grounded);
+    assert.ok(!game.getState().actor.inVoid && !game.getState().actor.grounded);
   }
   assert.ok(exactMisses>0);
 });
@@ -136,10 +143,13 @@ test('a tap moves less than one pixel; sustained input advances through all thre
   assert.ok(tap.x > 500*scale && tap.x < 501*scale);
   assert.equal(tap.motion.speed,0);
   const body = fresh(), gears = new Set();
-  for (let i = 0; i < 180; i++) {
+  let atCap;
+  for (let i = 0; i < 600; i++) {
     run(body,{right:true},1);
     gears.add(body.motion.gear);
+    if(body.motion.speed===108)atCap??=i+1;
   }
+  assert.ok(atCap>=PLATE_HZ*3 && atCap<=PLATE_HZ*4);
   assert.deepEqual([...gears],[1,2,3]);
   assert.equal(body.motion.speed,108);
   const start = body.x;
@@ -307,7 +317,8 @@ test('separate ground and air jump grants work after a fall, with one air charge
   const a = fresh(gap);
   run(a,{jump:true},1,gap);
   assert.equal(a.grounded,true);
-  run(a,{right:true},75,gap);
+  for(let i=0;i<300 && a.grounded;i++)run(a,{right:true},1,gap);
+  run(a,{right:true},6,gap);
   assert.equal(a.grounded,false);
   const before = a.vy;
   run(a,{jump:true},1,gap,{groundJump:true});
@@ -345,6 +356,105 @@ test('ground and air dash are independent; air dash advances then curls upward o
   assert.equal(a.airDashSpent,true);
   run(a,{dash:true},1,floor,{airDash:true});
   assert.equal(a.dashTicks,0);
+});
+
+test('the chamber walls stop a run and a Warp, while both gate openings admit Gravy',()=>{
+  const state=createPlateGame(null).start({mode:'play'}),device=PLATE_DEVICES[0];
+  const m=cabinetExhibit(state,device,1),base=m.space.floor,center=m.cabinetExhibit;
+  function place(x,z,y=base){
+    const a=spawnPlateBody(center.x+x,y,m);
+    a.z=(center.z+z)*scale;a.grounded=restsOnSurface(m,a);return a;
+  }
+  for(const z of [0,380,470,625,780]){
+    const a=place(360,z);
+    run(a,{right:true},620,m);
+    const stopped=a.x;
+    run(a,{right:true,teleport:true},1,m);
+    assert.equal(a.x,stopped);
+    assert.ok(a.x/scale<center.x+555 && a.grounded);
+  }
+  for(const [sign,key,goal] of [[1,'backward','enter'],[-1,'forward','return']]){
+    const a=place(0,sign*700);
+    let gate;
+    for(let i=0;i<620 && !gate;i++){
+      run(a,{[key]:true},1,m);
+      gate=exhibitGate(m,{x:a.x/scale,y:a.y/scale,z:a.z/scale});
+    }
+    assert.equal(gate,goal);
+  }
+  const cap=place(555,0,base-200);
+  run(cap,{},160,m);assert.ok(cap.grounded);assert.equal(cap.y/scale,base-146.5);
+  const lintel=place(0,870);
+  run(lintel,{jump:true},1,m,{groundJump:true});
+  let contact=false;
+  for(let i=0;i<240;i++){run(lintel,{},1,m);contact ||= lintel.y/scale===base-84+32 && lintel.vy===0;}
+  assert.ok(contact && lintel.grounded);
+});
+
+test('the starting elevation separates gravity and void across multiple flights in open space',()=>{
+  const g=createPlateGame(null),{map}=g.start({mode:'play'});
+  const boundary=map.space.gravityFluid.bottom;
+  g.placeActor({x:60000,z:60000,y:boundary+45},{arrival:true});
+  const state=()=>g.getState().actor;
+  const press=key=>{g.press(key);g.step();g.press(key,false);return state();};
+  for(let flight=0;flight<3;flight++){
+    assert.ok(state().inVoid);
+    const initial=press('jump').vy;
+    assert.ok(initial<0);
+    if(state().inVoid)assert.equal(press('jump').vy,initial);
+    let ticks=0;
+    while(state().inVoid && ticks++<80)g.step();
+    assert.ok(!state().inVoid && state().vy<0);
+    const rising=press('jump').vy;
+    assert.ok(rising<initial);
+    assert.equal(press('jump').vy,rising+plan.gravity/scale);
+    while(!state().inVoid && ticks++<520)g.step();
+    assert.ok(state().inVoid && state().vy>0);
+    const descent=state().vy;
+    g.step(6);
+    assert.equal(state().vy,descent);
+  }
+  press('teleport');
+  assert.deepEqual([state().vx,state().vy,state().vz],[0,0,0]);
+});
+
+test('a held turn carries velocity across both axes and a falling dash keeps descending',()=>{
+  const body=fresh(court);
+  run(body,{right:true},490,court);
+  let slide=0;
+  for(let n=0;n<72;n++){
+    run(body,{forward:true},1,court);
+    if(body.vx>0 && body.vz<0)slide++;
+  }
+  assert.ok(slide>=2 && slide<plan.handling.turnTicks+1);
+  assert.ok(body.vx===0 && body.vz<0);
+  const drop=fresh();
+  drop.grounded=false;drop.y-=80*scale;drop.vy=2*scale;
+  run(drop,{dash:true},1,floor,{airDash:true});
+  assert.equal(drop.vy,2*scale+plan.gravity);
+  const height=drop.y;
+  run(drop,{},11,floor,{airDash:true});
+  assert.ok(drop.y>height && drop.airDashSpent);
+  assert.equal(drop.vy,2*scale+12*plan.gravity);
+});
+
+test('the original Safeside input tape collects the same nine Globs at its original tick',()=>{
+  const map=ZERO_MAPS.find(m=>m.id==='safeside-jungle'),actor=spawnPlateBody(...map.spawn,map);
+  const original=gravyReplayPlan(1), layout=gravyGlobs(map), hits=new Set();
+  const skills={groundJump:false,airJump:false,groundDash:false,airDash:false};
+  const runs=[[2,303],[5,1],[1,220],[2,116],[6,1],[2,91],[6,1],[2,81],[6,1],[2,101],[6,1],[2,77],
+    [6,1],[2,89],[6,1],[2,65],[6,1],[2,73]];
+  const near=(x,y)=>Math.abs(actor.x-x*scale)<=18*scale && Math.abs(actor.y-y*scale)<=20*scale;
+  let tick=0,complete;
+  for(const [mask,count] of runs)for(let i=0;i<count;i++){
+    stepPlateBody(actor,{left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4)},original,map,cap,skills);
+    tick++;
+    if(near(...map.pickup.position))skills.groundJump=true;
+    for(const glob of layout)if(near(glob.x,glob.y))hits.add(glob.id);
+    if(hits.size===layout.length)complete??=tick;
+  }
+  assert.equal(hits.size,9);
+  assert.equal(complete,1224);
 });
 
 test('legacy stride, portable gear files and teleport-only movement retain their entry points', () => {
