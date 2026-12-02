@@ -10,6 +10,7 @@ export const pickupLook=Object.freeze({
   glob:{radius:12,color:0xb5eabf},
   unit:{radius:10,color:0xb9a8eb},
   gun:{radius:11,color:0xe6be9a},
+  shield:{radius:12,color:0x7fc9e0},
   move:{radius:9,color:0xffd586}
 });
 export function makePickupMesh(T,own,kind='avatar'){
@@ -18,6 +19,9 @@ export function makePickupMesh(T,own,kind='avatar'){
   if(kind==='unit') {
     const profile=[[0,-16],[9,-10],[9,8],[6,14],[0,14]];
     geometry=new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),8);
+  } else if(kind==='shield') {
+    geometry=new T.SphereGeometry(16,6,4);
+    geometry.scale(.83,1,.32);
   } else if(kind==='gun') {
     geometry=new T.OctahedronGeometry(16);
     geometry.scale(.72,1,.72);

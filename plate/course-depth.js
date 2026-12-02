@@ -139,6 +139,31 @@ export function createSongOfAgesDepth(map) {
   ]);
 }
 
+export function createCartownDepth(map) {
+  const street=map.spawn[1], trail=map.pickup.position[1], station=map.exit[1];
+  // The southern market and the lower service lane meet the original upper
+  // and lower landings separately. Crossing above the alley does not take its pickup.
+  return course('streets',[
+    ['cartown-entry-walk',94,164,24,125,street,0,0xb6ab94],
+    ['cartown-market-street',164,448,75,125,street,0,0x7e8284],
+    ['cartown-market-front',303,406,24,75,street,0,0xc3966e],
+    ['cartown-loading-dock',354,405,-131,-24,street,0,0x9b9889],
+    ['cartown-service-grade',405,585,-127,-76,street,trail-street,0x877f74],
+    ['cartown-service-turn',585,652,-201,-76,trail,0,0x92816b],
+    ['cartown-lower-alley',307,585,-201,-147,trail,0,0x757374],
+    ['cartown-trail-entrance',307,342,-147,-24,trail,0,0xb99973],
+    ['cartown-station-grade',652,852,-195,-146,trail,street-trail,0x8e8b80],
+    ['cartown-crossroads',852,940,-196,-121,street,0,0xb0aa93],
+    ['cartown-north-crossing',881,932,-121,-24,street,0,0x969792],
+    ['cartown-south-crossing',881,932,24,134,street,0,0x969792],
+    ['cartown-terminal-grade',932,1169,86,134,street,station-street,0x888281],
+    ['cartown-station-platform',1169,1312,79,145,station,0,0xb29980],
+    ['cartown-local-stop',1272,1312,24,79,station,0,0xbdac95],
+    ['cartown-terminal-walk',1312,1549,84,137,station,0,0x988e81],
+    ['cartown-meadows-gate',1492,1549,24,84,station,0,0xb5ad93]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{

@@ -247,7 +247,7 @@ export function createSpacetimeWorld(browser) {
           groups.push([mask,delta,n]);steps+=n;used+=n;
           if(used===total){groupIndex++;used=0;}
         }
-        const packet=JSON.stringify({offset,physicsRevision:proof.physicsRevision,startTick:proof.startTick,abilities:proof.abilities,runs:groups});
+        const packet=JSON.stringify({offset,physicsRevision:proof.physicsRevision,startTick:proof.startTick,abilities:proof.abilities,magnetShield:proof.magnetShield,runs:groups});
         try { last=await runCall(seat,'world_glob_inputs',[id,runId,packet]); }
         catch(error){
           // A prior submission may have committed this entire chunk. Continue

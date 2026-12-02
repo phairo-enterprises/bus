@@ -4,6 +4,7 @@ import {arcadeColors,arcadeFinish,courseColors} from './arcade-palette.js';
 const floor=430, metre=29, originX=320;
 export const RAT_RACE_GATES=[[-2,4],[2,8],[0,12]];
 const role='Local player', steward='Course steward';
+const finishCount=n=>n+(n===1?' finish':' finishes');
 export function houseResults(app){
   if(app?.room!=='house'||!app.housing?.residents?.includes(role)||!app.housing.uses)return null;
   const results=Array.isArray(app.results)?app.results:[];
@@ -155,7 +156,7 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
       ink.fillStyle='#66ffff';ink.font='bold 17px monospace';ink.fillText('JUNGLE SKYBOX',12,26);
       ink.fillStyle='#dbe4eb';ink.font='14px monospace';
       if(record){
-        ink.fillText(record.finishes+' finishes',12,52);
+        ink.fillText(finishCount(record.finishes),12,52);
         record.rows.forEach((line,i)=>ink.fillText(line,12,75+18*i,232));
       }else ink.fillText('Resident results display',12,58,232);
       texture.needsUpdate=true;
@@ -390,7 +391,7 @@ export function createActivityPractice() {
       if (command==='mission' && !owner && app.room==='house') {
         housing.away=!housing.away; current.notice=housing.away?'Steward away on mission':'Steward returned';
       } else if (command==='useHouse' && resident && app.room==='house') {
-        housing.uses++; current.notice='Jungle Skybox display · '+rep+' finishes'; remember('House display used');
+        housing.uses++; current.notice='Jungle Skybox display · '+finishCount(rep); remember('House display used');
       } else if (command==='defend' && resident && !housing.away && app.room==='house') {
         return enterActivity('rat',now,owner?'defense':'challenge');
       } else if (command==='trade' && resident && !owner && !housing.away && app.room==='house') {

@@ -34,9 +34,19 @@ export function addDepthCourse(T,stage,own,course){
       const j=(i+1)%4;
       face([rim[i],foot[i],foot[j],rim[j]],base.clone().multiplyScalar(i%2?.68:.76));
     }
-    // The clearing carries small leaf prints. The hollow exposes a single
-    // mineral seam along each ledge. Both finishes conform to the collision grade.
-    if(hollow){
+    // Painted roads, mineral seams and leaf prints follow the same terrace grade.
+    if(course.style==='streets'){
+      const stripe=base.clone().lerp(new T.Color(0xf0e1b4),.8);
+      const paint=(x,z,width,depth)=>face([corner(x,z,-.3),corner(x,z+depth,-.3),
+        corner(x+width,z+depth,-.3),corner(x+width,z,-.3)],stripe);
+      if(p.id.endsWith('-crossing')){
+        for(let z=5;z+5<d;z+=12)paint(5,z,w-10,5);
+      }else if(p.id.endsWith('-street') || p.id.endsWith('-grade')){
+        for(let x=8;x+15<w;x+=33)paint(x,d/2,15,2);
+      }else if(p.id==='cartown-station-platform'){
+        paint(0,5,w,2);
+      }
+    }else if(hollow){
       const seam=base.clone().lerp(new T.Color(arcadeFinish(arcadeColors.red).edge),.38);
       face([corner(0,d+.2,4),corner(0,d+.2,6),corner(w,d+.2,8),corner(w,d+.2,6)],seam);
     }else if(course.style==='canopy'){

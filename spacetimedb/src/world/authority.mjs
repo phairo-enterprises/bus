@@ -457,7 +457,7 @@ function worldAct(s, command, now) {
     s.notice=h.away?'Incumbent away on a secret mission.':'Incumbent returned.';
   } else if (action==='useHouse' && resident && a.room==='house') {
     h.uses++; worldConduct(s,'House display used','Resident accessed the results screen.');
-    s.notice='Jungle Skybox display · '+a.rep+' finishes';
+    s.notice='Jungle Skybox display · '+a.rep+(a.rep===1?' finish':' finishes');
   } else if (action==='defend' && (resident||owner) && !h.away && a.room!=='rat') {
     if (a.room!=='world') worldReturn(s);
     worldEnter(s,'rat',owner?'Title defense':'Title challenge',owner?'defense':'challenge');

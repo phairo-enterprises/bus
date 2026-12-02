@@ -3,6 +3,7 @@ import {buildTeleportPads} from './zero-pad-mesh.js';
 import {gravyGlobs} from './gravy-run.js';
 import {drawGravyPickup,pickupLook} from './gravy-avatar.js';
 import {cabinetScreenAspect} from './cabinet-shell.js';
+import {courseColors} from './arcade-palette.js';
 
 const panelWidth=37,panelHeight=panelWidth/cabinetScreenAspect;
 // A cabinet displays the entrance at miniature scale. Axes are fixed to its
@@ -10,7 +11,7 @@ const panelWidth=37,panelHeight=panelWidth/cabinetScreenAspect;
 const courseUnits=6, yaw=.38, pitch=.21,sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
 const axes={right:{x:cy,y:0,z:sy},up:{x:sy*sp,y:cp,z:-cy*sp},forward:{x:sy*cp,y:-sp,z:-cy*cp}};
 
-function compileCourse(T,map){
+function compileDestination(T,{map,actor,peers,markers}){
   const group=new T.Group(),box=new T.BoxGeometry(1,1,1),resources=new Set([box]);
   const own=v=>{resources.add(v);return v;},palette=new Map();
   function paint(color){
@@ -20,14 +21,37 @@ function compileCourse(T,map){
   const block=(parent,x,y,z,w,h,d,color)=>{
     const mesh=new T.Mesh(box,paint(color));mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
   };
-  buildCourseTerrain(T,group,own,map,block,paint);
-  buildTeleportPads(T,group,own,map);
+  const pickups=[];
+  let units=courseUnits,origin;
+  if(map.room){
+    const {width,depth,floor}=map.room;
+    block(group,width/2,-floor-6,depth/2,width,12,depth,courseColors.roomFloor);
+    const loot=own(new T.OctahedronGeometry(7));
+    for(const marker of markers){
+      if(marker.kind!=='loot')continue;
+      const mesh=new T.Mesh(loot,paint(0xe7ba59));
+      mesh.position.set(marker.x,-marker.y+10,marker.z);group.add(mesh);
+    }
+    for(const body of [actor,...peers]){
+      pickups.push({x:body.x,y:-body.y+16,z:body.z,kind:'avatar',radius:16});
+    }
+    units=Math.hypot(width,depth)/panelWidth;
+    origin=new T.Vector3(width/2,-floor,depth/2);
+    // Keep the arena behind the glass with its near edge just inside the pane.
+    origin.addScaledVector(new T.Vector3(sy*cp,-sp,-cy*cp),-(width*sy+depth*cy)/2-6);
+  }else{
+    buildCourseTerrain(T,group,own,map,block,paint);
+    buildTeleportPads(T,group,own,map);
+    origin=new T.Vector3(map.spawn[0]+55,-map.spawn[1]+65,145);
+    for(const p of gravyGlobs(map))pickups.push({x:p.x,y:-p.y+4,kind:'glob'});
+    if(map.pickup)pickups.push({x:map.pickup.position[0],y:-map.pickup.position[1]+14,kind:'move'});
+    for(const p of map.coins??[])pickups.push({x:p.x,y:-p.y+14,kind:'coin'});
+  }
   group.updateMatrixWorld(true);
-  const origin=new T.Vector3(map.spawn[0]+55,-map.spawn[1]+65,145);
   const portal=v=>{
     const x=v.x-origin.x,y=v.y-origin.y,z=v.z-origin.z;
     const lateral=x*sy-z*cy;
-    return {x:(x*cy+z*sy)/courseUnits,y:(lateral*sp+y*cp)/courseUnits,d:(lateral*cp-y*sp)/courseUnits};
+    return {x:(x*cy+z*sy)/units,y:(lateral*sp+y*cp)/units,d:(lateral*cp-y*sp)/units};
   };
   const faces=[],normal=new T.Vector3(),edge=new T.Vector3(),v=new T.Vector3(),swatch=new T.Color();
   function clipFace(points){
@@ -52,14 +76,12 @@ function compileCourse(T,map){
       normal.subVectors(points[ib],points[ia]).cross(edge.subVectors(points[ic],points[ia])).normalize();
       if(colors)swatch.fromBufferAttribute(colors,ia);else swatch.copy(obj.material.color);
       swatch.multiplyScalar(.67+.32*Math.max(0,normal.y)+.15*Math.max(0,-normal.x));
-      faces.push({poly,fill:'#'+swatch.getHexString(),d:poly.reduce((sum,p)=>sum+p.d,0)/poly.length});
+      faces.push({poly,fill:'#'+swatch.getHexString(),d:map.room && obj.geometry===box?Infinity:poly.reduce((sum,p)=>sum+p.d,0)/poly.length});
     }
   });
-  const pickups=gravyGlobs(map).map(p=>({x:p.x,y:-p.y+4,kind:'glob'}));
-  if(map.pickup)pickups.push({x:map.pickup.position[0],y:-map.pickup.position[1]+14,kind:'move'});
-  for(const p of map.coins??[])pickups.push({x:p.x,y:-p.y+14,kind:'coin'});
   for(const p of pickups) {
-    const at=portal(v.set(p.x,p.y,0));if(at.d>=0)faces.push({...at,kind:p.kind});
+    const at=portal(v.set(p.x,p.y,p.z??0));
+    if(at.d>=0)faces.push({...at,kind:p.kind,radius:(p.radius??pickupLook[p.kind]?.radius??6)/units});
   }
   for(const r of resources)r.dispose();
   return faces.sort((a,b)=>b.d-a.d);
@@ -78,7 +100,7 @@ export function createCabinetPreview(doc,destination,load) {
       y:h/2-sy*(p.y*eyeDepth+eyeY*p.d)/(eyeDepth+p.d)});
     for(const face of course.faces){
       if(face.kind){
-        const p=project(face),radius=(pickupLook[face.kind]?.radius??6)*sx/courseUnits*eyeDepth/(eyeDepth+face.d);
+        const p=project(face),radius=face.radius*sx*eyeDepth/(eyeDepth+face.d);
         if(p.x<-radius || p.x>w+radius || p.y<-radius || p.y>h+radius)continue;
         if(face.kind==='coin'){
           ctx.fillStyle='#ffce74';ctx.beginPath();ctx.moveTo(p.x,p.y-radius);ctx.lineTo(p.x+radius,p.y);
@@ -98,7 +120,7 @@ export function createCabinetPreview(doc,destination,load) {
   return {
     observe(state,camera,height,hasFeed) {
       const d=state.mapId==='backup-strats' && state.devices.find(d=>d.id===state.nearDeviceId);
-      const id=d && !hasFeed(d.id) && destination(d.id);
+      const id=d && !hasFeed(d.id) && destination(d.targetId??d.id);
       current=null;visible=false;
       if(!id || !ctx){pending=null;failed=null;return;}
       pin.set(d.x+d.normalX*12.22,-d.y+75,d.z+d.normalZ*12.22);
@@ -112,9 +134,9 @@ export function createCabinetPreview(doc,destination,load) {
       if(course?.id!==id){
         if(pending!==id && failed!==id){
           pending=id;
-          Promise.resolve(load(id)).then(map=>{
+          Promise.resolve(load(id)).then(scene=>{
             if(pending!==id)return;
-            course={id,faces:compileCourse(T,map)};pending=null;lastEye='';
+            course={id,faces:compileDestination(T,scene)};pending=null;lastEye='';
           }).catch(()=>{if(pending===id){failed=id;pending=null;}});
         }
         return;

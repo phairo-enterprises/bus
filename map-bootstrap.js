@@ -7,6 +7,7 @@ globalThis.mapStreamReady=(async()=>{
   try {
     registration=await service.register('/map-stream-worker.js',{scope:'/',type:'module',updateViaCache:'none'});
   } catch {return;}
+  if(!registration)return;
   try {
     if(service.controller){
       if(registration.waiting){

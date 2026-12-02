@@ -77,8 +77,12 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const shared=section('Shared World library'),hostStatus=el('p');shared.append(hostStatus);
   const packages=field(shared,'Published plate',el('select')),items=field(shared,'Published item',el('select'));
   const netActions=belt(shared);
-  button(netActions,'Publish current plate',async()=>{const doc=workshop.document,r=await network.publish(doc,workshop.published.some(p=>p.id===doc.id)?workshop.revision:0);
-    workshop.savedRevision(doc.id,r.revision);await refresh();return doc.name+' published.';});
+  let displayedRevision=0;
+  const publishButton=button(netActions,'Publish current plate',async()=>{
+    const result=await workshop.publish(network,displayedRevision);
+    await refresh();
+    return result.name+' published.'+(result.hasLaterEdits?' Later edits are saved on this device.':'');
+  });
   button(netActions,'Refresh library',async()=>{await refresh();return 'Shared library refreshed.';});
   const subs=[];
   function subscription(whole){
@@ -89,6 +93,10 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   subs.push(button(netActions,'Subscribe to plate',subscription(true)),button(netActions,'Subscribe to item',subscription(false)));
   function subscribed(p,i){return workshop.subscriptions.some(row=>row.plateId===p&&row.itemId===i);}
   function drawShares(){
+    const published=workshop.published.find(p=>p.id===workshop.document.id);
+    displayedRevision=published?.revision??0;
+    publishButton.textContent=published?.owned && displayedRevision!==workshop.revision
+      ? 'Publish local draft over shared revision '+displayedRevision : 'Publish current plate';
     options(packages,workshop.published.map(p=>[p.id,p.name+' · r'+p.revision]));
     const current=workshop.published.find(p=>p.id===packages.value);
     options(items,(current?.items??[]).map(i=>[i.id,i.name]));

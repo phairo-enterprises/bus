@@ -1,12 +1,15 @@
 import {validExtraJumps,collectMovePickup} from '../../plate/zero-jumps.js';
 import {ZERO_MAPS} from '../../plate/zero-maps.js';
-import {gravyGlobs} from '../../plate/gravy-run.js';
+import {advanceGravyGlobs,gravyGlobs} from '../../plate/gravy-run.js';
 import {networkTariff} from '../../plate/network-tariff.js';
 import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
 
 const maps=new Map(ZERO_MAPS.map(map=>[map.id,map]));
 const originalMaps=new Map(ZERO_MAPS.map(map=>[map.id,map.depthCourse?{...map,depthCourse:null}:map]));
-const motionPlans=new Map([1,2,GRAVY_PHYSICS_REVISION].map(revision=>[revision,gravyReplayPlan(revision)]));
+const motionPlans=new Map([1,2,3,GRAVY_PHYSICS_REVISION].map(revision=>[revision,gravyReplayPlan(revision)]));
+// The four original move flags occupy the low four bits in globPlayer.abilities.
+// Extra jumps have their own table. This bit certifies a replayed shield pickup.
+const shieldBit=16;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const evidence=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const skillNames=['groundJump','groundDash','airJump','airDash'];
@@ -84,6 +87,9 @@ export function submitRun(tx,session,nonce,text){
   }
   const revision=msg.physicsRevision??1,plan=motionPlans.get(revision);
   if(!plan)return fail(400,'invalid_proof','Unknown movement revision.');
+  if(revision>=4 ? typeof msg.magnetShield!=='boolean' : msg.magnetShield!==undefined)
+    return fail(400,'invalid_proof','Invalid starting shield.');
+  const initialMagnet=msg.magnetShield===true;
   if(state.actor && revision!==(state.physicsRevision??1))return fail(409,'proof_conflict','The replay movement revision changed.');
   if(msg.offset!==state.steps){
     if(msg.offset===state.lastOffset&&text===state.lastPacket)return {runId:nonce,accepted:state.steps,found:state.found.length};
@@ -100,17 +106,20 @@ export function submitRun(tx,session,nonce,text){
   if(steps>960||!Number.isSafeInteger(msg.startTick+state.steps+steps))return fail(400,'proof_size','Replay packet is too large.');
   const due=row.began+BigInt(Math.ceil(clock*1000/PLATE_HZ)),now=nowOf(tx);
   if(now<due)return fail(425,'proof_clock','Replay is ahead of the server clock.',{retryAfterMs:Number(due-now)});
-  const map=(revision===1?originalMaps:maps).get(row.level),globs=gravyGlobs(map);
+  const oldTerrain=revision===1 || (row.level==='cartown' && revision<4);
+  const map=(oldTerrain?originalMaps:maps).get(row.level),globs=gravyGlobs(map);
   if(!globs.length)return fail(409,'level_unavailable','No authored collection set is available for this level.');
   if(!state.actor){
     state.physicsRevision=revision;
+    state.initialMagnet=initialMagnet;state.magnetShield=initialMagnet;
     state.actor=spawnPlateBody(...map.spawn,map);
     state.startTick=msg.startTick;state.initialSkills=parseSkills(msg.abilities,revision);state.skills={...msg.abilities};
-  }else if(msg.startTick!==state.startTick||parseSkills(msg.abilities,revision)!==state.initialSkills){
+  }else if(msg.startTick!==state.startTick||parseSkills(msg.abilities,revision)!==state.initialSkills||
+            initialMagnet!==(state.initialMagnet??false)){
     return fail(409,'proof_conflict','The replay starting state changed.');
   }
   const maxX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*PLATE_SCALE;
-  const found=new Set(state.found);
+  let remaining=state.remaining??globs.filter(g=>!state.found.includes(g.id));
   for(const [mask,delta,count] of msg.runs){
     const input={left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4),dash:!!(mask&8),shoot:!!(mask&16),switchMode:!!(mask&32),forward:!!(mask&64),backward:!!(mask&128)};
     for(let i=0;i<count;i++){
@@ -119,18 +128,21 @@ export function submitRun(tx,session,nonce,text){
       state.steps++;
       if(hitHazard(map,state.actor,state.clock))return fail(409,'run_reset','The recorded body left this level or hit its sweeper.');
       if(map.pickup && (!map.pickup.tier || revision>=3) && near(state.actor,...map.pickup.position))collectMovePickup(state.skills,map.pickup);
-      for(const g of globs)if(!found.has(g.id)&&near(state.actor,g.x,g.y,18,20,g.z??0))found.add(g.id);
-      if(found.size===globs.length){
+      remaining=advanceGravyGlobs(remaining,state.actor.x/PLATE_SCALE,state.actor.y/PLATE_SCALE,
+        (state.actor.z??0)/PLATE_SCALE,state.magnetShield===true);
+      if(revision>=4 && map.magnetShield && near(state.actor,...map.magnetShield))state.magnetShield=true;
+      if(!remaining.length){
         const p=account(db,owner),newSkills=parseSkills(state.skills,revision);
         const initialExtra=state.initialSkills>>4,earnedExtra=newSkills>>4;
         const jumps=(initialExtra || earnedExtra)?db.globJumpUnlock.owner.find(owner):null;
-        const known=p.abilities|((jumps?.pickups??0)<<4);
-        const corroborated=(known&state.initialSkills)===state.initialSkills;
+        const known=(p.abilities&15)|((jumps?.pickups??0)<<4);
+        const corroborated=(known&state.initialSkills)===state.initialSkills &&
+          (!initialMagnet || (p.abilities&shieldBit)!==0);
         const completion=db.globCompletion.insert({id,owner,nonce,level:row.level,at:now,count:globs.length,
-          steps:BigInt(state.steps),initialSkills:state.initialSkills&15,skillsCorroborated:corroborated,
+          steps:BigInt(state.steps),initialSkills:(state.initialSkills&15)|(initialMagnet?shieldBit:0),skillsCorroborated:corroborated,
           humanEvidence:'',fundingRef:'',minedUnits:0n,pendingOwner:''});
         if(corroborated){
-          p.abilities|=newSkills&15;
+          p.abilities|=(newSkills&15)|(state.magnetShield?shieldBit:0);
           if(earnedExtra && (earnedExtra&(jumps?.pickups??0))!==earnedExtra){
             const entry={owner,pickups:(jumps?.pickups??0)|earnedExtra};
             if(jumps)db.globJumpUnlock.owner.update(entry);else db.globJumpUnlock.insert(entry);
@@ -144,9 +156,12 @@ export function submitRun(tx,session,nonce,text){
       }
     }
   }
-  state.found=[...found];state.lastOffset=msg.offset;state.lastPacket=text;
+  const left=new Set(remaining.map(g=>g.id));
+  state.found=globs.filter(g=>!left.has(g.id)).map(g=>g.id);
+  if(revision>=4)state.remaining=remaining;
+  state.lastOffset=msg.offset;state.lastPacket=text;
   db.globRun.owner.update({...row,state:JSON.stringify(state)});
-  return {runId:nonce,accepted:state.steps,found:found.size,total:globs.length};
+  return {runId:nonce,accepted:state.steps,found:state.found.length,total:globs.length};
 }
 
 export function globEconomy(tx,session){

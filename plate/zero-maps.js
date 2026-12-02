@@ -1,6 +1,6 @@
 import {EXTRA_JUMP_STAGES} from './zero-jumps.js';
 import {addZeroLandmarks} from './zero-cast.js';
-import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth} from './course-depth.js';
+import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -199,6 +199,13 @@ function buildStage([sourceNumber, name, contour, note], index) {
     map.description='Follow the terraces to Cartown. The practice gate on the first raised landing returns to the foot of Sweeper Slide.';
     const [left,floor,width]=platforms[1];
     map.passages=[{x:left+width-35,y:floor,label:'Sweeper Slide practice',to:'sweeper-slide'}];
+  }
+  if (id === 'cartown') {
+    const [left,floor,width]=platforms[1];
+    map.magnetShield=[left+Math.round(width*.70),floor];
+    map.depthCourse=createCartownDepth(map);
+    map.description='Cross the market for the Magnet Shield. The service ramp leads down to the first extra jump and back up to the station for Laughing Meadows.';
+    map.objective='Find the Magnet Shield in the market and the first extra jump on the lower trail.';
   }
   if (id === 'deadly-skywalk') {
     map.fallTo = 'laughing-meadows';
