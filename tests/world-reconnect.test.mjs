@@ -93,6 +93,29 @@ test('a name conflict leaves local play available without repeatedly claiming th
   assert.equal(calls.length,1);
 });
 
+test('a lost admission can be replayed and replaced after the host confirms its lease ended',async t=>{
+  let admissions=0;
+  const {client,calls,frames,advance,move}=setup(t,call=>{
+    if(call.path==='world_sync')return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+    admissions++;
+    if(admissions===1)throw new TypeError('Failed to fetch');
+    if(admissions===2)return json({code:'join_ended'},409);
+    return joined(JSON.parse(call.args[2]));
+  });
+  assert.equal((await client.join('Indigo',start)).connection,'retrying');
+  move(moving);
+  await advance(2000);
+  assert.deepEqual(calls[1].args,calls[0].args,'Replay the uncertain admission unchanged');
+  assert.equal(client.state().mode,'local');
+  assert.equal(frames.length,0);
+  move(airborne);
+  await advance(4000);
+  assert.equal(client.state().mode,'live');
+  assert.notEqual(calls[2].args[1],calls[0].args[1]);
+  assert.deepEqual(JSON.parse(calls[2].args[2]),airborne);
+  assert.deepEqual(frames.map(value=>value.actor),[airborne]);
+});
+
 test('leaving while the background join is pending releases its late seat once',async t=>{
   const admission=Promise.withResolvers();
   let joins=0;
@@ -109,6 +132,39 @@ test('leaving while the background join is pending releases its late seat once',
   assert.deepEqual(calls[2].args,[calls[1].args[1]]);
   assert.equal(calls.at(-1).headers.get('Authorization'),'Bearer player-token');
   assert.equal(frames.length,0);
+});
+
+test('an interrupted request to resume keeps the saved pose through the first movement receipt',async t=>{
+  let attempts=0;
+  const {client,calls,frames,advance}=setup(t,call=>{
+    if(call.path==='world_join')return ++attempts===1 ? unavailable() : joined(airborne);
+    if(attempts===2)return json({code:'seat_expired'},401);
+    return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+  });
+  assert.equal((await client.join('Indigo')).connection,'retrying');
+  await advance(2000);
+  assert.equal(client.state().mode,'local');
+  await advance(2000);
+  const admissions=calls.filter(c=>c.path==='world_join');
+  assert.deepEqual(admissions.map(c=>c.args[2]),['','','']);
+  assert.deepEqual(frames.map(f=>f.actor),[airborne]);
+  assert.equal(client.state().mode,'live');
+});
+
+test('retrying an uncertain admission with different name casing keeps the original request',async t=>{
+  let attempts=0;
+  const {client,calls,advance}=setup(t,call=>{
+    if(call.path==='world_join'){
+      if(++attempts===1)throw new TypeError('Failed to fetch');
+      return joined(start);
+    }
+    return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+  });
+  await client.join('Indigo',start);
+  await client.join('INDIGO',moving);
+  assert.deepEqual(calls[1].args,calls[0].args);
+  await advance(0);
+  assert.equal(client.state().mode,'live');
 });
 
 test('a 401 on a courtyard receipt recovers a new seat at the moving sphere',async t=>{
