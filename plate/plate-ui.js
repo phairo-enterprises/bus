@@ -545,7 +545,7 @@ function openWorld() {
   const choices=activity ? [] : world.places.filter(place=>!place.url).map(place=>button(place.name,()=>{
     closeDialog();world.go(place);
   }));
-  if(!activity)choices.unshift(button('Restaurants & routing',openRouting),button('Tectonic plate editor',openWorkshop));
+  if(!activity)choices.unshift(button('Tectonic plate editor',openWorkshop));
   if (world.canSpectate && (!activity || activity==='rat'))choices.push(button('Watch Rat Race',watchRatRace));
   if (world.canEditPlaces()) choices.push(button('Community plates',()=>openLinkPlates()));
   if(!activity)choices.push(button('Local world & Bot-Bot Mafia',openLocalPopulation));
@@ -554,6 +554,8 @@ function openWorld() {
   }));
   choices.push(button('Demo mode',switchToDemo),button('Scene snapshots',openSnapshots),
     button('Back to play',closeDialog));
+  // The command board assigns unused physical keys in menu order. Append new destinations.
+  if(!activity)choices.push(button('Restaurants & routing',openRouting));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -1229,10 +1231,10 @@ function openMenu() {
       button('Camera',openCameraViews),button('Minimap',openMapSettings),
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
-      button('TextMe',openTextMe),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+      button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
-      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField
+      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('TextMe',openTextMe)
     ));
     return;
   }
@@ -1240,9 +1242,9 @@ function openMenu() {
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens),button('World destinations',openWorld),button('Play online',openOnline),
-    button('TextMe',openTextMe),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+    button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
-      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField
+      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('TextMe',openTextMe)
   ));
 }
 function openCabinets() {
@@ -1733,13 +1735,13 @@ if (commandBoard) {
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
     {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Minimap settings',keywords:'opacity size maximum full fidelity geometry',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
-    {id:'textme',label:'TextMe',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:openTextMe},
     {id:'world',label:'World destinations',run:openWorld},
     {id:'plate-editor',label:'Tectonic plate editor',run:openWorkshop},
     {id:'demo',label:'Demo mode',run:switchToDemo},
     {id:'keyboard',label:'Keyboard controls',run:openInstruments},
     {id:'plate',label:'Return to plate',run:() => isHollowSoul() ? closeHollowSoul() : enter(hubId)},
-    ...(integrated?[{id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}]:[])
+    ...(integrated?[{id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}]:[]),
+    {id:'textme',label:'TextMe',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:openTextMe}
   ];
   touchDeck=commandBoard.create({root,canvas,actions,apps,onStick:moveWithStick,
     isActive:()=>shellActive() && !panel.open,openSettings:openMenu,
