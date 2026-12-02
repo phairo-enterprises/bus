@@ -23,7 +23,7 @@ foreach ($file in @('spacetimedb-standalone.exe','world.js')) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot "runtime/$file") -Destination $runtime
 }
 
-$node = (Get-Command 'node.exe' -CommandType Application -ErrorAction Stop).Source
+$node = (Get-Command 'node.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 if ((& $node -p 'process.arch') -ne 'x64') { throw 'The Windows game needs the x64 Node.js runtime.' }
 Copy-Item -LiteralPath $node -Destination (Join-Path $runtime 'node.exe')
 $nodeLicense = Join-Path (Split-Path -Parent $node) 'LICENSE'
