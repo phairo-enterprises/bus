@@ -43,10 +43,12 @@ export function activityCoordinates(plateActor) {
     z:Math.round(plateActor.z*1000/metre)};
 }
 // The strings match the same-origin World authority's action vocabulary.
-export function activityActions(frame, {local=false}={}) {
+export function activityActions(frame, {local=false,load='open',rate=120}={}) {
   const app=frame?.app || {room:'world'};
   if (app.room==='world') return [['Four-Gate Proof Course','enterCourse'],['Rat Race · Jungle trial','enterRace'],['Visit Jungle Skybox','enterHouse'],
-    ...(local ? [['Turn Cloud','enterCloud']] : [])];
+    ...(local ? [['Turn Cloud','enterCloud'],
+      load==='crowded' ? ['Open area','load:open'] : ['Crowded · 5 Hz','load:crowded'],
+      ...(rate<=5 ? [['Limit Break','limitBreak']] : [])] : [])];
   const actions=[];
   if (app.room==='course' && !app.racing) actions.push(['Race again','enterCourse']);
   if (app.room==='house') {
@@ -58,12 +60,15 @@ export function activityActions(frame, {local=false}={}) {
       if (!owner) actions.push([app.housing.offer?'Accept title trade':'Request title trade','trade']);
     }
   }
-  if (app.room==='cloud') for (const move of ['Step','Grab','Punch']) actions.push([move,'cloud:'+move]);
+  if (app.room==='cloud') {
+    for (const move of ['Step','Grab','Punch']) actions.push([move,'cloud:'+move]);
+    if (local) actions.push(['Limit Break','limitBreak'],[app.witness?'View inside':'Watch outside','witness']);
+  }
   actions.push(['Return to outer body','leaveRoom']);
   return actions;
 }
 
-export function buildWorldActivity(T,stage,own,box,map) {
+export function buildWorldActivity(T,stage,own,box,map,doc) {
   const room=map.worldActivity;
   if (room==='course') return buildProofCourseScene(T,stage,own,box);
   const mat = tint=>own(new T.MeshStandardMaterial({color:tint,roughness:.9,flatShading:true}));
@@ -122,6 +127,7 @@ export function buildWorldActivity(T,stage,own,box,map) {
     mesh(box,finish(0x3a6579),0,.49,4-1.42,.68,.98,.05);
   } else if (room==='cloud') {
     const rails=finish(0xa8bea9), spots=own(new T.SphereGeometry(1,9,7));
+    const firstRail=stage.children.length;
     for (let i=0;i<8;i++) {
       const a=i*Math.PI/4, b=(i+1)*Math.PI/4;
       beam(rails,[4*Math.cos(a),.04,2+4*Math.sin(a)],[4*Math.cos(b),.04,2+4*Math.sin(b)],.055);
@@ -130,11 +136,58 @@ export function buildWorldActivity(T,stage,own,box,map) {
       beam(finish(0x55766c),[-3,.03,i+2],[3,.03,i+2],.035);
       beam(finish(0x55766c),[i,.03,-1],[i,.03,5],.035);
     }
+    const interior=stage.children.slice(firstRail);
     const haze=own(new T.MeshStandardMaterial({color:0x96b4ae,transparent:true,opacity:.23,depthWrite:false}));
+    const cloud=[];
     for (let i=0;i<10;i++) {
       const a=i*2*Math.PI/10;
-      mesh(spots,haze,Math.cos(a)*1.1,1.45+Math.sin(a)*.45,5,.6,.55,.6);
+      const puff=mesh(spots,haze,Math.cos(a)*1.1,1.45+Math.sin(a)*.45,5,.6,.55,.6);
+      puff.userData.translatedActivity=true;
+      cloud.push({puff,offsetX:puff.position.x-originX});
     }
+    function caption(color) {
+      const canvas=doc.createElement('canvas');
+      canvas.width=384;canvas.height=56;
+      const ink=canvas.getContext('2d'), texture=own(new T.CanvasTexture(canvas));
+      const sprite=new T.Sprite(own(new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false})));
+      sprite.scale.set(142,21,1);
+      sprite.userData.translatedActivity=true;
+      sprite.visible=false;
+      stage.add(sprite);
+      let previous=null;
+      function show(text,x,y,z) {
+        sprite.visible=true;
+        sprite.position.set(x,y,z);
+        if (previous===text) return;
+        previous=text;
+        ink.clearRect(0,0,384,56);
+        ink.font='600 28px sans-serif';ink.textAlign='center';ink.textBaseline='middle';
+        ink.strokeStyle='#25302b';ink.lineWidth=5;
+        ink.strokeText(text,192,28,376);
+        ink.fillStyle=color;ink.fillText(text,192,28,376);
+        texture.needsUpdate=true;
+      }
+      return {sprite,show};
+    }
+    const turnLabel=caption('#d2c899'), actionLabel=caption('#f4c57d');
+    const pulse=mesh(spots,finish(0xf4c57d),0,1,5,.40,.40,.40);
+    pulse.userData.translatedActivity=true;
+    pulse.visible=false;
+    return (_completed,activity,actor)=>{
+      const outside=activity?.witness===true && Boolean(actor);
+      for (const line of interior) line.visible=!outside;
+      const x=outside ? actor.x : originX, z=outside ? actor.z : 5*metre;
+      for (const {puff,offsetX} of cloud) {puff.position.x=x+offsetX;puff.position.z=z;}
+      if (outside) turnLabel.show('OUTSIDE / TURN '+(activity.turn ?? 0),x,-floor+3.5*metre,z);
+      else turnLabel.sprite.visible=false;
+      const age=activity?.actionAge;
+      pulse.visible=Boolean(activity?.lastMove) && Number.isFinite(age) && age>=0 && age<.9;
+      if (pulse.visible) {
+        const hop=Math.sin(Math.PI*age/.9);
+        pulse.position.set(x+1.55*hop*metre,-floor+(1+1.4*hop)*metre,z);
+        actionLabel.show(activity.lastMove,x+1.7*hop*metre,-floor+(2+1.6*hop)*metre,z);
+      } else actionLabel.sprite.visible=false;
+    };
   }
   let previous=-1;
   return (completed=0)=>{
@@ -153,13 +206,13 @@ const directions={east:[1,0],west:[-1,0],north:[0,-1],south:[0,1],wait:[0,0]};
 export function createActivityPractice() {
   let current=null, start=0, slot=0, held=new Map(), queue=[], moves=[], bestRecord=null;
   let houseOwner=steward, housing={residents:[steward],away:false,uses:0,offer:null,history:[],challengeTargetTicks:1680};
-  let visits=0, rep=0;
+  let visits=0, rep=0, cloudProgress={turn:0,grabs:0,strikes:0};
   const nowValue=now=>Number.isFinite(now)?now:performance.now();
   function enter(room,now,kind='regular') {
     if (!activityMapId(room)) return null;
     start=nowValue(now); slot=0; held.clear(); queue=[]; moves=[];
     const app={room,gate:0,racing:room==='course'||room==='rat',won:false,elapsed:0,splits:[],matchKind:kind,
-      turn:0,lastMove:'',courseBest:bestRecord,courseReplay:bestRecord,housing,houseOwner,rep,visits:room==='house'?++visits:visits};
+      ...cloudProgress,witness:false,lastMove:'',courseBest:bestRecord,courseReplay:bestRecord,housing,houseOwner,rep,visits:room==='house'?++visits:visits};
     const spawn=room==='course'?PROOF_COURSE.spawn:{x:0,z:kind==='challenge'?-700:0};
     current={practice:true,app,actor:{...spawn,y:0},course:room==='course'?PROOF_COURSE:null,
       tick:0,ghost:null,replay:bestRecord,notice:''};
@@ -272,12 +325,19 @@ export function createActivityPractice() {
         if (++app.gate===raceGates.length) finishRat();
       }
     }
-    if (app.room==='cloud' && app.pendingTurn && current.tick>=app.nextTurnTick) {
-      app.lastMove=app.pendingTurn; app.pendingTurn=''; app.turn++;
-      if (app.lastMove==='Step') current.actor.z+=30;
-      current.notice=app.lastMove+' resolved · turn '+app.turn;
-    }
     return current;
+  }
+  function admitCloudTurn(tick, clock) {
+    const app=current?.app;
+    if (app?.room!=='cloud' || !app.pendingTurn) return '';
+    const move=app.pendingTurn;
+    app.pendingTurn=''; app.lastMove=move; app.turn=++cloudProgress.turn;
+    if (move==='Grab') app.grabs=++cloudProgress.grabs;
+    if (move==='Punch') app.strikes=++cloudProgress.strikes;
+    app.actionAt=clock;
+    app.resolvedAction={seq:app.turn,kind:move,tick,site:'rat'};
+    current.notice=move+' resolved · turn '+app.turn;
+    return move;
   }
   function action(command,now) {
     if (command==='leaveRoom') { clearInput(); current=null; }
@@ -297,16 +357,18 @@ export function createActivityPractice() {
         else { housing.residents=[role,houseOwner]; app.houseOwner=houseOwner=role; housing.offer=null; current.notice='Title transferred'; }
         remember(current.notice);
       } else if (app.room==='cloud' && !app.pendingTurn && ['cloud:Step','cloud:Grab','cloud:Punch'].includes(command)) {
-        app.pendingTurn=command.slice(6); app.nextTurnTick=(Math.floor(current.tick/240)+1)*240;
+        app.pendingTurn=command.slice(6);
+      } else if (command==='witness' && app.room==='cloud') {
+        app.witness=!app.witness;
       }
     }
     return current;
   }
   function snapshotApp() {
     const room = current?.app.room ?? 'world';
-    const app = {room, houseOwner, housing, visits, rep, pendingTurn:'', racing:false};
+    const app = {room, houseOwner, housing, visits, rep, ...cloudProgress, pendingTurn:'', racing:false};
     if (current) {
-      for (const key of ['gate','racing','won','elapsed','matchKind','matchOutcome','turn','lastMove','pendingTurn']) {
+      for (const key of ['gate','racing','won','elapsed','matchKind','matchOutcome','turn','lastMove','pendingTurn','witness','actionAt','resolvedAction']) {
         if (current.app[key] !== undefined) app[key] = current.app[key];
       }
     }
@@ -329,6 +391,8 @@ export function createActivityPractice() {
     }
     visits=Number.isSafeInteger(app.visits)?Math.max(0,app.visits-(room==='house'?1:0)):0;
     rep=Number.isSafeInteger(app.rep)?Math.max(0,app.rep):0;
+    cloudProgress=Object.fromEntries(['turn','grabs','strikes'].map(key=>
+      [key,Number.isSafeInteger(app[key]) && app[key]>=0 ? app[key] : 0]));
     if (room==='world') { clearInput(); current=null; return null; }
     const state=enterActivity(room,now,['regular','challenge','defense'].includes(app.matchKind)?app.matchKind:'regular');
     state.actor={x:pose.x,y:pose.y,z:pose.z};
@@ -339,18 +403,15 @@ export function createActivityPractice() {
     state.app.elapsed=Number.isFinite(app.elapsed)?Math.max(0,app.elapsed):0;
     state.tick=Math.floor(state.app.elapsed*120/1000);
     start-=state.app.elapsed;
-    state.app.turn=Number.isSafeInteger(app.turn)?Math.max(0,app.turn):0;
+    state.app.witness=room==='cloud' && app.witness===true;
+    if (Number.isFinite(app.actionAt)) state.app.actionAt=app.actionAt;
+    if (app.resolvedAction) state.app.resolvedAction=app.resolvedAction;
     const cloudMoves=['Step','Grab','Punch'];
     state.app.lastMove=cloudMoves.includes(app.lastMove)?app.lastMove:'';
     if (room==='cloud' && cloudMoves.includes(app.pendingTurn)) {
-      const {tick,phase,boostUntil}=snapshot.session;
-      // Classic Turn Cloud admits one step per 240 ticks, or the next tick during a boost.
-      const savedPhase=Number.isInteger(phase) && phase>=0 && phase<240 ? phase : 0;
-      const boosted=Number.isSafeInteger(boostUntil) && boostUntil>tick;
       state.app.pendingTurn=app.pendingTurn;
-      state.app.nextTurnTick=Math.floor(state.app.elapsed*120/1000)+(boosted?1:240-savedPhase);
     }
     return state;
   }
-  return {enter:enterActivity,action,input,update,clearInput,restore,snapshotApp,state:()=>current};
+  return {enter:enterActivity,action,input,update,admitCloudTurn,clearInput,restore,snapshotApp,state:()=>current};
 }

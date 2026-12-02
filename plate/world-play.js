@@ -1,9 +1,12 @@
 import {sessionActorViews} from './session-badges.js';
-import {WORLD_PLACES,worldToPlate,plateToWorld} from './world-landmarks.js';
-import {createWorldOnline} from './world-online.js?v=courtyard-20261202-1';
-import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions} from './activities-world.js?v=courtyard-20261202-1';
-import {createWorldDemo} from './world-demo.js';
-import {BASIS_SCALE} from './plate-movement.js';
+import {WORLD_PLACES,worldToPlate,plateToWorld} from './world-landmarks.js?v=local-world-20261202-2';
+import {createLocalPlates} from './local-link-plates.js?v=local-world-20261202-2';
+import {createWorldOnline} from './world-online.js?v=local-world-20261202-2';
+import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions} from './activities-world.js?v=local-world-20261202-2';
+import {createWorldDemo} from './world-demo.js?v=local-world-20261202-2';
+import {BASIS_SCALE} from './plate-movement.js?v=local-world-20261202-2';
+import {createLocalCadence} from './local-cadence.js?v=local-world-20261202-2';
+import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-20261202-2';
 
 const hub='backup-strats';
 const cardinal={left:'west',right:'east',forward:'north',backward:'south',jump:'wait'};
@@ -28,7 +31,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
   let frame=null, peers=[], localRoom=null, pausedAt=null, pauseTicks=0;
   const state=()=>game.getState();
   let snapshotSource=null, snapshotStart=0, outerPose=null;
+  const cadence=createLocalCadence();
+  let destinationLoad='open';
+  let localPlates=createLocalPlates();
   const activeTick=()=>(pausedAt ?? state().tick)-pauseTicks;
+  const sceneTick=()=>(snapshotSource?.session.tick ?? 0)+Math.max(0,activeTick()-snapshotStart);
   function outerCoordinates(actor) {
     const {x,y,z}=plateToWorld(actor.x,actor.y,actor.z);
     return {x:Math.round(x*1000),y:Math.round(y*1000),z:Math.round(z*1000)};
@@ -69,6 +76,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
   const seat=createWorldOnline({browser,onFrame:applyFrame,
     readPose:()=>state().mapId===hub ? outerCoordinates(state().actor) : null,
     onStatus(status){
+    game.setWorldLayout(status.mode==='live' && !seat.courtyardPose ? null : localPlates.layout);
     if (status.mode==='error' || status.mode==='local' || status.connection==='retrying') notify(status.message);
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       if (!localRoom) {
@@ -79,8 +87,55 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     }
   }});
   const live=()=>seat.state().mode==='live';
+  function sceneRate(map,actor) {
+    if (map.worldActivity==='cloud' && localRoom==='cloud') return .5;
+    if (map.id!==hub || destinationLoad==='open') return 120;
+    const {x,z}=plateToWorld(actor.x,actor.y,actor.z);
+    if (x*x+(z-10)*(z-10)>36) return 120;
+    const cap=destinationLoad==='crowded'?5:.5;
+    const requested=Number(snapshotSource?.app.rate);
+    return [.5,1,5,10,20,30,60,120].includes(requested)?Math.min(cap,requested):cap;
+  }
+  function localRate() {
+    const local=state();
+    return sceneRate(local.map,local.actor);
+  }
+  function elapsedSinceRestore(tick=activeTick()) { return Math.max(0,tick-snapshotStart); }
+  function sceneClock(elapsed) { return (Number.isFinite(snapshotSource?.app.clock)?snapshotSource.app.clock:0)+elapsed/120; }
+  function admitLocalStep(map,pose,tick) {
+    if (demo.active || live()) return true;
+    const rate=sceneRate(map,pose), admitted=cadence.advance(rate);
+    if (map.worldActivity!=='cloud' || localRoom!=='cloud') return admitted;
+    if (admitted) {
+      const elapsed=elapsedSinceRestore(tick-pauseTicks);
+      const move=practice.admitCloudTurn((snapshotSource?.session.tick??0)+elapsed,sceneClock(elapsed));
+      if (move==='Step' && !cadence.boosted) {
+        const destination=activityCoordinates(pose);
+        const speed=snapshotSource?.session.component?.speed;
+        destination.z+=Number.isSafeInteger(speed) && speed>=1 && speed<=300?speed:30;
+        game.placeActor(activityPose('cloud',destination));
+      }
+    }
+    // Scripted turns own the cloud between breaks. During a break the shared
+    // plate runs its ordinary local character and controls at full cadence.
+    return cadence.boosted;
+  }
+  game.setLocalStepAdmission(admitLocalStep);
+  const places=()=>live() && !seat.courtyardPose ? WORLD_PLACES : localPlates.places;
+  const canEditPlaces=()=>state().mapId===hub && !localRoom && !['joining','live'].includes(seat.state().mode);
+  function addPlace(name,url) {
+    if (!canEditPlaces()) throw new Error('Return to the local courtyard to create a link plate.');
+    const id=localPlates.add(name,url,sceneTick());
+    game.setWorldLayout(localPlates.layout);
+    return id;
+  }
+  function supportPlace(id) {
+    if (!canEditPlaces()) throw new Error('Return to the local courtyard to support a plate.');
+    localPlates.vote(id,sceneTick());
+    game.setWorldLayout(localPlates.layout);
+  }
   function drives(map) {
-    return demo.active || (localRoom===map.worldActivity && ['course','cloud'].includes(localRoom)) ||
+    return demo.active || (localRoom==='course' && map.worldActivity==='course') ||
       (live() && mapId(frame?.app.room)===map.id && !(seat.courtyardPose && map.id===hub));
   }
   function clear() {
@@ -148,7 +203,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     localRoom=room;
     const changed=state().mapId!==target;
     if (changed) game.enterMap(target);
-    if (changed || arrived || room==='course' || room==='cloud') {
+    if (changed || arrived || room==='course') {
       game.placeActor(mapPose(room,next.actor),{arrival:changed || arrived});
     }
     if (next.notice && next.notice!==lastNotice) notify(next.notice);
@@ -177,16 +232,20 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     game.takeControl();
   }
   function go(place) {
+    place=places().find(p=>p.id===place?.id);
+    if (!place) return false;
     takeOver(); clear();
     if (live()) {
       if (frame?.app.room!=='world') return false;
       if (state().mapId!==hub) game.enterMap(hub);
-      return seat.action('visit:'+place.id);
+      if (!(seat.courtyardPose && localPlates.layout && place.type==='city')) return seat.action('visit:'+place.id);
+    } else {
+      if (localRoom) practice.action('leaveRoom',practiceNow());
+      localRoom=null;frame=null;
     }
-    if (localRoom) practice.action('leaveRoom',practiceNow());
-    localRoom=null;frame=null;
     if (state().mapId!==hub) game.enterMap(hub);
     game.placeActor({...place.arrival,lookX:0,lookZ:1024},{arrival:true});
+    localPlates.visit(place,sceneTick());
     notify(place.name);
     return true;
   }
@@ -196,6 +255,18 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     if (live()) {
       if (state().mapId!==mapId(frame?.app.room) && frame?.app.room==='world') game.enterMap(hub);
       return seat.action(command);
+    }
+    if (command==='load:crowded' || command==='load:open') {
+      if (state().mapId!==hub) return false;
+      destinationLoad=command.slice(5);
+      notify(destinationLoad==='crowded'?'Rat Race area · Crowded · 5 Hz':'Rat Race area · Open');
+      return true;
+    }
+    if (command==='limitBreak') {
+      if (localRate()>5) return false;
+      cadence.boost();
+      notify('Limit Break · full player cadence for four seconds');
+      return true;
     }
     const room={enterCourse:'course',enterRace:'rat',enterHouse:'house',enterCloud:'cloud'}[command];
     if (room && !localRoom && state().mapId!==hub) game.enterMap(hub);
@@ -215,13 +286,20 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     if (!target || !pose || ![pose.x,pose.y,pose.z].every(Number.isSafeInteger)) return false;
     const outer=room==='world'?pose:snapshot.app.outer;
     if (!outer || ![outer.x,outer.y,outer.z].every(Number.isSafeInteger)) return false;
+    let restoredPlates;
+    try { restoredPlates=createLocalPlates(snapshot.app); }
+    catch(error) { notify(error.message);return false; }
     leave();
+    localPlates=restoredPlates;
+    game.setWorldLayout(localPlates.layout);
     game.takeControl();
     if (state().mapId!==hub) game.enterMap(hub);
     game.placeActor(mapPose('world',outer),{arrival:true});
     snapshotSource=snapshot;
     snapshotStart=activeTick();
     outerPose=room==='world'?null:{...outer};
+    destinationLoad=['crowded','closed','turn'].includes(snapshot.app.load)?snapshot.app.load:'open';
+    cadence.restore(snapshot.session.phase,snapshot.session.boostUntil-snapshot.session.tick);
     const next=practice.restore(snapshot,practiceNow());
     if (next) localFrame(next,true);
     const units=snapshot.camera?.yawUnits;
@@ -242,41 +320,48 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     const room=local.mapId===hub?'world':localRoom;
     const current=practice.snapshotApp();
     const pose=room==='world'?outerCoordinates(local.actor):activityCoordinates(local.actor);
-    const elapsedTicks=Math.max(0,activeTick()-snapshotStart);
+    const elapsedTicks=elapsedSinceRestore();
     const tick=(oldSession?.tick ?? 0)+elapsedTicks;
     if (!Number.isSafeInteger(tick)) throw new Error('This scene exceeds the supported tick range.');
-    const app={...prior?.app,...current,room,outer:room==='world'?null:{...outerPose},
+    const app={...prior?.app,...current,...localPlates.snapshot(),room,load:destinationLoad,clock:sceneClock(elapsedTicks),
+      outer:room==='world'?null:{...outerPose},
       housing:{...prior?.app.housing,...current.housing}};
     if (room==='rat') app.raceStartTick=tick-Math.round(app.elapsed*120/1000);
     const camera=basis(local.mapId,local.arrival);
     const yaw=camera?Math.atan2(-camera.rightZ,camera.rightX):Math.atan2(local.actor.lookX,local.actor.lookZ);
     const yawUnits=(Math.round(yaw*1024/(Math.PI*2))+1024)%1024;
     const session={...oldSession,format:oldSession?.format ?? 'wf-plate-session-1',
-      tick,actor:{...oldSession?.actor,...pose,tick}};
+      tick,actor:{...oldSession?.actor,...pose,tick},rate:localRate(),phase:cadence.phase,
+      boostUntil:cadence.remainingBoost?tick+cadence.remainingBoost:0};
+    if (cadence.remainingBoost) app.breakUntil=app.clock+cadence.remainingBoost/120;
+    else app.breakUntil=0;
     // Classic receipts describe the imported prefix only; a local continuation supplies no new receipts.
-    // Preserve a queued cloud action's remaining active ticks across independent reloads.
-    if (room==='cloud' && app.pendingTurn) {
-      const remaining=Math.max(1,Math.min(240,frame.app.nextTurnTick-frame.tick));
-      session.phase=(240-remaining)%240;
-      session.boostUntil=remaining===1 && oldSession?.boostUntil>oldSession?.tick?tick+1:0;
-    }
+    const recorderEnd=classicRecorderEnd(prior);
     return {...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
       camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits},cameraYaw:yaw,
-      sharedPlate:{...prior?.sharedPlate,recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null)}};
+      sharedPlate:{...prior?.sharedPlate,recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
+        ...(recorderEnd ? {recorderEnd} : {})}};
   }
   function nearby(actor) {
     let closest=null, best=3*29;
-    for (const place of WORLD_PLACES) {
+    for (const place of places()) {
       const d=Math.hypot(actor.x-place.x,actor.z-place.z);
       if (d<best) {best=d;closest=place;}
     }
     return closest;
   }
   function interact(place) {
+    if (live() && seat.courtyardPose && localPlates.layout && place.type==='city') {
+      notify(place.name+' · Support '+localPlates.votes(place.id));
+      return true;
+    }
     if (live()) return seat.action('interact');
-    if (place.id==='rat') return action('enterRace');
+    if (place.id==='rat') {
+      if (destinationLoad==='closed') {notify('Rat Race is at capacity. Open the race from World destinations.');return true;}
+      return action(destinationLoad==='turn' && !snapshotSource?.app.cloudFocus?'enterCloud':'enterRace');
+    }
     if (place.id==='house') return action('enterHouse');
-    notify(place.name);
+    notify(place.type==='city'?place.name+' · Support '+localPlates.votes(place.id):place.name);
     return true;
   }
   function join(name,{resume=false}={}) {
@@ -291,6 +376,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     if (localRoom || state().map.worldActivity) game.enterMap(hub);
     localRoom=null;frame=null;peers=[];
     snapshotSource=null;snapshotStart=activeTick();outerPose=null;
+    destinationLoad='open';cadence.restore();
   }
   function view(local) {
     const shared=local.mapId===mapId(frame?.app.room);
@@ -306,13 +392,24 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
       const axes=live() && !localSphere && basis(local.mapId,local.arrival), pose=live() && smoothed(clock());
       const facing=axes ? {lookX:axes.rightZ,lookZ:-axes.rightX} : {};
       base={...local,actor:{...local.actor,...pose,...facing},peers:displayPeers,
-        hasJump:local.hasJump || (live() && !localSphere) || localRoom==='course',worldActivity:{completedGates:frame.app.gate??0}};
+        hasJump:local.hasJump || (live() && !localSphere) || localRoom==='course',worldActivity:{completedGates:frame.app.gate??0,
+          witness:frame.app.witness===true,turn:frame.app.turn??0,lastMove:frame.app.lastMove??'',
+          actionAge:frame.app.resolvedAction && Number.isFinite(frame.app.actionAt)?sceneClock(elapsedSinceRestore())-frame.app.actionAt:Infinity}};
     }
     return demo.active ? demo.view(base) : base;
   }
   return {join,leave,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     status:seat.state, audit:seat.audit, get courtyardPose(){return seat.courtyardPose;},
+    get places(){return places();},canEditPlaces,addPlace,supportPlace,placeSupport:id=>localPlates.votes(id),
     get watching(){return demo.active;},get demoSource(){return demo.source;},
     get frame(){return frame;}, get peerCount(){return peers.filter(p=>p.kind==='player').length;},
-    get summary(){return activitySummary(frame);}, get actions(){return activityActions(frame,{local:!live()});}};
+    get summary(){
+      const activity=activitySummary(frame);
+      if (live()) return activity;
+      const rate=localRate();
+      if (rate>5) return activity;
+      return [activity,localRoom==='cloud'?(frame?.app.witness?'Outside':'Inside'):(destinationLoad==='crowded'?'Crowded':'Rat Race area'),
+        rate+' Hz shared',cadence.remainingBoost?'Limit Break · '+Math.ceil(cadence.remainingBoost/120)+' s':''].filter(Boolean).join(' · ');
+    },
+    get actions(){return activityActions(frame,{local:!live(),load:destinationLoad,rate:localRate()});}};
 }

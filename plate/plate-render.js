@@ -4,10 +4,10 @@ import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
 import {displayPixelRatio} from './plate-display.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=unified-arcade-3';
 import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
-import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=arcade-playability-1';
-import {buildCourt, court} from './arcade-court.js?v=unified-arcade-3';
-import {buildWorldLandmarks, worldSpace} from './world-landmarks.js?v=unified-arcade-3';
-import {buildWorldActivity} from './activities-world.js?v=recovery-20261201-1';
+import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=local-world-20261202-2';
+import {buildCourt, court} from './arcade-court.js?v=local-world-20261202-2';
+import {buildWorldLandmarks} from './world-landmarks.js?v=local-world-20261202-2';
+import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
 import {AVATAR_HALF_ANGLE} from './avatar-vision.js?v=arcade-playability-1';
@@ -351,15 +351,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     skyLight.color.setHex(hub ? 0xe2f2ef : 0xc8e4ff);
     sun.color.setHex(hub ? 0xffdbab : 0xfff0da);
     if (hub) {
-      buildCourt(T,stage,perMap,box,worldSpace);
-      buildWorldLandmarks(T,stage,perMap);
+      buildCourt(T,stage,perMap,box,map.space);
+      buildWorldLandmarks(T,stage,perMap,map.worldLayout);
     }
     badges.clear();
     peers.clear();
     roomMarkers.clear();
-    updateActivity=map.worldActivity ? buildWorldActivity(T,stage,perMap,box,map) : null;
-    scopeBody=null;
-    freeCenter=null;
+    updateActivity=map.worldActivity ? buildWorldActivity(T,stage,perMap,box,map,canvas.ownerDocument) : null;
+    if (!hub || stageId!==map.id) {
+      scopeBody=null;
+      freeCenter=null;
+    }
     slots=hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y,z:d.z}))
       : [{id:'start',name:'Start',x:map.spawn[0],y:map.spawn[1]},
          ...(map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y})),
@@ -391,7 +393,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,0xb56049,0xf4ad7e):null;
     fields.indexStage();
     stageId=map.id;
-    roomLayout=map.room?.signature;
+    roomLayout=map.room?.signature ?? map.worldLayout?.signature;
   }
   function feedMaterial({image,frame}) {
     let entry=screenMaterials.get(image);
@@ -541,10 +543,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
     const reset=stageId!==map.id;
-    if(reset || roomLayout!==map.room?.signature) build(state);
+    if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature)) build(state);
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
     const floor=map.room?.floor??map.space?.floor??court.floor;
-    if (updateActivity) updateActivity(state.worldActivity?.completedGates??0);
+    if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     const peerPoses=options.peers??state.peers;
     if (peerPoses?.length || peers.size) placePeers(peerPoses??[]);
     if (state.markers?.length || roomMarkers.size) placeRoomMarkers(state.markers??[]);

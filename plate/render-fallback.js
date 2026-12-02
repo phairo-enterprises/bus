@@ -1,11 +1,11 @@
-import {buildCourt} from './arcade-court.js?v=unified-arcade-3';
-import {buildWorldLandmarks, worldSpace} from './world-landmarks.js?v=unified-arcade-3';
-import {buildWorldActivity} from './activities-world.js?v=recovery-20261201-1';
+import {buildCourt} from './arcade-court.js?v=local-world-20261202-2';
+import {buildWorldLandmarks} from './world-landmarks.js?v=local-world-20261202-2';
+import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {cabinetArtwork} from './court-signage.js';
 import {createAvatarVision} from './avatar-vision.js';
 import {readMiddleDistance, NEAR_METRES} from './plate-display.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js';
-import {BASIS_SCALE} from './plate-movement.js';
+import {BASIS_SCALE} from './plate-movement.js?v=local-world-20261202-2';
 import {createCameraAim} from './camera-aim.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 
@@ -56,7 +56,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function setZoom(n) {if(Number.isFinite(n))zoom=clamp(n,.10,5);dirty=true;}
   function disposeMap() {
     for (const item of resources) item.dispose?.();
-    resources.clear();vision.clear();all=[];marks=[];targets=[];scope=null;
+    resources.clear();vision.clear();all=[];marks=[];targets=[];
   }
   function build(state) {
     disposeMap();
@@ -66,8 +66,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const mesh=new T.Mesh(box,material(color));mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);return mesh;
     }
     if (state.mapId==='backup-strats') {
-      buildCourt(T,stage,own,box,worldSpace);
-      buildWorldLandmarks(T,stage,own);
+      buildCourt(T,stage,own,box,state.map.space);
+      buildWorldLandmarks(T,stage,own,state.map.worldLayout);
       for (const d of state.devices) {
         const group=new T.Group();group.position.set(d.x,-d.y,d.z);group.rotation.y=d.yaw;
         group.userData.cabinetId=d.id;stage.add(group);
@@ -97,7 +97,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         block(stage,p.x,-p.y+54,-6,42,6,6,0xe9ba70);
       }
     }
-    updateActivity=state.map.worldActivity ? buildWorldActivity(T,stage,own,box,state.map) : null;
+    updateActivity=state.map.worldActivity ? buildWorldActivity(T,stage,own,box,state.map,canvas.ownerDocument) : null;
     stage.updateMatrixWorld(true);
     const v=new T.Vector3();
     stage.traverse(object=>{
@@ -109,6 +109,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       const center=object.getWorldPosition(new T.Vector3());
       const item={object,center,id,action,points:[],indices:[],scales:null};
+      if(object.userData.translatedActivity)item.lastPosition=object.position.clone();
       if(object.isSprite) item.scales=object.getWorldScale(new T.Vector3());
       else {
         const geo=object.geometry, positions=geo.getAttribute('position');
@@ -127,13 +128,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       ...(state.map.exit?[{id:'finish',name:'Finish',x:state.map.exit[0],y:state.map.exit[1],z:0}]:[])
     ];
     if (mapId!==state.mapId) arrival=null;
-    mapId=state.mapId;roomSignature=state.map.room?.signature;free=null;dirty=true;
+    if (mapId!==state.mapId || state.mapId!=='backup-strats') {free=null;scope=null;}
+    mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;dirty=true;
   }
 
   const direction=new T.Vector3(), center=new T.Vector3();
   function draw(state,options={}) {
     if(!state?.map||!state.actor) return;
-    if(mapId!==state.mapId || roomSignature!==state.map.room?.signature)build(state);
+    if(mapId!==state.mapId || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature))build(state);
     const a=state.actor, w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();
@@ -170,11 +172,22 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const queue=[];targets=[];marks=[];
     body={x:a.x/unit,y:1-a.y/unit,z:(a.z||0)/unit,heading:bearing(a)};
     const observers=[body,...(scope?[{x:scope.x/unit,y:1-scope.y/unit,z:scope.z/unit,heading:bearing(scope)}]:[])];
-    updateActivity?.(state.worldActivity?.completedGates||0);
+    updateActivity?.(state.worldActivity?.completedGates||0,state.worldActivity,a);
     const nearest=new T.Vector3(), origin=new T.Vector3();
     for(const item of all) {
       const {object,points,indices,id}=item;
       if (!object.visible) continue;
+      if (item.lastPosition && !item.lastPosition.equals(object.position)) {
+        object.updateWorldMatrix(true,false);
+        item.bounds.setFromObject(object);
+        if (object.isSprite) item.center.copy(object.position);
+        else {
+          const geometry=object.geometry, positions=geometry.getAttribute('position');
+          item.center.copy(geometry.boundingSphere.center).applyMatrix4(object.matrixWorld);
+          for (let i=0;i<points.length;i++) points[i].fromBufferAttribute(positions,i).applyMatrix4(object.matrixWorld);
+        }
+        item.lastPosition.copy(object.position);
+      }
       let distance=Infinity;
       for(const observer of observers) {
         origin.set(observer.x*unit,observer.y*unit,observer.z*unit);

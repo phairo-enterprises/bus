@@ -1,0 +1,250 @@
+// Historical worlds-fastest-session-v1 recorder. The flat-floor motion, admission
+// clock and witness reconstruction below come from the preserved classic WFCore.
+const HZ = 120;
+const PHASE = 240;
+
+function vertical(y, vy, jump, model) {
+  if (y === 0 && vy === 0 && jump) vy = model.jump;
+  vy -= model.gravity;
+  y += vy;
+  return y <= 0 ? [0, 0] : [y, vy];
+}
+
+function move(actor, cmd, model) {
+  actor.x += cmd.x * model.speed;
+  actor.z += cmd.z * model.speed;
+  [actor.y, actor.vy] = vertical(actor.y, actor.vy, cmd.jump, model);
+  actor.steps++;
+}
+
+function equalPose(a, b) {
+  return ['x', 'y', 'z', 'vy', 'steps'].every(k => a[k] === b[k]);
+}
+
+function slots(a, b) {
+  const active = [];
+  let phase = a.phase;
+  for (let tick = a.tick + 1; tick <= b.tick; tick++) {
+    phase += a.hz * 2;
+    const shared = phase >= PHASE;
+    if (shared) phase -= PHASE;
+    if (shared || tick <= a.boostUntil) active.push(tick);
+  }
+  return {active, phase};
+}
+
+function inspectSpan(a, b, known, spend) {
+  // Every ordinary interval ends within two seconds even at this profile’s lowest cadence.
+  if (b.tick - a.tick > 2 * HZ + 1) return {from:a.tick, to:b.tick, ok:false, mode:'unsupported', reason:'Checkpoint interval exceeds this profile.'};
+  spend(b.tick - a.tick + 1);
+  const {active, phase} = slots(a, b);
+  const report = {from: a.tick, to: b.tick, steps: active.length};
+  function fail(reason) { return Object.assign(report, {ok: false, mode: 'unsupported', reason}); }
+  if (b.phase !== phase || b.actor.steps - a.actor.steps !== active.length) return fail('Update schedule contradicts the checkpoint.');
+  const missing = active.filter(t => !known.has(t));
+  const model = a.component;
+  const witness = active.map(t => known.has(t) ? Object.assign({}, known.get(t)) : {x: 0, z: 0, jump: false});
+  if (missing.length) {
+    // Horizontal actions are independent per axis in this particular movement profile.
+    for (const axis of ['x', 'z']) {
+      let remainder = (b.actor[axis] - a.actor[axis]) / model.speed;
+      for (const tick of active) if (known.has(tick)) remainder -= known.get(tick)[axis];
+      if (!Number.isInteger(remainder) || Math.abs(remainder) > missing.length)
+        return fail('Horizontal displacement is unreachable with the retained inputs.');
+      for (let i = 0; remainder && i < active.length; i++) {
+        if (known.has(active[i])) continue;
+        witness[i][axis] = Math.sign(remainder);
+        remainder -= witness[i][axis];
+      }
+    }
+    // Keep one witness per vertical state. Known input edges remain constraints even
+    // when another part of the same checkpoint interval has already rolled out.
+    let frontier = new Map([[a.actor.y + ',' + a.actor.vy, {y: a.actor.y, vy: a.actor.vy, back: null}]]);
+    for (const tick of active) {
+      const next = new Map();
+      const retained = known.get(tick);
+      spend(frontier.size);
+      for (const prev of frontier.values()) {
+        const options = retained ? [retained.jump] : (prev.y === 0 && prev.vy === 0 ? [false, true] : [false]);
+        for (const jump of options) {
+          const [y, vy] = vertical(prev.y, prev.vy, jump, model);
+          const key = y + ',' + vy;
+          if (!next.has(key)) next.set(key, {y, vy, jump, back: prev});
+        }
+      }
+      frontier = next;
+    }
+    let node = frontier.get(b.actor.y + ',' + b.actor.vy);
+    if (!node) return fail('Vertical state cannot be reached under the recorded component.');
+    for (let i = active.length - 1; i >= 0; i--) {
+      witness[i].jump = node.jump;
+      node = node.back;
+    }
+  }
+  const replay = Object.assign({}, a.actor);
+  for (const cmd of witness) move(replay, cmd, model);
+  if (!equalPose(replay, b.actor)) return fail('Replay disagrees with a reported state.');
+  return Object.assign(report, {ok: true, mode: missing.length ? 'rationalized' : 'exact', retained: active.length - missing.length,
+    witness: active.map((tick, i) => Object.assign({tick}, witness[i]))});
+}
+
+const rates = new Set([0.5, 1, 5, 10, 20, 30, 60, 120]);
+const integer = Number.isSafeInteger;
+const bounded = (n, min, max) => integer(n) && n >= min && n <= max;
+const isTick = n => integer(n) && n >= 0;
+const validActor = a => a && [a.x, a.z, a.vy].every(integer) && isTick(a.y) && isTick(a.steps);
+const validInput = c => c && bounded(c.x,-1,1) && bounded(c.z,-1,1) && typeof c.jump === 'boolean';
+
+function validPoint(p) {
+  return p && isTick(p.tick) && validActor(p.actor) && bounded(p.phase,0,PHASE-1) &&
+    rates.has(p.hz) && isTick(p.boostUntil) && bounded(p.component?.speed,1,300) &&
+    bounded(p.component.jump,1,450) && bounded(p.component.gravity,1,100);
+}
+
+// A continuation replaces session.actor, tick and sometimes phase/boost. Only an
+// untouched classic capture still has the original terminal state to preserve.
+export function classicRecorderEnd(scene) {
+  if (scene?.format !== 'wf-local-scene-1' || scene.session?.format !== 'worlds-fastest-session-v1') return null;
+  const session = scene.session;
+  if (scene.sharedPlate && Object.hasOwn(scene.sharedPlate,'recorderThroughTick')) {
+    const end = scene.sharedPlate.recorderEnd;
+    return validPoint(end) && end.tick === scene.sharedPlate.recorderThroughTick ? end : null;
+  }
+  const point = {kind:'current', tick:session.tick, actor:session.actor, phase:session.phase,
+    component:session.component, hz:session.rate, boostUntil:session.boostUntil, source:session.started ? 'player' : 'title bot'};
+  return validPoint(point) ? point : null;
+}
+
+function workBudget() {
+  let remaining = 500_000;
+  return amount => {
+    remaining -= amount;
+    if (remaining < 0) throw Error('This audit exceeds the review limit. Select an individual tick.');
+  };
+}
+
+function evidenceList(items, limit) {
+  if (!Array.isArray(items) || items.length > limit) throw Error('Recorder evidence is missing or exceeds the review limit.');
+  return items;
+}
+
+export function readClassicRecorder(scene) {
+  if (scene?.format !== 'wf-local-scene-1' || scene.session?.format !== 'worlds-fastest-session-v1') {
+    throw Error('This scene has no historical recorder.');
+  }
+  const session = scene.session;
+  const through = scene.sharedPlate?.recorderThroughTick ?? session.tick;
+  if (!isTick(through) || through > session.tick) throw Error('Invalid recorded end tick.');
+  const points = evidenceList(session.checkpoints,100_000).slice();
+  if (!points.length || points[0]?.tick !== 0) throw Error('The recorder has no origin.');
+  let previous = 0;
+  for (const p of points) {
+    if (!validPoint(p) || p.tick < previous || p.tick > through) throw Error('The recorded checkpoint history is incomplete or out of order.');
+    previous = p.tick;
+  }
+  const end = classicRecorderEnd(scene);
+  if (end) points.push(end);
+  const lastTick = points.at(-1).tick;
+  const raw = new Map();
+  for (const row of evidenceList(session.rawInputs,72_000)) {
+    if (!Array.isArray(row) || !isTick(row[0]) || row[0] > through || !validInput(row[1]) || raw.has(row[0])) {
+      throw Error('The retained control history contains an invalid entry.');
+    }
+    raw.set(row[0],row[1]);
+  }
+  const teleports = new Map();
+  for (const event of evidenceList(session.events,100_000)) {
+    if (event?.type !== 'teleport') continue;
+    if (!isTick(event.tick) || event.tick > through || !validActor(event.detail?.from) || !validActor(event.detail?.to)) {
+      throw Error('The teleport history contains an invalid receipt.');
+    }
+    if (!teleports.has(event.tick)) teleports.set(event.tick,[]);
+    teleports.get(event.tick).push(event.detail);
+  }
+
+  function audit() {
+    const spend = workBudget();
+    let exact = 0, reconstructed = 0, steps = 0;
+    for (let i=1;i<points.length;i++) {
+      const a=points[i-1], b=points[i];
+      if (a.tick === b.tick) {
+        if (equalPose(a.actor,b.actor)) continue;
+        const receipts = teleports.get(b.tick) || [];
+        spend(receipts.length + 1);
+        if (b.kind !== 'teleport' || !receipts.some(e=>equalPose(e.from,a.actor) && equalPose(e.to,b.actor))) {
+          throw Error('A same-tick state change has no matching teleport receipt at tick '+b.tick+'.');
+        }
+        continue;
+      }
+      const span = inspectSpan(a,b,raw,spend);
+      if (!span.ok) throw Error('Ticks '+a.tick+'–'+b.tick+': '+span.reason);
+      steps += span.steps;
+      if (span.mode === 'exact') exact++;
+      else reconstructed++;
+    }
+    return {exact,reconstructed,steps};
+  }
+
+  function inspect(tick) {
+    if (!isTick(tick) || tick > lastTick) throw Error('Choose a whole tick from 0 to '+lastTick+'.');
+    // The last checkpoint at this tick includes a same-tick teleport or component change.
+    let lo=0, hi=points.length;
+    while (lo < hi) {
+      const mid=Math.floor((lo+hi)/2);
+      if (points[mid].tick <= tick) lo=mid+1;
+      else hi=mid;
+    }
+    const anchor=points[lo-1], actor={...anchor.actor,tick};
+    let mode='checkpoint';
+    if (anchor.tick !== tick) {
+      const span=inspectSpan(anchor,points[lo],raw,workBudget());
+      if (!span.ok) throw Error(span.reason);
+      mode='exact';
+      for (const cmd of span.witness) {
+        if (cmd.tick > tick) break;
+        move(actor,cmd,anchor.component);
+        if (!raw.has(cmd.tick)) mode='reconstructed';
+      }
+    }
+    return {actor,mode};
+  }
+  function compareSavedClaims() {
+    const round=session.claimRound;
+    if (!round) return null;
+    const {a,b}=round;
+    if (!validPoint(a) || !validPoint(b) || b.tick <= a.tick || b.tick > through ||
+        b.tick-a.tick > 2*HZ+1 || typeof round.id !== 'string' || round.entity !== 'self' ||
+        !isTick(round.opened) || !isTick(round.deadline) || round.deadline < round.opened) {
+      throw Error('The saved claim window is incomplete.');
+    }
+    const {active,phase}=slots(a,b);
+    if (phase !== b.phase || b.actor.steps-a.actor.steps !== active.length) throw Error('The saved claim endpoints disagree on cadence.');
+    const spend=workBudget();
+    let matched=0, total=0, earliest=null, owner=null, lastConfirmation=0;
+    for (const [index,entry] of evidenceList(session.claims,100_000).entries()) {
+      if (!entry || entry.order !== index+1 || !isTick(entry.confirmedTick) || entry.confirmedTick < lastConfirmation) {
+        throw Error('The saved claim confirmations are out of order.');
+      }
+      lastConfirmation=entry.confirmedTick;
+      if (entry.entity !== round.entity || entry.windowId !== round.id) continue;
+      total++;
+      const path=entry.value?.candidate;
+      if (!Array.isArray(path) || path.length !== active.length) continue;
+      spend(path.length+1);
+      const pose={...a.actor};
+      const legal=path.every((cmd,i)=>{
+        if (!validInput(cmd) || cmd.tick !== active[i]) return false;
+        move(pose,cmd,a.component);
+        return true;
+      });
+      if (!legal || !equalPose(pose,b.actor)) continue;
+      matched++;
+      earliest ??= entry;
+      if (entry.author === round.entity && entry.confirmedTick <= round.deadline) owner ??= entry;
+    }
+    const chosen=owner ?? earliest;
+    return {from:a.tick,to:b.tick,matched,total,winner:chosen ? String(chosen.author).slice(0,64) : null,
+      basis:chosen ? (owner ? 'timely self-report' : 'earliest compatible confirmation') : null};
+  }
+  return {lastTick,through,audit,inspect,compareSavedClaims};
+}

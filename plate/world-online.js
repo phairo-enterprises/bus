@@ -266,7 +266,9 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
             stopReconnect();
             publish('local',name,(busyName ? 'Name already in use' : 'Game server unavailable')+' · Local play only');
           } else {
-            publish('local',name,'Local play · Retrying game server',{connection:'retrying'});
+            if (current.mode!=='local' || current.connection!=='retrying') {
+              publish('local',name,'Local play · Retrying game server',{connection:'retrying'});
+            }
             retryAdmission(name);
           }
         } else {
