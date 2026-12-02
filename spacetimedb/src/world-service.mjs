@@ -4,8 +4,6 @@ import {
 } from './world/authority.mjs';
 import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
 import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
-// The SpacetimeDB isolate does not provide a global WHATWG URL constructor.
-import URLParser from 'core-js-pure/actual/url/index.js';
 
 const leaseMs = 30_000;
 const seatLimit = 100; // The existing three-band race protocol supports 100 entrants.
@@ -167,7 +165,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
 
 export function editWorldPlate(db, sender, now, sessionId, editJSON) {
   if (!uuidV4.test(sessionId)) return invalidSession();
-  const edit = parsePlateEdit(editJSON, URLParser);
+  const edit = parsePlateEdit(editJSON);
   if (!edit) return failure(400, 'invalid_plate_edit', 'Choose a community plate or enter a name and an HTTP(S) link without embedded credentials.');
   const admission = db.worldAdmission.sessionKey.find(sender + '/' + sessionId.toLowerCase());
   if (!admission) return expired();

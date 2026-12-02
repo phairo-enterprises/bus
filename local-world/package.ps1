@@ -38,6 +38,18 @@ Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/clock
 if ((& git hash-object --no-filters -- $dbLicense) -ne '2e74e5c7f0f90f0e2174bd6c5370913ee5ed43c3') {
   throw 'The SpacetimeDB license did not match release 2.14.1.'
 }
+Copy-Item -LiteralPath (Join-Path $root 'spacetimedb/src/vendor/whatwg-url/LICENSE.txt') -Destination (Join-Path $licenses 'whatwg-url-LICENSE.txt')
+$moduleRoot = Join-Path $root 'spacetimedb'
+$dependencies = @(& npm.cmd ls --prefix $moduleRoot --omit=dev --parseable --all)
+if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate the database runtime dependencies.' }
+foreach ($dependency in $dependencies) {
+  $metadata = Join-Path $dependency 'package.json'
+  if ($dependency -eq $moduleRoot -or -not (Test-Path -LiteralPath $metadata -PathType Leaf)) { continue }
+  $package = Get-Content -LiteralPath $metadata -Raw | ConvertFrom-Json
+  $prefix = $package.name.Replace('/','_') + '-' + $package.version
+  Get-ChildItem -LiteralPath $dependency -File | Where-Object { $_.Name -match '^(?:LICENSE|LICENCE|NOTICE|COPYING)(?:$|[.-])' } |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $licenses ($prefix+'-'+$_.Name)) }
+}
 
 $destination = [IO.Path]::GetFullPath($Archive)
 Add-Type -AssemblyName System.IO.Compression.FileSystem

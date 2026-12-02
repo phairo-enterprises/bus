@@ -1,3 +1,5 @@
+import stateMachine from './vendor/whatwg-url/url-state-machine.cjs';
+
 const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
 const fail = (status, code, error, extra = {}) => ({ status, code, error, ...extra });
 // Every current player can receive a complete catalogue in one HTTP receipt.
@@ -31,7 +33,7 @@ function linkSize(id, name, url) {
   return bytes;
 }
 
-export function parsePlateEdit(text, URLParser) {
+export function parsePlateEdit(text) {
   if (typeof text !== 'string' || text.length > 8192) return null;
   let edit;
   try { edit = JSON.parse(text); } catch { return null; }
@@ -45,11 +47,12 @@ export function parsePlateEdit(text, URLParser) {
       typeof edit.name !== 'string' || !edit.name.trim() || edit.name.length > 54 ||
       /[\u0000-\u001f\u007f]/u.test(edit.name) || typeof edit.url !== 'string' ||
       edit.url.length > 2048 || /[\u0000-\u001f\u007f]/u.test(edit.url)) return null;
-  let url;
-  try { url = new URLParser(edit.url); } catch { return null; }
-  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password ||
-      url.href.length > 2048) return null;
-  return { seq: edit.seq, op: 'add', name: edit.name.trim(), url: url.href };
+  const url = stateMachine.basicURLParse(edit.url);
+  if (!url || !['http', 'https'].includes(url.scheme) || url.host === null || url.host === '' ||
+      url.username || url.password) return null;
+  const href = stateMachine.serializeURL(url);
+  if (href.length > 2048) return null;
+  return { seq: edit.seq, op: 'add', name: edit.name.trim(), url: href };
 }
 
 // The caller persists seat and catalogue changes in the same SpacetimeDB transaction.
@@ -95,3 +98,4 @@ export function applyPlateEdit(db, seat, edit) {
   seat.lastPlateEdit = { seq: edit.seq, request: key, id };
   return { plateSeq: edit.seq, id, catalog: plateCatalog(db) };
 }
+
