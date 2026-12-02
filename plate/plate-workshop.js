@@ -1,6 +1,7 @@
 import {buildArcadeDistrict} from './arcade-district.js';
 import {court,buildCourt} from './arcade-court.js';
-import {worldSpace,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
+import {terrainTemplate} from './courtyard-stream.js';
+import {worldSpace,workshopSlabs,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
 import {normalizeEditorDocument} from './editor-document.js';
 
 function uuid(prefix){
@@ -64,7 +65,7 @@ export function createPieceLibrary(devices,T){
     add(id,name,centered,category);
   }
   for(const [id,props] of Object.entries(shapeDefaults))add('shape/'+id,words(id),[{...node('shape/'+id),...props}],'Primitives');
-  for(const plate of worldSpace.plates){
+  for(const plate of workshopSlabs){
     const region=plate.region??'foundations';
     const part=element('terrain/'+plate.id,words(plate.id),{x:Math.round(plate.minX),y:Math.round(court.floor-plate.floor),z:Math.round(plate.minZ),turn:0},words(region));
     if(!sets.has(region))sets.set(region,[]);
@@ -255,8 +256,8 @@ export function composeWorkshop(base,parts,library,devices,signature){
   for(const part of parts){
     const [type,id,layer]=part.asset.split('/');
     const asset=library.assets.get(part.asset);
-    if(type==='terrain' && source.has(id)){
-      const p=source.get(id);placed.push(rotatedPlate(part.color===undefined?p:{...p,color:part.color},asset.at,part,'workshop-'+part.plateId));
+    if(type==='terrain' && (source.has(id) || terrainTemplate(id))){
+      const p=source.get(id)??terrainTemplate(id);placed.push(rotatedPlate(part.color===undefined?p:{...p,color:part.color},asset.at,part,'workshop-'+part.plateId));
     }else if(type==='shape' && (id==='box'||id==='ramp')){
       const defaults=shapeDefaults[id],[w,h,d]=part.size??defaults.size;
       const [rx,rz]=id==='ramp'?(part.rise??defaults.rise):[0,0];

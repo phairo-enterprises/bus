@@ -57,13 +57,22 @@ async function receive(url,integrity,cache,address,chunk) {
   }
 }
 
-export async function readMapResource(url,asset) {
+export async function readMapResource(url,asset,verifyCached=false) {
   const address=cacheAddress(asset.integrity), name=asset.chunk?chunkCache:assetCache;
   let cache;
   try {
     cache=await caches.open(name);
     const local=await cache.match(address);
-    if(local)return local;
+    if(local && !verifyCached)return local;
+    if(local){
+      const bytes=await local.arrayBuffer();
+      if(bytes.byteLength===asset.bytes){
+        const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+        if('sha256-'+btoa(String.fromCharCode(...hash))===asset.integrity)
+          return new Response(bytes,{headers:local.headers});
+      }
+      await cache.delete(address);
+    }
   } catch {}
   const key=name+address;
   let request=pending.get(key);

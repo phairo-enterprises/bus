@@ -1,3 +1,4 @@
+import {terrainTemplate} from './courtyard-stream.js';
 import {court} from './arcade-court.js';
 import {buildPaving,buildLandmark,worldSpace,WORLD_PLACES} from './world-landmarks.js';
 import {cabinetBodies,cabinetGlass,cabinetScreenAspect} from './cabinet-shell.js';
@@ -73,7 +74,7 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
         const mesh=new T.Mesh(geo,mat);mesh.scale.set(w,h,d);mesh.position.y=h/2;group.add(mesh);
       }
     }else if(type==='terrain'){
-      const plate=worldSpace.plates.find(row=>row.id===id);if(!plate)return group;
+      const plate=terrainTemplate(id)??worldSpace.plates.find(row=>row.id===id);if(!plate)return group;
       const tinted=finish?{...plate,color:mixSwatches(finish.enamel,finish.accent,.45)}:plate;
       buildPaving(T,group,own,{plates:[tinted],paving:finish?[finish.dark,finish.enamel,finish.enamel,finish.edge]:undefined});
       for(const m of group.children){m.position.x-=Math.round(plate.minX);m.position.y+=court.floor-Math.round(court.floor-plate.floor);m.position.z-=Math.round(plate.minZ);}

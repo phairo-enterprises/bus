@@ -4,6 +4,9 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {PLATE_MAPS} from '../plate/plate-maps.js';
 
+import {createWorldTerrain} from '../plate/world-terrain.js';
+import {worldToPlate} from '../plate/world-coordinates.js';
+
 const root=fileURLToPath(new URL('../',import.meta.url));
 const digest=bytes=>createHash('sha256').update(bytes).digest('base64');
 const hex=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -30,6 +33,40 @@ for(const campaign of new Set(PLATE_MAPS.map(map=>map.campaign))){
 await output('/plate/map-catalog.js','// Generated from the authored course definitions by tools/build-map-stream.mjs.\n'+
   'export const MAP_CHUNKS='+JSON.stringify(chunks)+';\nexport const MAP_CATALOG='+JSON.stringify(catalog)+';\n');
 
+// A slab belongs to one file. Every cell touched by its closed footprint points
+// to that owner, retaining the original endpoints on both sides of a seam.
+const terrain=createWorldTerrain(worldToPlate), cellSize=4096, owners=new Map(), cells=new Map();
+const cell=v=>Math.floor(v/cellSize), key=(x,z)=>x+','+z;
+const overview=[], refs={};
+for (const [order,p] of terrain.entries()) {
+  const owner=key(cell((p.minX+p.maxX)/2),cell((p.minZ+p.maxZ)/2));
+  if (!owners.has(owner)) owners.set(owner,[]);
+  owners.get(owner).push([order,p]);
+  for(let x=cell(p.minX);x<=cell(p.maxX);x++)for(let z=cell(p.minZ);z<=cell(p.maxZ);z++){
+    const area=key(x,z);
+    if(!cells.has(area))cells.set(area,new Set());
+    cells.get(area).add(owner);
+  }
+  // Exact anchors keep saved editor templates in position. The distant silhouette
+  // carries a coarse extent and a single height, never a collision surface.
+  const coarse=n=>Math.round(n/32)*32;
+  overview.push([p.id,p.region,owner,p.color,p.minX,p.minZ,p.floor,
+    p.maxX,p.maxZ,
+    coarse(p.floor+((p.gradeX??0)+(p.gradeZ??0))/2),Math.max(8,coarse(p.thickness))]);
+}
+for(const [owner,rows] of owners) {
+  const payload=JSON.stringify(rows)+'\n',url=data+'court-'+owner.replace(',','_')+'-'+hex(payload).slice(0,16)+'.json';
+  const ref={url,integrity:'sha256-'+digest(payload),bytes:Buffer.byteLength(payload)};
+  refs[owner]=ref;chunks.push(ref);await output(url,payload);
+}
+const edges={minX:Math.min(...terrain.map(p=>p.minX)),maxX:Math.max(...terrain.map(p=>p.maxX)),minZ:Math.min(...terrain.map(p=>p.minZ)),maxZ:Math.max(...terrain.map(p=>p.maxZ))};
+await output('/plate/courtyard-catalog.js',
+  '// Generated from the authored courtyard by tools/build-map-stream.mjs.\n'+
+  'export const TERRAIN_CELL_SIZE='+cellSize+';\nexport const TERRAIN_BOUNDS='+JSON.stringify(edges)+';\n'+
+  'export const TERRAIN_CELLS='+JSON.stringify(Object.fromEntries([...cells].map(([id,set])=>[id,[...set].sort()])))+';\n'+
+  'export const TERRAIN_CHUNKS='+JSON.stringify(refs)+';\n'+
+  'export const TERRAIN_OVERVIEW='+JSON.stringify(overview)+'.map(([id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness])=>({id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness}));\n');
+
 const files={}, startup=new Set(), visited=new Set();
 function local(spec,base){
   if(!spec || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(spec))return null;
@@ -53,6 +90,9 @@ async function visit(file){
   }
   for(const spec of refs){
     const dest=local(spec,file);
+    // The standalone Node simulator can import the authored definitions.
+    // The browser uses the generated spatial catalog and verified tiles.
+    if(file==='/plate/world-landmarks.js' && dest==='/plate/world-terrain.js')continue;
     if(!dest || !await stat(filename(dest)).then(s=>s.isFile(),()=>false))continue;
     if(file.endsWith('.html') && !dest.endsWith('plate-ui.js'))startup.add(dest);
     await visit(dest);

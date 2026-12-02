@@ -2,7 +2,8 @@ import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovemen
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {court, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
 import {extraStations,stationApproach,stationSeat,rideDuration} from './arcade-district.js';
-import {worldSpace} from './world-landmarks.js?v=void-20261202-1';
+import {createCourtyardStream} from './courtyard-stream.js';
+import {worldSpace,WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
 import {ZERO_CAST,readZeroCast,padDestination,tangyFlight} from './zero-cast.js';
@@ -81,7 +82,14 @@ export function readStoryAbilities(file) {
 // and a manual driver can advance the identical simulation with step(ticks).
 export function createPlateGame(canvas, options={}) {
   const {maps=[], onChange=noOp, onDevice=noOp, onExit=noOp, onSecret=noOp} = options;
-  let baseWorldLayout=null, hub=courtyard(options.composeWorldLayout?.(null));
+  let baseWorldLayout=null,deferredPose=null,waitingForTerrain=false;
+  const stream=options.readTerrainTile || (typeof window!=='undefined' && typeof fetch==='function')
+    ? createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true),options.readTerrainTile) : null;
+  function courtyardMap(layout) {
+    const composed=options.composeWorldLayout?.(layout)??layout;
+    return courtyard(stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'}):composed);
+  }
+  let hub=courtyardMap(null);
   let globRun=null;
   const equipment=createStoryEquipment();
   const catalog = new Map([[hubId,hub], ...maps.filter(m=>m.id!==hubId).map(m=>[m.id,m])]);
@@ -265,7 +273,7 @@ export function createPlateGame(canvas, options={}) {
         ? movement.leap>0 : abilities.groundJump || airJumpBudget(abilities)>0 || cast.active==='tangy',
       canDive:inVoid && movement.leap>0 || Boolean(map.tagPad && cast.active==='tangy'), canRecall:inVoid,
       hasDash:skills.groundDash || skills.airDash || Boolean(map.tagPad && cast.active==='tangy'), canWarp:inVoid || map.campaign!=='Subgame Zero',
-      passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice
+      terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
     };
   }
   function emit() { revision++; onChange(getState()); }
@@ -308,6 +316,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function installPlateBody(place,pose,plan) {
     if (map.id!==hubId || place?.type!=='city' || !onFoundation(placeFoundation(place),pose.x,pose.z)) return false;
+    deferredPose=null;waitingForTerrain=false;
     beforeDeparture();
     loadingMap=null;failedMap=null;
     actor=spawnPlateBody(...map.spawn,map);
@@ -342,10 +351,10 @@ export function createPlateGame(canvas, options={}) {
     beforeDeparture=callback;
     attachedPlace=current;
   }
-  function setWorldLayout(layout=null,force=false,attached=null) {
+  function setWorldLayout(layout=null,force=false,attached=null,terrainUpdate=false) {
     if (!force && baseWorldLayout===layout) return;
     baseWorldLayout=layout;
-    hub=courtyard(options.composeWorldLayout?.(layout) ?? layout);
+    hub=courtyardMap(layout);
     catalog.set(hubId,hub);
     if (map.id===hubId) {
       map=hub;
@@ -355,14 +364,15 @@ export function createPlateGame(canvas, options={}) {
           actor[axis]+=Math.round(attached.next[axis]*scale)-Math.round(attached.previous[axis]*scale);
         }
       }
-      actor.voidTrail=null;
+      if (!terrainUpdate) actor.voidTrail=null;
       limitX=hub.space.width*scale;
-      emit();
+      if (!terrainUpdate) emit();
     }
   }
   function moveToMap(id, keepInput=false, storyFile=null,entry=null) {
     const target=catalog.get(id);
     if (!target) return false;
+    deferredPose=null;waitingForTerrain=false;
     if(Number.isInteger(target.chunk) && !target.platforms && options.loadMap){
       if(loadingMap?.id===id){if(storyFile)loadingMap.storyFile=storyFile;return true;}
       if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
@@ -440,6 +450,7 @@ export function createPlateGame(canvas, options={}) {
     if (!device || (!travel && map.id!==hubId)) return false;
     loadingMap=null;failedMap=null;
     if (map.id!==hubId) moveToMap(hubId);
+    if(travel){deferredPose=null;waitingForTerrain=false;}
     selected=device;
     if (!travel) {emit(); return true;}
     beforeDeparture();
@@ -468,7 +479,18 @@ export function createPlateGame(canvas, options={}) {
     if (!pose || ![pose.x,pose.y,pose.z].every(Number.isFinite)) return false;
     let x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
     if (![x,y,z].every(Number.isSafeInteger)) return false;
-    if (map.id===hubId) beforeDeparture();
+    if (map.id===hubId && stream && !stream.around(pose.x,pose.z,960)) {
+      if (!deferredPose) {
+        beforeDeparture();
+        if(arrived)clearInput();
+      }
+      deferredPose={pose:{...pose},arrived,wireMillimetres};
+      waitingForTerrain=true;
+      return true;
+    }
+    const completing=Boolean(deferredPose);
+    if (map.id===hubId && !completing) beforeDeparture();
+    deferredPose=null;
     const flying=wireMillimetres && (pose.inVoid===true || pose.grounded===false);
     if(wireMillimetres && map.space?.plates && !flying){
       const contact=wireSlopeContact(map,pose,PLATE_UNITS_PER_METRE/1000);
@@ -477,7 +499,7 @@ export function createPlateGame(canvas, options={}) {
     if (arrived) {
       resetPlateMotion(actor);
       movementTick=tick;
-      clearInput();
+      if (!completing) clearInput();
       arrival++;
     }
     actor.vx=0; actor.vy=0; actor.vz=0; actor.voidTrail=null;
@@ -578,6 +600,20 @@ export function createPlateGame(canvas, options={}) {
   }
   function oneTick() {
     if(loadingMap)return;
+    if(stream && map.id===hubId) {
+      if(deferredPose) {
+        const {pose,arrived,wireMillimetres}=deferredPose;
+        if(!stream.around(pose.x,pose.z,960))return;
+        placeActor(pose,{arrival:arrived,wireMillimetres});
+      }
+      // The apron covers a full legal blink, dash and existing fixed-point
+      // velocity, including contact with a slab beyond the actor's current cell.
+      const apron=Math.max(960,Math.abs(actor.vx)/scale+movement.blink+176,Math.abs(actor.vz)/scale+movement.blink+176);
+      const trail=edges.teleport && actor.voidTrail;
+      const recall=trail?.count?{x:trail.samples[trail.first*4+1]/scale,z:trail.samples[trail.first*4+3]/scale}:null;
+      if(!stream.around(actor.x/scale,actor.z/scale,apron,recall)){waitingForTerrain=true;return;}
+      waitingForTerrain=false;
+    }
     tick++; mapTick++;
     if (admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick)) return;
     if (options.externalDriver?.(map)) return;
@@ -673,6 +709,7 @@ export function createPlateGame(canvas, options={}) {
     if (active && !paused && getFrame) frame=getFrame(animate);
   }
   function start({mapId=hubId,actorName:name='Gravy Guy',mode='demo',deviceId,unlocked:found=false,records,storyFile}={}) {
+    deferredPose=null;waitingForTerrain=false;
     beforeDeparture();
     loadingMap=null;failedMap=null;
     if (frame!==null && cancelFrame) cancelFrame(frame);

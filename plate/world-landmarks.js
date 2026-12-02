@@ -2,22 +2,17 @@ import {cityTowers,landmarkPlate,landmarkSolids} from './community-geometry.js';
 export {landmarkSolids} from './community-geometry.js';
 import {court,courtPlate,archFootings} from './arcade-court.js?v=void-20261202-1';
 import {plateAt,plateFloorAt,platePatches} from './tectonic-plates.js?v=void-20261202-1';
-import {createWorldTerrain} from './world-terrain.js';
+import {worldToPlate,plateToWorld} from './world-coordinates.js';
+export {worldToPlate,plateToWorld} from './world-coordinates.js';
+import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courseColors,swatchCss} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
-// The public World's Fastest map uses metres, increasing height upward.
-// Anchor its Dev Spiral just past the cabinet court in the same simulation.
-const origin = {x:600, z:320};
-export function worldToPlate(x, y, z) {
-  return {x:origin.x+x*unit, y:court.floor-y*unit, z:origin.z+z*unit};
-}
-export function plateToWorld(x, y, z) {
-  return {x:(x-origin.x)/unit, y:(court.floor-y)/unit, z:(z-origin.z)/unit};
-}
-
-const terrain=Object.freeze(createWorldTerrain(worldToPlate));
+// Standalone deterministic simulation callers can step the full authored world synchronously.
+// The browser admits movement through the verified coordinate stream.
+const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
+const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
 const terrainRevision='tectonic-archipelago-3';
 const basinExitMarks={
   'undercourt-floor':[0,-1],'undercourt-north-floor':[0,-1],
@@ -42,7 +37,7 @@ export function createWorldLayout(places) {
   const plates=[courtPlate,...places.map(landmarkPlate),...terrain,...arcadeDistrictPlates];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
     maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...places.flatMap(landmarkSolids)]};
-  for (const plate of plates) {
+  for (const plate of [TERRAIN_BOUNDS,...plates]) {
     space.minX=Math.min(space.minX,plate.minX);
     space.width=Math.max(space.width,plate.maxX);
     space.minZ=Math.min(space.minZ,plate.minZ);
@@ -52,6 +47,9 @@ export function createWorldLayout(places) {
   return {places,space,signature};
 }
 export const worldSpace=createWorldLayout(WORLD_PLACES).space;
+const foundations=WORLD_PLACES.length+1;
+export const workshopSlabs=standalone?worldSpace.plates:
+  [...worldSpace.plates.slice(0,foundations),...TERRAIN_OVERVIEW,...worldSpace.plates.slice(foundations)];
 
 export function buildPaving(T,stage,own,space) {
   const tile=own(new T.BoxGeometry(1,1,1));
@@ -153,6 +151,16 @@ export function buildPaving(T,stage,own,space) {
     marksGeometry.setAttribute('position',new T.Float32BufferAttribute(marks,3));
     const ink=new T.Mesh(marksGeometry,markings);
     ink.position.set(cx,-floor,cz);ink.userData.staticGround=true;ink.userData.plateId=plate.id;stage.add(ink);
+  }
+  if (space.terrainPreview) {
+    for (const p of space.terrainPreview) {
+      let material=regionMaterials.get('far-'+p.color);
+      if (!material) {material=own(new T.MeshBasicMaterial({color:p.color}));regionMaterials.set('far-'+p.color,material);}
+      const mesh=new T.Mesh(tile,material);
+      mesh.scale.set(p.maxX-p.minX,p.thickness,p.maxZ-p.minZ);
+      mesh.position.set((p.minX+p.maxX)/2,-p.previewFloor-p.thickness/2,(p.minZ+p.maxZ)/2);
+      mesh.userData.staticGround=true;stage.add(mesh);
+    }
   }
   for (const plate of platePatches(space.plates.filter(plate=>!plate.workshop))) {
     const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;

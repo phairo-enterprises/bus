@@ -60,6 +60,7 @@ self.addEventListener('fetch',event=>{
   if(request.method!=='GET' || url.origin!==self.location.origin || request.headers.has('range') ||
     request.headers.has('authorization'))return;
   const route=aliases[url.pathname]||url.pathname;
+  if(request.integrity && route.startsWith('/plate/map-data/'))return;
   if(!/\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(route) &&
     !route.startsWith('/plate/map-data/'))return;
   event.respondWith((async()=>{

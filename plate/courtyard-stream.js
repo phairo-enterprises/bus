@@ -1,0 +1,94 @@
+import {TERRAIN_CELL_SIZE,TERRAIN_CELLS,TERRAIN_CHUNKS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
+import {loadMapChunk} from './map-stream.js';
+
+const byId=new Map(TERRAIN_OVERVIEW.map((p,i)=>[p.id,{...p,order:i}]));
+const ownerCounts=new Map();
+for(const p of TERRAIN_OVERVIEW)ownerCounts.set(p.owner,(ownerCounts.get(p.owner)??0)+1);
+const templates=new Map(), loading=new Map();
+export function terrainTemplate(id) {return templates.get(id);}
+
+async function readTile(id) {
+  let request=loading.get(id);
+  if(!request){
+    request=loadMapChunk(TERRAIN_CHUNKS[id],true).then(rows=>{
+      if(!Array.isArray(rows) || rows.length!==ownerCounts.get(id) || rows.some((entry,index)=>{
+        const [i,p]=Array.isArray(entry)?entry:[];
+        const record=byId.get(p?.id);
+        return !record || record.owner!==id || record.order!==i || (index>0 && rows[index-1][0]>=i);
+      }))throw Error('Invalid courtyard terrain tile.');
+      return rows;
+    }).finally(()=>loading.delete(id));
+    loading.set(id,request);
+  }
+  return request;
+}
+let templateGeneration=0;
+export async function loadTerrainTemplates(ids) {
+  const generation=++templateGeneration, wanted=new Set(ids.filter(id=>byId.has(id)));
+  const owners=new Set([...wanted].filter(id=>!templates.has(id)).map(id=>byId.get(id).owner));
+  const tiles=await Promise.all([...owners].map(readTile));
+  if(generation!==templateGeneration)return false;
+  for(const id of templates.keys())if(!wanted.has(id))templates.delete(id);
+  for(const rows of tiles)for(const [,p] of rows)if(wanted.has(p.id))templates.set(p.id,p);
+  return true;
+}
+export const hasTerrainTemplate=id=>!byId.has(id) || templates.has(id);
+export async function readPopulationSupport(site) {
+  const tile=await readTile(site.owner);
+  return tile.find(([,p])=>p.id===site.id)?.[1];
+}
+
+export function createCourtyardStream(changed,read=readTile) {
+  const resident=new Map(),pending=new Map(),failed=new Map();
+  let signature='',rows=[],preview=TERRAIN_OVERVIEW,wanted=new Set(),lastBounds='';
+  let siteSignature,sites;
+  function install(){
+    if([...wanted].some(id=>!resident.has(id)))return;
+    const key=[...wanted].sort().join('/');
+    if(key===signature)return;
+    signature=key;
+    rows=[...wanted].flatMap(id=>resident.get(id)).sort((a,b)=>a[0]-b[0]).map(([,p])=>p);
+    preview=TERRAIN_OVERVIEW.filter(p=>!wanted.has(p.owner));
+    for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
+    changed();
+  }
+  function around(x,z,radius,recall=null) {
+    const areas=[[x,z,radius]];
+    if(recall)areas.push([recall.x,recall.z,radius]);
+    const bounds=areas.map(([cx,cz,r])=>[cx-r,cx+r,cz-r,cz+r].map(n=>Math.floor(n/TERRAIN_CELL_SIZE)));
+    const key=bounds.join('/');
+    if(key!==lastBounds){
+      wanted=new Set();
+      for(const [loX,hiX,loZ,hiZ] of bounds)
+        for(let ix=loX;ix<=hiX;ix++)for(let iz=loZ;iz<=hiZ;iz++)
+          for(const owner of TERRAIN_CELLS[ix+','+iz]??[])wanted.add(owner);
+      for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
+      lastBounds=key;
+    }
+    let ready=true;
+    for(const id of wanted){
+      if(resident.has(id))continue;
+      ready=false;
+      if(pending.has(id) || Date.now()<(failed.get(id)??0))continue;
+      const request=Promise.resolve().then(()=>read(id)).then(content=>{
+        if(wanted.has(id))resident.set(id,content);
+        failed.delete(id);
+      }).catch(()=>{failed.set(id,Date.now()+1500);}).finally(()=>pending.delete(id));
+      pending.set(id,request);
+    }
+    if(ready)install();
+    return ready;
+  }
+  function layout(base) {
+    const plates=base.space.plates.filter(p=>!byId.has(p.id)), at=base.places.length+1;
+    const physical=[...plates.slice(0,at),...rows,...plates.slice(at)];
+    if(siteSignature!==base.signature) {
+      sites=[...plates.slice(0,at),...TERRAIN_OVERVIEW,...plates.slice(at)];
+      siteSignature=base.signature;
+    }
+    return {...base,signature:base.signature+';terrain:'+signature,
+      space:{...base.space,plates:physical,terrainPreview:preview,populationSites:sites,
+        residentSupport:new Map(physical.map(p=>[p.id,p]))}};
+  }
+  return {around,layout};
+}

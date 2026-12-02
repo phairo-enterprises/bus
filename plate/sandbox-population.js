@@ -1,4 +1,5 @@
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
+import {readPopulationSupport} from './courtyard-stream.js';
 
 const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=8;
 const regionSize=1024, vicinity=880, clearance=100;
@@ -50,7 +51,7 @@ export function createSandboxPopulation(browser=globalThis){
       tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(tx.error);
     }));
   }
-  let settlement=null;
+  let settlement=null,supportSpace;
   function elapsed(steps=1){
     const previous=activeClock;activeClock+=steps;
     if(activeClock-lastFlush>=1800)checkpoint();
@@ -58,12 +59,14 @@ export function createSandboxPopulation(browser=globalThis){
     // authored support under its route and sells the survey to a second bot.
     // No off-screen entity needs a per-frame movement or pathfinding call.
     if(entries.length && !settlement && Math.floor(activeClock/1200)>Math.floor(previous/1200)){
-      settlement=Promise.resolve(serial(()=>{
+      const epoch=Math.floor(activeClock/1200),seller=mix(seed+epoch)%bots,buyer=(seller+1+mix(seed^epoch)%999)%bots;
+      const bot=entries[humans-1+seller];
+      const support=supportSpace?.residentSupport?.get(bot.home.id) ??
+        (bot.home.owner?readPopulationSupport(bot.home):bot.home);
+      const settle=ground=>serial(()=>{
         state=read('economy',state);
-        const epoch=Math.floor(activeClock/1200);
-        if((state.workEpoch??0)>=epoch)return;
-        const seller=mix(seed+epoch)%bots,buyer=(seller+1+mix(seed^epoch)%999)%bots;
-        const bot=entries[humans-1+seller],p=position(bot,null);
+        if(!ground || (state.workEpoch??0)>=epoch)return;
+        const p=position(bot,null,ground);
         const firm=state.firms??={},from=firm[buyer]??10,to=firm[seller]??10;
         state.workEpoch=epoch;
         if(from>0 && !coveredBots.has(seller) && !coveredBots.has(buyer)){
@@ -72,11 +75,12 @@ export function createSandboxPopulation(browser=globalThis){
             x:p.x,y:Math.round(p.y),z:p.z,price:1};
         }
         write('economy',state);
-      })).catch(()=>{}).finally(()=>{settlement=null;});
+      });
+      settlement=Promise.resolve(support?.then?support.then(settle):settle(support)).catch(()=>{}).finally(()=>{settlement=null;});
     }
   }
   function arrange(map){
-    source=map.space.plates;index=new Map();entries=[];regions.clear();
+    source=map.space.populationSites??map.space.plates;index=new Map();entries=[];regions.clear();
     const grounds=source.filter(p=>p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
     if(!grounds.length)return;
@@ -112,7 +116,7 @@ export function createSandboxPopulation(browser=globalThis){
     }
     onlineHumans=1+coveredHumans.size;knownBots=coveredBots.size;
   }
-  function position(e,actor){
+  function position(e,actor,ground=supportSpace?.residentSupport?.get(e.home.id)??e.home){
     const t=e.phase+Math.floor(activeClock/2);
     let x=e.x+triangle(t,e.spanX),z=e.z+triangle(Math.floor(t/2),e.spanZ);
     const dx=actor?x-actor.x:0,dz=actor?z-actor.z:0,len=Math.max(Math.abs(dx),Math.abs(dz),1);
@@ -121,10 +125,11 @@ export function createSandboxPopulation(browser=globalThis){
       x=clamp(x+Math.round((dx||1)*distance/len),e.home.minX+12,e.home.maxX-12);
       z=clamp(z+Math.round(dz*distance/len),e.home.minZ+12,e.home.maxZ-12);
     }
-    return {x,y:plateFloorAt(e.home,x,z),z};
+    return {x,y:plateFloorAt(ground,x,z),z};
   }
   function view(map,actor,peers=[]){
-    if(map.space.plates!==source)arrange(map);
+    supportSpace=map.space;
+    if((map.space.populationSites??map.space.plates)!==source)arrange(map);
     coveredSlots(peers);
     const key=cell(actor.x,actor.z);
     if(key!==previousCell || activeClock-previousFrame>=24){
@@ -154,7 +159,8 @@ export function createSandboxPopulation(browser=globalThis){
   function far(actor,peers){
     const summary=[];
     for(const group of regions.values()){
-      const p=group.home,x=Math.round((p.minX+p.maxX)/2),z=Math.round((p.minZ+p.maxZ)/2),y=plateFloorAt(p,x,z);
+      const p=group.home,x=Math.round((p.minX+p.maxX)/2),z=Math.round((p.minZ+p.maxZ)/2),
+        y=plateFloorAt(supportSpace?.residentSupport?.get(p.id)??p,x,z);
       const distance=(actor.x-x)**2+(actor.y-y)**2+(actor.z-z)**2;
       if(distance<(vicinity+250)**2 || peers.some(peer=>(peer.x-x)**2+(peer.z-z)**2+(peer.y-y)**2<vicinity**2))continue;
       const people=group.people.length-(coveredHumans.size?group.people.filter(id=>coveredHumans.has(id)).length:0);
