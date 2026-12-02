@@ -557,7 +557,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const {map,actor}=state;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
-    fields.beginFrame();
+    fields.beginFrame(undefined,options.displayGap);
     const ratio=displayPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
     const resized=w!==previousWidth||h!==previousHeight||ratio!==previousScale;
     if(resized) {
@@ -717,6 +717,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,destroy,viewState,viewAngles:()=>[view,yaw,pitch,zoom],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
+  return {draw,orbit,destroy,viewState,viewAngles:()=>[view,yaw,pitch,zoom,pins[stageId],freeCenter?.x,freeCenter?.y,freeCenter?.z,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
     mapAnchor:()=>insetAnchor};
 }

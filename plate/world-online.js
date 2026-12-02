@@ -214,7 +214,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     nextSync = now() + (nearby.position() ? 1000 : room === 'world' ? 200 : 50);
     let delay = 0;
     try {
-      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw());
+      const observe=packet===acknowledgedRest && Boolean(packet.pose) && room==='world';
+      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw(),observe);
       if (seat !== owner) return;
       if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
           (packet.pose && (data.frame.app.room!=='world' || !samePose(data.frame.actor,packet.pose)))) {

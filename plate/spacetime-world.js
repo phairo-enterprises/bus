@@ -192,8 +192,8 @@ export function createSpacetimeWorld(browser) {
     if (!seat) throw Object.assign(new Error('World seat expired.'),{status:401});
     return seat;
   }
-  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw) {
-    const cursor=JSON.stringify({cursor:peerCursor || '',catalogVersion,
+  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw,observe=false) {
+    const cursor=JSON.stringify({cursor:peerCursor || '',catalogVersion,...(observe?{observe:true}:{}),
       ...(Number.isFinite(scopeYaw) ? {scopeYaw} : {})});
     return call(connection(id),'world_sync',[id,JSON.stringify(command),cursor,packCursor || '']);
   }

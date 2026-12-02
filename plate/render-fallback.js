@@ -290,7 +290,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!w||!h)return;
     const now=performance.now();
     if(!dirty && now-lastDraw<1000/24 && surface.width===w && surface.height===h)return;
-    const frameGap=now-lastDraw;
+    const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
     if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h;}
     if(arrival!==state.arrival){arrival=state.arrival;if(!state.map.cabinetExhibit)yaw=state.map.space || state.map.room?bearing(a)+Math.PI:.32;free=null;}
@@ -471,7 +471,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       secondary:mapScope&&{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,yaw:bearing(mapScope)},
       cameraBasis,bearing:yaw+Math.PI,solids})
   };
-  return {draw,orbit,setZoom,setView,fields,viewAngles:()=>[view,yaw,pitch,zoom],frameSource:()=>surface,mapAnchor:()=>insetAnchor,
+  return {draw,orbit,setZoom,setView,fields,viewAngles:()=>[view,yaw,pitch,zoom,slotsByMap[mapId],free?.x,free?.y,free?.z,scope],frameSource:()=>surface,mapAnchor:()=>insetAnchor,
     movementBasis:(id=mapId,sequence=arrival)=>id===mapId && sequence===arrival && view!=='free' && view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,
     viewState:()=>({modes,view,zoom,minZoom:view==='first'?.10:2**-20,slots:stations,slot:slotsByMap[mapId] || 'auto',active:view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
