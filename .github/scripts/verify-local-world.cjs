@@ -102,7 +102,10 @@ const leave = page => page.evaluate(() => window.connection.leave(window.seat.to
 
 const command = (page,id) => page.locator('[data-command="'+id+'"]:visible').first().click();
 async function app(page,id) {
-  if (!await page.locator('[data-command="app.'+id+'"]:visible').count()) await command(page,'board.apps');
+  const app=page.locator('[data-command="app.'+id+'"]:visible').first();
+  const opener=page.locator('[data-command="board.apps"]:visible').first();
+  await opener.or(app).first().waitFor({state:'visible'});
+  if (!await app.isVisible()) await opener.click();
   await command(page,'app.'+id);
 }
 
@@ -121,8 +124,21 @@ async function uiPlayer(browser,name,homepage=host+'/') {
     });
   }
   const page=await context.newPage();
+  const issues=[];
+  const issue=value=>{issues.push(value);if(issues.length>18)issues.shift();};
+  page.on('pageerror',error=>issue(error.stack||error.message));
+  page.on('console',event=>{if(event.type()==='error')issue(event.text());});
+  page.on('requestfailed',req=>issue(req.failure()?.errorText+' '+new URL(req.url()).pathname));
+  page.on('response',res=>{if(res.status()>=400)issue(res.status()+' '+new URL(res.url()).pathname);});
+  try {
   await page.goto(homepage,{waitUntil:'domcontentloaded'});
   await page.locator('#immersion-prompt').click();
+  const mounted=await page.waitForFunction(()=>{
+    if(document.body.classList.contains('playing'))return 'playing';
+    const status=document.getElementById('entry-status')?.textContent;
+    return status?.includes('could not open')?status:false;
+  },null,{timeout:60000});
+  assert.equal(await mounted.jsonValue(),'playing','Homepage mount');
   await app(page,'online');
   await page.locator('dialog[open] input[name=name]').fill(name);
   await Promise.all([
@@ -134,6 +150,19 @@ async function uiPlayer(browser,name,homepage=host+'/') {
     return status?.startsWith(name) && /\bOnline\b/.test(status);
   },name,{timeout:20000});
   return {page,context};
+  } catch(error) {
+    const shell=await page.evaluate(async()=>{
+      const worker=await navigator.serviceWorker?.getRegistration().catch(()=>null);
+      return {url:location.href,body:document.body.className,status:document.getElementById('entry-status')?.textContent,
+        worker:worker?.active?.state??worker?.installing?.state,controlled:!!navigator.serviceWorker?.controller,
+        fullscreen:!!document.fullscreenElement,visibility:document.visibilityState,
+        commands:[...document.querySelectorAll('[data-command]')].filter(b=>b.getClientRects().length).map(b=>b.dataset.command),
+        dialog:document.querySelector('dialog[open] h2')?.textContent};
+    }).catch(()=>({url:page.url()}));
+    console.error('Homepage admission failed',name,JSON.stringify({shell,issues}));
+    await context.close();
+    throw error;
+  }
 }
 
 async function inspectPeers(page) {

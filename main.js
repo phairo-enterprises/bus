@@ -100,6 +100,7 @@ function setShellLaunched(launched) {
                 document.dispatchEvent(new Event('max-plate-entry'));
             }
         } catch (error) {
+            console.error('MAX! Level Madness could not open.',error);
             gameModule = null;
             player.replaceChildren();
             status.textContent = (/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +

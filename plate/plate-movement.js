@@ -134,6 +134,7 @@ export function teleportBody(body, x, y) {
 export function resetPlateMotion(body) {
   body.motion = null;
   body.lipJump = false;
+  body.pendingLip = null;
   body.dashTicks = 0;
   body.vx = 0;
   body.vz = 0;
@@ -452,6 +453,16 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const slope=body.grounded && map.slopes?.find(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===previousY);
   const gradeStep=slope ? Math.round((x-body.x)*(slope[3]-slope[1])/slope[2]) : 0;
   const risingLip=slope && gradeStep<0 && !onSlope(slope,x) && !input.teleport;
+  // A ground jump on the last approach step is already airborne when its
+  // next admitted horizontal sweep reaches the uphill end of the ramp.
+  if(body.pendingLip){
+    const {edge,direction}=body.pendingLip;
+    body.pendingLip=null;
+    if(!body.grounded && !input.teleport && (x-body.x)*direction>0 &&
+        (body.x-edge)*direction<=0 && (x-edge)*direction>=0){
+      body.lipJump=true;body.coyote=5;body.airJumpSpent=false;
+    }
+  }
   let launched=false;
   const plate=plates ? plateAt(map,x/scale,body.z/scale) : null;
   // A distant foundation passing underneath a flying body exerts no force.
@@ -485,6 +496,10 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       body.lipJump=false;
       if (!groundJump) body.airJumpSpent = true;
       if (risingLip && groundJump) {body.lipJump=true;body.coyote=5;body.airJumpSpent=false;}
+      else if(groundJump && input.jump && !input.teleport && gradeStep<0){
+        const direction=Math.sign(x-body.x);
+        body.pendingLip={edge:(slope[0]+(direction>0?slope[2]:0))*scale,direction};
+      }
     }
   }
   if (!inVoid) body.vy = Math.min(210*scriptUnit, body.vy + plan.gravity);
