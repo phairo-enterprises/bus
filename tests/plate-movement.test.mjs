@@ -4,12 +4,94 @@ import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement
   spawnPlateBody, stepPlateBody} from '../plate/plate-movement.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {ZERO_MAPS} from '../plate/zero-maps.js';
+import {worldToPlate,plateToWorld} from '../plate/world-landmarks.js';
+import {plateFloorAtFixed} from '../plate/tectonic-plates.js';
 
 const scale = PLATE_SCALE;
 const floor = {platforms:[[0,200,4000]]};
 const court = {...floor, space:{spawnZ:0,minZ:-1000,maxZ:1000,radius:16,solids:[]}};
 const plan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const cap = 4000*scale;
+
+test('courtyard Gravy runs an uninterrupted grade and launches at a detached uphill lip',()=>{
+  const game=createPlateGame(null,{cameraBasis:()=>({rightX:BASIS_SCALE,rightZ:0})});
+  const {map}=game.start({mode:'play'});
+  const climb=map.space.plates.find(p=>p.id==='north-climb');
+  game.placeActor(worldToPlate(-7,0,-34),{arrival:true});
+  game.press('forward');
+  for(let i=0;i<680;i++){
+    game.step();
+    const a=game.getState().actor;
+    assert.ok(a.grounded && !a.inVoid);
+    assert.equal(a.y*scale,plateFloorAtFixed(climb,a.x*scale,a.z*scale,scale));
+  }
+  assert.ok(game.getState().actor.z<climb.minZ);
+  assert.equal(game.getState().gear,3);
+  const launch=map.space.plates.find(p=>p.id==='north-launch');
+  const start=worldToPlate(23,0,-83);
+  start.y=plateFloorAtFixed(launch,start.x*scale,start.z*scale,scale)/scale;
+  game.placeActor(start,{arrival:true});
+  game.press('right');
+  for(let i=0;i<220 && game.getState().actor.grounded;i++)game.step();
+  const lip=game.getState().actor;
+  assert.ok(lip.x>launch.maxX && lip.inVoid && lip.vy<0);
+  game.press('jump');game.step();game.press('jump',false);
+  const renewed=game.getState().actor.vy;
+  game.press('jump');game.step();
+  assert.ok(renewed<lip.vy && game.getState().actor.vy<renewed);
+});
+
+test('a fresh courtyard Gravy jumps beneath the Quarry Overlook and keeps story unlocks separate',()=>{
+  const game=createPlateGame(null,{maps:ZERO_MAPS});
+  const {map,abilities}=game.start({mode:'play'});
+  assert.deepEqual(abilities,{groundJump:true,airJump:true,groundDash:true,airDash:true});
+  const below=worldToPlate(-85,-6,20);
+  game.placeActor(below,{arrival:true});
+  assert.ok(game.getState().actor.grounded);
+  game.press('jump');game.step();game.press('jump',false);
+  const first=game.getState().actor.vy;
+  game.press('jump');game.step();game.press('jump',false);
+  assert.ok(game.getState().actor.vy<first && first<0);
+  const roof=map.space.plates.find(p=>p.id==='quarry-overlook');
+  const clearance=roof.floor+roof.thickness+32;
+  let hit=false;
+  for(let i=0;i<220;i++){
+    game.step();
+    const a=game.getState().actor;
+    assert.ok(a.y>=clearance && !a.inVoid);
+    hit ||= a.y===clearance && a.vy===0;
+  }
+  assert.ok(hit && game.getState().actor.grounded);
+  assert.equal(game.getState().actor.y,below.y);
+  game.enterMap('safeside-jungle',{});
+  assert.ok(Object.values(game.getState().abilities).every(value=>!value));
+  assert.equal(game.getState().hasJump,false);
+});
+
+test('restored millimetre poses stay in their signed wire cell on a grade, with exact local and flying poses preserved',()=>{
+  const game=createPlateGame(null),{map}=game.start({mode:'play'});
+  const plate=map.space.plates.find(p=>p.id==='north-climb');
+  const encode=pose=>{
+    const w=plateToWorld(pose.x,pose.y,pose.z);
+    return [w.x,w.y,w.z].map(value=>Math.round(value*1000));
+  };
+  let exactMisses=0;
+  for(let i=1;i<100;i++){
+    const x=400*scale,z=Math.round((plate.minZ+i*.057)*scale);
+    const mm=encode({x:x/scale,y:plateFloorAtFixed(plate,x,z,scale)/scale,z:z/scale});
+    const pose=worldToPlate(...mm.map(n=>n/1000));
+    game.placeActor(pose);
+    if(!game.getState().actor.grounded)exactMisses++;
+    game.placeActor(pose,{wireMillimetres:true});
+    assert.ok(game.getState().actor.grounded);
+    assert.deepEqual(encode(game.getState().actor),mm);
+    game.placeActor({...pose,y:pose.y-1},{wireMillimetres:true});
+    assert.ok(game.getState().actor.inVoid && !game.getState().actor.grounded);
+    game.placeActor({...pose,inVoid:true},{wireMillimetres:true});
+    assert.ok(game.getState().actor.inVoid && !game.getState().actor.grounded);
+  }
+  assert.ok(exactMisses>0);
+});
 
 test('Safeside uphill lip restores one ground jump on the next admitted crossing',()=>{
   const map=ZERO_MAPS.find(course=>course.id==='safeside-jungle');

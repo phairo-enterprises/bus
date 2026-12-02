@@ -1,4 +1,4 @@
-import {plateAt,platesInBounds,solidsInBounds} from './tectonic-plates.js';
+import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds} from './tectonic-plates.js';
 
 // Each pixel contains 16 subpixels, each split twice more into sixteenths.
 // Coordinates are integer lattice positions. The simulation advances 120 times
@@ -11,12 +11,22 @@ const scale = PLATE_SCALE;
 const scriptUnit=scale/16;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const bodyHeight = 32;
+const plateHeight=(plate,x,z)=>plateFloorAtFixed(plate,x,z,scale);
 
-export function bodyInVoid(map, body) {
+// An overpass and its lower path can occupy the same map cell. Find the first
+// floor at or below these feet, including a floor at the exact contact height.
+function floorBeneath(map,x,y,z) {
+  let best=null, nearest=Infinity;
+  for(const plate of platesAtFixed(map,x,z,scale)){
+    const top=plateHeight(plate,x,z);
+    if(top>=y && top<nearest){best=plate;nearest=top;}
+  }
+  return best;
+}
+export function bodyInVoid(map, body, below) {
   if (!Array.isArray(map.space?.plates)) return false;
   if (body.inVoid) return true;
-  const plate=plateAt(map,body.x/scale,body.z/scale);
-  return !plate || body.y>plate.floor*scale;
+  return !(below===undefined ? floorBeneath(map,body.x,body.y,body.z) : below);
 }
 
 // One second of admitted movement at full speed, tagged by world tick so
@@ -42,8 +52,7 @@ function recallVoidPose(body, map) {
   resetPlateMotion(body);
   body.vy=0; body.coyote=0; body.airDashing=false;
   body.airJumpSpent=false; body.airDashSpent=false; body.voidTrail=null;
-  const plate=plateAt(map,body.x/scale,body.z/scale);
-  body.grounded=Boolean(plate && body.y===plate.floor*scale);
+  body.grounded=restsOnSurface(map,body);
   body.inVoid=!body.grounded;
 }
 
@@ -295,14 +304,32 @@ function slide(from,to,cross,axis,other,solids,y,radius) {
   return to;
 }
 
-function slidePlateRims(from,to,cross,axis,other,plates,y,radius) {
+function matchingPlateSeam(from,to,x,z) {
+  if(!from || !to)return false;
+  return x>=Math.max(from.minX,to.minX)*scale && x<=Math.min(from.maxX,to.maxX)*scale &&
+    z>=Math.max(from.minZ,to.minZ)*scale && z<=Math.min(from.maxZ,to.maxZ)*scale &&
+    plateHeight(from,x,z)===plateHeight(to,x,z);
+}
+function walkAcrossSeam(from,to,x,z,nextX,nextZ) {
+  if(!from || !to)return false;
+  if(from===to)return true;
+  const dx=nextX-x,dz=nextZ-z;
+  const tx=dx ? ((dx>0?from.maxX:from.minX)*scale-x)/dx : Infinity;
+  const tz=dz ? ((dz>0?from.maxZ:from.minZ)*scale-z)/dz : Infinity;
+  const exit=Math.min(1,tx,tz);
+  return matchingPlateSeam(from,to,Math.round(x+dx*exit),Math.round(z+dz*exit));
+}
+function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support) {
   for (const plate of plates) {
-    if (y<=plate.floor*scale || y>=(plate.floor+plate.thickness+bodyHeight)*scale ||
-        cross<=(plate['min'+other]-radius)*scale || cross>=(plate['max'+other]+radius)*scale) continue;
+    if (cross<=(plate['min'+other]-radius)*scale || cross>=(plate['max'+other]+radius)*scale) continue;
     const lowerEdge=plate['min'+axis]*scale, upperEdge=plate['max'+axis]*scale;
     const low=lowerEdge-radius*scale, high=upperEdge+radius*scale;
-    if (from<lowerEdge && to>from && to>low) to=Math.max(from,low);
-    else if (from>upperEdge && to<from && to<high) to=Math.min(from,high);
+    const forward=from<lowerEdge && to>from && to>low, backward=from>upperEdge && to<from && to<high;
+    if(!forward && !backward)continue;
+    const edge=forward?lowerEdge:upperEdge;
+    const x=axis==='X'?edge:cross,z=axis==='Z'?edge:cross,top=plateHeight(plate,x,z);
+    if(y<=top || y>=top+(plate.thickness+bodyHeight)*scale || matchingPlateSeam(support,plate,x,z))continue;
+    to=forward?Math.max(from,low):Math.min(from,high);
   }
   return to;
 }
@@ -315,7 +342,8 @@ const onSlope=(slope,x)=>x>=slope[0]*scale && x<=(slope[0]+slope[2])*scale;
 export function restsOnSurface(map,body) {
   const x=body.x/scale, y=body.y/scale, z=body.z/scale;
   if (map.space?.plates) {
-    if (plateAt(map,x,z)?.floor===y) return true;
+    const plate=floorBeneath(map,body.x,body.y,body.z);
+    if (plate && plateHeight(plate,body.x,body.z)===body.y) return true;
     const radius=map.space.radius;
     for (const solid of solidsInBounds(map,x-radius,x+radius,z-radius,z+radius)) {
       if (solid.top===y && Math.abs(x-solid.x)<solid.halfWidth+radius &&
@@ -327,6 +355,30 @@ export function restsOnSurface(map,body) {
     Boolean(map.slopes?.some(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===body.y));
 }
 
+// The wire rounds all three world coordinates independently to millimetres.
+// A legitimate contact can be recovered only inside that same encoded cell.
+// Keep the central horizontal position where possible; on a grade, examine
+// the few neighbouring lattice points along its rise before changing the pose.
+export function wireSlopeContact(map,pose,pitch){
+  const x=Math.round(pose.x*scale),z=Math.round(pose.z*scale);
+  const y=pose.y*scale,half=pitch*scale/2;
+  for(const p of platesAtFixed(map,x,z,scale)){
+    const grade=p.gradeZ||p.gradeX;
+    if(!grade)continue;
+    const top=plateHeight(p,x,z);
+    const direction=Math.sign(y-top)*Math.sign(grade);
+    const coordinate=p.gradeZ?z:x, intended=(p.gradeZ?pose.z:pose.x)*scale;
+    const low=(p.gradeZ?p.minZ:p.minX)*scale,high=(p.gradeZ?p.maxZ:p.maxX)*scale;
+    for(let step=0;step<=Math.ceil(half);step++){
+      const along=coordinate+step*direction;
+      if(along<low || along>high || Math.abs(along-intended)>=half)break;
+      const sx=p.gradeZ?x:along,sz=p.gradeZ?along:z,sy=plateHeight(p,sx,sz);
+      if(Math.abs(sy-y)<half)return {x:sx,y:sy,z:sz};
+    }
+  }
+  return null;
+}
+
 // An ability object is the earned loadout of this particular character.
 // A boolean retains the original stride-component calling convention.
 export function stepPlateBody(body, input, plan, map, maxX, abilities = false, basis = null, tick = body.logicTick ?? 0, worldTick = tick) {
@@ -334,9 +386,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   // belonged to its old interval; fresh input starts at the current phase.
   if (body.logicTick !== undefined && body.logicTick !== tick) resetPlateMotion(body);
   body.logicTick = tick+1;
-  const previousY = body.y;
+  const previousY = body.y, previousZ=body.z;
   const plates=map.space?.plates;
-  const wasVoid=bodyInVoid(map,body);
+  const previousPlate=plates ? floorBeneath(map,body.x,previousY,previousZ) : null;
+  const support=body.grounded && previousPlate && previousY===plateHeight(previousPlate,body.x,previousZ) ? previousPlate : null;
+  const wasVoid=bodyInVoid(map,body,previousPlate);
   if (wasVoid) {
     rememberVoidPose(body,worldTick);
     if (input.teleport) {
@@ -412,8 +466,8 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
         Math.min(body.z,nextZ)/scale-radius,Math.max(body.z,nextZ)/scale+radius];
       if (advanceX || advanceZ) {
         const nearbyPlates=[...platesInBounds(map,...bounds)];
-        x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius);
-        nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius);
+        x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support);
+        nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius,support);
       }
       contactSolids=[...solidsInBounds(map,...bounds)];
     } else {
@@ -451,24 +505,37 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   if (body.grounded) body.coyote = 5;
   else if (body.coyote > 0) body.coyote--;
   const slope=body.grounded && map.slopes?.find(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===previousY);
-  const gradeStep=slope ? Math.round((x-body.x)*(slope[3]-slope[1])/slope[2]) : 0;
-  const risingLip=slope && gradeStep<0 && !onSlope(slope,x) && !input.teleport;
+  const destinations=plates ? [...platesAtFixed(map,x,body.z,scale)] : [];
+  const joined=support && (destinations.includes(support) ? support :
+    destinations.find(p=>walkAcrossSeam(support,p,body.x,previousZ,x,body.z)));
+  const axis=support?.gradeZ?'z':'x';
+  const start=axis==='x'?body.x:previousZ, end=axis==='x'?x:body.z;
+  const incline=support?.gradeZ || support?.gradeX;
+  const span=axis==='x'?'X':'Z';
+  const gradeStep=slope ? Math.round((x-body.x)*(slope[3]-slope[1])/slope[2]) :
+    incline ? Math.round((end-start)*incline/(support['max'+span]-support['min'+span])) : 0;
+  const edge=slope ? (slope[0]+(x>body.x?slope[2]:0))*scale :
+    incline ? support[(end>start?'max':'min')+span]*scale : null;
+  const risingLip=gradeStep<0 && !input.teleport && !joined && (end-edge)*Math.sign(end-start)>0;
   // A ground jump on the last approach step is already airborne when its
   // next admitted horizontal sweep reaches the uphill end of the ramp.
   if(body.pendingLip){
-    const {edge,direction}=body.pendingLip;
+    const {edge,direction,axis,from}=body.pendingLip;
+    const prior=axis==='z'?previousZ:body.x, next=axis==='z'?body.z:x;
     body.pendingLip=null;
-    if(!body.grounded && !input.teleport && (x-body.x)*direction>0 &&
-        (body.x-edge)*direction<=0 && (x-edge)*direction>=0){
+    if(!body.grounded && !input.teleport && (next-prior)*direction>0 &&
+        (prior-edge)*direction<=0 && (next-edge)*direction>=0 &&
+        !destinations.some(p=>walkAcrossSeam(from,p,body.x,previousZ,x,body.z))){
       body.lipJump=true;body.coyote=5;body.airJumpSpent=false;
     }
   }
   let launched=false;
-  const plate=plates ? plateAt(map,x/scale,body.z/scale) : null;
   // A distant foundation passing underneath a flying body exerts no force.
   // The plate's movement regime resumes on actual top-surface contact.
-  const inVoid=Boolean(plates && (wasVoid || !plate || previousY>plate.floor*scale));
-  if (inVoid && plan.leap) {
+  const inVoid=Boolean(plates && !joined && (wasVoid ||
+    !destinations.some(p=>previousY<=plateHeight(p,body.x,previousZ))));
+  const useLip=body.lipJump && body.coyote>0 && input.jump;
+  if (inVoid && plan.leap && !risingLip && !useLip) {
     if (Boolean(input.jump)!==Boolean(input.dive)) {
       if (input.jump && body.vy<0 && abilities?.airJump && !body.airJumpSpent) {
         body.vy*=2;
@@ -488,8 +555,8 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       // Extra lift follows the remaining upward speed. The earliest rising
       // press gives the largest boost, the last rising press the smallest.
       if (groundJump) {
-        const pullBack=gradeStep>0 && sign*Math.sign(body.vx)<0;
-        const transfer=pullBack ? -Math.abs(body.vx) : Math.min(0,gradeStep);
+        const pullBack=gradeStep>0 && (map.space ? moveX*body.vx+moveZ*body.vz<0 : sign*Math.sign(body.vx)<0);
+        const transfer=pullBack ? -Math.round(Math.hypot(body.vx,body.vz)) : Math.min(0,gradeStep);
         body.vy=(body.lipJump && !body.grounded ? Math.min(0,body.vy) : 0)-plan.leap+transfer;
       } else body.vy=risingJump ? 2*body.vy : -plan.leap;
       body.coyote = 0;
@@ -497,8 +564,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       if (!groundJump) body.airJumpSpent = true;
       if (risingLip && groundJump) {body.lipJump=true;body.coyote=5;body.airJumpSpent=false;}
       else if(groundJump && input.jump && !input.teleport && gradeStep<0){
-        const direction=Math.sign(x-body.x);
-        body.pendingLip={edge:(slope[0]+(direction>0?slope[2]:0))*scale,direction};
+        body.pendingLip={edge,direction:Math.sign(end-start),axis,from:support};
       }
     }
   }
@@ -514,14 +580,24 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     if ((slope===surface && !launched) || (previousY<=oldTop && y>=newTop))
       landing=Math.min(landing,newTop);
   }
-  if (plate && body.vy<0) {
-    const underside=(plate.floor+plate.thickness+bodyHeight)*scale;
-    if (previousY>=underside && y<=underside) {y=underside; body.vy=0;}
+  let ceiling=-Infinity;
+  const feet=joined && !launched ? plateHeight(joined,x,body.z) : y;
+  for(const plate of destinations){
+    const oldTop=plateHeight(plate,body.x,previousZ),newTop=plateHeight(plate,x,body.z);
+    const offset=(plate.thickness+bodyHeight)*scale;
+    if(previousY>=oldTop+offset && feet<=newTop+offset) ceiling=Math.max(ceiling,newTop+offset);
+    if((joined===plate && !launched) || (previousY<=oldTop && y>=newTop)) landing=Math.min(landing,newTop);
+  }
+  if(Number.isFinite(ceiling)){
+    if(ceiling>landing && support){
+      // The traversed gap narrows below the body height. Retain the valid
+      // lower contact instead of pushing through either solid slab.
+      x=body.x;body.z=previousZ;landing=previousY;resetPlateMotion(body);
+    } else y=ceiling;
+    body.vy=0;
   }
   if (body.vy >= 0) {
-    if (plates) {
-      if (plate && previousY<=plate.floor*scale && y>=plate.floor*scale) landing=plate.floor*scale;
-    } else for (const [left, top, width] of map.platforms) {
+    if (!plates) for (const [left, top, width] of map.platforms) {
       const surface = top * scale;
       if (surface >= previousY && surface <= y &&
           x >= left * scale - 4 * scale && x <= (left + width + 4) * scale) {

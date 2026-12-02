@@ -22,6 +22,16 @@
     <canvas id="scene" tabindex="-1" aria-label="World’s Fastest game world"></canvas>
     <div id="chrome">
       <canvas id="observationMap" class="observation-map" role="img" aria-label="3D map of the surrounding plate" hidden></canvas>
+      <div id="map-zoom-controls" role="group" aria-label="Minimap zoom" hidden>
+        <button type="button" data-map-smaller aria-label="Shrink minimap" hidden>−</button>
+        <button type="button" data-map-lock aria-label="Minimap zoom lock" aria-controls="observationMap" aria-pressed="true" title="Unlock minimap zoom">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path class="closed" d="M7 11V8a5 5 0 0 1 10 0v3"/><path class="open" d="M7 11V8a5 5 0 0 1 9.5-2"/>
+            <rect x="5" y="11" width="14" height="10" rx="2"/><path d="M12 15v2"/>
+          </svg>
+        </button>
+        <button type="button" data-map-larger aria-label="Grow minimap" hidden>+</button>
+      </div>
       <button id="map-view" type="button" aria-controls="observationMap" aria-pressed="false" hidden>Expand map</button>
       <header class="mast">
         <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span><strong>BACKUP STRATS</strong></div>

@@ -5,6 +5,53 @@ const solidRects = new WeakMap();
 const cellSize = 512;
 const cell = value => Math.floor(value/cellSize);
 
+// A plate stores its top at its minimum X/Z corner. Grades are signed total
+// height changes across its footprint, in the same downward-positive pixels.
+export function plateFloorAt(plate,x,z) {
+  let floor=plate.floor;
+  if(plate.gradeX) floor+=plate.gradeX*Math.max(0,Math.min(1,(x-plate.minX)/(plate.maxX-plate.minX)));
+  if(plate.gradeZ) floor+=plate.gradeZ*Math.max(0,Math.min(1,(z-plate.minZ)/(plate.maxZ-plate.minZ)));
+  return floor;
+}
+
+function gradeOffset(grade,position,min,max,scale){
+  const start=Math.round(min*scale),width=Math.round(max*scale)-start;
+  const delta=Math.round(grade*scale);
+  const offset=Math.max(0,Math.min(width,position-start));
+  const product=delta*offset;
+  if(Number.isSafeInteger(product))return Math.trunc(product/width);
+  return Number(BigInt(delta)*BigInt(offset)/BigInt(width));
+}
+
+// One division from the local endpoints gives the actual floor this tick.
+// The normal terrain spans keep the product exact in a Number; larger future
+// spans retain integer precision through the same quotient in BigInt.
+export function plateFloorAtFixed(plate,x,z,scale){
+  let floor=Math.round(plate.floor*scale);
+  if(plate.gradeX)floor+=gradeOffset(plate.gradeX,x,plate.minX,plate.maxX,scale);
+  if(plate.gradeZ)floor+=gradeOffset(plate.gradeZ,z,plate.minZ,plate.maxZ,scale);
+  return floor;
+}
+export function* platesAtFixed(map,x,z,scale){
+  const plates=map.space?.plates;
+  if(!plates)return;
+  const index=indices.get(plates)??indexPlates(plates);
+  const nearby=index.get(cell(z/scale))?.get(cell(x/scale));
+  for(const p of nearby??[]){
+    if(x<Math.round(p.minX*scale)||x>Math.round(p.maxX*scale)||
+        z<Math.round(p.minZ*scale)||z>Math.round(p.maxZ*scale))continue;
+    yield p;
+  }
+}
+export function plateAtFixed(map,x,z,scale){
+  let surface=null,highest=Infinity;
+  for(const p of platesAtFixed(map,x,z,scale)){
+    const floor=plateFloorAtFixed(p,x,z,scale);
+    if(floor<highest){highest=floor;surface=p;}
+  }
+  return surface;
+}
+
 function indexPlates(plates) {
   const rows = new Map();
   for (const plate of plates) {
@@ -27,16 +74,18 @@ export function plateAt(map,x,z) {
   const index=indices.get(plates) ?? indexPlates(plates);
   const candidates=index.get(cell(z))?.get(cell(x));
   if (!candidates) return null;
-  let surface=null;
+  let surface=null,highest=Infinity;
   for (const plate of candidates) {
-    if (x>=plate.minX && x<=plate.maxX && z>=plate.minZ && z<=plate.maxZ &&
-        (!surface || plate.floor<surface.floor)) surface=plate;
+    if(x<plate.minX||x>plate.maxX||z<plate.minZ||z>plate.maxZ)continue;
+    const floor=plateFloorAt(plate,x,z);
+    if(floor<highest){surface=plate;highest=floor;}
   }
   return surface;
 }
 
 export function plateSurfaceAt(map,x,z) {
-  return plateAt(map,x,z)?.floor ?? null;
+  const plate=plateAt(map,x,z);
+  return plate?plateFloorAt(plate,x,z):null;
 }
 
 function* intersecting(plates,minX,maxX,minZ,maxZ) {
@@ -97,7 +146,8 @@ export function* platePatches(plates) {
   for (const plate of plates) {
     let pieces=[plate];
     for (const other of intersecting(plates,plate.minX,plate.maxX,plate.minZ,plate.maxZ)) {
-      if (drawn.has(other) && plate.floor===other.floor && plate.thickness===other.thickness) {
+      if (drawn.has(other) && !plate.gradeX && !plate.gradeZ && !other.gradeX && !other.gradeZ &&
+          plate.floor===other.floor && plate.thickness===other.thickness) {
         pieces=pieces.flatMap(piece=>uncovered(piece,other));
       }
     }

@@ -3,7 +3,7 @@ import {createPanoramaArchive,createStaticPanoramaArchive} from './panorama-arch
 
 // The Canvas renderer stores transparent cube faces. Both capture and display
 // use the same right/up basis, including the two faces above and below a plate.
-const size=192, capacity=48, divisions=8;
+const size=192, capacity=72, divisions=8;
 const components=['x','y','z'];
 const axes=[
   [[1,0,0],[0,1,0]],[[-1,0,0],[0,1,0]],[[0,1,0],[0,0,-1]],
@@ -84,6 +84,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     return {forward,vertical,right,directions,dimension:axis.findIndex(Boolean),sign:axis.find(Boolean)};
   });
   const cache=new Map(), offset=new T.Vector3(), world=new T.Vector3(), gaze=new T.Vector3();
+  const frustum=new T.Frustum(), viewProjection=new T.Matrix4();
   const archive=createPanoramaArchive(), loading=new Set(), decodeFailures=new Set(), previousFaces=new Map();
   const stable=createStaticPanoramaArchive('canvas-raster-cube-192-v1'), checked=new Set();
   let groups=[], wanted=new Set(), generation=0, captures=0, restores=0, staticRestores=0, evictions=0,
@@ -121,7 +122,11 @@ export function createCanvasPanorama(T,doc,cellWidth) {
 
   function makeRoom() {
     if(cache.size<capacity)return;
-    const key=cache.keys().next().value, entry=cache.get(key);
+    // An incoming wanted key leaves at least one resident outside the working set.
+    let key;
+    for(const resident of cache.keys())if(!wanted.has(resident)){key=resident;break;}
+    if(key===undefined)key=cache.keys().next().value;
+    const entry=cache.get(key);
     cache.delete(key);evictions++;
     if(entry.stable || entry.archived || entry.privateFeed || typeof createImageBitmap!=='function') {
       entry.image.width=0;
@@ -188,7 +193,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     entry.privateFeed=items.some(item=>item.screenActive);
     entry.stable=job.stable;
     decodeFailures.delete(key);
-    cache.set(key,entry);job.entry=entry;
+    cache.set(key,entry);
     if(entry.stable)stable.put(key,encode(entry,true));
     captures++;lastCapture=now;
   }
@@ -196,6 +201,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
   function draw(ctx,camera,project,w,h,radius,now,frameGap,work,enqueue,paint,observed) {
     const jobs=[];
     camera.getWorldDirection(gaze);
+    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     for(const [owner,group] of groups.entries()) {
       for(const [level,band] of group.bands)for(const [i,items] of band.items.entries()) {
         if(!items.length)continue;
@@ -203,16 +209,22 @@ export function createCanvasPanorama(T,doc,cellWidth) {
         const key=JSON.stringify([group.key,i,...items.map(item=>
           eligible ? [item.key,item.staticKey,item.revision] : item.key)]);
         const entry=cache.get(key), face=faces[i];
-        if(entry){cache.delete(key);cache.set(key,entry);}
         jobs.push({slot:[owner,level,i].join(','),radius:(band.min+band.max)/2,key,entry,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
-          priority:face.forward.dot(gaze)});
+          visible:items.some(item=>frustum.intersectsBox(item.bounds)),priority:face.forward.dot(gaze)});
       }
     }
     const elapsed=performance.now()-now;
     const busy=frameGap>1000/16 || Math.max(work,elapsed)>1000/24*.70;
-    wanted=new Set(jobs.map(job=>job.key));
+    jobs.sort((a,b)=>Number(b.visible)-Number(a.visible) || b.priority-a.priority || a.radius-b.radius);
+    wanted=new Set();
+    for(const job of jobs){
+      wanted.add(job.key);
+      if(wanted.size===capacity)break;
+    }
     for(const key of checked)if(!wanted.has(key) || cache.has(key))checked.delete(key);
     const candidates=jobs.filter(job=>{
+      if(!wanted.has(job.key))return false;
+      if(job.entry){cache.delete(job.key);cache.set(job.key,job.entry);}
       if(job.entry)return job.revision!==job.entry.revision && now-job.entry.updated>(busy?8000:500);
       if(!decodeFailures.has(job.key) && archive.has(job.key)) {
         if(!loading.has(job.key) && loading.size<2)restore(job);
@@ -225,7 +237,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       return !loading.has(job.key);
     });
     candidates.sort((a,b)=>Number(!!a.entry)-Number(!!b.entry) ||
-      (a.entry?.updated??0)-(b.entry?.updated??0) || b.priority-a.priority);
+      (a.entry?.updated??0)-(b.entry?.updated??0));
     const budget=1000/24-Math.max(work,elapsed)-4;
     if(candidates.length && (busy?now-lastCapture>=160:cost<=budget || now-lastCapture>=160)){
       const start=performance.now();
@@ -235,7 +247,8 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     // Composite the scope first, as in the WebGL sphere render order.
     jobs.sort((a,b)=>b.radius-a.radius);
     for(const job of jobs) {
-      let {entry,origin}=job;
+      // Capture can evict a previously selected canvas during this very draw.
+      let entry=cache.get(job.key), origin=job.origin;
       const {face}=job;
       if(entry) previousFaces.set(job.slot,{key:job.key,origin});
       else {

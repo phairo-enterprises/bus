@@ -1,4 +1,4 @@
-import {setAvatarClip} from './plate-camera.js';
+import {setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} from './plate-camera.js';
 import {addCourseSlope} from './course-slope.js';
 import {buildCourt} from './arcade-court.js?v=void-20261202-1';
 import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
@@ -182,7 +182,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     dirty=true;
   }
 
-  const direction=new T.Vector3(), center=new T.Vector3();
+  const direction=new T.Vector3(), center=new T.Vector3(),zoomAnchor=new T.Vector3();
   function enqueue(item,project,focal,w,h,queue) {
     const {object,points,indices}=item;
     if(item.ball || object.isSprite) {
@@ -250,7 +250,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     center.set(a.x,-a.y+31,a.z||0);
     if(view==='free'){free??=center.clone();center.copy(free);}
     const cp=Math.cos(pitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
-    const dist=(view==='close'?205:view==='wide'?490:325)/zoom;
+    const dist=view==='close'?205:view==='wide'?490:325;
     camera.aspect=w/h;camera.fov=view==='first'?52/Math.sqrt(zoom):52;camera.updateProjectionMatrix();
     const tracking=view==='director' && stations.length>0;
     if(view==='first'){
@@ -263,11 +263,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       camera.position.set(shot.x+dist*Math.sin(angle)*cp,-shot.y+48+dist*Math.sin(pitch+.12),(shot.z||0)+dist*Math.cos(angle)*cp);
     }else camera.position.copy(center).add(direction.set(sy*cp,Math.sin(pitch),cy*cp).multiplyScalar(dist));
     aimCamera(center,tracking?yaw-.95:yaw,tracking);
+    zoomAnchor.set(a.x,-a.y+16,a.z||0);
+    if(view!=='first')zoomAbout(camera,view==='free'?free:zoomAnchor,zoom);
     setAvatarClip(camera,a.x,-a.y+16,a.z||0,view==='first');
     viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    const axes=camera.matrixWorld.elements;
-    cameraBasis={right:{x:axes[0],y:axes[1],z:axes[2]},up:{x:axes[4],y:axes[5],z:axes[6]},
-      forward:{x:-axes[8],y:-axes[9],z:-axes[10]},near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect};
+    cameraBasis=opticalBasis(camera);
     const m=viewProjection.elements;
     const project=p=>{
       const x=p.x,y=p.y,z=p.z,d=m[3]*x+m[7]*y+m[11]*z+m[15];
@@ -296,7 +296,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         z:(position.z+(min.z+max.z)/2-item.center.z)/unit,
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
         cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===state.selectedDeviceId),
-        ground:!!item.object?.userData.staticGround});
+        ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});
     }
     function classify(item) {
       let distance=Infinity,owner=0;
@@ -345,10 +345,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(!key)enqueue(item,project,focal,w,h,queue);
       else classify(item);
     }
-    const screenActor=project({x:a.x,y:-a.y+16,z:a.z||0});
-    insetAnchor=view==='first' ? {x:w/2,y:h/2} : screenActor.d>=camera.near-1e-5 && screenActor.d<=camera.far &&
-      screenActor.x>=0 && screenActor.x<=w && screenActor.y>=0 && screenActor.y<=h
-      ? {x:screenActor.x,y:screenActor.y}:null;
+    insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
     for(const peer of options.peers??state.peers??[])ball(peer,'#82bcdb',16,'peer:'+peer.id,true);
     for(const marker of state.markers||[]) {
       if(marker.kind==='shot')ball({...marker,y:marker.y-14},'#ffbd6e',3,'marker:'+marker.id);

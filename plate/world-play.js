@@ -68,7 +68,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
       Math.hypot(from.x-position.x,from.z-position.z)>150 || previousWarp!==next.warp;
     blend=snap ? null : {from,to:position,start:now,duration:100};
     previousWarp=next.warp;
-    game.placeActor(position,{arrival:snap && room==='world'});
+    game.placeActor(position,{arrival:snap && room==='world',wireMillimetres:room==='world'});
     if (next.notice && next.notice!==lastNotice) notify(next.notice);
     lastNotice=next.notice;
   }
@@ -84,7 +84,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
       const local=state(), view=basis(local.mapId,local.arrival);
       return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
     },
-    restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true}),
+    restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       sharedPlates=null;sharedSession=null;

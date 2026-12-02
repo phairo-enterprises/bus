@@ -65,6 +65,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   const patches=new Map();
   const archive=createPanoramaArchive(), restoring=new Set();
   const permanent=createStaticPanoramaArchive('webgl-r128-256-v1'), durableLookups=new Map();
+  const admitted=new Set(), frustum=new T.Frustum(), projection=new T.Matrix4(), coverage=new T.Box3();
   let generation=0;
   const clear = new T.DataTexture(new Uint8Array(4),1,1,T.RGBAFormat);
   clear.needsUpdate = true;
@@ -127,15 +128,15 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   }
   function buildOrb(field) {
     const uniforms=Object.fromEntries(field.slots.map((_,i)=>['f'+i,{value:clear}]));
-    uniforms.primaryNear={value:1};
     const material=new T.ShaderMaterial({
       uniforms,side:T.BackSide,depthTest:false,depthWrite:false,
       blending:T.CustomBlending,blendEquation:T.AddEquation,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,
-      vertexShader:`varying vec3 dir;varying float lensDepth;
-        void main(){dir=position;vec4 mv=modelViewMatrix*vec4(position,1.0);lensDepth=-mv.z;gl_Position=projectionMatrix*mv;
+      vertexShader:`varying vec3 dir;varying float primaryClip;
+        void main(){dir=position;vec4 mv=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mv;
+          primaryClip=gl_Position.z+gl_Position.w;
           gl_Position.z=gl_Position.w*0.99999;}`,
-      fragmentShader:`varying vec3 dir;varying float lensDepth;uniform float primaryNear;uniform sampler2D f0,f1,f2,f3,f4,f5;
-        void main(){if(lensDepth<primaryNear)discard;vec3 a=abs(dir);vec4 c;
+      fragmentShader:`varying vec3 dir;varying float primaryClip;uniform sampler2D f0,f1,f2,f3,f4,f5;
+        void main(){if(primaryClip<0.)discard;vec3 a=abs(dir);vec4 c;
           if(a.x>=a.y && a.x>=a.z){
             if(dir.x>=0.)c=texture2D(f0,.5+.5*vec2(-dir.z,-dir.y)/a.x);
             else c=texture2D(f1,.5+.5*vec2(dir.z,-dir.y)/a.x);
@@ -265,12 +266,13 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     const epoch=generation;
     const receive=async saved=>{
       try{
+        if(epoch!==generation || !admitted.has(key))return;
         if(!saved){if(persistKey)durableLookups.set(key,true);return;}
         const bytes=saved.compressed ?
           await new Response(saved.blob.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer() :
           await saved.blob.arrayBuffer();
         const current=fields.flatMap(f=>Array.from(f.bands.values())).filter(b=>b.count).flatMap(b=>b.slots).find(s=>s.key===key);
-        if(epoch!==generation || faces.has(key) || !current)return;
+        if(epoch!==generation || !admitted.has(key) || faces.has(key) || !current)return;
         const texture=new T.DataTexture(new Uint8Array(bytes),faceSize,faceSize,T.RGBAFormat);
         texture.minFilter=texture.magFilter=T.LinearFilter;
         texture.needsUpdate=true;
@@ -289,7 +291,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     const full=Math.max(pressure,Math.min(1,Math.max(0,(frameCost/frameStep-.5)*2)));
     const spare=frameStep-Math.max(frameCost,performance.now()-frameStart);
     const interval=350+7650*full*full;
-    const jobs=[];
+    const requests=[], jobs=[];
     const bands=fields.flatMap(f=>Array.from(f.bands.values()));
     for(const field of bands){
       if(!field.count){if(field.orb)field.orb.visible=false;continue;}
@@ -299,7 +301,6 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       field.orb.position.copy(field.anchor);
       field.orb.scale.setScalar(radius);
       field.orb.renderOrder=-1000-Math.log2(Math.max(1,radius));
-      field.orb.material.uniforms.primaryNear.value=camera?.near??1;
       for(const [index,slot] of field.slots.entries()){
         const members=slot.items.map(e=>e.object.id).join(',');
         const key=members ? field.cell+'|'+index+'|'+members : null;
@@ -319,12 +320,30 @@ export function createFarPanoramas(T, renderer, scene, layers) {
         }
         slot.key=key;
         if(!key)continue;
-        if(!tile && archive.has(key)){restore(key);continue;}
-        if(!tile && slot.persistKey && !durableLookups.has(key)){restore(key,slot.persistKey);continue;}
-        if(tile){faces.delete(key);faces.set(key,tile);}
         const d=faceDirections[index], facing=d[0]*forward.x+d[1]*forward.y+d[2]*forward.z;
-        if(!tile || frameStart-tile.checked>=interval)
-          jobs.push({field,index,slot,key,tile,priority:(!tile?100:0)+facing+(tile?Math.min(5,(frameStart-tile.checked)/interval):0)});
+        requests.push({field,index,slot,key,tile,facing,radius});
+      }
+    }
+    if(requests.length>maxFaces){
+      if(camera)frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      for(const request of requests)request.visible=camera && request.slot.items.some(({object,min,max})=>{
+        coverage.min.copy(min).add(object.position);coverage.max.copy(max).add(object.position);
+        return frustum.intersectsBox(coverage);
+      });
+      requests.sort((a,b)=>Number(b.visible)-Number(a.visible) || b.facing-a.facing || a.radius-b.radius);
+    }
+    admitted.clear();
+    for(const request of requests){
+      const {key,slot,tile,facing}=request;
+      if(admitted.has(key))continue;
+      if(admitted.size>=maxFaces)break;
+      admitted.add(key);
+      if(!tile && archive.has(key)){restore(key);continue;}
+      if(!tile && slot.persistKey && !durableLookups.has(key)){restore(key,slot.persistKey);continue;}
+      if(tile){faces.delete(key);faces.set(key,tile);}
+      if(!tile || frameStart-tile.checked>=interval){
+        request.priority=(!tile?100:0)+facing+(tile?Math.min(5,(frameStart-tile.checked)/interval):0);
+        jobs.push(request);
       }
     }
     jobs.sort((a,b)=>b.priority-a.priority);
@@ -346,6 +365,11 @@ export function createFarPanoramas(T, renderer, scene, layers) {
           durableLookups.delete(job.key);
         }
       }
+    }
+    // Release inactive faces before binding the surviving textures for the main pass.
+    if(faces.size>maxFaces)for(const [key,tile] of faces){
+      if(!admitted.has(key))evict(key,tile);
+      if(faces.size<=maxFaces)break;
     }
     for(const field of bands){
       if(!field.orb?.visible)continue;
@@ -373,13 +397,9 @@ export function createFarPanoramas(T, renderer, scene, layers) {
         field.orb.renderOrder=-1000-Math.log2(Math.max(1,distance));
       }
     }
-    while(faces.size>maxFaces){
-      const oldest=faces.keys().next().value;
-      evict(oldest,faces.get(oldest));
-    }
   }
   function clearStage(layoutKey){
-    generation++;restoring.clear();durableLookups.clear();archive.clear();
+    generation++;restoring.clear();durableLookups.clear();admitted.clear();archive.clear();
     permanent.activate(typeof layoutKey==='string' ? layoutKey : null);
     lastCapture=-Infinity;
     for(const tile of faces.values()){

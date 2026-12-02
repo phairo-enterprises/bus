@@ -1,0 +1,97 @@
+// The production Gravy Guy from bf71d9a. Its orthographic portrait framed
+// 36 authored units in 64 texels. The body itself was 32 units tall.
+const radius=16, frame=36, pixels=64, unitsPerMetre=29;
+const surface={color:0x9bf5d8,roughness:.72,metalness:.08,emissive:0x0b2829,flatShading:true};
+const studioLight={sky:0xc8e4ff,ground:0x566078,sun:0xfff0da,sunIntensity:1.15};
+
+export function createGravyAvatar(T,own){
+  const root=new T.Group();
+  const sphere=new T.Mesh(own(new T.SphereGeometry(radius,24,16)),own(new T.MeshStandardMaterial(surface)));
+  sphere.position.y=radius;
+  root.add(sphere);
+  return root;
+}
+
+// Both map backends use the original mesh and a CPU raster of the r128
+// flat-shaded standard material. This keeps the fixed pixel grid available
+// when the browser cannot create a WebGL context.
+function createPortrait(T,document){
+  const image=document.createElement('canvas');
+  image.width=image.height=pixels;
+  const ctx=image.getContext('2d'), raster=ctx.createImageData(pixels,pixels);
+  const body=createGravyAvatar(T,resource=>resource).children[0];
+  const vertices=body.geometry.getAttribute('position'), indices=body.geometry.index.array;
+  const rotated=Array.from({length:vertices.count},()=>new T.Vector3());
+  const screenX=new Float64Array(vertices.count),screenY=new Float64Array(vertices.count);
+  const sun=new T.Vector3(-.35,1,.65).normalize(),eye=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3();
+  const half=new T.Vector3(),normal=new T.Vector3(),edge=new T.Vector3(),rotation=new T.Matrix4();
+  const sky=new T.Color(studioLight.sky).toArray(),ground=new T.Color(studioLight.ground).toArray();
+  const direct=new T.Color(studioLight.sun).multiplyScalar(studioLight.sunIntensity).toArray();
+  const diffuse=body.material.color.toArray().map(c=>c*(1-surface.metalness));
+  const specular=body.material.color.toArray().map(c=>.04+(c-.04)*surface.metalness);
+  const emission=body.material.emissive.toArray(), color=new Uint8ClampedArray(3);
+  const alpha2=surface.roughness**4;
+  let lastKey;
+  function shade(){
+    const nl=Math.max(0,normal.dot(sun)), nv=Math.max(0,normal.dot(eye)), nh=Math.max(0,normal.dot(half));
+    const skyWeight=normal.y*.5+.5, lh=Math.max(0,sun.dot(half));
+    const fresnel=2**((-5.55473*lh-6.98316)*lh);
+    const visibility=.5/Math.max(1e-6,nl*Math.sqrt(alpha2+(1-alpha2)*nv*nv)+nv*Math.sqrt(alpha2+(1-alpha2)*nl*nl));
+    const distribution=alpha2/(nh*nh*(alpha2-1)+1)**2;
+    for(let c=0;c<3;c++){
+      const hemi=ground[c]+(sky[c]-ground[c])*skyWeight;
+      const reflectance=specular[c]+(1-specular[c])*fresnel;
+      color[c]=255*(emission[c]+diffuse[c]*hemi+nl*direct[c]*(diffuse[c]+reflectance*visibility*distribution));
+    }
+  }
+  function update(basis,pose){
+    const x=pose.x*unitsPerMetre,z=pose.z*unitsPerMetre;
+    eye.copy(basis.forward).negate();
+    if(basis.eye && Math.hypot(basis.eye.x-x,basis.eye.z-z)>.001)
+      eye.set(basis.eye.x-x,basis.eye.y-(pose.y*unitsPerMetre-radius),basis.eye.z-z).normalize();
+    right.crossVectors(basis.up,eye);
+    if(right.lengthSq()<1e-10)right.copy(basis.right);
+    right.normalize();up.crossVectors(eye,right).normalize();
+    const key=[x,z,right.x,right.y,right.z,up.x,up.y,up.z].join(',');
+    if(key===lastKey)return;
+    lastKey=key;
+    half.copy(sun).add(eye).normalize();
+    body.rotation.set(z/radius,0,-x/radius);
+    rotation.makeRotationFromEuler(body.rotation);
+    for(let i=0;i<vertices.count;i++){
+      const p=rotated[i].fromBufferAttribute(vertices,i).applyMatrix4(rotation);
+      screenX[i]=pixels/2+p.dot(right)*pixels/frame;
+      screenY[i]=pixels/2-p.dot(up)*pixels/frame;
+    }
+    const data=raster.data;data.fill(0);
+    for(let i=0;i<indices.length;i+=3){
+      const a=indices[i],b=indices[i+1],c=indices[i+2];
+      normal.subVectors(rotated[b],rotated[a]).cross(edge.subVectors(rotated[c],rotated[a])).normalize();
+      if(normal.dot(eye)<=0)continue;
+      shade();
+      const ax=screenX[a],ay=screenY[a],bx=screenX[b],by=screenY[b],cx=screenX[c],cy=screenY[c];
+      const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-.5)),x1=Math.min(pixels-1,Math.floor(Math.max(ax,bx,cx)-.5));
+      const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-.5)),y1=Math.min(pixels-1,Math.floor(Math.max(ay,by,cy)-.5));
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+        const sx=x+.5,sy=y+.5;
+        if((bx-ax)*(sy-ay)-(by-ay)*(sx-ax)>0 || (cx-bx)*(sy-by)-(cy-by)*(sx-bx)>0 ||
+           (ax-cx)*(sy-cy)-(ay-cy)*(sx-cx)>0)continue;
+        const p=4*(y*pixels+x);
+        data[p]=color[0];data[p+1]=color[1];data[p+2]=color[2];data[p+3]=255;
+      }
+    }
+    ctx.putImageData(raster,0,0);
+  }
+  return {image,update};
+}
+
+let portrait;
+export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose){
+  if(!(screenRadius>0) || !basis || !pose)return;
+  portrait??=createPortrait(globalThis.THREE,ctx.canvas.ownerDocument);
+  portrait.update(basis,pose);
+  const side=screenRadius*frame/radius;
+  ctx.save();ctx.imageSmoothingEnabled=side<pixels;
+  ctx.drawImage(portrait.image,x-side/2,y-side/2,side,side);ctx.restore();
+}
+globalThis.drawGravyAvatar=drawGravyAvatar;

@@ -1,5 +1,6 @@
-import {court,courtPlate} from './arcade-court.js?v=void-20261202-1';
-import {plateAt,platePatches} from './tectonic-plates.js?v=void-20261202-1';
+import {court,courtPlate,archFootings} from './arcade-court.js?v=void-20261202-1';
+import {plateAt,plateFloorAt,platePatches} from './tectonic-plates.js?v=void-20261202-1';
+import {createWorldTerrain} from './world-terrain.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // The public World's Fastest map uses metres, increasing height upward.
@@ -11,6 +12,9 @@ export function worldToPlate(x, y, z) {
 export function plateToWorld(x, y, z) {
   return {x:(x-origin.x)/unit, y:(court.floor-y)/unit, z:(z-origin.z)/unit};
 }
+
+const terrain=Object.freeze(createWorldTerrain(worldToPlate));
+const terrainRevision='tectonic-archipelago-1';
 
 const destinations = [
   ['spiral','Dev Spiral','spiral',0,0,'#91f3d1',1.4],
@@ -66,16 +70,16 @@ function landmarkPlate(place) {
 }
 
 export function createWorldLayout(places) {
-  const plates=[courtPlate,...places.map(landmarkPlate)];
+  const plates=[courtPlate,...places.map(landmarkPlate),...terrain];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
-    maxZ:courtPlate.maxZ,plates,solids:places.flatMap(landmarkSolids)};
+    maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...places.flatMap(landmarkSolids)]};
   for (const plate of plates) {
     space.minX=Math.min(space.minX,plate.minX);
     space.width=Math.max(space.width,plate.maxX);
     space.minZ=Math.min(space.minZ,plate.minZ);
     space.maxZ=Math.max(space.maxZ,plate.maxZ);
   }
-  const signature=JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color]));
+  const signature=terrainRevision+':'+JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color]));
   return {places,space,signature};
 }
 export const worldSpace=createWorldLayout(WORLD_PLACES).space;
@@ -84,8 +88,67 @@ function buildPaving(T,stage,own,space) {
   const tile=own(new T.BoxGeometry(1,1,1));
   const colors=[0x243943,0x20323c,0x293d47,0x2c424b].map(color=>
     own(new T.MeshStandardMaterial({color,roughness:.88})));
+  const regionMaterials=new Map();
+  const markings=own(new T.MeshBasicMaterial({color:0xa7b29e,side:T.DoubleSide}));
+  function paintTerrain(plate,x0,x1,z0,z1){
+    const w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,floor=plateFloorAt(plate,cx,cz);
+    let material=regionMaterials.get(plate.color);
+    if(!material){
+      material=own(new T.MeshStandardMaterial({color:plate.color,roughness:.91,flatShading:true}));
+      regionMaterials.set(plate.color,material);
+    }
+    let geometry=tile;
+    if(plate.gradeX||plate.gradeZ){
+      geometry=own(new T.BoxGeometry(w,plate.thickness,d));
+      const pos=geometry.getAttribute('position');
+      for(let i=0;i<pos.count;i++){
+        pos.setY(i,pos.getY(i)+floor-plateFloorAt(plate,cx+pos.getX(i),cz+pos.getZ(i)));
+      }
+      geometry.computeVertexNormals();
+    }
+    const mesh=new T.Mesh(geometry,material);
+    if(geometry===tile)mesh.scale.set(w,plate.thickness,d);
+    mesh.position.set(cx,-floor-plate.thickness/2,cz);
+    mesh.userData.plateId=plate.id;mesh.userData.staticGround=true;stage.add(mesh);
+
+    // Paired treads indicate the direction and lip on narrow runs. Each
+    // chunk batches them into one mesh used by WebGL and the Canvas fallback.
+    const alongX=(plate.maxX-plate.minX)>(plate.maxZ-plate.minZ);
+    const span=alongX?plate.maxZ-plate.minZ:plate.maxX-plate.minX;
+    if(span>12*unit)return;
+    const marks=[];
+    const quads=(left,right,near,far)=>{
+      left=Math.max(left,x0);right=Math.min(right,x1);near=Math.max(near,z0);far=Math.min(far,z1);
+      if(right<=left||far<=near)return;
+      for(const [x,z] of [[left,near],[left,far],[right,far],[left,near],[right,far],[right,near]]){
+        marks.push(x-cx,floor-plateFloorAt(plate,x,z)+.45,z-cz);
+      }
+    };
+    const start=alongX?plate.minX:plate.minZ,end=alongX?plate.maxX:plate.maxZ;
+    const sides=alongX?[plate.minZ,plate.maxZ]:[plate.minX,plate.maxX];
+    const inset=Math.min(unit*.4,span*.12);
+    for(const cross of [sides[0]+inset,sides[1]-inset]){
+      for(let at=start+unit;at<end;at+=4*unit){
+        if(alongX)quads(at,Math.min(end,at+unit*.7),cross-1,cross+1);
+        else quads(cross-1,cross+1,at,Math.min(end,at+unit*.7));
+      }
+    }
+    if(!marks.length)return;
+    const marksGeometry=own(new T.BufferGeometry());
+    marksGeometry.setAttribute('position',new T.Float32BufferAttribute(marks,3));
+    const ink=new T.Mesh(marksGeometry,markings);
+    ink.position.set(cx,-floor,cz);ink.userData.staticGround=true;ink.userData.plateId=plate.id;stage.add(ink);
+  }
   for (const plate of platePatches(space.plates)) {
     const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;
+    if(plate.region){
+      const cols=Math.ceil(width/(32*unit)),rows=Math.ceil(depth/(32*unit));
+      for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+        paintTerrain(plate,plate.minX+width*i/cols,plate.minX+width*(i+1)/cols,
+          plate.minZ+depth*j/rows,plate.minZ+depth*(j+1)/rows);
+      }
+      continue;
+    }
     const nx=Math.ceil(width/145),nz=Math.ceil(depth/125);
     const w=width/nx,d=depth/nz;
     for (let i=0;i<nx;i++) for (let j=0;j<nz;j++) {
