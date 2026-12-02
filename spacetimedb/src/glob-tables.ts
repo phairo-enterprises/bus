@@ -3,6 +3,10 @@ import {table,t} from 'spacetimedb/server';
 export const globPlayer=table({name:'glob_player'},{
   owner:t.string().primaryKey(),balance:t.u64(),sets:t.u64(),mined:t.u64(),latest:t.string(),abilities:t.u8()
 });
+// Each bit certifies a particular extra-jump pickup, independent of visit order.
+export const globJumpUnlock=table({name:'glob_jump_unlock'},{
+  owner:t.string().primaryKey(),pickups:t.u8()
+});
 export const globRun=table({name:'glob_run'},{
   owner:t.string().primaryKey(),nonce:t.string(),level:t.string(),began:t.u64(),state:t.string()
 });

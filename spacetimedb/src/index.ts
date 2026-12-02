@@ -1,6 +1,7 @@
 import { schema, table, t } from 'spacetimedb/server';
-import { joinWorld, syncWorld, leaveWorld, editWorldPlate } from './world-service.mjs';
+import { joinWorld, syncWorld, leaveWorld, editWorldPlate, spectateWorld } from './world-service.mjs';
 import { signalWorldPeer } from './world/peer-rendezvous.mjs';
+import {editorLibrary} from './editor-library.mjs';
 import * as globTables from './glob-tables';
 import {beginRun,submitRun,globEconomy,recordGlobFunding,attestGlobPlay,meteringPolicy,collectGlobSet} from './glob-service.mjs';
 
@@ -40,10 +41,24 @@ const worldLink = table({ name: 'world_link' }, {
 });
 
 const worldPeerLink = table({name:'world_peer_link'}, {id:t.string().primaryKey(),state:t.string()});
-const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldPeerLink, ...globTables }, {
+const editorCatalog=table({name:'editor_catalog'},{id:t.u8().primaryKey(),count:t.u32(),version:t.u64()});
+const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),version:t.u64(),choices:t.string()});
+const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
+  name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
+const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldPeerLink,
+  editorCatalog,editorReader,editorPlate,...globTables }, {
   env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
 export default world;
+
+export const world_spectate=world.procedure({},t.string(),ctx=>ctx.withTx(tx=>JSON.stringify({
+  ...spectateWorld(tx.db,Number(tx.timestamp.microsSinceUnixEpoch/1000n)),networkTariff:meteringPolicy(tx)
+})));
+
+export const world_editor_library=world.procedure(
+  {sessionId:t.string(),request:t.string()},t.string(),
+  (ctx,{sessionId,request})=>ctx.withTx(tx=>JSON.stringify(editorLibrary(tx,sessionId,request)))
+);
 
 export const world_glob_begin=world.procedure(
   {sessionId:t.string(),runId:t.string(),level:t.string()},t.string(),

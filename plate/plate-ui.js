@@ -2,18 +2,24 @@ import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runti
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {courtyardCadence} from './courtyard-cadence.js';
+import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
+import {createWorkshopPanel} from './workshop-panel.js';
+import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldSessionPanel} from './world-session-panel.js?v=courtyard-20261202-1';
+import {raceSpectatorPanel,localRaceSnapshot} from './race-spectator-panel.js';
 import {guestDisplayName,readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
 import {createWorldPlay} from './world-play.js?v=void-20261202-1';
+import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance,
-  FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution} from './plate-display.js';
+  FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
+  worldRasterMode,setWorldRaster} from './plate-display.js';
 import {createHollowSoulScene} from './hollow-soul-scene.js?v=void-20261202-1';
 import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
@@ -95,6 +101,7 @@ const rendererOptions = {
 };
 const renderer = createPlateRenderer(canvas, rendererOptions) ?? createFallbackRenderer(canvas, rendererOptions);
 function cabinetDestination(id){
+  id=devices.get(id)?.targetId??id;
   if(id==='subgame-2')return 'rat-001';
   if(id!=='subgame-0')return null;
   const saved=knownMaps.get(preferences.files[preferences.file??'Blue']?.map);
@@ -110,7 +117,39 @@ if (!renderer) {
   throw new Error('3D rendering could not start on this device.');
 }
 let world;
+let raceSpectator=null;
+const sandbox=createWorldSandbox(window);
+const workshop=createWorkshop({storage:localStorage,library:createPieceLibrary(PLATE_DEVICES,globalThis.THREE)});
+let editorPanel=null,editorRequest=0,editorParts=workshop.projected();
+let editorFingerprint=JSON.stringify(editorParts),editorSerial=workshopKey(editorFingerprint);
+function refreshWorkshopWorld(){
+  const parts=workshop.projected(),fingerprint=JSON.stringify(parts);
+  if(fingerprint===editorFingerprint)return;
+  editorParts=parts;editorFingerprint=fingerprint;editorSerial=workshopKey(fingerprint);
+  game.refreshWorldLayout();
+}
+async function readWorkshopNetwork(){
+  const serial=++editorRequest;
+  const snapshot=editorNetwork.connected?await editorNetwork.read():null;
+  if(serial!==editorRequest)return;
+  workshop.replaceRemote(snapshot);refreshWorkshopWorld();
+  if(editorPanel?.isConnected && panel.open)editorPanel.refresh();
+}
+function backgroundWorkshopRead(){
+  // Drop data from a departed host before awaiting the next catalog.
+  if(!editorNetwork.connected){void readWorkshopNetwork();return;}
+  void readWorkshopNetwork().catch(()=>{});
+}
+globalThis.addEventListener('max-editor-library-change',backgroundWorkshopRead);
+function openWorkshop(){
+  editorPanel=createWorkshopPanel(workshop,{actor:()=>game.getState().actor,changed:refreshWorkshopWorld,
+    network:editorNetwork,refresh:readWorkshopNetwork});
+  openDialog('plate-editor','Tectonic plate editor',editorPanel);
+  backgroundWorkshopRead();
+}
 const game = createPlateGame(canvas, {
+  composeWorldLayout:base=>composeWorkshop(base,editorParts,workshop.library,PLATE_DEVICES,editorSerial),
+  mobilePlates:sandbox.mobile,
   maps,loadMap:loadCourse,
   externalDriver:map => world?.drives(map),
   onGlobBegin:(id,level)=>world?.beginGlobRun(id,level),
@@ -148,7 +187,8 @@ const game = createPlateGame(canvas, {
     toast('Secret found. World’s Fastest is open on the plate.');
   }
 });
-world=createWorldPlay(game,renderer.movementBasis,toast);
+world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
+backgroundWorkshopRead();
 function saveStory(map, abilities,cast=game.storyCast()) {
   const slot = preferences.files[activeFile] || {};
   preferences.files[activeFile] = {...slot, map, abilities, cast, hasDash:abilities.groundDash};
@@ -199,28 +239,30 @@ function showDialogKeys(id, title) {
       const selected = controls.find(control => control.getAttribute('aria-pressed') === 'true');
       if (selected) descriptions.unshift(selected.textContent + ' file selected.');
     }
-    if (id === 'camera') {
+    if (id === 'camera' || id==='minimap') {
       const active = controls.filter(control => control.tagName === 'SELECT' && !control.closest('[hidden]'));
       descriptions.unshift(active.map(control => control.selectedOptions[0]?.text).filter(Boolean).join(' / '));
     }
     const description = descriptions.join(' ');
     touchDeck.openPage({id:pageId, title, items, field, description,
-      back:['camera','screens','cabinet','instruments'].includes(id) ? openMenu : closeDialog});
+      back:['camera','minimap','screens','cabinet','instruments'].includes(id) ? openMenu : closeDialog});
   }
   render();
 }
 function openDialog(id, title, ...children) {
   if (program) return;
+  if(id!=='race-spectator')stopSpectating();
   releaseInputs();
   currentDialog = id;
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && !['online','snapshots','world-session','link-plates','receipts','world-host','gravy-globs'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','link-plates','receipts','world-host','gravy-globs','plate-editor','sandbox'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
+  stopSpectating();
   if (commandBoard) {
     currentDialog = '';
     panelJumpButton = null;
@@ -229,7 +271,7 @@ function closeDialog() {
   if (panel.open) panel.close();
 }
 $('close-panel').onclick = closeDialog;
-panel.addEventListener('cancel', event => event.preventDefault());
+panel.addEventListener('cancel', event => {event.preventDefault();if(raceSpectator)closeDialog();});
 let pressedBackdrop=false;
 function isBackdrop(event) {
   if (event.target!==panel) return false;
@@ -244,6 +286,7 @@ panel.addEventListener('click', event => {
   pressedBackdrop=false;
 });
 panel.addEventListener('close', () => {
+  if(!panel.open)stopSpectating();
   pressedBackdrop=false;
   currentDialog = '';
   panelJumpButton = null;
@@ -324,6 +367,19 @@ function enter(id, storyFile) {
   }
 }
 function openReceipts(){openDialog('receipts','Network receipts',transactionPanel());}
+function stopSpectating(){
+  if(!raceSpectator)return;
+  raceSpectator.stop();raceSpectator=null;
+  game.setPaused(!shellActive() || document.hidden || isHollowSoul() || reviveActive());
+}
+function watchRatRace(){
+  if(!world.canSpectate){toast('Finish the current World action before spectating.');return;}
+  const local=!!world.localRaceSample() || !currentWorldHost();
+  raceSpectator=raceSpectatorPanel({local,read:local?()=>localRaceSnapshot(world.localRaceSample()):world.spectate,leave:closeDialog});
+  openDialog('race-spectator','Rat Race spectator',raceSpectator.root);
+  game.setPaused(true);
+  raceSpectator.start();
+}
 async function recordGlobSet(id,level,proof,count) {
   const record={id,level,proof,count,at:Date.now(),status:'Collected on this device'};
   const receipt=Promise.resolve(world?.completeGlobRun(id,proof)).then(
@@ -414,7 +470,7 @@ function openOnline() {
       ...(session.localHost || session.mode==='live'?[button('Choose shared host',openHost)]:[]),
       ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
-      button('World destinations',openWorld),button('Demo mode',switchToDemo),
+      button('World destinations',openWorld),...(world.canSpectate?[button('Watch Rat Race',watchRatRace)]:[]),button('Demo mode',switchToDemo),
       ...(game.getState().unlocked ? [button('Play Dev Spiral',()=>enter('dev-spiral'))] : []),
       ...(session.mode==='local' && session.connection==='retrying' ? [
         button('Stay offline',()=>{world.disconnect();closeDialog();})] : []),
@@ -442,7 +498,7 @@ function openOnline() {
     world.join(player,{resume});
     canvas.focus({preventScroll:true});
   }
-    form.append(field,submit,status,button('Choose shared host',openHost));
+    form.append(field,submit,status,button('Watch Rat Race',watchRatRace),button('Choose shared host',openHost));
   if (session.canResume) {
     status.textContent=session.message;
     const resume=button('Resume saved World position',()=>connect(true));
@@ -461,7 +517,11 @@ function openWorld() {
   const choices=activity ? [] : world.places.filter(place=>!place.url).map(place=>button(place.name,()=>{
     closeDialog();world.go(place);
   }));
+  if(!activity)choices.unshift(button('Tectonic plate editor',openWorkshop));
+  if (world.canSpectate && (!activity || activity==='rat'))choices.push(button('Watch Rat Race',watchRatRace));
   if (world.canEditPlaces()) choices.push(button('Community plates',()=>openLinkPlates()));
+  if(!activity)choices.push(button('Local world & Bot-Bot Mafia',()=>openDialog('sandbox','Local world',
+    sandboxPanel(sandbox),button('Back to destinations',openWorld))));
   for (const [label,cmd] of world.actions) choices.push(button(label,()=>{
     closeDialog();world.action(cmd);
   }));
@@ -580,6 +640,13 @@ function pickLandmark(id) {
   if (program || !shellActive()) return;
   const place=world.places.find(p=>p.id===id);
   if (!place) return;
+  if(id==='rat'){
+    const nearby=world.nearby(game.getState().actor)?.id===id;
+    openDialog('landmark',place.name,button(nearby?'Enter Rat Race':'Visit '+place.name,()=>{
+      closeDialog();if(nearby){takeControl();world.interact(place);}else world.go(place);
+    }),button('Watch Rat Race',watchRatRace));
+    return;
+  }
   if (world.nearby(game.getState().actor)?.id===id) {takeControl();world.interact(place);}
   else openDialog('landmark',place.name,button('Visit '+place.name,()=>{closeDialog();world.go(place);}));
 }
@@ -595,6 +662,7 @@ function interact() {
   const local=game.getState();
   if (local.mapId===hubId) {
     const place=world.nearby(local.actor);
+    if(place?.id==='rat'){pickLandmark(place.id);return true;}
     if (place) return world.interact(place);
   }
   if (local.map.worldActivity) {openWorld();return true;}
@@ -834,13 +902,14 @@ async function finishCabinetTransfer(proceed){
   const next=current.launch;current.still?.remove();transfer=null;chamberActions.hidden=true;
   closeDialog();releaseInputs();
   // A guest scene borrows the parked outer seat on its usual entry path.
-  if(!proceed || ['hollow-soul','subgame-3'].includes(game.getState().map.cabinetExhibit?.device))game.enterMap(hubId);
+  const cabinetId=game.getState().map.cabinetExhibit?.device;
+  if(!proceed || ['hollow-soul','subgame-3'].includes(devices.get(cabinetId)?.targetId??cabinetId))game.enterMap(hubId);
   if(proceed)next();
   canvas.focus({preventScroll:true});
 }
 function openDevice(device) {
   if (!device || program) return;
-  switch (device.id) {
+  switch (device.targetId??device.id) {
     case 'hollow-soul':
       return openDialog('hollow-load',device.name,button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'));
     case 'subgame-0': {
@@ -931,6 +1000,39 @@ window.addEventListener('max-camera-next',nextPlateCamera);
 window.addEventListener('max-camera-orbit',e=>{
   if (shellActive() && !program && !panel.open) renderer?.orbit((Number(e.detail?.x)||0)*22,(Number(e.detail?.y)||0)*16);
 });
+function stepZoom(ratio) {
+  if(!renderer || program || !shellActive())return;
+  renderer.setZoom(renderer.viewState().zoom*ratio);
+}
+function zoomAction(label,ratio){
+  const timers=new Map();
+  const up=source=>{clearTimeout(timers.get(source));timers.delete(source);};
+  return {label,down(source){
+    up(source);stepZoom(ratio);
+    function repeat(){
+      if(!shellActive() || panel.open || controlsBlocked()){up(source);return;}
+      const before=renderer.viewState().zoom;
+      stepZoom(ratio);
+      if(before===renderer.viewState().zoom){up(source);return;}
+      timers.set(source,setTimeout(repeat,85));
+    }
+    timers.set(source,setTimeout(repeat,320));
+  },up};
+}
+function openMapSettings(){
+  const [sizeField,size]=makeSelect('Minimap size',['small','medium','large'].map(n=>[n,n[0].toUpperCase()+n.slice(1)]),ObservationMap.size);
+  size.onchange=()=>ObservationMap.setSize(size.value);
+  const [detailField,detail]=makeSelect('Minimap geometry',[['low','Low detail'],['full','Maximum detail']],ObservationMap.detail);
+  detail.onchange=()=>ObservationMap.setDetail(detail.value);
+  const levels=[.25,.4,.58,.75,.9,1];
+  const [opacityField,opacity]=makeSelect('Resting opacity',levels.map(n=>[String(n),Math.round(n*100)+'%']),String(restingOpacity));
+  opacity.onchange=()=>{
+    restingOpacity=Number(opacity.value);
+    try{localStorage.setItem('max.observation-map.resting-opacity',String(restingOpacity));}catch{}
+    updateMapFocus(false);
+  };
+  openDialog('minimap','Minimap',sizeField,detailField,opacityField);
+}
 function openCameraViews() {
   if (!renderer) return;
   const {view,modes,slots,slot}=renderer.viewState();
@@ -981,11 +1083,14 @@ function openCameraViews() {
   panHelp.hidden=view!=='free';
   mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
   const reset=button('Reset camera',()=>{renderer.resetView();closeDialog();});
-  openDialog('camera','Camera',modeField,zoomField,reset,slotField,tex('p','Drag to orbit. Use the wheel or pinch to zoom.'),panHelp,distanceField,apply,farField,observer);
+  const [rasterField,raster]=makeSelect('World rendering resolution',WORLD_RASTER_MODES,worldRasterMode());
+  raster.onchange=()=>setWorldRaster(raster.value);
+  openDialog('camera','Camera',modeField,zoomField,reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,rasterField,distanceField,apply,farField,observer);
 }
 window.addEventListener('storage',event=>{
   if(event.key===MIDDLE_DISTANCE_KEY || event.key===null) renderer?.fields.setDistance(readMiddleDistance());
   if(event.key===FAR_RESOLUTION_KEY || event.key===null) renderer?.fields.setFarResolution(readFarResolution());
+  if(event.key===WORLD_RASTER_KEY || event.key===null)setWorldRaster(event.newValue??'standard',false);
 });
 function openMenu() {
   if (reviveActive()) {
@@ -998,7 +1103,7 @@ function openMenu() {
   const canChooseMovement=state.mapId===hubId || state.map.campaign==='Dev Spiral';
   if (commandBoard) {
     openDialog('settings','Settings',list(
-      button('Camera',openCameraViews),button('Map size',()=>touchDeck.openMapSize(openMenu)),
+      button('Camera',openCameraViews),button('Minimap',openMapSettings),
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
@@ -1009,7 +1114,7 @@ function openMenu() {
     return;
   }
   openDialog('menu','Game menu',list(
-    button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),
+    button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens),button('World destinations',openWorld),button('Play online',openOnline),
     button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
@@ -1023,7 +1128,7 @@ function openCabinets() {
     closeDialog();
     if (game.getState().mapId !== hubId) enter(hubId);
     takeControl();
-    if (world.live()) {openDevice(devices.get(id));return;}
+    if (world.live() && !devices.get(id)?.form) {openDevice(devices.get(id));return;}
     selectDevice(id);
   };
   if (commandBoard) {
@@ -1210,11 +1315,12 @@ function updateHud(state) {
   const nearPlace=hub ? world.nearby(state.actor) : null;
   const session=world.status();
   const worldSummary=world.summary;
-  const fingerprint = [nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.unlocked,
+  const fingerprint = [nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
     state.storyPad?.label,state.castMember,state.hasDash,state.hasJump,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
-    if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to')) toast(lastNotice);
+    if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
+      lastNotice.startsWith('Seated.') || lastNotice.startsWith('Propeller ride')) toast(lastNotice);
   }
   if (fingerprint === previousHud) return;
   previousHud = fingerprint;
@@ -1241,6 +1347,9 @@ function updateHud(state) {
   $('mapobjective').textContent = hub ? (nearby ? formatDevice(nearby) + ' · ' + nearby.name : 'Explore the arcade.')
     : state.passage ? 'Use to enter '+state.passage.label : state.storyPad ? 'Use · '+state.storyPad.label : (state.pickup && state.map.objective || (state.castMember==='tangy'?'Hold Dash to glide, Dive to gather speed, then Jump to bank upward.':'Reach the finish portal.'));
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
+  if (state.arcadeRide?.id==='propeller-ride')$('mapobjective').textContent='Propeller ride in flight';
+  else if(state.arcadeRide)$('mapobjective').textContent='Use to play · Jump to stand';
+  else if(nearby?.form)$('mapobjective').textContent='Use to board '+nearby.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
   if (state.map.cabinetExhibit) $('mapobjective').textContent='Explore the pedestal. The green gate enters the game. The amber gate returns to the cabinet.';
   if (state.canRecall) $('mapobjective').textContent='Void · Recall to stop drifting';
@@ -1319,6 +1428,14 @@ function keyboard(event, down) {
     return;
   }
   const state = game.getState();
+  if (!commandBoard && ['Equal','Minus','KeyV'].includes(event.code) && !isHollowSoul() && !reviveActive()){
+    event.preventDefault();
+    if(down && !event.repeat){
+      if(event.code==='KeyV'){if(state.mode==='play')updateMapFocus(!mapFocused);}
+      else stepZoom(event.code==='Equal'?1.25:.8);
+    }
+    return;
+  }
   if (!commandBoard && event.code === 'KeyC' && down && !event.repeat) {event.preventDefault();nextPlateCamera();return;}
   if (!commandBoard && (event.code === 'Enter' || event.code === 'KeyE')) {
     if (event.code === 'Enter' && document.activeElement instanceof HTMLButtonElement &&
@@ -1475,6 +1592,8 @@ function moveWithStick(x,y) {
   world.analog(x,y);
 }
 if (commandBoard) {
+  const courtCommands=['up','down','left','right','jump','dash','warp','recall','dive','use','mapFocus'];
+  const courseCommands=[...courtCommands,'shoot','switchMode'];
   const actions = {
     ...directions,
     jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'), dash:movement('Dash','Dash','dash'),
@@ -1482,13 +1601,16 @@ if (commandBoard) {
     dive:movement('Dive','Dive','dive'), recall:{...movement('Recall a recent position and stop drifting','Recall','teleport'),boardLabel:'Recall'},
     fire:{label:'Fire',down:()=>revive.pulse('fire')}, grab:{label:'Grab',down:()=>revive.pulse('grab')},
     use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); interact();}},
-    launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera}
+    launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera},
+    zoomIn:zoomAction('Zoom in',1.25),zoomOut:zoomAction('Zoom out',.8),
+    mapFocus:{label:'Focus minimap',down:()=>updateMapFocus(!mapFocused)}
   };
   const apps = [
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
-    {id:'camera',label:'Camera',run:openCameraViews}, {id:'screens',label:'Screens & OBS',run:openScreens},
+    {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Minimap settings',keywords:'opacity size maximum full fidelity geometry',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
     {id:'world',label:'World destinations',run:openWorld},
+    {id:'plate-editor',label:'Tectonic plate editor',run:openWorkshop},
     {id:'demo',label:'Demo mode',run:switchToDemo},
     {id:'keyboard',label:'Keyboard controls',run:openInstruments},
     {id:'plate',label:'Return to plate',run:() => isHollowSoul() ? closeHollowSoul() : enter(hubId)},
@@ -1515,9 +1637,11 @@ if (commandBoard) {
       if(state.equipment?.gun)keys.push('shoot');
       if(state.equipment?.modeCount>1)keys.push('switchMode');
       if(!hub || state.nearDeviceId || world.nearby(state.actor)) keys.push('use');
-      keys.push('camera');
+      keys.push('camera','zoomIn','zoomOut');
+      if(state.mode==='play')keys.push('mapFocus');
       if(state.mode==='demo') keys.push('launch');
-      return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live(),keys,blocked:!shellActive()};
+      return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live(),keys,
+        commandKeys:hub?courtCommands:courseCommands,blocked:!shellActive()};
     }
   });
   document.body.classList.add('command-board-ready');
@@ -1539,7 +1663,9 @@ if (commandBoard) {
     switchMode:virtual('KeyK','Change weapon mode','Mode','[data-hold="switchMode"]'),
     dash:virtual('ShiftLeft','Dash','Dash','[data-hold="dash"]'),use:virtual('KeyE','Use nearby device','Use'),
     previous:virtual('ArrowLeft','Previous game','◀'),next:virtual('ArrowRight','Next game','▶'),
-    launch:virtual('Enter','Start game','Start'),camera:cameraButton,lookL:look(-1),lookR:look(1)
+    launch:virtual('Enter','Start game','Start'),camera:cameraButton,lookL:look(-1),lookR:look(1),
+    zoomIn:pDeck.command('Zoom in','Zoom +',()=>stepZoom(1.25)),zoomOut:pDeck.command('Zoom out','Zoom −',()=>stepZoom(.8)),
+    mapFocus:pDeck.command('Focus minimap','Map',()=>updateMapFocus(!mapFocused))
   };
   touchDeck=pDeck.create({root,canvas,actions:action,presets:pDeck.positions,
     onStick:moveWithStick,
@@ -1566,6 +1692,8 @@ if (commandBoard) {
         if(state.equipment?.modeCount>1)keys.push('switchMode');
         if(state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit)keys.push('use');
       }
+      keys.push('zoomIn','zoomOut');
+      if(state.mode==='play')keys.push('mapFocus');
       return {id:state.mode==='demo'?'title':isHub?'arcade':'course',keys,blocked:panel.open || !shellActive()};
     }
   });
@@ -1583,26 +1711,29 @@ function hollowControlContext() {
 
 const observationMap = $('observationMap');
 const mapView = $('map-view');
-let mapPrimary = false;
-let compactOverview = false;
+let mapFocused=false,restingOpacity=.58;
+try{
+  const stored=localStorage.getItem('max.observation-map.resting-opacity');
+  const value=Number(stored);
+  if(stored!==null && [.25,.4,.58,.75,.9,1].includes(value))restingOpacity=value;
+}catch{}
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
 const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
-function setMapPrimary(active) {
-  mapPrimary=active;
-  root.classList.toggle('map-primary',active);
+function updateMapFocus(active) {
+  mapFocused=active;
+  mapControls.setFocused(active);
+  ObservationMap.setOpacity(active?1:restingOpacity);
+  mapView.setAttribute('aria-pressed',String(active));
+  mapView.textContent=active?'Dim minimap':'Focus minimap';
 }
 function mapZoom() {
   const {view,zoom}=renderer.viewState();
   return view==='first'?1:zoom;
 }
 const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'),mapZoom);
-mapView.addEventListener('click',()=>{
-  const wide=mapControls.zoom()<=.125;
-  const expanded=mapPrimary || (wide && !compactOverview);
-  compactOverview=expanded && wide;
-  setMapPrimary(!expanded);
-});
+mapView.addEventListener('click',()=>updateMapFocus(!mapFocused));
+updateMapFocus(false);
 game.start(startup);
 function frame(time) {
   displayFrame=null;
@@ -1611,7 +1742,7 @@ function frame(time) {
   if (blocked && !commandsBlocked) releaseInputs();
   commandsBlocked=blocked;
   pollPad();
-  if (!program) world.tick(time);
+  if (!program && !raceSpectator) world.tick(time);
   const outer = world.view(game.getState());
   if(transfer){
     if(!outer.map.cabinetExhibit){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
@@ -1648,7 +1779,7 @@ function frame(time) {
   const hollow = hollowScene.getState();
   const state = program && monitorState && time - receivedAt < 2200 ? monitorState : hollow.plate || local;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
-  if (!mapAvailable && mapPrimary) setMapPrimary(false);
+  if (!mapAvailable && mapFocused) updateMapFocus(false);
   mapView.hidden=!mapAvailable || panel.open || commandsBlocked;
   const displayGap=lastDisplayTime===null?undefined:time-lastDisplayTime;
   lastDisplayTime=time;
@@ -1656,13 +1787,13 @@ function frame(time) {
   const regularCourt=!program && state.mapId===hubId && state.mode==='play';
   const liveFeed=regularCourt && screenFeeds.hasSources();
   const idle=regularCourt?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
-    devicePixelRatio,mapPrimary,compactOverview,mapControls.scale,mapControls.locked,ObservationMap.size,
+    devicePixelRatio,mapControls.scale,mapControls.locked,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
     reducedMotion.matches,obscured,liveFeed]):0;
   const interval=program || liveFeed?0:obscured?100:idle;
   const paint=state.map!==paintedMap || time-lastPaint>=interval;
   if(paint){
     renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
-      reducedMotion:reducedMotion.matches,program,mapPrimary,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills});
+      reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills});
     paintedMap=state.map;lastPaint=time;
   }
   if (!hollow.visible) updateHud(local);
@@ -1675,15 +1806,9 @@ function frame(time) {
     ObservationMap.hide(observationMap);
   } else if(paint || observationMap.hidden) {
     const {anchor,available}=mapControls.layout(renderer.mapAnchor(),canvas);
-    const projection=mapControls.zoom();
-    if(projection>=1)compactOverview=false;
-    const zoom=compactOverview?1:projection,expanded=mapPrimary || zoom<=.125;
-    if(mapView.getAttribute('aria-pressed')!==String(expanded)) {
-      mapView.setAttribute('aria-pressed',String(expanded));
-      mapView.textContent=expanded?'Compact map':'Expand map';
-    }
+    const zoom=mapControls.zoom();
     ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,
-      main:mapPrimary,anchor,available,zoom,scale:mapControls.scale,terrain:state.map.space?.plates,
+      anchor,available,zoom,scale:mapControls.scale,terrain:state.map.space?.plates,
       viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time,reducedMotion:reducedMotion.matches
     });
   }
@@ -1702,12 +1827,12 @@ function syncShell() {
     releaseGuest();
   }
   const active=shellActive() && !document.hidden;
-  game.setPaused(!active || isHollowSoul() || reviveActive());
+  game.setPaused(!active || isHollowSoul() || reviveActive() || !!raceSpectator);
   if(!active) {
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
-    if(integrated) closeDialog();
+    if(integrated && (!raceSpectator || !shellVisible())) closeDialog();
     touchDeck?.suspend();
     return;
   }

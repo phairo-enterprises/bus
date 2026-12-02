@@ -4,7 +4,7 @@ const path = require('node:path');
 const {setTimeout:delay} = require('node:timers/promises');
 const {chromium} = require('playwright-core');
 
-const origin='https://backupstrats.com';
+const origin=process.env.ARCADE_VERIFY_ORIGIN || 'https://backupstrats.com';
 const versionOf=text=>/export const version="([0-9a-f]{64})";/.exec(text)?.[1];
 
 async function awaitDeployment() {
@@ -54,17 +54,23 @@ async function verify() {
     // scene. A one-color position marker must not pass as the restored sphere.
     await page.waitForFunction(()=>{
       const canvas=document.getElementById('observationMap');
-      if(canvas.hidden || canvas.width<64 || canvas.height<64)return false;
-      const rgba=canvas.getContext('2d').getImageData((canvas.width-64)>>1,(canvas.height-64)>>1,64,64).data;
-      const shades=new Set();
-      let opaque=0;
+      const map=ObservationMap.placement(canvas),box=canvas.getBoundingClientRect();
+      if(!map || map.ballRadius<3 || !box.width || !box.height)return false;
+      const sx=canvas.width/box.width,sy=canvas.height/box.height;
+      const x=(map.x-box.left)*sx,y=(map.y-box.top)*sy,r=Math.max(3,Math.floor(map.ballRadius*Math.min(sx,sy)*.72));
+      const rgba=canvas.getContext('2d').getImageData(Math.round(x-r),Math.round(y-r),2*r,2*r).data;
+      const shades=new Set();let opaque=0;
       for(let i=0;i<rgba.length;i+=4){
         if(rgba[i+3]<245 || rgba[i+1]<=rgba[i])continue;
         opaque++;shades.add(rgba[i]*65536+rgba[i+1]*256+rgba[i+2]);
       }
-      return opaque>400 && shades.size>8;
+      return opaque>r*r && shades.size>4 && getComputedStyle(canvas).borderTopWidth==='0px';
     });
     const lock=page.locator('#map-zoom-controls [data-map-lock]');
+    await page.waitForFunction(()=>{
+      const view=ObservationMap.placement(document.getElementById('observationMap'));
+      return view?.physicalScale>0 && Number.isFinite(view.planeY) && Number.isFinite(view.lockPoint.x+view.lockPoint.y);
+    });
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'false');
     const width=await map.evaluate(canvas=>canvas.getBoundingClientRect().width);
@@ -74,32 +80,55 @@ async function verify() {
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'true');
     const worldPoint=await page.evaluate(()=>{
-      for(let y=55;y<innerHeight/2;y+=32)for(let x=32;x<innerWidth-32;x+=48){
+      for(let y=110;y<innerHeight/2;y+=32)for(let x=32;x<innerWidth-32;x+=48){
         if(document.elementFromPoint(x,y)?.id==='scene')return {x,y};
       }
       throw Error('The world viewport has no open camera control surface.');
     });
-    await page.mouse.move(worldPoint.x,worldPoint.y);
+    const slope=await map.evaluate(canvas=>ObservationMap.placement(canvas).opticalPitch);
+    const drag=Math.round(slope/.006);
+    await page.mouse.move(worldPoint.x,worldPoint.y);await page.mouse.down();
+    await page.mouse.move(worldPoint.x,worldPoint.y+drag,{steps:6});await page.mouse.up();
+    await page.waitForFunction(()=>{
+      const view=ObservationMap.placement(document.getElementById('observationMap'));
+      return view && Math.abs(view.opticalPitch)<.055 && view.rearFaces>0 && view.ballRadius>2;
+    });
+    await page.mouse.move(worldPoint.x,worldPoint.y+drag);await page.mouse.down();
+    await page.mouse.move(worldPoint.x,worldPoint.y,{steps:6});await page.mouse.up();
     for(let i=0;i<8;i++)await page.mouse.wheel(0,2200);
-    await page.waitForFunction(before=>{
-      const canvas=document.getElementById('observationMap'),box=canvas.getBoundingClientRect();
-      if(document.getElementById('map-view').getAttribute('aria-pressed')!=='true' ||
-        box.width<before-1 || box.width<box.height*1.25 || box.y+box.height/2<innerHeight*.55)return false;
-      const {width:w,height:h}=canvas,ctx=canvas.getContext('2d');
-      const pixels=ctx.getImageData(0,0,w,h).data;
-      // Count drawn terrain, excluding the centered player marker. The frame
-      // itself is CSS, so a large empty frame cannot satisfy this check.
-      let filled=0;
-      for(let y=0;y<h;y+=4)for(let x=0;x<w;x+=4){
-        if(Math.abs(x-w/2)<8 && Math.abs(y-h/2)<8)continue;
-        if(pixels[(y*w+x)*4+3]>32)filled++;
-      }
-      return filled>Math.ceil(w/4)*Math.ceil(h/4)*.015;
-    },width);
+    const overview=await page.waitForFunction(()=>{
+      const canvas=document.getElementById('observationMap'),frame=ObservationMap.placement(canvas);
+      if(!frame || frame.progress<.99 || frame.width<innerWidth*.32 || frame.height<innerHeight*.15 ||
+          frame.frame.some(([x,y])=>x<0 || y<0 || x>innerWidth || y>innerHeight))return false;
+      const {width:w,height:h}=canvas,pixels=canvas.getContext('2d').getImageData(0,0,w,h).data;
+      let drawn=0,clear=0;
+      for(let i=3;i<pixels.length;i+=64){if(pixels[i]>48)drawn++;else if(pixels[i]===0)clear++;}
+      return drawn>pixels.length/64*.015 && clear>pixels.length/64*.12 ? {range:frame.range,ratio:frame.progress} : false;
+    });
+    const beforeFocus=await overview.jsonValue();
     await page.locator('#map-view').click();
-    await page.waitForFunction(()=>document.getElementById('map-view').getAttribute('aria-pressed')==='false');
+    await page.waitForFunction(before=>{
+      const view=ObservationMap.placement(document.getElementById('observationMap'));
+      return document.getElementById('map-view').getAttribute('aria-pressed')==='true' &&
+        view?.opacity===1 && view.range===before.range && view.progress===before.ratio;
+    },beforeFocus);
+    await page.locator('#map-view').click();
+    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.opacity<1);
     await command('board.apps');await command('app.camera');await command('zoom');await command('100');
     for(let i=0;i<4 && !await map.isVisible();i++)await page.keyboard.press('Escape');
+    await command('play.zoomOut');await page.keyboard.press('Equal');
+    await page.keyboard.press('F2');
+    await page.locator('.command-board [data-code="KeyP"][data-assignable]').click();
+    const finder=page.getByRole('searchbox',{name:'Find a command to bind'});
+    await finder.fill('Zoom out');await finder.press('Enter');
+    assert.equal(await page.locator('[data-command="play.zoomOut"]:visible').getAttribute('data-code'),'KeyP');
+    await page.keyboard.press('p');
+    await command('board.apps');await command('app.camera');await command('zoom');
+    assert.equal(await page.locator('.cb-description:visible').innerText(),'80%');
+    for(let i=0;i<5 && !await map.isVisible();i++)await page.keyboard.press('Escape');
+    await command('board.apps');await command('app.minimap');await command('minimap-geometry');await command('full');
+    assert.equal(await page.evaluate(()=>ObservationMap.detail),'full');
+    for(let i=0;i<5 && !await map.isVisible();i++)await page.keyboard.press('Escape');
     async function settings() { await command('board.apps'); await command('app.settings'); }
     await settings();
     await command('gravy-globs');

@@ -69,3 +69,25 @@ export function displayPixelRatio(width, height, requested = globalThis.devicePi
   const native = Number.isFinite(requested) && requested > 0 ? requested : 1;
   return Math.min(native, maxSide / Math.max(width, height), Math.sqrt(16777216 / (width * height)));
 }
+
+export const WORLD_RASTER_KEY='max.world.viewport-resolution.v1';
+export const WORLD_RASTER_MODES=Object.freeze([['low','Low · 360p'],['standard','Standard · 720p'],['high','High · 1080p'],['native','Display resolution']]);
+function initialRaster(){
+  try{return globalThis.localStorage?.getItem(WORLD_RASTER_KEY);}catch{return null;}
+}
+const validRaster=id=>WORLD_RASTER_MODES.some(([key])=>key===id);
+let worldRaster=initialRaster();
+if(!validRaster(worldRaster))worldRaster='standard';
+export const worldRasterMode=()=>worldRaster;
+export function setWorldRaster(id,persist=true){
+  if(!validRaster(id))return false;
+  worldRaster=id;
+  if(persist)try{globalThis.localStorage?.setItem(WORLD_RASTER_KEY,id);}catch{}
+  return true;
+}
+export function worldPixelRatio(w,h,requested,maxSide){
+  const native=displayPixelRatio(w,h,requested,maxSide);
+  if(worldRaster==='native')return native;
+  const height=worldRaster==='standard'?720:worldRaster==='low'?360:1080;
+  return Math.min(native,height/Math.min(w,h),(height*16/9)/Math.max(w,h));
+}

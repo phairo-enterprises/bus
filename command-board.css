@@ -286,6 +286,9 @@
   .cb-key[data-command="play.down"] .cb-key-name { --cb-icon: "↓"; }
   .cb-key[data-command="play.left"] .cb-key-name { --cb-icon: "←"; }
   .cb-key[data-command="play.right"] .cb-key-name { --cb-icon: "→"; }
+  .cb-key[data-command="play.zoomIn"] .cb-key-name { --cb-icon: "Zoom+"; }
+  .cb-key[data-command="play.zoomOut"] .cb-key-name { --cb-icon: "Zoom−"; }
+  .cb-key[data-command="play.mapFocus"] .cb-key-name { --cb-icon: "Map"; }
   .cb-key[data-command="play.use"] .cb-key-name { --cb-icon: "Use"; }
   .command-board[data-view=play] .cb-key:is([data-command^="board."],[data-command^="play."]) .cb-key-name {
     display: block;

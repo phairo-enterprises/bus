@@ -2,7 +2,7 @@ import {sessionActorViews} from './session-badges.js';
 import {WORLD_PLACES,worldSpace,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {createLocalPlates,createSharedPlates} from './local-link-plates.js?v=void-20261202-1';
 import {createWorldOnline} from './world-online.js?v=void-20261202-1';
-import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions} from './activities-world.js?v=local-world-20261202-2';
+import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions,houseResults} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
 import {BASIS_SCALE,PLATE_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createLocalCadence} from './local-cadence.js?v=local-world-20261202-2';
@@ -18,7 +18,7 @@ function mapId(room) { return room==='world'?hub:activityMapId(room); }
 
 // The seat and the local practice driver share the plate's actor, level catalog,
 // controls and renderer. The server retains authority for an admitted session.
-export function createWorldPlay(game, basis, notify, browser=globalThis) {
+export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox=null) {
   const demo=createWorldDemo(), practice=createActivityPractice(), held=new Set(), keys=new Set();
   const coursePresses=new Map();
   let stickX=0,stickY=0,stickKey=null;
@@ -507,6 +507,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
       base={...local,actor:{...local.actor,...pose,...facing},peers:displayPeers,
         hasJump:local.hasJump || (live() && !localSphere) || localRoom==='course',worldActivity:{completedGates:frame.app.gate??0,
           witness:frame.app.witness===true,turn:frame.app.turn??0,lastMove:frame.app.lastMove??'',
+          ...(frame.app.room==='house'?{houseResults:houseResults(frame.app)}:{}),
           actionAge:frame.app.resolvedAction && Number.isFinite(frame.app.actionAt)?sceneClock(elapsedSinceRestore())-frame.app.actionAt:Infinity}};
     }
     const direct=shared && frame.app.room==='rat' && seat.nearby.position();
@@ -519,10 +520,24 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
       const parked=parkedBodiesAt(base.actor);
       if (parked.length) base={...base,peers:base.peers?.length?[...base.peers,...parked]:parked};
     }
+    if(sandbox && base.mapId===hub && base.mode==='play' && !demo.active){
+      sandbox.mobile.attach(base.map);
+      const confirmed=base.peers??[];
+      const localPopulation=sandbox.population.view(base.map,base.actor,confirmed);
+      base={...base,peers:[...confirmed,...localPopulation],markers:[...(base.markers??[]),...sandbox.population.far(base.actor,confirmed)],
+        mobilePlates:sandbox.mobile.bodies};
+    }
     return demo.active ? demo.view(base) : base;
   }
   return {join,leave,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     enterPlate,leavePlate,deletePlate,hasPlate:id=>localPlateMode() && plateBodies.has(id),get activePlateId(){return activePlate?.id??null;},
+    spectate:seat.spectate,get canSpectate(){return seat.canPark && (!live() || state().mapId===hub);},
+    localRaceSample(){
+      const local=state();
+      if(live() || demo.active || local.mode!=='play' || localRoom!=='rat' || local.map.worldActivity!=='rat' || frame?.app.matchKind!=='regular')return null;
+      return {...activityCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
+        band:'front',rank:1,gate:frame.app.gate,sampledTick:local.tick};
+    },
     status:seat.state, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
     beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,collectGlobSet:seat.collectGlobSet,
     get places(){return places();},get plateScope(){return live()?sharedSession:localPlates;},

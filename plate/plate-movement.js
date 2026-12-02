@@ -1,3 +1,4 @@
+import {airJumpBudget} from './zero-jumps.js';
 import {courseDepthSlice,courseHalfWidth} from './course-depth.js';
 import {wallProfiles,slideWalls,wallsAt} from './chamber-collision.js';
 import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds} from './tectonic-plates.js';
@@ -55,7 +56,7 @@ function recallVoidPose(body, map) {
   body.z=trail.samples[i+3];
   resetPlateMotion(body);
   body.vy=0; body.coyote=0; body.airDashing=false;
-  body.airJumpSpent=false; body.airDashSpent=false; body.voidTrail=null;
+  body.airJumpSpent=false; body.airJumpsUsed=0; body.airDashSpent=false; body.voidTrail=null;
   body.grounded=restsOnSurface(map,body);
   body.inVoid=map.space.gravityFluid ? bodyInVoid(map,body) : !body.grounded;
 }
@@ -74,7 +75,7 @@ const gravyGears = [
   {at:30, add:1, every:2, limit:62, coast:9, brake:13},
   {at:62, add:2, limit:108, coast:15, brake:18}
 ];
-export const GRAVY_PHYSICS_REVISION=2;
+export const GRAVY_PHYSICS_REVISION=3;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
@@ -95,7 +96,7 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
 
 // Untagged archived tapes and saved partial submissions used the original profile.
 export function gravyReplayPlan(revision) {
-  if (revision===GRAVY_PHYSICS_REVISION) return compileMovement(MOVEMENT_COMPONENTS.gravy);
+  if (revision===2 || revision===GRAVY_PHYSICS_REVISION) return compileMovement(MOVEMENT_COMPONENTS.gravy);
   if (revision!==1) throw new RangeError('Unknown Gravy physics revision');
   return compileMovement({id:'gravy',name:'Gravy Guy',script:[
     ['stride',3],['leap',108],['gravity',3],['blink',96],['gears',originalGears],
@@ -621,7 +622,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
         (prior-edge)*direction<=0 && (next-edge)*direction>=0 &&
         (!fromCourse || courseJoinHeight(map,fromCourse,destination,body.x,x,previousZ,body.z)===null) &&
         !destinations.some(p=>walkAcrossSeam(from,p,body.x,previousZ,x,body.z))){
-      body.lipJump=true;body.coyote=5;body.airJumpSpent=false;
+      body.lipJump=true;body.coyote=5;body.airJumpSpent=false;body.airJumpsUsed=0;
     }
   }
   let launched=false;
@@ -643,7 +644,8 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   } else if ((input.jump || risingLip) && plan.leap) {
     const groundJump = body.coyote > 0 && (legacy || abilities?.groundJump === true);
     const risingJump=map.campaign==='Subgame Zero' || (plates && plan.id==='gravy');
-    const airJump = !body.grounded && abilities?.airJump === true && !body.airJumpSpent && (!risingJump || body.vy<0);
+    const used=Math.max(body.airJumpsUsed??0,Number(Boolean(body.airJumpSpent)));
+    const airJump=!body.grounded && used<airJumpBudget(abilities) && (!risingJump || body.vy<0);
     if (groundJump || airJump) {
       launched=true;
       // Extra lift follows the remaining upward speed. The earliest rising
@@ -655,8 +657,8 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       } else body.vy=risingJump ? 2*body.vy : -plan.leap;
       body.coyote = 0;
       body.lipJump=false;
-      if (!groundJump) body.airJumpSpent = true;
-      if (risingLip && groundJump) {body.lipJump=true;body.coyote=5;body.airJumpSpent=false;}
+      if (!groundJump){body.airJumpSpent=true;body.airJumpsUsed=used+1;}
+      if (risingLip && groundJump) {body.lipJump=true;body.coyote=5;body.airJumpSpent=false;body.airJumpsUsed=0;}
       else if(groundJump && input.jump && !input.teleport && gradeStep<0){
         body.pendingLip={edge,direction:Math.sign(end-start),axis,from:support,fromCourse:sideCourse?slope:null};
       }
@@ -714,13 +716,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   body.grounded = Number.isFinite(landing);
   body.inVoid=!body.grounded && (fluid ? y>fluid.bottom*scale : inVoid);
   if (fluid && body.inVoid) {
-    body.airJumpSpent=false; body.airDashSpent=false;
+    body.airJumpSpent=false; body.airJumpsUsed=0; body.airDashSpent=false;
     if (!wasVoid && body.airDashing) {body.dashTicks=0;body.airDashing=false;}
   }
   if (body.grounded) {
     y = landing; body.vy = 0;
     body.lipJump=false;
-    body.airJumpSpent = false; body.airDashSpent = false;
+    body.airJumpSpent = false; body.airJumpsUsed = 0; body.airDashSpent = false;
     if (body.airDashing) body.dashTicks = 0;
   }
   teleportBody(body, x, y);

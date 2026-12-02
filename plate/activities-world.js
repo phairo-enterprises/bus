@@ -1,8 +1,18 @@
 import {PROOF_MAP, PROOF_COURSE, proofPosition, buildProofCourseScene} from './demo-proof-course.js';
+import {arcadeColors,arcadeFinish,courseColors} from './arcade-palette.js';
 
 const floor=430, metre=29, originX=320;
-const raceGates=[[-2,4],[2,8],[0,12]];
+export const RAT_RACE_GATES=[[-2,4],[2,8],[0,12]];
 const role='Local player', steward='Course steward';
+export function houseResults(app){
+  if(app?.room!=='house'||!app.housing?.residents?.includes(role)||!app.housing.uses)return null;
+  const results=Array.isArray(app.results)?app.results:[];
+  return {finishes:Number.isSafeInteger(app.rep)?app.rep:0,rows:results.slice(-5).reverse().map(r=>{
+    const title=r.kind==='course'?'Four-Gate Course':r.kind==='challenge'?'Title challenge':r.kind==='defense'?'Title defense':'Rat Race';
+    const seconds=Number.isFinite(r.elapsedMs)?' · '+(r.elapsedMs/1000).toFixed(2)+' s':'';
+    return title+seconds;
+  })};
+}
 const interiorMap = (room, name, description, maxZ) => ({
   id:'world-'+room, worldActivity:room, name, campaign:'World’s Fastest', description,
   spawn:[originX,floor], platforms:[[0,floor,640]], exit:null, next:null,
@@ -70,6 +80,8 @@ export function activityActions(frame, {local=false,load='open',rate=120}={}) {
 
 export function buildWorldActivity(T,stage,own,box,map,doc) {
   const room=map.worldActivity;
+  const cyan=arcadeFinish(arcadeColors.cyan),blue=arcadeFinish(arcadeColors.blue);
+  const orange=arcadeFinish(arcadeColors.orange),green=arcadeFinish(arcadeColors.green);
   if (room==='course') return buildProofCourseScene(T,stage,own,box);
   const mat = tint=>own(new T.MeshStandardMaterial({color:tint,roughness:.9,flatShading:true}));
   const mats=new Map();
@@ -95,14 +107,14 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
   const columns=8, rows=Math.ceil((maxZ-minZ)/100);
   const w=width/columns/metre, d=(maxZ-minZ)/rows/metre;
   for (let j=0;j<rows;j++) for (let i=0;i<columns;i++) {
-    const tile=mesh(box,finish((i+j)%2?0x213c3c:0x20393a),(i+.5)*w-originX/metre,-.13,
+    const tile=mesh(box,finish(courseColors.paving[(i+j)%2]),(i+.5)*w-originX/metre,-.13,
       minZ/metre+(j+.5)*d,w,.26,d);
     tile.userData.staticGround=true;
   }
   const gates=[];
   if (room==='rat') {
-    for (const [x,z] of raceGates) {
-      const material=mat(0x83acc9);
+    for (const [x,z] of RAT_RACE_GATES) {
+      const material=mat(blue.accent);
       gates.push(material);
       const front=[[-1.15,0],[-1.15,2.1],[-.62,2.65],[.62,2.65],[1.15,2.1],[1.15,0]];
       for (let i=0;i<front.length;i++) {
@@ -116,28 +128,51 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
       }
     }
     for (let z=0;z<14;z+=1.7) for (const x of [-3.8,3.8]) {
-      mesh(box,finish(0x61867a),x,.022,z+.4,.055,.035,.8).userData.staticGround=true;
+      mesh(box,finish(cyan.edge),x,.022,z+.4,.055,.035,.8).userData.staticGround=true;
     }
   } else if (room==='house') {
     // The four-sided body, roof and door reproduce the Jungle Skybox profile.
     const wall=own(new T.CylinderGeometry(2,2,1.8,4,1,false,Math.PI/4));
     const roof=own(new T.CylinderGeometry(.08,2.1,.91,4,1,false,Math.PI/4));
-    mesh(wall,finish(0x94bacc),0,.90,4);
-    mesh(roof,finish(0x719eae),0,2.255,4);
-    mesh(box,finish(0x3a6579),0,.49,4-1.42,.68,.98,.05);
+    mesh(wall,finish(blue.edge),0,.90,4);
+    mesh(roof,finish(cyan.enamel),0,2.255,4);
+    mesh(box,finish(blue.dark),0,.49,4-1.42,.68,.98,.05);
+    const swatch=arcadeFinish(arcadeColors.cyan),cx=2.35,cz=2.60;
+    mesh(box,finish(swatch.dark),cx,.54,cz,.48,1.08,.45);
+    mesh(box,finish(swatch.enamel),cx,1.43,cz,2.0,1.42,.22);
+    mesh(box,finish(swatch.accent),cx,.74,cz-.12,1.83,.045,.04);
+    const sign=doc.createElement('canvas');sign.width=256;sign.height=176;
+    const ink=sign.getContext('2d'),texture=own(new T.CanvasTexture(sign));
+    texture.magFilter=T.NearestFilter;texture.minFilter=T.LinearFilter;
+    const board=mesh(own(new T.PlaneGeometry(1.83,1.26)),own(new T.MeshBasicMaterial({map:texture})),cx,1.43,cz-.12);
+    board.rotation.y=Math.PI;
+    board.userData.frozenCabinetScreen=true;
+    let drawn=null;
+    return (_,activity)=>{
+      const record=activity?.houseResults,signature=JSON.stringify(record??null);
+      if(signature===drawn)return;
+      drawn=signature;ink.fillStyle='#101c27';ink.fillRect(0,0,256,176);
+      ink.fillStyle='#66ffff';ink.font='bold 17px monospace';ink.fillText('JUNGLE SKYBOX',12,26);
+      ink.fillStyle='#dbe4eb';ink.font='14px monospace';
+      if(record){
+        ink.fillText(record.finishes+' finishes',12,52);
+        record.rows.forEach((line,i)=>ink.fillText(line,12,75+18*i,232));
+      }else ink.fillText('Resident results display',12,58,232);
+      texture.needsUpdate=true;
+    };
   } else if (room==='cloud') {
-    const rails=finish(0xa8bea9), spots=own(new T.SphereGeometry(1,9,7));
+    const rails=finish(green.edge), spots=own(new T.SphereGeometry(1,9,7));
     const firstRail=stage.children.length;
     for (let i=0;i<8;i++) {
       const a=i*Math.PI/4, b=(i+1)*Math.PI/4;
       beam(rails,[4*Math.cos(a),.04,2+4*Math.sin(a)],[4*Math.cos(b),.04,2+4*Math.sin(b)],.055);
     }
     for (let i=-3;i<=3;i++) {
-      beam(finish(0x55766c),[-3,.03,i+2],[3,.03,i+2],.035);
-      beam(finish(0x55766c),[i,.03,-1],[i,.03,5],.035);
+      beam(finish(cyan.enamel),[-3,.03,i+2],[3,.03,i+2],.035);
+      beam(finish(cyan.enamel),[i,.03,-1],[i,.03,5],.035);
     }
     const interior=stage.children.slice(firstRail);
-    const haze=own(new T.MeshStandardMaterial({color:0x96b4ae,transparent:true,opacity:.23,depthWrite:false}));
+    const haze=own(new T.MeshStandardMaterial({color:cyan.shine,transparent:true,opacity:.23,depthWrite:false}));
     const cloud=[];
     for (let i=0;i<10;i++) {
       const a=i*2*Math.PI/10;
@@ -170,7 +205,7 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
       return {sprite,show};
     }
     const turnLabel=caption('#d2c899'), actionLabel=caption('#f4c57d');
-    const pulse=mesh(spots,finish(0xf4c57d),0,1,5,.40,.40,.40);
+    const pulse=mesh(spots,finish(orange.accent),0,1,5,.40,.40,.40);
     pulse.userData.translatedActivity=true;
     pulse.visible=false;
     return (_completed,activity,actor)=>{
@@ -193,7 +228,7 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
   return (completed=0)=>{
     if (previous===completed) return;
     previous=completed;
-    gates.forEach((material,i)=>material.color.setHex(i<completed?0x669989:i===completed?0xf6cd85:0x83acc9));
+    gates.forEach((material,i)=>material.color.setHex(i<completed?green.accent:i===completed?orange.accent:blue.accent));
   };
 }
 
@@ -205,6 +240,7 @@ const directions={east:[1,0],west:[-1,0],north:[0,-1],south:[0,1],wait:[0,0]};
 
 export function createActivityPractice() {
   let current=null, start=0, slot=0, held=new Map(), queue=[], moves=[], bestRecord=null;
+  let results=[];
   let houseOwner=steward, housing={residents:[steward],away:false,uses:0,offer:null,history:[],challengeTargetTicks:1680};
   let visits=0, rep=0, cloudProgress={turn:0,grabs:0,strikes:0};
   const nowValue=now=>Number.isFinite(now)?now:performance.now();
@@ -212,7 +248,7 @@ export function createActivityPractice() {
     if (!activityMapId(room)) return null;
     start=nowValue(now); slot=0; held.clear(); queue=[]; moves=[];
     const app={room,gate:0,racing:room==='course'||room==='rat',won:false,elapsed:0,splits:[],matchKind:kind,
-      ...cloudProgress,witness:false,lastMove:'',courseBest:bestRecord,courseReplay:bestRecord,housing,houseOwner,rep,visits:room==='house'?++visits:visits};
+      ...cloudProgress,witness:false,lastMove:'',courseBest:bestRecord,courseReplay:bestRecord,housing,houseOwner,rep,results,visits:room==='house'?++visits:visits};
     const spawn=room==='course'?PROOF_COURSE.spawn:{x:0,z:kind==='challenge'?-700:0};
     current={practice:true,app,actor:{...spawn,y:0},course:room==='course'?PROOF_COURSE:null,
       tick:0,ghost:null,replay:bestRecord,notice:''};
@@ -232,6 +268,10 @@ export function createActivityPractice() {
     housing.history.push({tick:current.tick,action:event});
     if (housing.history.length>16) housing.history.shift();
   }
+  function finishResult(kind,elapsedMs,outcome){
+    results.push({kind,elapsedMs:Math.round(elapsedMs),outcome,tick:current.tick});
+    if(results.length>12)results.shift();
+  }
   function finishRat() {
     const app=current.app, previous=houseOwner;
     const exceeded=app.elapsed*120/1000>housing.challengeTargetTicks;
@@ -249,7 +289,7 @@ export function createActivityPractice() {
       outcome=previous===role?'Finish recorded · training title retained':'Finish recorded · training title: Jungle Skybox';
     }
     app.houseOwner=houseOwner; app.matchOutcome=outcome; app.racing=false; app.won=true; app.rep=++rep;
-    current.notice=outcome; remember(outcome);
+    current.notice=outcome; remember(outcome);finishResult(app.matchKind,app.elapsed,outcome);
   }
   function finishCourse() {
     const app=current.app, record={courseId:PROOF_COURSE.id,elapsedTicks:slot,splits:[...app.splits]};
@@ -259,6 +299,7 @@ export function createActivityPractice() {
       current.replay=app.courseReplay=bestRecord;
     }
     app.racing=false; app.won=true; app.rep=++rep; app.matchOutcome='Four gates complete';
+    finishResult('course',slot*PROOF_COURSE.tickMs,app.matchOutcome);
     current.notice=app.matchOutcome; clearInput();
   }
   function advanceCourse(now) {
@@ -320,9 +361,9 @@ export function createActivityPractice() {
     current.actor=activityCoordinates(plateActor);
     if (app.room==='rat' && app.racing) {
       app.elapsed=Math.max(0,now-start);
-      const [x,z]=raceGates[app.gate];
+      const [x,z]=RAT_RACE_GATES[app.gate];
       if ((current.actor.x-x*1000)**2+(current.actor.z-z*1000)**2<=1500**2) {
-        if (++app.gate===raceGates.length) finishRat();
+        if (++app.gate===RAT_RACE_GATES.length) finishRat();
       }
     }
     return current;
@@ -366,7 +407,7 @@ export function createActivityPractice() {
   }
   function snapshotApp() {
     const room = current?.app.room ?? 'world';
-    const app = {room, houseOwner, housing, visits, rep, ...cloudProgress, pendingTurn:'', racing:false};
+    const app = {room, houseOwner, housing, visits, rep, results:results.slice(), ...cloudProgress, pendingTurn:'', racing:false};
     if (current) {
       for (const key of ['gate','racing','won','elapsed','matchKind','matchOutcome','turn','lastMove','pendingTurn','witness','actionAt','resolvedAction']) {
         if (current.app[key] !== undefined) app[key] = current.app[key];
@@ -391,6 +432,7 @@ export function createActivityPractice() {
     }
     visits=Number.isSafeInteger(app.visits)?Math.max(0,app.visits-(room==='house'?1:0)):0;
     rep=Number.isSafeInteger(app.rep)?Math.max(0,app.rep):0;
+    results=Array.isArray(app.results)?app.results.filter(r=>r&&typeof r==='object').slice(-12):[];
     cloudProgress=Object.fromEntries(['turn','grabs','strikes'].map(key=>
       [key,Number.isSafeInteger(app[key]) && app[key]>=0 ? app[key] : 0]));
     if (room==='world') { clearInput(); current=null; return null; }

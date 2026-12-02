@@ -107,8 +107,11 @@ function save(browser, key, token) {
 
 export function createSpacetimeWorld(browser) {
   const connections = new Map(), identities = new Map(), pending = new Map();
-  async function post(url, args, token, keepalive=false,policy=null) {
+  async function post(url, args, token, keepalive=false,policy=null,signal=null) {
     const abort = new AbortController();
+    const cancel=()=>abort.abort();
+    if(signal?.aborted) cancel();
+    else signal?.addEventListener('abort',cancel,{once:true});
     const timer = browser.setTimeout(()=>abort.abort(),8000);
     const body=args?JSON.stringify(args):undefined;
     const measurement={id:browser.crypto.randomUUID(),at:Date.now(),transport:'spacetimedb',policy,
@@ -135,11 +138,17 @@ export function createSpacetimeWorld(browser) {
       if (!response.ok) throw Object.assign(new Error('SpacetimeDB returned HTTP '+response.status+'.'),{status:response.status});
       if(typeof decoded==='string'){
         const reply=JSON.parse(decoded);
-        if(measurement.operation==='world_join'&&reply&&!reply.error)measurement.policy=networkTariff(reply.networkTariff);
+        if(['world_join','world_spectate'].includes(measurement.operation)&&reply&&!reply.error)measurement.policy=networkTariff(reply.networkTariff);
         if(reply?.error||reply?.status>=400)outcome='rejected';
       }
       return decoded;
-    } finally { browser.clearTimeout(timer);void record(outcome); }
+    } finally { browser.clearTimeout(timer);signal?.removeEventListener('abort',cancel);void record(outcome); }
+  }
+  async function spectate(signal) {
+    const db=target(browser);
+    if(!db)throw new Error('Select a shared host to watch its racers.');
+    const receipt=await post(db.base+'/call/world_spectate',[],null,false,null,signal);
+    return typeof receipt==='string'?JSON.parse(receipt):receipt;
   }
   async function account(db,name) {
     const key='max.spacetime.identity.v1:'+db.base+':'+name.toLowerCase();
@@ -200,6 +209,9 @@ export function createSpacetimeWorld(browser) {
   function editPlate(id,command) {
     return call(connection(id),'world_plate_edit',[id,JSON.stringify(command)]);
   }
+  function editorLibrary(id,packet){
+    return call(connection(id),'world_editor_library',[id,JSON.stringify(packet)]);
+  }
   function peerSignal(id,message) {
     return call(connection(id),'world_peer_signal',[id,JSON.stringify(message)]);
   }
@@ -257,5 +269,5 @@ export function createSpacetimeWorld(browser) {
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,editPlate,peerSignal,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet};
+  return {join,sync,leave,spectate,editPlate,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet};
 }

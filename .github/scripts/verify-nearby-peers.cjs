@@ -35,6 +35,16 @@ module.exports=async function verifyNearbyPeers(browser,host) {
     await b.getByRole('button',{name:/Accept Lynx.*Rat Race contact/i}).click();
     await wait(a,()=>net.nearby.state().open);
     await wait(b,()=>net.nearby.state().open);
+    // An unauthenticated spectator watches the same two real host seats from the public read procedure.
+    const reading=a.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/call/world_spectate'));
+    const broadcast=await a.evaluate(async()=>{
+      const {createSpacetimeWorld}=await import('/plate/spacetime-world.js');
+      return createSpacetimeWorld(window).spectate();
+    });
+    assert.equal((await reading).headers().authorization,undefined);
+    assert.deepEqual(broadcast.racers.map(r=>r.name).sort(),['Lynx','Pavo']);
+    assert.deepEqual(broadcast.racers.map(r=>r.rank),[1,2]);
+    assert.deepEqual(broadcast.landmarks.finish,{x:0,z:12000});
     const {x:ownX}=await a.evaluate(()=>net.nearby.position().local);
     const {x:otherX}=await b.evaluate(()=>net.nearby.position().local);
     await a.evaluate(dir=>net.input({x:dir,z:0,jump:false}),Math.sign(otherX-ownX));

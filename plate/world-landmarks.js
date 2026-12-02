@@ -1,6 +1,8 @@
 import {court,courtPlate,archFootings} from './arcade-court.js?v=void-20261202-1';
 import {plateAt,plateFloorAt,platePatches} from './tectonic-plates.js?v=void-20261202-1';
 import {createWorldTerrain} from './world-terrain.js';
+import {arcadeDistrictPlates} from './arcade-district.js';
+import {arcadeColors,arcadeFinish,courseColors,swatchCss} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // The public World's Fastest map uses metres, increasing height upward.
@@ -14,18 +16,23 @@ export function plateToWorld(x, y, z) {
 }
 
 const terrain=Object.freeze(createWorldTerrain(worldToPlate));
-const terrainRevision='tectonic-archipelago-2';
+const terrainRevision='tectonic-archipelago-3';
+const basinExitMarks={
+  'undercourt-floor':[0,-1],'undercourt-north-floor':[0,-1],
+  'basin-north-turn':[1,0],'basin-east-notch':[0,1],'basin-east-return-shelf':[-1,0],
+  'basin-west-bend':[0,1],'basin-south-bend':[0,-1],'basin-east-lower-turn':[-1,0]
+};
 
 const destinations = [
-  ['spiral','Dev Spiral','spiral',0,0,'#91f3d1',1.4],
-  ['rat','Rat Race','gate',0,10,'#f3c680',1.4],
-  ['house','Jungle Skybox','house',-9,11,'#afcced',2.6],
-  ['peer','Peer station','peer',7,5,'#99ded0',1.5],
-  ['halo','Halo city','city',-12,20,'#aca4ee',3.9],
-  ['gears','Gears of War city','city',14,29,'#efaa8e',3.9]
+  ['spiral','Dev Spiral','spiral',0,0,arcadeColors.green,1.4],
+  ['rat','Rat Race','gate',0,10,arcadeColors.orange,1.4],
+  ['house','Jungle Skybox','house',-9,11,arcadeColors.blue,2.6],
+  ['peer','Peer station','peer',7,5,arcadeColors.cyan,1.5],
+  ['halo','Halo city','city',-12,20,arcadeColors.purple,3.9],
+  ['gears','Gears of War city','city',14,29,arcadeColors.red,3.9]
 ];
 export const WORLD_PLACES = destinations.map(([id,name,type,x,z,color,approach]) => ({
-  id,name,type,color,...worldToPlate(x,0,z),arrival:worldToPlate(x,0,z-approach)
+  id,name,type,color:swatchCss(arcadeFinish(color).accent),...worldToPlate(x,0,z),arrival:worldToPlate(x,0,z-approach)
 }));
 
 // These are the six asymmetric towers and central spire drawn by the existing
@@ -37,7 +44,7 @@ const cityTowers = Array.from({length:6},(_,j) => ({
 }));
 cityTowers.push({x:0,z:0,r:.9,h:5.4,sides:5,rotation:.16,taper:.26});
 
-function landmarkSolids(place) {
+export function landmarkSolids(place) {
   const solids=[];
   function box(x,z,halfWidth,halfDepth,height) {
     // Quantize authored polar geometry once so physics stays on the integer grid.
@@ -70,7 +77,7 @@ function landmarkPlate(place) {
 }
 
 export function createWorldLayout(places) {
-  const plates=[courtPlate,...places.map(landmarkPlate),...terrain];
+  const plates=[courtPlate,...places.map(landmarkPlate),...terrain,...arcadeDistrictPlates];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
     maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...places.flatMap(landmarkSolids)]};
   for (const plate of plates) {
@@ -84,12 +91,12 @@ export function createWorldLayout(places) {
 }
 export const worldSpace=createWorldLayout(WORLD_PLACES).space;
 
-function buildPaving(T,stage,own,space) {
+export function buildPaving(T,stage,own,space) {
   const tile=own(new T.BoxGeometry(1,1,1));
-  const colors=[0x243943,0x20323c,0x293d47,0x2c424b].map(color=>
+  const colors=(space.paving??courseColors.paving).map(color=>
     own(new T.MeshStandardMaterial({color,roughness:.88})));
   const regionMaterials=new Map();
-  const markings=own(new T.MeshBasicMaterial({color:0xa7b29e,side:T.DoubleSide}));
+  const markings=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
   const rock=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.94,flatShading:true}));
   function cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor){
     const points=[],colors=[],indices=[];
@@ -150,8 +157,19 @@ function buildPaving(T,stage,own,space) {
     // chunk batches them into one mesh used by WebGL and the Canvas fallback.
     const alongX=(plate.maxX-plate.minX)>(plate.maxZ-plate.minZ);
     const span=alongX?plate.maxZ-plate.minZ:plate.maxX-plate.minX;
-    if(span>12*unit)return;
+    const exit=basinExitMarks[plate.id];
+    if(span>12*unit && !exit)return;
     const marks=[];
+    if(exit){
+      const mx=(plate.minX+plate.maxX)/2,mz=(plate.minZ+plate.maxZ)/2;
+      if(x0<=mx && mx<x1 && z0<=mz && mz<z1){
+        for(const [side,along] of [[-.9,-.45],[0,.45],[0,.92],[-.9,-.45],[0,.92],[-.9,.02],
+          [0,.45],[.9,-.45],[.9,.02],[0,.45],[.9,.02],[0,.92]]){
+          const x=mx+(exit[0]*along+exit[1]*side)*unit,z=mz+(exit[1]*along-exit[0]*side)*unit;
+          marks.push(x-cx,floor-plateFloorAt(plate,x,z)+.45,z-cz);
+        }
+      }
+    }
     const quads=(left,right,near,far)=>{
       left=Math.max(left,x0);right=Math.min(right,x1);near=Math.max(near,z0);far=Math.min(far,z1);
       if(right<=left||far<=near)return;
@@ -162,7 +180,7 @@ function buildPaving(T,stage,own,space) {
     const start=alongX?plate.minX:plate.minZ,end=alongX?plate.maxX:plate.maxZ;
     const sides=alongX?[plate.minZ,plate.maxZ]:[plate.minX,plate.maxX];
     const inset=Math.min(unit*.4,span*.12);
-    for(const cross of [sides[0]+inset,sides[1]-inset]){
+    if(span<=12*unit)for(const cross of [sides[0]+inset,sides[1]-inset]){
       for(let at=start+unit;at<end;at+=4*unit){
         if(alongX)quads(at,Math.min(end,at+unit*.7),cross-1,cross+1);
         else quads(cross-1,cross+1,at,Math.min(end,at+unit*.7));
@@ -174,7 +192,7 @@ function buildPaving(T,stage,own,space) {
     const ink=new T.Mesh(marksGeometry,markings);
     ink.position.set(cx,-floor,cz);ink.userData.staticGround=true;ink.userData.plateId=plate.id;stage.add(ink);
   }
-  for (const plate of platePatches(space.plates)) {
+  for (const plate of platePatches(space.plates.filter(plate=>!plate.workshop))) {
     const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;
     if(plate.region){
       const cols=Math.ceil(width/(32*unit)),rows=Math.ceil(depth/(32*unit));
@@ -214,7 +232,7 @@ function makeLabel(T,own,place) {
   return label;
 }
 
-function buildLandmark(T,place,own) {
+export function buildLandmark(T,place,own) {
   const group=new T.Group();
   group.userData.landmarkId=place.id;
   group.position.set(place.x,-place.y,place.z);
@@ -298,7 +316,7 @@ export function buildWorldLandmarks(T,stage,own,layout) {
   const map={space:layout?.space ?? worldSpace};
   buildPaving(T,stage,own,map.space);
   for(const place of layout?.places ?? WORLD_PLACES) stage.add(buildLandmark(T,place,own));
-  const paint=own(new T.MeshBasicMaterial({color:0xf2c67f}));
+  const paint=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.orange).accent}));
   const dash=own(new T.PlaneGeometry(.09*unit,.35*unit).rotateX(-Math.PI/2));
   for(let i=0;i<9;i++) {
     const p=worldToPlate(-.045,.045,.62+i*1.06);

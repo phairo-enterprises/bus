@@ -1,3 +1,5 @@
+import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
+
 // An idle display identifies a station at the near field's coarse resolution.
 // A supplied video feed takes precedence over every idle display.
 export function cabinetArtwork(T,doc,device,own) {
@@ -6,11 +8,10 @@ export function cabinetArtwork(T,doc,device,own) {
   const c=bitmap.getContext('2d');
   c.scale(bitmap.width/192,bitmap.height/128);
   const slot=device.slot??(device.kind==='handheld'?10:9);
-  const colors=['#e9a555','#53c3c2','#d4ba61','#a8c97e','#bba0d5','#83b2f1',
-    '#8295ef','#dc9da6','#e2a378','#d6b37c','#9abec6'];
-  c.fillStyle='#122831'; c.fillRect(0,0,192,128);
-  c.fillStyle=colors[slot];
-  c.strokeStyle=colors[slot]; c.lineWidth=10; c.lineJoin='round'; c.lineCap='round';
+  const finish=arcadeFinish(device.color),ink=swatchCss(mixSwatches(finish.accent,arcadeColors.wire,.22));
+  c.fillStyle=swatchCss(finish.shadow); c.fillRect(0,0,192,128);
+  c.fillStyle=ink;
+  c.strokeStyle=ink; c.lineWidth=10; c.lineJoin='round'; c.lineCap='round';
   const line=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke();};
   const polygon=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill();};
   function ring(x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();}
@@ -52,10 +53,11 @@ export function courtLabels(T,canvas) {
   function build(device) {
     const label=doc.createElement('span');
     label.textContent=device.name;
-    label.style.cssText='position:absolute;left:0;top:0;background:#0c202aed;color:#f0f9f6;'+
+    const finish=arcadeFinish(device.color);
+    label.style.cssText='position:absolute;left:0;top:0;background:'+swatchCss(finish.shadow)+'ed;color:#f0f9f6;'+
       'font:600 clamp(11px,1.2vw,15px)/1.18 system-ui,sans-serif;text-align:center;padding:3px 6px;'+
       'border-radius:2px;max-width:9.8em;box-sizing:border-box;pointer-events:none;white-space:normal;';
-    label.style.borderBottom='2px solid #'+device.color.toString(16).padStart(6,'0');
+    label.style.borderBottom='2px solid '+swatchCss(finish.accent);
     label.hidden=true;root.append(label);labels.set(device.id,label);
   }
   function draw(camera,state,screens,w,h,enabled) {

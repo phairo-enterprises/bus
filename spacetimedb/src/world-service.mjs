@@ -5,6 +5,8 @@ import {
 import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
 import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
 import { peerDiscovery } from './world/peer-rendezvous.mjs';
+import {editorVersion} from './editor-library.mjs';
+import {readRaceSpectators} from './world/race-spectator.mjs';
 
 const leaseMs = 30_000;
 const heartbeatMs = 5_000;
@@ -12,6 +14,10 @@ const seatLimit = 100; // The existing three-band race protocol supports 100 ent
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const failure = (status, code, error, extra = {}) => ({ status, code, error, ...extra });
 const invalidSession = () => failure(400, 'invalid_join', 'Invalid world session identifier.');
+export function spectateWorld(db, now) {
+  // Reading a committed race sample must not retire, advance or renew any seat.
+  return readRaceSpectators(db,now,leaseMs);
+}
 const expired = () => failure(401, 'seat_expired', 'Seat expired. Join again.');
 
 function parseJSON(text, limit) {
@@ -172,7 +178,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     for (const other of changed) commitSeat(db, rows.get(other.id), other);
   }
   const catalog = plateCatalog(db, options.catalogVersion);
-  return { accepted: seat.lastSeq, frame, ...(catalog ? { catalog } : {}) };
+  return { accepted: seat.lastSeq, frame, editorVersion:editorVersion(db,admission.profileKey), ...(catalog ? { catalog } : {}) };
 }
 
 export function editWorldPlate(db, sender, now, sessionId, editJSON) {

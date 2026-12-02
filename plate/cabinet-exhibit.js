@@ -1,3 +1,4 @@
+import {arcadeColors,arcadeFinish} from './arcade-palette.js';
 import {createGravyAvatar} from './gravy-avatar.js';
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 
@@ -5,7 +6,7 @@ const pedestalRadius=316, roomRadius=555, straight=405;
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
 
 function chamberWalls(x,z,floor,color){
-  const walls=[];
+  const finish=arcadeFinish(color),walls=[];
   const box=(x,z,width,depth,angle,top,bottom,color)=>walls.push({x,z,width,depth,angle,top,bottom,color});
   const rim=[];
   for(const end of [1,-1])for(let i=0;i<=20;i++){
@@ -16,13 +17,13 @@ function chamberWalls(x,z,floor,color){
     const a=rim[i],b=rim[(i+1)%rim.length],cx=(a[0]+b[0])/2,cz=(a[1]+b[1])/2;
     if(Math.abs(cx-x)<90 && Math.abs(cz-z)>straight+roomRadius*.8)continue;
     const length=Math.hypot(b[0]-a[0],b[1]-a[1]),angle=-Math.atan2(b[1]-a[1],b[0]-a[0]);
-    box(cx,cz,length+1,11,angle,floor-144,floor,0x26383f);
-    box(cx,cz,length+1,13,angle,floor-146.5,floor-143.5,color);
+    box(cx,cz,length+1,11,angle,floor-144,floor,finish.dark);
+    box(cx,cz,length+1,13,angle,floor-146.5,floor-143.5,finish.accent);
   }
   for(const end of [-1,1]){
     const cz=z+end*gateOffset;
-    for(const dx of [-42,42])box(x+dx,cz,9,14,0,floor-86,floor,0x62736e);
-    box(x,cz,96,16,0,floor-92,floor-84,end===1?0x92ddab:0xc39368);
+    for(const dx of [-42,42])box(x+dx,cz,9,14,0,floor-86,floor,finish.edge);
+    box(x,cz,96,16,0,floor-92,floor-84,arcadeFinish(end===1?arcadeColors.green:arcadeColors.orange).accent);
   }
   return walls;
 }
@@ -156,12 +157,13 @@ export function mountCabinetExhibit(T,stage,own,box,map) {
   function block(cx,cy,cz,w,h,d,c){
     const m=new T.Mesh(box,paint(c));m.position.set(cx,-cy,cz);m.scale.set(w,h,d);stage.add(m);return m;
   }
+  const finish=arcadeFinish(color);
   // The pedestal dimensions do not depend on the departure lens.
-  block(x,y+27,z,pedestalRadius*2,50,pedestalRadius*2,0x44535c);
-  block(x,y+3,z,pedestalRadius*2+2,4,pedestalRadius*2+2,color);
+  block(x,y+27,z,pedestalRadius*2,50,pedestalRadius*2,finish.enamel);
+  block(x,y+3,z,pedestalRadius*2+2,4,pedestalRadius*2+2,finish.accent);
   const floor=y+52;
   for(const p of map.space.plates.filter(p=>p.id.startsWith('chamber-'))){
-    block((p.minX+p.maxX)/2,floor+9,(p.minZ+p.maxZ)/2,p.maxX-p.minX,18,p.maxZ-p.minZ,0x304149);
+    block((p.minX+p.maxX)/2,floor+9,(p.minZ+p.maxZ)/2,p.maxX-p.minX,18,p.maxZ-p.minZ,finish.dark);
   }
   for(const w of map.space.walls){
     const mesh=block(w.x,(w.top+w.bottom)/2,w.z,w.width,w.bottom-w.top,w.depth,w.color);

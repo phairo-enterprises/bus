@@ -1,3 +1,4 @@
+import {EXTRA_JUMP_STAGES} from './zero-jumps.js';
 import {addZeroLandmarks} from './zero-cast.js';
 import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
@@ -160,6 +161,11 @@ function buildStage([sourceNumber, name, contour, note], index) {
       : [{x:248,y:floor,to:'safeside-jungle',label:'Safeside Jungle'}];
     map.objective = jungle ? 'Walk off the first ledge. Follow the lower trail to find moves.'
       : 'Follow the lower trail for '+trail[1].toLowerCase()+'.';
+  }
+  const tier=EXTRA_JUMP_STAGES[id];
+  if(tier){
+    const [left,top,width]=platforms[Math.floor(platforms.length/2)];
+    map.pickup={kind:'airJump',tier,position:[left+Math.floor(width/3),top]};
   }
   if (id === 'safeside-jungle') {
     map.feature = 'jump';

@@ -18,7 +18,7 @@ module.exports=async function verifyGlobAuthority(browser,host){
         // This route enters the northern fern bank, returns to the clearing and collects all nine Globs.
         const runs=[[2,1,209],[64,1,90],[128,1,222],[0,1,21],[2,1,303],[5,1,1],[1,1,325],[5,1,1],[1,1,103],
           [2,1,242],[6,1,1],[2,1,165],[6,1,1],[2,1,87],[6,1,1],[2,1,102],[6,1,1],[2,1,76],[6,1,1],[2,1,90],[6,1,1],[2,1,64],[6,1,1],[2,1,74]];
-        const proof={physicsRevision:2,startTick:0,abilities:{groundJump:false,groundDash:false,airJump:false,airDash:false},runs};
+        const proof={physicsRevision:3,startTick:0,abilities:{groundJump:false,groundDash:false,airJump:false,airDash:false},runs};
         const receipt=await api.completeGlobRun(seat.token,runId,proof);
         const retry=await api.completeGlobRun(seat.token,runId,proof);
         const unenrolledClaim=await api.collectGlobSet(seat.token,receipt.completionId);

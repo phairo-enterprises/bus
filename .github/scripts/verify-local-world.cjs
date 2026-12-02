@@ -99,6 +99,25 @@ function checkPose(actor,pose) {
   assert.deepEqual({x:actor?.x,y:actor?.y,z:actor?.z},pose);
 }
 const leave = page => page.evaluate(() => window.connection.leave(window.seat.token));
+const library=(page,request)=>page.evaluate(packet=>window.connection.editorLibrary(window.seat.token,packet),request);
+async function verifyEditorSubscriptions(owner,reader){
+  const pose={x:0,y:0,z:0,turn:0},plateId='switchback',itemId='ramp';
+  const document={schema:1,id:plateId,name:'Switchback',items:[
+    {id:itemId,name:'Incline',parts:[{asset:'shape/ramp',...pose,size:[80,12,24],rise:[12,0]}]},
+    {id:'pier',name:'Pier',parts:[{asset:'shape/box',...pose,size:[16,36,24]}]}],
+    placements:[{id:'lower',item:itemId,...pose},{id:'upper',item:'pier',...pose,x:80}]};
+  assert.equal((await library(owner,{op:'publish',expectedRevision:0,document})).revision,1);
+  const read=async()=> (await library(reader,{op:'read',cursor:0})).plates.find(p=>p.id===plateId);
+  assert.equal((await read()).document,undefined);
+  const subscribe=(id,enabled)=>library(reader,{op:'subscribe',plateId,itemId:id,enabled});
+  await subscribe(itemId,true);
+  assert.deepEqual((await read()).document.placements.map(p=>p.item),[itemId]);
+  await subscribe('',true);
+  assert.deepEqual((await read()).document,document);
+  await subscribe('',false);
+  assert.deepEqual((await read()).document.items.map(i=>i.id),[itemId]);
+  console.log('Verified individual and whole-plate subscriptions across two SpacetimeDB identities.');
+}
 
 const command = (page,id) => page.locator('[data-command="'+id+'"]:visible').first().click();
 async function app(page,id) {
@@ -252,6 +271,7 @@ async function run() {
     });
     const [one,two]=await Promise.all([credential(a),credential(b)]);
     assert.ok(one && two && one!==two,'Two independently issued browser identities');
+    await verifyEditorSubscriptions(a,b);
     const ownFrame=await move(a,below);
     checkPose(ownFrame.actor,below);
     checkPose(ownFrame.peers.find(p=>p.id===bob.id),neighbor);
@@ -272,6 +292,8 @@ async function run() {
     checkPose(resumedB.actor,neighbor);
     assert.equal(await credential(nextA),one);
     assert.equal(await credential(nextB),two);
+    const restoredLibrary=await library(nextB,{op:'read',cursor:0});
+    assert.deepEqual(restoredLibrary.plates.find(p=>p.id==='switchback').document.placements.map(p=>p.item),['ramp']);
     await Promise.all([leave(nextA),leave(nextB)]);
     const visitor=await uiPlayer(browser,'Casey',publicHome);
     try {

@@ -5,6 +5,7 @@ import {createSpacetimeWorld} from './spacetime-world.js?v=void-20261202-1';
 import {applyPackDelta, displayPack} from './online-pack.js';
 import {createMotionReplay} from './session-motion-replay.js';
 import {createNearbyPeers} from './nearby-peers.js';
+import {updateEditorConnection} from './editor-network.js';
 export {readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
 
 const rest = () => ({x:0,z:0,jump:false});
@@ -50,6 +51,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     return current;
   }
   function reset() {
+    if(browser===globalThis)updateEditorConnection(null,null);
     globSession=null;
     nearby.reset();
     lastPeerPose=null;
@@ -237,6 +239,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         restorePose(owner.resumePose);
         owner.resumePose=null;
       }
+      if(browser===globalThis&&typeof data.editorVersion==='string'){
+        owner.editorCall??=packet=>transport.editorLibrary(owner.token,packet);
+        updateEditorConnection(owner.editorCall,data.editorVersion);
+      }
       accept(data.frame,packet);
       if (acknowledgedRest && !motion.x && !motion.z && !motion.jump && !tap && !jumped && !actions.length) {
         delay = browser.document?.hidden ? 1500 : peers.size || data.frame.actor.y ? 200 : 600;
@@ -404,5 +410,6 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     return transport.collectGlobSet(seat.token,completionId);
   }
   return {join,leave,input,clearInput,action,audit,editPlate,nearby,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet,state:()=>current,
+    spectate:transport.spectate,get canPark(){return !pendingJoin && (!seat || (room==='world' && !actions.length && !command?.action));},
     get courtyardPose(){return Boolean(seat?.courtyardPose);}};
 }

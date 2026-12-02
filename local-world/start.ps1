@@ -13,7 +13,7 @@ $stamp = Join-Path $bin 'world.sources'
 if (Test-Path -LiteralPath (Join-Path $module 'src')) {
   $sources = @(Get-ChildItem -LiteralPath (Join-Path $module 'src') -Recurse -File)
   $sources += @(Get-Item -LiteralPath (Join-Path $module 'package.json'), (Join-Path $module 'tsconfig.json'))
-  foreach ($shared in @('gravy-run.js','plate-movement.js','tectonic-plates.js','chamber-collision.js','course-depth.js','zero-maps.js','zero-cast.js','network-tariff.js','pack-contact.js')) {
+  foreach ($shared in @('gravy-run.js','plate-movement.js','tectonic-plates.js','chamber-collision.js','course-depth.js','zero-maps.js','zero-cast.js','network-tariff.js','pack-contact.js','editor-document.js')) {
     $sources += Get-Item -LiteralPath (Join-Path $root "plate/$shared")
   }
   $sourceKey = ($sources | Sort-Object FullName | ForEach-Object {
