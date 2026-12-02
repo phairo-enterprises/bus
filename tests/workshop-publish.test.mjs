@@ -2,6 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createWorkshop} from '../plate/plate-workshop.js';
 
+test('a delayed publish receipt preserves a newer revision already read from the host',async()=>{
+  const storage={getItem:()=>null,setItem:()=>{}};
+  const editor=createWorkshop({storage,library:{entries:[],assets:new Map()}});
+  const doc=editor.document;
+  const snapshot=(document,revision)=>({plates:[{id:document.id,owned:true,document,revision}]});
+  editor.replaceRemote(snapshot(doc,1));
+  const pending=Promise.withResolvers();
+  const publication=editor.publish({publish:()=>pending.promise},1);
+  editor.replaceRemote(snapshot({...doc,name:'Newer shared plate'},3));
+  pending.resolve({revision:2});
+  await publication;
+  assert.equal(editor.document.name,'Newer shared plate');
+  assert.equal(editor.revision,3);
+});
+
 test('a publish receipt acknowledges only the submitted plate and preserves later local edits',async()=>{
   let saved;
   const storage={getItem:()=>saved,setItem:(_,value)=>{saved=value;}};

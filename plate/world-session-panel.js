@@ -16,6 +16,7 @@ function standingRows(pack,name) {
 }
 
 function replayText(result) {
+  if (result.status==='plate-inputs') return 'The host is running this plate’s movement component from player inputs.';
   if (result.status==='pose-receipts') return result.count+' courtyard position reports matched the server. Latest sequence '+result.seq+'.';
   if (result.status==='verified') return 'Matched '+result.steps+' movement steps across '+result.checkpoints+' checkpoints.';
   if (result.status==='mismatch') return 'Movement differed from the server at tick '+result.tick+'.';

@@ -8,7 +8,8 @@ import {NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 
 // The plate draws the World model at 29 authored units per metre. Classify
 // the nearest point on the object, so a long platform underfoot stays sharp.
-export const PLATE_UNITS_PER_METRE = 29;
+export {unitsPerMetre as PLATE_UNITS_PER_METRE} from './community-geometry.js';
+import {unitsPerMetre as PLATE_UNITS_PER_METRE} from './community-geometry.js';
 const farLayer = 1;
 const hiddenLayer = 2;
 const secondFarLayer = 4;

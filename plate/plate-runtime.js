@@ -342,13 +342,19 @@ export function createPlateGame(canvas, options={}) {
     beforeDeparture=callback;
     attachedPlace=current;
   }
-  function setWorldLayout(layout=null,force=false) {
+  function setWorldLayout(layout=null,force=false,attached=null) {
     if (!force && baseWorldLayout===layout) return;
     baseWorldLayout=layout;
     hub=courtyard(options.composeWorldLayout?.(layout) ?? layout);
     catalog.set(hubId,hub);
     if (map.id===hubId) {
       map=hub;
+      if (attached) {
+        // The same foundation moved. Keep its body, held controls and gear phase.
+        for (const axis of ['x','y','z']) {
+          actor[axis]+=Math.round(attached.next[axis]*scale)-Math.round(attached.previous[axis]*scale);
+        }
+      }
       actor.voidTrail=null;
       limitX=hub.space.width*scale;
       emit();

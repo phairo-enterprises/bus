@@ -5,6 +5,7 @@ import {
 import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
 import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
 import { peerDiscovery } from './world/peer-rendezvous.mjs';
+import {applyPlateParticipation} from './plate-participation.mjs';
 import {editorVersion} from './editor-library.mjs';
 import {readRaceSpectators} from './world/race-spectator.mjs';
 
@@ -90,7 +91,7 @@ function joined(db, row, seat, seats, now) {
   const frame = worldFrame(seat, seats, now, viewOptions());
   commitSeat(db, row, seat);
   return {
-    id: seat.id, displayName: seat.displayName, componentProtocol: 1, accepted: seat.lastSeq, frame,
+    id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, accepted: seat.lastSeq, frame,
     plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db),
     ...(seat.admissionPose ? { courtyardPose: 1, admissionPose: seat.admissionPose } : {})
   };
@@ -155,6 +156,11 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   const replay = command.seq === seat.lastSeq && JSON.stringify(command) === JSON.stringify(seat.lastCommand);
   if (!replay && command.seq !== seat.lastSeq + 1) return failure(409, 'sequence_conflict', 'World input sequence mismatch.', { expected: seat.lastSeq + 1 });
 
+  if (seat.plateRun || command.action.startsWith('platePlay:') || command.action==='plateLeave') {
+    const version=Number(db.worldCatalog.id.find(1)?.version??0);
+    const failure=applyPlateParticipation(seat,command,now,replay,version,()=>plateCatalog(db));
+    if (failure) return failure;
+  }
   const options=viewOptions(peerCursor,packCursor);
   // A repeated neutral plate pose asks for a fresh observation. Its rendered
   // clock is derived from committed time. Moving, changing roster/scope,

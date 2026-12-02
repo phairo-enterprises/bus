@@ -40,7 +40,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   let reconnectTimer, reconnectDelay = 2000, reconnectName = '', reconnectResume = false;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
-  let poseReceipts, lastPoseSeq;
+  let poseReceipts, lastPoseSeq, plateMove, freeDestination;
   let catalogVersion=null;
   const peers = new Map();
   const now = () => browser.performance.now();
@@ -66,6 +66,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     actions = [];
     reportedPose = null;
     actionReady = false;
+    plateMove=freeDestination=null;
     poseReceipts=0;
     catalogVersion=null;
     lastPoseSeq=0;
@@ -189,7 +190,11 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     reconnectDelay=Math.min(60000,reconnectDelay*2);
   }
   function makeCommand() {
-    if (seat.courtyardPose && room==='world') {
+    if (freeDestination) {
+      const pose=freeDestination===true?readPose():freeDestination;freeDestination=null;
+      return pose?{seq:seq++,...rest(),action:'',pose}:{seq:seq++,...rest(),action:'plateLeave'};
+    }
+    if (seat.courtyardPose && !seat.plateId && room==='world') {
       const pose=seat.resumePose ?? readPose();
       // Park at the last visible point before handing an activity to the server.
       if (pose && (!actions.length || (!actionReady && !samePose(pose,reportedPose)))) {
@@ -204,8 +209,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const action = actions.shift() || '';
     tap = null;
     jumped = false;
-    if (!dir.x && !dir.z && !jump && !action && acknowledgedRest && !acknowledgedRest.pose) return acknowledgedRest;
-    return {seq:seq++,x:dir.x,z:dir.z,jump,action};
+    const move=seat.plateId && !action && plateMove;
+    plateMove=null;
+    if (!move && !dir.x && !dir.z && !jump && !action && acknowledgedRest && !acknowledgedRest.pose) return acknowledgedRest;
+    return {seq:seq++,x:dir.x,z:dir.z,jump,action,...(move?{plateMove:move}:{})};
   }
   async function sync() {
     const owner = seat;
@@ -215,7 +222,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const packet = command ??= makeCommand();
     // During a direct race the participants exchange detailed movement.
     // The shared pack only receives its coarse control/roster updates.
-    nextSync = now() + (nearby.position() ? 1000 : room === 'world' ? 200 : 50);
+    nextSync = now() + (nearby.position() ? 1000 : room === 'world' && !owner.plateId ? 200 : 50);
     let delay = 0;
     try {
       const observe=packet===acknowledgedRest && Boolean(packet.pose) && room==='world';
@@ -231,7 +238,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         poseReceipts++;
       }
       reportedPose = data.frame.app.room==='world' ? data.frame.actor : null;
-      acknowledgedRest = !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
+      acknowledgedRest = !packet.plateMove && !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
       acceptCatalog(data.catalog);
       retryMs = 200;
       retryUntil = 0;
@@ -245,8 +252,9 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         owner.editorCall??=packet=>transport.editorLibrary(owner.token,packet);
         updateEditorConnection(owner.editorCall,data.editorVersion);
       }
+      owner.plateId=data.frame.plateId??null;
       accept(data.frame,packet);
-      if (acknowledgedRest && !motion.x && !motion.z && !motion.jump && !tap && !jumped && !actions.length) {
+      if (!owner.plateId && acknowledgedRest && !motion.x && !motion.z && !motion.jump && !tap && !jumped && !actions.length) {
         delay = browser.document?.hidden ? 1500 : peers.size || data.frame.actor.y ? 200 : 600;
       }
     } catch (error) {
@@ -300,7 +308,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         reset();
         stopReconnect();
         seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,
-            courtyardPose:joined.courtyardPose===1,plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff};
+            courtyardPose:joined.courtyardPose===1,plateParticipation:joined.plateParticipation===1,plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff};
         acceptCatalog(joined.catalog);
         // Confirm the saved server position on the wire first. Until its
         // receipt arrives, the local character can keep playing on its plate.
@@ -350,6 +358,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
 
   function input(value={}) {
+    if (seat?.plateId && ['dash','dive'].includes(value.plateMove)) {plateMove=value.plateMove;schedule();}
     if (!seat) return;
     const x = Math.sign(Number(value.x) || 0), z = Math.sign(Number(value.z) || 0);
     const jump = Boolean(value.jump);
@@ -361,6 +370,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     schedule();
   }
   function clearInput() {
+    plateMove=null;
     motion = rest();
     nearby.input(motion);
     jumped = false;
@@ -385,6 +395,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     else wakeReconnect();
   });
   function audit() {
+    if (seat?.plateId) return {status:'plate-inputs',plateId:seat.plateId};
     if (seat?.courtyardPose && room==='world') return {status:'pose-receipts',count:poseReceipts,seq:lastPoseSeq};
     return replay.audit();
   }
@@ -413,5 +424,12 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
   return {join,leave,input,clearInput,action,audit,editPlate,nearby,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet,state:()=>current,
     spectate:transport.spectate,get canPark(){return !pendingJoin && (!seat || (room==='world' && !actions.length && !command?.action));},
-    get courtyardPose(){return Boolean(seat?.courtyardPose);}};
+    get supportsPlatePlay(){return Boolean(seat?.plateParticipation && seat.courtyardPose);},
+    sharedPlateInFlight(){return Boolean(seat && (seat.plateId || command?.action?.startsWith('platePlay:') || actions.some(a=>a.startsWith('platePlay:'))));},
+    resumeFreeTravel(){
+      actions=actions.filter(a=>!a.startsWith('platePlay:'));
+      freeDestination=true;schedule();
+    },
+    freeTravel(pose){if(!seat?.plateId || !validPose(pose))return false;freeDestination=pose;schedule();return true;},
+    get courtyardPose(){return Boolean(seat?.courtyardPose && !seat.plateId);}};
 }

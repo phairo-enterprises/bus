@@ -23,7 +23,6 @@ module.exports=async function verifyGlobAuthority(browser,host){
         const retry=await api.completeGlobRun(seat.token,runId,proof);
         const unenrolledClaim=await api.collectGlobSet(seat.token,receipt.completionId);
         const after=await api.globEconomy(seat.token);
-        const ledger=await readNetworkReceipts(window,{limit:100});
         const db='http://127.0.0.1:3180/v1/database/backup-strats-world';
         const token=localStorage.getItem('max.spacetime.identity.v1:'+db+':replay audit');
         if(!token)throw new Error('Missing local acceptance identity.');
@@ -34,9 +33,19 @@ module.exports=async function verifyGlobAuthority(browser,host){
           if(!response.ok)throw new Error('Authorization check transport failed: '+response.status);
           forbidden.push(JSON.parse(await response.json()).status);
         }
-        return {before,after,receipt,retry,unenrolledClaim,forbidden,
-          login:ledger.rows.some(r=>r.operation==='identity'&&r.outcome==='ok'&&r.responseBytes>0),
-          submission:ledger.rows.some(r=>r.operation==='world_glob_inputs'&&r.outcome==='ok'&&r.requestBytes>0&&r.responseBytes>0)};
+        // The map worker records each startup download in this same ledger.
+        // The identity receipt can be several pages behind the submitted run.
+        let cursor,login=false,submission=false;
+        do {
+          const page=await readNetworkReceipts(window,{before:cursor,limit:100});
+          for(const row of page.rows){
+            if(row.transport!=='spacetimedb' || row.outcome!=='ok' || !(row.responseBytes>0))continue;
+            if(row.operation==='identity')login=true;
+            if(row.operation==='world_glob_inputs' && row.requestBytes>0)submission=true;
+          }
+          cursor=page.nextBefore;
+        } while(cursor && !(login && submission));
+        return {before,after,receipt,retry,unenrolledClaim,forbidden,login,submission};
       }finally{await api.leave(seat.token);}
     });
     assert.equal(data.receipt.total,9);
@@ -52,6 +61,7 @@ module.exports=async function verifyGlobAuthority(browser,host){
     assert.equal(data.after.balance,data.before.balance);
     assert.equal(data.after.unminedFundedUnits,data.before.unminedFundedUnits);
     assert.deepEqual(data.forbidden,[403,403]);
-    assert.ok(data.login&&data.submission,'Missing measured login or submitted replay');
+    assert.ok(data.login,'Missing measured identity response');
+    assert.ok(data.submission,'Missing measured replay submission');
   }finally{await context.close();}
 };

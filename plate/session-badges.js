@@ -5,7 +5,7 @@ export function sessionActorViews(frame,roster,mapPose) {
   for (const peer of roster) {
     const pose=mapPose(room,peer);
     if (pose) actors.push({...pose,id:peer.id,name:peer.name,
-      kind:peer.strawman?'strawman':'player',rank:peer.rank,band:peer.band,parkedIn:peer.parkedIn});
+      kind:peer.strawman?'strawman':'player',rank:peer.rank,band:peer.band,parkedIn:peer.parkedIn,plateId:peer.plateId});
   }
   if (room==='world' && frame.bot && [frame.bot.x,frame.bot.y,frame.bot.z].every(Number.isFinite)) {
     actors.push({...mapPose(room,frame.bot),id:'world:autopilot',name:'Strawman bot',kind:'bot'});

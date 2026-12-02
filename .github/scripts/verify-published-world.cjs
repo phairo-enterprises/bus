@@ -146,4 +146,5 @@ async function verify() {
   } finally { await browser.close(); }
 }
 
-verify().catch(error=>{console.error(error);process.exitCode=1;});
+module.exports={awaitDeployment};
+if(require.main===module)verify().catch(error=>{console.error(error);process.exitCode=1;});

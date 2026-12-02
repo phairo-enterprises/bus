@@ -13,7 +13,7 @@ function peerField(viewer, pose, yaw) {
 }
 
 function peerRosterKey(viewer, entries) {
-  const members=entries.map(e=>[e.other.id,e.other.displayName,e.other.app.room,e.field]);
+  const members=entries.map(e=>[e.other.id,e.other.displayName,e.other.app.room,e.field,e.other.plateRun?.id??null]);
   members.sort(([a],[b])=>a<b?-1:a>b?1:0);
   const signature=JSON.stringify(members);
   if (signature!==viewer.peerRoster?.signature) {
@@ -60,6 +60,7 @@ export function buildPeerView(viewer, others, now, options, horizontal, sample) 
     const p=parked?other.app.outer:sample(other,now);
     peers.push({id:other.id,name:other.displayName,x:p.x,y:p.y,z:p.z,room:'world',field,sampledAt:now,
       ...(field==='near' && !parked ? {warp:other.warp ?? 0} : {}),
+      ...(!parked && other.plateRun?{plateId:other.plateRun.id}:{}),
       ...(parked?{parkedIn:other.app.room}:{})});
   }
   const cursor=[stamps.donut,stamps.orb,stamps.scope].map(n=>n.toString(36)).concat(roster).join('.');

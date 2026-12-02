@@ -251,7 +251,7 @@ function rotatedPlate(original,anchor,part,group){
 export function composeWorkshop(base,parts,library,devices,signature){
   if(!parts.length)return base;
   const layout=base??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
-  const source=new Map(worldSpace.plates.map(p=>[p.id,p])),placed=[],solids=[],cabinets=[];
+  const source=new Map(worldSpace.plates.map(p=>[p.id,p])),placed=[],solids=[],roundSolids=[],cabinets=[];
   for(const part of parts){
     const [type,id,layer]=part.asset.split('/');
     const asset=library.assets.get(part.asset);
@@ -262,6 +262,10 @@ export function composeWorkshop(base,parts,library,devices,signature){
       const [rx,rz]=id==='ramp'?(part.rise??defaults.rise):[0,0];
       placed.push(rotatedPlate({minX:0,minZ:0,maxX:w,maxZ:d,floor:court.floor,thickness:h,
         gradeX:-rx,gradeZ:-rz,color:part.color??defaults.color},origin(),part,'workshop-'+part.plateId));
+    }else if(type==='shape' && (id==='sphere'||id==='column')){
+      const [w,h,d]=part.size??shapeDefaults[id].size,bottom=court.floor-part.y;
+      roundSolids.push({shape:id,x:part.x,z:part.z,top:bottom-h,bottom,
+        halfWidth:(part.turn%2?d:w)/2,halfDepth:(part.turn%2?w:d)/2});
     }else if(type==='cabinet' && layer==='body'){
       const d=devices.find(d=>d.id===id);if(!d)continue;
       const small=d.kind==='handheld',w=small?28:27,z=small?12:23;
@@ -277,6 +281,11 @@ export function composeWorkshop(base,parts,library,devices,signature){
     }
   }
   const space={...layout.space,plates:[...layout.space.plates,...placed],solids:[...layout.space.solids,...solids]};
+  if(roundSolids.length)space.roundSolids=[...(space.roundSolids??[]),...roundSolids];
+  for(const s of roundSolids){
+    space.minX=Math.min(space.minX,s.x-s.halfWidth);space.width=Math.max(space.width,s.x+s.halfWidth);
+    space.minZ=Math.min(space.minZ,s.z-s.halfDepth);space.maxZ=Math.max(space.maxZ,s.z+s.halfDepth);
+  }
   for(const p of placed){
     space.minX=Math.min(space.minX,p.minX);space.width=Math.max(space.width,p.maxX);
     space.minZ=Math.min(space.minZ,p.minZ);space.maxZ=Math.max(space.maxZ,p.maxZ);

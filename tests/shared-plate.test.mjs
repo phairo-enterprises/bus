@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createWorldSeat,parseWorldCommand,applyWorldCommand,worldFrame} from '../spacetimedb/src/world/authority.mjs';
+import {applyPlateParticipation} from '../spacetimedb/src/plate-participation.mjs';
+import {createLocalPlates} from '../plate/local-link-plates.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {createWorldPlay} from '../plate/world-play.js';
+import {plateToWorld} from '../plate/world-landmarks.js';
+
+const catalog={version:0,support:{halo:3,gears:2},linkPlates:[]};
+function participant(name) {
+  const pose={x:0,y:0,z:0},seat=createWorldSeat(name,name,0,pose);
+  let seq=0,last=null,layout=catalog;
+  function send(now,op={},retry=false){
+    const cmd=retry?last:parseWorldCommand({seq:++seq,x:0,z:0,jump:false,action:'',...op});
+    assert(cmd);last=cmd;
+    const issue=applyPlateParticipation(seat,cmd,now,retry,layout.version,()=>layout);
+    assert.equal(issue,undefined);
+    assert.ok(applyWorldCommand(seat,cmd,now));
+    return worldFrame(seat,[seat],now,{peerProtocol:1});
+  }
+  return {seat,send,layout(value){layout=value;}};
+}
+test('a shared plate starts at its foundation, moves by the integer component and exits to free travel',()=>{
+  const p=participant('a');
+  const pose={x:12345,y:9900,z:12345};
+  assert.equal(p.send(100,{pose}).plateId,undefined);
+  const joined=p.send(200,{action:'platePlay:halo'});
+  assert.equal(joined.plateId,'halo');
+  assert.deepEqual([joined.actor.x,joined.actor.y,joined.actor.z],[-12000,0,16100]);
+  const game=createPlateGame(null);game.start({mode:'play'});
+  const local=createWorldPlay(game,()=>null,()=>{});
+  assert.ok(local.enterPlate('halo'));
+  game.press('left');game.press('jump');
+  p.send(200,{x:1,jump:true});game.step(12);
+  const moved=p.send(300,{x:1});
+  const actor=game.getState().actor,world=plateToWorld(actor.x,actor.y,actor.z);
+  for (const k of ['x','y','z']) assert.equal(moved.actor[k],Math.round(world[k]*1000));
+  assert(moved.actor.y>0);
+  const at=moved.actor.x;
+  const repeated=p.send(300,{},true);
+  assert.equal(repeated.actor.x,at);
+  const observer=participant('b');
+  const viewed=worldFrame(observer.seat,[observer.seat,p.seat],300,{peerProtocol:1});
+  assert.equal(viewed.peers[0].plateId,'halo');
+  assert.equal(viewed.peers[0].plateRun,undefined);
+  const free=p.send(310,{pose});
+  assert.equal(free.plateId,undefined);
+  for(const k of ['x','y','z'])assert.equal(free.actor[k],pose[k]);
+  const reset=worldFrame(observer.seat,[observer.seat,p.seat],310,{peerProtocol:1,peerCursor:viewed.peerView.cursor});
+  assert.ok(reset.peerView.reset);
+  assert.equal(reset.peers[0].plateId,undefined);
+});
+test('shared placement follows a support change, expires at the edge and never accepts a client traversal claim',()=>{
+  const p=participant('a');
+  const layout={version:2,support:{halo:0,gears:5,'link-1':2},linkPlates:[{id:'link-1',name:'Place',url:'https://example.org/'}]};
+  p.layout(layout);
+  const first=p.send(0,{action:'platePlay:link-1'});
+  const place=createLocalPlates(layout).places.find(p=>p.id==='link-1');
+  const at=plateToWorld(place.arrival.x,place.arrival.y,place.arrival.z);
+  assert.equal(first.actor.x,Math.round(at.x*1000));assert.equal(first.actor.z,Math.round(at.z*1000));
+  p.layout({...layout,version:3,support:{...layout.support,'link-1':8}});
+  const changed=p.send(4,{x:1});
+  assert.equal(changed.actor.x,-12000);
+  for(let t=100;t<6000 && p.seat.plateRun;t+=100)p.send(t,{x:1});
+  assert.equal(p.seat.plateRun,undefined);
+  assert.equal(parseWorldCommand({seq:1,x:0,z:0,jump:false,action:'',plateId:'halo'}),null);
+});

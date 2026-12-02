@@ -36,6 +36,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   let localPlates=createLocalPlates(), sharedPlates=null, sharedSession=null;
   // Membership identifies a community destination, independent of the slabs
   // used to draw its terrain. Only the active body's input is simulated.
+  const hiddenPeers=new Set();
   let plateBodies=new Map(), activePlate=null, parkedView=null;
   function rememberPlate() {
     if (!activePlate) return;
@@ -51,7 +52,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     activePlate=null;
     return true;
   }
-  game.onBeforePlateDeparture(parkPlate,()=>activePlate);
+  let applyingReceipt=false, departingShared=false;
+  game.onBeforePlateDeparture(()=>{
+    parkPlate();
+    if (!applyingReceipt && seat.sharedPlateInFlight()) {
+      departingShared=true;
+      seat.resumeFreeTravel();
+    }
+  },()=>activePlate);
   const activeTick=()=>(pausedAt ?? state().tick)-pauseTicks;
   const sceneTick=()=>(snapshotSource?.session.tick ?? 0)+Math.max(0,activeTick()-snapshotStart);
   function outerCoordinates(actor) {
@@ -61,6 +69,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   // Local trials measure the plate's active simulation time, including its tab pause.
   const practiceNow=()=>( (pausedAt ?? state().tick)-pauseTicks )*1000/120;
   function applyFrame(next,roster) {
+    const previousPlate=frame?.plateId;
     const oldRoom=frame?.app.room, room=next.app.room, target=mapId(room);
     const local=state();
     if (room!==oldRoom || (room==='course' && !next.app.racing)) coursePresses.clear();
@@ -68,11 +77,16 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     demo.receive(next);
     if (!target) return;
     peers=sessionActorViews(next,roster,mapPose);
+    if (departingShared && room==='world') {
+      if (!next.plateId) departingShared=false;
+      previousWarp=next.warp;blend=null;
+      return;
+    }
     // A local story or cabinet keeps the outer seat parked while that body is away.
     if (local.mapId!==hub && !local.map.worldActivity && room==='world') return;
     // Free-roam receipts describe an earlier local tick. Only an explicit
     // server trip or activity return can reposition the local simulation.
-    const checkpoint=seat.courtyardPose && room==='world' && local.mapId===hub &&
+    const checkpoint=!previousPlate && seat.courtyardPose && room==='world' && local.mapId===hub &&
       (!oldRoom || (oldRoom==='world' && previousWarp===next.warp));
     if (checkpoint) {
       previousWarp=next.warp;
@@ -91,7 +105,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     lastNotice=next.notice;
   }
   let lastNotice='', previousWarp;
-  const seat=createWorldOnline({browser,onFrame:applyFrame,
+  const seat=createWorldOnline({browser,onFrame(next,roster){
+    applyingReceipt=true;
+    try {applyFrame(next,roster);} finally {applyingReceipt=false;}
+  },
     onCatalog(catalog) {
       sharedPlates=createSharedPlates(catalog);
       sharedSession ??= {};
@@ -106,7 +123,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     onStatus(status){
     if (status.mode==='live') parkPlate();
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
-      sharedPlates=null;sharedSession=null;
+      sharedPlates=null;sharedSession=null;hiddenPeers.clear();departingShared=false;
     }
     game.setWorldLayout(status.mode==='live' ? sharedPlates?.layout ?? null : localPlates.layout);
     if (status.mode==='error' || status.mode==='local' || status.connection==='retrying') notify(status.message);
@@ -187,11 +204,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function editLocalLayout(edit) {
     const result=edit();
     const next=activePlate && localPlates.places.find(p=>p.id===activePlate.id);
-    const moved=next && (next.x!==activePlate.x || next.y!==activePlate.y || next.z!==activePlate.z);
-    if (moved) parkPlate();
-    else activePlate=next;
-    game.setWorldLayout(localPlates.layout);
-    if (moved) enterPlate(next.id);
+    const previous=activePlate;
+    activePlate=next;
+    game.setWorldLayout(localPlates.layout,false,next && {previous,next});
     return result;
   }
   function addPlace(name,url) {
@@ -254,6 +269,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (held.has(key)===down) return;
     if (down) held.add(key); else held.delete(key);
     if (demo.active) return;
+    if (down && frame?.plateId && (key==='dash' || key==='dive')) {
+      seat.input({plateMove:key});wireMotion();return;
+    }
+    if (down && frame?.plateId && key==='teleport') {seat.action('plateLeave');return;}
     const dir=cardinal[key];
     if (dir && state().map.worldActivity==='course') {
       if (localRoom==='course') practice.input(dir,down,practiceNow());
@@ -310,6 +329,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (live()) {
       if (frame?.app.room!=='world') return false;
       if (state().mapId!==hub) game.enterMap(hub);
+      if (frame?.plateId && place.type==='city') return seat.freeTravel(outerCoordinates(place.arrival));
       if (!(seat.courtyardPose && sharedPlates && place.type==='city')) return seat.action('visit:'+place.id);
     } else {
       if (localRoom) practice.action('leaveRoom',practiceNow());
@@ -493,10 +513,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   function view(local) {
     const shared=local.mapId===mapId(frame?.app.room);
-    let displayPeers=peers;
+    let displayPeers=hiddenPeers.size?peers.filter(p=>!hiddenPeers.has(p.id) || (frame?.plateId && p.plateId===frame.plateId)):peers;
     if (shared && frame.app.room==='course' && frame.ghost) {
       const ghost=activityPose('course',frame.ghost);
-      if (ghost) displayPeers=[...peers,{...ghost,id:'world:proof-ghost',ghost:true,
+      if (ghost) displayPeers=[...displayPeers,{...ghost,id:'world:proof-ghost',ghost:true,
         name:frame.ghost.source==='personal'?'Personal ghost':'Reference ghost'}];
     }
     let base=local;
@@ -522,14 +542,23 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     if(sandbox && base.mapId===hub && base.mode==='play' && !demo.active){
       sandbox.mobile.attach(base.map);
-      const confirmed=base.peers??[];
+      const visible=base.peers??[];
+      // Hiding a player changes the view. Their admitted seat still occupies
+      // its sandbox slot and displaces the corresponding local approximation.
+      const confirmed=shared?peers:visible;
       const localPopulation=sandbox.population.view(base.map,base.actor,confirmed);
-      base={...base,peers:[...confirmed,...localPopulation],markers:[...(base.markers??[]),...sandbox.population.far(base.actor,confirmed)],
+      base={...base,peers:[...visible,...localPopulation],markers:[...(base.markers??[]),...sandbox.population.far(base.actor,confirmed)],
         mobilePlates:sandbox.mobile.bodies};
     }
     return demo.active ? demo.view(base) : base;
   }
   return {join,leave,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
+    get sharedPlateId(){return live()?frame?.plateId??null:null;},
+    get canPlaySharedPlate(){return live() && seat.supportsPlatePlay && canEditPlaces();},
+    playSharedPlate(id){return live() && seat.supportsPlatePlay && canEditPlaces() && sharedPlates.places.some(p=>p.type==='city' && p.id===id) && seat.action('platePlay:'+id);},
+    leaveSharedPlate(){return live() && Boolean(frame?.plateId) && seat.action('plateLeave');},
+    get visibilityPeers(){return peers.filter(p=>p.kind==='player').map(p=>({id:p.id,name:p.name,hidden:hiddenPeers.has(p.id),forced:Boolean(frame?.plateId && p.plateId===frame.plateId)}));},
+    setPeerHidden(id,hidden){if(hidden)hiddenPeers.add(id);else hiddenPeers.delete(id);},
     enterPlate,leavePlate,deletePlate,hasPlate:id=>localPlateMode() && plateBodies.has(id),get activePlateId(){return activePlate?.id??null;},
     spectate:seat.spectate,get canSpectate(){return seat.canPark && (!live() || state().mapId===hub);},
     localRaceSample(){

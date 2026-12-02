@@ -128,15 +128,15 @@ async function app(page,id) {
   await command(page,'app.'+id);
 }
 
-async function uiPlayer(browser,name,homepage=host+'/') {
+async function uiPlayer(browser,name,homepage=host+'/',published=false) {
   const publicLaunch=homepage===publicHome;
-  const context=await browser.newContext({viewport:{width:1100,height:760},serviceWorkers:publicLaunch?'block':'allow'});
+  const context=await browser.newContext({viewport:{width:1100,height:760},serviceWorkers:publicLaunch&&!published?'block':'allow'});
   if(publicLaunch) {
     const origin=new URL(homepage).origin;
     await context.grantPermissions(['local-network-access'],{origin});
     // Serve this checkout at the website's HTTPS origin. All loopback database
     // traffic, browser CORS checks and login credentials use the native server.
-    await context.route(origin+'/**',async route=>{
+    if(!published)await context.route(origin+'/**',async route=>{
       const url=new URL(route.request().url());
       const response=await context.request.get(host+url.pathname+url.search);
       try { await route.fulfill({response}); } finally { await response.dispose(); }
@@ -160,15 +160,16 @@ async function uiPlayer(browser,name,homepage=host+'/') {
   assert.equal(await mounted.jsonValue(),'playing','Homepage mount');
   await app(page,'online');
   await page.locator('dialog[open] input[name=name]').fill(name);
-  await Promise.all([
-    page.waitForResponse(res=>res.url()===database+'/call/world_join' && res.ok()),
+  const [joined]=await Promise.all([
+    page.waitForResponse(async res=>res.url()===database+'/call/world_join' && res.ok() &&
+      Boolean(JSON.parse(await res.json()).id)),
     page.getByRole('button',{name:'Play',exact:true}).click()
   ]);
   await page.waitForFunction(name=>{
     const status=document.querySelector('#world-session')?.textContent;
     return status?.startsWith(name) && /\bOnline\b/.test(status);
   },name,{timeout:20000});
-  return {page,context};
+  return {page,context,id:JSON.parse(await joined.json()).id,name};
   } catch(error) {
     const shell=await page.evaluate(async()=>{
       const worker=await navigator.serviceWorker?.getRegistration().catch(()=>null);
@@ -217,8 +218,43 @@ async function leaveUi(player) {
 }
 
 const cityName='West Observatory',cityUrl='https://backupstrats.com/world/';
+async function verifyPlateMotion(players) {
+  const plateId='halo';
+  async function waitForSeat(page,accept) {
+    const response=await page.waitForResponse(async r=>{
+      if(!r.ok() || r.url()!==database+'/call/world_sync')return false;
+      const data=JSON.parse(await r.json());
+      return Number.isSafeInteger(data.accepted) && data.frame?.plateId===plateId && accept(data.frame);
+    },{timeout:20000});
+    return JSON.parse(await response.json()).frame;
+  }
+  await Promise.all(players.map(async({page})=>{
+    const chooser=await openPlates(page);
+    await chooser.selectOption(plateId);
+    await Promise.all([waitForSeat(page,()=>true),
+      page.getByRole('button',{name:'Play on shared plate',exact:true}).click()]);
+  }));
+  for(const [index,{page,id,name}] of players.entries()){
+    const other=players[1-index].page;
+    const isPeer=p=>p.id===id && p.name===name && p.plateId===plateId;
+    const before=await waitForSeat(other,f=>f.peers.some(isPeer));
+    const ground=before.peers.find(isPeer).y;
+    await Promise.all([
+      waitForSeat(page,f=>f.actor.y>ground),waitForSeat(other,f=>f.peers.some(p=>isPeer(p) && p.y>ground)),
+      command(page,'play.jump')]);
+  }
+  for(const [index,{page}] of players.entries()){
+    await openPlates(page);
+    const name=players[1-index].name;
+    assert.equal(await page.getByRole('button',{name:new RegExp('^'+name+'.*Visible on this plate$')}).isDisabled(),true);
+    await closePlates(page);
+  }
+  console.log('Two independent browser players entered Halo and each saw the other player jump.');
+}
 async function editTogether(browser) {
-  const [a,b]=await Promise.all([uiPlayer(browser,'Rowan'),uiPlayer(browser,'Jules')]);
+  const published=process.env.GITHUB_EVENT_NAME==='push' && process.env.GITHUB_REF==='refs/heads/gh-pages';
+  if(published)await require('./verify-published-world.cjs').awaitDeployment();
+  const [a,b]=await Promise.all(['Rowan','Jules'].map(name=>uiPlayer(browser,name,published?publicHome:host+'/',published)));
   try {
     await Promise.all([inspectPeers(a.page),inspectPeers(b.page)]);
     const [chooserA,chooserB]=await Promise.all([openPlates(a.page),openPlates(b.page)]);
@@ -236,6 +272,7 @@ async function editTogether(browser) {
     await b.page.getByRole('button',{name:'Add shared support',exact:true}).click();
     await Promise.all([a,b].map(({page})=>page.locator('dialog[open]').getByText(/Shared support 2\b/).waitFor()));
     await Promise.all([closePlates(a.page),closePlates(b.page)]);
+    await verifyPlateMotion([a,b]);
     await Promise.all([leaveUi(a),leaveUi(b)]);
     return id;
   } finally { await Promise.all([a.context.close(),b.context.close()]); }
@@ -245,7 +282,10 @@ async function run() {
   const data = await mkdtemp(path.join(tmpdir(),'backup-strats-verify-'));
   // Both verification peers share a loopback host. Hosted Windows runners
   // have no multicast DNS discovery between these isolated Chrome profiles.
-  const browser = await chromium.launch({headless:true,args:['--allow-loopback-in-peer-connection',
+  // The runner shares its CPU with the durable database. Use the shipped
+  // Canvas renderer for both seats here; the public visual check runs with
+  // Chromium's default renderer in a separate browser.
+  const browser = await chromium.launch({headless:true,args:['--disable-webgl','--allow-loopback-in-peer-connection',
     '--disable-features=WebRtcHideLocalIpsWithMdns','--force-webrtc-ip-handling-policy=default_public_and_private_interfaces','--disable-background-timer-throttling',
     '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
   let game;
@@ -253,8 +293,6 @@ async function run() {
     game=start(data);
     await game.ready;
     await verifyMapAssets();
-    await require('./verify-nearby-peers.cjs')(browser,host);
-    await require('./verify-glob-authority.cjs')(browser,host);
     const [first,second]=await Promise.all([browser.newContext(),browser.newContext()]);
     const [a,b]=await Promise.all([openGame(first),openGame(second)]);
     const initial={x:1100,y:0,z:-2000}, below={x:1500,y:-3100,z:-1850}, neighbor={x:2400,y:0,z:-2075};
@@ -306,6 +344,8 @@ async function run() {
       await leaveUi(visitor);
     } finally { await visitor.context.close(); }
     console.log('Verified signed peer poses, profile restoration, browser menu admission and peers, and shared plate creation and voting across restart.');
+    await require('./verify-nearby-peers.cjs')(browser,host);
+    await require('./verify-glob-authority.cjs')(browser,host);
   } finally {
     await browser.close();
     if (game) await game.stop();
