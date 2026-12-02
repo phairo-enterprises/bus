@@ -67,6 +67,12 @@ await output('/plate/courtyard-catalog.js',
   'export const TERRAIN_CHUNKS='+JSON.stringify(refs)+';\n'+
   'export const TERRAIN_OVERVIEW='+JSON.stringify(overview)+'.map(([id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness])=>({id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness}));\n');
 
+const bootHash=hex(await readFile(filename('/map-bootstrap.js')));
+for(const file of ['/index.html','/plate/index.html']){
+  const source=await readFile(filename(file),'utf8');
+  await output(file,source.replace(/src="\/map-bootstrap\.js(?:\?boot=[a-f0-9]+)?"/,
+    'src="/map-bootstrap.js?boot='+bootHash+'"'));
+}
 const files={}, startup=new Set(), visited=new Set();
 function local(spec,base){
   if(!spec || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(spec))return null;
@@ -108,8 +114,18 @@ await visit('/plate/plate-ui.js');
 // of course data so a panel opened for the first time offline can still load.
 for(const url of Object.keys(files))startup.add(url);
 for(const chunk of chunks)files[chunk.url]={integrity:chunk.integrity,bytes:chunk.bytes,chunk:true};
-const manifest=JSON.stringify({files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
+// Ignore only the generated stamps when identifying the worker implementation.
+// A worker-only edit must produce a new release URL without a self-hash cycle.
+const workerFile='/map-stream-worker.js';
+const workerTemplate=(await readFile(filename(workerFile),'utf8'))
+  .replace(/const version="[0-9a-f]{64}";/,'const version="__RELEASE__";')
+  .replace(/map-storage\.js\?asset=[a-zA-Z0-9_-]+/,'map-storage.js?asset=__STORAGE__');
+if(!workerTemplate.includes('__RELEASE__') || !workerTemplate.includes('__STORAGE__'))
+  throw Error('The release worker is missing its generated stamp.');
+const manifest=JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
   startup:[...startup].sort()})+'\n';
 await output('/map-stream-manifest.json',manifest);
 await output('/map-stream-version.js','// Generated from the verified static map and shell assets.\n'+
   'export const version='+JSON.stringify(hex(manifest))+';\nexport const integrity='+JSON.stringify('sha256-'+digest(manifest))+';\n');
+const storageHash=await readFile(filename('/plate/map-storage.js')).then(bytes=>createHash('sha256').update(bytes).digest('base64url'));
+await output(workerFile,workerTemplate.replace('__RELEASE__',hex(manifest)).replace('__STORAGE__',storageHash));

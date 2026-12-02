@@ -7,7 +7,8 @@ export async function loadMapChunk(ref,verifyInPage=false) {
   if(!ref)throw new Error('Unknown map data');
   let request=pending.get(ref.url);
   if(!request){
-    const controlled=navigator.serviceWorker?.controller?.scriptURL===new URL('/map-stream-worker.js',location.origin).href;
+    const controller=navigator.serviceWorker?.controller;
+    const controlled=controller && new URL(controller.scriptURL).pathname==='/map-stream-worker.js';
     request=(controlled && !verifyInPage ? fetch(ref.url+'?v='+encodeURIComponent(ref.integrity)) :
       readMapResource(ref.url,{...ref,chunk:true},verifyInPage)).then(async response=>{
         if(!response.ok)throw new Error('Course data is unavailable');

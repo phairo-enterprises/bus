@@ -46,6 +46,16 @@ async function verify() {
     assert.equal(new URL(page.url()).origin,origin);
     await page.getByRole('button',{name:'Play MAX! Level Madness',exact:true}).click();
     await page.locator('#plate:visible #scene:visible').waitFor();
+    const activeRelease = await page.evaluate(() => new Promise(resolve => {
+      const controller = navigator.serviceWorker.controller;
+      if (!controller) { resolve(null); return; }
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => {channel.port1.close();resolve(null);}, 3000);
+      channel.port1.onmessage = event => {clearTimeout(timer);channel.port1.close();resolve(event.data);};
+      controller.postMessage('map-stream:release',[channel.port2]);
+    }));
+    assert.equal(activeRelease,version,'The playable title must be controlled by the published release.');
+
     const command=id=>page.locator('[data-command="'+id+'"]:visible').first().click();
     await command('play.jump');
     const map=page.locator('#observationMap:visible');
@@ -140,9 +150,16 @@ async function verify() {
     await command('network-receipts');
     await dialog.getByRole('heading',{name:'Network receipts',exact:true}).waitFor();
     await dialog.getByText(/^(?:Network transactions recorded on this device\.|No network transactions recorded on this device yet\.)$/).waitFor();
+    await dialog.getByRole('button',{name:'Close dialog'}).click();
+    await settings();
+    await command('textme');
+    await dialog.getByRole('heading',{name:'TextMe',exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'New invoice',exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Standards',exact:true}).click();
+    await dialog.getByRole('heading',{name:'Standards competition',exact:true}).waitFor();
     assert.deepEqual(errors,[],'JavaScript errors on the published game');
     assert.deepEqual(writes,[],'Unexpected requests during the read-only public check');
-    console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, minimap lock, resize and deep overview, Gravy Globs and Network receipts.');
+    console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, minimap lock, resize and deep overview, Gravy Globs, Network receipts and TextMe standards.');
   } finally { await browser.close(); }
 }
 

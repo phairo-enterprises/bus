@@ -2,64 +2,116 @@
 try {
   document.documentElement.dataset.arcadeLook=localStorage.getItem('backup-strats.arcade-look')==='vanilla'?'vanilla':'tesseract';
 } catch {}
-// Install the authored map stream before the game starts importing terrain.
-// Embedded clients without worker support use the same verified chunk reader.
+
 globalThis.mapStreamReady=(async()=>{
-  const service=navigator.serviceWorker;
-  if(!service || !isSecureContext)return;
-  let registration;
-  try {
-    registration=await service.register('/map-stream-worker.js',{scope:'/',type:'module',updateViaCache:'none'});
-  } catch {return;}
-  if(!registration)return;
-  try {
-    if(service.controller){
-      if(registration.waiting){
-        const prior=service.controller, channel=new MessageChannel();
-        const accepted=await new Promise(resolve=>{
-          const timer=setTimeout(()=>resolve(false),1500);
-          channel.port1.onmessage=e=>{clearTimeout(timer);resolve(e.data===true);};
-          registration.waiting.postMessage('map-stream:activate-at-boot',[channel.port2]);
-        });
-        channel.port1.close();
-        if(accepted){
-          if(service.controller===prior)
-            await new Promise(resolve=>service.addEventListener('controllerchange',resolve,{once:true}));
-          location.reload();
-          // The replacement document mounts the new release's complete module graph.
-          return new Promise(()=>{});
+  const denied=error=>['SecurityError','NotAllowedError','NotSupportedError'].includes(error?.name);
+  let service,registration;
+  try{
+    service=navigator.serviceWorker;
+    if(!service || !isSecureContext)return;
+    registration=await service.getRegistration('/');
+  }catch(error){if(denied(error))return;throw error;}
+  const previous=service.controller,deadline=Date.now()+8000,timedOut=Symbol();
+  async function duringBoot(promise){
+    if(!previous)return promise;
+    let timer;
+    try{
+      return await Promise.race([promise,new Promise(resolve=>{
+        timer=setTimeout(()=>resolve(timedOut),Math.max(0,deadline-Date.now()));
+      })]);
+    }finally{clearTimeout(timer);}
+  }
+  async function publishedRelease(){
+    if(navigator.onLine===false)return null;
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),4000);
+    try {
+      // A CDN can keep the bare marker long after a new release reaches the origin.
+      const url=new URL('/map-stream-version.js',location.origin);
+      url.searchParams.set('release-check',crypto.randomUUID());
+      const response=await fetch(url,{cache:'no-store',signal:abort.signal,redirect:'error'});
+      const match=response.ok && /export const version="([0-9a-f]{64})";/.exec(await response.text());
+      return match?match[1]:null;
+    } catch {return null;} finally {clearTimeout(timer);}
+  }
+  function settled(worker){
+    return new Promise(resolve=>{
+      function check(){
+        if(['installed','activated','redundant'].includes(worker.state)){
+          worker.removeEventListener('statechange',check);resolve();
         }
       }
-      if(!registration.installing && !registration.waiting)registration.update().catch(()=>{});
-      return;
-    }
-    const worker=registration.active || registration.installing || registration.waiting;
-    if(!worker)throw new Error('No verified game release is available.');
-    await new Promise(resolve=>{
-      function state(){
-        if(worker.state==='activated' || worker.state==='redundant'){
-          worker.removeEventListener('statechange',state);resolve();
-        }
-      }
-      worker.addEventListener('statechange',state);state();
+      worker.addEventListener('statechange',check);check();
     });
-    if(!service.controller) {
-      if(worker.state==='redundant')throw new Error('The game release could not be verified.');
-      // A hard refresh can bypass an already active worker. An ordinary
-      // navigation to the same URL restores the installed release's controller.
-      // Limit the recovery to once when browser settings force every reload off-worker.
-      const recovery='map-stream:recover-control';
-      if(sessionStorage.getItem(recovery)===location.href)throw new Error('The game release is not controlling this page.');
-      sessionStorage.setItem(recovery,location.href);
-      location.reload();
-      return new Promise(()=>{});
+  }
+  async function askWorker(worker,message,timeout){
+    const channel=new MessageChannel();
+    try{
+      return await new Promise(resolve=>{
+        const timer=setTimeout(()=>resolve(null),timeout);
+        channel.port1.onmessage=e=>{clearTimeout(timer);resolve(e.data);};
+        worker.postMessage(message,[channel.port2]);
+      });
+    }finally{channel.port1.close();}
+  }
+  async function reloadOnControl(worker){
+    // Wait for the new controller before fetching the complete document again.
+    // A normal navigation also restores control after a browser hard refresh.
+    if(service.controller!==worker)await new Promise(resolve=>{
+      const done=()=>{clearTimeout(timer);service.removeEventListener('controllerchange',changed);resolve();};
+      const changed=()=>{if(service.controller===worker)done();};
+      const timer=setTimeout(done,1500);
+      service.addEventListener('controllerchange',changed);changed();
+    });
+    // The first worker claims the existing title. Its pending Play click then
+    // mounts the game shell through the verified worker on the same document.
+    if(!previous && service.controller===worker)return;
+    const key='map-stream:recover-control', attempt=location.href+' '+worker.scriptURL;
+    if(!service.controller && sessionStorage.getItem(key)===attempt)throw Error('The game release is not controlling this page.');
+    sessionStorage.setItem(key,attempt);
+    location.reload();
+    return new Promise(()=>{});
+  }
+
+  try{
+    const release=await publishedRelease();
+    if(previous && release && previous.scriptURL){
+      const url=new URL(previous.scriptURL);
+      if(url.pathname==='/map-stream-worker.js' && (url.searchParams.get('release')===release ||
+        (!url.search && await askWorker(previous,'map-stream:release',500)===release)))return;
     }
-  } finally {
-    // Let the controller finish the offline release across page navigation.
-    // The current game requests still go through its pinned integrity manifest.
-    if(service.controller){
-      try{sessionStorage.removeItem('map-stream:recover-control');}catch{}
-      service.controller.postMessage('map-stream:prepare-offline');
+    if(release || !registration){
+      const script=new URL('/map-stream-worker.js',location.origin);
+      if(release)script.searchParams.set('release',release);
+      try {
+        const next=await duringBoot(service.register(script.href,{scope:'/',type:'module',updateViaCache:'none'}));
+        if(next===timedOut)return;
+        registration=next;
+      }catch(error){
+        if(denied(error))return;
+        if(!registration?.active && !previous)throw error;
+      }
     }
+    if(!registration)return;
+    const candidate=registration.installing || registration.waiting;
+    if(candidate){
+      // Keep a working session playable on a slow or disconnected network.
+      // The install itself continues; a later boot may activate it.
+      if(candidate.state==='installing' && await duringBoot(settled(candidate))===timedOut)return;
+      if(candidate.state==='installed' && registration.active &&
+        await askWorker(candidate,'map-stream:activate-at-boot',1500)!==true){
+        if(!service.controller)return await reloadOnControl(registration.active);
+        return;
+      }
+      if(candidate.state==='redundant'){
+        if(previous || registration.active)return;
+        throw Error('The game release could not be verified.');
+      }
+      if(candidate!==previous)return await reloadOnControl(candidate);
+    }
+    if(registration.active && registration.active!==previous)return await reloadOnControl(registration.active);
+    if(!previous && !registration.active)throw Error('No verified game release is available.');
+    if(previous)sessionStorage.removeItem('map-stream:recover-control');
+  }finally{
+    service.controller?.postMessage('map-stream:prepare-offline');
   }
 })();
