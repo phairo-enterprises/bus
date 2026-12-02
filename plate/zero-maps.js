@@ -1,5 +1,5 @@
 import {addZeroLandmarks} from './zero-cast.js';
-import {createSafesideDepth,createDoomlandDepth} from './course-depth.js';
+import {createSafesideDepth,createDoomlandDepth,createSweeperDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -182,10 +182,11 @@ function buildStage([sourceNumber, name, contour, note], index) {
   }
   if (id === 'sweeper-slide') {
     map.feature = 'sweeper';
-    map.description = 'Jump over the sweeper on the stairs. A drop leads back to Doomland.';
+    map.description = 'Climb the switchback to the patrolled stair. Cross to the upper switchback for Song of Ages. The open chute drops to Doomland.';
     map.fallTo = 'doomland';
     const [ledgeX, ledgeY, ledgeWidth] = platforms[3];
     map.sweeper = { from: [ledgeX + 10, ledgeY], to: [ledgeX + ledgeWidth - 10, ledgeY], periodTicks: 180 };
+    map.depthCourse = createSweeperDepth(map);
   }
   if (id === 'deadly-skywalk') {
     map.fallTo = 'laughing-meadows';

@@ -92,6 +92,33 @@ export function createDoomlandDepth(map) {
   ]);
 }
 
+export function createSweeperDepth(map) {
+  const entrance=map.spawn[1], sweep=map.sweeper.from[1], summit=map.exit[1];
+  return course('drill',[
+    // The lower switchback joins the near end of the patrolled stair.
+    // The opposing switchback starts at its far end; the gap remains open.
+    ['drill-foot',86,158,-104,-24,entrance,0,0x687b80],
+    ['drill-lower-grade',158,329,-102,-58,entrance,-43,0x708790],
+    ['drill-lower-turn',329,394,-198,-58,entrance-43,0,0x78909b],
+    ['drill-exposed-grade',394,523,-196,-143,entrance-43,sweep-entrance+43,0x748c98],
+    ['drill-approach',523,656,-194,-141,sweep,0,0x81929a],
+    ['drill-stair-entry',618,656,-141,-24,sweep,0,0xb18e63],
+    ['drill-stair-exit',701,727,24,97,sweep,0,0xb18e63],
+    ['drill-upper-grade',727,912,55,97,sweep,-43,0x84939d],
+    ['drill-upper-turn',912,979,55,183,sweep-43,0,0x8197a1],
+    ['drill-high-grade',979,1138,132,183,sweep-43,-43,0x8095a0],
+    ['drill-lookout',1138,1212,122,208,sweep-86,0,0x95a8a9],
+    ['drill-summit-grade',1212,1404,133,181,sweep-86,summit-sweep+86,0x92a3a7],
+    ['drill-summit-turn',1404,1534,105,187,summit,0,0xa8b2a9],
+    ['drill-summit-return',1482,1534,24,105,summit,0,0x9eafad],
+    // A missed step off the outside of the approach can land on this chute.
+    // Its exposed end falls through the stage's existing Doomland transition.
+    ['drill-chute-mouth',523,590,-249,-194,sweep+52,0,0x926957],
+    ['drill-chute',323,523,-245,-203,sweep+152,-100,0xa66b51],
+    ['drill-chute-lip',261,323,-245,-203,sweep+152,0,0xaa7659]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{

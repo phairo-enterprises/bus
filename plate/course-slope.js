@@ -36,7 +36,7 @@ export function addDepthCourse(T,stage,own,course){
     if(course.style==='hollow'){
       const seam=base.clone().lerp(new T.Color(0xc6a29d),.38);
       face([corner(0,d+.2,4),corner(0,d+.2,6),corner(w,d+.2,8),corner(w,d+.2,6)],seam);
-    }else{
+    }else if(course.style==='canopy'){
       const leaf=base.clone().lerp(new T.Color(0xd4d791),.33);
       for(let x=16;x<w-8;x+=35){
         face([corner(x,7,-.35),corner(x+2,10,-.35),corner(x+9,5,-.35)],leaf);
