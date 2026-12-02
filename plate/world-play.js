@@ -413,10 +413,17 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
           witness:frame.app.witness===true,turn:frame.app.turn??0,lastMove:frame.app.lastMove??'',
           actionAge:frame.app.resolvedAction && Number.isFinite(frame.app.actionAt)?sceneClock(elapsedSinceRestore())-frame.app.actionAt:Infinity}};
     }
+    const direct=shared && frame.app.room==='rat' && seat.nearby.position();
+    if(direct){
+      const confirmed={...mapPose('rat',direct.remote),id:direct.id,name:direct.name,kind:'player',strawman:false};
+      base={...base,actor:{...base.actor,...mapPose('rat',direct.local)},
+        peers:[...base.peers.filter(p=>p.id!==direct.id),confirmed]};
+    }
     return demo.active ? demo.view(base) : base;
   }
   return {join,leave,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
-    status:seat.state, audit:seat.audit, get courtyardPose(){return seat.courtyardPose;},
+    status:seat.state, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
+    beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,collectGlobSet:seat.collectGlobSet,
     get places(){return places();},get plateScope(){return live()?sharedSession:localPlates;},
     canEditPlaces,addPlace,supportPlace,placeSupport:id=>activePlates()?.votes(id),
     get watching(){return demo.active;},get demoSource(){return demo.source;},

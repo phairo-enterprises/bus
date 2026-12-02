@@ -4,6 +4,7 @@ import {
 } from './world/authority.mjs';
 import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
 import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
+import { peerDiscovery } from './world/peer-rendezvous.mjs';
 
 const leaseMs = 30_000;
 const seatLimit = 100; // The existing three-band race protocol supports 100 entrants.
@@ -158,6 +159,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   }
   const options = viewOptions(peerCursor, packCursor);
   const frame = worldFrame(seat, seats, now, options);
+  frame.nearbyPeers = peerDiscovery(db,seat,seats,now);
   for (const other of changed) commitSeat(db, rows.get(other.id), other);
   const catalog = plateCatalog(db, options.catalogVersion);
   return { accepted: seat.lastSeq, frame, ...(catalog ? { catalog } : {}) };

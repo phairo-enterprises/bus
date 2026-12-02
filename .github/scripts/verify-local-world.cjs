@@ -1,12 +1,15 @@
 const assert = require('node:assert/strict');
+const {createHash}=require('node:crypto');
 const {fork} = require('node:child_process');
 const {mkdtemp} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require('playwright-core');
 
-const root = path.resolve(process.argv[2]);
+const root = path.resolve(__dirname,'../..');
 const host = 'http://127.0.0.1:3181';
+const publicHome='https://backupstrats.com/?local-world=1';
+const database='http://127.0.0.1:3180/v1/database/backup-strats-world';
 
 async function within(promise, ms, message) {
   let timer;
@@ -19,7 +22,7 @@ async function within(promise, ms, message) {
 
 function start(data) {
   const child = fork(path.join(root,'local-world','server.mjs'), ['--no-browser'], {
-    cwd:root, execPath:path.join(root,'local-world','runtime','node.exe'),
+    cwd:root, execPath:process.execPath,
     env:{...process.env,MAX_WORLD_DATA:data}, stdio:['ignore','inherit','inherit','ipc']
   });
   const closed = new Promise((resolve,reject) => {
@@ -57,6 +60,24 @@ async function openGame(context) {
   return page;
 }
 
+async function verifyMapAssets() {
+  const manifestResponse=await fetch(host+'/map-stream-manifest.json');
+  assert.equal(manifestResponse.status,200);
+  assert.match(manifestResponse.headers.get('content-type'),/application\/json/);
+  const {files}=await manifestResponse.json();
+  const chunk=Object.keys(files).find(url=>files[url].chunk);
+  assert.ok(chunk,'The served manifest includes streamed terrain');
+  for (const url of ['/map-stream-worker.js','/map-stream-version.js','/map-bootstrap.js',chunk]) {
+    const resource=await fetch(host+url);
+    assert.equal(resource.status,200,url);
+    assert.match(resource.headers.get('content-type'),url===chunk ? /application\/json/ : /javascript/);
+    if (url===chunk) {
+      const bytes=new Uint8Array(await resource.arrayBuffer());
+      assert.equal('sha256-'+createHash('sha256').update(bytes).digest('base64'),files[url].integrity);
+    } else await resource.arrayBuffer();
+  }
+}
+
 async function join(page,name,pose) {
   return await page.evaluate(async ({name,pose}) => {
     window.seat = await window.connection.join(name,pose);
@@ -85,14 +106,29 @@ async function app(page,id) {
   await command(page,'app.'+id);
 }
 
-async function uiPlayer(browser,name) {
-  const context=await browser.newContext({viewport:{width:1100,height:760}});
+async function uiPlayer(browser,name,homepage=host+'/') {
+  const publicLaunch=homepage===publicHome;
+  const context=await browser.newContext({viewport:{width:1100,height:760},serviceWorkers:publicLaunch?'block':'allow'});
+  if(publicLaunch) {
+    const origin=new URL(homepage).origin;
+    await context.grantPermissions(['local-network-access'],{origin});
+    // Serve this checkout at the website's HTTPS origin. All loopback database
+    // traffic, browser CORS checks and login credentials use the native server.
+    await context.route(origin+'/**',async route=>{
+      const url=new URL(route.request().url());
+      const response=await context.request.get(host+url.pathname+url.search);
+      try { await route.fulfill({response}); } finally { await response.dispose(); }
+    });
+  }
   const page=await context.newPage();
-  await page.goto(host+'/',{waitUntil:'domcontentloaded'});
+  await page.goto(homepage,{waitUntil:'domcontentloaded'});
   await page.locator('#immersion-prompt').click();
   await app(page,'online');
   await page.locator('dialog[open] input[name=name]').fill(name);
-  await page.getByRole('button',{name:'Play',exact:true}).click();
+  await Promise.all([
+    page.waitForResponse(res=>res.url()===database+'/call/world_join' && res.ok()),
+    page.getByRole('button',{name:'Play',exact:true}).click()
+  ]);
   await page.waitForFunction(name=>{
     const status=document.querySelector('#world-session')?.textContent;
     return status?.startsWith(name) && /\bOnline\b/.test(status);
@@ -159,12 +195,18 @@ async function editTogether(browser) {
 
 async function run() {
   const data = await mkdtemp(path.join(tmpdir(),'backup-strats-verify-'));
-  const browser = await chromium.launch({headless:true,args:['--disable-background-timer-throttling',
+  // Both verification peers share a loopback host. Hosted Windows runners
+  // have no multicast DNS discovery between these isolated Chrome profiles.
+  const browser = await chromium.launch({headless:true,args:['--allow-loopback-in-peer-connection',
+    '--disable-features=WebRtcHideLocalIpsWithMdns','--force-webrtc-ip-handling-policy=default_public_and_private_interfaces','--disable-background-timer-throttling',
     '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
   let game;
   try {
     game=start(data);
     await game.ready;
+    await verifyMapAssets();
+    await require('./verify-nearby-peers.cjs')(browser,host);
+    await require('./verify-glob-authority.cjs')(browser,host);
     const [first,second]=await Promise.all([browser.newContext(),browser.newContext()]);
     const [a,b]=await Promise.all([openGame(first),openGame(second)]);
     const initial={x:1100,y:0,z:-2000}, below={x:1500,y:-3100,z:-1850}, neighbor={x:2400,y:0,z:-2075};
@@ -202,7 +244,7 @@ async function run() {
     assert.equal(await credential(nextA),one);
     assert.equal(await credential(nextB),two);
     await Promise.all([leave(nextA),leave(nextB)]);
-    const visitor=await uiPlayer(browser,'Casey');
+    const visitor=await uiPlayer(browser,'Casey',publicHome);
     try {
       const chooser=await openPlates(visitor.page);
       await chooser.selectOption(cityId);

@@ -237,7 +237,7 @@ test('legacy stride, portable gear files and teleport-only movement retain their
   const legacy = compileMovement(MOVEMENT_COMPONENTS.runner);
   const a = fresh();
   run(a,{right:true,jump:true},1,floor,false,legacy);
-  assert.equal(a.vx,44);
+  assert.equal(a.vx/scale,44/16);
   assert.ok(a.vy<0);
   const from = a.x;
   run(a,{dash:true},1,floor,true,legacy);

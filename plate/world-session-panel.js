@@ -29,6 +29,34 @@ export function createWorldSessionPanel(world) {
   order.style.listStyle='none';
   standing.append(ranking,order);
   const settings=element('div');
+  const direct=element('section'),choices=element('div'),peerStatus=element('p'),whisper=element('form');
+  direct.append(element('h3','Nearby players'),choices,peerStatus,whisper);
+  const text=element('input'),send=element('button','Send whisper'),received=element('p');
+  text.maxLength=500;text.setAttribute('aria-label','Private whisper');send.type='submit';
+  whisper.append(text,send,received);
+  whisper.onsubmit=e=>{e.preventDefault();if(world.peerSession.whisper(text.value))text.value='';};
+  let lastChoices='';
+  function peerPanel(active){
+    const p=world.peerSession?.state();
+    direct.hidden=!active || !p?.available;
+    if(direct.hidden)return;
+    const key=JSON.stringify([p.peers,p.links]);
+    if(key!==lastChoices){
+      lastChoices=key;choices.replaceChildren();
+      const add=(label,op,id,kind)=>{const b=element('button',label);b.type='button';
+        b.onclick=()=>world.peerSession.action(op,id,kind);choices.append(b);};
+      for(const l of p.links){
+        if(l.phase==='invited' && !l.initiator)add('Accept '+l.name+' · '+(l.kind==='race'?'Rat Race contact':'whisper'),'accept',l.id);
+        add((l.phase==='invited'&&!l.initiator?'Decline ':'End ')+l.name,'close',l.id);
+      }
+      if(!p.links.length)for(const player of p.peers)for(const kind of player.kinds)
+        add((kind==='race'?'Invite to peer race · ':'Whisper with ')+player.name,'invite',player.id,kind);
+    }
+    whisper.hidden=!p.open || !p.links.some(l=>l.kind==='whisper');
+    received.textContent=p.lastWhisper;
+    peerStatus.textContent=p.race?'Confirmed movement steps '+p.race.confirmed+' · confirmed contacts '+p.race.hits:
+      p.note || (p.links.length?'Waiting for peer connection.':p.peers.length?'':'No eligible players here.');
+  }
   function setting(title,key,values) {
     const label=element('label',title+' '), select=element('select');
     for (const value of values) select.append(new Option(String(value),String(value)));
@@ -44,10 +72,11 @@ export function createWorldSessionPanel(world) {
   const house=element('details'),owner=element('p'),access=element('p'),offer=element('p');
   const conduct=element('ul');
   house.append(element('summary','Jungle Skybox register'),owner,access,offer,conduct);
-  root.append(title,standing,settings,house);
+  root.append(title,standing,settings,direct,house);
   let previousRows='',previousConduct='',previousFrame,previousStatus;
   function render() {
     const status=world.status(),f=world.frame;
+    peerPanel(status.mode==='live' && !!f);
     if (f===previousFrame && status===previousStatus) return;
     previousFrame=f;previousStatus=status;
     const name=status.name||'Player';

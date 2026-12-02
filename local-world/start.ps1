@@ -13,8 +13,11 @@ $stamp = Join-Path $bin 'world.sources'
 if (Test-Path -LiteralPath (Join-Path $module 'src')) {
   $sources = @(Get-ChildItem -LiteralPath (Join-Path $module 'src') -Recurse -File)
   $sources += @(Get-Item -LiteralPath (Join-Path $module 'package.json'), (Join-Path $module 'tsconfig.json'))
+  foreach ($shared in @('gravy-run.js','plate-movement.js','tectonic-plates.js','zero-maps.js','network-tariff.js','pack-contact.js')) {
+    $sources += Get-Item -LiteralPath (Join-Path $root "plate/$shared")
+  }
   $sourceKey = ($sources | Sort-Object FullName | ForEach-Object {
-    $_.FullName.Substring($module.Length) + ' ' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+    $_.FullName.Substring($root.Length) + ' ' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
   }) -join "`n"
 }
 $sourceChanged = $sourceKey -and (-not (Test-Path -LiteralPath $stamp) -or [IO.File]::ReadAllText($stamp) -ne $sourceKey)

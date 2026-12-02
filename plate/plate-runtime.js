@@ -1,7 +1,7 @@
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, bodyInVoid } from './plate-movement.js?v=void-20261202-1';
-import {plateSurfaceAt} from './tectonic-plates.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, bodyInVoid, restsOnSurface } from './plate-movement.js?v=void-20261202-1';
 import {court, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
 import {worldSpace} from './world-landmarks.js?v=void-20261202-1';
+import {startGravyRun} from './gravy-run.js';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -57,9 +57,11 @@ export function readStoryAbilities(file) {
 export function createPlateGame(canvas, options={}) {
   const {maps=[], onChange=noOp, onDevice=noOp, onExit=noOp, onSecret=noOp} = options;
   let hub=courtyard(null);
+  let globRun=null;
   const catalog = new Map([[hubId,hub], ...maps.filter(m=>m.id!==hubId).map(m=>[m.id,m])]);
   const scale = PLATE_SCALE;
   let map=hub, actor=spawnPlateBody(...hub.spawn,hub);
+  let loadingMap=null,failedMap=null;
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
   let admitLocalStep=options.admitLocalStep, movementTick=0;
   let selected=deviceById.get('subgame-0');
@@ -148,7 +150,9 @@ export function createPlateGame(canvas, options={}) {
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
       pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...abilities},
-      hasJump:inVoid || movement!==gravyPlan ? movement.leap>0 : abilities.groundJump || abilities.airJump,
+      globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining} : null,
+      hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
+        ? movement.leap>0 : abilities.groundJump || abilities.airJump,
       canDive:inVoid && movement.leap>0, canRecall:inVoid,
       hasDash:abilities.groundDash || abilities.airDash, canWarp:inVoid || map.campaign!=='Subgame Zero',
       passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice
@@ -166,9 +170,28 @@ export function createPlateGame(canvas, options={}) {
       emit();
     }
   }
-  function moveToMap(id, keepInput=false) {
+  function moveToMap(id, keepInput=false, storyFile=null) {
     const target=catalog.get(id);
     if (!target) return false;
+    if(Number.isInteger(target.chunk) && !target.platforms && options.loadMap){
+      if(loadingMap?.id===id){if(storyFile)loadingMap.storyFile=storyFile;return true;}
+      if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
+      const request={id,storyFile};
+      loadingMap=request;
+      notice='Loading '+target.name;
+      options.loadMap(target).then(course=>{
+        catalog.set(id,course);
+        if(loadingMap!==request || !active)return;
+        moveToMap(id,keepInput,request.storyFile);emit();
+      }).catch(()=>{
+        if(loadingMap!==request || !active)return;
+        loadingMap=null;failedMap={id,retry:Date.now()+3000};
+        notice='Connect to download '+target.name+'.';emit();
+      });
+      return true;
+    }
+    loadingMap=null;failedMap=null;
+    if(storyFile && target.campaign==='Subgame Zero')abilities=readStoryAbilities(storyFile);
     if (map.id===hubId && target.id!==hubId) parked={actor:{...actor},movement};
     map=target;
     if (map.campaign==='Subgame Zero') movement=gravyPlan;
@@ -184,6 +207,7 @@ export function createPlateGame(canvas, options={}) {
       actor=spawnPlateBody(...map.spawn,map);
     }
     movementTick=tick; mapTick=0; finishReported=false;
+    globRun=controller==='play' ? startGravyRun(map,options.onGlobBegin,options.onGlobSet) : null;
     prepareRace();
     if (!keepInput) clearInput();
     notice=map.name;
@@ -191,14 +215,15 @@ export function createPlateGame(canvas, options={}) {
   }
   function enterMap(id, storyFile) {
     if (!catalog.has(id)) return false;
-    if (storyFile && catalog.get(id).campaign==='Subgame Zero') abilities=readStoryAbilities(storyFile);
-    moveToMap(id);
+    failedMap=null;
+    moveToMap(id,false,storyFile);
     emit();
     return true;
   }
   function selectDevice(id, travel=true) {
     const device=deviceById.get(id);
     if (!device || (!travel && map.id!==hubId)) return false;
+    loadingMap=null;failedMap=null;
     if (map.id!==hubId) moveToMap(hubId);
     selected=device;
     if (!travel) {emit(); return true;}
@@ -234,8 +259,7 @@ export function createPlateGame(canvas, options={}) {
     actor.vx=0; actor.vy=0; actor.vz=0; actor.voidTrail=null;
     teleportBody(actor,x,y);
     actor.z=z;
-    const floor=map.space?.plates ? plateSurfaceAt(map,pose.x,pose.z) : map.space?.floor ?? map.spawn[1];
-    actor.grounded=floor!=null && y===floor*scale;
+    actor.grounded=restsOnSurface(map,actor);
     actor.inVoid=Boolean(map.space?.plates && !actor.grounded && pose.inVoid!==false);
     faceActor(pose.lookX,pose.lookZ);
     return true;
@@ -254,6 +278,8 @@ export function createPlateGame(canvas, options={}) {
     return Math.abs(actor.x-x*scale)<=radiusX*scale && Math.abs(actor.y-y*scale)<=radiusY*scale;
   }
   function finish() {
+    if(finishReported && map.next && failedMap?.id===map.next && Date.now()>=failedMap.retry &&
+      near(...map.exit,32,60))return moveToMap(map.next,true);
     if (!map.exit || finishReported || !near(...map.exit,32,60)) return false;
     if (race && race.gateIndex<(map.checkpoints?.length??0)) {
       notice='Clear gate '+(race.gateIndex+1)+' before the finish';
@@ -313,6 +339,7 @@ export function createPlateGame(canvas, options={}) {
     return {...cleanInput(),right:true,jump:actor.grounded&&!!edge};
   }
   function oneTick() {
+    if(loadingMap)return;
     tick++; mapTick++;
     if (admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick)) return;
     if (options.externalDriver?.(map)) return;
@@ -322,12 +349,15 @@ export function createPlateGame(canvas, options={}) {
     const x=actor.x, y=actor.y, z=actor.z;
     const recall=input.teleport && bodyInVoid(map,actor);
     if (map.campaign==='Subgame Zero' && !recall) input.teleport=false;
-    const skills=movement===gravyPlan ? abilities : abilities.groundDash || abilities.airDash;
+    const skills=movement===gravyPlan ?
+      (map.campaign==='Subgame Zero' || abilities.groundJump ? abilities : {...abilities,groundJump:true}) :
+      abilities.groundDash || abilities.airDash;
     const basis=map.space && controller==='play' ?
       options.cameraBasis?.(map.id,arrival) ?? {rightX:-actor.lookZ,rightZ:actor.lookX} : null;
     // Gear transitions use exact step deadlines. Waiting for an admitted
     // step must not skip one of those deadlines or consume a pending jump.
     if (!admitLocalStep) movementTick=tick-1;
+    if(controller==='play') globRun?.sample(input,skills,movementTick,mapTick);
     stepPlateBody(actor,input,movement,map,limitX,skills,basis,movementTick++,tick);
     if (input.teleport && controller==='play') {
       warpSequence++;
@@ -344,6 +374,7 @@ export function createPlateGame(canvas, options={}) {
     }
     if (controller==='play') {
       checkRace();
+      if(globRun?.contact(actor.x/scale,actor.y/scale) && globRun.found===globRun.total) notice='Complete Gravy Glob set';
       const pickup=currentPickup();
       if (pickup && near(...pickup.position,18,20)) {
         abilities[pickup.kind]=true;
@@ -369,6 +400,7 @@ export function createPlateGame(canvas, options={}) {
     if (active && !paused && getFrame) frame=getFrame(animate);
   }
   function start({mapId=hubId,actorName:name='Gravy Guy',mode='demo',deviceId,unlocked:found=false,records,storyFile}={}) {
+    loadingMap=null;failedMap=null;
     if (frame!==null && cancelFrame) cancelFrame(frame);
     clearInput(); parked=null; map=hub;
     actorName=name; selected=deviceById.get(deviceId)??PLATE_DEVICES[0];
@@ -384,7 +416,7 @@ export function createPlateGame(canvas, options={}) {
     }
     movement=gravyPlan;
     moveToMap(catalog.has(mapId)?mapId:hubId);
-    if (deviceId && map.id===hubId) selectDevice(selected.id);
+    if (deviceId && map.id===hubId && !loadingMap) selectDevice(selected.id);
     else emit();
     if (getFrame) frame=getFrame(animate);
     return getState();
@@ -393,6 +425,7 @@ export function createPlateGame(canvas, options={}) {
     controller='play'; clearInput(); emit();
   }
   function demo() {
+    globRun=null;
     if (race) race.ranked=false;
     controller='demo'; clearInput(); emit();
   }
@@ -403,6 +436,7 @@ export function createPlateGame(canvas, options={}) {
     frame=paused || !getFrame ? null : getFrame(animate);
   }
   function destroy() {
+    loadingMap=null;
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
   }
   function setHasDash(value) {abilities.groundDash=value===true;emit();}

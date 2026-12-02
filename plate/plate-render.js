@@ -1,4 +1,6 @@
-import {createAvatarSurface} from './avatar-surface.js';
+import {setAvatarClip} from './plate-camera.js';
+import {addCourseSlope} from './course-slope.js';
+import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
 import {displayPixelRatio} from './plate-display.js';
@@ -10,10 +12,9 @@ import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
-import {AVATAR_HALF_ANGLE} from './avatar-vision.js?v=arcade-playability-1';
 import {createCameraAim} from './camera-aim.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
-import {platesInBounds,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
+import {platesInBounds} from './tectonic-plates.js?v=void-20261202-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins
@@ -87,12 +88,16 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const boxEdges = own(new T.EdgesGeometry(box));
   const panel = own(new T.PlaneGeometry(1,1));
   const pickupShape = own(new T.OctahedronGeometry(1));
+  const globShape = own(new T.IcosahedronGeometry(1,1));
+  const globObjects=new Map();
+  let lastGlobs;
   const coinShape = own(new T.CylinderGeometry(1,1,.38,8));
   coinShape.rotateX(Math.PI/2);
   const material = createPlateMaterials(T,own);
   const backing = own(new T.MeshBasicMaterial({color:0x101820,side:T.DoubleSide,depthTest:true,depthWrite:true}));
   const markerEdges = new Map([[coinShape,own(new T.EdgesGeometry(coinShape))],
-    [pickupShape,own(new T.EdgesGeometry(pickupShape))]]);
+    [pickupShape,own(new T.EdgesGeometry(pickupShape))],
+    [globShape,own(new T.EdgesGeometry(globShape,35))]]);
   function block(parent,x,y,z,w,h,d,face,edge=0xffffff) {
     const mesh=new T.Mesh(box,material(face));
     mesh.position.set(x,y,z);
@@ -152,26 +157,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     plane(parent,x,y,z,w,h,mat);
   }
   const avatar=makeAvatar(T,own);
-  scene.add(avatar);
-  const avatarImage=createAvatarSurface(T,renderer,avatar,{bodyHeight:32,frameHeight:36,lights:[skyLight,sun]});
-  scene.add(avatarImage.object);
-  const sightPoints=[];
-  for (const side of [-1,1]) {
-    const x=Math.sin(side*AVATAR_HALF_ANGLE)*88;
-    const z=Math.cos(AVATAR_HALF_ANGLE)*88;
-    sightPoints.push(x,-9,z,x,13,z);
-    for (let i=0;i<4;i++) {
-      const start=side*(AVATAR_HALF_ANGLE-i*.11), end=start-side*.06;
-      sightPoints.push(88*Math.sin(start),1,88*Math.cos(start),88*Math.sin(end),1,88*Math.cos(end));
-    }
-  }
-  const sightGeometry=own(new T.BufferGeometry());
-  sightGeometry.setAttribute('position',new T.Float32BufferAttribute(sightPoints,3));
-  const sightBoundary=new T.LineSegments(sightGeometry,own(new T.LineBasicMaterial({
-    color:0x84f7e5,transparent:true,opacity:.85,depthWrite:false
-  })));
-  scene.add(sightBoundary);
-  const insetPoint=new T.Vector3(), avatarPoint=new T.Vector3();
+  const avatarPoint=new T.Vector3();
   let insetAnchor=null;
   let scopeBody = null, scopeAvatar = null;
   function toggleObserver(state) {
@@ -298,10 +284,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(label) sign(group,label,0,55,3.1,40,7);
     return lintel;
   }
-  function marker(shape,color,x,y,size) {
+  function marker(shape,color,x,y,size,height=14) {
     const mesh=new T.Mesh(shape,material(color));
     mesh.add(new T.LineSegments(markerEdges.get(shape),material(color,'line')));
-    mesh.position.set(x,-y+14,0);
+    mesh.position.set(x,-y+height,0);
     mesh.scale.setScalar(size);
     stage.add(mesh);
     return mesh;
@@ -317,7 +303,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const pins = Object.assign(Object.create(null),stored.slots);
   let slots = [], shot = null, freeCenter = null;
   function viewState() {
-    return {modes:plateModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom};
+    return {modes:plateModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom:view==='first'?.10:2**-20};
   }
   function setView(mode, slot) {
     if (!plateModes.some(([id])=>id===mode)) return;
@@ -328,7 +314,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     shot=null;
   }
   function setZoom(value) {
-    if (Number.isFinite(value)) zoom=clamp(value,.10,5);
+    if (Number.isFinite(value)) zoom=clamp(value,view==='first'?.10:2**-20,5);
   }
   function resetView() {
     setView('follow');
@@ -389,13 +375,18 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           .rotation.y=Math.atan2(-z,x);
       }
     } else if (!spatialStage) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
+    for(const slope of map.slopes??[])addCourseSlope(T,stage,perMap,slope,material(0x476271));
     for(const object of stage.children.slice(beforeTerrain))authoredTerrain.add(object);
     screens=[]; gateObjects=[]; coinObjects=[];
+    globObjects.clear();lastGlobs=null;
     if(hub) for(const device of state.devices) cabinet(device);
     for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
     if(map.exit) gate(...map.exit,'Finish').material=material(activeColor);
     for(const p of map.passages || []) gate(p.x,p.y,p.label);
     for(const coin of map.coins||[]) coinObjects.push({x:coin.x,y:coin.y,object:marker(coinShape,activeColor,coin.x,coin.y,6)});
+    for(const glob of gravyGlobs(map)) {
+      globObjects.set(glob.id,marker(globShape,0xefad66,glob.x,glob.y,6,0));
+    }
     secret=map.secret?marker(pickupShape,actorColor,...map.secret,7):null;
     dash=map.pickup?marker(pickupShape,activeColor,...map.pickup.position,9):null;
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,0xb56049,0xf4ad7e):null;
@@ -452,12 +443,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     return right;
   }
-  const shadow=new T.Mesh(own(new T.CircleGeometry(16,24)),own(new T.MeshBasicMaterial({
-    color:0x11282d, transparent:true,opacity:.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1
-  })));
-  shadow.rotation.x=-Math.PI/2;
-  shadow.layers.set(NEAR_FIELD_LAYER);
-  scene.add(shadow);
   const center=new T.Vector3();
   let previousWidth=0,previousHeight=0,previousScale=0,previousZoom=1,lastX=null,aimX=0,aimY=0,aimZ=0;
   function orbit(dx,dy) {
@@ -475,12 +460,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (labelId) {onCabinet?.(labelId); return;}
     ndc.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height);
     raycaster.setFromCamera(ndc,camera);
-    const roots=[stage,avatarImage.object];
+    const roots=[stage];
     if (scopeAvatar) roots.push(scopeAvatar);
-    for (const {object,uv} of raycaster.intersectObjects(roots,true)) {
+    for (const {object,uv,point} of raycaster.intersectObjects(roots,true)) {
       // Respect live observation layers and the frontmost visible surface.
       // A panorama capture is an image and cannot reveal a live station.
-      if (!object.material?.visible) continue;
+      if (!object.material?.visible || avatarPoint.copy(point).applyMatrix4(camera.matrixWorldInverse).z > -camera.near) continue;
       if (object.isSprite) {
         const ink=object.userData.hitUv;
         if (!ink || !uv || uv.x<ink[0] || uv.x>ink[1] || uv.y<ink[2] || uv.y>ink[3]) continue;
@@ -631,38 +616,18 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     aimCamera(center,viewYaw,Boolean(shot));
     if (spatialStage) sky.position.copy(camera.position);
     camera.setViewOffset(w,h,0,0,w,h);
-    camera.updateMatrixWorld();
+    setAvatarClip(camera,actor.x,avatarCenter,actorZ,view==='first');
     const tick=options.reducedMotion?0:state.tick;
     const phase=Math.floor(tick/4);
     const time=phase/30;
-    avatar.position.set(actor.x,-actor.y,actorZ);
-    avatar.children[0].rotation.set(actorZ/16,0,-actor.x/16);
-    avatarImage.object.visible=view!=='first';
-    if (avatarImage.object.visible) avatarImage.update(camera,avatar.children[0].rotation.toArray().slice(0,3).join(','));
-    const avatarHeading=heading(actor);
-    sightBoundary.visible=!options.program && state.mode==='play';
-    sightBoundary.position.set(actor.x,-actor.y+20,actorZ);
-    sightBoundary.rotation.y=avatarHeading;
-    if (!options.mapPrimary && avatarImage.object.visible && ['follow','close','wide'].includes(view)) {
-      insetPoint.set(actor.x-58*Math.sin(avatarHeading),-actor.y+10,
-        actorZ-58*Math.cos(avatarHeading)).project(camera);
-      avatarPoint.set(actor.x,-actor.y+16,actorZ).project(camera);
-      insetAnchor=avatarPoint.z >= -1 && avatarPoint.z <= 1
-        ? {x:(insetPoint.x+1)*w/2,y:(1-Math.min(insetPoint.y,avatarPoint.y))*h/2}
-        : null;
-    } else insetAnchor=null;
-    let ground=surface!==null && actor.y<=surface ? surface : null;
-    if (spatialStage && avatarImage.object.visible) {
-      for (const solid of solidsInBounds(map,actor.x,actor.x,actorZ,actorZ)) {
-        if (actor.y<=solid.top && (ground===null || solid.top<ground)) ground=solid.top;
-      }
-    }
-    shadow.visible=spatialStage && avatarImage.object.visible && ground!==null;
-    if (shadow.visible) {
-      const height=Math.max(0,ground-actor.y);
-      shadow.position.set(actor.x,-ground+1.2,actorZ);
-      shadow.scale.setScalar(1+Math.min(.24,height/450));
-      shadow.material.opacity=.55/(1+height/100);
+    avatarPoint.set(actor.x,avatarCenter,actorZ).project(camera);
+    insetAnchor=view==='first' ? {x:w/2,y:h/2} : Math.abs(avatarPoint.x)<=1 && Math.abs(avatarPoint.y)<=1 &&
+      avatarPoint.z>=-1.00001 && avatarPoint.z<=1 ? {x:(avatarPoint.x+1)*w/2,y:(1-avatarPoint.y)*h/2} : null;
+    const availableGlobs=state.globRun?.remaining;
+    if(availableGlobs!==lastGlobs) {
+      const visible=new Set(availableGlobs?.map(glob=>glob.id));
+      for(const [id,mesh] of globObjects) mesh.visible=visible.has(id);
+      lastGlobs=availableGlobs;
     }
     if(secret) secret.visible=!!state.secret;
     if(dash) dash.visible=!!state.pickup;
@@ -708,7 +673,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
-    nearPass.draw(scene,camera,fields.inspect().near>0 || shadow.visible || Boolean(scope));
+    nearPass.draw(scene,camera,fields.inspect().near>0 || Boolean(scope));
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary);
     fields.endFrame();
   }
@@ -723,7 +688,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     releaseScreenMaterials(new Set());
     badges.clear();
     signage.destroy();
-    avatarImage.dispose();
     nearPass.dispose();
     fields.dispose();
     for(const resource of transient) resource.dispose();

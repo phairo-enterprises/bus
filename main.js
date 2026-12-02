@@ -48,6 +48,7 @@ function setShellLaunched(launched) {
     }
 
     async function mountGame() {
+        await globalThis.mapStreamReady;
         const response = await fetch('/plate/index.html?v=void-20261202-1');
         if (!response.ok) throw new Error('The game could not load.');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');

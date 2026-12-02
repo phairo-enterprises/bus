@@ -162,6 +162,10 @@ function buildStage([sourceNumber, name, contour, note], index) {
   if (id === 'safeside-jungle') {
     map.feature = 'jump';
     map.description = 'Cross the jungle terraces or climb the high shelf above the clearing.';
+    // The lower trail ends in a rising lip just beyond the Jump pickup.
+    const lowerTrail=map.platforms.at(-1);
+    const lip=lowerTrail[0]+lowerTrail[2];
+    map.slopes=[[map.pickup.position[0],lowerTrail[1],lip-map.pickup.position[0],first[1]]];
     // The discovery belongs inside Zero. The exact ledge is a blockout choice.
     const [baseX, baseY, baseWidth] = platforms[4];
     const ledge = [baseX + Math.floor((baseWidth - 90) / 2), baseY - 74, 90];

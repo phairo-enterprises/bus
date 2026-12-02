@@ -4,6 +4,7 @@ import {guestDisplayName, isGraylistedWorldJoin, writeGuestName} from './online-
 import {createSpacetimeWorld} from './spacetime-world.js?v=void-20261202-1';
 import {applyPackDelta, displayPack} from './online-pack.js';
 import {createMotionReplay} from './session-motion-replay.js';
+import {createNearbyPeers} from './nearby-peers.js';
 export {readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
 
 const rest = () => ({x:0,z:0,jump:false});
@@ -26,6 +27,15 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   const replay = createMotionReplay();
   let current = {mode:'idle', name:'', message:''};
   let seat = null, pendingJoin = null, released = Promise.resolve(), generation = 0;
+  let lastPeerPose=null;
+  let globSession=null;
+  const nearby=createNearbyPeers(browser,async message=>{
+    if(!seat)throw Error('Join a shared world first.');
+    const owner=seat;
+    const receipt=await transport.peerSignal(owner.token,message);
+    if(seat===owner)schedule();
+    return receipt;
+  },()=>room==='world' && seat?.courtyardPose ? readPose() : lastPeerPose,()=>seat?.networkTariff);
   let reconnectTimer, reconnectDelay = 2000, reconnectName = '';
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
@@ -40,6 +50,9 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     return current;
   }
   function reset() {
+    globSession=null;
+    nearby.reset();
+    lastPeerPose=null;
     replay.clear();
     browser.clearTimeout(timer);
     nextSync = retryUntil = 0;
@@ -112,6 +125,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
 
   function accept(frame, acceptedCommand=null) {
+    lastPeerPose=frame.actor;
+    const {nearbyPeers:mail,...publicFrame}=frame;
+    nearby.observe(mail);
+    frame=publicFrame;
     replay.observe(frame,acceptedCommand);
     const view = frame.peerView;
     const sameRoster = room === frame.app.room && view?.version === 1 && !view.reset && cursor;
@@ -192,7 +209,9 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const roomBeforeSync=room;
     busy = true;
     const packet = command ??= makeCommand();
-    nextSync = now() + (room === 'world' ? 200 : 50);
+    // During a direct race the participants exchange detailed movement.
+    // The shared pack only receives its coarse control/roster updates.
+    nextSync = now() + (nearby.position() ? 1000 : room === 'world' ? 200 : 50);
     let delay = 0;
     try {
       const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw());
@@ -268,7 +287,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         reset();
         stopReconnect();
         seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,
-          courtyardPose:joined.courtyardPose===1,plateSeq:joined.plateSeq ?? 0,editing:false};
+            courtyardPose:joined.courtyardPose===1,plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff};
         acceptCatalog(joined.catalog);
         if (!position && seat.courtyardPose && validPose(joined.frame.actor)) restorePose(joined.frame.actor);
         // A redelivered join may already carry an acknowledged motion sequence.
@@ -320,10 +339,12 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if (jump && !motion.jump) jumped = true;
     if (x || z) tap = {x,z};
     motion = {x,z,jump};
+    nearby.input(motion);
     schedule();
   }
   function clearInput() {
     motion = rest();
+    nearby.input(motion);
     jumped = false;
     tap = null;
     schedule();
@@ -349,6 +370,29 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if (seat?.courtyardPose && room==='world') return {status:'pose-receipts',count:poseReceipts,seq:lastPoseSeq};
     return replay.audit();
   }
-  return {join,leave,input,clearInput,action,audit,editPlate,state:()=>current,
+  function beginGlobRun(runId,levelId) {
+    globSession=null;
+    if(!seat || current.mode!=='live') return;
+    const owner=seat;
+    const ready=transport.beginGlobRun(owner.token,runId,levelId).then(
+      ()=>({accepted:true}), error=>({accepted:false,error}));
+    globSession={runId,owner,ready};
+  }
+  async function completeGlobRun(runId,proof) {
+    const session=globSession;
+    if(!session || session.runId!==runId || session.owner!==seat) return null;
+    const result=await session.ready;
+    if(!result.accepted) throw result.error;
+    if(seat!==session.owner) return null;
+    return transport.completeGlobRun(session.owner.token,runId,proof);
+  }
+  function globEconomy() {
+    return seat && current.mode==='live' ? transport.globEconomy(seat.token) : null;
+  }
+  function collectGlobSet(completionId){
+    if(!seat||current.mode!=='live')throw new Error('Connect to the shared World to collect funded Globs.');
+    return transport.collectGlobSet(seat.token,completionId);
+  }
+  return {join,leave,input,clearInput,action,audit,editPlate,nearby,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet,state:()=>current,
     get courtyardPose(){return Boolean(seat?.courtyardPose);}};
 }

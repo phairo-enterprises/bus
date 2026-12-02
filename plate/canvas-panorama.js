@@ -1,23 +1,24 @@
+import {radialBand} from './plate-camera.js';
 import {createPanoramaArchive,createStaticPanoramaArchive} from './panorama-archive.js?v=void-20261202-1';
 
 // The Canvas renderer stores transparent cube faces. Both capture and display
 // use the same right/up basis, including the two faces above and below a plate.
-const size=192, capacity=48, divisions=4;
+const size=192, capacity=48, divisions=8;
 const components=['x','y','z'];
 const axes=[
   [[1,0,0],[0,1,0]],[[-1,0,0],[0,1,0]],[[0,1,0],[0,0,-1]],
   [[0,-1,0],[0,0,1]],[[0,0,1],[0,1,0]],[[0,0,-1],[0,1,0]]
 ];
 
-export function screenPoint(hx,hy,d) {
-  return {hx,hy,d,x:hx/d,y:hy/d};
+export function screenPoint(hx,hy,d,near=1) {
+  return {hx,hy,d,near,x:hx/d,y:hy/d};
 }
 
 // Clip at the near plane before dividing by depth. Plate edges can span two
 // face cameras even when one or more original vertices are behind either lens.
 function intersection(a,b) {
-  const t=(1-a.d)/(b.d-a.d);
-  const p=screenPoint(a.hx+(b.hx-a.hx)*t,a.hy+(b.hy-a.hy)*t,1);
+  const near=a.near??1, t=(near-a.d)/(b.d-a.d);
+  const p=screenPoint(a.hx+(b.hx-a.hx)*t,a.hy+(b.hy-a.hy)*t,near,near);
   if(a.u!==undefined){p.u=a.u+(b.u-a.u)*t;p.v=a.v+(b.v-a.v)*t;}
   return p;
 }
@@ -26,8 +27,8 @@ function clipTriangle(a,b,c) {
   const vertices=[a,b,c], polygon=[];
   for(let i=0;i<3;i++) {
     const p=vertices[i], q=vertices[(i+1)%3];
-    if(p.d>=1) polygon.push(p);
-    if((p.d>=1)!==(q.d>=1)) polygon.push(intersection(p,q));
+    if(p.d>=p.near) polygon.push(p);
+    if((p.d>=p.near)!==(q.d>=q.near)) polygon.push(intersection(p,q));
   }
   return polygon;
 }
@@ -38,9 +39,9 @@ export function visiblePrimitive(a,b,c,width,height,emit) {
        Math.max(p.y,q.y,r?.y??q.y)<0 || Math.min(p.y,q.y,r?.y??q.y)>height)return;
     emit(p,q,r);
   }
-  if(a.d>=1 && b.d>=1 && (!c||c.d>=1)){draw(a,b,c);return;}
-  if(a.d<1 && b.d<1 && (!c||c.d<1))return;
-  if(!c){draw(a.d<1?intersection(a,b):a,b.d<1?intersection(a,b):b,null);return;}
+  if(a.d>=a.near && b.d>=b.near && (!c||c.d>=c.near)){draw(a,b,c);return;}
+  if(a.d<a.near && b.d<b.near && (!c||c.d<c.near))return;
+  if(!c){draw(a.d<a.near?intersection(a,b):a,b.d<b.near?intersection(a,b):b,null);return;}
   const p=clipTriangle(a,b,c);
   for(let i=1;i+1<p.length;i++)draw(p[0],p[i],p[i+1]);
 }
@@ -57,6 +58,18 @@ function textureTriangle(ctx,image,a,b,c) {
   ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.closePath();ctx.clip();
   ctx.transform(ax,ay,bx,by,a.x-ax*a.u-bx*a.v,a.y-ay*a.u-by*a.v);
   ctx.drawImage(image,0,0);ctx.restore();
+}
+
+// Only warp occupied image patches. A finer subdivision reduces edge drift
+// without issuing transparent triangle draws across the rest of the sphere.
+function occupiedPatches(ctx){
+  const mask=new Uint8Array(divisions*divisions);
+  try{
+    const pixels=ctx.getImageData(0,0,size,size).data, step=size/divisions;
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(pixels[(y*size+x)*4+3])
+      mask[Math.floor(y/step)*divisions+Math.floor(x/step)]=1;
+  }catch{mask.fill(1);}
+  return mask;
 }
 
 export function createCanvasPanorama(T,doc,cellWidth) {
@@ -79,12 +92,16 @@ export function createCanvasPanorama(T,doc,cellWidth) {
   function begin(origins) {
     groups=origins.map(p=>{
       const origin=p.clone().divideScalar(cellWidth).round().multiplyScalar(cellWidth);
-      return {origin,key:origin.toArray().join(','),items:faces.map(()=>[])};
+      return {origin,key:origin.toArray().join(','),bands:new Map()};
     });
   }
 
   function include(index,item) {
-    const {origin,items}=groups[index], {min,max}=item.bounds;
+    const {origin,bands}=groups[index], {min,max}=item.bounds;
+    const radius=item.center.distanceTo(origin), level=radialBand(radius);
+    if(!bands.has(level))bands.set(level,{items:faces.map(()=>[]),min:Infinity,max:0});
+    const band=bands.get(level),items=band.items;
+    band.min=Math.min(radius,band.min);band.max=Math.max(radius,band.max);
     const closest=components.map(k=>Math.max(min[k]-origin[k],origin[k]-max[k],0));
     for(let i=0;i<6;i++) {
       const {dimension:d,sign}=faces[i], k=components[d];
@@ -163,6 +180,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     for(const item of items)enqueue(item,project,size/2,size,size,queue);
     entry.ctx.clearRect(0,0,size,size);
     paint(entry.ctx,queue);
+    entry.coverage=null;
     entry.revision=job.revision;
     entry.positions=new Map(items.map(item=>[item.key,item.center.clone()]));
     entry.updated=now;
@@ -179,14 +197,14 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     const jobs=[];
     camera.getWorldDirection(gaze);
     for(const [owner,group] of groups.entries()) {
-      for(const [i,items] of group.items.entries()) {
+      for(const [level,band] of group.bands)for(const [i,items] of band.items.entries()) {
         if(!items.length)continue;
         const eligible=typeof createImageBitmap==='function' && items.every(item=>item.staticKey);
         const key=JSON.stringify([group.key,i,...items.map(item=>
           eligible ? [item.key,item.staticKey,item.revision] : item.key)]);
         const entry=cache.get(key), face=faces[i];
         if(entry){cache.delete(key);cache.set(key,entry);}
-        jobs.push({slot:owner*6+i,key,entry,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
+        jobs.push({slot:[owner,level,i].join(','),radius:(band.min+band.max)/2,key,entry,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
           priority:face.forward.dot(gaze)});
       }
     }
@@ -215,7 +233,8 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       cost=.8*cost+.2*(performance.now()-start);
     }
     // Composite the scope first, as in the WebGL sphere render order.
-    for(const job of jobs.reverse()) {
+    jobs.sort((a,b)=>b.radius-a.radius);
+    for(const job of jobs) {
       let {entry,origin}=job;
       const {face}=job;
       if(entry) previousFaces.set(job.slot,{key:job.key,origin});
@@ -229,14 +248,22 @@ export function createCanvasPanorama(T,doc,cellWidth) {
         }
       }
       if(!entry)continue;
-      for(const item of job.items)observed(item,entry.positions.get(item.key));
+      entry.coverage??=occupiedPatches(entry.ctx);
+      let nearest=Infinity,farthest=0;
+      for(const item of job.items){
+        const pose=entry.positions.get(item.key);
+        observed(item,pose);
+        if(pose){const d=pose.distanceTo(origin);nearest=Math.min(nearest,d);farthest=Math.max(farthest,d);}
+      }
+      const opticalRadius=nearest===Infinity?job.radius:(nearest+farthest)/2;
       const vertices=face.directions.map((dir,i)=>{
-        const p=project(world.copy(camera.position).addScaledVector(dir,radius));
+        const p=project(world.copy(origin).addScaledVector(dir,opticalRadius));
         p.u=i%(divisions+1)*size/divisions;p.v=Math.floor(i/(divisions+1))*size/divisions;
         return p;
       });
       const paintTile=(a,b,c)=>textureTriangle(ctx,entry.image,a,b,c);
       for(let y=0;y<divisions;y++)for(let x=0;x<divisions;x++) {
+        if(!entry.coverage[y*divisions+x])continue;
         const i=y*(divisions+1)+x, j=i+divisions+1;
         visiblePrimitive(vertices[i],vertices[i+1],vertices[j+1],w,h,paintTile);
         visiblePrimitive(vertices[i],vertices[j+1],vertices[j],w,h,paintTile);

@@ -73,12 +73,17 @@ export function courtLabels(T,canvas) {
         device.z+device.normalZ*zFace);
       ray.origin.copy(camera.position);
       ray.direction.copy(pin).sub(ray.origin);
-      const distance=ray.direction.length(); ray.direction.normalize();
+        const distance=ray.direction.length(); ray.direction.normalize();
+        const m=camera.matrixWorld.elements;
+        const cosine=-(ray.direction.x*m[8]+ray.direction.y*m[9]+ray.direction.z*m[10]);
+        if(cosine<=0 || distance*cosine<=camera.near)continue;
+        const start=camera.near/cosine;
+        ray.origin.addScaledVector(ray.direction,start);
       if (state.map.space.solids.some(s=>{
         if (s.x===device.x && s.z===device.z) return false;
         box.min.set(s.x-s.halfWidth,-device.y,s.z-s.halfDepth);
         box.max.set(s.x+s.halfWidth,-s.top,s.z+s.halfDepth);
-        return ray.intersectBox(box,hit) && hit.distanceTo(ray.origin)<distance;
+          return ray.intersectBox(box,hit) && hit.distanceTo(ray.origin)<distance-start;
       })) continue;
       pin.project(camera);
       if (pin.z<=-1 || pin.z>=1 || Math.abs(pin.x)>.99 || Math.abs(pin.y)>.89) continue;

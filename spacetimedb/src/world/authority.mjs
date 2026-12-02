@@ -368,7 +368,7 @@ export function advanceWorldSeat(s, now) {
   if (s.app.racing) s.app.elapsed = (target - s.app.raceStartTick) * 1000 / WORLD_HZ;
 }
 
-function worldMovementModel(s) {
+export function worldMovementModel(s) {
   if (s.app.room==='course') return {name:'Proof course',speed:WORLD_COURSE.stepMm,jump:0,gravity:0,color:worldComponent.color};
   if(s.app.room!=='world') return worldComponent;
   return freeRoamMovementModel(worldComponent, s.app.practice ?? {});

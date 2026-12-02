@@ -1,4 +1,5 @@
 import { PACK_PUBLICATION_SLOTS, PACK_TICKS_PER_SLOT, packPrediction } from './pack-pose.mjs';
+import {PACK_BODY_WIDTH,packClaimsContact} from '../../../plate/pack-contact.js';
 
 // The existing Jungle trial and its race ranking use one set of gates (mm).
 export const PACK_RACE_GATES = [{x:-2000,z:4000},{x:2000,z:8000},{x:0,z:12000}];
@@ -7,7 +8,6 @@ const packTickHz = 120, packTicksPerSlot = PACK_TICKS_PER_SLOT;
 // Each lane publishes a pose and a bounded velocity 5 times per second.
 // Stagger the three publications across the 30 Hz movement clock.
 const packPeriod = PACK_PUBLICATION_SLOTS, packPhase = {front:0,middle:2,back:4};
-const packBodyWidth = 300, packBodyHeight = 600;
 const packHoldTicks = 350*packTickHz/1000;
 
 export function packParticipant(seat) {
@@ -43,20 +43,11 @@ export function placePackRacer(seat, seats) {
   for (let slot=0;;slot++) {
     const col=slot%7, x=(col%2===1?1:-1)*Math.ceil(col/2)*420 || 0;
     const z=-Math.floor(slot/7)*420 || 0;
-    if (occupied.some(other=>(other.actor.x-x)**2+(other.actor.z-z)**2<packBodyWidth**2)) continue;
+    if (occupied.some(other=>(other.actor.x-x)**2+(other.actor.z-z)**2<PACK_BODY_WIDTH**2)) continue;
     Object.assign(seat.actor,{x,z});
     break;
   }
   packEnroll(seat,seats);
-}
-
-function packClaimsContact(previous, next, remoteBefore, remoteAfter) {
-  if (Math.abs(next.y-remoteAfter.y)>=packBodyHeight) return false;
-  const before=(previous.x-remoteBefore.x)**2+(previous.z-remoteBefore.z)**2;
-  const after=(next.x-remoteAfter.x)**2+(next.z-remoteAfter.z)**2;
-  // Moving out of already-overlapping proxies must remain possible.
-  return after<packBodyWidth**2 &&
-    (after<before || Math.abs(previous.y-remoteBefore.y)>=packBodyHeight);
 }
 
 const packReceiptWindowMs=200;
@@ -142,8 +133,8 @@ function packProposal(seat, observationsAt, slot, wallTime, advanceSeat) {
     for (const other of observationsAt(slot)) {
       // A contact requires the two resulting horizontal poses to be less
       // than one body width apart. Reject distant proxies before checking receipts.
-      if (Math.abs(body.actor.x-other.after.x)>=packBodyWidth ||
-          Math.abs(body.actor.z-other.after.z)>=packBodyWidth) continue;
+      if (Math.abs(body.actor.x-other.after.x)>=PACK_BODY_WIDTH ||
+          Math.abs(body.actor.z-other.after.z)>=PACK_BODY_WIDTH) continue;
       if (seat.packRace.unavailable?.some(entry=>entry.id===other.id && entry.slot>=other.slot)) continue;
       if (packClaimsContact(seat.actor,body.actor,other.before,other.after)) claims.push(other.id);
     }
