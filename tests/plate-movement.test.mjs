@@ -358,6 +358,28 @@ test('ground and air dash are independent; air dash advances then curls upward o
   assert.equal(a.dashTicks,0);
 });
 
+test('side routes track a joined uphill seam in either direction and launch across a real gap',()=>{
+  function cross(id,plateId,z,direction){
+    const map=ZERO_MAPS.find(m=>m.id===id),p=map.depthCourse.plates.find(p=>p.id===plateId);
+    const edge=direction>0?p.maxX:p.minX, start=edge-20*direction;
+    const top=p.floor*scale+Math.round((start-p.minX)*scale*p.gradeX/(p.maxX-p.minX));
+    const actor=spawnPlateBody(start,top/scale,map);
+    actor.z=z*scale;actor.grounded=restsOnSurface(map,actor);assert.ok(actor.grounded);
+    let lost=0,first;
+    for(let i=0;i<500 && (actor.x/scale-edge)*direction<14;i++){
+      run(actor,{right:direction>0,left:direction<0},1,map,{groundJump:true,airJump:true});
+      if(!actor.grounded)lost++;
+      if(!first && (actor.x/scale-edge)*direction>0)first={y:actor.y/scale,vy:actor.vy,lip:actor.lipJump};
+    }
+    assert.ok(first);return {first,lost};
+  }
+  const uphill=cross('doomland','doom-far-bank-ascent',140,1);
+  assert.equal(uphill.lost,0);assert.equal(uphill.first.y,468);assert.ok(!uphill.first.lip);
+  assert.equal(cross('doomland','doom-far-bank',140,-1).lost,0);
+  const detached=cross('safeside-jungle','upper-root-ramp',-200,1);
+  assert.ok(detached.lost && detached.first.lip && detached.first.vy<0);
+});
+
 test('the chamber walls stop a run and a Warp, while both gate openings admit Gravy',()=>{
   const state=createPlateGame(null).start({mode:'play'}),device=PLATE_DEVICES[0];
   const m=cabinetExhibit(state,device,1),base=m.space.floor,center=m.cabinetExhibit;

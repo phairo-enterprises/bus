@@ -696,10 +696,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.vy=0;
   }
   if (body.vy >= 0) {
+    const edgeMargin=sideCourse ? 0 : 4*scale;
     if (!plates) for (const [left, top, width] of destination.platforms) {
       const surface = top * scale;
       if (surface >= previousY && surface <= y &&
-          x >= left * scale - 4 * scale && x <= (left + width + 4) * scale) {
+          x >= left * scale - edgeMargin && x <= (left + width) * scale + edgeMargin) {
         landing = Math.min(landing, surface);
       }
     }
