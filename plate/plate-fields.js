@@ -1,6 +1,6 @@
 import {NEAR_METRES, readMiddleDistance} from './plate-display.js';
 import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
-import {createFarPanoramas} from './far-panorama.js?v=void-20261202-1';
+import {createFarPanoramas,createStaticIdentifier} from './far-panorama.js?v=void-20261202-1';
 import {NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 
 // The plate draws the World model at 29 authored units per metre. Classify
@@ -23,25 +23,34 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   let middleDistance = readMiddleDistance();
   const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer]);
   const fields=panorama.fields;
-  let timedFrame=false;
-  renderer.domElement?.addEventListener('webglcontextrestored',panorama.clearStage);
+  let timedFrame=false,layoutKey=null;
+  const resetGraphics=()=>panorama.clearStage(layoutKey);
+  renderer.domElement?.addEventListener('webglcontextrestored',resetGraphics);
   for (const light of lights) {
     light.layers.enable(farLayer);
     light.layers.enable(secondFarLayer);
     light.layers.enable(NEAR_FIELD_LAYER);
   }
 
-  function indexStage() {
+  function indexStage(layout=null,authored=null) {
     for (const entry of entries) {
       entry.object.traverse(child => child.layers.set(0));
     }
     stage.updateWorldMatrix(true, true);
     entries = stage.children.map(measureObject);
+    layoutKey=layout;
+    if(layout && authored){
+      const identify=createStaticIdentifier();
+      for(const [i,entry] of entries.entries())if(authored.has(entry.object)){
+        const sig=identify(entry.object);
+        if(sig)entry.staticKey=i+'-'+sig;
+      }
+    }
     vision.clear();
     lastGroundSample = -Infinity;
     mapBodies = [];
     lastScope = null;
-    panorama.clearStage();
+    resetGraphics();
   }
 
   function measureObject(object) {
@@ -146,7 +155,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   }
 
   function dispose() {
-    renderer.domElement?.removeEventListener('webglcontextrestored',panorama.clearStage);
+    renderer.domElement?.removeEventListener('webglcontextrestored',resetGraphics);
     panorama.dispose();
   }
 

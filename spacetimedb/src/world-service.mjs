@@ -3,6 +3,9 @@ import {
   parseWorldCommand, parseWorldPose, restoreWorldProgress, worldFrame, worldReleaseAllowed
 } from './world/authority.mjs';
 import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
+import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
+// The SpacetimeDB isolate does not provide a global WHATWG URL constructor.
+import URLParser from 'core-js-pure/actual/url/index.js';
 
 const leaseMs = 30_000;
 const seatLimit = 100; // The existing three-band race protocol supports 100 entrants.
@@ -70,6 +73,7 @@ function viewOptions(peerCursor = '', packCursor = '') {
   if (peerCursor.startsWith('{')) {
     const view = parseJSON(peerCursor, 256);
     options.peerCursor = typeof view?.cursor === 'string' ? view.cursor : '';
+    if (Number.isSafeInteger(view?.catalogVersion) && view.catalogVersion >= 0) options.catalogVersion = view.catalogVersion;
     if (Number.isFinite(view?.scopeYaw) && Math.abs(view.scopeYaw) <= Math.PI) options.scopeYaw = view.scopeYaw;
   }
   return options;
@@ -80,6 +84,7 @@ function joined(db, row, seat, seats, now) {
   commitSeat(db, row, seat);
   return {
     id: seat.id, displayName: seat.displayName, componentProtocol: 1, accepted: seat.lastSeq, frame,
+    plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db),
     ...(seat.admissionPose ? { courtyardPose: 1, admissionPose: seat.admissionPose } : {})
   };
 }
@@ -153,9 +158,36 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     delete seat.packRace;
     delete seat.packViewBase;
   }
-  const frame = worldFrame(seat, seats, now, viewOptions(peerCursor, packCursor));
+  const options = viewOptions(peerCursor, packCursor);
+  const frame = worldFrame(seat, seats, now, options);
   for (const other of changed) commitSeat(db, rows.get(other.id), other);
-  return { accepted: seat.lastSeq, frame };
+  const catalog = plateCatalog(db, options.catalogVersion);
+  return { accepted: seat.lastSeq, frame, ...(catalog ? { catalog } : {}) };
+}
+
+export function editWorldPlate(db, sender, now, sessionId, editJSON) {
+  if (!uuidV4.test(sessionId)) return invalidSession();
+  const edit = parsePlateEdit(editJSON, URLParser);
+  if (!edit) return failure(400, 'invalid_plate_edit', 'Choose a community plate or enter a name and an HTTP(S) link without embedded credentials.');
+  const admission = db.worldAdmission.sessionKey.find(sender + '/' + sessionId.toLowerCase());
+  if (!admission) return expired();
+  const id = admission.serial.toString(16).padStart(16, '0');
+  const row = db.worldSeat.id.find(id);
+  if (!row) return expired();
+  const seat = JSON.parse(row.body);
+  if (now - seat.lastSeen >= leaseMs) {
+    retire(db, row, seat, now);
+    return expired();
+  }
+  if (seat.app.room !== 'world' && edit.seq !== seat.lastPlateEdit?.seq) {
+    return failure(409, 'plate_room', 'Return to the World to edit its plates.');
+  }
+  const result = applyPlateEdit(db, seat, edit);
+  if (!result.error) {
+    seat.lastSeen = now;
+    commitSeat(db, row, seat);
+  }
+  return result;
 }
 
 export function leaveWorld(db, sender, now, sessionId) {

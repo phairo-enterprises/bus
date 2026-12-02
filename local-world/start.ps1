@@ -7,8 +7,18 @@ $bin = Join-Path $PSScriptRoot 'runtime'
 $bundle = Join-Path $bin 'world.js'
 $standalone = Join-Path $bin 'spacetimedb-standalone.exe'
 $node = Join-Path $bin 'node.exe'
-if (-not (Test-Path -LiteralPath $node)) { $node = (Get-Command 'node.exe' -ErrorAction Stop).Source }
-if (-not (Test-Path -LiteralPath $standalone) -or -not (Test-Path -LiteralPath $bundle)) {
+if (-not (Test-Path -LiteralPath $node)) { $node = (Get-Command 'node.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
+$sourceKey = $null
+$stamp = Join-Path $bin 'world.sources'
+if (Test-Path -LiteralPath (Join-Path $module 'src')) {
+  $sources = @(Get-ChildItem -LiteralPath (Join-Path $module 'src') -Recurse -File)
+  $sources += @(Get-Item -LiteralPath (Join-Path $module 'package.json'), (Join-Path $module 'tsconfig.json'))
+  $sourceKey = ($sources | Sort-Object FullName | ForEach-Object {
+    $_.FullName.Substring($module.Length) + ' ' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+  }) -join "`n"
+}
+$sourceChanged = $sourceKey -and (-not (Test-Path -LiteralPath $stamp) -or [IO.File]::ReadAllText($stamp) -ne $sourceKey)
+if ($sourceChanged -or -not (Test-Path -LiteralPath $standalone) -or -not (Test-Path -LiteralPath $bundle)) {
   New-Item -ItemType Directory -Path $bin -Force | Out-Null
   $cli = Join-Path $bin 'spacetimedb-cli.exe'
   if (-not (Test-Path -LiteralPath $cli) -or -not (Test-Path -LiteralPath $standalone)) {
@@ -18,13 +28,21 @@ if (-not (Test-Path -LiteralPath $standalone) -or -not (Test-Path -LiteralPath $
     Write-Host 'Downloading SpacetimeDB 2.14.1 for Windows x64.'
     Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.14.1/spacetime-x86_64-pc-windows-msvc.zip' -OutFile $download
     if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne '71adfafd162c996695c4f28a5cdc7b659de1511b21336bdacc8fd8ca98b6dd47') { throw 'SpacetimeDB archive checksum mismatch.' }
-    Expand-Archive -LiteralPath $download -DestinationPath $stage
-    foreach ($file in @('spacetimedb-cli.exe','spacetimedb-standalone.exe')) {
-      $native = Get-ChildItem -LiteralPath $stage -Filter $file -Recurse -File | Select-Object -First 1
-      if (-not $native) { throw "The SpacetimeDB archive is missing $file." }
-      Copy-Item -LiteralPath $native.FullName -Destination (Join-Path $bin $file)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($download)
+    try {
+      foreach ($file in @('spacetimedb-cli.exe','spacetimedb-standalone.exe')) {
+        $native = @($archive.Entries | Where-Object { $_.Name -eq $file })
+        if ($native.Count -ne 1) { throw "The SpacetimeDB archive has no unique $file." }
+        $destination = Join-Path $bin $file
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($native[0], $destination+'.new', $true)
+        Move-Item -LiteralPath ($destination+'.new') -Destination $destination -Force
+      }
+    } finally {
+      $archive.Dispose()
+      Remove-Item -LiteralPath $download
+      [IO.Directory]::Delete($stage, $false)
     }
-    Remove-Item -LiteralPath $download
   }
   Push-Location -LiteralPath $module
   try {
@@ -35,6 +53,7 @@ if (-not (Test-Path -LiteralPath $standalone) -or -not (Test-Path -LiteralPath $
     if ($LASTEXITCODE -ne 0) { throw 'SpacetimeDB could not build the world module.' }
     Copy-Item -LiteralPath (Join-Path $module 'dist/bundle.js') -Destination ($bundle+'.new') -Force
     Move-Item -LiteralPath ($bundle+'.new') -Destination $bundle -Force
+    if ($sourceKey) { [IO.File]::WriteAllText($stamp, $sourceKey) }
   } finally { Pop-Location }
 }
 if ($PrepareOnly) { exit 0 }

@@ -74,7 +74,7 @@ function makeSelect(label, items, value) {
   wrapper.append(select);
   return [wrapper, select];
 }
-let toastTimer, currentDialog = '', screenTarget = '', refreshScreenOptions;
+let toastTimer, currentDialog = '', screenTarget = '', refreshScreenOptions, refreshLinkOptions;
 let panelJumpButton = null, activeFile = null, lastNotice = '', previousHud = '';
 let visibleSelection = null;
 let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
@@ -300,7 +300,8 @@ function openOnline() {
   }
   if (session.mode==='live' || session.mode==='local') {
     openDialog('session','Online session',tex('p',session.message),
-      ...(session.localHost?[button('Open local world',()=>location.assign(localWorldUrl))]:[]),
+      ...(session.localHost?[button('Open local world',()=>location.assign(localWorldUrl)),
+        button('Download Windows host',()=>location.assign('https://github.com/phairo-enterprises/bus/releases?q=local-world'))]:[]),
       ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
       button('World destinations',openWorld),button('Demo mode',switchToDemo),
@@ -360,14 +361,16 @@ function openWorld() {
 }
 function openLinkPlates(selectedId) {
   if (!world.canEditPlaces()) {closeDialog();openWorld();return;}
-  const cities=world.places.filter(p=>p.type==='city');
+  const scope=world.plateScope;
+  let displayed=world.places;
+  const cities=displayed.filter(p=>p.type==='city');
   const [field,select]=makeSelect('Community plate',cities.map(p=>[p.id,p.name]),selectedId ?? cities[0].id);
   const detail=tex('p','');
   detail.style.overflowWrap='anywhere';
   const selected=()=>world.places.find(p=>p.id===select.value);
   function describe() {
     const p=selected();
-    if(p) detail.textContent='Local support '+world.placeSupport(p.id)+(p.url?' · '+p.url:'');
+    if(p) detail.textContent=(world.live()?'Shared support ':'Local support ')+world.placeSupport(p.id)+(p.url?' · '+p.url:'');
   }
   select.addEventListener('change',describe);
   describe();
@@ -383,20 +386,35 @@ function openLinkPlates(selectedId) {
   const submit=tex('button','Create link plate','start');submit.type='submit';
   const status=tex('p','');status.setAttribute('role','status');
   form.append(submit,status);
-  form.addEventListener('submit',event=>{
-    event.preventDefault();
-    try {openLinkPlates(world.addPlace(name.value,url.value));}
-    catch(error){status.textContent=error.message;}
-  });
-  const vote=button('Add local support',()=>{
-    try {world.supportPlace(select.value);describe();}
-    catch(error){status.textContent=error.message;}
-  });
+  const vote=button(world.live()?'Add shared support':'Add local support',()=>change('vote'));
+  async function change(kind) {
+    if (scope!==world.plateScope || !world.canEditPlaces() || submit.disabled) return;
+    submit.disabled=vote.disabled=true;
+    status.textContent=world.live()?'Saving to the shared world…':'';
+    try {
+      const id=kind==='vote' ? await world.supportPlace(select.value) : await world.addPlace(name.value,url.value);
+      if (!form.isConnected || scope!==world.plateScope) return;
+      if (kind==='add') {form.reset();refreshLinkOptions(id);}
+      else {refreshLinkOptions();describe();}
+      status.textContent=kind==='add'?'Plate created.':'Support added.';
+    } catch(error){if(form.isConnected) status.textContent=error.message;}
+    finally {submit.disabled=vote.disabled=false;}
+  }
+  form.addEventListener('submit',event=>{event.preventDefault();void change('add');});
   const visit=button('Visit plate',()=>{
     const p=selected();
-    if(!p || !world.canEditPlaces()){closeDialog();openWorld();return;}
+    if(!p || scope!==world.plateScope || !world.canEditPlaces()){closeDialog();openWorld();return;}
     closeDialog();world.go(p);
   });
+  refreshLinkOptions=id=>{
+    if (scope!==world.plateScope || !world.canEditPlaces()) {closeDialog();return;}
+    if (displayed===world.places && !id) return;
+    displayed=world.places;
+    const value=id ?? select.value;
+    select.replaceChildren(...displayed.filter(p=>p.type==='city').map(p=>new Option(p.name,p.id)));
+    if (displayed.some(p=>p.id===value)) select.value=value;
+    describe();
+  };
   openDialog('link-plates','Community plates',field,detail,visit,vote,form);
 }
 function openSnapshots() {
@@ -945,6 +963,7 @@ function raceTime(ticks) {
 let lastWarpSequence = 0;
 function updateHud(state) {
   if (program) return;
+  if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
   if (state.race && !hub) {
     const race = state.race;

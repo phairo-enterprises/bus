@@ -79,9 +79,87 @@ function checkPose(actor,pose) {
 }
 const leave = page => page.evaluate(() => window.connection.leave(window.seat.token));
 
+const command = (page,id) => page.locator('[data-command="'+id+'"]:visible').first().click();
+async function app(page,id) {
+  await command(page,'board.apps');
+  await command(page,'app.'+id);
+}
+
+async function uiPlayer(browser,name) {
+  const context=await browser.newContext({viewport:{width:1100,height:760}});
+  const page=await context.newPage();
+  await page.goto(host+'/',{waitUntil:'domcontentloaded'});
+  await page.locator('#immersion-prompt').click();
+  await app(page,'online');
+  await page.locator('dialog[open] input[name=name]').fill(name);
+  await page.getByRole('button',{name:'Play',exact:true}).click();
+  await page.waitForFunction(name=>{
+    const status=document.querySelector('#world-session')?.textContent;
+    return status?.startsWith(name) && /\bOnline\b/.test(status);
+  },name,{timeout:20000});
+  return {page,context};
+}
+
+async function inspectPeers(page) {
+  // The session menu snapshots the current roster when opened.
+  const deadline=Date.now()+15000;
+  for (;;) {
+    await app(page,'online');
+    const summary=await page.locator('.cb-description:visible').innerText();
+    if (/\b1 nearby players?\b/.test(summary)) return;
+    if (Date.now()>deadline) throw new Error('The session menu did not show the other player: '+summary);
+    await new Promise(resolve=>setTimeout(resolve,250));
+  }
+}
+
+async function openPlates(page) {
+  await app(page,'world');
+  await command(page,'community-plates');
+  return page.getByLabel('Community plate',{exact:true});
+}
+
+async function closePlates(page) {
+  await page.locator('dialog[open] #close-panel').click();
+}
+
+async function leaveUi(player) {
+  await app(player.page,'online');
+  await Promise.all([
+    player.page.waitForResponse(res=>new URL(res.url()).pathname.endsWith('/call/world_leave') && res.ok()),
+    command(player.page,'leave-online-session')
+  ]);
+  await player.context.close();
+}
+
+const cityName='West Observatory',cityUrl='https://backupstrats.com/world/';
+async function editTogether(browser) {
+  const [a,b]=await Promise.all([uiPlayer(browser,'Rowan'),uiPlayer(browser,'Jules')]);
+  try {
+    await Promise.all([inspectPeers(a.page),inspectPeers(b.page)]);
+    const [chooserA,chooserB]=await Promise.all([openPlates(a.page),openPlates(b.page)]);
+    await b.page.getByLabel('Place name').fill('Unsubmitted name');
+    await a.page.getByLabel('Place name').fill(cityName);
+    await a.page.getByLabel('Web address').fill(cityUrl);
+    await a.page.getByRole('button',{name:'Create link plate',exact:true}).click();
+    const newOption=chooserA.locator('option',{hasText:cityName});
+    await newOption.waitFor({state:'attached'});
+    const id=await newOption.getAttribute('value');
+    assert.match(id,/^link-[1-9]\d*$/);
+    await chooserA.locator('option:checked',{hasText:cityName}).waitFor({state:'attached'});
+    await chooserB.selectOption(id,{timeout:15000});
+    assert.equal(await b.page.getByLabel('Place name').inputValue(),'Unsubmitted name');
+    await b.page.getByRole('button',{name:'Add shared support',exact:true}).click();
+    await Promise.all([a,b].map(({page})=>page.locator('dialog[open]').getByText(/Shared support 2\b/).waitFor()));
+    await Promise.all([closePlates(a.page),closePlates(b.page)]);
+    await Promise.all([leaveUi(a),leaveUi(b)]);
+    return id;
+  } finally { await Promise.all([a.context.close(),b.context.close()]); }
+}
+
 async function run() {
   const data = await mkdtemp(path.join(tmpdir(),'backup-strats-verify-'));
-  const browser = await chromium.launch({headless:true});
+  const browser = await chromium.launch({headless:true,args:['--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
   let game;
   try {
     game=start(data);
@@ -93,9 +171,12 @@ async function run() {
     assert.ok(alice.id && bob.id && alice.id!==bob.id,'Two distinct admitted seats');
     assert.equal(alice.profileStatus,'device');
     assert.equal(bob.profileStatus,'device');
-    const credential = page => page.evaluate(() => {
+    const credential = page => page.evaluate(async () => {
       const key=Object.keys(localStorage).find(k=>k.startsWith('max.spacetime.identity.v1:'));
-      return key && localStorage.getItem(key);
+      const token=key && localStorage.getItem(key);
+      if (!token) return null;
+      const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
+      return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
     });
     const [one,two]=await Promise.all([credential(a),credential(b)]);
     assert.ok(one && two && one!==two,'Two independently issued browser identities');
@@ -106,6 +187,7 @@ async function run() {
     checkPose(peerFrame.peers.find(p=>p.id===alice.id),below);
     await Promise.all([leave(a),leave(b)]);
     await Promise.all([a.close(),b.close()]);
+    const cityId=await editTogether(browser);
     await game.stop();
     game=null;
     game=start(data);
@@ -119,7 +201,17 @@ async function run() {
     assert.equal(await credential(nextA),one);
     assert.equal(await credential(nextB),two);
     await Promise.all([leave(nextA),leave(nextB)]);
-    console.log('Verified independent identities, signed peer poses and both persisted profiles after restart.');
+    const visitor=await uiPlayer(browser,'Casey');
+    try {
+      const chooser=await openPlates(visitor.page);
+      await chooser.selectOption(cityId);
+      assert.equal(await chooser.locator('option:checked').innerText(),cityName);
+      const detail=visitor.page.locator('dialog[open]').getByText(/Shared support 2\b/);
+      assert.ok((await detail.innerText()).includes(cityUrl));
+      await closePlates(visitor.page);
+      await leaveUi(visitor);
+    } finally { await visitor.context.close(); }
+    console.log('Verified signed peer poses, profile restoration, browser menu admission and peers, and shared plate creation and voting across restart.');
   } finally {
     await browser.close();
     if (game) await game.stop();

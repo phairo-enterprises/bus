@@ -92,15 +92,23 @@ export function createSpacetimeWorld(browser) {
       throw error;
     }
   }
-  function sync(id,command,peerCursor,packCursor) {
+  function connection(id) {
     const seat=connections.get(id);
     if (!seat) throw Object.assign(new Error('World seat expired.'),{status:401});
-    return call(seat,'world_sync',[id,JSON.stringify(command),peerCursor || '',packCursor || '']);
+    return seat;
+  }
+  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw) {
+    const cursor=JSON.stringify({cursor:peerCursor || '',catalogVersion,
+      ...(Number.isFinite(scopeYaw) ? {scopeYaw} : {})});
+    return call(connection(id),'world_sync',[id,JSON.stringify(command),cursor,packCursor || '']);
+  }
+  function editPlate(id,command) {
+    return call(connection(id),'world_plate_edit',[id,JSON.stringify(command)]);
   }
   async function leave(id) {
     const seat=connections.get(id);
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave};
+  return {join,sync,leave,editPlate};
 }

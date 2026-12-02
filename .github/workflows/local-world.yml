@@ -14,6 +14,9 @@ jobs:
   windows-x64:
     runs-on: windows-2025
     timeout-minutes: 30
+    outputs:
+      game_artifact: ${{ steps.game.outputs.artifact-id }}
+      game_digest: ${{ steps.game.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -59,3 +62,29 @@ jobs:
           "[Download Backup Strats for Windows x64]($env:ARCHIVE_URL)" >> $env:GITHUB_STEP_SUMMARY
           "" >> $env:GITHUB_STEP_SUMMARY
           "Extract the ZIP and open **Play-Local-World.cmd**. SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+
+  publish-windows:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages'
+    needs: windows-x64
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish the verified Windows game
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.windows-x64.outputs.game_artifact }}
+          ARTIFACT_DIGEST: ${{ needs.windows-x64.outputs.game_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=Backup-Strats-Windows-x64.zip
+          tag="local-world-${GITHUB_SHA:0:12}"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$name"
+          printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$name" | sha256sum --check
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" "$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "Backup Strats local world for Windows x64" \
+              --notes "Extract the ZIP and open Play-Local-World.cmd. The game hosts its own disk-backed SpacetimeDB world on this computer."
+          fi

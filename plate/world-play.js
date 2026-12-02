@@ -1,6 +1,6 @@
 import {sessionActorViews} from './session-badges.js';
 import {WORLD_PLACES,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
-import {createLocalPlates} from './local-link-plates.js?v=void-20261202-1';
+import {createLocalPlates,createSharedPlates} from './local-link-plates.js?v=void-20261202-1';
 import {createWorldOnline} from './world-online.js?v=void-20261202-1';
 import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
@@ -33,7 +33,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
   let snapshotSource=null, snapshotStart=0, outerPose=null;
   const cadence=createLocalCadence();
   let destinationLoad='open';
-  let localPlates=createLocalPlates();
+  let localPlates=createLocalPlates(), sharedPlates=null, sharedSession=null;
   const activeTick=()=>(pausedAt ?? state().tick)-pauseTicks;
   const sceneTick=()=>(snapshotSource?.session.tick ?? 0)+Math.max(0,activeTick()-snapshotStart);
   function outerCoordinates(actor) {
@@ -74,10 +74,22 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
   }
   let lastNotice='', previousWarp;
   const seat=createWorldOnline({browser,onFrame:applyFrame,
+    onCatalog(catalog) {
+      sharedPlates=createSharedPlates(catalog);
+      sharedSession ??= {};
+      if (seat.state().mode==='live') game.setWorldLayout(sharedPlates.layout);
+    },
     readPose:()=>state().mapId===hub ? outerCoordinates(state().actor) : null,
+    readScopeYaw() {
+      const local=state(), view=basis(local.mapId,local.arrival);
+      return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
+    },
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true}),
     onStatus(status){
-    game.setWorldLayout(status.mode==='live' && !seat.courtyardPose ? null : localPlates.layout);
+    if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
+      sharedPlates=null;sharedSession=null;
+    }
+    game.setWorldLayout(status.mode==='live' ? sharedPlates?.layout ?? null : localPlates.layout);
     if (status.mode==='error' || status.mode==='local' || status.connection==='retrying') notify(status.message);
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       if (!localRoom) {
@@ -122,16 +134,20 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     return cadence.boosted;
   }
   game.setLocalStepAdmission(admitLocalStep);
-  const places=()=>live() && !seat.courtyardPose ? WORLD_PLACES : localPlates.places;
-  const canEditPlaces=()=>state().mapId===hub && !localRoom && !['joining','live'].includes(seat.state().mode);
+  const activePlates=()=>live()?sharedPlates:localPlates;
+  const places=()=>activePlates()?.places ?? WORLD_PLACES;
+  const canEditPlaces=()=>state().mapId===hub && !localRoom && seat.state().mode!=='joining' &&
+    (!live() || Boolean(sharedPlates && frame?.app.room==='world'));
   function addPlace(name,url) {
-    if (!canEditPlaces()) throw new Error('Return to the local courtyard to create a link plate.');
+    if (!canEditPlaces()) throw new Error('Return to the courtyard to create a link plate.');
+    if (live()) return seat.editPlate({op:'add',name,url});
     const id=localPlates.add(name,url,sceneTick());
     game.setWorldLayout(localPlates.layout);
     return id;
   }
   function supportPlace(id) {
-    if (!canEditPlaces()) throw new Error('Return to the local courtyard to support a plate.');
+    if (!canEditPlaces()) throw new Error('Return to the courtyard to support a plate.');
+    if (live()) return seat.editPlate({op:'vote',id});
     localPlates.vote(id,sceneTick());
     game.setWorldLayout(localPlates.layout);
   }
@@ -239,14 +255,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
     if (live()) {
       if (frame?.app.room!=='world') return false;
       if (state().mapId!==hub) game.enterMap(hub);
-      if (!(seat.courtyardPose && localPlates.layout && place.type==='city')) return seat.action('visit:'+place.id);
+      if (!(seat.courtyardPose && sharedPlates && place.type==='city')) return seat.action('visit:'+place.id);
     } else {
       if (localRoom) practice.action('leaveRoom',practiceNow());
       localRoom=null;frame=null;
     }
     if (state().mapId!==hub) game.enterMap(hub);
     game.placeActor({...place.arrival,lookX:0,lookZ:1024},{arrival:true});
-    localPlates.visit(place,sceneTick());
+    if (!live()) localPlates.visit(place,sceneTick());
     notify(place.name);
     return true;
   }
@@ -346,14 +362,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
   function nearby(actor) {
     let closest=null, best=3*29;
     for (const place of places()) {
-      const d=Math.hypot(actor.x-place.x,actor.z-place.z);
+      const d=Math.hypot(actor.x-place.x,actor.y-place.y,actor.z-place.z);
       if (d<best) {best=d;closest=place;}
     }
     return closest;
   }
   function interact(place) {
-    if (live() && seat.courtyardPose && localPlates.layout && place.type==='city') {
-      notify(place.name+' · Support '+localPlates.votes(place.id));
+    if (live() && seat.courtyardPose && sharedPlates && place.type==='city') {
+      notify(place.name+' · Support '+sharedPlates.votes(place.id));
       return true;
     }
     if (live()) return seat.action('interact');
@@ -401,7 +417,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis) {
   }
   return {join,leave,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     status:seat.state, audit:seat.audit, get courtyardPose(){return seat.courtyardPose;},
-    get places(){return places();},canEditPlaces,addPlace,supportPlace,placeSupport:id=>localPlates.votes(id),
+    get places(){return places();},get plateScope(){return live()?sharedSession:localPlates;},
+    canEditPlaces,addPlace,supportPlace,placeSupport:id=>activePlates()?.votes(id),
     get watching(){return demo.active;},get demoSource(){return demo.source;},
     get frame(){return frame;}, get peerCount(){return peers.filter(p=>p.kind==='player').length;},
     get summary(){

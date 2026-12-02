@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "core-js-pure": "3.46.0",
     "spacetimedb": "2.14.1"
   },
   "devDependencies": {

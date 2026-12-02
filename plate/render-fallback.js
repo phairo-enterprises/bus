@@ -14,6 +14,36 @@ const modes=[['follow','Third person'],['director','Director camera'],['close','
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const bearing=actor=>actor.lookX || actor.lookZ ? Math.atan2(actor.lookX,actor.lookZ) : (actor.facing<0?-1:1)*Math.PI/2;
 
+// Rebuilding a Three scene gives every object a new process-local ID. Retain
+// an authored geometry fingerprint across scene builds and browser sessions.
+function fingerprint(buffers) {
+  let first=2166136261,second=5381;
+  for(const data of buffers) {
+    const bytes=new Uint8Array(data.buffer,data.byteOffset,data.byteLength);
+    for(const byte of bytes){first=Math.imul(first^byte,16777619);second=Math.imul(second,33)^byte;}
+  }
+  return (first>>>0).toString(36)+'.'+(second>>>0).toString(36);
+}
+
+function geometryKey(geometry) {
+  const attribute=geometry.getAttribute('position'), index=geometry.index?.array;
+  const vertices=new Float64Array(attribute.count*3);
+  for(let i=0;i<attribute.count;i++) {
+    vertices[i*3]=attribute.getX(i);vertices[i*3+1]=attribute.getY(i);vertices[i*3+2]=attribute.getZ(i);
+  }
+  return [attribute.count,index?.length??0,fingerprint(index?[vertices,index]:[vertices])].join(',');
+}
+
+function landmarkLabelKey(sprite,landmark) {
+  const uv=sprite.userData.hitUv, texture=sprite.material.map, image=texture?.image;
+  if(!landmark || !Array.isArray(uv) || uv.length!==4 || !uv.every(n=>Number.isFinite(n) && n>=0 && n<=1) ||
+    uv[1]<uv[0] || uv[3]<uv[2] || !texture?.isCanvasTexture || !image?.getContext)return null;
+  try {
+    const pixels=image.getContext('2d').getImageData(0,0,image.width,image.height).data;
+    return ['label',landmark,image.width,image.height,...uv,fingerprint([pixels,new Float64Array(sprite.matrixWorld.elements)])].join(',');
+  } catch {return null;}
+}
+
 // The simulation and command surfaces remain the plate's. Only the final projection
 // changes when WebGL context creation fails. Static map vertices are transformed once.
 export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true}={}) {
@@ -35,7 +65,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
   const resources=new Set(), own=value=>{resources.add(value);return value;};
   const vision=createAvatarVision({retentionSeconds:0});
-  let all=[], mapId, roomSignature, updateActivity, scope=null, solids=[], targets=[];
+  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, solids=[], targets=[];
   let mapScope=null, counts={near:0,middle:0,far:0,hidden:0};
   let insetAnchor=null;
   let yaw=0,pitch=.33,zoom=1,view='follow',free=null,arrival=null,body=null,middle=readMiddleDistance();
@@ -100,26 +130,37 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         block(stage,p.x,-p.y+54,-6,42,6,6,0xe9ba70);
       }
     }
+    const activityStart=stage.children.length;
     updateActivity=state.map.worldActivity ? buildWorldActivity(T,stage,own,box,state.map,canvas.ownerDocument) : null;
+    const activityRoots=new Set(stage.children.slice(activityStart)), shapes=new WeakMap();
     stage.updateMatrixWorld(true);
     const v=new T.Vector3();
     stage.traverse(object=>{
       if (!object.isMesh && !object.isLineSegments && !object.isSprite) return;
-      let id=null,action=null;
+      let id=null,action=null,landmark=null,stable=!object.userData.translatedActivity && !object.userData.cabinetScreen;
       for(let p=object;p;p=p.parent) {
-        if (p.userData.cabinetId) {id=p.userData.cabinetId;action=onCabinet;}
-        if (p.userData.landmarkId) {id=p.userData.landmarkId;action=onLandmark;}
+        if (p.userData.cabinetId) {id=p.userData.cabinetId;action=onCabinet;stable=false;}
+        if (p.userData.landmarkId) {landmark=p.userData.landmarkId;id=landmark;action=onLandmark;}
+        if(activityRoots.has(p))stable=false;
       }
       const center=object.getWorldPosition(new T.Vector3());
-      const item={key:object.id,object,center,id,action,points:[],indices:[],scales:null};
+      const item={key:all.length,object,center,id,action,points:[],indices:[],scales:null};
       if(object.userData.translatedActivity)item.lastPosition=object.position.clone();
-      if(object.isSprite) item.scales=object.getWorldScale(new T.Vector3());
+      if(object.isSprite) {
+        item.scales=object.getWorldScale(new T.Vector3());
+        if(stable)item.staticKey=landmarkLabelKey(object,landmark);
+      }
       else {
         const geo=object.geometry, positions=geo.getAttribute('position');
         for(let i=0;i<positions.count;i++) item.points.push(v.fromBufferAttribute(positions,i).applyMatrix4(object.matrixWorld).clone());
         item.indices=geo.index?.array ?? item.points.map((_,i)=>i);
         geo.computeBoundingSphere();
         center.copy(geo.boundingSphere.center).applyMatrix4(object.matrixWorld);
+        if(stable && !object.material.map) {
+          if(!shapes.has(geo))shapes.set(geo,geometryKey(geo));
+          const transform=fingerprint([new Float64Array(object.matrixWorld.elements)]);
+          item.staticKey=[shapes.get(geo),transform,Number(!!object.isLineSegments),object.material.side].join(',');
+        }
       }
       const bounds=new T.Box3().setFromObject(object);
       item.bounds=bounds;
@@ -132,7 +173,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     ];
     if (mapId!==state.mapId) arrival=null;
     if (mapId!==state.mapId || state.mapId!=='backup-strats') {free=null;scope=null;}
-    mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;dirty=true;
+    mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
+    plateLayout=state.map.space?.plates;
+    panorama.activate(JSON.stringify([mapId,roomSignature??null]));
+    dirty=true;
   }
 
   const direction=new T.Vector3(), center=new T.Vector3();
@@ -190,7 +234,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
 
   function draw(state,options={}) {
     if(!state?.map||!state.actor) return;
-    if(mapId!==state.mapId || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature))build(state);
+    if(mapId!==state.mapId || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature) ||
+      plateLayout!==state.map.space?.plates)build(state);
     const a=state.actor, w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();

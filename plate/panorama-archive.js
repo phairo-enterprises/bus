@@ -62,3 +62,75 @@ export function createPanoramaArchive() {
     }
   };
 }
+
+// Only authored, immutable imagery enters this archive. Transient observers,
+// video, peers and moving objects stay in the map-scoped cache above.
+const diskBudget=64*1024*1024;
+let staticStore;
+const pendingWrites=new Map();
+function openStaticStore(){
+  if(!staticStore)staticStore=new Promise((resolve,reject)=>{
+    const request=indexedDB.open('plate-static-panoramas-v1',1);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      db.createObjectStore('tiles').createIndex('creation','created');
+      db.createObjectStore('usage');
+    };
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const db=request.result;
+      db.onversionchange=()=>{db.close();staticStore=null;};
+      resolve(db);
+    };
+  });
+  return staticStore;
+}
+export function createStaticPanoramaArchive(format){
+  let layout=null,generation=0;
+  const address=(area,key)=>JSON.stringify([format,area,key]);
+  function lookup(key,callback){
+    if(layout===null){callback(null);return;}
+    const id=address(layout,key), epoch=generation;
+    const pending=pendingWrites.get(id);
+    const read=pending ? pending.value : openStaticStore().then(db=>new Promise((resolve,reject)=>{
+      const request=db.transaction('tiles').objectStore('tiles').get(id);
+      request.onsuccess=()=>resolve(request.result?.value ?? null);
+      request.onerror=()=>reject(request.error);
+    }));
+    read.catch(()=>null).then(value=>{if(epoch===generation)callback(value);});
+  }
+  function put(key,input){
+    if(layout===null)return;
+    const id=address(layout,key);
+    const pending={value:Promise.resolve(input)};
+    pendingWrites.set(id,pending);
+    Promise.all([openStaticStore(),pending.value]).then(([db,value])=>new Promise((resolve,reject)=>{
+      const metadata=JSON.stringify({...value,blob:undefined});
+      const size=(value.blob?.size ?? 0)+2*(id.length+metadata.length)+1024;
+      if(size>diskBudget){resolve();return;}
+      const tx=db.transaction(['tiles','usage'],'readwrite');
+      tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+      const tiles=tx.objectStore('tiles'),usage=tx.objectStore('usage'), exists=tiles.getKey(id);
+      exists.onsuccess=()=>{
+        if(exists.result!==undefined)return;
+        const used=usage.get('bytes');
+        used.onsuccess=()=>{
+          let total=(used.result ?? 0)+size;
+          function save(){
+            tiles.put({value,size,created:Date.now()},id);
+            usage.put(total,'bytes');
+          }
+          if(total<=diskBudget){save();return;}
+          const cursor=tiles.index('creation').openCursor();
+          cursor.onsuccess=()=>{
+            const oldest=cursor.result;
+            if(!oldest || total<=diskBudget){save();return;}
+            total-=oldest.value.size;
+            oldest.delete();oldest.continue();
+          };
+        };
+      };
+    })).catch(()=>{}).finally(()=>{if(pendingWrites.get(id)===pending)pendingWrites.delete(id);});
+  }
+  return {lookup,put,activate(key){generation++;layout=key??null;},close(){generation++;layout=null;}};
+}

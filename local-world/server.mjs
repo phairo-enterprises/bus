@@ -85,11 +85,19 @@ async function handle(req,res) {
 function listen(listener,port) {
   return new Promise((resolve,reject)=>{listener.once('error',reject);listener.listen(port,host,()=>{listener.off('error',reject);resolve();});});
 }
-async function stop() {
+async function stop(consoleInterrupt=false) {
   if (stopping) return;
   stopping=true;
   site?.close(); site?.closeAllConnections();
-  if (engine && engine.exitCode===null && engine.signalCode===null) {engine.kill();await engineClosed;}
+  if (engine && engine.exitCode===null && engine.signalCode===null) {
+    // A Windows console interrupt reaches both attached processes. Give the
+    // standalone its own shutdown interval before terminating a stalled child.
+    if (consoleInterrupt===true && process.platform==='win32') {
+      await Promise.race([engineClosed,delay(5000,undefined,{ref:false})]);
+    }
+    if (engine.exitCode===null && engine.signalCode===null) engine.kill();
+    await engineClosed;
+  }
   process.disconnect?.();
 }
 async function start() {
@@ -97,9 +105,11 @@ async function start() {
   await listen(guard,dbPort);
   await new Promise(resolve=>guard.close(resolve));
   await mkdir(data,{recursive:true});
+  if (stopping) return;
   let ready=false;
   site=createServer((req,res)=>{if (!ready) res.writeHead(503).end(); else void handle(req,res);});
   await listen(site,gamePort);
+  if (stopping) {site.close(); return;}
   engine=spawn(path.join(runtime,'spacetimedb-standalone'+(process.platform==='win32'?'.exe':'')),
     ['start','--listen-addr',host+':'+dbPort,'--data-dir',path.join(data,'database'),'--jwt-key-dir',data,'--non-interactive'],
     {windowsHide:true,stdio:['ignore','inherit','inherit']});
@@ -108,12 +118,14 @@ async function start() {
   engine.once('close',()=>{resolveEngineClosed();if (ready && !stopping) {process.exitCode=1;void stop();}});
   const deadline=Date.now()+45000;
   for (;;) {
+    if (stopping) return;
     if (startError || engine.exitCode!==null || engine.signalCode!==null) throw startError || new Error('SpacetimeDB exited before startup completed.');
     try { if ((await fetchLocal(server+'/v1/ping')).ok) break; } catch {}
     if (Date.now()>=deadline) throw new Error('The local SpacetimeDB server did not become ready.');
     await delay(200);
   }
   await ensureDatabase();
+  if (stopping) return;
   ready=true;
   console.log('Backup Strats is ready at '+game+'/');
   console.log('World data: '+data);
@@ -123,7 +135,8 @@ async function start() {
     browser.on('error',()=>{});browser.unref();
   }
 }
-process.once('SIGINT',stop);
+process.once('SIGINT',()=>void stop(true));
 process.once('SIGTERM',stop);
+process.once('disconnect',stop);
 process.on('message',message=>{if (message==='shutdown') void stop();});
 try { await start(); } catch(error) {console.error(error.message);process.exitCode=1;await stop();}

@@ -1,5 +1,5 @@
 import { schema, table, t } from 'spacetimedb/server';
-import { joinWorld, syncWorld, leaveWorld } from './world-service.mjs';
+import { joinWorld, syncWorld, leaveWorld, editWorldPlate } from './world-service.mjs';
 
 // Admissions remain after a lease ends so replaying a delayed join cannot
 // resurrect a closed seat. Only the admitted sender can use its session ID.
@@ -20,7 +20,23 @@ const worldProfile = table({ name: 'world_profile' }, {
   progress: t.string(),
 });
 
-const world = schema({ worldAdmission, worldSeat, worldProfile });
+const worldCatalog = table({ name: 'world_catalog' }, {
+  id: t.u8().primaryKey(),
+  version: t.u64(),
+  nextLink: t.u64(),
+  halo: t.u64(),
+  gears: t.u64(),
+  byteBudgetUsed: t.u32(),
+});
+
+const worldLink = table({ name: 'world_link' }, {
+  ordinal: t.u64().primaryKey(),
+  url: t.string().unique(),
+  name: t.string(),
+  votes: t.u64(),
+});
+
+const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink });
 export default world;
 
 export const world_join = world.procedure(
@@ -43,5 +59,13 @@ export const world_leave = world.procedure(
   { sessionId: t.string() }, t.string(),
   (ctx, { sessionId }) => ctx.withTx(tx => JSON.stringify(
     leaveWorld(tx.db, tx.sender.toHexString(), Number(tx.timestamp.microsSinceUnixEpoch / 1000n), sessionId)
+  ))
+);
+
+export const world_plate_edit = world.procedure(
+  { sessionId: t.string(), editJSON: t.string() }, t.string(),
+  (ctx, { sessionId, editJSON }) => ctx.withTx(tx => JSON.stringify(
+    editWorldPlate(tx.db, tx.sender.toHexString(), Number(tx.timestamp.microsSinceUnixEpoch / 1000n),
+      sessionId, editJSON)
   ))
 );

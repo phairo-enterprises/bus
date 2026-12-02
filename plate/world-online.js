@@ -20,7 +20,8 @@ function joinMessage(error) {
 
 const samePose = (a,b) => a?.x===b?.x && a?.y===b?.y && a?.z===b?.z;
 
-export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
+export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{},
+    readPose=()=>null, readScopeYaw=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
   const transport = createSpacetimeWorld(browser);
   const replay = createMotionReplay();
   let current = {mode:'idle', name:'', message:''};
@@ -29,6 +30,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
   let poseReceipts, lastPoseSeq;
+  let catalogVersion=null;
   const peers = new Map();
   const now = () => browser.performance.now();
 
@@ -50,6 +52,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
     reportedPose = null;
     actionReady = false;
     poseReceipts=0;
+    catalogVersion=null;
     lastPoseSeq=0;
     cursor = room = retainedPack = packView = null;
     peers.clear();
@@ -69,6 +72,43 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
     reset();
     if (previous) released = release(previous.token);
     return publish('idle','','');
+  }
+
+  function acceptCatalog(catalog) {
+    if (!catalog) return false;
+    if (!Number.isSafeInteger(catalog.version) || catalog.version<0) return false;
+    if (catalogVersion!==null && catalog.version<=catalogVersion) return true;
+    try { onCatalog(catalog); } catch { return false; }
+    catalogVersion=catalog.version;
+    return true;
+  }
+
+  async function editPlate(change) {
+    const owner=seat;
+    if (!owner || current.mode!=='live' || catalogVersion===null) throw new Error('Shared plates are unavailable.');
+    if (owner.editing) throw new Error('A plate change is awaiting acknowledgement.');
+    const packet={...change,seq:owner.plateSeq+1};
+    owner.editing=true;
+    let delay=200;
+    try {
+      while (seat===owner) {
+        let receipt;
+        try { receipt=await transport.editPlate(owner.token,packet); }
+        catch(error) {
+          if (error.protocol || (error.status>=400 && error.status<500 && ![408,429].includes(error.status))) throw error;
+          if (seat!==owner) break;
+          await new Promise(resolve=>browser.setTimeout(resolve,delay));
+          delay=Math.min(2000,delay*2);
+          continue;
+        }
+        if (seat!==owner) break;
+        if (receipt.plateSeq!==packet.seq || typeof receipt.id!=='string') throw new Error('Invalid plate edit acknowledgement.');
+        owner.plateSeq=receipt.plateSeq;
+        if (!acceptCatalog(receipt.catalog)) throw new Error('Plate change committed. Waiting for the shared catalogue.');
+        return receipt.id;
+      }
+      throw new Error('The shared plate session ended.');
+    } finally { owner.editing=false; }
   }
 
   function accept(frame, acceptedCommand=null) {
@@ -155,7 +195,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
     nextSync = now() + (room === 'world' ? 200 : 50);
     let delay = 0;
     try {
-      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor);
+      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw());
       if (seat !== owner) return;
       if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
           (packet.pose && (data.frame.app.room!=='world' || !samePose(data.frame.actor,packet.pose)))) {
@@ -168,6 +208,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
       }
       reportedPose = data.frame.app.room==='world' ? data.frame.actor : null;
       acknowledgedRest = !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
+      acceptCatalog(data.catalog);
       retryMs = 200;
       retryUntil = 0;
       if (current.connection !== 'connected') publish('live',owner.name,owner.name+' · Online',
@@ -227,7 +268,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
         reset();
         stopReconnect();
         seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,
-          courtyardPose:joined.courtyardPose===1};
+          courtyardPose:joined.courtyardPose===1,plateSeq:joined.plateSeq ?? 0,editing:false};
+        acceptCatalog(joined.catalog);
         if (!position && seat.courtyardPose && validPose(joined.frame.actor)) restorePose(joined.frame.actor);
         // A redelivered join may already carry an acknowledged motion sequence.
         seq = (joined.frame.motionReceipt?.seq ?? 0) + 1;
@@ -307,6 +349,6 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, readPose=()=
     if (seat?.courtyardPose && room==='world') return {status:'pose-receipts',count:poseReceipts,seq:lastPoseSeq};
     return replay.audit();
   }
-  return {join,leave,input,clearInput,action,audit,state:()=>current,
+  return {join,leave,input,clearInput,action,audit,editPlate,state:()=>current,
     get courtyardPose(){return Boolean(seat?.courtyardPose);}};
 }

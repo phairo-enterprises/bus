@@ -13,7 +13,7 @@ import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1
 import {AVATAR_HALF_ANGLE} from './avatar-vision.js?v=arcade-playability-1';
 import {createCameraAim} from './camera-aim.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
-import {plateSurfaceAt} from './tectonic-plates.js?v=void-20261202-1';
+import {platesInBounds,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins
@@ -191,7 +191,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }));
   const screenMaterials = new Map();
   const signage=courtLabels(T,canvas);
-  let stageId=null, roomLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
+  let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
   const peers=new Map();
   const roomMarkers=new Map();
   const markerStyle={loot:[0xe7ba59,7,10],drop:[0x8aead5,7,10],shot:[0xffbd6e,3,17]};
@@ -359,6 +359,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       buildCourt(T,stage,perMap,box,map.space);
       buildWorldLandmarks(T,stage,perMap,map.worldLayout);
     }
+    const authoredTerrain=new Set(stage.children);
     badges.clear();
     peers.clear();
     roomMarkers.clear();
@@ -372,6 +373,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
          ...(map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y})),
          ...(map.exit?[{id:'finish',name:'Finish',x:map.exit[0],y:map.exit[1]}]:[])];
     shot=null;
+    const beforeTerrain=stage.children.length;
     if (map.room) {
       const {floor,width,depth,landmarks,barriers}=map.room;
       if (!addHollowSoulFloor(T,stage,perMap,map.room,material)) {
@@ -387,6 +389,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           .rotation.y=Math.atan2(-z,x);
       }
     } else if (!spatialStage) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
+    for(const object of stage.children.slice(beforeTerrain))authoredTerrain.add(object);
     screens=[]; gateObjects=[]; coinObjects=[];
     if(hub) for(const device of state.devices) cabinet(device);
     for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
@@ -396,9 +399,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     secret=map.secret?marker(pickupShape,actorColor,...map.secret,7):null;
     dash=map.pickup?marker(pickupShape,activeColor,...map.pickup.position,9):null;
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,0xb56049,0xf4ad7e):null;
-    fields.indexStage();
+    const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
+      skyLight.color.getHex(),sun.color.getHex()]);
+    fields.indexStage(layoutKey,authoredTerrain);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
+    plateLayout=map.space?.plates;
   }
   function feedMaterial({image,frame}) {
     let entry=screenMaterials.get(image);
@@ -560,10 +566,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
     const reset=stageId!==map.id;
-    if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature)) build(state);
+    if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state);
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
     const floor=map.room?.floor??map.space?.floor??court.floor;
-    const surface=map.space?.plates ? plateSurfaceAt(map,actor.x,actorZ) : floor;
+    let surface=map.space?.plates ? null : floor;
+    if(map.space?.plates)for(const plate of platesInBounds(map,actor.x,actor.x,actorZ,actorZ)){
+      if(plate.floor>=actor.y && (surface===null || plate.floor<surface))surface=plate.floor;
+    }
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     const peerPoses=options.peers??state.peers;
     if (peerPoses?.length || peers.size) placePeers(peerPoses??[]);
@@ -644,9 +653,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     } else insetAnchor=null;
     let ground=surface!==null && actor.y<=surface ? surface : null;
     if (spatialStage && avatarImage.object.visible) {
-      for (const solid of map.space?.solids ?? []) {
-        if (actor.y<=solid.top && (ground===null || solid.top<ground) &&
-            Math.abs(actor.x-solid.x)<=solid.halfWidth && Math.abs(actorZ-solid.z)<=solid.halfDepth) ground=solid.top;
+      for (const solid of solidsInBounds(map,actor.x,actor.x,actorZ,actorZ)) {
+        if (actor.y<=solid.top && (ground===null || solid.top<ground)) ground=solid.top;
       }
     }
     shadow.visible=spatialStage && avatarImage.object.visible && ground!==null;

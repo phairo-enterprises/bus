@@ -1,4 +1,4 @@
-import {createPanoramaArchive} from './panorama-archive.js?v=void-20261202-1';
+import {createPanoramaArchive,createStaticPanoramaArchive} from './panorama-archive.js?v=void-20261202-1';
 
 // The Canvas renderer stores transparent cube faces. Both capture and display
 // use the same right/up basis, including the two faces above and below a plate.
@@ -71,8 +71,10 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     return {forward,vertical,right,directions,dimension:axis.findIndex(Boolean),sign:axis.find(Boolean)};
   });
   const cache=new Map(), offset=new T.Vector3(), world=new T.Vector3(), gaze=new T.Vector3();
-  const archive=createPanoramaArchive(), loading=new Set(), decodeFailures=new Set();
-  let groups=[], wanted=new Set(), generation=0, captures=0, restores=0, refreshes=0, lastCapture=-Infinity, cost=2;
+  const archive=createPanoramaArchive(), loading=new Set(), decodeFailures=new Set(), previousFaces=new Map();
+  const stable=createStaticPanoramaArchive('canvas-raster-cube-192-v1'), checked=new Set();
+  let groups=[], wanted=new Set(), generation=0, captures=0, restores=0, staticRestores=0, evictions=0,
+    refreshes=0, lastCapture=-Infinity, cost=2;
 
   function begin(origins) {
     groups=origins.map(p=>{
@@ -91,27 +93,34 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     }
   }
 
+  function encode(entry,immutable=false) {
+    const positions=immutable ? null : Array.from(entry.positions,([id,p])=>[id,p.toArray()]);
+    const {updated,revision}=entry;
+    return new Promise((resolve,reject)=>{
+      entry.image.toBlob(blob=>blob ? resolve(immutable?{blob}:{blob,positions,updated,revision})
+        : reject(new Error('Empty panorama image')));
+    });
+  }
+
   function makeRoom() {
     if(cache.size<capacity)return;
     const key=cache.keys().next().value, entry=cache.get(key);
-    cache.delete(key);
-    if(entry.archived || entry.privateFeed || typeof createImageBitmap!=='function') {
+    cache.delete(key);evictions++;
+    if(entry.stable || entry.archived || entry.privateFeed || typeof createImageBitmap!=='function') {
       entry.image.width=0;
       return;
     }
-    const positions=Array.from(entry.positions,([id,p])=>[id,p.toArray()]);
-    const value=new Promise((resolve,reject)=>{
-      entry.image.toBlob(blob=>blob ? resolve({blob,positions,updated:entry.updated,revision:entry.revision})
-        : reject(new Error('Empty panorama image')));
-    });
+    const value=encode(entry);
     archive.put(key,value);
     value.then(()=>{entry.image.width=0;},()=>{entry.image.width=0;});
   }
 
-  function restore(key) {
+  function restore(job,fromStable=false) {
+    const {key}=job;
     const current=generation;
     loading.add(key);
-    archive.restore(key,async value=>{
+    const lookup=fromStable ? stable.lookup : archive.restore;
+    lookup(key,async value=>{
       let bitmap;
       try {
         if(!value || !wanted.has(key) || current!==generation)return;
@@ -119,9 +128,12 @@ export function createCanvasPanorama(T,doc,cellWidth) {
         if(!wanted.has(key) || current!==generation || cache.has(key))return;
         const image=doc.createElement('canvas');image.width=image.height=size;
         const ctx=image.getContext('2d');ctx.drawImage(bitmap,0,0);
-        const positions=new Map(value.positions.map(([id,p])=>[id,new T.Vector3(...p)]));
+        const positions=new Map(fromStable ? job.items.map(item=>[item.key,item.center.clone()]) :
+          value.positions.map(([id,p])=>[id,new T.Vector3(...p)]));
         makeRoom();
-        cache.set(key,{image,ctx,positions,updated:value.updated,revision:value.revision,archived:true});
+        cache.set(key,{image,ctx,positions,updated:fromStable?performance.now():value.updated,
+          revision:fromStable?job.revision:value.revision,archived:true,stable:fromStable});
+        if(fromStable)staticRestores++;
         restores++;
       } catch {
         // A browser can reject a corrupt or unsupported image after IDB read
@@ -156,31 +168,40 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     entry.updated=now;
     entry.archived=false;
     entry.privateFeed=items.some(item=>item.screenActive);
+    entry.stable=job.stable;
     decodeFailures.delete(key);
     cache.set(key,entry);job.entry=entry;
+    if(entry.stable)stable.put(key,encode(entry,true));
     captures++;lastCapture=now;
   }
 
   function draw(ctx,camera,project,w,h,radius,now,frameGap,work,enqueue,paint,observed) {
     const jobs=[];
     camera.getWorldDirection(gaze);
-    for(const group of groups) {
+    for(const [owner,group] of groups.entries()) {
       for(const [i,items] of group.items.entries()) {
         if(!items.length)continue;
-        const key=JSON.stringify([group.key,i,...items.map(item=>item.key)]);
+        const eligible=typeof createImageBitmap==='function' && items.every(item=>item.staticKey);
+        const key=JSON.stringify([group.key,i,...items.map(item=>
+          eligible ? [item.key,item.staticKey,item.revision] : item.key)]);
         const entry=cache.get(key), face=faces[i];
         if(entry){cache.delete(key);cache.set(key,entry);}
-        jobs.push({key,entry,items,face,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
+        jobs.push({slot:owner*6+i,key,entry,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
           priority:face.forward.dot(gaze)});
       }
     }
     const elapsed=performance.now()-now;
     const busy=frameGap>1000/16 || Math.max(work,elapsed)>1000/24*.70;
     wanted=new Set(jobs.map(job=>job.key));
+    for(const key of checked)if(!wanted.has(key) || cache.has(key))checked.delete(key);
     const candidates=jobs.filter(job=>{
       if(job.entry)return job.revision!==job.entry.revision && now-job.entry.updated>(busy?8000:500);
       if(!decodeFailures.has(job.key) && archive.has(job.key)) {
-        if(!loading.has(job.key) && loading.size<2)restore(job.key);
+        if(!loading.has(job.key) && loading.size<2)restore(job);
+        return false;
+      }
+      if(job.stable && !checked.has(job.key) && !decodeFailures.has(job.key)) {
+        if(!loading.has(job.key) && loading.size<2){checked.add(job.key);restore(job,true);}
         return false;
       }
       return !loading.has(job.key);
@@ -195,12 +216,22 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     }
     // Composite the scope first, as in the WebGL sphere render order.
     for(const job of jobs.reverse()) {
-      const {entry,origin,face}=job;
+      let {entry,origin}=job;
+      const {face}=job;
+      if(entry) previousFaces.set(job.slot,{key:job.key,origin});
+      else {
+        // While a new cell is loading, its preceding face can remain visible
+        // if every represented shape still belongs to the observed far field.
+        const previous=previousFaces.get(job.slot), old=previous && cache.get(previous.key);
+        if(old && previous.origin.distanceTo(origin)<=2*cellWidth) {
+          const ids=new Set(job.items.map(item=>item.key));
+          if([...old.positions.keys()].every(id=>ids.has(id))){entry=old;origin=previous.origin;}
+        }
+      }
       if(!entry)continue;
       for(const item of job.items)observed(item,entry.positions.get(item.key));
-      const shellRadius=Math.max(radius,camera.position.distanceTo(origin)+10);
       const vertices=face.directions.map((dir,i)=>{
-        const p=project(world.copy(origin).addScaledVector(dir,shellRadius));
+        const p=project(world.copy(camera.position).addScaledVector(dir,radius));
         p.u=i%(divisions+1)*size/divisions;p.v=Math.floor(i/(divisions+1))*size/divisions;
         return p;
       });
@@ -212,10 +243,11 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       }
     }
   }
-  return {begin,include,draw,
-    inspect:()=>({faces:cache.size,archived:archive.size,captures,restores,refreshes}),
+  return {begin,include,draw,activate:key=>stable.activate(key),
+    inspect:()=>({faces:cache.size,archived:archive.size,captures,restores,staticRestores,evictions,refreshes}),
     clear(){
-      generation++;wanted.clear();loading.clear();decodeFailures.clear();archive.clear();
+      generation++;wanted.clear();loading.clear();checked.clear();decodeFailures.clear();previousFaces.clear();
+      archive.clear();stable.close();
       for(const entry of cache.values())entry.image.width=0;
       cache.clear();groups=[];lastCapture=-Infinity;
     }
