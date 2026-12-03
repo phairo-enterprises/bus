@@ -1,4 +1,4 @@
-import {supportBelow,plateFloorAt} from './tectonic-plates.js';
+import {supportBelow,plateFloorAt,platesInBounds} from './tectonic-plates.js';
 import {unitsPerMetre} from './community-geometry.js';
 
 // The courtyard sky originally used this radius in authored world units.
@@ -6,6 +6,33 @@ export const VISION_WALL_RADIUS=10000;
 export const VISION_WIDTH=.78,VISION_HEIGHT=.42;
 const mapRadii=new WeakMap();
 const glassRegions=new Set(['mountain-rim','undercourt-basin','basin-skin','spiral-boards']);
+// Keep the fragment plane budget bounded on mobile. Rank adjacent decks by
+// distance to their actual shared edge, independently of the inspection camera.
+const neighborLimit=2;
+function footprint(plate){
+  return plate.corners??[[plate.minX,plate.minZ],[plate.minX,plate.maxZ],
+    [plate.maxX,plate.maxZ],[plate.maxX,plate.minZ]];
+}
+function seamDistance(support,plate,outline,other,x,z){
+  let best=Infinity;
+  for(let i=0;i<outline.length;i++){
+    const [ax,az]=outline[i],[bx,bz]=outline[(i+1)%outline.length];
+    const dx=bx-ax,dz=bz-az,length2=dx*dx+dz*dz;
+    if(!length2)continue;
+    for(let j=0;j<other.length;j++){
+      const [cx,cz]=other[j],[ex,ez]=other[(j+1)%other.length];
+      if(dx*(cz-az)!==dz*(cx-ax) || dx*(ez-az)!==dz*(ex-ax))continue;
+      const c=((cx-ax)*dx+(cz-az)*dz)/length2,e=((ex-ax)*dx+(ez-az)*dz)/length2;
+      const lo=Math.max(0,Math.min(c,e)),hi=Math.min(1,Math.max(c,e));
+      if(hi<=lo)continue;
+      const heightDifference=t=>plateFloorAt(plate,ax+t*dx,az+t*dz)-plateFloorAt(support,ax+t*dx,az+t*dz);
+      if(Math.abs(heightDifference(lo))>1e-6 || Math.abs(heightDifference(hi))>1e-6)continue;
+      const nearest=Math.max(lo,Math.min(hi,((x-ax)*dx+(z-az)*dz)/length2));
+      best=Math.min(best,(ax+nearest*dx-x)**2+(az+nearest*dz-z)**2);
+    }
+  }
+  return best;
+}
 export function visionWallRadius(map){
   if(!map)return VISION_WALL_RADIUS;
   if(map.space?.visionRadius)return Math.max(VISION_WALL_RADIUS,map.space.visionRadius);
@@ -45,20 +72,23 @@ export function createVisionVolume(T){
   localPlanes.unshift(rearPlane);
   const transform=new T.Matrix4(),normalMatrix=new T.Matrix3(),origin=new T.Vector3();
   const vertices=local.map(()=>new T.Vector3()),planes=localPlanes.map(p=>p.clone());
-  const floorShadowPlanes=[],capCorners=[],shadowCenter=new T.Vector3(),shadowEye=new T.Vector3();
-  const cutPoints=[],intersection=new T.Vector3(),uniformScale=new T.Vector3();
-  let thickness=NaN;
+  const slots=Array.from({length:1+neighborLimit},()=>({
+    planes:[],corners:[],eye:new T.Vector3(),thickness:NaN
+  }));
+  const floorShadowPlanes=slots[0].planes,floorShadows=[],shadowCenter=new T.Vector3();
+  const cutPoints=[],cutPolygons=[],intersection=new T.Vector3(),uniformScale=new T.Vector3();
   // From above a convex support, the four rays through its top edges bound the
   // directions it blocks. Start the cut just below its parallel underside so
   // the physical plate retains the full thickness of its sides from any view.
-  function updateFloorShadow(support,x,y,z){
+  function updateFloorShadow(slot,support,x,y,z){
+    const {planes:floorShadowPlanes,corners:capCorners,eye:shadowEye}=slot;
     if(!support || glassRegions.has(support.region)){
       const changed=floorShadowPlanes.length!==0;
       floorShadowPlanes.length=0;
       return changed;
     }
     const count=support.corners?.length??4,depth=support.thickness??0;
-    let changed=floorShadowPlanes.length!==count+1 || depth!==thickness ||
+    let changed=floorShadowPlanes.length!==count+1 || depth!==slot.thickness ||
       shadowEye.x!==x || shadowEye.y!==y || shadowEye.z!==z;
     for(let i=0;i<count;i++){
       const cx=support.corners?support.corners[i][0]:i<2?support.minX:support.maxX;
@@ -68,7 +98,7 @@ export function createVisionVolume(T){
       corner.set(cx,cy,cz);
     }
     if(!changed)return false;
-    shadowEye.set(x,y,z);thickness=depth;shadowCenter.set(0,0,0);
+    shadowEye.set(x,y,z);slot.thickness=depth;shadowCenter.set(0,0,0);
     for(let i=0;i<count;i++)shadowCenter.add(capCorners[i]);
     shadowCenter.multiplyScalar(1/count);
     floorShadowPlanes.length=count+1;
@@ -85,10 +115,8 @@ export function createVisionVolume(T){
     }
     return true;
   }
-  const cutBuffer=new T.BufferAttribute(new Float32Array((sides+5)*3),3);
-  const cutGeometry=new T.BufferGeometry().setAttribute('position',cutBuffer),cutIndices=[];
-  for(let i=1;i<cutBuffer.count-1;i++)cutIndices.push(0,i,i+1);
-  cutGeometry.setIndex(cutIndices);
+  const cutGeometry=new T.BufferGeometry();
+  let cutBuffer;
   const raiseLens=new T.Matrix4();
   let radius=NaN,yaw=NaN,pitch=0,cutHeight=-Infinity;
   // The two scene renderers build an ordinary room from this finite 12-unit
@@ -114,8 +142,37 @@ export function createVisionVolume(T){
     const heading=actor.lookX||actor.lookZ?Math.atan2(actor.lookX,actor.lookZ):(actor.facing<0?-1:1)*Math.PI/2;
     const room=map.space?.plates?null:map.room;
     if(!support && room)support=roomSupport(room,actor,z);
-    const changed=updateFloorShadow(support,actor.x,height,z);
+    let changed=updateFloorShadow(slots[0],support,actor.x,height,z);
     const solidSupport=support && floorShadowPlanes.length;
+    const neighbors=[];
+    if(solidSupport && map.space?.plates){
+      const outline=footprint(support);
+      const forwardX=Math.sin(heading)*Math.cos(elevation),forwardY=Math.sin(elevation),
+        forwardZ=Math.cos(heading)*Math.cos(elevation);
+      for(const p of platesInBounds(map,support.minX,support.maxX,support.minZ,support.maxZ)){
+        if(p===support || glassRegions.has(p.region))continue;
+        // A top viewed from underneath cannot cast this downward shadow.
+        // Extend its plane to the eye before testing, including on a ramp.
+        const atEye=p.floor+(p.gradeX?(actor.x-p.minX)*p.gradeX/(p.maxX-p.minX):0)+
+          (p.gradeZ?(z-p.minZ)*p.gradeZ/(p.maxZ-p.minZ):0);
+        if(height<=-atEye)continue;
+        // Every ray through a deck wholly behind the bearing plane stays
+        // behind it. Keep the available groups for plates in the avatar field.
+        const other=footprint(p);
+        if(other.every(([cx,cz])=>forwardX*(cx-actor.x)+forwardY*(-plateFloorAt(p,cx,cz)-height)+
+          forwardZ*(cz-z)<-1e-6))continue;
+        const distance=seamDistance(support,p,outline,other,actor.x,z);
+        if(Number.isFinite(distance))neighbors.push({plate:p,distance});
+      }
+      neighbors.sort((a,b)=>a.distance-b.distance);
+    }
+    floorShadows.length=0;
+    if(solidSupport)floorShadows.push(floorShadowPlanes);
+    for(let i=0;i<neighborLimit;i++){
+      const slot=slots[i+1];
+      if(updateFloorShadow(slot,neighbors[i]?.plate,actor.x,height,z))changed=true;
+      if(slot.planes.length)floorShadows.push(slot.planes);
+    }
     // Unrecognized authored meshes retain their original rear closure. Their
     // dimensions alone do not describe the walkable surface or its openings.
     const otherMesh=room?.floorMesh && room.floorMesh.id!=='floor-starter:K0';
@@ -130,10 +187,12 @@ export function createVisionVolume(T){
     for(let i=0;i<vertices.length;i++)vertices[i].copy(local[i]).applyMatrix4(transform);
     // Seal the exposed shadow on the rear opening. Beyond the support's real
     // silhouette, lower terrain can still be seen through a gap or past a lip.
-    cutPoints.length=0;
-    if(floorShadowPlanes.length || Number.isFinite(cutHeight)){
+    cutPoints.length=0;cutPolygons.length=0;
+    const masks=floorShadows.length?floorShadows:
+      Number.isFinite(cutHeight)?[[new T.Plane(new T.Vector3(0,-1,0),cutHeight)]]:[];
+    let vertexCount=0;
+    for(const mask of masks){
       let polygon=vertices.slice(0,sides);
-      const mask=floorShadowPlanes.length?floorShadowPlanes:[new T.Plane(new T.Vector3(0,-1,0),cutHeight)];
       for(const plane of mask){
         const clipped=[];
         for(let i=0;i<polygon.length;i++){
@@ -144,24 +203,37 @@ export function createVisionVolume(T){
         }
         polygon=clipped;
       }
-      cutPoints.push(...polygon);
+      if(polygon.length>=3){
+        if(mask===masks[0])cutPoints.push(...polygon);
+        cutPolygons.push(polygon);
+        vertexCount+=(polygon.length-2)*3;
+      }
     }
-    for(let i=0;i<cutPoints.length;i++)cutBuffer.setXYZ(i,cutPoints[i].x,cutPoints[i].y,cutPoints[i].z);
-    cutBuffer.needsUpdate=true;cutGeometry.setDrawRange(0,Math.max(0,cutPoints.length-2)*3);
+    if(!cutBuffer || vertexCount>cutBuffer.count){
+      cutBuffer=new T.Float32BufferAttribute(new Float32Array(Math.max(vertexCount,(sides+5)*3*slots.length)*3),3);
+      cutGeometry.setAttribute('position',cutBuffer);
+    }
+    let index=0;
+    for(const polygon of cutPolygons){
+      for(let i=1;i<polygon.length-1;i++){
+        for(const p of [polygon[0],polygon[i],polygon[i+1]])cutBuffer.setXYZ(index++,p.x,p.y,p.z);
+      }
+    }
+    cutBuffer.needsUpdate=true;cutGeometry.setDrawRange(0,vertexCount);
   }
   // Most scenery is deep inside the wall. Only the rear plane can intersect
   // anything in this inscribed sphere, independent of the avatar's heading.
   const insideCore=p=>origin.distanceToSquared(p)<(.36*radius)**2;
-  const inFloorShadow=p=>floorShadowPlanes.length>0 && floorShadowPlanes.every(plane=>plane.distanceToPoint(p)>=0);
+  const inFloorShadow=p=>floorShadows.some(shadow=>shadow.every(plane=>plane.distanceToPoint(p)>=0));
   function containsField(p){return planes[0].distanceToPoint(p)>=-1e-6 &&
     (insideCore(p)||planes.every(plane=>plane.distanceToPoint(p)>=-1e-6));}
   const contains=p=>containsField(p) && !inFloorShadow(p);
   function visibleFrom(eye,p){
     if(!contains(p))return false;
     const from=planes[0].distanceToPoint(eye),to=planes[0].distanceToPoint(p);
-    if(from>=0 || to-from<1e-6 || !cutPoints.length)return true;
+    if(from>=0 || to-from<1e-6 || !cutPolygons.length)return true;
     intersection.lerpVectors(eye,p,-from/(to-from));
-    const covered=floorShadowPlanes.length?inFloorShadow(intersection):intersection.y<cutHeight;
+    const covered=floorShadows.length?inFloorShadow(intersection):intersection.y<cutHeight;
     return !covered || !containsField(intersection);
   }
   // A facet can discard pixels only if some submitted vertex can reach its
@@ -226,6 +298,6 @@ export function createVisionVolume(T){
     wallPoint.copy(origin).addScaledVector(direction,distance*.998);
     return clipFloor && inFloorShadow(wallPoint)?null:wallPoint;
   }
-  return {geometry,cutGeometry,cutPoints,vertices,triangles,transform,planes,floorShadowPlanes,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
+  return {geometry,cutGeometry,cutPoints,cutPolygons,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
     radiusMetres:()=>radius/unitsPerMetre};
 }

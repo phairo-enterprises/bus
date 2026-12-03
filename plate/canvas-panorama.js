@@ -66,11 +66,11 @@ export function visiblePrimitive(a,b,c,width,height,emit){
   const volume=a.volume;
   if(!volume){screenPrimitive(a,b,c,width,height,emit);return;}
   const line=!c,insideField=a.inside && b.inside && (line || c.inside);
-  const shadow=volume.floorShadowPlanes;
-  // Most nearby triangles are above the supporting floor. Keep this path
-  // allocation-free for live meshes and the many occupied panorama patches.
-  if(insideField && (!shadow?.length || (wallDistance(a,shadow[0])<0 &&
-    wallDistance(b,shadow[0])<0 && (line || wallDistance(c,shadow[0])<0)))){
+  const shadows=volume.floorShadows;
+  // Most nearby triangles clear every underside. Avoid splitting live meshes
+  // and panorama patches when their entire primitive is above those planes.
+  if(insideField && shadows.every(([cap])=>wallDistance(a,cap)<0 &&
+    wallDistance(b,cap)<0 && (line || wallDistance(c,cap)<0))){
     screenPrimitive(a,b,c,width,height,emit);return;
   }
   let poly=line?[a,b]:[a,b,c];
@@ -87,19 +87,27 @@ export function visiblePrimitive(a,b,c,width,height,emit){
       if(poly.length<(line?2:3))return;
     }
   }
-  // Remove the convex shadow. Each outside piece is final; the inside piece
-  // still has to pass the other shadow planes. Even a triangle with three
-  // visible corners can straddle the hidden footprint.
-  if(!shadow?.length || shadow.some(plane=>poly.every(p=>wallDistance(p,plane)<0))){draw(poly);return;}
-  for(const plane of shadow){
-    const dist=poly.map(p=>wallDistance(p,plane));
-    if(dist.every(d=>d<0)){draw(poly);return;}
-    if(dist.some(d=>d<0)){
-      const {positive,negative}=splitAtPlane(poly,dist,line);
-      draw(negative);poly=positive;
-      if(poly.length<(line?2:3))return;
+  // A piece escaping one plate may still lie behind its neighbor. Only draw
+  // pieces outside every shadow, preserving open space between the plates.
+  function subtractShadows(piece,first){
+    shadowsToCheck: for(let i=first;i<shadows.length;i++){
+      const shadow=shadows[i];
+      if(shadow.some(plane=>piece.every(p=>wallDistance(p,plane)<0)))continue;
+      for(const plane of shadow){
+        const dist=piece.map(p=>wallDistance(p,plane));
+        if(dist.every(d=>d<0))continue shadowsToCheck;
+        if(dist.some(d=>d<0)){
+          const {positive,negative}=splitAtPlane(piece,dist,line);
+          if(negative.length>=(line?2:3))subtractShadows(negative,i+1);
+          if(positive.length<(line?2:3))return;
+          piece=positive;
+        }
+      }
+      return; // The remaining piece is inside every plane of this shadow.
     }
+    draw(piece);
   }
+  subtractShadows(poly,0);
 }
 
 function screenPrimitive(a,b,c,width,height,emit) {

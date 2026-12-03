@@ -41,20 +41,74 @@ const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const secretColor = tesseractLook?actorInks.secret:0x9bf5d8;
 const activeColor = tesseractLook?actorInks.coin:0xffdb92;
 
-// Global planes keep the intersection that forms the avatar's field. Three's
-// local intersection mode subtracts the convex shadow cast by the floor.
-// Scope both to the displayed world; panorama capture and the map see all sides.
+// The sky is the boundary of the global field. It only needs the floor cut.
+const skyFloorClip=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
+  bool hidden=true;
+  #pragma unroll_loop_start
+  for ( int i = UNION_CLIPPING_PLANES; i < NUM_CLIPPING_PLANES; i ++ ) {
+    hidden=hidden && dot(vClipPosition,clippingPlanes[i].xyz)>clippingPlanes[i].w;
+  }
+  #pragma unroll_loop_end
+  if(hidden) discard;
+#endif`;
+
+// Three projects the global field and the local planes into each draw camera.
+// Its stock intersection clips one convex floor shadow. At a seam, each slab
+// must discard its own shadow independently, leaving the space between open.
 function createAvatarClipPass(T,renderer,scene,volume) {
-  const floor=[],materials=new Map();
+  const floor=[],materials=new Map(),lastLayout=new WeakMap();
+  let layout='',floorClip='',worldClip='';
+  function compile(shader,renderer){
+    materials.get(this).compile.call(this,shader,renderer);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',worldClip)
+      .replace(skyFloorClip,floorClip);
+  }
+  function programKey(){return materials.get(this).key+'/floor:'+layout;}
   return (camera,paint)=>{
     const previousPlanes=renderer.clippingPlanes,previousLocal=renderer.localClippingEnabled;
-    const shadow=volume.floorShadowPlanes;
-    for(let i=0;i<shadow.length;i++)(floor[i]??=new T.Plane()).copy(shadow[i]).negate();
-    floor.length=shadow.length;
+    const shadows=volume.floorShadows,grouped=shadows.length>1;
+    let n=0;
+    for(const shadow of shadows)for(const plane of shadow)(floor[n++]??=new T.Plane()).copy(plane).negate();
+    floor.length=n;
+    const nextLayout=grouped?shadows.map(shadow=>shadow.length).join(','):'';
+    if(grouped && layout!==nextLayout){
+      let index=0;
+      const cuts=shadows.map(shadow=>{
+        const sides=shadow.map(()=>{
+          const p='clippingPlanes[UNION_CLIPPING_PLANES+'+(index++)+']';
+          return 'dot(vClipPosition,'+p+'.xyz)>'+p+'.w';
+        });
+        return 'if('+sides.join(' && ')+') discard;';
+      });
+      floorClip='#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES\n'+cuts.join('\n')+'\n#endif';
+      worldClip=`#if NUM_CLIPPING_PLANES > 0
+        #pragma unroll_loop_start
+        for ( int i = 0; i < UNION_CLIPPING_PLANES; i ++ ) {
+          if(dot(vClipPosition,clippingPlanes[i].xyz)>clippingPlanes[i].w) discard;
+        }
+        #pragma unroll_loop_end
+        #endif
+        ${floorClip}`;
+    }
+    layout=nextLayout;
     const mask=camera.layers.mask | (1<<NEAR_FIELD_LAYER);
     function bind(material){
       if(!material.visible || materials.has(material))return;
-      materials.set(material,[material.clippingPlanes,material.clipIntersection]);
+      const state={planes:material.clippingPlanes,intersection:material.clipIntersection};
+      materials.set(material,state);
+      if(grouped){
+        state.compile=material.onBeforeCompile;
+        state.keyFunction=material.customProgramCacheKey;
+        state.key=material.customProgramCacheKey();
+        material.onBeforeCompile=compile;
+        material.customProgramCacheKey=programKey;
+      }
+      // r128 notices a plane count change. Two different groupings can have
+      // the same total, so invalidate that material's program selection too.
+      if(lastLayout.get(material)!==layout){
+        if(grouped || lastLayout.has(material))material.needsUpdate=true;
+        lastLayout.set(material,layout);
+      }
       material.clippingPlanes=floor;material.clipIntersection=true;
     }
     try{
@@ -67,7 +121,10 @@ function createAvatarClipPass(T,renderer,scene,volume) {
       });
       return paint();
     }finally{
-      for(const [m,[planes,intersection]] of materials){m.clippingPlanes=planes;m.clipIntersection=intersection;}
+      for(const [m,state] of materials){
+        m.clippingPlanes=state.planes;m.clipIntersection=state.intersection;
+        if(state.compile){m.onBeforeCompile=state.compile;m.customProgramCacheKey=state.keyFunction;}
+      }
       materials.clear();
       renderer.clippingPlanes=previousPlanes;renderer.localClippingEnabled=previousLocal;
     }
@@ -132,17 +189,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     fragmentShader:`#include <clipping_planes_pars_fragment>
       varying vec3 direction;uniform vec3 upper,mist,lower;
       void main(){
-        // This mesh is the boundary of the global field. Applying its own
-        // coplanar planes here would cut pieces out of the sky through roundoff.
-        #if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
-        bool hidden=true;
-        #pragma unroll_loop_start
-        for ( int i = UNION_CLIPPING_PLANES; i < NUM_CLIPPING_PLANES; i ++ ) {
-          hidden=hidden && dot(vClipPosition,clippingPlanes[i].xyz)>clippingPlanes[i].w;
-        }
-        #pragma unroll_loop_end
-        if(hidden)discard;
-        #endif
+        ${skyFloorClip}
         float altitude=normalize(direction).y;
         vec3 skyColor=mix(mist,upper,smoothstep(-.025,.44,altitude));
         gl_FragColor=vec4(mix(skyColor,lower,smoothstep(.0,.48,-altitude)),1.);
@@ -848,7 +895,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     const lens=drawingCamera(camera,zoomAnchor);
     fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope),selectWorldPlanes)));
-    if(volume.cutPoints.length && volume.planes[0].distanceToPoint(camera.position)<0){
+    if(volume.cutPolygons.length && volume.planes[0].distanceToPoint(camera.position)<0){
       const clear=renderer.autoClear;renderer.autoClear=false;
       try{renderer.render(cutScene,drawingCamera(camera,zoomAnchor));}finally{renderer.autoClear=clear;}
     }

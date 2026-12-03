@@ -306,8 +306,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         eye.y+forward.y*d+right.y*x+up.y*y,eye.z+forward.z*d+right.z*x+up.z*y);
       return project(direction);
     });
-    if(corners.every(p=>p.inside) && (!volume.floorShadowPlanes.length ||
-      volume.floorShadowPlanes.some(plane=>corners.every(p=>
+    if(corners.every(p=>p.inside) && volume.floorShadows.every(shadow=>
+      shadow.some(plane=>corners.every(p=>
         plane.normal.x*p.wx+plane.normal.y*p.wy+plane.normal.z*p.wz+plane.constant<0)))){
       queue.push(entry);return;
     }
@@ -724,11 +724,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(visionOpacity===0){targets=[];cutPath=null;lastWork=performance.now()-now;return;}
     paintFields(queue,w,h,worldPixelRatio(w,h,globalThis.devicePixelRatio));
     cutPath=null;
-    if(volume.cutPoints.length && volume.planes[0].distanceToPoint(camera.position)<0){
-      cutPath=new Path2D();const cut=volume.cutPoints.map(p=>projectAt(p,camera.near));
-      for(let i=1;i+1<cut.length;i++)visiblePrimitive(cut[0],cut[i],cut[i+1],w,h,(p,q,r)=>{
-        cutPath.moveTo(p.x,p.y);cutPath.lineTo(q.x,q.y);cutPath.lineTo(r.x,r.y);cutPath.closePath();
-      });
+    if(volume.cutPolygons.length && volume.planes[0].distanceToPoint(camera.position)<0){
+      cutPath=new Path2D();
+      for(const polygon of volume.cutPolygons){
+        const cut=polygon.map(p=>projectAt(p,camera.near));
+        for(let i=1;i+1<cut.length;i++)visiblePrimitive(cut[0],cut[i],cut[i+1],w,h,(p,q,r)=>{
+          cutPath.moveTo(p.x,p.y);cutPath.lineTo(q.x,q.y);cutPath.lineTo(r.x,r.y);cutPath.closePath();
+        });
+      }
       ctx.fillStyle=exterior;ctx.fill(cutPath);
     }
     lastWork=performance.now()-now;
