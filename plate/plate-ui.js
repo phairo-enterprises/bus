@@ -25,8 +25,10 @@ import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {creatorCourses,creatorLocation,hollowDoorways} from './creator-atlas.js';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
+import {createTextWorldView} from './text-world-view.js';
 import {createChatPanel,createSpeechOverlay} from './world-chat-panel.js';
 import {createWaitRoomOverlay} from './wait-room-panel.js';
+import {createTextNavigation} from './text-navigation.js';
 import {createWorldSessionPanel} from './world-session-panel.js?v=courtyard-20261202-1';
 import {raceSpectatorPanel,localRaceSnapshot} from './race-spectator-panel.js';
 import {guestDisplayName,readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
@@ -315,11 +317,26 @@ chatButton.title='Open nearby chat (/)';
 const localPlayButton=button('Local play',openLocalPlay,'action');
 localPlayButton.hidden=true;
 $('menu').before(localPlayButton,chatButton);
+let textView=null;
+function textViewActive(){return currentDialog==='text-world' && panel.open;}
+function leaveTextWorld(){
+  if(!textView)return;
+  textView.close();textView=null;
+  panel.classList.remove('text-world-dialog');
+}
+function openTextWorld(){
+  if(program || textViewActive())return;
+  if(game.getState().mode==='demo' && !isHollowSoul() && !reviveActive())takeControl();
+  textView=createTextWorldView({world,navigation:textNavigation,onReturn:closeDialog,openWallet:()=>openGlobs(),openConnection:()=>openOnline(true)});
+  panel.classList.add('text-world-dialog');
+  openDialog('text-world','World’s Fastest · Text world',textView.node);
+}
 function openChat(roomId=null){
-  if(program || isHollowSoul() || reviveActive())return;
+  if(program)return;
+  if(isHollowSoul() || reviveActive()){openTextWorld();return;}
   if(game.getState().mode==='demo')takeControl();
   const room=typeof roomId==='string'?roomId:null;
-  openDialog('spatial-chat','Wait 4 Me · Nearby chat',createChatPanel(world,room));
+  openDialog('spatial-chat','Wait 4 Me · Nearby chat',button('Text world',openTextWorld),createChatPanel(world,room));
   if(!room)panelBody.querySelector('form:not([hidden]) textarea')?.focus({preventScroll:true});
 }
 backgroundWorkshopRead();
@@ -412,6 +429,7 @@ function openCardTable(device){
 }
 function openDialog(id, title, ...children) {
   if (program) return;
+  if(id!=='text-world')leaveTextWorld();
   if(id!=='courtyard-tour')leaveCourtyardTour();
   if(id!=='cards')leaveCardTable();
   if(currentDialog==='snapshots' && id!=='snapshots')world.recorder.return();
@@ -421,11 +439,12 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['courtyard-tour','cards','online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
+  leaveTextWorld();
   leaveCourtyardTour();
   leaveCardTable();
   if(currentDialog==='snapshots')world.recorder.return();
@@ -455,6 +474,7 @@ panel.addEventListener('click', event => {
 panel.addEventListener('close', () => {
   // A close event can arrive after its button has already opened the next page.
   if(panel.open || (currentDialog && touchDeck?.pageId==='plate-'+currentDialog))return;
+  leaveTextWorld();
   leaveCourtyardTour();
   leaveCardTable();
   stopSpectating();
@@ -515,7 +535,7 @@ function switchToDemo() {
   updateHud(game.getState());
   canvas.focus({preventScroll:true});
 }
-function enter(id, storyFile) {
+function enter(id, storyFile, keepTextView=false) {
   if (isHollowSoul()) return;
   if (reviveActive()) {
     if (id === hubId) closeRevive();
@@ -530,12 +550,14 @@ function enter(id, storyFile) {
     message('World’s Fastest', 'Find the secret in Subgame Zero to enter the Dev Spiral.');
     return;
   }
-  closeDialog();
-  takeControl();
+  if (!keepTextView) closeDialog();
+  if (keepTextView) world.takeOver(); else takeControl();
   if (game.enterMap(id, storyFile)) {
     if(transfer){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     updateHud(game.getState());
+    return true;
   }
+  return false;
 }
 function openTextMe(){openDialog('textme','TextMe',textMePanel());}
 function openReceipts(){openDialog('receipts','Network receipts',transactionPanel());}
@@ -671,7 +693,8 @@ function openGlobs(settledReceipt) {
       'Connect to a shared host to read the World wallet.';
   },()=>{balance.textContent='The shared host could not return the World wallet.';});
 }
-function openHost() {
+function openHost(fromText=false) {
+  const inText=fromText===true;
   const invited=invitedWorldHost(),saved=invited??currentWorldHost(),form=document.createElement('form'),status=tex('p','');
   form.className='menu-list';status.setAttribute('role','status');
   const address=tex('label','SpacetimeDB server','field-label'),server=document.createElement('input');
@@ -680,52 +703,63 @@ function openHost() {
   db.value=saved?.database??'';db.autocomplete='off';id.append(db);
   const save=tex('button','Save connection','start');save.type='submit';
   const output=document.createElement('input');output.readOnly=true;output.hidden=true;output.setAttribute('aria-label','Host invitation link');
+  function invitation(){
+    const address=worldInvitationUrl(server.value.trim(),db.value.trim());
+    if(!address || !inText)return address;
+    const url=new URL(address);url.searchParams.delete('play');url.searchParams.set('view','text');
+    return url.href;
+  }
   const share=button('Copy host invitation',async()=>{
-    const url=worldInvitationUrl(server.value.trim(),db.value.trim());
+    const url=invitation();
     if(!url)return;
     try {await navigator.clipboard.writeText(url);status.textContent='Host invitation copied.';}
     catch {output.hidden=false;output.value=url;output.focus();output.select();}
   });
   function changed(){
-    share.hidden=!worldInvitationUrl(server.value.trim(),db.value.trim());
+    share.hidden=!invitation();
     output.hidden=true;status.textContent='';
   }
   form.addEventListener('input',changed);
   form.append(address,id,button('Use host on this computer',()=>{server.value='http://127.0.0.1:3180';db.value='backup-strats-world';changed();}),save,share,output,status);
   changed();
-  if(invited)form.append(button('Use current connection',()=>{clearWorldInvitation();openOnline();}));
+  if(invited)form.append(button('Use current connection',()=>{clearWorldInvitation();openOnline(inText);}));
+  if(inText)form.append(button('Back to text world',openTextWorld));
   form.onsubmit=event=>{
     event.preventDefault();
-    try {saveWorldHost(window,server.value,db.value);world.disconnect();closeDialog();openOnline();}
+    try {saveWorldHost(window,server.value,db.value);world.disconnect();closeDialog();openOnline(inText);}
     catch(error){status.textContent=error.message;}
   };
   openDialog('world-host',invited?'Host invitation':'Shared host',form);
 }
-function openOnline() {
+function openOnline(fromText=false) {
+  const inText=fromText===true;
+  const chooseHost=()=>openHost(inText);
+  const done=inText?openTextWorld:closeDialog;
+  const back=inText?[button('Back to text world',openTextWorld)]:[];
   if (isHollowSoul() || reviveActive()) return;
-  if (invitedWorldHost()) {openHost();return;}
+  if (invitedWorldHost()) {chooseHost();return;}
   const session=world.status();
-  const localDemo=()=>{world.continueLocally();closeDialog();};
+  const localDemo=()=>{world.continueLocally();done();};
   const rejoin=async()=>{
-    closeDialog();
+    done();
     const result=await world.join(session.name,{resume:session.restoreSaved,manual:true});
     if(result.mode==='error')toast(result.message);
   };
   if(session.mode==='interrupted' || session.connection==='manual'){
     openDialog('session',session.mode==='interrupted'?'Shared connection interrupted':'Local demo',
       tex('p',session.message),button(session.canResume?'Resume saved World position':'Rejoin shared world',rejoin),
-      ...(session.localHost?[button('Choose shared host',openHost)]:[]),
-      ...(session.mode==='interrupted'?[button('Continue in local demo',localDemo)]:[button('Keep playing locally',closeDialog)]));
+      ...(session.localHost?[button('Choose shared host',chooseHost)]:[]),
+      ...(session.mode==='interrupted'?[button('Continue in local demo',localDemo)]:[button('Keep playing locally',done)]),...back);
     return;
   }
   if (session.mode==='joining') {
     openDialog('session','Connecting',tex('p',session.message),
-      button('Keep playing',closeDialog),button('Cancel connection',()=>{world.disconnect();closeDialog();}));
+      button('Keep playing',done),button('Cancel connection',()=>{world.disconnect();done();}),...back);
     return;
   }
   if (session.mode==='live' || session.mode==='local') {
     openDialog('session','Online session',tex('p',session.message),
-      ...(session.localHost || session.mode==='live'?[button('Choose shared host',openHost)]:[]),
+      ...(session.localHost || session.mode==='live'?[button('Choose shared host',chooseHost)]:[]),
       ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
       button('World destinations',openWorld),...(world.canSpectate?[button('Watch Rat Race',watchRatRace)]:[]),button('Demo mode',switchToDemo),
@@ -736,8 +770,8 @@ function openOnline() {
         const retry=session.mode==='local';
         if (retry) world.disconnect(); else world.leave();
         closeDialog();
-        if (retry) openOnline(); else toast('Online session closed.');
-      }));
+        if (retry) openOnline(inText); else {toast('Online session closed.');if(inText)openTextWorld();}
+      }),...back);
     return;
   }
   const form=document.createElement('form');
@@ -754,9 +788,9 @@ function openOnline() {
     if (game.getState().mapId!==hubId) {status.textContent='Return to Backup Strats to connect the courtyard sphere.';return;}
     closeDialog();
     world.join(player,{resume});
-    canvas.focus({preventScroll:true});
+    if(inText)openTextWorld();else canvas.focus({preventScroll:true});
   }
-    form.append(field,submit,status,button('Watch Rat Race',watchRatRace),button('Choose shared host',openHost));
+    form.append(field,submit,status,button('Watch Rat Race',watchRatRace),button('Choose shared host',chooseHost),...back);
   if (session.canResume) {
     status.textContent=session.message;
     const resume=button('Resume saved World position',()=>connect(true));
@@ -1229,8 +1263,8 @@ function interact() {
     const place=world.nearby(local.actor);
     if(place && ['rat','creator-start','creator-hollow'].includes(place.id)){pickLandmark(place.id);return true;}
     if (place) return world.interact(place);
-    if (nearbyRoom){openChat(nearbyRoom.id);return true;}
   }
+  if (nearbyRoom && world.waitRooms.available()){openChat(nearbyRoom.id);return true;}
   if (local.map.worldActivity) {openWorld();return true;}
   return false;
 }
@@ -1367,7 +1401,7 @@ function stopRevive(scene){
   else scene?.stop();
 }
 function closeRevive() {
-  closeDialog();
+  if(!textViewActive())closeDialog();
   releaseInputs();
   stopRevive(revive);
   const pad=readPadKeys();
@@ -1777,7 +1811,7 @@ function openMenu() {
   if (reviveActive()) {
     openDialog('revive-session','MAX! Level Revive',list(
       ...(revive.shared?[tex('p',revive.getState().status)]:[button('Restart round',()=>{closeDialog();revive.restart();})]),
-      button('Return to cabinet',closeRevive),button('Camera',openCameraViews),button('Screens & OBS',openScreens),lookField));
+      button('Return to cabinet',closeRevive),button('Text world',openTextWorld),button('Camera',openCameraViews),button('Screens & OBS',openScreens),lookField));
     return;
   }
   const state = game.getState();
@@ -1789,7 +1823,7 @@ function openMenu() {
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
-      button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
+      button('Cabinets',openCabinets),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
     ));
     return;
@@ -1797,7 +1831,7 @@ function openMenu() {
   openDialog('menu','Game menu',list(
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
-    button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('World destinations',openWorld),button('Play online',openOnline),
+    button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
     button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
@@ -2342,6 +2376,31 @@ const directions={
   up:movement('Move forward','↑','forward'), down:movement('Move backward','↓','backward'),
   left:movement('Move left','←','left'), right:movement('Move right','→','right')
 };
+const textNavigation=createTextNavigation({
+  game,world,maps:[...PLATE_MAPS,tutorialMap],districtCourses:[...creatorCourses.values()],devices:PLATE_DEVICES,
+  hold,use:interact,isOpen:textViewActive,
+  prepareMovement(){if(freeFlight())switchPlateView('follow');},
+  enterMap(id){
+    // Map blockouts use the independent play slot; never advance an open story save.
+    activeFile=null;globPracticeFile=null;
+    return enter(id,undefined,true);
+  },
+  selectDevice(id){selectDevice(id);return game.getState().selectedDeviceId===id;},
+  guestScene(){
+    const hollow=hollowScene.getState();
+    if(hollow.visible){
+      const actions=hollow.busy?[]:hollow.canRetry?
+        [{id:'retry',label:hollow.retryLabel,run:hollowScene.retry}]:
+        hollow.actions.map(item=>({id:item.action,label:item.label,run:()=>hollowScene.input(item.action)}));
+      return {state:hollow.plate,actions,notice:hollow.status,leave:closeHollowSoul};
+    }
+    const arena=revive.getState();
+    if(!arena.visible)return null;
+    const movable=arena.phase==='playing' && !revive.watch;
+    const actions=movable?['fire','grab'].map(id=>({id,label:id==='fire'?'Fire':'Grab',run:()=>revive.pulse(id)})):[];
+    return {state:arena.plate,actions,movable,notice:arena.status,leave:closeRevive};
+  }
+});
 const reviveStick={x:0,y:0};
 function moveWithStick(x,y) {
   if(freeFlight()){flightStick.x=x;flightStick.y=y;return;}
@@ -2382,6 +2441,7 @@ if (commandBoard) {
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
     {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Minimap settings',keywords:'opacity size maximum full fidelity geometry',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
+    {id:'text-world',label:'Text world',keywords:'2D chat tables world places move avatar',run:openTextWorld},
     {id:'spatial-chat',label:'Nearby chat',keywords:'Wait 4 Me speak text audio script whisper',run:openChat},
     {id:'world',label:'World destinations',run:openWorld},
     {id:'game-museum',label:'Axiom Gauge · Game museum',keywords:'rankings functional lexicon Dark Souls Halo Hollow Soul supercuts',run:openMuseum},
@@ -2595,7 +2655,7 @@ function frame(time) {
     }
   }
   let practice = revive.getState();
-  if (practice.visible && !panel.open && !commandsBlocked) {
+  if (practice.visible && (!panel.open || textViewActive()) && !commandsBlocked) {
     const pressed = action => Number(Boolean(heldSources.get(action)?.size));
     const x=pressed('right')-pressed('left') || reviveStick.x;
     const y=pressed('backward')-pressed('forward') || reviveStick.y;
@@ -2647,6 +2707,9 @@ function frame(time) {
   const showMap=mapAvailable && !obscured && !firstPerson;
   if(showMap===observationMap.hidden)paint=true;
   if(!showMap)ObservationMap.hide(observationMap);
+  // The text table polls the same running simulation. Its opaque surface only
+  // needs the scene primed when changing maps. Keep published program feeds live.
+  if(textViewActive() && !liveFeed)paint=state.map!==paintedMap;
   if(paint){
     renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
       reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
@@ -2680,7 +2743,7 @@ function frame(time) {
   renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels);
   const outerMetres=renderer.fields.inspect().middleDistance;
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
-  nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,local.mapId===hubId && showWorldLabels,time);
+  nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);
   mapControls.update(observationMap.hidden?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);
   if (!program && broadcast && time-lastBroadcast>50) {
     const source=courtyardTour?.active?local:state,scope=courtyardTour?.active?null:renderer.fields.inspect().observer;
@@ -2736,11 +2799,12 @@ function openEntry() {
   }
 }
 document.addEventListener('max-plate-entry',openEntry);
+document.addEventListener('max-text-world',()=>{if(!program)openTextWorld();});
 document.addEventListener('max-plate-clutch',event=>{
   if(!program && shellActive() && !isHollowSoul() && !reviveActive())game.setClutchForced(event.detail?.forced);
 });
 window.addEventListener('hashchange',()=>{
-  if(!program && shellActive() && invitedWorldHost())openOnline();
+  if(!program && shellActive() && invitedWorldHost())openOnline(textViewActive());
 });
 if (!integrated && !program) openEntry();
 document.addEventListener('shellstatechange',syncShell);

@@ -1,8 +1,10 @@
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
-import {court, sharedGameStart, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
+import {court, courtPlate, sharedGameStart, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
 import {extraStations,stationApproach,stationSeat,rideDuration} from './arcade-district.js';
+import {worldToPlate} from './world-coordinates.js';
+import {WAIT_ROOM_REACH_MM} from './wait-rooms.js';
 import {createCourtyardStream} from './courtyard-stream.js';
 import {platesAtFixed,plateFloorAtFixed,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
 import {workshopVerticalSpan} from './workshop-contacts.js';
@@ -93,9 +95,13 @@ export function createPlateGame(canvas, options={}) {
   let baseWorldLayout=null,deferredPose=null,waitingForTerrain=false,gravityEnabled=true;
   const stream=options.readTerrainTile || (typeof window!=='undefined' && typeof fetch==='function')
     ? createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true),options.readTerrainTile) : null;
+  let chatSlab=null;
   function courtyardMap(layout) {
     const composed=options.composeWorldLayout?.(layout)??layout;
-    return courtyard(stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'}):composed,gravityEnabled);
+    const loaded=stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'}):composed;
+    if(!chatSlab)return courtyard(loaded,gravityEnabled);
+    const space=loaded?.space??worldSpace;
+    return courtyard({...loaded,space:{...space,plates:[chatSlab,...space.plates]}},gravityEnabled);
   }
   let hub=courtyardMap(null);
   let globRun=null,globClass=null;
@@ -402,6 +408,21 @@ export function createPlateGame(canvas, options={}) {
       limitX=hub.space.width*scale;
       if (!terrainUpdate) emit();
     }
+  }
+  // A subscribed room adds a physical foundation around its original chat entrance.
+  // Both terrain collision and the room renderer consume this exact slab.
+  function setChatPlate(room){
+    const id=room?.plateSubscription?.active?room.plateSubscription.plateId:null;
+    if(id===(chatSlab?.id??null))return;
+    chatSlab=null;
+    if(id){
+      const a=room.anchor,p=worldToPlate(a.x/1000,a.y/1000,a.z/1000);
+      const radius=2*WAIT_ROOM_REACH_MM/1000*PLATE_UNITS_PER_METRE;
+      chatSlab={id,region:'chat-plate',color:0x39877f,thickness:courtPlate.thickness,
+        minX:Math.floor(p.x-radius),maxX:Math.ceil(p.x+radius),
+        minZ:Math.floor(p.z-radius),maxZ:Math.ceil(p.z+radius),floor:Math.ceil(p.y)};
+    }
+    setWorldLayout(baseWorldLayout,true,null,true);
   }
   function moveToMap(id, keepInput=false, storyFile=null,entry=null) {
     const target=catalog.get(id);
@@ -911,7 +932,8 @@ export function createPlateGame(canvas, options={}) {
     gravityEnabled=enabled;
     setWorldLayout(baseWorldLayout,true);
   }
-  return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
+  return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
+    get mapId(){return map.id;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};

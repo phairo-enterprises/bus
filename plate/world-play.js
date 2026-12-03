@@ -1,4 +1,4 @@
-import {chatEntry} from './chat-entry.js';
+import {createLocationTranscript} from './location-transcript.js';
 import {atMuseumEntrance} from './museum-anchors.js';
 import {creatorCourses,hollowDoorways} from './creator-atlas.js';
 import {sessionActorViews} from './session-badges.js';
@@ -120,16 +120,20 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   let lastNotice='', previousWarp;
   const visitingSpeakers=new Map();
-  const chatHistory=[];
-  let chatSerial=0;
-  const chatScope=()=>[live()?'shared':'local',state().mapId,live()?frame?.plateId??'':activePlate?.id??'',waitRooms.state().currentId??'',frame?.portals?.realm??'world'].join('/');
+  const transcript=createLocationTranscript(browser);
+  const currentMapId=()=>game.mapId??state().mapId;
+  function devicePlace(){
+    const id=currentMapId();
+    return id===hub && !activePlate?null:JSON.stringify([id,activePlate?.id??null]);
+  }
+  function chatScope(){
+    const mode=seat.state().mode;
+    if(!live()&&!localPlateMode())return mode;
+    return (live()?'shared/':'local/')+JSON.stringify([currentMapId(),live()?frame?.plateId:activePlate?.id,
+      waitRooms.state().currentId,live()?frame?.portals?.realm:null]);
+  }
   function rememberChat(name,value,point){
-    const entry=chatEntry(value);
-    if(!entry || !point)return false;
-    const {x,y,z=0}=point;
-    chatHistory.push({id:++chatSerial,scope:chatScope(),name,entry,point:{x,y,z},at:Date.now()});
-    if(chatHistory.length>50)chatHistory.shift();
-    return true;
+    return transcript.append(chatScope(),name,value,point,localPlateMode() && deviceRooms.canSaveSpeech());
   }
   function saidUtterance(event){
     if(!live() || !frame || frame.app.room!==event.room || frame.plateId || state().mapId!==mapId(event.room))return;
@@ -138,7 +142,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function speak(value,whisper=false){
     if(waitRooms.state().canSpeak===false)return false;
     if(live())return whisper?seat.nearby.whisper(value):seat.nearby.speakHere(value);
-    return !whisper && rememberChat(seat.state().name||'Local player',value,state().actor);
+    return localPlateMode() && !seat.state().holdScene && !whisper && rememberChat(seat.state().name||'Local player',value,state().actor);
   }
   const nextFrame=callback=>browser.requestAnimationFrame ? browser.requestAnimationFrame(callback) : browser.setTimeout(callback,16);
   function hearUtterance(event) {
@@ -173,11 +177,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     onStatus(status){
     const sharedScene=status.mode==='live' || status.mode==='interrupted' || status.holdScene;
     sandbox?.setOnline?.(sharedScene);
-    if(['joining','idle','error','local'].includes(status.mode)){
-      const previous=chatHistory.length;
-      for(let i=chatHistory.length-1;i>=0;i--)if(chatHistory[i].scope.startsWith('shared/'))chatHistory.splice(i,1);
-      if(chatHistory.length!==previous)chatSerial++;
-    }
+    if(['joining','idle','error','local'].includes(status.mode))transcript.releaseSeat();
     if (status.mode==='live') {
       game.setCourtyardGravity?.(true);
       game.setWorldFlight?.(false);
@@ -197,21 +197,43 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
   }});
   const live=()=>seat.state().mode==='live';
-  const deviceRooms=createDeviceWaitRooms(browser,()=>outerCoordinates(state().actor));
+  const deviceRooms=createDeviceWaitRooms(browser,()=>outerCoordinates(state().actor),devicePlace);
   const outsideRooms=waitRoomView(emptyWaitRooms(),{id:'',owner:''});
   const waitRooms={
-    state(){return live()?seat.waitView??outsideRooms:deviceRooms.state();},
-    available(){return state().mapId===hub&&!localRoom&&!activePlate&&!frame?.plateId&&(!frame?.portals?.realm||frame.portals.realm==='world')&&seat.state().mode!=='joining'&&(!live()||Boolean(seat.waitView));},
+    scope:()=>live()?sharedSession:deviceRooms.scope(),
+    state(){
+      if(!waitRooms.available())return outsideRooms;
+      return live()?seat.waitView:deviceRooms.state();
+    },
+    available(){
+      if(localPlateMode())return !seat.state().holdScene;
+      return live() && currentMapId()===hub && !frame?.plateId &&
+        (!frame?.portals?.realm || frame.portals.realm==='world') && Boolean(seat.waitView);
+    },
     nearEntrance(room){
       if(!room?.anchor)return false;
       const at=outerCoordinates(state().actor);
       return Math.hypot(at.x-room.anchor.x,at.y-room.anchor.y,at.z-room.anchor.z)<WAIT_ROOM_REACH_MM;
     },
+    entranceGuidance(room){
+      if(!room?.anchor || !waitRooms.available())return null;
+      const local=state(),at=outerCoordinates(local.actor);
+      const dx=(room.anchor.x-at.x)/1000,up=(room.anchor.y-at.y)/1000,dz=(room.anchor.z-at.z)/1000;
+      // The proof course consumes cardinal steps and side-scrollers consume
+      // map axes. Free 3D movement uses the same camera/facing axes as input.
+      const axes=local.map.space && local.map.worldActivity!=='course' ?
+        basis(local.mapId,local.arrival) ?? {rightX:-local.actor.lookZ,rightZ:local.actor.lookX} :
+        {rightX:1,rightZ:0};
+      const length=Math.hypot(axes.rightX,axes.rightZ);
+      const rightX=length?axes.rightX/length:1,rightZ=length?axes.rightZ/length:0;
+      return {distance:Math.hypot(dx,up,dz),right:dx*rightX+dz*rightZ,
+        forward:local.map.worldActivity==='course'?dz:dx*rightZ-dz*rightX,
+        up,hasDepth:Boolean(local.map.space||local.map.depthCourse)};
+    },
     async command(cmd){
-      if(state().mapId!==hub || localRoom || activePlate || frame?.plateId)throw Error('Return to the courtyard to use this entrance.');
+      if(!waitRooms.available())throw Error(live()?'Return to the shared courtyard to use its rooms.':'Wait for the shared connection or continue on this device.');
       if(cmd.op==='leave')cmd={...cmd,roomId:cmd.roomId??waitRooms.state().currentId};
       if(live())return seat.waitRoom(cmd);
-      if(seat.state().mode==='joining')throw Error('Wait for the shared connection or continue on this device.');
       return deviceRooms.command(cmd);
     }
   };
@@ -450,6 +472,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function tick(now) {
     if(parkedHistory)return;
     const local=state();
+    game.setChatPlate?.(local.mapId===hub && live() && !demo.active && waitRooms.available()?waitRooms.state().currentRoom:null);
     if (localRoom && !demo.active && local.map.worldActivity===localRoom) localFrame(practice.update(practiceNow(),local.actor));
     if (live() && local.mapId===mapId(frame?.app.room) && !demo.active) {
       if (frame?.app.room==='course') liveCourseMotion(now);
@@ -687,7 +710,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const overlaps=p=>p.x===actor.x && p.y===actor.y && p.z===actor.z;
     return poses.some(overlaps)?poses.filter(p=>!overlaps(p)):poses;
   }
-  let interior=null,interiorSource=null;
+  let interior=null,interiorSource=null,interiorScope=null;
   function view(local) {
     const shared=local.mapId===mapId(frame?.app.room);
     let displayPeers=hiddenPeers.size?peers.filter(p=>!hiddenPeers.has(p.id) || (frame?.plateId && p.plateId===frame.plateId)):peers;
@@ -722,12 +745,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     const digital=local.mapId===hub && live() && frame?.portals?.realm && frame.portals.realm!=='world';
     const room=digital?{id:'digital/'+frame.portals.realm,name:'Digital world · central hub',anchor:{x:0,y:0,z:0}}:
-      local.mapId===hub && !demo.active && waitRooms.available() && waitRooms.state().currentRoom;
+      !demo.active && waitRooms.available() && waitRooms.state().currentRoom;
     if(room){
-      if(interior?.waitRoom.id!==room.id || interiorSource!==local.map){
-        interiorSource=local.map;
+      const scope=waitRooms.scope();
+      if(scope!==interiorScope || interior?.waitRoom.id!==room.id || interior?.waitRoom.plateSubscription?.paidThrough!==room.plateSubscription?.paidThrough ||
+          interior?.waitRoom.plateSubscription?.active!==room.plateSubscription?.active || interiorSource!==local.map){
+        interiorSource=local.map;interiorScope=scope;
         interior={...local.map,name:room.name,waitRoom:room,devices:[],
-          worldLayout:{...local.map.worldLayout,signature:JSON.stringify([local.map.worldLayout?.signature,'wait-room',room.id])}};
+          worldLayout:{...local.map.worldLayout,signature:JSON.stringify([local.map.worldLayout?.signature,'wait-room',room.id,room.plateSubscription?.active??false])}};
       }
       return {...base,map:interior,devices:interior.devices,nearDeviceId:null,arcadeRide:null,
         markers:[],peers:shared?displayPeers:[],housing:null,mobilePlates:null};
@@ -766,7 +791,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return base;
   }
   return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},
-    speak,chatLog:()=>chatHistory.filter(e=>e.scope===chatScope()),chatVersion:()=>chatSerial?chatScope()+'/'+chatSerial:'',
+    speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
     recorder,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     configureLocalConnection,
     get localConnection(){

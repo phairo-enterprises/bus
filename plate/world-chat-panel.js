@@ -15,8 +15,8 @@ function entryLabel(entry){
   return prefix+entry.text;
 }
 
-export function createChatPanel(world,selectedRoomId=null){
-  const rooms=createWaitRoomPanel(world,selectedRoomId);
+export function createChatView(world,selectedRoomId=null,{includeRooms=true}={}){
+  const rooms=includeRooms?createWaitRoomPanel(world,selectedRoomId):null;
   const panel=element('section');panel.className='world-chat-panel';
   const history=element('ol'),status=element('p'),choices=element('div'),compose=element('form');
   history.setAttribute('aria-label','Chat at this location');history.setAttribute('role','log');
@@ -48,10 +48,11 @@ export function createChatPanel(world,selectedRoomId=null){
   };
   const audio=createAudioComposer(post);
   compose.append(audience,format,input,submit);
-  panel.append(history,choices,compose,audio,status,rooms.node);
+  panel.append(history,choices,compose,audio,status);
+  if(rooms)panel.append(rooms.node);
   let prev='',roster='',modes='';
   function render(){
-    rooms.refresh();
+    rooms?.refresh();
     const key=world.chatVersion();
     if(key!==prev){
       prev=key;const log=world.chatLog(), ids=new Set(log.map(item=>String(item.id)));
@@ -101,9 +102,14 @@ export function createChatPanel(world,selectedRoomId=null){
     status.textContent=(!maySpeak?'Speaking permission is required in this room.':feedback) || (online?(p?.note || (!enabled?(destination==='whisper'?'A connected whisper visit is required to send this draft.':'Waiting for an eligible speaking position.'):'')):'Local play · only this device can hear.');
   }
   render();
-  function tick(){if(!panel.isConnected || !panel.closest('dialog[open]'))return;render();setTimeout(tick,250);}
+  return {node:panel,refresh:render};
+}
+
+export function createChatPanel(world,selectedRoomId=null){
+  const view=createChatView(world,selectedRoomId);
+  function tick(){if(!view.node.isConnected || !view.node.closest('dialog[open]'))return;view.refresh();setTimeout(tick,250);}
   setTimeout(tick,250);
-  return panel;
+  return view.node;
 }
 
 // Both views use the same heard event. The label stays at the event's position after the visiting sphere returns.

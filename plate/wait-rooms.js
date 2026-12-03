@@ -71,6 +71,7 @@ export function waitRoomView(book,actor){
       const canView=isOwner||member||r.visibility==='public';
       const position=r.queue.findIndex(g=>g.id===actor.id)+1;
       return {id:r.id,name:r.name,parentId:r.parentId,anchor:r.anchor,waitingRoomId:r.waitingRoomId,waitingRoomFor:r.waitingRoomFor,
+        plateSubscription:canView && r.plateSubscription ? {...r.plateSubscription}:null,
         capacity:r.capacity,admission:r.admission,speech:r.speech,visibility:r.visibility,isOwner,canView,
         canEnter:member||hasSpace(book,r)&&(r.admission==='open'||isOwner),canSpeak:currentId===r.id&&(isOwner||r.speech==='members'),
         occupancy:canView?occupancy(book,r):null,queueLength:canView?r.queue.length:null,queuePosition:position,
@@ -138,7 +139,7 @@ function parseDeviceBook(raw){
       !Array.isArray(book.rooms)||book.rooms.length>catalogLimit||!book.locations||typeof book.locations!=='object')throw Error('Invalid saved rooms.');
   const seen=new Set();
   for(const r of book.rooms){
-    if(!r||!/^cubby-[1-9]\d*$/.test(r.id)||Number(r.id.slice(6))>=book.next||seen.has(r.id)||r.owner!=='local'||
+    if(!r||!/^cubby-[1-9]\d*$/.test(r.id)||Number(r.id.slice(6))>=book.next||seen.has(r.id)||r.owner!=='local'||r.plateSubscription||
       typeof r.name!=='string'||!r.anchor||!['x','y','z'].every(k=>Number.isSafeInteger(r.anchor[k]))||
       (r.parentId!==null&&!seen.has(r.parentId))||(r.waitingRoomFor!==null&&!seen.has(r.waitingRoomFor))||
       !Array.isArray(r.queue)||r.queue.some(p=>p?.id!=='local'))throw Error('Invalid saved room.');
@@ -148,30 +149,63 @@ function parseDeviceBook(raw){
       Object.entries(book.locations).some(([key,id])=>key!=='local'||!seen.has(id)))throw Error('Invalid saved room links.');
   return book;
 }
-export function createDeviceWaitRooms(browser,readActor){
-  const actor={id:'local',owner:'local',name:'Local player'};
-  let book=emptyWaitRooms(),view=waitRoomView(book,actor);
-  function load(){
+export function createDeviceWaitRooms(browser,readActor,readPlace=()=>null){
+  const actor={id:'local',owner:'local',name:'Local player'}, stores=new Map();
+  // The original unqualified key belongs exclusively to the free courtyard.
+  function currentKey(){
+    const place=readPlace();
+    return place ? deviceKey+'/'+place : deviceKey;
+  }
+  function install(store,book){
+    store.book=book;
+    store.view=waitRoomView(book,actor);
+  }
+  function load(key,store){
     try{
-      const raw=browser.localStorage?.getItem(deviceKey);
+      const raw=browser.localStorage?.getItem(key);
       if(raw){
-        const next=parseDeviceBook(raw);
-        if(next.version>=book.version){book=next;view=waitRoomView(book,actor);}
+        const book=parseDeviceBook(raw);
+        if(book.version>=store.book.version)install(store,book);
       }
-    }catch{/* A blocked or damaged device store leaves the current room usable. */}
+    }catch{/* A blocked or damaged device store leaves this place usable. */}
   }
-  load();
-  browser.addEventListener?.('storage',event=>{if(event.key===deviceKey)load();});
-  function apply(command){
-    load();
-    const next=JSON.parse(JSON.stringify(book));
-    changeWaitRoom(next,{...actor,anchor:readActor()},command);
-    try{browser.localStorage?.setItem(deviceKey,JSON.stringify(next));}catch{}
-    book=next;view=waitRoomView(book,actor);return view;
+  function at(key){
+    if(!stores.has(key)){
+      const store={identity:{}};
+      install(store,emptyWaitRooms());load(key,store);
+      stores.set(key,store);
+    }
+    return stores.get(key);
   }
-  return {state:()=>view,command(c){
+  browser.addEventListener?.('storage',event=>{
+    if(event.key===null){stores.clear();return;}
+    if(!stores.has(event.key))return;
+    if(event.newValue===null)stores.delete(event.key);
+    else load(event.key,stores.get(event.key));
+  });
+  function command(request){
+    if(request?.op==='plateQuote'||request?.op==='subscribePlate')throw Error('Connect to the shared World for a paid chat plate.');
+    const key=currentKey(), priorRoom=at(key).view.currentId;
+    function apply(){
+      if(currentKey()!==key)throw Error('The current map changed. Open the room again.');
+      const store=at(key);
+      load(key,store);
+      if(store.view.currentId!==priorRoom)throw Error('The current room changed. Review the room and try again.');
+      const next=structuredClone(store.book);
+      changeWaitRoom(next,{...actor,anchor:readActor()},request);
+      try{browser.localStorage?.setItem(key,JSON.stringify(next));}catch{}
+      install(store,next);return store.view;
+    }
     let locks;
     try{locks=browser.navigator?.locks;}catch{}
-    return locks?locks.request(deviceKey,()=>apply(c)):apply(c);
-  }};
+    return locks?locks.request(key,async()=>apply()):apply();
+  }
+  function canSaveSpeech(){
+    const {book,view}=at(currentKey());
+    for(let room=find(book,view.currentId);room;room=find(book,room.parentId)){
+      if(room.visibility!=='public'||room.admission!=='open'||room.waitingRoomFor)return false;
+    }
+    return true;
+  }
+  return {scope:()=>at(currentKey()).identity,state:()=>at(currentKey()).view,command,canSaveSpeech};
 }

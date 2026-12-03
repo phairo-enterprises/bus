@@ -95,7 +95,7 @@ function viewOptions(peerCursor = '', packCursor = '') {
 }
 
 function joined(db, row, seat, seats, now) {
-  const book=readWaitBook(db,seats);
+  const book=readWaitBook(db,seats,now);
   const frame = worldFrame(seat, seats.filter(s=>samePortalRealm(s,seat)&&book.locations[s.id]===book.locations[seat.id]), now, viewOptions());
   if(db.portalPlayer)frame.portals=portalFrame(db,seat,row.profileKey.split('/')[0]);
   commitSeat(db, row, seat);
@@ -200,7 +200,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     delete seat.packRace;
     delete seat.packViewBase;
   }
-  const book=readWaitBook(db,seats);
+  const book=readWaitBook(db,seats,now);
   if(db.portalPlayer && !replay && !command.action && !book.locations[seat.id]){
     stepPortalNetwork(db,seat,sender,portalBefore,now,!command.pose && (seat.portalControl||!seat.admissionPose));
   }

@@ -26,15 +26,49 @@ function placeStatus(state){
     room.name+' · place '+room.queuePosition+(Number.isInteger(room.queueLength)?' of '+room.queueLength:''))].filter(Boolean).join(' / ');
 }
 
-export function createWaitRoomPanel(world,selectedRoomId=null){
+function entranceDescription(room,guidance){
+  const {x,y,z}=room.anchor,point=worldToPlate(x/1000,y/1000,z/1000);
+  const coordinates='X '+Math.round(point.x)+' · Y '+Math.round(point.y)+' · Z '+Math.round(point.z);
+  if(!guidance)return 'Entrance · '+coordinates;
+  const {distance,right,forward,up,hasDepth}=guidance;
+  const offsets=[];
+  function offset(metres,positive,negative){
+    if(Math.abs(metres)>=0.05)offsets.push(Math.abs(metres).toFixed(1)+' m '+(metres>0?positive:negative));
+  }
+  offset(right,'right','left');
+  if(hasDepth)offset(forward,'forward','backward');
+  offset(up,'above','below');
+  return 'Entrance · '+coordinates+' · '+distance.toFixed(1)+' m away'+
+    (offsets.length?' ('+offsets.join(', ')+')':'')+'. Entry opens within '+WAIT_ROOM_REACH_MM/1000+' m.';
+}
+
+function periodLabel(ms){
+  for(const [unit,period] of [['day',86400000],['hour',3600000],['minute',60000],['second',1000],['millisecond',1]]){
+    if(ms%period===0){const amount=ms/period;return amount+' '+unit+(amount===1?'':'s');}
+  }
+}
+export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}={}){
   const node=element('section');node.className='wait-rooms';
-  const heading=element('h3','Rooms'),location=element('p'),list=element('select'),details=element('div'),navigation=element('div');
+  const heading=element('h3',tableView?'Chat tables':'Rooms'),location=element('p'),list=element('select'),details=element('div'),navigation=element('div');
   list.setAttribute('aria-label','Choose a room');location.setAttribute('role','status');
   const configuration=element('div'),create=element('details'),form=element('form'),feedback=element('p');
   feedback.setAttribute('role','status');create.append(element('summary','Place a room here'),form);
   const name=field(form,'Room name',element('input'));name.required=true;name.maxLength=64;
   let lastState='',pending=false,selected=selectedRoomId,inspected=selectedRoomId;
-  let editing=null;
+  const currentScope=()=>world.waitRooms?.scope?.()??world.plateScope;
+  let editing=null,quote=null,scope=currentScope();
+  const entranceHint=element('p');
+  const table=tableView?element('table'):null;
+  if(table){
+    table.setAttribute('aria-label','Chat tables at this location');
+    const header=table.createTHead().insertRow();
+    for(const label of ['Table','Entry']){
+      const cell=element('th',label);cell.scope='col';header.append(cell);
+    }
+    table.createTBody();
+  }
+  const empty=element('p','No chat tables here yet.');
+  empty.hidden=true;
   function settings(form,room){
     const admission=field(form,'Entry',select([['open','Open entry'],['approval','Owner approval']],room.admission));
     const capacity=field(form,'Capacity (0 = unlimited)',element('input'));
@@ -50,36 +84,95 @@ export function createWaitRoomPanel(world,selectedRoomId=null){
     const label=name.value.trim();if(!label)return;
     if(await command({op:'create',name:label,...createValues()})){name.value='';create.open=false;}
   };
-  node.append(heading,location,navigation,list,details,configuration,create,feedback);
-  async function command(value){
+  node.append(heading,location,navigation,table??list,empty,details,configuration,create,feedback);
+  async function command(value,onSuccess){
+    if(scope!==currentScope()){refresh();return false;}
     if(pending)return false;
     pending=true;feedback.textContent='';node.setAttribute('aria-busy','true');
-    try{await world.waitRooms.command(value);return true;}
+    try{const result=await world.waitRooms.command(value);onSuccess?.(result);return true;}
     catch(e){feedback.textContent=e.message || 'Room request failed.';return false;}
     finally{pending=false;node.removeAttribute('aria-busy');lastState='';refresh();}
   }
   function choose(){
-    selected=list.value;inspected=null;editing=null;lastState='';refresh();
+    selectRoom(list.value);
+  }
+  function selectRoom(id){
+    selected=id;inspected=null;editing=null;quote=null;feedback.textContent='';lastState='';refresh();
   }
   list.addEventListener('change',choose);
+  function plateTerms(room){
+    const sub=room.plateSubscription,shared=world.live();
+    if(sub?.paidThrough){
+      const end=new Date(sub.paidThrough);
+      details.append(element('p',(sub.active?'3D plate paid through ':'Last 3D plate term ended ')+end.toLocaleString()));
+      if(sub.active)return;
+    }
+    if(!shared){
+      details.append(element('p','This chat is saved on this device. A paid 3D plate requires a chat in the shared World.'));
+      return;
+    }
+    if(quote?.roomId===room.id && quote.scope===scope){
+      const terms=quote.terms,price=terms.units+' Gravy Globs for '+periodLabel(terms.periodMs);
+      details.append(element('p','3D plate for '+room.name+' · one paid term.'),
+        button('Pay '+price,()=>{
+          if(quote?.scope!==currentScope() || quote?.roomId!==room.id)return refresh();
+          quote=null;
+          return command({op:'subscribePlate',roomId:room.id,...terms},()=>{feedback.textContent='3D plate subscription recorded.';});
+        }),button('Cancel quote',()=>{quote=null;lastState='';refresh();}));
+    }else{
+      details.append(button('Get 3D plate subscription price',()=>{
+        const origin=scope;
+        return command({op:'plateQuote',roomId:room.id},result=>{
+          if(origin!==currentScope() || room.id!==selected)return;
+          const terms=result?.plateTerms;
+          if(terms && (typeof terms.units==='string'||Number.isSafeInteger(terms.units)) && /^[1-9][0-9]*$/.test(terms.units) &&
+              Number.isSafeInteger(terms.periodMs) && terms.periodMs>0){
+            quote={roomId:room.id,scope:origin,terms};
+          }else feedback.textContent='This host has not published a subscription price and term.';
+        });
+      }));
+    }
+  }
   function refresh(){
+    if(scope!==currentScope()){
+      scope=currentScope();selected=inspected=editing=quote=null;lastState='';feedback.textContent='';
+    }
     const state=world.waitRooms?.available?.()===false?null:world.waitRooms?.state();
     node.hidden=!state;if(!state)return;
     const candidate=state.rooms.find(r=>r.id===selected);
     const inReach=candidate?world.waitRooms.nearEntrance?.(candidate)!==false:true;
-    const key=JSON.stringify([state,selected,inspected,inReach]);if(key===lastState)return;
+    function updateEntrance(room){
+      const label=entranceDescription(room,world.waitRooms.entranceGuidance?.(room));
+      if(entranceHint.textContent!==label)entranceHint.textContent=label;
+    }
+    const key=JSON.stringify([state,selected,inspected,inReach]);
+    if(key===lastState){
+      if(candidate && entranceHint.parentNode===details)updateEntrance(candidate);
+      return;
+    }
     lastState=key;
     const current=state.currentRoom,queues=state.rooms.filter(r=>r.queuePosition>0);
-    location.textContent=placeStatus(state);location.hidden=!location.textContent;
+    location.textContent=placeStatus(state);
+    location.hidden=!location.textContent;
+    if(tableView)create.querySelector('summary').textContent=current?'Create a subchat here':'Create a chat table here';
     navigation.replaceChildren();
     if(current)navigation.append(button('Leave '+current.name,()=>command({op:'leave'})));
     for(const waiting of queues)navigation.append(button('Cancel request for '+waiting.name,()=>command({op:'cancel',roomId:waiting.id})));
     const choices=state.rooms.filter(r=>r.parentId===state.currentId || r.id===state.currentId ||
       r.queuePosition>0 || r.id===selected && r.id===selectedRoomId);
     list.hidden=details.hidden=!choices.length;
+    if(table){table.hidden=!choices.length;empty.hidden=Boolean(choices.length);}
     if(!choices.length){configuration.replaceChildren();editing=null;selected=null;inspected=null;return;}
     if(!choices.some(r=>r.id===selected))selected=choices.find(r=>r.id!==state.currentId)?.id??choices[0].id;
-    list.replaceChildren(...choices.map(r=>new Option(r.name,r.id)));list.value=selected;
+    if(table){
+      table.tBodies[0].replaceChildren(...choices.map(r=>{
+        const row=element('tr'),nameCell=element('td'),select=button(r.name,()=>selectRoom(r.id));
+        select.setAttribute('aria-pressed',String(selected===r.id));nameCell.append(select);
+        const status=r.id===state.currentId?'Here':r.queuePosition?'Waiting · '+r.queuePosition:
+          r.admission==='approval'?'Approval':r.canEnter?'Open':'Request entry';
+        row.append(nameCell,element('td',status));return row;
+      }));
+    }else{list.replaceChildren(...choices.map(r=>new Option(r.name,r.id)));list.value=selected;}
     const room=choices.find(r=>r.id===selected),inspecting=inspected===room.id;
     details.replaceChildren();
     if(room.canView && !inspecting)details.append(button('View room',()=>{inspected=room.id;refresh();}));
@@ -90,10 +183,15 @@ export function createWaitRoomPanel(world,selectedRoomId=null){
     }
     if(room.parentId===state.currentId && room.id!==state.currentId && !room.queuePosition){
       const nearby=world.waitRooms.nearEntrance?.(room)!==false;
+      if(tableView && room.anchor){
+        updateEntrance(room);
+        details.append(entranceHint);
+      }
       const enter=button(nearby?(room.canEnter?'Enter room':'Request entry'):'Approach the room entrance',
         ()=>command({op:'enter',roomId:room.id}));
       enter.disabled=!nearby;details.append(enter);
     }
+    if(room.canView && (inspecting||tableView))plateTerms(room);
     if(!room.isOwner){configuration.replaceChildren();editing=null;return;}
     if(inspecting && room.canView){
       for(const [i,guest] of (room.queue??[]).entries()){
@@ -123,11 +221,11 @@ export function createWaitRoomOverlay(root,openChat){
   const layer=element('div');layer.className='wait-room-markers';
   const current=button('',()=>openChat(null));current.className='wait-room-progress';
   layer.append(current);root.append(layer);
-  const nodes=new Map();let state=null,lastRead=-Infinity;
-  return (world,project,actor,outerMetres,visible,time)=>{
+  const nodes=new Map();
+  return (world,project,actor,outerMetres,visible)=>{
     layer.hidden=!visible;
-    if(!visible || world.waitRooms?.available?.()===false){layer.hidden=true;lastRead=-Infinity;return;}
-    if(time-lastRead>=180){state=world.waitRooms?.state();lastRead=time;}
+    if(!visible || world.waitRooms?.available?.()===false){layer.hidden=true;return;}
+    const state=world.waitRooms?.state();
     if(!state){layer.hidden=true;return;}
     const status=placeStatus(state);
     current.hidden=!status;if(current.textContent!==status)current.textContent=status;

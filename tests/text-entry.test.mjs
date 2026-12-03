@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+
+const [title, shell] = await Promise.all(['index.html', 'main.js'].map(name =>
+  readFile(new URL('../' + name, import.meta.url), 'utf8')));
+
+// Run the public entry script. Substitute the document, the fetched plate,
+// and the graphics module so this check needs neither a server nor a browser.
+function createTitle(search = '') {
+  const document = new EventTarget();
+  const classes = new Set();
+  document.body = {classList: {
+    toggle: (name, on) => on ? classes.add(name) : classes.delete(name),
+    contains: name => classes.has(name), add: name => classes.add(name), remove: name => classes.delete(name)
+  }};
+  const elements = new Map();
+  for (const [, tag, id] of title.matchAll(/<(a|button|div|p)\b[^>]*\bid="([^"]+)"/g)) {
+    elements.set(id, Object.assign(new EventTarget(), {tagName: tag.toUpperCase(), focus() {}}));
+  }
+  document.getElementById = id => elements.get(id);
+  document.currentScript = {dataset: {plateDocument: '/plate/index.html', plateModule: 'data:text/javascript,export{}'}};
+  document.importNode = node => ({...node});
+  const player = elements.get('game-player');
+  player.replaceChildren = game => elements.set('plate', game);
+  let fetches = 0;
+  async function fetch(url) {
+    assert.equal(url, '/plate/index.html');
+    fetches++;
+    return {ok: true, text: async () => '<div id="plate"></div>'};
+  }
+  class DOMParser {
+    parseFromString() { return {getElementById: id => id === 'plate' ? {} : null}; }
+  }
+  const intents = [];
+  for (const type of ['max-text-world', 'max-plate-entry']) {
+    document.addEventListener(type, () => intents.push({type, game: elements.get('plate'), inert: player.inert}));
+  }
+  new Function('document', 'window', 'location', 'fetch', 'DOMParser', shell)(
+    document, {}, new URL('https://backupstrats.com/' + search), fetch, DOMParser);
+  function click(id, options = {}) {
+    const event = Object.assign(new Event('click', {cancelable: true}), {button: 0, ...options});
+    elements.get(id).dispatchEvent(event);
+    return event;
+  }
+  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents,
+    get game() { return elements.get('plate'); }, get fetches() { return fetches; },
+    get playing() { return classes.has('playing'); }};
+}
+
+test('the public text URL opens the text view only after the courtyard has mounted', async t => {
+  const href = title.match(/<a\b[^>]*\bid="enter-text-world"[^>]*\bhref="([^"]+)"/)?.[1];
+  assert.equal(href, '?view=text');
+  const entry = createTitle(href);
+  entry.ready();
+  await t.waitFor(() => assert.ok(entry.playing));
+  assert.equal(entry.fetches, 1);
+  assert.deepEqual(entry.intents, [{type: 'max-text-world', game: entry.game, inert: false}]);
+});
+
+test('returning to the title and selecting Text world reuses the mounted game', async t => {
+  const entry = createTitle();
+  entry.ready();
+  assert.equal(entry.fetches, 0);
+  entry.click('immersion-prompt');
+  await t.waitFor(() => assert.ok(entry.playing));
+  assert.deepEqual(entry.intents, []);
+  const game = entry.game;
+  entry.click('close-game');
+  assert.equal(entry.playing, false);
+  assert.equal(entry.click('enter-text-world', {ctrlKey: true}).defaultPrevented, false);
+  assert.equal(entry.click('enter-text-world').defaultPrevented, true);
+  await t.waitFor(() => assert.ok(entry.playing));
+  assert.deepEqual(entry.intents, [{type: 'max-text-world', game, inert: false}]);
+  assert.equal(entry.game, game);
+  assert.equal(entry.fetches, 1);
+});
+
+test('the existing online deep link retains its own entry action', async t => {
+  const entry = createTitle('?play=online');
+  entry.ready();
+  await t.waitFor(() => assert.ok(entry.playing));
+  assert.deepEqual(entry.intents, [{type: 'max-plate-entry', game: entry.game, inert: false}]);
+});
