@@ -4,11 +4,72 @@ import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {courtyardCadence} from '../plate/courtyard-cadence.js';
 import {platesAtFixed} from '../plate/tectonic-plates.js';
+import {sessionActorViews} from '../plate/session-badges.js';
 
 function device(){
   const data=new Map([['max.sandbox.v1.seed','318']]);
   return {localStorage:{getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)}};
 }
+
+test('meal trade funds persistent walkable plates and pauses during shared play',async()=>{
+  const browser=device(),sandbox=createWorldSandbox(browser),population=sandbox.population;
+  const game=createPlateGame(null),{map,actor}=game.start({mode:'play'});
+  try{
+    sandbox.housing.attach(map);
+    population.setResidents(sandbox.housing.view().residents);
+    population.view(map,actor);
+    population.elapsed(108000);
+    await new Promise(done=>setImmediate(done));
+    sandbox.step(map,null,256);
+    const summary=population.market(),plots=sandbox.housing.view().fundedPlots;
+    assert.ok(summary.trades>summary.purchases && summary.purchases>plots.length);
+    assert.ok(plots.length>0 && plots.length<=7);
+    assert.ok(plots.every(p=>[...platesAtFixed(map,p.x,p.z,1)].some(s=>s.id===p.id && s.floor===p.floor)));
+    sandbox.setOnline(true);population.elapsed(48000);
+    assert.deepEqual(population.market(),summary);
+    const saved=JSON.parse(browser.localStorage.getItem('max.sandbox.v1.residentMarket'));
+    const wallets=Object.values(saved.balances);
+    assert.ok(wallets.every(v=>Number.isInteger(v)&&v>=0));
+    assert.equal(wallets.reduce((a,b)=>a+b,0)+10*(1000-wallets.length)+saved.reserve,10000);
+    sandbox.setOnline(false);
+    const reopened=createWorldSandbox(browser);
+    try{assert.deepEqual(reopened.population.market(),summary);}
+    finally{reopened.housing.destroy();}
+  }finally{sandbox.housing.destroy();game.destroy();}
+});
+
+test('an oversized courtyard roster keeps the nearest 99 other human identities and 1000 bot positions',()=>{
+  const pos=x=>({x,y:0,z:0}),frame={actor:pos(0),app:{room:'world'}};
+  const group=(kind,n)=>Array.from({length:n},(_,i)=>({...pos(n-i),kind,id:kind+i,name:kind+i}));
+  const seen=sessionActorViews(frame,[...group('bot',1150),...group('player',250)],(_,p)=>p);
+  assert.equal(seen.length,1099);
+  assert.equal(Math.max(...seen.filter(p=>p.kind==='player').map(p=>p.x)),99);
+  assert.equal(Math.max(...seen.filter(p=>p.kind==='bot').map(p=>p.x)),1000);
+  assert.ok(seen.every(p=>p.name===p.id));
+});
+
+test('two device seeds return to the same hosted bot paths and preserve each private route clock',()=>{
+  const left=device(),right=device();
+  right.localStorage.setItem('max.sandbox.v1.seed','957');
+  const sims=[left,right].map(create=>createWorldSandbox(create));
+  const game=createPlateGame(null),{map,actor}=game.start({mode:'play'});
+  try{
+    const local=sims.map((s,i)=>{
+      s.population.view(map,actor);s.population.elapsed(55+i);
+      return s.population.counts().clock;
+    });
+    const frame={version:1,seed:318,tick:87654321};
+    for(const s of sims)s.setOnline(true);
+    const snapshots=sims.map(s=>s.populationForFrame(frame,frame.tick).view(map,actor));
+    assert.ok(snapshots[0].length>0);
+    assert.deepEqual(snapshots[0],snapshots[1]);
+    for(const [i,s] of sims.entries()){
+      s.setOnline(false);
+      assert.equal(s.populationForFrame(null,0),s.population);
+      assert.equal(s.population.counts().clock,local[i]);
+    }
+  }finally{for(const s of sims)s.housing.destroy();game.destroy();}
+});
 
 test('standing at the public spawn keeps nearby residents visible as they pass each other',()=>{
   const sandbox=createWorldSandbox(device());

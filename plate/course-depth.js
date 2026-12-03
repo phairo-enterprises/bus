@@ -240,6 +240,33 @@ export function createHardlandDepth(map) {
   ]);
 }
 
+export function createLacksMomentumDepth(map) {
+  const low=map.spawn[1], firstIsland=map.platforms[1][1], high=map.platforms[3][1], pass=map.exit[1];
+  // The centerline keeps its original islands. The raised crossing has two
+  // open spans; a missed jump lands on the shelf leading to the lower route.
+  const shelf=low+48;
+  return course('islands',[
+    ['momentum-entry',78,176,-126,-24,low,0,0x849ea1],
+    ['momentum-first-rise',176,314,-125,-68,low,firstIsland-low,0x8fa4a4],
+    ['momentum-first-island',314,378,-202,-24,firstIsland,0,0xafbab4],
+    ['momentum-lee-slope',378,494,-195,-134,firstIsland,low-firstIsland,0x869a99],
+    ['momentum-crossing',494,568,-208,-24,low,0,0x9aaba6],
+    ['momentum-south-shore',492,578,24,217,low,0,0x9fada3],
+    ['momentum-upper-grade',578,744,60,118,low,high-low,0x94a6a3],
+    ['momentum-west-lip',744,805,60,130,high,0,0xafbfb6],
+    ['momentum-skipping-stone',847,980,76,139,high,0,0xa5b4ae],
+    ['momentum-east-island',1011,1090,65,144,high,0,0xaec0b9],
+    ['momentum-east-neck',1014,1079,24,65,high,0,0xb2c0b4],
+    ['momentum-catch-shelf',748,1108,38,252,shelf,0,0x697e80],
+    ['momentum-low-descent',578,748,148,217,low,shelf-low,0x859997],
+    ['momentum-low-rise',1108,1250,182,245,shelf,low-shelf,0x859e9b],
+    ['momentum-low-island',1250,1320,24,248,low,0,0x94aaa1],
+    ['momentum-east-grade',1090,1250,74,133,high,low-high,0x9aaba5],
+    ['momentum-pass-rise',1320,1446,96,164,low,pass-low,0xa5b2a4],
+    ['momentum-pass-landing',1446,1519,24,170,pass,0,0xb7bdac]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{

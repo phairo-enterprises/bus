@@ -45,8 +45,8 @@ globalThis.ObservationMap=(()=>{
   function corners(x0,x1,y0,y1,z0,z1) {
     return [y0,y1].flatMap(y=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([x,z])=>({x,y,z})));
   }
-  // From any pitch, only silhouette edges of the projected housing constrain
-  // the portrait. Internal diagonals and rear ribs must never shrink it.
+  // The projected volume bounds the terrain and portrait, independently of
+  // the opaque opening at player height.
   function frameSilhouette(outline){
     const points=outline.slice().sort((a,b)=>a.x-b.x||a.y-b.y);
     function chain(points){
@@ -93,13 +93,6 @@ globalThis.ObservationMap=(()=>{
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);
     for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
     ctx.stroke();
-  }
-  function closedPath(points){
-    const path=new Path2D();
-    path.moveTo(points[0].x,points[0].y);
-    for(let i=1;i<points.length;i++)path.lineTo(points[i].x,points[i].y);
-    path.closePath();
-    return path;
   }
   function draw(canvas,snapshot,{anchor,viewport,actorColor,zoom=1,scale=1,rangeScale=1,terrain,
       unitsPerMetre=29,time=performance.now()}={}) {
@@ -169,16 +162,43 @@ globalThis.ObservationMap=(()=>{
       if(dz<=0)return null;
       return {x:w/2+f*dot(delta,b.right)/dz,y:h/2-f*dot(delta,b.up)/dz,depth:dz};
     }
-    function screen(p){return {...projectWorld(projector.localPoint(p)),u:p.u,v:p.v};}
+    let dockOffset=0;
+    function screen(p){
+      const point=projectWorld(projector.localPoint(p));
+      return {...point,y:point.y+dockOffset,u:p.u,v:p.v};
+    }
     // Center the avatar and the observed world together in the physical
     // housing. Uniform scale preserves angles on the horizontal map.
     const mapCenter=(back+front)/2,mapScale=(front-back)/2;
+    const ring=y=>[[-breadth,back],[breadth,back],[breadth,front],[-breadth,front]].map(([x,z])=>screen({x,y,z}));
+    const datum=ring(0),volume=[...ring(lo),...ring(hi)];
+    const minY=points=>Math.min(...points.map(p=>p.y));
+    const maxY=points=>Math.max(...points.map(p=>p.y));
+    // Dock the player-height aperture to the screen. When looking up, allow
+    // the underside to project below that aperture, all the way to the edge.
+    const undersideRoom=(maxY(volume)-maxY(datum))*clamp(b.forward.y*4,0,1);
+    const dock=h-2-undersideRoom;
+    dockOffset=dock-maxY(datum);
+    // At grazing incidence the datum collapses to a line. Keep space for
+    // the sphere and its terrain above the physical edge of the display.
+    dockOffset-=Math.max(0,screen({x:0,y:0,z:mapCenter}).y-(h-Math.min(32,h*.08)));
     const hand=screen({x:0,y:0,z:mapCenter});
-    const ring=y=>projector.casing.rim.map(([x,z])=>screen({x:x*breadth,y,z:mapCenter+z*mapScale}));
-    const underside=ring(lo),outline=[...underside,...ring(hi)];
+    const aperture={
+      left:Math.max(1,Math.min(...datum.map(p=>p.x))),
+      right:Math.min(w-1,Math.max(...datum.map(p=>p.x))),
+      top:Math.max(1,Math.min(dock-3,minY(datum)+dockOffset)),
+      bottom:dock
+    };
+    const frame=[{x:aperture.left,y:aperture.top},{x:aperture.right,y:aperture.top},
+      {x:aperture.right,y:dock},{x:aperture.left,y:dock}];
+    const outline=volume.map(p=>({...p,y:p.y+dockOffset}));
+    const railLeft=aperture.left,railRight=aperture.right;
+    const backDepth=datum[0].depth+datum[1].depth,frontDepth=datum[2].depth+datum[3].depth;
+    const nearEnd=backDepth<frontDepth?datum[0]:datum[3];
+    const nearY=nearEnd.y+dockOffset<(aperture.top+dock)/2?aperture.top:dock;
     const bodyRadius=anchor?.radius??0;
     const showBody=bodyRadius>3 && !pupil && Number.isFinite(anchor?.x+anchor?.y);
-    const points=[...outline];if(showBody)points.push({x:anchor.x-bodyRadius*1.3,y:anchor.y-bodyRadius*1.3},
+    const points=[...outline,...frame,{x:railRight,y:h}];if(showBody)points.push({x:anchor.x-bodyRadius*1.3,y:anchor.y-bodyRadius*1.3},
       {x:anchor.x+bodyRadius*1.3,y:anchor.y+bodyRadius*1.3});
     const left=clamp(Math.floor(Math.min(...points.map(p=>p.x)))-3,0,w-1);
     const top=clamp(Math.floor(Math.min(...points.map(p=>p.y)))-3,0,h-1);
@@ -190,10 +210,16 @@ globalThis.ObservationMap=(()=>{
     const silhouette=frameSilhouette(outline),clearance=frameClearance(hand,silhouette);
     // Keep the rolling portrait readable on a low-detail map. Scale it back
     // with a small housing and leave the surrounding terrain visible.
-    const ballRadius=Math.min(clearance,Math.max(projectedBall,Math.min(clearance*.28,28/deviceDensity)));
+    const ballRadius=Math.max(0,Math.min(clearance,h-hand.y-1,hand.y-1,Math.max(projectedBall,Math.min(clearance*.28,28/deviceDensity))));
     const quality=levels[detail],full=detail==='full',cap=Math.min(quality.cap,Math.max(w,h));
-    const density=Math.min(quality.density,cap/Math.max(width,height));
-    const layerW=Math.max(1,Math.round(width*density)),layerH=Math.max(1,Math.round(height*density));
+    // Spend the terrain raster on its projected volume. The gap between the
+    // main body and the dock can span half a portrait screen.
+    const rasterLeft=clamp(Math.floor(Math.min(...outline.map(p=>p.x)))-2,left,left+width-1);
+    const rasterTop=clamp(Math.floor(minY(outline))-2,top,top+height-1);
+    const rasterW=Math.max(1,Math.min(left+width,Math.ceil(Math.max(...outline.map(p=>p.x)))+2)-rasterLeft);
+    const rasterH=Math.max(1,Math.min(top+height,Math.ceil(maxY(outline))+2)-rasterTop);
+    const density=Math.min(quality.density,cap/Math.max(rasterW,rasterH));
+    const layerW=Math.max(1,Math.round(rasterW*density)),layerH=Math.max(1,Math.round(rasterH*density));
     const state=[primary.x,primary.y,primary.z,primary.yaw,actorColor,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
       b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,deviceDensity,ex,ey,bodyRadius,range,ratio,opacity,detail,zoom,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
     const changed=!v.state || state.some((value,i)=>value!==v.state[i]);
@@ -208,15 +234,17 @@ globalThis.ObservationMap=(()=>{
     const outW=Math.max(1,Math.round(width*dp)),outH=Math.max(1,Math.round(height*dp));
     if(canvas.width!==outW||canvas.height!==outH){canvas.width=outW;canvas.height=outH;}
     if(v.layer.width!==layerW||v.layer.height!==layerH){v.layer.width=layerW;v.layer.height=layerH;}
-    const paint=v.layer.getContext('2d'),dx=layerW/width,dy=layerH/height;
-    paint.setTransform(dx,0,0,dy,-left*dx,-top*dy);paint.clearRect(left,top,width,height);
-    const angle=Math.abs(b.forward.y),alpha=opacity*(opacity+(1-opacity)*(.2+.8*angle));
+    const paint=v.layer.getContext('2d'),dx=layerW/rasterW,dy=layerH/rasterH;
+    paint.setTransform(dx,0,0,dy,-rasterLeft*dx,-rasterTop*dy);paint.clearRect(rasterLeft,rasterTop,rasterW,rasterH);
+    const angle=Math.abs(b.forward.y),alpha=opacity*(.82+.18*angle);
     function local(point) {
       const x=point.x-primary.x,z=point.z-primary.z;
       return {x:(x*R.x+z*R.z)*mapScale/range,y:(point.y-primary.y)*mapScale/range,
         z:mapCenter+(x*F.x+z*F.z)*mapScale/range,u:point.u??0,v:point.v??0};
     }
-    const visibleFront=mapCenter+progress*mapScale;
+    // Looking up reveals the underside of the forward half; a pulled-back
+    // overview already includes that half from every angle.
+    const visibleFront=mapCenter+Math.max(progress,clamp(b.forward.y*2,0,1))*mapScale;
     const planes=[['x',-breadth,1],['x',breadth,-1],['y',lo,1],['y',hi,-1],['z',back,1],['z',visibleFront,-1]];
     const scene=[];let rearFaces=0;
     function primitive(vertices,color,edge,texture,lines=false,material){
@@ -298,31 +326,7 @@ globalThis.ObservationMap=(()=>{
     paint.globalAlpha=1;
     const sx=outW/width,sy=outH/height;
     ctx.setTransform(sx,0,0,sy,-left*sx,-top*sy);ctx.clearRect(left,top,width,height);
-    // Paint a continuous opaque backing before the hologram. This also
-    // seals triangle seams and covers the exposed underside at shallow pitch.
-    // Clipping to the bevels leaves the surrounding world and body transparent.
-    const casePath=closedPath(silhouette),basePath=closedPath(underside);
-    ctx.save();
-    ctx.clip(casePath);
-    ctx.globalAlpha=1;
-    ctx.fillStyle=projector.casing.wall;ctx.fillRect(left,top,width,height);
-    ctx.fillStyle=projector.casing.base;ctx.fill(basePath);
-    ctx.globalAlpha=.6;ctx.lineWidth=1;ctx.strokeStyle=projector.casing.lip;ctx.stroke(basePath);
-    ctx.imageSmoothingEnabled=detail!=='low';ctx.globalAlpha=alpha;ctx.drawImage(v.layer,left,top,width,height);
-    ctx.restore();
-    ctx.globalAlpha=.8;ctx.lineWidth=1;ctx.strokeStyle=projector.casing.lip;ctx.stroke(casePath);
-    // Draw the same scene meshes from the unoccluded optical lens. Geometry
-    // submitted to this pass lives on the projector's dedicated world layer.
-    const housing=[];
-    projector.geometry((points,color,opacity)=>housing.push({points,color,opacity,depth:points.reduce((n,p)=>n+p.depth,0)/3}),projectWorld);
-    housing.sort((a,b)=>b.depth-a.depth);
-    for(const {points,color,opacity:materialOpacity} of housing){
-      ctx.globalAlpha=alpha*materialOpacity;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);
-      ctx.lineTo(points[1].x,points[1].y);ctx.lineTo(points[2].x,points[2].y);ctx.closePath();ctx.fill();
-    }
     if(showBody){
-      // The main body has an empty interior and eight perimeter marks at
-      // its real projected radius. Map focus affects only the instrument.
       ctx.globalAlpha=.66;ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.25;
       ctx.beginPath();
       for(let i=0;i<8;i++){
@@ -332,13 +336,33 @@ globalThis.ObservationMap=(()=>{
       }
       ctx.stroke();
     }
+    // The world and its residual fragments end at this aperture. The
+    // transparent terrain is composited separately and can cross every edge.
+    ctx.globalAlpha=1;ctx.fillStyle=projector.casing.base;
+    ctx.fillRect(railLeft,aperture.top,railRight-railLeft,dock-aperture.top);
+    const rail=(a,b)=>{
+      line(ctx,[a,b],projector.casing.wall,3);
+      line(ctx,[a,b],projector.casing.lip,1);
+    };
+    for(let i=0;i<frame.length;i++)rail(frame[i],frame[(i+1)%frame.length]);
+    const notch=Math.min(8,(dock-aperture.top)/3,(railRight-railLeft)/8);
+    for(const edge of frame){
+      const inwardX=edge.x===railLeft?1:-1,inwardY=edge.y===dock?-1:1;
+      line(ctx,[{x:edge.x+inwardX*notch,y:edge.y},edge,{x:edge.x,y:edge.y+inwardY*notch}],projector.ink.body,1.5);
+    }
+    if(undersideRoom>1){
+      for(const x of [railLeft,railRight])rail({x,y:dock},{x,y:h});
+      rail({x:railLeft,y:h-1},{x:railRight,y:h-1});
+    }
+    ctx.imageSmoothingEnabled=detail!=='low';ctx.globalAlpha=alpha;ctx.drawImage(v.layer,rasterLeft,rasterTop,rasterW,rasterH);
     ctx.globalAlpha=1;
     if(ballRadius>.32)globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor);
+    rail({x:railLeft,y:nearY},{x:railRight,y:nearY});
     v.placement={x:hand.x,y:hand.y,radius:Math.max(ballRadius+4,Math.min(width,height)/2),ballRadius,progress,range,width,height,
-      planeY:primary.y,detail,opacity,physicalScale:gain,pupil,rearFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
+      aperture,nearRimY:nearY,inverted:b.up.y<0,planeY:primary.y,detail,opacity,physicalScale:gain,pupil,rearFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
       lockPoint:{...screen(projector.socket.position),radius:Math.max(4,.057*magnification*f)},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
-      rasterWidth:layerW,rasterHeight:layerH,frame:outline.map(q=>[q.x,q.y]),
-      hitRegion:'polygon('+silhouette.map(p=>p.x.toFixed(2)+'px '+p.y.toFixed(2)+'px').join(',')+')'};
+      rasterWidth:layerW,rasterHeight:layerH,frame:frame.map(q=>[q.x,q.y]),
+      hitRegion:'polygon('+frame.map(p=>p.x.toFixed(2)+'px '+p.y.toFixed(2)+'px').join(',')+')'};
   }
   function placement(canvas){return !canvas?.hidden && views.get(canvas)?.placement || null;}
   return Object.freeze({draw,hide,placement,setSize,setOpacity,setDetail,get size(){return size;},get opacity(){return opacity;},get detail(){return detail;}});

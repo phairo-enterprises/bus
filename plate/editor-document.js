@@ -1,5 +1,6 @@
 // This wire format is shared by the local composer and the SpacetimeDB publisher.
 // Transforms stay editable after joining geometry into render batches.
+import {normalizeMesh,alignedMeshes,validPlateBudget,plateCost} from './editor-mesh.js';
 const idPattern=/^[A-Za-z0-9_-]{1,80}$/;
 const coordinate=value=>Number.isInteger(value)&&Math.abs(value)<=2**25;
 const safeName=value=>typeof value==='string'&&value.trim().length>0&&value.length<=64&&!/[\u0000-\u001f\u007f]/.test(value);
@@ -16,8 +17,17 @@ function dimensions(value,n,minimum){
 }
 function geometry(input){
   const pose=transform(input);
-  if(!pose||typeof input.asset!=='string'||!assetPattern.test(input.asset))return null;
+  if(!pose||typeof input.asset!=='string'||!(input.asset==='shape/mesh'||assetPattern.test(input.asset)))return null;
   const part={asset:input.asset,...pose};
+  if(input.asset==='shape/mesh'){
+    const mesh=normalizeMesh(input.mesh);if(!mesh)return null;
+    part.mesh=mesh;
+    if(input.detail!==undefined){
+      const detail=normalizeMesh(input.detail);
+      if(!detail||!alignedMeshes(mesh,detail))return null;
+      part.detail=detail;
+    }
+  }else if(input.mesh!==undefined||input.detail!==undefined)return null;
   for(const key of ['size','rise','color']){
     if(input[key]===undefined)continue;
     if(key!=='color'&&!input.asset.startsWith('shape/'))return null;
@@ -51,6 +61,17 @@ export function normalizeEditorDocument(value){
     placed.add(placement.id);placements.push({id:placement.id,item:placement.item,...pose});
   }
   if(value.subscriptionId!==undefined&&!subscriptionTarget(value.subscriptionId))return null;
-  return {schema:1,id:value.id,name:value.name.trim(),items,placements,
+  if(value.vertexBudget!==undefined&&!validPlateBudget(value.vertexBudget))return null;
+  if(value.polygonBudget!==undefined&&(!Number.isInteger(value.polygonBudget)||value.polygonBudget<1||value.polygonBudget>65536))return null;
+  const doc={schema:1,id:value.id,name:value.name.trim(),items,placements,
+    ...(value.vertexBudget===undefined?{}:{vertexBudget:value.vertexBudget}),
+    ...(value.polygonBudget===undefined?{}:{polygonBudget:value.polygonBudget}),
     ...(value.subscriptionId===undefined?{}:{subscriptionId:value.subscriptionId.trim()})};
+  // Bound the amount of physical geometry a single shared document can expand
+  // into. Older primitive-only plates retain the existing format and limits.
+  if(items.some(item=>item.parts.some(p=>p.mesh))){
+    const {vertices,polygons,detailVertices}=plateCost(doc);
+    if(vertices>65536||polygons>65536||detailVertices>65536)return null;
+  }
+  return doc;
 }

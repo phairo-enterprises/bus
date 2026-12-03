@@ -1,6 +1,6 @@
 import {EXTRA_JUMP_STAGES} from './zero-jumps.js';
 import {addZeroLandmarks} from './zero-cast.js';
-import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth,createMeadowsDepth,createGardenDepth,createHardlandDepth} from './course-depth.js';
+import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth,createMeadowsDepth,createGardenDepth,createHardlandDepth,createLacksMomentumDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -218,6 +218,10 @@ function buildStage([sourceNumber, name, contour, note], index) {
   if (id === 'hardland') {
     map.depthCourse=createHardlandDepth(map);
     map.description='Double back up the switchback and cross the saddle. At the upper fork, turn toward the stair for Good Luck Empire or keep climbing to Lacks Momentum.';
+  }
+  if (id === 'lacks-momentum') {
+    map.depthCourse=createLacksMomentumDepth(map);
+    map.description='Cross the first island and turn south. Jump the two breaks in the high route, or take the shelf below to the landing for Alrend Pass.';
   }
   if (id === 'deadly-skywalk') {
     map.fallTo = 'laughing-meadows';

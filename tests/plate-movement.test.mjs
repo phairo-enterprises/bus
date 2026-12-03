@@ -4,7 +4,7 @@ import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement
   gravyReplayPlan, restsOnSurface, spawnPlateBody, stepPlateBody} from '../plate/plate-movement.js';
 import {createPlateGame,PLATE_DEVICES} from '../plate/plate-runtime.js';
 import {cabinetExhibit,exhibitGate} from '../plate/cabinet-exhibit.js';
-import {gravyGlobs} from '../plate/gravy-run.js';
+import {gravyGlobs,startGravyRun} from '../plate/gravy-run.js';
 import {ZERO_MAPS} from '../plate/zero-maps.js';
 import {worldToPlate,plateToWorld} from '../plate/world-landmarks.js';
 import {plateFloorAtFixed} from '../plate/tectonic-plates.js';
@@ -458,6 +458,74 @@ test('a held turn carries velocity across both axes and a falling dash keeps des
   run(drop,{},11,floor,{airDash:true});
   assert.ok(drop.y>height && drop.airDashSpent);
   assert.equal(drop.vy,2*scale+12*plan.gravity);
+});
+
+test('courtyard contact supplies traction while a removed fluid leaves the airborne sphere inertial',()=>{
+  const game=createPlateGame(null,{cameraBasis:()=>({rightX:BASIS_SCALE,rightZ:0})});
+  const {map}=game.start({mode:'play'});
+  const pose=()=>game.getState().actor;
+  const tap=name=>{game.press(name);game.step();game.press(name,false);};
+  game.setCourtyardGravity(false);
+  game.press('right');game.step(30);
+  assert.ok(pose().grounded && pose().vx>0);
+  tap('jump');
+  const launch=pose();
+  assert.ok(launch.inVoid && launch.vy<0);
+  game.press('right',false);game.press('forward');game.step(30);
+  game.press('forward',false);game.setAnalog(-1,0);game.step(30);
+  tap('dash');
+  assert.deepEqual([pose().vx,pose().vy,pose().vz],[launch.vx,launch.vy,launch.vz]);
+  assert.equal(pose().z,launch.z);
+  tap('dive');const descent=pose().vy;
+  game.step(5);assert.ok(descent>0 && pose().vy===descent);
+  const anchor=pose();
+  tap('teleport');game.step(40);
+  assert.deepEqual([pose().x,pose().y,pose().z],[anchor.x,anchor.y,anchor.z]);
+  assert.deepEqual([pose().vx,pose().vy,pose().vz],[0,0,0]);
+  game.refreshWorldLayout();
+  assert.equal(game.getState().map.space.gravityFluid,null);
+  game.setCourtyardGravity(true);
+  assert.equal(game.getState().map.space.gravityFluid.bottom,map.space.gravityFluid.bottom);
+  game.step();assert.ok(pose().vy>0);
+});
+
+test('the same stride request gives distinct integer reactions in vacuum, a thin fluid and full traction',()=>{
+  const bodyPlan=compileMovement(MOVEMENT_COMPONENTS.runner);
+  for(const traction of [0,BASIS_SCALE/4,BASIS_SCALE]) {
+    const map={platforms:[],space:{...court.space,plates:[],gravityFluid:{bottom:300,traction}}};
+    const actor=spawnPlateBody(100,100,map);
+    actor.vz=4*scale;
+    stepPlateBody(actor,{right:true},bodyPlan,map,cap);
+    assert.equal(actor.vx,bodyPlan.stride*scale/16*traction/BASIS_SCALE);
+    assert.equal(actor.vz,4*scale*(BASIS_SCALE-traction)/BASIS_SCALE);
+  }
+});
+
+test('a flat ledge launches with running speed, preserves the rising jump, and leaves archived tapes unchanged',()=>{
+  const map={id:'edge',campaign:'Subgame Zero',platforms:[[0,200,110],[160,200,80]],exit:[220,200]};
+  const skills={groundJump:true,airJump:true};
+  const depart=script=>{
+    const b=spawnPlateBody(30,200,map);
+    for(let i=0;i<240 && b.grounded;i++)stepPlateBody(b,{right:true},script,map,cap,skills);
+    assert.ok(!b.grounded);
+    return b;
+  };
+  const a=depart(plan),prior=depart(gravyReplayPlan(8));
+  assert.ok(a.flatLaunch && a.vy===-a.vx && a.vy<0);
+  assert.ok(!prior.flatLaunch && prior.vy>0);
+  const rising=a.vy;
+  stepPlateBody(a,{right:true,jump:true},plan,map,cap,skills);
+  assert.ok(a.vy<rising);
+  const creep=spawnPlateBody(114-1/scale,200,map);creep.grounded=true;
+  for(let t=0;t<30 && creep.grounded;t++)stepPlateBody(creep,{right:true},plan,map,cap,skills);
+  assert.ok(!creep.grounded && !creep.flatLaunch && creep.vy>0);
+  for(const launched of [false,true]){
+    let proof;
+    const run=startGravyRun(map,null,(_id,_level,data)=>{proof=data;});
+    run.sample({},skills,0,1);run.contact(0,0,0,false,launched);
+    for(const glob of gravyGlobs(map))run.contact(glob.x,glob.y);
+    assert.equal(proof.physicsRevision,launched?9:3);
+  }
 });
 
 test('the original Safeside input tape collects the same nine Globs at its original tick',()=>{

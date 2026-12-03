@@ -15,7 +15,7 @@ if (Test-Path -LiteralPath (Join-Path $module 'src')) {
   $sources += @(Get-Item -LiteralPath (Join-Path $module 'package.json'), (Join-Path $module 'tsconfig.json'))
   foreach ($shared in @(
     'actor-inks.js','arcade-court.js','arcade-look.js','arcade-palette.js','chamber-collision.js',
-    'community-drift.js','community-geometry.js','course-depth.js','editor-document.js','gravy-run.js',
+    'community-drift.js','community-geometry.js','course-depth.js','editor-document.js','editor-face-contact.js','editor-mesh.js','gravy-run.js',
     'network-tariff.js','pack-contact.js','plate-movement.js','restaurant-sections.js','tectonic-plates.js',
     'wait-rooms.js','workshop-contacts.js','zero-cast.js','zero-jumps.js','zero-maps.js'
   )) {

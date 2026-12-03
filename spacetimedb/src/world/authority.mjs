@@ -534,6 +534,9 @@ export function worldFrame(seat, others, now, options={}) {
     ...(seat.admissionPose ? {warp:seat.warp ?? 0} : {}),
     ...(seat.lastCommand?.action==='courseReplay' && seat.courseRecord?{replay:seat.courseRecord}:{})};
   if (seat.app.room === 'world') {
+    // Every admitted courtyard view samples one 120 Hz route clock. The
+    // browser expands it around its observer using the versioned route seed.
+    frame.population={version:1,seed:318,tick:Math.floor(now*WORLD_HZ/1000)};
     frame.motionReceipt = {
       seq: seat.lastSeq,
       appliedTick: seat.lastSeq ? seat.heldUntil - WORLD_CONTROL_HOLD_TICKS : seat.tick,

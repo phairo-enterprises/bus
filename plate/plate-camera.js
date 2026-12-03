@@ -23,10 +23,11 @@ export function floorInFollowView(view,plate,eye){
 
 // The body still clips the world. Only its real supporting ground can
 // continue in front of that plane, using the same authored meshes and gaps.
-export function createForegroundFloor(T,renderer,lights){
+export function createForegroundFloor(T,renderer,lights,apertureMask){
   const scene=new T.Scene(),floor=new T.Group(),lens=new T.PerspectiveCamera();
   const lamps=lights.map(light=>light.clone());
   scene.add(floor,...lamps);
+  if(apertureMask)scene.add(apertureMask);
   const byPlate=new Map(),drawing=createDrawingCamera(T);
   let lastId;
   function index(stage){

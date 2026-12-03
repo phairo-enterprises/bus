@@ -71,6 +71,10 @@ export function createHousingScene(T,stage,own,track,untrack){
   return function update(view){
     if(!view && !objects.size)return;
     const visible=new Set();
+    for(const p of view?.fundedPlots??[]){
+      draw(p.id,'market/'+p.width+'/'+p.depth,p.x,p.floor,p.z,
+        ()=>[[0,-p.thickness/2,0,p.width,p.thickness,p.depth,green]],visible);
+    }
     for(const home of view?.homes??[]){
       const {width,depth}=home;
       draw('home/'+home.id,'home/'+width+'/'+depth,home.x,home.y,home.z,()=>homeParts(width,depth),visible);

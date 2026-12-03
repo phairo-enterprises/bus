@@ -119,6 +119,7 @@ export function createHousingDemo(browser=globalThis,options={}){
   let leaveAdmission,resuming=false,resumeId=0;
   let releaseWriter,releasePresence,unwritable=readOnly;
   let byCarrier=new Map();
+  let fundedPlots=[],installedPlots=[];
   const frozen=()=>online || remoteFrozen || resuming;
   const ownsWriter=()=>writer && (!locks?.owns || locks.owns(writerKey));
   const canAdvance=()=>Boolean(ownsWriter() && !hidden && !disposed && !frozen() && !broken && !unwritable);
@@ -171,7 +172,16 @@ export function createHousingDemo(browser=globalThis,options={}){
     if(!map || !model)return;
     const rows=model.homes.map(h=>({id:h.id,x:h.x,z:h.z,minX:h.x-h.width/2,maxX:h.x+h.width/2,
       minZ:h.z-h.depth/2,maxZ:h.z+h.depth/2,floor:h.y,thickness:2,hp:1}));
-    const housingPlates=rows.concat(itemIds.map(id=>furnitureFoundation(economy.item(id),map)).filter(Boolean));
+    installedPlots=[];
+    const grounds=map.space.plates;
+    for(const plot of fundedPlots){
+      const parent=grounds.find(p=>p.id===plot.site);if(!parent)continue;
+      const x=parent.minX+plot.offsetX,z=parent.minZ+plot.offsetZ;
+      const floor=plateFloorAtFixed(parent,x,z,1)-4;
+      installedPlots.push({...plot,x,z,floor,minX:x-plot.width/2,maxX:x+plot.width/2,
+        minZ:z-plot.depth/2,maxZ:z+plot.depth/2,thickness:4,hp:1});
+    }
+    const housingPlates=rows.concat(installedPlots,itemIds.map(id=>furnitureFoundation(economy.item(id),map)).filter(Boolean));
     Object.defineProperty(map.space,'housingPlates',{value:housingPlates,configurable:true,enumerable:false});
   }
   function setHome(id,slot){
@@ -211,6 +221,10 @@ export function createHousingDemo(browser=globalThis,options={}){
   function detach(){
     if(map?.space)delete map.space.housingPlates;
     map=null;ground=null;cache=null;
+  }
+  function setFundedPlots(plots){
+    if(plots===fundedPlots)return;
+    fundedPlots=plots;geometry();cache=null;
   }
   function floorHome(id){return model.homes.find(h=>h.ownerId===id);}
   function claimHome(id){
@@ -314,7 +328,7 @@ export function createHousingDemo(browser=globalThis,options={}){
   function view(){
     if(cache)return cache;
     const state=economy?.snapshot()??{accounts:[],items:[],edition:1,sales:0,treasury:0};
-    return cache={clock:model?.clock??0,frozen:frozen(),writable:canAdvance(),persistent:Boolean(storage)&&!unwritable,
+    return cache={clock:model?.clock??0,frozen:frozen(),writable:canAdvance(),persistent:Boolean(storage)&&!unwritable,fundedPlots:installedPlots,
       storageStatus:broken?'The saved household could not be read. Its previous data is preserved.':
         unwritable?'The housing save is read-only.':!storage?'Session-only housing.':'',
       homes:model?.homes.map(h=>({...h}))??[], residents:model?.residents.map(r=>({...pixels(r.body),
@@ -433,6 +447,6 @@ export function createHousingDemo(browser=globalThis,options={}){
   hidden=browser.document?.visibilityState==='hidden';markPresent();auditAdmissions();load();requestWriter();
   browser.addEventListener?.('storage',storageChanged);browser.addEventListener?.('pagehide',pagehide);
   browser.addEventListener?.('pageshow',pageshow);browser.document?.addEventListener?.('visibilitychange',visibility);
-  return {attach,detach,advance,checkpoint,view,setOnline,subscribe,claimHome,transact,haulStep,destroy,
+  return {attach,detach,advance,checkpoint,view,setOnline,setFundedPlots,subscribe,claimHome,transact,haulStep,destroy,
     canHaul:()=>canAdvance() && Boolean(playerJob),get frozen(){return frozen();},get canAdvance(){return canAdvance();}};
 }

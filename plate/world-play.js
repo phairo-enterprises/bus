@@ -31,6 +31,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return Object.fromEntries(['x','y','z'].map(k=>[k,blend.from[k]+(blend.to[k]-blend.from[k])*f]));
   }
   let frame=null, peers=[], localRoom=null, pausedAt=null, pauseTicks=0;
+  let populationReceived=0;
   const state=()=>game.getState();
   let snapshotSource=null, snapshotStart=0, outerPose=null;
   const cadence=createLocalCadence();
@@ -77,6 +78,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const local=state();
     if (room!==oldRoom || (room==='course' && !next.app.racing)) coursePresses.clear();
     frame=next;
+    populationReceived=clock();
     demo.receive(next);
     if (!target) return;
     peers=sessionActorViews(next,roster,mapPose);
@@ -163,18 +165,22 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     },
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
-    sandbox?.setOnline?.(status.mode==='live');
+    const sharedScene=status.mode==='live' || status.mode==='interrupted' || status.holdScene;
+    sandbox?.setOnline?.(sharedScene);
     if(['joining','idle','error','local'].includes(status.mode)){
       const previous=chatHistory.length;
       for(let i=chatHistory.length-1;i>=0;i--)if(chatHistory[i].scope.startsWith('shared/'))chatHistory.splice(i,1);
       if(chatHistory.length!==previous)chatSerial++;
     }
-    if (status.mode==='live') parkPlate();
+    if (status.mode==='live') {
+      game.setCourtyardGravity?.(true);
+      parkPlate();
+    }
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       sharedPlates=null;sharedSession=null;hiddenPeers.clear();visitingSpeakers.clear();departingShared=false;
     }
-    game.setWorldLayout(status.mode==='live' ? sharedPlates?.layout ?? null : localPlates.layout);
-    if (status.mode==='error' || status.mode==='local' || status.connection==='retrying') notify(status.message);
+    game.setWorldLayout(sharedScene ? sharedPlates?.layout ?? null : localPlates.layout);
+    if (status.mode==='error' || status.mode==='local' || status.mode==='interrupted' || status.connection==='retrying') notify(status.message);
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       if (!localRoom) {
         if (frame && state().map.worldActivity) game.enterMap(hub);
@@ -293,7 +299,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     editLocalLayout(()=>localPlates.vote(id,sceneTick()));
   }
   function drives(map) {
-    return demo.active || (localRoom==='course' && map.worldActivity==='course') ||
+    return seat.state().mode==='interrupted' || seat.state().holdScene || demo.active || (localRoom==='course' && map.worldActivity==='course') ||
       (live() && mapId(frame?.app.room)===map.id && !(seat.courtyardPose && map.id===hub));
   }
   function clear() {
@@ -415,7 +421,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return true;
   }
   function action(command) {
-    if (seat.state().mode==='joining' || seat.state().mode==='local') seat.leave();
+    if(seat.state().mode==='interrupted')return false;
+    if (seat.state().mode==='joining' || (seat.state().mode==='local' && seat.state().connection!=='manual')) seat.leave();
     clear();takeOver();
     if (live()) {
       if (state().mapId!==mapId(frame?.app.room) && frame?.app.room==='world') game.enterMap(hub);
@@ -550,12 +557,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     notify(place.type==='city'?place.name+' · Support '+localPlates.votes(place.id):place.name);
     return true;
   }
-  function join(name,{resume=false}={}) {
-    if (state().mapId!==hub || localRoom) {
+  function join(name,{resume=false,manual=false}={}) {
+    if ((state().mapId!==hub || localRoom) && !(resume && seat.state().mode==='interrupted')) {
       return Promise.resolve({mode:'error',message:'Return to Backup Strats to connect the courtyard sphere.'});
     }
     if (demo.active || state().mode==='demo') takeOver();
-    return seat.join(name,resume ? undefined : outerCoordinates(state().actor));
+    return seat.join(name,resume ? undefined : outerCoordinates(state().actor),false,manual);
   }
   function leave() {
     parkPlate();
@@ -634,24 +641,28 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(demo.active)base=demo.view(base);
     if(sandbox && base.mapId===hub){
       let housing;
-      if(!live()){
+      const localScene=!live() && seat.state().mode!=='interrupted' && !seat.state().holdScene;
+      if(localScene){
         sandbox.mobile.attach(base.map);
         sandbox.housing?.attach(base.map);
         housing=sandbox.housing?.view();
       }
-      sandbox.population.setResidents?.(housing?.residents??[]);
+      const sample=!localScene && frame?.population;
+      const sinceReceipt=live() && seat.state().connection==='connected'?Math.min(120,Math.floor((clock()-populationReceived)*PLATE_HZ/1000)):0;
+      const population=sample?sandbox.populationForFrame(sample,sample.tick+sinceReceipt):sandbox.population;
+      population.setResidents?.(housing?.residents??[]);
       const visible=base.peers??[];
       // Hiding a player changes the view. Their admitted seat still occupies
       // its sandbox slot and displaces the corresponding local approximation.
       const confirmed=shared?peers:visible;
-      const localPopulation=sandbox.population.view(base.map,base.actor,confirmed);
-      base={...base,peers:[...visible,...localPopulation],markers:[...(base.markers??[]),...sandbox.population.far(base.actor,confirmed)],
-        ...(!live()?{housing,mobilePlates:sandbox.mobile.bodies}:{})};
+      const approximations=population.view(base.map,base.actor,confirmed);
+      base={...base,peers:[...visible,...approximations],markers:[...(base.markers??[]),...population.far(base.actor,confirmed)],
+        ...(localScene?{housing,mobilePlates:sandbox.mobile.bodies}:{})};
     }
     return base;
   }
   return {speak,chatLog:()=>chatHistory.filter(e=>e.scope===chatScope()),chatVersion:()=>chatSerial?chatScope()+'/'+chatSerial:'',
-    join,leave,waitRooms,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
+    join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     get sharedPlateId(){return live()?frame?.plateId??null:null;},
     get canPlaySharedPlate(){return live() && seat.supportsPlatePlay && canEditPlaces();},
     playSharedPlate(id){return live() && seat.supportsPlatePlay && canEditPlaces() && sharedPlates.places.some(p=>p.type==='city' && p.id===id) && seat.action('platePlay:'+id);},

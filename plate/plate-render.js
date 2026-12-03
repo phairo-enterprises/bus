@@ -12,6 +12,7 @@ import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
 import {worldPixelRatio,createDonutRaster} from './plate-display.js';
+import {gpuPreference,webglDevice} from './graphics-settings.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
 import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
@@ -43,7 +44,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   if (!T) return null;
   let renderer;
   try {
-    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false});
+    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:gpuPreference()});
   } catch (error) {
     if (/creating WebGL context/i.test(error.message)) return null;
     throw error;
@@ -68,7 +69,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const stage = new T.Group();
   scene.add(stage);
   const sky=new T.Mesh(own(new T.SphereGeometry(1,24,12)),own(new T.ShaderMaterial({
-    side:T.BackSide,depthTest:false,depthWrite:false,
+    side:T.BackSide,depthTest:true,depthWrite:false,
     uniforms:{upper:{value:new T.Color(sceneColors.skyUpper)},mist:{value:new T.Color(sceneColors.skyHorizon)},
       lower:{value:new T.Color(sceneColors.skyLower)}},
     vertexShader:`varying vec3 direction; void main(){
@@ -90,11 +91,29 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(sun);
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
   const nearPass = createNearFieldPass(T,renderer);
-  const foregroundFloor=createForegroundFloor(T,renderer,[skyLight,sun]);
+  // Write the footprint at the near depth before any world surfaces. The
+  // coarse and full-resolution passes use the same normalized screen bounds.
+  const bounds=new T.Vector4();
+  const apertureMask=new T.Mesh(own(new T.PlaneGeometry(2,2)),own(new T.ShaderMaterial({
+    uniforms:{bounds:{value:bounds}},toneMapped:false,colorWrite:false,
+    vertexShader:`uniform vec4 bounds;
+      void main(){gl_Position=vec4(mix(bounds.xy,bounds.zw,uv),-1.,1.);}`,
+    fragmentShader:'void main(){gl_FragColor=vec4(0.,0.,0.,1.);}'
+  })));
+  apertureMask.visible=false;apertureMask.frustumCulled=false;apertureMask.renderOrder=-3000;
+  apertureMask.layers.enable(NEAR_FIELD_LAYER);scene.add(apertureMask);
+  const floorMask=apertureMask.clone();
+  const foregroundFloor=createForegroundFloor(T,renderer,[skyLight,sun],floorMask);
   const gl = renderer.getContext();
+  const graphicsDevice=()=>webglDevice(gl,renderer.capabilities.isWebGL2);
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const donutRaster=createDonutRaster();
   const box = own(new T.BoxGeometry(1,1,1));
+  const webEndpoints=new T.BufferAttribute(new Float32Array(6),3);
+  const webGeometry=own(new T.BufferGeometry());
+  webGeometry.setAttribute('position',webEndpoints);
+  const webLine=new T.Line(webGeometry,own(new T.LineBasicMaterial({color:0xffe5cb})));
+  webLine.frustumCulled=false;webLine.visible=false;scene.add(webLine);
   const boxEdges = own(new T.EdgesGeometry(box));
   const panel = own(new T.PlaneGeometry(1,1));
   const pickupShape = own(new T.OctahedronGeometry(1));
@@ -604,6 +623,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   function draw(state,options={}) {
     if(disposed || !state?.map || !state.actor) return;
     const {map,actor}=state;
+    webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
+    if(webLine.visible){
+      const anchor=state.web.anchor;
+      webEndpoints.setXYZ(0,actor.x,16-actor.y,actor.z);
+      webEndpoints.setXYZ(1,anchor.x,-anchor.y,anchor.z);
+      webEndpoints.needsUpdate=true;
+    }
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
     fields.beginFrame(undefined,options.displayGap);
@@ -751,6 +777,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
+    const aperture=options.drawMap?.();
+    apertureMask.visible=floorMask.visible=Boolean(aperture);
+    if(aperture)bounds.set(2*aperture.left/w-1,1-2*aperture.bottom/h,2*aperture.right/w-1,1-2*aperture.top/h);
     fields.drawVisible(()=>nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.hasVisibleNear() || Boolean(scope)));
     foregroundFloor.draw(floorInFollowView(view,support,camera.position),camera,zoomAnchor);
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary);
@@ -774,5 +803,5 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     renderer.dispose();
   }
   return {draw,orbit,destroy,viewState,viewAngles:()=>[view,yaw,pitch,zoom,pins[stageId],freeCenter?.x,freeCenter?.y,freeCenter?.z,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
-    projectSpeech:point=>projectSpeechPoint(T,camera,point),mapAnchor:()=>insetAnchor};
+    graphicsDevice,projectSpeech:point=>projectSpeechPoint(T,camera,point),mapAnchor:()=>insetAnchor};
 }

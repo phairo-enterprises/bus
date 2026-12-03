@@ -4,6 +4,7 @@ import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
 import {createResidentDining,residentPosition,diningStatus} from './bot-dining.js';
 import {surveyPaymentReceipt} from './dire-custody.js';
+import {createResidentMarket} from './resident-market.js';
 
 const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=4;
 const regionSize=1024, vicinity=880, clearance=100, arrivalInterval=240;
@@ -21,15 +22,17 @@ function makeRegister(seed){
   return owners;
 }
 
-export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
-  let storage;try{storage=browser.localStorage;}catch{}
+export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sharedSeed=null){
+  let storage;try{if(sharedSeed===null)storage=browser.localStorage;}catch{}
   const read=(key,defaultValue)=>{try{return JSON.parse(storage.getItem(prefix+key))??defaultValue;}catch{return defaultValue;}};
   const write=(key,value)=>{try{storage.setItem(prefix+key,JSON.stringify(value));return true;}catch{return false;}};
   const random=()=>{const buffer=new Uint32Array(1);return (browser.crypto??globalThis.crypto).getRandomValues(buffer)[0];};
-  let seed=read('seed',null);if(!Number.isInteger(seed)){seed=random();if(!write('seed',seed))storage=null;}
+  let seed=sharedSeed??read('seed',null);if(!Number.isInteger(seed)){seed=random();if(!write('seed',seed))storage=null;}
   const owners=makeRegister(seed);
   let state=read('economy',null)??{credits:10,reserve:10000,locked:0,reveals:{},misses:{},observed:{},receipts:[],sequence:0};
-  let activeClock=Number(read('clock',0))||0,lastFlush=activeClock,source=null,index=new Map(),entries=[];
+  const savedMarket=read('residentMarket',null);
+  let market=createResidentMarket(seed,mix,savedMarket??{},state.firms);
+  let activeClock=savedMarket?.tick??(Number(read('clock',0))||0),lastFlush=activeClock,source=null,index=new Map(),entries=[];
   let paceChangedAt=read('residentPaceSince',null);
   if(!Number.isSafeInteger(paceChangedAt)){paceChangedAt=activeClock;write('residentPaceSince',paceChangedAt);}
   let flightPaceSince=read('flightPaceSince',null);
@@ -40,8 +43,11 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
   let writerGeneration=0;
   function reload(){
     writerGeneration++;
-    activeClock=lastFlush=Math.max(activeClock,Number(read('clock',0))||0);
     state=read('economy',state);
+    const saved=read('residentMarket',null);
+    if(saved){market=createResidentMarket(seed,mix,saved);activeClock=lastFlush=saved.tick;}
+    else activeClock=lastFlush=Math.max(activeClock,Number(read('clock',0))||0);
+    market.routes(entries,activeClock);
     previousFrame=farAt=-Infinity;
   }
   let residents=new Map();
@@ -51,9 +57,19 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
   let farAt=-Infinity,farRegions=[];
   let coveredHumans=new Set(),coveredBots=new Set(),lastNetwork='';
   function checkpoint(){
-    if(canWrite() && activeClock>lastFlush){write('clock',Math.max(activeClock,Number(read('clock',0))||0));lastFlush=activeClock;}
+    if(storage && canWrite() && activeClock>lastFlush){
+      if(write('residentMarket',{...market.snapshot(),tick:activeClock})){
+        write('clock',activeClock);
+      }
+      lastFlush=activeClock;
+    }
   }
-  browser.addEventListener?.('pagehide',checkpoint);
+  if(sharedSeed===null)browser.addEventListener?.('pagehide',checkpoint);
+  function sampleTick(tick){
+    if(sharedSeed===null)return;
+    if(tick<activeClock){previousFrame=farAt=lastArrival=-Infinity;visibleEntries=[];}
+    activeClock=tick;
+  }
   let db;
   function serial(fn){
     if(browser.navigator?.locks)return browser.navigator.locks.request(prefix+'economy',fn);
@@ -75,6 +91,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
   function elapsed(steps=1){
     if(!canWrite())return;
     const previous=activeClock;activeClock+=steps;
+    market.advance(previous,activeClock,e=>!residents.has(e.id) && !coveredBots.has(e.ordinal));
     if(activeClock-lastFlush>=1800)checkpoint();
     // One clearance per ten active seconds. A distant bot looks up the actual
     // authored support under its route and sells the survey to a second bot.
@@ -99,15 +116,15 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
         state=read('economy',state);
         if(!ground || (state.workEpoch??0)>=epoch)return;
         const p=position(bot,ground,surveyClock);
-        const firm=state.firms??={},from=firm[buyer]??10,to=firm[seller]??10;
         state.workEpoch=epoch;
-        if(from>0 && !coveredBots.has(seller) && !coveredBots.has(buyer)){
-          firm[buyer]=from-1;firm[seller]=to+1;state.tasks=(state.tasks??0)+1;
+        if(!coveredBots.has(seller) && !coveredBots.has(buyer) && market.transfer(buyer,seller)){
+          state.tasks=(state.tasks??0)+1;
           state.survey={from:botName(buyer),to:botName(seller),plate:bot.home.id,
             x:p.x,y:Math.round(p.y),z:p.z,price:1,
             custody:surveyPaymentReceipt({epoch,buyer:botName(buyer),seller:botName(seller)})};
         }
         write('economy',state);
+        lastFlush=-1;checkpoint();
       });
       settlement=Promise.resolve(support?.then?support.then(settle):settle(support)).catch(()=>{}).finally(()=>{settlement=null;});
     }
@@ -118,7 +135,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
     const grounds=source.filter(p=>p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
     previousFrame=-Infinity;
-    if(!grounds.length){nearest=[];return;}
+    if(!grounds.length){nearest=[];market.routes(entries,activeClock);return;}
     const restaurants=restaurantSections(map.worldLayout?.places??WORLD_PLACES);
     const obstacles=[...(map.space.solids??[]),...restaurants.map(restaurantCounter)];
     for(let i=0;i<humans-1+bots;i++){
@@ -148,6 +165,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
         previous=key;if(!index.has(key))index.set(key,[]);index.get(key).push(entry);
       }
     }
+    if(sharedSeed===null)market.routes(entries,activeClock);
   }
   function coveredSlots(peers){
     const records=peers.filter(p=>p.kind==='player' || p.kind==='strawman' || p.kind==='bot');
@@ -207,9 +225,10 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
       if(local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<separation**2))return false;
       const name=e.isHuman?humanName(e.ordinal):botName(e.ordinal);
       const dining=!resident && e.dining && diningStatus(e.dining,activeClock);
-      local.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,name:name+' · Local approximation',ordinal:e.ordinal,
+      const label=sharedSeed===null?'Local approximation':e.isHuman?'Open human slot':'Shared route';
+      local.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,name:name+' · '+label,ordinal:e.ordinal,
         ...(dining?{dining}:{})});
-      if(!e.isHuman){lastSeen.add(e.ordinal);witnessed.set(e.ordinal,{tick:activeClock,x:p.x,y:Math.round(p.y),z:p.z});}
+      if(!e.isHuman){lastSeen.add(e.ordinal);if(sharedSeed===null)witnessed.set(e.ordinal,{tick:activeClock,x:p.x,y:Math.round(p.y),z:p.z});}
       next.push(e);return true;
     }
     // Finish a visible journey even when another traveller cuts across it.
@@ -269,7 +288,8 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
     return summary.sort((a,b)=>a.distance-b.distance).slice(0,3);
   }
   function counts(){return {people:humans,bots,networkPeople:onlineHumans-1,localPeople:humans-onlineHumans,
-    networkBots:knownBots,localBots:bots-knownBots,renderLimit:nearbyLimit,nearbyBots:[...lastSeen],clock:activeClock};}
+    networkBots:sharedSeed===null?knownBots:bots,localBots:sharedSeed===null?bots-knownBots:0,
+    renderLimit:nearbyLimit,nearbyBots:[...lastSeen],clock:activeClock};}
   function clue(bot){return {group:Math.floor(owners[bot]/10),lane:owners[bot]%10};}
   function residentDining(kind,ordinal){
     const human=kind==='human';
@@ -319,5 +339,6 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
   }
   function economy(){state=read('economy',state);return {credits:state.credits,locked:state.locked,reserve:state.reserve,
     persistent:!!storage,revealed:Object.keys(state.reveals).length,receipts:state.receipts.slice(-12).reverse(),tasks:state.tasks??0,survey:state.survey};}
-  return {elapsed,view,far,counts,briefing,residentDining,economy,transact,seed,checkpoint,reload,setResidents};
+  return {elapsed,view,far,counts,briefing,residentDining,economy,transact,seed,checkpoint,reload,setResidents,
+    sampleTick,market:()=>market.summary(),get fundedPlots(){return market.plots;}};
 }

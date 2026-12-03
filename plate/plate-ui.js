@@ -7,6 +7,7 @@ import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
+import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference} from './graphics-settings.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
@@ -302,7 +303,7 @@ function showDialogKeys(id, title) {
     }
     const description = descriptions.join(' ');
     touchDeck.openPage({id:pageId, title, items, field, description,
-      back:['camera','minimap','screens','cabinet','instruments'].includes(id) ? openMenu : closeDialog});
+        back:id==='graphics'?openCameraViews:['camera','minimap','screens','cabinet','instruments'].includes(id) ? openMenu : closeDialog});
   }
   render();
 }
@@ -518,6 +519,19 @@ function openOnline() {
   if (isHollowSoul() || reviveActive()) return;
   if (invitedWorldHost()) {openHost();return;}
   const session=world.status();
+  const localDemo=()=>{world.continueLocally();closeDialog();};
+  const rejoin=async()=>{
+    closeDialog();
+    const result=await world.join(session.name,{resume:session.restoreSaved,manual:true});
+    if(result.mode==='error')toast(result.message);
+  };
+  if(session.mode==='interrupted' || session.connection==='manual'){
+    openDialog('session',session.mode==='interrupted'?'Shared connection interrupted':'Local demo',
+      tex('p',session.message),button('Rejoin shared world',rejoin),
+      ...(session.localHost?[button('Choose shared host',openHost)]:[]),
+      ...(session.mode==='interrupted'?[button('Continue in local demo',localDemo)]:[button('Keep playing locally',closeDialog)]));
+    return;
+  }
   if (session.mode==='joining') {
     openDialog('session','Connecting',tex('p',session.message),
       button('Keep playing',closeDialog),button('Cancel connection',()=>{world.disconnect();closeDialog();}));
@@ -530,8 +544,8 @@ function openOnline() {
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
       button('World destinations',openWorld),...(world.canSpectate?[button('Watch Rat Race',watchRatRace)]:[]),button('Demo mode',switchToDemo),
       ...(game.getState().unlocked ? [button('Play Dev Spiral',()=>enter('dev-spiral'))] : []),
-      ...(session.mode==='local' && session.connection==='retrying' ? [
-        button('Stay offline',()=>{world.disconnect();closeDialog();})] : []),
+      ...(session.mode==='live' || session.connection==='retrying' ? [
+        button('Continue in local demo',localDemo)] : []),
       button(session.mode==='local'?'Reconnect':'Leave online session',()=>{
         const retry=session.mode==='local';
         if (retry) world.disconnect(); else world.leave();
@@ -1245,6 +1259,33 @@ function openMapSettings(){
   };
   openDialog('minimap','Minimap',sizeField,detailField,opacityField);
 }
+function openGraphicsSettings() {
+  const current=currentGraphicsTier(renderer.fields);
+  const choices=graphicsTiers.map(({id,label})=>[id,label]);
+  if(current==='custom')choices.unshift(['custom','Custom camera settings']);
+  const [tierField,tier]=makeSelect('Graphics tier',choices,current);
+  const [gpuField,gpu]=makeSelect('GPU preference on next load',gpuChoices,gpuPreference());
+  const quality=tex('p','');
+  function describeTier(){
+    const center=CENTER_RESOLUTIONS.find(([id])=>id===centerRasterMode())[1];
+    const world=WORLD_RASTER_MODES.find(([id])=>id===worldRasterMode())[1];
+    const far=renderer.fields.farResolution();
+    quality.textContent='Center '+center+' · Donut '+world+' · Far '+(far?far+' px per face':'low');
+  }
+  describeTier();
+  tier.onchange=()=>{
+    if(applyGraphicsTier(tier.value,renderer.fields)){
+      tier.querySelector('option[value="custom"]')?.remove();
+      describeTier();
+    }
+  };
+  gpu.onchange=()=>{
+    if(saveGpuPreference(gpu.value))toast('GPU preference saved for the next game load.');
+    else {gpu.value=gpuPreference();toast('This browser could not save the GPU preference.');}
+  };
+  const device=renderer.graphicsDevice?.() ?? 'Canvas 2D';
+  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),tierField,quality,gpuField);
+}
 function openCameraViews() {
   if (!renderer) return;
   const {view,modes,slots,slot}=renderer.viewState();
@@ -1306,7 +1347,7 @@ function openCameraViews() {
   center.onchange=()=>setCenterRaster(center.value);
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
-  openDialog('camera','Camera',modeField,zoomField,reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
+  openDialog('camera','Camera',modeField,zoomField,button('Graphics',openGraphicsSettings),reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
 window.addEventListener('storage',event=>{
   if(event.key===FIELD_RADII_KEY || event.key===MIDDLE_DISTANCE_KEY || event.key===null){
@@ -1385,6 +1426,13 @@ function openInstruments() {
 }
 function openMovement() {
   const controls = list();
+  if (game.getState().mapId===hubId && ['idle','error','local'].includes(world.status().mode)) {
+    const [field,select]=makeSelect('Local courtyard gravity fluid',[
+      ['on','Present'],['off','Removed']
+    ],game.getState().map.space.gravityFluid ? 'on' : 'off');
+    select.onchange=()=>game.setCourtyardGravity(select.value==='on');
+    controls.append(field,tex('p','With the fluid removed, jump or dive to drift. Warp stops the airborne sphere in place.'));
+  }
   for (const [id, component] of Object.entries(MOVEMENT_COMPONENTS)) {
     const entry = button(component.name, () => {
       game.setMovement(id);
@@ -1542,7 +1590,7 @@ function updateHud(state) {
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
-    toast(state.lastWarpWasRecall ? 'Void recall · drift stopped' :
+    toast(state.lastWarpWasRecall ? (state.canStopDrift?'Drift stopped here':'Void recall · drift stopped') :
       state.warpDistance ? 'Warp · moved '+state.warpDistance+' world pixels' : 'Warp blocked');
   }
   const tutorialRoom=tutorialRoomAt(state.map,state.actor),crossing=tutorialJunctionAt(state.map,state.actor);
@@ -1552,7 +1600,7 @@ function updateHud(state) {
   const session=world.status();
   const worldSummary=world.summary;
   const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
-    state.storyPad?.label,state.castMember,state.hasDash,state.hasJump,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
+    state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
@@ -1568,7 +1616,7 @@ function updateHud(state) {
   $('use').hidden = demo || (!hub && !state.passage && !state.storyPad);
   if (nearPlace || tutorialStop || state.map.worldActivity) $('use').hidden=demo;
   $('use').disabled = !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
-  $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':'Dash';
+  $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':state.castMember==='spicy'?'Dash / Swing':'Dash';
   const jumpPad=root.querySelector('.jump-pad');
   jumpPad.hidden = !state.hasJump;
   jumpPad.textContent=state.castMember==='dicey' ? (state.diving?'Diving':'Jump · '+state.puffCharges) : 'Jump';
@@ -1577,14 +1625,16 @@ function updateHud(state) {
   const warpButton=root.querySelector('[data-hold="teleport"]');
   warpButton.hidden = !state.canWarp;
   warpButton.textContent=state.canRecall ? 'Recall' : 'Warp';
-  warpButton.title=state.canRecall ? 'Recall a recent position and stop drifting' : 'Warp forward';
-  root.querySelector('[data-hold="dive"]').hidden = !state.canDive;
+  warpButton.title=state.canStopDrift ? 'Stop drifting here' : state.canRecall ? 'Recall a recent position and stop drifting' : 'Warp forward';
+  const divePad=root.querySelector('[data-hold="dive"]');
+  divePad.hidden=!state.canDive;divePad.textContent=state.castMember==='spicy'?'Zip':'Dive';
   $('campaign').textContent = state.map.campaign + (demo ? ' · Demo' : '');
   $('mapname').textContent = state.map.name;
   const nearby = devices.get(state.nearDeviceId);
   $('mapobjective').textContent = hub ? (nearby ? formatDevice(nearby) + ' · ' + nearby.name : 'Explore the arcade.')
     : state.passage ? 'Use to enter '+state.passage.label : state.storyPad ? 'Use · '+state.storyPad.label
     : state.castMember==='dicey' ? (state.diving?'Diving until landing.':state.puffCharges+' puffs. The last puff dives until landing.')
+    : state.castMember==='spicy' ? (state.web?.mode==='cling'?'Clinging. Jump to push off.':'Hold Dash in the air to swing. Dive zips. Hold to stick or release before contact to slingshot.')
     : state.pickup && state.castMember==='janky' ? 'Collect the movement pickup to increase running speed.'
     : state.pickup && state.map.objective || (state.castMember==='tangy'?'Hold Dash to glide, Dive to gather speed, then Jump to bank upward.':'Reach the finish portal.');
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
@@ -1598,6 +1648,7 @@ function updateHud(state) {
     crossing?'Use · '+crossing.title:atExit?'Use · Return to courtyard':'Follow a gallery to the next lesson.';
   else if(tutorialStop)$('mapobjective').textContent='Use · Enter engine tutorial';
   if (state.canRecall) $('mapobjective').textContent='Void · Recall to stop drifting';
+  if (state.canStopDrift) $('mapobjective').textContent='Void · Warp to stop here';
   if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';
   $('world-session').textContent=session.mode==='idle' ? '' : session.message;
   canvas.setAttribute('aria-label', state.map.name + ', ' + (demo ? 'attract mode' : 'playing') + ', ' + state.actor.name);
@@ -1846,9 +1897,11 @@ if (commandBoard) {
   const courseCommands=[...courtCommands,'shoot','switchMode'];
   const actions = {
     ...directions,
-    jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'), dash:movement('Dash','Dash','dash'),
+    jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'),
+    dash:{...movement('Dash','Dash','dash'),get boardLabel(){return game.getState().castMember==='spicy'?'Dash / Swing':'Dash';}},
     shoot:movement('Fire charge','Fire','shoot'),switchMode:movement('Change weapon mode','Mode','switchMode'),
-    dive:movement('Dive','Dive','dive'), recall:{...movement('Recall a recent position and stop drifting','Recall','teleport'),boardLabel:'Recall'},
+    dive:{...movement('Dive','Dive','dive'),get boardLabel(){return game.getState().castMember==='spicy'?'Web zip':'Dive';}},
+    recall:{...movement('Recall a recent position and stop drifting','Recall','teleport'),boardLabel:'Recall'},
     fire:{label:'Fire',down:()=>revive.pulse('fire')}, grab:{label:'Grab',down:()=>revive.pulse('grab')},
     use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); interact();}},
     launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera},
@@ -1894,7 +1947,7 @@ if (commandBoard) {
       keys.push('camera','zoomIn','zoomOut');
       if(state.mode==='play')keys.push('mapFocus');
       if(state.mode==='demo') keys.push('launch');
-      return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live(),keys,
+      return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live()+(state.castMember==='spicy'?':spicy':''),keys,
         commandKeys:hub?courtCommands:courseCommands,blocked:!shellActive()};
     }
   });
@@ -1973,7 +2026,7 @@ try{
 }catch{}
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
 let settingsFrame=null;
-const staticMenus=new Set(['','camera','settings','minimap','receipts','textme','housing','spatial-chat','online','world-session','world-host','link-plates']);
+const staticMenus=new Set(['','camera','graphics','settings','minimap','receipts','textme','housing','spatial-chat','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
 function updateMapFocus(active) {
@@ -2060,9 +2113,20 @@ function frame(time) {
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}
+  function drawMap(){
+    const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
+    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,
+      anchor,zoom:mapControls.zoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
+      viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
+    return ObservationMap.placement(observationMap)?.aperture;
+  }
+  const showMap=mapAvailable && !obscured;
+  if(showMap===observationMap.hidden)paint=true;
+  if(!showMap)ObservationMap.hide(observationMap);
   if(paint){
     renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
-      reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills});
+      reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
+      drawMap:showMap?drawMap:null});
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
     paintedMap=state.map;lastPaint=time;
   }
@@ -2076,16 +2140,6 @@ function frame(time) {
   const outerMetres=renderer.fields.inspect().middleDistance;
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,local.mapId===hubId && showWorldLabels,time);
-  if (!mapAvailable || panel.open || commandsBlocked) {
-    ObservationMap.hide(observationMap);
-  } else if(paint || observationMap.hidden) {
-    const {anchor,available}=mapControls.layout(renderer.mapAnchor(),canvas);
-    const zoom=mapControls.zoom();
-    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,
-      anchor,available,zoom,scale:mapControls.scale,terrain:state.map.space?.plates,
-      viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time,reducedMotion:reducedMotion.matches
-    });
-  }
   mapControls.update(observationMap.hidden?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);
   if (!program && broadcast && time-lastBroadcast>50) {
     const scope=renderer.fields.inspect().observer;
