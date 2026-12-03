@@ -444,3 +444,34 @@ test('an expired live seat holds the shared scene until local fallback and an ex
   assert.equal(calls.at(-1).headers.get('Authorization'),'Bearer player-token');
   assert.deepEqual(calls.at(-1).body.pose,moving);
 });
+
+test('manual rejoin offers a parked profile after the player chose local play during admission',async t=>{
+  let joins=0;
+  const {client,calls,frames,advance,move}=setup(t,call=>{
+    if(call.path==='world_join'){
+      joins++;
+      if(joins===1)return json({code:'room_full'},429);
+      if(call.args[2])return json({code:'resume_required'},409);
+      return joined(start);
+    }
+    return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+  });
+  assert.equal((await client.join('Indigo',start)).connection,'retrying');
+  client.continueLocally();
+  move(airborne);
+  const choice=await client.join('Indigo',airborne,false,true);
+  assert.equal(choice.connection,'manual');
+  assert.equal(choice.canResume,true);
+  assert.equal(choice.restoreSaved,true);
+  await advance(60000);
+  assert.equal(joins,2);
+  assert.deepEqual(frames,[]);
+
+  await client.join(choice.name,undefined,false,true);
+  await advance(0);
+  const admissions=calls.filter(call=>call.path==='world_join');
+  assert.deepEqual(admissions.map(call=>call.args[2]),[JSON.stringify(start),JSON.stringify(airborne),'']);
+  assert.deepEqual(admissions.map(call=>call.headers.get('Authorization')),Array(3).fill('Bearer player-token'));
+  assert.deepEqual(frames.map(value=>value.actor),[start]);
+  assert.equal(client.state().connection,'connected');
+});

@@ -390,7 +390,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         }
         if(manual){
           stopReconnect();
-          publish(holdScene?'interrupted':'local',name,joinMessage(error),{connection:'manual',restoreSaved:!position,localHost:error.code==='local_host_required'});
+          const canResume=error.code==='resume_required';
+          publish(holdScene?'interrupted':'local',name,joinMessage(error),{
+            connection:'manual',restoreSaved:!position || canResume,canResume,localHost:error.code==='local_host_required'
+          });
         } else if (error.code==='local_host_required') {
           stopReconnect();
           writeGuestName(name,browser);
