@@ -1,6 +1,8 @@
 // The title and in-world materials share the saved presentation on first paint.
 try {
-  document.documentElement.dataset.arcadeLook=localStorage.getItem('backup-strats.arcade-look')==='vanilla'?'vanilla':'tesseract';
+  // Only known look IDs have CSS rules. An unrecognized old value uses the
+  // default Tesseract surfaces just as it does in the scene.
+  document.documentElement.dataset.arcadeLook=localStorage.getItem('backup-strats.arcade-look') || 'tesseract';
 } catch {}
 
 globalThis.mapStreamReady=(async()=>{

@@ -28,7 +28,7 @@ import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
-import {createVoidStars,voidTints} from './world-stars.js';
+import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 
@@ -36,6 +36,7 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const vanilla=getArcadeLook()==='vanilla';
 const actorCss=Object.fromEntries(Object.entries(actorInks).map(([id,color])=>[id,swatchCss(color)]));
 const skyStops=[sceneColors.skyUpper,sceneColors.skyHorizon,sceneColors.skyLower].map(swatchCss);
+const seaInk=swatchCss(dataVoid.sea),exteriorInk=swatchCss(dataVoid.exterior),stageVoidInk=swatchCss(sceneColors.void);
 const bearing=actor=>actor.lookX || actor.lookZ ? Math.atan2(actor.lookX,actor.lookZ) : (actor.facing<0?-1:1)*Math.PI/2;
 
 // Rebuilding a Three scene gives every object a new process-local ID. Retain
@@ -676,10 +677,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const bufferWidth=optic?w:Math.max(1,Math.round(w*ratio)),bufferHeight=optic?h:Math.max(1,Math.round(h*ratio));
     if(surface.width!==bufferWidth||surface.height!==bufferHeight){surface.width=bufferWidth;surface.height=bufferHeight;}
     ctx.setTransform(bufferWidth/w,0,0,bufferHeight/h,0,0);
-    const grad=ctx.createLinearGradient(0,0,0,h);
     const courtyard=state.map.id==='backup-strats';
-    grad.addColorStop(0,courtyard?'#03050f':vanilla?'#466778':skyStops[0]);grad.addColorStop(.57,courtyard?'#0b1122':vanilla?'#a3b6b5':skyStops[1]);grad.addColorStop(1,courtyard?'#030610':vanilla?'#304b52':skyStops[2]);
-    ctx.fillStyle=swatchCss(sceneColors.void);ctx.fillRect(0,0,w,h);
+    const exterior=courtyard?exteriorInk:stageVoidInk;
+    ctx.fillStyle=exterior;ctx.fillRect(0,0,w,h);
     if(state.map.space){
       const wall=new Path2D(),verts=volume.vertices.map(p=>{
         const vertex=project(p);vertex.inside=true;return vertex;
@@ -690,10 +690,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       const idx=volume.triangles;
       for(let i=0;i<idx.length;i+=3)visiblePrimitive(verts[idx[i]],verts[idx[i+1]],verts[idx[i+2]],w,h,face);
-      ctx.fillStyle=grad;ctx.fill(wall);
+      if(courtyard)ctx.fillStyle=seaInk;
+      else{
+        const grad=ctx.createLinearGradient(0,0,0,h);
+        grad.addColorStop(0,vanilla?'#466778':skyStops[0]);
+        grad.addColorStop(.57,vanilla?'#a3b6b5':skyStops[1]);
+        grad.addColorStop(1,vanilla?'#304b52':skyStops[2]);
+        ctx.fillStyle=grad;
+      }
+      ctx.fill(wall);
       if(courtyard){
         ctx.save();ctx.clip(wall);
-        const samples=starField.sample({x:a.x,y:16-a.y,z:a.z??0},options.reducedMotion?0:Date.now()/1000);
+        const samples=starField.sample({x:a.x,y:16-a.y,z:a.z??0},options.reducedMotion?null:Date.now()/1000);
         for(const star of samples){
           const position=volume.skyPoint(star);if(!position)continue;
           const p=project(position);if(p.d<=camera.near || p.x<0 || p.y<0 || p.x>w || p.y>h)continue;
@@ -721,7 +729,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       for(let i=1;i+1<cut.length;i++)visiblePrimitive(cut[0],cut[i],cut[i+1],w,h,(p,q,r)=>{
         cutPath.moveTo(p.x,p.y);cutPath.lineTo(q.x,q.y);cutPath.lineTo(r.x,r.y);cutPath.closePath();
       });
-      ctx.fillStyle=swatchCss(sceneColors.void);ctx.fill(cutPath);
+      ctx.fillStyle=exterior;ctx.fill(cutPath);
     }
     lastWork=performance.now()-now;
   }

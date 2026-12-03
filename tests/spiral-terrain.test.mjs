@@ -76,3 +76,20 @@ test('the same world cells supply both sky hemispheres, with quiet colour interv
   assert(sky.points.geometry.drawRange.count>20);
   assert(sky.points.material.sizeAttenuation===false);
 });
+
+test('showers change between bursts and leave the fixed stars alone throughout the quiet interval',()=>{
+  const origin={x:600,y:0,z:320},field=createVoidStars();
+  const fixed=field.sample(origin,null);
+  for(let second=18;second<84;second++)assert.strictEqual(field.sample(origin,second),fixed);
+  const first=field.sample(origin,8),next=field.sample(origin,92);
+  assert.notDeepEqual(next,first);
+  assert.deepEqual(field.sample(origin,null),fixed);
+  let streak=false,upperColor=false,lowerColor=false;
+  for(let tick=0;tick<18*24;tick++){
+    const points=field.sample(origin,tick/24);
+    streak ||= points.length>fixed.length;
+    upperColor ||= points.some(p=>p.y>0 && p.ink>=3);
+    lowerColor ||= points.some(p=>p.y<0 && p.ink>=3);
+  }
+  assert(streak && upperColor && lowerColor);
+});

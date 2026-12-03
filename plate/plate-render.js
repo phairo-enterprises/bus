@@ -30,7 +30,7 @@ import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseract
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
-import {createVoidSky} from './world-stars.js';
+import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {plateFloorAt,supportBelow} from './tectonic-plates.js?v=void-20261202-1';
 
@@ -438,9 +438,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     spatialStage=Boolean(map.space || map.room);
     sky.visible=Boolean(map.space);
     starSky.points.visible=hub;
-    const palette=hub?[0x03050f,0x0b1122,0x030610]:[sceneColors.skyUpper,sceneColors.skyHorizon,sceneColors.skyLower];
-    for(const [i,name] of ['upper','mist','lower'].entries())sky.material.uniforms[name].value.setHex(palette[i]);
-    scene.background.setHex(sceneColors.void);
+    const skyPaint=sky.material.uniforms;
+    skyPaint.upper.value.setHex(hub?dataVoid.sea:sceneColors.skyUpper);
+    skyPaint.mist.value.setHex(hub?dataVoid.sea:sceneColors.skyHorizon);
+    skyPaint.lower.value.setHex(hub?dataVoid.sea:sceneColors.skyLower);
+    scene.background.setHex(hub?dataVoid.exterior:sceneColors.void);
+    cut.material.color.copy(scene.background);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
     updateArcade=null;updateCities=null;updateTutorial=null;
@@ -762,7 +765,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
     else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio,distance);
     volume.update(actor,map,support);
-    if(hub)starSky.update(actor,options.reducedMotion?0:Date.now()/1000);
+    if(hub)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
     camera.setViewOffset(w,h,0,0,w,h);
     setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map));

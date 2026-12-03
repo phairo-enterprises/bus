@@ -1,4 +1,5 @@
 import {actorInks} from './actor-inks.js';
+import {dominantSwatch} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
 import {ZERO_CAST} from './zero-cast.js';
 
@@ -133,7 +134,9 @@ function createPortrait(T,document,kind,tint,size=pixels){
 
 const castPortraits=new Map();
 const castMaterials=new WeakMap();
-const residentColors=[actorInks.localPeople,actorInks.localBots,0x91bfa0,0x849ac4,0xc6a2b1,0xc3b780];
+const residentColors=[actorInks.localPeople,actorInks.localBots,
+  ...[0x91bfa0,0x849ac4,0xc6a2b1,0xc3b780].map(color=>dominantSwatch(color,.45))];
+const costumeColors=new Set(Object.values(ZERO_CAST).map(character=>character.color));
 export function peerTint(peer){
   if(peer.ghost)return actorInks.ghost;
   if(ZERO_CAST[peer.character]?.color)return ZERO_CAST[peer.character].color;
@@ -146,7 +149,8 @@ export function peerTint(peer){
 // supplies both Canvas and the two-triangle WebGL sprite at every distance.
 function avatarArt(T,doc,tint){
   if(castPortraits.has(tint))return castPortraits.get(tint);
-  const portrait=createPortrait(T,doc,'avatar',tint,pixels*2);
+  const paint=costumeColors.has(tint)?dominantSwatch(tint,.45):tint;
+  const portrait=createPortrait(T,doc,'avatar',paint,pixels*2);
   const forward=new T.Vector3(0,-.28,-1).normalize(),right=new T.Vector3(1,0,0);
   const up=new T.Vector3().crossVectors(right,forward);
   portrait.update({forward,right,up},{x:0,y:0,z:0});

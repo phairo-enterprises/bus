@@ -5,7 +5,7 @@ import {cabinetBodies,cabinetGlass,cabinetScreenAspect} from './cabinet-shell.js
 import {cabinetArtwork} from './court-signage.js';
 import {cockpitBody} from './arcade-district.js';
 import {captureCourt,shapeDefaults} from './plate-workshop.js';
-import {arcadeColors,arcadeFinish,mixSwatches,swatchCss,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,paintedFinish,mixSwatches,swatchCss,stoneTone,tesseractLook} from './arcade-palette.js';
 
 function mergeStatic(T,source,stage,own) {
   source.updateMatrixWorld(true);
@@ -64,13 +64,13 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
   }
   function build(part){
     const group=new T.Group(),[type,id,layer]=part.asset.split('/');
-    const finish=Number.isInteger(part.color)?arcadeFinish(part.color):null;
+    const finish=Number.isInteger(part.color)?paintedFinish(part.color):null;
     if(type==='shape'){
       const defaults=shapeDefaults[id];if(!defaults)return group;
       const raw=part.color??defaults.color;
       const accents={box:arcadeColors.blue,ramp:arcadeColors.green,sphere:arcadeColors.cyan,column:arcadeColors.purple};
       const factoryPaint=tesseractLook && raw===defaults.color && !Object.hasOwn(part,'baseColor');
-      const color=factoryPaint?arcadeFinish(accents[id]).enamel:raw;
+      const color=factoryPaint?stoneTone(raw,accents[id]):raw;
       const [w,h,d]=part.size??defaults.size,mat=own(new T.MeshStandardMaterial({color,roughness:.88,flatShading:true}));
       if(id==='box'||id==='ramp'){
         const geo=own(new T.BoxGeometry(w,h,d)),pos=geo.attributes.position,[rx,rz]=part.rise??defaults.rise??[0,0];
@@ -85,7 +85,7 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
       }
     }else if(type==='terrain'){
       const plate=terrainTemplate(id)??worldSpace.plates.find(row=>row.id===id);if(!plate)return group;
-      const tinted=finish?{...plate,color:mixSwatches(finish.enamel,finish.accent,.45)}:plate;
+      const tinted=finish?{...plate,color:tesseractLook?part.color:mixSwatches(finish.enamel,finish.accent,.45)}:plate;
       buildPaving(T,group,own,{plates:[tinted],paving:finish?[finish.dark,finish.enamel,finish.enamel,finish.edge]:undefined});
       for(const m of group.children){m.position.x-=Math.round(plate.minX);m.position.y+=court.floor-Math.round(court.floor-plate.floor);m.position.z-=Math.round(plate.minZ);}
     }else if(type==='court'){
@@ -105,7 +105,10 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
       const original=devices.find(row=>row.id===id);if(!original)return group;
       const device=finish?{...original,color:part.color}:original;
       const small=device.kind==='handheld';
-      if(layer==='body'){group.add(cabinet(device));if(device.form==='cockpit')group.add(cockpitBody(T,own,device));}
+      if(layer==='body'){
+        group.add(cabinet(device,true,finish));
+        if(device.form==='cockpit')group.add(cockpitBody(T,own,device,finish??undefined));
+      }
       if(layer==='glass'){
         const tint=finish?own(wire.clone()):wire;
         if(finish)tint.color.setHex(mixSwatches(arcadeColors.wire,finish.lamp,.32));
@@ -141,7 +144,7 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
       mesh.position.set(part.x,part.y-court.floor,part.z);mesh.rotation.y=part.turn*Math.PI/2;
       stage.add(mesh);continue;
     }
-    const key=JSON.stringify([part.asset,part.size,part.rise,part.color]);
+    const key=JSON.stringify([part.asset,part.size,part.rise,part.color,Object.hasOwn(part,'baseColor')]);
     if(!cache.has(key))cache.set(key,build(part));
     const group=cache.get(key).clone(true);
     group.position.set(part.x,part.y-court.floor,part.z);group.rotation.y=part.turn*Math.PI/2;source.add(group);

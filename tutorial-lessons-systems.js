@@ -159,7 +159,7 @@ export const engineSystemLessons = [
       'When an object approaches, the transition to the live middle view must preserve its place in the scene.'
     ], 'Compare a stationary silhouette and a moving subject at the same distance. Change the far snapshot quality, then compare sharpness separately from how often the scene changes.', ['render-bands', 'render-culling', 'editor-streaming']),
     render('render-palette', 'The Tesseract palette', 'engine', [
-      'The original entrance supplies an indigo cave, gray keys, white wire and colored glass. Broad faces carry the dark material. A bevel or outline catches more light, and the strongest local color marks a lamp or a readable edge.',
+      'The original entrance supplies an indigo cave, gray keys, white wire and colored glass. The courtyard keeps its gray, blue and warm stone colors. Rainbow accents mark bevels, lamps and controls. A selected color family tints broad faces while each region retains its own color.',
       'The display palette can tint a region while the authored plate dimensions, placement and collision stay the same.'
     ], 'Find one face, one bevel and one lamp on the same cabinet. Follow their boundaries against the terrain and inside the minimap at two viewing distances.', ['render-minimap', 'render-bands', 'editor-shapes']),
     render('render-light', 'Retained light and visible surfaces', 'lesson', [
