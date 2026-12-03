@@ -18,6 +18,7 @@ import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {buildCourt, court} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
 import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
+import {buildTutorialScene,buildTutorialGate} from './tutorial-scene.js';
 import {buildWaitRoomScene} from './wait-room-scene.js';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {createSessionBadges} from './session-badges.js';
@@ -187,7 +188,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const screenMaterials = new Map();
   const signage=courtLabels(T,canvas);
   let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
-  let updateArcade=null,updateCities=null;
+  let updateArcade=null,updateCities=null,updateTutorial=null;
   const peers=new Map();
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
@@ -365,12 +366,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     scene.background.setHex(hub ? sceneColors.backdrop : sceneColors.void);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
-    updateArcade=null;updateCities=null;
-    if(map.waitRoom)buildWaitRoomScene(T,stage,perMap,box,map);
+    updateArcade=null;updateCities=null;updateTutorial=null;
+    if(map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,perMap,map,canvas.ownerDocument);
+    else if(map.waitRoom)buildWaitRoomScene(T,stage,perMap,box,map);
     else if (hub || exhibit) {
       buildCourt(T,stage,perMap,box,map.space);
       updateArcade=buildArcadeDistrict(T,stage,perMap);
       updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout);
+      if(!exhibit)buildTutorialGate(T,stage,perMap,canvas.ownerDocument);
       if(!exhibit)buildWorkshopMeshes(T,stage,perMap,map.worldLayout,state.devices,canvas.ownerDocument);
     }
     const authoredTerrain=new Set(stage.children);
@@ -514,7 +517,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   raycaster.layers.enable(NEAR_FIELD_LAYER);
   const ndc=new T.Vector2();
   function pickCabinet(x,y) {
-    if (!(onCabinet || onLandmark) || stageId!=='backup-strats') return;
+    if (!(onCabinet || onLandmark) || (stageId!=='backup-strats' && stageId!=='engine-tutorial')) return;
     const bounds=canvas.getBoundingClientRect();
     if (x<bounds.left || x>=bounds.right || y<bounds.top || y>=bounds.bottom) return;
     const labelId=signage.pick(x,y);
@@ -612,6 +615,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const surface=support?plateFloorAt(support,actor.x,actorZ):map.space?.plates?null:floor;
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     updateArcade?.(state.arcadeRide);
+    updateTutorial?.(state.tutorialFrame);
     if(hub)updateCities?.();
     drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;

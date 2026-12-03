@@ -1,0 +1,66 @@
+#engine-lesson-panel {
+  --lesson-ink: #79e5c6;
+  color-scheme: dark;
+  box-sizing: border-box;
+  position: fixed;
+  inset: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto auto;
+  margin: 0;
+  padding: 0;
+  width: min(485px, 48vw);
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+  background: #102027;
+  color: #edf4f1;
+  border: 1px solid #52656a;
+  border-top: 3px solid var(--lesson-ink);
+  border-radius: 6px;
+  box-shadow: 0 8px 32px #0008;
+  text-align: left;
+  font: 15px/1.48 Barlow, system-ui, sans-serif;
+}
+#engine-lesson-panel[open] {display: flex; flex-direction: column}
+body:has(#engine-lesson-panel[open]) .command-board {visibility:hidden}
+#engine-lesson-panel::backdrop {background: #0710122b}
+#engine-lesson-panel [hidden] {display: none !important}
+#engine-lesson-panel .lesson-head {position: relative; padding: .9rem 1rem .75rem; background: #172a31; border-bottom: 1px solid #425257}
+#engine-lesson-panel .lesson-location {display:flex; flex-wrap:wrap; gap:.7em; padding-right:7rem; color:var(--lesson-ink); font-size:.78rem}
+#engine-lesson-panel h2 {color:#fff; font:600 1.35rem/1.15 Barlow,system-ui,sans-serif; margin:.5rem 0 0; letter-spacing:normal; text-transform:none}
+#engine-lesson-panel h3 {color:var(--lesson-ink); font:600 .86rem/1.4 Barlow,system-ui,sans-serif; margin:0 0 .35rem; text-transform:none; letter-spacing:normal}
+#engine-lesson-panel p {margin:.35rem 0 .55rem; line-height:1.45}
+#engine-lesson-panel button, #engine-lesson-panel input, #engine-lesson-panel select, #engine-lesson-panel textarea {
+  box-sizing:border-box; min-width:0; max-width:100%; color:#eef7f4; background:#182c33; border:1px solid #53676e;
+  border-radius:4px; padding:.4rem .55rem; font:inherit; letter-spacing:normal; text-transform:none
+}
+#engine-lesson-panel button {cursor:pointer; font-size:.85rem}
+#engine-lesson-panel button:disabled {opacity:.49;cursor:default}
+#engine-lesson-panel button:hover:not(:disabled), #engine-lesson-panel summary:hover {color:var(--lesson-ink)}
+#engine-lesson-panel :focus-visible {outline:2px solid var(--lesson-ink);outline-offset:2px}
+#engine-lesson-panel .lesson-back {position:absolute;top:.65rem;right:.75rem}
+#engine-lesson-panel .lesson-scroll {padding:.85rem 1rem 1rem; overflow:auto; overscroll-behavior:contain; min-height:0}
+#engine-lesson-panel .lesson-byline,#engine-lesson-panel .lesson-actions,#engine-lesson-panel .lesson-field-row {display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
+#engine-lesson-panel .lesson-byline {color:#b8c9c8;gap:.35rem .8rem;font-size:.75rem}
+#engine-lesson-panel .lesson-line {font-size:1rem;margin:.65rem 0}
+#engine-lesson-panel .lesson-custom-title {color:var(--lesson-ink);font-weight:600}
+#engine-lesson-panel .lesson-exercise,#engine-lesson-panel .lesson-links,#engine-lesson-panel .lesson-along,#engine-lesson-panel details {
+  border-top:1px solid #33494f;margin-top:.75rem;padding-top:.65rem
+}
+#engine-lesson-panel .lesson-links button {margin:0 .35rem .35rem 0}
+#engine-lesson-panel .lesson-along {display:flex;justify-content:space-between;gap:.5rem}
+#engine-lesson-panel .lesson-along button {border:0;background:transparent;padding:.2rem 0;color:var(--lesson-ink)}
+#engine-lesson-panel summary {cursor:pointer;font-weight:600;color:#dce8e5;font-size:.9rem}
+#engine-lesson-panel label {display:flex; flex-direction:column; gap:.2rem; margin:.4rem 0; font-size:.85rem; color:#d4e0df}
+#engine-lesson-panel .lesson-field-row {align-items:end}
+#engine-lesson-panel .lesson-field-row label {flex:1 1 12em;margin-bottom:0}
+#engine-lesson-panel textarea {resize:vertical}
+#engine-lesson-panel .lesson-status {color:var(--lesson-ink);font-size:.82rem}
+#engine-lesson-panel .delivery-lesson {margin-block:.85rem}
+#engine-lesson-panel .delivery-lesson canvas {position:static;display:block;width:100%;height:auto;max-height:220px;object-fit:contain;background:#15242b}
+@media(max-width:700px) and (orientation:portrait) {
+  #engine-lesson-panel {inset:auto 6px max(6px,env(safe-area-inset-bottom)) 6px;width:auto;max-width:none;max-height:76dvh}
+}
+@media(max-height:500px) {
+  #engine-lesson-panel {inset:4px 4px 4px auto;max-height:calc(100dvh - 8px);width:min(480px,59vw)}
+  #engine-lesson-panel .lesson-head {padding:.5rem .75rem}
+  #engine-lesson-panel h2 {font-size:1.1rem}
+}

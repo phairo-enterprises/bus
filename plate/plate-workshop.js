@@ -3,6 +3,7 @@ import {court,buildCourt} from './arcade-court.js';
 import {terrainTemplate} from './courtyard-stream.js';
 import {worldSpace,workshopSlabs,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
 import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
+import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
 
 function uuid(prefix){
   return prefix+'-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
@@ -65,6 +66,7 @@ export function createPieceLibrary(devices,T){
     add(id,name,centered,category);
   }
   for(const [id,props] of Object.entries(shapeDefaults))add('shape/'+id,words(id),[{...node('shape/'+id),...props}],'Primitives');
+  entries.push(deliveryHouse,deliveryDrop);
   for(const plate of workshopSlabs){
     const region=plate.region??'foundations';
     const part=element('terrain/'+plate.id,words(plate.id),{x:Math.round(plate.minX),y:Math.round(court.floor-plate.floor),z:Math.round(plate.minZ),turn:0},words(region));
@@ -132,6 +134,10 @@ export function createWorkshop({storage,library,makeId=uuid}){
     if(prior)return prior;
     const item={id:makeId('item'),name,parts:structuredClone(parts)};doc.items.push(item);return item;
   }
+  function placeItem(doc,entry,pose){
+    const item=itemFor(doc,entry.name,entry.parts),id=makeId('instance');
+    doc.placements.push({...pose,id,item:item.id});return id;
+  }
   function mutatePlaced(ids,action){
     return edit(doc=>{
       const selected=doc.placements.filter(p=>ids.includes(p.id));
@@ -166,9 +172,14 @@ export function createWorkshop({storage,library,makeId=uuid}){
       return list;
     },
     place(entry,pose){
+      return edit(doc=>placeItem(doc,entry,pose));
+    },
+    placeDeliveryExercise(pose){
       return edit(doc=>{
-        const item=itemFor(doc,entry.name,entry.parts),id=makeId('instance');
-        doc.placements.push({...pose,id,item:item.id});return id;
+        const houseId=placeItem(doc,deliveryHouse,pose);
+        const dropPose=transformPart(pose,deliveryDropOffset);
+        const dropId=placeItem(doc,deliveryDrop,dropPose);
+        return {houseId,dropId,dropPose};
       });
     },
     move(ids,pose){return mutatePlaced(ids,(doc,parts)=>{

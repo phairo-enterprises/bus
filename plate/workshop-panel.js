@@ -64,6 +64,11 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     if(useTint.checked)e={...e,parts:colorParts(e.parts,parseInt(palette.value.slice(1),16))};
     const id=workshop.place(e,pose());changed();repaint([id]);return e.name+' placed.';
   });
+  button(pActions,'Place delivery exercise',()=>{
+    const {dropId,dropPose:p}=workshop.placeDeliveryExercise(pose());
+    changed();repaint([dropId]);showPlaced();
+    return 'Practice house placed. The exact drop point beside the porch bench is selected at X '+p.x+', height '+p.y+', Z '+p.z+'.';
+  });
   const objects=section('Placed pieces'),placed=field(objects,'Select one or more placements',el('select'));
   placed.multiple=true;placed.size=5;
   const groupName=field(objects,'Library item name',input('text'));groupName.maxLength=64;

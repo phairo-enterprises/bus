@@ -1,0 +1,202 @@
+// Teaching scripts are data. A resident reads the same script regardless of its operator.
+// "lesson" includes design material. "engine" points to behavior in the existing game.
+// Origins: Lightspeed Engine v2, user turns 4–16; engine, pow, physics etc., turns 57–69;
+// Rendering System Requirements, turns 4–30; June 18 Gravy walkthrough; Dec 2 playtests.
+// Also drawn from Rendering Engine Accumulation, Rendering Optimization Discussion, and the October gear corrections.
+const makeLesson = category => (id, title, status, script, exercise, related, station, property) => ({
+  id, category, title, status, script, exercise, related,
+  ...(station ? {station} : {}), ...(property ? {property} : {})
+});
+const movement = makeLesson('movement');
+const render = makeLesson('render');
+const editor = makeLesson('editor');
+
+export const engineSystemLessons = [
+    movement('move-properties', 'Three runs, one input', 'lab', [
+      'Watch the three spheres start together. Previous uses this property’s value before its most recent change. Current uses the accepted value. Proposed uses the value being edited. On the first visit, matching settings should produce matching runs.',
+      'Change one value at a time. The separation between the spheres shows when that value starts to matter. Applying a change restarts the runs. If an old gear value requires its original gear table, the station identifies that comparison.'
+    ], 'Change jump power. Follow all three spheres from takeoff to apex, apply the change, then read the three values again.', ['move-jump', 'move-speed', 'move-coast'], 'movement', 'leap'),
+    movement('move-speed', 'Acceleration and maximum speed', 'lab', [
+      'Acceleration controls how quickly successive inputs build speed. The top speed sets a ceiling. Two spheres can finish a long straight at the same speed even when one reached it sooner.'
+    ], 'Watch the late part of a held run. Raise the final gear’s maximum speed, then compare the speed reached by all three runners.', ['move-properties', 'move-gears', 'move-acceleration'], 'movement', 'gear-3-limit'),
+    movement('move-acceleration', 'Gain per input blend', 'lab', [
+      'A gear adds a defined amount of speed after its gain interval elapses. Larger gains and shorter intervals can both shorten the start. They can still produce different movement at the first few ticks.'
+    ], 'Increase Gear 1 gain. Observe how soon the proposed sphere pulls ahead, keeping the gain interval and eventual ceiling fixed.', ['move-speed', 'move-ticks'], 'movement', 'gear-1-add'),
+    movement('move-stride', 'Stride and acceleration', 'lab', [
+      'Stride is a separate parameter of the movement program. The value taken at the start and the way a gear builds on that start can be compared on the same straight.'
+    ], 'Change stride while leaving the gear table alone. Follow the first visible step and watch whether the separation persists.', ['move-speed', 'move-gears'], 'movement', 'stride'),
+    movement('move-coast', 'Sliding, traction and braking', 'lab', [
+      'A held direction, a release and a reversal select different responses in a gear. Releasing the control shows the coast rule. Pressing back while still moving forward shows the brake rule. These responses give the surface its feel.',
+      'A stopping-distance comparison needs an equal entry speed. Otherwise a stronger accelerator can make an unchanged coast rule look slippery.'
+    ], 'Start the same release run in all lanes. Read the distance traveled after release. Visit the braking room to see what changes when input reverses.', ['move-speed', 'move-brake', 'move-wall'], 'movement', 'gear-1-coast'),
+    movement('move-brake', 'Brake under opposite input', 'lab', [
+      'A reversal first has to overcome motion in the old direction. The gear’s brake response controls that part of the turn. After the old motion is spent, acceleration builds speed in the new direction.'
+    ], 'Change the third gear’s brake response. Compare where the paths stop moving forward and when travel in reverse begins.', ['move-coast', 'move-acceleration'], 'movement', 'gear-3-brake'),
+    movement('move-gears', 'Gears and their thresholds', 'engine', [
+      'A gear selects rules for the next attempted position change. Held input builds magnitude until a threshold changes the applicable rule. Each gear can have its own gain, cadence, ceiling, release and reverse response.',
+      'At a corner, a short pause can preserve a qualifying gear for re-entry. The retention window and eligible speed range are properties of the profile.'
+    ], 'Change the second gear’s threshold. Observe the point along the straight where the candidate begins using the new rule.', ['move-coast', 'move-ticks', 'move-retention'], 'movement', 'gear-2-at'),
+    movement('move-retention', 'Retain a gear through a pause', 'lab', [
+      'A short release can preserve speed for resumption. A hold-time rule limits how long this lasts. A separate ceiling caps the speed that can be recovered. Tuning either changes the first step after input returns.'
+    ], 'Alter the retention window. Compare the spheres just after their shared pause, keeping the eligible speed ceiling fixed.', ['move-gears', 'move-turn'], 'movement', 'retain-ticks'),
+    movement('move-turn', 'Carry speed through a corner', 'lab', [
+      'At a right-angle turn the old direction can carry through several ticks as the new input takes effect. The time spent steering changes the traced arc, even when the speed limit stays the same.'
+    ], 'Change steering time. Compare the outside edge of the three arcs and their headings after the corner.', ['move-retention', 'move-coast'], 'movement', 'turn'),
+    movement('move-ticks', 'Ticks, subpixels and input blends', 'engine', [
+      'The plate simulation advances 120 ticks per second on an integer coordinate grid. A visible pixel contains 4,096 simulation positions along each axis. Small moves can accumulate before the visible pixel changes.',
+      'The original MAX input profile maps analog input to digital direction combinations. It commonly groups three ticks, can use two or four, and has a distinct four-tick startup after a full idle blend. Movement is still distributed over individual logic ticks.'
+    ], 'Watch a slow start one visible pixel at a time. A few identical screen positions can contain different integer positions and lead to different later steps.', ['move-gears', 'render-pixels', 'move-macros']),
+    movement('move-registers', 'Registers and attempted steps', 'lesson', [
+      'A register holds a value produced by input. One register can feed a position update. Another can hold a condition that a later rule reads. This lets two identical-looking poses lead to different next steps.',
+      'In the original MAX profile the movement update proposes a direction and a magnitude. The gear changes how the next input contributes. A contact can constrain the resulting position even when the proposed step was large.'
+    ], 'Draw two spheres against the same wall. One has just started moving and the other arrived in a high gear. Write the attempted step for each, then mark where contact leaves their centers.', ['move-gears', 'move-layers', 'move-ticks']),
+    movement('move-layers', 'Layers, flags and contact', 'lesson', [
+      'A Layer tests a relation in a region. Its result can set a flag that another rule reads. In the ledge example, leaving the near-ledge Layer triggers a second test for contact with a supporting object.',
+      'Layers can also select speech or object interactions. For impacts, the original design pairs Layer results with collision gears such as brush, touch and hard touch. Each gear supplies its own response.'
+    ], 'Compare crossing a ledge marker while still supported by an overlapping slab with crossing it over open air. Write the two flags and the resulting action for each case.', ['move-registers', 'move-lip', 'net-speech']),
+    movement('move-fluids', 'Fluids as shared influences', 'lesson', [
+      'A Fluid gives a region a rule that acts on its occupants. Gravity is the first example. Drag and buoyancy can use the same mechanism with different rules. A character can read, modify or replace its response to a shared Fluid.',
+      'Gravity can still be present when the floor prevents visible downward travel. A movement script may read that influence to choose friction or slope behavior.'
+    ], 'Put a floating character and a heavy character in the same volume. Keep its boundaries fixed. Identify the shared rule and the character-specific modifier needed for their paths to diverge.', ['move-gravity', 'move-coast', 'move-wall']),
+    movement('move-timers', 'Timers and state transitions', 'lesson', [
+      'A timer carries a finite amount of state across ticks. A script defines what starts it, what consumes it and what happens on expiry. Different scripts can use the same timer shape for different jobs.',
+      'In the wall-run example, entry speed becomes time on the wall. A jump can spend the remaining time on release. In gear retention the timer instead limits how long a previous speed can be recovered.'
+    ], 'Take the same wall contact twice. Jump immediately on the first pass and wait on the second. Track the remaining time at release and predict where the paths first separate.', ['move-retention', 'move-wall', 'move-conditions']),
+    movement('move-pressure', 'Pressure and the local speed limit', 'lesson', [
+      'Pressure describes the computational and network load around an interaction. More simultaneous contacts can make each new step harder to reconcile. The design lets the affected area slow down to keep events ordered.',
+      'A place can therefore have a different effective speed limit as its population and work change. A distant spectator may still see a coarse update while nearby participants need an accurate contact.'
+    ], 'Compare one sphere crossing an empty intersection with several spheres converging there. Keep their input scripts fixed and identify the new interactions the engine must order.', ['move-limit-break', 'net-rings', 'net-contact']),
+    movement('move-limit-break', 'Limit Breaks and decision time', 'lesson', [
+      'At speeds beyond human reaction, a Limit Break can slow an interaction enough for participants to act. A separate design example allows an overloaded interaction to become turn-based while the wider network continues its 120-tick operation.',
+      'The scope of the slowdown matters. An observer outside the event can advance normally while the participants wait for an ordered choice.'
+    ], 'Place two racers inside a Limit Break and an observer elsewhere. Mark which next actions need an ordered decision, and which ticks outside that encounter can continue.', ['move-pressure', 'move-ticks', 'net-contact']),
+    movement('move-input-window', 'Input bursts and the penalty window', 'lesson', [
+      'The historical input profile counts changes of discrete input during a penalty window. A macro can produce a short burst that is difficult for a human. Exceeding the profile’s budget delays further admitted input for the window.',
+      'A held key and a rapidly changing sequence may reach the same direction at the end of a window. Their change histories explain why their subsequent inputs can be treated differently.'
+    ], 'Write one held input and one sequence of alternating directions ending on the same key. Count the changes and identify which sequence would exhaust a limited window first.', ['move-ticks', 'move-macros', 'net-replay']),
+    movement('move-strafe', 'Facing, strafing and camera direction', 'engine', [
+      'In third person, Gravy can face the camera heading while traveling sideways or backward. Facing describes orientation. The movement vector describes where the center goes. A free camera has its own orientation, so a movement lesson must say which reference frame it uses.'
+    ], 'Face a doorway in third person. Strafe left, then step backward while keeping the doorway ahead. Rotate the camera a quarter-turn and repeat.', ['move-tilt', 'render-camera']),
+    movement('move-jump', 'Takeoff and jump power', 'lab', [
+      'Jump power changes the initial upward step. Gravity changes the steps that follow. With the same gravity, a stronger takeoff rises farther. With different gravity, matching apex heights can hide different flight times.',
+      'Gravy’s story abilities come from exploration. The comparison lane lets a learner study a jump without awarding a story pickup.'
+    ], 'Leave gravity fixed and change jump power. Compare height and time to apex. Restore jump power before changing gravity.', ['move-properties', 'move-gravity', 'move-lip'], 'movement', 'leap'),
+    movement('move-gravity', 'Gravity fields and void recall', 'engine', [
+      'In the starting world the gravity field includes air above and between slabs. Below the field boundary an airborne body carries the motion it already has. A rising body that re-enters the field can slow, reverse, and fall out again.',
+      'The original component design also uses Fluids for effects such as drag and buoyancy. A Fluid applies rules in a region. A solid surface supplies contact.'
+    ], 'Change gravity and compare the three flight arcs. In the courtyard, compare a gap high between slabs with a drift below the field boundary.', ['move-jump', 'move-teleport', 'editor-shapes'], 'movement', 'gravity'),
+    movement('move-lip', 'Slopes, ledges and launches', 'engine', [
+      'A slope can change the attempted step or restore ground contact as a sphere meets a rising lip. The design uses separate observations for being near a ledge and still touching support. A lip launch can occur before a fresh story character earns a jump.',
+      'The original file-select jump also reads a second press during ascent. The earliest rising frame gives the largest follow-up and the last rising frame gives the smallest.'
+    ], 'Walk off an edge, then repeat at a ramp lip with the same approach. Track the last grounded tick and the first airborne step.', ['move-jump', 'move-dash', 'editor-vertices']),
+    movement('move-dash', 'Dash on the rise and fall', 'engine', [
+      'The original Gravy demonstration uses the direction of travel at entry. A rising air dash gains forward reach and ends in an upward curl. A descending air dash carries downward motion during its forward phase. Starting near rest makes the delayed upward motion easier to see.',
+      'Tangy Tie can glide, dive and bank upward. A shared opening jump can therefore lead into a different trajectory after a character change.'
+    ], 'Change descent carry and watch the initial path of a falling dash. Compare it with an air dash entered on ascent.', ['move-jump', 'move-cast', 'move-macros'], 'movement', 'descent'),
+    movement('move-tilt', 'Tilt and the contact normal', 'lesson', [
+      'A tilted sphere needs a visible orientation cue. Follow a stripe or axis on its surface and compare it with the floor normal. Camera pitch, body tilt and travel direction are three separate quantities.',
+      'The architect specifies a basic body tilt control that scripts can extend. An earlier planar collision example uses 15 degrees of tilt. It keeps collision on the current horizontal layer until height crosses a boundary. Camera pitch is independent. The playable Gravy tuning station has no exposed tilt control.'
+    ], 'Move the Body tilt slider through zero. Track the mark on the sphere while the horizon and the floor normal stay fixed. Then visit the wall room to try attachment.', ['move-wall', 'move-strafe', 'render-camera']),
+    movement('move-wall', 'Sticking to a wall and releasing', 'lesson', [
+      'In the architect’s wall-run example, speed on contact becomes a timer. While the timer runs, a Fluid acts toward the wall and against gravity. Friction sets the amount of travel along the surface.',
+      'A script can convert the remaining timer to jump power or let it expire. Wall contact alone establishes neither the duration of attachment nor the strength of a release.'
+    ], 'Choose an incoming speed, make contact, and advance the timer. Release early and read the remaining jump reserve. Repeat at the same speed and let the timer expire.', ['move-tilt', 'move-gravity', 'move-coast']),
+    movement('move-cast', 'A shared component and earned moves', 'engine', [
+      'World’s Fastest supplies Gravy Guy as a common movement component. Subgame Zero story files track a recruited cast and earned abilities. An imported profile or a tutorial preview can reproduce a move while the original file still has to earn it.',
+      'Gravy Guy and Tangy Tie are visual clones with distinct aerial moves. Gravy finishes a rising air dash with a curl. Tangy wears a tie and converts descent to banked lift. Spicy Spy, Dicey Dive and Janky Jai each handle the same route differently.'
+    ], 'Compare one shared movement action before and after switching at a Tag Pad. Check the selected file’s abilities before attempting a specialty.', ['move-dash', 'move-spicy', 'move-dicey', 'move-janky']),
+    movement('move-spicy', 'Spicy Spy and level-specific disguises', 'lesson', [
+      'In the original walkthrough the architect compares Spicy Spy’s movement to Spider-Man’s. His named ability is disguise. He can transform into another character after unlocking that disguise for the level. A new level requires its own unlock.',
+      'The current story cast includes Spicy. This lesson describes the authored specialty. The walkthrough leaves the exact swing controls and timing open.'
+    ], 'Trace a two-level route with the same target character. Mark where acquiring the disguise changes the available route in each level.', ['move-cast', 'move-macros']),
+    movement('move-dicey', 'Dicey Dive and the last puff', 'engine', [
+      'Dicey carries forward momentum through repeated air jumps with a little drag. Count the puffs. The final one commits Dicey to a dive until landing. Distinct movement pickups increase the available puffs in the story implementation.',
+      'The original walkthrough also describes splash damage at impact. The charge counts in the walkthrough are examples. The current story uses a provisional charge schedule.'
+    ], 'Use one fewer puff than the available count on the first run. Spend the last one on the second and compare control before landing.', ['move-cast', 'move-jump', 'move-dash']),
+    movement('move-janky', 'Janky Jai gains speed', 'engine', [
+      'Janky’s active movement centers on jumping and holding a fast line. In the follow-up to the original walkthrough, the architect clarified that Janky gets progressively faster. The later design ties this increase to ability pickups.',
+      'The story implementation increases pace with distinct movement pickups. A short runway, a precisely timed lip and a wall contact change which jumps can be connected at that pace.'
+    ], 'Run the same approach before and after a movement pickup. Compare the distance covered before the jump and the landing point at the same jump tick.', ['move-cast', 'move-lip', 'move-speed']),
+    movement('move-macros', 'Compose an emote from inputs', 'lab', [
+      'A macro replays a timed sequence against Gravy Guy’s ordinary controls. A short step left, a pause, and a step back can express an emote. Keeping the starting pose, input timings and movement profile together makes it repeatable.',
+      'In an earlier example a wall crossing picks a sequence suited to the approach angle, checks whether the crossing succeeded, and rolls back on failure. A custom teleport script can instead change position directly. Bot lesson text can be reused independently of the sequence that illustrates it.'
+    ], 'Run the practice double’s step, pause, step and hop. Change the length of the pause and replay from the same start. Replace the hop with a directed teleport and compare the path.', ['move-teleport', 'move-ticks', 'play-teach']),
+    movement('move-teleport', 'Teleport, Warp and authored seams', 'engine', [
+      'Teleport changes position in a single operation. A portal names a destination. An authored seam uses a crossing condition to join spaces that may be far apart. A void recall uses a recent local pose and clears drift.',
+      'A jump or dash has intermediate motion that can meet obstacles. A teleport script needs an explicit landing pose and a rule for motion after arrival.'
+    ], 'Change the local blink distance. Then compare a cabinet gate with Warp during void drift, paying attention to the arrival point and motion.', ['move-gravity', 'move-macros', 'editor-streaming'], 'movement', 'blink'),
+    movement('move-conditions', 'Conditional actions and reverse rollback', 'lesson', [
+      'The historical reverse-rollback example registers a landing action while the sphere is falling. When a qualifying landing occurs, the previously registered action can execute even if the player sees that contact later.',
+      'A replay needs the tick when the condition was registered and the tick when it became true. These establish the order even on a display that skipped the contact frame.'
+    ], 'Write a falling tick, a registration tick and a landing tick in order. Move registration after landing and identify why the two histories differ.', ['move-ticks', 'move-lip', 'net-replay']),
+
+    render('render-bands', 'Three distance bands', 'engine', [
+      'Use one landmark and walk away from it. In the near band its pixels read large. Across the middle band the renderer increases sampling with distance to maintain screen detail as the landmark shrinks. This is the highest-fidelity part of the view.',
+      'Beyond the outer border the renderer can use a panorama. Its resolution and refresh cadence have separate controls. A sharp distant image can still be an older observation.'
+    ], 'Pick a cabinet edge and cross each border slowly. Watch its pixel structure, silhouette and update cadence separately.', ['render-pixels', 'render-far', 'render-culling']),
+    render('render-minimap', 'Read the sphere inside the minimap', 'engine', [
+      'The minimap projects the nearby scene around the avatar. The detailed sphere belongs inside the map frame. In the main view a low-detail, transparent body indicator preserves the apparent size of the player.',
+      'Look along the lower border while tilting the camera. The frame, backing and terrain should read as one instrument all the way to the edge. The view into open space below is a useful place to spot a gap.'
+    ], 'Pull back, change pitch and compare body size with the map frame. Unlock the map zoom and change its scale while keeping the camera still.', ['render-camera', 'render-view-sense', 'render-palette']),
+    render('render-pixels', 'An object keeps its pixel grid', 'lesson', [
+      'Each object has a local pixel grid. Two adjacent objects can keep different grid phases while drifting by fractions of a pixel. The camera projects both onto one display.',
+      'Watch a single painted edge while orbiting. A stable edge follows the object’s grid. A screen-wide mosaic would slide over the paint as the camera moves.'
+    ], 'Imagine two objects separated by half a local pixel. Orbit the pair and follow one detail on each through the same camera move.', ['render-bands', 'move-ticks']),
+    render('render-culling', 'What is culled, and from where?', 'engine', [
+      'A change of follow distance moves the camera. A draw-distance control changes where a rendering band ends. Directional culling can hide a surface from the main view while the nearby overview still depicts its location.',
+      'Use an object on the border so a step across it changes a single condition. A large object can cross the border before its center does.'
+    ], 'Leave the avatar beside a cabinet. Turn the view, adjust camera distance, then walk across the field border. Identify which operation changed the camera, the observation direction and the distance band.', ['render-view-sense', 'render-camera', 'render-bands']),
+    render('render-view-sense', 'View, Sense and projection', 'lesson', [
+      'The original two-pass renderer discovers information from the avatar, then projects it from the selected camera. View is the forward observation. Sense samples the surrounding area more slowly. The full terrain map serves a separate navigation purpose.',
+      'Changing perspective can expose a gap in what has been observed. The design allows a separate observation feed to contribute missing information.'
+    ], 'Place an unseen object behind an avatar in a sketch. Move only the camera, then turn the avatar. Mark the first step that can observe the object.', ['render-camera', 'render-minimap', 'render-light']),
+    render('render-camera', 'Follow, orbit and free camera', 'engine', [
+      'A camera has a position, heading and pitch. A third-person camera can orbit around an avatar. A free camera can move its own center. Neither operation by itself moves the avatar or changes its collision body.',
+      'A camera-facing strafe still points the body forward. Independent pointer, look and targeting controls let a player select a cabinet without converting a menu action into a movement input.'
+    ], 'Keep Gravy stationary. Pull back, orbit and change pitch. Watch a floor landmark and the minimap locator to distinguish the camera movement from a change in world position.', ['move-strafe', 'render-minimap', 'render-culling']),
+    render('render-far', 'Far snapshots and refresh', 'engine', [
+      'The far view can reuse a settled panoramic capture. Capture resolution determines spatial detail. The interval between captures determines how quickly a change becomes visible. Static scenery and a moving subject reveal different limits.',
+      'When an object approaches, the transition to the live middle view must preserve its place in the scene.'
+    ], 'Compare a stationary silhouette and a moving subject at the same distance. Change the far snapshot quality, then compare sharpness separately from how often the scene changes.', ['render-bands', 'render-culling', 'editor-streaming']),
+    render('render-palette', 'The Tesseract palette', 'engine', [
+      'The original entrance supplies an indigo cave, gray keys, white wire and colored glass. Broad faces carry the dark material. A bevel or outline catches more light, and the strongest local color marks a lamp or a readable edge.',
+      'The display palette can tint a region while the authored plate dimensions, placement and collision stay the same.'
+    ], 'Find one face, one bevel and one lamp on the same cabinet. Follow their boundaries against the terrain and inside the minimap at two viewing distances.', ['render-minimap', 'render-bands', 'editor-shapes']),
+    render('render-light', 'Retained light and visible surfaces', 'lesson', [
+      'The lighting design can load an off-camera occluder because it casts a shadow into the observed area. Ray-hit information is stored in surface space and can be reused when a camera changes perspective.',
+      'Where neighboring ray results disagree, additional samples can refine a boundary. The design uses these boundaries as inputs to stylized surface drawings.'
+    ], 'Sketch a light, a post outside the view, and a visible floor. Move the camera, then move the post. Decide which change invalidates the stored shadow.', ['render-view-sense', 'render-pixels']),
+    render('render-screens', 'A screen inside a cabinet', 'engine', [
+      'From a distance, a cabinet can show a small cached picture. Up close, a destination preview can show the scene behind the glass and shift with the observer. An attached screen feed can replace the preview.',
+      'Loading through a cabinet preserves a departure point and allows a return. The outer body, the image on the glass and the destination are separate parts of the experience.'
+    ], 'Approach Subgame Zero, move sideways in front of its screen, then enter and return. Find the landmark that identifies the original departure.', ['render-far', 'move-teleport', 'play-screens']),
+    render('render-exodus', 'Exodus and a spatial audience', 'lesson', [
+      'The architect’s Exodus proposal arranges a virtual audience at tables or threads. A 2D or 3D view presents the conversation spatially. In the delivery example a streamer can carry out a delivery while that audience watches.',
+      'OBS contributes a program view. The field delivery has its own holder, route and handoff. Watching the feed and accepting the payload are different events.'
+    ], 'Follow one audience member, one carrier and one recipient. Mark where each can observe the delivery and which participant can acknowledge receipt.', ['play-screens', 'field-delivery', 'net-speech']),
+
+    editor('editor-footprint', 'Spend polygons on the footprint', 'lesson', [
+      'Start with dimensions and walkable space. A doorway needs its actual width, a step needs its height, and an approach needs a clear turn. A flat wall can stay a single face even when its surface has visual detail.',
+      'The polygon allowance belongs to a plate. The architect has specified a constrained budget without fixing one universal number. A delivery floor plan can preserve a precise route within a sparse model.'
+    ], 'Sketch an entrance, a turn and a landing. Remove one decorative face, then one face that defines a doorway. Which edit changes the route?', ['editor-vertices', 'field-footprint', 'editor-shapes']),
+    editor('editor-vertices', 'Place a vertex on an axis or plane', 'lesson', [
+      'In the original editor design a vertex can move along one axis or within a plane. With two doorway corners on the same floor, changing width should move the chosen horizontal coordinate and preserve elevation.',
+      'The current piece workshop exposes position, dimensions and slope rise for authored primitives. These controls also provide a way to build the doorway from measured pieces.'
+    ], 'Pick a corner of a ramp. First increase its width, then increase its rise. Mark which coordinates must stay fixed in each edit.', ['editor-footprint', 'editor-ribbons', 'move-lip']),
+    editor('editor-ribbons', 'Build a strip and start another', 'lesson', [
+      'A ribbon reuses adjacent vertices along a path. Consecutive pairs can model a walkway or a curb. A primitive restart ends the first strip before a disconnected strip begins.',
+      'Without the break, the far end of one walkway can acquire a triangle all the way to the beginning of the next.'
+    ], 'Trace both edges of two disconnected paths. Identify the exact pair of vertices after which the strip must restart.', ['editor-vertices', 'editor-footprint']),
+    editor('editor-shapes', 'Build and reuse a named piece', 'engine', [
+      'The workshop places boxes, ramps, spheres, columns and library pieces. A placement supplies a transform. Compile a selection under a name to reuse its parts as a single item. Decompile restores the constituent placements.',
+      'A repeated doorway can share its piece definition while each copy has its own position and rotation.'
+    ], 'Make a doorway from separate pieces, compile the selection, then place a rotated copy. Inspect width, height and clear approach at both placements.', ['editor-footprint', 'editor-history', 'render-palette']),
+    editor('editor-history', 'Edits, transforms and versions', 'engine', [
+      'A local edit can move, tint, remove or undo a placement. Publishing a plate sends a particular revision to the shared library. Changes made afterward can still exist on the editing device.',
+      'The broader map design uses base nodes, offsets, additions and seeded patterns. A modified appearance and an erased construction history have different consequences when a map must be rebuilt.'
+    ], 'Move a named piece, then undo the move. Compare its restored transform with the saved version. Identify which revision another device would need to reproduce the same room.', ['editor-shapes', 'editor-streaming']),
+    editor('editor-streaming', 'Chunks, seams and complete geometry', 'engine', [
+      'The courtyard loads detailed terrain from spatial tiles and keeps an overview of more distant plates. A boundary-crossing slab still has one identity even when it is relevant to more than one nearby cell.',
+      'The route across a seam should preserve both the floor under the player and the elevation of its continuation. A distant image can look continuous while its collision data is still absent.'
+    ], 'Follow a graded ledge across a tile boundary. Check the floor and contact on both sides, then turn back and check the same seam after returning.', ['render-far', 'world-seam', 'editor-footprint'])
+];
