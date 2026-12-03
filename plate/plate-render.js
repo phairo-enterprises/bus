@@ -91,6 +91,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   })));
   sky.frustumCulled=false;sky.renderOrder=-2000; sky.matrixAutoUpdate=false; scene.add(sky);
   const starSky=createVoidSky(T,own,volume);scene.add(starSky.points);
+  const selectWorldPlanes=(opaque,transparent,lens)=>volume.gpuPlanes(opaque,transparent,lens,starSky.points);
   const skyLight = new T.HemisphereLight(sceneColors.skyLight,sceneColors.groundLight,1.0);
   scene.add(skyLight);
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
@@ -785,7 +786,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const previousPlanes=renderer.clippingPlanes;
     renderer.clippingPlanes=volume.planes;
     try{
-      fields.drawVisible(()=>nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.hasVisibleNear() || Boolean(scope)));
+      fields.drawVisible(()=>nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.hasVisibleNear() || Boolean(scope),selectWorldPlanes));
     }finally{renderer.clippingPlanes=previousPlanes;}
     if(volume.cutPoints.length && volume.planes[0].distanceToPoint(camera.position)<0){
       const clear=renderer.autoClear;renderer.autoClear=false;

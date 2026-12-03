@@ -57,10 +57,12 @@ export function createNearFieldPass(T, renderer) {
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projection);
     const opaque=[], transparent=[];
+    let multipleMaterials=false;
     function collect(object,groupOrder) {
       if (!object.visible) return;
       if (object.isGroup) groupOrder=object.renderOrder;
       const material=object.material, layers=object.layers.mask;
+      if(Array.isArray(material) && (layers & mask))multipleMaterials=true;
       if (material?.visible && (layers & mask) && (!object.frustumCulled ||
           (object.isSprite ? frustum.intersectsSprite(object) : object.geometry && frustum.intersectsObject(object)))) {
         const entry={object,material,layers,near:Boolean(layers & (1<<NEAR_FIELD_LAYER)),groupOrder};
@@ -73,7 +75,7 @@ export function createNearFieldPass(T, renderer) {
     }
     collect(scene,0);
     transparent.sort((a,b)=>a.groupOrder-b.groupOrder || a.object.renderOrder-b.object.renderOrder || b.z-a.z || a.object.id-b.object.id);
-    return {opaque,transparent};
+    return {opaque,transparent,multipleMaterials};
   }
 
   function onlyDepth(items, force, paint) {
@@ -88,9 +90,11 @@ export function createNearFieldPass(T, renderer) {
     finally { for(const [m,[color,depth]] of previous) {m.colorWrite=color; m.depthWrite=depth;} }
   }
 
-  function draw(scene, camera, hasNear = true) {
+  function draw(scene, camera, hasNear = true, selectPlanes) {
+    const originalMask=camera.layers.mask;
+    const batches=hasNear || selectPlanes?renderItems(scene,camera,hasNear?originalMask | (1<<NEAR_FIELD_LAYER):originalMask):null;
+    if(selectPlanes && !batches.multipleMaterials)renderer.clippingPlanes=selectPlanes(batches.opaque,batches.transparent,camera);
     if (!hasNear) { renderer.render(scene, camera); return; }
-    const originalMask = camera.layers.mask;
     const previousTarget = renderer.getRenderTarget();
     const face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
     renderer.getDrawingBufferSize(size);
@@ -100,7 +104,7 @@ export function createNearFieldPass(T, renderer) {
     const previousBackground = scene.background, previousAutoClear = renderer.autoClear;
     const previousAlpha = renderer.getClearAlpha();
     renderer.getClearColor(clearColor);
-    const {opaque,transparent}=renderItems(scene,camera,originalMask | (1<<NEAR_FIELD_LAYER));
+    const {opaque,transparent}=batches;
     const destination=()=>renderer.setRenderTarget(previousTarget,face,mip);
     function composite(depth,writesDepth) {
       destination();

@@ -86,6 +86,55 @@ export function createVisionVolume(T){
     intersection.lerpVectors(eye,p,-from/(to-from));
     return intersection.y>=cutHeight || !contains(intersection);
   }
+  // A facet can discard pixels only if some submitted vertex can reach its
+  // outside. Bound the actual world batches, including their far-image shells.
+  // Using a few plane-count variants avoids recompilation for every facet count.
+  const batchBox=new T.Box3(),meshBox=new T.Box3(),center=new T.Vector3(),scale=new T.Vector3();
+  const versions=new WeakMap(),activePlanes=[];
+  function gpuPlanes(opaque,transparent,camera,wallStars){
+    batchBox.makeEmpty();
+    for(const batch of [opaque,transparent])for(const {object,material} of batch){
+      // The sky mesh defines the boundary. skyPoint already clips each star
+      // against it, so a box around the entire sky would include empty corners.
+      if(object.geometry===geometry || object===wallStars)continue;
+      if(object.isInstancedMesh || object.isSkinnedMesh || object.morphTargetInfluences?.length)return planes;
+      if(object.isSprite){
+        center.setFromMatrixPosition(object.matrixWorld);scale.setFromMatrixScale(object.matrixWorld);
+        let span=Math.hypot(Math.max(object.center.x,1-object.center.x)*scale.x,
+          Math.max(object.center.y,1-object.center.y)*scale.y);
+        if(material.sizeAttenuation===false)span*=camera.position.distanceTo(center);
+        meshBox.set(center,center).expandByScalar(span);
+      }else{
+        const g=object.geometry,position=g?.attributes?.position;
+        if(!position)return planes;
+        // Procedural line endpoints can move while retaining the same geometry.
+        if(!g.boundingBox || versions.get(g)!==position.version){
+          g.computeBoundingBox();versions.set(g,position.version);
+        }
+        meshBox.copy(g.boundingBox);
+        if(material.defines?.CUTOUT_GUARD!==undefined){
+          const size=material.uniforms.sourceSize.value;
+          for(const axis of ['x','y']){
+            const factor=1+2/size[axis];meshBox.min[axis]*=factor;meshBox.max[axis]*=factor;
+          }
+        }
+        meshBox.applyMatrix4(object.matrixWorld);
+      }
+      batchBox.union(meshBox);
+    }
+    activePlanes.length=0;activePlanes.push(planes[0]);
+    for(let i=1;i<planes.length;i++){
+      const p=planes[i],n=p.normal;
+      const distance=p.constant+n.x*(n.x>=0?batchBox.min.x:batchBox.max.x)+
+        n.y*(n.y>=0?batchBox.min.y:batchBox.max.y)+n.z*(n.z>=0?batchBox.min.z:batchBox.max.z);
+      if(distance<=radius*1e-5)activePlanes.push(p);
+    }
+    const count=activePlanes.length;
+    if(count>16)return planes;
+    const bucket=count<=1?1:count<=4?4:count<=8?8:16;
+    while(activePlanes.length<bucket)activePlanes.push(planes[0]);
+    return activePlanes;
+  }
   const geometry=new T.BufferGeometry().setFromPoints(local);geometry.setIndex(triangles);
   const wallPoint=new T.Vector3();
   function skyPoint(direction){
@@ -97,6 +146,6 @@ export function createVisionVolume(T){
     }
     return Number.isFinite(distance)?wallPoint.copy(origin).addScaledVector(direction,distance*.998):null;
   }
-  return {geometry,cutGeometry,cutPoints,vertices,triangles,transform,planes,update,contains,visibleFrom,insideCore,skyPoint,
+  return {geometry,cutGeometry,cutPoints,vertices,triangles,transform,planes,update,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
     radiusMetres:()=>radius/unitsPerMetre};
 }

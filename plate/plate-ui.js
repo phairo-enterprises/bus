@@ -1313,7 +1313,9 @@ function openHelp() {
   openDialog('help','Controls', button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), table, tex('p', 'Gamepad: D-pad or left stick to move, A to jump, B to warp, X to interact, Start to take control.'),
     tex('p', 'Reach a finish portal to advance. Return to plate restores the outer actor.'), pixelArtCredit);
 }
-function freeFlight(){return renderer?.viewState().view==='free' && !isHollowSoul() && !reviveActive();}
+function freeFlight(){
+  return renderer?.viewState().view==='free' && game.getState().mode==='play' && !isHollowSoul() && !reviveActive();
+}
 function switchPlateView(mode,slot){
   if((renderer.viewState().view==='free')!==(mode==='free'))releaseInputs();
   renderer.setView(mode,slot);
@@ -1923,7 +1925,10 @@ function keyboard(event, down) {
     return;
   }
   if (!flying && (commandBoard || world.watching || (action==='jump' && state.hasJump)) &&
-      state.mode === 'demo' && down && !event.repeat) takeControl();
+      state.mode === 'demo' && down && !event.repeat) {
+    takeControl();
+    if(freeFlight()){event.preventDefault();return;}
+  }
   if (flying || game.getState().mode === 'play') {
     event.preventDefault();
     if (down && !event.repeat) {
@@ -2003,7 +2008,9 @@ function pollPad() {
       if (!integrated && state.mapId === hubId && edge('right')) stepDevice(1);
       if (edge('start') || edge('jump') || (world.watching && ['left','right','forward','backward'].some(edge))) {
         startSelectedGame();
-        if (edge('jump') && game.getState().hasJump) hold('jump','pad',true);
+        if(freeFlight()){
+          for(const [key,pressed] of Object.entries(keys))if(pressed)heldOnGuestExit.add(key);
+        }else if (edge('jump') && game.getState().hasJump) hold('jump','pad',true);
       }
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
@@ -2043,7 +2050,12 @@ let touchDeck=null;
 const controlsBlocked=()=>lessonOpen || Boolean(touchDeck?.blocking);
 function movement(label,short,action) {
   return {label,short,down:source => {
-    if (!freeFlight() && game.getState().mode === 'demo') takeControl();
+    if (game.getState().mode === 'demo'){
+      takeControl();
+      // The title press opened the saved observer view. Flight starts on
+      // the next press, after the title's command bindings have been released.
+      if(freeFlight())return;
+    }
     hold(action,source,true);
   },up:source => hold(action,source,false)};
 }
