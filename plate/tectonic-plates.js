@@ -103,6 +103,17 @@ export function plateSurfaceAt(map,x,z) {
   return plate?plateFloorAt(plate,x,z):null;
 }
 
+// The closest occupied top beneath the actor can also be seen between a
+// follow camera and its avatar clip plane. A gap has no supporting plate.
+export function supportBelow(map,actor){
+  let plate=null,height=Infinity;
+  for(const p of platesInBounds(map,actor.x,actor.x,actor.z??0,actor.z??0)){
+    const floor=plateFloorAt(p,actor.x,actor.z??0);
+    if(floor>=actor.y && floor<height){plate=p;height=floor;}
+  }
+  return plate;
+}
+
 function* intersecting(plates,minX,maxX,minZ,maxZ) {
   if (!plates?.length || minX>maxX || minZ>maxZ) return;
   const x0=cell(minX),x1=cell(maxX),z0=cell(minZ),z1=cell(maxZ);

@@ -95,6 +95,8 @@ export function createBlindSpotProjector(T,scene){
       }
     }
   }
+  // The case and the lock share the same bevels and projector transform.
+  const casing={rim,wall:swatchCss(cyan.dark),base:swatchCss(cyan.shadow),lip:swatchCss(cyan.edge)};
   function dispose(){scene.remove(object);box.dispose();plane.dispose();socketGeometry.dispose();for(const m of materials)m.dispose();}
-  return {ink:mapInk,terrainPaint,object,socket,lens,configure,aim,localPoint,geometry,dispose};
+  return {ink:mapInk,casing,terrainPaint,object,socket,lens,configure,aim,localPoint,geometry,dispose};
 }

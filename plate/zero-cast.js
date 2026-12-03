@@ -1,5 +1,6 @@
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
+import {airJumpBudget,EXTRA_JUMP_STAGES} from './zero-jumps.js';
 
 export const ZERO_CAST=Object.freeze({
   gravy:{name:'Gravy Guy',color:0x9bf5d8},
@@ -9,6 +10,25 @@ export const ZERO_CAST=Object.freeze({
   janky:{name:'Janky Jai',color:0xca99dc}
 });
 const recruits={'safeside-jungle':'tangy','carton-expeller':'spicy','core-exchange-labyrinth':'dicey','severed-land':'janky'};
+
+// Playtest tuning: Janky starts at 1.5 times the shared running pace. Every
+// distinct movement pickup adds another eighth, including numbered pickups.
+export function createStoryMovement(base) {
+  const maxUpgrades=4+Object.keys(EXTRA_JUMP_STAGES).length;
+  const plans={};
+  for(const id of ['janky','dicey']){
+    plans[id]=Array.from({length:1+maxUpgrades},(_,i)=>Object.freeze({
+      ...base,id,name:ZERO_CAST[id].name,paceEighths:(id==='janky'?12:8)+i,
+      // Provisional: ten puffs at recruitment and ten per distinct pickup.
+      ...(id==='dicey'?{puffCharges:10*(1+i)}:{})
+    }));
+  }
+  return (id,pickups)=>{
+    if(!Object.hasOwn(plans,id))return base;
+    const upgrades=Number(pickups.groundJump)+Number(pickups.groundDash)+Number(pickups.airDash)+airJumpBudget(pickups);
+    return plans[id][upgrades];
+  };
+}
 
 // Unlock levels and numbered pad groups are fixed. Each marker is placed on
 // an actual existing ledge, so adding navigation leaves historic collisions intact.

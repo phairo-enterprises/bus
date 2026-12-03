@@ -13,7 +13,7 @@ function device(){
 test('standing at the public spawn keeps nearby residents visible as they pass each other',()=>{
   const sandbox=createWorldSandbox(device());
   const game=createPlateGame(null,{stepSandbox:sandbox.step}),{map,actor}=game.start({mode:'play'});
-  let previous=new Set(),rapidReturns=0;
+  let previous=new Set(),rapidReturns=0,arrivals=0,lastArrival=-Infinity;
   const lastSeen=new Map();
   try{
     sandbox.housing.attach(map);
@@ -21,14 +21,20 @@ test('standing at the public spawn keeps nearby residents visible as they pass e
       if(t)game.step(4);
       sandbox.population.setResidents(sandbox.housing.view().residents);
       const visible=new Set(sandbox.population.view(map,actor).map(p=>p.id));
+      assert.ok(visible.size<=4);
       for(const id of visible){
-        if(!previous.has(id) && t-lastSeen.get(id)<120)rapidReturns++;
+        if(t && !previous.has(id)){
+          arrivals++;
+          assert.ok(t-lastArrival>=240,'arrivals should be spaced at the stationary spawn');
+          lastArrival=t;
+          if(t-lastSeen.get(id)<120)rapidReturns++;
+        }
         lastSeen.set(id,t);
       }
       previous=visible;
     }
-    assert.ok(lastSeen.size>8,'residents can enter and leave the view');
-    assert.ok(rapidReturns<=10,'residents flickered out and back '+rapidReturns+' times');
+    assert.ok(arrivals>0 && arrivals<=5,'residents can leave and arrive individually');
+    assert.equal(rapidReturns,0);
   }finally{sandbox.housing.destroy();game.destroy();}
 });
 
@@ -58,7 +64,7 @@ test('local slots yield to covered peers; observations and paid discoveries surv
   const game=createPlateGame(null,{mobilePlates:s.mobile});
   const {map,actor}=game.start({mode:'play'});
   const near=p.view(map,actor);
-  assert.equal(near.length,8);
+  assert.equal(near.length,4);
   assert.ok(near.every(e=>e.approximate && Math.hypot(e.x-actor.x,e.y-actor.y,e.z-actor.z)>=100));
   assert.equal(p.counts().localPeople,99);assert.equal(p.counts().localBots,1000);
   const bot=near.find(e=>e.bot).ordinal;

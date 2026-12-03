@@ -1,4 +1,4 @@
-import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera} from './plate-camera.js';
+import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,createForegroundFloor,floorInFollowView} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -27,7 +27,7 @@ import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
-import {plateFloorAt,platesInBounds} from './tectonic-plates.js?v=void-20261202-1';
+import {plateFloorAt,supportBelow} from './tectonic-plates.js?v=void-20261202-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins
@@ -89,6 +89,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(sun);
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
   const nearPass = createNearFieldPass(T,renderer);
+  const foregroundFloor=createForegroundFloor(T,renderer,[skyLight,sun]);
   const gl = renderer.getContext();
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const donutRaster=createDonutRaster();
@@ -452,6 +453,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain);
+    foregroundFloor.index(stage);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
     plateLayout=map.space?.plates;
@@ -606,11 +608,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state,options.cabinetStills);
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
     const floor=map.room?.floor??map.space?.floor??court.floor;
-    let surface=map.space?.plates ? null : floor;
-    if(map.space?.plates)for(const plate of platesInBounds(map,actor.x,actor.x,actorZ,actorZ)){
-      const height=plateFloorAt(plate,actor.x,actorZ);
-      if(height>=actor.y && (surface===null || height<surface))surface=height;
-    }
+    const support=map.space?.plates ? supportBelow(map,actor) : null;
+    const surface=support?plateFloorAt(support,actor.x,actorZ):map.space?.plates?null:floor;
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     updateArcade?.(state.arcadeRide);
     if(hub)updateCities?.();
@@ -749,6 +748,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
     fields.drawVisible(()=>nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.hasVisibleNear() || Boolean(scope)));
+    foregroundFloor.draw(floorInFollowView(view,support,camera.position),camera,zoomAnchor);
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary);
     fields.endFrame();
   }

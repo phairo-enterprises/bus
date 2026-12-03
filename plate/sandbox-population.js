@@ -5,8 +5,8 @@ import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
 import {createResidentDining,residentPosition,diningStatus} from './bot-dining.js';
 import {surveyPaymentReceipt} from './dire-custody.js';
 
-const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=8;
-const regionSize=1024, vicinity=880, clearance=100, visibilityLead=96;
+const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=4;
+const regionSize=1024, vicinity=880, clearance=100, arrivalInterval=240;
 const mix=n=>{n=Math.imul(n^n>>>16,0x21f0aaad);n=Math.imul(n^n>>>15,0x735a2d97);return (n^n>>>15)>>>0;};
 const humanName=n=>'H'+String(n+1).padStart(3,'0');
 const botName=n=>'B'+String(n+1).padStart(4,'0');
@@ -32,8 +32,10 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
   let activeClock=Number(read('clock',0))||0,lastFlush=activeClock,source=null,index=new Map(),entries=[];
   let paceChangedAt=read('residentPaceSince',null);
   if(!Number.isSafeInteger(paceChangedAt)){paceChangedAt=activeClock;write('residentPaceSince',paceChangedAt);}
+  let flightPaceSince=read('flightPaceSince',null);
+  if(!Number.isSafeInteger(flightPaceSince)){flightPaceSince=activeClock;write('flightPaceSince',flightPaceSince);}
   let nearest=[],previousCell,previousX,previousY,previousZ,previousFrame=-Infinity,lastSeen=new Set(),onlineHumans=1,knownBots=0;
-  let visibleIds=new Set(),rankChanged=true;
+  let visibleEntries=[],lastArrival=-Infinity,arrivalX,arrivalY,arrivalZ;
   const witnessed=new Map();
   let writerGeneration=0;
   function reload(){
@@ -112,7 +114,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
   }
   function arrange(map){
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
-    visibleIds.clear();
+    visibleEntries=[];lastArrival=-Infinity;
     const grounds=source.filter(p=>p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
     previousFrame=-Infinity;
@@ -128,12 +130,12 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
       const z=home.minZ+14+mix(hash)%Math.max(1,Math.floor(home.maxZ-home.minZ-28-spanZ));
       const entry={id:'sandbox-'+(isHuman?humanName(ordinal):botName(ordinal)),ordinal,isHuman,home,x,z,spanX,spanZ,phase:hash%65536};
       entries.push(entry);
-      entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt);
+      entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt,flightPaceSince);
       if(!entry.dining){
         // A completely occupied slab has no departure lane. This resident
         // starts from the public arcade aisle instead of passing through walls.
         entry.home=grounds[0];entry.x=390;entry.z=116;
-        entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt);
+        entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt,flightPaceSince);
       }
       const start=entry.dining?.base??entry,end=entry.dining?.section??entry;
       // One static index covers the full outbound and return corridor. Query
@@ -175,10 +177,11 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
     if((map.space.populationSites??map.space.plates)!==source)arrange(map);
     coveredSlots(peers);
     const key=cell(actor.x,actor.z);
+    const travelled=Math.max(Math.abs(actor.x-previousX),Math.abs(actor.y-previousY),Math.abs(actor.z-previousZ));
     if(key!==previousCell || activeClock-previousFrame>=24 ||
-      Math.max(Math.abs(actor.x-previousX),Math.abs(actor.y-previousY),Math.abs(actor.z-previousZ))>=64){
+      travelled>=64){
       previousCell=key;previousX=actor.x;previousY=actor.y;previousZ=actor.z;
-      previousFrame=activeClock;nearest=[];rankChanged=true;
+      previousFrame=activeClock;nearest=[];
       const bx=Math.floor(actor.x/regionSize),bz=Math.floor(actor.z/regionSize);
       const seen=new Set();
       for(let ix=bx-2;ix<=bx+2;ix++)for(let iz=bz-2;iz<=bz+2;iz++)
@@ -188,49 +191,50 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
           const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
           if(d<=(vicinity+250)**2)nearest.push({e,distance:Math.sqrt(d)});
         }
+      nearest.sort((a,b)=>a.distance-b.distance);
     }
     const radius2=vicinity**2, realNearby=peers.filter(p=>(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2<=radius2);
-    const local=[],limit=Math.max(0,nearbyLimit-realNearby.length);
+    const local=[],next=[],limit=Math.max(0,nearbyLimit-realNearby.length);
     lastSeen=new Set();
-    // Household routes can leave a resident's original dining district. Merge
-    // their actual positions into the existing population and its draw budget.
-    const present=[];
-    for(const r of residents.values()){
-      const e=entries[humans-1+r.ordinal];
-      if(e?.id===r.id)present.push({e,priority:Math.hypot(r.x-actor.x,r.z-actor.z,r.y-actor.y)-(visibleIds.has(e.id)?visibilityLead:0)});
-    }
-    // A marginally closer passer-by should not evict a sphere that is already
-    // in view. A substantially nearer resident and every real peer still enter.
-    if(rankChanged){
-      for(const c of nearest)c.priority=c.distance-(visibleIds.has(c.e.id)?visibilityLead:0);
-      nearest.sort((a,b)=>a.priority-b.priority);
-      rankChanged=false;
-    }
-    const candidates=present.length?[...present,...nearest.filter(({e})=>!residents.has(e.id))]
-      .sort((a,b)=>a.priority-b.priority):nearest;
-    for(const {e} of candidates){
-      if(local.length>=limit)break;
-      if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
+    function include(e,retained){
+      if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))return false;
       const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
-      // Keep a guest at the counter visible from across it. Both bodies still
-      // need clearance, even when the player stands inside the service point.
       const atTable=e.dining && p.x===e.dining.section.x && p.y===e.dining.section.y && p.z===e.dining.section.z;
       const resident=residents.get(e.id);
-      if(d>radius2 || d<(resident?0:atTable?32:clearance)**2 || realNearby.some(r=>(r.x-p.x)**2+(r.z-p.z)**2+(r.y-p.y)**2<200**2))continue;
-      // Several customers can share a service point. One projected sphere
-      // occupies that footprint; the remaining render slots show other bodies.
-      const separation=visibleIds.has(e.id)?20:32;
-      if(local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<separation**2))continue;
+      if(d>radius2 || d<(resident?0:retained || atTable?32:clearance)**2 ||
+        realNearby.some(r=>(r.x-p.x)**2+(r.z-p.z)**2+(r.y-p.y)**2<200**2))return false;
+      const separation=retained?24:64;
+      if(local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<separation**2))return false;
       const name=e.isHuman?humanName(e.ordinal):botName(e.ordinal);
       const dining=!resident && e.dining && diningStatus(e.dining,activeClock);
       local.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,name:name+' · Local approximation',ordinal:e.ordinal,
         ...(dining?{dining}:{})});
       if(!e.isHuman){lastSeen.add(e.ordinal);witnessed.set(e.ordinal,{tick:activeClock,x:p.x,y:Math.round(p.y),z:p.z});}
+      next.push(e);return true;
     }
-    if(local.length!==visibleIds.size || local.some(p=>!visibleIds.has(p.id))){
-      visibleIds=new Set(local.map(p=>p.id));
-      rankChanged=true;
+    // Finish a visible journey even when another traveller cuts across it.
+    // Re-evaluate immediately on relocation and always give admitted seats priority.
+    const arriving=lastArrival===-Infinity || travelled>=vicinity;
+    if(!arriving)for(const e of visibleEntries){
+      if(local.length>=limit)break;
+      include(e,true);
     }
+    const movedSinceArrival=Math.max(Math.abs(actor.x-arrivalX),Math.abs(actor.y-arrivalY),Math.abs(actor.z-arrivalZ));
+    if(local.length<limit && (arriving || activeClock-lastArrival>=arrivalInterval || movedSinceArrival>=200)){
+      // Household carriers can travel beyond their original indexed district.
+      const candidates=nearest.filter(c=>!residents.has(c.e.id));
+      for(const r of residents.values()){
+        const e=entries[humans-1+r.ordinal];
+        if(e?.id===r.id)candidates.push({e,distance:Math.hypot(r.x-actor.x,r.z-actor.z,r.y-actor.y)});
+      }
+      if(residents.size)candidates.sort((a,b)=>a.distance-b.distance);
+      for(const {e} of candidates){
+        if(next.includes(e) || !include(e,false))continue;
+        lastArrival=activeClock;arrivalX=actor.x;arrivalY=actor.y;arrivalZ=actor.z;
+        if(!arriving || local.length>=limit)break;
+      }
+    }
+    visibleEntries=next;
     return local;
   }
   function far(actor,peers){
@@ -262,7 +266,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
       if(distance>=(vicinity+250)**2 && !peers.some(p=>(p.x-x)**2+(p.y-y)**2+(p.z-z)**2<vicinity**2))
         summary.push({...group,distance});
     }
-    return summary.sort((a,b)=>a.distance-b.distance).slice(0,8);
+    return summary.sort((a,b)=>a.distance-b.distance).slice(0,3);
   }
   function counts(){return {people:humans,bots,networkPeople:onlineHumans-1,localPeople:humans-onlineHumans,
     networkBots:knownBots,localBots:bots-knownBots,renderLimit:nearbyLimit,nearbyBots:[...lastSeen],clock:activeClock};}

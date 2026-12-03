@@ -165,3 +165,109 @@ test('story recruits, independent moves and matching pads survive a file round t
   assert.equal(next.storyCast().members.gravy.groundJump,true);
   assert.ok(next.getState().activatedPads & 32);
 });
+
+test('Janky jumps from recruitment and trades each personal movement pickup for running speed',()=>{
+  const game=play();
+  game.enterMap('severed-land');
+  const stand=([x,y,z=0])=>game.placeActor({x,y,z},{arrival:true});
+  stand(game.getState().map.recruit.position);
+  game.step();
+  assert.ok(game.tagMember('janky'));
+  const fresh=game.storyCast();
+
+  // Identical starting surface and input phase isolate the effects of a
+  // pickup, a new jump edge, and a dash edge in a restored story file.
+  function run(cast,extraActions=false) {
+    const denyGravyClaim=()=>assert.fail('a Janky run cannot start or complete a Gravy claim');
+    const story=createPlateGame(null,{maps:PLATE_MAPS,onGlobBegin:denyGravyClaim,onGlobSet:denyGravyClaim});
+    const equipment={janky:{gun:true,modes:['standard','smg'],units:['lost-heartway'],ammo:12}};
+    story.start({mode:'play',mapId:jungle,storyFile:{cast,equipment}});
+    assert.equal(story.getState().hasJump,true);
+    assert.equal(story.getState().hasDash,false);
+    story.press('right');
+    story.press('dash',extraActions);
+    story.step(20);
+    const ground=story.getState().actor;
+    story.press('jump');
+    story.press('dash',false);
+    story.step();
+    assert.ok(story.getState().actor.vy<0);
+    story.press('jump',false);
+    story.step();
+    story.press('jump',extraActions);
+    story.press('dash',extraActions);
+    story.press('dive',extraActions);
+    story.press('shoot',extraActions);
+    story.press('switchMode',extraActions);
+    story.step(10);
+    if(extraActions)assert.ok(story.getState().equipment.ammo<12);
+    return [ground,story.getState().actor];
+  }
+  let prior=run(fresh)[0].vx;
+  for(const mapId of [...Object.values(locations),'garden-grows','infiltration']){
+    game.enterMap(mapId);
+    stand(game.getState().pickup.position);
+    game.step();
+    assert.equal(game.getState().notice,'Janky Jai gained speed');
+    assert.equal(game.getState().pickup,null);
+    const cast=game.storyCast();
+    assert.deepEqual(cast.members.gravy,fresh.members.gravy);
+    const normal=run(cast);
+    assert.deepEqual(run(cast,true),normal);
+    assert.ok(normal[0].vx>prior,mapId);
+    prior=normal[0].vx;
+  }
+});
+
+test('Dicey carries running speed, puffs on fresh presses, and commits the last charge until landing',()=>{
+  const game=play();
+  game.enterMap('core-exchange-labyrinth');
+  const stand=([x,y,z=0])=>game.placeActor({x,y,z},{arrival:true});
+  stand(game.getState().map.recruit.position);
+  game.step();
+  assert.ok(game.tagMember('dicey'));
+  game.enterMap(jungle);
+  const state=()=>game.getState();
+  const actor=()=>state().actor;
+  const press=action=>{game.press(action);game.step();game.press(action,false);};
+  const base=state().puffCharges;
+  assert.equal(state().hasDash,false);
+  assert.ok(base>1);
+  game.press('right');
+  game.step(40);press('jump');
+  const takeoff=actor().vx;
+  game.press('right',false);
+  game.step(4);
+  assert.ok(actor().vx>takeoff/2 && actor().vx<takeoff);
+  for(let i=0;i<90 && actor().vy<0;i++)game.step();
+  assert.ok(!actor().grounded && actor().vy>=0);
+  assert.equal(state().puffCharges,base);
+  const coast=actor().vx;
+  game.press('dash');press('jump');
+  assert.ok(actor().vx>coast && actor().vy<0);
+  assert.equal(state().puffCharges,base-1);
+  game.press('dash',false);
+  game.press('jump');
+  game.step(4);
+  assert.equal(state().puffCharges,base-2,'holding consumes one edge');
+  game.press('jump',false);
+  for(let i=0;i<base-2;i++)press('jump');
+  assert.equal(state().puffCharges,0);
+  assert.ok(state().diving && actor().vy>0);
+  const at=actor().y;
+  for(const action of ['jump','dash','dive','teleport'])press(action);
+  assert.ok(state().diving && actor().y>at);
+  for(let i=0;i<220 && !actor().grounded;i++)game.step();
+  assert.ok(actor().grounded);
+  assert.equal(state().diving,false);
+  assert.equal(state().puffCharges,base);
+
+  game.enterMap('infiltration');
+  stand(state().pickup.position);
+  game.step();
+  assert.ok(state().puffCharges>base);
+  const earned=state().puffCharges;
+  game.enterMap(jungle,{cast:game.storyCast()});
+  assert.equal(state().puffCharges,earned);
+  assert.equal(state().hasDash,false);
+});

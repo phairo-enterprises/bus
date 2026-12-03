@@ -8,7 +8,7 @@ import {plateAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 import {worldSpace,WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
-import {ZERO_CAST,readZeroCast,padDestination,tangyFlight} from './zero-cast.js';
+import {ZERO_CAST,readZeroCast,padDestination,tangyFlight,createStoryMovement} from './zero-cast.js';
 import {createStoryEquipment} from './zero-equipment.js';
 export { MOVEMENT_COMPONENTS };
 
@@ -58,6 +58,8 @@ const inputNames = new Set(['left','right','forward','backward','jump','dive','t
 const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false});
 const noOp = () => {};
 const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
+const storyMovement = createStoryMovement(gravyPlan);
+const jumpOnly = Object.freeze({groundJump:true});
 const runnerPlan = compileMovement(MOVEMENT_COMPONENTS.runner);
 const sources = new WeakMap([[gravyPlan,'gravy'],[runnerPlan,'runner']]);
 function plateMovementPlan(source) {
@@ -196,7 +198,7 @@ export function createPlateGame(canvas, options={}) {
     if(storyPad()?.kind!=='tag' || !Object.hasOwn(cast.members,id))return false;
     if(id!==cast.active){
       cast.active=id;abilities=cast.members[id];claimableRun=false;
-      resetPlateMotion(actor);actor.glideReserve=0;actor.airJumpSpent=false;actor.airJumpsUsed=0;actor.airDashSpent=false;
+      resetPlateMotion(actor);actor.glideReserve=0;actor.diceyDiving=false;actor.airJumpSpent=false;actor.airJumpsUsed=0;actor.airDashSpent=false;
       clearInput();notice=ZERO_CAST[id].name+' at the Tag Pad';saveCast();emit();
     }
     return true;
@@ -247,13 +249,18 @@ export function createPlateGame(canvas, options={}) {
       } else notice=(gate.requiredCoins-race.coins)+' more coins for gate '+(race.gateIndex+1);
     }
   }
+  function currentMovement() {
+    return map.tagPad ? storyMovement(cast.active,abilities) : movement;
+  }
   function currentAbilities() {
+    if(map.tagPad && (cast.active==='janky' || cast.active==='dicey'))return jumpOnly;
     return map.id===hubId && movement===gravyPlan ? courtyardGravy : abilities;
   }
   function getState() {
     const closest=closestDevice();
     const inVoid=bodyInVoid(map,actor);
     const skills=currentAbilities();
+    const plan=currentMovement();
     return {
       map, mapId:map.id, mode:controller, tick, mapTick, revision, arrival,
       arcadeRide:boarded?{id:boarded.id,tick:seatTicks}:null,
@@ -264,15 +271,17 @@ export function createPlateGame(canvas, options={}) {
       tagPosition:map.tagPad && carryingTag!=='entry'?tagPosition():null,
       recruitTagPosition:map.recruit && carryingTag!=='recruit'?tagPosition('recruit'):null, activatedPads:map.tagPad?cast.pads[map.id]??0:0,
       recruit:map.recruit&&!Object.hasOwn(cast.members,map.recruit.id)?map.recruit:null,
-      movement:movement.id, movementName:movement.name, selectedDevice:selected,
+      movement:plan.id, movementName:plan.name, selectedDevice:selected,
+      puffCharges:plan.puffCharges ? plan.puffCharges-(actor.airJumpsUsed??0) : null,
+      diving:Boolean(plan.puffCharges && actor.diceyDiving),
       gear:actor.motion?.gear ?? 1, retainedGear:actor.motion?.retainedGear ?? 0,
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
-      pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...skills},
+      pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...(map.tagPad ? abilities : skills)},
       equipment:equipment.view(map,cast.active),
       globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining} : null,
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
-        ? movement.leap>0 : abilities.groundJump || airJumpBudget(abilities)>0 || cast.active==='tangy',
+        ? movement.leap>0 : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy',
       canDive:inVoid && movement.leap>0 || Boolean(map.tagPad && cast.active==='tangy'), canRecall:inVoid,
       hasDash:skills.groundDash || skills.airDash || Boolean(map.tagPad && cast.active==='tangy'), canWarp:inVoid || map.campaign!=='Subgame Zero',
       terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
@@ -672,7 +681,7 @@ export function createPlateGame(canvas, options={}) {
     if(controller==='play' && map.id===hubId && options.isHaulingFurniture?.(map)){
       const sample=stepFurnitureCarrier(actor,stepInput,movement,map,limitX,skills,basis,movementTick++,tick);
       if(sample)options.onFurnitureStep?.(sample,map);
-    }else stepPlateBody(actor,stepInput,movement,map,limitX,skills,basis,movementTick++,tick);
+    }else stepPlateBody(actor,stepInput,currentMovement(),map,limitX,skills,basis,movementTick++,tick);
     if (place && !onFoundation(placeFoundation(place),actor.x,actor.z)) {
       // Free travel continues across the boundary. Leave the plate body
       // on its last admitted tick, before the first step beyond its edge.
@@ -706,7 +715,8 @@ export function createPlateGame(canvas, options={}) {
       const pickup=currentPickup();
       if (pickup && near(...pickup.position,18,20)) {
         collectMovePickup(abilities,pickup);
-        notice=(pickup.tier?'Extra jump '+pickup.tier:abilityNames[pickup.kind])+' acquired';
+        notice=cast.active==='janky' ? 'Janky Jai gained speed' : cast.active==='dicey' ? 'Puff and speed upgrade acquired' :
+          (pickup.tier?'Extra jump '+pickup.tier:abilityNames[pickup.kind])+' acquired';
         options.onAbility?.(map.id,{...abilities});
       }
       findSecret();

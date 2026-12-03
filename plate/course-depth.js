@@ -217,6 +217,29 @@ export function createGardenDepth(map) {
   ]);
 }
 
+export function createHardlandDepth(map) {
+  const entrance=map.spawn[1],firstRise=map.platforms[1][1],saddle=map.platforms[3][1];
+  const crest=map.platforms[5][1],summit=map.exit[1];
+  // Double back above the first ramp, then cross the old staircase at its saddle.
+  // The upper trail rejoins the original Empire gate and the campaign exit separately.
+  return course('terraces',[
+    ['hardland-trailhead',83,151,-124,-24,entrance,0,0x967f75],
+    ['hardland-lower-grade',151,394,-116,-66,entrance,firstRise-entrance,0xa18d7d],
+    ['hardland-hairpin',394,462,-205,-66,firstRise,0,0xaf9683],
+    ['hardland-return-grade',247,394,-205,-157,saddle,firstRise-saddle,0xb8a087],
+    ['hardland-upper-turn',185,247,-292,-157,saddle,0,0xa28a7b],
+    ['hardland-ridge',247,727,-282,-223,saddle,0,0xad9886],
+    ['hardland-saddle',727,804,-291,-24,saddle,0,0xbcaa94],
+    ['hardland-south-trail',726,803,24,157,saddle,0,0xae9985],
+    ['hardland-high-grade',803,1092,96,153,saddle,crest-saddle,0xb49e88],
+    ['hardland-ledge',1092,1185,79,221,crest,0,0xb9a58c],
+    ['hardland-crest',1185,1327,159,216,crest,0,0xbca689],
+    ['hardland-fork',1327,1382,24,224,crest,0,0xc9af92],
+    ['hardland-summit-grade',1382,1508,159,210,crest,summit-crest,0xc1ab8e],
+    ['hardland-summit',1508,1573,24,217,summit,0,0xcab99e]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{
