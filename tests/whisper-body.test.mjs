@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
+import {chatEntry,entryPackets,receiveEntry} from '../plate/chat-entry.js';
 import {createNearbyPeers} from '../plate/nearby-peers.js';
 import {WORLD_ACTIVITY_MAPS,activityCoordinates,activityPose} from '../plate/activities-world.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -22,6 +23,19 @@ test('a whisper visits the exact wire coordinate and restores a moving sphere ev
   assert.throws(()=>game.visitForUtterance(destination,()=>{speak();throw Error('channel closed');}),/channel closed/);
   assert.deepEqual(game.getState().actor,before.actor);
   assert.equal(game.getState().tick,before.tick);
+});
+
+test('multi-part script entries arrive intact, in order and as inert data',()=>{
+  const text='<script>console.log("literal")</script>\n'.repeat(240),eventId=randomUUID();
+  const entry=chatEntry({kind:'script',text}),parts=entryPackets(entry,eventId,true);
+  assert.equal(parts.length,2);
+  assert.throws(()=>entryPackets(entry,eventId,false),/updated chat client/);
+  assert.throws(()=>receiveEntry({},parts[1]),/Incomplete/);
+  const link={};
+  assert.equal(receiveEntry(link,parts[0]),undefined);
+  assert.deepEqual(receiveEntry(link,parts[1]),entry);
+  assert.equal(link.parts,undefined);
+  assert.equal(chatEntry({kind:'execute',text:'invalid'}),null);
 });
 
 test('regular Rat Race visits and returns with the same movement state',()=>{

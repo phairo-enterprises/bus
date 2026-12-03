@@ -84,13 +84,20 @@ export async function readNetworkReceipts(scope=globalThis,{before,limit=50}={})
   let readOK=false;
   const disk=db?await new Promise(resolve=>{
     try {
-      const rows=[],tx=db.transaction('receipts','readonly');
+      let rows=[];
+      const tx=db.transaction('receipts','readonly');
       const range=cursor?scope.IDBKeyRange.upperBound(cursor,true):null;
-      const req=tx.objectStore('receipts').index('chronology').openCursor(range,'prev');
-      req.onsuccess=()=>{
-        const item=req.result;if(!item)return;
-        rows.push(item.value);if(rows.length<=size)item.continue();
-      };
+      const chronology=tx.objectStore('receipts').index('chronology');
+      if(typeof chronology.getAllRecords==='function'){
+        const request=chronology.getAllRecords({query:range,count:size+1,direction:'prev'});
+        request.onsuccess=()=>{rows=request.result.map(record=>record.value);};
+      }else{
+        const req=chronology.openCursor(range,'prev');
+        req.onsuccess=()=>{
+          const item=req.result;if(!item)return;
+          rows.push(item.value);if(rows.length<=size)item.continue();
+        };
+      }
       tx.oncomplete=()=>{readOK=true;resolve(rows);};
       tx.onerror=tx.onabort=()=>resolve([]);
     } catch {resolve([]);}

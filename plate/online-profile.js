@@ -49,6 +49,7 @@ function isWorldJoinUnavailable(error) {
 
 export function isGraylistedWorldJoin(error) {
   return isWorldJoinUnavailable(error) ||
+    (error?.status === 429 && error.code === 'room_full') ||
     (error?.status === 409 && ['name_in_use', 'profile_busy', 'join_ended'].includes(error.code));
 }
 

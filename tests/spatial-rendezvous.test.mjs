@@ -76,6 +76,25 @@ test('a visit starts at a distance; speech waits for every eligible bystander in
   assert.deepEqual(s.view(witness).whisperGrants,[]);
 });
 
+test('ordinary speech stays at the speaker and authorizes exactly the listeners in earshot',()=>{
+  const s=scene(),speaker=s.add('Speaker',1000),near=s.add('Listener',2000),far=s.add('Outside',17000);
+  s.change(speaker,seat=>{seat.chatEntries=1;});
+  const id=randomUUID(),eventId=randomUUID(),before=s.read(speaker);
+  const started=s.signal(speaker,'speakHere',id);
+  assert.deepEqual(started,{ok:true,room:'world',anchor:{x:1000,y:0,z:0}});
+  assert.deepEqual(s.view(near).links.map(l=>[l.kind,l.here]),[['hearing',true]]);
+  assert.equal(s.view(far).links.length,0);
+  assert.equal(s.signal(speaker,'utter',id,{eventId}).code,'whisper_connecting');
+  s.open(id+'/'+near,speaker,near);
+  const grant=s.signal(speaker,'utter',id,{eventId});
+  assert.deepEqual(grant.listeners,[id+'/'+near]);
+  assert.deepEqual(s.read(speaker).actor,before.actor);
+  assert.equal(s.view(near).whisperGrants[0].eventId,eventId);
+  assert.equal(s.view(far).whisperGrants.length,0);
+  s.change(speaker,seat=>{seat.actor.x++;});
+  assert.equal(s.signal(speaker,'utter',id,{eventId:randomUUID()}).status,404);
+});
+
 test('versioned sync enrolls and withdraws spatial hearing; private or legacy channels cannot bypass the public audience',()=>{
   const s=scene(),speaker=s.add('Alpha',0),target=s.add('Beta',10),old=s.add('Earlier browser',15);
   const cmd=JSON.stringify({seq:1,x:0,z:0,jump:false,action:'',pose:{x:15,y:0,z:0}});

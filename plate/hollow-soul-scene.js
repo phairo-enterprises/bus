@@ -1,5 +1,5 @@
 import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
-import {projectHollowSoulFloor} from './hollow-soul-floor.js';
+import {hollowSoulEntrance,projectHollowSoulFloor} from './hollow-soul-floor.js';
 
 const guestBase = '/guest/api/hollow-soul/';
 const firstOpenLock = 'hollow-soul:/guest/api/hollow-soul/session';
@@ -57,6 +57,7 @@ function projectCampaign(view, heading) {
 export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=()=>{}}={}) {
   let client, generation=0, visible=false, busy=false, view=null, plate=null, actions=[], heading=directions[0];
   let pending=Promise.resolve(), retry=null, status='';
+  let cabinetView=hollowSoulEntrance(plateUnitsPerCampaignUnit,floor);
 
   function getState() {
     return {visible,busy,status,canRetry:!!retry,view,actions,plate};
@@ -79,6 +80,7 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
         if (!visible || visit!==generation) return false;
         const nextHeading=directions.find(direction=>direction.action===action) ?? heading;
         plate=projectCampaign(next,nextHeading);
+        cabinetView=plate;
         actions=campaignActions(next);
         view=next;
         heading=nextHeading;
@@ -128,5 +130,5 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
     return run(api=>api.input(command),command,false);
   }
 
-  return {open,close,input,getState,retry:()=>retry?.() ?? false};
+  return {open,close,input,getState,cabinetView:()=>cabinetView,retry:()=>retry?.() ?? false};
 }

@@ -1,4 +1,4 @@
-import {compileMovement,MOVEMENT_COMPONENTS,PLATE_HZ,PLATE_SCALE,spawnPlateBody} from './plate-movement.js?v=void-20261202-1';
+import {compileMovement,PLATE_HZ,PLATE_SCALE,spawnPlateBody} from './plate-movement.js?v=void-20261202-1';
 import {plateAt,plateFloorAtFixed} from './tectonic-plates.js';
 import {createFurnitureEconomy} from './furniture-economy.js';
 import {FURNITURE_MOVEMENT_RULES,carryFurnitureRider,furnitureFoundation,furnitureRoute,moveFurniture,stepFurnitureCarrier} from './furniture-movement.js';
@@ -11,7 +11,8 @@ export const HOUSING_DEMO_RULES=Object.freeze({
   piecesPerResident:2, licensePrice:0, salePrice:1, cause:'Courtyard workshops'
 });
 const saveKey='max.sandbox.housing.v1', admission=saveKey+'.online.', writerKey=saveKey+'.writer';
-const player='local-player', runner=compileMovement(MOVEMENT_COMPONENTS.runner);
+const player='local-player', courier=compileMovement({id:'courier',name:'Walking courier',
+  script:[['stride',12],['gravity',3]]});
 const botId=n=>'sandbox-B'+String(n+1).padStart(4,'0');
 const integer=n=>Number.isSafeInteger(n);
 const validId=id=>typeof id==='string' && /^[A-Za-z0-9_.:-]{1,100}$/.test(id);
@@ -286,7 +287,7 @@ export function createHousingDemo(browser=globalThis,options={}){
       (Math.abs(dx)>2 || Math.abs(dz)>2?'Returning home':'At home');
     if(!route && resident.activity==='At home')return;
     const input={right:dx>0,left:dx<0,forward:dz<0,backward:dz>0};
-    const sample=stepFurnitureCarrier(body,input,runner,map,map.space.width*PLATE_SCALE,false,null,model.clock,model.clock);
+    const sample=stepFurnitureCarrier(body,input,courier,map,map.space.width*PLATE_SCALE,false,null,model.clock,model.clock);
     if(inReach && sample)pushItem(item,resident.id,sample,rider);
   }
   function haulStep(sample){

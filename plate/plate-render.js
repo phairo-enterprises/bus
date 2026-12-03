@@ -1,4 +1,4 @@
-import {setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera} from './plate-camera.js';
+import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -18,6 +18,7 @@ import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {buildCourt, court} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
 import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
+import {buildWaitRoomScene} from './wait-room-scene.js';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
@@ -363,8 +364,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     scene.background.setHex(hub ? sceneColors.backdrop : sceneColors.void);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
-    updateArcade=null;
-    if (hub || exhibit) {
+    updateArcade=null;updateCities=null;
+    if(map.waitRoom)buildWaitRoomScene(T,stage,perMap,box,map);
+    else if (hub || exhibit) {
       buildCourt(T,stage,perMap,box,map.space);
       updateArcade=buildArcadeDistrict(T,stage,perMap);
       updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout);
@@ -376,7 +378,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     peers.clear();
     roomMarkers.clear();
     mobileMeshes.clear();
-    drawHousing=hub ? createHousingScene(T,stage,perMap,fields.trackObject,fields.untrackObject) : null;
+    drawHousing=hub && !map.waitRoom ? createHousingScene(T,stage,perMap,fields.trackObject,fields.untrackObject) : null;
     updateActivity=map.worldActivity ? buildWorldActivity(T,stage,perMap,box,map,canvas.ownerDocument) : null;
     if (!hub || stageId!==map.id) {
       scopeBody=null;
@@ -768,5 +770,5 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     renderer.dispose();
   }
   return {draw,orbit,destroy,viewState,viewAngles:()=>[view,yaw,pitch,zoom,pins[stageId],freeCenter?.x,freeCenter?.y,freeCenter?.z,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
-    mapAnchor:()=>insetAnchor};
+    projectSpeech:point=>projectSpeechPoint(T,camera,point),mapAnchor:()=>insetAnchor};
 }

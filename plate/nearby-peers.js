@@ -1,18 +1,19 @@
+import {chatEntry,entryPackets,receiveEntry} from './chat-entry.js';
 import {recordNetworkReceipt} from './network-receipts.js';
 import {createPeerJournal,createPeerRace} from './peer-race.js';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const samePose=(a,b)=>a && b && ['x','y','z'].every(k=>Number.isSafeInteger(a[k]) && a[k]===b[k]);
-const validText=value=>typeof value==='string' && value.length<=500 && Boolean(value.trim());
 const emptyDiscovery=()=>({peers:[],links:[]});
 const bytes=value=>new TextEncoder().encode(value).length;
 
-export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear}={}) {
+export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear,said}={}) {
   const save=createPeerJournal(browser),connections=new Map();
   // Payloads cross the RTC channels. Separate host grants identify which seats
   // could hear at the utterance instant. Both can arrive in either order.
   const pending=new Map(),heard=new Map();
   let discovery=emptyDiscovery(),note='',lastWhisper='',lastSpeaker='',messageCount=0;
+  let localSpeaker=null,hereSending=false;
   let input={x:0,z:0,jump:false};
   const connected=a=>connections.get(a.id)===a;
   const raceLink=()=>[...connections.values()].find(a=>a.race);
@@ -30,12 +31,12 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     if(notify)signal({op:'close',id:a.id}).catch(()=>{});
     if(reason)note=reason;
   }
-  function ready(a){
+  function ready(a,limit=131072){
     if(!a || !connected(a) || a.channel?.readyState!=='open')throw Error('Waiting for a listener to connect.');
-    if(a.channel.bufferedAmount>131072)throw Error('The peer channel is congested.');
+    if(a.channel.bufferedAmount>limit)throw Error('The peer channel is congested.');
   }
   function send(a,m){
-    ready(a);
+    ready(a,m.t==='entry-part'?1024*1024:131072);
     const data=JSON.stringify(m),size=bytes(data);
     try{a.channel.send(data);}catch(e){account(m.t,size,false,'failed');throw e;}
     account(m.t,size,false,'sent');
@@ -50,16 +51,19 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       if(!grant)continue;
       pending.delete(key);heard.set(key,now+60000);
       lastSpeaker=item.name;lastWhisper=item.text;messageCount++;
-      hear?.({speaker:item.peer,name:item.name,anchor:item.anchor,room:item.room,text:item.text});
+      hear?.({speaker:item.peer,name:item.name,anchor:item.anchor,room:item.room,text:item.text,...(item.entry?{entry:item.entry}:{}),...(item.here?{here:true}:{})});
     }
   }
   function receive(a,m){
-    if(a.initiator || m.t!=='utterance' || !uuid.test(m.eventId) || !validText(m.text))throw Error('Invalid spatial utterance.');
+    if(a.initiator || !uuid.test(m.eventId))throw Error('Invalid spatial utterance.');
     const key=a.id+':'+m.eventId;
     if(heard.has(key) || pending.has(key))return;
-    if(pending.size>=128)throw Error('Too many pending utterances.');
+    const entry=receiveEntry(a,m);
+    if(entry===undefined)return;
+    if(!entry)throw Error('Invalid spatial chat entry.');
+    if(pending.size>=128 || (entry.kind==='audio' && [...pending.values()].filter(p=>p.entry?.kind==='audio').length>=8))throw Error('Too many pending utterances.');
     pending.set(key,{linkId:a.id,visitId:a.visitId,peer:a.peer,name:a.name,anchor:a.anchor,room:a.room??'world',eventId:m.eventId,
-      text:m.text,expiry:Date.now()+30000});
+      text:entry.text,entry:entry.kind==='text'?null:entry,here:a.here,expiry:Date.now()+30000});
     deliver();
   }
   function bind(a,c){
@@ -86,7 +90,7 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       if(!connected(a))return;
       const data=e.data;
       try{
-        if(typeof data!=='string' || data.length>4096)throw Error('Invalid peer message.');
+        if(typeof data!=='string' || data.length>54000)throw Error('Invalid peer message.');
         const m=JSON.parse(data);
         account(a.kind==='race'?'race-input-or-receipt':'utterance',bytes(data),true,'received');
         if(a.kind==='race')a.race.receive(m);
@@ -156,7 +160,7 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     // Retry only the admission for this event. The text is sent once afterward.
     const deadline=Date.now()+25000;
     let delay=200;
-    while(connected(a)){
+    while(a.here ? localSpeaker===a : connected(a)){
       try{return await signal({op:'utter',id:a.id,eventId});}
       catch(error){
         if(error.code!=='whisper_connecting' || Date.now()+delay>deadline)throw error;
@@ -167,46 +171,61 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     }
     throw Error('The whisper visit ended.');
   }
-  async function whisper(text){
-    const a=speakingLink();
-    if(!a || a.sending || !visit || !readPose?.() || !validText(text))return false;
-    a.sending=true;
+  async function speak(value,here=false){
+    const entry=chatEntry(value),origin=readPose?.();
+    if(!entry || !origin || (here && (!discovery.localSpeech || hereSending)))return false;
+    let a=here?localSpeaker:speakingLink();
+    if(!here && (!a || a.sending || !visit))return false;
+    if(here)hereSending=true;else a.sending=true;
     let sent=0;
     try{
+      if(here){
+        if(!a || !samePose(a.anchor,origin) || a.expires<Date.now()){
+          const id=browser.crypto.randomUUID(),request={id,here:true};
+          localSpeaker=request;
+          const opened=await signal({op:'speakHere',id});
+          if(localSpeaker!==request)throw Error('The speaking session changed.');
+          if(!samePose(opened.anchor,origin))throw Error('Waiting for the host to confirm the speaking position.');
+          a=localSpeaker={...request,visitId:id,room:opened.room,anchor:opened.anchor,expires:Date.now()+24000};
+        }
+      }
       const eventId=browser.crypto.randomUUID();
       const grant=await utteranceGrant(a,eventId);
-      if(!connected(a) || grant.eventId!==eventId || grant.room!==a.room || !samePose(grant.anchor,a.anchor) ||
-        !Array.isArray(grant.listeners) || !grant.listeners.includes(a.id))throw Error('The whisper visit is no longer available.');
+      if((here?localSpeaker!==a:!connected(a)) || grant.eventId!==eventId || grant.room!==a.room || !samePose(grant.anchor,a.anchor) ||
+        !Array.isArray(grant.listeners) || (!here && !grant.listeners.includes(a.id)))throw Error('The whisper visit is no longer available.');
       const audience=[...new Set(grant.listeners)].map(id=>connections.get(id));
       for(const link of audience){
         ready(link);
         if(!link.initiator || link.visitId!==a.visitId)throw Error('The whisper audience changed.');
       }
-      const spoke=visit(grant.anchor,()=>{
+      const packets=entryPackets(entry,eventId,audience.every(link=>link.chatEntries===true));
+      const deliverAll=()=>{
         if(!samePose(readPose(),grant.anchor))throw Error('The speaker could not reach the whisper coordinates.');
-        for(const link of audience){send(link,{t:'utterance',eventId,text});sent++;}
-      },a.room??'world');
+        for(const link of audience){for(const packet of packets)send(link,packet);sent++;}
+      };
+      const spoke=here?(deliverAll(),true):visit(grant.anchor,deliverAll,a.room??'world');
       if(!spoke)throw Error('Return to the shared location to speak here.');
-      note='Spoke near '+a.name+' · '+sent+(sent===1?' listener.':' listeners.');
+      said?.({anchor:grant.anchor,room:a.room,text:entry.text,entry,here});
+      note=(here?'Spoke here':'Spoke near '+a.name)+' · '+sent+(sent===1?' listener.':' listeners.');
       if(grant.unavailableListeners>0)note+=' '+grant.unavailableListeners+' nearby '+
         (grant.unavailableListeners===1?'player':'players')+' could not receive the whisper.';
       return true;
     }catch(e){
       note=sent?'The connection ended after sending to '+sent+' listeners.':e.message;
       return sent>0;
-    }finally{a.sending=false;}
+    }finally{if(here)hereSending=false;else a.sending=false;}
   }
-  return {observe,action,whisper,input(value){input={...value};raceLink()?.race.input(input);},
+  return {observe,action,whisper:value=>speak(value),speakHere:value=>speak(value,true),input(value){input={...value};raceLink()?.race.input(input);},
     position(){const a=raceLink();return a?{id:a.peer,name:a.name,...a.race.state()}:null;},
     state(){
       const speaker=speakingLink(),race=raceLink(),links=discovery.links.filter(l=>l.kind!=='hearing');
-      return {available:typeof browser.RTCPeerConnection==='function',spatial:discovery.spatialWhisper===1,peers:discovery.peers,
+      return {available:typeof browser.RTCPeerConnection==='function',spatial:discovery.spatialWhisper===1,localSpeech:discovery.localSpeech===true,peers:discovery.peers,
         links:links.map(({id,peer,name,kind,phase,initiator})=>({id,peer,name,kind,phase,initiator})),note,
         open:links.some(l=>connections.get(l.id)?.channel?.readyState==='open'),canSpeak:Boolean(speaker && discovery.links.filter(l=>l.visitId===speaker.id)
           .every(l=>l.phase==='open' && connections.get(l.id)?.channel?.readyState==='open')),
         race:race?.race.state(),lastWhisper,lastSpeaker,messageCount};
     },
     reset(){for(const a of connections.values())detach(a,'',false);pending.clear();heard.clear();discovery=emptyDiscovery();
-      note=lastWhisper=lastSpeaker='';messageCount=0;input={x:0,z:0,jump:false};}
+      localSpeaker=null;hereSending=false;note=lastWhisper=lastSpeaker='';messageCount=0;input={x:0,z:0,jump:false};}
   };
 }

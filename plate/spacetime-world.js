@@ -192,7 +192,10 @@ export function createSpacetimeWorld(browser) {
       pending.delete(admissionKey);
       return {...joined,token:seat.id,profileStatus:seat.profileStatus};
     } catch(error) {
-      if (error.status>=400 && error.status<500 && error.status!==408 && error.status!==429) pending.delete(admissionKey);
+      // A full roster explicitly declined this seat. The next join can use
+      // the player's current pose. Replay uncertain requests unchanged.
+      if (error.status>=400 && error.status<500 && error.status!==408 &&
+          (error.status!==429 || error.code==='room_full')) pending.delete(admissionKey);
       throw error;
     }
   }
@@ -201,15 +204,16 @@ export function createSpacetimeWorld(browser) {
     if (!seat) throw Object.assign(new Error('World seat expired.'),{status:401});
     return seat;
   }
-  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw,observe=false) {
-    const cursor=JSON.stringify({cursor:peerCursor || '',catalogVersion,
-      ...(typeof browser.RTCPeerConnection==='function'?{spatialWhisper:1}:{}),...(observe?{observe:true}:{}),
+  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw,observe=false,waitVersion) {
+    const cursor=JSON.stringify({cursor:peerCursor || '',catalogVersion,waitVersion,
+      ...(typeof browser.RTCPeerConnection==='function'?{spatialWhisper:1,chatEntries:1}:{}),...(observe?{observe:true}:{}),
       ...(Number.isFinite(scopeYaw) ? {scopeYaw} : {})});
     return call(connection(id),'world_sync',[id,JSON.stringify(command),cursor,packCursor || '']);
   }
   function editPlate(id,command) {
     return call(connection(id),'world_plate_edit',[id,JSON.stringify(command)]);
   }
+  function waitRoom(id,command){return call(connection(id),'world_wait_room',[id,JSON.stringify(command)]);}
   function editorLibrary(id,packet){
     return call(connection(id),'world_editor_library',[id,JSON.stringify(packet)]);
   }
@@ -270,5 +274,5 @@ export function createSpacetimeWorld(browser) {
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,spectate,editPlate,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet};
+  return {join,sync,leave,spectate,editPlate,waitRoom,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet};
 }

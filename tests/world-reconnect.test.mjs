@@ -93,6 +93,49 @@ test('a name conflict leaves local play available without repeatedly claiming th
   assert.equal(calls.length,1);
 });
 
+test('a full World keeps local play active and admits the current pose when a seat opens',async t=>{
+  let joins=0;
+  const {client,calls,frames,advance,move}=setup(t,call=>{
+    if (call.path==='world_join') {
+      return ++joins===1 ? json({code:'room_full'},429) : joined(JSON.parse(call.args[2]));
+    }
+    return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+  });
+  const waiting=await client.join('Indigo',start);
+  assert.equal(waiting.mode,'local');
+  assert.equal(waiting.connection,'retrying');
+  assert.match(waiting.message,/World full/);
+  assert.equal(frames.length,0);
+  move(moving);
+  await advance(2000);
+  assert.equal(client.state().mode,'live');
+  assert.notEqual(calls[0].args[1],calls[1].args[1]);
+  assert.deepEqual(JSON.parse(calls[1].args[2]),moving);
+  assert.deepEqual(frames.map(f=>f.actor),[moving]);
+});
+
+test('a transport throttle after a lost join keeps the original seat request until a receipt arrives',async t=>{
+  let joins=0;
+  const {client,calls,advance,move}=setup(t,call=>{
+    if (call.path==='world_join') {
+      if (++joins===1) throw new TypeError('Failed to fetch');
+      if (joins===2) return new Response('',{status:429});
+      return joined(JSON.parse(call.args[2]));
+    }
+    return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+  });
+  await client.join('Indigo',start);
+  move(moving);
+  await advance(2000);
+  move(airborne);
+  await client.join('Indigo',airborne);
+  assert.deepEqual(calls[1].args,calls[0].args);
+  assert.deepEqual(calls[2].args,calls[0].args);
+  await advance(0);
+  assert.equal(client.state().mode,'live');
+  assert.deepEqual(calls.at(-1).body.pose,airborne);
+});
+
 test('a lost admission can be replayed and replaced after the host confirms its lease ended',async t=>{
   let admissions=0;
   const {client,calls,frames,advance,move}=setup(t,call=>{

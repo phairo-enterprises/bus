@@ -2,6 +2,7 @@ import { schema, table, t } from 'spacetimedb/server';
 import { joinWorld, syncWorld, leaveWorld, editWorldPlate, spectateWorld } from './world-service.mjs';
 import { signalWorldPeer } from './world/peer-rendezvous.mjs';
 import {editorLibrary} from './editor-library.mjs';
+import {roomCommand} from './wait-rooms.mjs';
 import * as globTables from './glob-tables';
 import {beginRun,submitRun,globEconomy,recordGlobFunding,attestGlobPlay,meteringPolicy,collectGlobSet} from './glob-service.mjs';
 
@@ -40,6 +41,7 @@ const worldLink = table({ name: 'world_link' }, {
   votes: t.u64(),
 });
 const worldCityDrift=table({name:'world_city_drift'},{id:t.u8().primaryKey(),routes:t.string()});
+const worldWaitRooms=table({name:'world_wait_rooms'},{id:t.u8().primaryKey(),book:t.string()});
 
 const worldPeerLink = table({name:'world_peer_link'}, {id:t.string().primaryKey(),state:t.string()});
 const editorCatalog=table({name:'editor_catalog'},{id:t.u8().primaryKey(),count:t.u32(),version:t.u64()});
@@ -47,10 +49,15 @@ const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),v
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
 const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
-  editorCatalog,editorReader,editorPlate,...globTables }, {
+  editorCatalog,editorReader,editorPlate,worldWaitRooms,...globTables }, {
   env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
 export default world;
+
+export const world_wait_room=world.procedure(
+  {sessionId:t.string(),packet:t.string()},t.string(),
+  (ctx,{sessionId,packet})=>ctx.withTx(tx=>JSON.stringify(roomCommand(tx,sessionId,packet)))
+);
 
 export const world_spectate=world.procedure({},t.string(),ctx=>ctx.withTx(tx=>JSON.stringify({
   ...spectateWorld(tx.db,Number(tx.timestamp.microsSinceUnixEpoch/1000n)),networkTariff:meteringPolicy(tx)

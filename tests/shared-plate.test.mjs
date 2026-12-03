@@ -22,6 +22,17 @@ function participant(name) {
   }
   return {seat,send,layout(value){layout=value;}};
 }
+test('a rider sees the other rider jump even before the jumper polls again',()=>{
+  const rider=participant('rider'),witness=participant('witness');
+  for(const p of [rider,witness])p.send(100,{action:'platePlay:halo'});
+  const floor=rider.send(200,{jump:true}).actor.y;
+  const before=JSON.stringify(rider.seat);
+  const observed=worldFrame(witness.seat,[witness.seat,rider.seat],300,{peerProtocol:1}).peers[0];
+  assert.equal(observed.plateId,'halo');
+  assert.ok(observed.y>floor);
+  assert.equal(JSON.stringify(rider.seat),before,'an observer cannot consume the jump input');
+  assert.equal(observed.y,rider.send(300).actor.y);
+});
 test('a shared plate starts at its foundation, moves by the integer component and exits to free travel',()=>{
   const p=participant('a');
   const pose={x:12345,y:9900,z:12345};

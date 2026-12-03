@@ -54,6 +54,16 @@ export function createDrawingCamera(T){
   };
 }
 
+export function projectSpeechPoint(T,camera,point){
+  const spot=new T.Vector3(point.x,-point.y+48,point.z).applyMatrix4(camera.matrixWorldInverse);
+  // The play camera clips geometry at the body's midpoint. An overhead label
+  // can be slightly nearer than that plane and still lie in front of the eye.
+  if(spot.z>=-1 || spot.z < -camera.far)return null;
+  spot.applyMatrix4(camera.projectionMatrix);
+  if(!Number.isFinite(spot.z) || Math.abs(spot.x)>1 || Math.abs(spot.y)>1)return null;
+  return {x:(spot.x+1)/2,y:(1-spot.y)/2};
+}
+
 export function cameraBasis(camera){
   const m=camera.matrixWorld.elements;
   return {right:{x:m[0],y:m[1],z:m[2]},up:{x:m[4],y:m[5],z:m[6]},

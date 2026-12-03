@@ -13,6 +13,16 @@ const vertices = [
 const triangles = [0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,
   1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7];
 
+// Before a guest opens a save, the cabinet can look into the authored entrance
+// without allocating a campaign session. Frame the floor by its own extents.
+export function hollowSoulEntrance(scale,floor) {
+  const x=vertices.map(p=>p[0]+200),z=vertices.map(p=>p[2]+30);
+  const minX=Math.min(...x),maxY=Math.max(...z);
+  const room={floor,width:(Math.max(...x)-minX)*scale,depth:(maxY-Math.min(...z))*scale,
+    floorMesh:projectHollowSoulFloor('starter:K0',{minX,maxY},scale,floor)};
+  return {map:{id:'hollow-soul:starter:K0',room}};
+}
+
 export function projectHollowSoulFloor(room, bounds, scale, floor) {
   if (room !== 'starter:K0') return null;
   return {

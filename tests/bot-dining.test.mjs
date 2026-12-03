@@ -40,6 +40,22 @@ test('a wall or a disconnected slab requires a flight with vertical departure an
   assert.equal(remote.mode,'flying');
 });
 
+test('short patrols stop at the turn and a saved diner keeps its meal history when pace changes',()=>{
+  const hash=9131,route={...entry,spanX:12,spanZ:0};
+  const d=createResidentDining(route,[section],[],[home],hash);
+  const start=d.period-d.offset,turn=residentPosition(d,start+d.walkTicks,home);
+  assert.notDeepEqual(turn,d.base);
+  assert.deepEqual(residentPosition(d,start+d.walkTicks+120,home),turn);
+  assert.deepEqual(residentPosition(d,start+d.patrolTicks,home),d.base);
+  // The previous walking pace moved one authored unit per tick.
+  const oldTravel=160,oldPeriod=d.duty+2*oldTravel+d.dwell;
+  const saved=30*oldPeriod+d.duty+oldTravel+10-hash%d.duty;
+  const restored=createResidentDining(route,[section],[],[home],hash,saved);
+  assert.equal(diningStatus(restored,saved).meals,31);
+  assert.equal(diningStatus(restored,saved).activity,'Eating');
+  assert.equal(diningStatus(restored,saved+restored.period).meals,32);
+});
+
 test('all local bots have per-bot dining histories, including Halo and Gears, restored at the saved clock',()=>{
   const values=new Map([['max.sandbox.v1.seed','318']]);
   const browser={localStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)}};

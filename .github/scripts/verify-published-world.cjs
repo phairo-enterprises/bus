@@ -85,6 +85,13 @@ async function verify() {
     await dialog.getByText(/Owner Local player .* Holder Local player/).waitFor();
     await dialog.getByRole('button',{name:'Close dialog'}).click();
     console.log('Public Housing at '+version+' verified through Play, Apps, plate claim, license acquisition and furniture construction.');
+    await page.keyboard.press('/');
+    const composer=dialog.getByRole('textbox',{name:'Message',exact:true});
+    await composer.fill('At the courtyard cabinet.');
+    await composer.press('Enter');
+    await dialog.getByRole('log').getByText('At the courtyard cabinet.',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await map.waitFor();
     // Reading the transparent overlay isolates the portrait from the main
     // scene. A one-color position marker must not pass as the restored sphere.
     await page.waitForFunction(()=>{
@@ -108,6 +115,20 @@ async function verify() {
     });
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'false');
+    // In the default tilted view the map has transparent corners. The world
+    // must still accept camera and cabinet input there while map zoom is unlocked.
+    await page.waitForFunction(()=>{
+      const canvas=document.getElementById('observationMap'),box=canvas.getBoundingClientRect();
+      let world=false,instrument=false;
+      for(let row=0;row<=12;row++)for(let col=0;col<=12;col++){
+        const x=box.x+1+(box.width-2)*col/12,y=box.y+1+(box.height-2)*row/12;
+        const target=document.elementFromPoint(x,y);
+        world ||= target?.id==='scene';
+        instrument ||= Boolean(target?.matches('.map-zoom-input'));
+        if(world && instrument)return true;
+      }
+      return false;
+    });
     const width=await map.evaluate(canvas=>canvas.getBoundingClientRect().width);
     await page.locator('#map-zoom-controls [data-map-smaller]').click();
     await page.waitForFunction(before=>document.getElementById('observationMap').getBoundingClientRect().width<before-1,width);
