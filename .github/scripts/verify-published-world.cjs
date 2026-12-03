@@ -370,14 +370,21 @@ async function verify() {
     await dialog.getByRole('button',{name:'Close dialog'}).click();
     await command('board.apps');await command('app.camera');await command('graphics');
     await command('graphics-tier');await command('display-4k');
-    await page.setViewportSize({width:3840,height:2160});
+    // Chromium rejects native window resizing while the public game is fullscreen.
+    const display=await context.newCDPSession(page);
+    const resize=(width,height)=>display.send('Emulation.setDeviceMetricsOverride',{
+      width,height,screenWidth:width,screenHeight:height,deviceScaleFactor:1,mobile:false
+    });
+    await resize(3840,2160);
     await page.waitForFunction(()=>document.getElementById('graphics-raster-size')?.textContent==='Scene buffer 3840 × 2160 px');
     for(const mode of ['low','high']){
       await command('cabinet-detail');await command(mode);
       await page.waitForFunction(value=>localStorage.getItem('max.world.cabinet-detail.v1')===value,mode);
     }
     console.log('4K scene buffer and both live cabinet choices verified at '+version);
-    await page.setViewportSize({width:1100,height:760});await returnToPlayKeys();
+    await resize(1100,760);
+    await page.waitForFunction(()=>document.getElementById('graphics-raster-size')?.textContent==='Scene buffer 1100 × 760 px');
+    await returnToPlayKeys();
     await command('board.apps');await command('app.engine-tutorial');await command('play.use');
     const lesson=page.locator('#engine-lesson-panel[open]');
     const trial=lesson.getByRole('spinbutton',{name:'Proposed value'});
