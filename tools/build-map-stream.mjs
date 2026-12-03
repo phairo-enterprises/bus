@@ -67,13 +67,7 @@ await output('/plate/courtyard-catalog.js',
   'export const TERRAIN_CHUNKS='+JSON.stringify(refs)+';\n'+
   'export const TERRAIN_OVERVIEW='+JSON.stringify(overview)+'.map(([id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness])=>({id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness}));\n');
 
-const bootHash=hex(await readFile(filename('/map-bootstrap.js')));
-for(const file of ['/index.html','/plate/index.html']){
-  const source=await readFile(filename(file),'utf8');
-  await output(file,source.replace(/src="\/map-bootstrap\.js(?:\?boot=[a-f0-9]+)?"/,
-    'src="/map-bootstrap.js?boot='+bootHash+'"'));
-}
-const files={}, startup=new Set(), visited=new Set();
+const files={}, startup=new Set(), visited=new Set(), modulePaths=new Map();
 function local(spec,base){
   if(!spec || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(spec))return null;
   const url=new URL(spec,'https://map.invalid'+base);
@@ -100,6 +94,10 @@ async function visit(file){
     // The browser uses the generated spatial catalog and verified tiles.
     if(file==='/plate/world-landmarks.js' && dest==='/plate/world-terrain.js')continue;
     if(!dest || !await stat(filename(dest)).then(s=>s.isFile(),()=>false))continue;
+    if(file.endsWith('.js') && dest.endsWith('.js')){
+      const resolved=new URL(spec,'https://map.invalid'+file);
+      modulePaths.set(dest+resolved.search,dest);
+    }
     if(file.endsWith('.html') && !dest.endsWith('plate-ui.js'))startup.add(dest);
     await visit(dest);
   }
@@ -110,6 +108,29 @@ for(const file of ['/index.html','/plate/index.html','/arcade.html','/world/inde
 // The shell mounts the game via its own fetch and module import. A retried
 // import changes the query string, while the manifest verifies its bytes.
 await visit('/plate/plate-ui.js');
+// Native imports with query strings are distinct module identities. Map each
+// authored spelling to one content address, including imports inside a cached
+// parent module. The same URLs also work through the pathname-based worker.
+modulePaths.set('/plate/plate-ui.js','/plate/plate-ui.js');
+function assetURL(file){
+  const digest=Buffer.from(files[file].integrity.slice(7),'base64').toString('hex');
+  return file+(file==='/map-bootstrap.js'?'?boot=':'?asset=')+digest;
+}
+const imports=Object.fromEntries([...modulePaths.keys()].sort().map(key=>[key,assetURL(modulePaths.get(key))]));
+// Hash the standalone document before the title points at it. Neither HTML
+// document contributes its own address to its import map.
+for(const file of ['/plate/index.html','/index.html']){
+  const source=await readFile(filename(file),'utf8');
+  const stamped=source.replace(/(<script type="importmap" id="release-imports">)[\s\S]*?(<\/script>)/,
+    (_,open,close)=>open+JSON.stringify({imports})+close)
+    .replace(/\b(src|href|data-plate-module|data-plate-document)="([^"]+)"/g,(attribute,name,spec)=>{
+      const target=local(spec,file);
+      if(!files[target] || !(/\.(?:js|css)$/.test(target) || name==='data-plate-document'))return attribute;
+      return name+'="'+assetURL(target)+'"';
+    });
+  await output(file,stamped);
+  files[file]={integrity:'sha256-'+digest(stamped),bytes:Buffer.byteLength(stamped)};
+}
 // These are immutable application dependencies. Install them independently
 // of course data so a panel opened for the first time offline can still load.
 for(const url of Object.keys(files))startup.add(url);

@@ -60,6 +60,14 @@ async function verify() {
     await command('play.jump');
     const map=page.locator('#observationMap:visible');
     await map.waitFor();
+    const dialog=page.locator('dialog[open]');
+    await command('board.apps');await command('app.housing');
+    await dialog.getByRole('button',{name:'Claim housing plate'}).click();
+    await dialog.getByRole('button',{name:'Acquire current license'}).click();
+    await dialog.getByRole('button',{name:'Build beside character'}).click();
+    await dialog.getByText(/Owner Local player .* Holder Local player/).waitFor();
+    await dialog.getByRole('button',{name:'Close dialog'}).click();
+    console.log('Public Housing at '+version+' verified through Play, Apps, plate claim, license acquisition and furniture construction.');
     // Reading the transparent overlay isolates the portrait from the main
     // scene. A one-color position marker must not pass as the restored sphere.
     await page.waitForFunction(()=>{
@@ -124,17 +132,31 @@ async function verify() {
     },beforeFocus);
     await page.locator('#map-view').click();
     await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.opacity<1);
-    await command('board.apps');await command('app.camera');await command('zoom');await command('100');
-    for(let i=0;i<4 && !await map.isVisible();i++)await page.keyboard.press('Escape');
-    await command('play.zoomOut');await page.keyboard.press('Equal');
+    async function cameraZoom() {
+      await command('board.apps');await command('app.camera');await command('zoom');
+      return Number.parseFloat(await page.locator('.cb-description:visible').innerText());
+    }
+    async function returnToPlayKeys() {
+      const zoomOut=page.locator('[data-command="play.zoomOut"]:visible');
+      for(let i=0;i<5 && !await zoomOut.isVisible();i++)await page.keyboard.press('Escape');
+      await zoomOut.waitFor();
+    }
+    await cameraZoom();await command('100');await returnToPlayKeys();
+    await command('play.zoomOut');
+    const afterPointer=await cameraZoom();
+    assert.ok(afterPointer>0 && afterPointer<100,'The visible Zoom out key must reduce the camera zoom.');
+    await returnToPlayKeys();await page.keyboard.press('Equal');
+    const afterEqual=await cameraZoom();
+    assert.ok(afterEqual>afterPointer,'The physical Zoom in key must increase the camera zoom.');
+    // Both keys support hold-to-repeat. Start the independent remapping check at a known zoom.
+    await command('100');await returnToPlayKeys();
     await page.keyboard.press('F2');
     await page.locator('.command-board [data-code="KeyP"][data-assignable]').click();
     const finder=page.getByRole('searchbox',{name:'Find a command to bind'});
     await finder.fill('Zoom out');await finder.press('Enter');
     assert.equal(await page.locator('[data-command="play.zoomOut"]:visible').getAttribute('data-code'),'KeyP');
     await page.keyboard.press('p');
-    await command('board.apps');await command('app.camera');await command('zoom');
-    assert.equal(await page.locator('.cb-description:visible').innerText(),'80%');
+    assert.equal(await cameraZoom(),80,'The remapped P key must move the camera from 100% to 80%.');
     for(let i=0;i<5 && !await map.isVisible();i++)await page.keyboard.press('Escape');
     await command('board.apps');await command('app.minimap');await command('minimap-geometry');await command('full');
     assert.equal(await page.evaluate(()=>ObservationMap.detail),'full');
@@ -142,14 +164,21 @@ async function verify() {
     async function settings() { await command('board.apps'); await command('app.settings'); }
     await settings();
     await command('gravy-globs');
-    const dialog=page.locator('dialog[open]');
     await dialog.getByRole('heading',{name:'Gravy Globs',exact:true}).waitFor();
     await dialog.getByText('No complete sets recorded on this device yet.',{exact:true}).waitFor();
     await dialog.getByRole('button',{name:'Close dialog'}).click();
     await settings();
     await command('network-receipts');
     await dialog.getByRole('heading',{name:'Network receipts',exact:true}).waitFor();
-    await dialog.getByText(/^(?:Network transactions recorded on this device\.|No network transactions recorded on this device yet\.)$/).waitFor();
+    const receiptStatus=dialog.locator('.transaction-panel [role="status"]');
+    const loaded=/^(?:Network transactions recorded on this device\.|No network transactions recorded on this device yet\.)(?: Older receipts have expired from local storage\.)?$/;
+    try {
+      await receiptStatus.filter({hasText:loaded}).waitFor();
+    } catch (error) {
+      const actual=await receiptStatus.textContent({timeout:2000}).catch(()=>null);
+      throw new Error('Network receipts did not display its result. Summary: '+JSON.stringify(actual)+
+        '. Rows: '+await dialog.locator('.transaction-panel li').count()+'. Page errors: '+JSON.stringify(errors),{cause:error});
+    }
     await dialog.getByRole('button',{name:'Close dialog'}).click();
     await settings();
     await command('textme');
@@ -158,11 +187,6 @@ async function verify() {
     await dialog.getByRole('button',{name:'Standards',exact:true}).click();
     await dialog.getByRole('heading',{name:'Standards competition',exact:true}).waitFor();
     await dialog.getByRole('button',{name:'Close dialog'}).click();
-    await command('board.apps');await command('app.housing');
-    await dialog.getByRole('button',{name:'Claim housing plate'}).click();
-    await dialog.getByRole('button',{name:'Acquire current license'}).click();
-    await dialog.getByRole('button',{name:'Build beside character'}).click();
-    await dialog.getByText(/Owner Local player .* Holder Local player/).waitFor();
     assert.deepEqual(errors,[],'JavaScript errors on the published game');
     assert.deepEqual(writes,[],'Unexpected requests during the read-only public check');
     console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, minimap, Gravy Globs, Network receipts, TextMe and licensed furniture construction.');
