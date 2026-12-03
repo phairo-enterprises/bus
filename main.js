@@ -51,18 +51,33 @@ function setShellLaunched(launched) {
 
     async function mountGame() {
         await globalThis.mapStreamReady;
-        const response = await fetch(plateDocument);
+        // An earlier cached title can load this entry without either release
+        // attribute. Ask for the current plate document on the same Play click.
+        const documentURL = plateDocument || '/plate/index.html?entry=' + Date.now();
+        const response = await fetch(documentURL);
         if (!response.ok) throw new Error('The game could not load.');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         const plate = page.getElementById('plate');
         if (!plate) throw new Error('The game could not load.');
+        // The embedded game normally inherits its import map from the title.
+        // Older titles can recover the exact module graph from the plate HTML.
+        const releaseImports = page.getElementById('release-imports');
+        if (releaseImports && !document.getElementById('release-imports')) {
+            const imports = document.createElement('script');
+            imports.type = 'importmap';
+            imports.id = 'release-imports';
+            imports.textContent = releaseImports.textContent;
+            document.head.append(imports);
+        }
         // Reuse the same game markup as the standalone OBS program. The
         // document, bumper and input focus continue to belong to this shell.
         const game = document.importNode(plate, true);
         player.replaceChildren(game);
         game.hidden = true;
         loadAttempt++;
-        const moduleURL = new URL(plateModule, location.href);
+        const embeddedModule = plateModule || (releaseImports &&
+            JSON.parse(releaseImports.textContent).imports['/plate/plate-ui.js']);
+        const moduleURL = new URL(embeddedModule || '/plate/plate-ui.js', location.href);
         if (loadAttempt > 1) moduleURL.searchParams.set('retry', String(loadAttempt));
         await import(moduleURL.href);
         return game;

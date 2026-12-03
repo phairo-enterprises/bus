@@ -40,12 +40,29 @@ async function verify() {
       if(!['GET','HEAD','OPTIONS'].includes(request.method())) writes.push(request.method()+' '+new URL(request.url()).pathname);
     });
     const page=await context.newPage();
+    const bootIssues=[];
+    page.on('console',event=>{if(event.type()==='error')bootIssues.push(event.text());});
+    page.on('requestfailed',request=>bootIssues.push(request.failure()?.errorText+' '+new URL(request.url()).pathname));
     page.setDefaultTimeout(20000);
     const homepage=await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:30000});
     assert.ok(homepage?.ok(),'Published homepage returned HTTP '+homepage?.status());
     assert.equal(new URL(page.url()).origin,origin);
     await page.getByRole('button',{name:'Play MAX! Level Madness',exact:true}).click();
-    await page.locator('#plate:visible #scene:visible').waitFor();
+    try {
+      const mounted=await page.waitForFunction(()=>{
+        if(document.querySelector('#plate #scene')?.getClientRects().length)return 'playing';
+        const status=document.getElementById('entry-status')?.textContent;
+        return status?.includes('could not open')?status:false;
+      },null,{timeout:60000});
+      assert.equal(await mounted.jsonValue(),'playing','Published homepage mount');
+    } catch (error) {
+      const state=await page.evaluate(()=>({
+        status:document.getElementById('entry-status')?.textContent,
+        titleScript:document.querySelector('script[src*="main.js"]')?.src,
+        worker:navigator.serviceWorker?.controller?.scriptURL
+      }));
+      throw new Error('Published title failed to open: '+JSON.stringify({state,issues:bootIssues.slice(-8)}),{cause:error});
+    }
     const activeRelease = await page.evaluate(() => new Promise(resolve => {
       const controller = navigator.serviceWorker.controller;
       if (!controller) { resolve(null); return; }
