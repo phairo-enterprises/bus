@@ -14,6 +14,29 @@ function rows(key='id'){
 }
 const place=(layout,id)=>layout.places.find(p=>p.id===id);
 
+test('the in-world push uses the nearest entrance and facing axis while Hollow Soul Use still returns',t=>{
+  const game=createPlateGame(null),world=createWorldPlay(game,()=>null,()=>{});
+  t.after(()=>game.destroy());
+  game.start({mode:'play'});
+  assert.equal(world.nearbyMuseum(game.getState()),null);
+  assert.throws(()=>world.pushFacingMuseum(),/entrance/);
+  world.go({id:'native-dock-crosswell'});
+  const entrance=world.nearbyMuseum(game.getState());
+  const {x,z}=entrance;
+  for(const [fx,fz,dx,dz] of [[750,-274,29,0],[200,-900,0,-29]]){
+    const start=game.getState().actor;
+    game.faceActor(fx,fz);
+    world.pushFacingMuseum();
+    game.step(29);
+    const end=game.getState().actor;
+    assert.deepEqual([end.x,end.z],[start.x+dx,start.z+dz]);
+  }
+  assert.deepEqual([game.getState().actor.x,game.getState().actor.z],[x+29,z-29]);
+  assert(world.interact(world.nearby(game.getState().actor)));
+  assert.equal(world.nearby(game.getState().actor).id,'district-crosswell');
+  assert.equal(world.nearbyMuseum(game.getState()),null);
+});
+
 test('a push carries the entrance, rider and collision geometry on successive ticks and survives a saved scene',()=>{
   const game=createPlateGame(null);game.start({mode:'play'});
   const world=createWorldPlay(game,()=>null,()=>{});

@@ -55,6 +55,11 @@ import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clear
 import {transactionPanel} from './transaction-panel.js';
 import {creatorCurrencyPanel} from './creator-currency-panel.js';
 import {openGameMuseum} from './game-museum.js';
+import {museumAssessmentPanel} from './museum-assessments.js';
+import {museumComparisonsPanel} from './museum-comparisons.js';
+import {createAxiomPanel} from './axiom-panel.js';
+import {createLocalAxiom} from './axiom-local.js';
+import {activateAxiomWorld,nearbyAxiomWorld,setAxiomWorldPage,axiomWorldArrival} from './axiom-world.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
@@ -126,6 +131,17 @@ function makeSelect(label, items, value) {
 let toastTimer, currentDialog = '', screenTarget = '', refreshScreenOptions, refreshLinkOptions;
 let panelJumpButton = null, activeFile = null, globPracticeFile = null, lastNotice = '', previousHud = '';
 let visibleSelection = null;
+let museumPushPending=false;
+async function pushNearbyMuseum(){
+  if(museumPushPending)return;
+  museumPushPending=true;
+  try{await world.pushFacingMuseum();toast('Pushing the museum plate forward.');}
+  catch(error){toast(error.message);}
+  finally{museumPushPending=false;}
+}
+const pushMuseumButton=button('Push museum plate',pushNearbyMuseum,'action');
+pushMuseumButton.hidden=true;
+$('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
@@ -261,6 +277,23 @@ const game = createPlateGame(canvas, {
 });
 refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
+const deviceGauge=createLocalAxiom(window);
+const deviceGaugeScope=Symbol('device gauge');
+const callGauge=packet=>world.live()?world.axiomGauge(packet):deviceGauge(packet);
+const gaugeScope=()=>world.live()?world.plateScope:deviceGaugeScope;
+const gauge=createAxiomPanel({
+  call:callGauge, getScope:gaugeScope,
+  setBoard:setAxiomWorldPage,
+  open:content=>openDialog('axiom-gauge','Axiom Gauge',content),
+  returnToWorld:()=>{
+    closeDialog();
+    if(!world.live() && localCourtyard(game.getState(),world.status())){
+      takeControl();
+      game.placeActor(axiomWorldArrival,{arrival:true});
+    }else toast('The Gauge is on the Backup Strats courtyard floor, between the starting position and the east cabinet bank.');
+  }
+});
+deviceGauge.onChange(()=>{if(!program && !world.live())void gauge.refresh();});
 const renderTutorialCaptions=createTutorialCaptions(root);
 const renderSpiralMarker=spiralMarker(root,openSpiralBoards);
 const renderPortalNetwork=createPortalOverlay(root),localPortalWalk=createLocalPortalWalk(game,toast);
@@ -348,7 +381,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -712,7 +745,19 @@ function openSpiralBoards(levelNumber){
 }
 function openMuseum() {
   if (isHollowSoul() || reviveActive()) return;
-  openGameMuseum({openDialog, tex, button, link, list, back:openWorld, visit(id) {
+  function assessments(term,game,back) {
+    openDialog('museum-assessments','Community assessments',museumAssessmentPanel({
+      term, game, back, tex, button, list, call:callGauge, getScope:gaugeScope,
+      compare(category) {
+        openDialog('museum-comparison','Compare museum games',museumComparisonsPanel({
+          term, category, call:callGauge, getScope:gaugeScope, tex, button, list, back:()=>assessments(term,game,back)
+        }));
+      },
+      openEditor:draft=>gauge.editSubmission(draft,()=>assessments(term,game,back)),
+      openRecord:entry=>gauge.openSubmission(entry.id,()=>assessments(term,game,back))
+    }));
+  }
+  openGameMuseum({openDialog, tex, button, link, list, assessments, back:openWorld, visit(id) {
     closeDialog();
     if (id==='hollow-soul-cabinet') {
       if (game.getState().mapId!==hubId) enter(hubId);
@@ -1009,6 +1054,12 @@ function teachLesson(id){
   lessonOpen=true;
   EngineLessonPanel.open(id,{game,bot:lessonTeacher,population:sandbox?.population,
     openEditor:()=>{enter(hubId);if(game.getState().mapId===hubId)openWorkshop();},
+    openGauge:()=>{
+      enter(hubId);
+      if(game.getState().mapId!==hubId)return;
+      if(!world.live())game.placeActor(axiomWorldArrival,{arrival:true});
+      gauge.show();
+    },
     travel:travelLesson,onBotChange:name=>{lessonTeacher=name;},
     onClose:()=>{lessonOpen=false;if(shellActive())canvas.focus({preventScroll:true});}});
 }
@@ -1040,6 +1091,11 @@ function visitJunction(junction){
 }
 function pickLandmark(id) {
   if (program || !shellActive()) return;
+  const gaugePick=activateAxiomWorld(id);
+  if(gaugePick){
+    if(gaugePick.type!=='page')gauge.show(gaugePick.type==='entry'?gaugePick.id:undefined);
+    return;
+  }
   if(id===TUTORIAL_GATE.id){openTutorial();return;}
   if(id.startsWith('lesson/')){teachLesson(id.slice(7));return;}
   const stop=sections().find(s=>s.id===id);
@@ -1089,6 +1145,8 @@ function interact() {
   if(state.mapId===hubId && atTutorialGate(state.actor)){openTutorial();return true;}
   const stop=atRestaurant();
   if (stop){openRestaurant(stop);return true;}
+  const station=state.mapId===hubId && nearbyAxiomWorld(state.actor);
+  if(station){pickLandmark(station);return true;}
   if (game.interact()) return true;
   const local=game.getState();
   if (local.mapId===hubId) {
@@ -1608,7 +1666,7 @@ function openMenu() {
       button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
-      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
+      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
     ));
     return;
   }
@@ -1618,7 +1676,7 @@ function openMenu() {
     button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('World destinations',openWorld),button('Play online',openOnline),
     button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
-      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
+      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
   ));
 }
 function openCabinets() {
@@ -1837,7 +1895,8 @@ function updateHud(state) {
   const areaName=hub && !state.map.waitRoom?creatorLocation(state.map,state.actor):'';
   const session=world.status();
   const worldSummary=world.summary;
-  const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
+  const museum=world.nearbyMuseum(state);
+  const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
     areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
@@ -1852,6 +1911,7 @@ function updateHud(state) {
   $('titlecard').hidden = !title; $('selector').hidden = !title;
   $('playhud').hidden = title; $('playbar').hidden = title; $('touchpad').hidden = demo || Boolean(commandBoard);
   $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub; $('use').hidden = demo || !hub;
+  pushMuseumButton.hidden=!museum;
   $('use').hidden = demo || (!hub && !state.passage && !state.storyPad);
   if (nearPlace || tutorialStop || state.map.worldActivity) $('use').hidden=demo;
   $('use').disabled = !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
@@ -2173,6 +2233,7 @@ if (commandBoard) {
     recall:{...movement('Recall a recent position and stop drifting','Recall','teleport'),boardLabel:'Recall'},
     fire:{label:'Fire',down:()=>revive.pulse('fire')}, grab:{label:'Grab',down:()=>revive.pulse('grab')},
     use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); interact();}},
+    pushMuseum:{label:'Push museum plate',down:pushNearbyMuseum},
     launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera},
     zoomIn:zoomAction('Zoom in',1.25),zoomOut:zoomAction('Zoom out',.8),
     mapFocus:{label:'Focus minimap',down:()=>updateMapFocus(!mapFocused)}
@@ -2191,6 +2252,7 @@ if (commandBoard) {
     {id:'keyboard',label:'Keyboard controls',run:openInstruments},
     {id:'plate',label:'Return to plate',run:() => isHollowSoul() ? closeHollowSoul() : enter(hubId)},
     ...(integrated?[{id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}]:[]),
+    {id:'axiom-gauge',label:'Axiom Gauge',keywords:'community reviews subscriptions ratings contributions',run:()=>gauge.show()},
     {id:'textme',label:'TextMe',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:openTextMe},
     {id:'housing',label:'Housing & furniture',run:openHousing},
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
@@ -2218,10 +2280,11 @@ if (commandBoard) {
       if(state.hasClutch) keys.push('clutch');
       if(state.equipment?.gun)keys.push('shoot');
       if(state.equipment?.modeCount>1)keys.push('switchMode');
-      if(state.map.waitRoom || !hub || atTutorialGate(state.actor) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
+      if(state.map.waitRoom || !hub || atTutorialGate(state.actor) || (hub && nearbyAxiomWorld(state.actor)) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
       keys.push('camera','zoomIn','zoomOut');
       if(state.mode==='play')keys.push('mapFocus');
       if(state.mode==='demo') keys.push('launch');
+      if(world.nearbyMuseum(state))keys.push('pushMuseum');
       return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live()+(state.castMember==='spicy'?':spicy':''),keys,
         commandKeys:hub?courtCommands:courseCommands,blocked:!shellActive()};
     }
@@ -2344,6 +2407,7 @@ function frame(time) {
     if(right || forward || up)renderer.fly(right,up,forward,Math.min(100,time-(lastDisplayTime??time))/1000);
   }
   if (!program && !raceSpectator) world.tick(time);
+  if (!program) gauge.syncScope();
   const outer = world.view(game.getState());
   if(spiralPortals.active && (outer.mapId!==hubId || outer.mode!=='play' || !localCourtyard(outer,world.status())))spiralPortals.cancel();
   if(transfer){

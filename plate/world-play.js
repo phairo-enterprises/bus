@@ -1,4 +1,5 @@
 import {chatEntry} from './chat-entry.js';
+import {atMuseumEntrance} from './museum-anchors.js';
 import {creatorCourses,hollowDoorways} from './creator-atlas.js';
 import {sessionActorViews} from './session-badges.js';
 import {WORLD_PLACES,worldSpace,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
@@ -303,6 +304,22 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (!canEditPlaces()) throw new Error('Return to the courtyard to support a plate.');
     if (live()) return seat.editPlate({op:'vote',id});
     editLocalLayout(()=>localPlates.vote(id,sceneTick()));
+  }
+  function nearbyMuseum(local){
+    if(local.mapId!==hub||local.mode!=='play'||local.map.waitRoom||local.arcadeRide)return null;
+    let nearest=null,distance=Infinity;
+    for(const place of places()){
+      if(!place.museumGame||!atMuseumEntrance(local.actor,place))continue;
+      const squared=(local.actor.x-place.x)**2+(local.actor.z-place.z)**2;
+      if(squared<distance){nearest=place;distance=squared;}
+    }
+    return nearest&&canEditPlaces()&&(live()||localPlateMode())?nearest:null;
+  }
+  function pushFacingMuseum(){
+    const local=state(),place=nearbyMuseum(local);
+    if(!place)throw Error('Walk up to the exhibit entrance to push its plate.');
+    const {lookX,lookZ}=local.actor,across=Math.abs(lookX)>Math.abs(lookZ);
+    return moveMuseumPlate(place.id,'push',across?Math.sign(lookX):0,across?0:Math.sign(lookZ));
   }
   function moveMuseumPlate(id,mode,x,z){
     if(!canEditPlaces()||waitRooms.state().currentId||(!live()&&!localPlateMode()))throw Error('Return to the World courtyard to move a museum plate.');
@@ -710,9 +727,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         band:'front',rank:1,gate:frame.app.gate,sampledTick:local.tick};
     },
     status:seat.state, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
-    beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,collectGlobSet:seat.collectGlobSet,
+    beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,axiomGauge:seat.axiomGauge,collectGlobSet:seat.collectGlobSet,
     get places(){return places();},get plateScope(){return live()?sharedSession:localPlates;},
-    canEditPlaces,addPlace,supportPlace,moveMuseumPlate,placeSupport:id=>activePlates()?.votes(id),
+    canEditPlaces,addPlace,supportPlace,moveMuseumPlate,nearbyMuseum,pushFacingMuseum,placeSupport:id=>activePlates()?.votes(id),
     get watching(){return demo.active;},get demoSource(){return demo.source;},
     get frame(){return frame;}, get peerCount(){return peers.filter(p=>p.kind==='player').length;},
     get summary(){

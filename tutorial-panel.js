@@ -215,6 +215,9 @@ function open(id, options) {
   teach(lesson); dialog.showModal();
   if(lab) lab.mount(labHolder,lesson.property);
   if(id==='move-macros') active.endPractice=mountTutorialMacro(labHolder,options.game);
+  if(id==='net-textme' && options.openGauge){
+    tryIt.append(button('Visit the courtyard Axiom Gauge',()=>{close();options.openGauge();}));
+  }
   if(id==='move-tilt' || id==='move-wall') active.endPractice=mountContactStudy(labHolder,id);
   if(id==='field-footprint' || id==='field-delivery') mountDeliveryLesson(labHolder);
   if(options.openEditor && (lesson.category==='editor' || id==='field-footprint' || id==='field-delivery')){

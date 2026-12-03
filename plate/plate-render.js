@@ -19,6 +19,7 @@ import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {buildCourt, court} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
 import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
+import {buildAxiomWorld} from './axiom-world.js';
 import {buildTutorialScene,buildTutorialGate} from './tutorial-scene.js';
 import {buildWaitRoomScene} from './wait-room-scene.js';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
@@ -320,7 +321,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const screenMaterials = new Map();
   const signage=courtLabels(T,canvas);
   let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
-  let updateArcade=null,updateCities=null,updateTutorial=null;
+  let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null;
   const peers=new Map();
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
@@ -506,13 +507,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     cut.material.color.copy(scene.background);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
-    updateArcade=null;updateCities=null;updateTutorial=null;
+    updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;
     if(map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,perMap,map,canvas.ownerDocument);
     else if(map.waitRoom)buildWaitRoomScene(T,stage,perMap,box,map);
     else if (hub || exhibit) {
       buildCourt(T,stage,perMap,box,map.space);
       updateArcade=buildArcadeDistrict(T,stage,perMap);
       updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout);
+      if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,perMap,canvas.ownerDocument);
       if(!exhibit)buildTutorialGate(T,stage,perMap,canvas.ownerDocument);
       if(!exhibit)buildWorkshopMeshes(T,stage,perMap,map.worldLayout,state.devices,canvas.ownerDocument);
     }
@@ -760,6 +762,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     updateArcade?.(state.arcadeRide);
     updateTutorial?.(state.tutorialFrame);
+    updateAxiom?.();
     if(hub)updateCities?.();
     drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;
