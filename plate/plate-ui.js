@@ -17,7 +17,7 @@ import {createWorkshopPanel} from './workshop-panel.js';
 import {museumRelocationPanel} from './museum-relocation-panel.js';
 import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
-import {createFocusedGamepadReader} from './gamepad-input.js';
+import {createFocusedGamepadReader,sampleStandardGamepad} from './gamepad-input.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
@@ -1431,7 +1431,7 @@ function openHelp() {
   const table = document.createElement('table');
   table.className = 'help-table';
   for (const [binding, action] of [
-    ['Drag the world view', 'Orbit the camera'], ['Wheel / pinch', 'Zoom'],
+    ['Drag the world view / right stick', 'Orbit the camera'], ['Wheel / pinch', 'Zoom'],
     ['Click or tap a cabinet', 'Select it from afar or use it up close'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump in the courtyard or use an earned story jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
@@ -2107,21 +2107,8 @@ $('demobtn').onclick = switchToDemo;
 
 let lastPad = {};
 let heldOnGuestExit = new Set();
-const readPadKeys = createFocusedGamepadReader(document, samplePadKeys);
-function samplePadKeys() {
-  let pad;
-  try {
-    pad = navigator.getGamepads && [...navigator.getGamepads()].find(p => p?.mapping === 'standard');
-  } catch {
-    return null;
-  }
-  if (!pad) return null;
-  const p = i => !!pad.buttons[i]?.pressed;
-  return {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,
-    forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
-    jump:p(0),teleport:p(1),use:p(2),dive:p(3),dash:p(5),clutch:p(6),shoot:p(7),switchMode:p(4),start:p(9)};
-}
-function pollPad() {
+const readPadKeys = createFocusedGamepadReader(document, () => sampleStandardGamepad(navigator));
+function pollPad(time) {
   if (program || document.hidden) return;
   const keys = readPadKeys();
   if (!keys) {
@@ -2151,6 +2138,10 @@ function pollPad() {
     else if (edge('jump') && panelJumpButton) panelJumpButton.click();
   } else {
     const state = game.getState();
+    if (state.mode==='play' && !raceSpectator && !reviveActive() && (keys.lookX || keys.lookY)) {
+      const seconds=Math.min(50,time-(lastDisplayTime??time))/1000;
+      renderer.orbit(keys.lookX*270*seconds,keys.lookY*200*seconds);
+    }
     if(freeFlight()){
       for(const action of ['left','right','forward','backward','jump','dive'])hold(action,'pad',keys[action]);
       if(edge('start'))openMenu();
@@ -2401,7 +2392,7 @@ function frame(time) {
   const blocked=controlsBlocked();
   if (blocked && !commandsBlocked) releaseInputs();
   commandsBlocked=blocked;
-  pollPad();
+  pollPad(time);
   if(!blocked && isMapWalk() && time>=nextWalkStep) {
     const action=hollowMovement.find(direction=>heldSources.get(direction)?.size);
     if(action) {
