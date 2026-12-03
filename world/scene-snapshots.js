@@ -1,3 +1,4 @@
+import {nativeRecorderPanel} from './native-recorder-panel.js';
 import {readClassicRecorder} from './classic-recorder.js?v=local-world-20261202-2';
 
 const storageKey = 'wf-local-save-v1';
@@ -21,7 +22,7 @@ export function parseSceneSnapshot(text) {
 // The selected file belongs to the page, so closing the dialog to play does not discard it.
 let selectedFile = null;
 
-export function createSnapshotPanel(onResume, capture, canCapture) {
+export function createSnapshotPanel(onResume, capture, canCapture, recorderControls) {
   const section = document.createElement('section');
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
@@ -49,6 +50,8 @@ export function createSnapshotPanel(onResume, capture, canCapture) {
   if (!canCapture) current.title = save.title = 'Available during local World, Rat Race, Jungle Skybox or Turn Cloud play.';
   section.append(status, importLabel, resume, download, current, save, device);
 
+  if(recorderControls?.available())section.append(nativeRecorderPanel(recorderControls));
+
   const history=document.createElement('details'), heading=document.createElement('summary');
   heading.textContent='Historical recorder';
   const coverage=document.createElement('p'), tickLabel=document.createElement('label');
@@ -60,7 +63,18 @@ export function createSnapshotPanel(onResume, capture, canCapture) {
   inspect.textContent='Inspect tick'; audit.textContent='Audit recording'; claims.textContent='Compare saved claims';
   const result=document.createElement('p');
   result.setAttribute('role','status');
-  history.append(heading,coverage,tickLabel,inspect,audit,claims,result);
+  const branch=document.createElement('fieldset');
+  const legend=document.createElement('legend');
+  legend.textContent='Local claim branch';
+  const action=label=>Object.assign(document.createElement('button'),{type:'button',textContent:label});
+  const begin=action('Open new interval'), submit=action('Submit proposal');
+  const close=action('Close owner window'), exportBranch=action('Export claim branch');
+  const claimant=document.createElement('select'), path=document.createElement('select');
+  claimant.setAttribute('aria-label','Claimant'); path.setAttribute('aria-label','Proposed path');
+  for (const [value,label] of [['proxy-a','Proxy A'],['proxy-b','Proxy B'],['self','Owner']]) claimant.add(new Option(label,value));
+  path.add(new Option('Compatible path','witness'));path.add(new Option('Conflicting path','contradiction'));
+  branch.append(legend,begin,claimant,path,submit,close,exportBranch);
+  history.append(heading,coverage,tickLabel,inspect,audit,claims,branch,result);
   history.hidden=true;
   section.append(history);
 
@@ -75,16 +89,38 @@ export function createSnapshotPanel(onResume, capture, canCapture) {
         ? ' The original endpoint at tick '+recorder.through+' was unavailable in this save.' : '');
       tick.disabled=inspect.disabled=audit.disabled=false;
       claims.hidden=!snapshot.session.claimRound;
+      branch.disabled=false;
+      close.disabled=submit.disabled=claims.hidden;
     } catch (error) {
       coverage.textContent=error.message;
       tick.disabled=inspect.disabled=audit.disabled=true;
       claims.hidden=true;
+      branch.disabled=true;
     }
   }
   history.addEventListener('toggle',()=>{if(history.open) openRecorder();});
   function reportReview(fn) {
     try { result.textContent=fn(); } catch(error) { result.textContent=error.message; }
   }
+  function rememberBranch() {
+    selectedFile={text:original,filename:name,branch:snapshot};
+    exportBranch.disabled=false;
+  }
+  begin.onclick=()=>reportReview(()=>{
+    const interval=recorder.beginClaims();
+    claims.hidden=close.disabled=submit.disabled=false;
+    rememberBranch();
+    return 'Opened ticks '+interval.a.tick+'–'+interval.b.tick+'. Owner deadline at confirmation tick '+interval.deadline+'.';
+  });
+  submit.onclick=()=>reportReview(()=>{
+    const entry=recorder.proposeClaim(claimant.value,path.value);
+    rememberBranch();
+    return 'Proposal '+entry.order+' from '+entry.author+' recorded at tick '+entry.confirmedTick+'.';
+  });
+  close.onclick=()=>reportReview(()=>{
+    recorder.closeClaims();rememberBranch();return 'The owner window is closed.';
+  });
+  exportBranch.onclick=()=>downloadText(JSON.stringify(snapshot),'worlds-fastest-claims.json');
   inspect.addEventListener('click',()=>reportReview(()=>{
     const {mode,actor}=recorder.inspect(tick.valueAsNumber);
     const basis={checkpoint:'Stored checkpoint',exact:'Retained inputs',reconstructed:'One compatible reconstruction'}[mode];
@@ -100,13 +136,14 @@ export function createSnapshotPanel(onResume, capture, canCapture) {
       (r.winner?' '+r.winner+' wins by '+r.basis+'.':'');
   }));
   let name = 'worlds-fastest-snapshot.json';
-  function select(text, filename, remember = false) {
-    const next = parseSceneSnapshot(text);
-    if (remember) selectedFile = {text, filename};
+  function select(text, filename, working = null) {
+    const next = working ?? parseSceneSnapshot(text);
+    selectedFile = {text,filename,branch:working};
     original = text;
     snapshot = next;
     recorder=null;
     result.textContent='';
+    exportBranch.disabled=!working;
     history.hidden=next.format!=='wf-local-scene-1';
     if (history.open) openRecorder();
     name = filename;
@@ -124,7 +161,7 @@ export function createSnapshotPanel(onResume, capture, canCapture) {
     status.textContent = error instanceof SyntaxError ? 'The file is not valid JSON.' : error.message;
   }
   try {
-    if (selectedFile) select(selectedFile.text, selectedFile.filename);
+    if (selectedFile) select(selectedFile.text, selectedFile.filename, selectedFile.branch);
     else loadDevice();
   } catch (error) { report(error); }
 
@@ -136,7 +173,7 @@ export function createSnapshotPanel(onResume, capture, canCapture) {
     if (!file) return;
     try {
       if (file.size > 36e6) throw new Error('The snapshot exceeds 36 MB.');
-      select(await file.text(), file.name, true);
+      select(await file.text(), file.name);
     } catch (error) {
       status.textContent = error instanceof SyntaxError ? 'The file is not valid JSON.' : error.message;
     } finally {
@@ -144,7 +181,7 @@ export function createSnapshotPanel(onResume, capture, canCapture) {
     }
   });
   resume.addEventListener('click', () => {
-    if (snapshot) onResume(snapshot);
+    if (snapshot) onResume(structuredClone(snapshot));
   });
   function downloadText(text, filename) {
     const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));

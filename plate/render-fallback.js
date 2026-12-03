@@ -75,7 +75,7 @@ function landmarkLabelKey(sprite,landmark) {
 
 // The simulation and command surfaces remain the plate's. Only the final projection
 // changes when WebGL context creation fails. Static map vertices are transformed once.
-export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true}={}) {
+export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1}={}) {
   const T=globalThis.THREE;
   if (!T) return null;
   let surface=canvas, ctx=surface.getContext('2d');
@@ -802,7 +802,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(Math.hypot(e.clientX-dragging.ox,e.clientY-dragging.oy)>5)dragging.moved=true;
     if(dragging.moved){
       if(e.shiftKey && lensState.view==='free'){observer.pan(dx,dy);dirty=true;}
-      else orbit(dx,dy);
+      else orbit(e.pointerType==='mouse'?dx*mouseTurn():dx,dy);
     }
   },{signal});
   const release=e=>{

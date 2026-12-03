@@ -102,7 +102,7 @@ async function visit(file){
     await visit(dest);
   }
 }
-for(const file of ['/index.html','/plate/index.html','/arcade.html','/world/index.html','/arcade.webmanifest',
+for(const file of ['/index.html','/plate/index.html','/arcade.html','/world/index.html','/world/classic.html','/arcade.webmanifest',
   '/plate/hollow-soul-assets/T1_Inspection_Plate.png','/plate/hollow-soul-assets/highfold-door.webp']){
   startup.add(file);await visit(file);
 }

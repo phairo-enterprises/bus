@@ -133,6 +133,7 @@ function createPortrait(T,document,kind,tint,size=pixels){
 }
 
 const castPortraits=new Map();
+let componentPortrait=null;
 const castMaterials=new WeakMap();
 const residentColors=[actorInks.localPeople,actorInks.localBots,
   ...[0x91bfa0,0x849ac4,0xc6a2b1,0xc3b780].map(color=>dominantSwatch(color,.45))];
@@ -147,16 +148,17 @@ export function peerTint(peer){
 
 // Bake one view of the original faceted model per ink. The same picture
 // supplies both Canvas and the two-triangle WebGL sprite at every distance.
-function avatarArt(T,doc,tint){
-  if(castPortraits.has(tint))return castPortraits.get(tint);
-  const paint=costumeColors.has(tint)?dominantSwatch(tint,.45):tint;
+function avatarArt(T,doc,tint,plainTint=false){
+  if(plainTint && componentPortrait?.tint===tint)return componentPortrait.art;
+  if(!plainTint && castPortraits.has(tint))return castPortraits.get(tint);
+  const paint=!plainTint && costumeColors.has(tint)?dominantSwatch(tint,.45):tint;
   const portrait=createPortrait(T,doc,'avatar',paint,pixels*2);
   const forward=new T.Vector3(0,-.28,-1).normalize(),right=new T.Vector3(1,0,0);
   const up=new T.Vector3().crossVectors(right,forward);
   portrait.update({forward,right,up},{x:0,y:0,z:0});
   portrait.dispose();
   const image=portrait.image;
-  if(tint===ZERO_CAST.tangy.color){
+  if(!plainTint && tint===ZERO_CAST.tangy.color){
     const ctx=image.getContext('2d');
     ctx.save();ctx.scale(image.width/pixels,image.height/pixels);
     function polygon(fill,points){
@@ -179,7 +181,8 @@ function avatarArt(T,doc,tint){
   coarse.width=coarse.height=pixels;
   coarse.getContext('2d').drawImage(image,0,0,pixels,pixels);
   const art={detail:image,coarse};
-  castPortraits.set(tint,art);
+  if(plainTint)componentPortrait={tint,art};
+  else castPortraits.set(tint,art);
   return art;
 }
 
@@ -198,9 +201,9 @@ export function avatarMaterial(T,own,tint,ghost=false){
   return inks.get(key);
 }
 
-export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false){
+export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false){
   if(!(screenRadius>0))return;
-  const art=avatarArt(globalThis.THREE,ctx.canvas.ownerDocument,tint);
+  const art=avatarArt(globalThis.THREE,ctx.canvas.ownerDocument,tint,plainTint);
   const image=coarse?art.coarse:art.detail;
   const side=screenRadius*frame/radius;
   ctx.save();ctx.imageSmoothingEnabled=side<image.width;

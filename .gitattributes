@@ -14,3 +14,7 @@
 /vendor/three-r128.min.js -text
 /world/*.js -text
 /world/index.html -text
+/world/classic.html -text
+
+# The authored Cards modules have pinned byte hashes.
+/local-world/cards/rules/*.mjs -text

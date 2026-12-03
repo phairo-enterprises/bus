@@ -17,7 +17,8 @@ Get-ChildItem -LiteralPath $root -File | Where-Object {
     $_.Name -match '^(?:(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$'
 } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $bundle }
 Copy-Item -LiteralPath (Join-Path $root 'Play-Local-World.cmd') -Destination $bundle
-foreach ($file in @('start.ps1','server.mjs')) {
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'cards') -Destination $local -Recurse
+foreach ($file in @('start.ps1','server.mjs','demo-api.mjs')) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $local
 }
 foreach ($file in @('spacetimedb-standalone.exe','world.js')) {

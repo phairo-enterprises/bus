@@ -10,6 +10,7 @@ import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runti
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
+import {createCardTable} from './card-table.js';
 import {createReviveOptics} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
@@ -35,6 +36,7 @@ import {createRestaurantOrders} from './restaurant-orders.js';
 import {createFoodCustodyPanel} from './food-custody-panel.js';
 import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
+import {createLocalDemoSave} from './local-demo-save.js';
 import {housingPanel} from './housing-view.js';
 import {localPlayPanel} from './local-play-panel.js';
 import {createRaceRecords} from './race-records.js';
@@ -42,6 +44,7 @@ import {createSpiralPortals} from './spiral-portals.js';
 import {spiralPanel,spiralMarker} from './spiral-panel.js';
 import {ARCHITECT_GATES} from './digital-portals.js';
 import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-panel.js';
+import {createSharedReviveScene} from './revive-shared.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
@@ -72,6 +75,10 @@ const shellActive = () => !integrated || (!root.hidden && document.body.classLis
   !document.body.classList.contains('paused'));
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
+const demoSave=program?null:createLocalDemoSave(window);
+// Restore the demo before the resident register, economy or story slots read
+// their initial state. A normal web visit can start entirely on the device.
+await demoSave?.initialize();
 const commandBoard = !program && window.MAXCommandBoard;
 let revive = createReviveScene();
 const reviveActive = () => revive.getState().visible;
@@ -145,6 +152,7 @@ $('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
+  mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
   onCabinet:pickCabinet,
   onLandmark:pickLandmark,
   onScreen:openScreens,
@@ -373,19 +381,35 @@ function showDialogKeys(id, title) {
   }
   render();
 }
+let cardTable=null;
+function leaveCardTable(){
+  if(!cardTable)return;
+  cardTable.close();cardTable=null;
+  syncShell();
+}
+function openCardTable(device){
+  if(cardTable)return;
+  cardTable=createCardTable(closeDialog);
+  openDialog('cards',deviceName(device),cardTable.root);
+  game.setPaused(true);cardTable.openCabinet();
+}
 function openDialog(id, title, ...children) {
   if (program) return;
+  if(id!=='cards')leaveCardTable();
+  if(currentDialog==='snapshots' && id!=='snapshots')world.recorder.return();
   if(id!=='race-spectator')stopSpectating();
   releaseInputs();
   currentDialog = id;
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['cards','online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
+  leaveCardTable();
+  if(currentDialog==='snapshots')world.recorder.return();
   stopSpectating();
   if (commandBoard) {
     currentDialog = '';
@@ -412,6 +436,7 @@ panel.addEventListener('click', event => {
 panel.addEventListener('close', () => {
   // A close event can arrive after its button has already opened the next page.
   if(panel.open || (currentDialog && touchDeck?.pageId==='plate-'+currentDialog))return;
+  leaveCardTable();
   stopSpectating();
   pressedBackdrop=false;
   currentDialog = '';
@@ -780,6 +805,30 @@ function openCreatorArea() {
   }
   openDialog('creator-area','Creator area',...items,button('Back to World destinations',openWorld));
 }
+function openLocalConnection(){
+  if(!world.canCapture())return;
+  const model=world.localConnection;
+  const [connection,link]=makeSelect('Local transport model',[
+    ['local','Local authority'],['auto','Automatic proximity handoff'],['internet','Internet'],['wifi-peer','Wi-Fi peer']
+  ],model.link);
+  const [destination,load]=makeSelect('Rat Race destination load',[
+    ['open','Open area'],['crowded','Crowded · 5 Hz'],['turn','Turn Cloud · 0.5 Hz'],['closed','At capacity · 0.5 Hz']
+  ],model.load);
+  const [requested,rate]=makeSelect('Requested shared rate',[
+    ['auto','Automatic'],...[120,60,30,20,10,5,1,.5].map(hz=>[String(hz),hz+' Hz'])
+  ],model.rate);
+  const reading=tex('p','');
+  const update=()=>{
+    const current=world.localConnection;
+    reading.textContent='Current local model · '+current.transport+' · '+current.hz+' Hz';
+  };
+  for(const select of [link,load,rate])select.onchange=()=>{
+    if(!world.configureLocalConnection({link:link.value,load:load.value,rate:rate.value})){closeDialog();return;}
+    update();
+  };
+  update();
+  openDialog('local-connection','Connection & crowd',connection,destination,requested,reading,button('Back to World destinations',openWorld));
+}
 function openWorld() {
   if (isHollowSoul() || reviveActive()) return;
   const activity=game.getState().map.worldActivity;
@@ -800,6 +849,7 @@ function openWorld() {
   if(localCourtyard(game.getState(),world.status()))choices.push(button('Dev Spiral boards',openSpiralBoards));
   if(!activity)choices.push(button('Creator area',openCreatorArea));
   if(!activity)choices.push(button('Portal network',openPortalNetwork));
+  if(world.canCapture())choices.push(button('Connection & crowd',openLocalConnection));
   if(!activity)choices.push(button('Axiom Gauge · Game museum',openMuseum));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
@@ -939,7 +989,7 @@ function openLinkPlates(selectedId) {
 function openSnapshots() {
   openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
     if (world.restore(snapshot)) { closeDialog(); takeControl(); }
-  },world.capture,world.canCapture()));
+  },world.capture,world.canCapture(),world.recorder));
 }
 function openLocalPopulation(){
   openDialog('sandbox','Local world',sandboxPanel(sandbox),button('Back to destinations',openWorld));
@@ -974,7 +1024,11 @@ function openLocalPlay(){
       const ticks=raceRecords.get(course);
       return ticks?raceTime(ticks):null;
     },
-    runCourse, snapshot,
+    runCourse, snapshot, demoSave,
+    resume:demoSave.enabled && savedLocalPlayer()?()=>{
+      const snapshot=savedLocalPlayer();
+      if(snapshot && world.restore(snapshot)){closeDialog();takeControl();rememberLocalPlayer=true;}
+    }:null,
     campaign:()=>{closeDialog();openDevice(devices.get('subgame-0'));},
     proof:()=>{closeDialog();runWorldAction('enterCourse');},
     housing:openHousing,population:openLocalPopulation,tutorial:openTutorial,
@@ -1280,14 +1334,18 @@ function startRevive(prepared) {
   closeDialog();
   releaseInputs();
   if(prepared?.scene)revive=prepared.scene;
-  else revive.start(game.getState().actor.name);
+  else {revive=createReviveScene();revive.start(game.getState().actor.name);}
   syncShell();
   canvas.focus({preventScroll:true});
+}
+function stopRevive(scene){
+  if(scene?.shared)void scene.stop().catch(error=>toast(error.message));
+  else scene?.stop();
 }
 function closeRevive() {
   closeDialog();
   releaseInputs();
-  revive.stop();
+  stopRevive(revive);
   const pad=readPadKeys();
   heldOnGuestExit=new Set(Object.keys(pad || {}).filter(action=>pad[action]));
   syncShell();
@@ -1309,20 +1367,31 @@ async function prepareCabinetTransfer(current){
     let ready;
     if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign');
     else if(current.target==='subgame-3'){
-      const scene=createReviveScene();
-      ready={scene,plate:scene.start(current.departureName).plate};
+      if(current.destination){
+        const {mode,watch}=current.destination;
+        const send=watch?()=>world.spectate(undefined,mode):world.reviveVisit();
+        const scene=current.networkScene??=createSharedReviveScene(mode,send,watch);
+        ready={scene,plate:(await scene.open()).plate};
+      }else{
+        const scene=createReviveScene();
+        ready={scene,plate:scene.start(current.departureName).plate};
+      }
     }else ready={plate:{map:await game.prepareMap(current.destination)}};
     if(transfer!==current)return;
     setExhibitDestination(current.zone,ready.plate);
     current.ready=ready;
-  }catch{
+  }catch(error){
     if(transfer!==current)return;
     retryChamberGame.hidden=false;
-    toast('Destination unavailable. Retry here or return to the cabinet.');
+    toast(current.target==='subgame-3' && current.destination?error.message:'Destination unavailable. Retry here or return to the cabinet.');
   }finally{current.loading=false;}
 }
 function loadCabinetScene(device,launch,destination=null) {
   if(!device || transfer || program)return;
+  if(game.getState().mapId!==hubId && (device.targetId??device.id)==='subgame-3' && destination){
+    toast('Return to the courtyard cabinet to enter a shared Revive room.');
+    return;
+  }
   if(game.getState().mapId!==hubId){launch((device.targetId??device.id)==='hollow-soul'?destination??'campaign':undefined);return;}
   closeDialog();takeControl();releaseInputs();
   const state=world.view(game.getState()),zone=cabinetExhibit(state,device,renderer.viewState().zoom,knownMaps.get(destination));
@@ -1354,6 +1423,7 @@ function finishCabinetTransfer(proceed){
   // A guest scene borrows the parked outer seat on its usual entry path.
   if(!proceed || ['hollow-soul','subgame-3'].includes(current.target))game.enterMap(hubId);
   if(proceed)next(current.ready);
+  else stopRevive(current.networkScene);
   canvas.focus({preventScroll:true});
 }
 function openDevice(device) {
@@ -1371,14 +1441,21 @@ function openDevice(device) {
       begin.focus();
       return;
     }
+    case 'backup-strats-card':
+    case 'backup-strats-pocket':
+      return openCardTable(device);
     case 'subgame-1':
       return openOnline();
     case 'subgame-2':
       return loadCabinetScene(device,()=>enter('rat-001'),'rat-001');
-    case 'subgame-3':
-      openDialog('revive', device.name, list(button('Solo practice',()=>loadCabinetScene(device,startRevive),'start'),
-        button('Back to the cabinet',closeDialog)));
+    case 'subgame-3': {
+      const arena=(label,mode,watch=false)=>button(label,()=>loadCabinetScene(device,startRevive,{mode,watch}));
+      const play=world.live()?[arena('Join Reverse Tag lobby','round'),arena('Join combat arena','combat')]:
+        [button('Play online to join multiplayer',openOnline)];
+      openDialog('revive',device.name,list(button('Solo practice',()=>loadCabinetScene(device,startRevive),'start'),
+        ...play,arena('Watch Reverse Tag','round',true),arena('Watch combat','combat',true),button('Back to the cabinet',closeDialog)));
       return;
+    }
     default:
       message(device.name, 'This cabinet is unavailable.');
   }
@@ -1542,6 +1619,10 @@ function openCameraViews() {
   const [viewChoice,mode]=makeSelect('Camera view',modes,view);
   const modeField=document.createDocumentFragment();
   modeField.append(viewChoice);
+  const [turnField,turn]=makeSelect('Mouse turn speed',[['1','Normal'],['2','Fast'],['3','Very fast']],
+    String(rendererOptions.mouseTurn()));
+  turn.onchange=()=>{preferences.mouseTurn=Number(turn.value);save();};
+  modeField.append(turnField);
   if(game.getState().mapId===hubId && ['idle','error','local'].includes(world.status().mode)){
     const flight=game.getState().worldFlight;
     const toggle=button(flight?'End world flight':'Fly through world',()=>{
@@ -1651,9 +1732,9 @@ function openMenu() {
     toast('Color scheme could not be saved on this device.');
   };
   if (reviveActive()) {
-    openDialog('revive-session','MAX! Level Revive',list(button('Restart round',()=>{
-      closeDialog(); revive.restart();
-    }),button('Return to cabinet',closeRevive),button('Camera',openCameraViews),button('Screens & OBS',openScreens),lookField));
+    openDialog('revive-session','MAX! Level Revive',list(
+      ...(revive.shared?[tex('p',revive.getState().status)]:[button('Restart round',()=>{closeDialog();revive.restart();})]),
+      button('Return to cabinet',closeRevive),button('Camera',openCameraViews),button('Screens & OBS',openScreens),lookField));
     return;
   }
   const state = game.getState();
@@ -1732,13 +1813,18 @@ function openMovement() {
     entry.setAttribute('aria-pressed', String(game.getState().movement === id));
     controls.append(entry);
   }
-  const sample = button('Download a sample script', () => {
-    const data = {id:'custom-stride', name:'Custom Stride', script:[['stride',42],['leap',108],['gravity',3],['blink',96]]};
+  function downloadComponent(data) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'}));
     const anchor = document.createElement('a');
     anchor.href = url; anchor.download = 'movement-component.json'; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const equipped=button('Export equipped component',()=>{
+    const source=game.getMovementSource();
+    downloadComponent(typeof source==='string'?MOVEMENT_COMPONENTS[source]:source);
   });
+  const sample=button('Download a sample script',()=>downloadComponent({id:'custom-stride', name:'Custom Stride',
+    script:[['stride',42],['leap',108],['gravity',3],['blink',96]]}));
   const loader = button('Load movement JSON', () => input.click());
   const input = document.createElement('input');
   input.type = 'file'; input.accept = '.json,application/json'; input.hidden = true;
@@ -1748,14 +1834,18 @@ function openMovement() {
     try {
       if (file.size > 65536) throw Error('The script exceeds 64 KB.');
       const component = JSON.parse((await file.text()).replace(/^\uFEFF/,''));
-      if (!game.setMovement(component)) throw Error('The script could not be loaded.');
+      const preset=component && Object.hasOwn(MOVEMENT_COMPONENTS,component.id)?MOVEMENT_COMPONENTS[component.id]:null;
+      // Reinstalling a built-in file also restores its original ranked movement plan.
+      const source=preset && Object.keys(component).length===Object.keys(preset).length && component.name===preset.name &&
+        JSON.stringify(component.script)===JSON.stringify(preset.script)?preset.id:component;
+      if (!game.setMovement(source)) throw Error('The script could not be loaded.');
       closeDialog();
       toast('Movement component · ' + game.getState().movementName);
     } catch (error) { result.textContent = error.message; }
   };
   const result = tex('p','');
   result.setAttribute('role','status');
-  controls.append(document.createElement('hr'), loader, sample, input, result);
+  controls.append(document.createElement('hr'), loader, equipped, sample, input, result);
   openDialog('movement', 'Movement component', controls);
 }
 function openMaps() {
@@ -2020,6 +2110,13 @@ function keyboard(event, down) {
     return;
   }
   if (!shellActive() || program || event.altKey || event.ctrlKey || event.metaKey) return;
+  if(panel.open && currentDialog==='snapshots' && world.recorder.running && event.target?.closest?.('[data-recording-drive]')){
+    const action=fourWayBindings[event.code] || bindings.get(event.code);
+    if(['left','right','forward','backward','jump','dive','clutch','dash','teleport'].includes(action)){
+      event.preventDefault();game.press(action,down);
+    }
+    return;
+  }
   if (controlsBlocked() || event.target?.closest?.('input,textarea,select,[contenteditable="true"]') ||
       (commandBoard && touchDeck?.ownsCode?.(event.code))) return;
   if(!panel.open && event.code==='Slash' && down && !event.repeat){event.preventDefault();openChat();return;}
@@ -2385,6 +2482,24 @@ const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'),re
 mapView.addEventListener('click',()=>updateMapFocus(!mapFocused));
 updateMapFocus(false);
 game.start(startup);
+const localPlayerKey='max.local-demo.player-scene.v1';
+function savedLocalPlayer(){
+  try{return JSON.parse(window.localStorage.getItem(localPlayerKey));}catch{return null;}
+}
+function positionKey(){
+  const {mapId,actor}=game.getState();
+  return [mapId,actor.x,actor.y,actor.z,actor.lookX,actor.lookZ].join('/');
+}
+const entrancePosition=positionKey();
+let rememberLocalPlayer=false;
+if(sandbox)demoSave.start(sandbox,()=>{
+  // The title and cabinet joins must leave a previously parked save intact.
+  if(!shellActive() || !world.canCapture() || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
+  if(!rememberLocalPlayer && positionKey()===entrancePosition)return;
+  rememberLocalPlayer=true;
+  const snapshot=world.capture();
+  if(snapshot)try{window.localStorage.setItem(localPlayerKey,JSON.stringify(snapshot));}catch{}
+});
 function frame(time) {
   displayFrame=null;
   if(!shellActive() || document.hidden) return;
@@ -2411,8 +2526,15 @@ function frame(time) {
   const outer = world.view(game.getState());
   if(spiralPortals.active && (outer.mapId!==hubId || outer.mode!=='play' || !localCourtyard(outer,world.status())))spiralPortals.cancel();
   if(transfer){
-    if(!outer.map.cabinetExhibit){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
+    if(!outer.map.cabinetExhibit){stopRevive(transfer.networkScene);transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     else {
+      if(transfer.ready?.scene?.shared){
+        const active=transfer.ready.scene.advance(time);
+        if(active.ended){
+          const reason=active.status;
+          finishCabinetTransfer(false);toast(reason);displayFrame=requestAnimationFrame(frame);return;
+        }
+      }
       chamberActions.hidden=panel.open || commandsBlocked;
       if(transfer.still){
         const a=outer.actor,b=transfer.origin,angles=renderer.viewAngles();
@@ -2432,7 +2554,8 @@ function frame(time) {
     const x=pressed('right')-pressed('left') || reviveStick.x;
     const y=pressed('backward')-pressed('forward') || reviveStick.y;
     practice=revive.advance(time,{x,y,dx:x,dy:y});
-  }
+  }else if(practice.visible && revive.shared)practice=revive.advance(time);
+  if(practice.ended){closeRevive();toast(practice.status);practice=revive.getState();}
   const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
     hasJump:false,hasDash:false,hasClutch:false,canWarp:false,canRecall:false,canDive:false} : outer;
   const hollow = hollowScene.getState();
@@ -2470,7 +2593,7 @@ function frame(time) {
   function drawMap(){
     const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
     const {view}=renderer.viewState();
-    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,
+    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
       anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
     return ObservationMap.placement(observationMap);
@@ -2524,7 +2647,7 @@ function syncShell() {
   if (!shellActive() && lessonOpen)EngineLessonPanel.close();
   if (!shellActive() && isHollowSoul()) hollowScene.close();
   const active=shellActive() && !document.hidden;
-  game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator);
+  game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable);
   if(!active) {
     reviveOptics?.hide();
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
@@ -2578,8 +2701,11 @@ document.addEventListener('shellstatechange',syncShell);
 document.addEventListener('visibilitychange',syncShell);
 syncShell();
 window.addEventListener('pagehide', event => {
+  if(cardTable)closeDialog();
   if (reviveActive()) revive.pause();
   if (isHollowSoul()) hollowScene.close();
   if (event.persisted) return;
+  stopRevive(transfer?.networkScene);
+  if(revive.shared)stopRevive(revive);
   screenFeeds.clear(); broadcast?.close(); game.destroy(); reviveOptics?.destroy();renderer?.destroy();
 });

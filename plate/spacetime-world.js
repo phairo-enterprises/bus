@@ -173,10 +173,10 @@ export function createSpacetimeWorld(browser) {
       return decoded;
     } finally { browser.clearTimeout(timer);signal?.removeEventListener('abort',cancel);void record(outcome); }
   }
-  async function spectate(signal) {
+  async function spectate(signal,reviveMode=null) {
     const db=target(browser);
-    if(!db)throw new Error('Select a shared host to watch its racers.');
-    const receipt=await post(db.base+'/call/world_spectate',[],null,false,null,signal);
+    if(!db)throw new Error(reviveMode?'Choose a shared host in Play online to watch Revive.':'Select a shared host to watch its racers.');
+    const receipt=await post(db.base+(reviveMode?'/call/world_revive_watch':'/call/world_spectate'),reviveMode?[reviveMode]:[],null,false,null,signal);
     return typeof receipt==='string'?JSON.parse(receipt):receipt;
   }
   async function account(db,name) {
@@ -310,5 +310,5 @@ export function createSpacetimeWorld(browser) {
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,spectate,editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
+  return {join,sync,leave,spectate,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
 }

@@ -179,12 +179,32 @@ function onlineScene(configured=true,withSandbox=false) {
     return next();
   }
   const sandbox=withSandbox?createWorldSandbox(browser):null;
-  return {...scene(browser,sandbox),sandbox,admission,receipt,calls,runFirstSync};
+  return {...scene(browser,sandbox),storage,sandbox,admission,receipt,calls,runFirstSync};
 }
 const frame=actor=>({tick:1,app:{room:'world'},actor});
 function admit(request,args,pose=JSON.parse(args[2])) {
   request.reply({id:args[1],displayName:'Guest',courtyardPose:1,admissionPose:pose,frame:frame(pose)});
 }
+
+test('watching the bot in a named session preserves its parked sphere and the offline bot checkpoint',async()=>{
+  const {world,game,pose,storage,admission,receipt,calls,runFirstSync}=onlineScene();
+  const key='max.local-demo.attract.v1';
+  world.beginDemo();game.step(120);world.view(game.getState());world.takeOver();
+  const privateBot=storage.get(key);assert.ok(privateBot);
+  const joining=world.join('Guest'),args=await admission.sent;admit(admission,args);await joining;
+  const sync=runFirstSync(),packet=JSON.parse((await receipt.sent)[1]);
+  receipt.reply({accepted:packet.seq,frame:frame(packet.pose)});await sync;
+  assert.equal(world.status().mode,'live');
+  const parked=pose();world.beginDemo();game.step(120);
+  const watched=world.view(game.getState());
+  assert.equal(watched.demoSource,'bot');
+  assert.notEqual(watched.actor.z,parked.z);
+  world.takeOver();
+  assert.deepEqual(pose(),parked);assert.equal(storage.get(key),privateBot);
+  assert.deepEqual(calls.map(c=>c.method),['world_join','world_sync']);
+  assert.doesNotMatch(JSON.stringify(calls),/waypoint|elapsedTicks|attract|logicTick/);
+  world.disconnect();game.destroy();
+});
 
 test('title households advance until a confirmed seat, then resume the same local save after logout',async()=>{
   const {game,world,sandbox,admission,receipt,calls,runFirstSync}=onlineScene(true,true);

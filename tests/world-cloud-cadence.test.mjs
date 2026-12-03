@@ -85,3 +85,45 @@ test('cloud witness changes the view while a queued move and boost keep their ti
   assert.equal(reopened.world.capture().app.grabs,1);
   game.destroy();reopened.game.destroy();
 });
+
+test('the local connection model hands off at the peer, caps destination load, preserves choices on save and leaves courtyard defaults intact',()=>{
+  const {game,world,advance}=start();
+  const at=(x,z)=>game.placeActor(worldToPlate(x,0,z));
+  const current=()=>world.localConnection;
+  at(0,0);
+  assert.equal(current().hz,120);
+  assert.equal(world.configureLocalConnection({link:'auto',rate:'auto',load:'crowded'}),true);
+  assert.equal(current().hz,30);
+  assert.equal(current().transport,'internet');
+  at(7,5);
+  assert.equal(current().transport,'wifi-peer');
+  assert.equal(current().hz,120);
+  at(7,1.89);
+  assert.equal(current().transport,'internet');
+  at(6,10);assert.equal(current().hz,5);
+  at(6.01,10);assert.equal(current().hz,30);
+
+  at(0,10);
+  assert.equal(world.configureLocalConnection({link:'internet',rate:'1',load:'turn'}),true);
+  assert.equal(current().hz,.5);
+  assert.equal(world.interact(WORLD_PLACES.find(p=>p.id==='rat')),true);
+  assert.equal(world.frame.app.room,'cloud');
+  world.action('leaveRoom');
+  assert.equal(world.configureLocalConnection({link:'wifi-peer',rate:'20',load:'closed'}),true);
+  assert.equal(world.interact(WORLD_PLACES.find(p=>p.id==='rat')),true);
+  assert.equal(game.getState().mapId,'backup-strats');
+  assert.equal(world.configureLocalConnection({link:'invalid',rate:'7',load:'missing'}),false);
+  assert.equal(world.localConnection.link,'wifi-peer');
+  // A menu visit still admits the race at capacity, just like the original physical gate.
+  world.action('enterRace');
+  assert.equal(current().hz,20);
+  advance(5);
+  const saved=world.capture();
+  assert.deepEqual([saved.app.link,saved.app.rate,saved.app.load,saved.session.transport,saved.session.rate],['wifi-peer','20','closed','wifi-peer',20]);
+  const reopened=start();
+  assert.ok(reopened.world.restore(JSON.parse(JSON.stringify(saved))));
+  assert.equal(reopened.world.localConnection.hz,20);
+  reopened.world.action('leaveRoom');
+  assert.deepEqual(reopened.world.localConnection,{link:'wifi-peer',rate:'20',load:'closed',transport:'wifi-peer',area:'closed',hz:.5});
+  game.destroy();reopened.game.destroy();
+});

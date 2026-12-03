@@ -33,7 +33,7 @@ function slots(a, b) {
   return {active, phase};
 }
 
-function inspectSpan(a, b, known, spend) {
+function inspectSpan(a, b, known, spend, reverse = false) {
   // Every ordinary interval ends within two seconds even at this profile’s lowest cadence.
   if (b.tick - a.tick > 2 * HZ + 1) return {from:a.tick, to:b.tick, ok:false, mode:'unsupported', reason:'Checkpoint interval exceeds this profile.'};
   spend(b.tick - a.tick + 1);
@@ -51,7 +51,8 @@ function inspectSpan(a, b, known, spend) {
       for (const tick of active) if (known.has(tick)) remainder -= known.get(tick)[axis];
       if (!Number.isInteger(remainder) || Math.abs(remainder) > missing.length)
         return fail('Horizontal displacement is unreachable with the retained inputs.');
-      for (let i = 0; remainder && i < active.length; i++) {
+      for (let offset = 0; remainder && offset < active.length; offset++) {
+        const i = reverse ? active.length - 1 - offset : offset;
         if (known.has(active[i])) continue;
         witness[i][axis] = Math.sign(remainder);
         remainder -= witness[i][axis];
@@ -208,9 +209,7 @@ export function readClassicRecorder(scene) {
     }
     return {actor,mode};
   }
-  function compareSavedClaims() {
-    const round=session.claimRound;
-    if (!round) return null;
+  function claimSlots(round) {
     const {a,b}=round;
     if (!validPoint(a) || !validPoint(b) || b.tick <= a.tick || b.tick > through ||
         b.tick-a.tick > 2*HZ+1 || typeof round.id !== 'string' || round.entity !== 'self' ||
@@ -219,6 +218,12 @@ export function readClassicRecorder(scene) {
     }
     const {active,phase}=slots(a,b);
     if (phase !== b.phase || b.actor.steps-a.actor.steps !== active.length) throw Error('The saved claim endpoints disagree on cadence.');
+    return active;
+  }
+  function compareSavedClaims() {
+    const round=session.claimRound;
+    if (!round) return null;
+    const {a,b}=round, active=claimSlots(round);
     const spend=workBudget();
     let matched=0, total=0, earliest=null, owner=null, lastConfirmation=0;
     for (const [index,entry] of evidenceList(session.claims,100_000).entries()) {
@@ -246,5 +251,56 @@ export function readClassicRecorder(scene) {
     return {from:a.tick,to:b.tick,matched,total,winner:chosen ? String(chosen.author).slice(0,64) : null,
       basis:chosen ? (owner ? 'timely self-report' : 'earliest compatible confirmation') : null};
   }
-  return {lastTick,through,audit,inspect,compareSavedClaims};
+  function claimClock() {
+    const confirmed=session.claims?.at(-1)?.confirmedTick ?? 0;
+    const clock=Math.max(session.tick,confirmed,session.claimClock ?? 0);
+    if (!isTick(clock) || clock>=Number.MAX_SAFE_INTEGER-5*HZ-1) throw Error('Invalid claim confirmation clock.');
+    return clock;
+  }
+  function beginClaims() {
+    const claims=evidenceList(session.claims ?? [],100_000);
+    let counter=session.claimCounter ?? 0;
+    if (!isTick(counter)) throw Error('Invalid claim interval count.');
+    const ids=new Set(claims.map(entry=>entry?.windowId));
+    do {
+      if (!isTick(++counter)) throw Error('Invalid claim interval count.');
+    } while (ids.has('window-'+counter));
+    for(let i=points.length-1;i>0;i--) {
+      const a=points[i-1],b=points[i];
+      if (b.tick<=a.tick || b.actor.steps<=a.actor.steps) continue;
+      const opened=claimClock();
+      const round={id:'window-'+counter,entity:'self',a,b,opened,deadline:opened+5*HZ};
+      claimSlots(round);
+      session.claimRound=round;session.claimCounter=counter;
+      session.claims=claims;
+      return round;
+    }
+    throw Error('The recording has no interval with an admitted movement step.');
+  }
+  function proposeClaim(author, variant) {
+    if (!['self','proxy-a','proxy-b'].includes(author) || !['witness','contradiction'].includes(variant)) {
+      throw Error('Choose a listed claimant and path type.');
+    }
+    const round=session.claimRound;
+    if (!round) throw Error('Open a claim interval first.');
+    compareSavedClaims();
+    if (session.claims.length>=100_000) throw Error('The recording has reached its claim limit.');
+    // Use only public endpoints to propose a path, never private retained inputs.
+    const path=inspectSpan(round.a,round.b,new Map(),workBudget(),author!=='self');
+    if(!path.ok) throw Error(path.reason);
+    const candidate=path.witness;
+    if(variant==='contradiction' && candidate.length) candidate[0].x=candidate[0].x===0?1:-candidate[0].x;
+    const confirmedTick=Math.max(claimClock(),(session.claimClock ?? 0)+1);
+    const entry={order:session.claims.length+1,confirmedTick,entity:round.entity,windowId:round.id,author,value:{candidate}};
+    session.claims.push(entry);session.claimClock=confirmedTick;
+    return entry;
+  }
+  function closeClaims() {
+    if (!session.claimRound) throw Error('Open a claim interval first.');
+    claimSlots(session.claimRound);
+    const clock=Math.max(claimClock(),session.claimRound.deadline)+1;
+    if (!isTick(clock)) throw Error('Invalid claim confirmation clock.');
+    session.claimClock=clock;
+  }
+  return {lastTick,through,audit,inspect,compareSavedClaims,beginClaims,proposeClaim,closeClaims};
 }
