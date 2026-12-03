@@ -35,7 +35,7 @@ function advance(seat,now) {
   for (;run.tick<next;run.tick++) {
     const held=run.tick<run.holdUntil;
     const input={left:held&&run.x<0,right:held&&run.x>0,forward:held&&run.z<0,backward:held&&run.z>0,
-      jump:run.jump,dash:run.dash,dive:run.dive};
+      jump:run.jump,dash:run.dash,dive:run.dive,clutch:held && run.clutch===true};
     run.jump=run.dash=run.dive=false;
     stepPlateBody(run.body,input,plan,map,slab.maxX*scale,abilities,null,run.tick-run.start,run.tick);
     if (run.body.x<slab.minX*scale || run.body.x>slab.maxX*scale ||
@@ -49,7 +49,7 @@ function advance(seat,now) {
     const motion=run.body.motion;
     const idle=!motion || (motion.startup && !motion.speed && !motion.activeCode && !motion.retentionTicks &&
       !motion.scanLength && !motion.pending.length && !motion.followup.length);
-    if ((!held || !run.x && !run.z) && run.body.grounded && !run.body.vx && !run.body.vz && !run.body.dashTicks && idle) {
+    if ((!held || !run.x && !run.z && !run.clutch) && run.body.grounded && !run.body.vx && !run.body.vz && !run.body.dashTicks && idle) {
       run.tick=next;
       run.body.logicTick=next-run.start;
       break;
@@ -94,6 +94,7 @@ export function applyPlateParticipation(seat,command,now,replay,version,readCata
   } else if (seat.plateRun) {
     const run=seat.plateRun;
     run.x=command.x;run.z=command.z;
+    run.clutch=command.clutch===true;
     run.jump=Boolean(run.jump || command.jump && !run.jumpHeld);
     run.jumpHeld=command.jump;
     run.dash=Boolean(run.dash || command.plateMove==='dash');

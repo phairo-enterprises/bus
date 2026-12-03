@@ -1363,6 +1363,7 @@ function openHelp() {
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump in the courtyard or use an earned story jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
     ['Space / F', 'Rise or dive in the void (gamepad A / Y)'], ['T / gamepad B', 'Recall a recent void position and stop drifting'],
+    ['G / gamepad LT','Hold the clutch to release Gravy Guy’s brakes and roll downhill'],
     ['J / gamepad RT','Fire a Glob charge'],['K / gamepad LB','Cycle collected weapon modes'],
     ['E / Enter', 'Use a nearby device'], ['M', 'Open the menu or close a panel']
   ]) {
@@ -1827,7 +1828,7 @@ function updateHud(state) {
   const session=world.status();
   const worldSummary=world.summary;
   const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
-    state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
+    state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
@@ -1845,6 +1846,7 @@ function updateHud(state) {
   if (nearPlace || tutorialStop || state.map.worldActivity) $('use').hidden=demo;
   $('use').disabled = !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':state.castMember==='spicy'?'Dash / Swing':'Dash';
+  root.querySelector('[data-hold="clutch"]').hidden=!state.hasClutch;
   const jumpPad=root.querySelector('.jump-pad');
   jumpPad.hidden = !state.hasJump;
   jumpPad.textContent=state.castMember==='dicey' ? (state.diving?'Diving':'Jump · '+state.puffCharges) : 'Jump';
@@ -1898,7 +1900,7 @@ function updateHud(state) {
 
 const bindings = new Map(Object.entries({
   ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
-  KeyJ:'shoot',KeyK:'switchMode',
+  KeyJ:'shoot',KeyK:'switchMode',KeyG:'clutch',
   ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyF:'dive',KeyT:'teleport',ShiftLeft:'dash',ShiftRight:'dash'
 }));
 const fourWayBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', ArrowDown:'backward'};
@@ -1928,6 +1930,7 @@ function hold(action, source, down) {
 }
 function releaseInputs() {
   touchDeck?.releaseInputs?.();
+  if(heldSources.get('clutch')?.has('pad'))heldOnGuestExit.add('clutch');
   flightStick.x=flightStick.y=0;
   reviveStick.x=reviveStick.y=0;
   heldSources.clear(); pressedKeys.clear(); game.clearInput(); world?.clear();
@@ -1977,7 +1980,7 @@ function keyboard(event, down) {
   if (commandBoard && !alternateCodes.has(event.code)) return;
   const flying=freeFlight();
   const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
-  if (!action || (action==='dive' && !flying && !state.canDive)) return;
+  if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !(state.equipment?.modeCount>1)))return;
   if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
@@ -2032,19 +2035,26 @@ function readPadKeys() {
   const p = i => !!pad.buttons[i]?.pressed;
   return {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,
     forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
-    jump:p(0),teleport:p(1),use:p(2),dive:p(3),dash:p(5),shoot:p(7),switchMode:p(4),start:p(9)};
+    jump:p(0),teleport:p(1),use:p(2),dive:p(3),dash:p(5),clutch:p(6),shoot:p(7),switchMode:p(4),start:p(9)};
 }
+// A hidden tab can miss every poll between losing and regaining focus.
+function rearmPadClutch() {
+  if(readPadKeys()?.clutch)heldOnGuestExit.add('clutch');
+}
+window.addEventListener('focus',rearmPadClutch);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)rearmPadClutch();});
 function pollPad() {
   if (program || document.hidden) return;
   const keys = readPadKeys();
   if (!keys) {
     heldOnGuestExit.clear();
     if (Object.keys(lastPad).length) {
-      for (const action of ['left','right','forward','backward','jump','dive','teleport','dash','shoot','switchMode']) hold(action,'pad',false);
+      for (const action of ['left','right','forward','backward','jump','dive','teleport','dash','clutch','shoot','switchMode']) hold(action,'pad',false);
       lastPad = {};
     }
     return;
   }
+  if(keys.clutch && (!document.hasFocus() || controlsBlocked() || panel.open))heldOnGuestExit.add('clutch');
   for (const action of heldOnGuestExit) {
     if (!keys[action]) heldOnGuestExit.delete(action);
     keys[action] = false;
@@ -2078,6 +2088,7 @@ function pollPad() {
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
       hold('dive','pad',state.canDive && keys.dive);
+      hold('clutch','pad',Boolean(state.hasClutch && keys.clutch));
       hold('shoot','pad',Boolean(state.equipment?.gun && keys.shoot));
       hold('switchMode','pad',Boolean(state.equipment?.modeCount>1 && keys.switchMode));
       for (const a of ['forward','backward']) hold(a,'pad',(Boolean(state.map.space || state.map.depthCourse) || reviveActive()) && keys[a]);
@@ -2141,11 +2152,12 @@ function moveWithStick(x,y) {
   world.analog(x,y);
 }
 if (commandBoard) {
-  const courtCommands=['up','down','left','right','jump','dash','warp','recall','dive','use','mapFocus'];
+  const courtCommands=['up','down','left','right','jump','dash','clutch','warp','recall','dive','use','mapFocus'];
   const courseCommands=[...courtCommands,'shoot','switchMode'];
   const actions = {
     ...directions,
     jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'),
+    clutch:movement('Clutch','Clutch','clutch'),
     dash:{...movement('Dash','Dash','dash'),get boardLabel(){return game.getState().castMember==='spicy'?'Dash / Swing':'Dash';}},
     shoot:movement('Fire charge','Fire','shoot'),switchMode:movement('Change weapon mode','Mode','switchMode'),
     dive:{...movement('Dive','Dive','dive'),get boardLabel(){return game.getState().castMember==='spicy'?'Web zip':'Dive';}},
@@ -2192,6 +2204,7 @@ if (commandBoard) {
       if(state.canDive) keys.push('dive');
       if(state.map.space || state.map.depthCourse) keys.push('up','down');
       if(state.hasDash) keys.push('dash');
+      if(state.hasClutch) keys.push('clutch');
       if(state.equipment?.gun)keys.push('shoot');
       if(state.equipment?.modeCount>1)keys.push('switchMode');
       if(state.map.waitRoom || !hub || atTutorialGate(state.actor) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
@@ -2215,6 +2228,7 @@ if (commandBoard) {
     left:{...directions.left,node:root.querySelector('[data-hold="left"]')},
     right:{...directions.right,node:root.querySelector('[data-hold="right"]')},
     jump:virtual('Space','Jump','Jump','[data-hold="jump"]'),warp:virtual('KeyT','Teleport','Warp','[data-hold="teleport"]'),
+    clutch:virtual('KeyG','Hold clutch to roll','Clutch','[data-hold="clutch"]'),
     dive:virtual('KeyF','Dive','Dive','[data-hold="dive"]'),recall:virtual('KeyT','Recall a recent position and stop drifting','Recall'),
     fire:virtual('Space','Fire','Fire'),grab:virtual('KeyE','Grab','Grab'),
     shoot:virtual('KeyJ','Fire charge','Fire','[data-hold="shoot"]'),
@@ -2247,6 +2261,7 @@ if (commandBoard) {
         if(state.map.space || state.map.depthCourse) keys.push('up','down');
         if(!integrated) keys.push('camera','lookL','lookR');
         if(state.hasDash)keys.push('dash');
+        if(state.hasClutch)keys.push('clutch');
         if(state.equipment?.gun)keys.push('shoot');
         if(state.equipment?.modeCount>1)keys.push('switchMode');
         if(state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit)keys.push('use');
@@ -2336,7 +2351,7 @@ function frame(time) {
     practice=revive.advance(time,{x,y,dx:x,dy:y});
   }
   const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
-    hasJump:false,hasDash:false,canWarp:false,canRecall:false,canDive:false} : outer;
+    hasJump:false,hasDash:false,hasClutch:false,canWarp:false,canRecall:false,canDive:false} : outer;
   const hollow = hollowScene.getState();
   const display=program && monitorState && time-receivedAt<2200?monitorState:hollow.plate??local;
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
@@ -2463,6 +2478,9 @@ function openEntry() {
   }
 }
 document.addEventListener('max-plate-entry',openEntry);
+document.addEventListener('max-plate-clutch',event=>{
+  if(!program && shellActive() && !isHollowSoul() && !reviveActive())game.setClutchForced(event.detail?.forced);
+});
 window.addEventListener('hashchange',()=>{
   if(!program && shellVisible() && invitedWorldHost())openOnline();
 });

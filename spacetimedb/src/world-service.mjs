@@ -96,7 +96,7 @@ function joined(db, row, seat, seats, now) {
   const frame = worldFrame(seat, seats.filter(s=>book.locations[s.id]===book.locations[seat.id]), now, viewOptions());
   commitSeat(db, row, seat);
   return {
-    id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, accepted: seat.lastSeq, frame,
+    id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, plateClutch:1, accepted: seat.lastSeq, frame,
     plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db,undefined,now),
     ...(seat.admissionPose ? { courtyardPose: 1, admissionPose: seat.admissionPose } : {})
   };
