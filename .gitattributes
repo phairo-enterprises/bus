@@ -19,3 +19,5 @@
 # The authored Cards modules have pinned byte hashes.
 /local-world/cards/rules/*.mjs -text
 /local-world/cards/nested/** -text
+/local-world/cards/rules/tour-opening.json -text
+/local-world/cards/referee/state/canonical-json.js -text

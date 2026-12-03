@@ -5,6 +5,7 @@ import {hollowSoulRooms as districtRooms} from './hollow-soul-rooms.js';
 import {hollowSoulScenery} from './hollow-soul-scenery.js';
 import {hollowSoulFixtures} from './hollow-soul-native-fixtures.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
+import {addPartyProps} from './hollow-soul-assets/tinwater-yard.js';
 
 function nativeRoom(room,bounds){
   const entry=districtRooms.get(room);
@@ -158,6 +159,7 @@ function addFloorMesh(T,parent,own,floor,material){
 export function addHollowSoulFloor(T,parent,own,room,material) {
   if(!room.floorMesh)return false;
   addFloorMesh(T,parent,own,room.floorMesh,material);
+  if(room.editionYard || room.editionParkedBike)addPartyProps(T,parent,own,room);
   if(room.approaches?.vertices.length){
     addFloorMesh(T,parent,own,room.approaches,material);
     addHollowFixtures(T,parent,own,room.approaches.fixtures,room.floor,material);

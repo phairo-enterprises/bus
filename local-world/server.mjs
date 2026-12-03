@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createLocalDemoHandler } from './demo-api.mjs';
 import { createGuestForwarder } from './guest-forward.mjs';
+import { createLocalEditionLibrary } from './hollow-soul-library.mjs';
+import { createGuestAuthority } from './guest-authority.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
@@ -21,16 +23,20 @@ const server = 'http://'+host+':'+dbPort;
 const homepage='https://backupstrats.com/?local-world=1';
 const base = server+'/v1/database/backup-strats-world';
 const handleLocalDemo=createLocalDemoHandler({game,server,base,readRecord,writeRecord,fetchLocal});
-let forwardGuest;
+let forwardGuest, guestAuthority;
+const localEditions=createLocalEditionLibrary({game,root,data});
 // Both the starting and ready title identify their save folder. A second
 // launcher waits only for a title belonging to its own folder.
 const siteHeader = 'x-backup-strats-local-world';
 const cabinetHeader = 'x-backup-strats-local-cabinet';
+const cabinetVersion = '2';
 const siteOwner = createHash('sha256').update(process.platform==='win32' ? data.toLowerCase() : data).digest('hex');
 const types = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json',
   '.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp',
   '.svg':'image/svg+xml','.txt':'text/plain','.woff':'font/woff','.woff2':'font/woff2','.mp4':'video/mp4','.webm':'video/webm','.ico':'image/x-icon'};
 const publicDirs = new Set(['plate','world','vendor','axiom-gauge','revive']);
+// The local tour reads only shipped fixtures and pure simulation modules.
+const tourAsset = /^\/local-world\/cards\/(?:nested\/(?:public\/[a-z0-9-]+\.mjs|original-(?:28|32)\.json|tour-courtyard\.json)|rules\/tour(?:\.mjs|-opening\.json)|referee\/state\/canonical-json\.js)$/;
 const publicRoot = /^(?:[\w-]+\.(?:html|m?js|css|webmanifest|png|ico)|map-stream-manifest\.json|(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$/;
 let engine, site, cards, stopping = false;
 let resolveEngineClosed;
@@ -85,11 +91,16 @@ async function ensureDatabase() {
 }
 async function handle(req,res) {
   if(req.headers.host!==host+':'+gamePort){res.writeHead(403).end();return;}
+  if(req.url?.startsWith('/api/hollow-soul/'))return localEditions.handle(req,res);
   if (req.url?.startsWith('/guest/')) {
     try {
-      forwardGuest ??= createGuestForwarder({publicOrigin:game,
-        upstreamOrigin:'http://127.0.0.1:'+Number(process.env.HOLLOW_GUEST_PORT || 4189),
-        authorityOrigin:process.env.HOLLOW_GUEST_ORIGIN || 'https://backupstrats.com'});
+      if (!forwardGuest) {
+        const upstreamOrigin = 'http://127.0.0.1:' + Number(process.env.HOLLOW_GUEST_PORT || 4189);
+        guestAuthority = createGuestAuthority({upstreamOrigin, libraryConfigPath:path.join(data,'hollow-soul-library.json')});
+        forwardGuest = createGuestForwarder({publicOrigin:game, upstreamOrigin,
+          authorityOrigin:process.env.HOLLOW_GUEST_ORIGIN || 'https://backupstrats.com',
+          recoverAuthority:guestAuthority.recover});
+      }
       await forwardGuest(req,res);
     } catch {res.writeHead(503,{'Cache-Control':'no-store'}).end();}
     return;
@@ -108,7 +119,7 @@ async function handle(req,res) {
     const parts=raw.split('/').filter(Boolean);
     if (parts.some(p=>p.startsWith('.') || p.includes('\\') || p.includes(':') || p.includes('\0'))) {res.writeHead(404).end();return;}
     if (raw.endsWith('/')) parts.push('index.html');
-    if (parts.length===1 ? !publicRoot.test(parts[0]) : !publicDirs.has(parts[0])) {res.writeHead(404).end();return;}
+    if (parts.length===1 ? !publicRoot.test(parts[0]) : !publicDirs.has(parts[0]) && !tourAsset.test(raw)) {res.writeHead(404).end();return;}
     const filename=path.join(root,...parts);
     const info=await stat(filename);
     if (info.isDirectory()) {res.writeHead(308,{Location:raw+'/'}).end();return;}
@@ -130,7 +141,7 @@ async function sameRunningWorld() {
     catch { return false; }
     if (title.headers.get(siteHeader)!==siteOwner) return false;
     if (title.status===200 && title.headers.get('content-type')==='text/html') {
-      if (title.headers.get(cabinetHeader)!=='1') {
+      if (title.headers.get(cabinetHeader)!==cabinetVersion) {
         throw new Error('Close the earlier local World launcher before starting the updated cabinet.');
       }
       break;
@@ -157,6 +168,8 @@ async function stop(consoleInterrupt=false) {
   if (stopping) return;
   stopping=true;
   site?.close(); site?.closeAllConnections();
+  await localEditions.close();
+  await guestAuthority?.close();
   if(cards)await (await cards).close();
   if (engine && engine.exitCode===null && engine.signalCode===null) {
     // A Windows console interrupt reaches both attached processes. Give the
@@ -174,7 +187,7 @@ async function start() {
   site=createServer((req,res)=>{
     if (req.method==='HEAD' && req.url==='/' && req.headers.host===host+':'+gamePort) {
       res.setHeader(siteHeader,siteOwner);
-      res.setHeader(cabinetHeader,'1');
+      res.setHeader(cabinetHeader,cabinetVersion);
     }
     if (!ready) res.writeHead(503).end(); else void handle(req,res);
   });

@@ -4,7 +4,7 @@ const names=new Set([
   ...['seed','clock','economy','residentMarket','residentPaceSince','flightPaceSince'].map(name=>'max.sandbox.v1.'+name),
   'max.sandbox.housing.v1','max.sandbox.mobile-plates.v1','max.wait-rooms.device.v1',
   'max.tectonic-workshop.v1','max-level-madness.plate.v1','wf-local-save-v1','max.local-demo.attract.v1',
-  'max.local-demo.player-scene.v1'
+  'max.local-demo.player-scene.v1','max.local-demo.card-courtyard-tour.v1'
 ]);
 const spiralKey=key=>key.startsWith('max.spiral.v1/') && /^(earned|extra|visit|link|reward)\//.test(key.slice('max.spiral.v1/'.length));
 const recordKey=key=>names.has(key) || /^max\.plate\.race-best\.v1\/.+\/[1-9]\d*$/.test(key) ||
@@ -80,8 +80,9 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
   let optedIn=false;
   try{storage=browser.localStorage;optedIn=storage.getItem(enabledKey)==='1';}catch{storage=null;}
   const localLaunch=publicTitle && new URLSearchParams(browser.location.search).get('local-world')==='1';
-  const enabled=localTitle || localLaunch || (publicTitle && optedIn);
+  let enabled=localTitle || localLaunch || (publicTitle && optedIn);
   let connected=false,blocked=false,busy=false,started=false;
+  let attemptOnSelection=true,launchWriter;
   let status='Saving the engine demo in this browser.';
   function receipt(){return JSON.parse(storage.getItem(receiptKey)||'null');}
   function acknowledge(revision,hash){storage.setItem(receiptKey,JSON.stringify({revision,hash}));}
@@ -140,7 +141,8 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     }finally{busy=false;}
   }
   function start(sandbox,savePlayer=()=>{}){
-    if(started || !enabled)return;
+    if(!enabled){launchWriter=()=>start(sandbox,savePlayer);return;}
+    if(started)return;
     started=true;
     sandbox.onSavePlayer(savePlayer);
     const save=()=>{
@@ -158,6 +160,15 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
       if(!event.persisted){browser.clearInterval(timer);browser.document.removeEventListener('visibilitychange',hide);}
     });
   }
+  async function enterDemo(){
+    if(enabled || !publicTitle || !storage || !attemptOnSelection)return;
+    attemptOnSelection=false;
+    enabled=true;
+    status='Looking for the engine demo on this computer.';
+    await flush();
+    if(connected || blocked)launchWriter?.();
+    else enabled=false;
+  }
   function enable(){
     if(!publicTitle || !storage)return;
     storage.setItem(enabledKey,'1');
@@ -172,8 +183,9 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     a.href=url;a.download='local-engine-demo-before-restore.json';a.click();
     browser.setTimeout(()=>browser.URL.revokeObjectURL(url),1000);
     browser.sessionStorage.setItem('max.local-demo.restore',conflictRevision);
+    if(publicTitle)storage.setItem(enabledKey,'1');
     browser.location.reload();
   }
-  return {initialize:()=>flush(true),start,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},
+  return {initialize:()=>flush(true),start,enterDemo,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},
     get canEnable(){return publicTitle && !!storage && !enabled;},get status(){return status;},flush};
 }
