@@ -19,20 +19,21 @@ test('a shield pulls Globs within its three-dimensional field one tick at a time
 });
 
 const abilities={groundJump:false,groundDash:false,airJump:false,airDash:false};
-function replay(revision,hasShield,level='cartown'){
+function replay(revision,hasShield,level='cartown',startingAbilities=abilities){
   const session=crypto.randomUUID(),run=crypto.randomUUID();
   let row;
   const tx={sender:{toHexString:()=>'gravy'},timestamp:{microsSinceUnixEpoch:0n},db:{
     worldAdmission:{sessionKey:{find:()=>({serial:1n})}},
-    worldSeat:{id:{find:()=>({body:JSON.stringify({lastSeen:1000})})}},
-    globCompletion:{id:{find:()=>null}},
-    globRun:{owner:{find:()=>row,update:value=>{row=value;}},insert:value=>{row=value;}}
+    worldSeat:{id:{find:()=>({body:JSON.stringify({lastSeen:Number(tx.timestamp.microsSinceUnixEpoch/1000n)})})}},
+    globCompletion:{id:{find:()=>null},insert:value=>value},
+    globPlayer:{owner:{find:()=>null},insert:()=>{}},
+    globRun:{owner:{find:()=>row,update:value=>{row=value;},delete:()=>{row=null;}},insert:value=>{row=value;}}
   }};
   assert.equal(beginRun(tx,session,run,level).accepted,0);
-  tx.timestamp.microsSinceUnixEpoch=1000000n;
   return {send(offset,mask,ticks,magnetShield=hasShield){
+    tx.timestamp.microsSinceUnixEpoch=BigInt(Math.ceil((offset+ticks)*1000/120))*1000n;
     return submitRun(tx,session,run,JSON.stringify({
-      physicsRevision:revision,abilities,startTick:0,magnetShield,offset,runs:[[mask,1,ticks]]
+      physicsRevision:revision,abilities:startingAbilities,startTick:0,magnetShield,offset,runs:[[mask,1,ticks]]
     }));
   },state:()=>JSON.parse(row.state)};
 }
@@ -57,6 +58,59 @@ test('a shield save and a chunked replay agree on the exact first Glob contact t
   assert.equal(replay(4,false).send(0,0,12).found,0);
 });
 
+test('the Mark Bridge authority accepts the old centerline and the new gangways',()=>{
+  function confirm(revision,skills,runs){
+    const proof=replay(revision,revision>=4?false:undefined,'mark-bridge',skills);
+    let offset=0,receipt;
+    for(const [mask,delta,ticks] of runs){
+      assert.equal(delta,1);
+      receipt=proof.send(offset,mask,ticks);
+      offset+=ticks;
+      assert.ok(receipt.complete || receipt.accepted===offset,JSON.stringify(receipt));
+    }
+    assert.equal(receipt.proof,'server_replayed');
+    assert.equal(receipt.found,8);
+    assert.equal(Number(receipt.steps),offset);
+  }
+  // Original revision-3 capture. Right stays held over seven one-tick jumps.
+  const centerline=[];
+  for(const ticks of [280,159,81,81,99,79,82]){
+    centerline.push([2,1,ticks],[6,1,1]);
+  }
+  centerline.push([2,1,66]);
+  confirm(3,{...abilities,groundJump:true},centerline);
+
+  let recorded;
+  const game=createPlateGame(null,{maps:ZERO_MAPS,onGlobSet:(_id,_map,proof)=>{recorded=proof;}});
+  game.start({mode:'play',mapId:'mark-bridge'});
+  function walk(x,z){
+    for(let ticks=0;ticks<1200;ticks++){
+      if(recorded)return;
+      const {actor,mapId}=game.getState();
+      assert.equal(mapId,'mark-bridge');
+      assert.ok(actor.grounded);
+      const dx=x-actor.x,dz=z-actor.z;
+      if(Math.abs(dx)<=3 && Math.abs(dz)<=3)return;
+      game.press('left',dx < -3);game.press('right',dx > 3);
+      game.press('forward',dz < -3);game.press('backward',dz > 3);
+      game.step();
+    }
+    assert.fail('Could not reach pier waypoint '+[x,z]);
+  }
+  const piers=[105,356,580,778,981,1189,1371,1557];
+  walk(piers[0],0);
+  for(let i=1;i<piers.length;i++){
+    const gangway=i<=3?-112:112;
+    walk(piers[i-1],gangway);
+    walk(piers[i],gangway);
+    walk(piers[i],Math.sign(gangway)*15);
+  }
+  assert.equal(recorded.physicsRevision,11);
+  assert.deepEqual(recorded.abilities,abilities);
+  confirm(recorded.physicsRevision,recorded.abilities,recorded.runs);
+  game.destroy();
+});
+
 test('each course records its earliest compatible revision and earlier tapes retain their original terrain',()=>{
   function recorded(level,shield){
     const map=ZERO_MAPS.find(m=>m.id===level);
@@ -69,8 +123,8 @@ test('each course records its earliest compatible revision and earlier tapes ret
   assert.equal(recorded('song-of-ages',false).physicsRevision,3);
   assert.equal(recorded('song-of-ages',true).physicsRevision,4);
   assert.equal(recorded('cartown',false).physicsRevision,4);
-  assert.equal(recorded('mark-bridge',false).physicsRevision,3);
-  for(const [level,introduced] of [['laughing-meadows',5],['garden-grows',6],['hardland',7],['lacks-momentum',8],['alrend-pass',10]]){
+  assert.equal(recorded('lost-heartway',false).physicsRevision,3);
+  for(const [level,introduced] of [['laughing-meadows',5],['garden-grows',6],['hardland',7],['lacks-momentum',8],['alrend-pass',10],['mark-bridge',11]]){
     for(let revision=1;revision<introduced;revision++){
       const old=replay(revision,revision>=4?true:undefined,level);
       // Revision 1 recorded four input bits before depth controls existed.

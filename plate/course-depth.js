@@ -294,6 +294,30 @@ export function createAlrendPassDepth(map) {
   ]);
 }
 
+export function createMarkBridgeDepth(map) {
+  const deck = map.spawn[1], crown = map.platforms[3][1];
+  // Gangways flank the old broken span. The fourth pier is the one place
+  // the two walkable halves meet, at the original raised center deck.
+  return course('crossing', [
+    ['bridge-west-abutment', 72,150,-144,-24, deck,0,0x9a8f7d],
+    ['bridge-west-gangway', 150,322,-136,-88, deck,0,0xb0906b],
+    ['bridge-west-pier', 322,391,-151,-24, deck,0,0x8e8c82],
+    ['bridge-north-span', 391,548,-136,-88, deck,0,0xb59a76],
+    ['bridge-north-pier', 548,611,-151,-24, deck,0,0x92938a],
+    ['bridge-crown-rise', 611,742,-136,-88, deck,crown-deck,0xb69f7e],
+    ['bridge-crown-north', 742,814,-149,-24, crown,0,0x98958b],
+    ['bridge-crown-south', 742,814,24,149, crown,0,0x98958b],
+    ['bridge-crown-descent', 814,950,88,136, crown,deck-crown,0xb69f7e],
+    ['bridge-south-pier', 950,1014,24,151, deck,0,0x92938a],
+    ['bridge-south-span', 1014,1155,88,136, deck,0,0xb59a76],
+    ['bridge-east-pier', 1155,1222,24,151, deck,0,0x8e8c82],
+    ['bridge-east-gangway', 1222,1338,88,136, deck,0,0xb0906b],
+    ['bridge-shore-pier', 1338,1404,24,151, deck,0,0x92938a],
+    ['bridge-shore-gangway', 1404,1523,88,136, deck,0,0xb0906b],
+    ['bridge-east-abutment', 1523,1606,24,144, deck,0,0x9a8f7d]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{
