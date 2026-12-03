@@ -62,10 +62,8 @@ const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
 const hubId = 'backup-strats';
 const integrated = document.body.classList.contains('single-shell');
-const guestCabinet = $('guest-cabinet');
-const shellVisible = () => !integrated || (!root.hidden && document.body.classList.contains('playing') &&
+const shellActive = () => !integrated || (!root.hidden && document.body.classList.contains('playing') &&
   !document.body.classList.contains('paused'));
-const shellActive = () => shellVisible() && !guestCabinet.open;
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
 const commandBoard = !program && window.MAXCommandBoard;
@@ -1104,11 +1102,6 @@ function interact() {
 function message(title, text) {
   openDialog('message', title, tex('p', text), button('Back to play', closeDialog));
 }
-let guestProbe = null;
-const guestRetry = button('Try again', checkHollowSoul, 'guest-retry');
-guestRetry.hidden = true;
-$('guest-status').after(guestRetry);
-
 const hollowHud=tex('section','','hollow-soul-hud');
 hollowHud.setAttribute('aria-label','Hollow Soul');
 hollowHud.hidden=true;
@@ -1127,7 +1120,7 @@ const isHollowSoul=()=>hollowScene.getState().visible;
 const isMapWalk=()=>isHollowSoul() && hollowScene.getState().mode!=='campaign';
 let nextWalkStep=0;
 
-function showHollowSoul({visible,busy,status,mode,canRetry,view,actions}) {
+function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) {
   hollowHud.hidden=!visible;
   root.classList.toggle('hollow-soul-playing',visible);
   hollowTitle.textContent=view?.roomLabel || 'Hollow Soul';
@@ -1135,9 +1128,8 @@ function showHollowSoul({visible,busy,status,mode,canRetry,view,actions}) {
     view?.nativeMapWalk ? 'Map exploration' : status;
   hollowStatus.hidden=!hollowStatus.textContent;
   const directionIds=['north','south','west','east'];
-  const shown=actions.filter(action=>!action.shortcut && !directionIds.includes(action.action));
-  if (canRetry) shown.push({action:'retry',label:'Try again'});
-  if (canRetry && mode==='campaign') shown.push({action:'guest',label:'Open campaign fallback'});
+  const shown=canRetry ? [{action:'retry',label:retryLabel}] :
+    actions.filter(action=>!action.shortcut && !directionIds.includes(action.action));
   const active=hollowHud.ownerDocument.activeElement?.dataset.hollowAction;
   if (hollowActions.childElementCount!==shown.length || shown.some((action,index)=>{
     const item=hollowActions.children[index];
@@ -1146,7 +1138,6 @@ function showHollowSoul({visible,busy,status,mode,canRetry,view,actions}) {
     hollowActions.replaceChildren(...shown.map(({action,label})=>{
       const control=button(label,()=>{
         if (action==='retry') hollowScene.retry();
-        else if (action==='guest') {closeHollowSoul();openGuestFallback();}
         else hollowScene.input(action);
       });
       control.dataset.hollowAction=action;
@@ -1199,7 +1190,7 @@ function showHollowSoul({visible,busy,status,mode,canRetry,view,actions}) {
 }
 
 function openHollowSoul(prepared) {
-  if (isHollowSoul() || reviveActive() || guestCabinet.open) return;
+  if (isHollowSoul() || reviveActive()) return;
   closeDialog();
   releaseInputs();
   const opening=hollowScene.open(prepared);
@@ -1218,68 +1209,6 @@ function closeHollowSoul() {
   syncShell();
   if (shellActive()) canvas.focus({preventScroll:true});
 }
-
-function openGuestFallback() {
-  if (guestCabinet.open) return;
-  releaseGuest();
-  closeDialog();
-  guestCabinet.showModal();
-  syncShell();
-  return checkHollowSoul();
-}
-
-async function checkHollowSoul() {
-  if (!guestCabinet.open || guestProbe) return;
-  const status = $('guest-status');
-  status.hidden = false;
-  status.textContent = 'Opening Hollow Soul…';
-  if (document.activeElement === guestRetry) $('guest-return').focus({preventScroll:true});
-  guestRetry.hidden = true;
-  const probe = new AbortController();
-  guestProbe = probe;
-  const timer = setTimeout(() => probe.abort(), 2500);
-  try {
-    const response = await fetch('/guest/', {
-      method:'HEAD', mode:'same-origin', credentials:'same-origin', redirect:'error',
-      cache:'no-store', signal:probe.signal
-    });
-    if (guestProbe !== probe || !guestCabinet.open) return;
-    if (probe.signal.aborted || response.status !== 200 ||
-        response.headers.get('X-Hollow-Soul-Entry') !== 'isolated-guest-v1') {
-      throw new Error('Guest unavailable');
-    }
-    const frame = document.createElement('iframe');
-    frame.title = 'Hollow Soul';
-    frame.src = '/guest/';
-    status.hidden = true;
-    $('guest-screen').replaceChildren(frame);
-    frame.focus();
-  } catch {
-    if (guestProbe === probe && guestCabinet.open) {
-      status.textContent = 'Hollow Soul is currently unavailable.';
-      guestRetry.hidden = false;
-    }
-  } finally {
-    clearTimeout(timer);
-    if (guestProbe === probe) guestProbe = null;
-  }
-}
-function releaseGuest() {
-  guestProbe?.abort();
-  guestProbe = null;
-  guestRetry.hidden = true;
-  $('guest-screen').replaceChildren();
-}
-$('guest-return').onclick = () => guestCabinet.close();
-guestCabinet.addEventListener('cancel', event => event.preventDefault());
-guestCabinet.addEventListener('close', () => {
-  if (guestCabinet.open) return;
-  releaseGuest();
-  const pad = readPadKeys();
-  heldOnGuestExit = new Set(Object.keys(pad || {}).filter(action => pad[action]));
-  syncShell();
-  if (shellActive()) canvas.focus({preventScroll:true});
-});
 
 function startRevive(prepared) {
   if (isHollowSoul() || reviveActive()) return;
@@ -2352,8 +2281,8 @@ if (commandBoard) {
 
 function hollowControlContext() {
   const room=hollowScene.getState();
-  const keys=room.view && !room.view.atLoadedControl ? ['left','right','up','down'] : [];
-  if (room.actions.some(action=>action.shortcut)) keys.push('use');
+  const keys=room.view && !room.view.atLoadedControl && !room.canRetry ? ['left','right','up','down'] : [];
+  if (room.canRetry || room.actions.some(action=>action.shortcut)) keys.push('use');
   // Use the same remap scope as the courtyard for the shared movement keys.
   return {id:'arcade',inputContext:'hollow-soul:'+room.view?.room,analog:false,keys,blocked:!shellActive()};
 }
@@ -2521,12 +2450,8 @@ function frame(time) {
   displayFrame=requestAnimationFrame(frame);
 }
 function syncShell() {
-  if (!shellVisible() && lessonOpen)EngineLessonPanel.close();
-  if (!shellVisible() && isHollowSoul()) hollowScene.close();
-  if (!shellVisible() && guestCabinet.open) {
-    guestCabinet.close();
-    releaseGuest();
-  }
+  if (!shellActive() && lessonOpen)EngineLessonPanel.close();
+  if (!shellActive() && isHollowSoul()) hollowScene.close();
   const active=shellActive() && !document.hidden;
   game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator);
   if(!active) {
@@ -2534,7 +2459,7 @@ function syncShell() {
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
-    if(integrated && (!raceSpectator || !shellVisible())) closeDialog();
+    if(integrated && (!raceSpectator || !shellActive())) closeDialog();
     touchDeck?.suspend();
     return;
   }
@@ -2575,7 +2500,7 @@ document.addEventListener('max-plate-clutch',event=>{
   if(!program && shellActive() && !isHollowSoul() && !reviveActive())game.setClutchForced(event.detail?.forced);
 });
 window.addEventListener('hashchange',()=>{
-  if(!program && shellVisible() && invitedWorldHost())openOnline();
+  if(!program && shellActive() && invitedWorldHost())openOnline();
 });
 if (!integrated && !program) openEntry();
 document.addEventListener('shellstatechange',syncShell);
@@ -2584,10 +2509,6 @@ syncShell();
 window.addEventListener('pagehide', event => {
   if (reviveActive()) revive.pause();
   if (isHollowSoul()) hollowScene.close();
-  if (guestCabinet.open) {
-    guestCabinet.close();
-    releaseGuest();
-  }
   if (event.persisted) return;
   screenFeeds.clear(); broadcast?.close(); game.destroy(); reviveOptics?.destroy();renderer?.destroy();
 });
