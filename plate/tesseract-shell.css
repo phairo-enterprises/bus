@@ -232,7 +232,7 @@
   & #plate .slot[aria-pressed=true] .slot-tag { color:#13201b; background:var(--ts-green); }
   & #plate .max-key-layer .max-key-selected, & :is(#plate #panel,.command-board,.max-key-editor,.max-key-menu,#max-mouse) :focus-visible,
   & #plate #map-zoom-controls button:focus-visible, & .single-shell .cave-bumper button:focus-visible,
-  & .single-shell :is(#immersion-prompt,#open-game,#close-game):focus-visible {
+  & .single-shell :is(#immersion-prompt,#close-game):focus-visible {
     outline:2px solid var(--ts-yellow);
     outline-offset:-2px;
   }

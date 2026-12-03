@@ -264,7 +264,7 @@
     if(document.body.classList.contains('paused') || document.body.classList.contains('playing') ||
         !(document.body.classList.contains('single-shell') || document.body.classList.contains('launched')))return;
     if(!fallbackKeyboard){
-      const host=create('div','',document.body),entry=document.getElementById('open-game');
+      const host=create('div','',document.body),entry=document.getElementById('immersion-prompt');
       host.className='cave-keyboard-fallback';
       fallbackKeyboard=window.MAXTouchDeck.keyboard(host,{getGameTarget:()=>entry,onClose:syncKeyboard});
       entry?.addEventListener('keydown',e=>{
