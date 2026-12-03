@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {projectHollowSoulFloor,addHollowSoulFloor} from '../plate/hollow-soul-floor.js';
+import {projectHollowSoulFloor,projectHollowSoulScenery,addHollowSoulFloor} from '../plate/hollow-soul-floor.js';
+
+import {hollowSoulRooms} from '../plate/hollow-soul-rooms.js';
 
 const require=createRequire(import.meta.url);
 const T=require('../vendor/three-r128.min.js');
@@ -51,4 +53,17 @@ test('current campaign bounds translate the authored mesh without stretching its
   assert.equal(addHollowSoulFloor(T,stage,()=>assert.fail('no unknown-room allocation'),{},
     ()=>assert.fail('no unknown-room material')),false);
   assert.equal(stage.children.length,0);
+});
+
+test('each recovered native guest chart projects its actual floor and the scenery clears all walkable contacts',()=>{
+  assert.equal(hollowSoulRooms.size,68);
+  for(const [id,[,,x0,v0,x1,v1]] of hollowSoulRooms){
+    const bounds={minX:x0,maxY:v1};
+    const width=(x1-x0)*8,depth=(v1-v0)*8;
+    const mesh=projectHollowSoulFloor(id,bounds,8,430);
+    assert.deepEqual(mesh.support.map(p=>[p.minX,p.minZ,p.maxX,p.maxZ,p.floor]),[[0,0,width,depth,430]],id);
+    const scenery=projectHollowSoulScenery(id,bounds,8);
+    assert.ok(scenery.length>=3,id);
+    for(const prop of scenery)assert.ok(prop.x+prop.width/2<=0 || prop.z+prop.depth/2<=0,id);
+  }
 });

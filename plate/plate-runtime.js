@@ -1,10 +1,11 @@
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
-import {court, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
+import {court, sharedGameStart, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
 import {extraStations,stationApproach,stationSeat,rideDuration} from './arcade-district.js';
 import {createCourtyardStream} from './courtyard-stream.js';
-import {plateAtFixed} from './tectonic-plates.js?v=void-20261202-1';
+import {platesAtFixed,plateFloorAtFixed,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
+import {workshopVerticalSpan} from './workshop-contacts.js';
 import {worldSpace,WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {globTimeClass,startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
@@ -51,8 +52,8 @@ function courtyard(layout, gravityEnabled) {
     id:hubId, name:'Backup Strats', campaign:'World’s Fastest',
     description:'The Backup Strats arcade on the tectonic plate.',
     platforms:space.plates?.map(plate=>[plate.minX,plate.floor,plate.maxX-plate.minX]) ??
-      [[minX,court.floor,space.width-minX]], spawn:[390,court.floor], exit:null, next:null,
-    worldLayout:layout, devices:layout?.workshopDevices?.length ? [...PLATE_DEVICES,...layout.workshopDevices] : PLATE_DEVICES, space:{...space,gravityFluid:gravityEnabled ? {bottom:court.floor,traction:BASIS_SCALE} : null,spawnZ:116,solids:[...cabinetSolids,...space.solids]}
+      [[minX,court.floor,space.width-minX]], spawn:[sharedGameStart.x,sharedGameStart.y], exit:null, next:null,
+    worldLayout:layout, devices:layout?.workshopDevices?.length ? [...PLATE_DEVICES,...layout.workshopDevices] : PLATE_DEVICES, space:{...space,gravityFluid:gravityEnabled ? {bottom:court.floor,traction:BASIS_SCALE} : null,spawnZ:sharedGameStart.z,solids:[...cabinetSolids,...space.solids]}
   };
 }
 const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash','clutch','shoot','switchMode']);
@@ -843,8 +844,22 @@ export function createPlateGame(canvas, options={}) {
       const place=attachedPlace();
       if(place)rider=drifts.get(place.id)?.place;
       else if(actor.grounded){
-        const slab=plateAtFixed(map,actor.x,actor.z,scale);
-        if(slab?.drifting&&actor.y===slab.floor*scale)rider=drifts.get(slab.id)?.place;
+        for(const slab of platesAtFixed(map,actor.x,actor.z,scale)){
+          if(slab.drifting&&actor.y===plateFloorAtFixed(slab,actor.x,actor.z,scale)){
+            rider=drifts.get(slab.cityId??slab.id)?.place;if(rider)break;
+          }
+        }
+        if(!rider && map.worldLayout?.workshopDrifting){
+          const x=actor.x/scale,z=actor.z/scale,r=map.space.radius;
+          for(const solids of [map.space.solids,map.space.roundSolids??[]]){
+            for(const solid of solidsInBounds(map,x-r,x+r,z-r,z+r,solids)){
+              if(!solid.cityId)continue;
+              const top=solid.shape?workshopVerticalSpan(solid,actor.x,actor.z,r*scale,scale)?.top:solid.top*scale;
+              if(top===actor.y){rider=drifts.get(solid.cityId)?.place;if(rider)break;}
+            }
+            if(rider)break;
+          }
+        }
       }
     }
     const x=rider?.x,z=rider?.z;

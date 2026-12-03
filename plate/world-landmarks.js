@@ -8,6 +8,7 @@ import {worldToPlate,plateToWorld} from './world-coordinates.js';
 export {worldToPlate,plateToWorld} from './world-coordinates.js';
 import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {NEAR_METRES,DEFAULT_MIDDLE_METRES} from './plate-display.js';
+import {districtDestinations} from './creator-district.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {basinPlates} from './world-basin.js';
 import {spiralPlates} from './dev-spiral-path.js';
@@ -20,7 +21,7 @@ import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1
 // The browser admits movement through the verified coordinate stream.
 const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
 const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
-const terrainRevision='tectonic-basin-spiral-hollow-cuts-roof-wards-2';
+const terrainRevision='creator-district-hollow-cuts-roof-wards-2';
 const buildingBodies=new Set([
   'east-tower-shaft','east-tower-podium','east-tower-crown','east-terrace-roof',
   'west-tower-shaft','west-tower-podium','west-tower-crown','west-gallery-corner-roof',
@@ -42,7 +43,10 @@ const destinations = [
 ];
 export const WORLD_PLACES = destinations.map(([id,name,type,x,z,color,approach]) => ({
   id,name,type,color:swatchCss(vanillaFinish(color).accent),...worldToPlate(x,0,z),arrival:worldToPlate(x,0,z-approach)
-}));
+})).concat(districtDestinations.map(([id,name,x,z,accent])=>({
+  id,name,type:'district',color:swatchCss(arcadeFinish(arcadeColors[accent]).accent),
+  x,y:court.floor,z,arrival:{x,y:court.floor,z:id==='creator-start'?z:z-24}
+})));
 
 // Network and saved places retain their original colors. Only the authored
 // swatch is replaced; a player-painted landmark keeps its supplied paint.
@@ -398,6 +402,10 @@ export function buildLandmark(T,place,own) {
     }
   }
   switch(place.type) {
+    case 'district':
+      ring(0,.025,0,1.4,1.4,12);
+      for(const x of [-1.2,1.2])path([[x,0,0],[x,2.5,0],[x*.75,2.9,0]]);
+      break;
     case 'city':
       ring(0,.025,0,4,3.3,8);
       for(const t of cityTowers) solid(t.x,0,t.z,t.r,t.h,t.sides,t.rotation,t.taper);
@@ -443,10 +451,7 @@ export function buildLandmark(T,place,own) {
   return group;
 }
 
-export function buildWorldLandmarks(T,stage,own,layout) {
-  const map={space:layout?.space ?? worldSpace};
-  buildPaving(T,stage,own,map.space);
-  const cuts=map.space.plates.filter(p=>p.supercutId && !p.workshop);
+export function buildHollowCutDetails(T,stage,own,cuts) {
   if(cuts.length){
     const markShape=own(new T.BoxGeometry(6,24,6));
     const markPaint=own(new T.MeshBasicMaterial({color:courseColors.roomMark}));
@@ -468,6 +473,12 @@ export function buildWorldLandmarks(T,stage,own,layout) {
       stage.add(sign);
     }
   }
+}
+
+export function buildWorldLandmarks(T,stage,own,layout) {
+  const map={space:layout?.space ?? worldSpace};
+  buildPaving(T,stage,own,map.space);
+  buildHollowCutDetails(T,stage,own,map.space.plates.filter(p=>p.supercutId && !p.workshop));
   const places=layout?.places ?? WORLD_PLACES;
   for(const place of places) stage.add(buildLandmark(T,place,own));
   buildRestaurantSections(T,stage,own,restaurantSections(places));

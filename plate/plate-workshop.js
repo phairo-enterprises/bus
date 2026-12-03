@@ -6,6 +6,7 @@ import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
 import {alignedMeshes,normalizeMesh,plateCost,validPlateBudget,joinBoxes,weldMeshes} from './editor-mesh.js';
 import {triangleCollider} from './editor-face-contact.js';
+import {assembleCommunity,attachToCity} from './community-assembly.js';
 
 function uuid(prefix){
   return prefix+'-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
@@ -301,8 +302,17 @@ export function createWorkshop({storage,library,makeId=uuid}){
     projected(){
       const docs=documents.map(row=>row.document),ids=new Set(docs.map(d=>d.id));
       for(const row of remote)if(!ids.has(row.id)&&row.document){const d=normalizeEditorDocument(row.document);if(d)docs.push(d);}
-      return docs.flatMap(d=>d.placements.flatMap(p=>(d.items.find(i=>i.id===p.item)?.parts??[]).map((a,i)=>
-        ({...transformPart(p,a),plateId:d.id,placement:p.id,serial:i}))));
+      function expand(d,community){
+        const items=new Map(d.items.map(i=>[i.id,i.parts]));
+        return d.placements.flatMap(p=>(items.get(p.item)??[]).map((a,i)=>
+          ({...transformPart(p,a),plateId:community?'community/'+d.id:d.id,placement:p.id,serial:i,...(community?{community}:{})})));
+      }
+      const parts=docs.flatMap(d=>expand(d));
+      for(const row of remote){
+        const meta=row.community,doc=normalizeEditorDocument(meta?.document);
+        if(doc)parts.push(...expand(doc,{title:meta.title,ordinal:meta.ordinal}));
+      }
+      return parts;
     }
   };
 }
@@ -319,6 +329,7 @@ function rotatedPlate(original,anchor,part,group){
   const plate={id:'workshop-'+part.plateId+'-'+part.placement+'-'+part.serial,workshop:part.plateId,
     region:group,color:original.color??0x576a73,thickness:original.thickness,
     minX,maxX,minZ,maxZ,floor,gradeX:height(maxX,minZ)-floor,gradeZ:height(minX,maxZ)-floor};
+  if(original.supercutId)Object.assign(plate,{supercutId:original.supercutId,gameId:original.gameId,sourceRoom:original.sourceRoom});
   if(original.corners)plate.corners=original.corners.map(([x,z])=>{
     const [dx,dz]=rotate(x-anchor.x,z-anchor.z,part.turn);
     return [part.x+dx,part.z+dz];
@@ -329,7 +340,32 @@ export function composeWorkshop(base,parts,library,devices,signature){
   if(!parts.length)return base;
   const layout=base??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
   const source=new Map(worldSpace.plates.map(p=>[p.id,p])),placed=[],solids=[],roundSolids=[],cabinets=[];
+  if(parts.some(p=>p.community))parts=assembleCommunity(parts,layout.places,p=>{
+    const [type,id]=p.asset.split('/');
+    let points;
+    if(p.mesh){points=p.mesh.vertices.map(([x,,z])=>[x,z]);}
+    else{
+      let x0=-32,x1=32,z0=-32,z1=32;
+      if(type==='shape'){
+        const [w,,d]=p.size??shapeDefaults[id].size;
+        const centered=id==='sphere'||id==='column';
+        x0=centered?-w/2:0;x1=x0+w;z0=centered?-d/2:0;z1=z0+d;
+      }else if(type==='terrain'){
+        const template=source.get(id)??terrainTemplate(id);
+        if(template){x0=z0=0;x1=template.maxX-template.minX;z1=template.maxZ-template.minZ;}
+      }else if(type==='landmark'){
+        const p=source.get(id),place=WORLD_PLACES.find(q=>q.id===id);
+        if(p&&place){x0=p.minX-place.x;x1=p.maxX-place.x;z0=p.minZ-place.z;z1=p.maxZ-place.z;}
+      }
+      points=[[x0,z0],[x0,z1],[x1,z0],[x1,z1]];
+    }
+    const corners=points.map(([x,z])=>rotate(x,z,p.turn));
+    return {minX:p.x+Math.floor(Math.min(...corners.map(c=>c[0]))),maxX:p.x+Math.ceil(Math.max(...corners.map(c=>c[0]))),
+      minZ:p.z+Math.floor(Math.min(...corners.map(c=>c[1]))),maxZ:p.z+Math.ceil(Math.max(...corners.map(c=>c[1])))};
+  });
   for(const part of parts){
+    const collections=part.travel?[placed,solids,roundSolids,cabinets]:null;
+    const offsets=collections?.map(rows=>rows.length);
     const [type,id,layer]=part.asset.split('/');
     const asset=library.assets.get(part.asset);
     if(part.mesh){
@@ -361,6 +397,12 @@ export function composeWorkshop(base,parts,library,devices,signature){
           halfWidth:part.turn%2?s.halfDepth:s.halfWidth,halfDepth:part.turn%2?s.halfWidth:s.halfDepth});
       }
     }
+    if(collections)collections.forEach((rows,index)=>{
+      for(let i=offsets[index];i<rows.length;i++){
+        rows[i].drifting=true;rows[i].cityId=part.travel.city.id;
+        attachToCity(rows[i],part.travel);
+      }
+    });
   }
   const space={...layout.space,plates:[...layout.space.plates,...placed],solids:[...layout.space.solids,...solids]};
   if(roundSolids.length)space.roundSolids=[...(space.roundSolids??[]),...roundSolids];
@@ -372,5 +414,14 @@ export function composeWorkshop(base,parts,library,devices,signature){
     space.minX=Math.min(space.minX,p.minX);space.width=Math.max(space.width,p.maxX);
     space.minZ=Math.min(space.minZ,p.minZ);space.maxZ=Math.max(space.maxZ,p.maxZ);
   }
-  return {...layout,space,signature:layout.signature+';workshop:'+signature,workshopParts:parts,workshopDevices:cabinets};
+  for(const body of [...placed,...solids,...roundSolids]){
+    if(!body.cityId)continue;
+    const city=layout.drifts?.get(body.cityId)?.place;
+    if(!city?.driftTarget)continue;
+    const dx=city.driftTarget.x-city.x,dz=city.driftTarget.z-city.z;
+    space.minX=Math.min(space.minX,dx+(body.minX??body.x-body.halfWidth));space.width=Math.max(space.width,dx+(body.maxX??body.x+body.halfWidth));
+    space.minZ=Math.min(space.minZ,dz+(body.minZ??body.z-body.halfDepth));space.maxZ=Math.max(space.maxZ,dz+(body.maxZ??body.z+body.halfDepth));
+  }
+  return {...layout,space,signature:layout.signature+';workshop:'+signature,workshopParts:parts,workshopDevices:cabinets,
+    workshopDrifting:parts.some(p=>p.travel)};
 }

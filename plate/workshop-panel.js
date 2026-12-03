@@ -2,6 +2,7 @@
 
 import {colorParts} from './plate-workshop.js';
 import {createVertexPanel} from './editor-vertex-panel.js';
+import {COMMUNITY_HANDLE_FEE} from './community-plate-names.js';
 
 export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const panel=document.createElement('section');panel.className='plate-workshop';
@@ -18,7 +19,7 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     b.onclick=async()=>{b.disabled=true;try{const msg=await run();if(msg)status.textContent=msg;}
       catch(e){status.textContent=e.message||String(e);}finally{b.disabled=false;}};return b;}
   function belt(s){const row=el('div');row.className='workshop-actions';s.append(row);return row;}
-  const plate=section('Tectonic plate'),plates=field(plate,'Local plate',el('select')),name=field(plate,'Name',input('text'));
+  const plate=section('Tectonic plate'),plates=field(plate,'Local plate',el('select')),name=field(plate,'Draft name',input('text'));
   name.maxLength=64;
   const pa=belt(plate);
   const allowance=field(plate,'Base vertex allowance',input('number'));
@@ -27,7 +28,7 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const ledger=el('p');plate.append(ledger);
   button(pa,'Set plate allowances',()=>{workshop.setBudget(allowance.valueAsNumber,polygonAllowance.valueAsNumber);repaint();return 'Plate allowances saved.';});
   button(pa,'Create plate',()=>{workshop.newPlate(name.value.trim());repaint();return 'Plate created.';});
-  button(pa,'Rename',()=>{workshop.rename(name.value.trim());repaint();return 'Plate renamed.';});
+  button(pa,'Rename draft',()=>{workshop.rename(name.value.trim());repaint();return 'Draft renamed.';});
   plates.onchange=()=>{workshop.select(plates.value);repaint();};
   const support=section('Whole-plate subscription');
   const destination=field(support,'Support destination',el('select'));
@@ -111,6 +112,37 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   });
   button(netActions,'Refresh library',async()=>{await refresh();return 'Shared library refreshed.';});
   const subs=[];
+  const community=section('Community map'),title=field(community,'Game title',input('text')),
+    handle=field(community,'Plate handle',input('text'));
+  title.maxLength=handle.maxLength=64;
+  const feeText=COMMUNITY_HANDLE_FEE+' Gravy Glob'+(COMMUNITY_HANDLE_FEE===1?'':'s');
+  const register=button(belt(community),'Buy handle · '+feeText,async()=>{
+    const row=workshop.published.find(p=>p.id===workshop.document.id);
+    if(!row?.owned)throw Error('Publish the current plate first.');
+    await network.nameCommunity(row.id,handle.value,title.value,row.community?.revision??0);
+    await refresh();return 'Community plate saved.';
+  });
+  const excerptStatus=el('p');community.append(excerptStatus);
+  const endorse=button(belt(community),'Include selected excerpt',async()=>{
+    const row=workshop.published.find(p=>p.id===packages.value),itemId=items.value;
+    if(!row?.community||!itemId)throw Error('Select a registered plate and a published item.');
+    const enabled=!row.community.choices.includes(itemId);
+    await network.chooseExcerpt(row.id,itemId,enabled);await refresh();
+    return enabled?'Support recorded. This excerpt is in the shared map.':'Support withdrawn.';
+  });
+  let editingPlate=null;
+  function drawCommunity(ownerRow,current){
+    const meta=ownerRow?.community,editKey=workshop.document.id+'/'+(meta?.revision??0);
+    if(editingPlate!==editKey){handle.value=meta?.handle??'';title.value=meta?.title??'';editingPlate=editKey;}
+    register.textContent=!meta?'Buy handle · '+feeText:handle.value.trim()===meta.handle?'Save game title':'Rename handle · '+feeText;
+    register.disabled=!network.connected||!ownerRow?.owned;
+    const selection=current?.community,item=items.value;
+    endorse.disabled=!network.connected||!selection||!item;
+    endorse.textContent=selection?.choices.includes(item)?'Withdraw excerpt support':'Include selected excerpt';
+    excerptStatus.textContent=selection?selection.title+' · @'+selection.handle+' · '+(new Map(selection.counts).get(item)??0)+' supporting this excerpt.':
+      'Choose a registered plate and a published item above to include that excerpt in the shared world.';
+  }
+  handle.oninput=()=>drawCommunity(workshop.published.find(p=>p.id===workshop.document.id),workshop.published.find(p=>p.id===packages.value));
   function subscription(whole){
     return async()=>{const plateId=packages.value,itemId=whole?'':items.value;if(!plateId||(!whole&&!itemId))throw Error('Select a published item.');
       const enabled=!subscribed(plateId,itemId);await network.subscribe(plateId,itemId,enabled);await refresh();
@@ -123,13 +155,14 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     displayedRevision=published?.revision??0;
     publishButton.textContent=published?.owned && displayedRevision!==workshop.revision
       ? 'Publish local draft over shared revision '+displayedRevision : 'Publish current plate';
-    options(packages,workshop.published.map(p=>[p.id,p.name+' · r'+p.revision]));
+    options(packages,workshop.published.map(p=>[p.id,p.community?p.community.title+' / @'+p.community.handle:p.name+' · r'+p.revision]));
     const current=workshop.published.find(p=>p.id===packages.value);
     options(items,(current?.items??[]).map(i=>[i.id,i.name]));
     subs[0].textContent=(subscribed(packages.value,'')?'Unsubscribe from':'Subscribe to')+' plate';
     subs[1].textContent=(subscribed(packages.value,items.value)?'Unsubscribe from':'Subscribe to')+' item';
     hostStatus.textContent=network.connected?'Connected to shared World.':'Local editing is active. Join a shared World to publish or subscribe.';
     for(const item of netActions.children)item.disabled=!network.connected;
+    drawCommunity(published,current);
   }
   packages.onchange=drawShares;items.onchange=drawShares;
   let available=[];

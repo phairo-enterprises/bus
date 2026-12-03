@@ -2,6 +2,7 @@
 // the same placement; the side-view course maps keep their own coordinates.
 import {arcadeColors,arcadeFinish,tesseractLook} from './arcade-palette.js';
 export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, radius:16});
+export const sharedGameStart = Object.freeze({x:390,y:court.floor,z:116});
 // The outermost fins and the north arch have footings just past the aisles.
 export const courtPlate = Object.freeze({id:'backup-strats',minX:-24,maxX:806,
   minZ:-234,maxZ:court.maxZ,floor:court.floor,thickness:12});

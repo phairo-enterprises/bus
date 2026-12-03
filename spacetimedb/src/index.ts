@@ -2,9 +2,14 @@ import { schema, table, t } from 'spacetimedb/server';
 import { joinWorld, syncWorld, leaveWorld, editWorldPlate, spectateWorld } from './world-service.mjs';
 import { signalWorldPeer } from './world/peer-rendezvous.mjs';
 import {editorLibrary} from './editor-library.mjs';
+import * as communityPlateTables from './community-plate-tables';
 import {roomCommand} from './wait-rooms.mjs';
 import * as globTables from './glob-tables';
-import {beginRun,submitRun,globEconomy,recordGlobFunding,attestGlobPlay,meteringPolicy,collectGlobSet} from './glob-service.mjs';
+import * as portalTables from './portal-tables';
+import {portalCommand} from './portal-service.mjs';
+import * as currencyTables from './currency-tables';
+import {currencyCommand,attestWorldObjective} from './creator-currency.mjs';
+import {beginRun,submitRun,globEconomy,recordGlobFunding,printGravyGlobs,attestGlobPlay,meteringPolicy,collectGlobSet} from './glob-service.mjs';
 
 // Admissions remain after a lease ends so replaying a delayed join cannot
 // resurrect a closed seat. Only the admitted sender can use its session ID.
@@ -48,11 +53,27 @@ const editorCatalog=table({name:'editor_catalog'},{id:t.u8().primaryKey(),count:
 const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),version:t.u64(),choices:t.string()});
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
-const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
-  editorCatalog,editorReader,editorPlate,worldWaitRooms,...globTables }, {
-  env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
+const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
+  editorCatalog,editorReader,editorPlate,worldWaitRooms,...portalTables,...globTables,...currencyTables }, {
+  env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
+    WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
 export default world;
+export const world_portal=world.procedure(
+  {sessionId:t.string(),request:t.string()},t.string(),
+  (ctx,{sessionId,request})=>ctx.withTx(tx=>JSON.stringify(portalCommand(tx,sessionId,request)))
+);
+
+export const world_creator_currency=world.procedure(
+  {sessionId:t.string(),packet:t.string()},t.string(),
+  (ctx,{sessionId,packet})=>ctx.withTx(tx=>JSON.stringify(currencyCommand(tx,sessionId,packet,printGravyGlobs)))
+);
+export const world_objective_attest=world.procedure(
+  {attestation:t.string()},t.string(),(ctx,{attestation})=>ctx.withTx(tx=>JSON.stringify(attestWorldObjective(tx,attestation)))
+);
+export const world_glob_print=world.procedure(
+  {print:t.string()},t.string(),(ctx,{print})=>ctx.withTx(tx=>JSON.stringify(printGravyGlobs(tx,print)))
+);
 
 export const world_wait_room=world.procedure(
   {sessionId:t.string(),packet:t.string()},t.string(),

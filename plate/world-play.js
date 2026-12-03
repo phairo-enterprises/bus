@@ -1,4 +1,5 @@
 import {chatEntry} from './chat-entry.js';
+import {creatorCourses,hollowDocks,hollowDoorways} from './creator-atlas.js';
 import {sessionActorViews} from './session-badges.js';
 import {WORLD_PLACES,worldSpace,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {createLocalPlates,createSharedPlates} from './local-link-plates.js?v=void-20261202-1';
@@ -73,6 +74,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   // Local trials measure the plate's active simulation time, including its tab pause.
   const practiceNow=()=>( (pausedAt ?? state().tick)-pauseTicks )*1000/120;
   function applyFrame(next,roster) {
+    const wasPortalWalking=Boolean(frame?.portals?.control);
+    if(frame && (frame.portals?.realm??'world')!==(next.portals?.realm??'world'))visitingSpeakers.clear();
     const previousPlate=frame?.plateId;
     const oldRoom=frame?.app.room, room=next.app.room, target=mapId(room);
     const local=state();
@@ -91,7 +94,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (local.mapId!==hub && !local.map.worldActivity && room==='world') return;
     // Free-roam receipts describe an earlier local tick. Only an explicit
     // server trip or activity return can reposition the local simulation.
-    const checkpoint=!previousPlate && seat.courtyardPose && room==='world' && local.mapId===hub &&
+    const checkpoint=!previousPlate && !wasPortalWalking && seat.courtyardPose && room==='world' && local.mapId===hub &&
       (!oldRoom || (oldRoom==='world' && previousWarp===next.warp));
     if (checkpoint) {
       previousWarp=next.warp;
@@ -113,7 +116,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const visitingSpeakers=new Map();
   const chatHistory=[];
   let chatSerial=0;
-  const chatScope=()=>[live()?'shared':'local',state().mapId,live()?frame?.plateId??'':activePlate?.id??'',waitRooms.state().currentId??''].join('/');
+  const chatScope=()=>[live()?'shared':'local',state().mapId,live()?frame?.plateId??'':activePlate?.id??'',waitRooms.state().currentId??'',frame?.portals?.realm??'world'].join('/');
   function rememberChat(name,value,point){
     const entry=chatEntry(value);
     if(!entry || !point)return false;
@@ -195,7 +198,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const outsideRooms=waitRoomView(emptyWaitRooms(),{id:'',owner:''});
   const waitRooms={
     state(){return live()?seat.waitView??outsideRooms:deviceRooms.state();},
-    available(){return state().mapId===hub&&!localRoom&&!activePlate&&!frame?.plateId&&seat.state().mode!=='joining'&&(!live()||Boolean(seat.waitView));},
+    available(){return state().mapId===hub&&!localRoom&&!activePlate&&!frame?.plateId&&(!frame?.portals?.realm||frame.portals.realm==='world')&&seat.state().mode!=='joining'&&(!live()||Boolean(seat.waitView));},
     nearEntrance(room){
       if(!room?.anchor)return false;
       const at=outerCoordinates(state().actor);
@@ -252,7 +255,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   game.setLocalStepAdmission(admitLocalStep);
   const activePlates=()=>live()?sharedPlates:localPlates;
   const places=()=>activePlates()?.places ?? WORLD_PLACES;
-  const canEditPlaces=()=>state().mapId===hub && !localRoom && seat.state().mode!=='joining' &&
+  const canEditPlaces=()=>state().mapId===hub && !localRoom && (!frame?.portals?.realm||frame.portals.realm==='world') && seat.state().mode!=='joining' &&
     (!live() || Boolean(sharedPlates && frame?.app.room==='world'));
   const localPlateMode=()=>['idle','local','error'].includes(seat.state().mode);
   function enterPlate(id) {
@@ -402,15 +405,17 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     game.takeControl();
   }
   function go(place) {
-    place=places().find(p=>p.id===place?.id);
+    if(seat.portalState?.realm && seat.portalState.realm!=='world'){notify('Cross a hub portal to return to the open World.');return false;}
+    place=places().find(p=>p.id===place?.id)??creatorCourses.get(place?.id)??hollowDocks.get(place?.id);
     if (!place) return false;
     parkPlate();
     takeOver(); clear();
     if (live()) {
       if (frame?.app.room!=='world') return false;
       if (state().mapId!==hub) game.enterMap(hub);
-      if (frame?.plateId && place.type==='city') return seat.freeTravel(outerCoordinates(place.arrival));
-      if (!(seat.courtyardPose && sharedPlates && place.type==='city')) return seat.action('visit:'+place.id);
+      if (frame?.plateId && (place.type==='city' || place.type==='district')) return seat.freeTravel(outerCoordinates(place.arrival));
+      const freeDestination=place.type==='district'||(place.type==='city' && sharedPlates);
+      if (!(seat.courtyardPose && freeDestination)) return seat.action('visit:'+place.id);
     } else {
       if (localRoom) practice.action('leaveRoom',practiceNow());
       localRoom=null;frame=null;
@@ -422,6 +427,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return true;
   }
   function action(command) {
+    if(seat.portalState?.realm && seat.portalState.realm!=='world'){notify('Cross a hub portal to return to the open World.');return false;}
     if(seat.state().mode==='interrupted')return false;
     if (seat.state().mode==='joining' || (seat.state().mode==='local' && seat.state().connection!=='manual')) seat.leave();
     clear();takeOver();
@@ -538,13 +544,17 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   function nearby(actor) {
     let closest=null, best=3*29;
-    for (const place of places()) {
+    for (const group of [places(),hollowDocks.values()])for(const place of group) {
       const d=Math.hypot(actor.x-place.x,actor.y-place.y,actor.z-place.z);
       if (d<best) {best=d;closest=place;}
     }
     return closest;
   }
   function interact(place) {
+    if(seat.portalState?.realm && seat.portalState.realm!=='world')return false;
+    const doorway=hollowDoorways.get(place.id);
+    if(doorway)return go({id:doorway});
+    if(place.type==='district'){notify(place.name);return true;}
     if (live() && seat.courtyardPose && sharedPlates && place.type==='city') {
       notify(place.name+' · Support '+sharedPlates.votes(place.id));
       return true;
@@ -625,7 +635,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       base={...base,actor:{...base.actor,...mapPose('rat',direct.local)},
         peers:[...base.peers.filter(p=>p.id!==direct.id),confirmed]};
     }
-    const room=local.mapId===hub && !demo.active && waitRooms.available() && waitRooms.state().currentRoom;
+    const digital=local.mapId===hub && live() && frame?.portals?.realm && frame.portals.realm!=='world';
+    const room=digital?{id:'digital/'+frame.portals.realm,name:'Digital world · central hub',anchor:{x:0,y:0,z:0}}:
+      local.mapId===hub && !demo.active && waitRooms.available() && waitRooms.state().currentRoom;
     if(room){
       if(interior?.waitRoom.id!==room.id || interiorSource!==local.map){
         interiorSource=local.map;
@@ -668,7 +680,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     return base;
   }
-  return {speak,chatLog:()=>chatHistory.filter(e=>e.scope===chatScope()),chatVersion:()=>chatSerial?chatScope()+'/'+chatSerial:'',
+  return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},
+    speak,chatLog:()=>chatHistory.filter(e=>e.scope===chatScope()),chatVersion:()=>chatSerial?chatScope()+'/'+chatSerial:'',
     join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     get sharedPlateId(){return live()?frame?.plateId??null:null;},
     get canPlaySharedPlate(){return live() && seat.supportsPlatePlay && canEditPlaces();},
@@ -685,7 +698,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         band:'front',rank:1,gate:frame.app.gate,sampledTick:local.tick};
     },
     status:seat.state, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
-    beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,collectGlobSet:seat.collectGlobSet,
+    beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,collectGlobSet:seat.collectGlobSet,
     get places(){return places();},get plateScope(){return live()?sharedSession:localPlates;},
     canEditPlaces,addPlace,supportPlace,placeSupport:id=>activePlates()?.votes(id),
     get watching(){return demo.active;},get demoSource(){return demo.source;},

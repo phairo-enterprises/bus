@@ -1,10 +1,11 @@
 import {terrainTemplate} from './courtyard-stream.js';
 import {court} from './arcade-court.js';
-import {buildPaving,buildLandmark,worldSpace,WORLD_PLACES} from './world-landmarks.js';
+import {buildPaving,buildLandmark,buildHollowCutDetails,worldSpace,WORLD_PLACES} from './world-landmarks.js';
 import {cabinetBodies,cabinetGlass,cabinetScreenAspect} from './cabinet-shell.js';
 import {cabinetArtwork} from './court-signage.js';
 import {cockpitBody} from './arcade-district.js';
 import {captureCourt,shapeDefaults} from './plate-workshop.js';
+import {attachToCity} from './community-assembly.js';
 import {arcadeColors,paintedFinish,mixSwatches,swatchCss,stoneTone,tesseractLook} from './arcade-palette.js';
 
 function mergeStatic(T,source,stage,own) {
@@ -52,6 +53,19 @@ function mergeStatic(T,source,stage,own) {
 }
 export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
   if(!layout?.workshopParts?.length)return;
+  if(layout.workshopParts.some(part=>part.travel)){
+    const groups=new Map();
+    for(const {travel,...part} of layout.workshopParts){
+      if(!groups.has(travel))groups.set(travel,[]);
+      groups.get(travel).push(part);
+    }
+    for(const [travel,parts] of groups){
+      const group=travel?new T.Group():stage;
+      if(travel){group.userData.driftingCity=true;attachToCity(group.position,travel);stage.add(group);}
+      buildWorkshopMeshes(T,group,own,{workshopParts:parts},devices,doc);
+    }
+    return;
+  }
   const source=new T.Group(),cache=new Map(),cabinet=cabinetBodies(T,own);
   const box=own(new T.BoxGeometry(1,1,1)),edges=own(new T.EdgesGeometry(box));
   const wire=own(new T.LineBasicMaterial({color:arcadeColors.wire,transparent:true,opacity:.36}));
@@ -87,6 +101,7 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
       const plate=terrainTemplate(id)??worldSpace.plates.find(row=>row.id===id);if(!plate)return group;
       const tinted=finish?{...plate,color:tesseractLook?part.color:mixSwatches(finish.enamel,finish.accent,.45)}:plate;
       buildPaving(T,group,own,{plates:[tinted],paving:finish?[finish.dark,finish.enamel,finish.enamel,finish.edge]:undefined});
+      if(plate.supercutId)buildHollowCutDetails(T,group,own,[plate]);
       for(const m of group.children){m.position.x-=Math.round(plate.minX);m.position.y+=court.floor-Math.round(court.floor-plate.floor);m.position.z-=Math.round(plate.minZ);}
     }else if(type==='court'){
       architecture??=captureCourt(T,own);

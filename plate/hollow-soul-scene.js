@@ -1,5 +1,5 @@
 import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
-import {hollowSoulEntrance,projectHollowSoulFloor} from './hollow-soul-floor.js';
+import {hollowSoulEntrance,projectHollowSoulFloor,projectHollowSoulScenery} from './hollow-soul-floor.js';
 import {hollowSoulFixtures} from './hollow-soul-native-fixtures.js';
 import {hollowWalkView} from './hollow-soul-walk.js';
 
@@ -70,7 +70,7 @@ function projectCampaign(view, heading,previous) {
     map={id:'hollow-soul:'+room,name:roomLabel || room,campaign:'Hollow Soul',
       platforms:[[0,floor,roomWidth]],spawn:[roomWidth/2,floor],
       room:{floor,width:roomWidth,depth:roomDepth,landmarks,barriers,fixtures,signature,
-        ...(floorMesh ? {floorMesh} : {})}};
+        ...(floorMesh ? {floorMesh,scenery:projectHollowSoulScenery(room,bounds,plateUnitsPerCampaignUnit)} : {})}};
   }
   const actor = {...point(avatar), y:floor-(view.exploreFloor ? avatar.height??0 : 0)*plateUnitsPerCampaignUnit,
     lookX:heading.lookX, lookZ:heading.lookZ,
@@ -150,14 +150,27 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
     return pending;
   }
 
-  function open(session='campaign') {
+  function prepareEntrance(session='campaign') {
+    if(!['campaign','rooms','design'].includes(session))throw Error('Unknown Hollow Soul session');
+    const opening=Promise.resolve(operations.get(session)).then(async()=>{
+      const client=await clientFor(session);
+      const view=await client.open();
+      return {session,view,plate:projectCampaign(view,directions[0])};
+    });
+    operations.set(session,opening.catch(()=>{}));
+    return opening;
+  }
+
+  function open(entrance='campaign') {
+    const prepared=typeof entrance==='object'?entrance:null;
+    const session=prepared?.session ?? (typeof entrance==='string'?entrance:'campaign');
     if (visible) return pending;
     if(!['campaign','rooms','design'].includes(session))return false;
     mode=session;
     heading=directions[0];
     visible=true;
     generation++;
-    return run(api=>api.open(),null,true);
+    return run(api=>prepared?.view ?? api.open(),null,true);
   }
 
   function close() {
@@ -179,5 +192,5 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
     return run(api=>api.input(command),command,false);
   }
 
-  return {open,close,input,getState,cabinetView:()=>cabinetView,retry:()=>retry?.() ?? false};
+  return {open,prepareEntrance,close,input,getState,cabinetView:()=>cabinetView,retry:()=>retry?.() ?? false};
 }

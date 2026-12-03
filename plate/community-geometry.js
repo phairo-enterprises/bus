@@ -42,7 +42,7 @@ export function landmarkSolids(place) {
 // Extents of the authored rings, roofs and towers, in metres. Each foundation
 // also carries the full body at its arrival and service points. The side
 // patio keeps the counter off the normal visit-to-enter path.
-const footprint={spiral:[1.92,1.92],gate:[1.4,.6],house:[2.1,2.1],peer:[.75,.75],city:[4,3.3]};
+const footprint={spiral:[1.92,1.92],gate:[1.4,.6],house:[2.1,2.1],peer:[.75,.75],city:[4,3.3],district:[1.4,1.4]};
 export function landmarkPlate(place) {
   const [w,d]=footprint[place.type];
   const arrival=place.arrival ?? place;
