@@ -318,6 +318,42 @@ export function createMarkBridgeDepth(map) {
   ]);
 }
 
+export function createLostHeartwayDepth(map) {
+  const entrance=map.spawn[1], lower=map.platforms[2][1], alcove=map.pickup.position[1];
+  // The sunken hall passes the raised reward landing. Both ramps join that
+  // landing at its original height, so the player can approach from either end.
+  return course('halls',[
+    ['heartway-vestibule',     62,150, 24,144, entrance,0,0xa59983],
+    ['heartway-west-gallery', 150,336, 78,142, entrance,0,0x9d8c7c],
+    ['heartway-west-alcove',  272,336, 24, 78, entrance,0,0xae9b82],
+    ['heartway-entry-ramp',   336,432, 78,142, entrance,lower-entrance,0x968176],
+    ['heartway-west-junction',432,540, 24,224, lower,0,0x897773],
+    ['heartway-lower-hall',   540,1100,160,224, lower,0,0x72696c],
+    ['heartway-inner-hall',   540,732, 78,142, lower,0,0x887978],
+    ['heartway-low-alcove',   667,732, 24, 78, lower,0,0xa08a7f],
+    ['heartway-hall-crossing',667,732,142,160, lower,0,0x918079],
+    ['heartway-west-rise',    732,854, 78,142, lower,alcove-lower,0xac917e],
+    ['heartway-reward-court', 854,974, 24,142, alcove,0,0xc5ab8a],
+    ['heartway-balcony',      974,1100,34, 64, alcove,0,0xb6a084],
+    ['heartway-balcony-door',1052,1100,24, 34, alcove,0,0xc5ab8a],
+    ['heartway-east-ramp',    974,1100,78,142, alcove,lower-alcove,0xac917e],
+    ['heartway-east-junction',1100,1180,78,224, lower,0,0x897773],
+    ['heartway-east-gallery',1180,1456,78,142, lower,0,0x978779],
+    ['heartway-east-alcove', 1224,1292,24, 78, lower,0,0xb09b81],
+    ['heartway-exit-hall',   1456,1570,24,144, map.exit[1],0,0xb39f83],
+    // The original Globs sit on the centerline. A short landing beyond each
+    // turn lets a player brake after collecting one and enter the hall again.
+    ['heartway-entry-recess',   62,150,-66,-24, entrance,0,0xa59983],
+    ['heartway-west-recess',   272,336,-66,-24, entrance,0,0xae9b82],
+    ['heartway-lower-bay',     456,540,-74,-24, lower,0,0x897773],
+    ['heartway-low-recess',    667,732,-66,-24, lower,0,0xa08a7f],
+    ['heartway-reward-alcove', 854,974,-92,-24, alcove,0,0xc5ab8a],
+    ['heartway-balcony-nook', 1052,1100,-66,-24, alcove,0,0xb6a084],
+    ['heartway-east-recess',  1224,1292,-66,-24, lower,0,0xb09b81],
+    ['heartway-exit-recess',  1456,1570,-66,-24, map.exit[1],0,0xb39f83]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{
