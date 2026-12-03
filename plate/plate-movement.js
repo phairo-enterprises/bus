@@ -76,7 +76,7 @@ const gravyGears = [
   {at:30, add:1, every:2, limit:62, coast:9, brake:13},
   {at:62, add:2, limit:108, coast:15, brake:18}
 ];
-export const GRAVY_PHYSICS_REVISION=6;
+export const GRAVY_PHYSICS_REVISION=7;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
@@ -326,8 +326,9 @@ function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
   // Keep the signed rounding residue across ticks. Diagonal steps near rest
   // can then travel less than one position subunit on either axis on average.
   const divisor = 3*BASIS_SCALE;
-  motion.remainderX += motion.speed*motion.dirX*scriptUnit;
-  motion.remainderZ += motion.speed*motion.dirZ*scriptUnit;
+  const paceUnit=(scriptUnit/8)*(plan.paceEighths??8);
+  motion.remainderX += motion.speed*motion.dirX*paceUnit;
+  motion.remainderZ += motion.speed*motion.dirZ*paceUnit;
   body.vx = Math.trunc(motion.remainderX/divisor);
   body.vz = Math.trunc(motion.remainderZ/divisor);
   motion.remainderX -= body.vx*divisor;
@@ -509,6 +510,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.lookX=sign;
   }
   if (body.lookX) body.facing=Math.sign(body.lookX);
+  const entryVx=body.vx,entryVz=body.vz;
   if (plan.gears) stepGears(body,sign,depthSign,map.space ? basis : null,plan,tick,stick,wasVoid);
   else if (spatial) {
     if (!wasVoid || stick || sign || depthSign) {
@@ -523,6 +525,14 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const explicit = abilities !== null && typeof abilities === 'object';
   const legacy = !explicit && !(plan.id === 'gravy' && plan.gears);
   const aimed = Boolean(stick || sign || depthSign);
+  if(plan.puffCharges && !body.grounded){
+    // Preserve takeoff speed, with light air resistance. Held direction
+    // steers gradually, including across the depth lanes.
+    const drift=(prior,target)=>prior-Math.sign(prior)*Math.ceil(Math.abs(prior)/256)+
+      (aimed ? Math.trunc((target-prior)/48) : 0);
+    body.vx=drift(entryVx,body.vx);
+    body.vz=drift(entryVz,body.vz);
+  }
   const lookX=map.depthCourse && Math.abs(body.lookX)===1 && !body.lookZ ? body.lookX*BASIS_SCALE : body.lookX;
   const aimX = spatial ? (aimed ? moveX : lookX) : (sign || body.facing)*BASIS_SCALE;
   const aimZ = spatial ? (aimed ? moveZ : body.lookZ) : 0;
@@ -655,11 +665,12 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
         body.airJumpSpent=false;
       }
     }
-  } else if ((input.jump || risingLip) && plan.leap) {
+  } else if ((input.jump || risingLip) && plan.leap && !body.diceyDiving) {
     const groundJump = body.coyote > 0 && (legacy || abilities?.groundJump === true);
     const risingJump=map.campaign==='Subgame Zero' || (plates && plan.id==='gravy');
     const used=Math.max(body.airJumpsUsed??0,Number(Boolean(body.airJumpSpent)));
-    const airJump=!body.grounded && used<airJumpBudget(abilities) && (!risingJump || body.vy<0);
+    const airJump=!body.grounded && (plan.puffCharges ? used<plan.puffCharges :
+      used<airJumpBudget(abilities) && (!risingJump || body.vy<0));
     if (groundJump || airJump) {
       launched=true;
       // Extra lift follows the remaining upward speed. The earliest rising
@@ -668,6 +679,14 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
         const pullBack=gradeStep>0 && (spatial ? moveX*body.vx+moveZ*body.vz<0 : sign*Math.sign(body.vx)<0);
         const transfer=pullBack ? -Math.round(Math.hypot(body.vx,body.vz)) : Math.min(0,gradeStep);
         body.vy=(body.lipJump && !body.grounded ? Math.min(0,body.vy) : 0)-plan.leap+transfer;
+      } else if(plan.puffCharges){
+        body.diceyDiving=used+1===plan.puffCharges;
+        if(body.diceyDiving)body.vy=Math.max(body.vy,plan.leap);
+        else {
+          body.vy=-Math.trunc(3*plan.leap/4);
+          body.vx+=Math.trunc(aimX*2*scriptUnit/BASIS_SCALE);
+          body.vz+=Math.trunc(aimZ*2*scriptUnit/BASIS_SCALE);
+        }
       } else body.vy=risingJump ? 2*body.vy : -plan.leap;
       body.coyote = 0;
       body.lipJump=false;
@@ -745,6 +764,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   if (body.grounded) {
     y = landing; body.vy = 0;
+    if(plan.puffCharges)body.diceyDiving=false;
     body.lipJump=false;
     body.airJumpSpent = false; body.airJumpsUsed = 0; body.airDashSpent = false;
     if (body.airDashing) body.dashTicks = 0;

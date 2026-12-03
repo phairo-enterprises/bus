@@ -3,7 +3,8 @@ import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} from './plate-camera.js';
+import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis,floorInFollowView} from './plate-camera.js';
+import {supportBelow} from './tectonic-plates.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {drawGravyPickup,pickupLook} from './gravy-avatar.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
@@ -454,11 +455,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     cameraBasis=opticalBasis(camera);
     const m=viewProjection.elements;
-    const project=p=>{
+    const projectAt=(p,near)=>{
       const x=p.x,y=p.y,z=p.z,d=m[3]*x+m[7]*y+m[11]*z+m[15];
       return screenPoint((d+m[0]*x+m[4]*y+m[8]*z+m[12])*w/2,
-        (d-m[1]*x-m[5]*y-m[9]*z-m[13])*h/2,d,camera.near);
+        (d-m[1]*x-m[5]*y-m[9]*z-m[13])*h/2,d,near);
     };
+    const project=p=>projectAt(p,camera.near),projectFloor=p=>projectAt(p,1);
+    const foreground=floorInFollowView(view,supportBelow(state.map,a),camera.position);
     const focal=h/2/Math.tan(camera.fov*Math.PI/360);
     const queue=[], observed=new Set(),nextLive=new Set(),handoffs=[];targets=[];solids=[];
     body={x:a.x/unit,y:1-a.y/unit,z:(a.z||0)/unit,heading:bearing(a),halfAngle:Math.PI};
@@ -508,11 +511,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(distance<centerDistance)counts.near++;
       else counts.middle++;
       record(item,item.center);
-      if(item.object && !borders.admits(item.object))return;
+      const floor=foreground && item.object?.userData.staticGround && item.object.userData.plateId===foreground;
+      if(item.object && !floor && !borders.admits(item.object))return;
       nextLive.add(item.key);
       item.centerField=distance<centerDistance;
       const first=queue.length;
-      enqueue(item,project,focal,w,h,queue);
+      enqueue(item,floor ? projectFloor : project,focal,w,h,queue);
       if(!item.centerField && queue.length>first){
         item.bounds.clampPoint(origins[owner],nearest);
         donutGain=Math.max(donutGain,donutSamplingGain(distance,opticalDepth(nearest),observerDepths[owner],centerDistance));

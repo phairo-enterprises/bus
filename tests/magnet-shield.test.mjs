@@ -69,8 +69,8 @@ test('each course records its earliest compatible revision and earlier tapes ret
   assert.equal(recorded('song-of-ages',false).physicsRevision,3);
   assert.equal(recorded('song-of-ages',true).physicsRevision,4);
   assert.equal(recorded('cartown',false).physicsRevision,4);
-  assert.equal(recorded('hardland',false).physicsRevision,3);
-  for(const [level,introduced] of [['laughing-meadows',5],['garden-grows',6]]){
+  assert.equal(recorded('lacks-momentum',false).physicsRevision,3);
+  for(const [level,introduced] of [['laughing-meadows',5],['garden-grows',6],['hardland',7]]){
     for(let revision=1;revision<introduced;revision++){
       const old=replay(revision,revision>=4?true:undefined,level);
       // Revision 1 recorded four input bits before depth controls existed.

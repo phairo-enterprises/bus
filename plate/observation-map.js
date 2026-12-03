@@ -94,6 +94,13 @@ globalThis.ObservationMap=(()=>{
     for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
     ctx.stroke();
   }
+  function closedPath(points){
+    const path=new Path2D();
+    path.moveTo(points[0].x,points[0].y);
+    for(let i=1;i<points.length;i++)path.lineTo(points[i].x,points[i].y);
+    path.closePath();
+    return path;
+  }
   function draw(canvas,snapshot,{anchor,viewport,actorColor,zoom=1,scale=1,rangeScale=1,terrain,
       unitsPerMetre=29,time=performance.now()}={}) {
     const primary=snapshot?.primary,b=snapshot?.cameraBasis,w=viewport?.width,h=viewport?.height;
@@ -166,7 +173,9 @@ globalThis.ObservationMap=(()=>{
     // Center the avatar and the observed world together in the physical
     // housing. Uniform scale preserves angles on the horizontal map.
     const mapCenter=(back+front)/2,mapScale=(front-back)/2;
-    const hand=screen({x:0,y:0,z:mapCenter}),outline=hull.map(screen);
+    const hand=screen({x:0,y:0,z:mapCenter});
+    const ring=y=>projector.casing.rim.map(([x,z])=>screen({x:x*breadth,y,z:mapCenter+z*mapScale}));
+    const underside=ring(lo),outline=[...underside,...ring(hi)];
     const bodyRadius=anchor?.radius??0;
     const showBody=bodyRadius>3 && !pupil && Number.isFinite(anchor?.x+anchor?.y);
     const points=[...outline];if(showBody)points.push({x:anchor.x-bodyRadius*1.3,y:anchor.y-bodyRadius*1.3},
@@ -289,7 +298,19 @@ globalThis.ObservationMap=(()=>{
     paint.globalAlpha=1;
     const sx=outW/width,sy=outH/height;
     ctx.setTransform(sx,0,0,sy,-left*sx,-top*sy);ctx.clearRect(left,top,width,height);
+    // Paint a continuous opaque backing before the hologram. This also
+    // seals triangle seams and covers the exposed underside at shallow pitch.
+    // Clipping to the bevels leaves the surrounding world and body transparent.
+    const casePath=closedPath(silhouette),basePath=closedPath(underside);
+    ctx.save();
+    ctx.clip(casePath);
+    ctx.globalAlpha=1;
+    ctx.fillStyle=projector.casing.wall;ctx.fillRect(left,top,width,height);
+    ctx.fillStyle=projector.casing.base;ctx.fill(basePath);
+    ctx.globalAlpha=.6;ctx.lineWidth=1;ctx.strokeStyle=projector.casing.lip;ctx.stroke(basePath);
     ctx.imageSmoothingEnabled=detail!=='low';ctx.globalAlpha=alpha;ctx.drawImage(v.layer,left,top,width,height);
+    ctx.restore();
+    ctx.globalAlpha=.8;ctx.lineWidth=1;ctx.strokeStyle=projector.casing.lip;ctx.stroke(casePath);
     // Draw the same scene meshes from the unoccluded optical lens. Geometry
     // submitted to this pass lives on the projector's dedicated world layer.
     const housing=[];

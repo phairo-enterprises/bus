@@ -1490,10 +1490,10 @@ function updateHud(state) {
   const session=world.status();
   const worldSummary=world.summary;
   const fingerprint = [state.map.waitRoom?.id,nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
-    state.storyPad?.label,state.castMember,state.hasDash,state.hasJump,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind].join('/');
+    state.storyPad?.label,state.castMember,state.hasDash,state.hasJump,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
-    if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
+    if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
       lastNotice.startsWith('Seated.') || lastNotice.startsWith('Propeller ride')) toast(lastNotice);
   }
   if (fingerprint === previousHud) return;
@@ -1507,7 +1507,9 @@ function updateHud(state) {
   if (nearPlace || state.map.worldActivity) $('use').hidden=demo;
   $('use').disabled = !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':'Dash';
-  root.querySelector('.jump-pad').hidden = !state.hasJump;
+  const jumpPad=root.querySelector('.jump-pad');
+  jumpPad.hidden = !state.hasJump;
+  jumpPad.textContent=state.castMember==='dicey' ? (state.diving?'Diving':'Jump · '+state.puffCharges) : 'Jump';
   root.querySelector('[data-hold="shoot"]').hidden=!state.equipment?.gun;
   root.querySelector('[data-hold="switchMode"]').hidden=!(state.equipment?.modeCount>1);
   const warpButton=root.querySelector('[data-hold="teleport"]');
@@ -1519,7 +1521,10 @@ function updateHud(state) {
   $('mapname').textContent = state.map.name;
   const nearby = devices.get(state.nearDeviceId);
   $('mapobjective').textContent = hub ? (nearby ? formatDevice(nearby) + ' · ' + nearby.name : 'Explore the arcade.')
-    : state.passage ? 'Use to enter '+state.passage.label : state.storyPad ? 'Use · '+state.storyPad.label : (state.pickup && state.map.objective || (state.castMember==='tangy'?'Hold Dash to glide, Dive to gather speed, then Jump to bank upward.':'Reach the finish portal.'));
+    : state.passage ? 'Use to enter '+state.passage.label : state.storyPad ? 'Use · '+state.storyPad.label
+    : state.castMember==='dicey' ? (state.diving?'Diving until landing.':state.puffCharges+' puffs. The last puff dives until landing.')
+    : state.pickup && state.castMember==='janky' ? 'Collect the movement pickup to increase running speed.'
+    : state.pickup && state.map.objective || (state.castMember==='tangy'?'Hold Dash to glide, Dive to gather speed, then Jump to bank upward.':'Reach the finish portal.');
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
   if (state.map.waitRoom) $('mapobjective').textContent=nearbyRoom?'Use to inspect '+nearbyRoom.name:'Use for room access';
   if (state.arcadeRide?.id==='propeller-ride')$('mapobjective').textContent='Propeller ride in flight';

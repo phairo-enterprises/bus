@@ -115,19 +115,24 @@ async function verify() {
     });
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'false');
-    // In the default tilted view the map has transparent corners. The world
-    // must still accept camera and cabinet input there while map zoom is unlocked.
+    // The tilted case blocks the world throughout its face, including the lower
+    // lip. Its exterior corners still belong to the world's camera controls.
     await page.waitForFunction(()=>{
       const canvas=document.getElementById('observationMap'),box=canvas.getBoundingClientRect();
-      let world=false,instrument=false;
+      const {width,height}=canvas;
+      const pixels=canvas.getContext('2d').getImageData(0,0,width,height).data;
+      const onMap=(x,y)=>document.elementFromPoint(x,y)?.matches('.map-zoom-input');
+      let world=false,covered=0;
       for(let row=0;row<=12;row++)for(let col=0;col<=12;col++){
         const x=box.x+1+(box.width-2)*col/12,y=box.y+1+(box.height-2)*row/12;
         const target=document.elementFromPoint(x,y);
         world ||= target?.id==='scene';
-        instrument ||= Boolean(target?.matches('.map-zoom-input'));
-        if(world && instrument)return true;
+        if(!onMap(x-2,y-2)||!onMap(x+2,y-2)||!onMap(x-2,y+2)||!onMap(x+2,y+2))continue;
+        const px=Math.floor((x-box.left)*width/box.width),py=Math.floor((y-box.top)*height/box.height);
+        if(pixels[(py*width+px)*4+3]<254)return false;
+        covered++;
       }
-      return false;
+      return world && covered>=6;
     });
     const width=await map.evaluate(canvas=>canvas.getBoundingClientRect().width);
     await page.locator('#map-zoom-controls [data-map-smaller]').click();
@@ -156,10 +161,16 @@ async function verify() {
       const canvas=document.getElementById('observationMap'),frame=ObservationMap.placement(canvas);
       if(!frame || frame.progress<.99 || frame.width<innerWidth*.32 || frame.height<innerHeight*.15 ||
           frame.frame.some(([x,y])=>x<0 || y<0 || x>innerWidth || y>innerHeight))return false;
-      const {width:w,height:h}=canvas,pixels=canvas.getContext('2d').getImageData(0,0,w,h).data;
-      let drawn=0,clear=0;
-      for(let i=3;i<pixels.length;i+=64){if(pixels[i]>48)drawn++;else if(pixels[i]===0)clear++;}
-      return drawn>pixels.length/64*.015 && clear>pixels.length/64*.12 ? {range:frame.range,ratio:frame.progress} : false;
+      const {width:w,height:h}=canvas,box=canvas.getBoundingClientRect();
+      const pixels=canvas.getContext('2d').getImageData(0,0,w,h).data;
+      const alpha=(x,y)=>pixels[4*(y*w+x)+3];
+      const covered=frame.frame.every(([x,y])=>{
+        const px=Math.floor(((frame.x+x)/2-box.left)*w/box.width);
+        const py=Math.floor(((frame.y+y)/2-box.top)*h/box.height);
+        return alpha(px,py)>=254;
+      });
+      const clearCorners=[[0,0],[0,h-1],[w-1,0],[w-1,h-1]].filter(([x,y])=>alpha(x,y)===0);
+      return covered && clearCorners.length>0 ? {range:frame.range,ratio:frame.progress} : false;
     });
     const beforeFocus=await overview.jsonValue();
     await page.locator('#map-view').click();

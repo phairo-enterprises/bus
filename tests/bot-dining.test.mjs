@@ -56,6 +56,20 @@ test('short patrols stop at the turn and a saved diner keeps its meal history wh
   assert.equal(diningStatus(restored,saved+restored.period).meals,32);
 });
 
+test('slowing flights preserves a saved passenger midair and their completed meals',()=>{
+  const remote={...section,x:1280};
+  // Previous flights used three ticks per six units on each axis. After the
+  // 64-unit takeoff, this passenger is halfway across a 1,200-unit crossing.
+  const priorLift=33,priorCrossing=600,priorTravel=2*priorLift+priorCrossing;
+  const duty=2100,dwell=180,cycles=7;
+  const saved=cycles*(duty+2*priorTravel+dwell)+duty+priorLift+priorCrossing/2;
+  const flight=createResidentDining(entry,[remote],[],[home],0,0,saved);
+  assert.deepEqual(residentPosition(flight,saved,home),{x:680,y:366,z:0});
+  assert.equal(diningStatus(flight,saved).meals,cycles);
+  assert.equal(diningStatus(flight,saved).activity,'Going to eat');
+  assert.deepEqual(residentPosition(flight,saved+priorCrossing,home),{x:1280,y:366,z:-80});
+});
+
 test('all local bots have per-bot dining histories, including Halo and Gears, restored at the saved clock',()=>{
   const values=new Map([['max.sandbox.v1.seed','318']]);
   const browser={localStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)}};

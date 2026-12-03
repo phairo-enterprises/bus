@@ -14,6 +14,56 @@ export function setAvatarClip(camera,x,y,z,firstPerson){
   }
 }
 
+export function floorInFollowView(view,plate,eye){
+  if(!plate || !['follow','close','wide'].includes(view))return null;
+  const top=-plate.floor-(plate.gradeX||0)*(eye.x-plate.minX)/(plate.maxX-plate.minX)
+    -(plate.gradeZ||0)*(eye.z-plate.minZ)/(plate.maxZ-plate.minZ);
+  return eye.y>top ? plate.id : null;
+}
+
+// The body still clips the world. Only its real supporting ground can
+// continue in front of that plane, using the same authored meshes and gaps.
+export function createForegroundFloor(T,renderer,lights){
+  const scene=new T.Scene(),floor=new T.Group(),lens=new T.PerspectiveCamera();
+  const lamps=lights.map(light=>light.clone());
+  scene.add(floor,...lamps);
+  const byPlate=new Map(),drawing=createDrawingCamera(T);
+  let lastId;
+  function index(stage){
+    floor.clear();byPlate.clear();lastId=null;
+    stage.traverse(mesh=>{
+      const id=mesh.userData.plateId;
+      if(!id || !mesh.userData.staticGround || !mesh.isMesh)return;
+      if(!byPlate.has(id))byPlate.set(id,[]);
+      byPlate.get(id).push(mesh);
+    });
+  }
+  function draw(id,camera,anchor){
+    const sources=byPlate.get(id);
+    if(!sources || camera.near<=1)return;
+    if(id!==lastId){
+      floor.clear();lastId=id;
+      for(const source of sources){
+        const copy=new T.Mesh(source.geometry,source.material);
+        copy.matrixAutoUpdate=false;floor.add(copy);
+      }
+    }
+    for(let i=0;i<sources.length;i++){
+      floor.children[i].matrix.copy(sources[i].matrixWorld);
+      floor.children[i].matrixWorldNeedsUpdate=true;
+    }
+    for(let i=0;i<lights.length;i++)lamps[i].color.copy(lights[i].color);
+    lens.copy(camera,false);lens.near=Math.max(1,camera.near*.00001);lens.far=camera.near+.005;
+    lens.updateProjectionMatrix();
+    const auto=renderer.autoClear;
+    try{
+      renderer.autoClear=false;renderer.clearDepth();
+      renderer.render(scene,drawing(lens,anchor));
+    }finally{renderer.autoClear=auto;}
+  }
+  return {index,draw};
+}
+
 // The caller first aims the 100% view. Moving the lens along the original
 // ray through the anchor preserves its screen position for every zoom. The
 // orientation and perspective projection remain those of the optical camera.

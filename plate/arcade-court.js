@@ -55,7 +55,7 @@ export function buildCourt(T,stage,own,unitBox) {
   const ground=own(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2));
   function strip(color,x,z,w,d) {
     const surface=part(ground,color,x,.35,z,w,1,d,false);
-    surface.userData.staticGround=true;
+    surface.userData.staticGround=true;surface.userData.plateId=courtPlate.id;
     return surface;
   }
   // A warm cross-aisle joins the cool-colored branch routes. Short dashes
