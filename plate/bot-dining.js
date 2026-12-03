@@ -102,7 +102,10 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash,paceC
   const oldTime=paceChangedAt+(entry.ordinal<6?hash%duty:hash%oldPeriod);
   const previousOffset=stretchTransit(oldTime,duty,oldTravel,dwell,priorScale)-paceChangedAt;
   const offset=stretchTransit(flightPaceSince+previousOffset,duty,oldTravel*priorScale,dwell,flightScale)-flightPaceSince;
-  return {base,patrol,section,mode,trips,travel,duty,dwell,offset,period,menu,
+  // The departure belongs to the foundation, including for surveys and funded plots.
+  const localX=base.x-home.minX,localZ=base.z-home.minZ;
+  const departure=home.drifting?{get x(){return home.minX+localX;},y:base.y,get z(){return home.minZ+localZ;}}:base;
+  return {base:departure,patrol,section,target,mode,trips,travel,duty,dwell,offset,period,menu,
     halfLap,walkTicks,patrolTicks:halfLap*2*laps};
 }
 
@@ -110,9 +113,23 @@ function clockFor(d,clock) {
   const t=clock+d.offset;
   return {phase:t%d.period,cycle:Math.floor(t/d.period)};
 }
-function legAt(d,t) {
+function legAt(d,t,homeX,homeZ) {
   const leg=d.trips.find(l=>t<=l.start+l.duration)??d.trips.at(-1);
-  return easedStep(leg.route,t-leg.start,leg.duration,leg.ramp);
+  let route=leg.route;
+  const counterX=d.section.x-d.target.x,counterZ=d.section.z-d.target.z;
+  if(homeX || homeZ || counterX || counterZ){
+    // The ascent stays over home and the descent stays over the counter.
+    // The walking leg or horizontal flight connects their current positions.
+    const ascent=d.mode==='flying' && leg===d.trips[0];
+    const descent=d.mode==='flying' && leg===d.trips[2];
+    const [a,b]=route.points;
+    route=leg.translated??=createTraversal(route);
+    const [start,end]=route.points;
+    start.x=a.x+(descent?counterX:homeX);start.z=a.z+(descent?counterZ:homeZ);
+    end.x=b.x+(ascent?homeX:counterX);end.z=b.z+(ascent?homeZ:counterZ);
+    route.legs[0].dx=end.x-start.x;route.legs[0].dz=end.z-start.z;
+  }
+  return easedStep(route,t-leg.start,leg.duration,leg.ramp);
 }
 // Accelerate and brake on the same integer curve in either direction. Only
 // the ends ease; a long flight spends most of its time at cruising speed.
@@ -124,15 +141,16 @@ function easedStep(route,t,duration,ramp=Math.min(30,Math.floor(duration/4))) {
 }
 export function residentPosition(d,clock,home) {
   const phase=(clock+d.offset)%d.period;
+  const origin=d.patrol.points[0],homeX=d.base.x-origin.x,homeZ=d.base.z-origin.z;
   if(phase<d.duty){
     const tick=Math.min(phase,d.patrolTicks);
     const half=Math.floor(tick/d.halfLap),time=Math.min(tick%d.halfLap,d.walkTicks);
     const place=easedStep(d.patrol,half%2?d.walkTicks-time:time,d.walkTicks);
-    return point(home,place.x,place.z);
+    return point(home,place.x+homeX,place.z+homeZ);
   }
   const outbound=phase-d.duty;
   const t=outbound<=d.travel?outbound:outbound<d.travel+d.dwell?d.travel:d.period-phase;
-  const p=legAt(d,t);
+  const p=legAt(d,t,homeX,homeZ);
   if(d.mode==='walking')return point(home,p.x,p.z);
   // A streamed slope may have only a coarse floor until the player arrives.
   // Its full surface supplies both the patrol and the takeoff/landing height.
