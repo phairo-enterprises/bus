@@ -72,7 +72,8 @@ export function createMapZoomControls(map,group,camera) {
       e.preventDefault();e.stopPropagation();buttonZoom(['-','ArrowDown'].includes(e.key)?1/1.2:1.2);
     }
   });
-  group.addEventListener('keyup',e=>{if(['Enter',' ','+','=','-','ArrowUp','ArrowDown'].includes(e.key))e.stopPropagation();});
+  // A movement key can be released over the map even when its press belonged to the game.
+  group.addEventListener('keyup',e=>{if(['Enter',' '].includes(e.key))e.stopPropagation();});
   function wheel(e){
     if(locked && !focused)return;
     e.preventDefault();e.stopPropagation();
