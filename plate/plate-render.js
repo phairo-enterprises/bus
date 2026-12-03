@@ -77,12 +77,22 @@ function createAvatarClipPass(T,renderer,scene,volume) {
 export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
+  const preference=gpuPreference();
   let renderer;
   try {
-    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:gpuPreference()});
+    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:preference,
+      failIfMajorPerformanceCaveat:preference==='default'});
   } catch (error) {
     if (/creating WebGL context/i.test(error.message)) return null;
     throw error;
+  }
+  const gl=renderer.getContext();
+  const device=webglDevice(gl,renderer.capabilities.isWebGL2);
+  // Repeated depth and transparency passes can stall pointer input when the
+  // driver performs them on the CPU. The software scene has its own renderer.
+  if(preference==='default' && /swiftshader|llvmpipe|softpipe|microsoft basic render driver|software rasterizer/i.test(device)){
+    renderer.dispose();
+    return null;
   }
   if(!renderer.capabilities.isWebGL2 &&
     !(renderer.extensions.has('WEBGL_depth_texture') && renderer.extensions.has('EXT_frag_depth'))){
@@ -148,8 +158,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(sun);
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
   const nearPass = createNearFieldPass(T,renderer);
-  const gl = renderer.getContext();
-  const graphicsDevice=()=>webglDevice(gl,renderer.capabilities.isWebGL2);
+  const graphicsDevice=()=>device;
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const donutRaster=createDonutRaster();
   const box = own(new T.BoxGeometry(1,1,1));
