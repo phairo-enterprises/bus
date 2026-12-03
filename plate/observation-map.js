@@ -105,9 +105,20 @@ globalThis.ObservationMap=(()=>{
     const worldScale=freeCamera?1:Math.min(1,.25/zoom);
     const progress=freeCamera?1:clamp(overviewProgress??((.25/zoom-1)/9),0,1);
     const t=progress;
-    const nearRange=7*ratio;
+    const nearBreadth=clamp(w/h*1.35,.6,2.4);
+    const phone=canvas.ownerDocument.defaultView.matchMedia('(pointer:coarse) and (max-width:600px), (pointer:coarse) and (max-height:600px)').matches;
+    let nearRange=7*ratio;
+    if(phone && ['follow','close','wide'].includes(view)){
+      // Each renderer frames a phone differently. Solve for the physical
+      // width that spans the same share of the screen at the initial zoom.
+      const dx=primary.x-b.eye.x/unitsPerMetre,dy=primary.y-b.eye.y/unitsPerMetre,dz=primary.z-b.eye.z/unitsPerMetre;
+      const startDepth=(dx*b.forward.x+dy*b.forward.y+dz*b.forward.z)*zoom;
+      const span=w*(w<h?.53:.46)*ratio,along=dot(forward,b.forward);
+      const divisor=2*f*nearBreadth+span*Math.max(0,along);
+      if(startDepth>0)nearRange=4*span*startDepth/divisor;
+    }
     const range=nearRange+(.27*wall*ratio-nearRange)*t;
-    const breadth=(1-t)*clamp(w/h*1.35,.6,2.4)+t*(.48/.27);
+    const breadth=(1-t)*nearBreadth+t*(.48/.27);
     const gain=range*worldScale,back=-1,front=t;
     // The complete map sits below and behind the avatar's actual view.
     // Its portrait, terrain, socket and rails share one physical transform.
@@ -155,7 +166,8 @@ globalThis.ObservationMap=(()=>{
     const projectedBall=hand?16*worldScale*f/centerEye.z:0;
     const radiusCap=Math.min(w,h)*.075;
     const mapSpan=Math.min(w,Math.max(...outline.map(p=>p.x))-Math.min(...outline.map(p=>p.x)));
-    const ballRadius=hand?Math.min(radiusCap,Math.max(projectedBall,Math.min(13,mapSpan*.025))):0;
+    const portraitRadius=phone?Math.min(15,mapSpan*.044):Math.min(13,mapSpan*.025);
+    const ballRadius=hand?Math.min(radiusCap,Math.max(projectedBall,portraitRadius)):0;
     const bodyRadius=anchor?.radius??0;
     const showBody=!pupil && !freeCamera && bodyRadius>3 && Number.isFinite(anchor?.x+anchor?.y);
     const points=[...outline];
