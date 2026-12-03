@@ -1,0 +1,25 @@
+export const PROTOCOL_ID = "phairo.backup-strats";
+export const PROTOCOL_VERSION = 1;
+export const SCHEMA_VERSION = 1;
+export const PRESENTATION_CONTRACT_VERSION = 1;
+
+export const MATCH_LIFECYCLE = Object.freeze({
+  GENESIS: "GENESIS",
+  ACTIVE: "ACTIVE",
+  TERMINAL_PENDING: "TERMINAL_PENDING",
+  SETTLEMENT: "SETTLEMENT",
+  FINAL: "FINAL"
+});
+
+export const PILE_LIFECYCLE = Object.freeze({
+  DRAFT: "DRAFT",
+  OPEN: "OPEN",
+  ASSEMBLING: "ASSEMBLING",
+  READY: "READY",
+  STARTING: "STARTING",
+  ACTIVE: "ACTIVE",
+  SETTLING: "SETTLING",
+  COMPLETED: "COMPLETED",
+  CANCELLED: "CANCELLED",
+  EXPIRED: "EXPIRED"
+});

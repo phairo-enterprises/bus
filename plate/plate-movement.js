@@ -137,6 +137,8 @@ function compileGears(rows) {
 export function compileMovement(component) {
   if (!component || typeof component !== 'object' || Array.isArray(component) ||
       typeof component.name !== 'string' || !component.name.trim()) throw new TypeError('Movement needs a name');
+  const tint=typeof component.color==='string' && /^#[0-9a-f]{6}$/i.test(component.color)
+    ? Number.parseInt(component.color.slice(1),16) : undefined;
   // Accept files exported by the existing World's Fastest character component panel.
   if ((!Object.hasOwn(component,'script') || !Object.hasOwn(component,'id')) &&
       ['speed','jump','gravity'].some(key=>Object.hasOwn(component,key))) {
@@ -151,6 +153,7 @@ export function compileMovement(component) {
     throw new TypeError('Invalid movement component');
   }
   const plan = {id:component.id.slice(0,64), name:component.name.trim().slice(0,64), stride:0, leap:0, gravity:0, blink:80};
+  if(tint!==undefined)plan.color=tint;
   const used = new Set();
   for (const instruction of component.script) {
     if (!Array.isArray(instruction) || instruction.length !== 2) throw new TypeError('Invalid movement instruction');

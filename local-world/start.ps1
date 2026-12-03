@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$PrepareOnly, [switch]$NoBrowser)
+param([switch]$PrepareOnly, [switch]$NoBrowser, [ValidateSet('Auto','Local','Website')][string]$Title='Auto')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $module = Join-Path $root 'spacetimedb'
@@ -19,6 +19,7 @@ if (Test-Path -LiteralPath (Join-Path $module 'src')) {
     'community-drift.js','community-geometry.js','community-plate-names.js','course-depth.js','digital-portals.js',
     'editor-document.js','editor-face-contact.js','editor-mesh.js','gravy-run.js','museum-anchors.js',
     'network-tariff.js','pack-contact.js','plate-movement.js','restaurant-sections.js','tectonic-plates.js',
+    'revive/combat.js','revive/round-arena.js','revive/reverse-tag.js',
     'wait-rooms.js','workshop-contacts.js','world-coordinates.js','zero-cast.js','zero-jumps.js','zero-maps.js'
   )) {
     $sources += Get-Item -LiteralPath (Join-Path $root "plate/$shared")
@@ -56,8 +57,9 @@ if ($sourceChanged -or -not (Test-Path -LiteralPath $standalone) -or -not (Test-
   }
   Push-Location -LiteralPath $module
   try {
-    if (Test-Path -LiteralPath 'package-lock.json') { & npm.cmd ci --ignore-scripts --no-audit --no-fund }
-    else { & npm.cmd install --ignore-scripts --no-audit --no-fund }
+    # A previous source launch can leave a lockfile for an older module.
+    # Reconcile it with this release's pinned direct dependencies before building.
+    & npm.cmd install --ignore-scripts --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'Unable to install the pinned database build dependencies.' }
     & $cli build --module-path $module
     if ($LASTEXITCODE -ne 0) { throw 'SpacetimeDB could not build the world module.' }
@@ -69,5 +71,7 @@ if ($sourceChanged -or -not (Test-Path -LiteralPath $standalone) -or -not (Test-
 if ($PrepareOnly) { exit 0 }
 $params = @((Join-Path $PSScriptRoot 'server.mjs'))
 if ($NoBrowser) { $params += '--no-browser' }
+if ($Title -eq 'Local') { $params += '--local-title' }
+if ($Title -eq 'Website') { $params += '--website-profile' }
 & $node @params
 exit $LASTEXITCODE

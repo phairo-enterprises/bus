@@ -2,6 +2,22 @@
 // to admit one shared step. The phase survives rate and viewpoint changes.
 const phaseUnits = 240;
 const breakTicks = 4 * 120;
+export const sharedRates=[120,60,30,20,10,5,1,.5];
+export const localLinks=['auto','internet','wifi-peer','local'];
+export const destinationLoads=['open','crowded','turn','closed'];
+
+// Classic local transport models use planar metres on the existing World map.
+// The result determines actor admissions; neither rendering nor an actual link is throttled.
+export function localConditions(link,requested,load,room,x,z){
+  const xMm=Math.round(x*1000),zMm=Math.round(z*1000);
+  const peer=room==='world' && (xMm-7000)**2+(zMm-5000)**2<=3100**2;
+  const transport=link==='auto'?(peer?'wifi-peer':'internet'):link;
+  const area=room==='cloud'?'turn':
+    room==='world' && xMm*xMm+(zMm-10000)**2<=6000**2?load:'open';
+  const normal=transport==='internet'?30:120;
+  const cap=area==='turn'||area==='closed' ? 0.5 : area==='crowded' ? 5 : 120;
+  return {transport,area,hz:Math.min(requested==='auto'?normal:Number(requested),cap)};
+}
 
 export function createLocalCadence() {
   let phase = 0, remainingBoost = 0, shared = false, boosted = false;

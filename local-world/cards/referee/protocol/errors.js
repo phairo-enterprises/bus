@@ -1,0 +1,21 @@
+export const ERROR = Object.freeze({
+  INVALID_ENVELOPE: "INVALID_ENVELOPE",
+  UNKNOWN_ACTION: "UNKNOWN_ACTION",
+  ACTION_NOT_LEGAL: "ACTION_NOT_LEGAL",
+  REVISION_MISMATCH: "REVISION_MISMATCH",
+  DUPLICATE_ACTION: "DUPLICATE_ACTION",
+  OPERATOR_EPOCH_STALE: "OPERATOR_EPOCH_STALE",
+  HOST_LEASE_INVALID: "HOST_LEASE_INVALID",
+  RULESET_UNAVAILABLE: "RULESET_UNAVAILABLE",
+  RULE_PROFILE_MISMATCH: "RULE_PROFILE_MISMATCH",
+  INVARIANT_FAILED: "INVARIANT_FAILED"
+});
+
+export class ProtocolError extends Error {
+  constructor(code, details = {}) {
+    super(code);
+    this.name = "ProtocolError";
+    this.code = code;
+    this.details = details;
+  }
+}

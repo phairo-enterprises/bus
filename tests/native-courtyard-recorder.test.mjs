@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {createWorldPlay} from '../plate/world-play.js';
+import {nativeInputNames,nativeMovementHistory} from '../plate/native-movement-history.js';
+import {PLATE_SCALE} from '../plate/plate-movement.js';
+
+function scene(){
+  let sandboxTicks=0;
+  const camera=()=>({rightX:1024,rightZ:0});
+  const game=createPlateGame(null,{cameraBasis:camera,stepSandbox:()=>sandboxTicks++});
+  game.start({mode:'play'});
+  const world=createWorldPlay(game,camera,()=>{});
+  return {game,world,get sandboxTicks(){return sandboxTicks;}};
+}
+test('a native input recording forks the moving sphere on its terrain and returns its entire motion',()=>{
+  const a=scene(), reference=scene();
+  for(const replay of [a,reference]){
+    replay.game.press('left');replay.game.step(24);replay.game.press('left',false);
+  }
+  const h=a.world.recorder, original=a.game.getState(), history=JSON.stringify(h.history.save());
+  const sample=h.history.inspect(24);
+  assert.deepEqual(nativeInputNames(sample),['left']);
+  assert.deepEqual(sample.slice(1,7),['x','y','z','vx','vy','vz'].map(k=>original.actor[k]*PLATE_SCALE));
+  assert.ok(h.freeze());a.game.step(80);
+  assert.equal(a.game.getState().tick,original.tick);
+  assert.equal(h.step('backward',12,true,true),12);
+  const detached=a.game.getState();assert.equal(detached.tick,36);
+  assert.notDeepEqual(detached.actor,original.actor);
+  assert.equal(a.sandboxTicks,24);
+  const saved=JSON.parse(JSON.stringify(a.world.capture()));
+  assert.deepEqual(nativeInputNames(saved.sharedPlate.nativeRecording.details.at(-1)),['backward','jumpHeld','clutch']);
+  assert.ok(h.run(true));a.game.press('right');a.game.step(12);
+  assert.equal(a.game.getState().tick,48);assert.equal(a.sandboxTicks,24);
+  h.run(false);a.game.step(100);assert.equal(a.game.getState().tick,48);
+  assert.ok(h.return());
+  assert.deepEqual(a.game.getState().actor,original.actor);
+  assert.equal(a.game.getState().tick,original.tick);
+  assert.equal(JSON.stringify(h.history.save()),history);
+  for(const replay of [a,reference])replay.game.step(17);
+  assert.deepEqual(a.game.getState().actor,reference.game.getState().actor);
+  const fresh=scene();assert.ok(fresh.world.restore(saved));
+  assert.deepEqual(fresh.world.recorder.history.inspect(36),saved.sharedPlate.nativeRecording.details.at(-1));
+  fresh.game.step(1);assert.equal(fresh.world.recorder.history.latest,37);
+  a.game.destroy();reference.game.destroy();fresh.game.destroy();
+});
+test('private detailed inputs expire, checkpoints stay bounded and malformed evidence cannot replace a scene',()=>{
+  const body={x:100,y:0,z:0,vx:0,vy:0,vz:0,lookX:0,lookZ:1024};
+  const h=nativeMovementHistory();
+  for(let tick=1;tick<=4000;tick++)h.record(tick,body,{});
+  assert.equal(h.range().details,3600);
+  h.retention(5);assert.equal(h.range().details,600);
+  h.expire(4700);assert.equal(h.range().details,0);
+  h.retention(0);assert.equal(h.range().details,0);
+  for(let tick=4001;tick<=80000;tick++)h.record(tick,body,{});
+  assert.equal(h.range().checkpoints,600);
+  const sparse=h.save();assert.deepEqual(nativeMovementHistory(sparse).save(),sparse);
+  const a=scene();a.game.step(10);
+  const invalid=a.world.capture();invalid.sharedPlate.nativeRecording.details[0][9]=-1;
+  assert.equal(a.world.restore(invalid),false);
+  assert.equal(a.world.recorder.history.inspect(1)[9],0);
+  assert.equal(a.game.getState().tick,10);a.game.destroy();
+});

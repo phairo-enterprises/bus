@@ -1,4 +1,5 @@
 import {PLATE_HZ,PLATE_SCALE,MOVEMENT_COMPONENTS,compileMovement,spawnPlateBody,stepPlateBody} from './plate-movement.js?v=void-20261202-1';
+import {readAttractBot,writeAttractBot} from './attract-bot-state.js';
 import {PROOF_COURSE,PROOF_MAP,proofPosition,readProofReplay,sampleAt} from './demo-proof-course.js';
 export {PROOF_COURSE,PROOF_MAP,proofPosition,buildProofCourseScene} from './demo-proof-course.js';
 
@@ -7,9 +8,9 @@ const sampleEvery=PLATE_HZ/30, historySpan=PLATE_HZ*30-sampleEvery;
 const sourceNames={course:'Personal course replay',recent:'Recent movement',bot:'Watching the bot'};
 const plans=new Map(Object.entries(MOVEMENT_COMPONENTS).map(([id,value])=>[id,compileMovement(value)]));
 
-function makeBot(state) {
+function makeBot(state,browser,local,canWrite) {
   const map=state.map, current=state.actor;
-  const plan=plans.get(state.movement)??plans.get('gravy');
+  let plan=plans.get(state.movement)??plans.get('gravy'),abilities=state.abilities;
   const maxX=Math.max(...map.platforms.map(([x,,w])=>x+w))*scale;
   let body=spawnPlateBody(...map.spawn,map);
   for(const key of ['x','y','z']) body[key]=Math.round(current[key]*scale);
@@ -26,8 +27,29 @@ function makeBot(state) {
       [[midX,midZ+48],[midX+80,midZ],[midX,midZ-48],[midX-80,midZ]];
     targets=route.map(([x,z])=>[bound(x,radius+3,maxX/scale-radius-3),bound(z,minZ+radius+3,maxZ-radius-3)]);
   }
-  let index=0, blocked=0;
-  function advance(tick) {
+  const localRun=local();
+  let ownedLastTurn=canWrite();
+  let index=0, blocked=0, elapsedTicks=0, nextTick=state.tick, dirty=false;
+  function restore(){
+    if(!localRun || !local())return;
+    const saved=readAttractBot(browser,map,plans,targets.length);
+    if(!saved)return;
+    ({body,plan,abilities,waypoint:index,blocked,elapsedTicks,nextTick}=saved);
+    dirty=false;
+  }
+  function checkpoint(){
+    if(!dirty || !localRun || !local() || !canWrite())return;
+    writeAttractBot(browser,map,plan,abilities,body,index,blocked,elapsedTicks,nextTick);
+    dirty=false;
+  }
+  restore();
+  function advance() {
+    // A spectator can display the bot while the local engine belongs to a
+    // different tab. Acquire its last durable turn before becoming the writer.
+    const owned=localRun && local() && canWrite();
+    if(owned && !ownedLastTurn)restore();
+    ownedLastTurn=owned;
+    const previousIndex=index;
     const x=body.x/scale,z=body.z/scale;
     let input;
     if(map.space) {
@@ -42,25 +64,29 @@ function makeBot(state) {
       input={right:true,jump:body.grounded && edge};
     }
     const oldX=body.x,oldZ=body.z;
-    stepPlateBody(body,input,plan,map,maxX,state.abilities,null,tick);
+    stepPlateBody(body,input,plan,map,maxX,abilities,null,nextTick++);
+    elapsedTicks++;dirty=true;
     blocked=oldX===body.x && oldZ===body.z ? blocked+1 : 0;
     if(body.y>650*scale || (!map.space && (body.x>=maxX || blocked>PLATE_HZ*2))) {
       body=spawnPlateBody(...map.spawn,map);blocked=0;
     }
+    if(index!==previousIndex || elapsedTicks%PLATE_HZ===0)checkpoint();
   }
   function pose() {
     return {...current,x:body.x/scale,y:body.y/scale,z:body.z/scale,
       vx:body.vx/scale,vy:body.vy/scale,vz:body.vz/scale,grounded:body.grounded,
       lookX:body.lookX,lookZ:body.lookZ,facing:body.facing};
   }
-  return {advance,pose};
+  return {advance,pose,restore,checkpoint,skip(ticks){nextTick+=ticks;elapsedTicks+=ticks;}};
 }
 
 // This owns the observed ball. Watching the bot, a replay, or the previous
 // movement clip never injects commands into a named session.
-export function createWorldDemo() {
+export function createWorldDemo(browser=globalThis,local=()=>true,canWrite=()=>true) {
   let source=null,mapId=null,history=[],clip=[],lastSample=-Infinity,started=0,lastView=0;
   let best=null,summary=null,bot=null,shown=null;
+  const openBot=state=>makeBot(state,browser,local,canWrite);
+  const checkpoint=()=>{if(source==='bot')bot?.checkpoint();};
   function resetHistory(id) {
     mapId=id;history=[];clip=[];lastSample=-Infinity;
   }
@@ -87,8 +113,9 @@ export function createWorldDemo() {
     if(history.length>=2) clip=history;
     history=[];
     started=lastView=state.tick;
-    bot=makeBot(state);shown=null;
+    shown=null;
     source=best?'course':clip.length?'recent':'bot';
+    bot=source==='bot'?openBot(state):null;
     return !!summary && !best;
   }
   function receive(frame) {
@@ -101,12 +128,13 @@ export function createWorldDemo() {
       const replay=readProofReplay(frame.replay);
       if(replay) {
         best=replay;
-        if(source) { source='course';started=lastView;shown=null; }
+        if(source) { checkpoint();source='course';started=lastView;shown=null; }
       }
     }
     if(source==='course' && !best) { source=clip.length?'recent':'bot';started=lastView;shown=null; }
   }
   function stop() {
+    checkpoint();
     const pose=source==='bot' || source==='recent' ? shown : null;
     source=null;shown=null;bot=null;lastSample=-Infinity;
     return pose;
@@ -114,7 +142,7 @@ export function createWorldDemo() {
   function view(state) {
     if(!source) return state;
     if(mapId!==state.mapId) {
-      resetHistory(state.mapId);bot=makeBot(state);started=lastView=state.tick;
+      checkpoint();resetHistory(state.mapId);bot=null;started=lastView=state.tick;
       if(source==='recent') source='bot';
     }
     const elapsed=Math.max(0,state.tick-started);
@@ -136,7 +164,9 @@ export function createWorldDemo() {
     } else {
       // Fixed-time physics remains bounded if a presentation frame is delayed.
       const from=Math.max(lastView,state.tick-PLATE_HZ);
-      for(let t=from;t<state.tick;t++) bot.advance(t);
+      if(!bot)bot=openBot({...state,tick:lastView});
+      bot.skip(from-lastView);
+      for(let t=from;t<state.tick;t++) bot.advance();
       actor=bot.pose();
     }
     lastView=state.tick;shown={...actor,mapId:state.mapId};
@@ -145,5 +175,5 @@ export function createWorldDemo() {
   function reset() {
     stop();resetHistory(null);best=null;summary=null;
   }
-  return {record,start,receive,view,stop,reset,get active(){return !!source;},get source(){return source;}};
+  return {record,start,receive,view,stop,reset,checkpoint,reload(){if(source==='bot' && bot){bot.restore();shown={...bot.pose(),mapId};}},get active(){return !!source;},get source(){return source;}};
 }

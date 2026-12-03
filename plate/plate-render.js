@@ -133,7 +133,7 @@ function createAvatarClipPass(T,renderer,scene,volume) {
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -716,7 +716,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if (lensState.view==='free' && event.shiftKey) {
       observer.pan(dx,dy);
-    } else orbit(dx,dy);
+    } else orbit(event.pointerType==='mouse'?dx*mouseTurn():dx,dy);
   }
   function release(event) {
     const contact=contacts.get(event.pointerId);

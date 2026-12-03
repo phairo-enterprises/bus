@@ -1,4 +1,4 @@
-export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,housing,population,tutorial,snapshot,stages,lessons}){
+export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,housing,population,tutorial,snapshot,stages,lessons,demoSave,resume}){
   const element=(tag,text='')=>{
     const node=document.createElement(tag);
     node.textContent=text;
@@ -18,6 +18,7 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,hou
     return item;
   }
   const courseDetail=action(choices,courseName,'',runCourse).querySelector('small');
+  if(resume)action(choices,'Resume local position','Continue your saved World activity on this device.',resume);
   action(choices,'Subgame Zero','Story files · '+stages+' mapped stages',campaign);
   action(choices,'Four-Gate Proof Course','Timed run · Race the best local replay',proof);
   const stats=element('dl');
@@ -34,7 +35,9 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,hou
     stats.append(cell);
     return value;
   });
+  const saveStatus=element('p');
   function refresh(){
+    if(demoSave)saveStatus.textContent=demoSave.status;
     const best=bestTime();
     const description='Rat Race · Seven precision jumps'+(best?' · Local best '+best:'');
     if(courseDetail.textContent!==description)courseDetail.textContent=description;
@@ -46,7 +49,10 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,hou
   action(links,'Residents & activity','Inspect meals, routes and payments',population);
   action(links,'Housing & furniture','Inspect households, furniture and deliveries',housing);
   action(links,'Engine tutorial',lessons+' lesson rooms',tutorial);
+  if(demoSave?.canEnable)action(links,'Use local SpacetimeDB','Start the Windows local launcher, then connect this demo.',demoSave.enable);
+  if(demoSave?.conflict)action(links,'Load database save','Download this browser’s copy before loading the database.',demoSave.restoreFromDatabase);
   section.append(choices,element('h3','Single-player world'),stats,links);
+  if(demoSave)section.append(saveStatus);
   refresh();
   // Discard the timer on close or when another panel replaces this one.
   const update=()=>{

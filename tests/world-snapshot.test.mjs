@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {runInNewContext} from 'node:vm';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {activityPose, WORLD_ACTIVITY_MAPS} from '../plate/activities-world.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {readClassicRecorder} from '../world/classic-recorder.js';
 
-function localScene() {
-  const game = createPlateGame(null, {maps:WORLD_ACTIVITY_MAPS});
+function localScene(cameraBasis=()=>null) {
+  const game = createPlateGame(null, {maps:WORLD_ACTIVITY_MAPS,cameraBasis});
   game.start({mode:'play'});
-  const world = createWorldPlay(game, () => null, () => {});
+  const world = createWorldPlay(game, cameraBasis, () => {});
   function advance(ticks) {
     game.step(ticks);
     world.tick(game.getState().tick * 1000 / 120);
@@ -20,30 +19,19 @@ function localScene() {
 }
 
 test('the original recorder and its saved claim window survive shared-plate play', () => {
-  // Generate the file with the archived writer, independently of the new reader.
-  const classic=readFileSync(new URL('../world/classic.html',import.meta.url),'utf8');
-  const start=classic.indexOf('(function (global)',classic.indexOf("/* World's Fastest local protocol preview"));
-  const context={};
-  runInNewContext(classic.slice(start,classic.indexOf('</script>',start)),context);
-  const original=new context.WFCore.Session();
-  original.start();
-  original.setRetention(0.25);
-  for (let i=0;i<136;i++) original.frame(1000/120,{x:i<100?1:-1,z:0,jump:i===8});
-  original.beginClaims();
-  original.proposeClaim('proxy-a');
-  original.proposeClaim('self','contradiction');
-  const json=JSON.stringify({format:'wf-local-scene-1',app:{room:'world'},session:original.snapshot()});
+  // Written and audited by the original WFCore at 9f8557f. The fixture is
+  // player data so the test does not need to ship or execute the retired UI.
+  const json=readFileSync(new URL('./fixtures/classic-claim-scene.json',import.meta.url),'utf8');
   const input=parseSceneSnapshot(json), reader=readClassicRecorder(input);
-  const expected=original.audit();
-  assert.ok(expected.exactSegments && expected.rationalizedSegments);
-  assert.deepEqual(reader.audit(),{steps:expected.steps,exact:expected.exactSegments,reconstructed:expected.rationalizedSegments});
-  for (const tick of [0,16,121,130,136]) {
-    const sample=original.inspectTick(tick), actual=reader.inspect(tick);
-    assert.deepEqual(actual.actor,JSON.parse(JSON.stringify(sample.actor)));
-    assert.equal(actual.mode,sample.mode==='rationalized'?'reconstructed':sample.mode);
+  assert.deepEqual(reader.audit(),{steps:34,exact:1,reconstructed:1});
+  for (const [tick,mode,x,y,vy,steps] of [
+    [0,'checkpoint',0,0,0,0],[16,'reconstructed',120,147,72,4],[121,'exact',600,966,-6,30],
+    [130,'exact',540,945,-12,32],[136,'checkpoint',480,912,-18,34]
+  ]) {
+    assert.deepEqual(reader.inspect(tick),{mode,actor:{x,y,z:0,vy,steps,tick}});
   }
   const claims=reader.compareSavedClaims();
-  assert.equal(claims.winner,original.resolveClaims().winner);
+  assert.equal(claims.winner,'proxy-a');
   assert.equal(claims.matched,1);
   assert.equal(claims.total,2);
 
@@ -62,6 +50,19 @@ test('the original recorder and its saved claim window survive shared-plate play
   assert.equal(partial.lastTick,120);
   assert.throws(()=>partial.inspect(136));
   scene.game.destroy();
+});
+
+test('a courtyard save resumes facing the landmark the sphere was looking at', () => {
+  for (const [rightX,rightZ] of [[1024,0],[0,1024],[-1024,0],[0,-1024]]) {
+    const source=localScene(()=>({rightX,rightZ}));
+    source.advance(12);
+    const saved=source.world.capture(), restored=localScene();
+    assert.ok(restored.world.restore(saved));
+    const a=source.game.getState().actor,b=restored.game.getState().actor;
+    assert.equal(b.lookX||0,a.lookX||0);
+    assert.equal(b.lookZ||0,a.lookZ||0);
+    source.game.destroy();restored.game.destroy();
+  }
 });
 
 test('continue a classic Rat Race file, save gate two, then reopen it and finish', () => {
@@ -97,6 +98,30 @@ test('continue a classic Rat Race file, save gate two, then reopen it and finish
   assert.equal(reopened.world.capture().sharedPlate.recorderThroughTick,60);
   scene.game.destroy();
   reopened.game.destroy();
+});
+
+test('proposals on a local claim branch survive reimport and respect the owner deadline', () => {
+  const bytes=readFileSync(new URL('./fixtures/classic-claim-scene.json',import.meta.url),'utf8');
+  const scene=parseSceneSnapshot(bytes), recorder=readClassicRecorder(scene);
+  const previous=structuredClone(scene.session.claims);
+  const round=recorder.beginClaims();
+  assert.equal(round.id,'window-2');
+  recorder.proposeClaim('proxy-a','witness');
+  recorder.proposeClaim('self','contradiction');
+  assert.equal(recorder.compareSavedClaims().matched,1);
+  assert.equal(recorder.compareSavedClaims().winner,'proxy-a');
+  recorder.proposeClaim('self','witness');
+  assert.equal(recorder.compareSavedClaims().winner,'self');
+  recorder.beginClaims();
+  recorder.proposeClaim('proxy-b','witness');
+  recorder.closeClaims();
+  recorder.proposeClaim('self','witness');
+  const saved=readClassicRecorder(parseSceneSnapshot(JSON.stringify(scene))).compareSavedClaims();
+  assert.equal(saved.winner,'proxy-b');
+  assert.equal(saved.matched,2);
+  assert.equal(saved.basis,'earliest compatible confirmation');
+  assert.deepEqual(scene.session.claims.slice(0,previous.length),previous);
+  assert.equal(readClassicRecorder(parseSceneSnapshot(bytes)).compareSavedClaims().total,2);
 });
 
 test('fresh Turn Cloud save preserves the pending action and its remaining ticks', () => {

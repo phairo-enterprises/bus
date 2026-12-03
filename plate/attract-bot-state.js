@@ -1,0 +1,77 @@
+import {GRAVY_PHYSICS_REVISION,PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
+
+const key='max.local-demo.attract.v1';
+const integer=n=>Number.isSafeInteger(n) && Math.abs(n)<2**48;
+const natural=n=>integer(n) && n>=0;
+const list=(v,max,check)=>Array.isArray(v) && v.length<=max && v.every(check);
+const scalarBody=['x','y','z','vx','vy','vz','facing','lookX','lookZ','coyote','logicTick','dashTicks',
+  'dashX','dashZ','airJumpsUsed','rollRemainderX','rollRemainderZ'];
+const bodyFlags=['grounded','clutchActive','clutchForced','airJumpSpent','airDashSpent','airDashing','lipJump',
+  'dashDescending','inVoid','flatLaunch','freeDrift','diceyDiving'];
+const motionNumbers=['speed','gainBlend','gear','retainedSpeed','retainedGear','retentionTicks','dirX','dirZ',
+  'remainderX','remainderZ','scanLength','activeCode','retainUntil','nextAdmission','blendLength'];
+
+function readBody(raw,plan,map) {
+  if(!raw || !['x','y','z','vx','vy','vz','lookX','lookZ','facing','coyote','dashTicks'].every(k=>integer(raw[k])) ||
+      !['grounded','airJumpSpent','airDashSpent'].every(k=>typeof raw[k]==='boolean'))return null;
+  const body={};
+  for(const k of scalarBody)if(Object.hasOwn(raw,k)){
+    if(!integer(raw[k]))return null;body[k]=raw[k];
+  }
+  for(const k of bodyFlags)if(Object.hasOwn(raw,k)){
+    if(typeof raw[k]!=='boolean')return null;body[k]=raw[k];
+  }
+  if(raw.motion){
+    const m=raw.motion, bits=['scanStartup','startup','steering'];
+    const validCode=n=>natural(n) && n<=9;
+    if(!motionNumbers.every(k=>integer(m[k])) || !bits.every(k=>typeof m[k]==='boolean') ||
+        !plan.gears || m.gear<1 || m.gear>plan.gears.length || !validCode(m.activeCode) ||
+        !list(m.samples,4,validCode) || !list(m.followup,2,v=>v===2 || v===3) ||
+        !list(m.pending,5,v=>v && natural(v.at) && validCode(v.code) && [2,3,4].includes(v.length) && v.stick==null))return null;
+    body.motion=Object.fromEntries([...motionNumbers,...bits].map(k=>[k,m[k]]));
+    Object.assign(body.motion,{samples:m.samples,followup:m.followup,pending:m.pending.map(({at,code,length})=>({at,code,length,stick:null})),
+      activeStick:null,sampleStick:null});
+  }else body.motion=null;
+  if(raw.voidTrail){
+    const {first,count,samples}=raw.voidTrail,capacity=PLATE_HZ+1;
+    if(!natural(first) || first>=capacity || !natural(count) || count>capacity ||
+        !Array.isArray(samples) || samples.length!==capacity*4 || !samples.every(integer))return null;
+    body.voidTrail={first,count,samples:Float64Array.from(samples)};
+  }
+  if(raw.pendingLip){
+    const {edge,direction,axis,plate,slope,rolling}=raw.pendingLip;
+    if(!integer(edge) || ![1,-1].includes(direction) || !['x','z'].includes(axis) || typeof rolling!=='boolean' ||
+        (slope!=null && (!list(slope,4,Number.isFinite) || slope.length<3)))return null;
+    const from=plate==null?null:(map.space?.plates?.find(p=>p.id===plate)??map.space?.housingPlates?.find(p=>p.id===plate));
+    if(plate!=null && !from)return null;
+    body.pendingLip={edge,direction,axis,from,fromCourse:slope,rolling};
+  }
+  return body;
+}
+const abilityNames=['groundJump','airJump','groundDash','airDash'];
+export function readAttractBot(browser,map,plans,routeLength) {
+  try{
+    const text=browser.localStorage?.getItem(key);
+    if(!text || text.length>32768)return null;
+    const s=JSON.parse(text);
+    const plan=plans.get(s?.movement);
+    if(!plan || s?.version!==1 || s.physics!==GRAVY_PHYSICS_REVISION || s.mapId!==map.id ||
+        !s.abilities || !abilityNames.every(k=>typeof s.abilities[k]==='boolean') ||
+        !natural(s.abilities.extraJumps) || s.abilities.extraJumps>31 ||
+        !natural(s.waypoint) || s.waypoint>=Math.max(1,routeLength) || !natural(s.blocked) ||
+        !natural(s.elapsedTicks) || !natural(s.nextTick) || s.elapsedTicks>s.nextTick)return null;
+    const body=readBody(s.body,plan,map);
+    return body?{body,plan,abilities:s.abilities,waypoint:s.waypoint,blocked:s.blocked,elapsedTicks:s.elapsedTicks,nextTick:s.nextTick}:null;
+  }catch{return null;}
+}
+export function writeAttractBot(browser,map,plan,abilities,body,waypoint,blocked,elapsedTicks,nextTick){
+  const copy={...body}, trail=body.voidTrail, lip=body.pendingLip;
+  if(trail)copy.voidTrail={first:trail.first,count:trail.count,samples:Array.from(trail.samples)};
+  if(lip)copy.pendingLip={edge:lip.edge,direction:lip.direction,axis:lip.axis,rolling:lip.rolling,
+    plate:lip.from?.id??null,slope:lip.fromCourse??null};
+  try{
+    browser.localStorage?.setItem(key,JSON.stringify({version:1,physics:GRAVY_PHYSICS_REVISION,
+      mapId:map.id,movement:plan.id,abilities:{...Object.fromEntries(abilityNames.map(k=>[k,abilities?.[k]===true])),extraJumps:abilities?.extraJumps??0},
+      waypoint,blocked,elapsedTicks,nextTick,body:copy}));
+  }catch{/* The active local bot still runs when device storage is unavailable. */}
+}

@@ -14,20 +14,27 @@ const maxFrameSteps = 12;
 const position = ({x,y}) => ({x:x / REVIVE_SCALE, y:floor, z:y / REVIVE_SCALE});
 const closed = {visible:false, phase:'idle', status:'', result:null, plate:null};
 
-function project(state, playerName) {
+const arenaMaps=new Map([['solo',map],...['round','combat'].map(mode=>{
+  const id='revive:'+mode;
+  return [mode,{...map,id,room:{...map.room,signature:id}}];
+})]);
+
+export function projectRevive(state, names, mode, ownId, watching=false) {
   const {players, round, shots, tick} = state;
-  const player = round.players[REVIVE_PLAYER];
-  const names = {[REVIVE_PLAYER]:playerName, ...REVIVE_BOT_NAMES};
-  const actors = Object.entries(players).map(([id, body]) => ({
-    ...position(body), id:'revive:'+id, name:names[id], role:round.players[id].role,
+  const phase=state.phase??'playing',arena=arenaMaps.get(mode);
+  const id=String(ownId??Object.keys(names)[0]??'');
+  if(!players[id])throw new Error(watching?'No players in that Revive room.':'The Revive seat is unavailable.');
+  const player=round?.players[id];
+  const actors = Object.entries(players).filter(([slot])=>Object.hasOwn(names,slot)).map(([slot, body]) => ({
+    ...position(body), id:'revive:'+slot, name:names[slot]??'P'+slot, role:round?.players[slot]?.role,
     lookX:body.dx * BASIS_SCALE, lookZ:body.dy * BASIS_SCALE,
-    facing:body.dx < 0 ? -1 : 1, grounded:true, kind:id === REVIVE_PLAYER ? 'player' : 'bot'
+    facing:body.dx < 0 ? -1 : 1, grounded:true, kind:mode==='solo' && slot!==id ? 'bot' : 'player'
   }));
   const markers = [
-    ...round.loot.filter(item => item.claimedBy === null).map(item => ({
+    ...(round?.loot??[]).filter(item => item.claimedBy === null).map(item => ({
       ...position(item), id:'loot:'+item.seat, kind:'loot', label:item.item, seat:item.seat
     })),
-    ...round.drops.map(item => ({
+    ...(round?.drops??[]).map(item => ({
       ...position(item), id:'drop:'+item.item, kind:'drop', label:item.item
     })),
     ...shots.map(shot => ({...position(shot), id:'shot:'+shot.id, kind:'shot'}))
@@ -37,12 +44,15 @@ function project(state, playerName) {
     standings:round.captures.map(({runner,place}) => ({id:runner, place, name:names[runner]}))
       .sort((a,b) => a.place - b.place)
   } : null;
-  const runners = round.count - round.captures.length - 1;
-  const role = player.role === 'chaser' ? 'Chaser' : 'Runner';
-  const status = result ? result.winnerName+' wins.' : round.stage === 'ufo' ? 'UFO launch' :
-    role+' · '+runners+(runners === 1 ? ' runner' : ' runners')+' · '+player.ammo+' ammo';
-  return {visible:true, phase:state.phase, status, result, plate:{
-    map, mapId:map.id, actor:actors[0], peers:actors.slice(1), markers, devices:[],
+  const role=player?.role==='chaser'?'Chaser':'Runner';
+  const runners=round ? round.count-round.captures.length-1 : 0;
+  const status=phase==='waiting' ? Object.keys(names).length+' / 3 ready · '+Object.values(names).join(', ') :
+    phase==='interrupted' ? 'Round interrupted · A player left' :
+    result ? result.winnerName+' wins.' : !round ? 'Combat arena · '+players[id].hp+' HP' :
+    round.stage==='ufo' ? 'UFO launch' : role+' · '+runners+(runners===1?' runner':' runners')+' · '+player.ammo+' ammo';
+  const actor=actors.find(a=>a.id==='revive:'+id);
+  return {visible:true, phase, status:watching?'Watching '+actor.name+' · '+status:status, result, plate:{
+    map:arena, mapId:arena.id, actor, peers:actors.filter(a=>a!==actor), markers, devices:[],
     mode:'play', tick:tick * PLATE_HZ / REVIVE_HZ, notice:status
   }};
 }
@@ -60,7 +70,7 @@ export function createReviveScene() {
   function restart() {
     pause();
     practice = createRevivePractice();
-    current = project(practice.state, playerName);
+    current = projectRevive(practice.state,{[REVIVE_PLAYER]:playerName,...REVIVE_BOT_NAMES},'solo',REVIVE_PLAYER);
     return current;
   }
 
@@ -97,7 +107,7 @@ export function createReviveScene() {
       practice.step({...held, fire, grab});
       fire = grab = 0;
     }
-    current = project(practice.state, playerName);
+    current = projectRevive(practice.state,{[REVIVE_PLAYER]:playerName,...REVIVE_BOT_NAMES},'solo',REVIVE_PLAYER);
     return current;
   }
 

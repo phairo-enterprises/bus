@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createLocalDemoHandler } from './demo-api.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
@@ -18,12 +19,17 @@ const game = 'http://'+host+':'+gamePort;
 const server = 'http://'+host+':'+dbPort;
 const homepage='https://backupstrats.com/?local-world=1';
 const base = server+'/v1/database/backup-strats-world';
+const handleLocalDemo=createLocalDemoHandler({game,server,base,readRecord,writeRecord,fetchLocal});
+// Both the starting and ready title identify their save folder. A second
+// launcher waits only for a title belonging to its own folder.
+const siteHeader = 'x-backup-strats-local-world';
+const siteOwner = createHash('sha256').update(process.platform==='win32' ? data.toLowerCase() : data).digest('hex');
 const types = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json',
   '.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp',
   '.svg':'image/svg+xml','.txt':'text/plain','.woff':'font/woff','.woff2':'font/woff2','.mp4':'video/mp4','.webm':'video/webm','.ico':'image/x-icon'};
 const publicDirs = new Set(['plate','world','vendor','axiom-gauge','revive']);
 const publicRoot = /^(?:[\w-]+\.(?:html|m?js|css|webmanifest|png|ico)|map-stream-manifest\.json|(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$/;
-let engine, site, stopping = false;
+let engine, site, cards, stopping = false;
 let resolveEngineClosed;
 const engineClosed = new Promise(resolve=>{resolveEngineClosed=resolve;});
 
@@ -32,12 +38,20 @@ async function writeRecord(name,value) {
   await writeFile(temporary,JSON.stringify(value),{mode:0o600,flag:'wx'});
   await rename(temporary,path.join(data,name));
 }
-async function readRecord(name) {
+async function readRecord(name, missing=null) {
   try { return JSON.parse(await readFile(path.join(data,name),'utf8')); }
-  catch(error) { if (error.code==='ENOENT') return null; throw error; }
+  catch(error) { if (error.code==='ENOENT') return missing; throw error; }
+}
+async function launchTitle() {
+  if (process.argv.includes('--local-title')) return game+'/';
+  if (process.argv.includes('--website-profile')) return homepage;
+  // Older launches opened the website. Browser saves and player credentials
+  // remain scoped to that origin even when both titles use the same database.
+  const world=await readRecord('world.json');
+  return world?.launchOrigin==='loopback' ? game+'/' : homepage;
 }
 async function fetchLocal(url,options={}) {
-  return fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(20000)});
+  return fetch(url,{signal:AbortSignal.timeout(20000),...options,redirect:'error'});
 }
 async function ensureDatabase() {
   const bundle=await readFile(path.join(runtime,'world.js'));
@@ -63,10 +77,20 @@ async function ensureDatabase() {
   const result=await res.json();
   const identity=result?.Success?.database_identity;
   if (!identity || (currentId && identity!==currentId)) throw new Error('SpacetimeDB did not confirm the world identity.');
-  await writeRecord('world.json',{identity,digest});
+  const launchOrigin=previous?.launchOrigin ?? (currentId ? 'website' : 'loopback');
+  await writeRecord('world.json',{identity,digest,launchOrigin});
 }
 async function handle(req,res) {
-  if (req.headers.host!==host+':'+gamePort || !['GET','HEAD'].includes(req.method)) {res.writeHead(403).end();return;}
+  if(req.headers.host!==host+':'+gamePort){res.writeHead(403).end();return;}
+  if (req.url==='/api/local-demo') return handleLocalDemo(req,res);
+  if(req.url?.startsWith('/api/cards/')){
+    cards ??= import('./cards/server.mjs').then(({createCardApi})=>createCardApi({
+      dataDir:path.join(data,'cards'),origin:game,titleOrigin:'https://backupstrats.com'
+    })).catch(error=>{cards=null;throw error;});
+    try {await (await cards).handle(req,res);}catch{res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Card service unavailable.'}));}
+    return;
+  }
+  if (!['GET','HEAD'].includes(req.method)) {res.writeHead(403).end();return;}
   try {
     const raw=decodeURIComponent(new URL(req.url,game).pathname);
     const parts=raw.split('/').filter(Boolean);
@@ -86,10 +110,37 @@ async function handle(req,res) {
 function listen(listener,port) {
   return new Promise((resolve,reject)=>{listener.once('error',reject);listener.listen(port,host,()=>{listener.off('error',reject);resolve();});});
 }
+async function sameRunningWorld() {
+  const deadline=Date.now()+75000;
+  while (!stopping) {
+    let title;
+    try { title=await fetchLocal(game+'/',{method:'HEAD',signal:AbortSignal.timeout(2000)}); }
+    catch { return false; }
+    if (title.headers.get(siteHeader)!==siteOwner) return false;
+    if (title.status===200 && title.headers.get('content-type')==='text/html') break;
+    if (title.status!==503) return false;
+    if (Date.now()>=deadline) throw new Error('The other local World launcher did not finish starting.');
+    await delay(200);
+  }
+  if (stopping) return false;
+  const saved=await readRecord('world.json');
+  if (!saved?.identity) return false;
+  const response=await fetchLocal(base+'/identity',{signal:AbortSignal.timeout(3000)});
+  const identity=response.ok ? (await response.text()).trim().replace(/^"|"$/g,'') : null;
+  if (identity!==saved.identity) throw new Error('The running database does not match the identity in this World save folder.');
+  const digest=createHash('sha256').update(await readFile(path.join(runtime,'world.js'))).digest('hex');
+  const release=await fetchLocal(game+'/map-stream-version.js',{signal:AbortSignal.timeout(3000)});
+  if (saved.digest!==digest || !release.ok ||
+      await release.text()!==await readFile(path.join(root,'map-stream-version.js'),'utf8')) {
+    throw new Error('Another World version is using this save. Close its launcher before starting the updated version.');
+  }
+  return true;
+}
 async function stop(consoleInterrupt=false) {
   if (stopping) return;
   stopping=true;
   site?.close(); site?.closeAllConnections();
+  if(cards)await (await cards).close();
   if (engine && engine.exitCode===null && engine.signalCode===null) {
     // A Windows console interrupt reaches both attached processes. Give the
     // standalone its own shutdown interval before terminating a stalled child.
@@ -99,18 +150,31 @@ async function stop(consoleInterrupt=false) {
     if (engine.exitCode===null && engine.signalCode===null) engine.kill();
     await engineClosed;
   }
-  process.disconnect?.();
+  if (process.connected) process.disconnect();
 }
 async function start() {
+  let ready=false;
+  site=createServer((req,res)=>{
+    if (req.method==='HEAD' && req.url==='/' && req.headers.host===host+':'+gamePort) {
+      res.setHeader(siteHeader,siteOwner);
+    }
+    if (!ready) res.writeHead(503).end(); else void handle(req,res);
+  });
+  // Claim the title before probing the database, so concurrent starts have
+  // exactly one process responsible for launching and publishing the database.
+  try { await listen(site,gamePort); }
+  catch (error) {
+    if (error.code!=='EADDRINUSE' || !await sameRunningWorld()) throw error;
+    await reportLaunch(true);
+    if (process.connected) process.disconnect();
+    return;
+  }
+  if (stopping) {site.close(); return;}
   const guard=createProbe();
   await listen(guard,dbPort);
   await new Promise(resolve=>guard.close(resolve));
   await mkdir(data,{recursive:true});
   if (stopping) return;
-  let ready=false;
-  site=createServer((req,res)=>{if (!ready) res.writeHead(503).end(); else void handle(req,res);});
-  await listen(site,gamePort);
-  if (stopping) {site.close(); return;}
   engine=spawn(path.join(runtime,'spacetimedb-standalone'+(process.platform==='win32'?'.exe':'')),
     ['start','--listen-addr',host+':'+dbPort,'--data-dir',path.join(data,'database'),'--jwt-key-dir',data,'--non-interactive'],
     {windowsHide:true,stdio:['ignore','inherit','inherit']});
@@ -121,20 +185,37 @@ async function start() {
   for (;;) {
     if (stopping) return;
     if (startError || engine.exitCode!==null || engine.signalCode!==null) throw startError || new Error('SpacetimeDB exited before startup completed.');
-    try { if ((await fetchLocal(server+'/v1/ping')).ok) break; } catch {}
+    let key;
+    try { key=await fetchLocal(server+'/v1/identity/public-key',{signal:AbortSignal.timeout(2000)}); } catch {}
+    if (key) {
+      // The port guard must release its socket before the child can bind. If
+      // another service gets there first, never send it the publisher token.
+      const localKey=await readFile(path.join(data,'id_ecdsa.pub'),'utf8');
+      if (!key.ok || (await key.text()).trim().replaceAll('\r\n','\n')!==localKey.trim().replaceAll('\r\n','\n')) {
+        throw new Error('The local database port is serving a different World signing key.');
+      }
+      break;
+    }
     if (Date.now()>=deadline) throw new Error('The local SpacetimeDB server did not become ready.');
     await delay(200);
   }
   await ensureDatabase();
   if (stopping) return;
   ready=true;
-  console.log('SpacetimeDB is ready. Open '+homepage+' and choose Play online to join this world.');
-  console.log('Shared host: '+server+'   Database: backup-strats-world');
-  console.log('Offline copy: '+game+'/');
+  await reportLaunch(false);
+}
+async function reportLaunch(reused) {
+  const title=await launchTitle();
+  console.log('The local World is ready at '+title);
+  console.log('Local database: backup-strats-world at '+server);
+  if (title!==game+'/') console.log('Offline title: '+game+'/');
+  if (title!==homepage) console.log('Website profile: '+homepage);
   console.log('World data: '+data);
-  process.send?.({ready:true,url:game+'/'});
+  if (process.connected) {
+    await new Promise((resolve,reject)=>process.send({ready:true,url:game+'/',launchUrl:title,reused},error=>error?reject(error):resolve()));
+  }
   if (process.platform==='win32' && !process.argv.includes('--no-browser')) {
-    const browser=spawn('rundll32.exe',['url.dll,FileProtocolHandler',homepage],{detached:true,stdio:'ignore',windowsHide:true});
+    const browser=spawn('rundll32.exe',['url.dll,FileProtocolHandler',title],{detached:true,stdio:'ignore',windowsHide:true});
     browser.on('error',()=>{});browser.unref();
   }
 }

@@ -523,6 +523,11 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
   return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet,state:()=>current,
     portalCommand,get portalState(){return seat?.portals;},
+    reviveVisit(){
+      if(!seat || current.mode!=='live')throw new Error('Connect to Play Online to join a shared Revive room.');
+      const id=seat.token;
+      return packet=>transport.revive(id,packet);
+    },
     spectate:transport.spectate,get canPark(){return !pendingJoin && (!seat || (room==='world' && !actions.length && !command?.action));},
     get supportsPlatePlay(){return Boolean(seat?.plateParticipation && seat.courtyardPose);},
     sharedPlateInFlight(){return Boolean(seat && (seat.plateId || command?.action?.startsWith('platePlay:') || actions.some(a=>a.startsWith('platePlay:'))));},

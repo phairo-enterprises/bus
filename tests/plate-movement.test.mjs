@@ -595,3 +595,30 @@ test('legacy stride, portable gear files and teleport-only movement retain their
   run(b,{teleport:true},1,floor,false,teleport);
   assert.equal(b.x,500*scale);
 });
+
+test('equipped World files retain authored operands and sphere color across a physical cabinet return',()=>{
+  const game=createPlateGame(null,{maps:ZERO_MAPS});
+  game.start({mode:'play'});
+  const source={name:'Custom runner',speed:9,jump:81,gravity:6,color:'#A3b15C',units:'authored',
+    script:[['gears',[{at:0,add:1,limit:10},{at:10,add:2,limit:18}]],['retain',{maxSpeed:10,holdTicks:9}]]};
+  assert.ok(game.setMovement(source));
+  assert.equal(game.getState().actor.color,0xa3b15c);
+  const saved=JSON.parse(JSON.stringify(game.getMovementSource()));
+  assert.deepEqual(saved,source);
+  assert.equal(compileMovement(saved).gears[0].coast,2);
+  saved.script[0][1][0].add=3;
+  assert.deepEqual(game.getMovementSource(),source);
+  game.enterMap('safeside-jungle',{});
+  assert.equal(game.getState().actor.color,undefined);
+  game.enterMap('backup-strats');
+  assert.deepEqual(game.getMovementSource(),source);
+  assert.equal(game.getState().actor.color,0xa3b15c);
+  const imported=JSON.parse(JSON.stringify(source));
+  assert.ok(game.setMovement(imported));
+  assert.deepEqual(game.getMovementSource(),source);
+  assert.ok(game.setMovement({...source,color:'#000000'}));
+  assert.equal(game.getState().actor.color,0);
+  assert.ok(game.setMovement('spring'));
+  assert.equal(game.getState().actor.color,undefined);
+  game.destroy();
+});

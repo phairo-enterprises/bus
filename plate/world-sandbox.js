@@ -3,12 +3,12 @@ import {createMobilePlates} from './sandbox-plates.js';
 import {createHousingDemo} from './housing-demo.js';
 
 export function createWorldSandbox(browser) {
-  let population,mobile;
-  // The same browser tab owns all three clocks. Flush before yielding the
-  // housing save and reload the other two clocks on the next ownership change.
-  function checkpoint(){population?.checkpoint();mobile?.checkpoint();}
+  let population,mobile,attract,savePlayer;
+  // Housing owns the local writer lease. Checkpoint the other simulations
+  // before yielding and reopen their last turn when this tab acquires it.
+  function checkpoint(){population?.checkpoint();mobile?.checkpoint();attract?.checkpoint();savePlayer?.();}
   const housing=createHousingDemo(browser,{onYield:checkpoint,onAcquire(){
-    population?.reload();mobile?.reload();
+    population?.reload();mobile?.reload();attract?.reload();
   }});
   population=createSandboxPopulation(browser,()=>housing.canAdvance);
   mobile=createMobilePlates(population,browser,()=>housing.canAdvance);
@@ -38,7 +38,8 @@ export function createWorldSandbox(browser) {
     if(value){mobile.detach();housing.detach();}
     else sharedPopulation=null;
   }
-  return {population,mobile,housing,step,setOnline,populationForFrame,get online(){return online;},
+  return {population,mobile,housing,step,setAttractRecorder(recorder){attract=recorder;},
+    onSavePlayer(callback){savePlayer=callback;},setOnline,populationForFrame,get online(){return online;},
     get visiblePopulation(){return sharedPopulation??population;}};
 }
 
