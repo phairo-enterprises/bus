@@ -116,6 +116,24 @@ function retryAfterMs(header) {
 
 export function createSpacetimeWorld(browser) {
   const connections = new Map(), identities = new Map(), pending = new Map();
+  const retryDeadlines = new Map();
+  const now = () => browser.performance?.now() ?? Date.now();
+
+  // Cancelling a retry removes the player's intent. The host's deadline still
+  // applies if Play is selected again on the same endpoint.
+  async function afterCooldown(endpoint, send) {
+    const remaining=Math.ceil((retryDeadlines.get(endpoint) ?? 0)-now());
+    if (remaining>0) throw Object.assign(new Error('Waiting for the shared host to accept another request.'),{
+      status:429,retryAfterMs:remaining});
+    retryDeadlines.delete(endpoint);
+    try { return await send(); }
+    catch(error) {
+      if (error.status===429 && Number.isSafeInteger(error.retryAfterMs) && error.retryAfterMs>0) {
+        retryDeadlines.set(endpoint,Math.max(retryDeadlines.get(endpoint) ?? 0,now()+error.retryAfterMs));
+      }
+      throw error;
+    }
+  }
   async function post(url, args, token, keepalive=false,policy=null,signal=null) {
     const abort = new AbortController();
     const cancel=()=>abort.abort();
@@ -167,7 +185,8 @@ export function createSpacetimeWorld(browser) {
       if (identities.has(key)) return identities.get(key);
       let token=stored(browser,key);
       if (!token) {
-        const identity=await post(db.origin+'/v1/identity');
+        const endpoint=db.origin+'/v1/identity';
+        const identity=await afterCooldown(endpoint,()=>post(endpoint));
         if (!identity || typeof identity.token!=='string' || !identity.token) throw new Error('SpacetimeDB returned an incomplete player identity.');
         token=identity.token;
       }
@@ -192,12 +211,14 @@ export function createSpacetimeWorld(browser) {
     const accountInfo=await account(db,name);
     const admissionKey=db.base+'\n'+name.toLowerCase();
     let seat=pending.get(admissionKey);
-    if (!seat) {
-      seat={...accountInfo,base:db.base,id:browser.crypto.randomUUID(),name,pose:pose ? JSON.stringify(pose) : ''};
-      pending.set(admissionKey,seat);
-    }
     try {
-      const joined=await call(seat,'world_join',[seat.name,seat.id,seat.pose]);
+      const joined=await afterCooldown(db.base+'/call/world_join',()=>{
+        if (!seat) {
+          seat={...accountInfo,base:db.base,id:browser.crypto.randomUUID(),name,pose:pose ? JSON.stringify(pose) : ''};
+          pending.set(admissionKey,seat);
+        }
+        return call(seat,'world_join',[seat.name,seat.id,seat.pose]);
+      });
       seat.policy=networkTariff(joined.networkTariff);
       connections.set(seat.id,seat);
       pending.delete(admissionKey);
@@ -219,7 +240,8 @@ export function createSpacetimeWorld(browser) {
     const cursor=JSON.stringify({cursor:peerCursor || '',catalogVersion,waitVersion,
       ...(typeof browser.RTCPeerConnection==='function'?{spatialWhisper:1,chatEntries:1}:{}),...(observe?{observe:true}:{}),
       ...(Number.isFinite(scopeYaw) ? {scopeYaw} : {})});
-    return call(connection(id),'world_sync',[id,JSON.stringify(command),cursor,packCursor || '']);
+    const seat=connection(id);
+    return afterCooldown(seat.base+'/call/world_sync',()=>call(seat,'world_sync',[id,JSON.stringify(command),cursor,packCursor || '']));
   }
   function editPlate(id,command) {
     return call(connection(id),'world_plate_edit',[id,JSON.stringify(command)]);

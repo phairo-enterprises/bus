@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {setImmediate as settle} from 'node:timers/promises';
 import test from 'node:test';
 import {createWorldOnline} from '../plate/world-online.js';
+import {saveWorldHost} from '../plate/spacetime-world.js';
 
 const start = {x:-6800,y:0,z:1200};
 const moving = {x:-6650,y:96,z:1280};
@@ -204,6 +205,70 @@ test('first-time identity throttling preserves local play and retries on the dat
   assert.equal(client.state().mode,'live');
 });
 
+test('Reconnect then Play retains a database cooldown while cancellation drops the scheduled join',async t=>{
+  let joins=0;
+  const {client,calls,advance}=setup(t,call=>{
+    if (call.path==='world_join') {
+      if (++joins===1) return new Response(null,{status:429,headers:{'Retry-After':'10'}});
+      return joined(JSON.parse(call.args[2]));
+    }
+    return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+  });
+  await client.join('Indigo',start);
+  await advance(1000);
+  // Reconnect calls disconnect (seat.leave), then the Play form starts a foreground join.
+  client.leave();
+  assert.equal((await client.join('Indigo',moving)).connection,'retrying');
+  await advance(8999);
+  assert.equal(joins,1);
+  client.continueLocally();
+  await advance(10000);
+  assert.equal(joins,1);
+  assert.equal(client.state().connection,'manual');
+  await client.join('Indigo',moving);
+  await advance(0);
+  assert.equal(joins,2);
+  assert.deepEqual(calls[1].args,calls[0].args);
+  assert.equal(client.state().mode,'live');
+});
+
+test('an identity cooldown follows its server across database changes while another server can connect',async t=>{
+  let identities=0;
+  const {client,browser,advance}=setup(t,call=>call.path==='world_join'
+    ? joined(JSON.parse(call.args[2])) : json({accepted:call.body.seq,frame:frame(call.body.pose)}),
+    ()=>++identities===1 ? new Response(null,{status:429,headers:{'Retry-After':'8'}})
+      : Response.json({identity:'player',token:'player-token'}));
+  const saved=new Map();
+  browser.localStorage={getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)};
+  saveWorldHost(browser,'https://first.example','original');
+  await client.join('Indigo',start);
+  await advance(1000);
+  client.leave();
+  saved.set('max.spacetime.identity.v1:https://first.example/v1/database/original:blue','existing-token');
+  await client.join('Blue',start);
+  await advance(0);
+  assert.equal(identities,1);
+  assert.equal(client.state().mode,'live');
+  client.leave();
+  saveWorldHost(browser,'https://first.example','other-database');
+  assert.equal((await client.join('Indigo',start)).connection,'retrying');
+  assert.equal(identities,1);
+  client.leave();
+  saveWorldHost(browser,'https://second.example','original');
+  await client.join('Indigo',start);
+  await advance(0);
+  assert.equal(identities,2);
+  assert.equal(client.state().mode,'live');
+  client.leave();
+  saveWorldHost(browser,'https://first.example','original');
+  await client.join('Indigo',start);
+  await advance(6999);
+  assert.equal(identities,2);
+  await advance(1);
+  assert.equal(identities,3);
+  assert.equal(client.state().mode,'live');
+});
+
 test('a throttled first movement receipt holds the original packet and delays the online state',async t=>{
   let syncs=0;
   const receipt=Promise.withResolvers();
@@ -229,6 +294,31 @@ test('a throttled first movement receipt holds the original packet and delays th
   await settle();
   assert.equal(client.state().mode,'live');
   assert.deepEqual(frames.map(f=>f.actor),[start]);
+});
+
+test('cancelling and rejoining during first confirmation preserves the sync cooldown without delaying admission',async t=>{
+  let syncs=0;
+  const {client,calls,advance,move}=setup(t,call=>{
+    if (call.path==='world_join') return joined(JSON.parse(call.args[2]));
+    if (++syncs===1) return new Response(null,{status:429,headers:{'Retry-After':'6'}});
+    return json({accepted:call.body.seq,frame:frame(call.body.pose)});
+  });
+  await client.join('Indigo',start);
+  await advance(1000);
+  assert.equal(syncs,1);
+  client.leave();
+  move(moving);
+  await client.join('Indigo',moving);
+  await advance(4999);
+  assert.equal(calls.filter(call=>call.path==='world_join').length,2);
+  assert.equal(calls.filter(call=>call.path==='world_leave').length,1);
+  assert.equal(syncs,1);
+  assert.notEqual(client.state().mode,'live');
+  await advance(1);
+  assert.equal(syncs,2);
+  assert.equal(client.state().mode,'live');
+  assert.notEqual(calls.filter(call=>call.path==='world_join')[0].args[1],calls.at(-1).args[0]);
+  assert.deepEqual(calls.at(-1).body.pose,moving);
 });
 
 test('a profile rejection stops admission retries',async t=>{
