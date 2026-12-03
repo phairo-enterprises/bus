@@ -129,14 +129,19 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   function buildOrb(field) {
     const uniforms=Object.fromEntries(field.slots.map((_,i)=>['f'+i,{value:clear}]));
     const material=new T.ShaderMaterial({
-      uniforms,side:T.BackSide,depthTest:false,depthWrite:false,
+      uniforms,clipping:true,side:T.BackSide,depthTest:false,depthWrite:false,
       blending:T.CustomBlending,blendEquation:T.AddEquation,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,
-      vertexShader:`varying vec3 dir;varying float primaryClip;
-        void main(){dir=position;vec4 mv=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mv;
+      vertexShader:`#include <clipping_planes_pars_vertex>
+        varying vec3 dir;varying float primaryClip;
+        void main(){dir=position;vec4 mvPosition=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mvPosition;
+          #include <clipping_planes_vertex>
           primaryClip=gl_Position.z+gl_Position.w;
           gl_Position.z=gl_Position.w*0.99999;}`,
-      fragmentShader:`varying vec3 dir;varying float primaryClip;uniform sampler2D f0,f1,f2,f3,f4,f5;
-        void main(){if(primaryClip<0.)discard;vec3 a=abs(dir);vec4 c;
+      fragmentShader:`#include <clipping_planes_pars_fragment>
+        varying vec3 dir;varying float primaryClip;uniform sampler2D f0,f1,f2,f3,f4,f5;
+        void main(){
+          #include <clipping_planes_fragment>
+          if(primaryClip<0.)discard;vec3 a=abs(dir);vec4 c;
           if(a.x>=a.y && a.x>=a.z){
             if(dir.x>=0.)c=texture2D(f0,.5+.5*vec2(-dir.z,-dir.y)/a.x);
             else c=texture2D(f1,.5+.5*vec2(dir.z,-dir.y)/a.x);

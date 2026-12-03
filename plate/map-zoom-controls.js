@@ -1,8 +1,8 @@
 const minScale=.35,maxScale=2.5;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const key='max.observation-map.scale';
+const key='max.observation-map.manual-scale';
 
-export function createMapZoomControls(map,group,cameraZoom) {
+export function createMapZoomControls(map,group) {
   const lock=group.querySelector('[data-map-lock]'),smaller=group.querySelector('[data-map-smaller]'),
     larger=group.querySelector('[data-map-larger]');
   // The drawing canvas also contains the transparent main-body outline. Only
@@ -10,31 +10,45 @@ export function createMapZoomControls(map,group,cameraZoom) {
   const input=map.ownerDocument.createElement('div');
   input.className='map-zoom-input';input.setAttribute('aria-hidden','true');input.hidden=true;
   map.after(input);
-  let locked=true,focused=false,scale=1,projection=1,lastPosition='';
+  const portraitPhone=window.matchMedia('(pointer:coarse) and (orientation:portrait) and (max-width:600px)');
+  const landscapePhone=window.matchMedia('(pointer:coarse) and (orientation:landscape) and (max-height:600px)');
+  let chosenScale,locked=true,focused=false,lastPosition='';
+  function scale(){
+    if(chosenScale!==undefined)return chosenScale;
+    if(portraitPhone.matches)return 1.35;
+    return landscapePhone.matches?1.25:1;
+  }
   let lastAnchor=null,keyboard=null,revision=0,lastRegion='';
   const invalidate=()=>{revision++;};
   const keyboardChanges=new MutationObserver(invalidate),resizes=new ResizeObserver(invalidate);
   resizes.observe(group.parentElement);
-  try{const saved=Number(localStorage.getItem(key));if(saved>=minScale&&saved<=maxScale)scale=saved;}catch{}
+  try{
+    // Older builds saved their neutral 1x even when the lock was only toggled.
+    const manual=localStorage.getItem(key),legacy=localStorage.getItem('max.observation-map.scale');
+    const saved=Number(manual??legacy);
+    if(saved>=minScale && saved<=maxScale && (manual!==null || saved!==1))chosenScale=saved;
+  }catch{}
   const touches=new Map();
   let gesture;
   function showState(){
     lock.setAttribute('aria-pressed',String(locked));
     lock.title=locked?'Unlock minimap zoom':'Lock minimap zoom';
     smaller.hidden=larger.hidden=locked&&!focused;
-    smaller.disabled=scale<=minScale;larger.disabled=scale>=maxScale;
+    smaller.disabled=scale()<=minScale;larger.disabled=scale()>=maxScale;
     input.hidden=(locked && !focused) || group.hidden;
   }
   function resize(value){
     if(!Number.isFinite(value))return;
-    scale=clamp(value,minScale,maxScale);showState();
+    chosenScale=clamp(value,minScale,maxScale);showState();
   }
-  function save(){try{localStorage.setItem(key,String(scale));}catch{}}
-  function buttonZoom(ratio){resize(scale*ratio);save();}
+  function save(){
+    if(chosenScale===undefined)return;
+    try{localStorage.setItem(key,String(chosenScale));}catch{}
+  }
+  function buttonZoom(ratio){resize(scale()*ratio);save();}
   function resetGesture(){touches.clear();gesture=null;}
   lock.addEventListener('click',()=>{
-    if(locked)projection=cameraZoom();
-    locked=!locked;resetGesture();save();showState();
+    locked=!locked;resetGesture();showState();
   });
   smaller.addEventListener('click',()=>buttonZoom(1/1.2));
   larger.addEventListener('click',()=>buttonZoom(1.2));
@@ -57,7 +71,7 @@ export function createMapZoomControls(map,group,cameraZoom) {
     if((locked && !focused) || e.pointerType==='mouse' || touches.size===2)return;
     e.preventDefault();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     try{input.setPointerCapture(e.pointerId);}catch{}
-    if(touches.size===2)gesture={distance:distance(),scale};
+    if(touches.size===2)gesture={distance:distance(),scale:scale()};
   });
   input.addEventListener('pointermove',e=>{
     if(!touches.has(e.pointerId))return;
@@ -68,9 +82,8 @@ export function createMapZoomControls(map,group,cameraZoom) {
   for(const name of ['pointerup','pointercancel','lostpointercapture'])input.addEventListener(name,release);
   window.addEventListener('blur',resetGesture);showState();
   return {
-    get scale(){return scale;},get locked(){return locked;},
+    get scale(){return scale();},get locked(){return locked;},
     setFocused(value){focused=Boolean(value);invalidate();showState();},
-    zoom:()=>locked?cameraZoom():projection,
     layout(projected,canvas){
       const width=canvas.clientWidth,height=canvas.clientHeight;
       if(projected && Number.isFinite(projected.x) && Number.isFinite(projected.y))

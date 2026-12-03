@@ -1,4 +1,4 @@
-import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,createForegroundFloor,floorInFollowView} from './plate-camera.js';
+import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -28,6 +28,8 @@ import {cabinetBodies,cabinetGlass,cabinetScreenAspect as logoAspect,cabinetScre
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
+import {createObservationCamera,pullBackToOverview} from './observation-camera.js';
+import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {plateFloorAt,supportBelow} from './tectonic-plates.js?v=void-20261202-1';
 
@@ -68,14 +70,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const perMap = value => { transient.add(value); return value; };
   const stage = new T.Group();
   scene.add(stage);
-  const sky=new T.Mesh(own(new T.SphereGeometry(1,24,12)),own(new T.ShaderMaterial({
-    side:T.BackSide,depthTest:true,depthWrite:false,
+  const volume=createVisionVolume(T);
+  const cutScene=new T.Scene();
+  const cut=new T.Mesh(own(volume.cutGeometry),own(new T.MeshBasicMaterial({color:sceneColors.void,side:T.DoubleSide,depthTest:false,depthWrite:false,toneMapped:false})));
+  cut.frustumCulled=false;cutScene.add(cut);
+  const visiblePoint=p=>volume.visibleFrom(camera.position,p);
+  const sky=new T.Mesh(own(volume.geometry),own(new T.ShaderMaterial({
+    side:T.BackSide,depthTest:false,depthWrite:false,
     uniforms:{upper:{value:new T.Color(sceneColors.skyUpper)},mist:{value:new T.Color(sceneColors.skyHorizon)},
       lower:{value:new T.Color(sceneColors.skyLower)}},
     vertexShader:`varying vec3 direction; void main(){
-      direction=position;vec3 ray=mat3(viewMatrix)*position;
-      gl_Position=vec4(projectionMatrix[0][0]*ray.x+projectionMatrix[2][0]*ray.z,
-        projectionMatrix[1][1]*ray.y+projectionMatrix[2][1]*ray.z,-ray.z*.99999,-ray.z);}`,
+      direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec3 direction;uniform vec3 upper,mist,lower;
       void main(){
         float altitude=normalize(direction).y;
@@ -83,7 +88,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         gl_FragColor=vec4(mix(skyColor,lower,smoothstep(.0,.48,-altitude)),1.);
       }`
   })));
-  sky.frustumCulled=false;sky.renderOrder=-2000; sky.scale.setScalar(10000); scene.add(sky);
+  sky.frustumCulled=false;sky.renderOrder=-2000; sky.matrixAutoUpdate=false; scene.add(sky);
   const skyLight = new T.HemisphereLight(sceneColors.skyLight,sceneColors.groundLight,1.0);
   scene.add(skyLight);
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
@@ -91,19 +96,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(sun);
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
   const nearPass = createNearFieldPass(T,renderer);
-  // Write the footprint at the near depth before any world surfaces. The
-  // coarse and full-resolution passes use the same normalized screen bounds.
-  const bounds=new T.Vector4();
-  const apertureMask=new T.Mesh(own(new T.PlaneGeometry(2,2)),own(new T.ShaderMaterial({
-    uniforms:{bounds:{value:bounds}},toneMapped:false,colorWrite:false,
-    vertexShader:`uniform vec4 bounds;
-      void main(){gl_Position=vec4(mix(bounds.xy,bounds.zw,uv),-1.,1.);}`,
-    fragmentShader:'void main(){gl_FragColor=vec4(0.,0.,0.,1.);}'
-  })));
-  apertureMask.visible=false;apertureMask.frustumCulled=false;apertureMask.renderOrder=-3000;
-  apertureMask.layers.enable(NEAR_FIELD_LAYER);scene.add(apertureMask);
-  const floorMask=apertureMask.clone();
-  const foregroundFloor=createForegroundFloor(T,renderer,[skyLight,sun],floorMask);
   const gl = renderer.getContext();
   const graphicsDevice=()=>webglDevice(gl,renderer.capabilities.isWebGL2);
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
@@ -342,22 +334,28 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   let stored = {};
   try { stored = JSON.parse(localStorage.getItem(cameraStore)) || {}; } catch {}
   let view = plateModes.some(([id])=>id===stored.mode) ? stored.mode : 'follow';
-  let zoom=1, resetFraming=false;
+  let zoom=1, resetFraming=false,overviewProgress,previousView,previousZoom;
   const pins = Object.assign(Object.create(null),stored.slots);
-  let slots = [], shot = null, freeCenter = null;
+  let slots = [], shot = null;
+  const observer=createObservationCamera();
+  const minimumZoom=()=>view==='free'?1:view==='first'?.10:2**-20;
   function viewState() {
-    return {modes:plateModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom:view==='first'?.10:2**-20};
+    return {modes:plateModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom:minimumZoom()};
   }
   function setView(mode, slot) {
     if (!plateModes.some(([id])=>id===mode)) return;
-    if (mode !== view) {freeCenter=null; zoom=1;}
+    if(mode!==view){
+      if(mode==='free'){previousView=view;previousZoom=zoom;}
+      zoom=view==='free' && mode===previousView?previousZoom:1;
+      observer.reset();
+    }
     view=mode;
     if (slot !== undefined && (slot === 'auto' || slots.some(s=>s.id===slot))) pins[stageId]=slot;
     try {localStorage.setItem(cameraStore,JSON.stringify({mode:view,slots:pins}));} catch {}
     shot=null;
   }
   function setZoom(value) {
-    if (Number.isFinite(value)) zoom=clamp(value,view==='first'?.10:2**-20,5);
+    if (Number.isFinite(value)) zoom=clamp(value,minimumZoom(),5);
   }
   function resetView() {
     setView('follow');
@@ -382,7 +380,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     stagePaint=stageColors(map.depthCourse?.style);
     spatialStage=Boolean(map.space || map.room);
     sky.visible=Boolean(map.space);
-    scene.background.setHex(hub ? sceneColors.backdrop : sceneColors.void);
+    scene.background.setHex(sceneColors.void);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
     updateArcade=null;updateCities=null;updateTutorial=null;
@@ -405,7 +403,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     updateActivity=map.worldActivity ? buildWorldActivity(T,stage,perMap,box,map,canvas.ownerDocument) : null;
     if (!hub || stageId!==map.id) {
       scopeBody=null;
-      freeCenter=null;
+      if(stageId!==map.id)observer.reset();
     }
     slots=hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y,z:d.z}))
       : [{id:'start',name:'Start',x:map.spawn[0],y:map.spawn[1]},
@@ -475,7 +473,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain);
-    foregroundFloor.index(stage);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
     plateLayout=map.space?.plates;
@@ -529,6 +526,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const center=new T.Vector3();
   let previousWidth=0,previousHeight=0,previousScale=0,lastX=null,aimX=0,aimY=0,aimZ=0;
   function orbit(dx,dy) {
+    if(view==='free'){observer.orbit(dx,dy);return;}
     if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);
     if (Number.isFinite(dy)) pitch=(pitch+dy*.006)%(Math.PI*2);
   }
@@ -548,7 +546,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for (const {object,uv,point} of raycaster.intersectObjects(roots,true)) {
       // Respect live observation layers and the frontmost visible surface.
       // A panorama capture is an image and cannot reveal a live station.
-      if (!object.material?.visible || avatarPoint.copy(point).applyMatrix4(camera.matrixWorldInverse).z > -camera.near) continue;
+      if (!object.material?.visible || !visiblePoint(point) || avatarPoint.copy(point).applyMatrix4(camera.matrixWorldInverse).z > -camera.near) continue;
       if (object.isSprite) {
         const ink=object.userData.hitUv;
         if (!ink || !uv || uv.x<ink[0] || uv.x>ink[1] || uv.y<ink[2] || uv.y>ink[3]) continue;
@@ -594,10 +592,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if (Math.hypot(dx,dy)<6) return;
       contact.dragged=true;
     }
-    if (view==='free' && freeCenter && event.shiftKey) {
-      freeCenter.x -= dx*Math.cos(yaw);
-      freeCenter.z += dx*Math.sin(yaw);
-      freeCenter.y += dy;
+    if (view==='free' && event.shiftKey) {
+      observer.pan(dx,dy);
     } else orbit(dx,dy);
   }
   function release(event) {
@@ -694,19 +690,20 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       viewYaw=look+Math.PI;
       camera.position.set(actor.x,-actor.y+22,actorZ);
       center.set(actor.x+Math.sin(look)*cp*60,camera.position.y-Math.sin(pitch)*60,actorZ+Math.cos(look)*cp*60);
+    } else if(view==='free') {
+      viewYaw=observer.frame(camera,center,actor,w,h,zoom,visionWallRadius(map),options.overviewRatio);
     } else {
-      if (view==='free') {
-        if (!freeCenter) freeCenter=center.clone();
-        center.copy(freeCenter);
-      }
       camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(pitch),center.z+distance*Math.cos(yaw)*cp);
     }
     aimCamera(center,viewYaw,shot?.id);
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
-    if(view!=='first')zoomAbout(camera,view==='free'?freeCenter:zoomAnchor,zoom);
-    if (spatialStage) sky.position.copy(camera.position);
+    overviewProgress=undefined;
+    if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
+    else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio);
+    volume.update(actor,map,support);
+    sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
     camera.setViewOffset(w,h,0,0,w,h);
-    setAvatarClip(camera,actor.x,avatarCenter,actorZ,view==='first');
+    setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map));
     options.observeCabinet?.(state,camera,h);
     const tick=options.reducedMotion?0:state.tick;
     const phase=Math.floor(tick/4);
@@ -763,7 +760,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       scopeAvatar.position.set(scope.x,-scope.y,scope.z??0);
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
-    fields.update(actor,state.tick/PLATE_HZ,camera,scope);
+    fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
     const gain=donutRaster(fields.donutGain(),performance.now());
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide,gain);
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
@@ -777,12 +774,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
-    const aperture=options.drawMap?.();
-    apertureMask.visible=floorMask.visible=Boolean(aperture);
-    if(aperture)bounds.set(2*aperture.left/w-1,1-2*aperture.bottom/h,2*aperture.right/w-1,1-2*aperture.top/h);
-    fields.drawVisible(()=>nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.hasVisibleNear() || Boolean(scope)));
-    foregroundFloor.draw(floorInFollowView(view,support,camera.position),camera,zoomAnchor);
-    signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary);
+    options.drawMap?.();
+    const previousPlanes=renderer.clippingPlanes;
+    renderer.clippingPlanes=volume.planes;
+    try{
+      fields.drawVisible(()=>nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.hasVisibleNear() || Boolean(scope)));
+    }finally{renderer.clippingPlanes=previousPlanes;}
+    if(volume.cutPoints.length && volume.planes[0].distanceToPoint(camera.position)<0){
+      const clear=renderer.autoClear;renderer.autoClear=false;
+      try{renderer.render(cutScene,drawingCamera(camera,zoomAnchor));}finally{renderer.autoClear=clear;}
+    }
+    signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
     fields.endFrame();
   }
   function destroy() {
@@ -802,6 +804,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,destroy,viewState,viewAngles:()=>[view,yaw,pitch,zoom,pins[stageId],freeCenter?.x,freeCenter?.y,freeCenter?.z,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
-    graphicsDevice,projectSpeech:point=>projectSpeechPoint(T,camera,point),mapAnchor:()=>insetAnchor};
+  return {draw,orbit,fly:observer.fly,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[view,yaw,pitch,zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
+    graphicsDevice,projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

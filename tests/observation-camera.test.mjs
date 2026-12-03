@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+import {createObservationCamera,pullBackToOverview} from '../plate/observation-camera.js';
+import {createCameraAim} from '../plate/camera-aim.js';
+import {createVisionVolume} from '../plate/vision-volume.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+const actor={x:80,y:-50,z:47,lookX:0,lookZ:1},radius=10000;
+const centerOf=a=>new T.Vector3(a.x,16-a.y,a.z);
+
+test('free-camera entry and deepest follow zoom contain the entire wall and hologram at both viewport extremes',()=>{
+  const wall=createVisionVolume(T);wall.update(actor,{});
+  for(const [w,h] of [[390,844],[1000,720],[844,390]])for(const ratio of [.16,1,3.4]){
+    const camera=new T.PerspectiveCamera(46,w/h,1,1e7),center=centerOf(actor),aim=createCameraAim(T,camera);
+    const rig=createObservationCamera();
+    const positions=[...wall.vertices];
+    for(const x of [-.48,.48])for(const y of [-.39,.49])for(const z of [-.54,0])positions.push(
+      new T.Vector3(x*ratio*radius,(-.06+y*.27*ratio)*radius,(-.02+z*ratio)*radius).add(center));
+    function inside(){
+      camera.updateMatrixWorld();
+      for(const p of positions){const q=p.clone().project(camera);assert.ok(Math.abs(q.x)<1 && Math.abs(q.y)<1 && q.z<1);}
+    }
+    aim(center,rig.frame(camera,center,actor,w,h,1,radius,ratio));inside();
+    for(const angle of [-1.4,-.3,.6,2]){
+      camera.position.set(center.x+110,center.y+175*Math.sin(angle),center.z+175*Math.cos(angle));
+      aim(center,Math.atan2(110,175*Math.cos(angle)));
+      pullBackToOverview(camera,center,2**-20,w/h,radius,actor,ratio);inside();
+    }
+  }
+});
+
+test('observer flight leaves the avatar untouched and later body translation and rotation carry the optical frame',()=>{
+  const rig=createObservationCamera(),camera=new T.PerspectiveCamera(46),center=new T.Vector3(),original={...actor};
+  const frame=a=>rig.frame(camera,center,a,1000,720,1,radius);
+  frame(actor);const opening=camera.position.clone();
+  rig.orbit(19,-26);rig.pan(-50,20);rig.fly(1,0,1,.35);frame(actor);
+  assert.deepEqual(actor,original);
+  assert.ok(camera.position.distanceTo(opening)>100);
+  const relative=camera.position.clone().sub(centerOf(actor)),target=center.clone().sub(centerOf(actor));
+  const moved={...actor,x:163,y:9,z:-450,lookX:1,lookZ:0};
+  frame(moved);
+  const quarter=new T.Matrix4().makeRotationY(Math.PI/2);
+  assert.ok(camera.position.distanceTo(relative.applyMatrix4(quarter).add(centerOf(moved)))<1e-8);
+  assert.ok(center.distanceTo(target.applyMatrix4(quarter).add(centerOf(moved)))<1e-8);
+  rig.reset();frame(actor);assert.ok(camera.position.distanceTo(opening)<1e-8);
+});
+
+test('the low follow anchor stays fixed while the unfolded portrait descends after scale parity',()=>{
+  const camera=new T.PerspectiveCamera(46,1100/760,1,1e8),anchor=new T.Vector3();
+  const angle=.38,wall=26100,body={...actor,lookZ:-1};
+  const back=new T.Vector3(0,Math.sin(angle),Math.cos(angle)),up=new T.Vector3(0,Math.cos(angle),-Math.sin(angle));
+  const tan=Math.tan(camera.fov*Math.PI/360),start=back.clone().multiplyScalar(350);
+  // The returned-upright WebGL view puts the play anchor at y=554 of 760.
+  start.addScaledVector(up,350*tan*(2*554/760-1));
+  for(const ratio of [.35,1,2.5]){
+    let previousY=0;
+    for(const zoom of [.25,.2,.14,.09,.07,.05,.035,.02,.012,.008,.005,.001]){
+      camera.position.copy(start);camera.lookAt(start.clone().sub(back));
+      const t=pullBackToOverview(camera,anchor,zoom,camera.aspect,wall,body,ratio);
+      camera.updateMatrixWorld();
+      const range=(7*29+(.27*wall-7*29)*t)*ratio;
+      const portrait=new T.Vector3(0,-t*.06*wall,t*(range+.02*wall)).project(camera);
+      const y=380*(1-portrait.y);
+      assert.ok(Math.abs(380*(1-anchor.clone().project(camera).y)-554)<1e-7);
+      assert.ok(y>=previousY-1e-8 && y<760,`portrait ${previousY} → ${y} at zoom ${zoom}`);
+      previousY=y;
+    }
+    assert.ok(previousY>555);
+  }
+});
