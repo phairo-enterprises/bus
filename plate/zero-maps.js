@@ -1,6 +1,6 @@
 import {EXTRA_JUMP_STAGES} from './zero-jumps.js';
 import {addZeroLandmarks} from './zero-cast.js';
-import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth,createMeadowsDepth,createGardenDepth,createHardlandDepth,createLacksMomentumDepth} from './course-depth.js';
+import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth,createMeadowsDepth,createGardenDepth,createHardlandDepth,createLacksMomentumDepth,createAlrendPassDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -222,6 +222,10 @@ function buildStage([sourceNumber, name, contour, note], index) {
   if (id === 'lacks-momentum') {
     map.depthCourse=createLacksMomentumDepth(map);
     map.description='Cross the first island and turn south. Jump the two breaks in the high route, or take the shelf below to the landing for Alrend Pass.';
+  }
+  if (id === 'alrend-pass') {
+    map.depthCourse = createAlrendPassDepth(map);
+    map.description = 'Climb the north face to the crest. Walk around the south shoulder or jump the notch, then descend the far side to Mark Bridge.';
   }
   if (id === 'deadly-skywalk') {
     map.fallTo = 'laughing-meadows';

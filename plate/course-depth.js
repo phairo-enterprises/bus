@@ -267,6 +267,33 @@ export function createLacksMomentumDepth(map) {
   ]);
 }
 
+export function createAlrendPassDepth(map) {
+  const [foot, lower, upper, crest] = map.platforms.map(platform => platform[1]);
+  // Each turn meets the matching elevation on the original ridge. The two crest
+  // terraces connect on the south face; the shorter north crossing needs a jump.
+  return course('ridge', [
+    ['pass-west-trailhead', 92,172,-118,-24, foot,0,0x738972],
+    ['pass-west-foothill', 172,294,-115,-58, foot,lower-foot,0x849577],
+    ['pass-west-bench', 294,359,-219,-24, lower,0,0x92a183],
+    ['pass-north-ascent', 359,506,-210,-150, lower,upper-lower,0x929684],
+    ['pass-overlook', 506,556,-217,-24, upper,0,0xa4a894],
+    ['pass-summit-ascent', 556,686,-148,-82, upper,crest-upper,0xafae9d],
+    ['pass-west-summit', 686,766,-151,-24, crest,0,0xc9c7af],
+    ['pass-notch-lip', 766,815,-140,-78, crest,0,0xbab9a4],
+    ['pass-east-summit', 860,939,-149,-78, crest,0,0xc4c3ab],
+    ['pass-east-summit-turn', 890,939,-78,-24, crest,0,0xd0cbb1],
+    ['pass-south-shoulder', 686,760,24,139, crest,0,0xb9b49c],
+    ['pass-south-traverse', 760,890,74,128, crest,0,0xbdb69a],
+    ['pass-east-shoulder', 890,952,24,142, crest,0,0xc7bfa1],
+    ['pass-east-descent', 952,1110,64,132, crest,upper-crest,0xacaa90],
+    ['pass-east-bench', 1110,1174,24,224, upper,0,0xa6aa8d],
+    ['pass-lee-descent', 1174,1305,155,209, upper,lower-upper,0x959e81],
+    ['pass-lower-bench', 1305,1388,24,221, lower,0,0x97a486],
+    ['pass-east-foothill', 1388,1490,90,157, lower,foot-lower,0x8f9e7d],
+    ['pass-bridge-approach', 1490,1572,24,163, foot,0,0x849578]
+  ]);
+}
+
 function depthProfiles(map) {
   const bounds=new Set([-courseHalfWidth,courseHalfWidth]);
   const ledges=map.depthCourse.plates.map(p=>{
