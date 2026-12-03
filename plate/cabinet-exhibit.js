@@ -172,6 +172,12 @@ export function mountCabinetExhibit(T,stage,own,box,map) {
 }
 
 const gateOffset=straight+roomRadius-90;
+export function exhibitEntrancePose(exhibit) {
+  return {x:exhibit.x,y:exhibit.y+52,z:exhibit.z+gateOffset};
+}
+export function exhibitWalkFloor(exhibit,z) {
+  return exhibit.y+(Math.abs(z-exhibit.z)<=pedestalRadius?1:52);
+}
 export function exhibitGate(map,actor) {
   const e=map.cabinetExhibit;
   if(!e || Math.abs(actor.x-e.x)>56 || Math.abs(actor.y-(e.y+52))>67)return null;

@@ -78,7 +78,8 @@ const stoneRegions={
   'south-viaduct':[0x5b637a,blue], 'outer-ridge':[0x6f6980,purple],
   'outer-shelf':[0x596f70,cyan], 'split-mountain':[0x63767a,blue],
   'ochre-basin':[0x967859,orange], 'southern-escarpment':[0x786f80,purple],
-  'quarry-headland':[0x718071,green]
+  'quarry-headland':[0x718071,green],
+  'hollow-soul-crosswell':[0x6c635b,orange], 'hollow-soul-tinwater':[0x526770,blue]
 };
 const terrainColors=new Map();
 export const enclosureColor=tesseractLook?0x242b38:0x576281;
