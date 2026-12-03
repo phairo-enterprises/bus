@@ -69,7 +69,9 @@ export function createVoidSky(T,own,volume){
     last=pose;sample=directions;
     let n=0;
     for(const direction of directions){
-      const pos=volume.skyPoint(direction);
+      // A moving floor can uncover stars while reduced motion holds this
+      // vertex buffer stationary. The display pass clips their current shadow.
+      const pos=volume.skyPoint(direction,false);
       if(!pos)continue;
       const color=tints[direction.ink];
       positions.setXYZ(n,pos.x,pos.y,pos.z);colors.setXYZ(n,color.r,color.g,color.b);

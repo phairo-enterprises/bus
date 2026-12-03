@@ -293,6 +293,33 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
 
   const direction=new T.Vector3(), center=new T.Vector3(),zoomAnchor=new T.Vector3();
+  // Both pictures and the software sphere portraits are camera-facing images.
+  // Clip their footprint at its draw depth, including when its center is hidden.
+  function queueBillboard(entry,project,focal,w,h,queue){
+    const {point,d}=entry;
+    if(!point.volume){queue.push(entry);return;} // Unrestricted far-face capture.
+    const halfW=entry.border?.halfW??entry.r*1.125,halfH=entry.border?.halfH??halfW;
+    const {right,up,forward,eye}=cameraBasis;
+    const corners=[[-halfW,-halfH],[halfW,-halfH],[halfW,halfH],[-halfW,halfH]].map(([dx,dy])=>{
+      const x=(point.x+dx-w/2)*d/focal,y=(h/2-point.y-dy)*d/focal;
+      direction.set(eye.x+forward.x*d+right.x*x+up.x*y,
+        eye.y+forward.y*d+right.y*x+up.y*y,eye.z+forward.z*d+right.z*x+up.z*y);
+      return project(direction);
+    });
+    if(corners.every(p=>p.inside) && (!volume.floorShadowPlanes.length ||
+      volume.floorShadowPlanes.some(plane=>corners.every(p=>
+        plane.normal.x*p.wx+plane.normal.y*p.wy+plane.normal.z*p.wz+plane.constant<0)))){
+      queue.push(entry);return;
+    }
+    let mask;
+    function piece(p,q,r){
+      mask??=new Path2D();
+      mask.moveTo(p.x,p.y);mask.lineTo(q.x,q.y);mask.lineTo(r.x,r.y);mask.closePath();
+    }
+    visiblePrimitive(corners[0],corners[1],corners[2],w,h,piece);
+    visiblePrimitive(corners[0],corners[2],corners[3],w,h,piece);
+    if(mask){entry.clip=mask;queue.push(entry);}
+  }
   function enqueue(item,project,focal,w,h,queue,useDetail=false) {
     const {object}=item,{points,indices}=useDetail&&item.renderDetail?item.renderDetail:item;
     if(item.screenRight || object?.userData.frozenCabinetScreen) {
@@ -321,7 +348,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     if(item.ball || object.isSprite) {
       const point=project(item.center);
-      if(point.volume && !point.inside)return;
       if(item.ball){
         const cut=Math.max(0,point.near-point.d);
         if(cut>=item.radius)return;
@@ -334,7 +360,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         }
         const r=Math.sqrt(item.radius*item.radius-cut*cut)*focal/point.d;
         if(point.x+r>=0 && point.x-r<=w && point.y+r>=0 && point.y-r<=h)
-          queue.push({d:point.d,point,r,color:item.color,sphere:item.sphere,kind:item.kind,item});
+          queueBillboard({d:point.d,point,r,color:item.color,sphere:item.sphere,kind:item.kind,item},project,focal,w,h,queue);
         return;
       }
       if(point.d<point.near)return;
@@ -345,7 +371,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const border=billboardBorder(point.x,point.y,sw,sh,object.center,rotation);
       if(border.x+border.halfW>=0 && border.x-border.halfW<=w && border.y+border.halfH>=0 && border.y-border.halfH<=h){
         point.x=border.x;point.y=border.y;
-        queue.push({d:point.d,point,picture,w:sw,h:sh,rotation,border,item});
+        queueBillboard({d:point.d,point,picture,w:sw,h:sh,rotation,border,item},project,focal,w,h,queue);
       }
       return;
     }
@@ -372,6 +398,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
 
   function paintPrimitive(context,f,pickables) {
     const p=f.point;
+    if(f.clip){context.save();context.clip(f.clip);}
     if(f.tile) {
       textureTriangle(context,f.tile,f.p,f.q,f.r);
       if(pickables)pickables.push(f);
@@ -394,6 +421,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       context.globalAlpha=1;
       if(f.r && pickables)pickables.push(f);
     }
+    if(f.clip)context.restore();
   }
 
   function paintQueue(context,queue,pickables) {
@@ -498,7 +526,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const project=p=>{
       const at=projectAt(p,camera.near);
       at.wx=p.x;at.wy=p.y;at.wz=p.z;at.volume=volume;
-      at.core=volume.insideCore(p);at.inside=volume.contains(p);
+      at.core=volume.insideCore(p);at.inside=volume.containsField(p);
       return at;
     };
     const focal=h/2/Math.tan(camera.fov*Math.PI/360);
@@ -579,7 +607,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       mesh.visible=p.hp>0;mesh.position.set(p.x,-p.floor-p.thickness/2,p.z);mesh.material.color.setHex(plateTint(p));
     }
     borders.refresh();
-    borders.view(camera,w,h,false);
+    borders.view(camera,w,h,false,volume);
     for(const item of all) {
       const {object,id}=item;
       if (!object.visible || !object.material.visible) continue;
@@ -648,7 +676,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     grad.addColorStop(0,courtyard?'#03050f':vanilla?'#466778':skyStops[0]);grad.addColorStop(.57,courtyard?'#0b1122':vanilla?'#a3b6b5':skyStops[1]);grad.addColorStop(1,courtyard?'#030610':vanilla?'#304b52':skyStops[2]);
     ctx.fillStyle=swatchCss(sceneColors.void);ctx.fillRect(0,0,w,h);
     if(state.map.space){
-      const wall=new Path2D(),verts=volume.vertices.map(p=>projectAt(p,camera.near));
+      const wall=new Path2D(),verts=volume.vertices.map(p=>{
+        const vertex=project(p);vertex.inside=true;return vertex;
+      });
       function face(p,q,r){
         if((q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)<=0)return;
         wall.moveTo(p.x,p.y);wall.lineTo(q.x,q.y);wall.lineTo(r.x,r.y);wall.closePath();
@@ -691,13 +721,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     lastWork=performance.now()-now;
   }
   function pick(x,y) {
-    if(cutPath){
-      ctx.save();ctx.resetTransform();const blocked=ctx.isPointInPath(cutPath,x,y);ctx.restore();
-      if(blocked)return;
+    function inPath(path){
+      ctx.save();ctx.resetTransform();const inside=ctx.isPointInPath(path,x,y);ctx.restore();
+      return inside;
     }
+    if(cutPath && inPath(cutPath))return;
     const cross=(a,b)=>(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);
     for(let i=targets.length-1;i>=0;i--){
       const f=targets[i];
+      if(f.clip && !inPath(f.clip))continue;
       const inside=f.p?((cross(f.p,f.q)>=0&&cross(f.q,f.r)>=0&&cross(f.r,f.p)>=0)||(cross(f.p,f.q)<=0&&cross(f.q,f.r)<=0&&cross(f.r,f.p)<=0))
         :Math.abs((x-f.point.x)*Math.cos(f.rotation)-(y-f.point.y)*Math.sin(f.rotation))<=f.w/2 &&
           Math.abs((x-f.point.x)*Math.sin(f.rotation)+(y-f.point.y)*Math.cos(f.rotation))<=f.h/2;
