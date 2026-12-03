@@ -100,7 +100,7 @@ globalThis.ObservationMap=(()=>{
     for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
     ctx.stroke();
   }
-  function draw(canvas,snapshot,{anchor,viewport,actorColor,plainTint=false,zoom=1,scale=1,terrain,landmark,view,freeCamera=false,overviewProgress,visionPlacement='auto',
+  function draw(canvas,snapshot,{anchor,viewport,actorColor,hidePortrait=false,plainTint=false,zoom=1,scale=1,terrain,landmark,view,freeCamera=false,overviewProgress,visionPlacement='auto',
       unitsPerMetre=29,time=performance.now()}={}) {
     const primary=snapshot?.primary,b=snapshot?.cameraBasis,w=viewport?.width,h=viewport?.height;
     if(!canvas||!finite(primary)||!finite(b?.right)||!finite(b?.up)||!finite(b?.forward)||!w||!h){hide(canvas);return;}
@@ -211,7 +211,7 @@ globalThis.ObservationMap=(()=>{
     const rasterH=Math.max(1,Math.min(top+height,Math.ceil(maxY(outline))+2)-rasterTop);
     const density=Math.min(quality.density,cap/Math.max(rasterW,rasterH));
     const layerW=Math.max(1,Math.round(rasterW*density)),layerH=Math.max(1,Math.round(rasterH*density));
-    const state=[primary.x,primary.y,primary.z,primary.yaw,actorColor,plainTint,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
+    const state=[primary.x,primary.y,primary.z,primary.yaw,actorColor,hidePortrait,plainTint,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
       b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,deviceDensity,eye.x,eye.y,eye.z,freeCamera,view,visionPlacement,worldScale,progress,wall,bodyRadius,range,ratio,opacity,detail,zoom,landmark?.id,landmark?.name,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
     const changed=!v.state || state.some((value,i)=>value!==v.state[i]);
     // Geometry and screens can move under a stationary camera; refresh those
@@ -398,7 +398,7 @@ globalThis.ObservationMap=(()=>{
         }
       }
     }
-    if(hand && ballRadius>.32)globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor,false,plainTint);
+    if(hand && ballRadius>.32 && (!hidePortrait || visionPlacement==='auto' && coverage>=4))globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor,false,plainTint);
     // A remote observation may project inside the persistent portrait or
     // its place label at this scale. Keep its dot at the actual location.
     if(placeSymbol && secondary){

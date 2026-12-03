@@ -139,6 +139,7 @@ const residentColors=[actorInks.localPeople,actorInks.localBots,
   ...[0x91bfa0,0x849ac4,0xc6a2b1,0xc3b780].map(color=>dominantSwatch(color,.45))];
 const costumeColors=new Set(Object.values(ZERO_CAST).map(character=>character.color));
 export function peerTint(peer){
+  if(peer.manualDrivingBody)return 0x94b8ec;
   if(peer.ghost)return actorInks.ghost;
   if(ZERO_CAST[peer.character]?.color)return ZERO_CAST[peer.character].color;
   if(!peer.approximate)return surface.color;

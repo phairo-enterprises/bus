@@ -7,7 +7,7 @@ const [title, shell] = await Promise.all(['index.html', 'main.js'].map(name =>
 
 // Run the public entry script. Substitute the document, the fetched plate,
 // and the graphics module so this check needs neither a server nor a browser.
-function createTitle(search = '') {
+function createTitle(search = '', origin = 'https://backupstrats.com') {
   const document = new EventTarget();
   const classes = new Set();
   document.body = {classList: {
@@ -37,7 +37,7 @@ function createTitle(search = '') {
     document.addEventListener(type, () => intents.push({type, game: elements.get('plate'), inert: player.inert}));
   }
   new Function('document', 'window', 'location', 'fetch', 'DOMParser', shell)(
-    document, {}, new URL('https://backupstrats.com/' + search), fetch, DOMParser);
+    document, {}, new URL('/' + search, origin), fetch, DOMParser);
   function click(id, options = {}) {
     const event = Object.assign(new Event('click', {cancelable: true}), {button: 0, ...options});
     elements.get(id).dispatchEvent(event);
@@ -89,4 +89,15 @@ test('the comma phone handoff enters the mounted engine without an extra tap', a
   await t.waitFor(() => assert.ok(entry.playing));
   assert.equal(entry.fetches, 1);
   assert.deepEqual(entry.intents, [{type: 'max-plate-entry', game: entry.game, inert: false}]);
+});
+
+test('direct car Wi-Fi root and the public car settings link both mount the normal game', async t => {
+  for(const entry of [createTitle('', 'http://192.168.66.1:12783'), createTitle('?open=car')]) {
+    entry.ready();
+    await t.waitFor(() => assert.ok(entry.playing));
+    assert.equal(entry.fetches, 1);
+    assert.deepEqual(entry.intents, [{type:'max-plate-entry',game:entry.game,inert:false}]);
+  }
+  const publicRoot=createTitle();
+  publicRoot.ready();assert.equal(publicRoot.fetches,0);
 });

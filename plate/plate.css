@@ -121,8 +121,18 @@ dialog h2{font:800 1.55rem/1.12 "Barlow","Segoe UI",sans-serif;letter-spacing:-.
 #plate.driving-trail-view #panel::backdrop { background:transparent; }
 #plate.driving-trail-view #panel header { margin:0 0 .3rem; }
 #plate.driving-trail-view #panel h2 { font-size:1rem; }
-#plate.driving-trail-view #panel-body .comma-legend { margin:.3rem 0 0; font-size:.85rem; }
+#plate .comma-options label { display:flex; align-items:center; gap:.5rem; margin-top:.3rem; }
+#plate .comma-options input { width:auto; margin:0; }
 #plate .comma-playback:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
 #plate .comma-playback button { width:auto; margin:0; padding:.35rem .7rem; }
 #plate .comma-playback input[type=range] { width:8rem; flex:1 1 6rem; }
 #plate .comma-playback output { font-variant-numeric:tabular-nums; }
+
+#plate #driving-avatar-switch { position:absolute; right:.65rem; top:3.4rem; z-index:4; max-width:45vw; }
+#plate #driving-avatar-switch[hidden] { display:none; }
+
+#plate #driving-vehicle-readout { position:absolute; z-index:4; top:6.2rem; right:.65rem; padding:.4rem .6rem;
+  max-width:min(80vw,28rem); color:#eff5fa; background:#112133e6; border-radius:.25rem; font:500 .92rem/1.35 system-ui,sans-serif; pointer-events:none; }
+#plate #driving-vehicle-readout[hidden] { display:none; }
+
+#plate:has(#panel[open]) :is(#driving-avatar-switch,#driving-vehicle-readout) { display:none; }

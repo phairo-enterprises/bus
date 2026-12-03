@@ -1,4 +1,5 @@
-import {importTrailFile} from './comma-trail-import.js';
+import {COMMA_DIRECT_ORIGIN, isCommaLocalOrigin} from './comma-input.js';
+import {importTrailFile, importTrailStream} from './comma-trail-import.js';
 import {appendTrailChunk, cleanPreview, listTrailSegments, parseTrailChunk, readTrailSamples} from './comma-trail-store.js';
 
 const chunkSize = 512;
@@ -62,6 +63,73 @@ async function loadPages(trip, segment, start, end) {
     start += page.length;
   }
   return points;
+}
+
+// Keep multi-hour archives off the live feed. Read them only when a stored drive is selected.
+async function* responseText(response) {
+  const reader = response.body.getReader(), decoder = new TextDecoder('utf-8', {fatal:true});
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      yield decoder.decode(value,{stream:true});
+    }
+    yield decoder.decode();
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+function deviceArchives(imported, status) {
+  const details = element('details'), list = element('select'), download = element('a');
+  list.setAttribute('aria-label','Drive on the comma');
+  download.textContent = 'Download drive seed';
+  let offset = 0, generation = 0;
+  const newer = button('Newer drives',() => show(Math.max(0,offset-50)));
+  const older = button('Older drives',() => show(offset+50));
+  const load = button('Import drive from comma',async () => {
+    if (!list.value) return;
+    load.disabled = true;
+    try {
+      const result = await fetch('/wf-trails/archive?trip=' + encodeURIComponent(list.value),{mode:'same-origin',cache:'no-store'});
+      if (!result.ok) throw Error('The drive could not be read from the comma.');
+      const saved = await importTrailStream(responseText(result));
+      await imported(key(saved.trip,saved.segment));
+      status.textContent = saved.added.toLocaleString() + ' new points saved. Select a segment to replay.';
+    } catch (error) {
+      await imported().catch(() => {});
+      status.textContent = error.message;
+    } finally { load.disabled = !list.value; }
+  });
+  function select() {
+    load.disabled = download.hidden = !list.value;
+    if (list.value) download.href = '/wf-trails/archive?trip=' + encodeURIComponent(list.value);
+    else download.removeAttribute('href');
+  }
+  async function show(start) {
+    const ticket = ++generation;
+    try {
+      const res = await fetch('/wf-trails/runs?offset='+start,{mode:'same-origin',cache:'no-store'});
+      if (!res.ok) throw Error('Recorded drives are unavailable on this link.');
+      const page = await res.json();
+      if (ticket !== generation) return;
+      const options = page.runs.map(row => {
+        if (typeof row.trip !== 'string' || !/^[a-f0-9]{32}$/.test(row.trip)) throw Error('Invalid drive ID.');
+        return new Option(row.trip.slice(0,8) + ' · ' + row.segments.length + ' segment(s)',row.trip);
+      });
+      list.replaceChildren(...options);
+      offset=start;
+      newer.hidden = !start;
+      older.hidden = !page.more;
+      select();
+      if (!options.length) status.textContent = 'No drives recorded on the comma yet.';
+    } catch (error) { if (ticket === generation) status.textContent = error.message; }
+  }
+  list.addEventListener('change',select);
+  details.append(element('summary','Recorded drives on the comma'),list,load,download,newer,older);
+  details.addEventListener('toggle',() => { if (details.open) show(0); });
+  return details;
 }
 
 export function createCommaTrailPanel() {
@@ -213,6 +281,13 @@ export function createCommaTrailPanel() {
     let receipt;
     try {
       const chunk = parseTrailChunk(event.data.chunk);
+      // Archive handoff can replay old trips. Only a currently measured sample
+      // expressly marked fresh by the device may move the car-controlled ball.
+      const age = Date.now() - event.data.observedAtMs;
+      if (event.data.live === true && Number.isSafeInteger(event.data.observedAtMs) && age >= 0 && age <= 1500)
+        document.dispatchEvent(new CustomEvent('wf-comma-input', {detail:{
+        trip:chunk.trip, segment:chunk.segment, sample:chunk.samples.at(-1), preview:cleanPreview(event.data.preview)
+      }}));
       const result = await appendTrailChunk(chunk);
       if (!connected) return;
       receipt = {trip:chunk.trip,segment:chunk.segment,next:result.next};
@@ -252,8 +327,12 @@ export function createCommaTrailPanel() {
   });
   if (link) {
     root.append(element('p', 'Wi-Fi source ' + link.origin), pairing, disconnect);
+  } else if (isCommaLocalOrigin(location)) {
+    root.append(deviceArchives(refreshList,status));
   } else {
-    root.append(element('p', 'Join the same Wi-Fi as the comma. Open the phone address shown in the parked comma settings, then choose Open World’s Fastest there.'));
+    const connect = element('a','Open nearby comma');
+    connect.href = COMMA_DIRECT_ORIGIN + '/';
+    root.append(element('p','For the first connection, scan the Wi-Fi code on the parked comma, then open the nearby game.'),connect);
   }
   root.append(fileLabel, pick, part, replayButton, exportButton, status, notice);
   refreshList().catch(handle);

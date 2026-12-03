@@ -32,8 +32,9 @@ function setShellLaunched(launched) {
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
     let pendingTextEntry = route.get('view') === 'text';
-    let pendingWorldEntry = route.get('play') === 'online' || route.get('preview') === 'local' ||
-        ['hollow-soul','revive','game-museum','comma'].includes(route.get('open'));
+    const localCarStart = location.origin === 'http://192.168.66.1:12783' && !route.has('open');
+    let pendingWorldEntry = localCarStart || route.get('play') === 'online' || route.get('preview') === 'local' ||
+        ['hollow-soul','revive','game-museum','comma','car'].includes(route.get('open'));
 
     function requestImmersion() {
         const root = document.documentElement;

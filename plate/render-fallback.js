@@ -1,3 +1,5 @@
+import {forEachDrivingBody} from './driving-avatars.js';
+import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createTrailCanvas} from './comma-trail-view.js';
 import {createBlindSpotProjector} from './blind-spot-projector.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
@@ -555,6 +557,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     };
     const focal=h/2/Math.tan(camera.fov*Math.PI/360);
     const queue=[], observed=new Set(),nextLive=new Set(),handoffs=[];targets=[];solids=[];
+    if(state.commaRoad)forEachCommaRoadSegment(state.commaRoad.actor,state.commaRoad.preview,(first,last,color)=>{
+      const tint='#'+color.toString(16).padStart(6,'0');
+      visiblePrimitive(project(first),project(last),null,w,h,(p,q)=>queue.push({p,q,d:(p.d+q.d)/2,
+        color:tint,opacity:1,item:{centerField:false}}));
+    });
     if(state.web?.mode==='swing' || state.web?.mode==='zip'){
       const anchor=state.web.anchor,start=new T.Vector3(a.x,16-a.y,a.z),end=new T.Vector3(anchor.x,-anchor.y,anchor.z);
       // Short segments depth-sort with foreground terrain in the Canvas renderer.
@@ -681,7 +688,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         enqueue(part,projectSubject,focal,w,h,queue);
       }
     }
-    for(const peer of options.peers??state.peers??[])ball(peer,peerTint(peer),16,'peer:'+peer.id,true);
+    function peerBall(peer){ball(peer,peerTint(peer),16,'peer:'+peer.id,true);}
+    for(const peer of options.peers??state.peers??[])peerBall(peer);
+    const first=view==='first' || (['follow','close','wide'].includes(view) && zoom>=5);
+    forEachDrivingBody(state,first,peerBall);
     for(const marker of state.markers||[]) {
       if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
       else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
