@@ -1,3 +1,4 @@
+import {createTrailCanvas} from './comma-trail-view.js';
 import {createBlindSpotProjector} from './blind-spot-projector.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {cabinetHologram} from './cabinet-hologram.js';
@@ -828,7 +829,20 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       secondary:mapScope&&{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,yaw:bearing(mapScope)},
       cameraBasis,bearing:yaw+Math.PI,solids})
   };
-  return {draw,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
+  let paintTrail;
+  function drawDrivingTrail(frame) {
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(!w || !h)return;
+    const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio);
+    const width=Math.max(1,Math.round(w*ratio)),height=Math.max(1,Math.round(h*ratio));
+    if(surface.width!==width || surface.height!==height){surface.width=width;surface.height=height;}
+    surface.style.opacity='';
+    ctx.setTransform(width/w,0,0,height/h,0,0);
+    paintTrail??=createTrailCanvas(T,ctx);
+    paintTrail(frame,w,h);
+    dirty=true;
+  }
+  return {draw,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
     opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,

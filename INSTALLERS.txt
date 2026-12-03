@@ -34,3 +34,13 @@ https://backupstrats.com/c4d
   Source: https://backupstrats.com/c4d.SOURCE.txt
   Notices: https://backupstrats.com/c4d.NOTICES.txt
   c4 remains unchanged. The i1/i2/i3 reproduction script does not produce c4d.
+
+World’s Fastest driving trails · experimental comma 4 bench installer
+https://backupstrats.com/c4-trails
+  Selects ph/comma4-trails-v1. This branch adds GPS-free motion capture, Wi-Fi
+  phone pairing, and a camera-free trail view to the i3 application source.
+  It inherits i3's forced Accord 11G profile. Device boot, the physical Wi-Fi link
+  and vehicle compatibility still require validation. Use this candidate on a bench.
+  Source and reproduction https://backupstrats.com/c4-trails.SOURCE.txt
+  Licenses and acknowledgments https://backupstrats.com/c4-trails.NOTICES.txt
+  This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use.
