@@ -288,6 +288,37 @@ async function verify() {
     await command('board.apps');await command('app.minimap');await command('minimap-geometry');await command('full');
     assert.equal(await page.evaluate(()=>ObservationMap.detail),'full');
     for(let i=0;i<5 && !await map.isVisible();i++)await page.keyboard.press('Escape');
+    // Save through the camera menu, then return as a player with that preference.
+    // Start must still take control before the free-camera movement keys appear.
+    await returnToPlayKeys();
+    await command('board.apps');await command('app.camera');await command('camera-view');await command('free');
+    await returnToPlayKeys();
+    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.progress===1);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByRole('button',{name:'Play MAX! Level Madness',exact:true}).click();
+    await command('play.launch');
+    await map.waitFor();
+    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.progress===1);
+    // Back in the title demo, Jump must take control once. Its pointerup can
+    // arrive after the board swaps the title keys for the observer's keys.
+    await command('board.apps');await command('app.demo');
+    await page.locator('[data-command="play.launch"]:visible').waitFor();
+    await command('play.jump');
+    await map.waitFor();
+    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.progress===1);
+    const stationary=await page.evaluate(async()=>{
+      const canvas=document.getElementById('observationMap'),start=ObservationMap.placement(canvas);
+      const until=performance.now()+200;
+      for(let frames=0;frames<4 || performance.now()<until;frames++){
+        await new Promise(requestAnimationFrame);
+        const view=ObservationMap.placement(canvas);
+        if(!view || Math.hypot(view.x-start.x,view.y-start.y)>1)return false;
+      }
+      return true;
+    });
+    assert.ok(stationary,'Releasing the title Jump key must leave the free observer stationary.');
+    await command('board.apps');await command('app.camera');await command('camera-view');await command('follow');
+    await returnToPlayKeys();
     async function settings() { await command('board.apps'); await command('app.settings'); }
     await settings();
     await command('gravy-globs');
