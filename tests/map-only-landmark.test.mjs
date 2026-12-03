@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+import {courtPlate} from '../plate/arcade-court.js';
+import {createBlindSpotProjector} from '../plate/blind-spot-projector.js';
+import {cameraBasis} from '../plate/plate-camera.js';
+import '../plate/observation-map.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('a collapsed courtyard is locatable while distinct observations keep their geographic scale',()=>{
+  const {draw,placement}=globalThis.ObservationMap;
+  const projector=createBlindSpotProjector(T,new T.Scene());
+  const camera=new T.PerspectiveCamera(46,1);
+  camera.position.set(0,120000,200000);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+  const rects=[],labels=[];
+  const paint={
+    setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},stroke(){},
+    drawImage(){},strokeRect(){},strokeText(){},measureText(){return {width:80};},
+    fillText(label){labels.push(label);},
+    fillRect(x,y,w,h){rects.push({ink:this.fillStyle,x:x+w/2,y:y+h/2,w,h});}
+  };
+  const canvas={style:{},dataset:{},getContext:()=>paint,
+    ownerDocument:{createElement:()=>({getContext:()=>({...paint,fillRect(){}})}),
+      defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}}};
+  const cameraFrame={primary:{x:4,y:0,z:0,yaw:0},cameraBasis:cameraBasis(camera),projector,visionRadius:2000,
+    solids:[],secondary:{x:30000,y:0,z:0}};
+  function sample(coverage,landmark={id:courtPlate.id,name:'Backup Strats'}){
+    rects.length=0;labels.length=0;
+    draw(canvas,cameraFrame,{terrain:[courtPlate],landmark,view:'follow',zoom:.001/coverage,
+      viewport:{width:900,height:900},overviewProgress:coverage});
+    return placement(canvas);
+  }
+  const first=sample(100),remote=()=>rects.find(p=>p.ink===projector.ink.observer);
+  const offset=remote().x-first.x;
+  assert.equal(labels[0],'Backup Strats');
+  assert.ok(Math.abs(offset)>10);
+  const second=sample(200);
+  assert.equal(second.range,first.range*2);
+  assert.ok(Math.abs(remote().x-second.x-offset/2)<1e-6);
+  assert.equal(sample(1e13).placeSymbol.name,'Backup Strats');
+  assert.equal(labels.length,1);
+  for(const x of [NaN,1e60]){
+    cameraFrame.secondary={x,y:0,z:0};sample(200);
+    assert.equal(remote(),undefined);
+  }
+  assert.equal(sample(200,{id:'another-foundation',name:'Backup Strats'}).placeSymbol,null);
+  assert.deepEqual(labels,[]);
+});

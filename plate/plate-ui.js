@@ -2322,7 +2322,7 @@ function frame(time) {
     const {view}=renderer.viewState();
     ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,
       anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
-      viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
+      landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
     return ObservationMap.placement(observationMap);
   }
   const showMap=mapAvailable && !obscured && !firstPerson;
