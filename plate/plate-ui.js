@@ -633,7 +633,7 @@ function openOnline() {
   };
   if(session.mode==='interrupted' || session.connection==='manual'){
     openDialog('session',session.mode==='interrupted'?'Shared connection interrupted':'Local demo',
-      tex('p',session.message),button('Rejoin shared world',rejoin),
+      tex('p',session.message),button(session.canResume?'Resume saved World position':'Rejoin shared world',rejoin),
       ...(session.localHost?[button('Choose shared host',openHost)]:[]),
       ...(session.mode==='interrupted'?[button('Continue in local demo',localDemo)]:[button('Keep playing locally',closeDialog)]));
     return;
