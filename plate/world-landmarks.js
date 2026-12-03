@@ -20,7 +20,12 @@ import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1
 // The browser admits movement through the verified coordinate stream.
 const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
 const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
-const terrainRevision='tectonic-basin-spiral-hollow-cuts-1';
+const terrainRevision='tectonic-basin-spiral-hollow-cuts-roof-wards-2';
+const buildingBodies=new Set([
+  'east-tower-shaft','east-tower-podium','east-tower-crown','east-terrace-roof',
+  'west-tower-shaft','west-tower-podium','west-tower-crown','west-gallery-corner-roof',
+  'west-gallery-lookout','west-tower-rear-roof'
+]);
 const basinExitMarks={
   'undercourt-floor':[0,-1],'undercourt-north-floor':[0,-1],
   'basin-north-turn':[1,0],'basin-east-notch':[0,1],'basin-east-return-shelf':[-1,0],
@@ -136,13 +141,13 @@ export function buildPaving(T,stage,own,space) {
     }
     return new T.Mesh(geometry,enclosureMaterials.get(tint));
   }
-  function cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut){
+  function slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building){
     const points=[],colors=[],indices=[];
     const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(([x,z])=>
       [x-cx,floor-plateFloorAt(plate,x,z)+plate.thickness/2,z-cz]);
     const layer=depth=>corners.map(([x,y,z])=>[x,y-depth,z]);
-    const cap=layer(Math.min(.25*unit,plate.thickness*.08));
-    const strata=layer(plate.thickness*.55);
+    const cap=layer(building?Math.min(.85*unit,plate.thickness*.15):Math.min(.25*unit,plate.thickness*.08));
+    const lower=layer(building?plate.thickness-Math.min(1.5*unit,plate.thickness*.19):plate.thickness*.55);
     const base=layer(plate.thickness);
     const swatch=new T.Color(tesseractLook && isEnclosure(plate)?0xffffff:terrainPaint(plate));
     function quad(a,b,c,d,shade) {
@@ -151,7 +156,9 @@ export function buildPaving(T,stage,own,space) {
       for(let i=0;i<4;i++)colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
       indices.push(start,start+1,start+2,start,start+2,start+3);
     }
-    if(tesseractLook && cut){
+    if(building){
+      quad(...corners,1);
+    }else if(tesseractLook && cut){
       // Carry the original diagonal's two colors through a long strip,
       // including the sample where the diagonal crosses the new tile edge.
       const [a,b,c,d]=corners;
@@ -174,14 +181,24 @@ export function buildPaving(T,stage,own,space) {
       indices.push(start,start+1,start+2,start+3,start+4,start+5);
     }else quad(...corners,1);
     quad(base[3],base[2],base[1],base[0],.53);
-    // Only the exposed rock faces carry strata. Adjacent chunks share their
-    // four corner elevations exactly and introduce no internal cliff walls.
+    // Paint exposed faces only. A split slab shares its original corners and
+    // cannot gain internal walls or an extra corner pier along a tile seam.
     const outside=[x0===plate.minX,z1===plate.maxZ,x1===plate.maxX,z0===plate.minZ];
     for(let i=0;i<4;i++)if(outside[i]){
       const j=(i+1)%4;
-      quad(corners[i],cap[i],cap[j],corners[j],.93);
-      quad(cap[i],strata[i],strata[j],cap[j],.78);
-      quad(strata[i],base[i],base[j],strata[j],.65);
+      quad(corners[i],cap[i],cap[j],corners[j],building?.96:.93);
+      if(building){
+        const width=Math.hypot(cap[j][0]-cap[i][0],cap[j][2]-cap[i][2]);
+        const pier=Math.min(.15,unit/width);
+        const start=outside[(i+3)%4]?pier:0,end=outside[j]?1-pier:1;
+        const along=(row,t)=>row[i].map((value,k)=>value+(row[j][k]-value)*t);
+        const topLeft=along(cap,start),bottomLeft=along(lower,start);
+        const topRight=along(cap,end),bottomRight=along(lower,end);
+        if(start>0)quad(cap[i],lower[i],bottomLeft,topLeft,.83);
+        quad(topLeft,bottomLeft,bottomRight,topRight,i%2?.60:.53);
+        if(end<1)quad(topRight,bottomRight,lower[j],cap[j],.83);
+      }else quad(cap[i],lower[i],lower[j],cap[j],.78);
+      quad(lower[i],base[i],base[j],lower[j],building?.74:.65);
     }
     const geometry=own(new T.BufferGeometry());
     geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
@@ -192,6 +209,7 @@ export function buildPaving(T,stage,own,space) {
   function paintTerrain(plate,x0,x1,z0,z1,cut){
     const w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,floor=plateFloorAt(plate,cx,cz);
     const cliff=plate.thickness>=unit;
+    const building=buildingBodies.has(plate.id);
     const paint=terrainPaint(plate);
     const enclosure=isEnclosure(plate);
     let material=cliff?rock:regionMaterials.get(paint);
@@ -201,7 +219,7 @@ export function buildPaving(T,stage,own,space) {
     }
     let geometry=tile;
     if(cliff){
-      geometry=cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut);
+      geometry=slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building);
     }else if(plate.gradeX||plate.gradeZ){
       geometry=own(new T.BoxGeometry(w,plate.thickness,d));
       const pos=geometry.getAttribute('position');
@@ -214,6 +232,7 @@ export function buildPaving(T,stage,own,space) {
     if(geometry===tile)mesh.scale.set(w,plate.thickness,d);
     mesh.position.set(cx,-floor-plate.thickness/2,cz);
     mesh.userData.plateId=plate.id;mesh.userData.staticGround=true;stage.add(mesh);
+    if(building)return;
 
     // Paired treads indicate the direction and lip on narrow runs. Each
     // chunk batches them into one mesh used by WebGL and the Canvas fallback.

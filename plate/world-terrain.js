@@ -1,3 +1,4 @@
+import {roofWards} from './roof-wards.js';
 import {authoredTerrainColor} from './arcade-palette.js';
 
 // Rectangles are authored in the same metres as the existing World landmarks.
@@ -280,7 +281,7 @@ const regions=[
 ];
 
 export function createWorldTerrain(project){
-  return regions.flatMap(([region,entries])=>entries.map(([id,x0,x1,z0,z1,h,dx=0,dz=0,depth])=>{
+  return [...regions,...roofWards].flatMap(([region,entries])=>entries.map(([id,x0,x1,z0,z1,h,dx=0,dz=0,depth])=>{
     const a=project(x0,h,z0),b=project(x1,h,z1);
     // Authored extents are snapped once to simulation pixels. Sloped motion
     // samples an exact integer quotient at the body's finer lattice position.
