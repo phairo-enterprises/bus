@@ -1,6 +1,6 @@
 import {EXTRA_JUMP_STAGES} from './zero-jumps.js';
 import {addZeroLandmarks} from './zero-cast.js';
-import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth,createMeadowsDepth,createGardenDepth,createHardlandDepth,createLacksMomentumDepth,createAlrendPassDepth,createMarkBridgeDepth} from './course-depth.js';
+import {createSafesideDepth,createDoomlandDepth,createSweeperDepth,createSongOfAgesDepth,createCartownDepth,createMeadowsDepth,createGardenDepth,createHardlandDepth,createLacksMomentumDepth,createAlrendPassDepth,createMarkBridgeDepth,createLostHeartwayDepth} from './course-depth.js';
 // Authored names and progression come from MAX! Subgame Zero and Subgame Zero v4.
 // The manuscripts do not supply collision coordinates. These playable blockouts
 // use inexpensive ledges, with coordinates measured in world pixels, y down.
@@ -230,6 +230,10 @@ function buildStage([sourceNumber, name, contour, note], index) {
   if (id === 'mark-bridge') {
     map.depthCourse = createMarkBridgeDepth(map);
     map.description = 'Follow the north gangway up to the raised middle pier. Cross the span there and descend the south gangway to Lost Heartway.';
+  }
+  if (id === 'lost-heartway') {
+    map.depthCourse = createLostHeartwayDepth(map);
+    map.description = 'Follow the sunken hall to Holden Over, or take either ramp to the raised alcove for the third extra jump and a Gun Power Unit.';
   }
   if (id === 'deadly-skywalk') {
     map.fallTo = 'laughing-meadows';
