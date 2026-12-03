@@ -6,7 +6,7 @@ Installer SHA-256        43993714830e3e330ad7347f0e8aa7a51d9a48a8acfdd34172b096e
 Git blob SHA-1           17adbce55ae589098df97a97242ffd1c1623f1b5
 Installation repository  https://github.com/phairo-enterprises/ph.git
 Selected mutable branch  comma4-trails-v1
-Application revision     7180976fa499a062c847d2ef98d30f0052458f36 (observed December 3, 2026)
+Application revision     70779921be3e466a9b00a090e103969e05789408 (observed December 3, 2026)
 Application base commit  f66e80a4c58380aaa0252c9dd1c1f8cdaea5bb66
 
 The ARM64 launcher downloads the application from the selected branch during
@@ -38,10 +38,10 @@ https://backupstrats.com/c4.SOURCE.txt
 https://github.com/phairo-enterprises/ph/actions/runs/40129958609
 
 Application source at the prepared revision
-https://github.com/phairo-enterprises/ph/tree/7180976fa499a062c847d2ef98d30f0052458f36
+https://github.com/phairo-enterprises/ph/tree/70779921be3e466a9b00a090e103969e05789408
 
 Device settings, signal selection, seed-data format, and validation procedure
-https://github.com/phairo-enterprises/ph/blob/7180976fa499a062c847d2ef98d30f0052458f36/COMMA4_BUILD_PROFILES.md
+https://github.com/phairo-enterprises/ph/blob/70779921be3e466a9b00a090e103969e05789408/COMMA4_BUILD_PROFILES.md
 
 Retain the source and notices with redistributed copies.
 https://backupstrats.com/c4-trails.NOTICES.txt
