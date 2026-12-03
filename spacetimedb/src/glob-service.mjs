@@ -1,6 +1,6 @@
 import {validExtraJumps,collectMovePickup} from '../../plate/zero-jumps.js';
 import {ZERO_MAPS} from '../../plate/zero-maps.js';
-import {advanceGravyGlobs,gravyGlobs,gravyTerrainRevision} from '../../plate/gravy-run.js';
+import {advanceGravyGlobs,gravyGlobs,gravyTerrainRevision,CLUTCH_REPLAY_BIT,CLUTCH_REPLAY_REVISION} from '../../plate/gravy-run.js';
 import {networkTariff} from '../../plate/network-tariff.js';
 import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
 
@@ -109,10 +109,11 @@ export function submitRun(tx,session,nonce,text){
     return fail(409,'proof_sequence','Replay offset mismatch.',{expected:state.steps});
   }
   let steps=0,clock=state.clock;
+  const maxMask=revision===1?15:revision<CLUTCH_REPLAY_REVISION?255:511;
   for(const group of msg.runs){
     if(!Array.isArray(group)||group.length!==3)return fail(400,'invalid_proof','Invalid movement group.');
     const [mask,delta,count]=group;
-    if(!Number.isSafeInteger(mask)||mask<0||mask>(revision===1?15:255)||!Number.isSafeInteger(delta)||delta<1||
+    if(!Number.isSafeInteger(mask)||mask<0||mask>maxMask||!Number.isSafeInteger(delta)||delta<1||
        !Number.isSafeInteger(count)||count<1||count>960||!Number.isSafeInteger(clock+count*delta))return fail(400,'invalid_proof','Invalid movement group.');
     steps+=count;clock+=count*delta;
   }
@@ -134,7 +135,8 @@ export function submitRun(tx,session,nonce,text){
   const maxX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*PLATE_SCALE;
   let remaining=state.remaining??globs.filter(g=>!state.found.includes(g.id));
   for(const [mask,delta,count] of msg.runs){
-    const input={left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4),dash:!!(mask&8),shoot:!!(mask&16),switchMode:!!(mask&32),forward:!!(mask&64),backward:!!(mask&128)};
+    const input={left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4),dash:!!(mask&8),shoot:!!(mask&16),switchMode:!!(mask&32),
+      forward:!!(mask&64),backward:!!(mask&128),clutch:!!(mask&CLUTCH_REPLAY_BIT)};
     for(let i=0;i<count;i++){
       state.clock+=delta;
       stepPlateBody(state.actor,input,plan,map,maxX,state.skills,null,state.startTick+state.steps,state.clock);

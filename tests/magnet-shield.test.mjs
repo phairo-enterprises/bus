@@ -59,6 +59,42 @@ test('a shield save and a chunked replay agree on the exact first Glob contact t
   assert.equal(replay(4,false).send(0,0,12).found,0);
 });
 
+test('the authority replays clutch holds and releases independently of the Magnet Shield',()=>{
+  const game=createPlateGame(null,{maps:ZERO_MAPS});
+  game.start({mode:'play',mapId:'cartown'});
+  const proof=replay(13,false);
+  const old=replay(12,false);
+  assert.equal(old.send(0,256,1).code,'invalid_proof');
+  assert.equal(proof.send(0,512,1).code,'invalid_proof');
+  let offset=0;
+  for(const [mask,count] of [[2,60],[256,15],[256,11],[0,20]]){
+    game.press('right',Boolean(mask&2));
+    game.press('clutch',Boolean(mask&256));
+    game.step(count);
+    assert.equal(proof.send(offset,mask,count).accepted,offset+count);
+    const {actor}=game.getState(),authority=proof.state().actor;
+    assert.equal(authority.x,actor.x*PLATE_SCALE);
+    assert.equal(authority.y,actor.y*PLATE_SCALE);
+    assert.equal(authority.z,actor.z*PLATE_SCALE);
+    assert.equal(authority.clutchActive,Boolean(mask&256));
+    offset+=count;
+  }
+  game.destroy();
+});
+
+test('the recorder keeps both edges of a clutch hold in the movement proof',()=>{
+  const map=ZERO_MAPS.find(m=>m.id==='cartown');
+  let proof;
+  const run=startGravyRun(map,null,(_id,_level,p)=>{proof=p;});
+  for(const [index,clutch] of [false,true,true,false].entries()){
+    run.sample({clutch},abilities,index,index+1);
+  }
+  for(const g of gravyGlobs(map))run.contact(g.x,g.y);
+  assert.equal(proof.physicsRevision,13);
+  assert.equal(proof.magnetShield,false);
+  assert.deepEqual(proof.runs,[[0,1,1],[256,1,2],[0,1,1]]);
+});
+
 test('the Mark Bridge authority accepts the old centerline and the new gangways',()=>{
   function confirm(revision,skills,runs){
     const proof=replay(revision,revision>=4?false:undefined,'mark-bridge',skills);

@@ -75,7 +75,7 @@ export function createWorldSeat(id, displayName, now, admissionPose) {
 export function parseWorldCommand(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const equipping = body.action === 'equipComponent';
-  const allowed = equipping ? ['seq','x','z','jump','action','component'] : ['seq','x','z','jump','action','released','pose','plateMove'];
+  const allowed = equipping ? ['seq','x','z','jump','action','component'] : ['seq','x','z','jump','action','released','pose','plateMove','clutch'];
   if (Object.keys(body).some(k => !allowed.includes(k)) ||
       !Number.isSafeInteger(body.seq) || body.seq < 1 ||
       ![-1,0,1].includes(body.x) || ![-1,0,1].includes(body.z) ||
@@ -87,6 +87,10 @@ export function parseWorldCommand(body) {
   if (Object.hasOwn(body,'plateMove')) {
     if (action || body.pose || !['dash','dive'].includes(body.plateMove)) return null;
     command.plateMove=body.plateMove;
+  }
+  if (Object.hasOwn(body,'clutch')) {
+    if (action || body.pose || body.released || typeof body.clutch!=='boolean') return null;
+    if (body.clutch) command.clutch=true;
   }
   if (Object.hasOwn(body,'pose')) {
     const pose=parseWorldPose(body.pose);

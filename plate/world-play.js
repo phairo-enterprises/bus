@@ -319,7 +319,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Quantize the camera-relative vector to the gateway's eight directions.
     const threshold=Math.max(Math.abs(dx),Math.abs(dz))*.41421356237;
     seat.input({x:Math.abs(dx)>threshold?Math.sign(dx):0,z:Math.abs(dz)>threshold?Math.sign(dz):0,
-      jump:held.has('jump')});
+      jump:held.has('jump'),clutch:Boolean(frame?.plateId && (held.has('clutch') || local.actor.clutchForced))});
   }
   function liveCourseMotion(now) {
     const press=[...coursePresses.entries()].at(-1);

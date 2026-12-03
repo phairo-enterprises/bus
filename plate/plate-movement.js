@@ -79,7 +79,7 @@ const gravyGears = [
   {at:30, add:1, every:2, limit:62, coast:9, brake:13},
   {at:62, add:2, limit:108, coast:15, brake:18}
 ];
-export const GRAVY_PHYSICS_REVISION=12;
+export const GRAVY_PHYSICS_REVISION=13;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
@@ -90,7 +90,7 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
   gravy: {id:'gravy', name:'Gravy Guy', script:[
     ['stride', 3], ['leap', 108], ['gravity', 3], ['blink', 96],
     ['gears', gravyGears], ['retain', {maxSpeed:62, holdTicks:24}],
-    ['handling', {turnTicks:12, carryDescent:true,ledgeSpeed:3}]
+    ['handling', {turnTicks:12, carryDescent:true,ledgeSpeed:3,clutch:true}]
   ]},
   spring: {id:'spring', name:'Spring Step', script:[
     ['stride', 38], ['leap', 118], ['gravity', 3], ['blink', 80]
@@ -102,8 +102,9 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
 export function gravyReplayPlan(revision) {
   if (Number.isInteger(revision) && revision>=2 && revision<=GRAVY_PHYSICS_REVISION) {
     const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
-    if(revision>=9)return plan;
-    const {ledgeSpeed,...handling}=plan.handling;
+    if(revision>=13)return plan;
+    const {clutch,ledgeSpeed,...handling}=plan.handling;
+    if(revision>=9)handling.ledgeSpeed=ledgeSpeed;
     return Object.freeze({...plan,handling:Object.freeze(handling)});
   }
   if (revision!==1) throw new RangeError('Unknown Gravy physics revision');
@@ -160,8 +161,9 @@ export function compileMovement(component) {
       if (!arg || !inRange(arg.turnTicks,1,120) || typeof arg.carryDescent!=='boolean')
         throw new RangeError('Invalid movement handling');
       if(arg.ledgeSpeed!==undefined && !inRange(arg.ledgeSpeed,1,300))throw new RangeError('Invalid ledge launch speed');
+      if(arg.clutch!==undefined && typeof arg.clutch!=='boolean')throw new RangeError('Invalid clutch setting');
       plan.handling=Object.freeze({turnTicks:arg.turnTicks,carryDescent:arg.carryDescent,
-        ...(arg.ledgeSpeed!==undefined?{ledgeSpeed:arg.ledgeSpeed}:{})});
+        ...(arg.ledgeSpeed!==undefined?{ledgeSpeed:arg.ledgeSpeed}:{}),...(arg.clutch?{clutch:true}:{})});
     } else if (op === 'retain') {
       if (!arg || !inRange(arg.maxSpeed,0,300) || !inRange(arg.holdTicks,0,3600)) throw new RangeError('Invalid gear retention');
       plan.retain = Object.freeze({maxSpeed:arg.maxSpeed, holdTicks:arg.holdTicks});
@@ -184,12 +186,21 @@ export function teleportBody(body, x, y) {
 export function resetPlateMotion(body) {
   body.motion = null;
   body.freeDrift=false;
+  body.clutchActive=false;
+  body.rollRemainderX=0;
+  body.rollRemainderZ=0;
   body.lipJump = false;
   body.pendingLip = null;
   body.dashTicks = 0;
   body.dashDescending = false;
   body.vx = 0;
   body.vz = 0;
+}
+
+// Scripts own the forced request independently of the physical button.
+export function setPlateClutchForced(body,forced) {
+  if(typeof forced!=='boolean')throw new TypeError('Forced clutch must be boolean');
+  body.clutchForced=forced;
 }
 
 function newMotion() {
@@ -295,8 +306,9 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks) {
         motion.speed = Math.max(0, motion.speed - row.brake);
         motion.gainBlend=0;
       } else {
+        const topSpeed=plan.gears.at(-1).limit;
         const stickLimit=motion.activeStick ?
-          Math.round(plan.gears.at(-1).limit*motion.activeStick.strength/BASIS_SCALE) : Infinity;
+          Math.round(topSpeed*motion.activeStick.strength/BASIS_SCALE) : topSpeed;
         if (motion.speed > stickLimit) motion.speed=Math.max(stickLimit,motion.speed-row.coast);
         else if (resume && motion.retentionTicks) motion.speed=Math.min(motion.retainedSpeed,stickLimit);
         else if (!motion.speed) {
@@ -368,9 +380,47 @@ function planarSpeed(x,z) {
   return low;
 }
 
+// Convert an authored height difference to the same fixed slope on either axis.
+// For y=h(x,z) (positive down), the horizontal components of tangent gravity
+// are g * grad(h) / (1 + |grad(h)|²). The rolling model is a uniform solid
+// sphere: I/(m*r²)=2/5, giving 5/7 of the sliding acceleration. Carry fractions
+// of one velocity unit so a shallow grade can start a stationary body.
+function fixedGrade(rise,span) {
+  return rise ? Math.trunc(Math.round(rise*scale)*scale/Math.round(span*scale)) : 0;
+}
+function applyRollGravity(body,plate,slope,gravity) {
+  if(!gravity || (!slope && !plate?.gradeX && !plate?.gradeZ))return;
+  const gx=slope ? fixedGrade(slope[3]-slope[1],slope[2]) : fixedGrade(plate.gradeX,plate.maxX-plate.minX);
+  const gz=slope ? 0 : fixedGrade(plate.gradeZ,plate.maxZ-plate.minZ);
+  const divisor=7*(scale*scale+gx*gx+gz*gz);
+  const component=grade=>{
+    const numerator=5*gravity*grade*scale*scale;
+    if(Number.isSafeInteger(numerator) && Number.isSafeInteger(divisor))return Math.trunc(numerator/divisor);
+    const x=BigInt(gx),z=BigInt(gz),unit=BigInt(scale);
+    return Number(5n*BigInt(gravity)*BigInt(grade)*unit*unit/(7n*(unit*unit+x*x+z*z)));
+  };
+  const rx=(body.rollRemainderX??0)+component(gx),rz=(body.rollRemainderZ??0)+component(gz);
+  const ax=Math.trunc(rx/scale),az=Math.trunc(rz/scale);
+  body.rollRemainderX=rx-ax*scale;body.rollRemainderZ=rz-az*scale;
+  body.vx+=ax;body.vz+=az;
+}
+
+// The drivetrain can add thrust with the brakes released. A slower target
+// speed, including zero, cannot scrub off downhill or sideways momentum.
+function applyRollThrust(body,tx,tz,traction,plan) {
+  const target=planarSpeed(tx,tz);
+  if(!target)return;
+  const along=Math.trunc((body.vx*tx+body.vz*tz)/target);
+  const thrust=Math.min(target-Math.max(0,along),Math.ceil(plan.stride*scriptUnit/3));
+  if(thrust<=0)return;
+  body.vx+=respondToEffort(0,Math.round(thrust*tx/target),traction);
+  body.vz+=respondToEffort(0,Math.round(thrust*tz/target),traction);
+}
+
 export function spawnPlateBody(x, y, map) {
   const body = {x:0, y:0, z:map.space ? (map.space.spawnZ??18)*scale : 0, vx:0, vy:0, vz:0,
     facing:1, lookX:map.space ? 0 : 1, lookZ:map.space ? -BASIS_SCALE : 0, grounded:false, coyote:0,
+    clutchActive:false,clutchForced:false,rollRemainderX:0,rollRemainderZ:0,
     motion:null, airJumpSpent:false, airDashSpent:false, dashTicks:0};
   teleportBody(body, x * scale, y * scale);
   body.grounded = restsOnSurface(map,body);
@@ -395,6 +445,15 @@ function matchingPlateSeam(from,to,x,z) {
   return x>=Math.max(from.minX,to.minX)*scale && x<=Math.min(from.maxX,to.maxX)*scale &&
     z>=Math.max(from.minZ,to.minZ)*scale && z<=Math.min(from.maxZ,to.maxZ)*scale &&
     plateHeight(from,x,z)===plateHeight(to,x,z);
+}
+// Compare travel time to the X and Z rims without dividing by velocity.
+// The steeper component of a plane need not point toward the approached rim.
+function firstPlateRimAxis(p,x,z,dx,dz) {
+  if(!dx)return 'z';
+  if(!dz)return 'x';
+  const xGap=Math.abs(Math.round((dx>0?p.maxX:p.minX)*scale)-x);
+  const zGap=Math.abs(Math.round((dz>0?p.maxZ:p.minZ)*scale)-z);
+  return xGap*Math.abs(dz)<=zGap*Math.abs(dx)?'x':'z';
 }
 function walkAcrossSeam(from,to,x,z,nextX,nextZ) {
   if(!from || !to)return false;
@@ -430,9 +489,9 @@ const onSlope=(slope,x)=>x>=slope[0]*scale && x<=(slope[0]+slope[2])*scale;
 // A grounded body can traverse a joined course ramp even when the previous
 // tick's feet were a fraction lower than the next flat. Require both actual
 // footprints at the swept seam and equal heights there; gaps keep their lips.
-function courseJoinHeight(map,from,destination,oldX,x,oldZ,z) {
-  if(!from || oldX===x || !map.depthCourse ||
-     Math.max(Math.abs(oldZ),Math.abs(z))<=courseHalfWidth*scale)return null;
+function courseJoinHeight(map,from,destination,oldX,x,oldZ,z,rolling=false) {
+  if(!from || oldX===x || (!rolling && (!map.depthCourse ||
+     Math.max(Math.abs(oldZ),Math.abs(z))<=courseHalfWidth*scale)))return null;
   const edge=(from[0]+(x>oldX?from[2]:0))*scale;
   if((x>oldX && (oldX>edge || x<edge)) || (x<oldX && (oldX<edge || x>edge)))return null;
   const seamZ=oldZ+Math.round((z-oldZ)*(edge-oldX)/(x-oldX));
@@ -512,9 +571,15 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   body.logicTick = tick+1;
   body.flatLaunch=false;
   const previousY = body.y, previousZ=body.z;
+  const wasClutched=body.clutchActive;
+  const clutch=plan.id==='gravy' && plan.handling?.clutch===true && (input.clutch===true || body.clutchForced===true);
+  body.clutchActive=clutch;
+  if(!clutch && wasClutched){body.rollRemainderX=0;body.rollRemainderZ=0;}
   const plates=map.space?.plates;
   const previousPlate=plates ? floorBeneath(map,body.x,previousY,previousZ) : null;
   const support=body.grounded && previousPlate && previousY===plateHeight(previousPlate,body.x,previousZ) ? previousPlate : null;
+  const departure=map.depthCourse ? courseDepthSlice(map,previousZ,scale) : map;
+  const slope=body.grounded && departure.slopes?.find(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===previousY);
   const fluid=map.space?.gravityFluid;
   const belowFluid=fluid===null || (fluid && previousY>fluid.bottom*scale);
   const wasVoid=bodyInVoid(map,body,previousPlate);
@@ -553,10 +618,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   if (traction) {
     let targetX,targetZ;
     if (plan.gears) {
-      if(body.freeDrift && (entryVx || entryVz)) {
+      if((body.freeDrift || (wasClutched && !clutch)) && (entryVx || entryVz)) {
         const speed=planarSpeed(entryVx,entryVz),m=body.motion=newMotion();
         m.dirX=Math.round(entryVx*BASIS_SCALE/speed);m.dirZ=Math.round(entryVz*BASIS_SCALE/speed);
-        m.speed=Math.min(plan.gears.at(-1).limit,Math.round(speed*24/(scriptUnit*(plan.paceEighths??8))));
+        m.speed=Math.round(speed*24/(scriptUnit*(plan.paceEighths??8)));
+        if(!wasClutched)m.speed=Math.min(plan.gears.at(-1).limit,m.speed);
         m.gear=gearAt(plan.gears,m.speed);
       }
       const turnTicks=medium?.turnTicks ?? plan.handling?.turnTicks ?? 1;
@@ -567,14 +633,21 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       targetX=spatial ? Math.round(moveX*speed/BASIS_SCALE) : sign*speed;
       targetZ=spatial ? Math.round(moveZ*speed/BASIS_SCALE) : 0;
     }
-    body.vx=respondToEffort(entryVx,targetX,traction);
-    body.vz=respondToEffort(entryVz,targetZ,traction);
+    if(clutch){
+      if((hasDigital || stick) && body.motion?.steering)applyRollThrust(body,targetX,targetZ,traction,plan);
+    }else{
+      body.vx=respondToEffort(entryVx,targetX,traction);
+      body.vz=respondToEffort(entryVz,targetZ,traction);
+    }
     body.freeDrift=false;
   } else {
     // No reaction force. Preserve the physical velocity, including collision
     // results from the last sweep. Unsupported input cannot bank a gear.
     body.motion=null;body.freeDrift=true;
   }
+  // The lower void starts on leaving a surface. Its supported quarry grades
+  // still roll under world gravity, including below the courtyard entrance.
+  if(clutch && fluid!==null)applyRollGravity(body,support,slope,fluid?.acceleration??plan.gravity);
   const explicit = abilities !== null && typeof abilities === 'object';
   const legacy = !explicit && !(plan.id === 'gravy' && plan.gears);
   const aimed = Boolean(stick || sign || depthSign);
@@ -599,6 +672,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     if (body.airDashing) body.airDashSpent = true;
     body.dashX = aimX; body.dashZ = aimZ;
   }
+  const physicalVx=body.vx,physicalVz=body.vz;
   let advanceX = body.vx + Math.round(aimX*reach/BASIS_SCALE);
   let advanceZ = body.vz + Math.round(aimZ*reach/BASIS_SCALE);
   if (body.dashTicks) {
@@ -654,6 +728,14 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     // diagonal path can still slide along its unobstructed axis.
     if (input.teleport || ((blockedX || blockedZ) && !body.vx && !body.vz)) body.motion = null;
   }
+  if(clutch){
+    // A dash or warp contributes displacement for this sweep only. A blocked
+    // axis loses its rolling velocity; a wall slide retains the other axis.
+    const stopX=body.vx!==advanceX || input.teleport,stopZ=body.vz!==advanceZ || input.teleport;
+    body.vx=stopX?0:physicalVx;body.vz=stopZ?0:physicalVz;
+    if(stopX)body.rollRemainderX=0;
+    if(stopZ)body.rollRemainderZ=0;
+  }
   // With every movement script removed a warp can still target a platform's
   // top, including one across a gap or on a different level of the plate.
   if (!map.space && input.teleport && !plan.gravity && !plan.stride && !plan.leap) {
@@ -670,21 +752,23 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   if (body.grounded) body.coyote = 5;
   else if (body.coyote > 0) body.coyote--;
-  const departure=map.depthCourse ? courseDepthSlice(map,previousZ,scale) : map;
   const destination=map.depthCourse ? courseDepthSlice(map,body.z,scale) : map;
-  const slope=body.grounded && departure.slopes?.find(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===previousY);
   const sideCourse=map.depthCourse && Math.max(Math.abs(previousZ),Math.abs(body.z))>courseHalfWidth*scale;
-  const courseSupport=sideCourse && body.grounded && !input.teleport && (slope ??
+  const courseSupport=(sideCourse || (clutch && !map.space)) && body.grounded && !input.teleport && (slope ??
     departure.platforms.find(p=>previousY===p[1]*scale && onSlope(p,body.x)));
-  const courseFloor=courseSupport ? courseJoinHeight(map,courseSupport,destination,body.x,x,previousZ,body.z) : null;
+  const courseFloor=courseSupport ? courseJoinHeight(map,courseSupport,destination,body.x,x,previousZ,body.z,clutch) : null;
   const destinations=plates ? [...platesAtFixed(map,x,body.z,scale)] : [];
   const joined=support && (destinations.includes(support) ? support :
     destinations.find(p=>walkAcrossSeam(support,p,body.x,previousZ,x,body.z)));
-  const axis=support?.gradeZ?'z':'x';
+  const dx=x-body.x,dz=body.z-previousZ;
+  const compound=plan.handling?.clutch && support?.gradeX && support.gradeZ;
+  const axis=compound ? firstPlateRimAxis(support,body.x,previousZ,dx,dz) : support?.gradeZ?'z':'x';
   const start=axis==='x'?body.x:previousZ, end=axis==='x'?x:body.z;
   const incline=support?.gradeZ || support?.gradeX;
   const span=axis==='x'?'X':'Z';
   const gradeStep=slope ? Math.round((x-body.x)*(slope[3]-slope[1])/slope[2]) :
+    compound ? Math.round((dx*fixedGrade(support.gradeX,support.maxX-support.minX)+
+      dz*fixedGrade(support.gradeZ,support.maxZ-support.minZ))/scale) :
     incline ? Math.round((end-start)*incline/(support['max'+span]-support['min'+span])) : 0;
   const edge=slope ? (slope[0]+(x>body.x?slope[2]:0))*scale :
     incline ? support[(end>start?'max':'min')+span]*scale : null;
@@ -692,12 +776,12 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   // A ground jump on the last approach step is already airborne when its
   // next admitted horizontal sweep reaches the uphill end of the ramp.
   if(body.pendingLip){
-    const {edge,direction,axis,from,fromCourse}=body.pendingLip;
+    const {edge,direction,axis,from,fromCourse,rolling}=body.pendingLip;
     const prior=axis==='z'?previousZ:body.x, next=axis==='z'?body.z:x;
     body.pendingLip=null;
     if(!body.grounded && !input.teleport && (next-prior)*direction>0 &&
         (prior-edge)*direction<=0 && (next-edge)*direction>=0 &&
-        (!fromCourse || courseJoinHeight(map,fromCourse,destination,body.x,x,previousZ,body.z)===null) &&
+        (!fromCourse || courseJoinHeight(map,fromCourse,destination,body.x,x,previousZ,body.z,rolling)===null) &&
         !destinations.some(p=>walkAcrossSeam(from,p,body.x,previousZ,x,body.z))){
       body.lipJump=true;body.coyote=5;body.airJumpSpent=false;body.airJumpsUsed=0;
     }
@@ -749,7 +833,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       if (!groundJump){body.airJumpSpent=true;body.airJumpsUsed=used+1;}
       if (risingLip && groundJump) {body.lipJump=true;body.coyote=5;body.airJumpSpent=false;body.airJumpsUsed=0;}
       else if(groundJump && input.jump && !input.teleport && gradeStep<0){
-        body.pendingLip={edge,direction:Math.sign(end-start),axis,from:support,fromCourse:sideCourse?slope:null};
+        body.pendingLip={edge,direction:Math.sign(end-start),axis,from:support,fromCourse:(sideCourse || clutch)?slope:null,rolling:clutch};
       }
     }
   }

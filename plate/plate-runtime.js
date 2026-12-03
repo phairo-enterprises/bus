@@ -1,4 +1,4 @@
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
 import {court, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
@@ -55,8 +55,8 @@ function courtyard(layout, gravityEnabled) {
     worldLayout:layout, devices:layout?.workshopDevices?.length ? [...PLATE_DEVICES,...layout.workshopDevices] : PLATE_DEVICES, space:{...space,gravityFluid:gravityEnabled ? {bottom:court.floor,traction:BASIS_SCALE} : null,spawnZ:116,solids:[...cabinetSolids,...space.solids]}
   };
 }
-const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash','shoot','switchMode']);
-const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false});
+const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash','clutch','shoot','switchMode']);
+const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false,clutch:false});
 const noOp = () => {};
 const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const storyMovement = createStoryMovement(gravyPlan);
@@ -201,6 +201,7 @@ export function createPlateGame(canvas, options={}) {
     if(storyPad()?.kind!=='tag' || !Object.hasOwn(cast.members,id))return false;
     if(id!==cast.active){
       cast.active=id;abilities=cast.members[id];claimableRun=false;globClass=null;
+      setPlateClutchForced(actor,false);
       actor.web=null;actor.webJump=false;
       resetPlateMotion(actor);actor.glideReserve=0;actor.diceyDiving=false;actor.airJumpSpent=false;actor.airJumpsUsed=0;actor.airDashSpent=false;
       clearInput();notice=ZERO_CAST[id].name+' at the Tag Pad';saveCast();emit();
@@ -257,6 +258,14 @@ export function createPlateGame(canvas, options={}) {
     if(worldFlight)return worldFlightPlan;
     return map.tagPad ? storyMovement(cast.active,abilities) : movement;
   }
+  function hasClutch(plan=currentMovement()) {
+    return plan.id==='gravy' && Boolean(plan.handling?.clutch) && (!map.tagPad || cast.active==='gravy') && !boarded;
+  }
+  function setClutchForced(forced) {
+    if(typeof forced!=='boolean' || (forced && !hasClutch()))return false;
+    setPlateClutchForced(actor,forced);
+    return true;
+  }
   function currentAbilities() {
     if(map.tagPad && (cast.active==='janky' || cast.active==='dicey'))return jumpOnly;
     return (map.id===hubId || map.engineTutorial) && movement.id==='gravy' && movement.gears ? courtyardGravy : abilities;
@@ -271,7 +280,8 @@ export function createPlateGame(canvas, options={}) {
       arcadeRide:boarded?{id:boarded.id,tick:seatTicks}:null,
       actor:{...(map.tagPad && cast.active!=='gravy'?{color:ZERO_CAST[cast.active].color}:{}),x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
         vz:actor.vz/scale,lookX:actor.lookX,lookZ:actor.lookZ,
-        grounded:actor.grounded,groundEligible:actor.grounded || inVoid,inVoid,facing:actor.facing,name:map.tagPad?ZERO_CAST[cast.active].name:actorName},
+        grounded:actor.grounded,groundEligible:actor.grounded || inVoid,inVoid,facing:actor.facing,
+        clutch:Boolean(actor.clutchActive),clutchForced:Boolean(actor.clutchForced),name:map.tagPad?ZERO_CAST[cast.active].name:actorName},
       castMember:map.tagPad?cast.active:null, storyPad:storyPad(),
       tagPosition:map.tagPad && carryingTag!=='entry'?tagPosition():null,
       recruitTagPosition:map.recruit && carryingTag!=='recruit'?tagPosition('recruit'):null, activatedPads:map.tagPad?cast.pads[map.id]??0:0,
@@ -290,6 +300,7 @@ export function createPlateGame(canvas, options={}) {
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
         ? Boolean(plan.lift || movement.leap>0) : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy' || Boolean(actor.webJump || actor.web?.mode==='cling'),
       canDive:Boolean(plan.lift || inVoid && movement.leap>0 || map.tagPad && (cast.active==='tangy' || cast.active==='spicy')),
+      hasClutch:hasClutch(plan),
       canRecall:inVoid && map.space?.gravityFluid!==null, canStopDrift:inVoid && map.space?.gravityFluid===null,
       hasDash:(!inVoid && (skills.groundDash || skills.airDash)) || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')), canWarp:inVoid || map.campaign!=='Subgame Zero',
       terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
@@ -684,6 +695,7 @@ export function createPlateGame(canvas, options={}) {
       {...held,stick,jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
        jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
        shoot:edges.shoot,shootHeld:held.shoot,switchMode:edges.switchMode};
+    input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
     if(map.depthCourse && input.stick){
       const {x,z}=input.stick, threshold=Math.floor(Math.max(Math.abs(x),Math.abs(z))*424/1024);
@@ -845,6 +857,6 @@ export function createPlateGame(canvas, options={}) {
     setWorldLayout(baseWorldLayout,true);
   }
   return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,
+    getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
 }
