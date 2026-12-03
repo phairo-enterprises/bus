@@ -11,7 +11,7 @@ import {NEAR_METRES,DEFAULT_MIDDLE_METRES} from './plate-display.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {basinPlates} from './world-basin.js';
 import {spiralPlates} from './dev-spiral-path.js';
-import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,isEnclosure} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // Standalone deterministic simulation callers can step the full authored world synchronously.
@@ -103,11 +103,37 @@ export function buildPaving(T,stage,own,space) {
   const tile=own(new T.BoxGeometry(1,1,1));
   const checker=tesseractLook?own(checkerTile(T)):tile;
   const colors=(space.paving??courseColors.paving).map(color=>
-    own(new T.MeshStandardMaterial({color,roughness:.88})));
+    own(new T.MeshStandardMaterial({color,roughness:.88,transparent:tesseractLook,
+      opacity:tesseractLook?.88:1,depthWrite:!tesseractLook})));
   const regionMaterials=new Map();
   const markings=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
   const rock=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.94,flatShading:true}));
-  const rimRock=own(new T.MeshStandardMaterial({color:0x576281,roughness:.94,flatShading:true,transparent:true,opacity:.84}));
+  const enclosureMaterials=new Map();
+  let enclosureBox;
+  function enclosureMesh(geometry,plate){
+    const tint=tesseractLook?terrainPaint(plate):enclosureColor;
+    if(!enclosureMaterials.has(tint)){
+      const material=tesseractLook?
+        new T.MeshBasicMaterial({color:tint,vertexColors:true,transparent:true,opacity:.78,depthWrite:false}):
+        new T.MeshStandardMaterial({color:tint,roughness:.94,flatShading:true,transparent:true,opacity:.84});
+      enclosureMaterials.set(tint,own(material));
+    }
+    if(tesseractLook){
+      if(geometry===tile)geometry=enclosureBox??=own(tile.clone());
+      // The same neutral facet values reach Canvas and WebGL, including the
+      // boxes seen before the full mountain mesh streams into view.
+      if(!geometry.hasAttribute('color')){
+        const normals=geometry.getAttribute('normal'),shades=[];
+        for(let i=0;i<normals.count;i++){
+          const light=Math.max(0,.86*normals.getY(i)+.44*normals.getZ(i)-.25*normals.getX(i));
+          const shade=.58+.42*light;
+          shades.push(shade,shade,shade);
+        }
+        geometry.setAttribute('color',new T.Float32BufferAttribute(shades,3));
+      }
+    }
+    return new T.Mesh(geometry,enclosureMaterials.get(tint));
+  }
   function cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut){
     const points=[],colors=[],indices=[];
     const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(([x,z])=>
@@ -116,7 +142,7 @@ export function buildPaving(T,stage,own,space) {
     const cap=layer(Math.min(.25*unit,plate.thickness*.08));
     const strata=layer(plate.thickness*.55);
     const base=layer(plate.thickness);
-    const swatch=new T.Color(terrainPaint(plate));
+    const swatch=new T.Color(tesseractLook && isEnclosure(plate)?0xffffff:terrainPaint(plate));
     function quad(a,b,c,d,shade) {
       const start=points.length/3;
       points.push(...a,...b,...c,...d);
@@ -165,9 +191,9 @@ export function buildPaving(T,stage,own,space) {
     const w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,floor=plateFloorAt(plate,cx,cz);
     const cliff=plate.thickness>=unit;
     const paint=terrainPaint(plate);
-    const enclosure=plate.region==='mountain-rim'||plate.region==='undercourt-basin';
-    let material=enclosure?rimRock:cliff?rock:regionMaterials.get(paint);
-    if(!material){
+    const enclosure=isEnclosure(plate);
+    let material=cliff?rock:regionMaterials.get(paint);
+    if(!enclosure && !material){
       material=own(new T.MeshStandardMaterial({color:paint,roughness:.91,flatShading:true}));
       regionMaterials.set(paint,material);
     }
@@ -182,7 +208,7 @@ export function buildPaving(T,stage,own,space) {
       }
       geometry.computeVertexNormals();
     }
-    const mesh=new T.Mesh(geometry,material);
+    const mesh=enclosure?enclosureMesh(geometry,plate):new T.Mesh(geometry,material);
     if(geometry===tile)mesh.scale.set(w,plate.thickness,d);
     mesh.position.set(cx,-floor-plate.thickness/2,cz);
     mesh.userData.plateId=plate.id;mesh.userData.staticGround=true;stage.add(mesh);
@@ -229,14 +255,14 @@ export function buildPaving(T,stage,own,space) {
   if (space.terrainPreview) {
     for (const p of space.terrainPreview) {
       const paint=terrainPaint(p);
-      const translucent=p.region==='mountain-rim'||p.region==='undercourt-basin';
-      const farKey=translucent?'far-basin':'far-'+paint;
+      const enclosure=isEnclosure(p);
+      const farKey='far-'+paint;
       let material=regionMaterials.get(farKey);
-      if (!material) {
-        material=translucent?rimRock:own(new T.MeshBasicMaterial({color:paint}));
+      if (!enclosure && !material) {
+        material=own(new T.MeshBasicMaterial({color:paint}));
         regionMaterials.set(farKey,material);
       }
-      const mesh=new T.Mesh(tile,material);
+      const mesh=enclosure?enclosureMesh(tile,p):new T.Mesh(tile,material);
       mesh.scale.set(p.maxX-p.minX,p.thickness,p.maxZ-p.minZ);
       mesh.position.set((p.minX+p.maxX)/2,-p.previewFloor-p.thickness/2,(p.minZ+p.maxZ)/2);
       mesh.userData.staticGround=true;stage.add(mesh);
@@ -259,7 +285,7 @@ export function buildPaving(T,stage,own,space) {
     }
     geometry.setIndex(indices);
     if(!p.corners)geometry.computeVertexNormals();
-    const mesh=new T.Mesh(geometry,p.corners?boardGlass[i%2]:rimRock);
+    const mesh=p.corners?new T.Mesh(geometry,boardGlass[i%2]):enclosureMesh(geometry,p);
     mesh.position.set(cx,-p.floor,cz);mesh.userData.plateId=p.id;mesh.userData.staticGround=true;stage.add(mesh);
   }
   for (const plate of platePatches(space.plates.filter(p=>!p.workshop && p.region!=='basin-skin' && p.region!=='spiral-boards'))) {

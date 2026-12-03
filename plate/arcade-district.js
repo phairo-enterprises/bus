@@ -62,8 +62,8 @@ function assembly(T) {
     shape:add};
 }
 
-export function cockpitBody(T,own,device) {
-  const f=arcadeFinish(device.color),a=assembly(T);
+export function cockpitBody(T,own,device,f=arcadeFinish(device.color)) {
+  const a=assembly(T);
   a.box(0,4,35,47,7,74,f.dark);
   for(const s of [-1,1]) {
     a.box(s*21,12,37,4,13,65,f.enamel,-.03);

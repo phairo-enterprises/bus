@@ -47,10 +47,9 @@ export function setCabinetDetail(mode) {
   return true;
 }
 
-function enclosure(T,small,accent,detailed) {
+function enclosure(T,small,colorset,detailed) {
   const positions=[], colors=[], indices=[], swatches=new Map();
-  const colorset=arcadeFinish(accent),{shadow,dark,enamel,edge,shine}=colorset;
-  accent=colorset.accent;
+  const {shadow,dark,enamel,edge,shine,accent}=colorset;
   function quad(a,b,c,d,color) {
     if(!swatches.has(color))swatches.set(color,new T.Color(color));
     const {r,g,b:blue}=swatches.get(color),start=positions.length/3;
@@ -177,9 +176,9 @@ function enclosure(T,small,accent,detailed) {
 
 export function cabinetBodies(T,own) {
   const shapes=new Map(), finish=own(new T.MeshBasicMaterial({vertexColors:true}));
-  return (device,detailed=true)=>{
-    const small=device.kind==='handheld',key=small+':'+device.color+':'+detailed;
-    if(!shapes.has(key)) shapes.set(key,own(enclosure(T,small,device.color,detailed)));
+  return (device,detailed=true,paint=null)=>{
+    const small=device.kind==='handheld',key=[small,device.color,detailed,Boolean(paint)].join(':');
+    if(!shapes.has(key)) shapes.set(key,own(enclosure(T,small,paint??arcadeFinish(device.color),detailed)));
     return new T.Mesh(shapes.get(key),finish);
   };
 }
