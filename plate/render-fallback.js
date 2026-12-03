@@ -26,7 +26,7 @@ import {readFieldRadii,validFieldRadii,worldPixelRatio,centerBufferSize,donutSam
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createCameraAim} from './camera-aim.js';
-import {createObservationCamera,pullBackToOverview} from './observation-camera.js';
+import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
@@ -108,15 +108,20 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let mapScope=null, counts={near:0,middle:0,far:0,hidden:0};
   let insetAnchor=null, cameraBasis=null;
   let yaw=0,pitch=.33,arrival=null,body=null,overviewProgress;
-  const observer=createObservationCamera();
+  let observer=createObservationCamera();
   let {center:centerDistance,outer:middle}=readFieldRadii();
   let saved={};
   try {saved=JSON.parse(localStorage.getItem('max.plate.camera.v1')) || {};} catch {}
   const slotsByMap=Object.assign(Object.create(null),saved.slots);
   function saveView(mode){
+    if(courseCamera.active)return;
     try {localStorage.setItem('max.plate.camera.v1',JSON.stringify({mode,slots:slotsByMap}));} catch {}
   }
-  const lensState=createCameraViewState(saved.mode,mode=>{observer.reset();saveView(mode);});
+  let lensState=createCameraViewState(saved.mode,mode=>{observer.reset();saveView(mode);});
+  const courseCamera=createProofCourseCamera(
+    ()=>({lensState,observer,yaw,pitch}),
+    camera=>{({lensState,observer,yaw,pitch}=camera);dirty=true;shot=null;}
+  );
   let lastDraw=-Infinity,lastWork=0,dirty=true,stations=[],shot=null,mapVisible=false;
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
@@ -280,7 +285,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       ...(state.map.exit?[{id:'finish',name:'Finish',x:state.map.exit[0],y:state.map.exit[1],z:0}]:[])
     ];
     if (mapId!==state.mapId) arrival=null;
-    if (mapId!==state.mapId)observer.reset();
     if (mapId!==state.mapId || state.mapId!=='backup-strats')scope=null;
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
     plateLayout=state.map.space?.plates;
@@ -466,6 +470,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
 
   function draw(state,options={}) {
     if(!state?.map||!state.actor) return;
+    courseCamera.selectMap(state.map);
     if(mapId!==state.mapId || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature) ||
       plateLayout!==state.map.space?.plates)build(state,options.cabinetStills);
     const {view,zoom}=lensState;
@@ -477,7 +482,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
-    if(arrival!==state.arrival){arrival=state.arrival;if(!state.map.cabinetExhibit)yaw=state.map.space || state.map.room?bearing(a)+Math.PI:.32;}
+    if(arrival!==state.arrival){
+      arrival=state.arrival;
+      if(!courseCamera.takeReturnPose(state.mapId) && !state.map.cabinetExhibit)
+        yaw=state.map.space || state.map.room?bearing(a)+Math.PI:.32;
+    }
     center.set(a.x,-a.y+31,a.z||0);
     const cp=Math.cos(pitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
     const dist=view==='close'?205:view==='wide'?490:325;
@@ -788,7 +797,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       secondary:mapScope&&{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,yaw:bearing(mapScope)},
       cameraBasis,bearing:yaw+Math.PI,solids})
   };
-  return {draw,orbit,fly(...motion){observer.fly(...motion);dirty=true;},setZoom,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
+  return {draw,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
     opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,

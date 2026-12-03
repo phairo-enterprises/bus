@@ -371,6 +371,29 @@ async function verify() {
       return true;
     });
     assert.ok(stationary,'Releasing the title Jump key must leave the free observer stationary.');
+    await page.getByRole('button',{name:'Local play',exact:true}).click();
+    await page.getByRole('button',{name:/Four-Gate Proof Course/}).click();
+    await page.getByRole('heading',{name:'Four-Gate Proof Course',exact:true}).waitFor();
+    const objective=page.locator('#mapobjective');
+    await objective.filter({hasText:/^Gate 0 \/ 4\b/}).waitFor();
+    const courseScene=page.locator('#scene');
+    await courseScene.waitFor();
+    await courseScene.focus();
+    await page.waitForFunction(()=>document.activeElement===document.getElementById('scene'));
+    const route=[
+      ['Right','Right','Right'],
+      ['Up','Right','Right','Right'],
+      ['Down','Down','Right','Right','Right'],
+      ['Up','Right','Right','Right']
+    ];
+    for(const [index,steps] of route.entries()){
+      for(const direction of steps)await page.keyboard.press('Arrow'+direction);
+      await objective.filter({hasText:'Gate '+(index+1)+' / 4'}).waitFor();
+    }
+    assert.match(await objective.innerText(),/Finished/);
+    await command('board.apps');await command('app.plate');
+    await page.getByRole('button',{name:'Local play',exact:true}).waitFor();
+    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.progress===1);
     await command('board.apps');await command('app.camera');await command('camera-view');await command('follow');
     await returnToPlayKeys();
     async function settings() { await command('board.apps'); await command('app.settings'); }

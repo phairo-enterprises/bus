@@ -1,4 +1,5 @@
 import {VISION_WIDTH,VISION_HEIGHT} from './vision-volume.js';
+import {createCameraViewState} from './plate-camera.js';
 
 const openingPitch=.67;
 const openingFrame=[-1,0,0,0,0,Math.cos(openingPitch),Math.sin(openingPitch),0,0,Math.sin(openingPitch),-Math.cos(openingPitch)];
@@ -70,6 +71,43 @@ export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=
     p.set(p.x+progress*(anchor.x+dx-p.x),p.y+progress*(anchor.y+dy-p.y),p.z+progress*(anchor.z+dz-p.z));
   }
   return coverage>1?coverage:progress;
+}
+
+// A timed course owns its camera until the player leaves. Keep the outer
+// inspector itself so course flight cannot move the parked courtyard eye.
+export function createProofCourseCamera(read,apply){
+  let mapId,parked,returnMap;
+  function selectMap(map){
+    if(map.id===mapId)return false;
+    const previousMap=mapId;
+    mapId=map.id;
+    returnMap=undefined;
+    if(map.worldActivity==='course'){
+      const camera=read();
+      parked={mapId:previousMap,camera};
+      const observer=createObservationCamera();
+      const mode=camera.lensState.view;
+      const lensState=createCameraViewState(mode==='free'?'follow':mode,observer.reset);
+      if(mode!=='free')lensState.setZoom(camera.lensState.zoom);
+      apply({...camera,lensState,observer});
+      return true;
+    }
+    if(parked){
+      apply(parked.camera);
+      if(parked.mapId===mapId)returnMap=mapId;
+      else parked.camera.observer.reset();
+      parked=undefined;
+      return true;
+    }
+    read().observer.reset();
+    return false;
+  }
+  function takeReturnPose(id){
+    if(id!==returnMap)return false;
+    returnMap=undefined;
+    return true;
+  }
+  return {selectMap,takeReturnPose,get active(){return Boolean(parked);}};
 }
 
 // Offsets and orbit are in avatar-local space. The observer has no route
