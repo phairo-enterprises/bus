@@ -52,7 +52,7 @@ test('a deferred controller refreshes the idle title and preserves a game that o
     const classes=new Set(phase==='idle'?[]:[phase]);
     let changed,reloads=0;
     const doc=Object.assign(new EventTarget(),{readyState:'complete',documentElement:{dataset:{}},
-      getElementById:id=>id==='open-game',body:{classList:{contains:name=>classes.has(name)}}});
+      getElementById:id=>id==='game-player',body:{classList:{contains:name=>classes.has(name)}}});
     const observer=class {constructor(fn){changed=fn;}observe(){}disconnect(){changed=null;}};
     await boot(service,{timeout:true,pageOverrides:{document:doc,MutationObserver:observer,location:{origin:'https://example.org',reload(){reloads++;}}}}).ready;
     await new Promise(done=>setTimeout(done,0));

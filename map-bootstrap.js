@@ -64,7 +64,7 @@ globalThis.mapStreamReady=(async()=>{
     if(worker.state==='installing')await settled(worker);
     if(worker.state==='redundant')return;
     if(document.readyState==='loading')await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
-    if(!document.getElementById('open-game'))return;
+    if(!document.getElementById('game-player'))return;
     let asking=false,finished=false;
     const changes=new MutationObserver(check);
     function stop(){
