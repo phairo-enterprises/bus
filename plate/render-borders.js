@@ -91,18 +91,24 @@ export function createRenderBorders(T) {
       measure(n,movingSprites);
     }
   }
-  // Only retain planes that actually cut the parent. A box intersecting the
-  // near plane is kept even when its center and several corners fall behind it.
+  // Fully behind, fully in front, or crossing. Children of a box entirely
+  // on one side inherit that result for the rest of the traversal.
+  function sideOf(box,plane) {
+    const {normal:v,constant}=plane,{min,max}=box;
+    const high=constant+v.x*(v.x>=0?max.x:min.x)+v.y*(v.y>=0?max.y:min.y)+v.z*(v.z>=0?max.z:min.z);
+    if(high< -1e-6)return -1;
+    const low=constant+v.x*(v.x>=0?min.x:max.x)+v.y*(v.y>=0?min.y:max.y)+v.z*(v.z>=0?min.z:max.z);
+    return low>1e-6?1:0;
+  }
+  // Only retain planes that actually cut the parent.
   function planesFor(box,mask){
     if(box.isEmpty())return mask;
     for(let i=0;i<6;i++){
       const bit=1<<i;
       if(!(mask&bit))continue;
-      const {normal:v,constant}=frustum.planes[i],{min,max}=box;
-      const hi=constant+v.x*(v.x>=0?max.x:min.x)+v.y*(v.y>=0?max.y:min.y)+v.z*(v.z>=0?max.z:min.z);
-      if(hi< -1e-6)return -1;
-      const lo=constant+v.x*(v.x>=0?min.x:max.x)+v.y*(v.y>=0?min.y:max.y)+v.z*(v.z>=0?min.z:max.z);
-      if(lo>=0)mask^=bit;
+      const side=sideOf(box,frustum.planes[i]);
+      if(side<0)return -1;
+      if(side>0)mask^=bit;
     }
     return mask;
   }
@@ -110,7 +116,7 @@ export function createRenderBorders(T) {
     if(n.object)rejected.add(n.object);
     else for(const child of n.children)exclude(child);
   }
-  function view(camera,w,h,includeFar=true) {
+  function view(camera,w,h,includeFar=true,volume=null) {
     rejected.clear();
     // Leave a physical-pixel fringe for strokes and antialiasing.
     viewMatrix.copy(camera.projectionMatrix);
@@ -129,17 +135,34 @@ export function createRenderBorders(T) {
         scale.y*p[5]*h/(2*depth),sprite.center,sprite.material.rotation,imageBorder);
       return x+halfW>=-1 && x-halfW<=w+1 && y+halfH>=-1 && y-halfH<=h+1;
     }
-    function visit(n,mask) {
-      if(!n.screenSized)mask=planesFor(n.box,mask);
-      if(mask<0){exclude(n);return;}
-      if(!mask)return;
-      if(n.object?.isSprite && !n.children.length && !billboardVisible(n.object)){exclude(n);return;}
-      for(const child of n.children)visit(child,mask);
+    function visit(n,mask,checkRear,checkFloor) {
+      if(!n.screenSized){
+        mask=planesFor(n.box,mask);
+        if(mask<0){exclude(n);return;}
+        if(checkRear && !n.box.isEmpty()){
+          const side=sideOf(n.box,volume.planes[0]);
+          if(side<0){exclude(n);return;}
+          checkRear=side===0;
+        }
+        if(checkFloor && !n.box.isEmpty()){
+          let inside=true;
+          for(const plane of volume.floorShadowPlanes){
+            const side=sideOf(n.box,plane);
+            if(side<0){checkFloor=false;break;}
+            if(!side)inside=false;
+          }
+          if(checkFloor && inside){exclude(n);return;}
+        }
+      }
+      if(!mask && !checkRear && !checkFloor)return;
+      if(mask && n.object?.isSprite && !n.children.length && !billboardVisible(n.object)){exclude(n);return;}
+      for(const child of n.children)visit(child,mask,checkRear,checkFloor);
     }
     // Canvas clips at the avatar's near plane and extends to the live field limit.
     const mask=includeFar?63:47;
-    if(staticTree)visit(staticTree,mask);
-    for(const n of moving)visit(n,mask);
+    const checkRear=Boolean(volume),checkFloor=Boolean(volume?.floorShadowPlanes.length);
+    if(staticTree)visit(staticTree,mask,checkRear,checkFloor);
+    for(const n of moving)visit(n,mask,checkRear,checkFloor);
   }
   function admits(object) {
     for(let p=object;p && p!==stage;p=p.parent)if(rejected.has(p) || !p.visible)return false;

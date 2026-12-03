@@ -4,20 +4,31 @@ import test from 'node:test';
 import {createVisionVolume,visionWallRadius} from '../plate/vision-volume.js';
 import {createVoidSky} from '../plate/world-stars.js';
 import {screenPoint,visiblePrimitive} from '../plate/canvas-panorama.js';
+import {createRenderBorders} from '../plate/render-borders.js';
+import {projectHollowSoulFloor} from '../plate/hollow-soul-floor.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const actor={x:0,y:0,z:0,lookX:0,lookZ:1};
 const slab={minX:-100,maxX:100,minZ:-100,maxZ:100,floor:0,thickness:12};
 const map={space:{plates:[slab]}};
 
-test('rotating the observing body carries the half-egg while the rear cut hides only the exposed underfloor',()=>{
+test('the avatar owns the forward field and its opaque floor shadow as the inspection camera passes underneath',()=>{
   const volume=createVisionVolume(T),eye=new T.Vector3(0,50,-100);
   const deep=new T.Vector3(0,-150,10),front=new T.Vector3(0,20,90);
   volume.update(actor,map);
-  assert.equal(volume.contains(deep),true);
+  assert.equal(volume.containsField(deep),true);
+  assert.equal(volume.contains(deep),false);
   assert.equal(volume.visibleFrom(eye,deep),false);
-  assert.equal(volume.visibleFrom(new T.Vector3(0,50,1),deep),true);
+  assert.equal(volume.visibleFrom(new T.Vector3(0,50,1),deep),false);
   assert.equal(volume.visibleFrom(eye,front),true);
+  const overEdge=new T.Vector3(0,-20,400);
+  for(const camera of [eye,new T.Vector3(0,50,1),new T.Vector3(80,-100,90)]){
+    assert.equal(volume.visibleFrom(camera,overEdge),true);
+    assert.equal(volume.visibleFrom(camera,deep),false);
+  }
+  assert.equal(volume.skyPoint({x:0,y:-1,z:.1}),null);
+  assert.ok(volume.skyPoint({x:0,y:-1,z:.1},false));
+  assert.ok(volume.skyPoint({x:0,y:-.01,z:1}));
   assert.equal(volume.contains(new T.Vector3(0,16,-1)),false);
   assert.equal(volume.contains(new T.Vector3(0,16,visionWallRadius(map)+1)),false);
   assert.ok(volume.cutPoints.length>=3);
@@ -27,6 +38,69 @@ test('rotating the observing body carries the half-egg while the rear cut hides 
   assert.equal(volume.contains(new T.Vector3(0,16,-1)),true);
   volume.update(actor,{});
   assert.equal(volume.cutPoints.length,0);
+});
+
+test('an angled plate uses its actual polygon, grade and underside, then releases sight in a gap or on glass',()=>{
+  const volume=createVisionVolume(T);
+  const plate={minX:-8,maxX:8,minZ:-8,maxZ:8,floor:-8,gradeX:16,thickness:4,
+    corners:[[-8,-2],[-2,8],[8,2],[2,-8]]};
+  const ground={space:{plates:[plate]}};
+  volume.update(actor,ground);
+  const shadow=volume.floorShadowPlanes;
+  assert.equal(shadow.length,5);
+  for(const [x,z] of plate.corners.filter(p=>p[1]>=0)){
+    assert.equal(volume.contains(new T.Vector3(x,-x,z)),true);
+    assert.equal(volume.contains(new T.Vector3(x,-x-4,z)),true);
+    assert.equal(volume.contains(new T.Vector3(x,-x-5,z)),false);
+  }
+  assert.equal(volume.contains(new T.Vector3(6,-28,30)),true);
+  assert.equal(volume.contains(new T.Vector3(0,-32,1)),false);
+  volume.update({...actor,x:15},ground);
+  assert.equal(shadow.length,0);
+  assert.equal(volume.contains(new T.Vector3(0,-32,1)),true);
+  volume.update(actor,ground);
+  assert.equal(shadow.length,5);
+  for(const region of ['mountain-rim','undercourt-basin','basin-skin','spiral-boards']){
+    volume.update(actor,{space:{plates:[{...plate,region}]}});
+    assert.equal(shadow.length,0);
+    assert.equal(volume.cutPoints.length,0);
+    assert.equal(volume.contains(new T.Vector3(0,-32,1)),true);
+  }
+});
+
+test('room floors end at their rendered ledge, including the projected Hollow Soul entrance',()=>{
+  const volume=createVisionVolume(T);
+  function checkRoom(room,minX,maxX,minZ,maxZ,thickness){
+    const map={room},x=(minX+maxX)/2,z=(minZ+maxZ)/2;
+    const body={...actor,x,z,y:room.floor};
+    volume.update(body,map,null);
+    assert.equal(volume.floorShadowPlanes.length,5);
+    assert.equal(volume.contains(new T.Vector3(x,-body.y-thickness,z+2)),true);
+    assert.equal(volume.contains(new T.Vector3(x,-body.y-thickness-2,z+2)),false);
+    const overEdge=new T.Vector3(x,-body.y-thickness-2,z+5*(maxZ-minZ));
+    assert.equal(volume.contains(overEdge),true);
+    // The simulation can place an inspector outside the visible mesh while
+    // still inside its logical room. The empty space has no opaque floor.
+    volume.update({...body,x:minX-1},map,null);
+    assert.equal(volume.floorShadowPlanes.length,0);
+    assert.equal(volume.cutPoints.length,0);
+    assert.equal(volume.contains(new T.Vector3(x,-body.y-100,z+2)),true);
+    volume.update({...body,y:room.floor+thickness+1},map,null);
+    assert.equal(volume.floorShadowPlanes.length,0);
+  }
+  checkRoom({width:100,depth:80,floor:20},0,100,0,80,12);
+  const floorMesh=projectHollowSoulFloor('starter:K0',{minX:200,maxY:150},2,20);
+  checkRoom({width:400,depth:400,floor:20,floorMesh},44,84,28,68,.5);
+});
+
+test('the shadow follows a moving support whose height stays the same beneath the avatar',()=>{
+  const volume=createVisionVolume(T),floor={...slab},ground={space:{plates:[floor]}};
+  const point=new T.Vector3(0,-24,200);
+  volume.update(actor,ground);
+  assert.equal(volume.contains(point),false);
+  floor.maxZ=40;
+  volume.update(actor,ground);
+  assert.equal(volume.contains(point),true);
 });
 
 test('Canvas clips crossing segments at the same avatar plane and interpolates their texture coordinates',()=>{
@@ -88,4 +162,39 @@ test('wall-projected stars stay within every facet without widening clipping for
     assert.equal(volume.gpuPlanes(batch,[],camera,points).length,1);
     assert.ok(volume.gpuPlanes(batch,[],camera).length>1,'sky bounding box has empty exterior corners');
   }
+});
+
+test('the world draw skips fully rear and underfloor meshes and restores them for the map after a render failure',()=>{
+  const volume=createVisionVolume(T),borders=createRenderBorders(T),stage=new T.Group();
+  const camera=new T.PerspectiveCamera(65,1,.1,2000);
+  camera.position.set(0,40,500);camera.lookAt(0,-30,0);camera.updateMatrixWorld();
+  const cube=new T.BoxGeometry(10,10,10),paint=new T.MeshBasicMaterial();
+  function box(y,z){
+    const mesh=new T.Mesh(cube,paint);
+    mesh.position.set(0,y,z);stage.add(mesh);
+    return mesh;
+  }
+  const rear=box(20,-60),deep=box(-150,25),front=box(20,60);
+  const crossingRear=box(20,0),crossingFloor=box(-12,25);
+  borders.index(stage,new Set([front,rear,crossingFloor]));
+  borders.view(camera,480,480);
+  for(const mesh of stage.children)assert.equal(borders.admits(mesh),true);
+  volume.update(actor,map);
+  borders.view(camera,480,480,true,volume);
+  const interruption=new Error('interrupted render');
+  assert.throws(()=>borders.draw(()=>{
+    assert.equal(rear.visible,false);
+    assert.equal(deep.visible,false);
+    for(const mesh of [front,crossingRear,crossingFloor])assert.equal(mesh.visible,true);
+    throw interruption;
+  }),error=>error===interruption);
+  for(const mesh of stage.children)assert.equal(mesh.visible,true);
+  volume.update({...actor,lookZ:-1},map);
+  borders.view(camera,480,480,true,volume);
+  borders.draw(()=>{
+    assert.equal(rear.visible,true);
+    assert.equal(front.visible,false);
+    assert.equal(crossingRear.visible,true);
+  });
+  for(const mesh of stage.children)assert.equal(mesh.visible,true);
 });

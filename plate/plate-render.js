@@ -41,6 +41,38 @@ const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const secretColor = tesseractLook?actorInks.secret:0x9bf5d8;
 const activeColor = tesseractLook?actorInks.coin:0xffdb92;
 
+// Global planes keep the intersection that forms the avatar's field. Three's
+// local intersection mode subtracts the convex shadow cast by the floor.
+// Scope both to the displayed world; panorama capture and the map see all sides.
+function createAvatarClipPass(T,renderer,scene,volume) {
+  const floor=[],materials=new Map();
+  return (camera,paint)=>{
+    const previousPlanes=renderer.clippingPlanes,previousLocal=renderer.localClippingEnabled;
+    const shadow=volume.floorShadowPlanes;
+    for(let i=0;i<shadow.length;i++)(floor[i]??=new T.Plane()).copy(shadow[i]).negate();
+    floor.length=shadow.length;
+    const mask=camera.layers.mask | (1<<NEAR_FIELD_LAYER);
+    function bind(material){
+      if(!material.visible || materials.has(material))return;
+      materials.set(material,[material.clippingPlanes,material.clipIntersection]);
+      material.clippingPlanes=floor;material.clipIntersection=true;
+    }
+    try{
+      renderer.clippingPlanes=volume.planes;
+      renderer.localClippingEnabled=floor.length>0;
+      if(floor.length)scene.traverseVisible(object=>{
+        if(!object.material || !(object.layers.mask & mask))return;
+        if(Array.isArray(object.material))object.material.forEach(bind);
+        else bind(object.material);
+      });
+      return paint();
+    }finally{
+      for(const [m,[planes,intersection]] of materials){m.clippingPlanes=planes;m.clipIntersection=intersection;}
+      materials.clear();
+      renderer.clippingPlanes=previousPlanes;renderer.localClippingEnabled=previousLocal;
+    }
+  };
+}
 
 export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true}={}) {
   const T = globalThis.THREE;
@@ -72,18 +104,35 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const stage = new T.Group();
   scene.add(stage);
   const volume=createVisionVolume(T);
+  const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume);
   const cutScene=new T.Scene();
   const cut=new T.Mesh(own(volume.cutGeometry),own(new T.MeshBasicMaterial({color:sceneColors.void,side:T.DoubleSide,depthTest:false,depthWrite:false,toneMapped:false})));
   cut.frustumCulled=false;cutScene.add(cut);
   const visiblePoint=p=>volume.visibleFrom(camera.position,p);
   const sky=new T.Mesh(own(volume.geometry),own(new T.ShaderMaterial({
-    side:T.BackSide,depthTest:false,depthWrite:false,
+    clipping:true,side:T.BackSide,depthTest:false,depthWrite:false,
     uniforms:{upper:{value:new T.Color(sceneColors.skyUpper)},mist:{value:new T.Color(sceneColors.skyHorizon)},
       lower:{value:new T.Color(sceneColors.skyLower)}},
-    vertexShader:`varying vec3 direction; void main(){
-      direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec3 direction;uniform vec3 upper,mist,lower;
+    vertexShader:`#include <clipping_planes_pars_vertex>
+      varying vec3 direction; void main(){
+        vec4 mvPosition=modelViewMatrix*vec4(position,1.);
+        direction=position;gl_Position=projectionMatrix*mvPosition;
+        #include <clipping_planes_vertex>
+      }`,
+    fragmentShader:`#include <clipping_planes_pars_fragment>
+      varying vec3 direction;uniform vec3 upper,mist,lower;
       void main(){
+        // This mesh is the boundary of the global field. Applying its own
+        // coplanar planes here would cut pieces out of the sky through roundoff.
+        #if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
+        bool hidden=true;
+        #pragma unroll_loop_start
+        for ( int i = UNION_CLIPPING_PLANES; i < NUM_CLIPPING_PLANES; i ++ ) {
+          hidden=hidden && dot(vClipPosition,clippingPlanes[i].xyz)>clippingPlanes[i].w;
+        }
+        #pragma unroll_loop_end
+        if(hidden)discard;
+        #endif
         float altitude=normalize(direction).y;
         vec3 skyColor=mix(mist,upper,smoothstep(-.025,.44,altitude));
         gl_FragColor=vec4(mix(skyColor,lower,smoothstep(.0,.48,-altitude)),1.);
@@ -762,7 +811,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       scopeAvatar.position.set(scope.x,-scope.y,scope.z??0);
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
-    fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
+    fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume);
     const gain=donutRaster(fields.donutGain(),performance.now());
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide,gain);
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
@@ -783,11 +832,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(visionOpacity===0){
       signage.draw(camera,state,screens,w,h,false,visiblePoint);fields.endFrame();return;
     }
-    const previousPlanes=renderer.clippingPlanes;
-    renderer.clippingPlanes=volume.planes;
-    try{
-      fields.drawVisible(()=>nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.hasVisibleNear() || Boolean(scope),selectWorldPlanes));
-    }finally{renderer.clippingPlanes=previousPlanes;}
+    const lens=drawingCamera(camera,zoomAnchor);
+    fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope),selectWorldPlanes)));
     if(volume.cutPoints.length && volume.planes[0].distanceToPoint(camera.position)<0){
       const clear=renderer.autoClear;renderer.autoClear=false;
       try{renderer.render(cutScene,drawingCamera(camera,zoomAnchor));}finally{renderer.autoClear=clear;}

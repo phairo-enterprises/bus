@@ -46,30 +46,60 @@ function sliceEdge(a,b,da,db){
 function wallDistance(p,plane){
   const n=plane.normal;return n.x*p.wx+n.y*p.wy+n.z*p.wz+plane.constant;
 }
+// Split a crossing polygon in winding order. A line has no closing edge.
+function splitAtPlane(poly,dist,line){
+  const positive=[],negative=[];
+  for(let i=0;i<poly.length;i++){
+    const a=poly[i],da=dist[i],next=(i+1)%poly.length,db=dist[next];
+    if(da>=0)positive.push(a);
+    if(da<=0)negative.push(a);
+    if(line && i===1)break;
+    if((da>0 && db<0) || (da<0 && db>0)){
+      const intersection=sliceEdge(a,poly[next],da,db);
+      positive.push(intersection);negative.push(intersection);
+    }
+  }
+  return {positive,negative};
+}
+
 export function visiblePrimitive(a,b,c,width,height,emit){
   const volume=a.volume;
-  if(!volume || (a.inside && b.inside && (!c || c.inside))){screenPrimitive(a,b,c,width,height,emit);return;}
-  const count=a.core && b.core && (!c || c.core)?1:volume.planes.length;
-  let poly=c?[a,b,c]:[a,b];
-  for(let i=0;i<count;i++){
-    const plane=volume.planes[i],dist=poly.map(p=>wallDistance(p,plane));
-    if(dist.every(d=>d<0))return;
-    if(dist.every(d=>d>=0))continue;
-    if(!c){
-      const cut=sliceEdge(poly[0],poly[1],dist[0],dist[1]);
-      if(dist[0]<0)poly[0]=cut;else poly[1]=cut;
-      continue;
-    }
-    const result=[];
-    for(let n=0;n<poly.length;n++){
-      const next=(n+1)%poly.length;
-      if(dist[n]>=0)result.push(poly[n]);
-      if((dist[n]<0)!==(dist[next]<0))result.push(sliceEdge(poly[n],poly[next],dist[n],dist[next]));
-    }
-    poly=result;
+  if(!volume){screenPrimitive(a,b,c,width,height,emit);return;}
+  const line=!c,insideField=a.inside && b.inside && (line || c.inside);
+  const shadow=volume.floorShadowPlanes;
+  // Most nearby triangles are above the supporting floor. Keep this path
+  // allocation-free for live meshes and the many occupied panorama patches.
+  if(insideField && (!shadow?.length || (wallDistance(a,shadow[0])<0 &&
+    wallDistance(b,shadow[0])<0 && (line || wallDistance(c,shadow[0])<0)))){
+    screenPrimitive(a,b,c,width,height,emit);return;
   }
-  if(!c){screenPrimitive(poly[0],poly[1],null,width,height,emit);return;}
-  for(let i=1;i+1<poly.length;i++)screenPrimitive(poly[0],poly[i],poly[i+1],width,height,emit);
+  let poly=line?[a,b]:[a,b,c];
+  function draw(points){
+    if(line){if(points.length>=2)screenPrimitive(points[0],points[1],null,width,height,emit);return;}
+    for(let i=1;i+1<points.length;i++)screenPrimitive(points[0],points[i],points[i+1],width,height,emit);
+  }
+  if(!insideField){
+    const count=a.core && b.core && (line || c.core)?1:volume.planes.length;
+    for(let i=0;i<count;i++){
+      const dist=poly.map(p=>wallDistance(p,volume.planes[i]));
+      if(dist.every(d=>d<0))return;
+      if(dist.some(d=>d<0))poly=splitAtPlane(poly,dist,line).positive;
+      if(poly.length<(line?2:3))return;
+    }
+  }
+  // Remove the convex shadow. Each outside piece is final; the inside piece
+  // still has to pass the other shadow planes. Even a triangle with three
+  // visible corners can straddle the hidden footprint.
+  if(!shadow?.length || shadow.some(plane=>poly.every(p=>wallDistance(p,plane)<0))){draw(poly);return;}
+  for(const plane of shadow){
+    const dist=poly.map(p=>wallDistance(p,plane));
+    if(dist.every(d=>d<0)){draw(poly);return;}
+    if(dist.some(d=>d<0)){
+      const {positive,negative}=splitAtPlane(poly,dist,line);
+      draw(negative);poly=positive;
+      if(poly.length<(line?2:3))return;
+    }
+  }
 }
 
 function screenPrimitive(a,b,c,width,height,emit) {
