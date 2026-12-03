@@ -22,6 +22,29 @@ function participant(name) {
   }
   return {seat,send,layout(value){layout=value;}};
 }
+
+test('a held clutch is an expiring plate input, compatible with legacy neutral packet retries',()=>{
+  const neutral={seq:1,x:0,z:0,jump:false,action:''};
+  assert.deepEqual(parseWorldCommand(neutral),neutral);
+  assert.deepEqual(parseWorldCommand({...neutral,clutch:false}),neutral);
+  for(const extra of [{clutch:1},{clutch:true,action:'plateLeave'},{clutch:true,pose:{x:0,y:0,z:0}}]){
+    assert.equal(parseWorldCommand({...neutral,...extra}),null);
+  }
+  const rider=participant('coast'),braked=participant('brake');
+  for(const p of [rider,braked]){
+    p.send(0,{action:'platePlay:halo'});
+    p.send(0,{x:1});
+    p.send(225,{clutch:p===rider});
+  }
+  const before=rider.seat.plateRun.holdUntil;
+  rider.send(300,{},true);
+  assert.equal(rider.seat.plateRun.holdUntil,before);
+  assert.ok(rider.send(375,{clutch:true}).actor.x>braked.send(375).actor.x);
+  assert.ok(rider.seat.plateRun.holdUntil>before);
+  rider.send(1200);
+  assert.equal(rider.seat.plateRun.body.vx,0);
+  assert.equal(rider.seat.plateRun.clutch,false);
+});
 test('a rider sees the other rider jump even before the jumper polls again',()=>{
   const rider=participant('rider'),witness=participant('witness');
   for(const p of [rider,witness])p.send(100,{action:'platePlay:halo'});

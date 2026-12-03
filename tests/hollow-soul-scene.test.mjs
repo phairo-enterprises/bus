@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHollowSoulScene} from '../plate/hollow-soul-scene.js';
+import {createHollowSoulScene,hollowExplorationPeers} from '../plate/hollow-soul-scene.js';
 
 const board = {action:'READ_KILNREACH_BOARD', label:'Read the local work notice'};
 const brin = {action:'ASK_BRIN', label:'Ask Brin about the return line'};
@@ -108,4 +108,39 @@ test('an uncertain command can only use the existing campaign retry',async()=>{
   assert.equal(retried,1);
   assert.deepEqual(scene.getState().view.records,[notice]);
   assert.equal(scene.getState().canRetry,false);
+});
+
+test('both map entries play inside the cabinet while a guest journal request is outstanding',async()=>{
+  let finishGuest,started;
+  const contacted=new Promise(resolve=>{started=resolve;});
+  const scene=createHollowSoulScene({loadClient:async()=>({open:()=>{
+    started();
+    return new Promise(resolve=>{finishGuest=resolve;});
+  }})});
+  const guest=scene.open();
+  await contacted;
+  scene.close();
+  assert.equal(await scene.open('rooms'),true);
+  const opening=scene.getState(),door=opening.actions.find(a=>a.action==='cross:starter:K10:to');
+  assert.equal(opening.view.room,'starter:K0');
+  assert.ok(door);
+  assert.deepEqual(hollowExplorationPeers(opening.view,[
+    {space:'exploration',residentId:'sandbox-B0005',ordinal:5,walk:{room:'starter:K0',x:232,y:126}},
+    {space:'chamber',residentId:'sandbox-B0006'}]),[{id:'sandbox-B0005',name:'B0005',x:80,z:80,
+      y:430,grounded:true,kind:'approximation',approximate:true,bot:true,ordinal:5}]);
+  assert.equal(await scene.input(door.action),true);
+  assert.equal(scene.getState().plate.map.room.floorMesh.id,'floor-starter:K10');
+  scene.close();
+  assert.equal(await scene.open('design'),true);
+  const entry=scene.getState();
+  assert.equal(entry.view.room,'design:A0:0');
+  assert.ok(entry.plate.map.room.floorMesh.colors.length);
+  assert.equal(await scene.input('forward'),true);
+  assert.equal(scene.getState().plate.map,entry.plate.map);
+  finishGuest(room);
+  assert.equal(await guest,false);
+  assert.equal(scene.getState().view.room,'design:A0:0');
+  scene.close();
+  assert.equal(await scene.open('rooms'),true);
+  assert.equal(scene.getState().view.room,'starter:K10');
 });

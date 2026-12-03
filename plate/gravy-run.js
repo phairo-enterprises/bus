@@ -1,4 +1,6 @@
 const layouts=new WeakMap();
+export const CLUTCH_REPLAY_BIT=256;
+export const CLUTCH_REPLAY_REVISION=13;
 
 export function gravyGlobs(map) {
   if(map?.campaign!=='Subgame Zero' || !map.exit) return [];
@@ -70,8 +72,10 @@ export function startGravyRun(map,onBegin,onComplete,initialMagnet=false) {
     sample(input,abilities,movementTick,mapTick) {
       if(completed) return;
       if(startTick===undefined){startTick=movementTick;initialAbilities={...abilities};}
+      if(input.clutch)revision=Math.max(revision,CLUTCH_REPLAY_REVISION);
       const mask=(input.left?1:0)|(input.right?2:0)|(input.jump?4:0)|(input.dash?8:0)|
-        ((input.shoot || input.shootHeld)?16:0)|(input.switchMode?32:0)|(input.forward?64:0)|(input.backward?128:0);
+        ((input.shoot || input.shootHeld)?16:0)|(input.switchMode?32:0)|(input.forward?64:0)|(input.backward?128:0)|
+        (input.clutch?CLUTCH_REPLAY_BIT:0);
       const delta=mapTick-previousTick;
       previousTick=mapTick;
       const last=runs.at(-1);

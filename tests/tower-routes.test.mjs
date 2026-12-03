@@ -40,11 +40,33 @@ function travel(game,axis,destination){
 }
 
 const runs=[
-  {name:'east',axis:'x',crown:[462,142,140-4*2/26],apron:[55,142,-18]},
-  {name:'west',axis:'z',crown:[-212,-353,133.5],apron:[-212,50,4]}
+  {name:'east',axis:'x',summit:[466,142,140],crown:[462,142,140-4*2/26],apron:[55,142,-18],runout:'east-tower-runout'},
+  {name:'west',axis:'z',summit:[-212,-358,134],crown:[-212,-353,133.5],apron:[-212,50,4],runout:'headland-fork'}
 ];
 
-for(const {name,axis,crown,apron} of runs){
+for(const {name,axis,summit,crown,apron,runout} of runs){
+  test(`holding the clutch alone carries Gravy from the exact ${name} summit onto its runout`,()=>{
+    const game=createPlateGame(null,{cameraBasis});
+    startAt(game,summit);
+    const start=game.getState().actor,cross=axis==='x'?'z':'x';
+    assert.equal(plateToWorld(start.x,start.y,start.z).y,summit[2]);
+    assert.deepEqual([start.vx,start.vy,start.vz],[0,0,0]);
+    const [x,z,elevation]=apron;
+    const target=worldToPlate(x,elevation,z)[axis],direction=Math.sign(target-start[axis]);
+    game.press('clutch',true);
+    let actor=start;
+    for(let tick=0;tick<2400 && direction*(target-actor[axis])>0;tick++){
+      game.step();
+      actor=game.getState().actor;
+      assert(actor.clutch && actor.grounded,`lost rolling contact on tick ${tick}`);
+      assert.equal(actor[cross],start[cross]);
+    }
+    assert(direction*(actor[axis]-target)>=0);
+    assert.equal(supportBelow(game.getState().map,actor)?.id,runout);
+    assert.equal(plateToWorld(actor.x,actor.y,actor.z).y,elevation);
+    game.destroy();
+  });
+
   test(`${name} tower ride remains grounded from the crown to the runout and back`,()=>{
     for(const [start,finish] of [[crown,apron],[apron,crown]]){
       const game=createPlateGame(null,{cameraBasis});

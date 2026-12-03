@@ -42,7 +42,7 @@ import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-202
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
   worldRasterMode,setWorldRaster,useCanvasRasterDefault,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
-import {createHollowSoulScene} from './hollow-soul-scene.js?v=void-20261202-1';
+import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen} from './hollow-soul-scene.js?v=void-20261202-1';
 import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
@@ -132,8 +132,11 @@ const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 if(!gpuRenderer)useCanvasRasterDefault();
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
+let residentScreen=null;
 function cabinetDestination(id){
   if(id==='hollow-soul'){
+    residentScreen=hollowResidentScreen(sandbox?.visiblePopulation.hollowVisits()??[],residentScreen);
+    if(residentScreen)return residentScreen.map.id+'/residents';
     const view=hollowScene.cabinetView();
     return view.map.id+'/'+(view.tick??'entrance');
   }
@@ -144,6 +147,7 @@ function cabinetDestination(id){
   return saved?.campaign==='Subgame Zero'?saved.id:'safeside-jungle';
 }
 const cabinetPreview=createCabinetPreview(document,cabinetDestination,async id=>{
+  if(id.endsWith('/residents'))return {map:residentScreen.map,livePeers:()=>residentScreen?.peers??[]};
   if(id.startsWith('hollow-soul:'))return hollowScene.cabinetView();
   if(id==='revive:solo')return createReviveScene().start().plate;
   return {map:await game.prepareMap(id)};
@@ -481,13 +485,35 @@ function retryGlobCourse(level) {
   }
   enter(level);
 }
-function openGlobs() {
+function globReceiptText(receipt) {
+  const labels={
+    awaiting_human_proof:'Replay verified · awaiting human verification',
+    awaiting_funding:'Human play verified · awaiting reserve',
+    awaiting_reserve:'Human play verified · awaiting reserve',
+    mined:'Mined'
+  };
+  const parts=[labels[receipt.status]??receipt.status];
+  const performance=receipt.performance;
+  if(performance && typeof performance.elapsedTicks==='string' && /^\d{1,20}$/.test(performance.elapsedTicks) &&
+      Number.isSafeInteger(performance.ticksPerSecond) && performance.ticksPerSecond>0){
+    const {elapsedTicks,ticksPerSecond}=performance;
+    const ms=BigInt(elapsedTicks)*1000n/BigInt(ticksPerSecond);
+    const seconds=ms/1000n+'.'+String(ms%1000n).padStart(3,'0');
+    parts.push('Host replay '+seconds+' s ('+elapsedTicks+' ticks at '+ticksPerSecond+' Hz)');
+  }
+  if(receipt.status==='mined'){
+    const transfer=receipt.miningTransfer,units=transfer?.units??receipt.minedUnits;
+    if(units!=null)parts.push(units+' World Gravy Globs credited'+(transfer?.fundingRef?' from reserve '+transfer.fundingRef:''));
+  }
+  return parts.join(' · ');
+}
+function openGlobs(settledReceipt) {
   const claims=tex('div','');
-  const balance=tex('p','Reading mining balance…'),history=tex('ol','');
-  const description=tex('p','Collect every Gravy Glob in a Subgame Zero level. A shared host can replay the inputs. Mining requires verified human play and available funded Globs.');
+  const balance=tex('p','Reading World wallet…'),history=tex('ol','');
+  const description=tex('p','Collect every story Glob in a Subgame Zero level to finish the World’s Fastest all-Globs challenge. The host replays the run. A World wallet payment requires separate verification of human play and available Gravy Globs in the reserve.');
   const state=game.getState(),trial=tex('div','');
   if(state.globRun && state.mode==='play'){
-    const status=tex('p',state.map.name+' · '+state.globRun.found+'/'+state.globRun.total+' Gravy Globs');
+    const status=tex('p',state.map.name+' · '+state.globRun.found+'/'+state.globRun.total+' story pickups');
     const timeClass=state.globRun.timeClass;
     void globPersonalBest(timeClass).then(best=>{if(best)status.append(' · Local best '+raceTime(best));});
     trial.append(status,button('Retry '+state.map.name,()=>retryGlobCourse(state.mapId)));
@@ -501,9 +527,19 @@ function openGlobs() {
     }));
   }
   openDialog('gravy-globs','Gravy Globs',trial,description,balance,claims,history);
+  const savedStatuses=new Map(),hostReceipts=new Map();
+  function showHostReceipt(receipt){
+    if(!receipt?.runId)return;
+    hostReceipts.set(receipt.runId,receipt);
+    const saved=savedStatuses.get(receipt.runId);
+    if(saved)saved.textContent=globReceiptText(receipt);
+  }
+  if(settledReceipt?.status==='mined'){
+    showHostReceipt(settledReceipt);
+    claims.append(tex('p','Collection receipt · '+(knownMaps.get(settledReceipt.levelId)?.name??settledReceipt.levelId)+' · '+globReceiptText(settledReceipt)));
+  }
   void latestGlobSets().then(records=>{
     if(!records.length) {history.replaceWith(tex('p','No complete sets recorded on this device yet.'));return;}
-    const labels={awaiting_human_proof:'Replay verified · awaiting human verification',awaiting_funding:'Human play verified · awaiting funding',mined:'Mined'};
     const retryLevels=new Set([state.mapId]);
     for(const record of records) {
       const level=knownMaps.get(record.level)?.name ?? record.level;
@@ -511,33 +547,41 @@ function openGlobs() {
         retryLevels.add(record.level);
         trial.append(button('Practice '+level,()=>retryGlobCourse(record.level)));
       }
-      history.append(tex('li',level+' · '+record.count+' collected'+
-        (Number.isSafeInteger(record.ticks)?' in '+raceTime(record.ticks):'')+' · '+(labels[record.status]??record.status)+
-        (record.receipt?.status==='mined'?' · '+record.receipt.minedUnits+' units':'')+
-        (record.error?' · '+record.error:'')+' · '+new Date(record.at).toLocaleString()));
+      const entry=tex('li',level+' · '+record.count+' story pickups'+
+        (Number.isSafeInteger(record.ticks)?' · Device time '+raceTime(record.ticks):'')+' · ');
+      const receipt=hostReceipts.get(record.id)??record.receipt;
+      const status=tex('span',receipt?globReceiptText(receipt):record.status);
+      savedStatuses.set(record.id,status);
+      entry.append(status,(record.error&&!receipt?' · '+record.error:'')+' · '+new Date(record.at).toLocaleString());
+      history.append(entry);
     }
   });
   Promise.resolve(world?.globEconomy()).then(data=>{
+    showHostReceipt(data?.latest);
+    if(data?.latest && data.latest.runId!==settledReceipt?.runId && !data.pending?.some(set=>set.runId===data.latest.runId)){
+      claims.append(tex('p','Latest host receipt · '+(knownMaps.get(data.latest.levelId)?.name??data.latest.levelId)+' · '+globReceiptText(data.latest)));
+    }
     for(const set of data?.pending??[]){
-      const line=tex('div',''),note=tex('p',(knownMaps.get(set.levelId)?.name??set.levelId)+' · Human play verified');
-      const collect=button('Collect funded Globs',async()=>{
+      showHostReceipt(set);
+      const line=tex('div',''),note=tex('p',(knownMaps.get(set.levelId)?.name??set.levelId)+' · '+globReceiptText(set));
+      const collect=button('Collect World Gravy Globs',async()=>{
         collect.disabled=true;
         try{
           const awarded=await world.collectGlobSet(set.completionId);
           if(awarded.status!=='mined'){
-            note.textContent='No funded allocation can cover this set yet.';
+            note.textContent='Awaiting a reserve allocation for this set.';
             collect.disabled=false;return;
           }
           const local=(await latestGlobSets()).find(r=>r.id===awarded.runId);
           if(local)await keepGlobSet({...local,status:awarded.status,receipt:awarded});
-          if(claims.isConnected)openGlobs();
+          if(claims.isConnected)openGlobs(awarded);
         }catch(error){note.textContent=error.message||'Collection could not be confirmed.';collect.disabled=false;}
       });
       line.append(note,collect);claims.append(line);
     }
-    balance.textContent=data?'Balance '+data.balance+' units · '+data.completedSets+' complete sets · '+data.minedSets+' mined sets':
-      'Connect to a shared host to read the mining balance.';
-  },()=>{balance.textContent='The shared host could not return the mining balance.';});
+    balance.textContent=data?'World wallet · '+data.balance+' spendable Gravy Globs · '+data.completedSets+' complete sets · '+data.minedSets+' mined sets':
+      'Connect to a shared host to read the World wallet.';
+  },()=>{balance.textContent='The shared host could not return the World wallet.';});
 }
 function openHost() {
   const invited=invitedWorldHost(),saved=invited??currentWorldHost(),form=document.createElement('form'),status=tex('p','');
@@ -1028,17 +1072,20 @@ let hollowView;
 const hollowScene=createHollowSoulScene({onChange: showHollowSoul});
 const hollowMovement=['forward','backward','left','right'];
 const isHollowSoul=()=>hollowScene.getState().visible;
+const isMapWalk=()=>isHollowSoul() && hollowScene.getState().mode!=='campaign';
+let nextWalkStep=0;
 
-function showHollowSoul({visible,busy,status,canRetry,view,actions}) {
+function showHollowSoul({visible,busy,status,mode,canRetry,view,actions}) {
   hollowHud.hidden=!visible;
   root.classList.toggle('hollow-soul-playing',visible);
   hollowTitle.textContent=view?.roomLabel || 'Hollow Soul';
-  hollowStatus.textContent=status;
-  hollowStatus.hidden=!status;
+  hollowStatus.textContent=canRetry ? status : view?.designSource ? 'World design · Revision 6' :
+    view?.nativeMapWalk ? 'Map exploration' : status;
+  hollowStatus.hidden=!hollowStatus.textContent;
   const directionIds=['north','south','west','east'];
   const shown=actions.filter(action=>!action.shortcut && !directionIds.includes(action.action));
   if (canRetry) shown.push({action:'retry',label:'Try again'});
-  if (canRetry) shown.push({action:'guest',label:'Open campaign fallback'});
+  if (canRetry && mode==='campaign') shown.push({action:'guest',label:'Open campaign fallback'});
   const active=hollowHud.ownerDocument.activeElement?.dataset.hollowAction;
   if (hollowActions.childElementCount!==shown.length || shown.some((action,index)=>{
     const item=hollowActions.children[index];
@@ -1099,11 +1146,11 @@ function showHollowSoul({visible,busy,status,canRetry,view,actions}) {
   touchDeck?.refresh();
 }
 
-function openHollowSoul() {
+function openHollowSoul(mode='campaign') {
   if (isHollowSoul() || reviveActive() || guestCabinet.open) return;
   closeDialog();
   releaseInputs();
-  const opening=hollowScene.open();
+  const opening=hollowScene.open(mode);
   syncShell();
   canvas.focus({preventScroll:true});
   return opening;
@@ -1256,7 +1303,10 @@ function openDevice(device) {
   if (!device || program) return;
   switch (device.targetId??device.id) {
     case 'hollow-soul':
-      return openDialog('hollow-load',device.name,button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'));
+      return openDialog('hollow-load',device.name,list(
+        button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'),
+        button('Explore campaign environments',()=>loadCabinetScene(device,()=>openHollowSoul('rooms'))),
+        button('Explore world design',()=>loadCabinetScene(device,()=>openHollowSoul('design')))));
     case 'subgame-0': {
       const begin = button('Press Jump to Begin', () => zeroFiles(), 'start');
       openDialog('zero-begin', device.name, tex('div', 'Subgame Zero · Gravy Guy', 'panel-kicker'), tex('p','Heft: “One of the newbs just jiggled.”'),tex('p','Height: “The blue one?”'), begin);
@@ -1323,6 +1373,7 @@ function openHelp() {
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump in the courtyard or use an earned story jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
     ['Space / F', 'Rise or dive in the void (gamepad A / Y)'], ['T / gamepad B', 'Recall a recent void position and stop drifting'],
+    ['G / gamepad LT','Hold the clutch to release Gravy Guy’s brakes and roll downhill'],
     ['J / gamepad RT','Fire a Glob charge'],['K / gamepad LB','Cycle collected weapon modes'],
     ['E / Enter', 'Use a nearby device'], ['M', 'Open the menu or close a panel']
   ]) {
@@ -1787,7 +1838,7 @@ function updateHud(state) {
   const session=world.status();
   const worldSummary=world.summary;
   const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
-    state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
+    state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
@@ -1805,6 +1856,7 @@ function updateHud(state) {
   if (nearPlace || tutorialStop || state.map.worldActivity) $('use').hidden=demo;
   $('use').disabled = !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':state.castMember==='spicy'?'Dash / Swing':'Dash';
+  root.querySelector('[data-hold="clutch"]').hidden=!state.hasClutch;
   const jumpPad=root.querySelector('.jump-pad');
   jumpPad.hidden = !state.hasJump;
   jumpPad.textContent=state.castMember==='dicey' ? (state.diving?'Diving':'Jump · '+state.puffCharges) : 'Jump';
@@ -1858,7 +1910,7 @@ function updateHud(state) {
 
 const bindings = new Map(Object.entries({
   ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
-  KeyJ:'shoot',KeyK:'switchMode',
+  KeyJ:'shoot',KeyK:'switchMode',KeyG:'clutch',
   ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyF:'dive',KeyT:'teleport',ShiftLeft:'dash',ShiftRight:'dash'
 }));
 const fourWayBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', ArrowDown:'backward'};
@@ -1874,7 +1926,10 @@ function hold(action, source, down) {
   if (wasHeld === (holders.size > 0)) return;
   const downNow = holders.size > 0;
   if (isHollowSoul()) {
-    if (downNow) hollowScene.input(action);
+    if (downNow) {
+      if(isMapWalk() && hollowMovement.includes(action))nextWalkStep=performance.now()+160;
+      hollowScene.input(action);
+    }
     return;
   }
   if (reviveActive()) {
@@ -1888,6 +1943,7 @@ function hold(action, source, down) {
 }
 function releaseInputs() {
   touchDeck?.releaseInputs?.();
+  if(heldSources.get('clutch')?.has('pad'))heldOnGuestExit.add('clutch');
   flightStick.x=flightStick.y=0;
   reviveStick.x=reviveStick.y=0;
   heldSources.clear(); pressedKeys.clear(); game.clearInput(); world?.clear();
@@ -1937,7 +1993,7 @@ function keyboard(event, down) {
   if (commandBoard && !alternateCodes.has(event.code)) return;
   const flying=freeFlight();
   const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
-  if (!action || (action==='dive' && !flying && !state.canDive)) return;
+  if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !(state.equipment?.modeCount>1)))return;
   if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
@@ -1992,19 +2048,26 @@ function readPadKeys() {
   const p = i => !!pad.buttons[i]?.pressed;
   return {left:p(14)||pad.axes[0]<-.45,right:p(15)||pad.axes[0]>.45,
     forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
-    jump:p(0),teleport:p(1),use:p(2),dive:p(3),dash:p(5),shoot:p(7),switchMode:p(4),start:p(9)};
+    jump:p(0),teleport:p(1),use:p(2),dive:p(3),dash:p(5),clutch:p(6),shoot:p(7),switchMode:p(4),start:p(9)};
 }
+// A hidden tab can miss every poll between losing and regaining focus.
+function rearmPadClutch() {
+  if(readPadKeys()?.clutch)heldOnGuestExit.add('clutch');
+}
+window.addEventListener('focus',rearmPadClutch);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)rearmPadClutch();});
 function pollPad() {
   if (program || document.hidden) return;
   const keys = readPadKeys();
   if (!keys) {
     heldOnGuestExit.clear();
     if (Object.keys(lastPad).length) {
-      for (const action of ['left','right','forward','backward','jump','dive','teleport','dash','shoot','switchMode']) hold(action,'pad',false);
+      for (const action of ['left','right','forward','backward','jump','dive','teleport','dash','clutch','shoot','switchMode']) hold(action,'pad',false);
       lastPad = {};
     }
     return;
   }
+  if(keys.clutch && (!document.hasFocus() || controlsBlocked() || panel.open))heldOnGuestExit.add('clutch');
   for (const action of heldOnGuestExit) {
     if (!keys[action]) heldOnGuestExit.delete(action);
     keys[action] = false;
@@ -2015,7 +2078,7 @@ function pollPad() {
     return;
   }
   if (isHollowSoul()) {
-    for (const action of hollowMovement) if (edge(action)) hollowScene.input(action);
+    for (const action of hollowMovement) hold(action,'pad',!!keys[action]);
     if (edge('use')) hollowScene.input('use');
     if (edge('start')) closeHollowSoul();
   } else if (panel.open) {
@@ -2038,6 +2101,7 @@ function pollPad() {
     } else {
       for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
       hold('dive','pad',state.canDive && keys.dive);
+      hold('clutch','pad',Boolean(state.hasClutch && keys.clutch));
       hold('shoot','pad',Boolean(state.equipment?.gun && keys.shoot));
       hold('switchMode','pad',Boolean(state.equipment?.modeCount>1 && keys.switchMode));
       for (const a of ['forward','backward']) hold(a,'pad',(Boolean(state.map.space || state.map.depthCourse) || reviveActive()) && keys[a]);
@@ -2089,7 +2153,11 @@ const directions={
 const reviveStick={x:0,y:0};
 function moveWithStick(x,y) {
   if(freeFlight()){flightStick.x=x;flightStick.y=y;return;}
-  if (isHollowSoul()) return;
+  if (isHollowSoul()) {
+    for(const [action,pressed] of [['forward',y<-.25],['backward',y>.25],['left',x<-.25],['right',x>.25]])
+      hold(action,'hollow-stick',pressed);
+    return;
+  }
   if (reviveActive()) {
     const threshold=Math.max(Math.abs(x),Math.abs(y))*.41421356237;
     reviveStick.x=Math.abs(x)>threshold?Math.sign(x):0;
@@ -2101,11 +2169,12 @@ function moveWithStick(x,y) {
   world.analog(x,y);
 }
 if (commandBoard) {
-  const courtCommands=['up','down','left','right','jump','dash','warp','recall','dive','use','mapFocus'];
+  const courtCommands=['up','down','left','right','jump','dash','clutch','warp','recall','dive','use','mapFocus'];
   const courseCommands=[...courtCommands,'shoot','switchMode'];
   const actions = {
     ...directions,
     jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'),
+    clutch:movement('Clutch','Clutch','clutch'),
     dash:{...movement('Dash','Dash','dash'),get boardLabel(){return game.getState().castMember==='spicy'?'Dash / Swing':'Dash';}},
     shoot:movement('Fire charge','Fire','shoot'),switchMode:movement('Change weapon mode','Mode','switchMode'),
     dive:{...movement('Dive','Dive','dive'),get boardLabel(){return game.getState().castMember==='spicy'?'Web zip':'Dive';}},
@@ -2152,6 +2221,7 @@ if (commandBoard) {
       if(state.canDive) keys.push('dive');
       if(state.map.space || state.map.depthCourse) keys.push('up','down');
       if(state.hasDash) keys.push('dash');
+      if(state.hasClutch) keys.push('clutch');
       if(state.equipment?.gun)keys.push('shoot');
       if(state.equipment?.modeCount>1)keys.push('switchMode');
       if(state.map.waitRoom || !hub || atTutorialGate(state.actor) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
@@ -2175,6 +2245,7 @@ if (commandBoard) {
     left:{...directions.left,node:root.querySelector('[data-hold="left"]')},
     right:{...directions.right,node:root.querySelector('[data-hold="right"]')},
     jump:virtual('Space','Jump','Jump','[data-hold="jump"]'),warp:virtual('KeyT','Teleport','Warp','[data-hold="teleport"]'),
+    clutch:virtual('KeyG','Hold clutch to roll','Clutch','[data-hold="clutch"]'),
     dive:virtual('KeyF','Dive','Dive','[data-hold="dive"]'),recall:virtual('KeyT','Recall a recent position and stop drifting','Recall'),
     fire:virtual('Space','Fire','Fire'),grab:virtual('KeyE','Grab','Grab'),
     shoot:virtual('KeyJ','Fire charge','Fire','[data-hold="shoot"]'),
@@ -2207,6 +2278,7 @@ if (commandBoard) {
         if(state.map.space || state.map.depthCourse) keys.push('up','down');
         if(!integrated) keys.push('camera','lookL','lookR');
         if(state.hasDash)keys.push('dash');
+        if(state.hasClutch)keys.push('clutch');
         if(state.equipment?.gun)keys.push('shoot');
         if(state.equipment?.modeCount>1)keys.push('switchMode');
         if(state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit)keys.push('use');
@@ -2263,6 +2335,13 @@ function frame(time) {
   if (blocked && !commandsBlocked) releaseInputs();
   commandsBlocked=blocked;
   pollPad();
+  if(!blocked && isMapWalk() && time>=nextWalkStep) {
+    const action=hollowMovement.find(direction=>heldSources.get(direction)?.size);
+    if(action) {
+      hollowScene.input(action);
+      nextWalkStep=time+65;
+    }
+  }
   if(!blocked && !panel.open && freeFlight()){
     const held=action=>Number(Boolean(heldSources.get(action)?.size));
     const right=held('right')-held('left') || flightStick.x;
@@ -2296,9 +2375,11 @@ function frame(time) {
     practice=revive.advance(time,{x,y,dx:x,dy:y});
   }
   const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
-    hasJump:false,hasDash:false,canWarp:false,canRecall:false,canDive:false} : outer;
+    hasJump:false,hasDash:false,hasClutch:false,canWarp:false,canRecall:false,canDive:false} : outer;
   const hollow = hollowScene.getState();
-  const display=program && monitorState && time-receivedAt<2200?monitorState:hollow.plate??local;
+  const interior=hollow.plate && hollow.mode==='rooms' ? {...hollow.plate,
+    peers:hollowExplorationPeers(hollow.view,sandbox?.visiblePopulation.hollowVisits()??[])} : hollow.plate;
+  const display=program && monitorState && time-receivedAt<2200?monitorState:interior??local;
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
@@ -2385,7 +2466,7 @@ function syncShell() {
     releaseGuest();
   }
   const active=shellActive() && !document.hidden;
-  game.setPaused(!active || isHollowSoul() || reviveActive() || !!raceSpectator);
+  game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator);
   if(!active) {
     reviveOptics?.hide();
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
@@ -2423,6 +2504,9 @@ function openEntry() {
   }
 }
 document.addEventListener('max-plate-entry',openEntry);
+document.addEventListener('max-plate-clutch',event=>{
+  if(!program && shellActive() && !isHollowSoul() && !reviveActive())game.setClutchForced(event.detail?.forced);
+});
 window.addEventListener('hashchange',()=>{
   if(!program && shellVisible() && invitedWorldHost())openOnline();
 });

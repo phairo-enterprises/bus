@@ -66,7 +66,7 @@ function fixture() {
     querySelector:()=>null,elementFromPoint:()=>doc.hit});
   const root=doc.createElement('main'),canvas=doc.createElement('canvas');
   const moves=[],keys=[];
-  let context={id:'arcade',inputContext:'courtyard',keys:['up','down','left','right','use']},active=true;
+  let context={id:'arcade',inputContext:'courtyard',keys:['up','down','left','right','use','clutch']},active=true;
   const actions=Object.fromEntries(context.keys.map(id=>[id,{label:id,
     down:token=>keys.push([id,true,token]),up:token=>keys.push([id,false,token])}]));
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
@@ -80,6 +80,18 @@ function fixture() {
   return {win,doc,root,canvas,board,panel,stick,cap,mode,start,moves,keys,memory,
     context:value=>{context={...context,...value};board.refresh();},active:value=>{active=value;board.refresh();}};
 }
+
+test('G and the touch clutch send a held control and release on interruption',()=>{
+  const f=fixture(),g=f.cap('KeyG');
+  assert.equal(g.dataset.command,'play.clutch');
+  f.win.emit('keydown',{code:'KeyG',target:f.canvas});
+  f.win.emit('keyup',{code:'KeyG',target:f.canvas});
+  f.panel.emit('pointerdown',{target:g,pointerId:4});
+  f.win.emit('pointercancel',{pointerId:4});
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[
+    ['clutch',true],['clutch',false],['clutch',true],['clutch',false]
+  ]);
+});
 
 test('Keys / Stick / Both preserve QWERTY mapping and release simultaneous direction keys',()=>{
   const f=fixture(),w=f.cap('KeyW'),a=f.cap('KeyA');

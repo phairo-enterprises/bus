@@ -53,6 +53,41 @@ function setup(t,respond) {
   return {client,calls,frames,advance,move:point=>{pose=point;}};
 }
 
+for(const supported of [true,false]) {
+  test(`shared plate clutch hold, release and idle packets on a ${supported?'current':'legacy'} host`,async t=>{
+    let onPlate=false;
+    const {client,calls,advance}=setup(t,call=>{
+      if(call.path==='world_join')return json({id:'rider',displayName:'Indigo',courtyardPose:1,
+        plateParticipation:1,...(supported?{plateClutch:1}:{}),admissionPose:start,frame:frame(start)});
+      const packet=call.body;
+      if(packet.action==='platePlay:halo')onPlate=true;
+      return json({accepted:packet.seq,frame:{...frame(start),...(onPlate?{plateId:'halo'}:{})}});
+    });
+    await client.join('Indigo',start);
+    await advance(0);
+    assert.ok(client.action('platePlay:halo'));
+    await advance(400);
+    assert.equal(client.audit().status,'plate-inputs');
+    const first=calls.length;
+    client.input({x:0,z:0,jump:false,clutch:true});
+    await advance(500);
+    const held=calls.slice(first).map(call=>call.body);
+    assert.ok(held.length>2);
+    if(supported){
+      assert.ok(held.every(packet=>packet.clutch===true));
+      assert.ok(held.every((packet,i)=>!i || packet.seq===held[i-1].seq+1));
+    }else{
+      assert.ok(held.every(packet=>!Object.hasOwn(packet,'clutch')));
+      assert.equal(held.at(-1).seq,held[0].seq);
+    }
+    client.clearInput();
+    await advance(100);
+    const [release,rest]=calls.slice(-2).map(call=>call.body);
+    assert.deepEqual(release,{seq:held.at(-1).seq+Number(supported),x:0,z:0,jump:false,action:''});
+    assert.deepEqual(rest,release);
+  });
+}
+
 test('a 405 keeps the sphere local and reconnects its latest position before reporting online',async t=>{
   const admission=Promise.withResolvers(), receipt=Promise.withResolvers();
   let joins=0;

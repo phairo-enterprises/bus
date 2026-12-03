@@ -46,7 +46,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   let reconnectTimer, reconnectDelay = 2000, reconnectName = '', reconnectResume = false;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
-  let poseReceipts, lastPoseSeq, plateMove, freeDestination;
+  let poseReceipts, lastPoseSeq, plateMove, plateClutch, freeDestination;
   let catalogVersion=null;
   const peers = new Map();
   const now = () => browser.performance.now();
@@ -73,6 +73,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     reportedPose = null;
     actionReady = false;
     plateMove=freeDestination=null;
+    plateClutch=false;
     poseReceipts=0;
     catalogVersion=null;
     lastPoseSeq=0;
@@ -239,9 +240,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     tap = null;
     jumped = false;
     const move=seat.plateId && !action && plateMove;
+    const clutch=seat.plateId && !action && plateClutch;
     plateMove=null;
-    if (!move && !dir.x && !dir.z && !jump && !action && acknowledgedRest && !acknowledgedRest.pose) return acknowledgedRest;
-    return {seq:seq++,x:dir.x,z:dir.z,jump,action,...(move?{plateMove:move}:{})};
+    if (!move && !clutch && !dir.x && !dir.z && !jump && !action && acknowledgedRest && !acknowledgedRest.pose) return acknowledgedRest;
+    return {seq:seq++,x:dir.x,z:dir.z,jump,action,...(move?{plateMove:move}:{}),...(clutch?{clutch:true}:{})};
   }
   async function sync() {
     const owner = seat;
@@ -267,7 +269,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         poseReceipts++;
       }
       reportedPose = data.frame.app.room==='world' ? data.frame.actor : null;
-      acknowledgedRest = !packet.plateMove && !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
+      acknowledgedRest = !packet.plateMove && !packet.clutch && !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
       acceptCatalog(data.catalog);
       retryMs = 200;
       retryUntil = 0;
@@ -282,6 +284,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         updateEditorConnection(owner.editorCall,data.editorVersion);
       }
       owner.plateId=data.frame.plateId??null;
+      if (!owner.plateId) plateClutch=false;
       accept(data.frame,packet);
       if (!owner.plateId && acknowledgedRest && !motion.x && !motion.z && !motion.jump && !tap && !jumped && !actions.length) {
         delay = browser.document?.hidden ? 1500 : peers.size || data.frame.actor.y ? 200 : 600;
@@ -348,7 +351,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         reset();
         stopReconnect();
         seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,manual,holdScene,restoreSaved:!position,
-            courtyardPose:joined.courtyardPose===1,plateParticipation:joined.plateParticipation===1,plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff};
+            courtyardPose:joined.courtyardPose===1,plateParticipation:joined.plateParticipation===1,plateClutch:joined.plateClutch===1,
+            plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff};
         acceptCatalog(joined.catalog);
         // Confirm the saved server position on the wire first. Until its
         // receipt arrives, the local character can keep playing on its plate.
@@ -404,6 +408,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   function input(value={}) {
     if (seat?.plateId && ['dash','dive'].includes(value.plateMove)) {plateMove=value.plateMove;schedule();}
     if (!seat) return;
+    if (seat.plateId && seat.plateClutch && typeof value.clutch==='boolean' && value.clutch!==plateClutch) {
+      plateClutch=value.clutch;
+      schedule();
+    }
     const x = Math.sign(Number(value.x) || 0), z = Math.sign(Number(value.z) || 0);
     const jump = Boolean(value.jump);
     if (x === motion.x && z === motion.z && jump === motion.jump) return;
@@ -415,6 +423,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
   function clearInput() {
     plateMove=null;
+    plateClutch=false;
     motion = rest();
     nearby.input(motion);
     jumped = false;

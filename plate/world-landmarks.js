@@ -11,6 +11,8 @@ import {NEAR_METRES,DEFAULT_MIDDLE_METRES} from './plate-display.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {basinPlates} from './world-basin.js';
 import {spiralPlates} from './dev-spiral-path.js';
+import {hollowSoulSupercuts} from './hollow-soul-supercuts.js';
+import {addHollowFixtures} from './hollow-soul-fixture-view.js';
 import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,isEnclosure} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
@@ -18,7 +20,7 @@ import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1
 // The browser admits movement through the verified coordinate stream.
 const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
 const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
-const terrainRevision='tectonic-basin-roof-wards-2';
+const terrainRevision='tectonic-basin-spiral-hollow-cuts-roof-wards-2';
 const buildingBodies=new Set([
   'east-tower-shaft','east-tower-podium','east-tower-crown','east-terrace-roof',
   'west-tower-shaft','west-tower-podium','west-tower-crown','west-gallery-corner-roof',
@@ -55,7 +57,7 @@ const tau=2*Math.PI;
 export function createWorldLayout(places) {
   const foundations=places.map(landmarkPlate);
   const obstacles=places.map(landmarkSolids),sections=restaurantSections(places),counters=sections.map(restaurantCounter);
-  const drifts=new Map(),plates=[courtPlate,...foundations,...terrain,...arcadeDistrictPlates,...basinPlates,...spiralPlates];
+  const drifts=new Map(),plates=[courtPlate,...foundations,...terrain,...arcadeDistrictPlates,...basinPlates,...spiralPlates,...hollowSoulSupercuts];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
     maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters],
     visionRadius:Math.hypot(TERRAIN_BOUNDS.maxX-TERRAIN_BOUNDS.minX,TERRAIN_BOUNDS.maxZ-TERRAIN_BOUNDS.minZ)/.72};
@@ -444,6 +446,28 @@ export function buildLandmark(T,place,own) {
 export function buildWorldLandmarks(T,stage,own,layout) {
   const map={space:layout?.space ?? worldSpace};
   buildPaving(T,stage,own,map.space);
+  const cuts=map.space.plates.filter(p=>p.supercutId && !p.workshop);
+  if(cuts.length){
+    const markShape=own(new T.BoxGeometry(6,24,6));
+    const markPaint=own(new T.MeshBasicMaterial({color:courseColors.roomMark}));
+    const palette=new Map();
+    const paint=color=>{
+      if(!palette.has(color))palette.set(color,own(new T.MeshBasicMaterial({color})));
+      return palette.get(color);
+    };
+    for(const p of cuts){
+      addHollowFixtures(T,stage,own,p.fixtures,p.floor,paint);
+      for(const {label,point:[x,z]} of p.markers){
+        const mark=new T.Mesh(markShape,markPaint);
+        mark.name=label;mark.position.set(x,-p.floor+12,z);stage.add(mark);
+      }
+      if(!p.entranceName)continue;
+      const sign=makeLabel(T,own,{name:p.entranceName,color:swatchCss(arcadeColors.wire)});
+      sign.scale.multiplyScalar(unit);
+      sign.position.set((p.minX+p.maxX)/2,-p.floor+44,p.maxZ);
+      stage.add(sign);
+    }
+  }
   const places=layout?.places ?? WORLD_PLACES;
   for(const place of places) stage.add(buildLandmark(T,place,own));
   buildRestaurantSections(T,stage,own,restaurantSections(places));

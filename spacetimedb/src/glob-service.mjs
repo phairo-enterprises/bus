@@ -1,6 +1,6 @@
 import {validExtraJumps,collectMovePickup} from '../../plate/zero-jumps.js';
 import {ZERO_MAPS} from '../../plate/zero-maps.js';
-import {advanceGravyGlobs,gravyGlobs,gravyTerrainRevision} from '../../plate/gravy-run.js';
+import {advanceGravyGlobs,gravyGlobs,gravyTerrainRevision,CLUTCH_REPLAY_BIT,CLUTCH_REPLAY_REVISION} from '../../plate/gravy-run.js';
 import {networkTariff} from '../../plate/network-tariff.js';
 import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
 
@@ -37,8 +37,20 @@ function account(db,owner){
 function saveAccount(db,row){
   if(db.globPlayer.owner.find(row.owner))db.globPlayer.owner.update(row);else db.globPlayer.insert(row);
 }
-function receipt(row){
-  return {completionId:row.id,runId:row.nonce,levelId:row.level,complete:true,found:row.count,total:row.count,
+function performanceOf(evidence){
+  if(!evidence)return null;
+  const startingAbilities=Object.fromEntries(skillNames.map((key,i)=>[key,Boolean(evidence.initialSkills&(1<<i))]));
+  startingAbilities.extraJumps=evidence.initialSkills>>4;
+  return {objective:evidence.objective,rulesVersion:evidence.rulesVersion,levelId:evidence.levelId,
+    terrainRevision:evidence.terrainRevision,physicsRevision:evidence.physicsRevision,
+    startTick:evidence.startTick.toString(),elapsedTicks:evidence.elapsedTicks.toString(),ticksPerSecond:evidence.ticksPerSecond,
+    startingAbilities,startingMagnetShield:evidence.initialMagnet};
+}
+function receipt(db,row){
+  const miningTransfer=row.minedUnits>0n?{id:'mining/'+row.id,unit:'gravy-globs',units:row.minedUnits.toString(),
+    fundingRef:row.fundingRef,creditedOwner:row.owner}:null;
+  return {performance:performanceOf(db.globTrialEvidence.completionId.find(row.id)),miningTransfer,
+    completionId:row.id,runId:row.nonce,levelId:row.level,complete:true,found:row.count,total:row.count,
     steps:row.steps.toString(),proof:'server_replayed',humanProof:row.humanEvidence?'verified':'pending',
     startingAbilitiesCorroborated:row.skillsCorroborated,minedUnits:row.minedUnits.toString(),
     status:row.minedUnits?'mined':row.humanEvidence?'awaiting_funding':'awaiting_human_proof'};
@@ -66,7 +78,7 @@ export function beginRun(tx,session,nonce,level){
   if(!live(tx,session))return missing();
   if(!uuid.test(nonce)||!maps.has(level))return fail(400,'invalid_run','Unknown Subgame Zero level or run identifier.');
   const db=tx.db,owner=ownerOf(tx),existing=db.globCompletion.id.find(owner+'/'+nonce);
-  if(existing)return existing.level===level?receipt(existing):fail(409,'run_conflict','Run belongs to another level.');
+  if(existing)return existing.level===level?receipt(db,existing):fail(409,'run_conflict','Run belongs to another level.');
   const row=db.globRun.owner.find(owner);
   if(row?.nonce===nonce)return row.level===level?{runId:nonce,levelId:level,accepted:JSON.parse(row.state).steps}:fail(409,'run_conflict','Run belongs to another level.');
   const state={steps:0,clock:0,found:[],actor:null};
@@ -78,7 +90,7 @@ export function submitRun(tx,session,nonce,text){
   if(!live(tx,session))return missing();
   if(!uuid.test(nonce))return fail(400,'invalid_run','Invalid run identifier.');
   const db=tx.db,owner=ownerOf(tx),id=owner+'/'+nonce;
-  const finished=db.globCompletion.id.find(id);if(finished)return receipt(finished);
+  const finished=db.globCompletion.id.find(id);if(finished)return receipt(db,finished);
   const row=db.globRun.owner.find(owner);
   if(!row||row.nonce!==nonce)return fail(409,'run_superseded','This run has ended or another level was entered.');
   const msg=json(text,16384),state=JSON.parse(row.state);
@@ -97,10 +109,11 @@ export function submitRun(tx,session,nonce,text){
     return fail(409,'proof_sequence','Replay offset mismatch.',{expected:state.steps});
   }
   let steps=0,clock=state.clock;
+  const maxMask=revision===1?15:revision<CLUTCH_REPLAY_REVISION?255:511;
   for(const group of msg.runs){
     if(!Array.isArray(group)||group.length!==3)return fail(400,'invalid_proof','Invalid movement group.');
     const [mask,delta,count]=group;
-    if(!Number.isSafeInteger(mask)||mask<0||mask>(revision===1?15:255)||!Number.isSafeInteger(delta)||delta<1||
+    if(!Number.isSafeInteger(mask)||mask<0||mask>maxMask||!Number.isSafeInteger(delta)||delta<1||
        !Number.isSafeInteger(count)||count<1||count>960||!Number.isSafeInteger(clock+count*delta))return fail(400,'invalid_proof','Invalid movement group.');
     steps+=count;clock+=count*delta;
   }
@@ -122,7 +135,8 @@ export function submitRun(tx,session,nonce,text){
   const maxX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*PLATE_SCALE;
   let remaining=state.remaining??globs.filter(g=>!state.found.includes(g.id));
   for(const [mask,delta,count] of msg.runs){
-    const input={left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4),dash:!!(mask&8),shoot:!!(mask&16),switchMode:!!(mask&32),forward:!!(mask&64),backward:!!(mask&128)};
+    const input={left:!!(mask&1),right:!!(mask&2),jump:!!(mask&4),dash:!!(mask&8),shoot:!!(mask&16),switchMode:!!(mask&32),
+      forward:!!(mask&64),backward:!!(mask&128),clutch:!!(mask&CLUTCH_REPLAY_BIT)};
     for(let i=0;i<count;i++){
       state.clock+=delta;
       stepPlateBody(state.actor,input,plan,map,maxX,state.skills,null,state.startTick+state.steps,state.clock);
@@ -142,6 +156,9 @@ export function submitRun(tx,session,nonce,text){
         const completion=db.globCompletion.insert({id,owner,nonce,level:row.level,at:now,count:globs.length,
           steps:BigInt(state.steps),initialSkills:(state.initialSkills&15)|(initialMagnet?shieldBit:0),skillsCorroborated:corroborated,
           humanEvidence:'',fundingRef:'',minedUnits:0n,pendingOwner:''});
+        db.globTrialEvidence.insert({completionId:id,objective:'subgame-zero.all-globs',rulesVersion:1,levelId:row.level,
+          terrainRevision:gravyTerrainRevision(map),physicsRevision:revision,startTick:BigInt(state.startTick),
+          elapsedTicks:BigInt(state.clock),ticksPerSecond:PLATE_HZ,initialSkills:state.initialSkills,initialMagnet});
         if(corroborated){
           p.abilities|=(newSkills&15)|(state.magnetShield?shieldBit:0);
           if(earnedExtra && (earnedExtra&(jumps?.pickups??0))!==earnedExtra){
@@ -150,7 +167,7 @@ export function submitRun(tx,session,nonce,text){
           }
         }
         p.sets++;p.latest=id;saveAccount(db,p);db.globRun.owner.delete(owner);
-        return receipt(completion);
+        return receipt(db,completion);
       }
       if(map.exit&&near(state.actor,...map.exit,32,60)){
         return fail(409,'run_reset','The recorded body left the level before collecting every Glob.');
@@ -171,11 +188,11 @@ export function globEconomy(tx,session){
   const latest=p.latest&&db.globCompletion.id.find(p.latest);
   const pending=[];
   for(const row of db.globCompletion.pendingOwner.filter(p.owner)){
-    pending.push(receipt(row));if(pending.length===24)break;
+    pending.push(receipt(db,row));if(pending.length===24)break;
   }
   return {balance:p.balance.toString(),completedSets:p.sets.toString(),minedSets:p.mined.toString(),pending,
     unminedFundedUnits:(db.globReserve.key.find(1)?.remaining??0n).toString(),
-    latest:latest?receipt(latest):null,tariff:meteringPolicy(tx)};
+    latest:latest?receipt(db,latest):null,tariff:meteringPolicy(tx)};
 }
 
 function authorized(tx,key){
@@ -217,7 +234,7 @@ function firstEligibleLot(db){
   return first;
 }
 function award(db,row,lot){
-  if(row.minedUnits||!row.humanEvidence)return receipt(row);
+  if(row.minedUnits||!row.humanEvidence)return receipt(db,row);
   const next={...row,pendingOwner:row.owner};
   if(lot&&lot.remaining>=lot.unitsPerSet){
     const p=account(db,row.owner),reserve=db.globReserve.key.find(1);
@@ -229,14 +246,14 @@ function award(db,row,lot){
     p.balance+=lot.unitsPerSet;p.mined++;saveAccount(db,p);
   }
   db.globCompletion.id.update(next);
-  return receipt(next);
+  return receipt(db,next);
 }
 export function collectGlobSet(tx,session,id){
   if(!live(tx,session))return missing();
   if(typeof id!=='string'||id.length>128)return fail(400,'invalid_completion','Invalid completion identifier.');
   const db=tx.db,row=db.globCompletion.id.find(id);
   if(!row||row.owner!==ownerOf(tx))return fail(404,'completion_missing','No matching complete set exists for this player.');
-  return row.minedUnits||!row.humanEvidence?receipt(row):award(db,row,firstEligibleLot(db));
+  return row.minedUnits||!row.humanEvidence?receipt(db,row):award(db,row,firstEligibleLot(db));
 }
 
 // A deterministic replay proves the route and contact set. The trusted
@@ -256,7 +273,7 @@ export function attestGlobPlay(tx,text){
   }
   if(row.minedUnits){
     if(proof.fundingRef&&row.fundingRef!==proof.fundingRef)return fail(409,'already_mined','This set already drew from another funded allocation.');
-    return receipt(row);
+    return receipt(db,row);
   }
   const lot=proof.fundingRef?db.globFunding.reference.find(proof.fundingRef):firstEligibleLot(db);
   if(proof.fundingRef&&!lot)return fail(404,'funding_missing','The specified settled cash allocation does not exist.');

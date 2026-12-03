@@ -319,7 +319,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Quantize the camera-relative vector to the gateway's eight directions.
     const threshold=Math.max(Math.abs(dx),Math.abs(dz))*.41421356237;
     seat.input({x:Math.abs(dx)>threshold?Math.sign(dx):0,z:Math.abs(dz)>threshold?Math.sign(dz):0,
-      jump:held.has('jump')});
+      jump:held.has('jump'),clutch:Boolean(frame?.plateId && (held.has('clutch') || local.actor.clutchForced))});
   }
   function liveCourseMotion(now) {
     const press=[...coursePresses.entries()].at(-1);
@@ -640,6 +640,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       if (parked.length) base={...base,peers:base.peers?.length?[...base.peers,...parked]:parked};
     }
     if(demo.active)base=demo.view(base);
+    if(sandbox && base.map.cabinetExhibit?.device==='hollow-soul'){
+      const sample=live() && frame?.population;
+      const extra=sample && seat.state().connection==='connected'?Math.min(120,Math.floor((clock()-populationReceived)*PLATE_HZ/1000)):0;
+      const population=sandbox.populationForFrame(sample,sample?.tick+extra);
+      return {...base,peers:[...(base.peers??[]),...population.exhibitVisitors(base.map.cabinetExhibit)]};
+    }
     if(sandbox && base.mapId===hub){
       let housing;
       const localScene=!live() && seat.state().mode!=='interrupted' && !seat.state().holdScene;

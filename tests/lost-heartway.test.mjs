@@ -38,6 +38,7 @@ function replay(proof) {
     worldAdmission: {sessionKey: {find: () => ({serial: 1n})}},
     worldSeat: {id: {find: () => ({body: JSON.stringify({lastSeen: Number(tx.timestamp.microsSinceUnixEpoch / 1000n)})})}},
     globPlayer: table('owner'), globCompletion: table('id'), globRun: table('owner'), globJumpUnlock: table('owner'),
+    globTrialEvidence: table('completionId'),
   }};
   tx.db.globPlayer.insert({owner, abilities: proof.abilities.groundJump ? 1 : 0, sets: 0n, latest: ''});
   assert.equal(beginRun(tx, session, nonce, level).accepted, 0);
