@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 
 const source=await readFile(new URL('../map-bootstrap.js',import.meta.url),'utf8');
 const marker='a'.repeat(64);
-function boot(service,{offline=false,timeout=false}={}){
+function boot(service,{offline=false,timeout=false,pageOverrides={}}={}){
   const requests=[];
   const page={
     navigator:{serviceWorker:service,onLine:!offline},isSecureContext:true,URL,AbortController,MessageChannel,
@@ -18,6 +18,7 @@ function boot(service,{offline=false,timeout=false}={}){
     },
     fetch(url){requests.push(String(url));return Promise.resolve(new Response('export const version="'+marker+'";'));}
   };
+  Object.assign(page,pageOverrides);
   runInNewContext(source,page);
   return {ready:page.mapStreamReady,requests};
 }
@@ -41,6 +42,31 @@ test('a slow replacement installs in the background while the verified current g
   await run.ready;
   assert.deepEqual(sent,['map-stream:prepare-offline']);
   assert.match(run.requests[0],/map-stream-version\.js\?release-check=/);
+});
+
+test('a deferred controller refreshes the idle title and preserves a game that opened during installation',async()=>{
+  for(const phase of ['idle','loading-game','playing']){
+    const active={postMessage(){}},worker=Object.assign(new EventTarget(),{state:'installing',scriptURL:'https://example.org/map-stream-worker.js?release='+marker});
+    const registration={active,installing:worker};
+    const service=Object.assign(new EventTarget(),{controller:active,getRegistration:async()=>registration,register:async()=>registration});
+    const classes=new Set(phase==='idle'?[]:[phase]);
+    let changed,reloads=0;
+    const doc=Object.assign(new EventTarget(),{readyState:'complete',documentElement:{dataset:{}},
+      getElementById:id=>id==='open-game',body:{classList:{contains:name=>classes.has(name)}}});
+    const observer=class {constructor(fn){changed=fn;}observe(){}disconnect(){changed=null;}};
+    await boot(service,{timeout:true,pageOverrides:{document:doc,MutationObserver:observer,location:{origin:'https://example.org',reload(){reloads++;}}}}).ready;
+    await new Promise(done=>setTimeout(done,0));
+    worker.state='activated';service.controller=worker;worker.dispatchEvent(new Event('statechange'));
+    service.dispatchEvent(new Event('controllerchange'));
+    await new Promise(done=>setTimeout(done,0));
+    if(phase!=='idle'){
+      assert.equal(reloads,0);
+      classes.clear();changed();
+    }
+    assert.equal(reloads,1);
+    service.dispatchEvent(new Event('controllerchange'));
+    assert.equal(reloads,1);
+  }
 });
 
 test('a first install that fails verification cannot start the protected game',async()=>{
