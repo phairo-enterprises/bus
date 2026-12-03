@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import {createVisionVolume,visionWallRadius} from '../plate/vision-volume.js';
+import {createVoidSky} from '../plate/world-stars.js';
 import {screenPoint,visiblePrimitive} from '../plate/canvas-panorama.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -70,4 +71,21 @@ test('GPU batches keep exactly the clipping constraints that can affect submitte
   sprite.position.set(300,0,300);sprite.scale.set(.5,.5,1);sprite.updateMatrixWorld();
   camera.position.set(0,0,-50000);
   assert.ok(volume.gpuPlanes([{object:sprite,material:sprite.material}],[],camera).length>1);
+});
+
+test('wall-projected stars stay within every facet without widening clipping for terrain',()=>{
+  const volume=createVisionVolume(T),sky=createVoidSky(T,v=>v,volume),camera=new T.PerspectiveCamera();
+  const {points}=sky,batch=[{object:points,material:points.material}],v=new T.Vector3();
+  for(const yaw of [0,1.2,3.1]){
+    const body={...actor,x:873,y:210,z:-600,lookX:Math.sin(yaw),lookZ:Math.cos(yaw)};
+    volume.update(body,map);sky.update(body,11);
+    const {position}=points.geometry.attributes,count=points.geometry.drawRange.count;
+    assert.ok(count>0);
+    for(let i=0;i<count;i++){
+      v.fromBufferAttribute(position,i);
+      assert.ok(volume.planes.every(p=>p.distanceToPoint(v)>=-1e-3));
+    }
+    assert.equal(volume.gpuPlanes(batch,[],camera,points).length,1);
+    assert.ok(volume.gpuPlanes(batch,[],camera).length>1,'sky bounding box has empty exterior corners');
+  }
 });

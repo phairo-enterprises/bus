@@ -91,10 +91,12 @@ export function createVisionVolume(T){
   // Using a few plane-count variants avoids recompilation for every facet count.
   const batchBox=new T.Box3(),meshBox=new T.Box3(),center=new T.Vector3(),scale=new T.Vector3();
   const versions=new WeakMap(),activePlanes=[];
-  function gpuPlanes(opaque,transparent,camera){
+  function gpuPlanes(opaque,transparent,camera,wallStars){
     batchBox.makeEmpty();
     for(const batch of [opaque,transparent])for(const {object,material} of batch){
-      if(object.geometry===geometry)continue; // The finite sky is already the wall.
+      // The sky mesh defines the boundary. skyPoint already clips each star
+      // against it, so a box around the entire sky would include empty corners.
+      if(object.geometry===geometry || object===wallStars)continue;
       if(object.isInstancedMesh || object.isSkinnedMesh || object.morphTargetInfluences?.length)return planes;
       if(object.isSprite){
         center.setFromMatrixPosition(object.matrixWorld);scale.setFromMatrixScale(object.matrixWorld);
