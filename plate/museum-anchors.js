@@ -25,14 +25,18 @@ export function museumPosition(id,route,tick){
 export function validMuseumRoute(row,tick){
   return museumPoint(row)&&museumPoint(row.target)&&Number.isSafeInteger(row.tick)&&row.tick>=0&&row.tick<=tick;
 }
+export function atMuseumEntrance(actor,entrance){
+  return actor&&[actor.x,actor.y,actor.z].every(Number.isFinite)&&
+    (actor.x-entrance.x)**2+(actor.z-entrance.z)**2<=(2*unitsPerMetre)**2&&
+    Math.abs(actor.y-court.floor)<=unitsPerMetre;
+}
 export function museumMove(id,route,tick,mode,x,z,actor){
   if(!museumPlate(id)||!museumPoint({x,z}))throw Error('Choose a museum plate and whole coordinates within the World.');
   const current=museumPosition(id,route,tick);
   if(mode==='push'){
     if(route&&(current.x!==route.target.x||current.z!==route.target.z))throw Error('Wait for this push to finish.');
     if(Math.abs(x)+Math.abs(z)!==1)throw Error('Choose one push direction.');
-    if(!actor||![actor.x,actor.y,actor.z].every(Number.isFinite)||
-       (actor.x-current.x)**2+(actor.z-current.z)**2>(2*unitsPerMetre)**2||Math.abs(actor.y-court.floor)>unitsPerMetre)throw Error('Walk up to the exhibit entrance to push its plate.');
+    if(!atMuseumEntrance(actor,current))throw Error('Walk up to the exhibit entrance to push its plate.');
     const target={x:current.x+x*unitsPerMetre,z:current.z+z*unitsPerMetre};
     if(!museumPoint(target))throw Error('This push would leave the museum placement range.');
     return {...current,tick,target};

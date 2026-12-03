@@ -101,3 +101,14 @@ dialog h2{font:800 1.55rem/1.12 "Barlow","Segoe UI",sans-serif;letter-spacing:-.
 #titlecard h1{margin:7px 0 13px;line-height:0}.title-logo{display:block;width:clamp(180px,min(29vw,44vh),460px);height:auto;filter:drop-shadow(1px 0 1px #fff2bd) drop-shadow(-1px 1px 1px #fff2bd) drop-shadow(2px 4px 1px #191426b3)}
 #playhud #race{font:650 .96rem/1.4 Consolas,monospace;color:var(--amber);font-variant-numeric:tabular-nums}#playhud{max-width:min(80vw,480px)}.slot-files+.menu-list{margin-top:13px}
 @media(max-height:540px) and (orientation:landscape){.title-logo{width:clamp(125px,34vh,180px)}#titlecard h1{margin:3px 0 7px}}
+
+.axiom-panel{display:grid;gap:.75rem}
+.axiom-panel label{display:grid;gap:.3rem}
+.axiom-panel :is(textarea,input,select){min-width:0;width:100%;font:inherit}
+.axiom-panel textarea{min-height:5rem;resize:vertical}
+.axiom-panel p{overflow-wrap:anywhere}
+.museum-scores-scroll{max-width:100%;min-width:0;overflow-x:auto}
+.museum-scores{width:100%;border-collapse:collapse;font-size:.9rem;line-height:1.35}
+.museum-scores caption{padding-bottom:.5rem;text-align:left;font-weight:650}
+.museum-scores th,.museum-scores td{padding:.4rem .3rem;border-bottom:1px solid #6b5973;text-align:left;vertical-align:top}
+.museum-scores th[scope=col]{color:var(--amber)}

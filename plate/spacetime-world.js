@@ -302,6 +302,7 @@ export function createSpacetimeWorld(browser) {
     });
   }
   function globEconomy(id){return call(connection(id),'world_glob_economy',[id]);}
+  function axiomGauge(id,packet){return call(connection(id),'world_axiom_gauge',[id,JSON.stringify(packet)]);}
   function creatorCurrency(id,packet){return call(connection(id),'world_creator_currency',[id,JSON.stringify(packet)]);}
   function collectGlobSet(id,completionId){return call(connection(id),'world_glob_collect',[id,completionId]);}
   async function leave(id) {
@@ -309,5 +310,5 @@ export function createSpacetimeWorld(browser) {
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,spectate,editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,collectGlobSet};
+  return {join,sync,leave,spectate,editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
 }

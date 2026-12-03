@@ -103,7 +103,8 @@ const networkLessons = [
   ],'Trace an invoice and its receipt to the cited source. Count how many separate observations actually support the stated delivery.',['net-textme','world-svr','field-custody']),
   room('network','net-textme','TextMe & Axiom Gauge',[
     'TextMe represents invoices and receipts. A receipt can refer to an invoice by identifier and fingerprint. A document can also cite an Encyclopedia of Proofs excerpt.',
-    'Software and protocols can compete as candidate standards. A ballot and an Axiom Gauge assessment identify a version, criteria and evidence. A popular candidate and a successful usability trial answer different questions.'
+    'Software and protocols can compete as candidate standards. A ballot and an Axiom Gauge assessment identify a version, criteria and evidence. A popular candidate and a successful usability trial answer different questions.',
+    'In the courtyard Gauge, open a category to see its definition and measured viewing cost. Subscribe to cover that cost. A super subscription adds a donation while preserving one vote per subscriber.'
   ],'Compare two versions of one invoicing standard. Attach a trial result to the version that was actually tried.',['net-proof','field-custody']),
   room('network','net-tariff','Metering a network action',[
     'A network receipt can report observed bytes, time or other measurements. A publisher can specify rates per transport and a fixed fee in integer subunits.',
