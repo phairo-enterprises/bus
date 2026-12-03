@@ -88,7 +88,7 @@ globalThis.ObservationMap=(()=>{
     for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
     ctx.stroke();
   }
-  function draw(canvas,snapshot,{anchor,viewport,actorColor,zoom=1,scale=1,terrain,view,freeCamera=false,overviewProgress,visionPlacement='auto',
+  function draw(canvas,snapshot,{anchor,viewport,actorColor,zoom=1,scale=1,terrain,landmark,view,freeCamera=false,overviewProgress,visionPlacement='auto',
       unitsPerMetre=29,time=performance.now()}={}) {
     const primary=snapshot?.primary,b=snapshot?.cameraBasis,w=viewport?.width,h=viewport?.height;
     if(!canvas||!finite(primary)||!finite(b?.right)||!finite(b?.up)||!finite(b?.forward)||!w||!h){hide(canvas);return;}
@@ -200,7 +200,7 @@ globalThis.ObservationMap=(()=>{
     const density=Math.min(quality.density,cap/Math.max(rasterW,rasterH));
     const layerW=Math.max(1,Math.round(rasterW*density)),layerH=Math.max(1,Math.round(rasterH*density));
     const state=[primary.x,primary.y,primary.z,primary.yaw,actorColor,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
-      b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,deviceDensity,eye.x,eye.y,eye.z,freeCamera,view,visionPlacement,worldScale,progress,wall,bodyRadius,range,ratio,opacity,detail,zoom,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
+      b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,deviceDensity,eye.x,eye.y,eye.z,freeCamera,view,visionPlacement,worldScale,progress,wall,bodyRadius,range,ratio,opacity,detail,zoom,landmark?.id,landmark?.name,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
     const changed=!v.state || state.some((value,i)=>value!==v.state[i]);
     // Geometry and screens can move under a stationary camera; refresh those
     // samples on a bounded cadence. Focus, look and sizing stay immediate.
@@ -305,13 +305,19 @@ globalThis.ObservationMap=(()=>{
       }else {paint.fillStyle=color;paint.fill();}
       if(edge){paint.strokeStyle=edge;paint.lineWidth=full?1:Math.max(1,1/dx*.56);paint.stroke();}
     }
-    const secondary=snapshot.secondary;
-    if(finite(secondary)){
-      const p=local(secondary);
-      if(planes.every(([axis,edge,side])=>(p[axis]-edge)*side>=0)){
-        const q=cameraPoint(p);
-        if(q.z>=near){const at=screen(q);paint.fillStyle=projector.ink.observer;paint.fillRect(at.x-2/dx,at.y-2/dy,4/dx,4/dy);}
-      }
+    function locationOnMap(point){
+      if(!finite(point))return null;
+      const p=local(point);
+      if(!planes.every(([axis,edge,side])=>(p[axis]-edge)*side>=0))return null;
+      const q=cameraPoint(p);
+      if(q.z<near)return null;
+      const at=screen(q);
+      return at.x>=0 && at.x<=w && at.y>=0 && at.y<=h?at:null;
+    }
+    const secondary=locationOnMap(snapshot.secondary);
+    if(secondary){
+      paint.fillStyle=projector.ink.observer;
+      paint.fillRect(secondary.x-2/dx,secondary.y-2/dy,4/dx,4/dy);
     }
     paint.globalAlpha=1;
     const sx=outW/width,sy=outH/height;
@@ -352,7 +358,41 @@ globalThis.ObservationMap=(()=>{
     }
     ctx.imageSmoothingEnabled=detail!=='low';ctx.globalAlpha=alpha;ctx.drawImage(v.layer,rasterLeft,rasterTop,rasterW,rasterH);
     ctx.globalAlpha=1;
+    // A place symbol survives after its physical footprint becomes too
+    // small to identify. Its leader follows the true survey coordinates.
+    // More distant ground and observers keep their full zoom range.
+    let placeSymbol=null;
+    if(landmark && visionPlacement==='auto' && coverage>=4){
+      const slab=shapes.find(s=>s.plateId===landmark.id);
+      const at=locationOnMap(slab);
+      if(at){
+        const footprint=project(slab.corners.slice(4).map(local));
+        const span=Math.max(...footprint.map(p=>Math.hypot(p.x-at.x,p.y-at.y)))*2;
+        if(footprint.length===4 && span<12){
+          ctx.font='600 13px system-ui,sans-serif';ctx.textBaseline='middle';
+          const textWidth=ctx.measureText(landmark.name).width;
+          const gap=Math.max(12,ballRadius+6);
+          if(width>=textWidth+8 && height>=20){
+            const x=clamp(at.x-textWidth-gap,left+4,left+width-textWidth-4);
+            const y=clamp(at.y-gap,top+10,top+height-10);
+            const end={x:clamp(at.x,x,x+textWidth),y};
+            line(ctx,[at,end],projector.casing.lip,1.5);
+            ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.5;ctx.strokeRect(at.x-2,at.y-2,4,4);
+            ctx.strokeStyle=projector.casing.base;ctx.lineWidth=3;
+            ctx.strokeText(landmark.name,x,y);ctx.fillStyle=projector.ink.body;
+            ctx.fillText(landmark.name,x,y);
+            placeSymbol={name:landmark.name,anchor:at,x,y,width:textWidth};
+          }
+        }
+      }
+    }
     if(hand && ballRadius>.32)globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor);
+    // A remote observation may project inside the persistent portrait or
+    // its place label at this scale. Keep its dot at the actual location.
+    if(placeSymbol && secondary){
+      ctx.fillStyle=projector.ink.observer;
+      ctx.fillRect(secondary.x-2,secondary.y-2,4,4);
+    }
     if(sides.length){
       const lip=sides.at(-1);line(ctx,[...lip,lip[0]],projector.casing.lip,1);
     }
@@ -363,7 +403,7 @@ globalThis.ObservationMap=(()=>{
     const socketPoint=cameraPoint(projector.socket.position);
     const socket=socketPoint.z>=near?screen(socketPoint):null;
     const position=clampPoint(hand??frame[0]??outline[0]);
-    v.placement={x:position.x,y:position.y,radius:Math.max(ballRadius+4,Math.min(rasterW,rasterH)/2),ballRadius,progress,range,width,height,
+    v.placement={x:position.x,y:position.y,radius:Math.max(ballRadius+4,Math.min(rasterW,rasterH)/2),ballRadius,progress,range,width,height,placeSymbol,
       worldScale,inverted:b.up.y<0,planeY:base.y,detail,opacity,physicalScale:gain,coverage,visionPlacement,visionOpacity:visionPlacement==='auto'?clamp((4-coverage)/2,0,1):1,pupil,rearFaces,frontFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
       lockPoint:socket&&{...socket,radius:4},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
       rasterWidth:layerW,rasterHeight:layerH,frame:frame.map(q=>[q.x,q.y]),
