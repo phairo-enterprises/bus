@@ -2305,7 +2305,7 @@ $('objective').textContent=app.room==='world'?'Follow the amber route to Rat Rac
 $('meter').textContent=app.room==='rat'?'Gates '+app.gate+' / 3  ·  '+(app.elapsed/1000).toFixed(1)+' s · '+(app.matchKind==='challenge'?'challenger · seat 2':app.matchKind==='defense'?'defender · seat 1':seat()):app.room==='cloud'?'Turn '+app.turn+' · '+(app.pendingTurn?'queued '+app.pendingTurn:app.lastMove||'ready'):app.room==='house'?'Titleholder: '+app.houseOwner:'';
 $('interact').hidden=app.room!=='world';$('interact').textContent=near?'Interact · '+n.name:'Enter nearby';$('leave').hidden=app.room==='world';$('cloudAction').hidden=app.room!=='cloud';$('moveChoice').hidden=app.room!=='cloud';$('witness').hidden=app.room!=='cloud';$('witness').textContent=app.witness?'View inside':'Watch outside';$('burst').hidden=!(session.rate<=5&&app.started);
 $('readout').textContent=app.started?(app.frozen?'◼ FROZEN':app.detached?'◇ OFFLINE BRANCH':'● LIVE LOCAL')+'  ·  '+session.rate+' Hz shared  ·  model: '+session.transport+(app.actualTransport&&!app.detached?'  ·  link: '+app.actualTransport:'')+((app.breakUntil>app.clock)?'  ·  LIMIT BREAK':''):'○ AUTOPILOT · POCKET DIMENSION';$('coord').textContent=a.x.toFixed(1)+' / '+a.z.toFixed(1)+' m';if(app.outer)$('meter').textContent+=' · outer body '+(app.outer.x/1000).toFixed(1)+' / '+(app.outer.z/1000).toFixed(1)+' m';if(app.room==='house'){const resident=house().residents.includes(housePlayer);$('houseUse').hidden=!resident;$('houseActivity').hidden=resident;}else{$('houseUse').hidden=true;$('houseActivity').hidden=true;}if(onlineSession){$('readout').textContent=onlineStatus+' · '+session.rate+' Hz shared';if(app.room==='rat')$('realm').textContent='RAT RACE / JUNGLE TRIAL';}
-if (guestSession) $('readout').textContent = 'Graylisted guest · ' + guestSession.name + ' · Local play';
+if (guestSession) $('readout').textContent = guestSession.label + ' · ' + guestSession.name + ' · Local play';
 refreshCourseHud();
 refreshPackHud();
 $('demoToggle').hidden = !app.started || app.frozen || app.detached;
@@ -3296,7 +3296,7 @@ function fullscreenOwner() {
   }
 }
 function enterFullscreen(){
-  const target=$('shell');
+  const target=document.documentElement;
   if(fullscreenOwner()||!target.requestFullscreen)return;
   target.requestFullscreen().then(()=>{
     if(matchMedia('(pointer:coarse)').matches)screen.orientation?.lock?.('landscape')?.catch(()=>{});
@@ -3349,13 +3349,14 @@ $('toggleFullscreen').onclick=()=>{
   if (owner) (owner.exitFullscreen || owner.webkitExitFullscreen)?.call(owner)?.catch(()=>{});
   else enterFullscreen();
 };
-function startGraylistedGuest(name) {
-  guestSession = {name, component:{...session.component}, practice:{gear:1, gravity:1}};
+function startLocalGuest(name, reason) {
+  const label = location.protocol === 'file:' ? 'Local guest' : 'Graylisted guest';
+  guestSession = {name, label, component:{...session.component}, practice:{gear:1, gravity:1}};
   writeGuestName(name);
   document.documentElement.classList.add('guest-mode');
   document.querySelector('.build').textContent = 'LOCAL PLAY';
   $('sessionKind').textContent = 'Guest session';
-  $('onlineDetails').textContent = name + ' · Graylisted guest on this device.';
+  $('onlineDetails').textContent = name + ' · ' + reason;
   $('profileState').textContent = 'This session records no multiplayer results.';
   $('playGear').value = $('playGravity').value = '1';
   app.link = 'local';
@@ -3382,6 +3383,10 @@ async function startOnline(event) {
   const name = guestDisplayName(playerInput.value);
   if (!name) {setEntryMessage('Enter a player name of 1–20 letters, numbers, spaces, underscores, or hyphens.'); playerInput.focus(); return;}
   if(event?.isTrusted)enterFullscreen();
+  if (location.protocol === 'file:') {
+    startLocalGuest(name, 'Opened from disk. No server connection attempted.');
+    return;
+  }
   waitingToJoin = true;
   playButton.disabled = true;
   setEntryMessage('Joining the game server…');
@@ -3403,7 +3408,12 @@ async function startOnline(event) {
     scheduleSync(0);
   } catch (error) {
     if (onlineSession) {leaveQuietly(onlineSession.token); endSession(friendlyError(error));}
-    else if (isGraylistedWorldJoin(error)) startGraylistedGuest(name);
+    else if (isGraylistedWorldJoin(error)) {
+      const reason = isWorldJoinUnavailable(error)
+        ? 'World service unavailable. Playing locally.'
+        : 'Name or profile already active. Playing locally.';
+      startLocalGuest(name, reason);
+    }
     else setEntryMessage(friendlyError(error));
   } finally {
     waitingToJoin = false;
