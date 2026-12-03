@@ -1,3 +1,6 @@
+import {MUSEUM_PLATES,MUSEUM_TELEPORT_FEE,museumPlate,museumPoint,museumMove} from '../../plate/museum-anchors.js';
+import {worldToPlate} from '../../plate/world-coordinates.js';
+import {chargePlateFee} from './creator-currency.mjs';
 import stateMachine from './vendor/whatwg-url/url-state-machine.cjs';
 import {cityTargets,retargetCities} from '../../plate/community-drift.js';
 import {PLATE_HZ} from '../../plate/plate-movement.js';
@@ -23,7 +26,14 @@ export function plateCatalog(db, knownVersion,now=0) {
     linkPlates.push({ id, name, url });
   }
   const drift=db.worldCityDrift?.id.find(1);
-  return {version,linkPlates,support,...(drift?{cityRoutes:JSON.parse(drift.routes),cityTick:Math.floor(now*PLATE_HZ/1000)}:{})};
+  const museumRoutes={};
+  for(const place of MUSEUM_PLATES){
+    const row=db.museumPlacement?.id.find(place.id);
+    if(row)museumRoutes[row.id]=JSON.parse(row.route);
+  }
+  const hasMuseum=Object.keys(museumRoutes).length>0;
+  return {version,linkPlates,support,...(drift?{cityRoutes:JSON.parse(drift.routes)}:{}),
+    ...(hasMuseum?{museumRoutes}:{}),...(drift||hasMuseum?{cityTick:Math.floor(now*PLATE_HZ/1000)}:{})};
 }
 
 function linkSize(id, name, url) {
@@ -41,6 +51,11 @@ export function parsePlateEdit(text) {
   let edit;
   try { edit = JSON.parse(text); } catch { return null; }
   if (!edit || !Number.isSafeInteger(edit.seq) || edit.seq < 1) return null;
+  if(edit.op==='museumPush'||edit.op==='museumTeleport'){
+    if(Object.keys(edit).length!==5||!museumPlate(edit.id)||!museumPoint(edit))return null;
+    if(edit.op==='museumPush'&&Math.abs(edit.x)+Math.abs(edit.z)!==1)return null;
+    return {seq:edit.seq,op:edit.op,id:edit.id,x:edit.x,z:edit.z};
+  }
   if (edit.op === 'vote') {
     if (Object.keys(edit).length !== 3 || typeof edit.id !== 'string' ||
         !/^(?:halo|gears|link-[1-9]\d{0,15})$/.test(edit.id)) return null;
@@ -59,7 +74,7 @@ export function parsePlateEdit(text) {
 }
 
 // The caller persists seat and catalogue changes in the same SpacetimeDB transaction.
-export function applyPlateEdit(db, seat, edit,now=0) {
+export function applyPlateEdit(db, seat, edit,now=0,payer=null) {
   const last = seat.lastPlateEdit;
   const key = JSON.stringify(edit);
   if (last?.request === key) {
@@ -71,6 +86,28 @@ export function applyPlateEdit(db, seat, edit,now=0) {
   const before=plateCatalog(db,undefined,now);
   const state = previous ? { ...previous } : emptyCatalog();
   if (state.version >= maxSafe) return fail(409, 'plate_limit', 'The catalogue has reached its version limit.');
+
+  if(edit.op==='museumPush'||edit.op==='museumTeleport'){
+    if(!db.museumPlacement||!payer)return fail(503,'museum_unavailable','Shared museum placement is unavailable.');
+    const waitRecord=db.worldWaitRooms?.id.find(1);
+    if(seat.portalRealm&&seat.portalRealm!=='world'||seat.plateRun||waitRecord&&JSON.parse(waitRecord.book).locations[seat.id])return fail(409,'museum_world','Return to the museum courtyard.');
+    const tick=Math.floor(now*PLATE_HZ/1000),pose=seat.actor;
+    const actor=pose&&worldToPlate(pose.x/1000,pose.y/1000,pose.z/1000);
+    const teleport=edit.op==='museumTeleport';
+    let route;
+    try{route=museumMove(edit.id,before.museumRoutes?.[edit.id],tick,teleport?'teleport':'push',edit.x,edit.z,actor);}
+    catch(error){return fail(409,'museum_move',error.message);}
+    if(teleport){
+      const receipt=chargePlateFee(db,payer,MUSEUM_TELEPORT_FEE,'museum/'+edit.id+'/'+(state.version+1n));
+      if(receipt.error)return receipt;
+    }
+    const row={id:edit.id,route:JSON.stringify(route)};
+    if(before.museumRoutes?.[edit.id])db.museumPlacement.id.update(row);else db.museumPlacement.insert(row);
+    state.version++;
+    if(previous)db.worldCatalog.id.update(state);else db.worldCatalog.insert(state);
+    seat.lastPlateEdit={seq:edit.seq,request:key,id:edit.id};
+    return {plateSeq:edit.seq,id:edit.id,catalog:plateCatalog(db,undefined,now)};
+  }
 
   let id,saveLink;
   let links=before.linkPlates;
@@ -101,7 +138,7 @@ export function applyPlateEdit(db, seat, edit,now=0) {
     support[id]++;
   }
   state.version++;
-  const catalog={version:Number(state.version),linkPlates:links,support};
+  const catalog={...before,version:Number(state.version),linkPlates:links,support};
   if(db.worldCityDrift){
     const tick=Math.floor(now*PLATE_HZ/1000);
     const routes=retargetCities(cityTargets(before.linkPlates,before.support),cityTargets(links,support),before.cityRoutes??{},tick);

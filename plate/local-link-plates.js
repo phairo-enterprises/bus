@@ -1,3 +1,4 @@
+import {MUSEUM_PLATES,museumPoint,museumPlate,museumPosition,museumMove,validMuseumRoute} from './museum-anchors.js';
 import {unitsPerMetre} from './community-geometry.js';
 import {cityTargets,cityAnchor,retargetCities,translateCity} from './community-drift.js';
 import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
@@ -10,6 +11,23 @@ function linkURL(value) {
   try { url=new URL(value); } catch {}
   if (!url || !['http:','https:'].includes(url.protocol)) throw new Error('Enter an HTTP or HTTPS web address.');
   return url.href;
+}
+
+// Device copies remember only their own placements. Independent exhibit keys
+// allow two tabs to save different plates without replacing a whole catalogue.
+const devicePositionKey=id=>'max.museum.position.v1/'+id;
+export function deviceMuseumRoutes(browser){
+  const museumRoutes={};
+  for(const {id} of MUSEUM_PLATES){
+    try{
+      const saved=JSON.parse(browser.localStorage?.getItem(devicePositionKey(id))??'null');
+      if(museumPoint(saved))museumRoutes[id]={x:saved.x,z:saved.z,target:{x:saved.x,z:saved.z},tick:0};
+    }catch{}
+  }
+  return museumRoutes;
+}
+export function saveDeviceMuseumTarget(browser,id,target){
+  try{browser.localStorage?.setItem(devicePositionKey(id),JSON.stringify(target));}catch{}
 }
 
 export function createSharedPlates(catalog) {
@@ -60,12 +78,17 @@ export function createLocalPlates(app={}) {
         Math.max(Math.abs(r.x),Math.abs(r.z))>2**30)throw Error('Invalid city travel record.');
     routes[id]={x:r.x,z:r.z,tick:r.tick};
   }
+  const museumRoutes={};
+  for(const [id,route] of Object.entries(app.museumRoutes??{})){
+    if(!museumPlate(id)||!validMuseumRoute(route,at))throw Error('Invalid museum travel record.');
+    museumRoutes[id]=structuredClone(route);
+  }
   function arrange(tick) {
     if(tick!==undefined){
       const dest=cityTargets(links,support);
       routes=retargetCities(targets,dest,routes,tick);targets=dest;at=tick;
     }
-    if (!links.length && support.halo===3 && support.gears===2&&!Object.keys(routes).length) {layout=null;return;}
+    if (!links.length && support.halo===3 && support.gears===2&&!Object.keys(routes).length&&!Object.keys(museumRoutes).length) {layout=null;return;}
     const places=WORLD_PLACES.map(p=>({...p}));
     for (const link of links) places.push({...link,type:'city',color:swatchCss(arcadeFinish(arcadeColors.green).accent)});
     places.filter(p=>p.type==='city').forEach(p=>{
@@ -76,6 +99,14 @@ export function createLocalPlates(app={}) {
       if(a.x!==target.x||a.z!==target.z)p.driftTarget={x:x+target.x,z:z+target.z};
       else delete routes[p.id];
     });
+    for(const place of places){
+      const route=museumRoutes[place.id];
+      if(!route)continue;
+      const position=museumPosition(place.id,route,at);
+      place.arrival={...place.arrival,x:place.arrival.x+position.x-place.x,z:place.arrival.z+position.z-place.z};
+      Object.assign(place,position);
+      if(position.x!==route.target.x||position.z!==route.target.z)place.driftTarget={...route.target};
+    }
     layout=createWorldLayout(places);
   }
   function advance(tick){
@@ -84,6 +115,13 @@ export function createLocalPlates(app={}) {
     const origin=worldToPlate(0,0,0);
     let moved=false;
     for(const [id,drift] of layout.drifts){
+      if(museumPlate(id)){
+        const route=museumRoutes[id],position=museumPosition(id,route,tick);
+        translateCity(drift,position.x-drift.place.x,position.z-drift.place.z);
+        moved=true;
+        if(position.x===route.target.x&&position.z===route.target.z)layout.drifts.delete(id);
+        continue;
+      }
       const target=targets.get(id),a=cityAnchor(routes[id],target,tick);
       translateCity(drift,origin.x+a.x-drift.place.x,origin.z+a.z-drift.place.z);
       moved=true;
@@ -110,12 +148,16 @@ export function createLocalPlates(app={}) {
     });
     journal.push({tick,kind:'plate support',data:{id,support:support[id],positions}});
   }
+  function pushMuseum(id,x,z,actor,tick){
+    museumRoutes[id]=museumMove(id,museumRoutes[id],tick,'push',x,z,actor);
+    at=tick;arrange();return {...museumRoutes[id].target};
+  }
   function visit(place,tick) {
     outerName=place.name;journal.push({tick,kind:'visit plate',data:{id:place.id,name:place.name}});
   }
   function snapshot() {
-    return {linkPlates:records.slice(),support:{...app.support,...support},journal:journal.slice(),cityRoutes:structuredClone(routes),cityTick:at,...(outerName?{outerName}:{})};
+    return {linkPlates:records.slice(),support:{...app.support,...support},journal:journal.slice(),cityRoutes:structuredClone(routes),cityTick:at,...(Object.keys(museumRoutes).length?{museumRoutes:structuredClone(museumRoutes)}:{}),...(outerName?{outerName}:{})};
   }
-  return {add,vote,visit,snapshot,advance,get drifting(){return Boolean(layout?.drifts.size);},get layout(){return layout;},get places(){return layout?.places ?? WORLD_PLACES;},
+  return {add,vote,pushMuseum,visit,snapshot,advance,get drifting(){return Boolean(layout?.drifts.size);},get layout(){return layout;},get places(){return layout?.places ?? WORLD_PLACES;},
     votes:id=>support[id]};
 }

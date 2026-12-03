@@ -24,9 +24,19 @@ globalThis.ObservationMap=(()=>{
   function hide(canvas){if(canvas){canvas.hidden=true;views.delete(canvas);}}
   function plateauShapes(terrain,unit,projector) {
     if (!Array.isArray(terrain)) return [];
-    let shapes=terrainMeshes.get(terrain);
-    if (shapes) return shapes;
-    shapes=terrain.map(p=>{
+    let cached=terrainMeshes.get(terrain);
+    if(cached){
+      for(const {plate,shape} of cached.moving){
+        const x=(plate.minX+plate.maxX)/(2*unit),z=(plate.minZ+plate.maxZ)/(2*unit);
+        const dx=x-shape.x,dz=z-shape.z;
+        if(!dx&&!dz)continue;
+        for(const corner of shape.corners){corner.x+=dx;corner.z+=dz;}
+        shape.x=x;shape.z=z;
+      }
+      return cached.shapes;
+    }
+    const moving=[];
+    const shapes=terrain.map(p=>{
       const top=p.corners?.length===4?p.corners.map(([x,z])=>({
         x:x/unit,z:z/unit,y:-(p.floor+(p.gradeX||0)*(x-p.minX)/(p.maxX-p.minX||1)
           +(p.gradeZ||0)*(z-p.minZ)/(p.maxZ-p.minZ||1))/unit
@@ -39,11 +49,13 @@ globalThis.ObservationMap=(()=>{
       const color=Number.isInteger(p.color)?projector.terrainPaint(p):projector.ink.ground;
       const channels=[color>>16 & 255,color>>8 & 255,color & 255];
       const tint=(brightness,alpha)=>'rgba('+channels.map(v=>Math.min(255,Math.round(v*brightness+26))).join(',')+','+alpha+')';
-      return {spiral:p.region==='spiral-boards',tint:tint(1.42,.59),edge:tint(2.05,.89),plateId:p.id,x:(p.minX+p.maxX)/(2*unit),z:(p.minZ+p.maxZ)/(2*unit),y:(lo+hi)/2,
+      const shape={spiral:p.region==='spiral-boards',tint:tint(1.42,.59),edge:tint(2.05,.89),plateId:p.id,x:(p.minX+p.maxX)/(2*unit),z:(p.minZ+p.maxZ)/(2*unit),y:(lo+hi)/2,
         w:(p.maxX-p.minX)/unit,d:(p.maxZ-p.minZ)/unit,h:hi-lo,ground:true,
         graded:Boolean(p.gradeX || p.gradeZ),corners:[...bottom,...top]};
+      if(p.drifting)moving.push({plate:p,shape});
+      return shape;
     });
-    terrainMeshes.set(terrain,shapes);
+    terrainMeshes.set(terrain,{shapes,moving});
     return shapes;
   }
   function corners(x0,x1,y0,y1,z0,z1) {

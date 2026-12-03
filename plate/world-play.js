@@ -1,8 +1,8 @@
 import {chatEntry} from './chat-entry.js';
-import {creatorCourses,hollowDocks,hollowDoorways} from './creator-atlas.js';
+import {creatorCourses,hollowDoorways} from './creator-atlas.js';
 import {sessionActorViews} from './session-badges.js';
 import {WORLD_PLACES,worldSpace,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
-import {createLocalPlates,createSharedPlates} from './local-link-plates.js?v=void-20261202-1';
+import {createLocalPlates,createSharedPlates,deviceMuseumRoutes,saveDeviceMuseumTarget} from './local-link-plates.js?v=void-20261202-1';
 import {createWorldOnline} from './world-online.js?v=void-20261202-1';
 import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions,houseResults} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
@@ -37,7 +37,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   let snapshotSource=null, snapshotStart=0, outerPose=null;
   const cadence=createLocalCadence();
   let destinationLoad='open';
-  let localPlates=createLocalPlates(), sharedPlates=null, sharedSession=null;
+  let localPlates=createLocalPlates({museumRoutes:deviceMuseumRoutes(browser)}), sharedPlates=null, sharedSession=null;
+  // Establish the stored geometry before the first draw or external input.
+  if(localPlates.layout)game.setWorldLayout(localPlates.layout,false,null,true);
   let sharedCityTick=0,sharedCityReceived=0;
   // Membership identifies a community destination, independent of the slabs
   // used to draw its terrain. Only the active body's input is simulated.
@@ -302,6 +304,15 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (live()) return seat.editPlate({op:'vote',id});
     editLocalLayout(()=>localPlates.vote(id,sceneTick()));
   }
+  function moveMuseumPlate(id,mode,x,z){
+    if(!canEditPlaces()||waitRooms.state().currentId||(!live()&&!localPlateMode()))throw Error('Return to the World courtyard to move a museum plate.');
+    if(mode!=='push'&&mode!=='teleport')throw Error('Choose a museum plate move.');
+    if(live())return seat.editPlate({op:mode==='push'?'museumPush':'museumTeleport',id,x,z});
+    if(mode==='teleport')throw Error('Join a shared World to spend mined Gravy Globs.');
+    const target=editLocalLayout(()=>localPlates.pushMuseum(id,x,z,state().actor,sceneTick()));
+    if(!snapshotSource)saveDeviceMuseumTarget(browser,id,target);
+    return id;
+  }
   function drives(map) {
     return seat.state().mode==='interrupted' || seat.state().holdScene || demo.active || (localRoom==='course' && map.worldActivity==='course') ||
       (live() && mapId(frame?.app.room)===map.id && !(seat.courtyardPose && map.id===hub));
@@ -406,7 +417,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   function go(place) {
     if(seat.portalState?.realm && seat.portalState.realm!=='world'){notify('Cross a hub portal to return to the open World.');return false;}
-    place=places().find(p=>p.id===place?.id)??creatorCourses.get(place?.id)??hollowDocks.get(place?.id);
+    place=places().find(p=>p.id===place?.id)??creatorCourses.get(place?.id);
     if (!place) return false;
     parkPlate();
     takeOver(); clear();
@@ -421,7 +432,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       localRoom=null;frame=null;
     }
     if (state().mapId!==hub) game.enterMap(hub);
-    game.placeActor({...place.arrival,lookX:0,lookZ:1024},{arrival:true});
+    game.placeActor({...place.arrival,lookX:0,lookZ:place.museumGame?-1024:1024},{arrival:true});
     if (!live()) localPlates.visit(place,sceneTick());
     notify(place.name);
     return true;
@@ -544,7 +555,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   function nearby(actor) {
     let closest=null, best=3*29;
-    for (const group of [places(),hollowDocks.values()])for(const place of group) {
+    for (const place of places()) {
       const d=Math.hypot(actor.x-place.x,actor.y-place.y,actor.z-place.z);
       if (d<best) {best=d;closest=place;}
     }
@@ -554,6 +565,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(seat.portalState?.realm && seat.portalState.realm!=='world')return false;
     const doorway=hollowDoorways.get(place.id);
     if(doorway)return go({id:doorway});
+    if(place.id==='dark-souls')return go({id:'museum-dark-souls'});
     if(place.type==='district'){notify(place.name);return true;}
     if (live() && seat.courtyardPose && sharedPlates && place.type==='city') {
       notify(place.name+' · Support '+sharedPlates.votes(place.id));
@@ -700,7 +712,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     status:seat.state, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
     beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,collectGlobSet:seat.collectGlobSet,
     get places(){return places();},get plateScope(){return live()?sharedSession:localPlates;},
-    canEditPlaces,addPlace,supportPlace,placeSupport:id=>activePlates()?.votes(id),
+    canEditPlaces,addPlace,supportPlace,moveMuseumPlate,placeSupport:id=>activePlates()?.votes(id),
     get watching(){return demo.active;},get demoSource(){return demo.source;},
     get frame(){return frame;}, get peerCount(){return peers.filter(p=>p.kind==='player').length;},
     get summary(){
