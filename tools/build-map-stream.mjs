@@ -117,24 +117,32 @@ function assetURL(file){
   return file+(file==='/map-bootstrap.js'?'?boot=':'?asset=')+digest;
 }
 const imports=Object.fromEntries([...modulePaths.keys()].sort().map(key=>[key,assetURL(modulePaths.get(key))]));
-// Hash the standalone document before the title points at it. Neither HTML
-// document contributes its own address to its import map.
+const titles=new Map();
 for(const file of ['/plate/index.html','/index.html']){
-  const source=await readFile(filename(file),'utf8');
-  let stamped=source.replace(/(<script type="importmap" id="release-imports">)[\s\S]*?(<\/script>)/,
-    (_,open,close)=>open+JSON.stringify({imports})+close)
-    .replace(/\b(src|href|data-plate-module|data-plate-document)="([^"]+)"/g,(attribute,name,spec)=>{
-      const target=local(spec,file);
-      if(!files[target] || !(/\.(?:js|css)$/.test(target) || name==='data-plate-document'))return attribute;
-      return name+'="'+assetURL(target)+'"';
-    });
-  if(file==='/plate/index.html'){
-    // The mounted screen carries its own ID even when the browser blocks workers.
-    const screen=stamped.replace(/(<main id="plate")(?: data-screen-id="[0-9a-f]+")?/, '$1');
-    stamped=screen.replace('<main id="plate"', '<main id="plate" data-screen-id="'+hex(screen).slice(0,12)+'"');
+  titles.set(file,await readFile(filename(file),'utf8'));
+}
+function stampTitles(build){
+  const documents=new Map();
+  // Hash the mounted screen first so the outer shell points at those exact bytes.
+  for(const [file,source] of titles){
+    const label=/<small class="title-build">Build [0-9a-f]{12}<\/small>/g;
+    if([...source.matchAll(label)].length!==1)throw Error('Expected one title build label in '+file);
+    let stamped=source.replace(label,'<small class="title-build">Build '+build+'</small>')
+      .replace(/(<script type="importmap" id="release-imports">)[\s\S]*?(<\/script>)/,
+        (_,open,close)=>open+JSON.stringify({imports})+close)
+      .replace(/\b(src|href|data-plate-module|data-plate-document)="([^"]+)"/g,(attribute,name,spec)=>{
+        const target=local(spec,file);
+        if(!files[target] || !(/\.(?:js|css)$/.test(target) || name==='data-plate-document'))return attribute;
+        return name+'="'+assetURL(target)+'"';
+      });
+    if(file==='/plate/index.html'){
+      const screen=stamped.replace(/(<main id="plate")(?: data-screen-id="[0-9a-f]+")?/, '$1');
+      stamped=screen.replace('<main id="plate"', '<main id="plate" data-screen-id="'+hex(screen).slice(0,12)+'"');
+    }
+    files[file]={integrity:'sha256-'+digest(stamped),bytes:Buffer.byteLength(stamped)};
+    documents.set(file,stamped);
   }
-  await output(file,stamped);
-  files[file]={integrity:'sha256-'+digest(stamped),bytes:Buffer.byteLength(stamped)};
+  return documents;
 }
 // These are immutable application dependencies. Install them independently
 // of course data so a panel opened for the first time offline can still load.
@@ -148,10 +156,18 @@ const workerTemplate=(await readFile(filename(workerFile),'utf8'))
   .replace(/map-storage\.js\?asset=[a-zA-Z0-9_-]+/,'map-storage.js?asset=__STORAGE__');
 if(!workerTemplate.includes('__RELEASE__') || !workerTemplate.includes('__STORAGE__'))
   throw Error('The release worker is missing its generated stamp.');
-const manifest=JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
-  startup:[...startup].sort()})+'\n';
+function serializeManifest(){
+  return JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
+    startup:[...startup].sort()})+'\n';
+}
+// Fingerprint the full release with blank labels, then hash the actual published bytes.
+stampTitles('000000000000');
+const titleBuild=hex(serializeManifest()).slice(0,12);
+for(const [file,document] of stampTitles(titleBuild))await output(file,document);
+const manifest=serializeManifest();
 await output('/map-stream-manifest.json',manifest);
 await output('/map-stream-version.js','// Generated from the verified static map and shell assets.\n'+
-  'export const version='+JSON.stringify(hex(manifest))+';\nexport const integrity='+JSON.stringify('sha256-'+digest(manifest))+';\n');
+  'export const version='+JSON.stringify(hex(manifest))+';\nexport const integrity='+JSON.stringify('sha256-'+digest(manifest))+';\n'+
+  'export const titleBuild='+JSON.stringify(titleBuild)+';\n');
 const storageHash=await readFile(filename('/plate/map-storage.js')).then(bytes=>createHash('sha256').update(bytes).digest('base64url'));
 await output(workerFile,workerTemplate.replace('__RELEASE__',hex(manifest)).replace('__STORAGE__',storageHash));
