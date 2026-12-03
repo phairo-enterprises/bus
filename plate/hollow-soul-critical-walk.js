@@ -96,14 +96,20 @@ function projectFloor(view,scale,floor) {
   const room=hollowSoulCriticalRooms[view?.room];
   if (!room || !Number.isFinite(scale) || scale<=0 || !Number.isFinite(floor)) return null;
   const {minX,maxY}=view.bounds;
-  const pieces=[...room.pieces];
-  // Compiled connector meshes deliberately stop at the node footprints.
-  // Include both landing rooms' actual meshes to fill their contact regions.
-  if (room.placement.kind==='authored-connection') {
-    for (const c of hollowSoulCriticalContacts.filter(c=>c.rooms[1]===room.id)) {
-      pieces.push(...hollowSoulCriticalRooms[c.rooms[0]].pieces);
+  const adjacent=hollowSoulCriticalContacts.filter(c=>c.rooms.includes(room.id));
+  const visible=new Set([room.id]);
+  for(const contact of adjacent){
+    const neighbor=contact.rooms.find(id=>id!==room.id);
+    visible.add(neighbor);
+    // From a junction, keep the true grade and landing visible down each
+    // connected corridor. These compiled pieces already meet edge-to-edge.
+    if(room.placement.kind==='authored-node'){
+      for(const end of hollowSoulCriticalContacts){
+        if(end.rooms[1]===neighbor)visible.add(end.rooms[0]);
+      }
     }
   }
+  const pieces=[...visible].flatMap(id=>hollowSoulCriticalRooms[id].pieces);
   const vertices=[],triangles=[],support=[];
   for (const piece of pieces) {
     const start=vertices.length;

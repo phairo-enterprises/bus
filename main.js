@@ -33,7 +33,7 @@ function setShellLaunched(launched) {
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
     let pendingWorldEntry = route.get('play') === 'online' || route.get('preview') === 'local' ||
-        ['hollow-soul','revive'].includes(route.get('open'));
+        ['hollow-soul','revive','game-museum'].includes(route.get('open'));
 
     function requestImmersion() {
         const root = document.documentElement;

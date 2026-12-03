@@ -25,10 +25,16 @@ export function retargetCities(before,after,routes,tick){
   }
   return next;
 }
+export function translateTerrain(piece,x,z){
+  piece.minX+=x;piece.maxX+=x;piece.minZ+=z;piece.maxZ+=z;
+  if(piece.corners)for(const corner of piece.corners){corner[0]+=x;corner[1]+=z;}
+  if(piece.markers)for(const {point} of piece.markers){point[0]+=x;point[1]+=z;}
+  if(piece.fixtures)for(const fixture of piece.fixtures){fixture.x+=x;fixture.z+=z;}
+}
 export function translateCity(drift,x,z){
   const {place,slab,carrying}=drift;
   for(const body of [place,place.arrival,...carrying]){body.x+=x;body.z+=z;}
-  slab.minX+=x;slab.maxX+=x;slab.minZ+=z;slab.maxZ+=z;
+  for(const piece of drift.movingSlabs??[slab])translateTerrain(piece,x,z);
 }
 
 // OBS retains the static courtyard across BroadcastChannel samples.

@@ -1,5 +1,6 @@
 import {courseColors} from './arcade-palette.js';
-import {hollowSoulRooms} from './hollow-soul-native-geometry.js';
+import {hollowSoulContacts,hollowSoulRooms} from './hollow-soul-native-geometry.js';
+import {platePatches} from './tectonic-plates.js';
 import {hollowSoulRooms as districtRooms} from './hollow-soul-rooms.js';
 import {hollowSoulScenery} from './hollow-soul-scenery.js';
 import {hollowSoulFixtures} from './hollow-soul-native-fixtures.js';
@@ -58,17 +59,86 @@ export function projectHollowSoulFloor(id,bounds,scale,floor) {
   return {id:'floor-'+id,vertices,triangles,support:[support]};
 }
 
+const adjoiningRooms=new Map();
+for(const {rooms:[a,b]} of hollowSoulContacts){
+  for(const [from,to] of [[a,b],[b,a]]){
+    if(!adjoiningRooms.has(from))adjoiningRooms.set(from,new Set());
+    adjoiningRooms.get(from).add(to);
+  }
+}
+
+// MAX scenery treatments around the surveyed chart, measured in campaign
+// units. Industrial rooms receive taller brick or iron walls, bridges get
+// low parapets and open-country routes retain their exposed edges.
+const wallTreatments=new Map([
+  ...['forge','kiln','pulley','archive','hall','receiver','bench','counter','pump','gauge','valve','weigh','intake','feedBank'].map(style=>[style,{height:3.5,color:0x677781}]),
+  ...['bridge','gallery','rail','sluice','channel','quay','grate','cistern'].map(style=>[style,{height:1,color:0x778489}])
+]);
+
+function approachWalls(id,bounds,scale,rectangles){
+  const style=wallTreatments.get(nativeRoom(id,bounds)?.[1]);
+  if(!style)return [];
+  const {minX,maxX,minZ,maxZ,floor}=rectangles[0];
+  const width=scale/2;
+  const strips=[
+    [minX-width,minX,minZ,maxZ],[maxX,maxX+width,minZ,maxZ],
+    [minX,maxX,minZ-width,minZ],[minX,maxX,maxZ,maxZ+width]
+  ].map(([minX,maxX,minZ,maxZ])=>({minX,maxX,minZ,maxZ,floor,thickness:0}));
+  // Trim the wall anywhere any visible approach meets the boundary. A door
+  // therefore has the native corridor's width, including offset approaches.
+  const walls=[];
+  for(const p of platePatches([...rectangles,...strips])){
+    if(p.id)continue;
+    const tall=style.height*scale;
+    walls.push({x:(p.minX+p.maxX)/2,z:(p.minZ+p.maxZ)/2,width:p.maxX-p.minX,
+      depth:p.maxZ-p.minZ,height:tall/2,tall,color:style.color});
+  }
+  return walls;
+}
+
+// The starter and journal charts share world-space coordinates. Show the next
+// landing through its approach. The journal still owns every crossing.
+export function projectHollowSoulApproaches(id,bounds,scale,floor){
+  const neighbors=adjoiningRooms.get(id);
+  if(!neighbors)return null;
+  const visible=new Set([id,...neighbors]);
+  for(const neighbor of neighbors){
+    for(const target of adjoiningRooms.get(neighbor))visible.add(target);
+  }
+  const rectangles=[...visible].map(roomId=>{
+    const b=hollowSoulRooms[roomId].bounds;
+    return {id:roomId,minX:(b.minX-bounds.minX)*scale,maxX:(b.maxX-bounds.minX)*scale,
+      minZ:(bounds.maxY-b.maxY)*scale,maxZ:(bounds.maxY-b.minY)*scale,floor,thickness:0};
+  });
+  const vertices=[],triangles=[];
+  // Adjacent charts overlap at contact patches. Partition their common plane
+  // once, giving the current chart its exact original triangulation.
+  for(const p of platePatches(rectangles)){
+    if(p.id===id)continue;
+    const i=vertices.length;
+    vertices.push([p.minX,-floor,p.minZ],[p.minX,-floor,p.maxZ],[p.maxX,-floor,p.maxZ],[p.maxX,-floor,p.minZ]);
+    triangles.push(i,i+1,i+2,i,i+2,i+3);
+  }
+  const fixtures=[];
+  for(const roomId of visible){
+    if(roomId===id)continue;
+    for(const mark of hollowSoulFixtures[roomId]??[]){
+      fixtures.push({x:(mark.x-bounds.minX)*scale,z:(bounds.maxY-mark.y)*scale,style:mark.style});
+    }
+  }
+  return {id:'approaches-'+id,vertices,triangles,fixtures,walls:approachWalls(id,bounds,scale,rectangles)};
+}
+
 export function hollowSoulEntrance(scale,floor) {
   const id='starter:K0', {bounds}=hollowSoulRooms[id];
   const room={floor,width:(bounds.maxX-bounds.minX)*scale,depth:(bounds.maxY-bounds.minY)*scale,
-    floorMesh:projectHollowSoulFloor(id,bounds,scale,floor),scenery:projectHollowSoulScenery(id,bounds,scale),
+    floorMesh:projectHollowSoulFloor(id,bounds,scale,floor),approaches:projectHollowSoulApproaches(id,bounds,scale,floor),
+    scenery:projectHollowSoulScenery(id,bounds,scale),
     fixtures:(hollowSoulFixtures[id]??[]).map(p=>({x:(p.x-bounds.minX)*scale,z:(bounds.maxY-p.y)*scale,style:p.style}))};
   return {map:{id:'hollow-soul:'+id,room}};
 }
 
-export function addHollowSoulFloor(T,parent,own,room,material) {
-  const floor=room.floorMesh;
-  if (!floor) return false;
+function addFloorMesh(T,parent,own,floor,material){
   const geometry=own(new T.BufferGeometry());
   geometry.setAttribute('position',new T.Float32BufferAttribute(floor.vertices.flat(),3));
   geometry.setIndex(floor.triangles);
@@ -83,9 +153,19 @@ export function addHollowSoulFloor(T,parent,own,room,material) {
   mesh.name=floor.id;
   mesh.userData.staticGround=true;
   parent.add(mesh);
-  if(room.scenery?.length){
+}
+
+export function addHollowSoulFloor(T,parent,own,room,material) {
+  if(!room.floorMesh)return false;
+  addFloorMesh(T,parent,own,room.floorMesh,material);
+  if(room.approaches?.vertices.length){
+    addFloorMesh(T,parent,own,room.approaches,material);
+    addHollowFixtures(T,parent,own,room.approaches.fixtures,room.floor,material);
+  }
+  const scenery=[...(room.scenery??[]),...(room.approaches?.walls??[])];
+  if(scenery.length){
     const box=own(new T.BoxGeometry(1,1,1));
-    for(const part of room.scenery){
+    for(const part of scenery){
       const prop=new T.Mesh(box,material(part.color,'platform'));
       prop.position.set(part.x,-room.floor+part.height,part.z);
       prop.scale.set(part.width,part.tall,part.depth);

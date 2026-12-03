@@ -1,5 +1,5 @@
 import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
-import {hollowSoulEntrance,projectHollowSoulFloor,projectHollowSoulScenery} from './hollow-soul-floor.js';
+import {hollowSoulEntrance,projectHollowSoulApproaches,projectHollowSoulFloor,projectHollowSoulScenery} from './hollow-soul-floor.js';
 import {hollowSoulFixtures} from './hollow-soul-native-fixtures.js';
 import {hollowWalkView} from './hollow-soul-walk.js';
 
@@ -70,7 +70,8 @@ function projectCampaign(view, heading,previous) {
     map={id:'hollow-soul:'+room,name:roomLabel || room,campaign:'Hollow Soul',
       platforms:[[0,floor,roomWidth]],spawn:[roomWidth/2,floor],
       room:{floor,width:roomWidth,depth:roomDepth,landmarks,barriers,fixtures,signature,
-        ...(floorMesh ? {floorMesh,scenery:projectHollowSoulScenery(room,bounds,plateUnitsPerCampaignUnit)} : {})}};
+        ...(floorMesh ? {floorMesh,approaches:projectHollowSoulApproaches(room,bounds,plateUnitsPerCampaignUnit,floor),
+          scenery:projectHollowSoulScenery(room,bounds,plateUnitsPerCampaignUnit)} : {})}};
   }
   const actor = {...point(avatar), y:floor-(view.exploreFloor ? avatar.height??0 : 0)*plateUnitsPerCampaignUnit,
     lookX:heading.lookX, lookZ:heading.lookZ,

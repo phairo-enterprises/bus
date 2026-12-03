@@ -13,6 +13,9 @@ import {arcadeDistrictPlates} from './arcade-district.js';
 import {basinPlates} from './world-basin.js';
 import {spiralPlates} from './dev-spiral-path.js';
 import {hollowSoulSupercuts} from './hollow-soul-supercuts.js';
+import {MUSEUM_PLATES,museumPlate} from './museum-anchors.js';
+import {translateTerrain} from './community-drift.js';
+import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
 import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,isEnclosure} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
@@ -21,7 +24,7 @@ import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1
 // The browser admits movement through the verified coordinate stream.
 const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
 const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
-const terrainRevision='creator-district-hollow-cuts-roof-wards-2';
+const terrainRevision='creator-district-museum-cuts-1';
 const buildingBodies=new Set([
   'east-tower-shaft','east-tower-podium','east-tower-crown','east-terrace-roof',
   'west-tower-shaft','west-tower-podium','west-tower-crown','west-gallery-corner-roof',
@@ -46,7 +49,19 @@ export const WORLD_PLACES = destinations.map(([id,name,type,x,z,color,approach])
 })).concat(districtDestinations.map(([id,name,x,z,accent])=>({
   id,name,type:'district',color:swatchCss(arcadeFinish(arcadeColors[accent]).accent),
   x,y:court.floor,z,arrival:{x,y:court.floor,z:id==='creator-start'?z:z-24}
+})),MUSEUM_PLATES.map(({id,gameId,cutId,name,x,z})=>({
+  id,name,type:'district',museumGame:gameId,museumCut:cutId,color:swatchCss(arcadeFinish(arcadeColors[gameId==='halo'?'cyan':'purple']).accent),
+  x,y:court.floor,z,arrival:{x,y:court.floor,z}
 })));
+
+// The fixed docks join the original slips to existing walkable ground. An
+// exhibit can leave its slip without stretching its approach across the world.
+const museumDocks=MUSEUM_PLATES.filter(p=>!p.cutId).map(({id,gameId,x,z})=>{
+  const neighbor=gameId==='halo'?landmarkPlate(WORLD_PLACES.find(p=>p.id==='halo')):
+    hollowSoulSupercuts.find(p=>p.sourceRoom==='starter:A3');
+  return {id:id+'-dock',region:'museum-dock',color:0x596e84,minX:x,maxX:neighbor.minX,
+    minZ:z-10,maxZ:z+34,floor:court.floor,thickness:12};
+});
 
 // Network and saved places retain their original colors. Only the authored
 // swatch is replaced; a player-painted landmark keeps its supplied paint.
@@ -59,11 +74,32 @@ function landmarkInk(place){
 
 const tau=2*Math.PI;
 export function createWorldLayout(places) {
-  const foundations=places.map(landmarkPlate);
+  const foundations=places.map(p=>p.museumCut?null:landmarkPlate(p));
   const obstacles=places.map(landmarkSolids),sections=restaurantSections(places),counters=sections.map(restaurantCounter);
-  const drifts=new Map(),plates=[courtPlate,...foundations,...terrain,...arcadeDistrictPlates,...basinPlates,...spiralPlates,...hollowSoulSupercuts];
+  const drifts=new Map();
+  const exhibits=places.flatMap(place=>{
+    if(!place.museumGame)return [];
+    let pieces;
+    if(place.museumCut){
+      const origin=museumPlate(place.id);
+      pieces=hollowSoulSupercuts.filter(p=>p.supercutId===place.museumCut).map(p=>{
+        const copy=structuredClone(p);
+        translateTerrain(copy,place.x-origin.x,place.z-origin.z);
+        copy.dockId=place.id;
+        return copy;
+      });
+    }else pieces=museumExcerptPlates(place.museumGame,place);
+    if(place.driftTarget){
+      for(const piece of pieces){
+        piece.drifting=true;piece.cityId=place.id;
+      }
+    }
+    return pieces;
+  });
+  const ground=[courtPlate,...foundations.filter(Boolean)];
+  const plates=[...ground,...terrain,...arcadeDistrictPlates,...basinPlates,...spiralPlates,...museumDocks,...exhibits];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
-    maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters],
+    maxZ:courtPlate.maxZ,plates,foundationCount:ground.length,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters],
     visionRadius:Math.hypot(TERRAIN_BOUNDS.maxX-TERRAIN_BOUNDS.minX,TERRAIN_BOUNDS.maxZ-TERRAIN_BOUNDS.minZ)/.72};
   for (const plate of [TERRAIN_BOUNDS,...plates]) {
     space.minX=Math.min(space.minX,plate.minX);
@@ -74,18 +110,23 @@ export function createWorldLayout(places) {
   places.forEach((place,i)=>{
     if(!place.driftTarget)return;
     const slab=foundations[i],counter=counters[sections.findIndex(s=>s.placeId===place.id)];
-    const carrying=[...obstacles[i],counter];
-    for(const body of [slab,...carrying])body.drifting=true;
+    const carrying=counter?[...obstacles[i],counter]:obstacles[i];
+    for(const body of carrying)body.drifting=true;
+    if(slab)slab.drifting=true;
     const dx=place.driftTarget.x-place.x,dz=place.driftTarget.z-place.z;
-    space.minX=Math.min(space.minX,slab.minX+dx);space.width=Math.max(space.width,slab.maxX+dx);
-    space.minZ=Math.min(space.minZ,slab.minZ+dz);space.maxZ=Math.max(space.maxZ,slab.maxZ+dz);
-    drifts.set(place.id,{place,slab,carrying});
+    const movingSlabs=exhibits.filter(p=>p.cityId===place.id);
+    if(slab)movingSlabs.unshift(slab);
+    for(const part of movingSlabs){
+      space.minX=Math.min(space.minX,part.minX+dx);space.width=Math.max(space.width,part.maxX+dx);
+      space.minZ=Math.min(space.minZ,part.minZ+dz);space.maxZ=Math.max(space.maxZ,part.maxZ+dz);
+    }
+    drifts.set(place.id,{place,slab:slab??movingSlabs[0],carrying,movingSlabs});
   });
   const signature=terrainRevision+':'+JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color,...(p.driftTarget?[p.driftTarget]:[])]));
   return {places,space,signature,drifts};
 }
 export const worldSpace=createWorldLayout(WORLD_PLACES).space;
-const foundations=WORLD_PLACES.length+1;
+const foundations=worldSpace.foundationCount;
 export const workshopSlabs=standalone?worldSpace.plates:
   [...worldSpace.plates.slice(0,foundations),...TERRAIN_OVERVIEW,...worldSpace.plates.slice(foundations)];
 
@@ -461,16 +502,20 @@ export function buildHollowCutDetails(T,stage,own,cuts) {
       return palette.get(color);
     };
     for(const p of cuts){
+      const from=stage.children.length;
       addHollowFixtures(T,stage,own,p.fixtures,p.floor,paint);
       for(const {label,point:[x,z]} of p.markers){
         const mark=new T.Mesh(markShape,markPaint);
         mark.name=label;mark.position.set(x,-p.floor+12,z);stage.add(mark);
       }
-      if(!p.entranceName)continue;
-      const sign=makeLabel(T,own,{name:p.entranceName,color:swatchCss(arcadeColors.wire)});
-      sign.scale.multiplyScalar(unit);
-      sign.position.set((p.minX+p.maxX)/2,-p.floor+44,p.maxZ);
-      stage.add(sign);
+      if(p.entranceName){
+        const sign=makeLabel(T,own,{name:p.entranceName,color:swatchCss(arcadeColors.wire)});
+        sign.scale.multiplyScalar(unit);
+        sign.position.set((p.minX+p.maxX)/2,-p.floor+44,p.maxZ);
+        if(p.dockId)sign.userData.landmarkId=p.dockId;
+        stage.add(sign);
+      }
+      for(let i=from;i<stage.children.length;i++)stage.children[i].userData.plateId=p.id;
     }
   }
 }
@@ -480,7 +525,7 @@ export function buildWorldLandmarks(T,stage,own,layout) {
   buildPaving(T,stage,own,map.space);
   buildHollowCutDetails(T,stage,own,map.space.plates.filter(p=>p.supercutId && !p.workshop));
   const places=layout?.places ?? WORLD_PLACES;
-  for(const place of places) stage.add(buildLandmark(T,place,own));
+  for(const place of places)if(!place.museumCut)stage.add(buildLandmark(T,place,own));
   buildRestaurantSections(T,stage,own,restaurantSections(places));
   const paint=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.orange).accent}));
   const dash=own(new T.PlaneGeometry(.09*unit,.35*unit).rotateX(-Math.PI/2));
@@ -495,12 +540,19 @@ export function buildWorldLandmarks(T,stage,own,layout) {
     stage.add(mesh);
   }
   const moving=[];
-  if(layout?.drifts?.size)for(const object of stage.children){
-    const id=object.userData.plateId??object.userData.landmarkId?.replace(/^restaurant-/,'');
-    const place=layout.drifts.get(id)?.place;
-    if(place){
-      object.userData.driftingCity=true;
-      moving.push({object,place,dx:object.position.x-place.x,dz:object.position.z-place.z});
+  if(layout?.drifts?.size){
+    const owners=new Map();
+    for(const {place,movingSlabs} of layout.drifts.values()){
+      owners.set(place.id,place);
+      for(const part of movingSlabs??[])owners.set(part.id,place);
+    }
+    for(const object of stage.children){
+      const id=object.userData.plateId??object.userData.landmarkId?.replace(/^restaurant-/,'');
+      const place=owners.get(id);
+      if(place){
+        object.userData.driftingCity=true;
+        moving.push({object,place,dx:object.position.x-place.x,dz:object.position.z-place.z});
+      }
     }
   }
   return moving.length?()=>{for(const {object,place,dx,dz} of moving){

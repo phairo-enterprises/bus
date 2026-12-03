@@ -1,8 +1,9 @@
+import {WORLD_COORDINATE_LIMIT} from '../../../plate/world-coordinates.js';
+export {WORLD_COORDINATE_LIMIT};
 import {compileGearProgram, stepGearDrive} from './gear-program.mjs';
 
 // A held input lasts 350 ms on the World's 120 Hz clock.
 export const WORLD_CONTROL_HOLD_TICKS = 42;
-export const WORLD_COORDINATE_LIMIT = 1_000_000_000;
 
 const worldComponentFields = ['name','speed','jump','gravity','color','script'];
 

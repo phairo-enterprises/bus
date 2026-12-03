@@ -14,6 +14,7 @@ import {createReviveOptics} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
 import {createWorkshopPanel} from './workshop-panel.js';
+import {museumRelocationPanel} from './museum-relocation-panel.js';
 import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
 import {createFocusedGamepadReader} from './gamepad-input.js';
@@ -52,6 +53,7 @@ import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
 import {transactionPanel} from './transaction-panel.js';
 import {creatorCurrencyPanel} from './creator-currency-panel.js';
+import {openGameMuseum} from './game-museum.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
@@ -208,6 +210,7 @@ globalThis.addEventListener('max-editor-library-change',backgroundWorkshopRead);
 function openWorkshop(){
   editorPanel=createWorkshopPanel(workshop,{actor:()=>game.getState().actor,changed:refreshWorkshopWorld,
     network:editorNetwork,refresh:readWorkshopNetwork});
+  editorPanel.prepend(museumRelocationPanel(world));
   openDialog('plate-editor','Tectonic plate editor',editorPanel);
   backgroundWorkshopRead();
 }
@@ -708,6 +711,20 @@ function openSpiralBoards(levelNumber){
     }
   }));
 }
+function openMuseum() {
+  if (isHollowSoul() || reviveActive()) return;
+  openGameMuseum({openDialog, tex, button, link, list, back:openWorld, visit(id) {
+    closeDialog();
+    if (id==='hollow-soul-cabinet') {
+      if (game.getState().mapId!==hubId) enter(hubId);
+      takeControl();
+      selectDevice('hollow-soul');
+      openDevice(devices.get('hollow-soul'));
+    } else if (!world.go({id})) {
+      toast('This exhibit is reachable from the World courtyard.');
+    }
+  }});
+}
 function openCreatorArea() {
   const districts=world.places.filter(place=>place.type==='district');
   const [area,areaSelect]=makeSelect('Creator area',districts.map(p=>[p.id,p.name]),'creator-start');
@@ -739,6 +756,7 @@ function openWorld() {
   if(localCourtyard(game.getState(),world.status()))choices.push(button('Dev Spiral boards',openSpiralBoards));
   if(!activity)choices.push(button('Creator area',openCreatorArea));
   if(!activity)choices.push(button('Portal network',openPortalNetwork));
+  if(!activity)choices.push(button('Axiom Gauge · Game museum',openMuseum));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -1925,7 +1943,7 @@ function updateHud(state) {
     : state.pickup && state.map.objective || (state.castMember==='tangy'?'Hold Dash to glide, Dive to gather speed, then Jump to bank upward.':'Reach the finish portal.');
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
   if(areaName && !nearby)$('mapobjective').textContent=hollowDoorways.has(nearPlace?.id)
-    ? nearPlace.name+' · '+areaName : areaName;
+    ? (nearPlace.museumCut?'Use to return to the Hollow Soul district':nearPlace.name)+' · '+areaName : areaName;
   if (nearby?.availability==='unavailable') $('mapobjective').textContent=nearby.name+' · Exhibit only';
   if (state.map.waitRoom) $('mapobjective').textContent=nearbyRoom?'Use to inspect '+nearbyRoom.name:'Use for room access';
   if (state.arcadeRide?.id==='propeller-ride')$('mapobjective').textContent='Propeller ride in flight';
@@ -2238,6 +2256,7 @@ if (commandBoard) {
     {id:'online',label:'Play online',run:openOnline},
     {id:'spatial-chat',label:'Nearby chat',keywords:'Wait 4 Me speak text audio script whisper',run:openChat},
     {id:'world',label:'World destinations',run:openWorld},
+    {id:'game-museum',label:'Axiom Gauge · Game museum',keywords:'rankings functional lexicon Dark Souls Halo Hollow Soul supercuts',run:openMuseum},
     {id:'spiral-boards',label:'Dev Spiral boards',keywords:'start finish point link portals challenges',run:openSpiralBoards},
     {id:'portal-network',label:'Portal network',keywords:'point link digital world hub portal permissions race',run:openPortalNetwork},
     {id:'plate-editor',label:'Tectonic plate editor',run:openWorkshop},
@@ -2534,7 +2553,12 @@ function syncShell() {
 function openEntry() {
   if (program) return;
   const url=new URL(location.href), entry=url.searchParams;
-  if (entry.get('open')==='hollow-soul') {
+  if (entry.get('open')==='game-museum') {
+    entry.delete('open');
+    history.replaceState(history.state,'',url);
+    takeControl();
+    openMuseum();
+  } else if (entry.get('open')==='hollow-soul') {
     entry.delete('open');
     history.replaceState(history.state,'',url);
     takeControl();

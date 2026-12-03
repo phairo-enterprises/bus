@@ -237,7 +237,7 @@ export function editWorldPlate(db, sender, now, sessionId, editJSON) {
   if (seat.app.room !== 'world' && edit.seq !== seat.lastPlateEdit?.seq) {
     return failure(409, 'plate_room', 'Return to the World to edit its plates.');
   }
-  const result = applyPlateEdit(db, seat, edit,now);
+  const result = applyPlateEdit(db, seat, edit,now,sender);
   if (!result.error) {
     seat.lastSeen = now;
     commitSeat(db, row, seat);

@@ -81,7 +81,7 @@ export function createCourtyardStream(changed,read=readTile) {
     return ready;
   }
   function layout(base) {
-    const plates=base.space.plates.filter(p=>!byId.has(p.id)), at=base.places.length+1;
+    const plates=base.space.plates.filter(p=>!byId.has(p.id)), at=base.space.foundationCount??base.places.length+1;
     const physical=[...plates.slice(0,at),...rows,...plates.slice(at)];
     if(siteSignature!==base.signature) {
       sites=[...plates.slice(0,at),...TERRAIN_OVERVIEW,...plates.slice(at)];
