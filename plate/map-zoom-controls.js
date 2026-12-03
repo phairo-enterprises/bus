@@ -18,8 +18,8 @@ export function createMapZoomControls(map,group,camera) {
     if(portraitPhone.matches)return 1.35;
     return landscapePhone.matches?1.25:1;
   }
-  let keyboard=null,revision=0,lastRegion='';
-  const invalidate=()=>{revision++;};
+  let keyboard=null,revision=0,lastRegion='',keyBounds=null;
+  const invalidate=()=>{revision++;keyBounds=null;};
   const keyboardChanges=new MutationObserver(invalidate),resizes=new ResizeObserver(invalidate);
   resizes.observe(group.parentElement);
   try{
@@ -102,10 +102,16 @@ export function createMapZoomControls(map,group,camera) {
       const width=canvas.clientWidth,height=canvas.clientHeight;
       if(!keyboard?.isConnected){
         const board=canvas.ownerDocument.querySelector('.command-board');
-        if(board){keyboard=board;keyboardChanges.disconnect();
-          keyboardChanges.observe(board,{subtree:true,attributes:true,childList:true,
-            attributeFilter:['class','hidden','style','data-view','data-size','data-concealed']});
-          resizes.observe(board);invalidate();}
+        if(board!==keyboard){
+          if(keyboard){keyboard.removeEventListener('scroll',invalidate,true);resizes.unobserve(keyboard);}
+          keyboardChanges.disconnect();keyboard=board;invalidate();
+          if(board){
+            keyboardChanges.observe(board,{subtree:true,attributes:true,childList:true,
+              attributeFilter:['class','hidden','style','data-view','data-size','data-concealed']});
+            board.addEventListener('scroll',invalidate,true);
+            resizes.observe(board);
+          }
+        }
       }
       return {anchor:projected,available:{left:0,top:0,right:width,bottom:height}};
     },
@@ -129,6 +135,20 @@ export function createMapZoomControls(map,group,camera) {
       const state=[x,y,radius,ballRadius,width,height,socket?.x??-1,socket?.y??-1,socket?.radius??0].map(Math.round).join('/')+'/'+locked+'/'+revision;
       if(state===lastPosition)return;lastPosition=state;
       const box=group.parentElement.getBoundingClientRect(),half=lock.offsetWidth/2;
+      // The five hit-test points below can all miss the corner of a key.
+      // Cache visible key rectangles across camera frames, clipped to the scrollable board.
+      if(keyBounds===null){
+        keyBounds=[];
+        if(keyboard){
+          const clip=keyboard.getBoundingClientRect();
+          for(const key of keyboard.querySelectorAll('.cb-key:not([data-concealed])')){
+            const rect=key.getBoundingClientRect();
+            const left=Math.max(rect.left,clip.left),right=Math.min(rect.right,clip.right);
+            const top=Math.max(rect.top,clip.top),bottom=Math.min(rect.bottom,clip.bottom);
+            if(right>left && bottom>top)keyBounds.push({left,right,top,bottom});
+          }
+        }
+      }
       const inner=Math.max(half+3,ballRadius+half),outer=Math.max(inner,radius-half-2);
       const selected=[],candidates=[];
       for(const f of [.5,.75,.25,1,0])for(let a=0;a<360;a+=12){
@@ -139,6 +159,11 @@ export function createMapZoomControls(map,group,camera) {
         if(p.x<half || p.x>width-half || p.y<half || p.y>height-half ||
           Math.hypot(p.x-x,p.y-y)<ballRadius+half ||
           selected.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<half*2+2))return false;
+        const cx=box.left+Math.round(p.x),cy=box.top+Math.round(p.y);
+        if(keyBounds.some(r=>{
+          const dx=cx-clamp(cx,r.left,r.right),dy=cy-clamp(cy,r.top,r.bottom);
+          return dx*dx+dy*dy<half*half;
+        }))return false;
         // Hit-test the actual top element. Empty spaces inside the command
         // keyboard pass through while its keys and open panels retain input.
         for(const [dx,dy] of [[0,0],[.8,0],[-.8,0],[0,.8],[0,-.8]]){
