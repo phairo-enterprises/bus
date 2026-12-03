@@ -71,7 +71,41 @@ test('two device seeds return to the same hosted bot paths and preserve each pri
   }finally{for(const s of sims)s.housing.destroy();game.destroy();}
 });
 
-test('standing at the public spawn keeps nearby residents visible as they pass each other',()=>{
+test('the resident register follows hosted, missing and resumed population samples',()=>{
+  const sandbox=createWorldSandbox(device()),local=sandbox.population;
+  const game=createPlateGame(null),{map,actor}=game.start({mode:'play'});
+  try{
+    local.view(map,actor);
+    const wallet=local.economy(),privateMeal=local.residentDining('bot',736);
+    const receipt={version:1,seed:123,tick:800};
+    sandbox.setOnline(true);
+    for(const sample of [null,receipt,null,receipt,{...receipt,version:2},receipt]){
+      const drawn=sandbox.populationForFrame(sample,sample?.tick);
+      const nearby=drawn.view(map,actor);
+      assert.equal(sandbox.visiblePopulation,drawn);
+      if(sample===receipt){
+        const diner=nearby.find(p=>p.bot && p.dining?.activity==='Eating');
+        assert.ok(diner,'a visible hosted diner is eating');
+        assert.equal(diner.dining.activity,'Eating');
+        assert.deepEqual(sandbox.visiblePopulation.residentDining('bot',diner.ordinal),diner.dining);
+        assert.notDeepEqual(diner.dining,local.residentDining('bot',diner.ordinal));
+      }else assert.equal(drawn,local);
+    }
+    // A held or corrected receipt still supplies the routes drawn at that tick.
+    for(const tick of [920,920,800]){
+      const drawn=sandbox.populationForFrame(receipt,tick);
+      drawn.view(map,actor);
+      assert.equal(sandbox.visiblePopulation,drawn);
+      assert.equal(drawn.counts().clock,tick);
+    }
+    sandbox.setOnline(false);
+    assert.equal(sandbox.visiblePopulation,local);
+    assert.deepEqual(local.residentDining('bot',736),privateMeal);
+    assert.deepEqual(local.economy(),wallet);
+  }finally{sandbox.housing.destroy();game.destroy();}
+});
+
+test('residents at the public spawn yield to a visiting player and fill the vacancy after departure',()=>{
   const sandbox=createWorldSandbox(device());
   const game=createPlateGame(null,{stepSandbox:sandbox.step}),{map,actor}=game.start({mode:'play'});
   let previous=new Set(),rapidReturns=0,arrivals=0,lastArrival=-Infinity;
@@ -81,8 +115,12 @@ test('standing at the public spawn keeps nearby residents visible as they pass e
     for(let t=0;t<=1200;t+=4){
       if(t)game.step(4);
       sandbox.population.setResidents(sandbox.housing.view().residents);
-      const visible=new Set(sandbox.population.view(map,actor).map(p=>p.id));
-      assert.ok(visible.size<=4);
+      const peer={id:'visitor',kind:'player',x:actor.x+800,y:actor.y,z:actor.z};
+      const peers=t>=360 && t<720?[peer]:[];
+      const visible=new Set(sandbox.population.view(map,actor,peers).map(p=>p.id));
+      assert.ok(visible.size+peers.length<=4);
+      if(t===0 || t===1200)assert.equal(visible.size,4);
+      if(t===360)assert.equal(visible.size,3);
       for(const id of visible){
         if(t && !previous.has(id)){
           arrivals++;
@@ -96,6 +134,41 @@ test('standing at the public spawn keeps nearby residents visible as they pass e
     }
     assert.ok(arrivals>0 && arrivals<=5,'residents can leave and arrive individually');
     assert.equal(rapidReturns,0);
+  }finally{sandbox.housing.destroy();game.destroy();}
+});
+
+test('two visible household residents can pass each other without blinking out',()=>{
+  const sandbox=createWorldSandbox(device()),game=createPlateGame(null);
+  const {map,actor}=game.start({mode:'play'}),population=sandbox.population;
+  try{
+    const [first,second]=population.view(map,actor).filter(body=>body.bot);
+    for(const offset of [-48,-24,-12,0,12,24,48]){
+      const center={x:actor.x+160,y:actor.y,z:actor.z};
+      population.setResidents([
+        {...first,...center,z:center.z+offset},
+        {...second,...center,z:center.z-offset}
+      ]);
+      const bodies=population.view(map,actor);
+      for(const resident of [first,second])assert.ok(bodies.some(body=>body.id===resident.id));
+    }
+  }finally{sandbox.housing.destroy();game.destroy();}
+});
+
+test('the spawn also sees individual route bodies through the donut and outside it',()=>{
+  const sandbox=createWorldSandbox(device()),game=createPlateGame(null);
+  try{
+    const {map,actor}=game.start({mode:'play'}),population=sandbox.population;
+    const local=population.view(map,actor);
+    const witnesses=population.counts().nearbyBots;
+    const bodies=population.distant(actor);
+    const distance=p=>Math.hypot(p.x-actor.x,p.y-actor.y,p.z-actor.z)/29;
+    assert.ok(bodies.some(p=>distance(p)>=16 && distance(p)<29));
+    assert.ok(bodies.some(p=>distance(p)>31));
+    assert.ok(bodies.every(p=>p.approximate && !local.some(l=>l.id===p.id)));
+    assert.equal(new Set(bodies.map(p=>p.id)).size,bodies.length);
+    assert.deepEqual(population.counts().nearbyBots,witnesses);
+    population.elapsed(8);
+    assert.ok(population.distant(actor).some(p=>bodies.some(b=>b.id===p.id && (b.x!==p.x || b.z!==p.z))));
   }finally{sandbox.housing.destroy();game.destroy();}
 });
 

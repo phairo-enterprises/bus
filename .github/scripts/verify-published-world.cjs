@@ -176,10 +176,13 @@ async function verify() {
     await page.locator('#map-zoom-controls [data-map-smaller]').click();
     await page.waitForFunction(before=>{
       const view=ObservationMap.placement(document.getElementById('observationMap'));
-      const xs=view?.frame?.map(p=>p[0]);
-      return xs && Math.max(...xs)-Math.min(...xs)<before-1;
-    },defaultMap.span);
+      return view && view.worldScale>before;
+    },defaultMap.worldScale);
     await page.locator('#map-zoom-controls [data-map-larger]').click();
+    await page.waitForFunction(before=>{
+      const v=ObservationMap.placement(document.querySelector('#observationMap'));
+      return v && Math.abs(v.worldScale-before)<1e-6;
+    },defaultMap.worldScale);
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'true');
     const worldPoint=await page.evaluate(()=>{
@@ -266,9 +269,29 @@ async function verify() {
     // Preserve access to the camera's extreme zoom through the normal controls.
     await page.mouse.move(worldPoint.x,worldPoint.y);
     for(let i=0;i<8;i++)await page.mouse.wheel(0,2200);
+    await page.waitForFunction(()=>ObservationMap.placement(document.querySelector('#observationMap'))?.visionOpacity===0);
+    const cycle=page.locator('[data-map-vision]:visible');
+    await cycle.click();
+    await page.waitForFunction(()=>{
+      const map=ObservationMap.placement(document.querySelector('#observationMap'));
+      return map?.visionPlacement==='aligned' && map.visionOpacity===1;
+    });
+    const aligned=await page.evaluate(projection);
+    await cycle.click();
+    await page.waitForFunction(before=>{
+      const map=ObservationMap.placement(document.querySelector('#observationMap'));
+      return map?.visionPlacement==='beside' && map.range===before.range && Math.abs(map.y-before.y)>1;
+    },aligned);
+    await cycle.click();
+    await page.waitForFunction(()=>ObservationMap.placement(document.querySelector('#observationMap'))?.visionOpacity===0);
     const deepZoom=await cameraZoom();
     assert.ok(deepZoom>0 && deepZoom<.01,'The camera control must retain and display deep zoom.');
-    await command('100');await returnToPlayKeys();
+    await command('500');await returnToPlayKeys();
+    await page.waitForFunction(()=>document.querySelector('#observationMap').hidden);
+    await command('play.zoomOut');await map.waitFor();
+    const firstStep=await page.evaluate(projection);
+    assert.ok(firstStep.span>0 && firstStep.span<defaultMap.span,'The first step out of first person reveals a smaller map.');
+    await cameraZoom();await command('100');await returnToPlayKeys();
     await command('play.zoomOut');
     const afterPointer=await cameraZoom();
     assert.ok(afterPointer>0 && afterPointer<100,'The visible Zoom out key must reduce the camera zoom.');
@@ -345,6 +368,16 @@ async function verify() {
     await dialog.getByRole('button',{name:'Standards',exact:true}).click();
     await dialog.getByRole('heading',{name:'Standards competition',exact:true}).waitFor();
     await dialog.getByRole('button',{name:'Close dialog'}).click();
+    await command('board.apps');await command('app.camera');await command('graphics');
+    await command('graphics-tier');await command('display-4k');
+    await page.setViewportSize({width:3840,height:2160});
+    await page.waitForFunction(()=>document.getElementById('graphics-raster-size')?.textContent==='Scene buffer 3840 × 2160 px');
+    for(const mode of ['low','high']){
+      await command('cabinet-detail');await command(mode);
+      await page.waitForFunction(value=>localStorage.getItem('max.world.cabinet-detail.v1')===value,mode);
+    }
+    console.log('4K scene buffer and both live cabinet choices verified at '+version);
+    await page.setViewportSize({width:1100,height:760});await returnToPlayKeys();
     await command('board.apps');await command('app.engine-tutorial');await command('play.use');
     const lesson=page.locator('#engine-lesson-panel[open]');
     const trial=lesson.getByRole('spinbutton',{name:'Proposed value'});

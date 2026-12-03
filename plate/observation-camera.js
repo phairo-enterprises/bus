@@ -27,6 +27,14 @@ export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=
   if(zoom===1)return 0;
   const start=camera.position.distanceTo(anchor);
   if(!start)return 0;
+  if(zoom>1){
+    // The follow rail ends at the actual eye. Keep its viewing direction
+    // while moving continuously through the last part of the dolly.
+    const distanceFraction=(5/zoom-1)/4;
+    camera.position.sub(anchor).multiplyScalar(distanceFraction).add(anchor);
+    camera.position.y+=(1-distanceFraction)*6;
+    return 0;
+  }
   if(zoom>=.25){camera.position.sub(anchor).multiplyScalar(1/zoom).add(anchor);return 0;}
   camera.updateMatrix();
   const m=camera.matrix.elements,p=camera.position;
@@ -39,7 +47,12 @@ export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=
   const rayX=Math.max(-.88*tanX,Math.min(.88*tanX,slopeX));
   const rayY=Math.max(-.88*tanY,Math.min(.88*tanY,slopeY));
   const full=overviewDistance(camera.fov,aspect,radius,ratio,m,bodyHeading(actor),rayX,rayY);
-  const distance=Math.min(start/zoom,Math.max(start,full));
+  const fullDistance=Math.max(start,full);
+  const coverage=Math.max(1,start/(zoom*fullDistance));
+  // Past the first complete overview, the map takes over magnification.
+  // Four further optical widths suffice to make the live view an inset.
+  const distance=Math.min(start/zoom,fullDistance*4);
+
   const progress=full<=start*4?1:Math.min(1,Math.max(0,(distance-start*4)/(full-start*4)));
   p.sub(anchor).multiplyScalar(distance/start).add(anchor);
   if(rayX!==slopeX || rayY!==slopeY){
@@ -49,7 +62,7 @@ export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=
     const dz=depth*(m[10]+rayX*m[2]+rayY*m[6]);
     p.set(p.x+progress*(anchor.x+dx-p.x),p.y+progress*(anchor.y+dy-p.y),p.z+progress*(anchor.z+dz-p.z));
   }
-  return progress;
+  return coverage>1?coverage:progress;
 }
 
 // Offsets and orbit are in avatar-local space. The observer has no route

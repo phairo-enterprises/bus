@@ -58,6 +58,7 @@ test('the low follow anchor stays fixed while the unfolded portrait descends aft
     for(const zoom of [.25,.2,.14,.09,.07,.05,.035,.02,.012,.008,.005,.001]){
       camera.position.copy(start);camera.lookAt(start.clone().sub(back));
       const t=pullBackToOverview(camera,anchor,zoom,camera.aspect,wall,body,ratio);
+      if(t>1)break; // Beyond the complete overview, the map takes over magnification.
       camera.updateMatrixWorld();
       const range=(7*29+(.27*wall-7*29)*t)*ratio;
       const portrait=new T.Vector3(0,-t*.06*wall,t*(range+.02*wall)).project(camera);
@@ -68,4 +69,20 @@ test('the low follow anchor stays fixed while the unfolded portrait descends aft
     }
     assert.ok(previousY>555);
   }
+});
+
+test('follow zoom reaches the eye and map coverage keeps increasing beyond a readable overview',()=>{
+  const camera=new T.PerspectiveCamera(46,16/9,1,1e6),center=centerOf(actor);
+  const aim=createCameraAim(T,camera),start=new T.Vector3(400,190,360);
+  function sample(zoom){
+    camera.position.copy(center).add(start);aim(center,Math.atan2(start.x,start.z));
+    return pullBackToOverview(camera,center,zoom,16/9,radius,actor);
+  }
+  const eye=center.clone();eye.y+=6;
+  sample(4.999);assert.ok(camera.position.distanceTo(eye)>0 && camera.position.distanceTo(eye)<.1);
+  sample(5);assert.ok(camera.position.distanceTo(eye)<1e-10);
+  const far=sample(2**-17),finalEye=camera.position.clone(),farther=sample(2**-18);
+  assert.ok(far>4);
+  assert.equal(farther,far*2);
+  assert.ok(finalEye.distanceTo(camera.position)<1e-8);
 });

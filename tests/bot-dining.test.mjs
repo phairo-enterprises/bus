@@ -92,6 +92,14 @@ test('all local bots have per-bot dining histories, including Halo and Gears, re
     const customer=locals.find(e=>e.dining?.activity==='Eating' && e.dining.restaurantId===r.id);
     assert.ok(customer,r.name+' has a visible customer at its counter');
     assert.deepEqual([customer.x,customer.y,customer.z],[r.x,r.y,r.z]);
+    for(let offset=-60;offset<=60;offset+=6){
+      const passerby={...actor,x:r.x,y:r.y,z:r.z+offset};
+      assert.ok(p.view(map,passerby).some(body=>body.id===customer.id),
+        'The same customer remains visible throughout a close pass at '+r.name);
+    }
+    const peer={x:r.x,y:r.y,z:r.z,id:'arriving-player',kind:'player'};
+    assert.ok(!p.view(map,peer,[peer]).some(body=>body.id===customer.id),
+      'An admitted player still takes priority at the counter');
   }
   p.elapsed(95131);p.checkpoint();
   const restored=createWorldSandbox(browser).population;restored.view(map,actor);

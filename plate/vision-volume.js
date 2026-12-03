@@ -7,6 +7,7 @@ export const VISION_WIDTH=.78,VISION_HEIGHT=.42;
 const mapRadii=new WeakMap();
 export function visionWallRadius(map){
   if(!map)return VISION_WALL_RADIUS;
+  if(map.space?.visionRadius)return Math.max(VISION_WALL_RADIUS,map.space.visionRadius);
   if(mapRadii.has(map))return mapRadii.get(map);
   let minX=0,maxX=map.width||map.room?.width||0,minZ=0,maxZ=map.room?.depth||0;
   for(const plate of map.space?.plates??[]){
@@ -48,14 +49,17 @@ export function createVisionVolume(T){
   const cutGeometry=new T.BufferGeometry().setAttribute('position',cutBuffer),cutIndices=[];
   for(let i=1;i<=sides;i++)cutIndices.push(0,i,i+1);
   cutGeometry.setIndex(cutIndices);
-  let radius=NaN,yaw=NaN,cutHeight=-Infinity;
-  function update(actor,map,support=map.space?.plates?supportBelow(map,actor):null){
+  const raiseLens=new T.Matrix4();
+  let radius=NaN,yaw=NaN,pitch=0,cutHeight=-Infinity;
+  function update(actor,map,support=map.space?.plates?supportBelow(map,actor):null,elevation=0){
     const range=visionWallRadius(map),height=16-actor.y,z=actor.z??0;
     const heading=actor.lookX||actor.lookZ?Math.atan2(actor.lookX,actor.lookZ):(actor.facing<0?-1:1)*Math.PI/2;
     const bottom=support?-plateFloorAt(support,actor.x,z)-(support.thickness||0):-(map.room?.floor??Infinity);
-    if(radius===range && yaw===heading && cutHeight===bottom && origin.x===actor.x && origin.y===height && origin.z===z)return;
-    radius=range;yaw=heading;cutHeight=bottom;origin.set(actor.x,height,z);
-    transform.makeRotationY(yaw).scale(uniformScale.setScalar(radius)).setPosition(origin);
+    if(radius===range && yaw===heading && pitch===elevation && cutHeight===bottom && origin.x===actor.x && origin.y===height && origin.z===z)return;
+    radius=range;yaw=heading;pitch=elevation;cutHeight=bottom;origin.set(actor.x,height,z);
+    transform.makeRotationY(yaw);
+    if(pitch)transform.multiply(raiseLens.makeRotationX(-pitch));
+    transform.scale(uniformScale.setScalar(radius)).setPosition(origin);
     normalMatrix.getNormalMatrix(transform);
     for(let i=0;i<planes.length;i++)planes[i].copy(localPlanes[i]).applyMatrix4(transform,normalMatrix);
     for(let i=0;i<vertices.length;i++)vertices[i].copy(local[i]).applyMatrix4(transform);
@@ -82,7 +86,64 @@ export function createVisionVolume(T){
     intersection.lerpVectors(eye,p,-from/(to-from));
     return intersection.y>=cutHeight || !contains(intersection);
   }
+  // A facet can discard pixels only if some submitted vertex can reach its
+  // outside. Bound the actual world batches, including their far-image shells.
+  // Using a few plane-count variants avoids recompilation for every facet count.
+  const batchBox=new T.Box3(),meshBox=new T.Box3(),center=new T.Vector3(),scale=new T.Vector3();
+  const versions=new WeakMap(),activePlanes=[];
+  function gpuPlanes(opaque,transparent,camera){
+    batchBox.makeEmpty();
+    for(const batch of [opaque,transparent])for(const {object,material} of batch){
+      if(object.geometry===geometry)continue; // The finite sky is already the wall.
+      if(object.isInstancedMesh || object.isSkinnedMesh || object.morphTargetInfluences?.length)return planes;
+      if(object.isSprite){
+        center.setFromMatrixPosition(object.matrixWorld);scale.setFromMatrixScale(object.matrixWorld);
+        let span=Math.hypot(Math.max(object.center.x,1-object.center.x)*scale.x,
+          Math.max(object.center.y,1-object.center.y)*scale.y);
+        if(material.sizeAttenuation===false)span*=camera.position.distanceTo(center);
+        meshBox.set(center,center).expandByScalar(span);
+      }else{
+        const g=object.geometry,position=g?.attributes?.position;
+        if(!position)return planes;
+        // Procedural line endpoints can move while retaining the same geometry.
+        if(!g.boundingBox || versions.get(g)!==position.version){
+          g.computeBoundingBox();versions.set(g,position.version);
+        }
+        meshBox.copy(g.boundingBox);
+        if(material.defines?.CUTOUT_GUARD!==undefined){
+          const size=material.uniforms.sourceSize.value;
+          for(const axis of ['x','y']){
+            const factor=1+2/size[axis];meshBox.min[axis]*=factor;meshBox.max[axis]*=factor;
+          }
+        }
+        meshBox.applyMatrix4(object.matrixWorld);
+      }
+      batchBox.union(meshBox);
+    }
+    activePlanes.length=0;activePlanes.push(planes[0]);
+    for(let i=1;i<planes.length;i++){
+      const p=planes[i],n=p.normal;
+      const distance=p.constant+n.x*(n.x>=0?batchBox.min.x:batchBox.max.x)+
+        n.y*(n.y>=0?batchBox.min.y:batchBox.max.y)+n.z*(n.z>=0?batchBox.min.z:batchBox.max.z);
+      if(distance<=radius*1e-5)activePlanes.push(p);
+    }
+    const count=activePlanes.length;
+    if(count>16)return planes;
+    const bucket=count<=1?1:count<=4?4:count<=8?8:16;
+    while(activePlanes.length<bucket)activePlanes.push(planes[0]);
+    return activePlanes;
+  }
   const geometry=new T.BufferGeometry().setFromPoints(local);geometry.setIndex(triangles);
-  return {geometry,cutGeometry,cutPoints,vertices,triangles,transform,planes,update,contains,visibleFrom,insideCore,
+  const wallPoint=new T.Vector3();
+  function skyPoint(direction){
+    if(planes[0].normal.dot(direction)<=0)return null;
+    let distance=Infinity;
+    for(let i=1;i<planes.length;i++){
+      const facing=-planes[i].normal.dot(direction);
+      if(facing>0)distance=Math.min(distance,localPlanes[i].constant*radius/facing);
+    }
+    return Number.isFinite(distance)?wallPoint.copy(origin).addScaledVector(direction,distance*.998):null;
+  }
+  return {geometry,cutGeometry,cutPoints,vertices,triangles,transform,planes,update,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
     radiusMetres:()=>radius/unitsPerMetre};
 }

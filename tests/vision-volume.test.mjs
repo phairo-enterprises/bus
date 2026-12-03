@@ -42,3 +42,32 @@ test('Canvas clips crossing segments at the same avatar plane and interpolates t
   assert.equal(emitted[0][1].x,58);
   visiblePrimitive(point(-8,-2,0),point(8,-3,1),null,100,100,()=>assert.fail('rear segment leaked'));
 });
+
+test('GPU batches keep exactly the clipping constraints that can affect submitted geometry',()=>{
+  const volume=createVisionVolume(T),camera=new T.PerspectiveCamera();
+  volume.update(actor,map);
+  const material=new T.MeshBasicMaterial(),geometry=new T.BoxGeometry(200,300,500);
+  const cube=new T.Mesh(geometry,material);
+  cube.position.set(20,50,-20);cube.updateMatrixWorld();
+  const batch=[{object:cube,material}];
+  assert.deepEqual(volume.gpuPlanes(batch,[],camera),[volume.planes[0]]);
+  // The moving, rotated box now intersects the convex outer wall as well.
+  cube.position.set(6300,1400,6100);cube.scale.set(8,3,7);
+  cube.rotation.set(.2,.5,.1);cube.updateMatrixWorld();
+  const active=volume.gpuPlanes([],batch,camera);
+  assert.ok(active.length>1);
+  const pos=geometry.attributes.position,v=new T.Vector3();
+  let inside=false,outside=false;
+  for(let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos,i).applyMatrix4(cube.matrixWorld);
+    const keep=volume.planes.every(p=>p.distanceToPoint(v)>=0);
+    assert.equal(active.every(p=>p.distanceToPoint(v)>=0),keep);
+    inside||=keep;outside||=!keep;
+  }
+  assert.ok(inside && outside);
+  // Non-attenuated sprite size grows with camera depth, including in free cam.
+  const sprite=new T.Sprite(new T.SpriteMaterial({sizeAttenuation:false}));
+  sprite.position.set(300,0,300);sprite.scale.set(.5,.5,1);sprite.updateMatrixWorld();
+  camera.position.set(0,0,-50000);
+  assert.ok(volume.gpuPlanes([{object:sprite,material:sprite.material}],[],camera).length>1);
+});

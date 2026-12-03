@@ -70,7 +70,15 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   let generation=0;
   const gl=renderer.capabilities.isWebGL2 ? renderer.getContext() : null;
   const reads=new Set();
-  let readBytes=0;
+  let readBytes=0,frameFence=null;
+  function fenceFrame(){
+    if(frameFence)gl.deleteSync(frameFence);
+    frameFence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    gl.flush();
+  }
+  function canArchive(tile){
+    return !tile.target || !gl || (reads.size<4 && readBytes+tile.size*tile.size*4<=16*1024*1024);
+  }
   const clear = new T.DataTexture(new Uint8Array(4),1,1,T.RGBAFormat);
   clear.needsUpdate = true;
   // Three r128 requires a cube target to construct the six oriented cameras.
@@ -99,6 +107,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   function endFrame(now=performance.now()) {
     if (frameStart!==undefined) frameCost=frameCost*.8+Math.max(0,now-frameStart)*.2;
     frameStart=undefined;
+    if(reads.size)fenceFrame();
   }
   function prepare(field) {
     field.anchor.copy(field.origin).divideScalar(cellSize).round().multiplyScalar(cellSize);
@@ -249,7 +258,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     const fresh={target,texture:target.texture,size:faceSize,stamp,checked:frameStart,poses,captured:frameStart};
     if(!tile)residentPixels+=faceSize*faceSize;
     faces.set(key,fresh);
-    if(slot.persistKey){
+    if(slot.persistKey && canArchive(fresh)){
       fresh.encoded=encode(fresh);
       permanent.put(slot.persistKey,fresh.encoded);
     }
@@ -263,21 +272,18 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       renderer.readRenderTargetPixels(target,0,0,size,size,pixels);
       return pixels;
     }
-    // Capture into a pack buffer while the GPU still owns this face. The
-    // texture can then be evicted. Copy into JavaScript after its fence signals.
-    // A burst of evictions drains the oldest read first to bound GPU storage.
-    while(reads.size>=4 || (reads.size && readBytes+pixels.byteLength>16*1024*1024))reads.values().next().value();
+    // The GPU retains the pixels in this buffer after the face is evicted.
+    // Callers skip optional saves when the queue has reached its byte budget.
     const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
     const previousBuffer=gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING),buffer=gl.createBuffer();
     if(!buffer)throw Error('Could not allocate a panorama read buffer');
-    let fence;
     try{
       renderer.setRenderTarget(target);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER,buffer);
       gl.bufferData(gl.PIXEL_PACK_BUFFER,pixels.byteLength,gl.STREAM_READ);
       gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,0);
-      fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-      gl.flush();
+      // Invalidate an older frame's marker before queuing this face for a copy.
+      if(frameFence){gl.deleteSync(frameFence);frameFence=null;}
     }catch(error){gl.deleteBuffer(buffer);throw error;}
     finally{gl.bindBuffer(gl.PIXEL_PACK_BUFFER,previousBuffer);renderer.setRenderTarget(previous,face,mip);}
     return new Promise((resolve,reject)=>{
@@ -285,6 +291,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       function finish(cancel=false){
         if(!reads.delete(finish))return;
         readBytes-=pixels.byteLength;clearTimeout(timer);
+        if(!reads.size && frameFence){gl.deleteSync(frameFence);frameFence=null;}
         const binding=gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
         try{
           if(cancel || gl.isContextLost())throw Error('Panorama read was interrupted');
@@ -292,10 +299,14 @@ export function createFarPanoramas(T, renderer, scene, layers) {
           gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,pixels);
           resolve(pixels);
         }catch(error){reject(error);}
-        finally{gl.bindBuffer(gl.PIXEL_PACK_BUFFER,binding);if(fence)gl.deleteSync(fence);gl.deleteBuffer(buffer);}
+        finally{gl.bindBuffer(gl.PIXEL_PACK_BUFFER,binding);gl.deleteBuffer(buffer);}
       }
       function poll(){
-        const status=fence ? gl.clientWaitSync(fence,0,0) : gl.CONDITION_SATISFIED;
+        // A face's own fence can signal with seconds of newer draws still
+        // queued. getBufferSubData must wait for those draws too. Only copy
+        // when all work through the most recently submitted frame has finished.
+        if(!frameFence)fenceFrame();
+        const status=frameFence ? gl.clientWaitSync(frameFence,0,0) : gl.WAIT_FAILED;
         if(status===gl.TIMEOUT_EXPIRED)timer=setTimeout(poll,16);
         else finish(status===gl.WAIT_FAILED);
       }
@@ -311,7 +322,8 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       stamp:tile.stamp,captured:tile.captured}));
   }
   function evict(key,tile) {
-    if(!tile.archived || !archive.has(key))archive.put(key,tile.encoded ?? encode(tile));
+    if((!tile.archived || !archive.has(key)) && (tile.encoded || canArchive(tile)))
+      archive.put(key,tile.encoded ?? encode(tile));
     if(tile.target)tile.target.dispose();else tile.texture.dispose();
     faces.delete(key);
     residentPixels-=tile.size*tile.size;

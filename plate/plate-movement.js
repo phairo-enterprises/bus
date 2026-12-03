@@ -1,7 +1,7 @@
 import {airJumpBudget} from './zero-jumps.js';
 import {courseDepthSlice,courseHalfWidth} from './course-depth.js';
 import {wallProfiles,slideWalls,wallsAt} from './chamber-collision.js';
-import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds} from './tectonic-plates.js';
+import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds,boardEdges} from './tectonic-plates.js';
 import {workshopVerticalSpan,slideWorkshopShape,workshopWireContact} from './workshop-contacts.js';
 
 // Each pixel contains 16 subpixels, each split twice more into sixteenths.
@@ -79,7 +79,7 @@ const gravyGears = [
   {at:30, add:1, every:2, limit:62, coast:9, brake:13},
   {at:62, add:2, limit:108, coast:15, brake:18}
 ];
-export const GRAVY_PHYSICS_REVISION=9;
+export const GRAVY_PHYSICS_REVISION=10;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
@@ -113,7 +113,7 @@ export function gravyReplayPlan(revision) {
   ]});
 }
 
-const limits = {stride:[1,300], leap:[1,450], gravity:[1,100], blink:[16,160]};
+const limits = {stride:[1,300], lift:[1,300], leap:[1,450], gravity:[1,100], blink:[16,160]};
 const inRange = (n, low, high) => Number.isSafeInteger(n) && n >= low && n <= high;
 function compileGears(rows) {
   if (!Array.isArray(rows) || !rows.length || rows.length > 8) throw new RangeError('Invalid gear table');
@@ -408,7 +408,9 @@ function walkAcrossSeam(from,to,x,z,nextX,nextZ) {
 function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support) {
   for (const plate of plates) {
     if (cross<=(plate['min'+other]-radius)*scale || cross>=(plate['max'+other]+radius)*scale) continue;
-    const lowerEdge=plate['min'+axis]*scale, upperEdge=plate['max'+axis]*scale;
+    const edges=plate.corners?boardEdges(plate,cross,axis,scale):null;
+    if(plate.corners && !edges)continue;
+    const lowerEdge=edges?edges[0]:plate['min'+axis]*scale, upperEdge=edges?edges[1]:plate['max'+axis]*scale;
     const low=lowerEdge-radius*scale, high=upperEdge+radius*scale;
     const forward=from<lowerEdge && to>from && to>low, backward=from>upperEdge && to<from && to<high;
     if(!forward && !backward)continue;
@@ -547,7 +549,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   if (body.lookX) body.facing=Math.sign(body.lookX);
   const entryVx=body.vx,entryVz=body.vz;
   const medium=body.grounded ? support?.contact ?? map.space?.contact : fluid;
-  const traction=wasVoid ? 0 : clamp(Math.trunc(medium?.traction??BASIS_SCALE),0,BASIS_SCALE);
+  const traction=plan.lift ? BASIS_SCALE : wasVoid ? 0 : clamp(Math.trunc(medium?.traction??BASIS_SCALE),0,BASIS_SCALE);
   if (traction) {
     let targetX,targetZ;
     if (plan.gears) {
@@ -705,7 +707,10 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const inVoid=fluid!==undefined ? Boolean(belowFluid && !body.grounded) : Boolean(plates && !joined && (wasVoid ||
     !destinations.some(p=>previousY<=plateHeight(p,body.x,previousZ))));
   const useLip=body.lipJump && body.coyote>0 && input.jump;
-  if (inVoid && plan.leap && !risingLip && !useLip) {
+  if (plan.lift) {
+    body.vy=(Number(Boolean(input.diveHeld??input.dive))-Number(Boolean(input.jumpHeld??input.jump)))*plan.lift*scriptUnit;
+    launched=body.vy<0;
+  } else if (inVoid && plan.leap && !risingLip && !useLip) {
     if (Boolean(input.jump)!==Boolean(input.dive)) {
       if (fluid===undefined && input.jump && body.vy<0 && abilities?.airJump && !body.airJumpSpent) {
         body.vy*=2;
@@ -748,7 +753,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       }
     }
   }
-  if (fluid!==undefined ? !belowFluid : !inVoid) body.vy = Math.min(210*scriptUnit, body.vy + (fluid?.acceleration??plan.gravity));
+  if (!plan.lift && (fluid!==undefined ? !belowFluid : !inVoid)) body.vy = Math.min(210*scriptUnit, body.vy + (fluid?.acceleration??plan.gravity));
   let y = previousY + body.vy;
   let landing = !launched && courseFloor!==null ? courseFloor : Infinity;
   for (const surface of destination.slopes ?? []) {

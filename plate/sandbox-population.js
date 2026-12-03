@@ -5,9 +5,12 @@ import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
 import {createResidentDining,residentPosition,diningStatus} from './bot-dining.js';
 import {surveyPaymentReceipt} from './dire-custody.js';
 import {createResidentMarket} from './resident-market.js';
+import {NEAR_METRES} from './plate-display.js';
+import {unitsPerMetre} from './community-geometry.js';
 
 const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=4;
 const regionSize=1024, vicinity=880, clearance=100, arrivalInterval=240;
+const distantStart=NEAR_METRES*unitsPerMetre;
 const mix=n=>{n=Math.imul(n^n>>>16,0x21f0aaad);n=Math.imul(n^n>>>15,0x735a2d97);return (n^n>>>15)>>>0;};
 const humanName=n=>'H'+String(n+1).padStart(3,'0');
 const botName=n=>'B'+String(n+1).padStart(4,'0');
@@ -54,7 +57,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   function setResidents(rows){
     residents=new Map(rows.map(r=>[r.id,r]));
   }
-  let farAt=-Infinity,farRegions=[];
+  let farAt=-Infinity,farRegions=[],distantRoster=[],sampleX,sampleY,sampleZ;
   let coveredHumans=new Set(),coveredBots=new Set(),lastNetwork='';
   function checkpoint(){
     if(storage && canWrite() && activeClock>lastFlush){
@@ -132,7 +135,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   function arrange(map){
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
     visibleEntries=[];lastArrival=-Infinity;
-    const grounds=source.filter(p=>p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
+    const grounds=source.filter(p=>!p.corners && p.region!=='basin-skin' && p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
     previousFrame=-Infinity;
     if(!grounds.length){nearest=[];market.routes(entries,activeClock);return;}
@@ -155,8 +158,12 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt,flightPaceSince);
       }
       const start=entry.dining?.base??entry,end=entry.dining?.section??entry;
-      // One static index covers the full outbound and return corridor. Query
-      // neighbouring cells for moving bodies; home-only indexing hides diners.
+      // A reranked city can carry either endpoint well outside the old corridor.
+      if(entry.home.drifting || map.worldLayout?.drifts?.has(end.placeId)){
+        if(!index.has('drifting'))index.set('drifting',[]);
+        index.get('drifting').push(entry);
+      }
+      // A fixed corridor covers both the outbound and return journeys.
       const steps=Math.max(1,Math.ceil(Math.max(Math.abs(start.x-end.x),Math.abs(start.z-end.z))/(regionSize/2)));
       let previous;
       for(let k=0;k<=steps;k++){
@@ -201,14 +208,14 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       previousCell=key;previousX=actor.x;previousY=actor.y;previousZ=actor.z;
       previousFrame=activeClock;nearest=[];
       const bx=Math.floor(actor.x/regionSize),bz=Math.floor(actor.z/regionSize);
-      const seen=new Set();
+      const candidates=new Set();
       for(let ix=bx-2;ix<=bx+2;ix++)for(let iz=bz-2;iz<=bz+2;iz++)
-        for(const e of index.get(ix+','+iz)??[]){
-          if(seen.has(e))continue;
-          seen.add(e);
-          const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
-          if(d<=(vicinity+250)**2)nearest.push({e,distance:Math.sqrt(d)});
-        }
+        for(const e of index.get(ix+','+iz)??[])candidates.add(e);
+      for(const e of index.get('drifting')??[])candidates.add(e);
+      for(const e of candidates){
+        const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
+        if(d<=(vicinity+250)**2)nearest.push({e,distance:Math.sqrt(d)});
+      }
       nearest.sort((a,b)=>a.distance-b.distance);
     }
     const radius2=vicinity**2, realNearby=peers.filter(p=>(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2<=radius2);
@@ -219,10 +226,11 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
       const atTable=e.dining && p.x===e.dining.section.x && p.y===e.dining.section.y && p.z===e.dining.section.z;
       const resident=residents.get(e.id);
-      if(d>radius2 || d<(resident?0:retained || atTable?32:clearance)**2 ||
+      // Space newly visible residents apart. Those already on screen finish their
+      // route even when the player walks past or two residents cross paths.
+      if(d>radius2 || (!retained && !resident && d<(atTable?32:clearance)**2) ||
         realNearby.some(r=>(r.x-p.x)**2+(r.z-p.z)**2+(r.y-p.y)**2<200**2))return false;
-      const separation=retained?24:64;
-      if(local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<separation**2))return false;
+      if(!retained && local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<64**2))return false;
       const name=e.isHuman?humanName(e.ordinal):botName(e.ordinal);
       const dining=!resident && e.dining && diningStatus(e.dining,activeClock);
       const label=sharedSeed===null?'Local approximation':e.isHuman?'Open human slot':'Shared route';
@@ -256,14 +264,27 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     visibleEntries=next;
     return local;
   }
-  function far(actor,peers){
+  function sampleRegions(actor){
     // Far summaries sample current grid cells once a second. Counts follow
     // the actual route rather than reporting a traveller twice in two regions.
-    if(activeClock-farAt>=120){
-      const groups=new Map();farAt=activeClock;
+    if(activeClock-farAt>=120 || Math.hypot(actor.x-sampleX,actor.y-sampleY,actor.z-sampleZ)>=distantStart/2){
+      const groups=new Map(),bodies=new Map();
+      farAt=activeClock;sampleX=actor.x;sampleY=actor.y;sampleZ=actor.z;
       for(const e of entries){
         if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
         const p=position(e),d=residents.has(e.id)?null:e.dining;
+        // Select actual residents across bearings and distance bands. A
+        // distant body never takes an interaction slot or creates a witness.
+        const dx=p.x-actor.x,dy=p.y-actor.y,dz=p.z-actor.z;
+        const distance=Math.hypot(dx,dy,dz);
+        if(distance>=distantStart){
+          const sector=Math.floor((Math.atan2(dz,dx)+Math.PI)*4/Math.PI)%8;
+          const band=Math.floor(Math.log2(distance/distantStart));
+          const cell=band*8+sector,prior=bodies.get(cell);
+          // A stable priority avoids swapping the visible resident when two
+          // close routes overtake each other in the same observation cell.
+          if(!prior || e.phase<prior.phase)bodies.set(cell,e);
+        }
         const phase=d?(activeClock+d.offset)%d.period:0;
         const region=residents.has(e.id)?'Housing':!d || phase<d.duty?e.home.region??e.home.id:
           phase>=d.duty+d.travel && phase<d.duty+d.travel+d.dwell?d.section.name:'Vector Traversal';
@@ -277,7 +298,23 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         const count=g.people+g.bots;
         return {...g,x:Math.round(g.x/count),y:Math.round(g.y/count),z:Math.round(g.z/count)};
       });
+      distantRoster=[...bodies.values()];
     }
+  }
+  function distant(actor){
+    sampleRegions(actor);
+    const local=new Set(visibleEntries);
+    const bodies=[];
+    for(const e of distantRoster){
+      if(local.has(e))continue;
+      const p=position(e);
+      if(Math.hypot(p.x-actor.x,p.y-actor.y,p.z-actor.z)<distantStart)continue;
+      bodies.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,ordinal:e.ordinal});
+    }
+    return bodies;
+  }
+  function far(actor,peers){
+    sampleRegions(actor);
     const summary=[];
     for(const group of farRegions){
       const {x,y,z}=group;
@@ -339,6 +376,6 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   }
   function economy(){state=read('economy',state);return {credits:state.credits,locked:state.locked,reserve:state.reserve,
     persistent:!!storage,revealed:Object.keys(state.reveals).length,receipts:state.receipts.slice(-12).reverse(),tasks:state.tasks??0,survey:state.survey};}
-  return {elapsed,view,far,counts,briefing,residentDining,economy,transact,seed,checkpoint,reload,setResidents,
+  return {elapsed,view,far,distant,counts,briefing,residentDining,economy,transact,seed,checkpoint,reload,setResidents,
     sampleTick,market:()=>market.summary(),get fundedPlots(){return market.plots;}};
 }

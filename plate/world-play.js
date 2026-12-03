@@ -174,6 +174,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     if (status.mode==='live') {
       game.setCourtyardGravity?.(true);
+      game.setWorldFlight?.(false);
       parkPlate();
     }
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
@@ -649,14 +650,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       }
       const sample=!localScene && frame?.population;
       const sinceReceipt=live() && seat.state().connection==='connected'?Math.min(120,Math.floor((clock()-populationReceived)*PLATE_HZ/1000)):0;
-      const population=sample?sandbox.populationForFrame(sample,sample.tick+sinceReceipt):sandbox.population;
+      const population=sandbox.populationForFrame(sample,sample?.tick+sinceReceipt);
       population.setResidents?.(housing?.residents??[]);
       const visible=base.peers??[];
       // Hiding a player changes the view. Their admitted seat still occupies
       // its sandbox slot and displaces the corresponding local approximation.
       const confirmed=shared?peers:visible;
       const approximations=population.view(base.map,base.actor,confirmed);
-      base={...base,peers:[...visible,...approximations],markers:[...(base.markers??[]),...population.far(base.actor,confirmed)],
+      base={...base,peers:[...visible,...approximations,...population.distant(base.actor)],markers:[...(base.markers??[]),...population.far(base.actor,confirmed)],
         ...(localScene?{housing,mobilePlates:sandbox.mobile.bodies}:{})};
     }
     return base;

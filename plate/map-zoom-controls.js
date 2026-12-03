@@ -2,7 +2,7 @@ const minScale=.35,maxScale=2.5;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const key='max.observation-map.manual-scale';
 
-export function createMapZoomControls(map,group) {
+export function createMapZoomControls(map,group,camera) {
   const lock=group.querySelector('[data-map-lock]'),smaller=group.querySelector('[data-map-smaller]'),
     larger=group.querySelector('[data-map-larger]');
   // The drawing canvas also contains the transparent main-body outline. Only
@@ -28,24 +28,35 @@ export function createMapZoomControls(map,group) {
     const saved=Number(manual??legacy);
     if(saved>=minScale && saved<=maxScale && (manual!==null || saved!==1))chosenScale=saved;
   }catch{}
+  const placementModes=['auto','aligned','beside'];
+  const visionButton=map.ownerDocument.createElement('button');
+  visionButton.type='button';visionButton.dataset.mapVision='';group.append(visionButton);
+  let placementMode='auto',overview=false;
+  try{
+    const stored=localStorage.getItem('max.observation-map.vision');
+    if(placementModes.includes(stored))placementMode=stored;
+  }catch{}
+  function setVisionPlacement(value){
+    if(!placementModes.includes(value))return;
+    placementMode=value;
+    try{localStorage.setItem('max.observation-map.vision',value);}catch{}
+    invalidate();showState();
+  }
+  visionButton.addEventListener('click',()=>setVisionPlacement(placementModes[(placementModes.indexOf(placementMode)+1)%3]));
   const touches=new Map();
   let gesture;
   function showState(){
     lock.setAttribute('aria-pressed',String(locked));
     lock.title=locked?'Unlock minimap zoom':'Lock minimap zoom';
-    smaller.hidden=larger.hidden=locked&&!focused;
-    smaller.disabled=scale()<=minScale;larger.disabled=scale()>=maxScale;
+    smaller.hidden=larger.hidden=locked && !focused && !overview;
+    const {zoom,minZoom}=camera.viewState();
+    smaller.disabled=zoom<=minZoom;larger.disabled=zoom>=5;
+    visionButton.hidden=!overview && !focused;
+    visionButton.textContent={auto:'A',aligned:'⊙',beside:'◧'}[placementMode];
+    visionButton.title=visionButton.ariaLabel='Vision placement: '+placementMode+'. Cycle placement';
     input.hidden=(locked && !focused) || group.hidden;
   }
-  function resize(value){
-    if(!Number.isFinite(value))return;
-    chosenScale=clamp(value,minScale,maxScale);showState();
-  }
-  function save(){
-    if(chosenScale===undefined)return;
-    try{localStorage.setItem(key,String(chosenScale));}catch{}
-  }
-  function buttonZoom(ratio){resize(scale()*ratio);save();}
+  function buttonZoom(ratio){camera.setZoom(camera.viewState().zoom*ratio);showState();}
   function resetGesture(){touches.clear();gesture=null;}
   lock.addEventListener('click',()=>{
     locked=!locked;resetGesture();showState();
@@ -71,18 +82,18 @@ export function createMapZoomControls(map,group) {
     if((locked && !focused) || e.pointerType==='mouse' || touches.size===2)return;
     e.preventDefault();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     try{input.setPointerCapture(e.pointerId);}catch{}
-    if(touches.size===2)gesture={distance:distance(),scale:scale()};
+    if(touches.size===2)gesture={distance:distance(),zoom:camera.viewState().zoom};
   });
   input.addEventListener('pointermove',e=>{
     if(!touches.has(e.pointerId))return;
     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(gesture && touches.size===2)resize(gesture.scale*distance()/gesture.distance);
+    if(gesture && touches.size===2)camera.setZoom(gesture.zoom*distance()/gesture.distance);
   });
-  function release(e){if(touches.delete(e.pointerId) && gesture){save();gesture=null;}}
+  function release(e){if(touches.delete(e.pointerId) && gesture){gesture=null;}}
   for(const name of ['pointerup','pointercancel','lostpointercapture'])input.addEventListener(name,release);
   window.addEventListener('blur',resetGesture);showState();
   return {
-    get scale(){return scale();},get locked(){return locked;},
+    get scale(){return scale();},get locked(){return locked;},get visionPlacement(){return placementMode;},setVisionPlacement,
     setFocused(value){focused=Boolean(value);invalidate();showState();},
     layout(projected,canvas){
       const width=canvas.clientWidth,height=canvas.clientHeight;
@@ -105,7 +116,13 @@ export function createMapZoomControls(map,group) {
         if(!group.hidden){group.hidden=true;input.hidden=true;resetGesture();}
         return;
       }
+      const nextOverview=placement.progress>=.95;
+      if(nextOverview!==overview){overview=nextOverview;invalidate();showState();}
       if(group.hidden){group.hidden=false;showState();invalidate();}
+      if(!smaller.hidden){
+        const {zoom,minZoom}=camera.viewState();
+        smaller.disabled=zoom<=minZoom;larger.disabled=zoom>=5;
+      }
       if(!input.hidden && lastRegion!==placement.hitRegion){
         input.style.clipPath=lastRegion=placement.hitRegion;
       }
@@ -147,7 +164,8 @@ export function createMapZoomControls(map,group) {
         return p;
       }
       const point=place(lock,socket??{x,y:y+(inner+outer)*.5},Boolean(socket));
-      if(!locked || focused){place(smaller,{x:point.x-half*2-4,y:point.y});place(larger,{x:point.x+half*2+4,y:point.y});}
+      if(!visionButton.hidden)place(visionButton,{x:point.x,y:point.y-half*2-4});
+      if(!smaller.hidden){place(smaller,{x:point.x-half*2-4,y:point.y});place(larger,{x:point.x+half*2+4,y:point.y});}
     }
   };
 }

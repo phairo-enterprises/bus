@@ -1,5 +1,6 @@
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
+import {ZERO_CAST} from './zero-cast.js';
 
 // The production Gravy Guy from bf71d9a. Its orthographic portrait framed
 // 36 authored units in 64 texels. The body itself was 32 units tall.
@@ -44,9 +45,10 @@ export function makePickupMesh(T,own,kind='avatar'){
   } else geometry=new T.SphereGeometry(radius,24,16);
   return new T.Mesh(own(geometry),own(new T.MeshStandardMaterial({...surface,color:tint})));
 }
-export function createGravyAvatar(T,own){
+export function createGravyAvatar(T,own,tint=surface.color){
   const root=new T.Group();
-  const sphere=makePickupMesh(T,own);
+  const sphere=new T.Sprite(avatarMaterial(T,own,tint));
+  sphere.scale.set(frame,frame,1);
   sphere.position.y=radius;
   root.add(sphere);
   return root;
@@ -55,10 +57,10 @@ export function createGravyAvatar(T,own){
 // Both map backends use the original mesh and a CPU raster of the r128
 // flat-shaded standard material. This keeps the fixed pixel grid available
 // when the browser cannot create a WebGL context.
-function createPortrait(T,document,kind,tint){
+function createPortrait(T,document,kind,tint,size=pixels){
   const image=document.createElement('canvas');
-  image.width=image.height=pixels;
-  const ctx=image.getContext('2d'), raster=ctx.createImageData(pixels,pixels);
+  image.width=image.height=size;
+  const ctx=image.getContext('2d'), raster=ctx.createImageData(size,size);
   const body=makePickupMesh(T,resource=>resource,kind);
   if(Number.isInteger(tint))body.material.color.setHex(tint);
   const vertices=body.geometry.getAttribute('position'), indices=body.geometry.index?.array??Array.from({length:vertices.count},(_,i)=>i);
@@ -104,8 +106,8 @@ function createPortrait(T,document,kind,tint){
     rotation.makeRotationFromEuler(body.rotation);
     for(let i=0;i<vertices.count;i++){
       const p=rotated[i].fromBufferAttribute(vertices,i).applyMatrix4(rotation);
-      screenX[i]=pixels/2+p.dot(right)*pixels/frame;
-      screenY[i]=pixels/2-p.dot(up)*pixels/frame;
+      screenX[i]=size/2+p.dot(right)*size/frame;
+      screenY[i]=size/2-p.dot(up)*size/frame;
     }
     const data=raster.data;data.fill(0);
     for(let i=0;i<indices.length;i+=3){
@@ -114,33 +116,91 @@ function createPortrait(T,document,kind,tint){
       if(normal.dot(eye)<=0)continue;
       shade();
       const ax=screenX[a],ay=screenY[a],bx=screenX[b],by=screenY[b],cx=screenX[c],cy=screenY[c];
-      const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-.5)),x1=Math.min(pixels-1,Math.floor(Math.max(ax,bx,cx)-.5));
-      const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-.5)),y1=Math.min(pixels-1,Math.floor(Math.max(ay,by,cy)-.5));
+      const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-.5)),x1=Math.min(size-1,Math.floor(Math.max(ax,bx,cx)-.5));
+      const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-.5)),y1=Math.min(size-1,Math.floor(Math.max(ay,by,cy)-.5));
       for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
         const sx=x+.5,sy=y+.5;
         if((bx-ax)*(sy-ay)-(by-ay)*(sx-ax)>0 || (cx-bx)*(sy-by)-(cy-by)*(sx-bx)>0 ||
            (ax-cx)*(sy-cy)-(ay-cy)*(sx-cx)>0)continue;
-        const p=4*(y*pixels+x);
+        const p=4*(y*size+x);
         data[p]=color[0];data[p+1]=color[1];data[p+2]=color[2];data[p+3]=255;
       }
     }
     ctx.putImageData(raster,0,0);
   }
-  return {image,update};
+  return {image,update,dispose(){body.geometry.dispose();body.material.dispose();}};
 }
 
 const castPortraits=new Map();
-export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color){
-  if(!(screenRadius>0) || !basis || !pose)return;
-  let portrait=castPortraits.get(tint);
-  if(!portrait){
-    portrait=createPortrait(globalThis.THREE,ctx.canvas.ownerDocument,'avatar',tint);
-    castPortraits.set(tint,portrait);
+const castMaterials=new WeakMap();
+const residentColors=[actorInks.localPeople,actorInks.localBots,0x91bfa0,0x849ac4,0xc6a2b1,0xc3b780];
+export function peerTint(peer){
+  if(peer.ghost)return actorInks.ghost;
+  if(ZERO_CAST[peer.character]?.color)return ZERO_CAST[peer.character].color;
+  if(!peer.approximate)return surface.color;
+  const ordinal=Number.isInteger(peer.ordinal)?peer.ordinal:0;
+  return residentColors[(ordinal+(peer.bot?1:0))%residentColors.length];
+}
+
+// Bake one view of the original faceted model per ink. The same picture
+// supplies both Canvas and the two-triangle WebGL sprite at every distance.
+function avatarArt(T,doc,tint){
+  if(castPortraits.has(tint))return castPortraits.get(tint);
+  const portrait=createPortrait(T,doc,'avatar',tint,pixels*2);
+  const forward=new T.Vector3(0,-.28,-1).normalize(),right=new T.Vector3(1,0,0);
+  const up=new T.Vector3().crossVectors(right,forward);
+  portrait.update({forward,right,up},{x:0,y:0,z:0});
+  portrait.dispose();
+  const image=portrait.image;
+  if(tint===ZERO_CAST.tangy.color){
+    const ctx=image.getContext('2d');
+    ctx.save();ctx.scale(image.width/pixels,image.height/pixels);
+    function polygon(fill,points){
+      ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(...points[0]);
+      for(const p of points.slice(1))ctx.lineTo(...p);
+      ctx.closePath();ctx.fill();
+    }
+    // Three crown spikes and a knotted tie share the sphere's 64-texel grid.
+    polygon('#925535',[[8,19],[5,6],[20,12]]);
+    polygon('#f4d89d',[[8,19],[5,6],[13,14]]);
+    polygon('#925535',[[24,9],[30,0],[37,9]]);
+    polygon('#f4d89d',[[24,9],[30,0],[31,8]]);
+    polygon('#925535',[[44,12],[58,6],[54,21]]);
+    polygon('#f4d89d',[[44,12],[58,6],[50,15]]);
+    polygon('#562c40',[[28,30],[36,30],[35,35],[38,48],[32,53],[27,48],[30,35]]);
+    polygon('#c84f55',[[29,31],[35,31],[33,35],[36,47],[32,50],[29,47],[31,35]]);
+    ctx.restore();
   }
-  portrait.update(basis,pose);
+  const coarse=doc.createElement('canvas');
+  coarse.width=coarse.height=pixels;
+  coarse.getContext('2d').drawImage(image,0,0,pixels,pixels);
+  const art={detail:image,coarse};
+  castPortraits.set(tint,art);
+  return art;
+}
+
+export function avatarMaterial(T,own,tint,ghost=false){
+  let inks=castMaterials.get(own);
+  if(!inks){inks=new Map();castMaterials.set(own,inks);}
+  const key=tint+'/'+ghost;
+  if(!inks.has(key)){
+    const texture=own(new T.CanvasTexture(avatarArt(T,globalThis.document,tint).detail));
+    texture.magFilter=T.NearestFilter;
+    const material=own(new T.SpriteMaterial({map:texture,transparent:ghost,opacity:ghost ? .45 : 1,
+      depthWrite:!ghost,alphaTest:ghost ? .04 : .25,toneMapped:false}));
+    material.addEventListener('dispose',()=>inks.delete(key));
+    inks.set(key,material);
+  }
+  return inks.get(key);
+}
+
+export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false){
+  if(!(screenRadius>0))return;
+  const art=avatarArt(globalThis.THREE,ctx.canvas.ownerDocument,tint);
+  const image=coarse?art.coarse:art.detail;
   const side=screenRadius*frame/radius;
-  ctx.save();ctx.imageSmoothingEnabled=side<pixels;
-  ctx.drawImage(portrait.image,x-side/2,y-side/2,side,side);ctx.restore();
+  ctx.save();ctx.imageSmoothingEnabled=side<image.width;
+  ctx.drawImage(image,x-side/2,y-side/2,side,side);ctx.restore();
 }
 globalThis.drawGravyAvatar=drawGravyAvatar;
 
