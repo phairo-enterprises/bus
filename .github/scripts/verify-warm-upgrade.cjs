@@ -93,12 +93,21 @@ async function run(){
       const newest=await ctx.newPage();serving=releases[3];await newest.goto(origin);
       await state(old,serving,'active');await currentTitle(newest,serving);
       await readModule(old,releases[0]);await readModule(title,releases[2]);await readModule(newest,serving);
+      const held=await newest.evaluate(async release=>{
+        const response=await(await caches.open('plate-map-documents-v1')).match('/.plate-documents/'+release);
+        return Object.values((await response.json()).clients);
+      },serving.version);
+      assert.equal(held.filter(v=>v===releases[0].version).length,1,'Only the still-open original game keeps its old release');
+      assert.ok(held.includes(releases[2].version));
       await newest.close();
     }
     offline=true;await ctx.setOffline(true);
     await title.reload();await docTitle(title,serving);await readModule(title,serving);
     await readModule(old,releases[0]);
     assert.equal(await title.evaluate(key=>JSON.parse(localStorage.getItem(key)).records['subgame-0'],saveKey),1357);
+    await title.getByRole('button',{name:'Play MAX! Level Madness'}).click();
+    for(const id of ['play.jump','board.apps'])await title.locator('[data-command="'+id+'"]:visible').first().click();
+    for(const id of ['app.housing','app.spatial-chat'])await title.locator('[data-command="'+id+'"]:visible').first().waitFor();
     console.log('Warm title migrated with another game open, verified module identities survived worker restart and offline reload, and the saved course record was retained.');
   }finally{await browser?.close();server.close();}
 }
