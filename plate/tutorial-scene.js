@@ -31,7 +31,7 @@ export function createTutorialCaptions(root){
 
 function sign(T,own,stage,doc,text,x,y,z,width,height,color){
   const surface=doc.createElement('canvas');surface.width=384;surface.height=80;
-  const paint=surface.getContext('2d');
+  const paint=surface.getContext('2d',{willReadFrequently:true});
   const texture=own(new T.CanvasTexture(surface));
   texture.magFilter=T.LinearFilter;
   const material=own(new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false}));
