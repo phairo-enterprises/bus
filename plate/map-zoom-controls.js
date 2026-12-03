@@ -18,7 +18,7 @@ export function createMapZoomControls(map,group,camera) {
     if(portraitPhone.matches)return 1.35;
     return landscapePhone.matches?1.25:1;
   }
-  let lastAnchor=null,keyboard=null,revision=0,lastRegion='';
+  let keyboard=null,revision=0,lastRegion='';
   const invalidate=()=>{revision++;};
   const keyboardChanges=new MutationObserver(invalidate),resizes=new ResizeObserver(invalidate);
   resizes.observe(group.parentElement);
@@ -100,8 +100,6 @@ export function createMapZoomControls(map,group,camera) {
     setFocused(value){focused=Boolean(value);invalidate();showState();},
     layout(projected,canvas){
       const width=canvas.clientWidth,height=canvas.clientHeight;
-      if(projected && Number.isFinite(projected.x) && Number.isFinite(projected.y))
-        lastAnchor={x:clamp(projected.x/width,0,1),y:clamp(projected.y/height,0,1),radius:projected.radius};
       if(!keyboard?.isConnected){
         const board=canvas.ownerDocument.querySelector('.command-board');
         if(board){keyboard=board;keyboardChanges.disconnect();
@@ -109,10 +107,7 @@ export function createMapZoomControls(map,group,camera) {
             attributeFilter:['class','hidden','style','data-view','data-size','data-concealed']});
           resizes.observe(board);invalidate();}
       }
-      const {x,y,radius}=lastAnchor??{x:.5,y:.5};
-      const margin=Math.min(110,width*.24,height*.24);
-      const anchor=projected??{x:clamp(x*width,margin,width-margin),y:clamp(y*height,margin,height-margin),radius};
-      return {anchor,available:{left:0,top:0,right:width,bottom:height}};
+      return {anchor:projected,available:{left:0,top:0,right:width,bottom:height}};
     },
     update(placement,width,height){
       if(!placement){

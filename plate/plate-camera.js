@@ -1,3 +1,29 @@
+export const cameraModes=[['follow','Third person'],['director','Director camera'],['close','Close follow'],
+  ['wide','Wide follow'],['first','First person'],['free','Free camera']];
+
+const initialZoom=view=>view==='first'?5:1;
+
+// First person occupies the eye endpoint of the follow rail. Free camera
+// keeps its own zoom and restores the previous rail on return.
+export function createCameraViewState(savedMode,onChange=()=>{}){
+  let view=cameraModes.some(([id])=>id===savedMode)?savedMode:'follow';
+  let zoom=initialZoom(view),returnView,returnZoom;
+  function select(mode){
+    if(mode===view || !cameraModes.some(([id])=>id===mode))return;
+    if(mode==='free'){returnView=view;returnZoom=zoom;}
+    zoom=view==='free' && mode===returnView?returnZoom:initialZoom(mode);
+    view=mode;
+    onChange(view);
+  }
+  const minimum=()=>view==='free'?1:view==='director'?2**-20:Number.EPSILON;
+  function setZoom(value){
+    if(!Number.isFinite(value))return;
+    if(view==='first' && value<5)select('follow');
+    zoom=Math.max(minimum(),Math.min(5,value));
+  }
+  return {select,setZoom,get view(){return view;},get zoom(){return zoom;},get minZoom(){return minimum();}};
+}
+
 // The observer can orbit the avatar's field from either side. The optical
 // near plane protects precision. The body owns the visibility boundary.
 export function setAvatarClip(camera,x,y,z,radius){

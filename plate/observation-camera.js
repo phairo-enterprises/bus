@@ -23,7 +23,7 @@ function overviewDistance(fov,aspect,radius,ratio,basis,heading,rayX=0,rayY=0){
   return depth*Math.hypot(1,rayX,rayY);
 }
 
-export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=1){
+export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=1,armLength){
   if(zoom===1)return 0;
   const start=camera.position.distanceTo(anchor);
   if(!start)return 0;
@@ -47,13 +47,20 @@ export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=
   const rayX=Math.max(-.88*tanX,Math.min(.88*tanX,slopeX));
   const rayY=Math.max(-.88*tanY,Math.min(.88*tanY,slopeY));
   const full=overviewDistance(camera.fov,aspect,radius,ratio,m,bodyHeading(actor),rayX,rayY);
-  const fullDistance=Math.max(start,full);
-  const coverage=Math.max(1,start/(zoom*fullDistance));
-  // Past the first complete overview, the map takes over magnification.
-  // Four further optical widths suffice to make the live view an inset.
-  const distance=Math.min(start/zoom,fullDistance*4);
+  // Zoom determines what the hologram shows. Use the same opening pose
+  // throughout the orbit so turning or crossing a pole cannot unfold the map.
+  const arm=armLength??start;
+  const parity=4*arm;
+  const overview=Math.max(parity+1,overviewDistance(camera.fov,aspect,radius,ratio,openingFrame,0));
+  const travel=arm/zoom;
+  const progress=Math.min(1,Math.max(0,(travel-parity)/(overview-parity)));
+  const coverage=Math.max(1,travel/overview);
 
-  const progress=full<=start*4?1:Math.min(1,Math.max(0,(distance-start*4)/(full-start*4)));
+  // The eye still fits the actual oriented wall and its off-centre anchor.
+  // Interpolate from the existing parity pose, then cap its travel while
+  // map coverage continues expanding beyond the fourth overview width.
+  const parityDistance=4*start;
+  const distance=(parityDistance+progress*Math.max(0,full-parityDistance))*Math.min(coverage,4);
   p.sub(anchor).multiplyScalar(distance/start).add(anchor);
   if(rayX!==slopeX || rayY!==slopeY){
     const depth=distance/Math.hypot(1,rayX,rayY);
