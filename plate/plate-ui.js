@@ -11,6 +11,7 @@ import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {createCardTable} from './card-table.js';
+import {courtyardTourView} from './card-tour-view.js';
 import {createReviveOptics} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
@@ -52,6 +53,7 @@ import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   worldRasterMode,setWorldRaster,useCanvasRasterDefault,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
 import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen} from './hollow-soul-scene.js?v=void-20261202-1';
 import {appendHollowSoulState,appendHollowSoulJournalArt} from './hollow-soul-evidence.js';
+import {createEditionConnection,isLocalEdition,localCampaignEditions} from './hollow-soul-local.js';
 import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
@@ -381,7 +383,22 @@ function showDialogKeys(id, title) {
   }
   render();
 }
-let cardTable=null;
+let cardTable=null,courtyardTour=null;
+function tourAvailable(){
+  const session=world.status();
+  return !program && game.getState().mapId===hubId && ['idle','local','error'].includes(session.mode) &&
+    !session.holdScene && !world.waitRooms.state().currentId && !isHollowSoul() && !reviveActive();
+}
+function leaveCourtyardTour(){
+  if(!courtyardTour)return;
+  const old=courtyardTour;courtyardTour=null;old.close();
+}
+function openCourtyardTour(){
+  if(!tourAvailable()){toast('The two-bot tour opens in the local courtyard.');return;}
+  if(courtyardTour)return;
+  courtyardTour=courtyardTourView({devices,panel,park:()=>game.setPaused(true),unpark:syncShell,exit:closeDialog});
+  openDialog('courtyard-tour','Two-bot courtyard tour',courtyardTour.root);
+}
 function leaveCardTable(){
   if(!cardTable)return;
   cardTable.close();cardTable=null;
@@ -395,6 +412,7 @@ function openCardTable(device){
 }
 function openDialog(id, title, ...children) {
   if (program) return;
+  if(id!=='courtyard-tour')leaveCourtyardTour();
   if(id!=='cards')leaveCardTable();
   if(currentDialog==='snapshots' && id!=='snapshots')world.recorder.return();
   if(id!=='race-spectator')stopSpectating();
@@ -403,11 +421,12 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['cards','online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['courtyard-tour','cards','online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
+  leaveCourtyardTour();
   leaveCardTable();
   if(currentDialog==='snapshots')world.recorder.return();
   stopSpectating();
@@ -436,6 +455,7 @@ panel.addEventListener('click', event => {
 panel.addEventListener('close', () => {
   // A close event can arrive after its button has already opened the next page.
   if(panel.open || (currentDialog && touchDeck?.pageId==='plate-'+currentDialog))return;
+  leaveCourtyardTour();
   leaveCardTable();
   stopSpectating();
   pressedBackdrop=false;
@@ -488,7 +508,7 @@ function startSelectedGame() {
 }
 function switchToDemo() {
   if (isHollowSoul() || reviveActive()) return;
-  if (isHollowSoul()) return;
+  if(!world.live())void demoSave?.enterDemo();
   closeDialog();
   releaseInputs();
   world.beginDemo();
@@ -851,6 +871,7 @@ function openWorld() {
   if(!activity)choices.push(button('Portal network',openPortalNetwork));
   if(world.canCapture())choices.push(button('Connection & crowd',openLocalConnection));
   if(!activity)choices.push(button('Axiom Gauge · Game museum',openMuseum));
+  if(tourAvailable())choices.push(button('Two-bot courtyard tour',openCourtyardTour));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -1009,6 +1030,7 @@ function openLocalPlay(){
     toast('Local play opens in the single-player courtyard.');
     return;
   }
+  void demoSave?.enterDemo();
   const course='rat-028';
   const runCourse=()=>loadCabinetScene(devices.get('subgame-2'),()=>enter(course),course);
   const snapshot=()=>{
@@ -1227,10 +1249,11 @@ const hollowStory=tex('div','','hollow-soul-story');
 hollowHud.append(hollowTitle,hollowReturn,hollowStatus,hollowActions,hollowStory);
 root.append(hollowHud);
 let hollowView;
-const hollowScene=createHollowSoulScene({onChange: showHollowSoul});
+const privateEditions=createEditionConnection();
+const hollowScene=createHollowSoulScene({connection:privateEditions,onChange:showHollowSoul});
 const hollowMovement=['forward','backward','left','right'];
 const isHollowSoul=()=>hollowScene.getState().visible;
-const isMapWalk=()=>isHollowSoul() && hollowScene.getState().mode!=='campaign';
+const isMapWalk=()=>isHollowSoul() && ['design','rooms'].includes(hollowScene.getState().mode);
 let nextWalkStep=0;
 
 function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) {
@@ -1272,6 +1295,7 @@ function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) 
       for (const prep of chapter.preparations || []) hollowStory.append(tex('p',prep.title+' · '+prep.objective));
     } else if (view?.returnWorks?.objective) hollowStory.append(tex('p',view.returnWorks.objective));
     appendHollowSoulState(hollowStory,view);
+    for(const detail of view?.editionDetails??[])hollowStory.append(tex('p',detail));
     const instrument=view?.transferInstrument;
     if (instrument) {
       const gauge=document.createElement('meter');
@@ -1356,16 +1380,23 @@ const chamberActions=tex('nav','','cabinet-transfer-actions');
 chamberActions.hidden=true;
 chamberActions.setAttribute('aria-label','Cabinet loading zone');
 const retryChamberGame=button('Retry destination',()=>prepareCabinetTransfer(transfer));
-chamberActions.append(retryChamberGame,button('Return to cabinet',()=>finishCabinetTransfer(false)));
+const restoreStatus=tex('span');
+restoreStatus.hidden=true;
+chamberActions.append(restoreStatus,retryChamberGame,button('Return to cabinet',()=>finishCabinetTransfer(false)));
 root.append(chamberActions);
 
 async function prepareCabinetTransfer(current){
   if(!current || current.loading)return;
   current.loading=true;
   retryChamberGame.hidden=true;
+  restoreStatus.hidden=true;
   try{
     let ready;
-    if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign');
+    if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign',(accepted,total)=>{
+      if(transfer!==current)throw Error('Left the cabinet');
+      restoreStatus.textContent='Restoring the Quiet Station journal · '+accepted+' / '+total;
+      restoreStatus.hidden=false;
+    });
     else if(current.target==='subgame-3'){
       if(current.destination){
         const {mode,watch}=current.destination;
@@ -1383,8 +1414,10 @@ async function prepareCabinetTransfer(current){
   }catch(error){
     if(transfer!==current)return;
     retryChamberGame.hidden=false;
-    toast(current.target==='subgame-3' && current.destination?error.message:'Destination unavailable. Retry here or return to the cabinet.');
-  }finally{current.loading=false;}
+    if(isLocalEdition(current.destination) && [401,403].includes(error.status))
+      toast('This seat could not open the local journal. Use the original browser profile and save folder.');
+    else toast(current.target==='subgame-3' && current.destination?error.message:'Destination unavailable. Retry here or return to the cabinet.');
+  }finally{current.loading=false;if(transfer===current)restoreStatus.hidden=true;}
 }
 function loadCabinetScene(device,launch,destination=null) {
   if(!device || transfer || program)return;
@@ -1429,11 +1462,21 @@ function finishCabinetTransfer(proceed){
 function openDevice(device) {
   if (!device || program) return;
   switch (device.targetId??device.id) {
-    case 'hollow-soul':
-      return openDialog('hollow-load',device.name,list(
+    case 'hollow-soul':{
+      const choices=list(
         button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'),
         button('Explore campaign environments',()=>loadCabinetScene(device,openHollowSoul,'rooms')),
-        button('Explore world design',()=>loadCabinetScene(device,openHollowSoul,'design'))));
+        button('Explore world design',()=>loadCabinetScene(device,openHollowSoul,'design')));
+      openDialog('hollow-load',device.name,choices);
+      if(location.hostname==='127.0.0.1')void privateEditions.status().then(library=>{
+        if(!library || !choices.isConnected || currentDialog!=='hollow-load')return;
+        const [field,edition]=makeSelect('Local campaign edition',localCampaignEditions,'crosswell');
+        choices.append(field,button(library.returning?'Open edition for this seat':'Open edition with a new local seat',
+          ()=>loadCabinetScene(device,openHollowSoul,edition.value)));
+        if(commandBoard && touchDeck.pageId==='plate-hollow-load')showDialogKeys('hollow-load',device.name);
+      }).catch(()=>{});
+      return;
+    }
     case 'subgame-0': {
       const begin = button('Press Jump to Begin', () => zeroFiles(device), 'start');
       openDialog('zero-begin', device.name, tex('div', 'Subgame Zero · Gravy Guy', 'panel-kicker'), tex('p','Heft: “One of the newbs just jiggled.”'),tex('p','Height: “The blue one?”'), begin);
@@ -2355,7 +2398,8 @@ if (commandBoard) {
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
   const localApp={id:'local-play',label:'Local play',keywords:'jump courses challenges games stats rooms bots credits',run:openLocalPlay};
-  touchDeck=commandBoard.create({root,canvas,actions,apps:()=>localPlayButton.hidden?apps:[...apps,localApp],onStick:moveWithStick,
+  touchDeck=commandBoard.create({root,canvas,actions,apps:()=>[...apps,...(localPlayButton.hidden?[]:[localApp]),
+      ...(tourAvailable()?[{id:'courtyard-tour',label:'Two-bot courtyard tour',keywords:'demo replay Cards World 1-1',run:openCourtyardTour}]:[])],onStick:moveWithStick,
     isActive:()=>shellActive() && !panel.open && !lessonOpen,openSettings:openMenu,
     tasks:() => {
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
@@ -2521,9 +2565,11 @@ function frame(time) {
     const up=held('jump')-held('dive');
     if(right || forward || up)renderer.fly(right,up,forward,Math.min(100,time-(lastDisplayTime??time))/1000);
   }
-  if (!program && !raceSpectator) world.tick(time);
+  if(courtyardTour && !tourAvailable())closeDialog();
+  if (!program && !raceSpectator && !courtyardTour?.active) world.tick(time);
   if (!program) gauge.syncScope();
-  const outer = world.view(game.getState());
+  const engine=game.getState(),observed=world.view(engine);
+  const outer=courtyardTour?.active && observed.mapId!==hubId?engine:observed;
   if(spiralPortals.active && (outer.mapId!==hubId || outer.mode!=='play' || !localCourtyard(outer,world.status())))spiralPortals.cancel();
   if(transfer){
     if(!outer.map.cabinetExhibit){stopRevive(transfer.networkScene);transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
@@ -2561,7 +2607,7 @@ function frame(time) {
   const hollow = hollowScene.getState();
   const interior=hollow.plate && hollow.mode==='rooms' ? {...hollow.plate,
     peers:hollowExplorationPeers(hollow.view,sandbox?.visiblePopulation.hollowVisits()??[])} : hollow.plate;
-  const display=program && monitorState && time-receivedAt<2200?monitorState:interior??local;
+  const display=program && monitorState && time-receivedAt<2200?monitorState:interior??courtyardTour?.view(local)??local;
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
@@ -2577,7 +2623,7 @@ function frame(time) {
   const idle=regularCourt?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
     devicePixelRatio,mapControls.scale,mapControls.locked,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
     reducedMotion.matches,obscured,liveFeed]):0;
-  const interval=program || liveFeed?0:obscured?100:idle;
+  const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:idle;
   // Keep the displayed courtyard behind a static menu. A software GPU can
   // otherwise spend every available frame repainting it while a player types.
   // Camera changes preview immediately; live sources and program views run on.
@@ -2637,8 +2683,8 @@ function frame(time) {
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,local.mapId===hubId && showWorldLabels,time);
   mapControls.update(observationMap.hidden?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);
   if (!program && broadcast && time-lastBroadcast>50) {
-    const scope=renderer.fields.inspect().observer;
-    broadcast.postMessage({...state, observationAvatar:scope && {...scope,mapId:state.mapId}});
+    const source=courtyardTour?.active?local:state,scope=courtyardTour?.active?null:renderer.fields.inspect().observer;
+    broadcast.postMessage({...source, observationAvatar:scope && {...scope,mapId:source.mapId}});
     lastBroadcast=time;
   }
   displayFrame=requestAnimationFrame(frame);
@@ -2647,13 +2693,13 @@ function syncShell() {
   if (!shellActive() && lessonOpen)EngineLessonPanel.close();
   if (!shellActive() && isHollowSoul()) hollowScene.close();
   const active=shellActive() && !document.hidden;
-  game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable);
+  game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
   if(!active) {
     reviveOptics?.hide();
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
-    if(integrated && (!raceSpectator || !shellActive())) closeDialog();
+    if(courtyardTour || (integrated && (!raceSpectator || !shellActive()))) closeDialog();
     touchDeck?.suspend();
     return;
   }
@@ -2701,7 +2747,7 @@ document.addEventListener('shellstatechange',syncShell);
 document.addEventListener('visibilitychange',syncShell);
 syncShell();
 window.addEventListener('pagehide', event => {
-  if(cardTable)closeDialog();
+  if(cardTable || courtyardTour)closeDialog();
   if (reviveActive()) revive.pause();
   if (isHollowSoul()) hollowScene.close();
   if (event.persisted) return;

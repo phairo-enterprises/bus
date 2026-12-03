@@ -47,7 +47,8 @@ async function requestBody(req) {
   return Buffer.concat(chunks);
 }
 
-export function createGuestForwarder({publicOrigin, upstreamOrigin, authorityOrigin = 'https://backupstrats.com'}) {
+export function createGuestForwarder({publicOrigin, upstreamOrigin, authorityOrigin = 'https://backupstrats.com',
+  recoverAuthority}) {
   const title = loopbackOrigin(publicOrigin);
   const upstream = loopbackOrigin(upstreamOrigin);
   const authority = new URL(authorityOrigin);
@@ -86,9 +87,18 @@ export function createGuestForwarder({publicOrigin, upstreamOrigin, authorityOri
       const headers = {'Accept-Encoding':'identity', Origin:authority.origin};
       if (seat && (api || readiness)) headers.Cookie = seat;
       if (api) headers['Content-Type'] = 'application/json';
-      const response = await fetch(new URL(path, upstream), {
+      const target = new URL(path, upstream);
+      const send = () => fetch(target, {
         method:req.method, headers, body, redirect:'manual', signal:AbortSignal.timeout(150000)
       });
+      let response;
+      try { response = await send(); }
+      catch (error) {
+        // A refusal happened before the host received any bytes. A dropped
+        // response after admission or a move belongs to the session's retry.
+        if (error.cause?.code !== 'ECONNREFUSED' || !await recoverAuthority?.(error)) throw error;
+        response = await send();
+      }
       // Older campaign hosts predate the Highfold illustration. The title
       // ships both original plates under its own immutable asset paths.
       if (response.status === 404 && artwork.has(path)) {

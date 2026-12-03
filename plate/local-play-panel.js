@@ -36,8 +36,13 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,hou
     return value;
   });
   const saveStatus=element('p');
+  let connectButton,restoreButton;
   function refresh(){
-    if(demoSave)saveStatus.textContent=demoSave.status;
+    if(demoSave){
+      saveStatus.textContent=demoSave.status;
+      connectButton.hidden=!demoSave.canEnable;
+      restoreButton.hidden=!demoSave.conflict;
+    }
     const best=bestTime();
     const description='Rat Race · Seven precision jumps'+(best?' · Local best '+best:'');
     if(courseDetail.textContent!==description)courseDetail.textContent=description;
@@ -49,8 +54,10 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,hou
   action(links,'Residents & activity','Inspect meals, routes and payments',population);
   action(links,'Housing & furniture','Inspect households, furniture and deliveries',housing);
   action(links,'Engine tutorial',lessons+' lesson rooms',tutorial);
-  if(demoSave?.canEnable)action(links,'Use local SpacetimeDB','Start the Windows local launcher, then connect this demo.',demoSave.enable);
-  if(demoSave?.conflict)action(links,'Load database save','Download this browser’s copy before loading the database.',demoSave.restoreFromDatabase);
+  if(demoSave){
+    connectButton=action(links,'Use local SpacetimeDB','Start the Windows local launcher, then connect this demo.',demoSave.enable);
+    restoreButton=action(links,'Load database save','Download this browser’s copy before loading the database.',demoSave.restoreFromDatabase);
+  }
   section.append(choices,element('h3','Single-player world'),stats,links);
   if(demoSave)section.append(saveStatus);
   refresh();

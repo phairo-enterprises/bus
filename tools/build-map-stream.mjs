@@ -71,7 +71,8 @@ const files={}, startup=new Set(), visited=new Set(), modulePaths=new Map();
 function local(spec,base){
   if(!spec || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(spec))return null;
   const url=new URL(spec,'https://map.invalid'+base);
-  return /\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(url.pathname)?url.pathname:null;
+  const tourFixture=url.pathname.startsWith('/local-world/cards/') && url.pathname.endsWith('.json');
+  return tourFixture || /\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(url.pathname)?url.pathname:null;
 }
 async function visit(file){
   if(visited.has(file))return;
@@ -94,7 +95,7 @@ async function visit(file){
     // The browser uses the generated spatial catalog and verified tiles.
     if(file==='/plate/world-landmarks.js' && dest==='/plate/world-terrain.js')continue;
     if(!dest || !await stat(filename(dest)).then(s=>s.isFile(),()=>false))continue;
-    if(/\.m?js$/.test(file) && /\.m?js$/.test(dest)){
+    if(/\.m?js$/.test(file) && /\.(?:m?js|json)$/.test(dest)){
       const resolved=new URL(spec,'https://map.invalid'+file);
       modulePaths.set(dest+resolved.search,dest);
     }

@@ -1,0 +1,106 @@
+{
+  "original-28": {
+    "revision": "218",
+    "action": "1",
+    "logical": 1,
+    "marioRetired": false,
+    "withdrawn": {
+      "a": false,
+      "b": false
+    },
+    "entities": [
+      {
+        "id": "arcade-card-demo-a",
+        "seat": "a",
+        "game": "backup-strats",
+        "status": "playing",
+        "cabinetId": "backup-strats-cabinet-west",
+        "walk": {
+          "mode": "cabinet",
+          "tick": "216",
+          "x": "-5950",
+          "z": "-6170",
+          "yaw": "0",
+          "pitch": "0",
+          "cabinetId": "backup-strats-cabinet-west"
+        },
+        "route": [],
+        "accepted": 1,
+        "visits": 0,
+        "error": null
+      },
+      {
+        "id": "arcade-roaming-demo-b",
+        "seat": "b",
+        "game": "platformer",
+        "status": "playing",
+        "cabinetId": "platformer-cabinet-bot",
+        "walk": {
+          "mode": "cabinet",
+          "tick": "161",
+          "x": "3430",
+          "z": "-4840",
+          "yaw": "0",
+          "pitch": "0",
+          "cabinetId": "platformer-cabinet-bot"
+        },
+        "route": [],
+        "accepted": 28,
+        "visits": 0,
+        "error": null
+      }
+    ]
+  },
+  "continued-32": {
+    "revision": "285",
+    "action": "3",
+    "logical": 3,
+    "marioRetired": false,
+    "withdrawn": {
+      "a": false,
+      "b": false
+    },
+    "entities": [
+      {
+        "id": "arcade-card-demo-a",
+        "seat": "a",
+        "game": "backup-strats",
+        "status": "waiting",
+        "cabinetId": "backup-strats-cabinet-west",
+        "walk": {
+          "mode": "cabinet",
+          "tick": "216",
+          "x": "-5950",
+          "z": "-6170",
+          "yaw": "0",
+          "pitch": "0",
+          "cabinetId": "backup-strats-cabinet-west"
+        },
+        "route": [],
+        "accepted": 1,
+        "visits": 0,
+        "error": null
+      },
+      {
+        "id": "arcade-roaming-demo-b",
+        "seat": "b",
+        "game": "backup-strats",
+        "status": "playing",
+        "cabinetId": "backup-strats-cabinet",
+        "walk": {
+          "mode": "cabinet",
+          "tick": "223",
+          "x": "6440",
+          "z": "-6170",
+          "yaw": "0",
+          "pitch": "0",
+          "cabinetId": "backup-strats-cabinet"
+        },
+        "route": [],
+        "accepted": 2,
+        "visits": 0,
+        "error": null
+      }
+    ]
+  }
+}

@@ -17,13 +17,18 @@ async function loopback(t,handler) {
   const server=createServer(handler);
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
+  const port=server.address().port;
   const close=()=>new Promise(resolve=>{
     if (!server.listening) return resolve();
     server.close(resolve);
     server.closeAllConnections();
   });
   t.after(close);
-  return {origin:'http://127.0.0.1:'+server.address().port, close};
+  async function start() {
+    server.listen(port,'127.0.0.1');
+    await once(server,'listening');
+  }
+  return {origin:'http://127.0.0.1:'+port, close, start};
 }
 
 async function readBody(req) {
@@ -32,7 +37,7 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString();
 }
 
-async function fixture(t) {
+async function fixture(t,recoverAuthority) {
   const seats=new Map(), calls=[];
   let committed=0, ready=true, discardReply=false, nextResponse=null;
   const authorityOrigin='https://backupstrats.com';
@@ -89,7 +94,7 @@ async function fixture(t) {
     const handled=await forward(req,res);
     if (handled===false && !res.headersSent) res.writeHead(404).end();
   });
-  forward=createGuestForwarder({upstreamOrigin:authority.origin,publicOrigin:game.origin,authorityOrigin});
+  forward=createGuestForwarder({upstreamOrigin:authority.origin,publicOrigin:game.origin,authorityOrigin,recoverAuthority});
   function send(path,{method='GET',headers={},...options}={}) {
     return fetch(game.origin+path,{method,redirect:'manual',...options,headers:{
       ...(method==='POST'?{'Content-Type':'application/json',Origin:game.origin}:{}),...headers}});
@@ -103,7 +108,8 @@ async function fixture(t) {
 }
 
 test('the local cabinet admits independent saves and replays the same action receipt',async t=>{
-  const app=await fixture(t);
+  let recoveries=0;
+  const app=await fixture(t,async()=>{recoveries++;return true;});
   async function enter() {
     const result=await app.post(session,{});
     assert.equal(result.status,200);
@@ -124,6 +130,7 @@ test('the local cabinet admits independent saves and replays the same action rec
   const action={action:'east',revision:1250,requestId:'same-input-1'};
   app.loseNextReply();
   assert.ok([502,503].includes((await app.post(input,action,first)).status));
+  assert.equal(recoveries,0);
   const reply=await app.post(input,action,first);
   assert.equal(reply.status,200);
   assert.equal((await reply.json()).campaign.revision,1251);
@@ -242,3 +249,42 @@ test('a stopped authority fails locally and does not expose internal endpoint de
   assert.doesNotMatch(await result.text(),/127\.0\.0\.1|ECONNREFUSED|local-secret|Bearer local-world-private/);
   assert.equal(result.headers.getSetCookie().length,0);
 });
+
+test('one session request admits exactly once after a refused connection starts its authority',async t=>{
+  let recoveries=0;
+  const app=await fixture(t,async error=>{
+    assert.equal(error.cause?.code,'ECONNREFUSED');
+    recoveries++;
+    await app.authority.start();
+    return true;
+  });
+  await app.authority.close();
+  const result=await app.post(session,{});
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).campaign.revision,1250);
+  assert.match(result.headers.getSetCookie()[0],/^hollow-soul-guest=[0-9a-f]{64};/);
+  assert.equal(recoveries,1);
+  assert.equal(app.seats.size,1);
+  assert.deepEqual(app.calls.map(({url,body})=>[url,body]),[[session,'{}']]);
+});
+
+for (const outcome of ['declines','rejects','still unavailable']) {
+  test(`recovery ${outcome}: the refused request creates no seat and never starts another retry`,async t=>{
+    let recoveries=0;
+    const app=await fixture(t,async()=>{
+      recoveries++;
+      if (outcome==='still unavailable') return true;
+      // Any unintended retry would now reach a functioning authority.
+      await app.authority.start();
+      if (outcome==='rejects') throw Error('Fixture declined startup');
+      return false;
+    });
+    await app.authority.close();
+    const result=await app.post(session,{});
+    assert.equal(result.status,503);
+    assert.equal(result.headers.getSetCookie().length,0);
+    assert.equal(recoveries,1);
+    assert.equal(app.calls.length,0);
+    assert.equal(app.seats.size,0);
+  });
+}

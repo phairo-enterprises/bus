@@ -3,6 +3,7 @@ import {hollowSoulEntrance,projectHollowSoulApproaches,projectHollowSoulFloor,pr
 import {hollowSoulFixtures} from './hollow-soul-native-fixtures.js';
 import {hollowWalkView} from './hollow-soul-walk.js';
 import {createHollowSoulSession} from './hollow-soul-session.js';
+import {createLocalEditionClient,createEditionConnection,isLocalEdition} from './hollow-soul-local.js';
 
 const directions = [
   {action:'north', label:'North', lookX:0, lookZ:-BASIS_SCALE},
@@ -15,6 +16,7 @@ const plateUnitsPerCampaignUnit = 8;
 const floor = 430;
 
 function campaignActions(view) {
+  if(view.editionActions)return view.editionActions;
   const offered = [...(view.guides ?? []), ...(view.offers ?? [])];
   const actions = [...(view.atLoadedControl ? [] : directions.map(({action,label}) => ({action,label}))), ...offered];
   if (view.offers?.length && !view.chooseByName) actions.push({action:'interact', label:'Use', shortcut:true});
@@ -24,6 +26,22 @@ function campaignActions(view) {
 function platePoint({x,y},bounds) {
   return {x:Math.round((x-bounds.minX)*plateUnitsPerCampaignUnit),
     z:Math.round((bounds.maxY-y)*plateUnitsPerCampaignUnit)};
+}
+
+// The private room projections return the original convex walk surface in
+// perimeter order. MAX uses -Z for positive campaign v and +Y for mesh height.
+function projectEditionFloor(view,point){
+  const corners=view.editionPolygon.map(p=>{const {x,z}=point(p);return [x,z];});
+  const vertices=corners.map(([x,z])=>[x,-floor,z]);
+  const triangles=[];
+  for(let i=1;i<vertices.length-1;i++){
+    const [ax,az]=corners[0],[bx,bz]=corners[i],[cx,cz]=corners[i+1];
+    if((bx-ax)*(cz-az)-(bz-az)*(cx-ax)>0)triangles.push(0,i+1,i);
+    else triangles.push(0,i,i+1);
+  }
+  return {id:'floor-'+view.room,vertices,triangles,support:[{corners,floor,thickness:0,
+    minX:Math.min(...corners.map(p=>p[0])),maxX:Math.max(...corners.map(p=>p[0])),
+    minZ:Math.min(...corners.map(p=>p[1])),maxZ:Math.max(...corners.map(p=>p[1]))}]};
 }
 
 export function hollowExplorationPeers(view,visits) {
@@ -51,36 +69,40 @@ function projectCampaign(view, heading,previous, session) {
   const roomWidth = (bounds.maxX-bounds.minX)*plateUnitsPerCampaignUnit;
   const roomDepth = (bounds.maxY-bounds.minY)*plateUnitsPerCampaignUnit;
   const landmarks = (view.landmarks ?? []).map(mark => ({...point(mark), id:mark.id, label:mark.label}));
-  if (view.bike?.room === room && view.mode!=='riding') landmarks.push({...point(view.bike), id:'bike', label:'Bike'});
+  if (view.bike?.room === room && view.mode!=='riding' && Number.isFinite(view.bike.x) && Number.isFinite(view.bike.y))
+    landmarks.push({...point(view.bike), id:'bike', label:'Bike'});
   const barriers = (view.lowWalks ?? []).filter(walk=>walk.barred).map(walk => ({
     from:point(walk.bar.from), to:point(walk.bar.to)
   }));
-  const signature=JSON.stringify([room,bounds,landmarks,barriers]);
+  const signature=JSON.stringify([room,bounds,landmarks,barriers,view.editionPolygon,view.editionYard,view.editionParkedBike]);
   let map=previous;
   if(!map || map.room.signature!==signature) {
-    const floorMesh=view.exploreFloor?.(view,plateUnitsPerCampaignUnit,floor)
+    const local=view.editionLocalGeometry;
+    const floorMesh=local ? projectEditionFloor(view,point) : view.exploreFloor?.(view,plateUnitsPerCampaignUnit,floor)
       ??projectHollowSoulFloor(room,bounds,plateUnitsPerCampaignUnit,floor);
-    const fixtures=(hollowSoulFixtures[room]??[]).map(mark=>({...point(mark),style:mark.style}));
+    const fixtures=(local?[]:hollowSoulFixtures[room]??[]).map(mark=>({...point(mark),style:mark.style}));
     map={id:'hollow-soul:'+room,name:roomLabel || room,campaign:'Hollow Soul',
       platforms:[[0,floor,roomWidth]],spawn:[roomWidth/2,floor],
       room:{floor,width:roomWidth,depth:roomDepth,landmarks,barriers,fixtures,signature,
-        ...(floorMesh ? {floorMesh,approaches:projectHollowSoulApproaches(room,bounds,plateUnitsPerCampaignUnit,floor),
+        ...(local?{floorMesh,editionYard:view.editionYard,editionParkedBike:view.editionParkedBike,
+          editionTransform:{minX:bounds.minX,maxY:bounds.maxY,scale:plateUnitsPerCampaignUnit}}:floorMesh ? {floorMesh,approaches:projectHollowSoulApproaches(room,bounds,plateUnitsPerCampaignUnit,floor),
           scenery:projectHollowSoulScenery(room,bounds,plateUnitsPerCampaignUnit)} : {})}};
   }
   // Campaign yaw zero faces +v. The plate displays +v toward -Z.
-  const campaign=session==='campaign';
+  const campaign=session==='campaign' || isLocalEdition(session);
   const yaw=campaign && Number.isFinite(avatar.facing) ? Math.PI-avatar.facing : Math.atan2(heading.lookX,heading.lookZ);
   const lookX=Math.round(Math.sin(yaw)*BASIS_SCALE) || 0,lookZ=Math.round(Math.cos(yaw)*BASIS_SCALE) || 0;
   const actor = {...point(avatar), y:floor-(view.exploreFloor ? avatar.height??0 : 0)*plateUnitsPerCampaignUnit,
     lookX,lookZ,facing:lookX<0 ? -1 : 1, grounded:true, name:avatar.name || 'Hollow Soul'};
-  if(campaign) actor.hollowSoulTraveler={heading:yaw,seated:view.mode==='riding',seatHeading:yaw};
+  if(campaign) actor.hollowSoulTraveler={heading:yaw,seated:view.mode==='riding',
+    seatHeading:Number.isFinite(view.bike?.facing)?Math.PI-view.bike.facing:yaw};
   return {map, mapId:map.id, actor, devices:[], mode:'play', tick:view.revision*PLATE_HZ,
     notice:view.conversation?.label || roomLabel || room};
 }
 
 // The guest authority still owns the save and decides every admitted input.
 // A cabinet visit only projects its committed view into the caller's MAX scene.
-export function createHollowSoulScene({loadClient=createHollowSoulSession, onChange=()=>{}}={}) {
+export function createHollowSoulScene({loadClient=createHollowSoulSession,connection=createEditionConnection(),onChange=()=>{}}={}) {
   const clients=new Map(),operations=new Map();
   let mode='campaign',generation=0, visible=false, busy=false, view=null, plate=null, actions=[], heading=directions[0];
   let pending=Promise.resolve(), retry=null, retryLabel='', status='';
@@ -102,7 +124,8 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession, onCha
       const withFloor=async result=>({...await result,exploreFloor:projectDesignFloor});
       client={open:()=>withFloor(explorer.open()),input:action=>withFloor(explorer.input(action)),
         retry:()=>withFloor(explorer.retry())};
-    } else client=await loadClient();
+    } else if(isLocalEdition(session)) client=await createLocalEditionClient(session,connection);
+    else client=await loadClient();
     clients.set(session,client);
     return client;
   }
@@ -153,11 +176,11 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession, onCha
     return pending;
   }
 
-  function prepareEntrance(session='campaign') {
-    if(!['campaign','rooms','design'].includes(session))throw Error('Unknown Hollow Soul session');
+  function prepareEntrance(session='campaign',onRestore) {
+    if(!['campaign','rooms','design'].includes(session) && !isLocalEdition(session))throw Error('Unknown Hollow Soul session');
     const opening=Promise.resolve(operations.get(session)).then(async()=>{
       const client=await clientFor(session);
-      const view=await client.open();
+      const view=await client.open(onRestore);
       return {session,view,plate:projectCampaign(view,directions[0],undefined,session)};
     });
     operations.set(session,opening.catch(()=>{}));
@@ -168,7 +191,7 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession, onCha
     const prepared=typeof entrance==='object'?entrance:null;
     const session=prepared?.session ?? (typeof entrance==='string'?entrance:'campaign');
     if (visible) return pending;
-    if(!['campaign','rooms','design'].includes(session))return false;
+    if(!['campaign','rooms','design'].includes(session) && !isLocalEdition(session))return false;
     mode=session;
     heading=directions[0];
     visible=true;

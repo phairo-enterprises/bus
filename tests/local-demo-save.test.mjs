@@ -79,3 +79,19 @@ test('a saved recording larger than the wire limit reopens exactly and ordinary 
   await createLocalDemoSave(web,db.call).initialize();
   assert.equal(db.reads,reads);
 });
+
+test('selecting Local play on the public title saves to the local installation without joining a server or reloading',async()=>{
+  const db=service(),browser=device('https://backupstrats.com');
+  browser.localStorage.setItem('max.sandbox.v1.seed','224');
+  const save=createLocalDemoSave(browser,db.call);
+  await save.initialize();
+  assert.equal(db.reads,0);
+  await save.enterDemo();
+  assert.equal(db.reads,1);
+  assert.equal(db.current.revision,'1');
+  assert.equal(save.enabled,true);
+  const offline=createLocalDemoSave(device('https://backupstrats.com'),()=>{throw Error('No launcher');});
+  await offline.enterDemo();
+  assert.equal(offline.canEnable,true);
+  assert.match(offline.status,/in this browser/);
+});
