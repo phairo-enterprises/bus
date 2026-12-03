@@ -1,4 +1,4 @@
-import {supportBelow,plateFloorAt,platesInBounds} from './tectonic-plates.js';
+import {supportBelow,plateContains,plateFloorAt,platesInBounds} from './tectonic-plates.js';
 import {unitsPerMetre} from './community-geometry.js';
 
 // The courtyard sky originally used this radius in authored world units.
@@ -119,17 +119,12 @@ export function createVisionVolume(T){
   let cutBuffer;
   const raiseLens=new T.Matrix4();
   let radius=NaN,yaw=NaN,pitch=0,cutHeight=-Infinity;
-  // The two scene renderers build an ordinary room from this finite 12-unit
-  // box. The Kilnreach entrance supplies its own projected rectangular prism.
+  // Unknown rooms use the same finite box as the two scene renderers.
   const roomPlate={minX:0,minZ:0,maxX:0,maxZ:0,floor:0,thickness:12};
   function roomSupport(room,actor,z){
     const mesh=room.floorMesh;
     if(mesh){
-      if(mesh.id!=='floor-starter:K0')return null;
-      const [a,,c,,bottom]=mesh.vertices;
-      roomPlate.minX=Math.min(a[0],c[0]);roomPlate.maxX=Math.max(a[0],c[0]);
-      roomPlate.minZ=Math.min(a[2],c[2]);roomPlate.maxZ=Math.max(a[2],c[2]);
-      roomPlate.floor=-a[1];roomPlate.thickness=a[1]-bottom[1];
+      return mesh.support?.find(p=>plateContains(p,actor.x,z) && actor.y<=plateFloorAt(p,actor.x,z)+.001)??null;
     }else{
       roomPlate.minX=0;roomPlate.maxX=room.width;roomPlate.minZ=0;roomPlate.maxZ=room.depth;
       roomPlate.floor=room.floor;roomPlate.thickness=12;
@@ -175,7 +170,7 @@ export function createVisionVolume(T){
     }
     // Unrecognized authored meshes retain their original rear closure. Their
     // dimensions alone do not describe the walkable surface or its openings.
-    const otherMesh=room?.floorMesh && room.floorMesh.id!=='floor-starter:K0';
+    const otherMesh=room?.floorMesh && !room.floorMesh.support;
     const bottom=solidSupport?-plateFloorAt(support,actor.x,z)-(support.thickness||0):otherMesh?-room.floor:-Infinity;
     if(!changed && radius===range && yaw===heading && pitch===elevation && cutHeight===bottom && origin.x===actor.x && origin.y===height && origin.z===z)return;
     radius=range;yaw=heading;pitch=elevation;cutHeight=bottom;origin.set(actor.x,height,z);

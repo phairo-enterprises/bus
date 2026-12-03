@@ -43,7 +43,10 @@ test('current campaign bounds translate the authored mesh without stretching its
   const moved=projectHollowSoulFloor('starter:K0',{...bounds,minX:227,maxY:156},8,430);
   assert.deepEqual(moved.vertices,original.vertices.map(([x,y,z])=>[x-56,y,z+88]));
   assert.deepEqual(moved.triangles,original.triangles);
-  assert.equal(projectHollowSoulFloor('starter:K10',bounds,8,430),null);
+  const approach=projectHollowSoulFloor('starter:K10',bounds,8,430);
+  assert.equal(approach.id,'floor-starter:K10');
+  assert.deepEqual(approach.vertices[0],[-160,-430,176]);
+  assert.equal(projectHollowSoulFloor('unknown:room',bounds,8,430),null);
   const stage=new T.Group();
   assert.equal(addHollowSoulFloor(T,stage,()=>assert.fail('no unknown-room allocation'),{},
     ()=>assert.fail('no unknown-room material')),false);

@@ -42,7 +42,7 @@ import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-202
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
   worldRasterMode,setWorldRaster,useCanvasRasterDefault,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
-import {createHollowSoulScene} from './hollow-soul-scene.js?v=void-20261202-1';
+import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen} from './hollow-soul-scene.js?v=void-20261202-1';
 import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
@@ -132,8 +132,11 @@ const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 if(!gpuRenderer)useCanvasRasterDefault();
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
+let residentScreen=null;
 function cabinetDestination(id){
   if(id==='hollow-soul'){
+    residentScreen=hollowResidentScreen(sandbox?.visiblePopulation.hollowVisits()??[],residentScreen);
+    if(residentScreen)return residentScreen.map.id+'/residents';
     const view=hollowScene.cabinetView();
     return view.map.id+'/'+(view.tick??'entrance');
   }
@@ -144,6 +147,7 @@ function cabinetDestination(id){
   return saved?.campaign==='Subgame Zero'?saved.id:'safeside-jungle';
 }
 const cabinetPreview=createCabinetPreview(document,cabinetDestination,async id=>{
+  if(id.endsWith('/residents'))return {map:residentScreen.map,livePeers:()=>residentScreen?.peers??[]};
   if(id.startsWith('hollow-soul:'))return hollowScene.cabinetView();
   if(id==='revive:solo')return createReviveScene().start().plate;
   return {map:await game.prepareMap(id)};
@@ -1028,17 +1032,20 @@ let hollowView;
 const hollowScene=createHollowSoulScene({onChange: showHollowSoul});
 const hollowMovement=['forward','backward','left','right'];
 const isHollowSoul=()=>hollowScene.getState().visible;
+const isMapWalk=()=>isHollowSoul() && hollowScene.getState().mode!=='campaign';
+let nextWalkStep=0;
 
-function showHollowSoul({visible,busy,status,canRetry,view,actions}) {
+function showHollowSoul({visible,busy,status,mode,canRetry,view,actions}) {
   hollowHud.hidden=!visible;
   root.classList.toggle('hollow-soul-playing',visible);
   hollowTitle.textContent=view?.roomLabel || 'Hollow Soul';
-  hollowStatus.textContent=status;
-  hollowStatus.hidden=!status;
+  hollowStatus.textContent=canRetry ? status : view?.designSource ? 'World design · Revision 6' :
+    view?.nativeMapWalk ? 'Map exploration' : status;
+  hollowStatus.hidden=!hollowStatus.textContent;
   const directionIds=['north','south','west','east'];
   const shown=actions.filter(action=>!action.shortcut && !directionIds.includes(action.action));
   if (canRetry) shown.push({action:'retry',label:'Try again'});
-  if (canRetry) shown.push({action:'guest',label:'Open campaign fallback'});
+  if (canRetry && mode==='campaign') shown.push({action:'guest',label:'Open campaign fallback'});
   const active=hollowHud.ownerDocument.activeElement?.dataset.hollowAction;
   if (hollowActions.childElementCount!==shown.length || shown.some((action,index)=>{
     const item=hollowActions.children[index];
@@ -1099,11 +1106,11 @@ function showHollowSoul({visible,busy,status,canRetry,view,actions}) {
   touchDeck?.refresh();
 }
 
-function openHollowSoul() {
+function openHollowSoul(mode='campaign') {
   if (isHollowSoul() || reviveActive() || guestCabinet.open) return;
   closeDialog();
   releaseInputs();
-  const opening=hollowScene.open();
+  const opening=hollowScene.open(mode);
   syncShell();
   canvas.focus({preventScroll:true});
   return opening;
@@ -1256,7 +1263,10 @@ function openDevice(device) {
   if (!device || program) return;
   switch (device.targetId??device.id) {
     case 'hollow-soul':
-      return openDialog('hollow-load',device.name,button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'));
+      return openDialog('hollow-load',device.name,list(
+        button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'),
+        button('Explore campaign environments',()=>loadCabinetScene(device,()=>openHollowSoul('rooms'))),
+        button('Explore world design',()=>loadCabinetScene(device,()=>openHollowSoul('design')))));
     case 'subgame-0': {
       const begin = button('Press Jump to Begin', () => zeroFiles(), 'start');
       openDialog('zero-begin', device.name, tex('div', 'Subgame Zero · Gravy Guy', 'panel-kicker'), tex('p','Heft: “One of the newbs just jiggled.”'),tex('p','Height: “The blue one?”'), begin);
@@ -1874,7 +1884,10 @@ function hold(action, source, down) {
   if (wasHeld === (holders.size > 0)) return;
   const downNow = holders.size > 0;
   if (isHollowSoul()) {
-    if (downNow) hollowScene.input(action);
+    if (downNow) {
+      if(isMapWalk() && hollowMovement.includes(action))nextWalkStep=performance.now()+160;
+      hollowScene.input(action);
+    }
     return;
   }
   if (reviveActive()) {
@@ -2015,7 +2028,7 @@ function pollPad() {
     return;
   }
   if (isHollowSoul()) {
-    for (const action of hollowMovement) if (edge(action)) hollowScene.input(action);
+    for (const action of hollowMovement) hold(action,'pad',!!keys[action]);
     if (edge('use')) hollowScene.input('use');
     if (edge('start')) closeHollowSoul();
   } else if (panel.open) {
@@ -2089,7 +2102,11 @@ const directions={
 const reviveStick={x:0,y:0};
 function moveWithStick(x,y) {
   if(freeFlight()){flightStick.x=x;flightStick.y=y;return;}
-  if (isHollowSoul()) return;
+  if (isHollowSoul()) {
+    for(const [action,pressed] of [['forward',y<-.25],['backward',y>.25],['left',x<-.25],['right',x>.25]])
+      hold(action,'hollow-stick',pressed);
+    return;
+  }
   if (reviveActive()) {
     const threshold=Math.max(Math.abs(x),Math.abs(y))*.41421356237;
     reviveStick.x=Math.abs(x)>threshold?Math.sign(x):0;
@@ -2263,6 +2280,13 @@ function frame(time) {
   if (blocked && !commandsBlocked) releaseInputs();
   commandsBlocked=blocked;
   pollPad();
+  if(!blocked && isMapWalk() && time>=nextWalkStep) {
+    const action=hollowMovement.find(direction=>heldSources.get(direction)?.size);
+    if(action) {
+      hollowScene.input(action);
+      nextWalkStep=time+65;
+    }
+  }
   if(!blocked && !panel.open && freeFlight()){
     const held=action=>Number(Boolean(heldSources.get(action)?.size));
     const right=held('right')-held('left') || flightStick.x;
@@ -2298,7 +2322,9 @@ function frame(time) {
   const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
     hasJump:false,hasDash:false,canWarp:false,canRecall:false,canDive:false} : outer;
   const hollow = hollowScene.getState();
-  const display=program && monitorState && time-receivedAt<2200?monitorState:hollow.plate??local;
+  const interior=hollow.plate && hollow.mode==='rooms' ? {...hollow.plate,
+    peers:hollowExplorationPeers(hollow.view,sandbox?.visiblePopulation.hollowVisits()??[])} : hollow.plate;
+  const display=program && monitorState && time-receivedAt<2200?monitorState:interior??local;
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
@@ -2385,7 +2411,7 @@ function syncShell() {
     releaseGuest();
   }
   const active=shellActive() && !document.hidden;
-  game.setPaused(!active || isHollowSoul() || reviveActive() || !!raceSpectator);
+  game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator);
   if(!active) {
     reviveOptics?.hide();
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
