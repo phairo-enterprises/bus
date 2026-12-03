@@ -23,7 +23,6 @@ function setShellLaunched(launched) {
     const pointerTemp = document.getElementById('pointer-temp');
     const trackpadArea = document.getElementById('trackpad-area');
 
-    const openGame = document.getElementById('open-game');
     const status = document.getElementById('entry-status');
     const player = document.getElementById('game-player');
     const closeGame = document.getElementById('close-game');
@@ -95,17 +94,17 @@ function setShellLaunched(launched) {
     }
 
     async function enter(event) {
-        if (!openGame && window.backupStratsRendererUnavailable) return;
+        if (!player && window.backupStratsRendererUnavailable) return;
         if (event?.isTrusted) requestImmersion();
         setShellLaunched(true);
-        if (!openGame) return;
+        if (!player) return;
         if (document.body.classList.contains('playing')) {
             document.getElementById('scene')?.focus({preventScroll:true});
             return;
         }
         if (document.body.classList.contains('loading-game')) return;
         document.body.classList.add('loading-game');
-        status.textContent = 'Loading MAX! Level Madness…';
+        status.textContent = 'Loading World’s Fastest…';
         try {
             gameModule ??= mountGame();
             await gameModule;
@@ -119,11 +118,11 @@ function setShellLaunched(launched) {
                 document.dispatchEvent(new Event('max-plate-entry'));
             }
         } catch (error) {
-            console.error('MAX! Level Madness could not open.',error);
+            console.error('World’s Fastest could not open.',error);
             gameModule = null;
             player.replaceChildren();
             status.textContent = (/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +
-                'MAX! Level Madness could not open. Select the logo to retry.';
+                'World’s Fastest could not open. Select Initiate to retry.';
         } finally {
             document.body.classList.remove('loading-game');
         }
@@ -135,15 +134,14 @@ function setShellLaunched(launched) {
         });
         immersionPrompt.addEventListener('click', enter);
     }
-    openGame?.addEventListener('click', enter);
     closeGame?.addEventListener('click', () => {
         document.body.classList.remove('playing');
         syncGameVisibility();
         document.dispatchEvent(new Event('shellstatechange'));
-        openGame.focus({preventScroll:true});
+        immersionPrompt?.focus({preventScroll:true});
     });
     document.addEventListener('shellstatechange', syncGameVisibility);
-    if (openGame && pendingWorldEntry) {
+    if (player && pendingWorldEntry) {
         document.addEventListener('DOMContentLoaded', () => enter(), {once:true});
     }
 
@@ -207,7 +205,7 @@ function reportSceneFailure(error) {
     window.backupStratsRendererUnavailable = true;
     console.warn('The renderer could not start.', error);
     // The entrance and its software controls remain available for a retry.
-    if (document.getElementById('open-game')) return;
+    if (document.getElementById('game-player')) return;
     setShellLaunched(false);
     const prompt = document.getElementById('immersion-prompt');
     if (prompt) { prompt.textContent = '// RENDERER UNAVAILABLE: RELOAD PAGE //'; prompt.setAttribute('aria-disabled', 'true'); }
