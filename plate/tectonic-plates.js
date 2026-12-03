@@ -5,6 +5,36 @@ const solidRects = new WeakMap();
 const cellSize = 512;
 const cell = value => Math.floor(value/cellSize);
 
+// Curved board seams are convex quadrilaterals snapped to simulation pixels.
+// Subtract before multiplying to keep fixed-point products local to one board.
+export function plateContains(plate,x,z,scale=1){
+  if(x<plate.minX*scale||x>plate.maxX*scale||z<plate.minZ*scale||z>plate.maxZ*scale)return false;
+  if(!plate.corners)return true;
+  let side=0;
+  for(let i=0;i<plate.corners.length;i++){
+    const [ax,az]=plate.corners[i],[bx,bz]=plate.corners[(i+1)%plate.corners.length];
+    const cross=(bx-ax)*(z-az*scale)-(bz-az)*(x-ax*scale);
+    if(!cross)continue;
+    const next=Math.sign(cross);
+    if(side && next!==side)return false;
+    side=next;
+  }
+  return true;
+}
+
+export function boardEdges(plate,cross,axis,scale){
+  const along=axis==='X'?0:1,other=1-along;
+  let low=Infinity,high=-Infinity;
+  for(let i=0;i<4;i++){
+    const a=plate.corners[i],b=plate.corners[(i+1)%4],start=a[other]*scale,end=b[other]*scale;
+    if(cross<Math.min(start,end)||cross>Math.max(start,end))continue;
+    if(start===end){low=Math.min(low,a[along]*scale,b[along]*scale);high=Math.max(high,a[along]*scale,b[along]*scale);continue;}
+    const at=a[along]*scale+Math.round((b[along]-a[along])*(cross-start)/(b[other]-a[other]));
+    low=Math.min(low,at);high=Math.max(high,at);
+  }
+  return low<=high?[low,high]:null;
+}
+
 // A plate stores its top at its minimum X/Z corner. Grades are signed total
 // height changes across its footprint, in the same downward-positive pixels.
 export function plateFloorAt(plate,x,z) {
@@ -39,7 +69,7 @@ export function* platesAtFixed(map,x,z,scale){
   if(!plates)return;
   const index=indices.get(plates)??indexPlates(plates);
   for(const p of cellCandidates(index,cell(x/scale),cell(z/scale))){
-    if(x<Math.round(p.minX*scale)||x>Math.round(p.maxX*scale)||
+    if(p.corners?!plateContains(p,x,z,scale):x<Math.round(p.minX*scale)||x>Math.round(p.maxX*scale)||
         z<Math.round(p.minZ*scale)||z>Math.round(p.maxZ*scale))continue;
     yield p;
   }
@@ -91,7 +121,7 @@ export function plateAt(map,x,z) {
     if(floor<highest){surface=p;highest=floor;}
   }
   for (const plate of candidates) {
-    if(x<plate.minX||x>plate.maxX||z<plate.minZ||z>plate.maxZ)continue;
+    if(!plateContains(plate,x,z))continue;
     const floor=plateFloorAt(plate,x,z);
     if(floor<highest){surface=plate;highest=floor;}
   }
@@ -108,6 +138,7 @@ export function plateSurfaceAt(map,x,z) {
 export function supportBelow(map,actor){
   let plate=null,height=Infinity;
   for(const p of platesInBounds(map,actor.x,actor.x,actor.z??0,actor.z??0)){
+    if(p.corners && !plateContains(p,actor.x,actor.z??0))continue;
     const floor=plateFloorAt(p,actor.x,actor.z??0);
     if(floor>=actor.y && floor<height){plate=p;height=floor;}
   }

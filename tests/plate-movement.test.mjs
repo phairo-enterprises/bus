@@ -15,6 +15,31 @@ const court = {...floor, space:{spawnZ:0,minZ:-1000,maxZ:1000,radius:16,solids:[
 const plan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const cap = 4000*scale;
 
+test('local world flight carries the physical body, hovers, lands and restores its movement component',()=>{
+  const game=createPlateGame(null,{cameraBasis:()=>({rightX:BASIS_SCALE,rightZ:0})});
+  game.start({mode:'play'});
+  game.setMovement('spring');
+  const start=game.getState().actor;
+  assert.equal(game.setWorldFlight(true),true);
+  assert.equal(game.getMovementSource().id,'world-flight');
+  game.press('jump');game.step(40);game.press('jump',false);
+  const raised=game.getState().actor;
+  assert.ok(raised.y<start.y && !raised.grounded);
+  game.press('forward');game.step(24);game.press('forward',false);
+  const flown=game.getState().actor;
+  assert.ok(flown.z<raised.z);
+  assert.equal(flown.y,raised.y);
+  game.step(30);
+  assert.deepEqual(game.getState().actor,{...flown,vz:0});
+  game.press('dive');game.step(180);game.press('dive',false);
+  const landed=game.getState().actor;
+  assert.equal(landed.grounded,true);
+  assert.equal(landed.y,start.y);
+  assert.equal(game.setWorldFlight(false),true);
+  assert.equal(game.getState().movement,'spring');
+  game.destroy();
+});
+
 test('courtyard Gravy runs an uninterrupted grade and launches at a detached uphill lip',()=>{
   const game=createPlateGame(null,{cameraBasis:()=>({rightX:BASIS_SCALE,rightZ:0})});
   const {map}=game.start({mode:'play'});

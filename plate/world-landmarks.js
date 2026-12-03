@@ -9,6 +9,8 @@ export {worldToPlate,plateToWorld} from './world-coordinates.js';
 import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {NEAR_METRES,DEFAULT_MIDDLE_METRES} from './plate-display.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
+import {basinPlates} from './world-basin.js';
+import {spiralPlates} from './dev-spiral-path.js';
 import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
@@ -16,7 +18,7 @@ import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1
 // The browser admits movement through the verified coordinate stream.
 const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
 const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
-const terrainRevision='tectonic-archipelago-3';
+const terrainRevision='tectonic-basin-spiral-1';
 const basinExitMarks={
   'undercourt-floor':[0,-1],'undercourt-north-floor':[0,-1],
   'basin-north-turn':[1,0],'basin-east-notch':[0,1],'basin-east-return-shelf':[-1,0],
@@ -48,9 +50,10 @@ const tau=2*Math.PI;
 export function createWorldLayout(places) {
   const foundations=places.map(landmarkPlate);
   const obstacles=places.map(landmarkSolids),sections=restaurantSections(places),counters=sections.map(restaurantCounter);
-  const drifts=new Map(),plates=[courtPlate,...foundations,...terrain,...arcadeDistrictPlates];
+  const drifts=new Map(),plates=[courtPlate,...foundations,...terrain,...arcadeDistrictPlates,...basinPlates,...spiralPlates];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
-    maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters]};
+    maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters],
+    visionRadius:Math.hypot(TERRAIN_BOUNDS.maxX-TERRAIN_BOUNDS.minX,TERRAIN_BOUNDS.maxZ-TERRAIN_BOUNDS.minZ)/.72};
   for (const plate of [TERRAIN_BOUNDS,...plates]) {
     space.minX=Math.min(space.minX,plate.minX);
     space.width=Math.max(space.width,plate.maxX);
@@ -104,6 +107,7 @@ export function buildPaving(T,stage,own,space) {
   const regionMaterials=new Map();
   const markings=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
   const rock=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.94,flatShading:true}));
+  const rimRock=own(new T.MeshStandardMaterial({color:0x576281,roughness:.94,flatShading:true,transparent:true,opacity:.84}));
   function cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut){
     const points=[],colors=[],indices=[];
     const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(([x,z])=>
@@ -161,7 +165,8 @@ export function buildPaving(T,stage,own,space) {
     const w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,floor=plateFloorAt(plate,cx,cz);
     const cliff=plate.thickness>=unit;
     const paint=terrainPaint(plate);
-    let material=cliff?rock:regionMaterials.get(paint);
+    const enclosure=plate.region==='mountain-rim'||plate.region==='undercourt-basin';
+    let material=enclosure?rimRock:cliff?rock:regionMaterials.get(paint);
     if(!material){
       material=own(new T.MeshStandardMaterial({color:paint,roughness:.91,flatShading:true}));
       regionMaterials.set(paint,material);
@@ -224,15 +229,40 @@ export function buildPaving(T,stage,own,space) {
   if (space.terrainPreview) {
     for (const p of space.terrainPreview) {
       const paint=terrainPaint(p);
-      let material=regionMaterials.get('far-'+paint);
-      if (!material) {material=own(new T.MeshBasicMaterial({color:paint}));regionMaterials.set('far-'+paint,material);}
+      const translucent=p.region==='mountain-rim'||p.region==='undercourt-basin';
+      const farKey=translucent?'far-basin':'far-'+paint;
+      let material=regionMaterials.get(farKey);
+      if (!material) {
+        material=translucent?rimRock:own(new T.MeshBasicMaterial({color:paint}));
+        regionMaterials.set(farKey,material);
+      }
       const mesh=new T.Mesh(tile,material);
       mesh.scale.set(p.maxX-p.minX,p.thickness,p.maxZ-p.minZ);
       mesh.position.set((p.minX+p.maxX)/2,-p.previewFloor-p.thickness/2,(p.minZ+p.maxZ)/2);
       mesh.userData.staticGround=true;stage.add(mesh);
     }
   }
-  for (const plate of platePatches(space.plates.filter(plate=>!plate.workshop))) {
+  // The procedural bowl and ribbon use the same integer vertices as the floors
+  // under the runner. Two faces per cap suffice at either raster resolution.
+  const panels=space.plates.filter(p=>!p.workshop && (p.region==='basin-skin'||p.region==='spiral-boards'));
+  const boardGlass=[0x64789c,0x697c9e].map(color=>own(new T.MeshBasicMaterial({color,transparent:true,opacity:.91,side:T.DoubleSide})));
+  for(const [i,p] of panels.entries()){
+    const quad=p.corners??[[p.minX,p.minZ],[p.minX,p.maxZ],[p.maxX,p.maxZ],[p.maxX,p.minZ]];
+    const cx=(p.minX+p.maxX)/2,cz=(p.minZ+p.maxZ)/2;
+    const cap=quad.map(([x,z])=>[x-cx,p.floor-plateFloorAt(p,x,z),z-cz]);
+    const points=[...cap,...cap.map(([x,y,z])=>[x,y-p.thickness,z])].flat();
+    const geometry=own(new T.BufferGeometry());
+    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    const indices=[0,1,2,0,2,3,4,6,5,4,7,6];
+    for(let j=0;j<4;j++)if((p.exposed??15)&(1<<j)){
+      const k=(j+1)%4;indices.push(j,j+4,k+4,j,k+4,k);
+    }
+    geometry.setIndex(indices);
+    if(!p.corners)geometry.computeVertexNormals();
+    const mesh=new T.Mesh(geometry,p.corners?boardGlass[i%2]:rimRock);
+    mesh.position.set(cx,-p.floor,cz);mesh.userData.plateId=p.id;mesh.userData.staticGround=true;stage.add(mesh);
+  }
+  for (const plate of platePatches(space.plates.filter(p=>!p.workshop && p.region!=='basin-skin' && p.region!=='spiral-boards'))) {
     const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;
     if(plate.region){
       const artCols=Math.ceil(width/(32*unit)),artRows=Math.ceil(depth/(32*unit));

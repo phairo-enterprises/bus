@@ -105,7 +105,7 @@ export function displayPixelRatio(width, height, requested = globalThis.devicePi
 }
 
 export const WORLD_RASTER_KEY='max.world.viewport-resolution.v1';
-export const WORLD_RASTER_MODES=Object.freeze([['low','360p reference'],['standard','720p reference'],['high','1080p reference'],['native','Display resolution']]);
+export const WORLD_RASTER_MODES=Object.freeze([['low','360p reference'],['standard','720p reference'],['high','1080p reference'],['native','Display resolution with supersampling'],['display','Match display pixels']]);
 function initialRaster(){
   try{return globalThis.localStorage?.getItem(WORLD_RASTER_KEY);}catch{return null;}
 }
@@ -141,6 +141,7 @@ export function createDonutRaster() {
 }
 export function worldPixelRatio(w,h,requested,maxSide,gain=1){
   const native=displayPixelRatio(w,h,requested,maxSide);
+  if(worldRaster==='display')return native;
   const height=worldRaster==='standard'?720:worldRaster==='low'?360:1080;
   const base=worldRaster==='native' ? native : Math.min(native,height/Math.min(w,h),(height*16/9)/Math.max(w,h));
   return displayPixelRatio(w,h,base*gain,maxSide);

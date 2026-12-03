@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {DEV_SPIRAL_LEVELS,spiralPlates} from '../plate/dev-spiral-path.js';
+import {basinPlates} from '../plate/world-basin.js';
+import {createVoidSky,createVoidStars} from '../plate/world-stars.js';
+import {createVisionVolume,visionWallRadius} from '../plate/vision-volume.js';
+import {plateContains,plateFloorAtFixed,plateAtFixed,supportBelow} from '../plate/tectonic-plates.js';
+import {worldToPlate,worldSpace} from '../plate/world-landmarks.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {BASIS_SCALE,PLATE_SCALE} from '../plate/plate-movement.js';
+const scale=PLATE_SCALE,world={space:worldSpace};
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('the five widening spiral turns share exact endpoints, deck widths and integer contact heights',()=>{
+  const center=DEV_SPIRAL_LEVELS[0].start,ends=[];
+  assert.deepEqual(center,worldToPlate(0,0,0));
+  for(const [i,level] of DEV_SPIRAL_LEVELS.entries()){
+    const p=spiralPlates[i];
+    if(i)assert.deepEqual(level.start,DEV_SPIRAL_LEVELS[i-1].finish);
+    for(const v of [level.start,level.finish]){
+      assert(plateContains(p,v.x*scale,v.z*scale,scale));
+      assert.equal(plateFloorAtFixed(p,v.x*scale,v.z*scale,scale),v.y*scale);
+    }
+    if(level.start.z<center.z && level.finish.z===center.z && level.finish.x>center.x)ends.push(level.finish.x-center.x);
+  }
+  assert.equal(ends.length,5);
+  for(let i=2;i<ends.length;i++)assert(ends[i]-ends[i-1]>ends[i-1]-ends[i-2]);
+  const p=spiralPlates.at(-14),probe={x:p.minX,y:p.floor-5,z:p.minZ};
+  assert(!plateContains(p,probe.x,probe.z));
+  assert.equal(supportBelow({space:{plates:[p]}},probe),null);
+});
+
+test('the enclosing bowl catches the sphere across the former open space and ends at its underside',()=>{
+  const point=worldToPlate(81,0,51),game=createPlateGame();
+  game.start({mode:'play'});
+  assert(game.placeActor(point,{arrival:true}));
+  let frame;
+  for(let i=0;i<4200;i++){
+    game.step();frame=game.getState();
+    if(frame.actor.grounded)break;
+  }
+  const panel=plateAtFixed({space:{plates:basinPlates}},point.x*scale,point.z*scale,scale);
+  assert(panel);
+  assert(frame.actor.grounded);
+  assert.equal(frame.actor.y*scale,plateFloorAtFixed(panel,point.x*scale,point.z*scale,scale));
+  assert.equal(supportBelow(world,{...point,y:frame.actor.y+panel.thickness+1}),null);
+  assert(visionWallRadius(world)<worldSpace.width);
+});
+
+test('a runner can leave the center and clear the authored shelves and mountain before the first bend',()=>{
+  const game=createPlateGame(null,{cameraBasis:()=>({rightX:BASIS_SCALE,rightZ:0})});
+  game.start({mode:'play'});game.placeActor(DEV_SPIRAL_LEVELS[0].start,{arrival:true});game.press('right');
+  const bend=DEV_SPIRAL_LEVELS.find(level=>level.start.z!==level.finish.z).start;
+  let actor=game.getState().actor,highest=actor.y;
+  for(let i=0;i<12000 && actor.x<bend.x;i++){
+    game.step();actor=game.getState().actor;highest=Math.min(highest,actor.y);
+  }
+  assert(actor.x>=bend.x && actor.grounded);
+  assert.equal(actor.y,bend.y);
+  assert(highest<worldToPlate(0,90,0).y);
+});
+
+test('the same world cells supply both sky hemispheres, with quiet colour intervals and square GPU samples',()=>{
+  const origin={x:600,y:0,z:320},a=createVoidStars(),b=createVoidStars();
+  const quiet=a.sample(origin,50),active=a.sample(origin,8);
+  assert(quiet.length>60 && quiet.some(p=>p.y>.5) && quiet.some(p=>p.y<-.5));
+  assert(quiet.every(p=>p.ink<3) && active.some(p=>p.ink>=3));
+  assert.deepEqual(b.sample(origin,8),active);
+  const nearby=b.sample({...origin,x:origin.x+200},8);
+  assert.notDeepEqual(nearby,active);
+  const actor={...origin,lookX:0,lookZ:1},volume=createVisionVolume(T);
+  volume.update(actor,world);
+  const sky=createVoidSky(T,x=>x,volume);
+  sky.update(actor,8);
+  assert(sky.points.geometry.drawRange.count>20);
+  assert(sky.points.material.sizeAttenuation===false);
+});
