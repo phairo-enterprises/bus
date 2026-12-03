@@ -11,7 +11,7 @@ The architect uses the same screen for other work. Claim the screen in the exist
 
 ## Choosing work across cloned workers
 
-Read the latest assignments in `MAX-Engine-Playtest-and-Work-List.md` and the handoffs in newer open **and merged** pull requests. A handoff can be newer than the shared list. Choose a different specific case from the preceding worker and check whether another active worker already owns it. Record the worker, case and role in the existing shared handoff before editing or taking the screen. When two claims arrive together, keep the earlier recorded claim and have the other worker select an open case.
+Read the latest assignments in `MAX-Engine-Playtest-and-Work-List.md` and the handoffs in newer open **and merged** pull requests. A handoff can be newer than the shared list. Choose a different specific case from the preceding worker and check whether another active worker already owns it. Record the worker, case and role in the [live claims and physical handoffs thread](https://github.com/phairo-enterprises/bus/issues/93) before editing or taking the screen. Re-read the latest comments after posting. When two claims arrive together, keep the earlier recorded claim and have the other worker select an open case. Close the claim there with the result or the handoff. A missing entry in the work list does not release an existing foreground operator.
 
 Aim for about seven of every ten assignments across physical gameplay/controls and camera/minimap. Rotate the remaining assignments among multiplayer admission, the Subgame Zero campaign, and courtyard visuals/residents. Count each worker assignment once, including support work on a main task. Only the named foreground operator sends inputs to the physical PC.
 
