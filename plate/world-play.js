@@ -174,6 +174,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     if (status.mode==='live') {
       game.setCourtyardGravity?.(true);
+      game.setWorldFlight?.(false);
       parkPlate();
     }
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
@@ -656,7 +657,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       // its sandbox slot and displaces the corresponding local approximation.
       const confirmed=shared?peers:visible;
       const approximations=population.view(base.map,base.actor,confirmed);
-      base={...base,peers:[...visible,...approximations],markers:[...(base.markers??[]),...population.far(base.actor,confirmed)],
+      base={...base,peers:[...visible,...approximations,...population.distant(base.actor)],markers:[...(base.markers??[]),...population.far(base.actor,confirmed)],
         ...(localScene?{housing,mobilePlates:sandbox.mobile.bodies}:{})};
     }
     return base;

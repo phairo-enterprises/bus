@@ -133,6 +133,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     hiddenCount = 0;
     for (const entry of entries) {
       const {object,position,min,max} = entry;
+      object.selectCabinetBody?.(actor,middleDistance*unit,scope);
       entry.capturedPosition=null; entry.capturedTime=-Infinity;
       bounds.copy(borders.bounds(object));
       position.setFromMatrixPosition(object.matrixWorld);

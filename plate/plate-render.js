@@ -1,8 +1,8 @@
-import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera} from './plate-camera.js';
+import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {createGravyAvatar,makePickupMesh,pickupLook} from './gravy-avatar.js';
+import {avatarMaterial,createGravyAvatar,makePickupMesh,peerTint,pickupLook} from './gravy-avatar.js';
 import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
@@ -24,12 +24,13 @@ import {buildWaitRoomScene} from './wait-room-scene.js';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
-import {cabinetBodies,cabinetGlass,cabinetScreenAspect as logoAspect,cabinetScreenFrame,createCabinetScreenView} from './cabinet-shell.js';
+import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect as logoAspect,cabinetScreenFrame,createCabinetScreenView} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
+import {createVoidSky} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {plateFloorAt,supportBelow} from './tectonic-plates.js?v=void-20261202-1';
 
@@ -89,6 +90,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }`
   })));
   sky.frustumCulled=false;sky.renderOrder=-2000; sky.matrixAutoUpdate=false; scene.add(sky);
+  const starSky=createVoidSky(T,own,volume);scene.add(starSky.points);
   const skyLight = new T.HemisphereLight(sceneColors.skyLight,sceneColors.groundLight,1.0);
   scene.add(skyLight);
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
@@ -218,10 +220,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const markerStyle={loot:[actorInks.loot,7,10],drop:[actorInks.drop,7,10],shot:[actorInks.shot,3,17],zeroShot:[actorInks.zeroShot,3,0],
     localRegion:[actorInks.localRegion,9,24]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
-  const ghostSurface=own(new T.MeshStandardMaterial({color:actorInks.ghost,emissive:0x302757,
-    roughness:.72,flatShading:true,transparent:true,opacity:.45,depthWrite:false}));
-  const localPeople=own(new T.MeshStandardMaterial({color:actorInks.localPeople,roughness:.8,flatShading:true}));
-  const localBots=own(new T.MeshStandardMaterial({color:actorInks.localBots,roughness:.8,flatShading:true}));
   function placePeers(poses) {
     const present=new Set();
     for (const peer of poses) {
@@ -235,10 +233,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         fields.trackObject(body);
         peers.set(peer.id,body);
       }
-      body.children[0].material=peer.approximate?(peer.bot?localBots:localPeople):peer.ghost?ghostSurface:avatar.children[0].material;
+      body.children[0].material=avatarMaterial(T,own,peerTint(peer),Boolean(peer.ghost));
       body.position.set(peer.x,-peer.y,peer.z);
       badges.update(body,peer);
-      body.children[0].rotation.set(peer.z/16,0,-peer.x/16);
     }
     for (const [id,body] of peers) {
       if (present.has(id)) continue;
@@ -294,7 +291,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const [i,dimensions] of cabinetGlass(small).entries())
       block(group,...dimensions,small && i===0?finish.dark:finish.enamel,outlineColor);
     const shell=group.children.slice();
-    group.add(cabinetBody(device));
+    group.selectCabinetBody=mountCabinetBody(group,device,cabinetBody);
     if(device.form==='cockpit')group.add(cockpitBody(T,perMap,device));
     const screen=plane(group,0,pane.y+device.y,12.22,displayWidth,pane.height,backing);
     screen.userData.cabinetPane={width:pane.width,height:pane.height};
@@ -338,7 +335,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const pins = Object.assign(Object.create(null),stored.slots);
   let slots = [], shot = null;
   const observer=createObservationCamera();
-  const minimumZoom=()=>view==='free'?1:view==='first'?.10:2**-20;
+  const minimumZoom=()=>view==='free'?1:view==='director'?2**-20:Number.EPSILON;
   function viewState() {
     return {modes:plateModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom:minimumZoom()};
   }
@@ -380,6 +377,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     stagePaint=stageColors(map.depthCourse?.style);
     spatialStage=Boolean(map.space || map.room);
     sky.visible=Boolean(map.space);
+    starSky.points.visible=hub;
+    const palette=hub?[0x03050f,0x0b1122,0x030610]:[sceneColors.skyUpper,sceneColors.skyHorizon,sceneColors.skyLower];
+    for(const [i,name] of ['upper','mist','lower'].entries())sky.material.uniforms[name].value.setHex(palette[i]);
     scene.background.setHex(sceneColors.void);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
@@ -454,8 +454,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     recruitTag=map.recruit?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;
     recruit=null;
     if(map.recruit){
-      recruit=createGravyAvatar(T,perMap);
-      recruit.children[0].material.color.setHex(ZERO_CAST[map.recruit.id].color);
+      recruit=createGravyAvatar(T,own,ZERO_CAST[map.recruit.id].color);
       recruit.position.set(map.recruit.position[0],-map.recruit.position[1],0);
       stage.add(recruit);
       sign(recruit,ZERO_CAST[map.recruit.id].name,0,39,0,68,12);
@@ -537,6 +536,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (!(onCabinet || onLandmark) || (stageId!=='backup-strats' && stageId!=='engine-tutorial')) return;
     const bounds=canvas.getBoundingClientRect();
     if (x<bounds.left || x>=bounds.right || y<bounds.top || y>=bounds.bottom) return;
+    if(canvas.style.opacity==='0')return;
     const labelId=signage.pick(x,y);
     if (labelId) {onCabinet?.(labelId); return;}
     ndc.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height);
@@ -701,6 +701,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
     else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio);
     volume.update(actor,map,support);
+    if(hub)starSky.update(actor,options.reducedMotion?0:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
     camera.setViewOffset(w,h,0,0,w,h);
     setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map));
@@ -774,7 +775,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
-    options.drawMap?.();
+    const mapPlacement=options.drawMap?.();
+    const visionOpacity=mapPlacement?.visionOpacity??1;
+    const cssOpacity=visionOpacity===1?'':String(visionOpacity);
+    if(canvas.style.opacity!==cssOpacity)canvas.style.opacity=cssOpacity;
+    if(visionOpacity===0){
+      signage.draw(camera,state,screens,w,h,false,visiblePoint);fields.endFrame();return;
+    }
     const previousPlanes=renderer.clippingPlanes;
     renderer.clippingPlanes=volume.planes;
     try{
@@ -805,5 +812,5 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     renderer.dispose();
   }
   return {draw,orbit,fly:observer.fly,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[view,yaw,pitch,zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
-    graphicsDevice,projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
+    graphicsDevice,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

@@ -3,12 +3,14 @@ import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
 import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialGate,atTutorialExit} from './tutorial-rooms.js';
 import {getArcadeLook,setArcadeLook} from './arcade-look.js';
+import {cabinetDetails,cabinetDetail,setCabinetDetail} from './cabinet-shell.js';
 import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
+import {createReviveOptics} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
 import {createWorkshopPanel} from './workshop-panel.js';
@@ -33,6 +35,8 @@ import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {housingPanel} from './housing-view.js';
 import {localPlayPanel} from './local-play-panel.js';
 import {createRaceRecords} from './race-records.js';
+import {createSpiralPortals} from './spiral-portals.js';
+import {spiralPanel,spiralMarker} from './spiral-panel.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
@@ -74,6 +78,8 @@ const save = () => { try { localStorage.setItem(preferenceKey, JSON.stringify(pr
 let raceStorage;
 try {raceStorage=window.localStorage;} catch {}
 const raceRecords=createRaceRecords(raceStorage);
+const spiralPortals=createSpiralPortals(raceStorage,raceRecords,({ticks,newPortal})=>
+  toast('Dev Spiral · '+raceTime(ticks)+(newPortal?' · Second point portal earned.':'')));
 const formatDevice = device => device.category ?? (device.slot === null ? 'Card game' : 'Subgame ' + device.slot);
 const deviceName = device => device.slot === null && !device.category
   ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
@@ -123,6 +129,7 @@ const rendererOptions = {
   canControl:() => shellActive() && !panel.open && !controlsBlocked()
 };
 const renderer = createPlateRenderer(canvas, rendererOptions) ?? createFallbackRenderer(canvas, rendererOptions);
+const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
 function cabinetDestination(id){
   if(id==='hollow-soul'){
     const view=hollowScene.cabinetView();
@@ -194,7 +201,7 @@ function openWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
-  raceRecords,
+  raceRecords,spiralPortals,
   composeWorldLayout:base=>composeWorkshop(base,editorParts,workshop.library,PLATE_DEVICES,editorSerial),
   stepSandbox:sandbox?.step,
   isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
@@ -235,6 +242,7 @@ const game = createPlateGame(canvas, {
 refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
 const renderTutorialCaptions=createTutorialCaptions(root);
+const renderSpiralMarker=spiralMarker(root,openSpiralBoards);
 const renderSpeech=createSpeechOverlay(root);
 const renderWaitRooms=createWaitRoomOverlay(root,openChat);
 let nearbyRoom=null;
@@ -319,7 +327,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -620,6 +628,24 @@ function openOnline() {
   name.focus({preventScroll:true});
   return form;
 }
+function openSpiralBoards(levelNumber){
+  if(!localCourtyard(game.getState(),world.status())){toast('Dev Spiral boards open in the local courtyard.');return;}
+  const actor=game.getState().actor;
+  openDialog('spiral-boards','Dev Spiral boards',spiralPanel({portals:spiralPortals,actor,levelNumber,formatTime:raceTime,
+    hasPlate:n=>workshop.documents.some(d=>d.id===spiralPortals.rewardId(n)),
+    claim(n){
+      const id=spiralPortals.rewardId(n,()=>crypto.randomUUID());
+      workshop.newPlate('Dev Spiral plate '+n,id);openWorkshop();
+    },
+    startRun(route){
+      closeDialog();takeControl();
+      const dx=route.to.x-route.from.x,dz=route.to.z-route.from.z,length=Math.hypot(dx,dz)||1;
+      if(game.placeActor({...route.from,lookX:Math.round(1024*dx/length),lookZ:Math.round(1024*dz/length)},{arrival:true})){
+        spiralPortals.arm(route);toast('Reach the finish point · Level '+route.to.level);
+      }
+    }
+  }));
+}
 function openWorld() {
   if (isHollowSoul() || reviveActive()) return;
   const activity=game.getState().map.worldActivity;
@@ -637,6 +663,7 @@ function openWorld() {
     button('Back to play',closeDialog));
   // The command board assigns unused physical keys in menu order. Append new destinations.
   if(!activity)choices.push(button('Restaurants & routing',openRouting),button('Housing & furniture',openHousing),button('Engine tutorial',openTutorial));
+  if(localCourtyard(game.getState(),world.status()))choices.push(button('Dev Spiral boards',openSpiralBoards));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -1334,13 +1361,17 @@ function openMapSettings(){
     try{localStorage.setItem('max.observation-map.resting-opacity',String(restingOpacity));}catch{}
     updateMapFocus(false);
   };
-  openDialog('minimap','Minimap',sizeField,detailField,opacityField);
+  const [visionField,placement]=makeSelect('Vision on the minimap',[['auto','Automatic'],['aligned','Aligned'],['beside','Beside the map']],mapControls.visionPlacement);
+  placement.onchange=()=>mapControls.setVisionPlacement(placement.value);
+  openDialog('minimap','Minimap',sizeField,detailField,opacityField,visionField);
 }
 function openGraphicsSettings() {
   const current=currentGraphicsTier(renderer.fields);
   const choices=graphicsTiers.map(({id,label})=>[id,label]);
   if(current==='custom')choices.unshift(['custom','Custom camera settings']);
   const [tierField,tier]=makeSelect('Graphics tier',choices,current);
+  const [cabinetField,cabinet]=makeSelect('Cabinet detail',cabinetDetails,cabinetDetail());
+  cabinet.onchange=()=>setCabinetDetail(cabinet.value);
   const [gpuField,gpu]=makeSelect('GPU preference on next load',gpuChoices,gpuPreference());
   const quality=tex('p','');
   function describeTier(){
@@ -1363,7 +1394,9 @@ function openGraphicsSettings() {
   const device=renderer.graphicsDevice?.() ?? 'Canvas 2D';
   const screen=root.dataset.screenId;
   const build=tex('p',screen?'Game screen '+screen:'');
-  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,gpuField);
+  const raster=tex('p','');
+  raster.id='graphics-raster-size';
+  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,gpuField);
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
     build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
@@ -1374,7 +1407,23 @@ function openGraphicsSettings() {
 function openCameraViews() {
   if (!renderer) return;
   const {view,modes,slots,slot}=renderer.viewState();
-  const [modeField,mode]=makeSelect('Camera view',modes,view);
+  const [viewChoice,mode]=makeSelect('Camera view',modes,view);
+  const modeField=document.createDocumentFragment();
+  modeField.append(viewChoice);
+  if(game.getState().mapId===hubId && ['idle','error','local'].includes(world.status().mode)){
+    const flight=game.getState().worldFlight;
+    const toggle=button(flight?'End world flight':'Fly through world',()=>{
+      if(game.getState().mode==='demo' || world.watching)takeControl();
+      if(!['idle','error','local'].includes(world.status().mode) || !game.setWorldFlight(!flight)){
+        toast('World flight requires an available local courtyard sphere.');return;
+      }
+      if(!flight && renderer.viewState().view==='free')switchPlateView('follow');
+      closeDialog();canvas.focus({preventScroll:true});
+      toast(flight?'Character movement restored':'World flight · Hold Jump to rise or Dive to descend');
+    });
+    toggle.setAttribute('aria-pressed',String(flight));
+    modeField.append(toggle,tex('p','World flight moves the sphere and its render fields together. Free camera inspects those fields.'));
+  }
   const asPercent=value=>Number((value*100).toPrecision(3));
   const [zoomField,zoomSelect]=makeSelect('Zoom',[]);
   function fillZoomStops() {
@@ -1418,13 +1467,21 @@ function openCameraViews() {
     const size=Number(far.value);
     if(saveFarResolution(size))renderer.fields.setFarResolution(size);
   };
+  const optic=button('Maximal Revive scope',()=>{
+    optic.setAttribute('aria-pressed',String(reviveOptics.toggle()));
+    closeDialog();
+  });
+  optic.setAttribute('aria-pressed',String(reviveOptics.enabled));
+  const [focusField,focus]=makeSelect('Scope sample distance',[1.25,2,4,8,16].map(n=>
+    [String(n),Number((n*middleDistance).toFixed(1))+' m']),String(reviveOptics.focus));
+  focus.onchange=()=>reviveOptics.setFocus(Number(focus.value));
   const observer=button(renderer.fields.inspect().observer ? 'Release observer' : 'Add observer',()=>{
     const active=renderer.toggleObserver(game.getState());
     observer.textContent=active ? 'Release observer' : 'Add observer';
     observer.setAttribute('aria-pressed',String(active));
   });
   observer.setAttribute('aria-pressed',String(Boolean(renderer.fields.inspect().observer)));
-  const panHelp=tex('p','Free camera opens above the full hologram. Drag to orbit, move to fly, and use Jump and Dive to rise and descend. Shift-drag pans the view.');
+  const panHelp=tex('p','Free camera inspects the hologram. Amber outlines the near field, green the donut and blue the outer wall. With the scope open, pink traces its sample. Drag to orbit. Move, Jump and Dive fly the inspector. Shift-drag pans.');
   panHelp.hidden=view!=='free';
   mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
   const reset=button('Reset camera',()=>{renderer.resetView();closeDialog();});
@@ -1432,7 +1489,7 @@ function openCameraViews() {
   center.onchange=()=>setCenterRaster(center.value);
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
-  openDialog('camera','Camera',modeField,zoomField,button('Graphics',openGraphicsSettings),reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
+  openDialog('camera','Camera',modeField,zoomField,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
 window.addEventListener('storage',event=>{
   if(event.storageArea===raceStorage && event.newValue!==null){
@@ -1674,7 +1731,11 @@ function updateHud(state) {
   if (program) return;
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
-  if (state.race && !hub) {
+  if(hub && spiralPortals.active){
+    const run=spiralPortals.active;
+    $('race').textContent='Dev Spiral · '+run.from.level+' → '+run.to.level+
+      (run.started===null?' · Reach start':' · '+raceTime(Math.max(0,state.tick-run.started)));
+  } else if (state.race && !hub) {
     const race = state.race;
     const lines = [raceTime(race.elapsedTicks)];
     if (race.bestTicks) lines.push('Best ' + raceTime(race.bestTicks));
@@ -2026,6 +2087,7 @@ if (commandBoard) {
     {id:'online',label:'Play online',run:openOnline},
     {id:'spatial-chat',label:'Nearby chat',keywords:'Wait 4 Me speak text audio script whisper',run:openChat},
     {id:'world',label:'World destinations',run:openWorld},
+    {id:'spiral-boards',label:'Dev Spiral boards',keywords:'start finish point link portals challenges',run:openSpiralBoards},
     {id:'plate-editor',label:'Tectonic plate editor',run:openWorkshop},
     {id:'demo',label:'Demo mode',run:switchToDemo},
     {id:'keyboard',label:'Keyboard controls',run:openInstruments},
@@ -2153,10 +2215,9 @@ function updateMapFocus(active) {
   mapView.textContent=active?'Dim minimap':'Focus minimap';
 }
 function mapZoom() {
-  const {view,zoom}=renderer.viewState();
-  return view==='first'?1:zoom;
+  return renderer.viewState().zoom;
 }
-const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'));
+const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'),renderer);
 mapView.addEventListener('click',()=>updateMapFocus(!mapFocused));
 updateMapFocus(false);
 game.start(startup);
@@ -2176,6 +2237,7 @@ function frame(time) {
   }
   if (!program && !raceSpectator) world.tick(time);
   const outer = world.view(game.getState());
+  if(spiralPortals.active && (outer.mapId!==hubId || outer.mode!=='play' || !localCourtyard(outer,world.status())))spiralPortals.cancel();
   if(transfer){
     if(!outer.map.cabinetExhibit){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     else {
@@ -2213,15 +2275,17 @@ function frame(time) {
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
-  if (!mapAvailable && mapFocused) updateMapFocus(false);
-  mapView.hidden=!mapAvailable || panel.open || commandsBlocked;
+  const cameraView=renderer.viewState();
+  const firstPerson=cameraView.view==='first' || (['follow','close','wide'].includes(cameraView.view) && cameraView.zoom>=5);
+  if ((!mapAvailable || firstPerson) && mapFocused) updateMapFocus(false);
+  mapView.hidden=!mapAvailable || firstPerson || panel.open || commandsBlocked;
   const displayGap=lastDisplayTime===null?undefined:time-lastDisplayTime;
   lastDisplayTime=time;
   const obscured=panel.open || commandsBlocked;
   const regularCourt=!program && state.mapId===hubId && state.mode==='play';
   const liveFeed=regularCourt && screenFeeds.hasSources();
   const idle=regularCourt?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
-    devicePixelRatio,mapControls.scale,mapControls.locked,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
+    devicePixelRatio,mapControls.scale,mapControls.locked,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
     reducedMotion.matches,obscured,liveFeed]):0;
   const interval=program || liveFeed?0:obscured?100:idle;
   // Keep the displayed courtyard behind a static menu. A software GPU can
@@ -2232,7 +2296,7 @@ function frame(time) {
   if(staticMenu){
     const field=renderer.fields.inspect();
     const optics=[canvas.clientWidth,canvas.clientHeight,devicePixelRatio,...renderer.viewAngles(),
-      field.centerDistance,field.middleDistance,renderer.fields.farResolution(),worldRasterMode(),centerRasterMode()];
+      field.centerDistance,field.middleDistance,renderer.fields.farResolution(),worldRasterMode(),centerRasterMode(),cabinetDetail()];
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}
@@ -2240,18 +2304,33 @@ function frame(time) {
     const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
     const {view}=renderer.viewState();
     ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,
-      anchor,view,freeCamera:view==='free',overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
+      anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
       viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
+    return ObservationMap.placement(observationMap);
   }
-  const showMap=mapAvailable && !obscured;
+  const showMap=mapAvailable && !obscured && !firstPerson;
   if(showMap===observationMap.hidden)paint=true;
   if(!showMap)ObservationMap.hide(observationMap);
   if(paint){
     renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
       reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
       drawMap:showMap?drawMap:null,overviewRatio:ObservationMap.overviewRatio(mapControls.scale)});
+    const visionOpacity=showMap?ObservationMap.placement(observationMap)?.visionOpacity??1:1;
+    reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && visionOpacity>0,{
+      screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
+      reducedMotion:reducedMotion.matches});
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
+    const showSpiral=mapAvailable && state.mapId===hubId && !mapFocused && !panel.open && !world.live();
+    renderSpiralMarker(showSpiral && spiralPortals.active,showSpiral && spiralPortals.nearbyPoint,renderer.projectSpeech);
     paintedMap=state.map;lastPaint=time;
+  }
+  if(currentDialog==='graphics'){
+    const raster=$('graphics-raster-size'),surface=renderer.frameSource?.()??canvas;
+    const size='Scene buffer '+surface.width+' × '+surface.height+' px';
+    if(raster && raster.textContent!==size){
+      raster.textContent=size;
+      if(commandBoard && touchDeck.pageId==='plate-graphics')showDialogKeys('graphics','Graphics');
+    }
   }
   if (!hollow.visible) updateHud(local);
   else {
@@ -2259,7 +2338,7 @@ function frame(time) {
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
   }
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
-  const showWorldLabels=mapAvailable && !mapFocused && !panel.open && !commandsBlocked && !practice.visible;
+  const showWorldLabels=mapAvailable && ObservationMap.placement(observationMap)?.visionOpacity!==0 && !mapFocused && !panel.open && !commandsBlocked && !practice.visible;
   const outerMetres=renderer.fields.inspect().middleDistance;
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,local.mapId===hubId && showWorldLabels,time);
@@ -2281,6 +2360,7 @@ function syncShell() {
   const active=shellActive() && !document.hidden;
   game.setPaused(!active || isHollowSoul() || reviveActive() || !!raceSpectator);
   if(!active) {
+    reviveOptics?.hide();
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
@@ -2331,5 +2411,5 @@ window.addEventListener('pagehide', event => {
     releaseGuest();
   }
   if (event.persisted) return;
-  screenFeeds.clear(); broadcast?.close(); game.destroy(); renderer?.destroy();
+  screenFeeds.clear(); broadcast?.close(); game.destroy(); reviveOptics?.destroy();renderer?.destroy();
 });

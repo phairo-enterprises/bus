@@ -62,7 +62,9 @@ const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const storyMovement = createStoryMovement(gravyPlan);
 const jumpOnly = Object.freeze({groundJump:true});
 const runnerPlan = compileMovement(MOVEMENT_COMPONENTS.runner);
-const sources = new WeakMap([[gravyPlan,'gravy'],[runnerPlan,'runner']]);
+const worldFlightSource={id:'world-flight',name:'World flight',script:[['stride',80],['lift',80]]};
+const worldFlightPlan=compileMovement(worldFlightSource);
+const sources = new WeakMap([[gravyPlan,'gravy'],[runnerPlan,'runner'],[worldFlightPlan,worldFlightSource]]);
 function plateMovementPlan(source) {
   const preset=typeof source==='string';
   const component=preset && Object.hasOwn(MOVEMENT_COMPONENTS,source) ? MOVEMENT_COMPONENTS[source] : source;
@@ -117,7 +119,7 @@ export function createPlateGame(canvas, options={}) {
     boarded=null;seatTicks=0;resetPlateMotion(actor);actor.grounded=true;
     actor.vx=actor.vy=actor.vz=0;actor.inVoid=false;clearInput();
   }
-  let movement=gravyPlan, parked=null;
+  let movement=gravyPlan, parked=null, worldFlight=false;
   let beforeDeparture=noOp, attachedPlace=()=>null, departurePose=null;
   let foundationPlace=null, foundationSpace=null, foundation=null;
   let cast=readZeroCast(null,readStoryAbilities),carryingTag=false,claimableRun=false;
@@ -252,6 +254,7 @@ export function createPlateGame(canvas, options={}) {
     }
   }
   function currentMovement() {
+    if(worldFlight)return worldFlightPlan;
     return map.tagPad ? storyMovement(cast.active,abilities) : movement;
   }
   function currentAbilities() {
@@ -273,7 +276,7 @@ export function createPlateGame(canvas, options={}) {
       tagPosition:map.tagPad && carryingTag!=='entry'?tagPosition():null,
       recruitTagPosition:map.recruit && carryingTag!=='recruit'?tagPosition('recruit'):null, activatedPads:map.tagPad?cast.pads[map.id]??0:0,
       recruit:map.recruit&&!Object.hasOwn(cast.members,map.recruit.id)?map.recruit:null,
-      movement:plan.id, movementName:plan.name, selectedDevice:selected,
+      movement:plan.id, movementName:plan.name, worldFlight, selectedDevice:selected,
       web:map.tagPad && cast.active==='spicy'?webView(actor,scale):null,
       puffCharges:plan.puffCharges ? plan.puffCharges-(actor.airJumpsUsed??0) : null,
       diving:Boolean(plan.puffCharges && actor.diceyDiving),
@@ -285,8 +288,8 @@ export function createPlateGame(canvas, options={}) {
       globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining,
         elapsedTicks:globRun.elapsedTicks,timeClass:globClass} : null,
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
-        ? movement.leap>0 : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy' || Boolean(actor.webJump || actor.web?.mode==='cling'),
-      canDive:inVoid && movement.leap>0 || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')),
+        ? Boolean(plan.lift || movement.leap>0) : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy' || Boolean(actor.webJump || actor.web?.mode==='cling'),
+      canDive:Boolean(plan.lift || inVoid && movement.leap>0 || map.tagPad && (cast.active==='tangy' || cast.active==='spicy')),
       canRecall:inVoid && map.space?.gravityFluid!==null, canStopDrift:inVoid && map.space?.gravityFluid===null,
       hasDash:(!inVoid && (skills.groundDash || skills.airDash)) || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')), canWarp:inVoid || map.campaign!=='Subgame Zero',
       terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
@@ -347,6 +350,7 @@ export function createPlateGame(canvas, options={}) {
       actor.airJumpSpent=pose.airJumpSpent;actor.airDashSpent=pose.airDashSpent;
     }
     movement=plan;
+    worldFlight=false;
     movementTick=tick;
     clearInput();
     arrival++;
@@ -417,6 +421,7 @@ export function createPlateGame(canvas, options={}) {
     if(boarded)leaveSeat();
     if (map.id===hubId && target.id!==hubId) parked={actor:{...actor},movement};
     map=target;
+    worldFlight=false;
     if (map.campaign==='Subgame Zero') movement=gravyPlan;
     else if (map.campaign==='Rat Race') movement=runnerPlan;
     limitX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*scale;
@@ -548,12 +553,23 @@ export function createPlateGame(canvas, options={}) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
     if (!component || map.campaign==='Subgame Zero') return false;
     movement=plateMovementPlan(id);
+    worldFlight=false;
     if(map.engineTutorial && parked)parked.movement=movement;
     if (race) race.ranked=false;
     resetPlateMotion(actor);
     movementTick=tick;
     actor.vy=0; actor.vx=0; actor.vz=0;
     notice=movement.name; emit(); return true;
+  }
+  function setWorldFlight(enabled) {
+    if(enabled && (map.id!==hubId || boarded || controller!=='play' || options.externalDriver?.(map) ||
+      options.isHaulingFurniture?.(map)))return false;
+    if(worldFlight===enabled)return true;
+    worldFlight=enabled;
+    clearInput();
+    resetPlateMotion(actor);
+    actor.vy=0;movementTick=tick;
+    notice=currentMovement().name;emit();return true;
   }
   function near(x,y,radiusX=27,radiusY=48,z=0) {
     return (!map.depthCourse || Math.abs(actor.z-z*scale)<=20*scale) && Math.abs(actor.x-x*scale)<=radiusX*scale && Math.abs(actor.y-y*scale)<=radiusY*scale;
@@ -596,6 +612,7 @@ export function createPlateGame(canvas, options={}) {
     }
     const device=closestDevice(deviceId);
     if(device?.form) {
+      worldFlight=false;
       selected=boarded=device;seatTicks=0;clearInput();resetPlateMotion(actor);
       actor.lookX=0;actor.lookZ=-BASIS_SCALE;positionAtSeat();arrival++;
       notice=device.form==='propeller'?'Propeller ride lifting':'Seated. Use to play. Jump to stand.';
@@ -665,6 +682,7 @@ export function createPlateGame(canvas, options={}) {
     }
     const input=controller==='demo' ? demoInput() :
       {...held,stick,jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
+       jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
        shoot:edges.shoot,shootHeld:held.shoot,switchMode:edges.switchMode};
     edges=cleanInput();
     if(map.depthCourse && input.stick){
@@ -722,6 +740,7 @@ export function createPlateGame(canvas, options={}) {
     }
     if (controller==='play') {
       storyContact();
+      if(map.id===hubId)options.spiralPortals?.step(actor,scale,tick,arrival,warpSequence);
       checkRace();
       const priorGlobs=globRun?.found??0;
       if(globRun?.contact(actor.x/scale,actor.y/scale,actor.z/scale,equipment.hasMagnet(cast.active),actor.flatLaunch) && globRun.found===globRun.total) notice='Complete Gravy Glob set';
@@ -787,6 +806,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function demo() {
     beforeDeparture();
+    setWorldFlight(false);
     leaveSeat();
     globRun=null;
     if (race) race.ranked=false;
@@ -825,6 +845,6 @@ export function createPlateGame(canvas, options={}) {
     setWorldLayout(baseWorldLayout,true);
   }
   return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    getMovementSource:()=>structuredClone(sources.get(movement)), setCourtyardGravity,
+    getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
 }

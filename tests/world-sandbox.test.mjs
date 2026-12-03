@@ -84,10 +84,11 @@ test('the resident register follows hosted, missing and resumed population sampl
       const nearby=drawn.view(map,actor);
       assert.equal(sandbox.visiblePopulation,drawn);
       if(sample===receipt){
-        const diner=nearby.find(p=>p.id==='sandbox-B0737');
+        const diner=nearby.find(p=>p.bot && p.dining?.activity==='Eating');
+        assert.ok(diner,'a visible hosted diner is eating');
         assert.equal(diner.dining.activity,'Eating');
-        assert.deepEqual(sandbox.visiblePopulation.residentDining('bot',736),diner.dining);
-        assert.notDeepEqual(diner.dining,privateMeal);
+        assert.deepEqual(sandbox.visiblePopulation.residentDining('bot',diner.ordinal),diner.dining);
+        assert.notDeepEqual(diner.dining,local.residentDining('bot',diner.ordinal));
       }else assert.equal(drawn,local);
     }
     // A held or corrected receipt still supplies the routes drawn at that tick.
@@ -150,6 +151,24 @@ test('two visible household residents can pass each other without blinking out',
       const bodies=population.view(map,actor);
       for(const resident of [first,second])assert.ok(bodies.some(body=>body.id===resident.id));
     }
+  }finally{sandbox.housing.destroy();game.destroy();}
+});
+
+test('the spawn also sees individual route bodies through the donut and outside it',()=>{
+  const sandbox=createWorldSandbox(device()),game=createPlateGame(null);
+  try{
+    const {map,actor}=game.start({mode:'play'}),population=sandbox.population;
+    const local=population.view(map,actor);
+    const witnesses=population.counts().nearbyBots;
+    const bodies=population.distant(actor);
+    const distance=p=>Math.hypot(p.x-actor.x,p.y-actor.y,p.z-actor.z)/29;
+    assert.ok(bodies.some(p=>distance(p)>=16 && distance(p)<29));
+    assert.ok(bodies.some(p=>distance(p)>31));
+    assert.ok(bodies.every(p=>p.approximate && !local.some(l=>l.id===p.id)));
+    assert.equal(new Set(bodies.map(p=>p.id)).size,bodies.length);
+    assert.deepEqual(population.counts().nearbyBots,witnesses);
+    population.elapsed(8);
+    assert.ok(population.distant(actor).some(p=>bodies.some(b=>b.id===p.id && (b.x!==p.x || b.z!==p.z))));
   }finally{sandbox.housing.destroy();game.destroy();}
 });
 

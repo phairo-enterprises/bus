@@ -30,7 +30,8 @@ export function cabinetHologram(root,units) {
     const indices=geo.index?.array??vertices.map((_,i)=>i),step=mesh.isLineSegments?2:3;
     const part={vertices,indices,step,colors,paint:[],mesh,visible:isShown(mesh),matrix:mesh.matrixWorld.clone(),positions};
     updateColor(part);
-    cost+=indices.length/step;parts.push(part);
+    if(part.visible)cost+=indices.length/step;
+    parts.push(part);
   });
   function updateColor(part){
     const material=part.mesh.material,tint=material.color?.getHex()??0xffffff;
@@ -45,9 +46,11 @@ export function cabinetHologram(root,units) {
   }
   function refresh(){
     root.updateWorldMatrix(true,true);
+    cost=0;
     for(const part of parts){
       part.visible=isShown(part.mesh);
       if(!part.visible)continue;
+      cost+=part.indices.length/part.step;
       updateColor(part);
       const world=part.mesh.matrixWorld;
       if(part.matrix.equals(world))continue;
@@ -58,7 +61,7 @@ export function cabinetHologram(root,units) {
       }
     }
   }
-  const model={parts,cost,textureTriangle,refresh};
+  const model={parts,get cost(){return cost;},textureTriangle,refresh};
   compiled.set(root,model);
   return model;
 }

@@ -45,7 +45,7 @@ export function colorParts(parts,color){
 const ordered=rows=>rows.slice().sort((a,b)=>a.name.localeCompare(b.name));
 const words=s=>s.split('-').map(x=>x[0]?.toUpperCase()+x.slice(1)).join(' ');
 const node=(asset,pose=origin())=>({asset,...pose});
-function newPlate(name){return {schema:1,id:uuid('plate'),name,items:[],placements:[]};}
+function newPlate(name,id=uuid('plate')){return {schema:1,id,name,items:[],placements:[]};}
 export function captureCourt(T,own){
   const stage=new T.Group();buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)));
   const annex=new T.Group();buildArcadeDistrict(T,annex,own);
@@ -155,7 +155,8 @@ export function createWorkshop({storage,library,makeId=uuid}){
   return {
     library,get document(){return own().document;},get revision(){return own().revision;},get canUndo(){return undo?.plate===active;},
     get documents(){return documents.map(r=>r.document);},get published(){return remote;},get subscriptions(){return subscriptions;},
-    newPlate(name){const doc=normalizeEditorDocument(newPlate(name));if(!doc)throw Error('Enter a plate name of 1–64 characters.');
+    newPlate(name,id){const doc=normalizeEditorDocument(newPlate(name,id));if(!doc)throw Error('Enter a plate name of 1–64 characters.');
+      if(documents.some(r=>r.document.id===doc.id)){active=doc.id;return;}
       const was=active;documents.push({document:doc,revision:0});active=doc.id;
       try{persist();}catch(e){documents.pop();active=was;throw e;}
       undo=null;},
@@ -315,9 +316,14 @@ function rotatedPlate(original,anchor,part,group){
   const minX=Math.min(...corners.map(c=>c[0])),maxX=Math.max(...corners.map(c=>c[0])),
     minZ=Math.min(...corners.map(c=>c[1])),maxZ=Math.max(...corners.map(c=>c[1]));
   const height=(x,z)=>corners.find(p=>p[0]===x&&p[1]===z)[2],floor=height(minX,minZ);
-  return {id:'workshop-'+part.plateId+'-'+part.placement+'-'+part.serial,workshop:part.plateId,
+  const plate={id:'workshop-'+part.plateId+'-'+part.placement+'-'+part.serial,workshop:part.plateId,
     region:group,color:original.color??0x576a73,thickness:original.thickness,
     minX,maxX,minZ,maxZ,floor,gradeX:height(maxX,minZ)-floor,gradeZ:height(minX,maxZ)-floor};
+  if(original.corners)plate.corners=original.corners.map(([x,z])=>{
+    const [dx,dz]=rotate(x-anchor.x,z-anchor.z,part.turn);
+    return [part.x+dx,part.z+dz];
+  });
+  return plate;
 }
 export function composeWorkshop(base,parts,library,devices,signature){
   if(!parts.length)return base;

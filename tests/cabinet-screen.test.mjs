@@ -4,8 +4,30 @@ import {createRequire} from 'node:module';
 import {createCabinetPreview} from '../plate/cabinet-preview.js';
 import {createHollowSoulScene} from '../plate/hollow-soul-scene.js';
 import {cabinetScreenAspect,cabinetScreenFrame,createCabinetScreenView} from '../plate/cabinet-shell.js';
+import {cabinetBodies,mountCabinetBody,setCabinetDetail} from '../plate/cabinet-shell.js';
+import {cabinetHologram} from '../plate/cabinet-hologram.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('the 4K cabinet switch keeps its frame and budgets only the selected hologram body',()=>{
+  const own=resource=>resource,root=new T.Group(),device={x:0,y:430,z:0,color:0x55bbaa};
+  const select=mountCabinetBody(root,device,cabinetBodies(T,own));
+  const [high,low]=root.children;
+  const triples=mesh=>mesh.geometry.index.count/3;
+  globalThis.THREE=T;
+  try{
+    setCabinetDetail('high');select({x:10000,y:430,z:0},100);
+    assert.equal(cabinetHologram(root,29).cost,triples(high));
+    setCabinetDetail('low');select(device,100);
+    assert.equal(cabinetHologram(root,29).cost,triples(low));
+    assert.ok(triples(low)<triples(high));
+    setCabinetDetail('auto');select({x:101,y:430,z:0},100);
+    assert.equal(low.visible,true);
+    select({x:101,y:430,z:0},100,device);
+    assert.equal(high.visible,true);
+    assert.equal(low.visible,false);
+  }finally{setCabinetDetail('auto');delete globalThis.THREE;}
+});
 
 test('Hollow Soul cabinet paints the authored entrance without opening a guest session',async()=>{
   let opens=0,fills=0;
