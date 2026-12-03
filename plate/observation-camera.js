@@ -103,11 +103,17 @@ export function createObservationCamera(){
   function frame(camera,center,actor,w,h,zoom,radius,ratio=1){
     const heading=bodyHeading(actor);
     const s=Math.sin(heading),c=Math.cos(heading),worldYaw=heading+yaw;
-    const full=overviewDistance(camera.fov,w/h,radius,ratio,openingFrame,0),distance=full/zoom;
+    const sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw),sinPitch=Math.sin(pitch),cosPitch=Math.cos(pitch);
+    // Fit the combined volume in avatar space. Its right axis stays level
+    // through the poles, just like the optical frame used to draw the scene.
+    const basis=[cosYaw,0,-sinYaw,0,
+      -sinYaw*sinPitch,cosPitch,-cosYaw*sinPitch,0,
+      sinYaw*cosPitch,sinPitch,cosYaw*cosPitch];
+    const full=overviewDistance(camera.fov,w/h,radius,ratio,basis,0),distance=full/zoom;
     height=h;span=2*distance*Math.tan(camera.fov*Math.PI/360);
     center.set(actor.x+c*x+s*z,16-actor.y+y,(actor.z??0)-s*x+c*z);
-    camera.position.set(center.x+distance*Math.sin(worldYaw)*Math.cos(pitch),
-      center.y+distance*Math.sin(pitch),center.z+distance*Math.cos(worldYaw)*Math.cos(pitch));
+    camera.position.set(center.x+distance*Math.sin(worldYaw)*cosPitch,
+      center.y+distance*sinPitch,center.z+distance*Math.cos(worldYaw)*cosPitch);
     return worldYaw;
   }
   return {reset,orbit,pan,fly,frame,get revision(){return revision;}};
