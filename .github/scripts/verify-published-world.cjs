@@ -301,6 +301,20 @@ async function verify() {
     },aligned);
     await cycle.click();
     await page.waitForFunction(()=>ObservationMap.placement(document.querySelector('#observationMap'))?.visionOpacity===0);
+    // The real courtyard becomes subpixel at maximum pullback. Require its
+    // geographic label to have ink away from the opaque Gravy portrait.
+    await page.waitForFunction(()=>{
+      const canvas=document.getElementById('observationMap'),box=canvas.getBoundingClientRect();
+      const scene=document.getElementById('scene').getBoundingClientRect();
+      const view=ObservationMap.placement(canvas),label=view?.placeSymbol;
+      if(label?.name!=='Backup Strats' || !box.width || !box.height)return false;
+      const sx=canvas.width/box.width,sy=canvas.height/box.height;
+      const x=Math.floor((label.x+scene.left-box.left)*sx),y=Math.floor((label.y-7+scene.top-box.top)*sy);
+      const pixels=canvas.getContext('2d').getImageData(x,y,Math.ceil(label.width*sx),Math.ceil(14*sy)).data;
+      let ink=0;
+      for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>230 && pixels[i+1]>130)ink++;
+      return ink>label.width*sx;
+    });
     const deepZoom=await cameraZoom();
     assert.ok(deepZoom>0 && deepZoom<.01,'The camera control must retain and display deep zoom.');
     await command('500');await returnToPlayKeys();
