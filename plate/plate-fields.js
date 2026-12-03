@@ -96,7 +96,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     entries.splice(i,1);
   }
 
-  function update(actor, seconds, camera, scope = null, wallRadius) {
+  function update(actor, seconds, camera, scope = null, wallRadius, volume) {
     visionRadius=wallRadius;
     if(!timedFrame)panorama.beginFrame();
     const unit = PLATE_UNITS_PER_METRE;
@@ -124,7 +124,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     }
     let liveDepth = 0;
     borders.refresh();
-    if(camera)borders.view(camera,renderer.domElement?.clientWidth||1,renderer.domElement?.clientHeight||1,false);
+    if(camera)borders.view(camera,renderer.domElement?.clientWidth||1,renderer.domElement?.clientHeight||1,false,volume);
     donutGain=1;
     visibleNear=false;
     handoffs.length=0;
