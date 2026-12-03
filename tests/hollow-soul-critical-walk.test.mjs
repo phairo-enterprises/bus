@@ -155,3 +155,13 @@ test('saved coordinates outside a rotated footprint or outside an authored room 
   assert.deepEqual([view.room,view.avatar.x,view.avatar.y,view.revision],['node:J0',212,30,4]);
   assert.equal(client.input('cross:G3R:from').revision,view.revision);
 });
+
+test('a loaded critical junction shows the original sloping approach and its landing before crossing',()=>{
+  const node='node:R2E',p=rooms[node].placement.positionMeters;
+  const view=ext.view({room:node,x:p.x+200,y:p.z+30,revision:0});
+  const mesh=ext.projectFloor(view,8,430);
+  assert.ok(mesh.support.some(s=>Math.abs(s.gradeX)+Math.abs(s.gradeZ)>0));
+  assert.ok(mesh.vertices.some(([,,z])=>z<0||z>(view.bounds.maxY-view.bounds.minY)*8)||
+    mesh.vertices.some(([x])=>x<0||x>(view.bounds.maxX-view.bounds.minX)*8));
+  assert.equal(view.avatar.height,0);
+});

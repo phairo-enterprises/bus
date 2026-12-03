@@ -67,3 +67,37 @@ test('each recovered native guest chart projects its actual floor and the scener
     for(const prop of scenery)assert.ok(prop.x+prop.width/2<=0 || prop.z+prop.depth/2<=0,id);
   }
 });
+
+test('each native chart shows adjoining ground beyond its bounds and keeps the full doorway clear',async()=>{
+  const {hollowSoulRooms:rooms}=await import('../plate/hollow-soul-native-geometry.js');
+  const {projectHollowSoulApproaches}=await import('../plate/hollow-soul-floor.js');
+  const overlaps=(a,b)=>a.minX<b.maxX&&b.minX<a.maxX&&a.minZ<b.maxZ&&b.minZ<a.maxZ;
+  for(const source of Object.values(rooms)){
+    const b=source.bounds,scale=8;
+    const current={minX:0,maxX:(b.maxX-b.minX)*scale,minZ:0,maxZ:(b.maxY-b.minY)*scale};
+    const approaches=projectHollowSoulApproaches(source.id,b,scale,430);
+    assert.ok(approaches.vertices.length,source.id);
+    const ground=[current];
+    for(let i=0;i<approaches.vertices.length;i+=4){
+      const [minX,,minZ]=approaches.vertices[i],[maxX,,maxZ]=approaches.vertices[i+2];
+      const patch={minX,maxX,minZ,maxZ};
+      assert.ok(minX<maxX&&minZ<maxZ,source.id);
+      assert.ok(ground.every(previous=>!overlaps(previous,patch)),source.id);
+      ground.push(patch);
+    }
+    for(const w of approaches.walls){
+      const wall={minX:w.x-w.width/2,maxX:w.x+w.width/2,minZ:w.z-w.depth/2,maxZ:w.z+w.depth/2};
+      assert.ok(ground.every(p=>!overlaps(p,wall)),source.id);
+    }
+  }
+  const forecourt=rooms['starter:K0'];
+  const approaches=projectHollowSoulApproaches(forecourt.id,forecourt.bounds,8,430);
+  assert.ok(approaches.walls.some(w=>w.tall>20));
+  assert.ok(approaches.fixtures.some(f=>f.style==='rack' && f.x<0),'Mill Verge bike racks appear beyond the approach');
+  const stage=new T.Group(),paint=new T.MeshBasicMaterial(),resources=[];
+  addHollowSoulFloor(T,stage,v=>(resources.push(v),v),{floor:430,
+    floorMesh:projectHollowSoulFloor(forecourt.id,forecourt.bounds,8,430),approaches},()=>paint);
+  assert.ok(stage.children.some(m=>m.name===approaches.id));
+  assert.ok(stage.children.some(m=>m.scale.y===approaches.walls[0].tall));
+  resources.forEach(r=>r.dispose());paint.dispose();
+});
