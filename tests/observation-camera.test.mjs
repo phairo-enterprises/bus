@@ -9,7 +9,7 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const actor={x:80,y:-50,z:47,lookX:0,lookZ:1},radius=10000;
 const centerOf=a=>new T.Vector3(a.x,16-a.y,a.z);
 
-test('free-camera entry and deepest follow zoom contain the entire wall and hologram at both viewport extremes',()=>{
+test('the free overview contains the wall and hologram through orbit and the deepest follow zoom fits both',()=>{
   const wall=createVisionVolume(T);wall.update(actor,{});
   for(const [w,h] of [[390,844],[1000,720],[844,390]])for(const ratio of [.16,1,3.4]){
     const camera=new T.PerspectiveCamera(46,w/h,1,1e7),center=centerOf(actor),aim=createCameraAim(T,camera);
@@ -21,7 +21,10 @@ test('free-camera entry and deepest follow zoom contain the entire wall and holo
       camera.updateMatrixWorld();
       for(const p of positions){const q=p.clone().project(camera);assert.ok(Math.abs(q.x)<1 && Math.abs(q.y)<1 && q.z<1);}
     }
-    aim(center,rig.frame(camera,center,actor,w,h,1,radius,ratio));inside();
+    for(const [dx,dy] of [[0,0],[295,-375],[98,132],[-393,486]]){
+      rig.orbit(dx,dy);
+      aim(center,rig.frame(camera,center,actor,w,h,1,radius,ratio));inside();
+    }
     for(const angle of [-1.4,-.3,.6,2]){
       camera.position.set(center.x+110,center.y+175*Math.sin(angle),center.z+175*Math.cos(angle));
       aim(center,Math.atan2(110,175*Math.cos(angle)));
