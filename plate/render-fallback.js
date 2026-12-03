@@ -7,6 +7,7 @@ import {setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} 
 import {buildCourseTerrain} from './course-terrain.js';
 import {drawGravyPickup,pickupLook} from './gravy-avatar.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
+import {createHousingScene} from './housing-scene.js';
 import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
 import {buildCourt} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
@@ -96,8 +97,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const resources=new Set(), own=value=>{resources.add(value);return value;};
   const vision=createAvatarVision({retentionSeconds:0});
   let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, solids=[], targets=[];
-  let updateArcade=null;
+  let updateArcade=null,updateCities=null;
   const movingMeshes=new Map();
+  let drawHousing;
   let mapScope=null, counts={near:0,middle:0,far:0,hidden:0};
   let insetAnchor=null, cameraBasis=null;
   let yaw=0,pitch=.33,zoom=1,view='follow',free=null,arrival=null,body=null;
@@ -139,7 +141,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if (state.mapId==='backup-strats' || exhibit) {
       buildCourt(T,stage,own,box,state.map.space);
       updateArcade=buildArcadeDistrict(T,stage,own);
-      buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout);
+      updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout);
       if(!exhibit)buildWorkshopMeshes(T,stage,own,state.map.worldLayout,state.devices,canvas.ownerDocument);
       const cabinetBody=cabinetBodies(T,own),edges=own(new T.EdgesGeometry(box));
       const wire=own(new T.LineBasicMaterial({color:courseColors.wire,transparent:true,opacity:.36}));
@@ -184,7 +186,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     updateActivity=state.map.worldActivity ? buildWorldActivity(T,stage,own,box,state.map,canvas.ownerDocument) : null;
     const activityRoots=new Set(stage.children.slice(activityStart)), shapes=new WeakMap(), paints=new WeakMap();
     stage.updateMatrixWorld(true);
-    borders.index(stage,new Set(stage.children.filter(o=>!activityRoots.has(o) && !o.userData.translatedActivity && !o.userData.cabinetId)));
+    borders.index(stage,new Set(stage.children.filter(o=>!activityRoots.has(o) && !o.userData.translatedActivity &&
+      !o.userData.driftingCity && !o.userData.cabinetId)));
     for(const group of stage.children){
       if(!group.userData.cabinetId)continue;
       const bounds=new T.Box3().setFromObject(group);
@@ -192,17 +195,20 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       cabinets.set(group.userData.cabinetId,{cabinet:true,cabinetRoot:group,x:center.x,y:center.y,z:center.z,w:span.x,h:span.y,d:span.z});
     }
     const v=new T.Vector3();
-    stage.traverse(object=>{
+    function indexObject(object){
       if (!object.isMesh && !object.isLineSegments && !object.isSprite) return;
       let id=null,action=null,landmark=null,stable=!object.userData.translatedActivity && !object.userData.cabinetScreen;
+      let cityRoot=null;
       for(let p=object;p;p=p.parent) {
+        if(p.userData.driftingCity){cityRoot=p;stable=false;}
         if (p.userData.cabinetId) {id=p.userData.cabinetId;action=onCabinet;stable=false;}
         if (p.userData.landmarkId) {landmark=p.userData.landmarkId;id=landmark;action=onLandmark;}
         if(activityRoots.has(p))stable=false;
       }
       const center=object.getWorldPosition(new T.Vector3());
-      const item={key:all.length,object,center,id,action,points:[],indices:[],scales:null};
-      if(object.userData.translatedActivity)item.lastPosition=object.position.clone();
+      const item={key:object.userData.housingKey??all.length,object,center,id,action,points:[],indices:[],scales:null};
+      if(cityRoot)item.cityRoot=cityRoot;
+      if(cityRoot||object.userData.translatedActivity)item.lastPosition=(cityRoot??object).position.clone();
       if(object.userData.spinningRide)item.lastYaw=object.rotation.y;
       if(object.isSprite) {
         item.scales=object.getWorldScale(new T.Vector3());
@@ -239,7 +245,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       item.bounds=borders.bounds(object);
       all.push(item);
-    });
+    }
+    stage.traverse(indexObject);
+    drawHousing=state.mapId==='backup-strats' ? createHousingScene(T,stage,own,mesh=>{
+      borders.add(mesh);indexObject(mesh);
+    },mesh=>{
+      borders.remove(mesh);
+      const i=all.findIndex(item=>item.object===mesh);
+      if(i>=0)all.splice(i,1);
+    }) : null;
     stations=state.devices?.length ? state.devices : [
       {id:'start',name:'Start',x:state.map.spawn[0],y:state.map.spawn[1],z:0},
       ...(state.map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y,z:0})),
@@ -454,6 +468,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     panorama.begin(origins);
     updateActivity?.(state.worldActivity?.completedGates||0,state.worldActivity,a);
     updateArcade?.(state.arcadeRide);
+    if(state.mapId==='backup-strats')updateCities?.();
+    drawHousing?.(state.housing);
     const nearest=new T.Vector3();
     counts={near:0,middle:0,far:0,hidden:0};
     function record(item,position) {
@@ -503,17 +519,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     for(const item of all) {
       const {object,id}=item;
       if (!object.visible || !object.material.visible) continue;
-      if (item.lastPosition && (!item.lastPosition.equals(object.position) || (item.lastYaw!==undefined && item.lastYaw!==object.rotation.y))) {
+      const translated=item.cityRoot??object;
+      if (item.lastPosition && (!item.lastPosition.equals(translated.position) || (item.lastYaw!==undefined && item.lastYaw!==object.rotation.y))) {
         object.updateWorldMatrix(true,false);
         if (object.isSprite) {
           item.center.setFromMatrixPosition(object.matrixWorld);
           item.scales.setFromMatrixScale(object.matrixWorld);
-        }
-        else {
+        }else {
           item.center.copy(object.geometry.boundingSphere.center).applyMatrix4(object.matrixWorld);
           item.verticesMoved=true;
         }
-        item.lastPosition.copy(object.position);
+        item.lastPosition.copy(translated.position);
         if(item.lastYaw!==undefined)item.lastYaw=object.rotation.y;
       }
       const material=object.material;

@@ -29,9 +29,9 @@ function page(db,owner,cursor){
   for(;cursor<catalog.count&&plates.length<32;cursor++){
     const row=db.editorPlate.ordinal.find(cursor+1);
     const items=JSON.parse(row.items),owned=row.owner===owner,selected=byPlate.get(row.id);
-    const plate={id:row.id,name:row.name,revision:row.revision,owned,items};
+    const doc=JSON.parse(row.document);
+    const plate={id:row.id,name:row.name,revision:row.revision,owned,items,subscriptionId:doc.subscriptionId??row.id};
     if(owned||selected?.size){
-      const doc=JSON.parse(row.document);
       plate.document=owned||selected.has('')?doc:{...doc,items:doc.items.filter(i=>selected.has(i.id)),
         placements:doc.placements.filter(p=>selected.has(p.item))};
     }
@@ -44,11 +44,15 @@ function page(db,owner,cursor){
 function publish(db,owner,expected,input){
   const doc=normalizeEditorDocument(input);
   if(!doc||!Number.isSafeInteger(expected)||expected<0)return failure(400,'library_document','Invalid plate geometry or revision.');
-  const document=JSON.stringify(doc);
-  if(document.length>262144)return failure(413,'library_capacity','This plate exceeds the shared geometry budget.');
   const previous=db.editorPlate.id.find(doc.id);
   if(previous&&previous.owner!==owner)return failure(403,'library_owner','Another player owns this plate.');
-  if(previous?.document===document)return {id:doc.id,revision:previous.revision};
+  if(previous&&doc.subscriptionId===undefined){
+    const prior=JSON.parse(previous.document).subscriptionId;
+    if(prior!==undefined)doc.subscriptionId=prior;
+  }
+  const document=JSON.stringify(doc),subscriptionId=doc.subscriptionId??doc.id;
+  if(document.length>262144)return failure(413,'library_capacity','This plate exceeds the shared geometry budget.');
+  if(previous?.document===document)return {id:doc.id,revision:previous.revision,subscriptionId};
   if(expected!==(previous?.revision??0))return failure(409,'library_revision','The shared plate changed. Refresh the library before publishing.');
   const saved=db.editorCatalog.id.find(1),catalog=saved?{...saved}:initial();
   const revision=expected+1;
@@ -57,7 +61,7 @@ function publish(db,owner,expected,input){
   if(previous)db.editorPlate.id.update(row);else db.editorPlate.insert(row);
   catalog.version++;
   if(saved)db.editorCatalog.id.update(catalog);else db.editorCatalog.insert(catalog);
-  return {id:doc.id,revision};
+  return {id:doc.id,revision,subscriptionId};
 }
 function subscribe(db,owner,plateId,itemId,enabled){
   if(!editorId(plateId)||(itemId!==''&&!editorId(itemId))||typeof enabled!=='boolean')return failure(400,'library_choice','Invalid subscription.');

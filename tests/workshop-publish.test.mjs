@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createWorkshop} from '../plate/plate-workshop.js';
+import {editorLibrary} from '../spacetimedb/src/editor-library.mjs';
 
 test('a delayed publish receipt preserves a newer revision already read from the host',async()=>{
   const storage={getItem:()=>null,setItem:()=>{}};
@@ -47,4 +48,32 @@ test('a publish receipt acknowledges only the submitted plate and preserves late
   }},2);
   assert.equal(reply.hasLaterEdits,false);
   assert.equal(open().revision,3);
+});
+
+test('whole-plate support follows its owner through save, shared revisions and reader subscriptions',async()=>{
+  const session='01234567-89ab-4def-8012-3456789abcde';
+  function table(index){
+    const rows=new Map(),put=row=>{rows.set(row[index],row);return row;};
+    return {[index]:{find:key=>rows.get(key),update:put},ordinal:{find:n=>[...rows.values()].find(r=>r.ordinal===n)},insert:put};
+  }
+  const db={worldAdmission:{sessionKey:{find:key=>({serial:1n,profileKey:key.split('/')[0]})}},
+    worldSeat:{id:{find:()=>({body:'{"lastSeen":0}'})}},editorCatalog:table('id'),editorReader:table('owner'),editorPlate:table('id')};
+  const run=(owner,op)=>editorLibrary({db,sender:{toHexString:()=>owner},timestamp:{microsSinceUnixEpoch:1000n}},session,JSON.stringify(op));
+  let raw;
+  const open=()=>createWorkshop({storage:{getItem:()=>raw,setItem:(_,v)=>{raw=v;}},library:{entries:[],assets:new Map()}});
+  const local=open(),id=local.document.id;
+  assert.equal(local.commitments()[0].subscriptionId,id);
+  local.subscribePlate('Neighborhood gardens');
+  assert.equal(open().document.subscriptionId,'Neighborhood gardens');
+  const publish=(document,expectedRevision)=>run('holder',{op:'publish',document,expectedRevision});
+  await local.publish({publish},0);
+  assert.equal(run('reader',{op:'read',cursor:0}).plates[0].subscriptionId,'Neighborhood gardens');
+  assert.equal(run('reader',{op:'publish',expectedRevision:1,document:{...local.document,subscriptionId:'changed'}}).status,403);
+  assert.equal(run('reader',{op:'subscribe',plateId:id,itemId:'',enabled:true}).ok,true);
+  const old={...local.document,name:'Edited with older client'};delete old.subscriptionId;
+  assert.equal(publish(old,1).subscriptionId,'Neighborhood gardens');
+  assert.equal(run('reader',{op:'read',cursor:0}).plates[0].document.subscriptionId,'Neighborhood gardens');
+  local.subscribePlate(id);
+  await local.publish({publish},2);
+  assert.equal(run('reader',{op:'read',cursor:0}).plates[0].subscriptionId,id);
 });

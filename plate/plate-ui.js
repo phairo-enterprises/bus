@@ -1,4 +1,5 @@
 import {getArcadeLook,setArcadeLook} from './arcade-look.js';
+import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
@@ -22,6 +23,7 @@ import {createRestaurantOrders} from './restaurant-orders.js';
 import {createFoodCustodyPanel} from './food-custody-panel.js';
 import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
+import {housingPanel} from './housing-view.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
@@ -129,7 +131,7 @@ if (!renderer) {
 }
 let world;
 let raceSpectator=null;
-const sandbox=createWorldSandbox(window);
+const sandbox=program?null:createWorldSandbox(window);
 let orderStorage;
 try{orderStorage=window.sessionStorage;}catch{}
 const restaurantOrders=createRestaurantOrders(orderStorage);
@@ -175,7 +177,9 @@ function openWorkshop(){
 }
 const game = createPlateGame(canvas, {
   composeWorldLayout:base=>composeWorkshop(base,editorParts,workshop.library,PLATE_DEVICES,editorSerial),
-  mobilePlates:sandbox.mobile,
+  stepSandbox:sandbox?.step,
+  isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
+  onFurnitureStep:sample=>sandbox.housing.haulStep(sample),
   maps,loadMap:loadCourse,
   externalDriver:map => world?.drives(map),
   onGlobBegin:(id,level)=>world?.beginGlobRun(id,level),
@@ -284,7 +288,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','restaurant','routing'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -555,7 +559,7 @@ function openWorld() {
   choices.push(button('Demo mode',switchToDemo),button('Scene snapshots',openSnapshots),
     button('Back to play',closeDialog));
   // The command board assigns unused physical keys in menu order. Append new destinations.
-  if(!activity)choices.push(button('Restaurants & routing',openRouting));
+  if(!activity)choices.push(button('Restaurants & routing',openRouting),button('Housing & furniture',openHousing));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -698,6 +702,14 @@ function openSnapshots() {
 }
 function openLocalPopulation(){
   openDialog('sandbox','Local world',sandboxPanel(sandbox),button('Back to destinations',openWorld));
+}
+function openHousing(){
+  if(game.getState().mapId!==hubId){toast('Return to the courtyard to open Housing & furniture.');return;}
+  if(!world.live())sandbox.housing.attach(game.getState().map);
+  openDialog('housing','Housing & furniture',housingPanel(sandbox.housing,{
+    actor:()=>game.getState().actor,
+    close:()=>{closeDialog();takeControl();}
+  }),button('Back to destinations',openWorld));
 }
 function openRouting(){
   const stops=sections();
@@ -1695,7 +1707,10 @@ try {
       // between movement samples so OBS retains its built stage and far images.
       if(next.map.id===hubId && previous?.id===hubId && next.map.space?.terrainRevision &&
           next.map.space.terrainRevision===previous.space?.terrainRevision &&
-          next.map.worldLayout?.signature===previous.worldLayout?.signature) next.map=previous;
+            next.map.worldLayout?.signature===previous.worldLayout?.signature){
+          syncCityGeometry(previous.worldLayout,next.map.worldLayout);
+          next.map=previous;
+        }
       if(next.map.cabinetExhibit && previous?.id===next.map.id && next.map.cabinetExhibit.signature===previous.cabinetExhibit?.signature)next.map=previous;
       monitorState=next;receivedAt=performance.now();
     }
@@ -1753,7 +1768,8 @@ if (commandBoard) {
     {id:'keyboard',label:'Keyboard controls',run:openInstruments},
     {id:'plate',label:'Return to plate',run:() => isHollowSoul() ? closeHollowSoul() : enter(hubId)},
     ...(integrated?[{id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}]:[]),
-    {id:'textme',label:'TextMe',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:openTextMe}
+    {id:'textme',label:'TextMe',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:openTextMe},
+    {id:'housing',label:'Housing & furniture',run:openHousing}
   ];
   touchDeck=commandBoard.create({root,canvas,actions,apps,onStick:moveWithStick,
     isActive:()=>shellActive() && !panel.open,openSettings:openMenu,

@@ -1,8 +1,10 @@
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
+import {stepFurnitureCarrier} from './furniture-movement.js';
 import {court, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
 import {extraStations,stationApproach,stationSeat,rideDuration} from './arcade-district.js';
 import {createCourtyardStream} from './courtyard-stream.js';
+import {plateAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 import {worldSpace,WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
@@ -627,8 +629,11 @@ export function createPlateGame(canvas, options={}) {
     }
     tick++; mapTick++;
     if (admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick)) return;
-    if (options.externalDriver?.(map)) return;
-    if(map.id===hubId && controller==='play')options.mobilePlates?.advance(map,actor,scale);
+    const external=options.externalDriver?.(map);
+    const localRider=map.id===hubId && controller==='play' && !external;
+    if(options.stepSandbox)options.stepSandbox(hub,localRider?actor:null,scale);
+    else if(localRider)options.mobilePlates?.advance(map,actor,scale);
+    if(external)return;
     if(boarded){
       if(boarded.form==='propeller'){
         seatTicks++;
@@ -664,7 +669,10 @@ export function createPlateGame(canvas, options={}) {
     if (!admitLocalStep) movementTick=tick-1;
     if(controller==='play') globRun?.sample(input,skills,movementTick,mapTick);
     const stepInput=map.tagPad && cast.active==='tangy'?tangyFlight(actor,input,held,movement,scale):input;
-    stepPlateBody(actor,stepInput,movement,map,limitX,skills,basis,movementTick++,tick);
+    if(controller==='play' && map.id===hubId && options.isHaulingFurniture?.(map)){
+      const sample=stepFurnitureCarrier(actor,stepInput,movement,map,limitX,skills,basis,movementTick++,tick);
+      if(sample)options.onFurnitureStep?.(sample,map);
+    }else stepPlateBody(actor,stepInput,movement,map,limitX,skills,basis,movementTick++,tick);
     if (place && !onFoundation(placeFoundation(place),actor.x,actor.z)) {
       // Free travel continues across the boundary. Leave the plate body
       // on its last admitted tick, before the first step beyond its edge.
@@ -767,7 +775,21 @@ export function createPlateGame(canvas, options={}) {
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
   }
   function setHasDash(value) {abilities.groundDash=value===true;emit();}
+  function advanceCityDrift(plates,now,serverOwnsBody){
+    const drifts=plates.layout.drifts;
+    let rider;
+    if(map.id===hubId&&!serverOwnsBody){
+      const place=attachedPlace();
+      if(place)rider=drifts.get(place.id)?.place;
+      else if(actor.grounded){
+        const slab=plateAtFixed(map,actor.x,actor.z,scale);
+        if(slab?.drifting&&actor.y===slab.floor*scale)rider=drifts.get(slab.id)?.place;
+      }
+    }
+    const x=rider?.x,z=rider?.z;
+    if(plates.advance(now)&&rider){actor.x+=(rider.x-x)*scale;actor.z+=(rider.z-z)*scale;}
+  }
   function setLocalStepAdmission(fn) {admitLocalStep=fn;}
   return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
+    advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
 }

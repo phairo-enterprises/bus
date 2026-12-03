@@ -33,6 +33,7 @@ export function plateFloorAtFixed(plate,x,z,scale){
   return floor;
 }
 export function* platesAtFixed(map,x,z,scale){
+  for(const p of map.space?.housingPlates??[])if(x>=p.minX*scale && x<=p.maxX*scale && z>=p.minZ*scale && z<=p.maxZ*scale)yield p;
   for(const p of map.space?.movingPlates??[])if(p.hp && x>=p.minX*scale && x<=p.maxX*scale && z>=p.minZ*scale && z<=p.maxZ*scale)yield p;
   const plates=map.space?.plates;
   if(!plates)return;
@@ -56,6 +57,8 @@ function indexPlates(plates) {
   const rows = new Map();
   rows.large=[];
   for (const plate of plates) {
+    // These few bounds change in place without rebuilding the stationary grid.
+    if(plate.drifting){rows.large.push(plate);continue;}
     const columns=cell(plate.maxX)-cell(plate.minX)+1,depth=cell(plate.maxZ)-cell(plate.minZ)+1;
     if(columns*depth>256){rows.large.push(plate);continue;}
     for (let z=cell(plate.minZ); z<=cell(plate.maxZ); z++) {
@@ -82,6 +85,11 @@ export function plateAt(map,x,z) {
   const index=indices.get(plates) ?? indexPlates(plates);
   const candidates=cellCandidates(index,cell(x),cell(z));
   let surface=null,highest=Infinity;
+  for(const p of map.space?.housingPlates??[]){
+    if(x<p.minX || x>p.maxX || z<p.minZ || z>p.maxZ)continue;
+    const floor=plateFloorAt(p,x,z);
+    if(floor<highest){surface=p;highest=floor;}
+  }
   for (const plate of candidates) {
     if(x<plate.minX||x>plate.maxX||z<plate.minZ||z>plate.maxZ)continue;
     const floor=plateFloorAt(plate,x,z);
@@ -120,6 +128,7 @@ function* intersecting(plates,minX,maxX,minZ,maxZ) {
 
 export function* platesInBounds(map,minX,maxX,minZ,maxZ) {
   yield* intersecting(map.space?.plates,minX,maxX,minZ,maxZ);
+  for(const p of map.space?.housingPlates??[])if(minX<=p.maxX && maxX>=p.minX && minZ<=p.maxZ && maxZ>=p.minZ)yield p;
   for(const p of map.space?.movingPlates??[])if(p.hp && minX<=p.maxX && maxX>=p.minX && minZ<=p.maxZ && maxZ>=p.minZ)yield p;
 }
 
@@ -127,8 +136,11 @@ export function* solidsInBounds(map,minX,maxX,minZ,maxZ,solids=map.space?.solids
   if (!solids?.length) return;
   let rects=solidRects.get(solids);
   if (!rects) {
-    rects=solids.map(solid=>({solid,minX:solid.x-solid.halfWidth,maxX:solid.x+solid.halfWidth,
-      minZ:solid.z-solid.halfDepth,maxZ:solid.z+solid.halfDepth}));
+    rects=solids.map(solid=>solid.drifting?{solid,drifting:true,
+      get minX(){return solid.x-solid.halfWidth;},get maxX(){return solid.x+solid.halfWidth;},
+      get minZ(){return solid.z-solid.halfDepth;},get maxZ(){return solid.z+solid.halfDepth;}
+    }:{solid,minX:solid.x-solid.halfWidth,maxX:solid.x+solid.halfWidth,
+      minZ:solid.z-solid.halfDepth,maxZ:solid.z+solid.halfDepth});
     solidRects.set(solids,rects);
   }
   for (const rect of intersecting(rects,minX,maxX,minZ,maxZ)) yield rect.solid;
@@ -153,7 +165,7 @@ export function* platePatches(plates) {
   for (const plate of plates) {
     let pieces=[plate];
     for (const other of intersecting(plates,plate.minX,plate.maxX,plate.minZ,plate.maxZ)) {
-      if (drawn.has(other) && !plate.gradeX && !plate.gradeZ && !other.gradeX && !other.gradeZ &&
+      if (drawn.has(other) && !plate.drifting && !other.drifting && !plate.gradeX && !plate.gradeZ && !other.gradeX && !other.gradeZ &&
           plate.floor===other.floor && plate.thickness===other.thickness) {
         pieces=pieces.flatMap(piece=>uncovered(piece,other));
       }

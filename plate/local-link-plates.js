@@ -1,4 +1,5 @@
-import {communitySlot,rankedCities} from './community-geometry.js';
+import {unitsPerMetre} from './community-geometry.js';
+import {cityTargets,cityAnchor,retargetCities,translateCity} from './community-drift.js';
 import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
 
@@ -52,23 +53,49 @@ export function createLocalPlates(app={}) {
     const votes=app.support?.[id];
     if (Number.isSafeInteger(votes) && votes>=0) support[id]=votes;
   }
-  function arrange() {
-    if (!links.length && support.halo===3 && support.gears===2) {layout=null;return;}
+  let targets=cityTargets(links,support),routes={},at=app.cityTick??0;
+  if(!Number.isSafeInteger(at)||at<0)throw Error('Invalid city travel clock.');
+  for(const [id,r] of Object.entries(app.cityRoutes??{})){
+    if(!targets.has(id)||!r||![r.x,r.z,r.tick].every(Number.isSafeInteger)||r.tick<0||r.tick>at||
+        Math.max(Math.abs(r.x),Math.abs(r.z))>2**30)throw Error('Invalid city travel record.');
+    routes[id]={x:r.x,z:r.z,tick:r.tick};
+  }
+  function arrange(tick) {
+    if(tick!==undefined){
+      const dest=cityTargets(links,support);
+      routes=retargetCities(targets,dest,routes,tick);targets=dest;at=tick;
+    }
+    if (!links.length && support.halo===3 && support.gears===2&&!Object.keys(routes).length) {layout=null;return;}
     const places=WORLD_PLACES.map(p=>({...p}));
     for (const link of links) places.push({...link,type:'city',color:swatchCss(arcadeFinish(arcadeColors.green).accent)});
-    const cities=rankedCities(places.filter(p=>p.type==='city'),support);
-    cities.forEach((p,i)=>{
-      const {x,z}=communitySlot(i);
-      Object.assign(p,worldToPlate(x,0,z));
-      p.arrival=worldToPlate(x,0,z-(p.url?1.4:3.9));
+    places.filter(p=>p.type==='city').forEach(p=>{
+      const target=targets.get(p.id),a=cityAnchor(routes[p.id],target,at);
+      const {x,y,z}=worldToPlate(0,0,0);
+      Object.assign(p,{x:x+a.x,y,z:z+a.z});
+      p.arrival={x:p.x,y,z:p.z-(p.url?1.4:3.9)*unitsPerMetre};
+      if(a.x!==target.x||a.z!==target.z)p.driftTarget={x:x+target.x,z:z+target.z};
+      else delete routes[p.id];
     });
     layout=createWorldLayout(places);
+  }
+  function advance(tick){
+    if(tick<=at||!layout?.drifts.size)return false;
+    at=tick;
+    const origin=worldToPlate(0,0,0);
+    let moved=false;
+    for(const [id,drift] of layout.drifts){
+      const target=targets.get(id),a=cityAnchor(routes[id],target,tick);
+      translateCity(drift,origin.x+a.x-drift.place.x,origin.z+a.z-drift.place.z);
+      moved=true;
+      if(a.x===target.x&&a.z===target.z){layout.drifts.delete(id);delete routes[id];}
+    }
+    return moved;
   }
   arrange();
   function add(name,url,tick) {
     const link=append('link-'+next,name,url);
     records.push({...link});
-    arrange();
+    arrange(tick);
     journal.push({tick,kind:'create plate',data:{...link}});
     return link.id;
   }
@@ -76,7 +103,7 @@ export function createLocalPlates(app={}) {
     if (!Object.hasOwn(support,id)) throw new Error('Choose a community plate.');
     if (support[id]===Number.MAX_SAFE_INTEGER) throw new Error('This plate has reached the supported count.');
     support[id]++;
-    arrange();
+    arrange(tick);
     const positions=(layout?.places ?? WORLD_PLACES).filter(p=>p.type==='city').map(p=>{
       const {x,z}=plateToWorld(p.x,p.y,p.z);
       return [p.id,x,z];
@@ -87,8 +114,8 @@ export function createLocalPlates(app={}) {
     outerName=place.name;journal.push({tick,kind:'visit plate',data:{id:place.id,name:place.name}});
   }
   function snapshot() {
-    return {linkPlates:records.slice(),support:{...app.support,...support},journal:journal.slice(),...(outerName?{outerName}:{})};
+    return {linkPlates:records.slice(),support:{...app.support,...support},journal:journal.slice(),cityRoutes:structuredClone(routes),cityTick:at,...(outerName?{outerName}:{})};
   }
-  return {add,vote,visit,snapshot,get layout(){return layout;},get places(){return layout?.places ?? WORLD_PLACES;},
+  return {add,vote,visit,snapshot,advance,get drifting(){return Boolean(layout?.drifts.size);},get layout(){return layout;},get places(){return layout?.places ?? WORLD_PLACES;},
     votes:id=>support[id]};
 }

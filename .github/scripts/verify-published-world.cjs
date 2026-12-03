@@ -157,9 +157,15 @@ async function verify() {
     await dialog.getByRole('button',{name:'New invoice',exact:true}).waitFor();
     await dialog.getByRole('button',{name:'Standards',exact:true}).click();
     await dialog.getByRole('heading',{name:'Standards competition',exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Close dialog'}).click();
+    await command('board.apps');await command('app.housing');
+    await dialog.getByRole('button',{name:'Claim housing plate'}).click();
+    await dialog.getByRole('button',{name:'Acquire current license'}).click();
+    await dialog.getByRole('button',{name:'Build beside character'}).click();
+    await dialog.getByText(/Owner Local player .* Holder Local player/).waitFor();
     assert.deepEqual(errors,[],'JavaScript errors on the published game');
     assert.deepEqual(writes,[],'Unexpected requests during the read-only public check');
-    console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, minimap lock, resize and deep overview, Gravy Globs, Network receipts and TextMe standards.');
+    console.log('Public '+origin+'/ verified at '+version+' with Play, Jump, minimap, Gravy Globs, Network receipts, TextMe and licensed furniture construction.');
   } finally { await browser.close(); }
 }
 

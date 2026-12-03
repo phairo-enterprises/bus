@@ -58,15 +58,20 @@ test('a parcel survives reload and follows its named receiving counter through a
   const restored=createRestaurantOrders(storage);
   assert.equal(restored.current.id,first.current.id);
   local.vote('gears',8);local.vote('gears',9);
+  const track=find('gears'),startX=track.x;
+  local.advance(19);
+  assert.equal(track.x,startX-10);
+  assert.equal(nearestRestaurant(stops(),track).id,originalReceiver.id);
+  local.advance(2000);
   const wrong=nearestRestaurant(stops(),originalReceiver),receiver=find('gears');
   assert.equal(wrong.placeId,'halo');
-  assert.throws(()=>restored.receive(wrong,10),/another restaurant/);
+  assert.throws(()=>restored.receive(wrong,2001),/another restaurant/);
   assert.equal(restored.current.status,'in-transit');
   assert.equal(nearestRestaurant(stops(),receiver).id,originalReceiver.id);
-  const delivered=restored.receive(receiver,12);
+  const delivered=restored.receive(receiver,2002);
   assert.equal(delivered.status,'delivered');
   assert.equal(delivered.receipt.to,originalReceiver.id);
-  assert.equal(createRestaurantOrders(storage).receive(receiver,15).receipt.receivedAt,12);
+  assert.equal(createRestaurantOrders(storage).receive(receiver,2005).receipt.receivedAt,2002);
 });
 
 test('host-owned Halo movement reaches the restaurant and stops a sphere radius before the counter',()=>{

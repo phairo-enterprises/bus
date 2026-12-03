@@ -39,13 +39,14 @@ const worldLink = table({ name: 'world_link' }, {
   name: t.string(),
   votes: t.u64(),
 });
+const worldCityDrift=table({name:'world_city_drift'},{id:t.u8().primaryKey(),routes:t.string()});
 
 const worldPeerLink = table({name:'world_peer_link'}, {id:t.string().primaryKey(),state:t.string()});
 const editorCatalog=table({name:'editor_catalog'},{id:t.u8().primaryKey(),count:t.u32(),version:t.u64()});
 const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),version:t.u64(),choices:t.string()});
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
-const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldPeerLink,
+const world = schema({ worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
   editorCatalog,editorReader,editorPlate,...globTables }, {
   env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });

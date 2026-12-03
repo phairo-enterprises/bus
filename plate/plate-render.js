@@ -5,6 +5,7 @@ import {buildTeleportPads} from './zero-pad-mesh.js';
 import {createGravyAvatar,makePickupMesh,pickupLook} from './gravy-avatar.js';
 import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
+import {createHousingScene} from './housing-scene.js';
 import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
 import {addCourseSlope,addDepthCourse} from './course-slope.js';
 import {gravyGlobs} from './gravy-run.js';
@@ -184,10 +185,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const screenMaterials = new Map();
   const signage=courtLabels(T,canvas);
   let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
-  let updateArcade=null;
+  let updateArcade=null,updateCities=null;
   const peers=new Map();
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
+  let drawHousing;
   function mobileScene(plates) {
     for(const p of plates) {
       let mesh=mobileMeshes.get(p.id);
@@ -365,15 +367,16 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (hub || exhibit) {
       buildCourt(T,stage,perMap,box,map.space);
       updateArcade=buildArcadeDistrict(T,stage,perMap);
-      buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout);
+      updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout);
       if(!exhibit)buildWorkshopMeshes(T,stage,perMap,map.worldLayout,state.devices,canvas.ownerDocument);
     }
     const authoredTerrain=new Set(stage.children);
-    for(const part of authoredTerrain)if(part.userData.translatedActivity)authoredTerrain.delete(part);
+    for(const part of authoredTerrain)if(part.userData.translatedActivity||part.userData.driftingCity)authoredTerrain.delete(part);
     badges.clear();
     peers.clear();
     roomMarkers.clear();
     mobileMeshes.clear();
+    drawHousing=hub ? createHousingScene(T,stage,perMap,fields.trackObject,fields.untrackObject) : null;
     updateActivity=map.worldActivity ? buildWorldActivity(T,stage,perMap,box,map,canvas.ownerDocument) : null;
     if (!hub || stageId!==map.id) {
       scopeBody=null;
@@ -608,6 +611,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     updateArcade?.(state.arcadeRide);
+    if(hub)updateCities?.();
+    drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;
     if (peerPoses?.length || peers.size) placePeers(peerPoses??[]);
     const shots=state.equipment?.shots;

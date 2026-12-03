@@ -1,9 +1,31 @@
 import {createSandboxPopulation} from './sandbox-population.js';
 import {createMobilePlates} from './sandbox-plates.js';
+import {createHousingDemo} from './housing-demo.js';
 
 export function createWorldSandbox(browser) {
-  const population=createSandboxPopulation(browser);
-  return {population,mobile:createMobilePlates(population,browser)};
+  let population,mobile;
+  // The same browser tab owns all three clocks. Flush before yielding the
+  // housing save and reload the other two clocks on the next ownership change.
+  function checkpoint(){population?.checkpoint();mobile?.checkpoint();}
+  const housing=createHousingDemo(browser,{onYield:checkpoint,onAcquire(){
+    population?.reload();mobile?.reload();
+  }});
+  population=createSandboxPopulation(browser,()=>housing.canAdvance);
+  mobile=createMobilePlates(population,browser,()=>housing.canAdvance);
+  let online=false;
+  function step(map,body,scale){
+    if(online)return;
+    housing.attach(map);
+    housing.advance(1,body);
+    if(housing.canAdvance)mobile.advance(map,body,scale);
+  }
+  function setOnline(value){
+    if(value===online)return;
+    online=value;
+    housing.setOnline(value);
+    if(value){mobile.detach();housing.detach();}
+  }
+  return {population,mobile,housing,step,setOnline};
 }
 
 export function sandboxPanel(sandbox){
@@ -45,8 +67,8 @@ export function sandboxPanel(sandbox){
       recent.textContent=d.meals+(d.meals===1?' meal':' meals')+(d.recentFoods.length?' · Recently eaten: '+d.recentFoods.join(', '):'');
     }else{meal.textContent='No local dining record for this resident.';recent.textContent='';}
     clue.textContent=isHuman?'Select a bot to investigate its assignment.':b.owner?b.bot+' belongs to '+b.owner:[b.clue,b.trace,'Local fee '+b.fee+' · bounty 10 locked credits'].filter(Boolean).join(' · ');
-    observe.disabled=isHuman || b.recorded || !c.nearbyBots.includes(ordinal);
-    guess.disabled=isHuman || !!b.owner || wallet.credits<b.fee;
+    observe.disabled=!sandbox.housing.canAdvance || isHuman || b.recorded || !c.nearbyBots.includes(ordinal);
+    guess.disabled=!sandbox.housing.canAdvance || isHuman || !!b.owner || wallet.credits<b.fee;
     humanLabel.hidden=isHuman;
     receipts.replaceChildren(...wallet.receipts.map(t=>node('li','#'+t.n+' '+t.bot+' · '+t.event+' · '+t.credits+
       ' credits'+(t.locked?' · +'+t.locked+' locked':''))));
