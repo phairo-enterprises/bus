@@ -6,7 +6,7 @@ import {extraStations,stationApproach,stationSeat,rideDuration} from './arcade-d
 import {createCourtyardStream} from './courtyard-stream.js';
 import {plateAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 import {worldSpace,WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
-import {startGravyRun} from './gravy-run.js';
+import {globTimeClass,startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
 import {ZERO_CAST,readZeroCast,padDestination,tangyFlight,createStoryMovement} from './zero-cast.js';
 import {createStoryEquipment} from './zero-equipment.js';
@@ -95,7 +95,7 @@ export function createPlateGame(canvas, options={}) {
     return courtyard(stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'}):composed,gravityEnabled);
   }
   let hub=courtyardMap(null);
-  let globRun=null;
+  let globRun=null,globClass=null;
   const equipment=createStoryEquipment();
   const catalog = new Map([[hubId,hub], ...maps.filter(m=>m.id!==hubId).map(m=>[m.id,m])]);
   const scale = PLATE_SCALE;
@@ -198,7 +198,7 @@ export function createPlateGame(canvas, options={}) {
   function tagMember(id){
     if(storyPad()?.kind!=='tag' || !Object.hasOwn(cast.members,id))return false;
     if(id!==cast.active){
-      cast.active=id;abilities=cast.members[id];claimableRun=false;
+      cast.active=id;abilities=cast.members[id];claimableRun=false;globClass=null;
       actor.web=null;actor.webJump=false;
       resetPlateMotion(actor);actor.glideReserve=0;actor.diceyDiving=false;actor.airJumpSpent=false;actor.airJumpsUsed=0;actor.airDashSpent=false;
       clearInput();notice=ZERO_CAST[id].name+' at the Tag Pad';saveCast();emit();
@@ -282,7 +282,8 @@ export function createPlateGame(canvas, options={}) {
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
       pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...(map.tagPad ? abilities : skills)},
       equipment:equipment.view(map,cast.active),
-      globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining} : null,
+      globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining,
+        elapsedTicks:globRun.elapsedTicks,timeClass:globClass} : null,
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
         ? movement.leap>0 : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy' || Boolean(actor.webJump || actor.web?.mode==='cling'),
       canDive:inVoid && movement.leap>0 || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')),
@@ -431,8 +432,13 @@ export function createPlateGame(canvas, options={}) {
     }
     movementTick=tick; mapTick=0; finishReported=false;
     claimableRun=cast.active==='gravy' && entry!=='backtrack';
+    const magnet=equipment.hasMagnet(cast.active);
+    globClass=map.campaign==='Subgame Zero' && entry!=='backtrack' ? globTimeClass(map,cast.active,abilities,magnet) : null;
     globRun=controller==='play' ? startGravyRun(map,claimableRun?options.onGlobBegin:null,
-      (...args)=>{if(claimableRun)options.onGlobSet?.(...args);},equipment.hasMagnet(cast.active)) : null;
+      (id,level,proof,count)=>{
+        options.onGlobTrial?.({id,level,count,ticks:mapTick,timeClass:globClass,proof:claimableRun?proof:null});
+        if(claimableRun)options.onGlobSet?.(id,level,proof,count);
+      },magnet) : null;
     prepareRace();
     if (!keepInput) clearInput();
     notice=map.name;
@@ -494,6 +500,7 @@ export function createPlateGame(canvas, options={}) {
     if (!pose || ![pose.x,pose.y,pose.z].every(Number.isFinite)) return false;
     let x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
     if (![x,y,z].every(Number.isSafeInteger)) return false;
+    if(globRun)globClass=null;
     if (map.id===hubId && stream && !stream.around(pose.x,pose.z,960)) {
       if (!deferredPose) {
         beforeDeparture();

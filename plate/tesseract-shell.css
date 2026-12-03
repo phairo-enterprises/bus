@@ -1,4 +1,11 @@
 /* The same panel is mounted into either document. Both need its responsive layout. */
+.local-play-panel .panel-option { display:grid; gap:.15rem; text-align:start; }
+.local-play-panel .panel-option small { color:inherit; font-size:.8rem; font-weight:400; line-height:1.35; }
+.local-play-panel h3 { margin:1rem 0 .4rem; font-size:.95rem; }
+.local-play-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr)); gap:.55rem .75rem; margin:.4rem 0 1rem; }
+.local-play-stats div { border-inline-start:2px solid currentColor; padding-inline-start:.55rem; }
+.local-play-stats dt { font-size:.8rem; }
+.local-play-stats dd { margin:.05rem 0; font-weight:650; font-variant-numeric:tabular-nums; }
 #plate #panel:has(.plate-workshop) { width:min(900px,calc(100% - 16px)); max-height:90dvh; }
 .plate-workshop {
   display:grid;

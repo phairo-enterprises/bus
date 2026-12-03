@@ -1,4 +1,5 @@
 const recent=new Map();
+const sessionBests=new Map();
 let opening;
 function database() {
   if(!opening) opening=new Promise((resolve,reject)=>{
@@ -21,6 +22,32 @@ export async function keepGlobSet(record) {
     });
     return true;
   } catch {return false;}
+}
+
+// Time records use array keys, separate from replay UUIDs, and omit the
+// finished-time index. Existing tabs can continue using the same database.
+export async function globPersonalBest(timeClass,ticks=null) {
+  if(!timeClass)return null;
+  const keepMinimum=value=>{
+    if(Number.isSafeInteger(value) && value>0)
+      sessionBests.set(timeClass,Math.min(sessionBests.get(timeClass)??Infinity,value));
+  };
+  keepMinimum(ticks);
+  try {
+    const db=await database();
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction('runs',ticks===null?'readonly':'readwrite'),store=tx.objectStore('runs');
+      const id=['all-globs-best',timeClass],read=store.get(id);
+      read.onsuccess=()=>{
+        const previous=read.result?.ticks;
+        keepMinimum(previous);
+        const best=sessionBests.get(timeClass);
+        if(ticks!==null && best!==undefined && best!==previous)store.put({id,ticks:best});
+      };
+      tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+    });
+  }catch{}
+  return sessionBests.get(timeClass)??null;
 }
 export async function latestGlobSets() {
   try {

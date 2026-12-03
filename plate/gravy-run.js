@@ -24,6 +24,13 @@ export function gravyTerrainRevision(map) {
   return 2;
 }
 
+// Only runs from the ordinary entrance with the same starting movement and
+// collection rules compete. Pickups earned during the run belong to that run.
+export function globTimeClass(map,character,abilities,magnetShield) {
+  return JSON.stringify([1,map.id,gravyTerrainRevision(map),character,!!abilities.groundJump,
+    !!abilities.airJump,!!abilities.groundDash,!!abilities.airDash,abilities.extraJumps??0,magnetShield]);
+}
+
 // The field extends 64 world pixels from a point eight pixels above the feet. Moved Globs
 // remain at their new position if the carrier leaves their range.
 export function advanceGravyGlobs(globs,x,y,z,magnetShield) {
@@ -82,6 +89,7 @@ export function startGravyRun(map,onBegin,onComplete,initialMagnet=false) {
       }
       return true;
     },
+    get elapsedTicks(){return previousTick;},
     get remaining(){return remaining;},get total(){return layout.length;}, get found(){return layout.length-remaining.length;}
   };
 }

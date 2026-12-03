@@ -93,6 +93,21 @@
 .single-shell #plate #toast.visible { visibility: visible; }
 
 .single-shell.command-board-ready #plate :is(#start,#menu) { display: none; }
+.single-shell.command-board-ready #plate .mast nav {
+  position:absolute;
+  top:max(8px,env(safe-area-inset-top));
+  right:max(8px,env(safe-area-inset-right));
+  display:flex;
+  gap:.35rem;
+  z-index:4;
+}
+.single-shell #plate .mast .action {
+  pointer-events:auto;
+  min-height:40px;
+  padding:.35rem .65rem;
+  font:inherit;
+  cursor:pointer;
+}
 .single-shell.command-board-ready #plate #playhud {
   display: grid;
   position: absolute;
