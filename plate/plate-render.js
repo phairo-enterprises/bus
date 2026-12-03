@@ -33,6 +33,7 @@ import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
+import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {plateFloorAt,supportBelow} from './tectonic-plates.js?v=void-20261202-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
@@ -287,6 +288,18 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     plane(parent,x,y,z,w,h,mat);
   }
   const avatar=createGravyAvatar(T,own);
+  const traveler=createHollowSoulTraveler(T,group=>{
+    // The rear vision plane passes through the subject. Keep the full body
+    // visible in the near pass while depth-testing its parts against the room.
+    const drawSubject=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','');
+    };
+    group.traverse(part=>{
+      part.layers.set(NEAR_FIELD_LAYER);
+      if (part.isMesh) part.material.onBeforeCompile=drawSubject;
+    });
+    scene.add(group);
+  });
   const avatarPoint=new T.Vector3();
   let insetAnchor=null;
   let scopeBody = null, scopeAvatar = null;
@@ -875,6 +888,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       scopeAvatar.position.set(scope.x,-scope.y,scope.z??0);
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
+    const travelerVisible=Boolean(traveler.update(actor,view,zoom));
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume);
     const gain=donutRaster(fields.donutGain(),performance.now());
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide,gain);
@@ -897,7 +911,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       signage.draw(camera,state,screens,w,h,false,visiblePoint);fields.endFrame();return;
     }
     const lens=drawingCamera(camera,zoomAnchor);
-    fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope),selectWorldPlanes)));
+    fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes)));
     if(volume.cutPolygons.length && volume.planes[0].distanceToPoint(camera.position)<0){
       const clear=renderer.autoClear;renderer.autoClear=false;
       try{renderer.render(cutScene,drawingCamera(camera,zoomAnchor));}finally{renderer.autoClear=clear;}
@@ -915,6 +929,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.removeEventListener(type,release);
     releaseScreenMaterials(new Set());
     badges.clear();
+    traveler.dispose();
     signage.destroy();
     nearPass.dispose();
     fields.dispose();

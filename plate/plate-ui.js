@@ -48,6 +48,7 @@ import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
   worldRasterMode,setWorldRaster,useCanvasRasterDefault,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
 import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen} from './hollow-soul-scene.js?v=void-20261202-1';
+import {appendHollowSoulState,appendHollowSoulJournalArt} from './hollow-soul-evidence.js';
 import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
@@ -1216,6 +1217,7 @@ function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) 
         tex('p',view.nextChapter || chapter.current));
       for (const prep of chapter.preparations || []) hollowStory.append(tex('p',prep.title+' · '+prep.objective));
     } else if (view?.returnWorks?.objective) hollowStory.append(tex('p',view.returnWorks.objective));
+    appendHollowSoulState(hollowStory,view);
     const instrument=view?.transferInstrument;
     if (instrument) {
       const gauge=document.createElement('meter');
@@ -1240,7 +1242,12 @@ function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) 
     if (view?.records?.length) {
       const journal=tex('details');
       journal.open=Boolean(journalWasOpen);
-      journal.append(tex('summary','Journal'),...[...view.records].reverse().map(entry));
+      journal.append(tex('summary','Journal'));
+      for (const record of [...view.records].reverse()) {
+        const section=entry(record);
+        appendHollowSoulJournalArt(section,record);
+        journal.append(section);
+      }
       hollowStory.append(journal);
     }
   }

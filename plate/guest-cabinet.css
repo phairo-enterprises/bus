@@ -32,6 +32,13 @@
 .hollow-soul-actions:empty { margin:0; }
 .hollow-soul-story section { margin-block:.4rem; }
 .hollow-soul-story summary { cursor:pointer; }
+.hollow-door-scene { display:block; width:100%; height:auto; margin-block:.5rem; }
+.hollow-inspection { margin:.5rem 0; }
+.hollow-inspection figcaption { margin-top:.2rem; font-size:.85rem; }
+/* Native T1 plate: each inspection reveals its own 528 × 288 window. */
+.hollow-inspection-crop { position:relative; overflow:hidden; aspect-ratio:528/288; border:1px solid #526859; }
+.hollow-inspection-crop img { position:absolute; width:212.1212%; max-width:none; height:auto; left:-4.7348%; top:-34.7222%; }
+.hollow-inspection-damaged img { left:-107.197%; }
 
 #plate .cabinet-departure-frame {
   position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;

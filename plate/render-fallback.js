@@ -6,6 +6,7 @@ import {buildTeleportPads} from './zero-pad-mesh.js';
 import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {drawGravyAvatar,drawGravyPickup,peerTint,pickupLook} from './gravy-avatar.js';
+import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
 import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
@@ -100,6 +101,31 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
   const cabinets=new Map();
   const resources=new Set(), own=value=>{resources.add(value);return value;};
+  const paints=new WeakMap();
+  function facePaint(object,indices) {
+    const geometry=object.geometry,colors=geometry.getAttribute('color');
+    if (!object.material.vertexColors || !colors) return null;
+    let colorsByTint=paints.get(geometry);
+    if (!colorsByTint) {colorsByTint=new Map();paints.set(geometry,colorsByTint);}
+    const tint=object.material.color.getHex();
+    if (!colorsByTint.has(tint)) {
+      const paint=[],swatch=new T.Color(),stride=object.isLineSegments?2:3;
+      for (let i=0;i<indices.length;i+=stride)
+        paint.push('#'+swatch.fromBufferAttribute(colors,indices[i]).multiply(object.material.color).getHexString());
+      colorsByTint.set(tint,paint);
+    }
+    return colorsByTint.get(tint);
+  }
+  const travelerParts=[];
+  const traveler=createHollowSoulTraveler(T,group=>{
+    group.traverse(object=>{
+      if (!object.isMesh) return;
+      const geometry=object.geometry, indices=geometry.index.array;
+      const vertices=geometry.getAttribute('position');
+      const points=Array.from({length:vertices.count},()=>new T.Vector3());
+      travelerParts.push({object,indices,points,facePaint:facePaint(object,indices),centerField:true});
+    });
+  });
   const vision=createAvatarVision({retentionSeconds:0});
   let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, solids=[], targets=[];
   let liveOrWaiting=new Set();
@@ -206,7 +232,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       mesh.userData.translatedActivity=true;mesh.visible=false;movingMeshes.set(p.id,mesh);
     }
     updateActivity=state.map.worldActivity ? buildWorldActivity(T,stage,own,box,state.map,canvas.ownerDocument) : null;
-    const activityRoots=new Set(stage.children.slice(activityStart)), shapes=new WeakMap(), paints=new WeakMap();
+    const activityRoots=new Set(stage.children.slice(activityStart)), shapes=new WeakMap();
     stage.updateMatrixWorld(true);
     borders.index(stage,new Set(stage.children.filter(o=>!activityRoots.has(o) && !o.userData.translatedActivity &&
       !o.userData.driftingCity && !o.userData.cabinetId)));
@@ -245,18 +271,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           item.renderDetail={indices:detail.index.array,points:Array.from({length:position.count},(_,i)=>
             v.fromBufferAttribute(position,i).applyMatrix4(object.matrixWorld).clone())};
         }
-        const colors=geo.getAttribute('color');
-        if(object.material.vertexColors && colors) {
-          let colorsByTint=paints.get(geo);
-          if(!colorsByTint){colorsByTint=new Map();paints.set(geo,colorsByTint);}
-          const tint=object.material.color.getHex();
-          if(!colorsByTint.has(tint)) {
-            const paint=[],swatch=new T.Color(),stride=object.isLineSegments?2:3;
-            for(let i=0;i<item.indices.length;i+=stride)paint.push('#'+swatch.fromBufferAttribute(colors,item.indices[i]).multiply(object.material.color).getHexString());
-            colorsByTint.set(tint,paint);
-          }
-          item.facePaint=colorsByTint.get(tint);
-        }
+        item.facePaint=facePaint(object,item.indices);
         if(object.userData.cabinetScreen) {
           object.userData.hologramSource=()=>item.screenOptions?.screenFeed?.(id)?.image??item.screenOptions?.screenSource;
           item.screenRight=new T.Vector3().setFromMatrixColumn(object.matrixWorld,0);
@@ -655,6 +670,16 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       else classify(item);
     }
     insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
+    const subject=traveler.update(state.actor,optic?'first':view,zoom);
+    if (subject) {
+      subject.updateMatrixWorld(true);
+      const projectSubject=point=>projectAt(point,camera.near);
+      for (const part of travelerParts) {
+        if (!part.object.parent.visible) continue;
+        part.verticesMoved=true;
+        enqueue(part,projectSubject,focal,w,h,queue);
+      }
+    }
     for(const peer of options.peers??state.peers??[])ball(peer,peerTint(peer),16,'peer:'+peer.id,true);
     for(const marker of state.markers||[]) {
       if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
@@ -809,6 +834,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,
     viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
-    destroy(){listeners.abort();projector.dispose();disposeMap();if(surface!==canvas)surface.remove();}
+    destroy(){listeners.abort();traveler.dispose();travelerParts.length=0;projector.dispose();disposeMap();if(surface!==canvas)surface.remove();}
   };
 }

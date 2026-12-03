@@ -8,6 +8,9 @@
 /map-stream-manifest.json -text
 /plate/** -text
 /axiom-gauge/model.js -text
+/axiom-gauge/community.mjs -text
+/axiom-gauge/custody.mjs -text
+/axiom-gauge/game-lexicon.js -text
 /vendor/three-r128.min.js -text
 /world/*.js -text
 /world/index.html -text

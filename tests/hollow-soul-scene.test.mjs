@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHollowSoulScene,hollowExplorationPeers} from '../plate/hollow-soul-scene.js';
+import {BASIS_SCALE} from '../plate/plate-movement.js';
 
 const board = {action:'READ_KILNREACH_BOARD', label:'Read the local work notice'};
 const brin = {action:'ASK_BRIN', label:'Ask Brin about the return line'};
@@ -13,6 +14,27 @@ const room = {
   lowWalks:[{barred:true,bar:{from:{x:235,y:129},to:{x:239,y:129}}}],
   bike:{room:'node:J1',x:105,y:68}, offers:[board]
 };
+
+test('preview, play and re-entry follow the heading and riding state accepted by the campaign',async()=>{
+  let saved={...room,avatar:{...room.avatar,facing:Math.PI/2},bike:{...room.bike,room:room.room},mode:'on-foot'};
+  const scene=createHollowSoulScene({loadClient:async()=>({
+    open:async()=>saved,
+    input:async()=>{saved={...saved,avatar:{...saved.avatar,facing:0},mode:'riding'};return saved;}
+  })});
+  const preview=await scene.prepareEntrance();
+  assert.deepEqual([preview.plate.actor.lookX,preview.plate.actor.lookZ],[BASIS_SCALE,0]);
+  assert.equal(preview.plate.actor.hollowSoulTraveler.seated,false);
+  assert.ok(preview.plate.map.room.landmarks.some(mark=>mark.id==='bike'));
+  await scene.open(preview);
+  await scene.input('left');
+  const rider=scene.getState().plate.actor;
+  assert.deepEqual([rider.lookX,rider.lookZ],[0,-BASIS_SCALE]);
+  assert.deepEqual(rider.hollowSoulTraveler,{heading:Math.PI,seated:true,seatHeading:Math.PI});
+  assert.ok(!scene.getState().plate.map.room.landmarks.some(mark=>mark.id==='bike'));
+  scene.close();
+  await scene.open();
+  assert.deepEqual(scene.getState().plate.actor,rider);
+});
 
 test('the canonical opening, movement and journal use one MAX room projection across visits',async()=>{
   let saved=room;
@@ -122,6 +144,7 @@ test('both map entries play inside the cabinet while a guest journal request is 
   scene.close();
   assert.equal(await scene.open('rooms'),true);
   const opening=scene.getState(),door=opening.actions.find(a=>a.action==='cross:starter:K10:to');
+  assert.equal(Object.hasOwn(opening.plate.actor,'hollowSoulTraveler'),false);
   assert.equal(opening.view.room,'starter:K0');
   assert.ok(door);
   assert.deepEqual(hollowExplorationPeers(opening.view,[
