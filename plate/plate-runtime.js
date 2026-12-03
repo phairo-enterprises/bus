@@ -10,6 +10,7 @@ import {startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
 import {ZERO_CAST,readZeroCast,padDestination,tangyFlight,createStoryMovement} from './zero-cast.js';
 import {createStoryEquipment} from './zero-equipment.js';
+import {stepSpyWeb,webView,catchSpySurface} from './spicy-web.js';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -43,7 +44,7 @@ const cabinetSolids=PLATE_DEVICES.flatMap(device=>{
     z:device.z-13,halfWidth:3,halfDepth:3,top:device.y-206}))];
   return [shell];
 });
-function courtyard(layout) {
+function courtyard(layout, gravityEnabled) {
   const space=layout?.space ?? worldSpace;
   const minX=space.minX ?? 0;
   return {
@@ -51,7 +52,7 @@ function courtyard(layout) {
     description:'The Backup Strats arcade on the tectonic plate.',
     platforms:space.plates?.map(plate=>[plate.minX,plate.floor,plate.maxX-plate.minX]) ??
       [[minX,court.floor,space.width-minX]], spawn:[390,court.floor], exit:null, next:null,
-    worldLayout:layout, devices:layout?.workshopDevices?.length ? [...PLATE_DEVICES,...layout.workshopDevices] : PLATE_DEVICES, space:{...space,gravityFluid:{bottom:court.floor},spawnZ:116,solids:[...cabinetSolids,...space.solids]}
+    worldLayout:layout, devices:layout?.workshopDevices?.length ? [...PLATE_DEVICES,...layout.workshopDevices] : PLATE_DEVICES, space:{...space,gravityFluid:gravityEnabled ? {bottom:court.floor,traction:BASIS_SCALE} : null,spawnZ:116,solids:[...cabinetSolids,...space.solids]}
   };
 }
 const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash','shoot','switchMode']);
@@ -86,12 +87,12 @@ export function readStoryAbilities(file) {
 // and a manual driver can advance the identical simulation with step(ticks).
 export function createPlateGame(canvas, options={}) {
   const {maps=[], onChange=noOp, onDevice=noOp, onExit=noOp, onSecret=noOp} = options;
-  let baseWorldLayout=null,deferredPose=null,waitingForTerrain=false;
+  let baseWorldLayout=null,deferredPose=null,waitingForTerrain=false,gravityEnabled=true;
   const stream=options.readTerrainTile || (typeof window!=='undefined' && typeof fetch==='function')
     ? createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true),options.readTerrainTile) : null;
   function courtyardMap(layout) {
     const composed=options.composeWorldLayout?.(layout)??layout;
-    return courtyard(stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'}):composed);
+    return courtyard(stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'}):composed,gravityEnabled);
   }
   let hub=courtyardMap(null);
   let globRun=null;
@@ -198,6 +199,7 @@ export function createPlateGame(canvas, options={}) {
     if(storyPad()?.kind!=='tag' || !Object.hasOwn(cast.members,id))return false;
     if(id!==cast.active){
       cast.active=id;abilities=cast.members[id];claimableRun=false;
+      actor.web=null;actor.webJump=false;
       resetPlateMotion(actor);actor.glideReserve=0;actor.diceyDiving=false;actor.airJumpSpent=false;actor.airJumpsUsed=0;actor.airDashSpent=false;
       clearInput();notice=ZERO_CAST[id].name+' at the Tag Pad';saveCast();emit();
     }
@@ -272,6 +274,7 @@ export function createPlateGame(canvas, options={}) {
       recruitTagPosition:map.recruit && carryingTag!=='recruit'?tagPosition('recruit'):null, activatedPads:map.tagPad?cast.pads[map.id]??0:0,
       recruit:map.recruit&&!Object.hasOwn(cast.members,map.recruit.id)?map.recruit:null,
       movement:plan.id, movementName:plan.name, selectedDevice:selected,
+      web:map.tagPad && cast.active==='spicy'?webView(actor,scale):null,
       puffCharges:plan.puffCharges ? plan.puffCharges-(actor.airJumpsUsed??0) : null,
       diving:Boolean(plan.puffCharges && actor.diceyDiving),
       gear:actor.motion?.gear ?? 1, retainedGear:actor.motion?.retainedGear ?? 0,
@@ -281,9 +284,10 @@ export function createPlateGame(canvas, options={}) {
       equipment:equipment.view(map,cast.active),
       globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining} : null,
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
-        ? movement.leap>0 : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy',
-      canDive:inVoid && movement.leap>0 || Boolean(map.tagPad && cast.active==='tangy'), canRecall:inVoid,
-      hasDash:skills.groundDash || skills.airDash || Boolean(map.tagPad && cast.active==='tangy'), canWarp:inVoid || map.campaign!=='Subgame Zero',
+        ? movement.leap>0 : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy' || Boolean(actor.webJump || actor.web?.mode==='cling'),
+      canDive:inVoid && movement.leap>0 || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')),
+      canRecall:inVoid && map.space?.gravityFluid!==null, canStopDrift:inVoid && map.space?.gravityFluid===null,
+      hasDash:(!inVoid && (skills.groundDash || skills.airDash)) || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')), canWarp:inVoid || map.campaign!=='Subgame Zero',
       terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
     };
   }
@@ -513,7 +517,7 @@ export function createPlateGame(canvas, options={}) {
       if (!completing) clearInput();
       arrival++;
     }
-    actor.vx=0; actor.vy=0; actor.vz=0; actor.voidTrail=null;
+    actor.vx=0; actor.vy=0; actor.vz=0; actor.voidTrail=null;actor.web=null;actor.webJump=false;
     teleportBody(actor,x,y);
     actor.z=z;
     actor.grounded=!flying && restsOnSurface(map,actor);
@@ -682,7 +686,14 @@ export function createPlateGame(canvas, options={}) {
     if(controller==='play' && map.id===hubId && options.isHaulingFurniture?.(map)){
       const sample=stepFurnitureCarrier(actor,stepInput,movement,map,limitX,skills,basis,movementTick++,tick);
       if(sample)options.onFurnitureStep?.(sample,map);
-    }else stepPlateBody(actor,stepInput,currentMovement(),map,limitX,skills,basis,movementTick++,tick);
+    }else{
+      const frame=movementTick++,plan=currentMovement(),spy=map.tagPad && cast.active==='spicy';
+      if(!spy || !stepSpyWeb(actor,input,held,skills,plan,map,scale,frame)){
+        const sharedInput=spy && !actor.grounded && input.dash?{...stepInput,dash:false}:stepInput;
+        stepPlateBody(actor,sharedInput,plan,map,limitX,skills,basis,frame,tick);
+        if(spy)catchSpySurface(actor,map,scale,[x,y,z]);
+      }
+    }
     if (place && !onFoundation(placeFoundation(place),actor.x,actor.z)) {
       // Free travel continues across the boundary. Leave the plate body
       // on its last admitted tick, before the first step beyond its edge.
@@ -706,7 +717,7 @@ export function createPlateGame(canvas, options={}) {
       storyContact();
       checkRace();
       const priorGlobs=globRun?.found??0;
-      if(globRun?.contact(actor.x/scale,actor.y/scale,actor.z/scale,equipment.hasMagnet(cast.active)) && globRun.found===globRun.total) notice='Complete Gravy Glob set';
+      if(globRun?.contact(actor.x/scale,actor.y/scale,actor.z/scale,equipment.hasMagnet(cast.active),actor.flatLaunch) && globRun.found===globRun.total) notice='Complete Gravy Glob set';
       if(map.campaign==='Subgame Zero'){
         const change=equipment.tick(map,cast.active,actor.x/scale,actor.y/scale,actor.facing,mapTick,
           input,(globRun?.found??0)-priorGlobs,actor.z/scale);
@@ -801,7 +812,12 @@ export function createPlateGame(canvas, options={}) {
     if(plates.advance(now)&&rider){actor.x+=(rider.x-x)*scale;actor.z+=(rider.z-z)*scale;}
   }
   function setLocalStepAdmission(fn) {admitLocalStep=fn;}
+  function setCourtyardGravity(enabled) {
+    if (enabled===gravityEnabled) return;
+    gravityEnabled=enabled;
+    setWorldLayout(baseWorldLayout,true);
+  }
   return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    getMovementSource:()=>structuredClone(sources.get(movement)),
+    getMovementSource:()=>structuredClone(sources.get(movement)), setCourtyardGravity,
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
 }

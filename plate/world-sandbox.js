@@ -13,9 +13,18 @@ export function createWorldSandbox(browser) {
   population=createSandboxPopulation(browser,()=>housing.canAdvance);
   mobile=createMobilePlates(population,browser,()=>housing.canAdvance);
   let online=false;
+  let sharedPopulation;
+  function populationForFrame(sample,tick){
+    if(!online || sample?.version!==1 || !Number.isInteger(sample.seed) || sample.seed<0 || sample.seed>0xffffffff ||
+      !Number.isSafeInteger(sample.tick) || sample.tick<0 || !Number.isSafeInteger(tick))return population;
+    if(sharedPopulation?.seed!==sample.seed)sharedPopulation=createSandboxPopulation(browser,()=>false,sample.seed);
+    sharedPopulation.sampleTick(tick);
+    return sharedPopulation;
+  }
   function step(map,body,scale){
     if(online)return;
     housing.attach(map);
+    housing.setFundedPlots(population.fundedPlots);
     housing.advance(1,body);
     if(housing.canAdvance)mobile.advance(map,body,scale);
   }
@@ -24,14 +33,15 @@ export function createWorldSandbox(browser) {
     online=value;
     housing.setOnline(value);
     if(value){mobile.detach();housing.detach();}
+    else sharedPopulation=null;
   }
-  return {population,mobile,housing,step,setOnline};
+  return {population,mobile,housing,step,setOnline,populationForFrame,get visiblePopulation(){return sharedPopulation??population;}};
 }
 
 export function sandboxPanel(sandbox){
   const node=(tag,text='')=>{const e=document.createElement(tag);e.textContent=text;return e;};
   const root=node('section'),counts=node('p'),scenario=node('p'),ledger=node('p'),clue=node('p');
-  const status=node('p'),work=node('p'),receipts=node('ol');
+  const status=node('p'),work=node('p'),market=node('p'),receipts=node('ol');
   const hunger=node('meter'),meal=node('p'),recent=node('p'),hungerLabel=node('label','Hunger ');
   hunger.min=0;hunger.max=100;hungerLabel.append(hunger);status.setAttribute('role','status');
   const bots=node('select'),human=node('input'),observe=node('button','Record field observation'),
@@ -47,7 +57,10 @@ export function sandboxPanel(sandbox){
   bots.append(botOptions,residents);
   const nearby=sim.counts().nearbyBots;if(nearby.length)bots.value=String(nearby[0]);
   function render(){
-    const c=sim.counts(),m=sandbox.mobile.counts(),wallet=sim.economy();
+    const c=sandbox.visiblePopulation.counts(),m=sandbox.mobile.counts(),wallet=sim.economy();
+    const sales=sim.market();
+    market.textContent=sales.trades+' meal payments · '+sales.purchases+' funded plate purchases · '+sales.sites+' developed sites.'+
+      (sales.last?' B'+String(sales.last.owner+1).padStart(4,'0')+' bought revision '+sales.last.revision+' at '+sales.last.site+'.':'');
     const isHuman=bots.value.startsWith('human:'),ordinal=Number(isHuman?bots.value.slice(6):bots.value);
     const b=isHuman?null:sim.briefing(ordinal);
     counts.textContent='100 human slots · this player + '+c.networkPeople+' network + '+c.localPeople+
@@ -78,7 +91,7 @@ export function sandboxPanel(sandbox){
   }
   observe.type=guess.type=refresh.type='button';
   observe.onclick=()=>act(true);guess.onclick=()=>act(false);refresh.onclick=render;bots.onchange=render;
-  root.append(counts,scenario,node('h3','Vector Traversal'),botLabel,hungerLabel,meal,recent,refresh,
+  root.append(counts,scenario,market,node('h3','Vector Traversal'),botLabel,hungerLabel,meal,recent,refresh,
     node('h3','Bot-Bot Mafia'),ledger,work,humanLabel,clue,observe,guess,status,receipts);
   let timer;
   // Refresh the selected actor while this panel is open. Stop on close or navigation.

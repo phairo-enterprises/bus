@@ -210,11 +210,11 @@ test('retrying an uncertain admission with different name casing keeps the origi
   assert.equal(client.state().mode,'live');
 });
 
-test('a 401 on a courtyard receipt recovers a new seat at the moving sphere',async t=>{
+test('an expired live seat holds the shared scene until local fallback and an explicit server-position rejoin',async t=>{
   let joins=0,syncs=0;
   const {client,calls,advance,move}=setup(t,call=>{
     if (call.path==='world_join') {
-      return joined(JSON.parse(call.args[2]),'seat-'+(++joins));
+      return joined(call.args[2]?JSON.parse(call.args[2]):moving,'seat-'+(++joins));
     }
     if (++syncs===2) return json({code:'seat_expired'},401);
     return json({accepted:call.body.seq,frame:frame(call.body.pose)});
@@ -224,14 +224,20 @@ test('a 401 on a courtyard receipt recovers a new seat at the moving sphere',asy
   assert.equal(client.state().mode,'live');
   move(moving);
   await advance(600);
-  assert.equal(client.state().mode,'local');
+  assert.equal(client.state().mode,'interrupted');
+  await advance(60000);
+  assert.equal(joins,1);
+  assert.equal(client.continueLocally().connection,'manual');
   move(airborne);
-  await advance(2000);
+  await advance(60000);
+  assert.equal(joins,1);
+  await client.join('Indigo',undefined,false,true);
+  await advance(0);
   assert.equal(client.state().mode,'live');
   const admissions=calls.filter(call=>call.path==='world_join');
   assert.equal(admissions.length,2);
-  assert.deepEqual(JSON.parse(admissions[1].args[2]),airborne);
+  assert.equal(admissions[1].args[2],'');
   assert.notEqual(admissions[0].args[1],admissions[1].args[1]);
   assert.equal(calls.at(-1).headers.get('Authorization'),'Bearer player-token');
-  assert.deepEqual(calls.at(-1).body.pose,airborne);
+  assert.deepEqual(calls.at(-1).body.pose,moving);
 });

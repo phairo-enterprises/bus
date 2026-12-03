@@ -30,6 +30,7 @@ function floorBeneath(map,x,y,z) {
 export function bodyInVoid(map, body, below) {
   if (!Array.isArray(map.space?.plates)) return false;
   const fluid=map.space.gravityFluid;
+  if (fluid===null) return !body.grounded;
   if (fluid) return !body.grounded && body.y>fluid.bottom*scale;
   if (body.inVoid) return true;
   return !(below===undefined ? floorBeneath(map,body.x,body.y,body.z) : below);
@@ -52,9 +53,11 @@ function rememberVoidPose(body, tick) {
 
 function recallVoidPose(body, map) {
   const trail=body.voidTrail;
-  const i=trail.first*4;
-  teleportBody(body,trail.samples[i+1],trail.samples[i+2]);
-  body.z=trail.samples[i+3];
+  if (trail) {
+    const i=trail.first*4;
+    teleportBody(body,trail.samples[i+1],trail.samples[i+2]);
+    body.z=trail.samples[i+3];
+  }
   resetPlateMotion(body);
   body.vy=0; body.coyote=0; body.airDashing=false;
   body.airJumpSpent=false; body.airJumpsUsed=0; body.airDashSpent=false; body.voidTrail=null;
@@ -76,7 +79,7 @@ const gravyGears = [
   {at:30, add:1, every:2, limit:62, coast:9, brake:13},
   {at:62, add:2, limit:108, coast:15, brake:18}
 ];
-export const GRAVY_PHYSICS_REVISION=7;
+export const GRAVY_PHYSICS_REVISION=9;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
@@ -87,7 +90,7 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
   gravy: {id:'gravy', name:'Gravy Guy', script:[
     ['stride', 3], ['leap', 108], ['gravity', 3], ['blink', 96],
     ['gears', gravyGears], ['retain', {maxSpeed:62, holdTicks:24}],
-    ['handling', {turnTicks:12, carryDescent:true}]
+    ['handling', {turnTicks:12, carryDescent:true,ledgeSpeed:3}]
   ]},
   spring: {id:'spring', name:'Spring Step', script:[
     ['stride', 38], ['leap', 118], ['gravity', 3], ['blink', 80]
@@ -97,7 +100,12 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
 
 // Untagged archived tapes and saved partial submissions used the original profile.
 export function gravyReplayPlan(revision) {
-  if (Number.isInteger(revision) && revision>=2 && revision<=GRAVY_PHYSICS_REVISION) return compileMovement(MOVEMENT_COMPONENTS.gravy);
+  if (Number.isInteger(revision) && revision>=2 && revision<=GRAVY_PHYSICS_REVISION) {
+    const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
+    if(revision>=9)return plan;
+    const {ledgeSpeed,...handling}=plan.handling;
+    return Object.freeze({...plan,handling:Object.freeze(handling)});
+  }
   if (revision!==1) throw new RangeError('Unknown Gravy physics revision');
   return compileMovement({id:'gravy',name:'Gravy Guy',script:[
     ['stride',3],['leap',108],['gravity',3],['blink',96],['gears',originalGears],
@@ -151,7 +159,9 @@ export function compileMovement(component) {
     else if (op === 'handling') {
       if (!arg || !inRange(arg.turnTicks,1,120) || typeof arg.carryDescent!=='boolean')
         throw new RangeError('Invalid movement handling');
-      plan.handling=Object.freeze({turnTicks:arg.turnTicks,carryDescent:arg.carryDescent});
+      if(arg.ledgeSpeed!==undefined && !inRange(arg.ledgeSpeed,1,300))throw new RangeError('Invalid ledge launch speed');
+      plan.handling=Object.freeze({turnTicks:arg.turnTicks,carryDescent:arg.carryDescent,
+        ...(arg.ledgeSpeed!==undefined?{ledgeSpeed:arg.ledgeSpeed}:{})});
     } else if (op === 'retain') {
       if (!arg || !inRange(arg.maxSpeed,0,300) || !inRange(arg.holdTicks,0,3600)) throw new RangeError('Invalid gear retention');
       plan.retain = Object.freeze({maxSpeed:arg.maxSpeed, holdTicks:arg.holdTicks});
@@ -173,6 +183,7 @@ export function teleportBody(body, x, y) {
 
 export function resetPlateMotion(body) {
   body.motion = null;
+  body.freeDrift=false;
   body.lipJump = false;
   body.pendingLip = null;
   body.dashTicks = 0;
@@ -251,7 +262,7 @@ function sampleBlend(motion, code, tick, stick) {
   motion.scanLength = 0;
 }
 
-function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
+function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks) {
   const motion = body.motion ??= newMotion();
   const raw = stick ? stickCode : side || depth ? 1 + (depth+1)*3 + side+1 : 0;
   sampleBlend(motion,raw,tick,stick);
@@ -274,7 +285,7 @@ function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
     motion.steering = false;
     if (!code) {
       motion.gainBlend=0;
-      if (!drift) motion.speed = Math.max(0, motion.speed - row.coast);
+      motion.speed = Math.max(0, motion.speed - row.coast);
     } else {
       const [dx,dz]=commandHeading(code,motion.activeStick,basis);
       const dot = motion.dirX*dx + motion.dirZ*dz;
@@ -317,8 +328,8 @@ function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
   if (!motion.retentionTicks) { motion.retainedGear = 0; motion.retainedSpeed = 0; }
   if (motion.steering) {
     const [x,z]=commandHeading(motion.activeCode,motion.activeStick,basis);
-    if (plan.handling) {
-      const turnStep=Math.ceil(BASIS_SCALE/plan.handling.turnTicks);
+    if (turnTicks>1) {
+      const turnStep=Math.ceil(BASIS_SCALE/turnTicks);
       motion.dirX+=clamp(x-motion.dirX,-turnStep,turnStep);
       motion.dirZ+=clamp(z-motion.dirZ,-turnStep,turnStep);
     } else { motion.dirX=x;motion.dirZ=z; }
@@ -329,10 +340,32 @@ function stepGears(body, side, depth, basis, plan, tick, stick, drift) {
   const paceUnit=(scriptUnit/8)*(plan.paceEighths??8);
   motion.remainderX += motion.speed*motion.dirX*paceUnit;
   motion.remainderZ += motion.speed*motion.dirZ*paceUnit;
-  body.vx = Math.trunc(motion.remainderX/divisor);
-  body.vz = Math.trunc(motion.remainderZ/divisor);
-  motion.remainderX -= body.vx*divisor;
-  motion.remainderZ -= body.vz*divisor;
+  const x=Math.trunc(motion.remainderX/divisor), z=Math.trunc(motion.remainderZ/divisor);
+  motion.remainderX -= x*divisor;
+  motion.remainderZ -= z*divisor;
+  return [x,z];
+}
+
+// Character programs request a planar velocity. Contact or the surrounding
+// fluid supplies the turning response and the fraction of that change per tick.
+// Unspecified fields preserve the handling of existing maps and saved scripts.
+function respondToEffort(prior, target, traction) {
+  if (traction===BASIS_SCALE) return target;
+  const change=target-prior;
+  return prior+Math.sign(change)*Math.ceil(Math.abs(change)*traction/BASIS_SCALE);
+}
+
+// Length in whole lattice units. The search runs on a ledge departure or a
+// return from free drift; normal grounded ticks only compare squared speeds.
+function planarSpeed(x,z) {
+  const square=x*x+z*z;
+  let low=Math.max(Math.abs(x),Math.abs(z)),high=Math.abs(x)+Math.abs(z);
+  while(low<high) {
+    const mid=low+Math.ceil((high-low)/2);
+    if(mid*mid<=square)low=mid;
+    else high=mid-1;
+  }
+  return low;
 }
 
 export function spawnPlateBody(x, y, map) {
@@ -475,15 +508,17 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   // belonged to its old interval; fresh input starts at the current phase.
   if (body.logicTick !== undefined && body.logicTick !== tick) resetPlateMotion(body);
   body.logicTick = tick+1;
+  body.flatLaunch=false;
   const previousY = body.y, previousZ=body.z;
   const plates=map.space?.plates;
   const previousPlate=plates ? floorBeneath(map,body.x,previousY,previousZ) : null;
   const support=body.grounded && previousPlate && previousY===plateHeight(previousPlate,body.x,previousZ) ? previousPlate : null;
   const fluid=map.space?.gravityFluid;
-  const belowFluid=fluid && previousY>fluid.bottom*scale;
+  const belowFluid=fluid===null || (fluid && previousY>fluid.bottom*scale);
   const wasVoid=bodyInVoid(map,body,previousPlate);
   if (wasVoid) {
-    rememberVoidPose(body,worldTick);
+    if (fluid!==null) rememberVoidPose(body,worldTick);
+    else body.voidTrail=null;
     if (input.teleport) {
       recallVoidPose(body,map);
       return;
@@ -511,21 +546,37 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   if (body.lookX) body.facing=Math.sign(body.lookX);
   const entryVx=body.vx,entryVz=body.vz;
-  if (plan.gears) stepGears(body,sign,depthSign,map.space ? basis : null,plan,tick,stick,wasVoid);
-  else if (spatial) {
-    if (!wasVoid || stick || sign || depthSign) {
-      const speed=stick ? Math.round(plan.stride*scriptUnit*stick.strength/BASIS_SCALE) : plan.stride*scriptUnit;
-      body.vx=Math.round(moveX*speed/BASIS_SCALE);
-      body.vz=Math.round(moveZ*speed/BASIS_SCALE);
+  const medium=body.grounded ? support?.contact ?? map.space?.contact : fluid;
+  const traction=wasVoid ? 0 : clamp(Math.trunc(medium?.traction??BASIS_SCALE),0,BASIS_SCALE);
+  if (traction) {
+    let targetX,targetZ;
+    if (plan.gears) {
+      if(body.freeDrift && (entryVx || entryVz)) {
+        const speed=planarSpeed(entryVx,entryVz),m=body.motion=newMotion();
+        m.dirX=Math.round(entryVx*BASIS_SCALE/speed);m.dirZ=Math.round(entryVz*BASIS_SCALE/speed);
+        m.speed=Math.min(plan.gears.at(-1).limit,Math.round(speed*24/(scriptUnit*(plan.paceEighths??8))));
+        m.gear=gearAt(plan.gears,m.speed);
+      }
+      const turnTicks=medium?.turnTicks ?? plan.handling?.turnTicks ?? 1;
+      [targetX,targetZ]=gearEffort(body,sign,depthSign,map.space ? basis : null,plan,tick,stick,turnTicks);
+    } else {
+      const pace=plan.stride*scriptUnit;
+      const speed=stick ? Math.round(pace*stick.strength/BASIS_SCALE) : pace;
+      targetX=spatial ? Math.round(moveX*speed/BASIS_SCALE) : sign*speed;
+      targetZ=spatial ? Math.round(moveZ*speed/BASIS_SCALE) : 0;
     }
+    body.vx=respondToEffort(entryVx,targetX,traction);
+    body.vz=respondToEffort(entryVz,targetZ,traction);
+    body.freeDrift=false;
   } else {
-    body.vx = sign * plan.stride*scriptUnit;
-    body.vz = 0;
+    // No reaction force. Preserve the physical velocity, including collision
+    // results from the last sweep. Unsupported input cannot bank a gear.
+    body.motion=null;body.freeDrift=true;
   }
   const explicit = abilities !== null && typeof abilities === 'object';
   const legacy = !explicit && !(plan.id === 'gravy' && plan.gears);
   const aimed = Boolean(stick || sign || depthSign);
-  if(plan.puffCharges && !body.grounded){
+  if(plan.puffCharges && !body.grounded && traction){
     // Preserve takeoff speed, with light air resistance. Held direction
     // steers gradually, including across the depth lanes.
     const drift=(prior,target)=>prior-Math.sign(prior)*Math.ceil(Math.abs(prior)/256)+
@@ -537,9 +588,9 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const aimX = spatial ? (aimed ? moveX : lookX) : (sign || body.facing)*BASIS_SCALE;
   const aimZ = spatial ? (aimed ? moveZ : body.lookZ) : 0;
   let reach = (input.teleport ? plan.blink : 0)*scale;
-  if (input.dash && legacy && abilities === true) reach += 132*scale;
-  if (input.dash && explicit && !body.dashTicks &&
-      (body.grounded || wasVoid ? abilities.groundDash === true : abilities.airDash === true && !body.airDashSpent)) {
+  if (input.dash && traction && legacy && abilities === true) reach += 132*scale;
+  if (input.dash && traction && explicit && !body.dashTicks &&
+      (body.grounded ? abilities.groundDash === true : abilities.airDash === true && !body.airDashSpent)) {
     body.dashTicks = 12;
     body.airDashing = !body.grounded && !wasVoid;
     body.dashDescending=body.airDashing && plan.handling?.carryDescent && body.vy>=0;
@@ -651,12 +702,12 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   let launched=false;
   // The gravity plane spans the whole courtyard, including open sky between slabs.
-  const inVoid=fluid ? Boolean(belowFluid && !body.grounded) : Boolean(plates && !joined && (wasVoid ||
+  const inVoid=fluid!==undefined ? Boolean(belowFluid && !body.grounded) : Boolean(plates && !joined && (wasVoid ||
     !destinations.some(p=>previousY<=plateHeight(p,body.x,previousZ))));
   const useLip=body.lipJump && body.coyote>0 && input.jump;
   if (inVoid && plan.leap && !risingLip && !useLip) {
     if (Boolean(input.jump)!==Boolean(input.dive)) {
-      if (!fluid && input.jump && body.vy<0 && abilities?.airJump && !body.airJumpSpent) {
+      if (fluid===undefined && input.jump && body.vy<0 && abilities?.airJump && !body.airJumpSpent) {
         body.vy*=2;
         body.airJumpSpent=true;
       } else if (input.jump) body.vy=Math.min(body.vy,-plan.leap);
@@ -697,7 +748,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       }
     }
   }
-  if (fluid ? !belowFluid : !inVoid) body.vy = Math.min(210*scriptUnit, body.vy + plan.gravity);
+  if (fluid!==undefined ? !belowFluid : !inVoid) body.vy = Math.min(210*scriptUnit, body.vy + (fluid?.acceleration??plan.gravity));
   let y = previousY + body.vy;
   let landing = !launched && courseFloor!==null ? courseFloor : Infinity;
   for (const surface of destination.slopes ?? []) {
@@ -756,11 +807,22 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
           Math.abs(body.z-solid.z*scale)<(solid.halfDepth+map.space.radius)*scale) landing=Math.min(landing,surface);
     }
   }
+  const ledgeSpeed=plan.id==='gravy' && plan.handling?.ledgeSpeed;
+  if (ledgeSpeed && plan.leap && body.grounded && !Number.isFinite(landing) && !Number.isFinite(ceiling) &&
+      !input.teleport && !launched && body.vx**2+body.vz**2>=(ledgeSpeed*scriptUnit)**2) {
+    // The floor and ceiling sweeps have resolved this step. Start ascent at
+    // the lip; the next upward sweep checks the complete path for a ceiling.
+    // The edge redirects running speed into lift. A slow departure hops
+    // slightly; the jump button remains available for full jump power.
+    y=previousY;body.vy=-Math.min(plan.leap,planarSpeed(body.vx,body.vz));
+    body.flatLaunch=true;body.lipJump=true;body.coyote=5;
+    body.airJumpSpent=false;body.airJumpsUsed=0;
+  }
   body.grounded = Number.isFinite(landing);
-  body.inVoid=!body.grounded && (fluid ? y>fluid.bottom*scale : inVoid);
-  if (fluid && body.inVoid) {
+  body.inVoid=!body.grounded && (fluid===null || (fluid ? y>fluid.bottom*scale : inVoid));
+  if (fluid!==undefined && body.inVoid) {
     body.airJumpSpent=false; body.airJumpsUsed=0; body.airDashSpent=false;
-    if (!wasVoid && body.airDashing) {body.dashTicks=0;body.airDashing=false;}
+    if (!wasVoid) {body.dashTicks=0;body.airDashing=false;}
   }
   if (body.grounded) {
     y = landing; body.vy = 0;

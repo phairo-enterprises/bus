@@ -83,8 +83,8 @@ export const engineSystemLessons = [
     ], 'Leave gravity fixed and change jump power. Compare height and time to apex. Restore jump power before changing gravity.', ['move-properties', 'move-gravity', 'move-lip'], 'movement', 'leap'),
     movement('move-gravity', 'Gravity fields and void recall', 'engine', [
       'In the starting world the gravity field includes air above and between slabs. Below the field boundary an airborne body carries the motion it already has. A rising body that re-enters the field can slow, reverse, and fall out again.',
-      'The original component design also uses Fluids for effects such as drag and buoyancy. A Fluid applies rules in a region. A solid surface supplies contact.'
-    ], 'Change gravity and compare the three flight arcs. In the courtyard, compare a gap high between slabs with a drift below the field boundary.', ['move-jump', 'move-teleport', 'editor-shapes'], 'movement', 'gravity'),
+      'A movement component requests a heading and speed. A surface or fluid supplies traction. In a vacuum the sphere keeps its horizontal velocity when the controls turn or release. Jump sends it up, and Dive sends it down.'
+    ], 'In the local courtyard, open Settings, then Movement component. Set Local courtyard gravity fluid to Removed. Run, jump, try a turn, then use Warp to stop in place. Select Present to restore the field.', ['move-jump', 'move-teleport', 'editor-shapes'], 'movement', 'gravity'),
     movement('move-lip', 'Slopes, ledges and launches', 'engine', [
       'A slope can change the attempted step or restore ground contact as a sphere meets a rising lip. The design uses separate observations for being near a ledge and still touching support. A lip launch can occur before a fresh story character earns a jump.',
       'The original file-select jump also reads a second press during ascent. The earliest rising frame gives the largest follow-up and the last rising frame gives the smallest.'
@@ -107,7 +107,7 @@ export const engineSystemLessons = [
     ], 'Compare one shared movement action before and after switching at a Tag Pad. Check the selected file’s abilities before attempting a specialty.', ['move-dash', 'move-spicy', 'move-dicey', 'move-janky']),
     movement('move-spicy', 'Spicy Spy and level-specific disguises', 'lesson', [
       'In the original walkthrough the architect compares Spicy Spy’s movement to Spider-Man’s. His named ability is disguise. He can transform into another character after unlocking that disguise for the level. A new level requires its own unlock.',
-      'The current story cast includes Spicy. This lesson describes the authored specialty. The walkthrough leaves the exact swing controls and timing open.'
+      'Spicy shares Gravy’s jump and earned ground dash. In the air, hold Dash to cast toward reachable geometry. A successful swing restores a rising jump. Release Dash to carry the tangent velocity. Dive fires a zip. Hold through contact to cling, including on a wall or ceiling, or release before contact to rebound. Jump pushes off a cling. Disguises remain an authored design.'
     ], 'Trace a two-level route with the same target character. Mark where acquiring the disguise changes the available route in each level.', ['move-cast', 'move-macros']),
     movement('move-dicey', 'Dicey Dive and the last puff', 'engine', [
       'Dicey carries forward momentum through repeated air jumps with a little drag. Count the puffs. The final one commits Dicey to a dive until landing. Distinct movement pickups increase the available puffs in the story implementation.',
@@ -181,15 +181,15 @@ export const engineSystemLessons = [
     ], 'Sketch an entrance, a turn and a landing. Remove one decorative face, then one face that defines a doorway. Which edit changes the route?', ['editor-vertices', 'field-footprint', 'editor-shapes']),
     editor('editor-vertices', 'Place a vertex on an axis or plane', 'lesson', [
       'In the original editor design a vertex can move along one axis or within a plane. With two doorway corners on the same floor, changing width should move the chosen horizontal coordinate and preserve elevation.',
-      'The current piece workshop exposes position, dimensions and slope rise for authored primitives. These controls also provide a way to build the doorway from measured pieces.'
+      'Open Vertex construction in the plate editor. Pick a drawing plane and click grid points, or enter local X, height and Z one vertex at a time. Load a saved base to move a corner, then update the selected base.'
     ], 'Pick a corner of a ramp. First increase its width, then increase its rise. Mark which coordinates must stay fixed in each edit.', ['editor-footprint', 'editor-ribbons', 'move-lip']),
     editor('editor-ribbons', 'Build a strip and start another', 'lesson', [
       'A ribbon reuses adjacent vertices along a path. Consecutive pairs can model a walkway or a curb. A primitive restart ends the first strip before a disconnected strip begins.',
-      'Without the break, the far end of one walkway can acquire a triangle all the way to the beginning of the next.'
+      'Choose Start another strip after the last complete face. Matching coordinates reuse a vertex. Place physical mesh to add the strips to the plate with their own collision faces.'
     ], 'Trace both edges of two disconnected paths. Identify the exact pair of vertices after which the strip must restart.', ['editor-vertices', 'editor-footprint']),
     editor('editor-shapes', 'Build and reuse a named piece', 'engine', [
       'The workshop places boxes, ramps, spheres, columns and library pieces. A placement supplies a transform. Compile a selection under a name to reuse its parts as a single item. Decompile restores the constituent placements.',
-      'A repeated doorway can share its piece definition while each copy has its own position and rotation.'
+      'A repeated doorway can share its piece definition. Optimize selected geometry joins boxes that share a full face and welds matching vertices across selected meshes. The plate shows its remaining vertex and polygon allowances. Attach ReShade detail supplies an aligned middle-field mesh while collision keeps using the base.'
     ], 'Make a doorway from separate pieces, compile the selection, then place a rotated copy. Inspect width, height and clear approach at both placements.', ['editor-footprint', 'editor-history', 'render-palette']),
     editor('editor-history', 'Edits, transforms and versions', 'engine', [
       'A local edit can move, tint, remove or undo a placement. Publishing a plate sends a particular revision to the shared library. Changes made afterward can still exist on the editing device.',

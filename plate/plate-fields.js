@@ -148,6 +148,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         }
       }
       const band = !Number.isFinite(metres) ? 'hidden' : metres < centerDistance ? 'near' : metres < middleDistance ? 'middle' : 'far';
+      if(object.workshopLod)object.geometry=band==='middle'?object.workshopLod.detail:object.workshopLod.base;
       const layer = {hidden:hiddenLayer, far:fields[nearest].layer, near:NEAR_FIELD_LAYER, middle:0}[band];
       if (layer !== entry.layer) {
         entry.handoff=band==='far' && (entry.layer===0 || entry.layer===NEAR_FIELD_LAYER);

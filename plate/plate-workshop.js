@@ -4,6 +4,8 @@ import {terrainTemplate} from './courtyard-stream.js';
 import {worldSpace,workshopSlabs,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
 import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
+import {alignedMeshes,normalizeMesh,plateCost,validPlateBudget,joinBoxes,weldMeshes} from './editor-mesh.js';
+import {triangleCollider} from './editor-face-contact.js';
 
 function uuid(prefix){
   return prefix+'-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
@@ -124,6 +126,11 @@ export function createWorkshop({storage,library,makeId=uuid}){
     const row=own(),before=row.document,copy=structuredClone(before);
     const result=fn(copy),validated=normalizeEditorDocument(copy);
     if(!validated)throw Error('Plate limits exceeded or an item has invalid dimensions.');
+    const cost=plateCost(validated),previous=plateCost(before);
+    if(cost.vertices>cost.limit&&(cost.vertices>previous.vertices||cost.limit<previous.limit))
+      throw Error('This edit uses '+cost.vertices+' base vertices. The plate allowance is '+cost.limit+'.');
+    if(cost.polygons>cost.polygonLimit&&(cost.polygons>previous.polygons||cost.polygonLimit<previous.polygonLimit))
+      throw Error('This edit uses '+cost.polygons+' base polygons. The polygon allowance is '+cost.polygonLimit+'.');
     row.document=validated;
     try{persist();}catch(error){row.document=before;throw error;}
     undo={plate:active,document:before};return result;
@@ -154,6 +161,46 @@ export function createWorkshop({storage,library,makeId=uuid}){
       undo=null;},
     select(id){if(documents.some(r=>r.document.id===id)){active=id;persist();}},
     rename(name){edit(d=>{d.name=name;});},
+    budget(){return plateCost(own().document);},
+    setBudget(n,polygons=plateCost(own().document).polygonLimit){
+      if(!validPlateBudget(n))throw Error('Enter a plate allowance from 3 to 65536 vertices.');
+      if(!Number.isInteger(polygons)||polygons<1||polygons>65536)throw Error('Enter a plate allowance from 1 to 65536 polygons.');
+      edit(d=>{d.vertexBudget=n;d.polygonBudget=polygons;});
+    },
+    placeMesh(name,source,pose,color){
+      const mesh=normalizeMesh(source);
+      if(!mesh)throw Error('Each triangle needs three distinct, non-collinear vertices. Use at most 512 vertices and faces.');
+      return edit(d=>placeItem(d,{name,parts:[{asset:'shape/mesh',...origin(),color,mesh}]},pose));
+    },
+    attachDetail(ids,source){
+      const detail=normalizeMesh(source);
+      if(!detail)throw Error('Complete a valid detail mesh first.');
+      return mutatePlaced(ids,(doc,selected)=>{
+        const p=selected[0],item=doc.items.find(i=>i.id===p.item),base=item.parts[0];
+        if(selected.length!==1||item.parts.length!==1||!base.mesh)throw Error('Select one vertex mesh as the physical base.');
+        if(!alignedMeshes(base.mesh,detail))throw Error('The detail must share all six local bounds with the physical base.');
+        p.item=itemFor(doc,item.name,[{...base,detail}]).id;
+        return p.id;
+      });
+    },
+    replaceMesh(ids,source){
+      const mesh=normalizeMesh(source);if(!mesh)throw Error('Complete a valid base mesh first.');
+      return mutatePlaced(ids,(doc,selected)=>{
+        const p=selected[0],item=doc.items.find(i=>i.id===p.item),base=item.parts[0];
+        if(selected.length!==1||item.parts.length!==1||!base.mesh)throw Error('Select one vertex mesh to update.');
+        if(base.detail&&!alignedMeshes(mesh,base.detail))throw Error('Preserve the bounds of the attached detail.');
+        p.item=itemFor(doc,item.name,[{...base,mesh}]).id;return p.id;
+      });
+    },
+    optimize(ids,name){return mutatePlaced(ids,(doc,selected)=>{
+      const base=selected[0],parts=selected.flatMap(p=>doc.items.find(i=>i.id===p.item).parts.map(a=>transformPart(p,a)));
+      const joined=joinBoxes(parts,rotate,shapeDefaults.box.size),welded=weldMeshes(joined.parts,rotate);
+      if(!(joined.removed||welded.removed))throw Error('No shared mesh vertices or matching full box faces in the selection.');
+      const local=welded.parts.map(p=>({...p,x:p.x-base.x,y:p.y-base.y,z:p.z-base.z}));
+      const item=itemFor(doc,name,local);doc.placements=doc.placements.filter(p=>!ids.includes(p.id));
+      doc.placements.push({...base,item:item.id,turn:0});
+      return base.id;
+    });},
     subscribePlate(target){
       if(!subscriptionTarget(target))throw Error('Enter a plate ID, resource or cause of 1–80 characters.');
       edit(d=>{d.subscriptionId=target.trim();});
@@ -279,7 +326,12 @@ export function composeWorkshop(base,parts,library,devices,signature){
   for(const part of parts){
     const [type,id,layer]=part.asset.split('/');
     const asset=library.assets.get(part.asset);
-    if(type==='terrain' && (source.has(id) || terrainTemplate(id))){
+    if(part.mesh){
+      const transformed=part.mesh.vertices.map(([x,y,z])=>{
+        const [dx,dz]=rotate(x,z,part.turn);return [part.x+dx,court.floor-part.y-y,part.z+dz];
+      });
+      for(const f of part.mesh.faces)roundSolids.push(triangleCollider(f.map(i=>transformed[i])));
+    }else if(type==='terrain' && (source.has(id) || terrainTemplate(id))){
       const p=source.get(id)??terrainTemplate(id);placed.push(rotatedPlate(part.color===undefined?p:{...p,color:part.color},asset.at,part,'workshop-'+part.plateId));
     }else if(type==='shape' && (id==='box'||id==='ramp')){
       const defaults=shapeDefaults[id],[w,h,d]=part.size??defaults.size;

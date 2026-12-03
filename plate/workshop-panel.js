@@ -1,6 +1,7 @@
 
 
 import {colorParts} from './plate-workshop.js';
+import {createVertexPanel} from './editor-vertex-panel.js';
 
 export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const panel=document.createElement('section');panel.className='plate-workshop';
@@ -20,6 +21,11 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const plate=section('Tectonic plate'),plates=field(plate,'Local plate',el('select')),name=field(plate,'Name',input('text'));
   name.maxLength=64;
   const pa=belt(plate);
+  const allowance=field(plate,'Base vertex allowance',input('number'));
+  allowance.min=3;allowance.max=65536;
+  const polygonAllowance=field(plate,'Base polygon allowance',input('number'));polygonAllowance.min=1;polygonAllowance.max=65536;
+  const ledger=el('p');plate.append(ledger);
+  button(pa,'Set plate allowances',()=>{workshop.setBudget(allowance.valueAsNumber,polygonAllowance.valueAsNumber);repaint();return 'Plate allowances saved.';});
   button(pa,'Create plate',()=>{workshop.newPlate(name.value.trim());repaint();return 'Plate created.';});
   button(pa,'Rename',()=>{workshop.rename(name.value.trim());repaint();return 'Plate renamed.';});
   plates.onchange=()=>{workshop.select(plates.value);repaint();};
@@ -74,9 +80,16 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const groupName=field(objects,'Library item name',input('text'));groupName.maxLength=64;
   const edit=belt(objects),selected=()=>Array.from(placed.selectedOptions,o=>o.value);
   function apply(fn,message){const selection=fn();changed();repaint(Array.isArray(selection)?selection:selection?[selection]:[]);return message;}
+  const refreshVertices=createVertexPanel(workshop,{section,el,field,input,options,button,belt,pose,selected,apply,
+    color:()=>parseInt(palette.value.slice(1),16)});
   button(edit,'Move / rotate',()=>apply(()=>{const ids=selected();workshop.move(ids,pose());return ids;},'Placement updated.'));
   button(edit,'Compile selection',()=>apply(()=>workshop.compile(selected(),groupName.value.trim()),'Reusable item compiled.'));
   button(edit,'Compile entire plate',()=>apply(()=>workshop.compile(workshop.document.placements.map(p=>p.id),groupName.value.trim()),'Whole plate compiled into a reusable item.'));
+  button(edit,'Optimize selected geometry',()=>{
+    const before=workshop.budget().vertices;
+    apply(()=>workshop.optimize(selected(),groupName.value.trim()||'Optimized geometry'));
+    return (before-workshop.budget().vertices)+' base vertices recovered.';
+  });
   button(edit,'Decompile',()=>apply(()=>workshop.decompile(selected()),'Constituent pieces restored.'));
   button(edit,'Tint selection',()=>apply(()=>workshop.recolor(selected(),parseInt(palette.value.slice(1),16)),'Selection tinted.'));
   button(edit,'Restore original colors',()=>apply(()=>workshop.recolor(selected(),null),'Original colors restored.'));
@@ -126,6 +139,8 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     available=workshop.entries();filter();
     options(plates,workshop.documents.map(d=>[d.id,d.name]),workshop.document.id);
     name.value=workshop.document.name;
+    const budget=workshop.budget();allowance.value=budget.limit;polygonAllowance.value=budget.polygonLimit;
+    ledger.textContent=budget.vertices+' / '+budget.limit+' base vertices · '+budget.polygons+' / '+budget.polygonLimit+' base polygons · '+budget.detailVertices+' ReShade vertices';
     const doc=workshop.document,rows=workshop.commitments(),sub=doc.subscriptionId??doc.id;
     const known=rows.some(r=>r.id===sub);
     options(destination,[[doc.id,'This plate'],...rows.filter(r=>r.id!==doc.id).map(r=>[r.id,r.name]),['','Named resource or cause']],known?sub:'');
@@ -134,7 +149,7 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     backers.textContent=supporters.length?doc.name+' receives support from '+supporters.map(r=>r.name).join(', ')+'.':'No plates currently support '+doc.name+'.';
     options(placed,workshop.document.placements.map((p,i)=>[p.id,(i+1)+'. '+workshop.document.items.find(it=>it.id===p.item).name+' ('+[p.x,p.y,p.z].join(', ')+')']));
     for(const opt of placed.options)opt.selected=selection.includes(opt.value);
-    drawShares();
+    refreshVertices();drawShares();
   }
   search.oninput=filter;assets.onchange=shapeForm;
   panel.append(status);panel.refresh=repaint;repaint();return panel;

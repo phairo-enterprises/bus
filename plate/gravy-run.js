@@ -16,6 +16,7 @@ export function gravyGlobs(map) {
 // Both the recorder and the authority select the terrain by this revision.
 export function gravyTerrainRevision(map) {
   if(!map?.depthCourse)return 1;
+  if(map.id==='lacks-momentum')return 8;
   if(map.id==='hardland')return 7;
   if(map.id==='garden-grows')return 6;
   if(map.id==='laughing-meadows')return 5;
@@ -50,7 +51,7 @@ export function startGravyRun(map,onBegin,onComplete,initialMagnet=false) {
   if(!layout.length) return null;
   // Choose the earliest revision that reproduces this run's terrain, shield
   // contacts and extra-jump inventory. Other levels keep their existing tapes.
-  const revision=Math.max(gravyTerrainRevision(map),initialMagnet || map.magnetShield?4:3);
+  let revision=Math.max(gravyTerrainRevision(map),initialMagnet || map.magnetShield?4:3);
   const id=crypto.randomUUID(),runs=[];
   let startTick,initialAbilities,previousTick=0,completed=false;
   let remaining=layout;
@@ -67,8 +68,9 @@ export function startGravyRun(map,onBegin,onComplete,initialMagnet=false) {
       if(last && last[0]===mask && last[1]===delta) last[2]++;
       else runs.push([mask,delta,1]);
     },
-    contact(x,y,z=0,magnetShield=false) {
+    contact(x,y,z=0,magnetShield=false,flatLaunch=false) {
       if(completed)return false;
+      if(flatLaunch)revision=Math.max(revision,9);
       const previous=remaining.length;
       remaining=advanceGravyGlobs(remaining,x,y,z,magnetShield);
       if(previous===remaining.length)return false;

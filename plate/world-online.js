@@ -86,14 +86,23 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     // this browser does not race its own old seat on a saved profile.
     return transport.leave(token);
   }
-  function leave() {
+  function dropSeat() {
     generation++;
     stopReconnect();
     const previous = seat;
     seat = null;
     reset();
     if (previous) released = release(previous.token);
+  }
+  function leave() {
+    dropSeat();
     return publish('idle','','');
+  }
+  function continueLocally(){
+    const {name,mode,restoreSaved}=current;
+    const restore=Boolean(restoreSaved || current.holdScene || mode==='live' || mode==='interrupted');
+    dropSeat();
+    return publish('local',name,'Local demo active.',{connection:'manual',restoreSaved:restore});
   }
 
   function acceptCatalog(catalog) {
@@ -280,9 +289,19 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     } catch (error) {
       if (seat !== owner) return;
       if (error.protocol || [400,401,403,404,405,409,410,422].includes(error.status)) {
+        const confirmed=current.mode==='live';
         seat = null;
         reset();
         released = release(owner.token);
+        if(confirmed){
+          publish('interrupted',owner.name,'Shared connection closed. Continue in the local demo or rejoin the shared world.',
+            {connection:'interrupted',restoreSaved:true});
+          return;
+        }
+        if(owner.manual){
+          publish(owner.holdScene?'interrupted':'local',owner.name,joinMessage(error),{connection:'manual',restoreSaved:owner.restoreSaved});
+          return;
+        }
         if (owner.courtyardPose && error.status===401 && roomBeforeSync==='world') {
           publish('local',owner.name,'Seat expired · Reconnecting',{connection:'retrying'});
           retryAdmission(owner.name,Boolean(owner.resumePose));
@@ -292,7 +311,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         return;
       }
       if (current.connection !== 'retrying') publish(current.mode,owner.name,'Connection interrupted · retrying',
-        {connection:'retrying',profileStatus:owner.profileStatus});
+        {connection:'retrying',profileStatus:owner.profileStatus,holdScene:current.holdScene});
       // The previous request may already have committed. Resend the exact
       // packet and sequence until acknowledged before sampling another input.
       retryUntil = now() + retryMs;
@@ -302,16 +321,17 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     }
   }
 
-  function join(rawName,position,background=false) {
+  function join(rawName,position,background=false,manual=false) {
     if (seat) return Promise.resolve(current);
     if (pendingJoin && (current.mode==='joining' || (background && current.mode==='local'))) return pendingJoin;
     const name = guestDisplayName(rawName);
     if (!name) return Promise.resolve(publish('error','','Enter a name of 1–20 letters, numbers, spaces, underscores, or hyphens.'));
     const attempt = ++generation;
     const previous = pendingJoin;
+    const holdScene=current.mode==='interrupted';
     if (!background) {
       stopReconnect();
-      publish('joining',name,'Joining the game server…');
+      publish('joining',name,'Joining the game server…',{holdScene});
     }
     const run = (async () => {
       await previous;
@@ -327,7 +347,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         }
         reset();
         stopReconnect();
-        seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,
+        seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,manual,holdScene,restoreSaved:!position,
             courtyardPose:joined.courtyardPose===1,plateParticipation:joined.plateParticipation===1,plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff};
         acceptCatalog(joined.catalog);
         // Confirm the saved server position on the wire first. Until its
@@ -340,7 +360,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         seq = (joined.frame.motionReceipt?.seq ?? 0) + 1;
         writeGuestName(seat.name,browser);
         room=joined.frame.app.room;
-        publish('joining',seat.name,'Waiting for the first server acknowledgement…',{connection:'confirming'});
+        publish('joining',seat.name,'Waiting for the first server acknowledgement…',{connection:'confirming',holdScene});
         schedule();
       } catch (error) {
         if (attempt !== generation) return current;
@@ -349,7 +369,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
           reset();
           released = release(joined.token);
         }
-        if (error.code==='local_host_required') {
+        if(manual){
+          stopReconnect();
+          publish(holdScene?'interrupted':'local',name,joinMessage(error),{connection:'manual',restoreSaved:!position,localHost:error.code==='local_host_required'});
+        } else if (error.code==='local_host_required') {
           stopReconnect();
           writeGuestName(name,browser);
           publish('local',name,error.message,{localHost:true});
@@ -454,7 +477,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if(receipt.stale)throw Error('The room changed. Review its current admission and try again.');
     return owner.waitView;
   }
-  return {join,leave,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet,state:()=>current,
+  return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet,state:()=>current,
     spectate:transport.spectate,get canPark(){return !pendingJoin && (!seat || (room==='world' && !actions.length && !command?.action));},
     get supportsPlatePlay(){return Boolean(seat?.plateParticipation && seat.courtyardPose);},
     sharedPlateInFlight(){return Boolean(seat && (seat.plateId || command?.action?.startsWith('platePlay:') || actions.some(a=>a.startsWith('platePlay:'))));},

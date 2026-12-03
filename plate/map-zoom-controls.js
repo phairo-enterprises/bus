@@ -23,7 +23,7 @@ export function createMapZoomControls(map,group,cameraZoom) {
     lock.title=locked?'Unlock minimap zoom':'Lock minimap zoom';
     smaller.hidden=larger.hidden=locked&&!focused;
     smaller.disabled=scale<=minScale;larger.disabled=scale>=maxScale;
-    input.hidden=locked || group.hidden;
+    input.hidden=(locked && !focused) || group.hidden;
   }
   function resize(value){
     if(!Number.isFinite(value))return;
@@ -40,13 +40,13 @@ export function createMapZoomControls(map,group,cameraZoom) {
   larger.addEventListener('click',()=>buttonZoom(1.2));
   group.addEventListener('keydown',e=>{
     if(['Enter',' '].includes(e.key)){e.stopPropagation();return;}
-    if(!locked && ['+','=','-','ArrowUp','ArrowDown'].includes(e.key)){
+    if((focused || !locked) && ['+','=','-','ArrowUp','ArrowDown'].includes(e.key)){
       e.preventDefault();e.stopPropagation();buttonZoom(['-','ArrowDown'].includes(e.key)?1/1.2:1.2);
     }
   });
   group.addEventListener('keyup',e=>{if(['Enter',' ','+','=','-','ArrowUp','ArrowDown'].includes(e.key))e.stopPropagation();});
   function wheel(e){
-    if(locked)return;
+    if(locked && !focused)return;
     e.preventDefault();e.stopPropagation();
     const units=e.deltaMode===1?16:e.deltaMode===2?map.clientHeight:1;
     buttonZoom(Math.exp(-clamp(e.deltaY*units,-400,400)*.0025));
@@ -54,7 +54,7 @@ export function createMapZoomControls(map,group,cameraZoom) {
   input.addEventListener('wheel',wheel,{passive:false});group.addEventListener('wheel',wheel,{passive:false});
   function distance(){const [a,b]=touches.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));}
   input.addEventListener('pointerdown',e=>{
-    if(locked || e.pointerType==='mouse' || touches.size===2)return;
+    if((locked && !focused) || e.pointerType==='mouse' || touches.size===2)return;
     e.preventDefault();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     try{input.setPointerCapture(e.pointerId);}catch{}
     if(touches.size===2)gesture={distance:distance(),scale};

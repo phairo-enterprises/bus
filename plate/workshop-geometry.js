@@ -56,6 +56,12 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
   const box=own(new T.BoxGeometry(1,1,1)),edges=own(new T.EdgesGeometry(box));
   const wire=own(new T.LineBasicMaterial({color:arcadeColors.wire,transparent:true,opacity:.36}));
   let architecture;
+  function indexed(source){
+    const geometry=own(new T.BufferGeometry());
+    geometry.setAttribute('position',new T.Float32BufferAttribute(source.vertices.flat(),3));
+    geometry.setIndex(source.faces.flat());geometry.computeVertexNormals();geometry.computeBoundingBox();
+    return geometry;
+  }
   function build(part){
     const group=new T.Group(),[type,id,layer]=part.asset.split('/');
     const finish=Number.isInteger(part.color)?arcadeFinish(part.color):null;
@@ -120,6 +126,21 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
     return group;
   }
   for(const part of layout.workshopParts){
+    if(part.mesh){
+      const key=JSON.stringify([part.mesh,part.detail,part.color]);
+      let template=cache.get(key);
+      if(!template){
+        template={base:indexed(part.mesh),detail:part.detail?indexed(part.detail):null,
+          material:own(new T.MeshStandardMaterial({color:part.color??0x637b8a,roughness:.88,flatShading:true,side:T.DoubleSide}))};
+        cache.set(key,template);
+      }
+      // Keep the indexed physical mesh intact. A painted replacement shares
+      // its bounds and transform, and can be selected separately per observer.
+      const mesh=new T.Mesh(template.base,template.material);
+      if(template.detail)mesh.workshopLod=template;
+      mesh.position.set(part.x,part.y-court.floor,part.z);mesh.rotation.y=part.turn*Math.PI/2;
+      stage.add(mesh);continue;
+    }
     const key=JSON.stringify([part.asset,part.size,part.rise,part.color]);
     if(!cache.has(key))cache.set(key,build(part));
     const group=cache.get(key).clone(true);

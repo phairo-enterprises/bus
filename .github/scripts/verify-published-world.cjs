@@ -7,6 +7,28 @@ const {chromium} = require('playwright-core');
 const origin=process.env.ARCADE_VERIFY_ORIGIN || 'https://backupstrats.com';
 const versionOf=text=>/export const version="([0-9a-f]{64})";/.exec(text)?.[1];
 
+// Runs in the page. Sample the independently composed map pixels in screen
+// coordinates so a backing painted over the whole hologram fails the check.
+function aperturePixels(requireOverhang){
+  const canvas=document.getElementById('observationMap'),view=ObservationMap.placement(canvas);
+  if(!view?.aperture)return false;
+  const {left,right,top,bottom}=view.aperture,box=canvas.getBoundingClientRect();
+  if(right<=left || bottom<=top || ![top,bottom].includes(view.nearRimY))return false;
+  const {width,height}=canvas,pixels=canvas.getContext('2d').getImageData(0,0,width,height).data;
+  let backed=0,above=0,below=0,open=0;
+  for(let y=0;y<height;y+=2)for(let x=0;x<width;x+=2){
+    const sx=box.left+(x+.5)*box.width/width,sy=box.top+(y+.5)*box.height/height;
+    const alpha=pixels[4*(y*width+x)+3];
+    if(sx<=left+3 || sx>=right-3)continue;
+    if(sy>top+3 && sy<bottom-3){if(alpha!==255)return false;backed++;}
+    if(sy<top-3 || sy>bottom+3){
+      if(alpha===0)open++;
+      else if(alpha>4 && alpha<248){if(sy<top)above++;else below++;}
+    }
+  }
+  return backed>10 && open>10 && (!requireOverhang || (above>0 && below>0));
+}
+
 async function awaitDeployment() {
   const marker=(await readFile(path.join(__dirname,'../../map-stream-version.js'),'utf8')).trim();
   const expected=versionOf(marker);
@@ -115,8 +137,8 @@ async function verify() {
     });
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'false');
-    // The tilted case blocks the world throughout its face, including the lower
-    // lip. Its exterior corners still belong to the world's camera controls.
+    // The docked backing blocks the world only inside its input aperture.
+    await page.waitForFunction(aperturePixels,false);
     await page.waitForFunction(()=>{
       const canvas=document.getElementById('observationMap'),box=canvas.getBoundingClientRect();
       const {width,height}=canvas;
@@ -154,24 +176,29 @@ async function verify() {
       const view=ObservationMap.placement(document.getElementById('observationMap'));
       return view && Math.abs(view.opticalPitch)<.055 && view.rearFaces>0 && view.ballRadius>2;
     });
-    await page.mouse.move(worldPoint.x,worldPoint.y+drag);await page.mouse.down();
-    await page.mouse.move(worldPoint.x,worldPoint.y,{steps:6});await page.mouse.up();
+    async function tilt(pixels){
+      while(pixels){
+        const step=Math.sign(pixels)*Math.min(70,Math.abs(pixels));
+        await page.mouse.move(worldPoint.x,worldPoint.y);await page.mouse.down();
+        await page.mouse.move(worldPoint.x,worldPoint.y+step,{steps:2});await page.mouse.up();pixels-=step;
+      }
+    }
+    await tilt(-145);
+    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.opticalPitch>.7);
+    await page.waitForFunction(aperturePixels,true);
+    await tilt(-330);
+    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.inverted);
+    await page.waitForFunction(aperturePixels,false);
+    await tilt(475-drag);
+    await page.mouse.move(worldPoint.x,worldPoint.y);
     for(let i=0;i<8;i++)await page.mouse.wheel(0,2200);
     const overview=await page.waitForFunction(()=>{
       const canvas=document.getElementById('observationMap'),frame=ObservationMap.placement(canvas);
       if(!frame || frame.progress<.99 || frame.width<innerWidth*.32 || frame.height<innerHeight*.15 ||
           frame.frame.some(([x,y])=>x<0 || y<0 || x>innerWidth || y>innerHeight))return false;
-      const {width:w,height:h}=canvas,box=canvas.getBoundingClientRect();
-      const pixels=canvas.getContext('2d').getImageData(0,0,w,h).data;
-      const alpha=(x,y)=>pixels[4*(y*w+x)+3];
-      const covered=frame.frame.every(([x,y])=>{
-        const px=Math.floor(((frame.x+x)/2-box.left)*w/box.width);
-        const py=Math.floor(((frame.y+y)/2-box.top)*h/box.height);
-        return alpha(px,py)>=254;
-      });
-      const clearCorners=[[0,0],[0,h-1],[w-1,0],[w-1,h-1]].filter(([x,y])=>alpha(x,y)===0);
-      return covered && clearCorners.length>0 ? {range:frame.range,ratio:frame.progress} : false;
+      return {range:frame.range,ratio:frame.progress};
     });
+    await page.waitForFunction(aperturePixels,false);
     const beforeFocus=await overview.jsonValue();
     await page.locator('#map-view').click();
     await page.waitForFunction(before=>{

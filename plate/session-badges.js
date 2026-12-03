@@ -9,12 +9,18 @@ export function sessionActorViews(frame,roster,mapPose) {
   for (const peer of roster) {
     const pose=mapPose(room,peer);
     if (pose) actors.push({...pose,id:peer.id,name:peer.name,
-      kind:peer.strawman?'strawman':'player',rank:peer.rank,band:peer.band,parkedIn:peer.parkedIn,plateId:peer.plateId});
+      kind:peer.strawman?'strawman':peer.kind==='bot' || peer.bot===true?'bot':'player',rank:peer.rank,band:peer.band,parkedIn:peer.parkedIn,plateId:peer.plateId});
   }
   if (room==='world' && frame.bot && [frame.bot.x,frame.bot.y,frame.bot.z].every(Number.isFinite)) {
     actors.push({...mapPose(room,frame.bot),id:'world:autopilot',name:'Strawman bot',kind:'bot'});
   }
-  return actors;
+  if(room!=='world' || actors.length<=99)return actors;
+  const origin=mapPose(room,frame.actor);
+  const nearby=(a,b)=>distance(a)-distance(b) || String(a.id).localeCompare(String(b.id));
+  const distance=p=>(p.x-origin.x)**2+(p.y-origin.y)**2+(p.z-origin.z)**2;
+  const people=actors.filter(p=>p.kind!=='bot'),bots=actors.filter(p=>p.kind==='bot');
+  if(people.length<=99 && bots.length<=1000)return actors;
+  return [...people.sort(nearby).slice(0,99),...bots.sort(nearby).slice(0,1000)];
 }
 
 function nameplate(peer) {

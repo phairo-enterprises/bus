@@ -112,7 +112,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   try { saved=JSON.parse(localStorage.getItem('max.plate.camera.v1')) || {}; } catch {}
   const slotsByMap=Object.assign(Object.create(null),saved.slots);
   if(modes.some(([id])=>id===saved.mode))view=saved.mode;
-  let lastDraw=-Infinity, lastWork=0, dirty=true, stations=[], shot=null;
+  let lastDraw=-Infinity, lastWork=0, dirty=true, stations=[], shot=null, mapVisible=false;
   function setView(id,slot) {
     if (!modes.some(([mode])=>mode===id)) return;
     if(view!==id){free=null;zoom=1;}
@@ -226,6 +226,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const geo=object.geometry, positions=geo.getAttribute('position');
         for(let i=0;i<positions.count;i++) item.points.push(v.fromBufferAttribute(positions,i).applyMatrix4(object.matrixWorld).clone());
         item.indices=geo.index?.array ?? item.points.map((_,i)=>i);
+        if(object.workshopLod){
+          const detail=object.workshopLod.detail,position=detail.getAttribute('position');
+          item.renderDetail={indices:detail.index.array,points:Array.from({length:position.count},(_,i)=>
+            v.fromBufferAttribute(position,i).applyMatrix4(object.matrixWorld).clone())};
+        }
         const colors=geo.getAttribute('color');
         if(object.material.vertexColors && colors) {
           let colorsByTint=paints.get(geo);
@@ -276,8 +281,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
 
   const direction=new T.Vector3(), center=new T.Vector3(),zoomAnchor=new T.Vector3();
-  function enqueue(item,project,focal,w,h,queue) {
-    const {object,points,indices}=item;
+  function enqueue(item,project,focal,w,h,queue,useDetail=false) {
+    const {object}=item,{points,indices}=useDetail&&item.renderDetail?item.renderDetail:item;
     if(item.screenRight || object?.userData.frozenCabinetScreen) {
       const source=item.screenRight && item.screenOptions?.screenFeed?.(item.id);
       const feed=item.screenRight && (source?.image || item.screenOptions?.screenSource);
@@ -388,13 +393,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
 
   // Preserve painter order across translucent surfaces. Composite only the
   // dirty rectangle of each consecutive run of coarse Center primitives.
-  function paintFields(queue,w,h,referenceRatio) {
+  function paintFields(queue,w,h,referenceRatio,aperture) {
     const size=centerBufferSize(w*referenceRatio,h*referenceRatio);
     if(centerImage.width!==size.width || centerImage.height!==size.height){
       centerImage.width=size.width;centerImage.height=size.height;
     }
     const sx=size.width/w,sy=size.height/h;
     centerContext.setTransform(sx,0,0,sy,0,0);
+    if(aperture){
+      const visible=new Path2D();visible.rect(0,0,w,h);
+      visible.rect(aperture.left,aperture.top,aperture.right-aperture.left,aperture.bottom-aperture.top);
+      ctx.save();centerContext.save();ctx.clip(visible,'evenodd');centerContext.clip(visible,'evenodd');
+    }
     queue.sort((a,b)=>b.d-a.d);
     let l=w,t=h,r=0,b=0;
     function flush(){
@@ -422,6 +432,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
     }
     flush();
+    if(aperture){centerContext.restore();ctx.restore();}
   }
 
   function draw(state,options={}) {
@@ -431,7 +442,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const a=state.actor, w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();
-    if(!dirty && now-lastDraw<1000/24)return;
+    if(!dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
+    mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
     if(arrival!==state.arrival){arrival=state.arrival;if(!state.map.cabinetExhibit)yaw=state.map.space || state.map.room?bearing(a)+Math.PI:.32;free=null;}
@@ -467,6 +479,16 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const foreground=floorInFollowView(view,supportBelow(state.map,a),camera.position);
     const focal=h/2/Math.tan(camera.fov*Math.PI/360);
     const queue=[], observed=new Set(),nextLive=new Set(),handoffs=[];targets=[];solids=[];
+    if(state.web?.mode==='swing' || state.web?.mode==='zip'){
+      const anchor=state.web.anchor,start=new T.Vector3(a.x,16-a.y,a.z),end=new T.Vector3(anchor.x,-anchor.y,anchor.z);
+      // Short segments depth-sort with foreground terrain in the Canvas renderer.
+      let prev=project(start);
+      for(let i=1;i<=12;i++){
+        const next=project(direction.lerpVectors(start,end,i/12));
+        visiblePrimitive(prev,next,null,w,h,(p,q)=>queue.push({p,q,d:(p.d+q.d)/2,color:'#ffe5cb',opacity:1,item:{centerField:false}}));
+        prev=next;
+      }
+    }
     body={x:a.x/unit,y:1-a.y/unit,z:(a.z||0)/unit,heading:bearing(a),halfAngle:Math.PI};
     const secondary=options.program ? state.observationAvatar : scope;
     mapScope=secondary?.mapId===mapId ? secondary : null;
@@ -520,7 +542,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       nextLive.add(item.key);
       item.centerField=distance<centerDistance;
       const first=queue.length;
-      enqueue(item,floor ? projectFloor : project,focal,w,h,queue);
+      enqueue(item,floor ? projectFloor : project,focal,w,h,queue,!item.centerField);
       if(!item.centerField && queue.length>first){
         item.bounds.clampPoint(origins[owner],nearest);
         donutGain=Math.max(donutGain,donutSamplingGain(distance,opticalDepth(nearest),observerDepths[owner],centerDistance));
@@ -606,7 +628,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       nextLive.add(item.key);
     }
     liveOrWaiting=nextLive;
-    paintFields(queue,w,h,worldPixelRatio(w,h,globalThis.devicePixelRatio));
+    const aperture=options.drawMap?.();
+    if(aperture)ctx.clearRect(aperture.left,aperture.top,aperture.right-aperture.left,aperture.bottom-aperture.top);
+    paintFields(queue,w,h,worldPixelRatio(w,h,globalThis.devicePixelRatio),aperture);
     lastWork=performance.now()-now;
   }
   function pick(x,y) {

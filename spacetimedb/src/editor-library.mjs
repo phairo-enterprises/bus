@@ -1,4 +1,5 @@
 import {editorId,normalizeEditorDocument} from '../../plate/editor-document.js';
+import {plateCost} from '../../plate/editor-mesh.js';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const failure=(status,code,error)=>({status,code,error});
@@ -46,10 +47,19 @@ function publish(db,owner,expected,input){
   if(!doc||!Number.isSafeInteger(expected)||expected<0)return failure(400,'library_document','Invalid plate geometry or revision.');
   const previous=db.editorPlate.id.find(doc.id);
   if(previous&&previous.owner!==owner)return failure(403,'library_owner','Another player owns this plate.');
-  if(previous&&doc.subscriptionId===undefined){
-    const prior=JSON.parse(previous.document).subscriptionId;
-    if(prior!==undefined)doc.subscriptionId=prior;
+  const prior=previous&&JSON.parse(previous.document);
+  if(prior){
+    for(const key of ['subscriptionId','vertexBudget','polygonBudget']){
+      if(doc[key]===undefined&&prior[key]!==undefined)doc[key]=prior[key];
+    }
   }
+  const cost=plateCost(doc),before=prior&&plateCost(prior);
+  // Existing primitive-only publications may predate the per-plate budgets.
+  // Keep them editable while enforcing declared allowances for new growth.
+  if((doc.vertexBudget!==undefined||doc.polygonBudget!==undefined||doc.items.some(i=>i.parts.some(p=>p.mesh)))&&
+      (cost.vertices>cost.limit&&(!before||cost.vertices>before.vertices||cost.limit<before.limit)||
+       cost.polygons>cost.polygonLimit&&(!before||cost.polygons>before.polygons||cost.polygonLimit<before.polygonLimit)))
+    return failure(413,'library_capacity','This edit exceeds the plate geometry allowances.');
   const document=JSON.stringify(doc),subscriptionId=doc.subscriptionId??doc.id;
   if(document.length>262144)return failure(413,'library_capacity','This plate exceeds the shared geometry budget.');
   if(previous?.document===document)return {id:doc.id,revision:previous.revision,subscriptionId};

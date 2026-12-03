@@ -417,8 +417,15 @@
       const pref=layoutPrefs();
       panel.dataset.size=pref.size||'normal';
       const range=placementBounds();
+      let top=range.top+(pref.y??1)*range.travelY;
+      if(pref.y==null && view==='play' && !full && ['arcade','course'].includes(gameContext().id)){
+        // Leave the lower observation shelf and its portrait clear across
+        // ordinary camera tilts. A saved or dragged placement still wins.
+        const reserve=Math.min(150,range.bounds.height*.2);
+        top=Math.max(range.top,Math.min(top,range.bounds.height-panel.offsetHeight-reserve));
+      }
       panel.style.left=Math.round(range.left+(pref.x??.5)*range.travelX)+'px';
-      panel.style.top=Math.round(range.top+(pref.y??1)*range.travelY)+'px';
+      panel.style.top=Math.round(top)+'px';
       panel.style.bottom='auto';
       panel.style.transform='none';
     }
