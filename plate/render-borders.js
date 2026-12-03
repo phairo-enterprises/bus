@@ -135,7 +135,8 @@ export function createRenderBorders(T) {
         scale.y*p[5]*h/(2*depth),sprite.center,sprite.material.rotation,imageBorder);
       return x+halfW>=-1 && x-halfW<=w+1 && y+halfH>=-1 && y-halfH<=h+1;
     }
-    function visit(n,mask,checkRear,checkFloor) {
+    const shadows=volume?.floorShadows??[];
+    function visit(n,mask,checkRear,shadowMask) {
       if(!n.screenSized){
         mask=planesFor(n.box,mask);
         if(mask<0){exclude(n);return;}
@@ -144,25 +145,29 @@ export function createRenderBorders(T) {
           if(side<0){exclude(n);return;}
           checkRear=side===0;
         }
-        if(checkFloor && !n.box.isEmpty()){
-          let inside=true;
-          for(const plane of volume.floorShadowPlanes){
-            const side=sideOf(n.box,plane);
-            if(side<0){checkFloor=false;break;}
-            if(!side)inside=false;
+        if(shadowMask && !n.box.isEmpty()){
+          for(let i=0;i<shadows.length;i++){
+            const bit=1<<i;
+            if(!(shadowMask & bit))continue;
+            let inside=true;
+            for(const plane of shadows[i]){
+              const side=sideOf(n.box,plane);
+              if(side<0){shadowMask &= ~bit;inside=false;break;}
+              if(!side)inside=false;
+            }
+            if(inside){exclude(n);return;}
           }
-          if(checkFloor && inside){exclude(n);return;}
         }
       }
-      if(!mask && !checkRear && !checkFloor)return;
+      if(!mask && !checkRear && !shadowMask)return;
       if(mask && n.object?.isSprite && !n.children.length && !billboardVisible(n.object)){exclude(n);return;}
-      for(const child of n.children)visit(child,mask,checkRear,checkFloor);
+      for(const child of n.children)visit(child,mask,checkRear,shadowMask);
     }
     // Canvas clips at the avatar's near plane and extends to the live field limit.
     const mask=includeFar?63:47;
-    const checkRear=Boolean(volume),checkFloor=Boolean(volume?.floorShadowPlanes.length);
-    if(staticTree)visit(staticTree,mask,checkRear,checkFloor);
-    for(const n of moving)visit(n,mask,checkRear,checkFloor);
+    const checkRear=Boolean(volume),shadowMask=(1<<shadows.length)-1;
+    if(staticTree)visit(staticTree,mask,checkRear,shadowMask);
+    for(const n of moving)visit(n,mask,checkRear,shadowMask);
   }
   function admits(object) {
     for(let p=object;p && p!==stage;p=p.parent)if(rejected.has(p) || !p.visible)return false;
