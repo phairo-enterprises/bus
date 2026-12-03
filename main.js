@@ -27,6 +27,8 @@ function setShellLaunched(launched) {
     const status = document.getElementById('entry-status');
     const player = document.getElementById('game-player');
     const closeGame = document.getElementById('close-game');
+    const plateDocument = document.currentScript.dataset.plateDocument;
+    const plateModule = document.currentScript.dataset.plateModule;
     let gameModule;
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
@@ -49,7 +51,7 @@ function setShellLaunched(launched) {
 
     async function mountGame() {
         await globalThis.mapStreamReady;
-        const response = await fetch('/plate/index.html?v=void-20261202-1');
+        const response = await fetch(plateDocument);
         if (!response.ok) throw new Error('The game could not load.');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         const plate = page.getElementById('plate');
@@ -60,7 +62,9 @@ function setShellLaunched(launched) {
         player.replaceChildren(game);
         game.hidden = true;
         loadAttempt++;
-        await import('/plate/plate-ui.js?v=void-20261202-1' + (loadAttempt > 1 ? '&retry=' + loadAttempt : ''));
+        const moduleURL = new URL(plateModule, location.href);
+        if (loadAttempt > 1) moduleURL.searchParams.set('retry', String(loadAttempt));
+        await import(moduleURL.href);
         return game;
     }
 
