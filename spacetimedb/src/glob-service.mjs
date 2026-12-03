@@ -2,6 +2,7 @@ import {validExtraJumps,collectMovePickup} from '../../plate/zero-jumps.js';
 import {ZERO_MAPS} from '../../plate/zero-maps.js';
 import {advanceGravyGlobs,gravyGlobs,gravyTerrainRevision,CLUTCH_REPLAY_BIT,CLUTCH_REPLAY_REVISION} from '../../plate/gravy-run.js';
 import {networkTariff} from '../../plate/network-tariff.js';
+import {recordWorldObjective} from './creator-currency.mjs';
 import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
 
 const maps=new Map(ZERO_MAPS.map(map=>[map.id,map]));
@@ -53,7 +54,7 @@ function receipt(db,row){
     completionId:row.id,runId:row.nonce,levelId:row.level,complete:true,found:row.count,total:row.count,
     steps:row.steps.toString(),proof:'server_replayed',humanProof:row.humanEvidence?'verified':'pending',
     startingAbilitiesCorroborated:row.skillsCorroborated,minedUnits:row.minedUnits.toString(),
-    status:row.minedUnits?'mined':row.humanEvidence?'awaiting_funding':'awaiting_human_proof'};
+    status:row.minedUnits?'mined':row.humanEvidence?'awaiting_reserve':'awaiting_human_proof'};
 }
 function parseSkills(value,revision){
   if(!value||typeof value!=='object' || !skillNames.every(k=>typeof value[k]==='boolean'))return null;
@@ -190,8 +191,9 @@ export function globEconomy(tx,session){
   for(const row of db.globCompletion.pendingOwner.filter(p.owner)){
     pending.push(receipt(db,row));if(pending.length===24)break;
   }
+  const reserve=(db.globReserve.key.find(1)?.remaining??0n).toString();
   return {balance:p.balance.toString(),completedSets:p.sets.toString(),minedSets:p.mined.toString(),pending,
-    unminedFundedUnits:(db.globReserve.key.find(1)?.remaining??0n).toString(),
+    unminedPrintedUnits:reserve,unminedFundedUnits:reserve,
     latest:latest?receipt(db,latest):null,tariff:meteringPolicy(tx)};
 }
 
@@ -201,29 +203,37 @@ function authorized(tx,key){
 }
 const denied=()=>fail(403,'issuer_required','This operation requires the configured independent issuer.');
 
-// Accept only externally certified, already settled cash and its explicit unit
-// allocation. No funds are collected here and no exchange rate is inferred.
+// Legacy funding callers may still send allocation fields. A server donation
+// records cash only and cannot alter any player's balance or mining reserve.
 export function recordGlobFunding(tx,text){
   if(!authorized(tx,'GLOB_FUNDING_ISSUER'))return denied();
   const record=json(text,2048);
   if(!record||typeof record.reference!=='string'||!evidence.test(record.reference)||
      typeof record.currency!=='string'||!/^[A-Z]{3}$/.test(record.currency))return fail(400,'invalid_funding','Invalid settled-cash reference.');
-  const funded=amount(record.units),cashMinor=amount(record.cashMinor),unitsPerSet=amount(record.unitsPerSet);
-  if(!funded||!cashMinor||!unitsPerSet||unitsPerSet>funded)return fail(400,'invalid_funding','Certified cash, funded units and per-set allocation must be positive.');
-  const db=tx.db,prior=db.globFunding.reference.find(record.reference);
-  if(prior){
-    if(prior.currency!==record.currency||prior.funded!==funded||prior.cashMinor!==cashMinor||prior.unitsPerSet!==unitsPerSet){
-      return fail(409,'funding_conflict','A different allocation already uses that cash settlement reference.');
-    }
-    return {reference:prior.reference,unmined:prior.remaining.toString()};
-  }
+  const cashMinor=amount(record.cashMinor),db=tx.db;
+  if(!cashMinor)return fail(400,'invalid_funding','A positive settled donation is required.');
+  const prior=db.serverDonation.reference.find(record.reference)??db.globFunding.reference.find(record.reference);
+  if(prior&&(prior.currency!==record.currency||prior.cashMinor!==cashMinor))return fail(409,'funding_conflict','This donation reference already exists.');
+  if(!prior)db.serverDonation.insert({reference:record.reference,currency:record.currency,cashMinor,issuer:ownerOf(tx)});
+  return {reference:record.reference,donation:true};
+}
+
+export function printGravyGlobs(tx,text){
+  if(!authorized(tx,'GLOB_PRINT_ISSUER'))return denied();
+  const record=json(text,2048);
+  const funded=amount(record?.units),unitsPerSet=amount(record?.unitsPerSet);
+  if(!record||typeof record.reference!=='string'||!evidence.test(record.reference)||!funded||!unitsPerSet||unitsPerSet>funded)
+    return fail(400,'invalid_print','Provide a print reference, whole reserve units and reward per set.');
+  const db=tx.db,reference='print/'+record.reference,prior=db.globFunding.reference.find(reference);
+  if(prior)return prior.issuer===ownerOf(tx)&&prior.funded===funded&&prior.unitsPerSet===unitsPerSet?
+    {ok:true,reference,unmined:String(prior.remaining)}:fail(409,'print_conflict','This print reference has different terms.');
   const reserve=db.globReserve.key.find(1);
   const remaining=(reserve?.remaining??0n)+funded;
   if(remaining>u64max)return fail(409,'reserve_capacity','Funded reserve exceeds the supported integer range.');
-  db.globFunding.insert({reference:record.reference,issuer:ownerOf(tx),currency:record.currency,cashMinor,funded,
+  db.globFunding.insert({reference,issuer:ownerOf(tx),currency:'',cashMinor:0n,funded,
     remaining:funded,unitsPerSet,opened:nowOf(tx),available:true});
   if(reserve)db.globReserve.key.update({key:1,remaining});else db.globReserve.insert({key:1,remaining});
-  return {reference:record.reference,unmined:funded.toString()};
+  return {ok:true,reference,unmined:funded.toString()};
 }
 
 function firstEligibleLot(db){
@@ -276,9 +286,15 @@ export function attestGlobPlay(tx,text){
     return receipt(db,row);
   }
   const lot=proof.fundingRef?db.globFunding.reference.find(proof.fundingRef):firstEligibleLot(db);
-  if(proof.fundingRef&&!lot)return fail(404,'funding_missing','The specified settled cash allocation does not exist.');
+  if(proof.fundingRef&&!lot)return fail(404,'funding_missing','The specified reserve allocation does not exist.');
   const next={...row,humanEvidence:proof.evidence};
   const result=award(db,next,lot);
-  if(!result.error&&!prior)db.globHumanProof.insert({evidence:proof.evidence,completion:row.id,issuer:ownerOf(tx)});
+  if(!result.error&&!prior){
+    db.globHumanProof.insert({evidence:proof.evidence,completion:row.id,issuer:ownerOf(tx)});
+    for(const objective of ['subgame-zero.all-globs','subgame-zero.level:'+row.level]){
+      const recorded=recordWorldObjective(db,row.owner,objective,row.id,1);
+      if(!recorded.ok)throw Error(recorded.error);
+    }
+  }
   return result;
 }

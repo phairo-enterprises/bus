@@ -1,8 +1,10 @@
 import {arcadeColors,arcadeFinish} from './arcade-palette.js';
 import {createGravyAvatar} from './gravy-avatar.js';
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
+import {buildDestinationGeometry} from './cabinet-preview.js';
 
 const pedestalRadius=316, roomRadius=555, straight=405;
+const gateOffset=straight+roomRadius-90, arrivalScale=.8;
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
 
 function chamberWalls(x,z,floor,color){
@@ -59,6 +61,38 @@ export function cabinetExhibit(state,device,zoom,destination) {
     space:{floor,width:x+roomRadius,minX:x-roomRadius,minZ:z-straight-roomRadius,maxZ:z+straight+roomRadius,
       radius:base.radius,spawnZ:state.actor.z,plates:supports,solids,walls:chamberWalls(x,z,floor,device.color),
       gravityFluid:{bottom:floor},terrainRevision:exhibit.signature}};
+}
+
+// Rotate the destination's forward course axis into the far half of the pill.
+// The saved guest position or course spawn coincides with the walk-through gate.
+export function setExhibitDestination(zone,{map,actor,markers=[],peers=[]}){
+  const e=zone.cabinetExhibit, s=arrivalScale, gateZ=e.z+gateOffset;
+  if(e.arrival)return;
+  const start=actor ? {x:actor.x,y:actor.y,z:actor.z??0} :
+    {x:map.spawn[0],y:map.spawn[1],z:map.space?.spawnZ??0};
+  const bounds={minX:e.x-190,maxX:e.x+190,minZ:gateZ-470,maxZ:gateZ+48};
+  const floor=zone.space.floor;
+  const arrivals=[];
+  function surface(x0,x1,z0,z1,y,grade=0){
+    const minX=Math.max(bounds.minX,e.x+s*(z0-start.z)),maxX=Math.min(bounds.maxX,e.x+s*(z1-start.z));
+    const sourceNear=gateZ-s*(x1-start.x),sourceFar=gateZ-s*(x0-start.x);
+    const minZ=Math.max(bounds.minZ,sourceNear),maxZ=Math.min(bounds.maxZ,sourceFar);
+    if(minX>=maxX || minZ>=maxZ)return;
+    const slope=grade/(x1-x0);
+    arrivals.push({id:'arrival-'+arrivals.length,minX,maxX,minZ,maxZ,
+      floor:floor+s*(y-start.y)+(sourceFar-minZ)*slope,gradeZ:-(maxZ-minZ)*slope,thickness:10});
+  }
+  if(map.room)surface(0,map.room.width,0,map.room.depth,map.room.floor);
+  else{
+    for(const [x,y,w] of map.platforms)surface(x,x+w,-24,24,y);
+    for(const [x,left,w,right] of map.slopes??[])surface(x,x+w,-24,24,left,right-left);
+    for(const p of map.depthCourse?.plates??[])surface(p.minX,p.maxX,p.minZ,p.maxZ,p.floor,p.gradeX??0);
+  }
+  e.arrival={map,start,bounds,floor,markers,peers};
+  e.signature+='/arrival/'+map.id+'/'+[start.x,start.y,start.z].join(',');
+  zone.space.terrainRevision=e.signature;
+  // Changing this reference invalidates both renderers and fixed-point spatial indexes.
+  zone.space.plates=[...zone.space.plates,...arrivals];
 }
 
 // Clip crossing triangles and line segments in world coordinates. Preserve the
@@ -126,17 +160,10 @@ export function exhibitScreenMaterial(T,own,image){
   return own(new T.MeshBasicMaterial({map:texture,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
 }
 
-export function mountCabinetExhibit(T,stage,own,box,map) {
-  const {x,y,z,radius,color}=map.cabinetExhibit, bounds=new T.Box3(
-    new T.Vector3(x-radius,-Infinity,z-radius),new T.Vector3(x+radius,Infinity,z+radius));
-  for(const peer of map.cabinetExhibit.peers){
-    const figure=createGravyAvatar(T,own);
-    figure.position.set(peer.x,-peer.y,peer.z);figure.children[0].rotation.set(peer.z/16,0,-peer.x/16);
-    stage.add(figure);
-  }
-  stage.updateMatrixWorld(true);
+function boundedMeshes(T,group,own,bounds){
+  group.updateMatrixWorld(true);
   const frozen=[];
-  stage.traverseVisible(o=>{
+  group.traverseVisible(o=>{
     if(!o.isMesh && !o.isLineSegments && !o.isSprite)return;
     if(o.userData.exhibitOmit)return;
     const b=new T.Box3().setFromObject(o);
@@ -151,7 +178,34 @@ export function mountCabinetExhibit(T,stage,own,box,map) {
     c.userData.staticGround=!!o.userData.staticGround;
     frozen.push(c);
   });
-  stage.clear();stage.add(...frozen);
+  return frozen;
+}
+
+export function mountCabinetExhibit(T,stage,own,box,map) {
+  const {x,y,z,radius,color,arrival}=map.cabinetExhibit, bounds=new T.Box3(
+    new T.Vector3(x-radius,-Infinity,z-radius),new T.Vector3(x+radius,Infinity,z+radius));
+  for(const peer of map.cabinetExhibit.peers){
+    const figure=createGravyAvatar(T,own);
+    figure.position.set(peer.x,-peer.y,peer.z);figure.children[0].rotation.set(peer.z/16,0,-peer.x/16);
+    stage.add(figure);
+  }
+  const frozen=boundedMeshes(T,stage,own,bounds);
+  stage.clear();
+  for(const mesh of frozen)stage.add(mesh);
+  if(arrival){
+    const {map:destination,start,floor,bounds:b}=arrival,s=arrivalScale;
+    const model=new T.Group();
+    buildDestinationGeometry(T,model,own,destination,box,arrival.markers);
+    for(const peer of arrival.peers){
+      const figure=createGravyAvatar(T,own);
+      figure.position.set(peer.x,-peer.y,peer.z);model.add(figure);
+    }
+    model.scale.setScalar(s);model.rotation.y=Math.PI/2;
+    // Lift only the paint to avoid z-fighting where the two walkable floors meet.
+    model.position.set(x-s*start.z,-floor+s*start.y+.15,z+gateOffset+s*start.x);
+    const clip=new T.Box3(new T.Vector3(b.minX,-Infinity,b.minZ),new T.Vector3(b.maxX,Infinity,b.maxZ));
+    for(const mesh of boundedMeshes(T,model,own,clip))stage.add(mesh);
+  }
   const materials=new Map();
   function paint(c){if(!materials.has(c))materials.set(c,own(new T.MeshStandardMaterial({color:c,flatShading:true,roughness:.88})));return materials.get(c);}
   function block(cx,cy,cz,w,h,d,c){
@@ -171,16 +225,19 @@ export function mountCabinetExhibit(T,stage,own,box,map) {
   }
 }
 
-const gateOffset=straight+roomRadius-90;
 export function exhibitEntrancePose(exhibit) {
-  return {x:exhibit.x,y:exhibit.y+52,z:exhibit.z+gateOffset};
+  // A resident advances up to two pixels per sample. Its final visible
+  // chamber pose must cross the arch before the next sample enters the game.
+  return {x:exhibit.x,y:exhibit.y+52,z:exhibit.z+gateOffset+2};
 }
 export function exhibitWalkFloor(exhibit,z) {
   return exhibit.y+(Math.abs(z-exhibit.z)<=pedestalRadius?1:52);
 }
 export function exhibitGate(map,actor) {
   const e=map.cabinetExhibit;
-  if(!e || Math.abs(actor.x-e.x)>56 || Math.abs(actor.y-(e.y+52))>67)return null;
-  for(const [end,id] of [[1,'enter'],[-1,'return']])if(Math.abs(actor.z-(e.z+end*gateOffset))<45)return id;
+  if(!e || Math.abs(actor.x-e.x)>37 || Math.abs(actor.y-(e.y+52))>52)return null;
+  for(const [end,id] of [[1,'enter'],[-1,'return']]){
+    if(end*(actor.z-e.z)>=gateOffset)return id;
+  }
   return null;
 }

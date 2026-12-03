@@ -17,9 +17,10 @@ import {createWorkshopPanel} from './workshop-panel.js';
 import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
 import {createFocusedGamepadReader} from './gamepad-input.js';
-import {cabinetExhibit,exhibitGate,freezeCabinetScreens} from './cabinet-exhibit.js';
+import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
+import {creatorCourses,creatorLocation,hollowDoorways} from './creator-atlas.js';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
 import {createChatPanel,createSpeechOverlay} from './world-chat-panel.js';
 import {createWaitRoomOverlay} from './wait-room-panel.js';
@@ -38,6 +39,8 @@ import {localPlayPanel} from './local-play-panel.js';
 import {createRaceRecords} from './race-records.js';
 import {createSpiralPortals} from './spiral-portals.js';
 import {spiralPanel,spiralMarker} from './spiral-panel.js';
+import {ARCHITECT_GATES} from './digital-portals.js';
+import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-panel.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
@@ -48,6 +51,7 @@ import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
 import {transactionPanel} from './transaction-panel.js';
+import {creatorCurrencyPanel} from './creator-currency-panel.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
@@ -63,7 +67,7 @@ const shellActive = () => shellVisible() && !guestCabinet.open;
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
 const commandBoard = !program && window.MAXCommandBoard;
-const revive = createReviveScene();
+let revive = createReviveScene();
 const reviveActive = () => revive.getState().visible;
 const tutorialMap=createTutorialMap(EngineLessons);
 const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS,tutorialMap];
@@ -257,6 +261,7 @@ refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
 const renderTutorialCaptions=createTutorialCaptions(root);
 const renderSpiralMarker=spiralMarker(root,openSpiralBoards);
+const renderPortalNetwork=createPortalOverlay(root),localPortalWalk=createLocalPortalWalk(game,toast);
 const renderSpeech=createSpeechOverlay(root);
 const renderWaitRooms=createWaitRoomOverlay(root,openChat);
 let nearbyRoom=null;
@@ -341,7 +346,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -511,7 +516,7 @@ function globReceiptText(receipt) {
 function openGlobs(settledReceipt) {
   const claims=tex('div','');
   const balance=tex('p','Reading World wallet…'),history=tex('ol','');
-  const description=tex('p','Collect every story Glob in a Subgame Zero level to finish the World’s Fastest all-Globs challenge. The host replays the run. A World wallet payment requires separate verification of human play and available Gravy Globs in the reserve.');
+  const description=tex('p','Collect every story Glob in a Subgame Zero level to finish the World’s Fastest all-Globs challenge. The host replays the run. A World wallet payment requires separate verification of human play and available Gravy Globs in the unnamed architect’s printed reserve.');
   const state=game.getState(),trial=tex('div','');
   if(state.globRun && state.mode==='play'){
     const status=tex('p',state.map.name+' · '+state.globRun.found+'/'+state.globRun.total+' story pickups');
@@ -527,7 +532,8 @@ function openGlobs(settledReceipt) {
       if(game.getState().mapId===slot.map){activeFile=file;globPracticeFile=null;}
     }));
   }
-  openDialog('gravy-globs','Gravy Globs',trial,description,balance,claims,history);
+  const exchange=button('Creator currencies and exchange',()=>openDialog('currency-exchange','Creator currencies and exchange',creatorCurrencyPanel(world.creatorCurrency)));
+  openDialog('gravy-globs','Gravy Globs',trial,description,balance,exchange,claims,history);
   const savedStatuses=new Map(),hostReceipts=new Map();
   function showHostReceipt(receipt){
     if(!receipt?.runId)return;
@@ -570,7 +576,7 @@ function openGlobs(settledReceipt) {
         try{
           const awarded=await world.collectGlobSet(set.completionId);
           if(awarded.status!=='mined'){
-            note.textContent='Awaiting a reserve allocation for this set.';
+            note.textContent='The printed reserve cannot cover this set yet.';
             collect.disabled=false;return;
           }
           const local=(await latestGlobSets()).find(r=>r.id===awarded.runId);
@@ -580,7 +586,8 @@ function openGlobs(settledReceipt) {
       });
       line.append(note,collect);claims.append(line);
     }
-    balance.textContent=data?'World wallet · '+data.balance+' spendable Gravy Globs · '+data.completedSets+' complete sets · '+data.minedSets+' mined sets':
+    balance.textContent=data?'World wallet · '+data.balance+' spendable Gravy Globs · '+data.completedSets+' complete sets · '+data.minedSets+' mined sets'+
+      (data.unminedPrintedUnits===undefined?'':' · '+data.unminedPrintedUnits+' in the shared reserve'):
       'Connect to a shared host to read the World wallet.';
   },()=>{balance.textContent='The shared host could not return the World wallet.';});
 }
@@ -682,6 +689,7 @@ function openOnline() {
   name.focus({preventScroll:true});
   return form;
 }
+function openPortalNetwork(){openDialog('portal-network','Portal network',portalPanel(world));}
 function openSpiralBoards(levelNumber){
   if(!localCourtyard(game.getState(),world.status())){toast('Dev Spiral boards open in the local courtyard.');return;}
   const actor=game.getState().actor;
@@ -700,10 +708,21 @@ function openSpiralBoards(levelNumber){
     }
   }));
 }
+function openCreatorArea() {
+  const districts=world.places.filter(place=>place.type==='district');
+  const [area,areaSelect]=makeSelect('Creator area',districts.map(p=>[p.id,p.name]),'creator-start');
+  const items=[area,button('Visit area',()=>{closeDialog();world.go({id:areaSelect.value});})];
+  for(const campaign of ['Subgame Zero','Rat Race']){
+    const courses=[...creatorCourses.values()].filter(place=>place.campaign===campaign);
+    const [field,select]=makeSelect(campaign+' courses',courses.map(p=>[p.id,p.name]),courses[0]?.id);
+    items.push(field,button('Visit '+campaign+' course',()=>{closeDialog();world.go({id:select.value});}));
+  }
+  openDialog('creator-area','Creator area',...items,button('Back to World destinations',openWorld));
+}
 function openWorld() {
   if (isHollowSoul() || reviveActive()) return;
   const activity=game.getState().map.worldActivity;
-  const choices=activity ? [] : world.places.filter(place=>!place.url).map(place=>button(place.name,()=>{
+  const choices=activity ? [] : world.places.filter(place=>!place.url && place.type!=='district').map(place=>button(place.name,()=>{
     closeDialog();world.go(place);
   }));
   if(!activity)choices.unshift(button('Tectonic plate editor',openWorkshop));
@@ -718,6 +737,8 @@ function openWorld() {
   // The command board assigns unused physical keys in menu order. Append new destinations.
   if(!activity)choices.push(button('Restaurants & routing',openRouting),button('Housing & furniture',openHousing),button('Engine tutorial',openTutorial));
   if(localCourtyard(game.getState(),world.status()))choices.push(button('Dev Spiral boards',openSpiralBoards));
+  if(!activity)choices.push(button('Creator area',openCreatorArea));
+  if(!activity)choices.push(button('Portal network',openPortalNetwork));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -1008,6 +1029,17 @@ function pickLandmark(id) {
   if(stop){openRestaurant(stop);return;}
   const place=world.places.find(p=>p.id===id);
   if (!place) return;
+  if(id==='creator-start' && world.nearby(game.getState().actor)?.id===id){
+    openDialog('shared-start','Shared starting area',list(
+      button('Subgame Zero',()=>openDevice(devices.get('subgame-0'))),
+      button('Rat Race',()=>openDevice(devices.get('subgame-2'))),
+      button('MAX! Level Revive',()=>openDevice(devices.get('subgame-3'))),
+      button('Back to play',closeDialog)));
+    return;
+  }
+  if(id==='creator-hollow' && world.nearby(game.getState().actor)?.id===id){
+    openDevice(devices.get('hollow-soul'));return;
+  }
   if(id==='rat'){
     const nearby=world.nearby(game.getState().actor)?.id===id;
     openDialog('landmark',place.name,button(nearby?'Enter Rat Race':'Visit '+place.name,()=>{
@@ -1019,6 +1051,7 @@ function pickLandmark(id) {
   else openDialog('landmark',place.name,button('Visit '+place.name,()=>{closeDialog();world.go(place);}));
 }
 function interact() {
+  if(world.portalState?.realm && world.portalState.realm!=='world'){openPortalNetwork();return true;}
   if(game.getState().map.cabinetExhibit && transfer){
     const state=game.getState(),gate=exhibitGate(state.map,state.actor);
     if(!gate)return false;
@@ -1043,7 +1076,7 @@ function interact() {
   const local=game.getState();
   if (local.mapId===hubId) {
     const place=world.nearby(local.actor);
-    if(place?.id==='rat'){pickLandmark(place.id);return true;}
+    if(place && ['rat','creator-start','creator-hollow'].includes(place.id)){pickLandmark(place.id);return true;}
     if (place) return world.interact(place);
     if (nearbyRoom){openChat(nearbyRoom.id);return true;}
   }
@@ -1147,11 +1180,11 @@ function showHollowSoul({visible,busy,status,mode,canRetry,view,actions}) {
   touchDeck?.refresh();
 }
 
-function openHollowSoul(mode='campaign') {
+function openHollowSoul(prepared) {
   if (isHollowSoul() || reviveActive() || guestCabinet.open) return;
   closeDialog();
   releaseInputs();
-  const opening=hollowScene.open(mode);
+  const opening=hollowScene.open(prepared);
   syncShell();
   canvas.focus({preventScroll:true});
   return opening;
@@ -1230,11 +1263,12 @@ guestCabinet.addEventListener('close', () => {
   if (shellActive()) canvas.focus({preventScroll:true});
 });
 
-function startRevive() {
+function startRevive(prepared) {
   if (isHollowSoul() || reviveActive()) return;
   closeDialog();
   releaseInputs();
-  revive.start(game.getState().actor.name);
+  if(prepared?.scene)revive=prepared.scene;
+  else revive.start(game.getState().actor.name);
   syncShell();
   canvas.focus({preventScroll:true});
 }
@@ -1251,13 +1285,33 @@ let transfer=null;
 const chamberActions=tex('nav','','cabinet-transfer-actions');
 chamberActions.hidden=true;
 chamberActions.setAttribute('aria-label','Cabinet loading zone');
-const enterChamberGame=button('Enter game',()=>finishCabinetTransfer(true));
-chamberActions.append(enterChamberGame,button('Return to cabinet',()=>finishCabinetTransfer(false)));
+const retryChamberGame=button('Retry destination',()=>prepareCabinetTransfer(transfer));
+chamberActions.append(retryChamberGame,button('Return to cabinet',()=>finishCabinetTransfer(false)));
 root.append(chamberActions);
 
+async function prepareCabinetTransfer(current){
+  if(!current || current.loading)return;
+  current.loading=true;
+  retryChamberGame.hidden=true;
+  try{
+    let ready;
+    if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign');
+    else if(current.target==='subgame-3'){
+      const scene=createReviveScene();
+      ready={scene,plate:scene.start(current.departureName).plate};
+    }else ready={plate:{map:await game.prepareMap(current.destination)}};
+    if(transfer!==current)return;
+    setExhibitDestination(current.zone,ready.plate);
+    current.ready=ready;
+  }catch{
+    if(transfer!==current)return;
+    retryChamberGame.hidden=false;
+    toast('Destination unavailable. Retry here or return to the cabinet.');
+  }finally{current.loading=false;}
+}
 function loadCabinetScene(device,launch,destination=null) {
   if(!device || transfer || program)return;
-  if(game.getState().mapId!==hubId){launch();return;}
+  if(game.getState().mapId!==hubId){launch((device.targetId??device.id)==='hollow-soul'?destination??'campaign':undefined);return;}
   closeDialog();takeControl();releaseInputs();
   const state=world.view(game.getState()),zone=cabinetExhibit(state,device,renderer.viewState().zoom,knownMaps.get(destination));
   zone.cabinetExhibit.selected=state.selectedDeviceId;
@@ -1268,36 +1322,26 @@ function loadCabinetScene(device,launch,destination=null) {
   still.className='cabinet-departure-frame';still.setAttribute('aria-hidden','true');
   still.width=source.width;still.height=source.height;
   if(still.width && still.height)still.getContext('2d').drawImage(source,0,0);
-  transfer={launch,destination,origin:{...state.actor},angles:null,
+  transfer={launch,destination,target:device.targetId??device.id,zone,departureName:state.actor.name,
+    origin:{...state.actor},angles:null,
     stills:freezeCabinetScreens(zone.cabinetExhibit.devices,screenFeeds.drawable,document)};
-  if(destination)transfer.preload=game.prepareMap(destination).then(()=>true,()=>false);
-  if(!game.enterExhibit(zone)){transfer=null;launch();return;}
+  if(!game.enterExhibit(zone)){transfer=null;return;}
   if(still.width && still.height){source.after(still);transfer.still=still;}
   transfer.angles=renderer.viewAngles();
-  enterChamberGame.disabled=false;
-  enterChamberGame.textContent='Enter '+device.name;
+  void prepareCabinetTransfer(transfer);
   chamberActions.hidden=false;
   canvas.focus({preventScroll:true});
 }
-async function finishCabinetTransfer(proceed){
+function finishCabinetTransfer(proceed){
   const current=transfer;
-  if(!current || (proceed && current.entering))return;
-  if(proceed && current.destination){
-    current.entering=true;enterChamberGame.disabled=true;
-    const ready=await (current.preload ?? game.prepareMap(current.destination).then(()=>true,()=>false));
-    if(transfer!==current)return;
-    if(!ready){
-      current.entering=false;current.preload=null;current.gateFailed=true;enterChamberGame.disabled=false;
-      enterChamberGame.textContent='Retry loading '+(knownMaps.get(current.destination)?.name ?? 'game');
-      toast('Course download unavailable. The cabinet remains open.');return;
-    }
-  }
+  if(!current)return;
+  const state=game.getState();
+  if(proceed && (!current.ready || exhibitGate(state.map,state.actor)!=='enter'))return;
   const next=current.launch;current.still?.remove();transfer=null;chamberActions.hidden=true;
   closeDialog();releaseInputs();
   // A guest scene borrows the parked outer seat on its usual entry path.
-  const cabinetId=game.getState().map.cabinetExhibit?.device;
-  if(!proceed || ['hollow-soul','subgame-3'].includes(devices.get(cabinetId)?.targetId??cabinetId))game.enterMap(hubId);
-  if(proceed)next();
+  if(!proceed || ['hollow-soul','subgame-3'].includes(current.target))game.enterMap(hubId);
+  if(proceed)next(current.ready);
   canvas.focus({preventScroll:true});
 }
 function openDevice(device) {
@@ -1306,10 +1350,10 @@ function openDevice(device) {
     case 'hollow-soul':
       return openDialog('hollow-load',device.name,list(
         button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'),
-        button('Explore campaign environments',()=>loadCabinetScene(device,()=>openHollowSoul('rooms'))),
-        button('Explore world design',()=>loadCabinetScene(device,()=>openHollowSoul('design')))));
+        button('Explore campaign environments',()=>loadCabinetScene(device,openHollowSoul,'rooms')),
+        button('Explore world design',()=>loadCabinetScene(device,openHollowSoul,'design'))));
     case 'subgame-0': {
-      const begin = button('Press Jump to Begin', () => zeroFiles(), 'start');
+      const begin = button('Press Jump to Begin', () => zeroFiles(device), 'start');
       openDialog('zero-begin', device.name, tex('div', 'Subgame Zero · Gravy Guy', 'panel-kicker'), tex('p','Heft: “One of the newbs just jiggled.”'),tex('p','Height: “The blue one?”'), begin);
       panelJumpButton = begin;
       begin.focus();
@@ -1327,7 +1371,7 @@ function openDevice(device) {
       message(device.name, 'This cabinet is unavailable.');
   }
 }
-function zeroFiles(initial = preferences.file) {
+function zeroFiles(device,initial = preferences.file) {
   let file = Object.hasOwn(slotColors, initial) ? initial : 'Blue';
   const files = document.createElement('div');
   files.className = 'slot-files';
@@ -1353,7 +1397,7 @@ function zeroFiles(initial = preferences.file) {
     const savedMap = knownMaps.get(slot.map);
     previousHud = '';
     const destination=resume && savedMap?.campaign==='Subgame Zero' ? savedMap.id : 'safeside-jungle';
-    loadCabinetScene(devices.get('subgame-0'),()=>enter(destination,slot),destination);
+    loadCabinetScene(device,()=>enter(destination,slot),destination);
   };
   const confirm = button('Play selected file', () => loadFile(true), 'start');
   const visitEntrance = button('Return to Safeside Jungle', () => loadFile(false));
@@ -1836,10 +1880,11 @@ function updateHud(state) {
   const atExit=atTutorialExit(state.map,state.actor);
   const tutorialStop=tutorialRoom??crossing??(atExit?{id:'tutorial-exit'}:null)??(hub && !state.map.waitRoom && atTutorialGate(state.actor)?TUTORIAL_GATE:null);
   const nearPlace=state.map.waitRoom ? nearbyRoom : hub ? nearestRestaurant(sections(),state.actor) ?? world.nearby(state.actor) ?? nearbyRoom : null;
+  const areaName=hub && !state.map.waitRoom?creatorLocation(state.map,state.actor):'';
   const session=world.status();
   const worldSummary=world.summary;
   const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
-    state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
+    areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
@@ -1879,6 +1924,8 @@ function updateHud(state) {
     : state.pickup && state.castMember==='janky' ? 'Collect the movement pickup to increase running speed.'
     : state.pickup && state.map.objective || (state.castMember==='tangy'?'Hold Dash to glide, Dive to gather speed, then Jump to bank upward.':'Reach the finish portal.');
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
+  if(areaName && !nearby)$('mapobjective').textContent=hollowDoorways.has(nearPlace?.id)
+    ? nearPlace.name+' · '+areaName : areaName;
   if (nearby?.availability==='unavailable') $('mapobjective').textContent=nearby.name+' · Exhibit only';
   if (state.map.waitRoom) $('mapobjective').textContent=nearbyRoom?'Use to inspect '+nearbyRoom.name:'Use for room access';
   if (state.arcadeRide?.id==='propeller-ride')$('mapobjective').textContent='Propeller ride in flight';
@@ -1886,7 +1933,7 @@ function updateHud(state) {
   else if(nearby?.form)$('mapobjective').textContent='Use to board '+nearby.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
   if (state.map.campaign==='Rat Race' && state.map.depthCourse) $('mapobjective').textContent=state.map.description;
-  if (state.map.cabinetExhibit) $('mapobjective').textContent='Explore the pedestal. The green gate enters the game. The amber gate returns to the cabinet.';
+  if (state.map.cabinetExhibit) $('mapobjective').textContent='Cross to the green gate to enter '+state.map.cabinetExhibit.name+'. The amber gate returns to the cabinet.';
   if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:
     crossing?'Use · '+crossing.title:atExit?'Use · Return to courtyard':'Follow a gallery to the next lesson.';
   else if(tutorialStop)$('mapobjective').textContent='Use · Enter engine tutorial';
@@ -2192,6 +2239,7 @@ if (commandBoard) {
     {id:'spatial-chat',label:'Nearby chat',keywords:'Wait 4 Me speak text audio script whisper',run:openChat},
     {id:'world',label:'World destinations',run:openWorld},
     {id:'spiral-boards',label:'Dev Spiral boards',keywords:'start finish point link portals challenges',run:openSpiralBoards},
+    {id:'portal-network',label:'Portal network',keywords:'point link digital world hub portal permissions race',run:openPortalNetwork},
     {id:'plate-editor',label:'Tectonic plate editor',run:openWorkshop},
     {id:'demo',label:'Demo mode',run:switchToDemo},
     {id:'keyboard',label:'Keyboard controls',run:openInstruments},
@@ -2363,8 +2411,9 @@ function frame(time) {
         }
       }
       const gate=exhibitGate(outer.map,outer.actor);
-      if(!gate)transfer.gateFailed=false;
-      if(gate && !transfer.gateFailed && !transfer.entering){void finishCabinetTransfer(gate==='enter');displayFrame=requestAnimationFrame(frame);return;}
+      if(gate==='return' || (gate==='enter' && transfer.ready)){
+        finishCabinetTransfer(gate==='enter');displayFrame=requestAnimationFrame(frame);return;
+      }
     }
   }
   let practice = revive.getState();
@@ -2447,6 +2496,9 @@ function frame(time) {
   }
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
   const showWorldLabels=mapAvailable && ObservationMap.placement(observationMap)?.visionOpacity!==0 && !mapFocused && !panel.open && !commandsBlocked && !practice.visible;
+  const showPortals=local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
+  localPortalWalk(showPortals && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
+  renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels);
   const outerMetres=renderer.fields.inspect().middleDistance;
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,local.mapId===hubId && showWorldLabels,time);

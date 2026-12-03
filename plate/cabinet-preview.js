@@ -13,9 +13,8 @@ const panelWidth=37,panelHeight=panelWidth/cabinetScreenAspect;
 const courseUnits=6, yaw=.38, pitch=.21,sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
 const axes={right:{x:cy,y:0,z:sy},up:{x:sy*sp,y:cp,z:-cy*sp},forward:{x:sy*cp,y:-sp,z:-cy*cp}};
 
-function compileDestination(T,{map,actor,peers=[],markers=[]}){
-  const group=new T.Group(),box=new T.BoxGeometry(1,1,1),resources=new Set([box]);
-  const own=v=>{resources.add(v);return v;},palette=new Map();
+export function buildDestinationGeometry(T,group,own,map,box,markers=[]){
+  const palette=new Map();
   function paint(color){
     if(!palette.has(color))palette.set(color,own(new T.MeshBasicMaterial({color})));
     return palette.get(color);
@@ -24,8 +23,7 @@ function compileDestination(T,{map,actor,peers=[],markers=[]}){
     const mesh=new T.Mesh(box,paint(color));mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
     return mesh;
   };
-  const pickups=[];
-  let units=courseUnits,origin,roomFloor;
+  let roomFloor;
   if(map.room){
     const {width,depth,floor}=map.room;
     if(addHollowSoulFloor(T,group,own,map.room,paint))roomFloor=group.children[0];
@@ -36,12 +34,29 @@ function compileDestination(T,{map,actor,peers=[],markers=[]}){
       if(x || z)block(group,from.x+x/2,-floor+18,from.z+z/2,Math.hypot(x,z),6,6,courseColors.barrier)
         .rotation.y=Math.atan2(-z,x);
     }
-    const loot=own(new T.OctahedronGeometry(7));
-    for(const marker of markers){
-      if(marker.kind!=='loot')continue;
-      const mesh=new T.Mesh(loot,paint(actorInks.loot));
-      mesh.position.set(marker.x,-marker.y+10,marker.z);group.add(mesh);
+    const lootMarks=markers.filter(marker=>marker.kind==='loot');
+    if(lootMarks.length){
+      const loot=own(new T.OctahedronGeometry(7));
+      for(const marker of lootMarks){
+        const mesh=new T.Mesh(loot,paint(actorInks.loot));
+        mesh.position.set(marker.x,-marker.y+10,marker.z);group.add(mesh);
+      }
     }
+  }else{
+    buildCourseTerrain(T,group,own,map,block,paint);
+    buildTeleportPads(T,group,own,map);
+  }
+  return {roomFloor,paint};
+}
+
+function compileDestination(T,{map,actor,peers=[],markers=[]}){
+  const group=new T.Group(),box=new T.BoxGeometry(1,1,1),resources=new Set([box]);
+  const own=v=>{resources.add(v);return v;};
+  const {roomFloor}=buildDestinationGeometry(T,group,own,map,box,markers);
+  const pickups=[];
+  let units=courseUnits,origin;
+  if(map.room){
+    const {width,depth,floor}=map.room;
     for(const body of actor?[actor,...peers]:peers){
       pickups.push({x:body.x,y:-body.y+16,z:body.z,kind:'avatar',radius:16});
     }
@@ -50,8 +65,6 @@ function compileDestination(T,{map,actor,peers=[],markers=[]}){
     // Keep the arena behind the glass with its near edge just inside the pane.
     origin.addScaledVector(new T.Vector3(sy*cp,-sp,-cy*cp),-(width*sy+depth*cy)/2-6);
   }else{
-    buildCourseTerrain(T,group,own,map,block,paint);
-    buildTeleportPads(T,group,own,map);
     origin=new T.Vector3(map.spawn[0]+55,-map.spawn[1]+65,145);
     for(const p of gravyGlobs(map))pickups.push({x:p.x,y:-p.y+4,kind:'glob'});
     if(map.pickup)pickups.push({x:map.pickup.position[0],y:-map.pickup.position[1]+14,kind:'move'});

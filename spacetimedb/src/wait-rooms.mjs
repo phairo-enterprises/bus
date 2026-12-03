@@ -29,7 +29,7 @@ export function roomCommand(tx,sessionId,packet){
   }
   const seat=seats.find(s=>s.id===admission?.serial.toString(16).padStart(16,'0'));
   if(!seat)return {status:401,error:'World seat expired.'};
-  if(seat.app.room!=='world'||seat.plateRun)return {status:409,error:'Return to the courtyard to use this entrance.'};
+  if(seat.app.room!=='world'||seat.plateRun||(seat.portalRealm&&seat.portalRealm!=='world'))return {status:409,error:'Return to the courtyard to use this entrance.'};
   const book=readWaitBook(tx.db,seats),actor=actorFor(tx.db,seat);
   let request;
   try{

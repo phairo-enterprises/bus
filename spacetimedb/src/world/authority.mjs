@@ -314,7 +314,7 @@ function projectFreeRoamHorizontal(s, target, actor, model) {
 // Horizontal input holds a single direction until expiry. Vertical motion
 // subtracts gravity before each position update and stays at zero after landing.
 function projectFreeRoam(s, target, actor) {
-  if (s.admissionPose && s.app.room==='world') {
+  if (s.admissionPose && !s.portalControl && s.app.room==='world') {
     // The plate owns the live simulation. Its last acknowledged sample is also
     // the sample peers receive while the player is moving, airborne or offline.
     actor.tick=target;
@@ -496,7 +496,7 @@ export function applyWorldCommand(s, cmd, now, packAdvanced=false) {
   if (cmd.seq!==s.lastSeq+1) return false;
   if (cmd.pose) {
     if (!s.admissionPose || s.app.room!=='world' || cmd.action) return false;
-    Object.assign(s.actor,cmd.pose,{vy:0});
+    if(!s.portalControl)Object.assign(s.actor,cmd.pose,{vy:0});
   }
   s.notice='';
   if (cmd.action) worldAct(s,cmd,now);
@@ -511,14 +511,14 @@ export function applyWorldCommand(s, cmd, now, packAdvanced=false) {
   s.held={x:tapped?0:cmd.x,z:tapped?0:cmd.z}; s.heldUntil=s.tick+WORLD_CONTROL_HOLD_TICKS;
   if (!s.held.x && !s.held.z) delete s.pendingRelease;
   else if (cmd.released) s.pendingRelease=true;
-  if (cmd.jump && s.app.room!=='course' && !(s.admissionPose && s.app.room==='world')) s.pendingJump=true;
+  if (cmd.jump && s.app.room!=='course' && !(s.admissionPose && !s.portalControl && s.app.room==='world')) s.pendingJump=true;
   s.lastSeq=cmd.seq; s.lastCommand=cmd; s.lastSeen=now;
   return true;
 }
 
 // Use the same horizontal projection for sparse visibility and sampled poses.
 function worldPeerHorizontal(s, now) {
-  if ((s.admissionPose && s.app.room==='world') || (!s.held.x && !s.held.z)) return s.actor;
+  if ((s.admissionPose && !s.portalControl && s.app.room==='world') || (!s.held.x && !s.held.z)) return s.actor;
   const actor = {...s.actor};
   projectFreeRoamHorizontal(s,worldTargetTick(s,now),actor,worldMovementModel(s));
   return actor;

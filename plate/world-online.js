@@ -156,6 +156,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     owner.waitView=view;
   }
   function accept(frame, acceptedCommand=null) {
+    if((seat.portals?.realm??'world')!==(frame.portals?.realm??'world')){
+      peers.clear();nearby.reset();cursor=null;
+    }
+    seat.portals=frame.portals;
     setWaitView(seat,frame.waitRooms);
     if((frame.waitRoomId??null)!==(seat.waitView?.currentId??null) || frame.waitRoomVersion<seat.waitView?.version){
       frame={...frame,peers:[],nearbyPeers:undefined,peerView:null};
@@ -233,7 +237,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       const pose=freeDestination===true?readPose():freeDestination;freeDestination=null;
       return pose?{seq:seq++,...rest(),action:'',pose}:{seq:seq++,...rest(),action:'plateLeave'};
     }
-    if (seat.courtyardPose && !seat.plateId && room==='world') {
+    if (seat.courtyardPose && !seat.portals?.control && !seat.plateId && room==='world') {
       const pose=seat.resumePose ?? readPose();
       // Park at the last visible point before handing an activity to the server.
       if (pose && (!actions.length || (!actionReady && !samePose(pose,reportedPose)))) {
@@ -269,7 +273,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw(),observe,owner.waitView?.version);
       if (seat !== owner) return;
       if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
-          (packet.pose && (data.frame.app.room!=='world' || !samePose(data.frame.actor,packet.pose)))) {
+            (packet.pose && (data.frame.app.room!=='world' || (!samePose(data.frame.actor,packet.pose) &&
+              !data.frame.portals?.control && data.frame.portals?.cross?.seq!==packet.seq)))) {
         throw Object.assign(new Error('The game server returned an invalid movement acknowledgement.'),{protocol:true});
       }
       command = null;
@@ -278,7 +283,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         poseReceipts++;
       }
       reportedPose = data.frame.app.room==='world' ? data.frame.actor : null;
-      acknowledgedRest = !packet.plateMove && !packet.clutch && !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
+        acknowledgedRest = !data.frame.portals?.cross && !packet.plateMove && !packet.clutch &&
+          !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
       acceptCatalog(data.catalog);
       retryMs = 200;
       retryUntil = 0;
@@ -440,6 +446,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     schedule();
   }
   function action(value) {
+    if(seat?.portals?.realm && seat.portals.realm!=='world')return false;
     if (!seat || typeof value !== 'string' || !value || actions.length >= 8) return false;
     actions.push(value);
     schedule();
@@ -480,8 +487,12 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   function globEconomy() {
     return seat && current.mode==='live' ? transport.globEconomy(seat.token) : null;
   }
+  function creatorCurrency(packet){
+    if(!seat||current.mode!=='live')throw Error('Connect to the shared World to open the currency exchange.');
+    return transport.creatorCurrency(seat.token,packet);
+  }
   function collectGlobSet(completionId){
-    if(!seat||current.mode!=='live')throw new Error('Connect to the shared World to collect funded Globs.');
+    if(!seat||current.mode!=='live')throw new Error('Connect to the shared World to mine Gravy Globs.');
     return transport.collectGlobSet(seat.token,completionId);
   }
   async function waitRoom(command){
@@ -495,7 +506,16 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if(receipt.stale)throw Error('The room changed. Review its current admission and try again.');
     return owner.waitView;
   }
-  return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet,state:()=>current,
+  async function portalCommand(packet){
+    const owner=seat;
+    if(!owner||current.mode!=='live')throw Error('Connect to the shared World for portal progression.');
+    const result=await transport.portalCommand(owner.token,packet);
+    if(owner!==seat)throw Error('The shared World session ended.');
+    schedule();
+    return result;
+  }
+  return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,collectGlobSet,state:()=>current,
+    portalCommand,get portalState(){return seat?.portals;},
     spectate:transport.spectate,get canPark(){return !pendingJoin && (!seat || (room==='world' && !actions.length && !command?.action));},
     get supportsPlatePlay(){return Boolean(seat?.plateParticipation && seat.courtyardPose);},
     sharedPlateInFlight(){return Boolean(seat && (seat.plateId || command?.action?.startsWith('platePlay:') || actions.some(a=>a.startsWith('platePlay:'))));},
@@ -504,5 +524,5 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       freeDestination=true;schedule();
     },
     freeTravel(pose){if(!seat?.plateId || !validPose(pose))return false;freeDestination=pose;schedule();return true;},
-    get courtyardPose(){return Boolean(seat?.courtyardPose && !seat.plateId);}};
+    get courtyardPose(){return Boolean(seat?.courtyardPose && !seat.plateId && !seat.portals?.control);}};
 }

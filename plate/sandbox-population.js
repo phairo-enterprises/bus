@@ -207,7 +207,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     // Retired homes fall back to the court in their own slot. Other identities
     // retain their homes, including when a new tower is added next to a route.
     const places=map.worldLayout?.places??WORLD_PLACES;
-    const grounds=court?[court,...places.map(p=>byId.get(p.id)).filter(Boolean),
+    const grounds=court?[court,...places.filter(p=>p.type!=='district').map(p=>byId.get(p.id)).filter(Boolean),
       ...residentHomeSlots.map(id=>byId.get(id)??court)]:eligible;
     previousFrame=-Infinity;
     if(!grounds.length){nearest=[];market.routes(entries,activeClock);return;}
