@@ -1,3 +1,4 @@
+import {createTrailGpu} from './comma-trail-view.js';
 import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
@@ -919,6 +920,19 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
     fields.endFrame();
   }
+  let trailScene;
+  function drawDrivingTrail(frame) {
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(!w || !h)return;
+    const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
+    if(w!==previousWidth || h!==previousHeight || ratio!==previousScale){
+      renderer.setDrawingBufferSize(w,h,ratio);
+      previousWidth=w;previousHeight=h;previousScale=ratio;
+    }
+    canvas.style.opacity='';
+    trailScene??=createTrailGpu(T,renderer);
+    trailScene.draw(frame,w,h);
+  }
   function destroy() {
     if(disposed) return;
     disposed=true;
@@ -931,12 +945,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     badges.clear();
     traveler.dispose();
     signage.destroy();
+    trailScene?.dispose();
     nearPass.dispose();
     fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
+  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
     graphicsDevice,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

@@ -82,3 +82,11 @@ test('the existing online deep link retains its own entry action', async t => {
   await t.waitFor(() => assert.ok(entry.playing));
   assert.deepEqual(entry.intents, [{type: 'max-plate-entry', game: entry.game, inert: false}]);
 });
+
+test('the comma phone handoff enters the mounted engine without an extra tap', async t => {
+  const entry = createTitle('?open=comma#source=http%3A%2F%2F192.168.1.2&pair=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  entry.ready();
+  await t.waitFor(() => assert.ok(entry.playing));
+  assert.equal(entry.fetches, 1);
+  assert.deepEqual(entry.intents, [{type: 'max-plate-entry', game: entry.game, inert: false}]);
+});

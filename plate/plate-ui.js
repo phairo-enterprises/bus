@@ -37,6 +37,7 @@ import {restaurantSections} from './restaurant-sections.js';
 import {nearestRestaurant} from './restaurant-scene.js';
 import {createRestaurantOrders} from './restaurant-orders.js';
 import {createFoodCustodyPanel} from './food-custody-panel.js';
+import {createDrivingSession} from './comma-trail-session.js';
 import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {createLocalDemoSave} from './local-demo-save.js';
@@ -400,6 +401,16 @@ function showDialogKeys(id, title) {
   }
   render();
 }
+let drivingSession=null;
+function openDrivingTrails(){
+  if(program)return;
+  drivingSession??=createDrivingSession();
+  openDialog('comma','Driving trails',drivingSession.element);
+}
+function suspendDrivingView(){
+  drivingSession?.suspend();
+  root.classList.remove('driving-trail-view');
+}
 let cardTable=null,courtyardTour=null;
 function tourAvailable(){
   const session=world.status();
@@ -429,6 +440,7 @@ function openCardTable(device){
 }
 function openDialog(id, title, ...children) {
   if (program) return;
+  if(id!=='comma' && currentDialog==='comma')suspendDrivingView();
   if(id!=='text-world')leaveTextWorld();
   if(id!=='courtyard-tour')leaveCourtyardTour();
   if(id!=='cards')leaveCardTable();
@@ -439,11 +451,12 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
+  if(currentDialog==='comma')suspendDrivingView();
   leaveTextWorld();
   leaveCourtyardTour();
   leaveCardTable();
@@ -478,6 +491,7 @@ panel.addEventListener('close', () => {
   leaveCourtyardTour();
   leaveCardTable();
   stopSpectating();
+  suspendDrivingView();
   pressedBackdrop=false;
   currentDialog = '';
   panelJumpButton = null;
@@ -1821,7 +1835,7 @@ function openMenu() {
       button('Camera',openCameraViews),button('Minimap',openMapSettings),
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
-      button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+      button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
@@ -1832,7 +1846,7 @@ function openMenu() {
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
-    button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+    button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
   ));
@@ -2441,6 +2455,7 @@ if (commandBoard) {
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
     {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Minimap settings',keywords:'opacity size maximum full fidelity geometry',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
+    {id:'comma',label:'Driving trails',keywords:'comma 4 vehicle telemetry delivery breadcrumbs seed runs',run:openDrivingTrails},
     {id:'text-world',label:'Text world',keywords:'2D chat tables world places move avatar',run:openTextWorld},
     {id:'spatial-chat',label:'Nearby chat',keywords:'Wait 4 Me speak text audio script whisper',run:openChat},
     {id:'world',label:'World destinations',run:openWorld},
@@ -2607,6 +2622,15 @@ if(sandbox)demoSave.start(sandbox,()=>{
 function frame(time) {
   displayFrame=null;
   if(!shellActive() || document.hidden) return;
+  if(currentDialog==='comma' && panel.open){
+    const watching=drivingSession.draw(time,renderer,canvas);
+    root.classList.toggle('driving-trail-view',watching);
+    if(watching){
+      if(!raceSpectator && !courtyardTour?.active)world.tick(time);
+      reviveOptics.hide();paintedMap=null;settingsFrame=null;lastDisplayTime=null;
+      displayFrame=requestAnimationFrame(frame);return;
+    }
+  }
   const blocked=controlsBlocked();
   if (blocked && !commandsBlocked) releaseInputs();
   commandsBlocked=blocked;
@@ -2762,7 +2786,8 @@ function syncShell() {
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
-    if(courtyardTour || (integrated && (!raceSpectator || !shellActive()))) closeDialog();
+    if(currentDialog==='comma' && shellActive())drivingSession?.suspend();
+    else if(courtyardTour || (integrated && (!raceSpectator || !shellActive()))) closeDialog();
     touchDeck?.suspend();
     return;
   }
@@ -2772,7 +2797,9 @@ function syncShell() {
 function openEntry() {
   if (program) return;
   const url=new URL(location.href), entry=url.searchParams;
-  if (entry.get('open')==='game-museum') {
+  if(entry.get('open')==='comma'){
+    openDrivingTrails();
+  } else if (entry.get('open')==='game-museum') {
     entry.delete('open');
     history.replaceState(history.state,'',url);
     takeControl();

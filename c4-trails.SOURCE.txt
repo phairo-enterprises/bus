@@ -1,0 +1,54 @@
+World’s Fastest driving trails · experimental comma 4 bench installer
+
+Artifact                 c4-trails
+Byte count               2,040,200
+Installer SHA-256        43993714830e3e330ad7347f0e8aa7a51d9a48a8acfdd34172b096e9d4af9200
+Git blob SHA-1           17adbce55ae589098df97a97242ffd1c1623f1b5
+Installation repository  https://github.com/phairo-enterprises/ph.git
+Selected mutable branch  comma4-trails-v1
+Application revision     70779921be3e466a9b00a090e103969e05789408 (observed December 3, 2026)
+Application base commit  f66e80a4c58380aaa0252c9dd1c1f8cdaea5bb66
+
+The ARM64 launcher downloads the application from the selected branch during
+installation. The SHA-256 above identifies the launcher bytes. The branch head
+at installation determines which application revision the device receives.
+
+Recipe and provenance
+
+The verified c4 installer has SHA-256
+be68dbe6fd0f42559f9d667b51c0e45e2d7fdf0c1f1547da6e85c05b6473f5b5.
+The 87-byte branch slot begins at 0xc14dc. The new slot is the ASCII branch name
+followed by '?' and spaces. A binary comparison found exactly 16 changed bytes,
+all inside that slot. The size, terminating NUL, machine code and embedded assets
+match c4. ELF header inspection identified a little-endian ELF64 AArch64 PIE,
+dynamically linked through /lib/ld-linux-aarch64.so.1.
+
+From a checkout of the website's gh-pages branch, select a new output filename
+to reproduce the candidate, or verify a previously downloaded copy.
+
+  python3 tools/build-comma-trails-installer.py /tmp/c4-trails-reproduced
+  python3 tools/build-comma-trails-installer.py --check c4-trails
+
+Reproduction script and verified base recipe
+https://backupstrats.com/tools/build-comma-trails-installer.py
+https://backupstrats.com/INSTALLER-VARIANTS.py
+
+Base installer build, dependency sources, patch and embedded-asset provenance
+https://backupstrats.com/c4.SOURCE.txt
+https://github.com/phairo-enterprises/ph/actions/runs/40129958609
+
+Application source at the prepared revision
+https://github.com/phairo-enterprises/ph/tree/70779921be3e466a9b00a090e103969e05789408
+
+Device settings, signal selection, seed-data format, and validation procedure
+https://github.com/phairo-enterprises/ph/blob/70779921be3e466a9b00a090e103969e05789408/COMMA4_BUILD_PROFILES.md
+
+Retain the source and notices with redistributed copies.
+https://backupstrats.com/c4-trails.NOTICES.txt
+
+Bench status
+
+The i3 application base selects the existing Accord 11G profile. The software
+adds a local trail recorder and phone connection. Physical device installation,
+boot, driver-display rendering, vehicle recognition and phone pairing remain
+unverified on the architect's comma 4.
