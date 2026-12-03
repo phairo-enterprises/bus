@@ -53,6 +53,42 @@ globalThis.mapStreamReady=(async()=>{
       });
     }finally{channel.port1.close();}
   }
+  // A warm title can open the installed game while a replacement is downloading.
+  // Switch the displayed title once safe, including when the player returns from a game.
+  async function followDeferredInstallation(registrationPromise){
+    const next=await registrationPromise;
+    const worker=next.installing || next.waiting || next.active;
+    if(!worker || worker===previous)return;
+    if(worker.state==='installing')await settled(worker);
+    if(worker.state==='redundant')return;
+    if(document.readyState==='loading')await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
+    if(!document.getElementById('open-game'))return;
+    let asking=false,finished=false;
+    const changes=new MutationObserver(check);
+    function stop(){
+      finished=true;changes.disconnect();
+      service.removeEventListener('controllerchange',check);
+      worker.removeEventListener('statechange',check);
+      document.removeEventListener('visibilitychange',check);
+    }
+    function check(){
+      if(finished)return;
+      if(worker.state==='redundant'){stop();return;}
+      if(document.body.classList.contains('loading-game') || document.body.classList.contains('playing'))return;
+      if(service.controller && service.controller!==previous){
+        stop();location.reload();return;
+      }
+      if(worker.state==='installed' && !asking){
+        asking=true;
+        askWorker(worker,'map-stream:activate-at-boot',1500).catch(()=>{}).finally(()=>{asking=false;});
+      }
+    }
+    service.addEventListener('controllerchange',check);
+    worker.addEventListener('statechange',check);
+    document.addEventListener('visibilitychange',check);
+    changes.observe(document.body,{attributes:true,attributeFilter:['class']});
+    check();
+  }
   async function reloadOnControl(worker){
     // Wait for the new controller before fetching the complete document again.
     // A normal navigation also restores control after a browser hard refresh.
@@ -83,8 +119,9 @@ globalThis.mapStreamReady=(async()=>{
       const script=new URL('/map-stream-worker.js',location.origin);
       if(release)script.searchParams.set('release',release);
       try {
-        const next=await duringBoot(service.register(script.href,{scope:'/',type:'module',updateViaCache:'none'}));
-        if(next===timedOut)return;
+        const pending=service.register(script.href,{scope:'/',type:'module',updateViaCache:'none'});
+        const next=await duringBoot(pending);
+        if(next===timedOut){void followDeferredInstallation(pending).catch(()=>{});return;}
         registration=next;
       }catch(error){
         if(denied(error))return;
@@ -95,11 +132,14 @@ globalThis.mapStreamReady=(async()=>{
     const candidate=registration.installing || registration.waiting;
     if(candidate){
       // Keep a working session playable on a slow or disconnected network.
-      // The install itself continues; a later boot may activate it.
-      if(candidate.state==='installing' && await duringBoot(settled(candidate))===timedOut)return;
+      if(candidate.state==='installing' && await duringBoot(settled(candidate))===timedOut){
+        void followDeferredInstallation(registration).catch(()=>{});
+        return;
+      }
       if(candidate.state==='installed' && registration.active &&
         await askWorker(candidate,'map-stream:activate-at-boot',1500)!==true){
         if(!service.controller)return await reloadOnControl(registration.active);
+        void followDeferredInstallation(registration).catch(()=>{});
         return;
       }
       if(candidate.state==='redundant'){

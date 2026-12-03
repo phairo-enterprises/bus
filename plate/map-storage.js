@@ -89,9 +89,13 @@ export async function readMapResource(url,asset,verifyCached=false) {
   finally {if(pending.get(key)===request)pending.delete(key);}
 }
 
-export async function removeObsolete(files,manifestIntegrity) {
-  const manifest=cacheAddress(manifestIntegrity);
-  const wanted=new Set([manifest,manifest+'?offline',...Object.values(files).map(file=>cacheAddress(file.integrity))]);
+export async function removeObsolete(files,manifestIntegrity,retained=[]) {
+  const wanted=new Set();
+  for(const {files:assets,integrity} of [{files,integrity:manifestIntegrity},...retained]){
+    const manifest=cacheAddress(integrity);
+    wanted.add(manifest);wanted.add(manifest+'?offline');
+    for(const file of Object.values(assets))wanted.add(cacheAddress(file.integrity));
+  }
   for(const name of [assetCache,chunkCache]){
     const cache=await caches.open(name);
     for(const key of await cache.keys())if(!wanted.has(key.url))await cache.delete(key);
