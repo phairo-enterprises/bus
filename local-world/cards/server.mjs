@@ -2,7 +2,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {openMatch,fail} from './match.mjs';
+import {openMatch,originalTourCardJournal,fail} from './match.mjs';
+import {createCardPlatformer} from './platformer.mjs';
 
 const prefix='/api/cards/', cookieName='max-card-player';
 const token=()=>randomBytes(32).toString('hex');
@@ -30,13 +31,14 @@ export function createCardApi({dataDir,origin,titleOrigin}) {
     PRAGMA foreign_keys=ON;
     PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, invitation TEXT UNIQUE, revision INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS card_tour_editions(match_id TEXT PRIMARY KEY REFERENCES matches(id), source_revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS redeemed(owner TEXT PRIMARY KEY, invitation_hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS visits(owner TEXT NOT NULL, visit TEXT NOT NULL, active INTEGER NOT NULL, PRIMARY KEY(owner,visit));
     CREATE UNIQUE INDEX IF NOT EXISTS one_card_focus ON visits(owner) WHERE active=1;
     CREATE TABLE IF NOT EXISTS seats(owner TEXT PRIMARY KEY, match_id TEXT NOT NULL REFERENCES matches(id), seat TEXT NOT NULL, UNIQUE(match_id,seat));
     CREATE TABLE IF NOT EXISTS journal(match_id TEXT NOT NULL REFERENCES matches(id), revision INTEGER NOT NULL, entry TEXT NOT NULL, PRIMARY KEY(match_id,revision));
     CREATE TABLE IF NOT EXISTS accepted(match_id TEXT NOT NULL REFERENCES matches(id), request_id TEXT NOT NULL, seat TEXT NOT NULL, from_revision INTEGER NOT NULL, choice_id TEXT NOT NULL, PRIMARY KEY(match_id,request_id));`);
-  const seated=db.prepare('SELECT m.*,s.seat FROM seats s JOIN matches m ON s.match_id=m.id WHERE s.owner=?');
+  const seated=db.prepare('SELECT m.*,s.seat,e.source_revision FROM seats s JOIN matches m ON s.match_id=m.id LEFT JOIN card_tour_editions e ON e.match_id=m.id WHERE s.owner=?');
   const cache=new Map();
   let queue=Promise.resolve();
   function transaction(fn) {
@@ -44,12 +46,13 @@ export function createCardApi({dataDir,origin,titleOrigin}) {
     try {const result=fn();db.exec('COMMIT');return result;}
     catch(error){db.exec('ROLLBACK');throw error;}
   }
+  const platformer=createCardPlatformer(db,transaction);
   function engine(table) {
     let saved=cache.get(table.id);
     if (!saved || saved.revision!==table.revision) {
       const entries=db.prepare('SELECT entry FROM journal WHERE match_id=? ORDER BY revision').all(table.id);
       if (entries.length!==table.revision) throw Error('Incomplete card journal');
-      saved={revision:table.revision,game:openMatch(table.id,entries.map(row=>JSON.parse(row.entry)))};
+      saved={revision:table.revision,game:openMatch(table.id,entries.map(row=>JSON.parse(row.entry)),!!table.source_revision)};
       cache.set(table.id,saved);
       if (cache.size>8) cache.delete(cache.keys().next().value);
     }
@@ -69,21 +72,32 @@ export function createCardApi({dataDir,origin,titleOrigin}) {
   }
   async function run(kind,owner,visit,body) {
     if (kind==='enter' && exact(body,[])) {
+      const priorVisit=db.prepare('SELECT visit FROM visits WHERE owner=? AND active=1').get(owner)?.visit;
       transaction(()=>{
         const prior=focused.get(owner,visit);
         if (prior) {requireFocus(owner,visit);return;}
         db.prepare('UPDATE visits SET active=0 WHERE owner=? AND active=1').run(owner);
         db.prepare('INSERT INTO visits VALUES(?,?,1)').run(owner,visit);
       });
+      const table=seated.get(owner);
+      if(table && priorVisit && priorVisit!==visit)platformer.release(table.id,table.seat,priorVisit);
       return state(owner);
     }
     if (kind==='leave' && exact(body,[])) {
       db.prepare('INSERT INTO visits VALUES(?,?,0) ON CONFLICT(owner,visit) DO UPDATE SET active=0').run(owner,visit);
+      const table=seated.get(owner);
+      if(table)platformer.release(table.id,table.seat,visit);
       return {focused:false};
     }
     if (kind!=='select') requireFocus(owner,visit);
+    if(kind.startsWith('smb-')){
+      const table=seated.get(owner);
+      if(!table)throw fail(403,'Join a card table first.');
+      return platformer.command(table,kind,visit,body);
+    }
     if (kind==='session' && exact(body,[])) return state(owner);
-    if (kind==='create' && exact(body,[])) {
+    const originalRevision=body.checkpoint==='original-28'?1:body.checkpoint==='continued-32'?3:0;
+    if (kind==='create' && (exact(body,[]) || (originalRevision && exact(body,['checkpoint'])))) {
       transaction(()=>{
         requireFocus(owner,visit);
         const current=seated.get(owner);
@@ -92,8 +106,17 @@ export function createCardApi({dataDir,origin,titleOrigin}) {
           return;
         }
         const id=randomUUID(), invitation=randomBytes(12).toString('base64url');
-        db.prepare('INSERT INTO matches(id,invitation) VALUES (?,?)').run(id,invitation);
+        db.prepare('INSERT INTO matches(id,invitation,revision) VALUES (?,?,?)').run(id,invitation,originalRevision);
         db.prepare('INSERT INTO seats VALUES (?,?,?)').run(owner,id,'a');
+        if(originalRevision){
+          const entries=originalTourCardJournal(id,originalRevision);
+          db.prepare('INSERT INTO card_tour_editions VALUES(?,?)').run(id,originalRevision);
+          for(const {seat,request,entry} of entries){
+            db.prepare('INSERT INTO journal VALUES(?,?,?)').run(id,request.revision+1,JSON.stringify(entry));
+            db.prepare('INSERT INTO accepted VALUES(?,?,?,?,?)').run(id,request.requestId,seat,request.revision,request.choiceId);
+          }
+          platformer.seedOriginal(id,originalRevision===1?28:32);
+        }
       });
       return state(owner);
     }
@@ -152,7 +175,7 @@ export function createCardApi({dataDir,origin,titleOrigin}) {
     }
     try {
       const kind=(req.url??'').slice(prefix.length);
-      if (!['enter','leave','session','create','join','select'].includes(kind)) throw fail(404,'Unknown card route.');
+      if (!['enter','leave','session','create','join','select','smb-enter','smb-state','smb-input','smb-leave','smb-fingerprint'].includes(kind)) throw fail(404,'Unknown card route.');
       if (req.method!=='POST') throw fail(405,'POST required.');
       if (!title && (req.headers.origin!==origin || req.headers['sec-fetch-site']==='cross-site')) throw fail(403,'Origin denied.');
       if (req.headers['content-type']?.split(';')[0].trim()!=='application/json') throw fail(415,'JSON required.');
@@ -176,5 +199,6 @@ export function createCardApi({dataDir,origin,titleOrigin}) {
     }
     return true;
   }
-  return {handle,async close(){await queue;db.close();}};
+  return {handle,exportPlatformer:platformer.exportCheckpoint,importPlatformer:platformer.importCheckpoint,
+    async close(){await queue;platformer.close();db.close();}};
 }

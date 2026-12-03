@@ -1,4 +1,5 @@
 import {currentWorldHost} from './spacetime-world.js';
+import {createCardPlatformer} from './card-platformer.js';
 const localCardOrigin='http://127.0.0.1:3181';
 export function cardTableOrigin(browser=globalThis) {
   const here=browser.location.origin;
@@ -42,14 +43,14 @@ export function createCardTable(onExit) {
   status.setAttribute('role','status');root.append(status,content,button('Return to courtyard',onExit));
   async function post(kind,body,visit){
     const response=await fetch(origin+'/api/cards/'+kind,{method:'POST',credentials:remote?'omit':'same-origin',cache:'no-store',
-      redirect:'error',keepalive:kind==='leave',headers:{'Content-Type':'application/json','X-Card-Visit':visit,
+      redirect:'error',keepalive:kind==='leave'||kind==='smb-leave',headers:{'Content-Type':'application/json','X-Card-Visit':visit,
       ...(remote?{'X-Card-Player':seatKey}:{})},body:JSON.stringify(body)});
     if(!response.headers.get('content-type')?.includes('application/json'))throw Error('This host has no card-table service. Open the Windows World host or choose a shared host that serves Cards.');
     const reply=await response.json();
     if(!response.ok)throw Object.assign(Error(reply.error||'The card table is unavailable.'),{status:response.status,reason:reply.reason});
     return reply;
   }
-  let active=false,busy=false,generation=0,timer=null,pending=null,view=null,visit=null;
+  let active=false,busy=false,generation=0,timer=null,pending=null,view=null,visit=null,platformer=null;
   try {pending=JSON.parse(sessionStorage.getItem(pendingKey));} catch {}
   function savePending(value) {
     pending=value;
@@ -57,7 +58,16 @@ export function createCardTable(onExit) {
   }
   function close() {
     if (!active) return;
+    platformer?.close();platformer=null;
     active=false;generation++;clearTimeout(timer);void post('leave',{},visit).catch(()=>{});
+  }
+  function openPlatformer(historical){
+    if(!active || platformer || pending)return;
+    generation++;busy=false;clearTimeout(timer);
+    platformer=createCardPlatformer({element,button,historical,post:(kind,body)=>post(kind,body,visit),onReturn:()=>{
+      platformer.close();platformer=null;run('session');
+    }});
+    status.textContent='World 1-1';content.replaceChildren(platformer.root);platformer.start();
   }
 
   function render(table) {
@@ -65,7 +75,10 @@ export function createCardTable(onExit) {
     if (!table.seat) {
       status.textContent='Two seats · prepared 86-card game';
       const label=element('label','Invitation code '), input=element('input');input.autocomplete='off';input.maxLength=16;label.append(input);
-      content.append(button('Create a table',()=>run('create')),element('hr'),label,
+      const archive=element('details');archive.append(element('summary','Start from an original CARD / World 1-1 save'),
+        button('Opening · CARD 1 / World 1-1 frame 28',()=>run('create',{checkpoint:'original-28'})),
+        button('Continuation · CARD 3 / World 1-1 frame 32',()=>run('create',{checkpoint:'continued-32'})));
+      content.append(button('Create a table',()=>run('create')),archive,element('hr'),label,
         button('Join table',()=>run('join',{invitation:input.value.trim()})));
       return;
     }
@@ -100,14 +113,19 @@ export function createCardTable(onExit) {
       for (const label of table.unavailable) details.append(element('p',label));
       content.append(details);
     }
-    content.append(button('Refresh table',()=>run('session')));
+    content.append(button('Refresh table',()=>run('session')),
+      button('Play or resume World 1-1',()=>openPlatformer(false)),
+      button('Use original 28-frame opening on a new table',()=>openPlatformer(true)));
+    const archive=element('details');archive.append(element('summary','Private replay archive'),
+      element('p','Give the host this table ID to import or export its World 1-1 replay.'),element('code',table.matchId));
+    content.append(archive);
   }
   function schedule() {
     clearTimeout(timer);
     if (active && !pending && view?.seat && view.view.phase!=='CHECK_WIN_TERMINAL') timer=setTimeout(()=>run('session',{},true),2600);
   }
   async function run(kind,body={},quiet=false) {
-    if (!active || busy) return;
+    if (!active || busy || platformer) return;
     clearTimeout(timer);busy=true;const when=generation, requestedVisit=visit;
     try {
       if (!quiet) for (const b of content.querySelectorAll('button')) b.disabled=true;

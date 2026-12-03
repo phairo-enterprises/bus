@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import baseRules from './rules/base.mjs';
 import bonusRules from './rules/bonus.mjs';
 import cleanupRules from './rules/cleanup.mjs';
+import tourRules from './rules/tour.mjs';
 import {registerRuleset,getRuleset} from './referee/rules/registry.js';
 import {reduce} from './referee/rules/reduce.js';
 import {assertBaseInvariants} from './referee/rules/assert-invariants.js';
@@ -10,10 +11,12 @@ import {hashValue} from './referee/state/hash-state.js';
 import {deepFreeze} from './referee/state/freeze.js';
 
 const genesis=JSON.parse(readFileSync(new URL('./rules/genesis.json',import.meta.url)));
+const tour=JSON.parse(readFileSync(new URL('./rules/tour-opening.json',import.meta.url)));
 const releases=[
   ['base',baseRules,'ad54a13c36c66e43d631112f3001e0ef665cfc452f53dce81bc76a01716c34fa'],
   ['bonus',bonusRules,'21ee9a6735200f824b0d30091a4a05d18b7d190835e053e38e2c6a228b3ce151'],
-  ['cleanup',cleanupRules,'e366b008013e6c6088a21df352417187adb33a94cbdf5c87d28486d1b48e9926']
+  ['cleanup',cleanupRules,'e366b008013e6c6088a21df352417187adb33a94cbdf5c87d28486d1b48e9926'],
+  ['tour',tourRules,'cecc8ff3381120eade9eaf18c1269f4648a87c68244ac744fd98b4a31154d828']
 ];
 for(const [file,rule,expected] of releases){
   const bytes=readFileSync(new URL('./rules/'+file+'.mjs',import.meta.url));
@@ -66,8 +69,8 @@ function nextRule(state){
   }
   return null;
 }
-function replay(matchId,entries){
-  let state=initialState(matchId);
+function replay(matchId,entries,tourEdition){
+  let state=tourEdition?structuredClone(tour.initial):initialState(matchId);
   for(const saved of entries){
     if(saved.kind==='action'){
       const result=reduce(state,saved.action,saved.context);
@@ -83,9 +86,9 @@ function replay(matchId,entries){
   }
   return state;
 }
-export function openMatch(matchId,entries){
+export function openMatch(matchId,entries,tourEdition=false){
   const journal=entries.slice();
-  let state=replay(matchId,journal);
+  let state=replay(matchId,journal,tourEdition);
   function show(seat){
     const rules=getRuleset(state.ruleset.id,state.ruleset.version),args=audience(state,seat);
     return {seat,matchId,revision:state.revision,rulesVersion:rules.version,
@@ -98,7 +101,7 @@ export function openMatch(matchId,entries){
     if(!offered)throw fail(409,'That choice is unavailable to this seat.');
     const action={...audience(state,seat).actor,type:offered.type,payload:offered.payload,actionId:input.requestId,
       logicalTime:state.logicalTime+1,expectedRevision:state.revision};
-    const context={refereeProfile:'stepwise-local-referee'};
+    const context={refereeProfile:tourEdition?'current-local-referee':'stepwise-local-referee'};
     const result=reduce(state,action,context);
     const appended=[{kind:'action',action,context,result}];
     let next=result.nextState;
@@ -110,5 +113,18 @@ export function openMatch(matchId,entries){
     state=next;journal.push(...appended);
     return appended;
   }
-  return {show,choose,verify(){const checked=replay(matchId,journal);return {journalEntries:journal.length,revision:checked.revision,stateHash:hashValue(checked)};}};
+  return {show,choose,verify(){const checked=replay(matchId,journal,tourEdition);return {journalEntries:journal.length,revision:checked.revision,stateHash:hashValue(checked)};}};
+}
+
+export function originalTourCardJournal(matchId,revision){
+  const game=openMatch(matchId,[],true);
+  return tour.actions.slice(0,revision).map(({action,resultHash})=>{
+    const seat=action.seatId;
+    const choice=game.show(seat).choices.find(item=>item.type===action.type && hashValue(item.payload)===hashValue(action.payload));
+    if(!choice)throw Error('The archived CARD choice is unavailable.');
+    const request={requestId:action.actionId,revision:action.expectedRevision,choiceId:choice.id};
+    const [entry]=game.choose(seat,request);
+    if(hashValue(entry.result)!==resultHash || hashValue(entry.action)!==hashValue(action))throw Error('The archived CARD journal does not match.');
+    return {seat,request,entry};
+  });
 }
