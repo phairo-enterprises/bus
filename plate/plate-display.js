@@ -113,6 +113,9 @@ const validRaster=id=>WORLD_RASTER_MODES.some(([key])=>key===id);
 let worldRaster=initialRaster();
 if(!validRaster(worldRaster))worldRaster='native';
 export const worldRasterMode=()=>worldRaster;
+export function useCanvasRasterDefault(){
+  if(!validRaster(initialRaster()))worldRaster='display';
+}
 export function setWorldRaster(id,persist=true){
   if(!validRaster(id))return false;
   worldRaster=id;

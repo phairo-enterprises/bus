@@ -41,7 +41,7 @@ import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
-  worldRasterMode,setWorldRaster,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
+  worldRasterMode,setWorldRaster,useCanvasRasterDefault,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
 import {createHollowSoulScene} from './hollow-soul-scene.js?v=void-20261202-1';
 import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
@@ -128,7 +128,9 @@ const rendererOptions = {
   onScreen:openScreens,
   canControl:() => shellActive() && !panel.open && !controlsBlocked()
 };
-const renderer = createPlateRenderer(canvas, rendererOptions) ?? createFallbackRenderer(canvas, rendererOptions);
+const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
+if(!gpuRenderer)useCanvasRasterDefault();
+const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
 function cabinetDestination(id){
   if(id==='hollow-soul'){
