@@ -71,7 +71,7 @@ export function createPieceLibrary(devices,T){
   entries.push(deliveryHouse,deliveryDrop);
   for(const plate of workshopSlabs){
     const region=plate.region??'foundations';
-    const part=element('terrain/'+plate.id,words(plate.id),{x:Math.round(plate.minX),y:Math.round(court.floor-plate.floor),z:Math.round(plate.minZ),turn:0},words(region));
+    const part=element('terrain/'+plate.id,plate.supercutId?plate.name:words(plate.id),{x:Math.round(plate.minX),y:Math.round(court.floor-plate.floor),z:Math.round(plate.minZ),turn:0},words(region));
     if(!sets.has(region))sets.set(region,[]);
     sets.get(region).push(part);
   }

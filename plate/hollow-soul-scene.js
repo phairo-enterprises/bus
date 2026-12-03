@@ -1,5 +1,7 @@
 import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
 import {hollowSoulEntrance,projectHollowSoulFloor} from './hollow-soul-floor.js';
+import {hollowSoulFixtures} from './hollow-soul-native-fixtures.js';
+import {hollowWalkView} from './hollow-soul-walk.js';
 
 const guestBase = '/guest/api/hollow-soul/';
 const firstOpenLock = 'hollow-soul:/guest/api/hollow-soul/session';
@@ -25,14 +27,33 @@ function campaignActions(view) {
   return actions;
 }
 
-function projectCampaign(view, heading) {
+function platePoint({x,y},bounds) {
+  return {x:Math.round((x-bounds.minX)*plateUnitsPerCampaignUnit),
+    z:Math.round((bounds.maxY-y)*plateUnitsPerCampaignUnit)};
+}
+
+export function hollowExplorationPeers(view,visits) {
+  return visits.filter(visit=>visit.space==='exploration' && visit.walk?.room===view.room)
+    .map(visit=>({...platePoint(visit.walk,view.bounds),id:visit.residentId,
+      name:visit.residentId.replace('sandbox-',''),kind:'approximation',approximate:true,bot:true,
+      ordinal:visit.ordinal,y:floor,grounded:true}));
+}
+
+export function hollowResidentScreen(visits,previous){
+  const first=visits.find(visit=>visit.space==='exploration');
+  if(!first)return null;
+  const view=hollowWalkView(first.walk);
+  const map=previous?.map.id==='hollow-soul:'+view.room?previous.map:projectCampaign(view,directions[0]).map;
+  return {map,peers:hollowExplorationPeers(view,visits)};
+}
+
+function projectCampaign(view, heading,previous) {
   const {room, roomLabel, avatar, bounds} = view;
   if (typeof room !== 'string' || ![avatar?.x, avatar?.y, bounds?.minX, bounds?.maxX,
     bounds?.minY, bounds?.maxY].every(Number.isFinite) || bounds.maxX <= bounds.minX || bounds.maxY <= bounds.minY) {
     throw new Error('Hollow Soul did not supply the room geometry');
   }
-  const point = ({x,y}) => ({x:Math.round((x-bounds.minX)*plateUnitsPerCampaignUnit),
-    z:Math.round((bounds.maxY-y)*plateUnitsPerCampaignUnit)});
+  const point=mark=>platePoint(mark,bounds);
   const roomWidth = (bounds.maxX-bounds.minX)*plateUnitsPerCampaignUnit;
   const roomDepth = (bounds.maxY-bounds.minY)*plateUnitsPerCampaignUnit;
   const landmarks = (view.landmarks ?? []).map(mark => ({...point(mark), id:mark.id, label:mark.label}));
@@ -40,13 +61,19 @@ function projectCampaign(view, heading) {
   const barriers = (view.lowWalks ?? []).filter(walk=>walk.barred).map(walk => ({
     from:point(walk.bar.from), to:point(walk.bar.to)
   }));
-  const floorMesh=projectHollowSoulFloor(room,bounds,plateUnitsPerCampaignUnit,floor);
-  const layout = {floor, width:roomWidth, depth:roomDepth, landmarks, barriers,
-    ...(floorMesh ? {floorMesh} : {})};
-  const map = {id:'hollow-soul:'+room, name:roomLabel || room, campaign:'Hollow Soul',
-    platforms:[[0,floor,roomWidth]], spawn:[roomWidth/2,floor],
-    room:{...layout, signature:JSON.stringify(layout)}};
-  const actor = {...point(avatar), y:floor, lookX:heading.lookX, lookZ:heading.lookZ,
+  const signature=JSON.stringify([room,bounds,landmarks,barriers]);
+  let map=previous;
+  if(!map || map.room.signature!==signature) {
+    const floorMesh=view.exploreFloor?.(view,plateUnitsPerCampaignUnit,floor)
+      ??projectHollowSoulFloor(room,bounds,plateUnitsPerCampaignUnit,floor);
+    const fixtures=(hollowSoulFixtures[room]??[]).map(mark=>({...point(mark),style:mark.style}));
+    map={id:'hollow-soul:'+room,name:roomLabel || room,campaign:'Hollow Soul',
+      platforms:[[0,floor,roomWidth]],spawn:[roomWidth/2,floor],
+      room:{floor,width:roomWidth,depth:roomDepth,landmarks,barriers,fixtures,signature,
+        ...(floorMesh ? {floorMesh} : {})}};
+  }
+  const actor = {...point(avatar), y:floor-(view.exploreFloor ? avatar.height??0 : 0)*plateUnitsPerCampaignUnit,
+    lookX:heading.lookX, lookZ:heading.lookZ,
     facing:heading.lookX<0 ? -1 : 1, grounded:true, name:avatar.name || 'Hollow Soul'};
   return {map, mapId:map.id, actor, devices:[], mode:'play', tick:view.revision*PLATE_HZ,
     notice:view.conversation?.label || roomLabel || room};
@@ -55,17 +82,35 @@ function projectCampaign(view, heading) {
 // The guest authority still owns the save and decides every admitted input.
 // A cabinet visit only projects its committed view into the caller's MAX scene.
 export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=()=>{}}={}) {
-  let client, generation=0, visible=false, busy=false, view=null, plate=null, actions=[], heading=directions[0];
+  const clients=new Map(),operations=new Map();
+  let mode='campaign',generation=0, visible=false, busy=false, view=null, plate=null, actions=[], heading=directions[0];
   let pending=Promise.resolve(), retry=null, status='';
   let cabinetView=hollowSoulEntrance(plateUnitsPerCampaignUnit,floor);
 
   function getState() {
-    return {visible,busy,status,canRetry:!!retry,view,actions,plate};
+    return {visible,busy,status,mode,canRetry:!!retry,view,actions,plate};
+  }
+
+  async function clientFor(session) {
+    if(clients.has(session))return clients.get(session);
+    let client;
+    if(session==='rooms') {
+      const {createNativeMapClient}=await import('./hollow-soul-walk.js');
+      client=await createNativeMapClient();
+    } else if(session==='design') {
+      const {createDesignMapClient,projectDesignFloor}=await import('./hollow-soul-design.js');
+      const explorer=createDesignMapClient();
+      const withFloor=async result=>({...await result,exploreFloor:projectDesignFloor});
+      client={open:()=>withFloor(explorer.open()),input:action=>withFloor(explorer.input(action)),
+        retry:()=>withFloor(explorer.retry())};
+    } else client=await loadClient();
+    clients.set(session,client);
+    return client;
   }
 
   function run(operation, action, opening) {
-    const visit=generation;
-    const prior=pending;
+    const visit=generation,session=mode;
+    const prior=operations.get(session);
     busy=true;
     retry=null;
     status=opening ? 'Opening Hollow Soul…' : 'Waiting for Hollow Soul…';
@@ -74,12 +119,12 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
       await prior;
       if (!visible || visit!==generation) return false;
       try {
-        client ??= await loadClient();
+        const client=await clientFor(session);
         if (!visible || visit!==generation) return false;
         const next=await operation(client);
         if (!visible || visit!==generation) return false;
         const nextHeading=directions.find(direction=>direction.action===action) ?? heading;
-        plate=projectCampaign(next,nextHeading);
+        plate=projectCampaign(next,nextHeading,plate?.map);
         cabinetView=plate;
         actions=campaignActions(next);
         view=next;
@@ -101,11 +146,15 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
         }
       }
     })();
+    operations.set(session,pending);
     return pending;
   }
 
-  function open() {
+  function open(session='campaign') {
     if (visible) return pending;
+    if(!['campaign','rooms','design'].includes(session))return false;
+    mode=session;
+    heading=directions[0];
     visible=true;
     generation++;
     return run(api=>api.open(),null,true);

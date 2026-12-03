@@ -20,6 +20,7 @@ function blocked(a,b,solids) {
   return solids.some(s=>s.top<=Math.max(a.y,b.y) &&
     crosses(a,b,s.x-s.halfWidth-radius,s.x+s.halfWidth+radius,s.z-s.halfDepth-radius,s.z+s.halfDepth+radius));
 }
+export {blocked as residentPathBlocked};
 const inside=(p,plate)=>p.x>=plate.minX && p.x<=plate.maxX && p.z>=plate.minZ && p.z<=plate.maxZ;
 
 // Stretch only time spent travelling. Home and table pauses and completed

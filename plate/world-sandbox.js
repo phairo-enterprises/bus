@@ -86,6 +86,11 @@ export function sandboxPanel(sandbox){
       hunger.value=d.hunger;hunger.textContent=d.hunger+' / 100';
       meal.textContent=bots.selectedOptions[0].text+' · '+d.activity+' · Hunger '+d.hunger+'/100 · '+d.mode+' · '+d.restaurant+' · '+d.food;
       recent.textContent=d.meals+(d.meals===1?' meal':' meals')+(d.recentFoods.length?' · Recently eaten: '+d.recentFoods.join(', '):'');
+      if(d.hollowVisit){
+        const v=d.hollowVisit;
+        meal.textContent=bots.selectedOptions[0].text+' · '+v.phase;
+        if(v.receipt)recent.textContent+=' · '+v.receipt.accepted+' accepted map moves · '+v.receipt.room;
+      }
     }else{meal.textContent='No dining record for this resident.';recent.textContent='';}
     if(sandbox.online)clue.textContent='Continue in local demo to investigate assignments.';
     else if(isHuman)clue.textContent='Select a bot to investigate its assignment.';

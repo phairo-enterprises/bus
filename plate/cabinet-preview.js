@@ -107,7 +107,8 @@ function compileDestination(T,{map,actor,peers=[],markers=[]}){
     if(at.d>=0)faces.push({...at,kind:p.kind,radius:(p.radius??pickupLook[p.kind]?.radius??6)/units});
   }
   for(const r of resources)r.dispose();
-  return faces.sort((a,b)=>b.d-a.d);
+  return {faces:faces.sort((a,b)=>b.d-a.d),projectPeer:body=>({
+    ...portal(v.set(body.x,-body.y+16,body.z)),kind:'avatar',radius:16/units})};
 }
 
 export function createCabinetPreview(doc,destination,load) {
@@ -115,13 +116,14 @@ export function createCabinetPreview(doc,destination,load) {
   image.width=192;image.height=Math.round(image.width/cabinetScreenAspect);
   const ctx=image.getContext('2d',{alpha:false});
   let current=null,course=null,pending=null,failed=null,lastEye='',lastPaint=-Infinity,frame=0,visible=false;
-  function paint(eyeX,eyeY,eyeDepth){
+  function paint(eyeX,eyeY,eyeDepth,peers){
     const w=image.width,h=image.height;
     ctx.fillStyle=swatchCss(sceneColors.void);ctx.fillRect(0,0,w,h);
     const sx=w/panelWidth,sy=h/panelHeight;
     const project=p=>({x:w/2+sx*(p.x*eyeDepth+eyeX*p.d)/(eyeDepth+p.d),
       y:h/2-sy*(p.y*eyeDepth+eyeY*p.d)/(eyeDepth+p.d)});
-    for(const face of course.faces){
+    const faces=peers.length?course.faces.concat(peers.map(course.projectPeer).filter(p=>p.d>=0)).sort((a,b)=>b.d-a.d):course.faces;
+    for(const face of faces){
       ctx.globalAlpha=face.opacity??1;
       if(face.kind){
         const p=project(face),radius=face.radius*sx*eyeDepth/(eyeDepth+face.d);
@@ -163,16 +165,17 @@ export function createCabinetPreview(doc,destination,load) {
           pending=id;
           Promise.resolve(load(id)).then(scene=>{
             if(pending!==id)return;
-            course={id,faces:compileDestination(T,scene)};pending=null;lastEye='';
+            course={id,...compileDestination(T,scene),livePeers:scene.livePeers};pending=null;lastEye='';
           }).catch(()=>{if(pending===id){failed=id;pending=null;}});
         }
         return;
       }
-      const side=dx*d.normalZ-dz*d.normalX,key=[side,dy,distance].map(v=>Math.round(v*3)).join('/');
+      const side=dx*d.normalZ-dz*d.normalX,peers=course.livePeers?.()??[];
+      const key=[side,dy,distance].map(v=>Math.round(v*3)).join('/')+peers.map(p=>'|'+p.id+'/'+p.x+'/'+p.z).join('');
       const now=performance.now();
       if(key!==lastEye && (!lastEye || now-lastPaint>=65)){
         const modelScale=panelWidth/pane.width;
-        paint(side*modelScale,dy*modelScale,distance*modelScale);lastPaint=now;lastEye=key;frame++;
+        paint(side*modelScale,dy*modelScale,distance*modelScale,peers);lastPaint=now;lastEye=key;frame++;
       }
       visible=Boolean(lastEye);
     },

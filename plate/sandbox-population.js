@@ -3,6 +3,8 @@ import {readPopulationSupport} from './courtyard-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
 import {createResidentDining,residentPosition,diningStatus} from './bot-dining.js';
+import {createHollowVisit} from './hollow-soul-visitors.js';
+import {HOUSING_DEMO_RULES} from './housing-demo.js';
 import {surveyPaymentReceipt} from './dire-custody.js';
 import {createResidentMarket} from './resident-market.js';
 import {NEAR_METRES} from './plate-display.js';
@@ -53,9 +55,18 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     market.routes(entries,activeClock);
     previousFrame=farAt=-Infinity;
   }
-  let residents=new Map();
+  let residents=new Map(),visitors=[];
   function setResidents(rows){
     residents=new Map(rows.map(r=>[r.id,r]));
+  }
+  function hollowVisits(exhibit){
+    return visitors.filter(e=>!residents.has(e.id) && !coveredBots.has(e.ordinal))
+      .map(e=>e.hollow.sample(activeClock,exhibit)).filter(Boolean);
+  }
+  function exhibitVisitors(exhibit){
+    if(exhibit.device!=='hollow-soul')return [];
+    return hollowVisits(exhibit).filter(v=>v.space==='chamber').map(v=>({...v.position,
+      id:v.residentId,name:botName(v.ordinal)+' · Hollow Soul',kind:'approximation',approximate:true,bot:true,ordinal:v.ordinal}));
   }
   let farAt=-Infinity,farRegions=[],distantRoster=[],sampleX,sampleY,sampleZ;
   let coveredHumans=new Set(),coveredBots=new Set(),lastNetwork='';
@@ -106,7 +117,8 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       let bot;
       for(let i=0;i<bots;i++){
         const candidate=entries[humans-1+(first+i)%bots];
-        if(!residents.has(candidate.id) && !coveredBots.has(candidate.ordinal) && (!candidate.dining ||
+        const visit=candidate.hollow?.sample(activeClock);
+        if((!visit || visit.atHome) && !residents.has(candidate.id) && !coveredBots.has(candidate.ordinal) && (!candidate.dining ||
           (activeClock+candidate.dining.offset)%candidate.dining.period<candidate.dining.duty)){bot=candidate;break;}
       }
       if(!bot)return;
@@ -120,7 +132,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         if(!ground || (state.workEpoch??0)>=epoch)return;
         const p=position(bot,ground,surveyClock);
         state.workEpoch=epoch;
-        if(!coveredBots.has(seller) && !coveredBots.has(buyer) && market.transfer(buyer,seller)){
+        if(p && !coveredBots.has(seller) && !coveredBots.has(buyer) && market.transfer(buyer,seller)){
           state.tasks=(state.tasks??0)+1;
           state.survey={from:botName(buyer),to:botName(seller),plate:bot.home.id,
             x:p.x,y:Math.round(p.y),z:p.z,price:1,
@@ -134,6 +146,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   }
   function arrange(map){
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
+    visitors=[];
     visibleEntries=[];lastArrival=-Infinity;
     const grounds=source.filter(p=>!p.corners && p.region!=='basin-skin' && p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
@@ -141,6 +154,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     if(!grounds.length){nearest=[];market.routes(entries,activeClock);return;}
     const restaurants=restaurantSections(map.worldLayout?.places??WORLD_PLACES);
     const obstacles=[...(map.space.solids??[]),...restaurants.map(restaurantCounter)];
+    const hollowCabinet=map.devices?.find(d=>d.id==='hollow-soul');
     for(let i=0;i<humans-1+bots;i++){
       const isHuman=i<humans-1, ordinal=isHuman?i+1:i-(humans-1);
       const hash=mix(seed+i), home=grounds[i<4 || i>=99 && i<105?0:hash%grounds.length];
@@ -156,6 +170,10 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         // starts from the public arcade aisle instead of passing through walls.
         entry.home=grounds[0];entry.x=390;entry.z=116;
         entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt,flightPaceSince);
+      }
+      if(!isHuman && visitors.length<2 && ordinal>=HOUSING_DEMO_RULES.firstWave && entry.home.id==='backup-strats'){
+        entry.hollow=createHollowVisit(entry,hollowCabinet,obstacles,seed);
+        if(entry.hollow)visitors.push(entry);
       }
       const start=entry.dining?.base??entry,end=entry.dining?.section??entry;
       // A reranked city can carry either endpoint well outside the old corridor.
@@ -192,6 +210,8 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   function position(e,ground=supportSpace?.residentSupport?.get(e.home.id)??e.home,clock=activeClock){
     const resident=residents.get(e.id);
     if(resident)return {x:resident.x,y:resident.y,z:resident.z};
+    const visit=e.hollow?.sample(clock);
+    if(visit)return visit.space==='courtyard'?visit.position:null;
     if(e.dining)return residentPosition(e.dining,clock,ground);
     const t=e.phase+Math.floor(clock/3);
     const x=e.x+triangle(t,e.spanX),z=e.z+triangle(Math.floor(t/2),e.spanZ);
@@ -213,7 +233,9 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         for(const e of index.get(ix+','+iz)??[])candidates.add(e);
       for(const e of index.get('drifting')??[])candidates.add(e);
       for(const e of candidates){
-        const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
+        const p=position(e);
+        if(!p)continue;
+        const d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
         if(d<=(vicinity+250)**2)nearest.push({e,distance:Math.sqrt(d)});
       }
       nearest.sort((a,b)=>a.distance-b.distance);
@@ -223,7 +245,9 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     lastSeen=new Set();
     function include(e,retained){
       if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))return false;
-      const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
+      const p=position(e);
+      if(!p)return false;
+      const d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
       const atTable=e.dining && p.x===e.dining.section.x && p.y===e.dining.section.y && p.z===e.dining.section.z;
       const resident=residents.get(e.id);
       // Space newly visible residents apart. Those already on screen finish their
@@ -232,7 +256,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         realNearby.some(r=>(r.x-p.x)**2+(r.z-p.z)**2+(r.y-p.y)**2<200**2))return false;
       if(!retained && local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<64**2))return false;
       const name=e.isHuman?humanName(e.ordinal):botName(e.ordinal);
-      const dining=!resident && e.dining && diningStatus(e.dining,activeClock);
+      const dining=!resident && e.dining && residentDining(e.isHuman?'human':'bot',e.ordinal);
       const label=sharedSeed===null?'Local approximation':e.isHuman?'Open human slot':'Shared route';
       local.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,name:name+' · '+label,ordinal:e.ordinal,
         ...(dining?{dining}:{})});
@@ -273,6 +297,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       for(const e of entries){
         if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
         const p=position(e),d=residents.has(e.id)?null:e.dining;
+        if(!p)continue;
         // Select actual residents across bearings and distance bands. A
         // distant body never takes an interaction slot or creates a witness.
         const dx=p.x-actor.x,dy=p.y-actor.y,dz=p.z-actor.z;
@@ -308,7 +333,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     for(const e of distantRoster){
       if(local.has(e))continue;
       const p=position(e);
-      if(Math.hypot(p.x-actor.x,p.y-actor.y,p.z-actor.z)<distantStart)continue;
+      if(!p || Math.hypot(p.x-actor.x,p.y-actor.y,p.z-actor.z)<distantStart)continue;
       bodies.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,ordinal:e.ordinal});
     }
     return bodies;
@@ -335,7 +360,9 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     if((human?coveredHumans:coveredBots).has(ordinal))return null;
     const entry=entries[human?ordinal-1:humans-1+ordinal];
     const d=entry && !residents.has(entry.id) && entry.dining;
-    return d?diningStatus(d,activeClock):null;
+    if(!d)return null;
+    const status=diningStatus(d,activeClock),visit=entry.hollow?.sample(activeClock);
+    return visit?{...status,activity:visit.phase,hollowVisit:visit}:status;
   }
   function briefing(bot){
     const e=state.observed[bot],c=clue(bot),owner=state.reveals[bot];
@@ -376,6 +403,6 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   }
   function economy(){state=read('economy',state);return {credits:state.credits,locked:state.locked,reserve:state.reserve,
     persistent:!!storage,revealed:Object.keys(state.reveals).length,receipts:state.receipts.slice(-12).reverse(),tasks:state.tasks??0,survey:state.survey};}
-  return {elapsed,view,far,distant,counts,briefing,residentDining,economy,transact,seed,checkpoint,reload,setResidents,
+  return {elapsed,view,far,distant,counts,briefing,residentDining,hollowVisits,exhibitVisitors,economy,transact,seed,checkpoint,reload,setResidents,
     sampleTick,market:()=>market.summary(),get fundedPlots(){return market.plots;}};
 }
