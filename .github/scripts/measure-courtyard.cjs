@@ -17,7 +17,7 @@ async function bounded(promise, ms) {
   } finally { clearTimeout(timer); }
 }
 
-function instrument() {
+function instrument(mode) {
   const contexts = new WeakMap(), gaps = [], reads = {};
   let last = 0;
   const largest = (arr, entry) => {
@@ -33,8 +33,12 @@ function instrument() {
   requestAnimationFrame(frame);
   const getContext=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(...args) {
+    if(this.id==='scene' && /webgl/.test(args[0])){
+      if(mode==='canvas')return null;
+      if(mode==='single-sample')args[1]={...args[1],antialias:false};
+    }
     const ctx=getContext.apply(this,args);
-    if(ctx)contexts.set(this,{ctx,kind:args[0]});
+    if(ctx && !contexts.has(this))contexts.set(this,{ctx,kind:args[0]});
     return ctx;
   };
   function observe(proto,key,kind) {
@@ -95,6 +99,21 @@ function cpuSummary(p) {
 
 (async()=>{
   let browser,page,cdp,profiling=false;
+  let gathering;
+  async function report(){
+    if(gathering)return gathering;
+    const reports=[];
+    if(profiling)reports.push(bounded(cdp.send('Profiler.stop'),12000)
+      .then(({profile})=>emit('cpu',{top:cpuSummary(profile)})).catch(()=>emit('cpu',{unavailable:true})));
+    if(page)reports.push(snapshot('final state'));
+    gathering=Promise.allSettled(reports);
+    return gathering;
+  }
+  const deadline=setTimeout(async()=>{
+    process.exitCode=2;emit('diagnostic deadline',{step});
+    await report();
+    if(browser)await bounded(browser.close(),4000).catch(()=>{});
+  },135000);
   const hardLimit=setTimeout(()=>{emit('hard deadline',{step});process.exit(2);},155000);
   async function snapshot(tag){
     try {emit(tag,await bounded(page.evaluate(()=>window.courtyardSnapshot?.()??{}),4500));}
@@ -110,7 +129,7 @@ function cpuSummary(p) {
     step='launch';
     browser=await chromium.launch({headless:true});
     const context=await browser.newContext({viewport:{width:1100,height:760}});
-    await context.addInitScript(instrument);
+    await context.addInitScript(instrument,process.env.ARCADE_RENDER_PROBE);
     page=await context.newPage();
     page.setDefaultTimeout(20000);
     cdp=await context.newCDPSession(page);
@@ -149,11 +168,8 @@ function cpuSummary(p) {
       scrollIntoView:/scrolling into view/i.test(message),stable:/is visible, enabled and stable/.test(message),
       pointerIntercept:/intercepts pointer events/.test(message)});
   }finally{
-    const reports=[];
-    if(profiling)reports.push(bounded(cdp.send('Profiler.stop'),12000)
-      .then(({profile})=>emit('cpu',{top:cpuSummary(profile)})).catch(()=>emit('cpu',{unavailable:true})));
-    if(page)reports.push(snapshot('final state'));
-    await Promise.allSettled(reports);
+    clearTimeout(deadline);
+    await report();
     if(browser)await bounded(browser.close(),4000).catch(()=>{});
     clearTimeout(hardLimit);
   }

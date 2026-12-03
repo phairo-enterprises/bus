@@ -6,6 +6,10 @@ permissions:
   contents: read
 jobs:
   courtyard:
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [single-sample, canvas]
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -26,4 +30,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "NODE_PATH=$toolsDir/node_modules" >> $env:GITHUB_ENV
       - name: Measure the public Jump and Apps inputs
+        env:
+          ARCADE_RENDER_PROBE: ${{ matrix.renderer }}
         run: node .github/scripts/measure-courtyard.cjs
