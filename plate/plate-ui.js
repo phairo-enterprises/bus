@@ -1438,7 +1438,10 @@ function openCameraViews() {
     zoomSelect.value=String(percent);
   }
   fillZoomStops();
-  zoomSelect.onchange=()=>renderer.setZoom(Number(zoomSelect.value)/100);
+  zoomSelect.onchange=()=>{
+    renderer.setZoom(Number(zoomSelect.value)/100);
+    mode.value=renderer.viewState().view;
+  };
   const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic · nearest'],...slots.map(s=>[s.id,s.name])],slot);
   slotField.hidden=view!=='director';
   mode.onchange=()=>{

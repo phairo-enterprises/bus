@@ -270,6 +270,23 @@ async function verify() {
     await page.mouse.move(worldPoint.x,worldPoint.y);
     for(let i=0;i<8;i++)await page.mouse.wheel(0,2200);
     await page.waitForFunction(()=>ObservationMap.placement(document.querySelector('#observationMap'))?.visionOpacity===0);
+    const mapOnly=await map.evaluate(canvas=>{
+      const {coverage,opticalPitch}=ObservationMap.placement(canvas);
+      return {coverage,opticalPitch};
+    });
+    for(const step of [70,-70]){
+      await tilt(step);
+      await page.waitForFunction(({start,returning})=>{
+        const v=ObservationMap.placement(document.getElementById('observationMap'));
+        return v && (returning?Math.abs(v.opticalPitch-start)<.02:Math.abs(v.opticalPitch-start)>.2);
+      },{start:mapOnly.opticalPitch,returning:step<0});
+      const layers=await map.evaluate(canvas=>{
+        const {coverage,visionOpacity}=ObservationMap.placement(canvas);
+        return {coverage,visionOpacity};
+      });
+      assert.deepEqual(layers,{coverage:mapOnly.coverage,visionOpacity:0},
+        'Orbiting or returning at fixed zoom must preserve map-only coverage.');
+    }
     const cycle=page.locator('[data-map-vision]:visible');
     await cycle.click();
     await page.waitForFunction(()=>{

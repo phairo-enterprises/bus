@@ -89,3 +89,33 @@ test('follow zoom reaches the eye and map coverage keeps increasing beyond a rea
   assert.equal(farther,far*2);
   assert.ok(finalEye.distanceTo(camera.position)<1e-8);
 });
+
+test('turning and inverting a follow camera never advances or reverses its map zoom state',()=>{
+  const width=1363,height=936,aspect=width/height;
+  const body={x:0,y:0,z:0,lookX:0,lookZ:-1};
+  const anchor=centerOf(body),wall=57448.74;
+  const camera=new T.PerspectiveCamera(52,aspect,1,1e8),aim=createCameraAim(T,camera);
+  for(const renderer of ['canvas','webgl']){
+    const canvas=renderer==='canvas',arm=canvas?325:376;
+    camera.fov=canvas?52:46;
+    camera.updateProjectionMatrix();
+    function sample(zoom,yaw,pitch){
+      const back=new T.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+      const target=anchor.clone();
+      target.y+=canvas?15:44;
+      if(!canvas)target.add(new T.Vector3(-64*Math.sin(yaw),0,-64*Math.cos(yaw)));
+      camera.position.copy(target).addScaledVector(back,arm);
+      aim(target,yaw);
+      return pullBackToOverview(camera,anchor,zoom,aspect,wall,body,1,arm);
+    }
+    const zooms=[.250001,.25,.249999,.015,.004,.002,.001,2**-18];
+    const expected=zooms.map(z=>sample(z,0,.33));
+    assert.equal(expected[1],0);
+    assert.ok(expected[2]>=0 && expected[2]<1e-5);
+    assert.ok(expected.some(v=>v>0 && v<1) && expected.some(v=>v>=4));
+    const angles=[[Math.PI/2,.33],[Math.PI,.33],[Math.PI,2.5],[Math.PI,-1.6],[0,.33]];
+    for(const [yaw,pitch] of angles)for(const i of [...zooms.keys()].reverse()){
+      assert.equal(sample(zooms[i],yaw,pitch),expected[i],renderer+' zoom '+zooms[i]);
+    }
+  }
+});

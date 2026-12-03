@@ -1,4 +1,4 @@
-import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -383,35 +383,31 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     stage.add(mesh);
     return mesh;
   }
-  const plateModes = [['follow','Third person'],['director','Director camera'],['close','Close follow'],['wide','Wide follow'],
-    ['first','First person'],['free','Free camera']];
   const avatarCameraModes=new Set(['follow','close','wide','first']);
-  const cameraStore = 'max.plate.camera.v1';
-  let stored = {};
-  try { stored = JSON.parse(localStorage.getItem(cameraStore)) || {}; } catch {}
-  let view = plateModes.some(([id])=>id===stored.mode) ? stored.mode : 'follow';
-  let zoom=1, resetFraming=false,overviewProgress,previousView,previousZoom;
-  const pins = Object.assign(Object.create(null),stored.slots);
-  let slots = [], shot = null;
+  const cameraStore='max.plate.camera.v1';
+  let stored={};
+  try {stored=JSON.parse(localStorage.getItem(cameraStore)) || {};} catch {}
+  let resetFraming=false,overviewProgress;
+  const pins=Object.assign(Object.create(null),stored.slots);
+  let slots=[],shot=null;
   const observer=createObservationCamera();
-  const minimumZoom=()=>view==='free'?1:view==='director'?2**-20:Number.EPSILON;
-  function viewState() {
-    return {modes:plateModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom:minimumZoom()};
+  function saveView(mode){
+    try {localStorage.setItem(cameraStore,JSON.stringify({mode,slots:pins}));} catch {}
   }
-  function setView(mode, slot) {
-    if (!plateModes.some(([id])=>id===mode)) return;
-    if(mode!==view){
-      if(mode==='free'){previousView=view;previousZoom=zoom;}
-      zoom=view==='free' && mode===previousView?previousZoom:1;
-      observer.reset();
+  const lensState=createCameraViewState(stored.mode,mode=>{observer.reset();shot=null;saveView(mode);});
+  const setZoom=lensState.setZoom;
+  function viewState(){
+    const {view,zoom,minZoom}=lensState;
+    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom};
+  }
+  function setView(mode,slot){
+    if(!cameraModes.some(([id])=>id===mode))return;
+    if(slot==='auto' || slots.some(s=>s.id===slot)){
+      pins[stageId]=slot;
+      if(mode===lensState.view)saveView(mode);
     }
-    view=mode;
-    if (slot !== undefined && (slot === 'auto' || slots.some(s=>s.id===slot))) pins[stageId]=slot;
-    try {localStorage.setItem(cameraStore,JSON.stringify({mode:view,slots:pins}));} catch {}
+    lensState.select(mode);
     shot=null;
-  }
-  function setZoom(value) {
-    if (Number.isFinite(value)) zoom=clamp(value,minimumZoom(),5);
   }
   function resetView() {
     setView('follow');
@@ -573,7 +569,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   function movementBasis(mapId,gameArrival) {
     // A cabinet arrival can precede its first display frame. Keep the new
     // cabinet-facing body heading until the camera has caught up with it.
-    if (mapId!==stageId || gameArrival!==arrival || !avatarCameraModes.has(view)) return null;
+    if (mapId!==stageId || gameArrival!==arrival || !avatarCameraModes.has(lensState.view)) return null;
     if (basisYaw!==yaw) {
       right.rightX=Math.round(Math.cos(yaw)*BASIS_SCALE);
       right.rightZ=Math.round(-Math.sin(yaw)*BASIS_SCALE);
@@ -584,7 +580,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const center=new T.Vector3();
   let previousWidth=0,previousHeight=0,previousScale=0,lastX=null,aimX=0,aimY=0,aimZ=0;
   function orbit(dx,dy) {
-    if(view==='free'){observer.orbit(dx,dy);return;}
+    if(lensState.view==='free'){observer.orbit(dx,dy);return;}
     if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);
     if (Number.isFinite(dy)) pitch=(pitch+dy*.006)%(Math.PI*2);
   }
@@ -635,7 +631,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     contacts.set(event.pointerId,{startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,dragged:false});
     if (contacts.size>=2) {
       for (const contact of contacts.values()) contact.dragged=true;
-      pinch={span:span(),zoom};
+      pinch={span:span(),zoom:lensState.zoom};
     }
     try { canvas.setPointerCapture(event.pointerId); } catch { /* Bumper-relayed pointer. */ }
   }
@@ -651,7 +647,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if (Math.hypot(dx,dy)<6) return;
       contact.dragged=true;
     }
-    if (view==='free' && event.shiftKey) {
+    if (lensState.view==='free' && event.shiftKey) {
       observer.pan(dx,dy);
     } else orbit(dx,dy);
   }
@@ -659,7 +655,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const contact=contacts.get(event.pointerId);
     if (!contact) return;
     contacts.delete(event.pointerId);
-    pinch=contacts.size>=2?{span:span(),zoom}:null;
+    pinch=contacts.size>=2?{span:span(),zoom:lensState.zoom}:null;
     if (event.type==='pointerup' && !contact.dragged && canControl() &&
       Math.hypot(event.clientX-contact.startX,event.clientY-contact.startY)<6) pickCabinet(event.clientX,event.clientY);
   }
@@ -667,7 +663,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (!canControl()) return;
     event.preventDefault();
     const unit=event.deltaMode===1?16:event.deltaMode===2?canvas.clientHeight:1;
-    setZoom(zoom*Math.exp(clamp(-event.deltaY*unit*.0018,-2,2)));
+    setZoom(lensState.zoom*Math.exp(clamp(-event.deltaY*unit*.0018,-2,2)));
   }
   function clearContacts() {contacts.clear();pinch=null;}
   window.addEventListener('blur',clearContacts);
@@ -678,6 +674,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   function draw(state,options={}) {
     if(disposed || !state?.map || !state.actor) return;
     const {map,actor}=state;
+    const {view,zoom}=lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
       const anchor=state.web.anchor;
@@ -731,7 +728,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     lastTick=state.tick; lastX=actor.x; lastZ=actorZ;
     // Preserve a usable horizontal span on tall screens; a fixed vertical
     // field of view otherwise reduces the entire court to a single cabinet.
-    const fov=view==='first' ? 2*Math.atan(Math.tan(23*Math.PI/180)/zoom)*180/Math.PI : followHub && portrait?58:46;
+    const fov=portrait && (followHub || (spatialStage && view==='first'))?58:46;
     if (camera.fov!==fov) {camera.fov=fov;camera.updateProjectionMatrix();}
     const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
     const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
@@ -758,7 +755,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
     overviewProgress=undefined;
     if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
-    else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio);
+    else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio,distance);
     volume.update(actor,map,support);
     if(hub)starSky.update(actor,options.reducedMotion?0:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
@@ -867,6 +864,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,fly:observer.fly,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[view,yaw,pitch,zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
+  return {draw,orbit,fly:observer.fly,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
     graphicsDevice,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

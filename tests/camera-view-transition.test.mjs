@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+import {createPlateRenderer} from '../plate/plate-render.js';
+import {createFallbackRenderer} from '../plate/render-fallback.js';
+
+const three=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+// Exercise the two renderer entry points and their actual wheel listeners.
+// The graphics contexts only need to support initialization for this test.
+for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
+  test(name+' leaves first person on zoom out and restores the eye endpoint on return',t=>{
+    const doc={createElement:()=>Object.assign(new EventTarget(),{style:{},setAttribute(){},getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){},drawImage(){}})})};
+    const canvas=Object.assign(doc.createElement(),{ownerDocument:doc,after(){},clientHeight:600});
+    const gl={MAX_VIEWPORT_DIMS:1,MAX_RENDERBUFFER_SIZE:2,getParameter:key=>key===1?[8192,8192]:8192};
+    const engine={...three,WebGLRenderer:class {
+      capabilities={isWebGL2:true};
+      getContext(){return gl;}
+    },TextureLoader:class {load(){return new three.Texture();}}};
+    const saved=new Map([['max.plate.camera.v1',JSON.stringify({mode:'first'})]]);
+    const storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)};
+    for(const [key,value] of Object.entries({THREE:engine,document:doc,window:new EventTarget(),localStorage:storage})){
+      const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+      Object.defineProperty(globalThis,key,{value,configurable:true});
+      t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+    }
+    const renderer=createRenderer(canvas);
+    const check=(view,zoom)=>{
+      const state=renderer.viewState();
+      assert.equal(state.view,view);
+      assert.equal(state.zoom,zoom);
+    };
+    check('first',5);
+    renderer.setView('free');renderer.setZoom(2);renderer.setView('first');check('first',5);
+    canvas.dispatchEvent(Object.assign(new Event('wheel',{cancelable:true}),{deltaMode:0,deltaY:100}));
+    const backed=renderer.viewState().zoom;
+    assert.ok(backed<5 && backed>1);
+    check('follow',backed);
+    assert.equal(JSON.parse(storage.getItem('max.plate.camera.v1')).mode,'follow');
+    renderer.setView('free');renderer.setZoom(3);renderer.setView('follow');check('follow',backed);
+    renderer.setZoom(5);check('follow',5);
+    renderer.setZoom(.25);check('follow',.25);
+    renderer.setView('first');check('first',5);
+    renderer.setZoom(Infinity);check('first',5);
+    renderer.setZoom(.25);check('follow',.25);
+  });
+}
