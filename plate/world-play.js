@@ -649,7 +649,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       }
       const sample=!localScene && frame?.population;
       const sinceReceipt=live() && seat.state().connection==='connected'?Math.min(120,Math.floor((clock()-populationReceived)*PLATE_HZ/1000)):0;
-      const population=sample?sandbox.populationForFrame(sample,sample.tick+sinceReceipt):sandbox.population;
+      const population=sandbox.populationForFrame(sample,sample?.tick+sinceReceipt);
       population.setResidents?.(housing?.residents??[]);
       const visible=base.peers??[];
       // Hiding a player changes the view. Their admitted seat still occupies
