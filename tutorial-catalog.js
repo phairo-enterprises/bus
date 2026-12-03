@@ -38,10 +38,10 @@ const worldLessons = [
     'A seam is a boundary between coordinate spaces. Two sides can describe the same crossing from their local frames. The traversal and its witnesses give a basis for reconciling those descriptions.',
     'The schism design freezes disputed time. Ordinary streaming of a verified terrain chunk is a different event and can finish without a dispute.'
   ],'Follow a rider across a seam. If the two sides disagree, preserve the last agreed tick, both claimed poses and the supporting observations.',['editor-streaming','net-replay','field-traversal'],'lesson'),
-  room('world','world-dev','Dev Spiral & Point Portals',[
-    'The Dev Spiral is a land in World’s Fastest. A Point Portal can route an avatar through a scripted seam. Two places adjacent at a doorway can be far apart in the outer map.',
-    'The PassApp building is one example. Cabinet screens provide another way to approach a destination while retaining a return to the outer world.'
-  ],'Trace an outward trip and a return. Name the two endpoint frames and identify which endpoint the return should restore.',['field-passapp','play-cabinets','move-teleport'],'lesson'),
+  room('world','world-dev','Point, link & digital world portals',[
+    'A new player starts with no owned portals. Earn a point portal and place it where others can use it. Two point portals can form a race link. The network tracks point and link uses separately.',
+    'Earn the digital world tier to place a walk-through opening. Each opening has its own landing near the center of its owner’s world. The unnamed architect’s openings lead to the central area of World’s Fastest. Owners control access and can share permissions.'
+  ],'Follow a route between two points. At a digital world portal, identify its owner, cross the opening and locate its return mouth.',['field-passapp','play-cabinets','move-teleport'],'lesson'),
   room('world','world-furniture','License, haul & handoff',[
     'In the local housing scenario the issuer sets a furniture license and participants set sale terms. The furnishing has its own support plate. A sale creates a destination.',
     'Move the supporting plate to its dock, then move the contents to the requested spot. The carrier, current holder and eventual owner can be different people.'
@@ -56,7 +56,7 @@ const worldLessons = [
   ],'In Restaurants & routing, inspect a resident’s hunger and recent foods. Compare this with the carried parcel shown at a counter.',['field-delivery','world-bots']),
   room('world','world-support','Whole-plate subscriptions',[
     'The editor can direct a whole plate’s support toward another plate or a named cause. Separately, a shared library subscription imports a published plate or one published item.',
-    'An edited draft and a published revision can differ. The recipient needs both the item identity and its version to reproduce a build.'
+    'Players choose which published map excerpts meet in the world. Several plates can represent the same game. Gravy Globs pay for handles and renames. Community support decides which excerpts appear.'
   ],'Inspect the support destination on a local plate. Then find the subscription control for a single item in a published plate.',['editor-shapes','net-proof']),
   room('world','world-svr','Scaling Veridical Realities',[
     'SVR relates a claim to the observations that support it. A local simulation, a recorded traversal and an independently witnessed event carry different evidence.',
@@ -130,8 +130,8 @@ const playLessons = [
   ],'Locate a cabinet’s title while standing in the courtyard. Identify the outer world that still holds the avatar.',['play-cabinets','net-arrival']),
   room('play','play-cabinets','Cabinet portals & loading zones',[
     'A distant cabinet can display a small image. Up close, supported cabinets show the destination through the glass. Moving the viewpoint changes the preview.',
-    'Load preserves the departure view in a pill-shaped exhibit. Move or turn to reveal it. The green gate continues into the destination and the amber gate returns to the cabinet.'
-  ],'Inspect a Subgame Zero cabinet at two distances. Load it, turn around, find both gates and return to the original cabinet.',['world-dev','render-bands','play-screens']),
+    'Load opens a two-ended pill. The departure end preserves the view from World’s Fastest. The far end shows the selected game’s start. Crossing its green gate removes the pill and begins play. The amber gate leads back.'
+  ],'Load Rat Race, look back at the departure end, then walk across the pill. Compare the terrain at the green gate with the race start.',['world-dev','render-bands','play-screens']),
   room('play','play-screens','Screen feeds & OBS',[
     'A cabinet can display its game feed, inherit a shared source or use a source assigned to that cabinet. Capture resolution belongs to the display separately from the source.',
     'The OBS program view is another observer. What the observer sees, which feed a cabinet uses and who may operate the seat are separate choices.'
@@ -142,20 +142,21 @@ const playLessons = [
   ],'At a Tag Pad, compare the recruited characters and their inventory. Switch character, then inspect the equipment again.',['move-gears','play-globs','move-teleport']),
   room('play','play-globs','Gravy Globs & equipment',[
     'A Glob is collected by contact in three dimensions. The Magnet Shield can move nearby Globs toward the player. Replaying a collection needs the applicable terrain, equipment and input history.',
-    'Gun Power Units, nozzle modes and pickup conversion are file-scoped equipment. They can change the course interaction without changing which body generated the replay.'
-  ],'Approach one Glob with the sphere level in height but offset in depth. Compare the result after moving into its depth range.',['net-replay','play-zero']),
+    'Gun Power Units and nozzle modes belong to the save file. World’s Fastest uses proof of Subgame Zero objectives to mine the unnamed architect’s currency, Gravy Globs. Printing makes a reserve. An earned award releases units from that reserve into circulation.',
+    'A creator can name a currency and offer it for an objective such as walking, running or driving. Server donations are accounted for separately.'
+  ],'Collect a Glob in Subgame Zero. Trace the replay to its World’s Fastest award and compare the reserve and the player balance.',['net-replay','play-zero']),
   room('play','play-rat','Rat Race & course gates',[
     'The local Jungle trial requires its gates in order. A race feed identifies each racer, gate progress and rank. A spectator can watch those records without becoming a competitor.',
     'The larger Rat Race design adds the 100-player field and pack interactions. A solo gate trial exercises course ordering with a single body.'
   ],'Follow the first gate, skip one, and inspect course progress. Repeat in order and compare the finish.',['net-packs','net-spectate','net-contact']),
   room('play','play-revive','MAX! Level Revive',[
-    'Revive uses the same entry and cabinet system. A practice action has a local consequence. A shared round additionally needs an agreed participant, round state and result.',
+    'Subgame Zero, Rat Race and MAX! Level Revive share the creator district’s starting ground. Other Revive arenas are separate destinations reachable from World’s Fastest through the cabinet.',
     'Tagging and capture have different consequences from moving through a gate. The rule belongs to the active game inside the cabinet.'
   ],'At the Revive cabinet, inspect the practice controls. Identify the action that changes round state and the control that returns to the outer world.',['play-cabinets','net-replay']),
-  room('play','play-hollow','Hollow Soul at the cabinet',[
-    'Hollow Soul content enters through a cabinet in the same courtyard. The outer cabinet, the loading exhibit and the playable inner floor are successive locations.',
-    'Returning to the outer world should restore the departure context. A local encounter can have its own controls while using the same browser shell.'
-  ],'Find the Hollow Soul cabinet. Follow the return route from its loading exhibit and identify the original departure point.',['play-cabinets','world-dev'])
+  room('play','play-hollow','The Hollow Soul district',[
+    'Hollow Soul has its own starting ground on the Dark Souls side of the unnamed architect’s creator area. Its district connects the campaign environments in World’s Fastest.',
+    'Across the creator area, Grand Theft Auto AI faces the AI district, near Book Six, the Book 23 pirate area, Jet War, and the GTA V and VI areas.'
+  ],'Find Hollow Soul on the creator-area edge. Compare its starting ground with the shared Subgame Zero, Rat Race and Revive start.',['play-cabinets','world-dev'])
 ];
 
 const lessons = [...engineSystemLessons,...worldLessons,...networkLessons,...engineFieldLessons,...playLessons];

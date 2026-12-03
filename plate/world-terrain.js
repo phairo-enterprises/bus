@@ -1,5 +1,8 @@
 import {roofWards} from './roof-wards.js';
 import {authoredTerrainColor} from './arcade-palette.js';
+import {creatorCourseTerrain} from './creator-course-terrain.js';
+import {hollowSoulWorldPlates} from './hollow-soul-world.js';
+import {hollowSoulAnchor} from './creator-district.js';
 
 // Rectangles are authored in the same metres as the existing World landmarks.
 // Entries give X and Z bounds, the elevation at the minimum corner and the
@@ -290,5 +293,5 @@ export function createWorldTerrain(project){
     if(dx)plate.gradeX=project(x0,h+dx,z0).y-a.y;
     if(dz)plate.gradeZ=project(x0,h+dz,z0).y-a.y;
     return Object.freeze(plate);
-  }));
+  })).concat(creatorCourseTerrain(),hollowSoulWorldPlates(hollowSoulAnchor));
 }

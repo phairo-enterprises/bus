@@ -24,7 +24,7 @@ function fixture() {
     worldSeat: {id: {find: () => ({body: '{"lastSeen":0}'})}},
     globPlayer: table('owner'), globRun: table('owner'), globJumpUnlock: table('owner'),
     globCompletion: table('id', 'pendingOwner'), globFunding: table('reference', 'available'), globHumanProof: table('evidence'),
-    globTrialEvidence: table('completionId'), globReserve: table('key'),
+    globTrialEvidence: table('completionId'), globReserve: table('key'),currencyObjective:table('id'),currencyReceipt:table('id'),
   };
   db.globPlayer.insert({owner, balance: 9n, sets: 0n, mined: 0n, latest: '', abilities: 1});
   db.globJumpUnlock.insert({owner, pickups: 4});
@@ -70,7 +70,8 @@ test('the final contact preserves map ticks, replay rules and starting inventory
   const verifier = {...tx, env: {GLOB_PLAY_VERIFIER: 'verifier'}, sender: {toHexString: () => 'verifier'}};
   const attestation = JSON.stringify({completionId: receipt.completionId, evidence: 'verified-play'});
   const verified = attestGlobPlay(verifier, attestation);
-  assert.equal(verified.status, 'awaiting_funding');
+  assert.equal(verified.status, 'awaiting_reserve');
+  assert.equal(tx.db.currencyObjective.id.find(JSON.stringify([owner,receipt.performance.objective])).total,1n);
   assert.equal(verified.miningTransfer, null);
   assert.deepEqual(verified.performance, receipt.performance);
   assert.deepEqual(globEconomy(tx, session).pending, [verified]);
@@ -85,6 +86,7 @@ test('the final contact preserves map ticks, replay rules and starting inventory
   assert.deepEqual(collectGlobSet(tx, session, receipt.completionId), paid);
   assert.equal(globEconomy(tx, session).balance, '12');
   assert.equal(globEconomy(tx, session).unminedFundedUnits, '17');
+  assert.equal(globEconomy(tx, session).unminedPrintedUnits, '17');
 });
 
 test('old receipts retain their credited balance and expose missing timing evidence', () => {

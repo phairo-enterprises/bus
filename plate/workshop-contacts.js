@@ -21,7 +21,10 @@ const faces={sphere:faceTable(true),column:faceTable(false)};
 
 function profile(solid,scale){
   const saved=profiles.get(solid);
-  if(saved?.scale===scale)return saved;
+  if(saved?.scale===scale){
+    if(solid.drifting){saved.center[0]=Math.round(solid.x*scale);saved.center[2]=Math.round(solid.z*scale);}
+    return saved;
+  }
   const half=[solid.halfWidth,(solid.bottom-solid.top)/2,solid.halfDepth].map(n=>BigInt(Math.round(n*scale)));
   const [x,y,z]=half,xyz=x*y*z;
   const result={scale,center:[solid.x,(solid.top+solid.bottom)/2,solid.z].map(n=>Math.round(n*scale)),

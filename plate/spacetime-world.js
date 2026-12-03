@@ -214,6 +214,7 @@ export function createSpacetimeWorld(browser) {
     return call(connection(id),'world_plate_edit',[id,JSON.stringify(command)]);
   }
   function waitRoom(id,command){return call(connection(id),'world_wait_room',[id,JSON.stringify(command)]);}
+  function portalCommand(id,command){return call(connection(id),'world_portal',[id,JSON.stringify(command)]);}
   function editorLibrary(id,packet){
     return call(connection(id),'world_editor_library',[id,JSON.stringify(packet)]);
   }
@@ -268,11 +269,12 @@ export function createSpacetimeWorld(browser) {
     });
   }
   function globEconomy(id){return call(connection(id),'world_glob_economy',[id]);}
+  function creatorCurrency(id,packet){return call(connection(id),'world_creator_currency',[id,JSON.stringify(packet)]);}
   function collectGlobSet(id,completionId){return call(connection(id),'world_glob_collect',[id,completionId]);}
   async function leave(id) {
     const seat=connections.get(id);
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,spectate,editPlate,waitRoom,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet};
+  return {join,sync,leave,spectate,editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,collectGlobSet};
 }

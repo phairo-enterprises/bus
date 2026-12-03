@@ -4,7 +4,8 @@ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const abs=x=>x<0n?-x:x;
 const cached=new WeakMap();
 function planes(face){
-  if(cached.has(face))return cached.get(face);
+  const previous=cached.get(face);
+  if(previous&&(!face.drifting||previous.x===face.x&&previous.z===face.z))return previous.rows;
   const points=face.vertices.map(v=>v.map(BigInt)),edges=points.map((v,i)=>v.map((n,k)=>points[(i+1)%3][k]-n));
   const axes=[...directions,cross(edges[0],edges[1]),...edges.flatMap(e=>directions.map(a=>cross(e,a)))];
   const rows=[];
@@ -13,7 +14,7 @@ function planes(face){
     const projection=points.map(v=>dot(n,v));
     rows.push({n,min:projection.reduce((a,b)=>a<b?a:b),max:projection.reduce((a,b)=>a>b?a:b)});
   }
-  cached.set(face,rows);return rows;
+  cached.set(face,{rows,x:face.x,z:face.z});return rows;
 }
 export function triangleCollider(vertices){
   const extent=k=>{const values=vertices.map(v=>v[k]);return [Math.min(...values),Math.max(...values)];};

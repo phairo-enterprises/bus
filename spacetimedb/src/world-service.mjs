@@ -6,9 +6,11 @@ import { advancePackRace, packParticipant, placePackRacer } from './world/pack-r
 import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
 import { peerDiscovery } from './world/peer-rendezvous.mjs';
 import {applyPlateParticipation} from './plate-participation.mjs';
+import {addSimulatedTravel} from './creator-currency.mjs';
 import {editorVersion} from './editor-library.mjs';
 import {readRaceSpectators} from './world/race-spectator.mjs';
 import {readWaitBook,waitFrame,speechSeats} from './wait-rooms.mjs';
+import {portalFrame,samePortalRealm,stepPortalNetwork} from './portal-service.mjs';
 
 const leaseMs = 30_000;
 const heartbeatMs = 5_000;
@@ -35,6 +37,7 @@ function displayName(raw) {
 
 function storeProgress(db, profileKey, seat) {
   const progress = captureWorldProgress(seat);
+  if(seat.portalReturn)progress.digitalVisit={realm:seat.portalRealm,back:seat.portalReturn};
   if (seat.admissionPose) {
     progress.plateControlled = true;
     if (seat.app.room === 'world') {
@@ -93,7 +96,8 @@ function viewOptions(peerCursor = '', packCursor = '') {
 
 function joined(db, row, seat, seats, now) {
   const book=readWaitBook(db,seats);
-  const frame = worldFrame(seat, seats.filter(s=>book.locations[s.id]===book.locations[seat.id]), now, viewOptions());
+  const frame = worldFrame(seat, seats.filter(s=>samePortalRealm(s,seat)&&book.locations[s.id]===book.locations[seat.id]), now, viewOptions());
+  if(db.portalPlayer)frame.portals=portalFrame(db,seat,row.profileKey.split('/')[0]);
   commitSeat(db, row, seat);
   return {
     id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, plateClutch:1, accepted: seat.lastSeq, frame,
@@ -140,6 +144,7 @@ export function joinWorld(db, sender, now, rawName, sessionId, poseJSON) {
   const id = admission.serial.toString(16).padStart(16, '0');
   const seat = createWorldSeat(id, name, now, initialPose);
   if (saved) restoreWorldProgress(seat, saved);
+  if(saved?.digitalVisit?.back){seat.portalRealm=saved.digitalVisit.realm;seat.portalReturn=saved.digitalVisit.back;}
   const row = db.worldSeat.insert({ id, profileKey, body: '' });
   seats.push(seat);
   return joined(db, row, seat, seats, now);
@@ -156,15 +161,21 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   const seat = seats.find(s => s.id === id);
   if (!seat) return expired();
   if (command.pose && (!seat.admissionPose || seat.app.room !== 'world')) return failure(409, 'pose_unavailable', 'This seat uses its own movement.');
+  if(seat.portalRealm && seat.portalRealm!=='world' && command.action)return failure(409,'portal_realm','Walk through the return portal first.');
   if (command.action === 'equipComponent' && seat.app.room !== 'world') return failure(409, 'component_room', 'Components apply in free roam.');
   if (command.released && !worldReleaseAllowed(seat)) return failure(409, 'release_unavailable', 'Release edges require equipped free-roam gears.');
   const replay = command.seq === seat.lastSeq && JSON.stringify(command) === JSON.stringify(seat.lastCommand);
   if (!replay && command.seq !== seat.lastSeq + 1) return failure(409, 'sequence_conflict', 'World input sequence mismatch.', { expected: seat.lastSeq + 1 });
 
+  let recordedTravel=false;
   if (seat.plateRun || command.action.startsWith('platePlay:') || command.action==='plateLeave') {
     const version=Number(db.worldCatalog.id.find(1)?.version??0);
-    const failure=applyPlateParticipation(seat,command,now,replay,version,()=>plateCatalog(db));
+    const travel={walking:0,running:0};
+    const onTravel=db.currencyObjective?(mode,units)=>{travel[mode]+=units;}:undefined;
+    const failure=applyPlateParticipation(seat,command,now,replay,version,()=>plateCatalog(db),onTravel);
     if (failure) return failure;
+    recordedTravel=Boolean(travel.walking||travel.running);
+    if(recordedTravel)addSimulatedTravel(db,sender,travel);
   }
   const options=viewOptions(peerCursor,packCursor);
   const capabilityChanged=Boolean(seat.spatialWhisper)!==Boolean(options.spatialWhisper) || Boolean(seat.chatEntries)!==Boolean(options.chatEntries);
@@ -180,6 +191,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   const priorRoster=seat.peerRoster;
   const racing = packParticipant(seat);
   const changed = racing ? seats.filter(packParticipant) : [seat];
+  const portalBefore={...seat.actor,room:seat.app.room,warp:seat.warp,realm:seat.portalRealm||'world'};
   if (racing) advancePackRace(seats, now, advanceWorldSeat);
   if (!applyWorldCommand(seat, command, now, racing)) throw new Error('An admitted control failed World simulation.');
   seat.lastSeen = now;
@@ -189,13 +201,19 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     delete seat.packViewBase;
   }
   const book=readWaitBook(db,seats);
-  const frame = worldFrame(seat,seats.filter(other=>book.locations[other.id]===book.locations[seat.id]),now,options);
+  if(db.portalPlayer && !replay && !command.action && !book.locations[seat.id]){
+    stepPortalNetwork(db,seat,sender,portalBefore,now,!command.pose && (seat.portalControl||!seat.admissionPose));
+  }
+  if(command.action||book.locations[seat.id]){delete seat.portalRace;delete seat.portalControl;}
+  const realmSeats=seats.filter(other=>samePortalRealm(seat,other));
+  const frame = worldFrame(seat,realmSeats.filter(other=>book.locations[other.id]===book.locations[seat.id]),now,options);
+  if(db.portalPlayer && !book.locations[seat.id])frame.portals=portalFrame(db,seat,sender);
   frame.waitRoomId=book.locations[seat.id]??null;
   frame.waitRoomVersion=book.version;
   if(db.worldWaitRooms&&options.waitVersion!==book.version)frame.waitRooms=waitFrame(db,book,seat);
   const speakers=speechSeats(db,book,seats);
   frame.nearbyPeers = peerDiscovery(db,speakers.find(s=>s.id===seat.id),speakers,now);
-  if(!observing || capabilityChanged || priorRoster!==seat.peerRoster){
+  if(!observing || recordedTravel || capabilityChanged || priorRoster!==seat.peerRoster){
     for (const other of changed) commitSeat(db, rows.get(other.id), other);
   }
   const catalog = plateCatalog(db, options.catalogVersion,now);

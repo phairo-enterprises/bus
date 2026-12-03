@@ -53,3 +53,39 @@ export const hollowSoulLinks=[
   ["K2","PORT_C2"],["K3","PORT_C0"],["K3","PORT_C2"],["C0","O1"],["C1","O2"],["C0","PORT_C0"],
   ["C1","PORT_C1"],["C2","PORT_C2"]
 ];
+
+// District fixtures dress the outdoor spaces independently of the cabinet design
+// walker, whose persisted positions and traversable layout use the original styles.
+const districtStyles={
+  A1:{"2":"ledger"},
+  A2:{"1":"sluice"},
+  B0:{"1":"bed"},
+  B1:{"0":"weigh","2":"ledger"},
+  B2:{"1":"cisternRail"},
+  B3:{"0":"intake"},
+  W0:{"2":"sluice"},
+  D1:{"0":"intake"},
+  R1:{"0":"sluice"},
+  C0:{"0":"stacks"},
+  W1:{"0":"chalk"},
+  E1:{"1":"receiver","2":"valve"},
+  EA:{"0":"ledger"},
+  EB:{"1":"cage"},
+  C1:{"0":"quaySteps","1":"reed"},
+  D2:{"1":"flood","2":"valve"},
+  R3:{"0":"sluice"},
+  C2:{"1":"terraceDoor"},
+  D3:{"1":"settling"},
+  W5:{"0":"crane"},
+  D4:{"0":"mast","1":"feedBank"},
+  D5:{"1":"valve"},
+  R4:{"0":"sluice"},
+  K1:{"1":"reed","2":"cave"},
+  K2:{"1":"fracture"},
+  K3:{"0":"bore","2":"shelter","3":"bore"},
+  O1:{"0":"fracture"},
+  O2:{"1":"flood","2":"roof"}
+};
+export const hollowSoulDistrictLocations=hollowSoulLocations.map(site=>({...site,
+  spaces:site.spaces.map(([name,style],index)=>[name,districtStyles[site.id]?.[index]??style])
+}));

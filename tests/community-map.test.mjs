@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+import {editorLibrary} from '../spacetimedb/src/editor-library.mjs';
+import {composeWorkshop,createWorkshop,createPieceLibrary} from '../plate/plate-workshop.js';
+import {plateAt} from '../plate/tectonic-plates.js';
+import {createLocalPlates} from '../plate/local-link-plates.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {buildWorkshopMeshes} from '../plate/workshop-geometry.js';
+import {worldSpace,buildHollowCutDetails} from '../plate/world-landmarks.js';
+import {hollowSoulSupercuts} from '../plate/hollow-soul-supercuts.js';
+const THREE=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+function table(key='id',indices=[]){
+  const rows=new Map(),put=row=>{rows.set(row[key],row);return row;};
+  const table={insert:put,[key]:{find:id=>rows.get(id),update:put}};
+  for(const index of indices)table[index]={find:value=>[...rows.values()].find(row=>row[index]===value)};
+  return table;
+}
+const session='01234567-89ab-4def-8012-3456789abcde';
+const at={x:27,y:48,z:20,turn:0};
+function candidate(id){return {schema:1,id,name:'Saved map',items:[
+  {id:'square',name:'Plaza',parts:[{...at,asset:'shape/box',size:[100,10,90]}]},
+  {id:'ramp',name:'Exit',parts:[{...at,asset:'shape/ramp',size:[80,10,80],rise:[16,0]}]}],
+  placements:[{...at,id:'plaza',item:'square'},{...at,x:250,id:'exit',item:'ramp'}]};}
+
+test('two independent plates join a game city through free excerpt choices while paid handles survive rename and replay',()=>{
+  const db={worldAdmission:{sessionKey:{find:key=>({serial:1n,profileKey:key.split('/')[0]})}},
+    worldSeat:{id:{find:()=>({body:'{"lastSeen":0}'})}},editorCatalog:table(),editorReader:table('owner'),
+    editorPlate:table('id',['ordinal']),communityPlate:table('id',['handleKey']),communityBallot:table(),
+    globPlayer:table('owner'),currencyReceipt:table()};
+  const run=(sender,request)=>editorLibrary({db,sender:{toHexString:()=>sender},timestamp:{microsSinceUnixEpoch:1000n}},session,JSON.stringify(request));
+  const name=(plateId,handle,expectedRevision)=>({op:'nameCommunity',plateId,handle,title:'Gears of War',expectedRevision});
+  const pick=(plateId,itemId,enabled=true)=>({op:'chooseExcerpt',plateId,itemId,enabled});
+  for(const sender of ['a','b']){
+    assert.equal(run(sender,{op:'publish',document:candidate(sender),expectedRevision:0}).revision,1);
+    assert.equal(run(sender,name(sender,sender,0)).code,'insufficient_balance');
+    db.globPlayer.insert({owner:sender,balance:5n,mined:10n});
+    assert.equal(run(sender,name(sender,sender,0)).ok,true);
+  }
+  assert.equal(run('b',name('a','taken',1)).code,'plate_owner');
+  assert.equal(run('b',name('b','Ａ',1)).code,'plate_handle_taken');
+  assert.equal(run('a',name('a','a',0)).ok,true);
+  assert.equal(db.globPlayer.owner.find('a').balance,4n);
+  const read=()=>run('observer',{op:'read',cursor:0});
+  assert.equal(read().plates[0].community.document,undefined);
+  assert.equal(run('reader',pick('a','square')).ok,true);
+  assert.equal(run('reader',pick('a','square')).ok,true);
+  assert.equal(run('reader',pick('b','ramp')).ok,true);
+  assert.equal(run('second',pick('a','square')).ok,true);
+  assert.equal(run('reader',pick('a','square',false)).ok,true);
+  assert.equal(run('a',name('a','renamed',1)).revision,2);
+  assert.equal(db.globPlayer.owner.find('a').balance,3n);
+  assert.equal(db.globPlayer.owner.find('a').mined,10n);
+  assert.equal(db.globPlayer.owner.find('reader'),undefined);
+  const snapshot=read();
+  assert.deepEqual(snapshot.plates[0].community.counts,[['square',1]]);
+  assert.equal(snapshot.plates[0].community.handle,'renamed');
+  assert.equal(snapshot.plates[0].document,undefined);
+  const library={entries:[],assets:new Map()},editor=createWorkshop({library,storage:{getItem:()=>null,setItem(){}}});
+  editor.replaceRemote(snapshot);
+  const pieces=editor.projected(),layout=composeWorkshop(null,pieces,library,[],'public');
+  assert.equal(pieces.length,2);
+  const [first,second]=layout.space.plates.filter(p=>p.workshop?.startsWith('community/'));
+  assert.equal(first.maxX,second.minX);
+  assert.equal(first.maxZ,second.maxZ);
+  assert.equal(first.minX,layout.places.find(p=>p.id==='gears').x+116);
+  assert.equal(plateAt({space:{plates:[first,second]}},first.minX+10,first.maxZ-10).id,first.id);
+  run('second',pick('a','square',false));editor.replaceRemote(read());
+  assert.deepEqual(editor.projected().map(p=>p.plateId),['community/b']);
+  // A stock pre-community editor can republish. Its revision cannot revive
+  // another player's old endorsement after an item was removed then recreated.
+  const deleted=candidate('b');deleted.placements=deleted.placements.filter(p=>p.item!=='ramp');
+  assert.equal(run('b',{op:'publish',expectedRevision:1,document:deleted}).revision,2);
+  assert.equal(read().plates[1].community.document,undefined);
+  assert.equal(run('reader',pick('b','ramp')).code,'excerpt_missing');
+  assert.equal(run('b',{op:'publish',expectedRevision:2,document:candidate('b')}).revision,3);
+  assert.deepEqual(run('reader',{op:'read',cursor:0}).plates[1].community.choices,[]);
+  assert.equal(read().plates[1].community.document,undefined);
+  assert.equal(run('reader',pick('b','ramp')).ok,true);
+  assert.deepEqual(read().plates[1].community.counts,[['ramp',1]]);
+});
+
+test('two independent clients see the city excerpt, collider and grounded sphere move together to the new slot',()=>{
+  const piece={plateId:'community/road',placement:'ramp',serial:0,asset:'shape/ramp',x:224,y:10,z:0,turn:0,
+    size:[100,12,90],rise:[20,0],community:{title:'Gears of War',ordinal:1}};
+  const library={entries:[],assets:new Map()},compose=base=>composeWorkshop(base,[piece],library,[],'road');
+  const cities=createLocalPlates();cities.vote('gears',10);
+  const game=createPlateGame(null,{composeWorldLayout:compose});game.start({mode:'play'});game.setWorldLayout(cities.layout);
+  const slab=()=>game.getState().map.space.plates.find(p=>p.workshop===piece.plateId);
+  const p=slab(),dx=50,dz=30;
+  game.placeActor({x:p.minX+dx,y:p.floor-10,z:p.minZ+dz},{arrival:true});
+  assert.ok(game.getState().actor.grounded);
+  const stage=new THREE.Group();buildWorkshopMeshes(THREE,stage,r=>r,game.getState().map.worldLayout,[],null);
+  const bounds=()=>new THREE.Box3().setFromObject(stage),check=()=>{
+    const b=bounds(),actor=game.getState().actor;
+    assert.equal(b.min.x,p.minX);assert.equal(b.max.z,p.maxZ);
+    assert.deepEqual([actor.x,actor.y,actor.z],[p.minX+dx,p.floor-10,p.minZ+dz]);
+    assert.ok(actor.grounded);
+  };
+  check();
+  game.advanceCityDrift(cities,118,false);check();
+  const late=createLocalPlates(cities.snapshot()),lateSlab=compose(late.layout).space.plates.find(s=>s.workshop===piece.plateId);
+  assert.deepEqual([lateSlab.minX,lateSlab.minZ],[p.minX,p.minZ]);
+  game.advanceCityDrift(cities,1400,false);late.advance(1400);game.step(1);check();
+  assert.deepEqual([lateSlab.minX,lateSlab.minZ],[p.minX,p.minZ]);
+  assert.equal(game.getState().actor.inVoid,false);
+});
+
+test('a community-selected native Hollow Soul room keeps its rotated source footprint, scenery, markers and sign',()=>{
+  const context={fillRect(){},fillText(){},measureText:()=>({width:40})};
+  const native=hollowSoulSupercuts.find(p=>p.entranceName&&p.fixtures.length&&p.markers.length);
+  const library=createPieceLibrary([]),asset='terrain/'+native.id;
+  const pieces=[{plateId:'community/native',placement:'room',serial:0,asset,x:12,y:8,z:92,turn:1,
+    community:{title:'Hollow Soul',ordinal:8}}];
+  const layout=composeWorkshop(null,pieces,library,[],'native');
+  const slab=layout.space.plates.find(p=>p.workshop==='community/native');
+  assert.equal(slab.sourceRoom,native.sourceRoom);
+  assert.equal(slab.supercutId,native.supercutId);
+  assert.equal(slab.maxX-slab.minX,native.maxZ-native.minZ);
+  assert.equal(slab.maxZ-slab.minZ,native.maxX-native.minX);
+  assert.equal(worldSpace.plates.filter(p=>p.supercutId===native.supercutId).length,5);
+  const part=layout.workshopParts[0],stage=new THREE.Group(),expected=new THREE.Group(),details=new THREE.Group();
+  const oldDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:()=>({getContext:()=>context})}});
+  try{
+    buildWorkshopMeshes(THREE,stage,r=>r,layout,[],globalThis.document);
+    buildHollowCutDetails(THREE,details,r=>r,[native]);
+  }finally{if(oldDocument)Object.defineProperty(globalThis,'document',oldDocument);else delete globalThis.document;}
+  details.position.set(-native.minX,native.floor,-native.minZ);
+  expected.add(details);expected.position.set(part.x,part.y-430,part.z);expected.rotation.y=Math.PI/2;
+  function samples(root){
+    const points=new Set(),signs=[];root.updateMatrixWorld(true);
+    const key=v=>v.toArray().map(n=>Math.round(n*1000)).join('/');
+    root.traverse(o=>{
+      if(o.isSprite){signs.push(key(o.getWorldPosition(new THREE.Vector3())));return;}
+      if(!o.isMesh)return;
+      const vertices=o.geometry.getAttribute('position');
+      for(let i=0;i<vertices.count;i++)points.add(key(new THREE.Vector3().fromBufferAttribute(vertices,i).applyMatrix4(o.matrixWorld)));
+    });
+    return {points,signs};
+  }
+  const seen=samples(stage),source=samples(expected);
+  assert.deepEqual(seen.signs,source.signs);assert.equal(source.signs.length,1);
+  assert.ok(source.points.size>16);
+  for(const point of source.points)assert.ok(seen.points.has(point),'Native fixture or marker vertex missing: '+point);
+  const generic={...pieces[0],asset:'shape/box',size:[4096,8,512],community:{title:'Other game',ordinal:2}};
+  const placed=composeWorkshop(null,[generic],library,[],'other').space.plates.at(-1);
+  assert.ok(placed.maxX<Math.min(...hollowSoulSupercuts.map(p=>p.minX)));
+});

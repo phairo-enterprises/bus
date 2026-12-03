@@ -29,7 +29,7 @@ function publishPose(seat) {
   const at=anchor.target?cityAnchor(anchor.route,anchor.target,seat.plateRun.tick):{x:anchor.x*unit,z:anchor.z*unit};
   Object.assign(seat.actor,{x:mm(at.x*scale+body.x),y:mm(-body.y)||0,z:mm(at.z*scale+body.z),vy:0});
 }
-function advance(seat,now) {
+function advance(seat,now,onTravel) {
   const run=seat.plateRun, map=plateMap(run.id), slab=map.foundation;
   const next=Math.floor(now*PLATE_HZ/1000);
   for (;run.tick<next;run.tick++) {
@@ -37,7 +37,20 @@ function advance(seat,now) {
     const input={left:held&&run.x<0,right:held&&run.x>0,forward:held&&run.z<0,backward:held&&run.z>0,
       jump:run.jump,dash:run.dash,dive:run.dive,clutch:held && run.clutch===true};
     run.jump=run.dash=run.dive=false;
+    const {x,z,grounded,dashTicks}=run.body;
     stepPlateBody(run.body,input,plan,map,slab.maxX*scale,abilities,null,run.tick-run.start,run.tick);
+    const stepping=input.left||input.right||input.forward||input.backward||dashTicks||run.body.dashTicks;
+    if(onTravel && grounded && stepping && !run.body.clutchActive){
+      // Fixed-point distance in tile metres along the dominant horizontal axis.
+      // Measure the simulated body relative to its plate, excluding plate drift.
+      const distance=Math.max(Math.abs(run.body.x-x),Math.abs(run.body.z-z));
+      if(distance){
+        const mode=run.body.dashTicks||dashTicks?'running':'walking';
+        const full=(run[mode]??0)+distance,metres=Math.floor(full/(scale*unit));
+        run[mode]=full%(scale*unit);
+        if(metres)onTravel(mode,metres,run.tick);
+      }
+    }
     if (run.body.x<slab.minX*scale || run.body.x>slab.maxX*scale ||
         run.body.z<slab.minZ*scale || run.body.z>slab.maxZ*scale) {
       publishPose(seat);
@@ -69,7 +82,7 @@ export function projectedPlateSeat(seat,now) {
 }
 // Only this host's simulation can create or advance participation. Free coordinates,
 // activities and teleports leave the component before they move the public sphere.
-export function applyPlateParticipation(seat,command,now,replay,version,readCatalog) {
+export function applyPlateParticipation(seat,command,now,replay,version,readCatalog,onTravel) {
   const starting=command.action.startsWith('platePlay:');
   const id=starting?command.action.slice(10):null;
   if ((starting || command.action==='plateLeave') && (!seat.admissionPose || seat.app.room!=='world'))
@@ -78,7 +91,7 @@ export function applyPlateParticipation(seat,command,now,replay,version,readCata
   if (starting && !replay && !anchor) return {status:404,code:'plate_not_found',error:'Choose a shared community plate.'};
   if (seat.plateRun) {
     if (version!==seat.plateRun.anchor.version) seat.plateRun.anchor=locate(readCatalog(),seat.plateRun.id);
-    advance(seat,now);
+    advance(seat,now,onTravel);
   }
   if (replay) return;
   if (starting) {

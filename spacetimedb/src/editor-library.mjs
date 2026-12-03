@@ -1,5 +1,6 @@
 import {editorId,normalizeEditorDocument} from '../../plate/editor-document.js';
 import {plateCost} from '../../plate/editor-mesh.js';
+import {nameCommunityPlate,chooseCommunityExcerpt,communityExcerpt,updateCommunityItems} from './community-plate.mjs';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const failure=(status,code,error)=>({status,code,error});
@@ -17,7 +18,7 @@ export function editorVersion(db,owner){
   if(!db.editorCatalog||!db.editorReader)return undefined;
   return (db.editorCatalog.id.find(1)?.version??0n).toString()+'/'+(db.editorReader.owner.find(owner)?.version??0n).toString();
 }
-function page(db,owner,cursor){
+function page(db,owner,cursor,voter){
   const catalog=db.editorCatalog.id.find(1)??initial();
   const reader=db.editorReader.owner.find(owner)??blank(owner);
   if(!Number.isSafeInteger(cursor)||cursor<0||cursor>catalog.count)return failure(400,'library_cursor','Invalid library page.');
@@ -32,6 +33,8 @@ function page(db,owner,cursor){
     const items=JSON.parse(row.items),owned=row.owner===owner,selected=byPlate.get(row.id);
     const doc=JSON.parse(row.document);
     const plate={id:row.id,name:row.name,revision:row.revision,owned,items,subscriptionId:doc.subscriptionId??row.id};
+    const community=communityExcerpt(db,voter,row,doc);
+    if(community)plate.community=community;
     if(owned||selected?.size){
       plate.document=owned||selected.has('')?doc:{...doc,items:doc.items.filter(i=>selected.has(i.id)),
         placements:doc.placements.filter(p=>selected.has(p.item))};
@@ -69,6 +72,7 @@ function publish(db,owner,expected,input){
   const row={id:doc.id,ordinal:previous?.ordinal??++catalog.count,owner,name:doc.name,revision,
     items:JSON.stringify(doc.items.map(({id,name})=>({id,name}))),document};
   if(previous)db.editorPlate.id.update(row);else db.editorPlate.insert(row);
+  updateCommunityItems(db,doc,revision);
   catalog.version++;
   if(saved)db.editorCatalog.id.update(catalog);else db.editorCatalog.insert(catalog);
   return {id:doc.id,revision,subscriptionId};
@@ -94,7 +98,9 @@ export function editorLibrary(tx,session,raw){
   if(typeof raw!=='string'||raw.length>270000)return failure(413,'library_capacity','This plate exceeds the shared geometry budget.');
   let request;try{request=JSON.parse(raw);}catch{}
   switch(request?.op){
-    case 'read':return page(tx.db,owner,request.cursor);
+    case 'read':return page(tx.db,owner,request.cursor,tx.sender.toHexString());
+    case 'nameCommunity':return nameCommunityPlate(tx.db,owner,tx.sender.toHexString(),request);
+    case 'chooseExcerpt':return chooseCommunityExcerpt(tx.db,tx.sender.toHexString(),request);
     case 'publish':return publish(tx.db,owner,request.expectedRevision,request.document);
     case 'subscribe':return subscribe(tx.db,owner,request.plateId,request.itemId,request.enabled);
     default:return failure(400,'library_action','Unknown plate library operation.');

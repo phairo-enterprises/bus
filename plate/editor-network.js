@@ -53,5 +53,7 @@ export const editorNetwork={
     }
   },
   publish(document,expectedRevision=0){return send(active,{op:'publish',document,expectedRevision});},
+  nameCommunity(plateId,handle,title,expectedRevision){return send(active,{op:'nameCommunity',plateId,handle,title,expectedRevision});},
+  chooseExcerpt(plateId,itemId,enabled){return send(active,{op:'chooseExcerpt',plateId,itemId,enabled});},
   subscribe(plateId,itemId,enabled){return send(active,{op:'subscribe',plateId,itemId,enabled});}
 };

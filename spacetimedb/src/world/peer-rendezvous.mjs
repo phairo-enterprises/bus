@@ -15,7 +15,7 @@ const distanceSquared = (a,b) => (a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
 const speechRoom = s => s?.app.room==='world' && !s.plateRun ? 'world' :
   s && packParticipant(s) ? 'rat' : null;
 const canVisit = s => s?.spatialWhisper===1 && (speechRoom(s)==='rat' || (speechRoom(s)==='world' && s.admissionPose));
-const scope=s=>s?.waitAccess?.id??null;
+const scope=s=>s?.portalRealm && s.portalRealm!=='world'?'digital/'+s.portalRealm:s?.waitAccess?.id??null;
 const permitsSpeech=s=>s?.waitAccess?.canSpeak!==false;
 const primary = l => l.kind==='visit' || l.kind==='race';
 const involves = (l,id) => l.from===id || l.to===id;
