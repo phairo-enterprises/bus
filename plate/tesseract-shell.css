@@ -150,7 +150,7 @@
   & #plate #panel .help-table :is(th,td) { padding:.3rem; text-align:left; }
   & #plate #panel :is(.panel-option,.panel-link,.start,button,.file-input),
   & #plate :is(.mast button,.action,.rail-step,.slot,#menu,#start,#touchpad button,#map-view),
-  & #plate .cabinet-transfer-actions button, & .hollow-soul-hud button, & :is(#guest-return,.guest-retry),
+  & #plate .cabinet-transfer-actions button, & .hollow-soul-hud button,
   & .max-key-menu button, & .max-key-editor :is(button,select),
   & .command-board :is(.cb-key,.cb-control,.cb-move,.cb-result), & .max-qwerty button,
   & #plate :is(.max-key-layer .max-game-key,.max-qwerty button) {
@@ -160,7 +160,7 @@
     border-radius:3px;
     box-shadow:var(--ts-bevel);
   }
-  & #plate #panel button.start, & #plate :is(#start,#takeover,.jump-pad), & #guest-return {
+  & #plate #panel button.start, & #plate :is(#start,#takeover,.jump-pad) {
     border-color:#bbaf62;
     box-shadow:var(--ts-bevel),inset 3px 0 var(--ts-yellow);
     color:#fff2b3;
@@ -236,6 +236,4 @@
     outline:2px solid var(--ts-yellow);
     outline-offset:-2px;
   }
-  & #guest-cabinet { color:var(--ts-ink); background:var(--ts-night); }
-  & #guest-cabinet header { background:var(--ts-panel); }
 }
