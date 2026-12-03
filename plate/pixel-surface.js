@@ -2,6 +2,7 @@
 // Related public explanation: t3ssel8r, "Crafting a Better Shader for Pixel Art
 // Upscaling" (https://www.youtube.com/watch?v=d6tp43wZqps).
 const vertexShader = `
+#include <clipping_planes_pars_vertex>
 varying vec2 surfaceUV;
 uniform vec2 sourceSize;
 void main() {
@@ -14,10 +15,13 @@ void main() {
   surfaceUV += (uv * 2.0 - 1.0) / sourceSize;
   vertex.xy *= 1.0 + 2.0 / sourceSize;
 #endif
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(vertex, 1.0);
+  vec4 mvPosition=modelViewMatrix * vec4(vertex, 1.0);
+  gl_Position=projectionMatrix * mvPosition;
+  #include <clipping_planes_vertex>
 }`;
 
 const fragmentShader = `
+#include <clipping_planes_pars_fragment>
 uniform sampler2D surfaceMap;
 uniform vec2 sourceSize;
 uniform vec2 atlasOrigin;
@@ -26,6 +30,7 @@ uniform float alphaCutoff;
 varying vec2 surfaceUV;
 
 void main() {
+  #include <clipping_planes_fragment>
   vec2 texels = surfaceUV * sourceSize;
   vec2 uv = (atlasOrigin + texels) * inverseAtlasSize;
 #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
@@ -144,6 +149,7 @@ export function createPixelSurfaceMaterial(THREE, source, options = {}) {
   // TextureLoader can finish after the cabinet is on screen. Upload lazily
   // through the sampler uniform on the frame the original image becomes ready.
   const material = new THREE.ShaderMaterial({
+    clipping:true,
     name: 'MAX pixel surface',
     defines: options.guardPixels ? {CUTOUT_GUARD:1} : {},
     uniforms: {

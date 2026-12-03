@@ -1,68 +1,14 @@
-// The movable lens projects the world from behind its avatar. Placing the
-// primary depth plane through the avatar removes intervening surfaces for
-// every yaw and pitch, including triangles that straddle the plane.
-export function setAvatarClip(camera,x,y,z,firstPerson){
+// The observer can orbit the avatar's field from either side. The optical
+// near plane protects precision. The body owns the visibility boundary.
+export function setAvatarClip(camera,x,y,z,radius){
   camera.updateMatrixWorld();
   const m=camera.matrixWorld.elements;
   const depth=-((x-m[12])*m[8]+(y-m[13])*m[9]+(z-m[14])*m[10]);
-  const near=firstPerson ? 1 : Math.max(1,depth);
-  const far=near+24000;
+  const near=Math.max(1,Math.floor(depth-radius)-1);
+  const far=Math.max(near+2,Math.ceil(depth+radius)+1);
   if(camera.near!==near || camera.far!==far){
-    camera.near=near;
-    camera.far=far;
-    camera.updateProjectionMatrix();
+    camera.near=near;camera.far=far;camera.updateProjectionMatrix();
   }
-}
-
-export function floorInFollowView(view,plate,eye){
-  if(!plate || !['follow','close','wide'].includes(view))return null;
-  const top=-plate.floor-(plate.gradeX||0)*(eye.x-plate.minX)/(plate.maxX-plate.minX)
-    -(plate.gradeZ||0)*(eye.z-plate.minZ)/(plate.maxZ-plate.minZ);
-  return eye.y>top ? plate.id : null;
-}
-
-// The body still clips the world. Only its real supporting ground can
-// continue in front of that plane, using the same authored meshes and gaps.
-export function createForegroundFloor(T,renderer,lights,apertureMask){
-  const scene=new T.Scene(),floor=new T.Group(),lens=new T.PerspectiveCamera();
-  const lamps=lights.map(light=>light.clone());
-  scene.add(floor,...lamps);
-  if(apertureMask)scene.add(apertureMask);
-  const byPlate=new Map(),drawing=createDrawingCamera(T);
-  let lastId;
-  function index(stage){
-    floor.clear();byPlate.clear();lastId=null;
-    stage.traverse(mesh=>{
-      const id=mesh.userData.plateId;
-      if(!id || !mesh.userData.staticGround || !mesh.isMesh)return;
-      if(!byPlate.has(id))byPlate.set(id,[]);
-      byPlate.get(id).push(mesh);
-    });
-  }
-  function draw(id,camera,anchor){
-    const sources=byPlate.get(id);
-    if(!sources || camera.near<=1)return;
-    if(id!==lastId){
-      floor.clear();lastId=id;
-      for(const source of sources){
-        const copy=new T.Mesh(source.geometry,source.material);
-        copy.matrixAutoUpdate=false;floor.add(copy);
-      }
-    }
-    for(let i=0;i<sources.length;i++){
-      floor.children[i].matrix.copy(sources[i].matrixWorld);
-      floor.children[i].matrixWorldNeedsUpdate=true;
-    }
-    for(let i=0;i<lights.length;i++)lamps[i].color.copy(lights[i].color);
-    lens.copy(camera,false);lens.near=Math.max(1,camera.near*.00001);lens.far=camera.near+.005;
-    lens.updateProjectionMatrix();
-    const auto=renderer.autoClear;
-    try{
-      renderer.autoClear=false;renderer.clearDepth();
-      renderer.render(scene,drawing(lens,anchor));
-    }finally{renderer.autoClear=auto;}
-  }
-  return {index,draw};
 }
 
 // The caller first aims the 100% view. Moving the lens along the original

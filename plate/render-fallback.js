@@ -3,8 +3,7 @@ import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis,floorInFollowView} from './plate-camera.js';
-import {supportBelow} from './tectonic-plates.js';
+import {projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {drawGravyPickup,pickupLook} from './gravy-avatar.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
@@ -27,6 +26,8 @@ import {readFieldRadii,validFieldRadii,worldPixelRatio,centerBufferSize,donutSam
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createCameraAim} from './camera-aim.js';
+import {createObservationCamera,pullBackToOverview} from './observation-camera.js';
+import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 
@@ -90,7 +91,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const camera=new T.PerspectiveCamera(48,1,1,16000), viewProjection=new T.Matrix4();
   const aimCamera=createCameraAim(T,camera);
   const worldScene=new T.Scene(),projector=createBlindSpotProjector(T,worldScene);
-  const borders=createRenderBorders(T);
+  const borders=createRenderBorders(T),volume=createVisionVolume(T);
   const centerImage=canvas.ownerDocument.createElement('canvas'),centerContext=centerImage.getContext('2d');
   const donutRaster=createDonutRaster();
   surface.style.imageRendering='auto';
@@ -106,7 +107,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let drawHousing;
   let mapScope=null, counts={near:0,middle:0,far:0,hidden:0};
   let insetAnchor=null, cameraBasis=null;
-  let yaw=0,pitch=.33,zoom=1,view='follow',free=null,arrival=null,body=null;
+  let yaw=0,pitch=.33,zoom=1,view='follow',arrival=null,body=null,overviewProgress,previousView,previousZoom;
+  const observer=createObservationCamera();
+  const minimumZoom=()=>view==='free'?1:view==='first'?.10:2**-20;
   let {center:centerDistance,outer:middle}=readFieldRadii();
   let saved = {};
   try { saved=JSON.parse(localStorage.getItem('max.plate.camera.v1')) || {}; } catch {}
@@ -115,17 +118,22 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let lastDraw=-Infinity, lastWork=0, dirty=true, stations=[], shot=null, mapVisible=false;
   function setView(id,slot) {
     if (!modes.some(([mode])=>mode===id)) return;
-    if(view!==id){free=null;zoom=1;}
+    if(id!==view){
+      if(id==='free'){previousView=view;previousZoom=zoom;}
+      zoom=view==='free' && id===previousView?previousZoom:1;
+      observer.reset();
+    }
     view=id;dirty=true;
     if(slot==='auto' || stations.some(s=>s.id===slot))slotsByMap[mapId]=slot;
     try {localStorage.setItem('max.plate.camera.v1',JSON.stringify({mode:view,slots:slotsByMap}));} catch {}
   }
   function orbit(dx,dy) {
+    if(view==='free'){observer.orbit(dx,dy);dirty=true;return;}
     if(Number.isFinite(dx))yaw=(yaw-dx*.008)%(Math.PI*2);
     if(Number.isFinite(dy))pitch=(pitch+dy*.006)%(Math.PI*2);
     dirty=true;
   }
-  function setZoom(n) {if(Number.isFinite(n))zoom=clamp(n,view==='first'?.10:2**-20,5);dirty=true;}
+  function setZoom(n) {if(Number.isFinite(n))zoom=clamp(n,minimumZoom(),5);dirty=true;}
   function disposeMap() {
     liveOrWaiting.clear();
     for (const item of resources) item.dispose?.();
@@ -273,7 +281,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       ...(state.map.exit?[{id:'finish',name:'Finish',x:state.map.exit[0],y:state.map.exit[1],z:0}]:[])
     ];
     if (mapId!==state.mapId) arrival=null;
-    if (mapId!==state.mapId || state.mapId!=='backup-strats') {free=null;scope=null;}
+    if (mapId!==state.mapId)observer.reset();
+    if (mapId!==state.mapId || state.mapId!=='backup-strats')scope=null;
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
     plateLayout=state.map.space?.plates;
     panorama.activate(JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]));
@@ -309,6 +318,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     if(item.ball || object.isSprite) {
       const point=project(item.center);
+      if(point.volume && !point.inside)return;
       if(item.ball){
         const cut=Math.max(0,point.near-point.d);
         if(cut>=item.radius)return;
@@ -393,18 +403,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
 
   // Preserve painter order across translucent surfaces. Composite only the
   // dirty rectangle of each consecutive run of coarse Center primitives.
-  function paintFields(queue,w,h,referenceRatio,aperture) {
+  let cutPath=null;
+  function paintFields(queue,w,h,referenceRatio) {
     const size=centerBufferSize(w*referenceRatio,h*referenceRatio);
     if(centerImage.width!==size.width || centerImage.height!==size.height){
       centerImage.width=size.width;centerImage.height=size.height;
     }
     const sx=size.width/w,sy=size.height/h;
     centerContext.setTransform(sx,0,0,sy,0,0);
-    if(aperture){
-      const visible=new Path2D();visible.rect(0,0,w,h);
-      visible.rect(aperture.left,aperture.top,aperture.right-aperture.left,aperture.bottom-aperture.top);
-      ctx.save();centerContext.save();ctx.clip(visible,'evenodd');centerContext.clip(visible,'evenodd');
-    }
     queue.sort((a,b)=>b.d-a.d);
     let l=w,t=h,r=0,b=0;
     function flush(){
@@ -432,7 +438,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
     }
     flush();
-    if(aperture){centerContext.restore();ctx.restore();}
   }
 
   function draw(state,options={}) {
@@ -446,14 +451,16 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
-    if(arrival!==state.arrival){arrival=state.arrival;if(!state.map.cabinetExhibit)yaw=state.map.space || state.map.room?bearing(a)+Math.PI:.32;free=null;}
+    if(arrival!==state.arrival){arrival=state.arrival;if(!state.map.cabinetExhibit)yaw=state.map.space || state.map.room?bearing(a)+Math.PI:.32;}
     center.set(a.x,-a.y+31,a.z||0);
-    if(view==='free'){free??=center.clone();center.copy(free);}
     const cp=Math.cos(pitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
     const dist=view==='close'?205:view==='wide'?490:325;
     camera.aspect=w/h;camera.fov=view==='first'?52/Math.sqrt(zoom):52;camera.updateProjectionMatrix();
     const tracking=view==='director' && stations.length>0;
-    if(view==='first'){
+    let viewYaw=yaw;
+    if(view==='free'){
+      viewYaw=observer.frame(camera,center,a,w,h,zoom,visionWallRadius(state.map),options.overviewRatio);
+    }else if(view==='first'){
       camera.position.set(a.x,-a.y+24,a.z||0);
       center.copy(camera.position).add(direction.set(-sy*cp,-Math.sin(pitch),-cy*cp));
     }else if(tracking) {
@@ -462,10 +469,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const angle=yaw-.95;
       camera.position.set(shot.x+dist*Math.sin(angle)*cp,-shot.y+48+dist*Math.sin(pitch+.12),(shot.z||0)+dist*Math.cos(angle)*cp);
     }else camera.position.copy(center).add(direction.set(sy*cp,Math.sin(pitch),cy*cp).multiplyScalar(dist));
-    aimCamera(center,tracking?yaw-.95:yaw,tracking?shot.id:null);
+    aimCamera(center,tracking?yaw-.95:viewYaw,tracking?shot.id:null);
     zoomAnchor.set(a.x,-a.y+16,a.z||0);
-    if(view!=='first')zoomAbout(camera,view==='free'?free:zoomAnchor,zoom);
-    setAvatarClip(camera,a.x,-a.y+16,a.z||0,view==='first');
+    overviewProgress=undefined;
+    if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
+    else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(state.map),a,options.overviewRatio);
+    volume.update(a,state.map);
+    setAvatarClip(camera,a.x,-a.y+16,a.z||0,visionWallRadius(state.map));
     options.observeCabinet?.(state,camera,canvas.clientHeight);
     viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     cameraBasis=opticalBasis(camera);
@@ -475,8 +485,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       return screenPoint((d+m[0]*x+m[4]*y+m[8]*z+m[12])*w/2,
         (d-m[1]*x-m[5]*y-m[9]*z-m[13])*h/2,d,near);
     };
-    const project=p=>projectAt(p,camera.near),projectFloor=p=>projectAt(p,1);
-    const foreground=floorInFollowView(view,supportBelow(state.map,a),camera.position);
+    const project=p=>{
+      const at=projectAt(p,camera.near);
+      at.wx=p.x;at.wy=p.y;at.wz=p.z;at.volume=volume;
+      at.core=volume.insideCore(p);at.inside=volume.contains(p);
+      return at;
+    };
     const focal=h/2/Math.tan(camera.fov*Math.PI/360);
     const queue=[], observed=new Set(),nextLive=new Set(),handoffs=[];targets=[];solids=[];
     if(state.web?.mode==='swing' || state.web?.mode==='zip'){
@@ -537,12 +551,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(distance<centerDistance)counts.near++;
       else counts.middle++;
       record(item,item.center);
-      const floor=foreground && item.object?.userData.staticGround && item.object.userData.plateId===foreground;
-      if(item.object && !floor && !borders.admits(item.object))return;
+      if(item.object && !borders.admits(item.object))return;
       nextLive.add(item.key);
       item.centerField=distance<centerDistance;
       const first=queue.length;
-      enqueue(item,floor ? projectFloor : project,focal,w,h,queue,!item.centerField);
+      enqueue(item,project,focal,w,h,queue,!item.centerField);
       if(!item.centerField && queue.length>first){
         item.bounds.clampPoint(origins[owner],nearest);
         donutGain=Math.max(donutGain,donutSamplingGain(distance,opticalDepth(nearest),observerDepths[owner],centerDistance));
@@ -620,7 +633,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     ctx.setTransform(bufferWidth/w,0,0,bufferHeight/h,0,0);
     const grad=ctx.createLinearGradient(0,0,0,h);
     grad.addColorStop(0,vanilla?'#466778':skyStops[0]);grad.addColorStop(.57,vanilla?'#a3b6b5':skyStops[1]);grad.addColorStop(1,vanilla?'#304b52':skyStops[2]);
-    ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
+    ctx.fillStyle=swatchCss(sceneColors.void);ctx.fillRect(0,0,w,h);
+    if(state.map.space){
+      const wall=new Path2D(),verts=volume.vertices.map(p=>projectAt(p,camera.near));
+      function face(p,q,r){
+        if((q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)<=0)return;
+        wall.moveTo(p.x,p.y);wall.lineTo(q.x,q.y);wall.lineTo(r.x,r.y);wall.closePath();
+      }
+      const idx=volume.triangles;
+      for(let i=0;i<idx.length;i+=3)visiblePrimitive(verts[idx[i]],verts[idx[i+1]],verts[idx[i+2]],w,h,face);
+      ctx.fillStyle=grad;ctx.fill(wall);
+    }
     panorama.draw(ctx,camera,project,w,h,middle*unit,now,frameGap,lastWork,enqueue,paintQueue,record);
     for(const item of handoffs)if(!observed.has(item.key)){
       item.centerField=true;
@@ -628,12 +651,23 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       nextLive.add(item.key);
     }
     liveOrWaiting=nextLive;
-    const aperture=options.drawMap?.();
-    if(aperture)ctx.clearRect(aperture.left,aperture.top,aperture.right-aperture.left,aperture.bottom-aperture.top);
-    paintFields(queue,w,h,worldPixelRatio(w,h,globalThis.devicePixelRatio),aperture);
+    options.drawMap?.();
+    paintFields(queue,w,h,worldPixelRatio(w,h,globalThis.devicePixelRatio));
+    cutPath=null;
+    if(volume.cutPoints.length && volume.planes[0].distanceToPoint(camera.position)<0){
+      cutPath=new Path2D();const cut=volume.cutPoints.map(p=>projectAt(p,camera.near));
+      for(let i=1;i+1<cut.length;i++)visiblePrimitive(cut[0],cut[i],cut[i+1],w,h,(p,q,r)=>{
+        cutPath.moveTo(p.x,p.y);cutPath.lineTo(q.x,q.y);cutPath.lineTo(r.x,r.y);cutPath.closePath();
+      });
+      ctx.fillStyle=swatchCss(sceneColors.void);ctx.fill(cutPath);
+    }
     lastWork=performance.now()-now;
   }
   function pick(x,y) {
+    if(cutPath){
+      ctx.save();ctx.resetTransform();const blocked=ctx.isPointInPath(cutPath,x,y);ctx.restore();
+      if(blocked)return;
+    }
     const cross=(a,b)=>(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);
     for(let i=targets.length-1;i>=0;i--){
       const f=targets[i];
@@ -664,7 +698,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(pinch){setZoom(pinch.zoom*span()/pinch.span);return;}
     if(Math.hypot(e.clientX-dragging.ox,e.clientY-dragging.oy)>5)dragging.moved=true;
     if(dragging.moved){
-      if(e.shiftKey && free){free.x-=dx*Math.cos(yaw);free.z+=dx*Math.sin(yaw);free.y+=dy;dirty=true;}
+      if(e.shiftKey && view==='free'){observer.pan(dx,dy);dirty=true;}
       else orbit(dx,dy);
     }
   },{signal});
@@ -687,14 +721,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     farResolution:panorama.farResolution,
     setFarResolution(size){panorama.setFarResolution(size);dirty=true;},
     setRadii,setDistance(value){return setRadii(centerDistance,value);},
-    mapSnapshot:()=>({projector,cabinetHologram,primary:body&&{x:body.x,y:body.y+(16-unit)/unit,z:body.z,yaw:body.heading},
+    mapSnapshot:()=>({visionRadius:volume.radiusMetres(),projector,cabinetHologram,primary:body&&{x:body.x,y:body.y+(16-unit)/unit,z:body.z,yaw:body.heading},
       secondary:mapScope&&{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,yaw:bearing(mapScope)},
       cameraBasis,bearing:yaw+Math.PI,solids})
   };
-  return {draw,orbit,setZoom,setView,fields,viewAngles:()=>[view,yaw,pitch,zoom,slotsByMap[mapId],free?.x,free?.y,free?.z,scope],frameSource:()=>surface,projectSpeech:point=>projectSpeechPoint(T,camera,point),mapAnchor:()=>insetAnchor,
+  return {draw,orbit,fly(...motion){observer.fly(...motion);dirty=true;},setZoom,setView,fields,viewAngles:()=>[view,yaw,pitch,zoom,slotsByMap[mapId],observer.revision,scope],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
+    overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>id===mapId && sequence===arrival && view!=='free' && view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,
-    viewState:()=>({modes,view,zoom,minZoom:view==='first'?.10:2**-20,slots:stations,slot:slotsByMap[mapId] || 'auto',active:view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
+    viewState:()=>({modes,view,zoom,minZoom:minimumZoom(),slots:stations,slot:slotsByMap[mapId] || 'auto',active:view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
     destroy(){listeners.abort();projector.dispose();disposeMap();if(surface!==canvas)surface.remove();}
   };

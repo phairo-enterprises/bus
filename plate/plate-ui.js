@@ -1286,12 +1286,18 @@ function openHelp() {
   openDialog('help','Controls', button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), table, tex('p', 'Gamepad: D-pad or left stick to move, A to jump, B to warp, X to interact, Start to take control.'),
     tex('p', 'Reach a finish portal to advance. Return to plate restores the outer actor.'), pixelArtCredit);
 }
+function freeFlight(){return renderer?.viewState().view==='free' && !isHollowSoul() && !reviveActive();}
+function switchPlateView(mode,slot){
+  if((renderer.viewState().view==='free')!==(mode==='free'))releaseInputs();
+  renderer.setView(mode,slot);
+  touchDeck?.refresh();
+}
 function nextPlateCamera() {
   if (!renderer || panel.open || program || !shellActive()) return;
   const {view,modes}=renderer.viewState();
   const i=modes.findIndex(([id])=>id===view);
   const [next,label]=modes[(i+1)%modes.length];
-  renderer.setView(next); toast(label);
+  switchPlateView(next); toast(label);
 }
 window.addEventListener('max-camera-next',nextPlateCamera);
 window.addEventListener('max-camera-orbit',e=>{
@@ -1383,7 +1389,7 @@ function openCameraViews() {
   const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic · nearest'],...slots.map(s=>[s.id,s.name])],slot);
   slotField.hidden=view!=='director';
   mode.onchange=()=>{
-    renderer.setView(mode.value);slotField.hidden=mode.value!=='director';
+    switchPlateView(mode.value);slotField.hidden=mode.value!=='director';
     fillZoomStops();
   };
   station.onchange=()=>renderer.setView(mode.value,station.value);
@@ -1418,7 +1424,7 @@ function openCameraViews() {
     observer.setAttribute('aria-pressed',String(active));
   });
   observer.setAttribute('aria-pressed',String(Boolean(renderer.fields.inspect().observer)));
-  const panHelp=tex('p','Shift-drag to move the free camera.');
+  const panHelp=tex('p','Free camera opens above the full hologram. Drag to orbit, move to fly, and use Jump and Dive to rise and descend. Shift-drag pans the view.');
   panHelp.hidden=view!=='free';
   mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
   const reset=button('Reset camera',()=>{renderer.resetView();closeDialog();});
@@ -1773,6 +1779,7 @@ const fourWayBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', Arr
 const alternateCodes=new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftRight']);
 const pressedKeys=new Map();
 const heldSources = new Map();
+const flightStick={x:0,y:0};
 function hold(action, source, down) {
   let holders = heldSources.get(action);
   if (!holders) { holders = new Set(); heldSources.set(action, holders); }
@@ -1788,12 +1795,14 @@ function hold(action, source, down) {
     if (downNow && action==='jump') revive.pulse('fire');
     return;
   }
+  if(freeFlight())return;
   if (downNow && world.watching) takeControl();
   world.input(action,downNow);
   game.press(action,downNow);
 }
 function releaseInputs() {
   touchDeck?.releaseInputs?.();
+  flightStick.x=flightStick.y=0;
   reviveStick.x=reviveStick.y=0;
   heldSources.clear(); pressedKeys.clear(); game.clearInput(); world?.clear();
   if (reviveActive()) revive.pause();
@@ -1840,10 +1849,11 @@ function keyboard(event, down) {
     return;
   }
   if (commandBoard && !alternateCodes.has(event.code)) return;
-  const action = ((state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
-  if (!action || (action==='dive' && !state.canDive)) return;
+  const flying=freeFlight();
+  const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
+  if (!action || (action==='dive' && !flying && !state.canDive)) return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !(state.equipment?.modeCount>1)))return;
-  if (!integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
+  if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
     if (down && !event.repeat) {
       stepDevice(action==='left' ? -1 : 1);
@@ -1851,9 +1861,9 @@ function keyboard(event, down) {
     }
     return;
   }
-  if ((commandBoard || world.watching || (action==='jump' && state.hasJump)) &&
+  if (!flying && (commandBoard || world.watching || (action==='jump' && state.hasJump)) &&
       state.mode === 'demo' && down && !event.repeat) takeControl();
-  if (game.getState().mode === 'play') {
+  if (flying || game.getState().mode === 'play') {
     event.preventDefault();
     if (down && !event.repeat) {
       pressedKeys.set(event.code,action);
@@ -1924,7 +1934,10 @@ function pollPad() {
     else if (edge('jump') && panelJumpButton) panelJumpButton.click();
   } else {
     const state = game.getState();
-    if (state.mode === 'demo') {
+    if(freeFlight()){
+      for(const action of ['left','right','forward','backward','jump','dive'])hold(action,'pad',keys[action]);
+      if(edge('start'))openMenu();
+    }else if (state.mode === 'demo') {
       if (!integrated && state.mapId === hubId && edge('left')) stepDevice(-1);
       if (!integrated && state.mapId === hubId && edge('right')) stepDevice(1);
       if (edge('start') || edge('jump') || (world.watching && ['left','right','forward','backward'].some(edge))) {
@@ -1969,7 +1982,7 @@ let touchDeck=null;
 const controlsBlocked=()=>lessonOpen || Boolean(touchDeck?.blocking);
 function movement(label,short,action) {
   return {label,short,down:source => {
-    if (game.getState().mode === 'demo') takeControl();
+    if (!freeFlight() && game.getState().mode === 'demo') takeControl();
     hold(action,source,true);
   },up:source => hold(action,source,false)};
 }
@@ -1979,6 +1992,7 @@ const directions={
 };
 const reviveStick={x:0,y:0};
 function moveWithStick(x,y) {
+  if(freeFlight()){flightStick.x=x;flightStick.y=y;return;}
   if (isHollowSoul()) return;
   if (reviveActive()) {
     const threshold=Math.max(Math.abs(x),Math.abs(y))*.41421356237;
@@ -2033,6 +2047,7 @@ if (commandBoard) {
     readContext:() => {
       if (isHollowSoul()) return hollowControlContext();
       if (reviveActive()) return {id:'revive',inputContext:'revive',keys:['up','down','left','right','fire','grab'],blocked:!shellActive()};
+      if(freeFlight())return {id:'arcade',inputContext:'free-camera',keys:['up','down','left','right','jump','dive','camera','zoomIn','zoomOut','mapFocus'],blocked:!shellActive()};
       const state=world.view(game.getState()), hub=state.mapId===hubId;
       const keys=['left','right'];
       if(state.hasJump) keys.push('jump');
@@ -2080,6 +2095,7 @@ if (commandBoard) {
     prepare:()=>{if(panel.open) closeDialog();},readContext:()=>{
       if (isHollowSoul()) return hollowControlContext();
       if (reviveActive()) return {id:'revive',keys:['up','down','left','right','fire','grab'],blocked:panel.open || !shellActive()};
+      if(freeFlight())return {id:'arcade',keys:['up','down','left','right','jump','dive','camera','lookL','lookR','zoomIn','zoomOut','mapFocus'],blocked:panel.open || !shellActive()};
       const state=game.getState(),isHub=state.mapId===hubId;
       let keys;
       if(state.mode==='demo') {
@@ -2140,7 +2156,7 @@ function mapZoom() {
   const {view,zoom}=renderer.viewState();
   return view==='first'?1:zoom;
 }
-const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'),mapZoom);
+const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'));
 mapView.addEventListener('click',()=>updateMapFocus(!mapFocused));
 updateMapFocus(false);
 game.start(startup);
@@ -2151,6 +2167,13 @@ function frame(time) {
   if (blocked && !commandsBlocked) releaseInputs();
   commandsBlocked=blocked;
   pollPad();
+  if(!blocked && !panel.open && freeFlight()){
+    const held=action=>Number(Boolean(heldSources.get(action)?.size));
+    const right=held('right')-held('left') || flightStick.x;
+    const forward=held('forward')-held('backward') || -flightStick.y;
+    const up=held('jump')-held('dive');
+    if(right || forward || up)renderer.fly(right,up,forward,Math.min(100,time-(lastDisplayTime??time))/1000);
+  }
   if (!program && !raceSpectator) world.tick(time);
   const outer = world.view(game.getState());
   if(transfer){
@@ -2215,10 +2238,10 @@ function frame(time) {
   }else if(settingsFrame){settingsFrame=null;paint=true;}
   function drawMap(){
     const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
+    const {view}=renderer.viewState();
     ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,
-      anchor,zoom:mapControls.zoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
+      anchor,view,freeCamera:view==='free',overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
       viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
-    return ObservationMap.placement(observationMap)?.aperture;
   }
   const showMap=mapAvailable && !obscured;
   if(showMap===observationMap.hidden)paint=true;
@@ -2226,7 +2249,7 @@ function frame(time) {
   if(paint){
     renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
       reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
-      drawMap:showMap?drawMap:null});
+      drawMap:showMap?drawMap:null,overviewRatio:ObservationMap.overviewRatio(mapControls.scale)});
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
     paintedMap=state.map;lastPaint=time;
   }

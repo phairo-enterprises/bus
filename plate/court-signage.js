@@ -96,7 +96,7 @@ export function courtLabels(T,canvas) {
     label.style.borderBottom='2px solid '+swatchCss(finish.accent);
     label.hidden=true;root.append(label);labels.set(device.id,label);
   }
-  function draw(camera,state,screens,w,h,enabled) {
+  function draw(camera,state,screens,w,h,enabled,contains) {
     root.hidden=!enabled;
     if (!enabled) return;
     const candidates=[];
@@ -110,6 +110,7 @@ export function courtLabels(T,canvas) {
       const zFace=13;
       pin.set(device.x+device.normalX*zFace,-device.y+(device.kind==='handheld'?76:105),
         device.z+device.normalZ*zFace);
+      if(contains && !contains(pin))continue;
       ray.origin.copy(camera.position);
       ray.direction.copy(pin).sub(ray.origin);
       const distance=ray.direction.length();ray.direction.normalize();
