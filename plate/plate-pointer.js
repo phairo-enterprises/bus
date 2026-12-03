@@ -35,7 +35,6 @@
     .single-shell #max-mouse .mouse-pad{width:clamp(116px,28vw,180px);height:clamp(60px,11dvh,92px)}
     @media(max-height:470px){
       .single-shell #max-mouse .mouse-case{top:max(8px,env(safe-area-inset-top))}
-      #guest-cabinet #max-mouse .mouse-case{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}
       .single-shell:not(.playing) #max-mouse .mouse-case{left:max(8px,env(safe-area-inset-left));right:auto}
     }
     #max-mouse button:focus-visible{outline:2px solid #fff;outline-offset:-3px;border-radius:6px}

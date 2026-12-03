@@ -2,9 +2,8 @@ import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
 import {hollowSoulEntrance,projectHollowSoulFloor,projectHollowSoulScenery} from './hollow-soul-floor.js';
 import {hollowSoulFixtures} from './hollow-soul-native-fixtures.js';
 import {hollowWalkView} from './hollow-soul-walk.js';
+import {createHollowSoulSession} from './hollow-soul-session.js';
 
-const guestBase = '/guest/api/hollow-soul/';
-const firstOpenLock = 'hollow-soul:/guest/api/hollow-soul/session';
 const directions = [
   {action:'north', label:'North', lookX:0, lookZ:-BASIS_SCALE},
   {action:'west', label:'West', lookX:-BASIS_SCALE, lookZ:0},
@@ -14,11 +13,6 @@ const directions = [
 const mappedInput = {forward:'north', backward:'south', left:'west', right:'east', use:'interact'};
 const plateUnitsPerCampaignUnit = 8;
 const floor = 430;
-
-async function loadCampaignClient() {
-  const {createCampaignClient} = await import('/guest/plate/hollow-soul.js');
-  return createCampaignClient(fetch, () => crypto.randomUUID(), () => ({api:guestBase, headers:{}}), firstOpenLock);
-}
 
 function campaignActions(view) {
   const offered = [...(view.guides ?? []), ...(view.offers ?? [])];
@@ -81,14 +75,14 @@ function projectCampaign(view, heading,previous) {
 
 // The guest authority still owns the save and decides every admitted input.
 // A cabinet visit only projects its committed view into the caller's MAX scene.
-export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=()=>{}}={}) {
+export function createHollowSoulScene({loadClient=createHollowSoulSession, onChange=()=>{}}={}) {
   const clients=new Map(),operations=new Map();
   let mode='campaign',generation=0, visible=false, busy=false, view=null, plate=null, actions=[], heading=directions[0];
-  let pending=Promise.resolve(), retry=null, status='';
+  let pending=Promise.resolve(), retry=null, retryLabel='', status='';
   let cabinetView=hollowSoulEntrance(plateUnitsPerCampaignUnit,floor);
 
   function getState() {
-    return {visible,busy,status,mode,canRetry:!!retry,view,actions,plate};
+    return {visible,busy,status,mode,canRetry:!!retry,retryLabel,view,actions,plate};
   }
 
   async function clientFor(session) {
@@ -113,6 +107,7 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
     const prior=operations.get(session);
     busy=true;
     retry=null;
+    retryLabel='';
     status=opening ? 'Opening Hollow Soul…' : 'Waiting for Hollow Soul…';
     onChange(getState());
     pending=(async()=>{
@@ -133,11 +128,14 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
         return true;
       } catch (error) {
         if (!visible || visit!==generation) return false;
-        const reopen=opening || [400,401,403,409,422].includes(error.status);
+        const denied=error.status===401 || error.status===403;
+        const reopen=opening || [400,409,422].includes(error.status);
         retry=reopen ? () => run(api=>api.open(),null,true) : () => run(api=>api.retry(),action,false);
-        status=opening ? 'Hollow Soul is currently unavailable.' :
-          error.status===409 ? 'The campaign changed. Reopen the journal for the current position.' :
-            'The campaign has not confirmed this action.';
+        retryLabel=opening ? 'Reconnect' : reopen ? 'Reopen journal' : 'Retry action';
+        if (denied) status='The campaign did not admit this request. Check your guest session and try again.';
+        else if (opening) status='The campaign is unavailable. Reconnect here to open your journal.';
+        else if (reopen) status='The campaign could not accept this action. Reopen the journal for the current position.';
+        else status='The campaign has not confirmed this action. Retry to check it.';
         return false;
       } finally {
         if (visible && visit===generation) {
@@ -179,6 +177,7 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
     visible=false;
     busy=false;
     retry=null;
+    retryLabel='';
     status='';
     view=null;
     plate=null;
@@ -188,7 +187,9 @@ export function createHollowSoulScene({loadClient=loadCampaignClient, onChange=(
 
   function input(action) {
     const command=Object.hasOwn(mappedInput,action) ? mappedInput[action] : action;
-    if (!visible || busy || retry || !actions.some(item=>item.action===command)) return false;
+    if (!visible || busy) return false;
+    if (retry) return command==='interact' ? retry() : false;
+    if (!actions.some(item=>item.action===command)) return false;
     return run(api=>api.input(command),command,false);
   }
 
