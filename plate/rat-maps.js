@@ -33,7 +33,7 @@ const courses = [
   ['Mystic Cave', 'A cave inside Jungle Cliffside contains five portal sites. This training line connects their landings.', [2,3,2,4,3,4,2,3,2], 'cave'],
   ['Welcome to MAX! Lvl Madness!', 'Jump from the entrance ramp to a perforated slope, then ride the hillside freeride line.', [1,2,4,6,5,5,4,3,2,1], 'under'],
   ['Horn', 'Trace the rim of a giant horn. An inner ledge offers shelter beneath the outer arc.', [2,3,4,5,6,6,5,4,3,2], 'under'],
-  ['Hard to Believe', 'Each launch leads to a smaller landing target.', [2,3,3,4,4,4,5,5], 'target'],
+  ['Hard to Believe', 'Jump across the shrinking targets. A catch deck below the gaps leads to a striped side ramp and back to the finish.', [2,3,3,4,4,4,5,5], 'target'],
   ['Exactly', 'Three parallel spool paths converge on the same exit. Change height to swap lines.', [3,3,3,3,3,3,3,3,3], 'triple'],
   ['Unleaving Terror', 'Leave a skate bowl by way of its central tabletop and line up the next three platforms.', [3,2,1,2,4,2,1,2,3,4], 'split'],
   ['Correlating Misguides', 'Split into tunnel routes, meet on a slope and cross the void.', [3,2,2,3,4,3,4,3,4,3], 'cave'],
@@ -147,6 +147,28 @@ function jungleCliffsideGates(main, platforms) {
   return {coins, checkpoints};
 }
 
+function targetRecovery(main) {
+  const [start] = main[0];
+  const [last, finishY, width] = main.at(-1);
+  const end = last + width;
+  const deckY = 520;
+  // Keep the original targets above a continuous catch deck. The outer
+  // track climbs across the depth of the course and rejoins the finish.
+  const plates = [
+    ['catch-deck', start, end, 24, 86, deckY, 0, 0x4d7584],
+    ['ramp-crossing', 520, 600, 86, 160, deckY, 0, 0x739394],
+    ['lower-grade', 600, 832, 100, 160, deckY, 436 - deckY, 0x748e91],
+    ['ramp-rest', 832, 876, 100, 160, 436, 0, 0x9bb3aa],
+    ['upper-grade', 876, 1052, 100, 160, 436, 356 - 436, 0x839a92],
+    ['finish-grade', 1052, 1150, 100, 160, 356, finishY - 356, 0x9fb1a2],
+    ['finish-crossing', 1150, end, 24, 160, finishY, 0, 0xafbfad],
+  ].map(([id,minX,maxX,minZ,maxZ,floor,gradeX,color])=>({id,minX,maxX,minZ,maxZ,floor,gradeX,color}));
+  return {
+    platforms:[...main, [start, deckY, end - start]],
+    depthCourse:{style:'streets', minZ:-24, maxZ:160, plates},
+  };
+}
+
 function buildCourse([name, description, tiers, family], index) {
   const number = index + 1;
   const {width, gaps} = spacing[family];
@@ -185,6 +207,7 @@ function buildCourse([name, description, tiers, family], index) {
     exit: [last[0] + last[2] - 22, last[1]],
     next: number < courses.length ? id(number + 1) : null,
     ...(number === 1 ? jungleCliffsideGates(main, platforms) : {}),
+    ...(family === 'target' ? targetRecovery(main) : {}),
   };
 }
 

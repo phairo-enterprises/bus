@@ -31,6 +31,7 @@ import {createFoodCustodyPanel} from './food-custody-panel.js';
 import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {housingPanel} from './housing-view.js';
+import {localPlayPanel} from './local-play-panel.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
@@ -43,7 +44,7 @@ import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clear
 import {transactionPanel} from './transaction-panel.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
-import {keepGlobSet,latestGlobSets} from './gravy-history.js';
+import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
 
 const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
@@ -107,7 +108,7 @@ function makeSelect(label, items, value) {
   return [wrapper, select];
 }
 let toastTimer, currentDialog = '', screenTarget = '', refreshScreenOptions, refreshLinkOptions;
-let panelJumpButton = null, activeFile = null, lastNotice = '', previousHud = '';
+let panelJumpButton = null, activeFile = null, globPracticeFile = null, lastNotice = '', previousHud = '';
 let visibleSelection = null;
 let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -196,7 +197,7 @@ const game = createPlateGame(canvas, {
   maps,loadMap:loadCourse,
   externalDriver:map => world?.drives(map),
   onGlobBegin:(id,level)=>world?.beginGlobRun(id,level),
-  onGlobSet:(id,level,proof,count)=>{void recordGlobSet(id,level,proof,count);},
+  onGlobTrial:result=>{void recordGlobSet(result);},
   cameraBasis: (mapId,arrival) => renderer.movementBasis(mapId,arrival),
   onDevice:openDevice,
   onTagPad(members,active){
@@ -238,7 +239,9 @@ const renderWaitRooms=createWaitRoomOverlay(root,openChat);
 let nearbyRoom=null;
 const chatButton=button('Chat',openChat,'action');
 chatButton.title='Open nearby chat (/)';
-$('menu').before(chatButton);
+const localPlayButton=button('Local play',openLocalPlay,'action');
+localPlayButton.hidden=true;
+$('menu').before(localPlayButton,chatButton);
 function openChat(roomId=null){
   if(program || isHollowSoul() || reviveActive())return;
   if(game.getState().mode==='demo')takeControl();
@@ -271,7 +274,7 @@ function showDialogKeys(id, title) {
   const field = panelBody.querySelector('[data-number-fields]') ?? panelBody.querySelector('input[type="number"]')?.parentElement;
   const labelOf = control => control.tagName === 'SELECT'
     ? control.parentElement.firstChild.textContent.trim() : control.textContent.trim();
-  const entries = controls.map(control => ({control, id: slug(labelOf(control))}));
+  const entries = controls.map(control => ({control, id: slug(control.dataset.bindingLabel || labelOf(control))}));
   function render() {
     const items = entries.filter(({control}) => !control.closest('[hidden]') && !control.disabled).map(entry => {
       const {control, id: keyId} = entry, label = labelOf(control);
@@ -315,7 +318,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['online','snapshots','world-session','spatial-chat','link-plates','receipts','textme','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -344,7 +347,9 @@ panel.addEventListener('click', event => {
   pressedBackdrop=false;
 });
 panel.addEventListener('close', () => {
-  if(!panel.open)stopSpectating();
+  // A close event can arrive after its button has already opened the next page.
+  if(panel.open || (currentDialog && touchDeck?.pageId==='plate-'+currentDialog))return;
+  stopSpectating();
   pressedBackdrop=false;
   currentDialog = '';
   panelJumpButton = null;
@@ -439,26 +444,57 @@ function watchRatRace(){
   game.setPaused(true);
   raceSpectator.start();
 }
-async function recordGlobSet(id,level,proof,count) {
-  const record={id,level,proof,count,at:Date.now(),status:'Collected on this device'};
-  const receipt=Promise.resolve(world?.completeGlobRun(id,proof)).then(
+async function recordGlobSet({id,level,proof,count,ticks,timeClass}) {
+  const record={id,level,proof,count,ticks,timeClass,at:Date.now(),status:'Collected on this device'};
+  const receipt=Promise.resolve(proof && world?.completeGlobRun(id,proof)).then(
     value=>({value}),error=>({error:error.message || 'Verification unavailable'}));
-  const durable=await keepGlobSet(record);
-  toast('All '+count+' Gravy Globs collected.'+(durable?' Replay saved.':' Replay held for this session.'));
+  const [best]=await Promise.all([globPersonalBest(timeClass,ticks),keepGlobSet(record)]);
+  toast((knownMaps.get(level)?.name??level)+' · All '+count+' Globs in '+raceTime(ticks)+
+    (best?' · Local best '+raceTime(best):' · Practice'));
   const {value,error}=await receipt;
   if(value || error) await keepGlobSet({...record,status:value?.status ?? 'Verification incomplete',receipt:value,error});
+}
+function retryGlobCourse(level) {
+  if(game.getState().mapId!==level){
+    // Earlier stages can be practiced with the current inventory while the
+    // selected file keeps its campaign checkpoint, pickups and equipment.
+    globPracticeFile=activeFile??globPracticeFile;
+    activeFile=null;
+  }
+  enter(level);
 }
 function openGlobs() {
   const claims=tex('div','');
   const balance=tex('p','Reading mining balance…'),history=tex('ol','');
   const description=tex('p','Collect every Gravy Glob in a Subgame Zero level. A shared host can replay the inputs. Mining requires verified human play and available funded Globs.');
-  openDialog('gravy-globs','Gravy Globs',description,balance,claims,history);
+  const state=game.getState(),trial=tex('div','');
+  if(state.globRun && state.mode==='play'){
+    const status=tex('p',state.map.name+' · '+state.globRun.found+'/'+state.globRun.total+' Gravy Globs');
+    const timeClass=state.globRun.timeClass;
+    void globPersonalBest(timeClass).then(best=>{if(best)status.append(' · Local best '+raceTime(best));});
+    trial.append(status,button('Retry '+state.map.name,()=>retryGlobCourse(state.mapId)));
+  }
+  if(globPracticeFile && !activeFile){
+    const file=globPracticeFile,slot=preferences.files[file];
+    if(slot?.map)trial.append(button('Resume '+file+' file at '+(knownMaps.get(slot.map)?.name??slot.map),()=>{
+      enter(slot.map,slot);
+      // Practice starts from a loaded campaign checkpoint.
+      if(game.getState().mapId===slot.map){activeFile=file;globPracticeFile=null;}
+    }));
+  }
+  openDialog('gravy-globs','Gravy Globs',trial,description,balance,claims,history);
   void latestGlobSets().then(records=>{
     if(!records.length) {history.replaceWith(tex('p','No complete sets recorded on this device yet.'));return;}
     const labels={awaiting_human_proof:'Replay verified · awaiting human verification',awaiting_funding:'Human play verified · awaiting funding',mined:'Mined'};
+    const retryLevels=new Set([state.mapId]);
     for(const record of records) {
       const level=knownMaps.get(record.level)?.name ?? record.level;
-      history.append(tex('li',level+' · '+record.count+' collected · '+(labels[record.status]??record.status)+
+      if(state.globRun && !retryLevels.has(record.level) && knownMaps.get(record.level)?.campaign==='Subgame Zero'){
+        retryLevels.add(record.level);
+        trial.append(button('Practice '+level,()=>retryGlobCourse(record.level)));
+      }
+      history.append(tex('li',level+' · '+record.count+' collected'+
+        (Number.isSafeInteger(record.ticks)?' in '+raceTime(record.ticks):'')+' · '+(labels[record.status]??record.status)+
         (record.receipt?.status==='mined'?' · '+record.receipt.minedUnits+' units':'')+
         (record.error?' · '+record.error:'')+' · '+new Date(record.at).toLocaleString()));
     }
@@ -742,6 +778,37 @@ function openSnapshots() {
 }
 function openLocalPopulation(){
   openDialog('sandbox','Local world',sandboxPanel(sandbox),button('Back to destinations',openWorld));
+}
+function localCourtyard(state,session){
+  return state.mapId===hubId && !state.map.waitRoom && !world.live() &&
+    session.mode!=='joining' && session.connection!=='retrying' && !reviveActive() && !isHollowSoul();
+}
+function openLocalPlay(){
+  const state=world.view(game.getState());
+  if(!localCourtyard(state,world.status())){
+    toast('Local play opens in the single-player courtyard.');
+    return;
+  }
+  const course='rat-028';
+  const best=preferences.records?.[course];
+  const runCourse=()=>loadCabinetScene(devices.get('subgame-2'),()=>enter(course),course);
+  const snapshot=()=>{
+    const population=sandbox.population.counts(), wallet=sandbox.population.economy();
+    const housing=sandbox.housing.view();
+    return {bots:population.localBots,residents:population.localPeople,
+      homes:housing.homes.length,deliveries:housing.deliveries,credits:wallet.credits,
+      surveys:wallet.tasks,rooms:world.waitRooms.state().rooms.length};
+  };
+  sandbox.housing.attach(game.getState().map);
+  const view=localPlayPanel({
+    courseName:knownMaps.get(course).name, bestTime:Number.isSafeInteger(best) && best>0?raceTime(best):null,
+    runCourse, snapshot,
+    campaign:()=>{closeDialog();openDevice(devices.get('subgame-0'));},
+    proof:()=>{closeDialog();world.action('enterCourse');},
+    housing:openHousing,population:openLocalPopulation,tutorial:openTutorial,
+    lessons:EngineLessons.lessons.length,stages:PLATE_MAPS.filter(map=>map.campaign==='Subgame Zero').length
+  });
+  openDialog('local-play','Local play',view);
 }
 function openHousing(){
   if(game.getState().mapId!==hubId){toast('Return to the courtyard to open Housing & furniture.');return;}
@@ -1175,6 +1242,7 @@ function zeroFiles(initial = preferences.file) {
     files.append(element);
   }
   const loadFile = (resume) => {
+    globPracticeFile=null;
     activeFile = file;
     preferences.file = file;
     save();
@@ -1406,14 +1474,20 @@ function openCabinets() {
   };
   if (commandBoard) {
     const items = PLATE_DEVICES.map(device => {
-      const name = deviceName(device);
-      return button(name, () => go(device.id));
+      const name = cabinetMenuName(device);
+      const entry=button(name, () => go(device.id));
+      entry.dataset.bindingLabel=deviceName(device);
+      return entry;
     });
     openDialog('cabinet','Cabinets',list(...items));
   } else {
-    const [field, select] = makeSelect('Cabinet', PLATE_DEVICES.map(device => [device.id, device.name]), game.getState().selectedDeviceId);
+    const [field, select] = makeSelect('Cabinet', PLATE_DEVICES.map(device => [device.id, cabinetMenuName(device)]), game.getState().selectedDeviceId);
     openDialog('cabinet','Cabinets',field,button('Go to cabinet',() => go(select.value)));
   }
+}
+function cabinetMenuName(device){
+  const name=deviceName(device);
+  return device.availability==='unavailable'?name+' · Exhibit only':name;
 }
 function openInstruments() {
   openDialog('instruments','Keyboard',list(
@@ -1473,7 +1547,7 @@ function openMaps() {
   const [groupField,group] = makeSelect('Collection', groups.map(g => [g,g]), game.getState().map.campaign);
   const [mapField,selection] = makeSelect('Map', []);
   const detail = tex('p',''), launch = button('Enter blockout', () => {
-    activeFile = null;
+    activeFile = null;globPracticeFile=null;
     enter(selection.value);
   }, 'start');
   const describe = () => { detail.textContent = knownMaps.get(selection.value)?.description || ''; };
@@ -1583,7 +1657,8 @@ function updateHud(state) {
     $('race').textContent = lines.join('   ·   ');
   } else if (state.globRun) {
     const gear=state.equipment;
-    $('race').textContent='Gravy Globs '+state.globRun.found+'/'+state.globRun.total+
+    $('race').textContent=(globPracticeFile?'Practice · ':'')+'Gravy Globs '+state.globRun.found+'/'+state.globRun.total+
+      ' · '+raceTime(state.globRun.elapsedTicks)+
       (gear?.magnetShield?' · Magnet Shield':'')+
       (gear?.gun?' · '+gear.mode+' · '+gear.ammo+' charges'+(gear.units?'':' · Find a Gun Power Unit'):'');
   } else if ($('race').textContent) $('race').textContent = '';
@@ -1608,6 +1683,7 @@ function updateHud(state) {
   }
   if (fingerprint === previousHud) return;
   previousHud = fingerprint;
+  localPlayButton.hidden=!localCourtyard(state,session);
   touchDeck?.refresh();
   root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
   $('titlecard').hidden = !title; $('selector').hidden = !title;
@@ -1638,11 +1714,13 @@ function updateHud(state) {
     : state.pickup && state.castMember==='janky' ? 'Collect the movement pickup to increase running speed.'
     : state.pickup && state.map.objective || (state.castMember==='tangy'?'Hold Dash to glide, Dive to gather speed, then Jump to bank upward.':'Reach the finish portal.');
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
+  if (nearby?.availability==='unavailable') $('mapobjective').textContent=nearby.name+' · Exhibit only';
   if (state.map.waitRoom) $('mapobjective').textContent=nearbyRoom?'Use to inspect '+nearbyRoom.name:'Use for room access';
   if (state.arcadeRide?.id==='propeller-ride')$('mapobjective').textContent='Propeller ride in flight';
   else if(state.arcadeRide)$('mapobjective').textContent='Use to play · Jump to stand';
   else if(nearby?.form)$('mapobjective').textContent='Use to board '+nearby.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
+  if (state.map.campaign==='Rat Race' && state.map.depthCourse) $('mapobjective').textContent=state.map.description;
   if (state.map.cabinetExhibit) $('mapobjective').textContent='Explore the pedestal. The green gate enters the game. The amber gate returns to the cabinet.';
   if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:
     crossing?'Use · '+crossing.title:atExit?'Use · Return to courtyard':'Follow a gallery to the next lesson.';
@@ -1923,7 +2001,8 @@ if (commandBoard) {
     {id:'housing',label:'Housing & furniture',run:openHousing},
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
-  touchDeck=commandBoard.create({root,canvas,actions,apps,onStick:moveWithStick,
+  const localApp={id:'local-play',label:'Local play',keywords:'jump courses challenges games stats rooms bots credits',run:openLocalPlay};
+  touchDeck=commandBoard.create({root,canvas,actions,apps:()=>localPlayButton.hidden?apps:[...apps,localApp],onStick:moveWithStick,
     isActive:()=>shellActive() && !panel.open && !lessonOpen,openSettings:openMenu,
     tasks:() => {
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
@@ -2026,7 +2105,7 @@ try{
 }catch{}
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
 let settingsFrame=null;
-const staticMenus=new Set(['','camera','graphics','settings','minimap','receipts','textme','housing','spatial-chat','online','world-session','world-host','link-plates']);
+const staticMenus=new Set(['','camera','graphics','settings','minimap','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
 function updateMapFocus(active) {
