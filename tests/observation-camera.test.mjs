@@ -1,13 +1,48 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
-import {createObservationCamera,pullBackToOverview} from '../plate/observation-camera.js';
+import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from '../plate/observation-camera.js';
+import {createCameraViewState} from '../plate/plate-camera.js';
 import {createCameraAim} from '../plate/camera-aim.js';
 import {createVisionVolume} from '../plate/vision-volume.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const actor={x:80,y:-50,z:47,lookX:0,lookZ:1},radius=10000;
 const centerOf=a=>new T.Vector3(a.x,16-a.y,a.z);
+
+test('the proof course takes the arrows and parks a flown inspector through manual course flight',()=>{
+  const courtyard={id:'backup-strats'},course={id:'world-proof-course',worldActivity:'course'};
+  const savedModes=[],lensState=createCameraViewState('close',mode=>savedModes.push(mode));
+  lensState.setZoom(.42);lensState.select('free');lensState.setZoom(2);
+  let state={lensState,observer:createObservationCamera()};
+  const travel=createProofCourseCamera(()=>({...state}),next=>{state=next;});
+  const camera=new T.PerspectiveCamera(46),center=new T.Vector3();
+  const position=()=>{
+    state.observer.frame(camera,center,actor,1000,720,state.lensState.zoom,radius);
+    return camera.position.toArray();
+  };
+  travel.selectMap(courtyard);
+  position();state.observer.orbit(48,-17);state.observer.fly(1,0,0,.3);
+  const parked=position();
+  assert.equal(travel.selectMap(course),true);
+  assert.equal(state.lensState.view,'follow');
+  assert.equal(state.lensState.zoom,1);
+  state.lensState.select('free');
+  position();state.observer.fly(-1,1,0,.5);
+  assert.equal(travel.selectMap(course),false);
+  assert.equal(state.lensState.view,'free');
+  assert.notDeepEqual(position(),parked);
+  state.lensState.select('follow');
+  assert.deepEqual(savedModes,['free']);
+  assert.equal(travel.selectMap(courtyard),true);
+  assert.equal(state.lensState.view,'free');
+  assert.equal(state.lensState.zoom,2);
+  assert.deepEqual(position(),parked);
+  assert.equal(travel.takeReturnPose(courtyard.id),true);
+  assert.equal(travel.takeReturnPose(courtyard.id),false);
+  state.lensState.select('close');
+  assert.equal(state.lensState.zoom,.42);
+});
 
 test('the free overview contains the wall and hologram through orbit and the deepest follow zoom fits both',()=>{
   const wall=createVisionVolume(T);wall.update(actor,{});

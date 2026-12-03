@@ -28,7 +28,7 @@ import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect as logoA
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
-import {createObservationCamera,pullBackToOverview} from './observation-camera.js';
+import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
@@ -390,12 +390,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   let resetFraming=false,overviewProgress;
   const pins=Object.assign(Object.create(null),stored.slots);
   let slots=[],shot=null;
-  const observer=createObservationCamera();
+  let observer=createObservationCamera();
   function saveView(mode){
+    if(courseCamera.active)return;
     try {localStorage.setItem(cameraStore,JSON.stringify({mode,slots:pins}));} catch {}
   }
-  const lensState=createCameraViewState(stored.mode,mode=>{observer.reset();shot=null;saveView(mode);});
-  const setZoom=lensState.setZoom;
+  let lensState=createCameraViewState(stored.mode,mode=>{observer.reset();shot=null;saveView(mode);});
+  const courseCamera=createProofCourseCamera(
+    ()=>({lensState,observer,yaw,pitch}),
+    camera=>{({lensState,observer,yaw,pitch}=camera);shot=null;}
+  );
+  const setZoom=value=>lensState.setZoom(value);
   function viewState(){
     const {view,zoom,minZoom}=lensState;
     return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom};
@@ -459,10 +464,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     mobileMeshes.clear();
     drawHousing=hub && !map.waitRoom ? createHousingScene(T,stage,perMap,fields.trackObject,fields.untrackObject) : null;
     updateActivity=map.worldActivity ? buildWorldActivity(T,stage,perMap,box,map,canvas.ownerDocument) : null;
-    if (!hub || stageId!==map.id) {
-      scopeBody=null;
-      if(stageId!==map.id)observer.reset();
-    }
+    if (!hub || stageId!==map.id) scopeBody=null;
     slots=hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y,z:d.z}))
       : [{id:'start',name:'Start',x:map.spawn[0],y:map.spawn[1]},
          ...(map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y})),
@@ -677,6 +679,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   function draw(state,options={}) {
     if(disposed || !state?.map || !state.actor) return;
     const {map,actor}=state;
+    courseCamera.selectMap(map);
     const {view,zoom}=lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
@@ -709,9 +712,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const arrived=spatialStage && state.arrival!==arrival;
     const recenter=resetFraming;
     if (reset || arrived || recenter) {
-      if(!map.cabinetExhibit || lastX===null || recenter)
-        yaw=spatialStage ? Math.atan2(-actor.lookX,-actor.lookZ)+(state.arrival?0:.13) : .32;
-      if (lastX===null || recenter) pitch=spatialStage ? .35 : .20;
+      if(!courseCamera.takeReturnPose(map.id)){
+        if(!map.cabinetExhibit || lastX===null || recenter)
+          yaw=spatialStage ? Math.atan2(-actor.lookX,-actor.lookZ)+(state.arrival?0:.13) : .32;
+        if (lastX===null || recenter) pitch=spatialStage ? .35 : .20;
+      }
       arrival=state.arrival;
       resetFraming=false;
     }
@@ -867,6 +872,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,fly:observer.fly,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
+  return {draw,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
     graphicsDevice,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }
