@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createLocalDemoHandler } from './demo-api.mjs';
+import { createGuestForwarder } from './guest-forward.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
@@ -20,9 +21,11 @@ const server = 'http://'+host+':'+dbPort;
 const homepage='https://backupstrats.com/?local-world=1';
 const base = server+'/v1/database/backup-strats-world';
 const handleLocalDemo=createLocalDemoHandler({game,server,base,readRecord,writeRecord,fetchLocal});
+let forwardGuest;
 // Both the starting and ready title identify their save folder. A second
 // launcher waits only for a title belonging to its own folder.
 const siteHeader = 'x-backup-strats-local-world';
+const cabinetHeader = 'x-backup-strats-local-cabinet';
 const siteOwner = createHash('sha256').update(process.platform==='win32' ? data.toLowerCase() : data).digest('hex');
 const types = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json',
   '.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp',
@@ -82,6 +85,15 @@ async function ensureDatabase() {
 }
 async function handle(req,res) {
   if(req.headers.host!==host+':'+gamePort){res.writeHead(403).end();return;}
+  if (req.url?.startsWith('/guest/')) {
+    try {
+      forwardGuest ??= createGuestForwarder({publicOrigin:game,
+        upstreamOrigin:'http://127.0.0.1:'+Number(process.env.HOLLOW_GUEST_PORT || 4189),
+        authorityOrigin:process.env.HOLLOW_GUEST_ORIGIN || 'https://backupstrats.com'});
+      await forwardGuest(req,res);
+    } catch {res.writeHead(503,{'Cache-Control':'no-store'}).end();}
+    return;
+  }
   if (req.url==='/api/local-demo') return handleLocalDemo(req,res);
   if(req.url?.startsWith('/api/cards/')){
     cards ??= import('./cards/server.mjs').then(({createCardApi})=>createCardApi({
@@ -117,7 +129,12 @@ async function sameRunningWorld() {
     try { title=await fetchLocal(game+'/',{method:'HEAD',signal:AbortSignal.timeout(2000)}); }
     catch { return false; }
     if (title.headers.get(siteHeader)!==siteOwner) return false;
-    if (title.status===200 && title.headers.get('content-type')==='text/html') break;
+    if (title.status===200 && title.headers.get('content-type')==='text/html') {
+      if (title.headers.get(cabinetHeader)!=='1') {
+        throw new Error('Close the earlier local World launcher before starting the updated cabinet.');
+      }
+      break;
+    }
     if (title.status!==503) return false;
     if (Date.now()>=deadline) throw new Error('The other local World launcher did not finish starting.');
     await delay(200);
@@ -157,6 +174,7 @@ async function start() {
   site=createServer((req,res)=>{
     if (req.method==='HEAD' && req.url==='/' && req.headers.host===host+':'+gamePort) {
       res.setHeader(siteHeader,siteOwner);
+      res.setHeader(cabinetHeader,'1');
     }
     if (!ready) res.writeHead(503).end(); else void handle(req,res);
   });

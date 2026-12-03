@@ -18,3 +18,4 @@
 
 # The authored Cards modules have pinned byte hashes.
 /local-world/cards/rules/*.mjs -text
+/local-world/cards/nested/** -text

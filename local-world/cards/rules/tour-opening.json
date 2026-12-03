@@ -1,0 +1,1227 @@
+{
+  "initial": {
+    "schemaVersion": 1,
+    "protocolId": "phairo.backup-strats",
+    "protocolVersion": 1,
+    "matchId": "current-local-game",
+    "pileInstanceId": "setup-bridge-board",
+    "ruleset": {
+      "id": "backup-strats-prepared-setup-bridge",
+      "version": "0.21.0-seer-decline-order-local",
+      "bundleHash": "sha256:cecc8ff3381120eade9eaf18c1269f4648a87c68244ac744fd98b4a31154d828"
+    },
+    "revision": 0,
+    "logicalTime": 0,
+    "lifecycle": "GENESIS",
+    "phase": "ORDER_REVEAL",
+    "activeSeatId": null,
+    "seatOrder": [
+      "a",
+      "b"
+    ],
+    "seats": {
+      "a": {
+        "seatId": "a"
+      },
+      "b": {
+        "seatId": "b"
+      }
+    },
+    "zoneOrder": [
+      "a-deck",
+      "a-hand",
+      "a-candidate",
+      "a-order",
+      "b-deck",
+      "b-hand",
+      "b-candidate",
+      "b-order"
+    ],
+    "zones": {
+      "a-deck": {
+        "zoneId": "a-deck",
+        "kind": "DECK",
+        "ownerSeatId": "a",
+        "cardIds": [
+          "a-n28",
+          "a-n1",
+          "a-n2",
+          "a-n3",
+          "a-n7",
+          "a-n8",
+          "a-n17",
+          "a-n5",
+          "a-n9",
+          "a-n10",
+          "a-n11",
+          "a-n12",
+          "a-n13",
+          "a-n14",
+          "a-n19",
+          "a-n20",
+          "a-n21",
+          "a-n22",
+          "a-n23",
+          "a-n24",
+          "a-n25",
+          "a-n26",
+          "a-n27",
+          "a-n29",
+          "a-spy-vanilla",
+          "a-n15",
+          "a-n4",
+          "a-n6",
+          "a-n16",
+          "a-n18",
+          "a-game-on",
+          "a-fusion-vanilla",
+          "a-fusion-power",
+          "a-fusion-pinnacle",
+          "a-seer-1",
+          "a-seer-2",
+          "a-seer-3",
+          "a-seer-4",
+          "a-spy-power",
+          "a-spy-pinnacle",
+          "a-thief-vanilla",
+          "a-thief-power",
+          "a-thief-pinnacle"
+        ]
+      },
+      "a-hand": {
+        "zoneId": "a-hand",
+        "kind": "HAND",
+        "ownerSeatId": "a",
+        "cardIds": []
+      },
+      "a-candidate": {
+        "zoneId": "a-candidate",
+        "kind": "CANDIDATE",
+        "ownerSeatId": "a",
+        "cardIds": []
+      },
+      "a-order": {
+        "zoneId": "a-order",
+        "kind": "ORDER",
+        "ownerSeatId": "a",
+        "cardIds": []
+      },
+      "b-deck": {
+        "zoneId": "b-deck",
+        "kind": "DECK",
+        "ownerSeatId": "b",
+        "cardIds": [
+          "b-n29",
+          "b-n1",
+          "b-n2",
+          "b-n3",
+          "b-n7",
+          "b-n8",
+          "b-n9",
+          "b-n5",
+          "b-n10",
+          "b-n11",
+          "b-n12",
+          "b-n13",
+          "b-n14",
+          "b-n19",
+          "b-n20",
+          "b-n21",
+          "b-n22",
+          "b-n23",
+          "b-n24",
+          "b-n25",
+          "b-n26",
+          "b-n27",
+          "b-n28",
+          "b-seer-1",
+          "b-n4",
+          "b-n6",
+          "b-n15",
+          "b-n16",
+          "b-n17",
+          "b-n18",
+          "b-game-on",
+          "b-fusion-vanilla",
+          "b-fusion-power",
+          "b-fusion-pinnacle",
+          "b-seer-2",
+          "b-seer-3",
+          "b-seer-4",
+          "b-spy-vanilla",
+          "b-spy-power",
+          "b-spy-pinnacle",
+          "b-thief-vanilla",
+          "b-thief-power",
+          "b-thief-pinnacle"
+        ]
+      },
+      "b-hand": {
+        "zoneId": "b-hand",
+        "kind": "HAND",
+        "ownerSeatId": "b",
+        "cardIds": []
+      },
+      "b-candidate": {
+        "zoneId": "b-candidate",
+        "kind": "CANDIDATE",
+        "ownerSeatId": "b",
+        "cardIds": []
+      },
+      "b-order": {
+        "zoneId": "b-order",
+        "kind": "ORDER",
+        "ownerSeatId": "b",
+        "cardIds": []
+      }
+    },
+    "cards": {
+      "a-n1": {
+        "matchCardId": "a-n1",
+        "kind": "NUMBERED",
+        "number": 1,
+        "rank": 1,
+        "name": "Beginning as Unity",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 1
+      },
+      "a-n2": {
+        "matchCardId": "a-n2",
+        "kind": "NUMBERED",
+        "number": 2,
+        "rank": 1,
+        "name": "Division",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 2
+      },
+      "a-n3": {
+        "matchCardId": "a-n3",
+        "kind": "NUMBERED",
+        "number": 3,
+        "rank": 2,
+        "name": "Core",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 3
+      },
+      "a-n4": {
+        "matchCardId": "a-n4",
+        "kind": "NUMBERED",
+        "number": 4,
+        "rank": 2,
+        "name": "Dirt",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 26
+      },
+      "a-n5": {
+        "matchCardId": "a-n5",
+        "kind": "NUMBERED",
+        "number": 5,
+        "rank": 0,
+        "name": "Fool",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 7
+      },
+      "a-n6": {
+        "matchCardId": "a-n6",
+        "kind": "NUMBERED",
+        "number": 6,
+        "rank": 1,
+        "name": "Priest",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 27
+      },
+      "a-n7": {
+        "matchCardId": "a-n7",
+        "kind": "NUMBERED",
+        "number": 7,
+        "rank": 6,
+        "name": "Wizard",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 4
+      },
+      "a-n8": {
+        "matchCardId": "a-n8",
+        "kind": "NUMBERED",
+        "number": 8,
+        "rank": 3,
+        "name": "Demon Queen",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 5
+      },
+      "a-n9": {
+        "matchCardId": "a-n9",
+        "kind": "NUMBERED",
+        "number": 9,
+        "rank": 3,
+        "name": "Evil Emperor",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 8
+      },
+      "a-n10": {
+        "matchCardId": "a-n10",
+        "kind": "NUMBERED",
+        "number": 10,
+        "rank": 1,
+        "name": "Comfy Chair",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 9
+      },
+      "a-n11": {
+        "matchCardId": "a-n11",
+        "kind": "NUMBERED",
+        "number": 11,
+        "rank": 1,
+        "name": "Lovers",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 10
+      },
+      "a-n12": {
+        "matchCardId": "a-n12",
+        "kind": "NUMBERED",
+        "number": 12,
+        "rank": 2,
+        "name": "Chariot",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 11
+      },
+      "a-n13": {
+        "matchCardId": "a-n13",
+        "kind": "NUMBERED",
+        "number": 13,
+        "rank": 3,
+        "name": "Strength",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 12
+      },
+      "a-n14": {
+        "matchCardId": "a-n14",
+        "kind": "NUMBERED",
+        "number": 14,
+        "rank": 6,
+        "name": "Hermit",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 13
+      },
+      "a-n15": {
+        "matchCardId": "a-n15",
+        "kind": "NUMBERED",
+        "number": 15,
+        "rank": 6,
+        "name": "Wheel of Fortune",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 25
+      },
+      "a-n16": {
+        "matchCardId": "a-n16",
+        "kind": "NUMBERED",
+        "number": 16,
+        "rank": 6,
+        "name": "Justice",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 28
+      },
+      "a-n17": {
+        "matchCardId": "a-n17",
+        "kind": "NUMBERED",
+        "number": 17,
+        "rank": 0,
+        "name": "Sacrifice",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 6
+      },
+      "a-n18": {
+        "matchCardId": "a-n18",
+        "kind": "NUMBERED",
+        "number": 18,
+        "rank": 6,
+        "name": "Death",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 29
+      },
+      "a-n19": {
+        "matchCardId": "a-n19",
+        "kind": "NUMBERED",
+        "number": 19,
+        "rank": 5,
+        "name": "Balance",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 14
+      },
+      "a-n20": {
+        "matchCardId": "a-n20",
+        "kind": "NUMBERED",
+        "number": 20,
+        "rank": 4,
+        "name": "Warlord",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 15
+      },
+      "a-n21": {
+        "matchCardId": "a-n21",
+        "kind": "NUMBERED",
+        "number": 21,
+        "rank": 3,
+        "name": "Tower",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 16
+      },
+      "a-n22": {
+        "matchCardId": "a-n22",
+        "kind": "NUMBERED",
+        "number": 22,
+        "rank": 2,
+        "name": "Star",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 17
+      },
+      "a-n23": {
+        "matchCardId": "a-n23",
+        "kind": "NUMBERED",
+        "number": 23,
+        "rank": 2,
+        "name": "Moon",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 18
+      },
+      "a-n24": {
+        "matchCardId": "a-n24",
+        "kind": "NUMBERED",
+        "number": 24,
+        "rank": 4,
+        "name": "Sun",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 19
+      },
+      "a-n25": {
+        "matchCardId": "a-n25",
+        "kind": "NUMBERED",
+        "number": 25,
+        "rank": 2,
+        "name": "Judgment",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 20
+      },
+      "a-n26": {
+        "matchCardId": "a-n26",
+        "kind": "NUMBERED",
+        "number": 26,
+        "rank": 3,
+        "name": "World",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 21
+      },
+      "a-n27": {
+        "matchCardId": "a-n27",
+        "kind": "NUMBERED",
+        "number": 27,
+        "rank": 4,
+        "name": "Knight",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 22
+      },
+      "a-n28": {
+        "matchCardId": "a-n28",
+        "kind": "NUMBERED",
+        "number": 28,
+        "rank": 4,
+        "name": "Commander",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 0
+      },
+      "a-n29": {
+        "matchCardId": "a-n29",
+        "kind": "NUMBERED",
+        "number": 29,
+        "rank": 6,
+        "name": "Ace",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 23
+      },
+      "a-game-on": {
+        "matchCardId": "a-game-on",
+        "kind": "GAME_ON",
+        "name": "Game On!!",
+        "variant": null,
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 30
+      },
+      "a-fusion-vanilla": {
+        "matchCardId": "a-fusion-vanilla",
+        "kind": "FUSION_LORD",
+        "name": "Vanilla Fusion Lord",
+        "variant": "VANILLA",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 31
+      },
+      "a-fusion-power": {
+        "matchCardId": "a-fusion-power",
+        "kind": "FUSION_LORD",
+        "name": "Power Fusion Lord",
+        "variant": "POWER",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 32
+      },
+      "a-fusion-pinnacle": {
+        "matchCardId": "a-fusion-pinnacle",
+        "kind": "FUSION_LORD",
+        "name": "Pinnacle Fusion Lord",
+        "variant": "PINNACLE",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 33
+      },
+      "a-seer-1": {
+        "matchCardId": "a-seer-1",
+        "kind": "SEER",
+        "name": "Seer",
+        "variant": null,
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 34
+      },
+      "a-seer-2": {
+        "matchCardId": "a-seer-2",
+        "kind": "SEER",
+        "name": "Seer",
+        "variant": null,
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 35
+      },
+      "a-seer-3": {
+        "matchCardId": "a-seer-3",
+        "kind": "SEER",
+        "name": "Seer",
+        "variant": null,
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 36
+      },
+      "a-seer-4": {
+        "matchCardId": "a-seer-4",
+        "kind": "SEER",
+        "name": "Seer",
+        "variant": null,
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 37
+      },
+      "a-spy-vanilla": {
+        "matchCardId": "a-spy-vanilla",
+        "kind": "SPY",
+        "name": "Vanilla Spy",
+        "variant": "VANILLA",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 24
+      },
+      "a-spy-power": {
+        "matchCardId": "a-spy-power",
+        "kind": "SPY",
+        "name": "Power Spy",
+        "variant": "POWER",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 38
+      },
+      "a-spy-pinnacle": {
+        "matchCardId": "a-spy-pinnacle",
+        "kind": "SPY",
+        "name": "Pinnacle Spy",
+        "variant": "PINNACLE",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 39
+      },
+      "a-thief-vanilla": {
+        "matchCardId": "a-thief-vanilla",
+        "kind": "THIEF",
+        "name": "Vanilla Thief",
+        "variant": "VANILLA",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 40
+      },
+      "a-thief-power": {
+        "matchCardId": "a-thief-power",
+        "kind": "THIEF",
+        "name": "Power Thief",
+        "variant": "POWER",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 41
+      },
+      "a-thief-pinnacle": {
+        "matchCardId": "a-thief-pinnacle",
+        "kind": "THIEF",
+        "name": "Pinnacle Thief",
+        "variant": "PINNACLE",
+        "suit": "example-primary-a",
+        "ownerSeatId": "a",
+        "zoneId": "a-deck",
+        "orderIndex": 42
+      },
+      "b-n1": {
+        "matchCardId": "b-n1",
+        "kind": "NUMBERED",
+        "number": 1,
+        "rank": 1,
+        "name": "Beginning as Unity",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 1
+      },
+      "b-n2": {
+        "matchCardId": "b-n2",
+        "kind": "NUMBERED",
+        "number": 2,
+        "rank": 1,
+        "name": "Division",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 2
+      },
+      "b-n3": {
+        "matchCardId": "b-n3",
+        "kind": "NUMBERED",
+        "number": 3,
+        "rank": 2,
+        "name": "Core",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 3
+      },
+      "b-n4": {
+        "matchCardId": "b-n4",
+        "kind": "NUMBERED",
+        "number": 4,
+        "rank": 2,
+        "name": "Dirt",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 24
+      },
+      "b-n5": {
+        "matchCardId": "b-n5",
+        "kind": "NUMBERED",
+        "number": 5,
+        "rank": 0,
+        "name": "Fool",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 7
+      },
+      "b-n6": {
+        "matchCardId": "b-n6",
+        "kind": "NUMBERED",
+        "number": 6,
+        "rank": 1,
+        "name": "Priest",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 25
+      },
+      "b-n7": {
+        "matchCardId": "b-n7",
+        "kind": "NUMBERED",
+        "number": 7,
+        "rank": 6,
+        "name": "Wizard",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 4
+      },
+      "b-n8": {
+        "matchCardId": "b-n8",
+        "kind": "NUMBERED",
+        "number": 8,
+        "rank": 3,
+        "name": "Demon Queen",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 5
+      },
+      "b-n9": {
+        "matchCardId": "b-n9",
+        "kind": "NUMBERED",
+        "number": 9,
+        "rank": 3,
+        "name": "Evil Emperor",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 6
+      },
+      "b-n10": {
+        "matchCardId": "b-n10",
+        "kind": "NUMBERED",
+        "number": 10,
+        "rank": 1,
+        "name": "Comfy Chair",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 8
+      },
+      "b-n11": {
+        "matchCardId": "b-n11",
+        "kind": "NUMBERED",
+        "number": 11,
+        "rank": 1,
+        "name": "Lovers",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 9
+      },
+      "b-n12": {
+        "matchCardId": "b-n12",
+        "kind": "NUMBERED",
+        "number": 12,
+        "rank": 2,
+        "name": "Chariot",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 10
+      },
+      "b-n13": {
+        "matchCardId": "b-n13",
+        "kind": "NUMBERED",
+        "number": 13,
+        "rank": 3,
+        "name": "Strength",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 11
+      },
+      "b-n14": {
+        "matchCardId": "b-n14",
+        "kind": "NUMBERED",
+        "number": 14,
+        "rank": 6,
+        "name": "Hermit",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 12
+      },
+      "b-n15": {
+        "matchCardId": "b-n15",
+        "kind": "NUMBERED",
+        "number": 15,
+        "rank": 6,
+        "name": "Wheel of Fortune",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 26
+      },
+      "b-n16": {
+        "matchCardId": "b-n16",
+        "kind": "NUMBERED",
+        "number": 16,
+        "rank": 6,
+        "name": "Justice",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 27
+      },
+      "b-n17": {
+        "matchCardId": "b-n17",
+        "kind": "NUMBERED",
+        "number": 17,
+        "rank": 0,
+        "name": "Sacrifice",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 28
+      },
+      "b-n18": {
+        "matchCardId": "b-n18",
+        "kind": "NUMBERED",
+        "number": 18,
+        "rank": 6,
+        "name": "Death",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 29
+      },
+      "b-n19": {
+        "matchCardId": "b-n19",
+        "kind": "NUMBERED",
+        "number": 19,
+        "rank": 5,
+        "name": "Balance",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 13
+      },
+      "b-n20": {
+        "matchCardId": "b-n20",
+        "kind": "NUMBERED",
+        "number": 20,
+        "rank": 4,
+        "name": "Warlord",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 14
+      },
+      "b-n21": {
+        "matchCardId": "b-n21",
+        "kind": "NUMBERED",
+        "number": 21,
+        "rank": 3,
+        "name": "Tower",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 15
+      },
+      "b-n22": {
+        "matchCardId": "b-n22",
+        "kind": "NUMBERED",
+        "number": 22,
+        "rank": 2,
+        "name": "Star",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 16
+      },
+      "b-n23": {
+        "matchCardId": "b-n23",
+        "kind": "NUMBERED",
+        "number": 23,
+        "rank": 2,
+        "name": "Moon",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 17
+      },
+      "b-n24": {
+        "matchCardId": "b-n24",
+        "kind": "NUMBERED",
+        "number": 24,
+        "rank": 4,
+        "name": "Sun",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 18
+      },
+      "b-n25": {
+        "matchCardId": "b-n25",
+        "kind": "NUMBERED",
+        "number": 25,
+        "rank": 2,
+        "name": "Judgment",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 19
+      },
+      "b-n26": {
+        "matchCardId": "b-n26",
+        "kind": "NUMBERED",
+        "number": 26,
+        "rank": 3,
+        "name": "World",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 20
+      },
+      "b-n27": {
+        "matchCardId": "b-n27",
+        "kind": "NUMBERED",
+        "number": 27,
+        "rank": 4,
+        "name": "Knight",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 21
+      },
+      "b-n28": {
+        "matchCardId": "b-n28",
+        "kind": "NUMBERED",
+        "number": 28,
+        "rank": 4,
+        "name": "Commander",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 22
+      },
+      "b-n29": {
+        "matchCardId": "b-n29",
+        "kind": "NUMBERED",
+        "number": 29,
+        "rank": 6,
+        "name": "Ace",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 0
+      },
+      "b-game-on": {
+        "matchCardId": "b-game-on",
+        "kind": "GAME_ON",
+        "name": "Game On!!",
+        "variant": null,
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 30
+      },
+      "b-fusion-vanilla": {
+        "matchCardId": "b-fusion-vanilla",
+        "kind": "FUSION_LORD",
+        "name": "Vanilla Fusion Lord",
+        "variant": "VANILLA",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 31
+      },
+      "b-fusion-power": {
+        "matchCardId": "b-fusion-power",
+        "kind": "FUSION_LORD",
+        "name": "Power Fusion Lord",
+        "variant": "POWER",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 32
+      },
+      "b-fusion-pinnacle": {
+        "matchCardId": "b-fusion-pinnacle",
+        "kind": "FUSION_LORD",
+        "name": "Pinnacle Fusion Lord",
+        "variant": "PINNACLE",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 33
+      },
+      "b-seer-1": {
+        "matchCardId": "b-seer-1",
+        "kind": "SEER",
+        "name": "Seer",
+        "variant": null,
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 23
+      },
+      "b-seer-2": {
+        "matchCardId": "b-seer-2",
+        "kind": "SEER",
+        "name": "Seer",
+        "variant": null,
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 34
+      },
+      "b-seer-3": {
+        "matchCardId": "b-seer-3",
+        "kind": "SEER",
+        "name": "Seer",
+        "variant": null,
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 35
+      },
+      "b-seer-4": {
+        "matchCardId": "b-seer-4",
+        "kind": "SEER",
+        "name": "Seer",
+        "variant": null,
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 36
+      },
+      "b-spy-vanilla": {
+        "matchCardId": "b-spy-vanilla",
+        "kind": "SPY",
+        "name": "Vanilla Spy",
+        "variant": "VANILLA",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 37
+      },
+      "b-spy-power": {
+        "matchCardId": "b-spy-power",
+        "kind": "SPY",
+        "name": "Power Spy",
+        "variant": "POWER",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 38
+      },
+      "b-spy-pinnacle": {
+        "matchCardId": "b-spy-pinnacle",
+        "kind": "SPY",
+        "name": "Pinnacle Spy",
+        "variant": "PINNACLE",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 39
+      },
+      "b-thief-vanilla": {
+        "matchCardId": "b-thief-vanilla",
+        "kind": "THIEF",
+        "name": "Vanilla Thief",
+        "variant": "VANILLA",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 40
+      },
+      "b-thief-power": {
+        "matchCardId": "b-thief-power",
+        "kind": "THIEF",
+        "name": "Power Thief",
+        "variant": "POWER",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 41
+      },
+      "b-thief-pinnacle": {
+        "matchCardId": "b-thief-pinnacle",
+        "kind": "THIEF",
+        "name": "Pinnacle Thief",
+        "variant": "PINNACLE",
+        "suit": "example-primary-b",
+        "ownerSeatId": "b",
+        "zoneId": "b-deck",
+        "orderIndex": 42
+      }
+    },
+    "rules": {
+      "opening": {
+        "profile": {
+          "id": "SINGLE_CORE_PREPARED_SIX_VARIANT_EXAMPLE_V1",
+          "seats": {
+            "a": {
+              "agreed": true,
+              "preparation": "AGREED_PREPARED",
+              "primarySuit": "example-primary-a",
+              "coreCount": 1,
+              "baseHandSize": 5,
+              "normalHandLimit": 7
+            },
+            "b": {
+              "agreed": true,
+              "preparation": "AGREED_PREPARED",
+              "primarySuit": "example-primary-b",
+              "coreCount": 1,
+              "baseHandSize": 5,
+              "normalHandLimit": 7
+            }
+          }
+        },
+        "zoneIdsBySeat": {
+          "a": {
+            "deck": "a-deck",
+            "hand": "a-hand",
+            "candidate": "a-candidate",
+            "order": "a-order"
+          },
+          "b": {
+            "deck": "b-deck",
+            "hand": "b-hand",
+            "candidate": "b-candidate",
+            "order": "b-order"
+          }
+        },
+        "revealsBySeat": {
+          "a": null,
+          "b": null
+        },
+        "acceptedBySeat": {
+          "a": false,
+          "b": false
+        },
+        "turnOrder": []
+      },
+      "setupBridge": {
+        "gameId": "current-local-game-game",
+        "gameWinTarget": 1,
+        "interpretation": "PREPARED_TOP_ORDINARY_SEEDS_EXACT_CENTRAL_INTERSECTION"
+      }
+    },
+    "deadlines": {},
+    "result": null,
+    "previousStateHash": null,
+    "lastActionId": null
+  },
+  "actions": [
+    {
+      "action": {
+        "protocolId": "phairo.backup-strats",
+        "protocolVersion": 1,
+        "matchId": "current-local-game",
+        "rulesetId": "backup-strats-prepared-setup-bridge",
+        "rulesetVersion": "0.21.0-seer-decline-order-local",
+        "accountId": "fixture-account-a",
+        "characterId": "fixture-character-a",
+        "seatId": "a",
+        "operatorId": "fixture-local-operator",
+        "executionHostId": "fixture-local-host",
+        "actionId": "tour-ee1ddde4ba89e439-1",
+        "logicalTime": 1,
+        "expectedRevision": 0,
+        "type": "ORDER_REVEAL",
+        "payload": {}
+      },
+      "context": {
+        "refereeProfile": "current-local-referee"
+      },
+      "resultHash": "sha256:efcdad7f582e907c3e387b19de4bdb52a6e6938f3bccb64e07e493a9f7fd63cd"
+    },
+    {
+      "action": {
+        "protocolId": "phairo.backup-strats",
+        "protocolVersion": 1,
+        "matchId": "current-local-game",
+        "rulesetId": "backup-strats-prepared-setup-bridge",
+        "rulesetVersion": "0.21.0-seer-decline-order-local",
+        "accountId": "fixture-account-b",
+        "characterId": "fixture-character-b",
+        "seatId": "b",
+        "operatorId": "fixture-local-operator",
+        "executionHostId": "fixture-local-host",
+        "actionId": "tour-9e790a9fe21f7c9a-2",
+        "logicalTime": 2,
+        "expectedRevision": 1,
+        "type": "ORDER_REVEAL",
+        "payload": {}
+      },
+      "context": {
+        "refereeProfile": "current-local-referee"
+      },
+      "resultHash": "sha256:da79a22cd59fd4d6ec8ff533fd096196958feaf2c0ddeca239bbd8e882021bd3"
+    },
+    {
+      "action": {
+        "protocolId": "phairo.backup-strats",
+        "protocolVersion": 1,
+        "matchId": "current-local-game",
+        "rulesetId": "backup-strats-prepared-setup-bridge",
+        "rulesetVersion": "0.21.0-seer-decline-order-local",
+        "accountId": "fixture-account-b",
+        "characterId": "fixture-character-b",
+        "seatId": "b",
+        "operatorId": "fixture-local-operator",
+        "executionHostId": "fixture-local-host",
+        "actionId": "tour-9e790a9fe21f7c9a-3",
+        "logicalTime": 3,
+        "expectedRevision": 2,
+        "type": "DEAL_CANDIDATE_ONE",
+        "payload": {}
+      },
+      "context": {
+        "refereeProfile": "current-local-referee"
+      },
+      "resultHash": "sha256:2410f8d083a6d46f1cd2d4f59052b3bb6dd407da3bb3b1f921f1bda32daf65a2"
+    }
+  ]
+}
