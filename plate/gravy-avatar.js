@@ -88,8 +88,11 @@ function createPortrait(T,document,kind,tint){
   function update(basis,pose){
     const x=pose.x*unitsPerMetre,z=pose.z*unitsPerMetre;
     eye.copy(basis.forward).negate();
-    if(basis.eye && Math.hypot(basis.eye.x-x,basis.eye.z-z)>.001)
-      eye.set(basis.eye.x-x,basis.eye.y-(pose.y*unitsPerMetre-radius),basis.eye.z-z).normalize();
+    if(basis.eye){
+      eye.set(basis.eye.x-x,basis.eye.y-pose.y*unitsPerMetre,basis.eye.z-z);
+      if(eye.lengthSq()>1e-6)eye.normalize();
+      else eye.copy(basis.forward).negate();
+    }
     right.crossVectors(basis.up,eye);
     if(right.lengthSq()<1e-10)right.copy(basis.right);
     right.normalize();up.crossVectors(eye,right).normalize();

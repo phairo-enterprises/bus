@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+import {createCabinetPreview} from '../plate/cabinet-preview.js';
+import {cabinetScreenAspect,cabinetScreenFrame,createCabinetScreenView} from '../plate/cabinet-shell.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('a visible strip of cabinet glass requests the embedded course after its center leaves the viewport',()=>{
+  const camera=new T.PerspectiveCamera(90,1,1,100);
+  camera.updateMatrixWorld();
+  const doc={createElement:()=>({getContext:()=>({})})};
+  const loads=[];
+  globalThis.THREE=T;
+  try {
+    const preview=createCabinetPreview(doc,id=>id,id=>{loads.push(id);return new Promise(()=>{});});
+    const cabinet={id:'course',x:50,y:75,z:-32.22,normalX:0,normalZ:1};
+    const state={mapId:'backup-strats',nearDeviceId:cabinet.id,devices:[cabinet],actor:{y:75}};
+    preview.observe(state,camera,600,()=>false);
+    assert.deepEqual(loads,[]);
+    cabinet.x=28;
+    preview.observe(state,camera,600,()=>false);
+    assert.deepEqual(loads,['course']);
+  } finally {delete globalThis.THREE;}
+});
+
+test('the handheld pane uses its own dimensions, and survives a near-plane cut through its side',()=>{
+  const pane=cabinetScreenFrame({kind:'handheld',x:0,y:49,z:0,normalX:1,normalZ:0});
+  assert.equal(pane.width,29);
+  assert.equal(pane.height,29/cabinetScreenAspect);
+  assert.equal(pane.y,0);
+  const camera=new T.PerspectiveCamera(90,1,10,100),view=createCabinetScreenView(T);
+  camera.updateMatrixWorld();
+  view.update(camera);
+  assert.ok(view.intersects(pane));
+  assert.equal(view.intersects({...pane,z:20}),false);
+});

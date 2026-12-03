@@ -1,13 +1,14 @@
 import {createBlindSpotProjector} from './blind-spot-projector.js';
+import {createRenderBorders} from './render-borders.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {cameraBasis} from './plate-camera.js';
-import {NEAR_METRES, readMiddleDistance} from './plate-display.js';
+import {readFieldRadii,validFieldRadii,donutSamplingGain} from './plate-display.js';
 import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
 import {createFarPanoramas,createStaticIdentifier} from './far-panorama.js?v=void-20261202-1';
 import {NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 
 // The plate draws the World model at 29 authored units per metre. Classify
-// the nearest point on the object, so a long platform underfoot stays sharp.
+// the nearest point on each field entry, independently of its display camera.
 export {unitsPerMetre as PLATE_UNITS_PER_METRE} from './community-geometry.js';
 import {unitsPerMetre as PLATE_UNITS_PER_METRE} from './community-geometry.js';
 const farLayer = 1;
@@ -17,14 +18,19 @@ const secondFarLayer = 4;
 export function createPlateFields(T, renderer, scene, stage, lights) {
   const bounds = new T.Box3();
   const projector=createBlindSpotProjector(T,scene);
-  let entries = [], farCount = 0, middleCount = 0, hiddenCount = 0;
+  const borders=createRenderBorders(T);
+  let entries = [], farCount = 0, middleCount = 0, hiddenCount = 0,donutGain=1,visibleNear=false;
   let lastScope = null, mapBodies = [];
   const point = new T.Vector3(), cameraForward = new T.Vector3();
   let mapBearing, basis;
   // The map observes local geometry in all directions. Only the primary
   // projection clips that geometry against the avatar plane.
   const vision = createAvatarVision({retentionSeconds:0});
-  let middleDistance = readMiddleDistance();
+  let {center:centerDistance,outer:middleDistance}=readFieldRadii();
+  function setRadii(center,outer){
+    if(!validFieldRadii(center,outer))return false;
+    centerDistance=center;middleDistance=outer;return true;
+  }
   const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer]);
   const fields=panorama.fields;
   let timedFrame=false,layoutKey=null;
@@ -42,14 +48,26 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       entry.object.traverse(child => child.layers.set(0));
     }
     stage.updateWorldMatrix(true, true);
-    entries = stage.children.map(measureObject);
+    borders.index(stage,authored??new Set());
+    entries=[];
     layoutKey=layout;
-    if(layout && authored){
-      const identify=createStaticIdentifier();
-      for(const [i,entry] of entries.entries())if(authored.has(entry.object)){
-        const sig=identify(entry.object);
-        if(sig)entry.staticKey=i+'-'+sig;
+    const identify=createStaticIdentifier();
+    function indexObject(object,staticKey){
+      // Group nodes carry transforms and picking identity. Their children can
+      // occupy different distance fields. A cabinet or a live body is one
+      // observed device, with its own screen/label capture and minimap image.
+      if(object.isGroup && !object.userData.cabinetId && object.children.length){
+        object.children.forEach((child,i)=>indexObject(child,staticKey && staticKey+'/'+i));
+        return;
       }
+      if(borders.bounds(object).isEmpty())return;
+      const entry=measureObject(object);
+      entry.staticKey=staticKey;
+      entries.push(entry);
+    }
+    for(const [i,root] of stage.children.entries()){
+      const sig=layout && authored?.has(root) && identify(root);
+      indexObject(root,sig && i+'-'+sig);
     }
     vision.clear();
     mapBodies = [];
@@ -58,20 +76,22 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   }
 
   function measureObject(object) {
-    bounds.setFromObject(object);
-    return {object, min:bounds.min.clone().sub(object.position),
-      max:bounds.max.clone().sub(object.position)};
+    bounds.copy(borders.bounds(object));
+    const position=new T.Vector3().setFromMatrixPosition(object.matrixWorld);
+    return {object,position,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
   }
 
   // A newly admitted or departing sphere only changes its own observation.
   // Reindexing the static stage would erase both observers' existing captures.
   function trackObject(object) {
+    borders.add(object);
     entries.push(measureObject(object));
   }
 
   function untrackObject(object) {
     const i=entries.findIndex(entry=>entry.object===object);
     if (i<0) return;
+    borders.remove(object);
     entries.splice(i,1);
   }
 
@@ -101,14 +121,22 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       panorama.prepare(field);
     }
     let liveDepth = 0;
+    borders.refresh();
+    if(camera)borders.view(camera,renderer.domElement?.clientWidth||1,renderer.domElement?.clientHeight||1,false);
+    donutGain=1;
+    visibleNear=false;
     farCount = 0;
     middleCount = 0;
     hiddenCount = 0;
     for (const entry of entries) {
-      const {object,min,max} = entry;
+      const {object,position,min,max} = entry;
       entry.capturedPosition=null; entry.capturedTime=-Infinity;
-      bounds.min.copy(min).add(object.position);
-      bounds.max.copy(max).add(object.position);
+      bounds.copy(borders.bounds(object));
+      position.setFromMatrixPosition(object.matrixWorld);
+      min.copy(bounds.min).sub(position);
+      max.copy(bounds.max).sub(position);
+      entry.shown=object.visible;
+      for(let parent=object.parent;entry.shown && parent && parent!==stage;parent=parent.parent)entry.shown=parent.visible;
       let metres = Infinity, nearest = 0;
       for (const [i, body] of bodies.entries()) {
         bounds.clampPoint(fields[i].origin,point).multiplyScalar(1/unit);
@@ -117,7 +145,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
           metres=sight.distance; nearest=i;
         }
       }
-      const band = !Number.isFinite(metres) ? 'hidden' : metres < NEAR_METRES ? 'near' : metres < middleDistance ? 'middle' : 'far';
+      const band = !Number.isFinite(metres) ? 'hidden' : metres < centerDistance ? 'near' : metres < middleDistance ? 'middle' : 'far';
       const layer = {hidden:hiddenLayer, far:fields[nearest].layer, near:NEAR_FIELD_LAYER, middle:0}[band];
       if (layer !== entry.layer) {
         // A frozen panorama contains remote bodies. Live name labels belong
@@ -130,16 +158,23 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       if (band === 'far') {
         farCount++;
         const field=fields[nearest];
-        if (!object.visible) continue;
+        if (!entry.shown) continue;
         field.count++;
         panorama.observe(field,entry,bounds);
         field.extent=Math.max(field.extent,bounds.min.distanceTo(field.origin),bounds.max.distanceTo(field.origin));
-      } else if (camera) {
+      } else if (camera && borders.admits(object)) {
+        if(band==='near')visibleNear=true;
         const f=cameraForward,p=camera.position;
         const depth=((f.x>=0?bounds.max:bounds.min).x-p.x)*f.x+
           ((f.y>=0?bounds.max:bounds.min).y-p.y)*f.y+
           ((f.z>=0?bounds.max:bounds.min).z-p.z)*f.z;
         liveDepth=Math.max(liveDepth,depth);
+        if(band==='middle'){
+          const origin=fields[nearest].origin;
+          bounds.clampPoint(origin,point).sub(p);
+          const observerDepth=(origin.x-p.x)*f.x+(origin.y-p.y)*f.y+(origin.z-p.z)*f.z;
+          donutGain=Math.max(donutGain,donutSamplingGain(metres,point.dot(f),observerDepth,centerDistance));
+        }
       }
       if (band === 'middle') middleCount++;
     }
@@ -165,9 +200,9 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     const solids=[];
     for (const e of entries) {
       const {object,min,max}=e;
-      if (!object.visible || e.layer===undefined || e.layer===hiddenLayer) continue;
+      if (!e.shown || e.layer===undefined || e.layer===hiddenLayer) continue;
       const far=e.layer===farLayer || e.layer===secondFarLayer;
-      const position=far ? e.capturedPosition : object.position;
+      const position=far ? e.capturedPosition : e.position;
       if (!position) continue;
       const {cabinetId,staticGround}=object.userData;
       solids.push({x:(position.x+(min.x+max.x)/2)/unit,
@@ -182,11 +217,12 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     return {primary,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
+    drawVisible:borders.draw,donutGain:()=>donutGain,hasVisibleNear:()=>visibleNear,
     farResolution:panorama.farResolution,setFarResolution:panorama.setFarResolution,
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },
     endFrame(now) { timedFrame=false; panorama.endFrame(now); },
-    setDistance(metres) { middleDistance = metres; },
+    setRadii,setDistance(metres) {return setRadii(centerDistance,metres);},
     inspect() { return {near:entries.length-middleCount-farCount-hiddenCount, middle:middleCount, far:farCount,
-      hidden:hiddenCount, middleDistance, cache:panorama.inspect(), observer:lastScope && {...lastScope}}; }
+      hidden:hiddenCount, culledBorders:borders.rejectedCount(), centerDistance,middleDistance, cache:panorama.inspect(), observer:lastScope && {...lastScope}}; }
   };
 }

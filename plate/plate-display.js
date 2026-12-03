@@ -3,6 +3,7 @@
 export const NEAR_METRES = 16;
 export const DEFAULT_MIDDLE_METRES = 29;
 export const MIDDLE_DISTANCE_KEY = 'max.world.middle-distance-metres.v1';
+export const FIELD_RADII_KEY='max.world.field-radii.v1';
 export const FAR_RESOLUTION_KEY='max.world.far-snapshot-pixels.v1';
 export const FAR_RESOLUTIONS=Object.freeze([0,512,1024,2048]);
 export const FAR_FACE_CAPACITY=72;
@@ -42,24 +43,29 @@ export function farFaceSizes(requests,base,maximum) {
   return sizes;
 }
 
-function validMiddleDistance(value) {
-  return Number.isSafeInteger(value) && value > NEAR_METRES;
+export function validFieldRadii(center,outer) {
+  return Number.isFinite(center) && Number.isFinite(outer) && center>0 && outer>center;
 }
-
-export function readMiddleDistance(storage) {
+export function readFieldRadii(storage) {
   try {
-    const value = Number((storage || globalThis.localStorage).getItem(MIDDLE_DISTANCE_KEY));
-    if (validMiddleDistance(value)) return value;
+    const prefs=storage || globalThis.localStorage;
+    const pair=JSON.parse(prefs.getItem(FIELD_RADII_KEY));
+    if(pair && validFieldRadii(pair.center,pair.outer))return {center:pair.center,outer:pair.outer};
   } catch {}
-  return DEFAULT_MIDDLE_METRES;
+  try {
+    const outer=Number((storage || globalThis.localStorage).getItem(MIDDLE_DISTANCE_KEY));
+    if(validFieldRadii(NEAR_METRES,outer))return {center:NEAR_METRES,outer};
+  }catch{}
+  return {center:NEAR_METRES,outer:DEFAULT_MIDDLE_METRES};
 }
-
-export function saveMiddleDistance(metres, storage) {
-  if (!validMiddleDistance(metres)) return false;
-  try { (storage || globalThis.localStorage).setItem(MIDDLE_DISTANCE_KEY, String(metres)); }
+export function saveFieldRadii(center,outer,storage) {
+  if(!validFieldRadii(center,outer))return false;
+  try{(storage || globalThis.localStorage).setItem(FIELD_RADII_KEY,JSON.stringify({center,outer}));}
   catch {} // This session can still use the selected range if storage is unavailable.
   return true;
 }
+export const readMiddleDistance=storage=>readFieldRadii(storage).outer;
+export const saveMiddleDistance=(outer,storage)=>saveFieldRadii(readFieldRadii(storage).center,outer,storage);
 
 // The CSS box times the browser's display scale is the drawable pixel count.
 // A single canvas stays within a 16-megapixel allocation and the renderer’s
@@ -71,13 +77,13 @@ export function displayPixelRatio(width, height, requested = globalThis.devicePi
 }
 
 export const WORLD_RASTER_KEY='max.world.viewport-resolution.v1';
-export const WORLD_RASTER_MODES=Object.freeze([['low','Low · 360p'],['standard','Standard · 720p'],['high','High · 1080p'],['native','Display resolution']]);
+export const WORLD_RASTER_MODES=Object.freeze([['low','360p reference'],['standard','720p reference'],['high','1080p reference'],['native','Display resolution']]);
 function initialRaster(){
   try{return globalThis.localStorage?.getItem(WORLD_RASTER_KEY);}catch{return null;}
 }
 const validRaster=id=>WORLD_RASTER_MODES.some(([key])=>key===id);
 let worldRaster=initialRaster();
-if(!validRaster(worldRaster))worldRaster='standard';
+if(!validRaster(worldRaster))worldRaster='native';
 export const worldRasterMode=()=>worldRaster;
 export function setWorldRaster(id,persist=true){
   if(!validRaster(id))return false;
@@ -85,9 +91,48 @@ export function setWorldRaster(id,persist=true){
   if(persist)try{globalThis.localStorage?.setItem(WORLD_RASTER_KEY,id);}catch{}
   return true;
 }
-export function worldPixelRatio(w,h,requested,maxSide){
+// Projection scales as 1 / optical depth. Compare each visible Donut border
+// with its projected size on the same observer ray at the Center boundary.
+// An offset camera (including deep zoom) has a different depth from the body.
+export function donutSamplingGain(metres,depth,observerDepth,centerRadius=NEAR_METRES) {
+  if(!(metres>centerRadius && depth>0))return 1;
+  const entryDepth=observerDepth+(depth-observerDepth)*centerRadius/metres;
+  return entryDepth>0 ? Math.max(1,Math.min(2,depth/entryDepth)) : 2;
+}
+
+// Grow immediately to cover the largest visible request. Give a smaller
+// allocation time to settle so crossing a border cannot resize every frame.
+export function createDonutRaster() {
+  let current=1,releaseAt=0;
+  return (demand,now)=>{
+    const next=Math.ceil(Math.max(1,Math.min(2,demand))*4)/4;
+    if(next>=current){current=next;releaseAt=now+750;}
+    else if(now>=releaseAt){current=next;releaseAt=now+750;}
+    return current;
+  };
+}
+export function worldPixelRatio(w,h,requested,maxSide,gain=1){
   const native=displayPixelRatio(w,h,requested,maxSide);
-  if(worldRaster==='native')return native;
   const height=worldRaster==='standard'?720:worldRaster==='low'?360:1080;
-  return Math.min(native,height/Math.min(w,h),(height*16/9)/Math.max(w,h));
+  const base=worldRaster==='native' ? native : Math.min(native,height/Math.min(w,h),(height*16/9)/Math.max(w,h));
+  return displayPixelRatio(w,h,base*gain,maxSide);
+}
+
+export const CENTER_RESOLUTION_KEY='max.world.center-resolution.v1';
+export const CENTER_RESOLUTIONS=Object.freeze([['low','192 × 128'],['standard','384 × 256'],['high','768 × 512']]);
+let centerResolution;
+try{centerResolution=globalThis.localStorage?.getItem(CENTER_RESOLUTION_KEY);}catch{}
+const validCenter=id=>CENTER_RESOLUTIONS.some(([key])=>key===id);
+if(!validCenter(centerResolution))centerResolution='standard';
+export const centerRasterMode=()=>centerResolution;
+export function setCenterRaster(id,persist=true){
+  if(!validCenter(id))return false;
+  centerResolution=id;
+  if(persist)try{globalThis.localStorage?.setItem(CENTER_RESOLUTION_KEY,id);}catch{}
+  return true;
+}
+export function centerBufferSize(width,height){
+  const cap=centerResolution==='low'?192:centerResolution==='high'?768:384;
+  const scale=Math.min(.5,cap/width,(cap*2/3)/height);
+  return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
 }

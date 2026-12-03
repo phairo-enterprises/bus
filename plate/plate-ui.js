@@ -24,9 +24,9 @@ import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
-import {NEAR_METRES, MIDDLE_DISTANCE_KEY, readMiddleDistance, saveMiddleDistance,
+import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
-  worldRasterMode,setWorldRaster} from './plate-display.js';
+  worldRasterMode,setWorldRaster,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
 import {createHollowSoulScene} from './hollow-soul-scene.js?v=void-20261202-1';
 import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
@@ -237,7 +237,7 @@ function showDialogKeys(id, title) {
   const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const controls = [...panelBody.querySelectorAll('button,a[href],select')];
   const notes = [...panelBody.querySelectorAll('p,.panel-kicker')];
-  const field = panelBody.querySelector('input[type="number"]')?.parentElement;
+  const field = panelBody.querySelector('[data-number-fields]') ?? panelBody.querySelector('input[type="number"]')?.parentElement;
   const labelOf = control => control.tagName === 'SELECT'
     ? control.parentElement.firstChild.textContent.trim() : control.textContent.trim();
   const entries = controls.map(control => ({control, id: slug(labelOf(control))}));
@@ -1172,19 +1172,26 @@ function openCameraViews() {
     fillZoomStops();
   };
   station.onchange=()=>renderer.setView(mode.value,station.value);
-  const distanceField=tex('label','Middle detail distance (metres)','field-label');
-  const distance=document.createElement('input');
-  distance.type='number'; distance.min=String(NEAR_METRES+1); distance.step='1';
-  distance.required=true; distance.inputMode='numeric';
-  distance.value=String(renderer.fields.inspect().middleDistance);
-  distanceField.append(distance);
-  const apply=button('Apply distance',()=>{
-    if(!distance.reportValidity() || !saveMiddleDistance(distance.valueAsNumber)) return;
-    renderer.fields.setDistance(distance.valueAsNumber);
-    toast('Middle detail extends to '+distance.value+' m');
+  const radiusFields=document.createElement('div');
+  radiusFields.dataset.numberFields='';
+  function radiusInput(label,value){
+    const field=tex('label',label,'field-label'),input=document.createElement('input');
+    input.type='number';input.min='0';input.step='any';input.required=true;input.inputMode='decimal';
+    input.value=String(value);field.append(input);radiusFields.append(field);return input;
+  }
+  const {centerDistance,middleDistance}=renderer.fields.inspect();
+  const centerRadius=radiusInput('Center radius (metres)',centerDistance);
+  const outerRadius=radiusInput('Donut outer radius (metres)',middleDistance);
+  const apply=button('Apply radii',()=>{
+    const center=centerRadius.valueAsNumber,outer=outerRadius.valueAsNumber;
+    centerRadius.setCustomValidity(center<=0?'Enter a Center radius greater than zero.':'');
+    outerRadius.setCustomValidity(outer<=center?'The Donut outer radius must exceed the Center radius.':'');
+    if(!centerRadius.reportValidity() || !outerRadius.reportValidity() || !saveFieldRadii(center,outer))return;
+    renderer.fields.setRadii(center,outer);
+    toast('Center extends to '+center+' m. Donut extends to '+outer+' m.');
   });
-  const [farField,far]=makeSelect('Far snapshot resolution',FAR_RESOLUTIONS.map(n=>[
-    String(n),n?'Up to '+n+' px per face':'Standard'
+  const [farField,far]=makeSelect('Outer sphere image resolution',FAR_RESOLUTIONS.map(n=>[
+    String(n),n?'Up to '+n+' px per face':'Low'
   ]),String(renderer.fields.farResolution()));
   far.onchange=()=>{
     const size=Number(far.value);
@@ -1200,14 +1207,19 @@ function openCameraViews() {
   panHelp.hidden=view!=='free';
   mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
   const reset=button('Reset camera',()=>{renderer.resetView();closeDialog();});
-  const [rasterField,raster]=makeSelect('World rendering resolution',WORLD_RASTER_MODES,worldRasterMode());
+  const [centerField,center]=makeSelect('Center resolution',CENTER_RESOLUTIONS,centerRasterMode());
+  center.onchange=()=>setCenterRaster(center.value);
+  const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
-  openDialog('camera','Camera',modeField,zoomField,reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,rasterField,distanceField,apply,farField,observer);
+  openDialog('camera','Camera',modeField,zoomField,reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
 window.addEventListener('storage',event=>{
-  if(event.key===MIDDLE_DISTANCE_KEY || event.key===null) renderer?.fields.setDistance(readMiddleDistance());
+  if(event.key===FIELD_RADII_KEY || event.key===MIDDLE_DISTANCE_KEY || event.key===null){
+    const {center,outer}=readFieldRadii();renderer?.fields.setRadii(center,outer);
+  }
   if(event.key===FAR_RESOLUTION_KEY || event.key===null) renderer?.fields.setFarResolution(readFarResolution());
-  if(event.key===WORLD_RASTER_KEY || event.key===null)setWorldRaster(event.newValue??'standard',false);
+  if(event.key===WORLD_RASTER_KEY || event.key===null)setWorldRaster(event.newValue??'native',false);
+  if(event.key===CENTER_RESOLUTION_KEY || event.key===null)setCenterRaster(event.newValue??'standard',false);
 });
 function openMenu() {
   const [lookField,look]=makeSelect('Color scheme (applies on reload)',[

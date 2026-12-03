@@ -182,16 +182,19 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   // the frame scheduler admits an inspection of an already captured face.
   function appearance(items) {
     const state=[];
-    for(const {object} of items) object.traverseVisible(part=>{
-      if(part.userData.peerLabel)return;
-      state.push(part.id,part.userData.screenRevision,...part.position.toArray(),...part.quaternion.toArray(),...part.scale.toArray());
-      if(!part.material)return;
-      for(const m of Array.isArray(part.material)?part.material:[part.material]){
-        const t=m.map;
-        state.push(m.id,m.version,m.visible,m.opacity,m.color?.getHex(),m.emissive?.getHex(),
-          t?.id,t?.version,t?.isVideoTexture ? t.image?.currentTime : undefined);
-      }
-    });
+    for(const {object} of items) {
+      state.push(...object.matrixWorld.elements);
+      object.traverseVisible(part=>{
+        if(part.userData.peerLabel)return;
+        state.push(part.id,part.userData.screenRevision,...part.position.toArray(),...part.quaternion.toArray(),...part.scale.toArray());
+        if(!part.material)return;
+        for(const m of Array.isArray(part.material)?part.material:[part.material]){
+          const t=m.map;
+          state.push(m.id,m.version,m.visible,m.opacity,m.color?.getHex(),m.emissive?.getHex(),
+            t?.id,t?.version,t?.isVideoTexture ? t.image?.currentTime : undefined);
+        }
+      });
+    }
     return state.join('/');
   }
   function renderFace(job,stamp) {
@@ -237,7 +240,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       renderer.xr.enabled=xr;
       scene.background=background;
     }
-    const poses=slot.items.map(({object})=>object.position.clone());
+    const poses=slot.items.map(({position})=>position.clone());
     if(tile && !tile.target)tile.texture.dispose();
     const fresh={target,texture:target.texture,size:faceSize,stamp,checked:frameStart,poses,captured:frameStart};
     if(!tile)residentPixels+=faceSize*faceSize;
@@ -327,8 +330,8 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     }
     if(quality>baseSize || requests.length>FAR_FACE_CAPACITY){
       if(camera)frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      for(const request of requests)request.visible=camera && request.slot.items.some(({object,min,max})=>{
-        coverage.min.copy(min).add(object.position);coverage.max.copy(max).add(object.position);
+      for(const request of requests)request.visible=camera && request.slot.items.some(({position,min,max})=>{
+        coverage.min.copy(min).add(position);coverage.max.copy(max).add(position);
         return frustum.intersectsBox(coverage);
       });
       requests.sort((a,b)=>Number(b.visible)-Number(a.visible) || b.facing-a.facing || a.radius-b.radius);

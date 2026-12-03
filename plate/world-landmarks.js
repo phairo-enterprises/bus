@@ -7,6 +7,7 @@ import {plateAt,plateFloorAt,platePatches} from './tectonic-plates.js?v=void-202
 import {worldToPlate,plateToWorld} from './world-coordinates.js';
 export {worldToPlate,plateToWorld} from './world-coordinates.js';
 import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
+import {NEAR_METRES,DEFAULT_MIDDLE_METRES} from './plate-display.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
@@ -91,7 +92,7 @@ export function buildPaving(T,stage,own,space) {
   const regionMaterials=new Map();
   const markings=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
   const rock=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.94,flatShading:true}));
-  function cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor){
+  function cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut){
     const points=[],colors=[],indices=[];
     const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(([x,z])=>
       [x-cx,floor-plateFloorAt(plate,x,z)+plate.thickness/2,z-cz]);
@@ -106,7 +107,19 @@ export function buildPaving(T,stage,own,space) {
       for(let i=0;i<4;i++)colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
       indices.push(start,start+1,start+2,start,start+2,start+3);
     }
-    if(tesseractLook){
+    if(tesseractLook && cut){
+      // Carry the original diagonal's two colors through a long strip,
+      // including the sample where the diagonal crosses the new tile edge.
+      const [a,b,c,d]=corners;
+      const lerp=(p,q,t)=>p.map((v,i)=>v+(q[i]-v)*t);
+      if(cut.alongX){
+        const p=lerp(a,b,cut.from),q=lerp(d,c,cut.to);
+        quad(p,b,c,q,1);quad(a,p,q,d,.94);
+      }else{
+        const p=lerp(a,d,cut.from),q=lerp(b,c,cut.to);
+        quad(a,b,q,p,1);quad(p,q,c,d,.94);
+      }
+    }else if(tesseractLook){
       // Two planes of slightly different value expose the diagonal fracture
       // in a cliff without moving its walkable surface or adding a draw call.
       const start=points.length/3;
@@ -132,7 +145,7 @@ export function buildPaving(T,stage,own,space) {
     geometry.setIndex(indices);geometry.computeVertexNormals();
     return geometry;
   }
-  function paintTerrain(plate,x0,x1,z0,z1){
+  function paintTerrain(plate,x0,x1,z0,z1,cut){
     const w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,floor=plateFloorAt(plate,cx,cz);
     const cliff=plate.thickness>=unit;
     const paint=terrainPaint(plate);
@@ -143,7 +156,7 @@ export function buildPaving(T,stage,own,space) {
     }
     let geometry=tile;
     if(cliff){
-      geometry=cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor);
+      geometry=cliffGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut);
     }else if(plate.gradeX||plate.gradeZ){
       geometry=own(new T.BoxGeometry(w,plate.thickness,d));
       const pos=geometry.getAttribute('position');
@@ -210,10 +223,19 @@ export function buildPaving(T,stage,own,space) {
   for (const plate of platePatches(space.plates.filter(plate=>!plate.workshop))) {
     const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;
     if(plate.region){
-      const cols=Math.ceil(width/(32*unit)),rows=Math.ceil(depth/(32*unit));
+      const artCols=Math.ceil(width/(32*unit)),artRows=Math.ceil(depth/(32*unit));
+      // A thin run can reach across a whole field. Cut only the long axis
+      // of these runs, leaving broad terrain and distant stand-ins batched.
+      const donutWidth=(DEFAULT_MIDDLE_METRES-NEAR_METRES)*unit;
+      const tileWidth=width/artCols,tileDepth=depth/artRows,alongX=tileWidth>tileDepth;
+      const long=Math.max(tileWidth,tileDepth),short=Math.min(tileWidth,tileDepth);
+      const parts=long>2*short ? Math.ceil(long/donutWidth) : 1;
+      const cols=artCols*(alongX?parts:1),rows=artRows*(alongX?1:parts);
       for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+        const part=(alongX?i:j)%parts;
+        const cut=parts>1?{alongX,from:part/parts,to:(part+1)/parts}:null;
         paintTerrain(plate,plate.minX+width*i/cols,plate.minX+width*(i+1)/cols,
-          plate.minZ+depth*j/rows,plate.minZ+depth*(j+1)/rows);
+          plate.minZ+depth*j/rows,plate.minZ+depth*(j+1)/rows,cut);
       }
       continue;
     }

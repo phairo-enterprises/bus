@@ -74,7 +74,17 @@ export function courtLabels(T,canvas) {
   root.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden';
   canvas.after(root);
   const pin=new T.Vector3(), ray=new T.Ray(), box=new T.Box3(), hit=new T.Vector3();
-  const labels=new Map();
+  const labels=new Map(),sizes=new WeakMap();
+  function labelSize(label,w) {
+    const width=Math.min(w*.31,140),saved=sizes.get(label);
+    if(saved?.viewport===w)return saved;
+    label.style.width=width+'px';
+    label.hidden=false;
+    const size={viewport:w,width:label.offsetWidth,height:label.offsetHeight};
+    label.hidden=true;
+    sizes.set(label,size);
+    return size;
+  }
   function clear(){labels.clear();root.replaceChildren();}
   function build(device) {
     const label=doc.createElement('span');
@@ -109,6 +119,11 @@ export function courtLabels(T,canvas) {
       // CSS labels have a fixed reading size. Release them as the actual
       // marquee leaves reading range, even if the avatar is beside it.
       if(depth<=camera.near || width*h*camera.projectionMatrix.elements[5]/(2*depth)<18)continue;
+      pin.project(camera);
+      if(pin.z>1)continue;
+      const size=labelSize(label,w),x=(pin.x+1)*w/2,y=(1-pin.y)*h/2;
+      const left=x-size.width/2,right=x+size.width/2,top=y-size.height;
+      if(right<=0 || left>=w || y<=0 || top>=h)continue;
       const start=camera.near/cosine;
       ray.origin.addScaledVector(ray.direction,start);
       if (state.map.space.solids.some(s=>{
@@ -117,20 +132,16 @@ export function courtLabels(T,canvas) {
         box.max.set(s.x+s.halfWidth,-s.top,s.z+s.halfDepth);
         return ray.intersectBox(box,hit) && hit.distanceTo(ray.origin)<distance-start;
       })) continue;
-      pin.project(camera);
-      if (pin.z<=-1 || pin.z>=1 || Math.abs(pin.x)>.99 || Math.abs(pin.y)>.89) continue;
-      candidates.push({label,x:(pin.x+1)*w/2,y:(1-pin.y)*h/2,
+      candidates.push({label,x,y,left,right,top,
         weight:(state.nearDeviceId===device.id?-10000:0)+(state.selectedDeviceId===device.id?-1000:0)+Math.abs(pin.x)*100+distance/12});
     }
     const placed=[];
     for (const item of candidates.sort((a,b)=>a.weight-b.weight)) {
       if (placed.length>=3) break;
-      const room=Math.min(w*.31,140), x=Math.max(room/2+2,Math.min(w-room/2-2,item.x));
-      if (placed.some(p=>Math.abs(p.x-x)<room+5 && Math.abs(p.y-item.y)<50)) continue;
+      if (placed.some(p=>item.left<p.right+5 && item.right>p.left-5 && item.top<p.y+4 && item.y>p.top-4)) continue;
       item.label.hidden=false;
-      item.label.style.width=room+'px';
-      item.label.style.transform='translate('+Math.round(x)+'px,'+Math.round(item.y)+'px) translate(-50%,-100%)';
-      placed.push({x,y:item.y});
+      item.label.style.transform='translate('+Math.round(item.x)+'px,'+Math.round(item.y)+'px) translate(-50%,-100%)';
+      placed.push(item);
     }
   }
   function pick(x,y) {

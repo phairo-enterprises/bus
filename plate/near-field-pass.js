@@ -1,10 +1,10 @@
+import {centerBufferSize,worldPixelRatio} from './plate-display.js';
+
 // Stage objects select this layer from the observing avatar's position. The
 // display camera only projects them. Far-cube captures use a separate layer.
 export const NEAR_FIELD_LAYER = 3;
 
 export function createNearFieldPass(T, renderer) {
-  const coarseSupported = renderer.capabilities.isWebGL2 ||
-    (renderer.extensions.has('WEBGL_depth_texture') && renderer.extensions.has('EXT_frag_depth'));
   const size = new T.Vector2(), clearColor = new T.Color();
   const projected = new T.Vector3(), projection = new T.Matrix4(), frustum = new T.Frustum();
   let target, alphaDepth, quad, overlay, lens;
@@ -12,9 +12,7 @@ export function createNearFieldPass(T, renderer) {
   function prepare(width, height) {
     // Keep at least two display samples per near-field pixel, including on
     // smaller devices. The middle field retains the full drawing buffer.
-    const scale = Math.min(0.5, 384 / width, 256 / height);
-    const w = Math.max(1, Math.round(width * scale));
-    const h = Math.max(1, Math.round(height * scale));
+    const {width:w,height:h}=centerBufferSize(width,height);
     if (target) {
       if (target.width !== w || target.height !== h) {target.setSize(w, h); alphaDepth.setSize(w, h);}
       return;
@@ -93,16 +91,12 @@ export function createNearFieldPass(T, renderer) {
   function draw(scene, camera, hasNear = true) {
     if (!hasNear) { renderer.render(scene, camera); return; }
     const originalMask = camera.layers.mask;
-    if (!coarseSupported) {
-      camera.layers.enable(NEAR_FIELD_LAYER);
-      try { renderer.render(scene, camera); }
-      finally { camera.layers.mask = originalMask; }
-      return;
-    }
     const previousTarget = renderer.getRenderTarget();
     const face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
     renderer.getDrawingBufferSize(size);
-    prepare(previousTarget?.width ?? size.x, previousTarget?.height ?? size.y);
+    const {clientWidth:w,clientHeight:h}=renderer.domElement;
+    const reference=worldPixelRatio(w,h,globalThis.devicePixelRatio);
+    prepare(previousTarget?.width ?? Math.min(w*reference,size.x),previousTarget?.height ?? Math.min(h*reference,size.y));
     const previousBackground = scene.background, previousAutoClear = renderer.autoClear;
     const previousAlpha = renderer.getClearAlpha();
     renderer.getClearColor(clearColor);
