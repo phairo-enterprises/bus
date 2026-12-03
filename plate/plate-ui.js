@@ -2,7 +2,7 @@ import {EngineLessons} from '../tutorial-catalog.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
 import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialGate,atTutorialExit} from './tutorial-rooms.js';
-import {getArcadeLook,setArcadeLook} from './arcade-look.js';
+import {arcadeLookOptions,getArcadeLook,setArcadeLook} from './arcade-look.js';
 import {cabinetDetails,cabinetDetail,setCabinetDetail} from './cabinet-shell.js';
 import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
@@ -1516,9 +1516,7 @@ window.addEventListener('storage',event=>{
   if(event.key===CENTER_RESOLUTION_KEY || event.key===null)setCenterRaster(event.newValue??'standard',false);
 });
 function openMenu() {
-  const [lookField,look]=makeSelect('Color scheme (applies on reload)',[
-    ['tesseract','Backup Strats Tesseract'],['vanilla','Vanilla']
-  ],getArcadeLook());
+  const [lookField,look]=makeSelect('Color scheme (applies on reload)',arcadeLookOptions,getArcadeLook());
   look.onchange=()=>{
     if(setArcadeLook(look.value))return;
     look.value=getArcadeLook();

@@ -6,7 +6,12 @@ export const arcadeColors=Object.freeze({
   red:0xff0000,blue:0x0000ff,green:0x00ff00,cyan:0x00ffff,
   purple:0xff00ff,yellow:0xffff00,orange:0xff8000
 });
-export const tesseractLook=getArcadeLook()==='tesseract';
+const look=getArcadeLook();
+export const tesseractLook=look!=='vanilla';
+// These tints share a peak of 255. Scale the selected family to the value of
+// each authored face, so a shadow stays a shadow and a bevel catches the light.
+const families={red:0xff6d69,orange:0xffa052,yellow:0xffde69,green:0x73ff83,blue:0x7299ff,purple:0xbc79ff};
+const dominant=families[look];
 export function mixSwatches(a,b,t){
   let c=0;
   for(const shift of [16,8,0]){
@@ -14,6 +19,12 @@ export function mixSwatches(a,b,t){
     c|=Math.round(lo+(hi-lo)*t)<<shift;
   }
   return c;
+}
+
+export function dominantSwatch(source,strength=.64){
+  if(dominant===undefined)return source;
+  const peak=Math.max(source>>16,(source>>8)&255,source&255)/255;
+  return mixSwatches(source,mixSwatches(0,dominant,peak),strength);
 }
 
 export const swatchCss=color=>'#'+color.toString(16).padStart(6,'0');
@@ -37,25 +48,29 @@ export function arcadeFinish(accent=cyan) {
   if(!tesseractLook)return vanillaFinish(accent);
   if(typeof accent==='string')accent=parseInt(accent.slice(1),16);
   if(!finishes.has(accent)){
-    // Broad faces keep the indigo of the cave. The return and bevel lift in
-    // value before a narrow wire or lamp takes the full local hue.
-    const enamel=mixSwatches(cave,accent,.25);
-    const edge=mixSwatches(mixSwatches(ambient,accent,.28),wire,.32);
-    finishes.set(accent,Object.freeze({shadow:mixSwatches(0x070b1e,enamel,.16),
-      dark:mixSwatches(0x17203e,enamel,.32),enamel,edge,shine:mixSwatches(edge,wire,.48),
-      accent:mixSwatches(accent,wire,.25),lamp:accent}));
+    const base=vanillaFinish(accent);
+    const edge=dominantSwatch(mixSwatches(base.edge,accent,.11));
+    finishes.set(accent,Object.freeze({shadow:dominantSwatch(base.shadow),dark:dominantSwatch(base.dark),
+      enamel:dominantSwatch(base.enamel),edge,shine:mixSwatches(edge,wire,.47),
+      accent:mixSwatches(base.accent,accent,.45),lamp:accent}));
   }
   return finishes.get(accent);
 }
 
-// The old stone color retains a ledge's authored lightness. Transfer that
-// lightness onto its regional enamel so neighboring ledges keep their relief.
+// A builder's explicit paint takes precedence over the viewer's color family.
+export function paintedFinish(paint){
+  if(!tesseractLook)return vanillaFinish(paint);
+  const edge=mixSwatches(paint,wire,.28);
+  return {shadow:mixSwatches(0,paint,.30),dark:mixSwatches(0,paint,.65),
+    enamel:paint,edge,shine:mixSwatches(edge,wire,.45),accent:mixSwatches(paint,wire,.12),lamp:paint};
+}
+
+// Keep the terrain's authored hue and value. A regional accent only tints
+// the stone; replacing its hue loses distinctions such as ochre and quarry green.
 export const vanillaStone=(source,accent)=>mixSwatches(source,vanillaFinish(accent).enamel,.38);
 export function stoneTone(source,accent){
   if(!tesseractLook)return vanillaStone(source,accent);
-  const finish=arcadeFinish(accent);
-  const luma=(54*(source>>16)+183*((source>>8)&255)+19*(source&255))/(256*255);
-  return mixSwatches(finish.dark,finish.edge,luma);
+  return dominantSwatch(mixSwatches(source,vanillaFinish(accent).accent,.09));
 }
 const stoneRegions={
   'concourse':[0x485d60,cyan], 'north-ridge':[0x536c79,blue],
@@ -66,14 +81,18 @@ const stoneRegions={
   'quarry-headland':[0x718071,green]
 };
 const terrainColors=new Map();
+export const enclosureColor=tesseractLook?0x242b38:0x576281;
+export const isEnclosure=({region})=>region==='mountain-rim'||region==='undercourt-basin'||region==='basin-skin';
 for(const [region,[source,accent]] of Object.entries(stoneRegions))
   terrainColors.set(region,[vanillaStone(source,accent),stoneTone(source,accent)]);
 for(const [region,accent,role] of [['undercourt-basin',cyan,'edge'],['mountain-rim',blue,'shine'],['arcade',blue,'enamel']])
   terrainColors.set(region,[vanillaFinish(accent)[role],arcadeFinish(accent)[role]]);
+terrainColors.set('basin-skin',[0x414c70,0x414c70]);
 export const authoredTerrainColor=region=>terrainColors.get(region)[0];
 export function terrainPaint(plate){
   const pair=terrainColors.get(plate.region);
-  return pair && plate.color===pair[0] ? pair[1] : plate.color;
+  if(!pair || plate.color!==pair[0])return plate.color;
+  return tesseractLook && isEnclosure(plate)?enclosureColor:pair[1];
 }
 
 const styleAccents={canopy:green,hollow:purple,drill:blue,terraces:orange,streets:cyan,meadow:yellow,garden:green};
@@ -87,11 +106,12 @@ const cool=arcadeFinish(blue),aqua=arcadeFinish(cyan),warm=arcadeFinish(orange),
 export const courseColors=Object.freeze({
   platform:aqua.dark,slope:aqua.enamel,gate:warm.edge,roomFloor:forest.dark,
   roomMark:warm.edge,barrier:warm.accent,wire,
-  paving:Object.freeze(tesseractLook?[0x202c5d,0x495b8d,0x313367,0x506b91]:[cool.dark,aqua.enamel,cool.enamel,aqua.edge])
+  paving:Object.freeze([cool.dark,aqua.enamel,cool.enamel,aqua.edge])
 });
 export const sceneColors=Object.freeze(tesseractLook?{
-  skyUpper:0x171f50,skyHorizon:0x8793bd,skyLower:0x292b59,
-  backdrop:0x6a76a1,void:0x0c1128,skyLight:0xd8dfff,groundLight:ambient,keyLight:0xffedf7
+  skyUpper:dominantSwatch(mixSwatches(0x264257,cave,.25)),skyHorizon:dominantSwatch(mixSwatches(0xa8b0a6,0xb6b9cd,.25)),
+  skyLower:dominantSwatch(mixSwatches(0x42575c,cave,.20)),backdrop:dominantSwatch(mixSwatches(0x627781,cave,.15)),
+  void:0x0c1128,skyLight:0xe0e6ed,groundLight:mixSwatches(0x566078,ambient,.16),keyLight:0xffefe0
 }:{
   skyUpper:0x264257,skyHorizon:0xa8b0a6,skyLower:0x42575c,
   backdrop:0x627781,void:0x101926,skyLight:0xe2f2ef,groundLight:0x566078,keyLight:0xffdbab
