@@ -2,7 +2,7 @@ html, body { width: 100%; height: 100%; }
 
 .single-shell [hidden] { display: none !important; }
 .single-shell #shell-overlay { z-index: 105; pointer-events: none; }
-.single-shell #immersion-prompt {
+.single-shell:not(.playing) #immersion-prompt, .single-shell.paused #immersion-prompt {
     z-index: 1;
     top: 68%;
     width: max-content;
@@ -13,18 +13,6 @@ html, body { width: 100%; height: 100%; }
     opacity: 1;
     background: #030817c9;
 }
-.single-shell #open-game {
-    position: fixed;
-    top: max(8px, env(safe-area-inset-top));
-    right: max(8px, env(safe-area-inset-right));
-    z-index: 110;
-    width: clamp(72px, 13vmin, 112px);
-    padding: 4px;
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-}
-#open-game img { display: block; width: 100%; height: auto; }
 .single-shell #entry-status {
     position: absolute;
     top: max(8px, env(safe-area-inset-top));
@@ -39,10 +27,10 @@ html, body { width: 100%; height: 100%; }
     pointer-events: none;
 }
 #entry-status:empty,
-.single-shell.playing :is(#open-game, #keyboard, #nexus-canvas, #consoleContainer, #warningOverlay),
+.single-shell.playing :is(#keyboard, #nexus-canvas, #consoleContainer, #warningOverlay),
 .single-shell.playing:not(.paused) #immersion-prompt,
 .single-shell:not(.cave-debug) :is(#consoleContainer, #warningOverlay),
-.single-shell.paused :is(#warningOverlay, #consoleContainer, .cave-bumper, #open-game),
+.single-shell.paused :is(#warningOverlay, #consoleContainer, .cave-bumper),
 .single-shell.qwerty-visible #immersion-prompt { display: none; }
 .single-shell.cave-debug:not(.paused,.playing,.qwerty-visible) #consoleContainer { visibility: visible; }
 .single-shell #keyboard { opacity: 0; pointer-events: none; }
@@ -64,7 +52,7 @@ html, body { width: 100%; height: 100%; }
     font: 28px/1 monospace;
     cursor: pointer;
 }
-#close-game:focus-visible, #open-game:focus-visible { outline: 2px solid #9ff; }
+#close-game:focus-visible, #immersion-prompt:focus-visible { outline: 2px solid #9ff; }
 .single-shell:not(.paused) .cave-bumper {
     position: absolute;
     left: 50%;

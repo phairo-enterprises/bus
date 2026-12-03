@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createFocusedGamepadReader} from '../plate/gamepad-input.js';
+import {createFocusedGamepadReader,sampleStandardGamepad} from '../plate/gamepad-input.js';
+
+test('standard gamepad look is independent of walking and clutch and filters stick drift', () => {
+  const pad = {mapping:'standard', axes:[0,0,.14,-.06], buttons:[]};
+  const read = () => sampleStandardGamepad({getGamepads:()=>[null,pad]});
+  assert.deepEqual([read().lookX,read().lookY], [0,0]);
+  pad.axes = [-1,1,.6,-1];
+  pad.buttons[6] = {pressed:true};
+  const state = read();
+  assert.ok(state.lookX>0 && state.lookX<1);
+  assert.equal(state.lookY,-1);
+  assert.ok(state.left && state.backward && state.clutch);
+  assert.ok(!state.forward && !state.right && !state.dash);
+  pad.axes = [0,0];
+  assert.deepEqual([read().lookX,read().lookY], [0,0]);
+});
 
 function fixture() {
   let focused = true;
