@@ -40,21 +40,29 @@
 /* The entrance's #223366 cave, neutral keycaps and bright wires carry through
    the HUD. Full chroma occupies narrow traces; legends sit on dark facets. */
 :root:not([data-arcade-look="vanilla"]) {
+  &[data-arcade-look="red"]    { --ts-family:#ff6d69; }
+  &[data-arcade-look="orange"] { --ts-family:#ffa052; }
+  &[data-arcade-look="yellow"] { --ts-family:#ffde69; }
+  &[data-arcade-look="green"]  { --ts-family:#73ff83; }
+  &[data-arcade-look="blue"]   { --ts-family:#7299ff; }
+  &[data-arcade-look="purple"] { --ts-family:#bc79ff; }
   --ts-night:#0b1020;
-  --ts-face:#252e42;
-  --ts-line:#687791;
+  --ts-face:color-mix(in srgb,#252e42 85%,var(--ts-family,#252e42));
+  --ts-line:color-mix(in srgb,#687791 65%,var(--ts-family,#687791));
   --ts-ink:#f1f5ff;
   --ts-quiet:#c1cde0;
-  --ts-cyan:#75f5ff;
+  --ts-cyan:var(--ts-family,#75f5ff);
   --ts-green:#9bff75;
   --ts-yellow:#ffe975;
   --ts-purple:#edcaff;
   --ts-trace:linear-gradient(90deg,#ff5864 0 16.66%,#ffe14a 16.66% 33.33%,#61ff49 33.33% 50%,#45ebff 50% 66.66%,#646dff 66.66% 83.33%,#e95dff 83.33%);
   --ts-check:repeating-conic-gradient(#a5baff08 0 25%,transparent 0 50%) 0 0 / 12px 12px;
   --ts-panel:var(--ts-trace) top left / 78px 2px no-repeat,var(--ts-check),
-    linear-gradient(135deg,#293a62ee 0%,#151d32f2 32%,#101524f0 100%);
-  --ts-key:linear-gradient(135deg,#58647a 0 6px,transparent 6px),
-    linear-gradient(153deg,#3c475df5 0%,#2c354af2 50%,#252c40f0 50%);
+    linear-gradient(135deg,color-mix(in srgb,#293a62ee 72%,var(--ts-family,#293a62ee)),
+      color-mix(in srgb,#151d32f2 92%,var(--ts-family,#151d32f2)) 32%,#101524f0);
+  --ts-key:linear-gradient(135deg,var(--ts-line) 0 6px,transparent 6px),
+    linear-gradient(153deg,color-mix(in srgb,#3c475df5 81%,var(--ts-family,#3c475df5)),
+      color-mix(in srgb,#2c354af2 88%,var(--ts-family,#2c354af2)) 50%,var(--ts-face) 50%);
   --ts-active:linear-gradient(135deg,#8adaac 0 6px,transparent 6px),
     linear-gradient(155deg,#384f51 0 50%,#273d43 50%);
   --ts-bevel:inset 0 1px #ffffff25,inset 1px 0 #ffffff12,inset 0 -2px #0005;
