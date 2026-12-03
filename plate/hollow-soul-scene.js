@@ -41,7 +41,7 @@ export function hollowResidentScreen(visits,previous){
   return {map,peers:hollowExplorationPeers(view,visits)};
 }
 
-function projectCampaign(view, heading,previous) {
+function projectCampaign(view, heading,previous, session) {
   const {room, roomLabel, avatar, bounds} = view;
   if (typeof room !== 'string' || ![avatar?.x, avatar?.y, bounds?.minX, bounds?.maxX,
     bounds?.minY, bounds?.maxY].every(Number.isFinite) || bounds.maxX <= bounds.minX || bounds.maxY <= bounds.minY) {
@@ -51,7 +51,7 @@ function projectCampaign(view, heading,previous) {
   const roomWidth = (bounds.maxX-bounds.minX)*plateUnitsPerCampaignUnit;
   const roomDepth = (bounds.maxY-bounds.minY)*plateUnitsPerCampaignUnit;
   const landmarks = (view.landmarks ?? []).map(mark => ({...point(mark), id:mark.id, label:mark.label}));
-  if (view.bike?.room === room) landmarks.push({...point(view.bike), id:'bike', label:'Bike'});
+  if (view.bike?.room === room && view.mode!=='riding') landmarks.push({...point(view.bike), id:'bike', label:'Bike'});
   const barriers = (view.lowWalks ?? []).filter(walk=>walk.barred).map(walk => ({
     from:point(walk.bar.from), to:point(walk.bar.to)
   }));
@@ -66,9 +66,13 @@ function projectCampaign(view, heading,previous) {
       room:{floor,width:roomWidth,depth:roomDepth,landmarks,barriers,fixtures,signature,
         ...(floorMesh ? {floorMesh,scenery:projectHollowSoulScenery(room,bounds,plateUnitsPerCampaignUnit)} : {})}};
   }
+  // Campaign yaw zero faces +v. The plate displays +v toward -Z.
+  const campaign=session==='campaign';
+  const yaw=campaign && Number.isFinite(avatar.facing) ? Math.PI-avatar.facing : Math.atan2(heading.lookX,heading.lookZ);
+  const lookX=Math.round(Math.sin(yaw)*BASIS_SCALE) || 0,lookZ=Math.round(Math.cos(yaw)*BASIS_SCALE) || 0;
   const actor = {...point(avatar), y:floor-(view.exploreFloor ? avatar.height??0 : 0)*plateUnitsPerCampaignUnit,
-    lookX:heading.lookX, lookZ:heading.lookZ,
-    facing:heading.lookX<0 ? -1 : 1, grounded:true, name:avatar.name || 'Hollow Soul'};
+    lookX,lookZ,facing:lookX<0 ? -1 : 1, grounded:true, name:avatar.name || 'Hollow Soul'};
+  if(campaign) actor.hollowSoulTraveler={heading:yaw,seated:view.mode==='riding',seatHeading:yaw};
   return {map, mapId:map.id, actor, devices:[], mode:'play', tick:view.revision*PLATE_HZ,
     notice:view.conversation?.label || roomLabel || room};
 }
@@ -119,11 +123,11 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession, onCha
         const next=await operation(client);
         if (!visible || visit!==generation) return false;
         const nextHeading=directions.find(direction=>direction.action===action) ?? heading;
-        plate=projectCampaign(next,nextHeading,plate?.map);
+        plate=projectCampaign(next,nextHeading,plate?.map,session);
         cabinetView=plate;
         actions=campaignActions(next);
         view=next;
-        heading=nextHeading;
+        heading={lookX:plate.actor.lookX,lookZ:plate.actor.lookZ};
         status='';
         return true;
       } catch (error) {
@@ -153,7 +157,7 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession, onCha
     const opening=Promise.resolve(operations.get(session)).then(async()=>{
       const client=await clientFor(session);
       const view=await client.open();
-      return {session,view,plate:projectCampaign(view,directions[0])};
+      return {session,view,plate:projectCampaign(view,directions[0],undefined,session)};
     });
     operations.set(session,opening.catch(()=>{}));
     return opening;
