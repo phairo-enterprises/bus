@@ -22,13 +22,20 @@ function shape(p){
 }
 function fresh(def,base){return shape({...def,floor:base,thickness:12,hp:100,rest:0,travel:0});}
 
-export function createMobilePlates(clock,browser=globalThis){
+export function createMobilePlates(clock,browser=globalThis,canWrite=()=>true){
   const key='max.sandbox.mobile-plates.v1', bodies=[], events=[];
   let contacts=new Set(), fixedMap=null,base=null,elapsed=0,serial=0,impacts=0,duels=0;
   let saved;
   try{saved=JSON.parse(browser.localStorage?.getItem(key));}catch{}
-  function checkpoint(){if(!bodies.length)return;
-    try{browser.localStorage?.setItem(key,JSON.stringify({bodies,elapsed,serial,impacts,duels,events}));}catch{}
+  function reload(){
+    let snapshot;
+    try{snapshot=JSON.parse(browser.localStorage?.getItem(key));}catch{}
+    if(!snapshot || !Array.isArray(snapshot.bodies))return;
+    saved=snapshot;bodies.length=0;events.length=0;contacts.clear();
+    const map=fixedMap;detach();if(map)attach(map);
+  }
+  function checkpoint(){if(!bodies.length || !canWrite())return;
+    try{browser.localStorage?.setItem(key,JSON.stringify({bodies,elapsed,serial,impacts,duels,events,contacts:[...contacts]}));}catch{}
   }
   browser.addEventListener?.('pagehide',checkpoint);
   function attach(map){
@@ -46,10 +53,15 @@ export function createMobilePlates(clock,browser=globalThis){
         const number=v=>Number.isSafeInteger(v)&&v>=0?v:0;
         elapsed=number(saved.elapsed);serial=number(saved.serial);impacts=number(saved.impacts);duels=number(saved.duels);
         events.push(...(Array.isArray(saved.events)?saved.events.filter(s=>typeof s==='string').slice(-8):[]));
+        contacts=new Set(Array.isArray(saved.contacts)?saved.contacts.filter(s=>typeof s==='string'):[]);
         saved=null;
       }
     }
     Object.defineProperty(map.space,'movingPlates',{value:bodies,configurable:true,enumerable:false});
+  }
+  function detach(){
+    if(fixedMap?.space.movingPlates===bodies)delete fixedMap.space.movingPlates;
+    fixedMap=null;
   }
   function report(message){
     events.push(++serial+'. '+message);
@@ -57,7 +69,7 @@ export function createMobilePlates(clock,browser=globalThis){
   }
   function advance(map,body,scale){
     attach(map);clock.elapsed();elapsed++;
-    const now=new Set(), rider=bodies.find(p=>p.hp && body.grounded && body.y===p.floor*scale &&
+    const now=new Set(), rider=body?.grounded && bodies.find(p=>p.hp && body.y===p.floor*scale &&
       body.x>=p.minX*scale && body.x<=p.maxX*scale && body.z>=p.minZ*scale && body.z<=p.maxZ*scale);
     for(const p of bodies){
       p.travel=0;
@@ -95,5 +107,5 @@ export function createMobilePlates(clock,browser=globalThis){
     if(rider?.hp)body.x+=rider.travel*scale;
     if(elapsed%1800===0)checkpoint();
   }
-  return {attach,advance,checkpoint,get bodies(){return bodies;},counts:()=>({duels,impacts,events:[...events]})};
+  return {attach,detach,advance,checkpoint,reload,get bodies(){return bodies;},counts:()=>({duels,impacts,events:[...events]})};
 }

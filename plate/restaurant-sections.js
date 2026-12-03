@@ -28,9 +28,13 @@ export function restaurantServicePoint(place) {
 export function restaurantSections(places) {
   if (caches.has(places)) return caches.get(places);
   const sections = [court, ...places.filter(p=>Object.hasOwn(stops,p.type))].map(place=>{
-    return Object.freeze({id:'restaurant-'+place.id,placeId:place.id,name:place.name+' restaurant',
-      ...restaurantServicePoint(place),color:place.color,
-      menu:Object.freeze(menus[place.id] ?? menus.city)});
+    const section={id:'restaurant-'+place.id,placeId:place.id,name:place.name+' restaurant',
+      ...restaurantServicePoint(place),color:place.color,menu:Object.freeze(menus[place.id] ?? menus.city)};
+    if(place.driftTarget)Object.defineProperties(section,{
+      x:{enumerable:true,get:()=>Math.round(place.x+stops.city[0])},
+      z:{enumerable:true,get:()=>Math.round(place.z+stops.city[1])}
+    });
+    return Object.freeze(section);
   });
   caches.set(places,sections);
   return sections;

@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
+import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
+import {syncCityGeometry} from '../plate/community-drift.js';
 
-function scene(browser) {
-  const game=createPlateGame(null);
+function scene(browser,sandbox=null) {
+  const game=createPlateGame(null,{stepSandbox:sandbox?.step});
   game.start({mode:'play'});
-  const world=createWorldPlay(game,()=>null,()=>{},browser);
+  const world=createWorldPlay(game,()=>null,()=>{},browser,sandbox);
   const place=id=>world.places.find(p=>p.id===id);
   const pose=()=>{
     const {x,y,z,lookX,lookZ}=game.getState().actor;
@@ -61,8 +63,15 @@ test('a city body follows its foundation through a support vote and a file round
   const start=pose(), old=place(id);
   world.supportPlace(id);
   world.supportPlace(id);
+  assert.equal(place(id).x,old.x);
+  const monitor=structuredClone(game.getState().map);
+  game.step(1);
   const moved=place(id), current=pose();
-  assert.notEqual(moved.x,old.x);
+  const nextSample=structuredClone(game.getState().map.worldLayout);
+  syncCityGeometry(monitor.worldLayout,nextSample);
+  assert.equal(monitor.worldLayout.places.find(p=>p.id===id).x,moved.x);
+  assert.equal(monitor.space.plates.find(p=>p.id===id).minX,game.getState().map.space.plates.find(p=>p.id===id).minX);
+  assert.equal(Math.abs(moved.x-old.x),1);
   assert.equal(current.x-moved.x,start.x-old.x);
   assert.equal(current.z-moved.z,start.z-old.z);
   assert.equal(world.activePlateId,id);
@@ -82,6 +91,8 @@ test('a city body follows its foundation through a support vote and a file round
   assert.equal(next.world.restore(broken),false);
   assert.equal(next.world.activePlateId,id);
   assert.deepEqual(next.pose(),current);
+  game.step(30);next.game.step(30);
+  assert.deepEqual(next.pose(),pose());
   delete saved.app.platePresences;
   assert.ok(next.world.restore(saved));
   assert.equal(next.world.activePlateId,null);
@@ -141,12 +152,13 @@ function delayedRequest() {
   };
 }
 
-function onlineScene(configured=true) {
+function onlineScene(configured=true,withSandbox=false) {
   const timers=new Set(), calls=[];
   const admission=delayedRequest(), receipt=delayedRequest();
+  const storage=new Map(configured?[['max.world.shared-host.v1','{"server":"https://example.org","database":"test-world"}']]:[]);
   const browser={
     location:new URL('https://backupstrats.com/'),document:{cookie:''},crypto:globalThis.crypto,performance,
-    localStorage:{getItem:key=>configured && key==='max.world.shared-host.v1' ? '{"server":"https://example.org","database":"test-world"}' : null},
+    localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     setTimeout(fn){timers.add(fn);return fn;},clearTimeout(fn){timers.delete(fn);},
     async fetch(url,init) {
       const path=new URL(url).pathname;
@@ -166,12 +178,39 @@ function onlineScene(configured=true) {
     timers.delete(next);
     return next();
   }
-  return {...scene(browser),admission,receipt,calls,runFirstSync};
+  const sandbox=withSandbox?createWorldSandbox(browser):null;
+  return {...scene(browser,sandbox),sandbox,admission,receipt,calls,runFirstSync};
 }
 const frame=actor=>({tick:1,app:{room:'world'},actor});
 function admit(request,args,pose=JSON.parse(args[2])) {
   request.reply({id:args[1],displayName:'Guest',courtyardPose:1,admissionPose:pose,frame:frame(pose)});
 }
+
+test('title households advance until a confirmed seat, then resume the same local save after logout',async()=>{
+  const {game,world,sandbox,admission,receipt,calls,runFirstSync}=onlineScene(true,true);
+  game.demo();game.step(120);
+  const title=world.view(game.getState());
+  assert.ok(title.housing.residents.length && title.housing.furniture.length);
+  const joining=world.join('Guest'),args=await admission.sent;
+  game.step(12);
+  assert.ok(sandbox.housing.view().clock>title.housing.clock);
+  admit(admission,args);
+  assert.equal((await joining).connection,'confirming');
+  const sync=runFirstSync(), packet=JSON.parse((await receipt.sent)[1]);
+  receipt.reply({accepted:packet.seq,frame:frame(packet.pose)});await sync;
+  assert.equal(world.status().mode,'live');
+  const frozen=sandbox.housing.view(),population=sandbox.population.counts().clock;
+  assert.equal(frozen.frozen,true);
+  assert.equal(game.getState().map.space.housingPlates,undefined);
+  game.step(360);
+  assert.deepEqual(sandbox.housing.view(),frozen);
+  assert.equal(sandbox.population.counts().clock,population);
+  assert.doesNotMatch(JSON.stringify(calls),/sandbox-B|furniture|custody|housingPlates/);
+  world.disconnect();game.step(1);
+  assert.equal(sandbox.housing.view().clock,frozen.clock+1);
+  assert.deepEqual(sandbox.housing.view().homes,frozen.homes);
+  sandbox.housing.destroy();game.destroy();
+});
 
 test('an unconfigured browser keeps the active community plate through a device-only join',async()=>{
   const {world,pose,walk,calls}=onlineScene(false);

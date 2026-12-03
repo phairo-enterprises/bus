@@ -93,7 +93,7 @@ function joined(db, row, seat, seats, now) {
   commitSeat(db, row, seat);
   return {
     id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, accepted: seat.lastSeq, frame,
-    plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db),
+    plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db,undefined,now),
     ...(seat.admissionPose ? { courtyardPose: 1, admissionPose: seat.admissionPose } : {})
   };
 }
@@ -187,7 +187,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   if(!observing || capabilityChanged || priorRoster!==seat.peerRoster){
     for (const other of changed) commitSeat(db, rows.get(other.id), other);
   }
-  const catalog = plateCatalog(db, options.catalogVersion);
+  const catalog = plateCatalog(db, options.catalogVersion,now);
   return { accepted: seat.lastSeq, frame, editorVersion:editorVersion(db,admission.profileKey), ...(catalog ? { catalog } : {}) };
 }
 
@@ -208,7 +208,7 @@ export function editWorldPlate(db, sender, now, sessionId, editJSON) {
   if (seat.app.room !== 'world' && edit.seq !== seat.lastPlateEdit?.seq) {
     return failure(409, 'plate_room', 'Return to the World to edit its plates.');
   }
-  const result = applyPlateEdit(db, seat, edit);
+  const result = applyPlateEdit(db, seat, edit,now);
   if (!result.error) {
     seat.lastSeen = now;
     commitSeat(db, row, seat);

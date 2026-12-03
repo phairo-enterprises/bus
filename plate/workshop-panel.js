@@ -23,6 +23,14 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   button(pa,'Create plate',()=>{workshop.newPlate(name.value.trim());repaint();return 'Plate created.';});
   button(pa,'Rename',()=>{workshop.rename(name.value.trim());repaint();return 'Plate renamed.';});
   plates.onchange=()=>{workshop.select(plates.value);repaint();};
+  const support=section('Whole-plate subscription');
+  const destination=field(support,'Support destination',el('select'));
+  const target=field(support,'Resource or cause',input('text'));target.maxLength=80;
+  const backers=el('p');support.append(backers);
+  destination.onchange=()=>{target.parentElement.hidden=destination.value!=='';};
+  button(belt(support),'Set whole-plate subscription',()=>{
+    workshop.subscribePlate(destination.value||target.value);repaint();return 'Whole-plate subscription saved.';
+  });
   const catalog=section('Piece library'),search=field(catalog,'Find pieces',input('search')),assets=field(catalog,'Library piece',el('select'));
   assets.size=5;
   const details=el('details');details.append(el('summary','Shape dimensions and color'));catalog.append(details);
@@ -113,6 +121,12 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     available=workshop.entries();filter();
     options(plates,workshop.documents.map(d=>[d.id,d.name]),workshop.document.id);
     name.value=workshop.document.name;
+    const doc=workshop.document,rows=workshop.commitments(),sub=doc.subscriptionId??doc.id;
+    const known=rows.some(r=>r.id===sub);
+    options(destination,[[doc.id,'This plate'],...rows.filter(r=>r.id!==doc.id).map(r=>[r.id,r.name]),['','Named resource or cause']],known?sub:'');
+    target.value=known?'':sub;destination.onchange();
+    const supporters=rows.filter(r=>r.subscriptionId===doc.id);
+    backers.textContent=supporters.length?doc.name+' receives support from '+supporters.map(r=>r.name).join(', ')+'.':'No plates currently support '+doc.name+'.';
     options(placed,workshop.document.placements.map((p,i)=>[p.id,(i+1)+'. '+workshop.document.items.find(it=>it.id===p.item).name+' ('+[p.x,p.y,p.z].join(', ')+')']));
     for(const opt of placed.options)opt.selected=selection.includes(opt.value);
     drawShares();

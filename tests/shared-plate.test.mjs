@@ -6,6 +6,7 @@ import {createLocalPlates} from '../plate/local-link-plates.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {plateToWorld} from '../plate/world-landmarks.js';
+import {applyPlateEdit} from '../spacetimedb/src/plate-catalog.mjs';
 
 const catalog={version:0,support:{halo:3,gears:2},linkPlates:[]};
 function participant(name) {
@@ -65,4 +66,26 @@ test('shared placement follows a support change, expires at the edge and never a
   for(let t=100;t<6000 && p.seat.plateRun;t+=100)p.send(t,{x:1});
   assert.equal(p.seat.plateRun,undefined);
   assert.equal(parseWorldCommand({seq:1,x:0,z:0,jump:false,action:'',plateId:'halo'}),null);
+});
+
+test('the committed support edit, replay, late reader, and shared rider use the same bounded trajectory',()=>{
+  function table(){let row;return {id:{find:()=>row,update:value=>{row=value;}},insert:value=>{row=value;}};}
+  const db={worldCatalog:table(),worldCityDrift:table(),worldLink:{iter:()=>[]}};
+  const voter={},p=participant('rider'),before=p.send(90,{action:'platePlay:halo'}).actor.x;
+  const change={seq:1,op:'vote',id:'gears'};
+  const first=applyPlateEdit(db,voter,change,100);
+  assert.ok(first.catalog.cityRoutes.halo);
+  const replay=applyPlateEdit(db,voter,change,150);
+  assert.equal(replay.catalog.cityRoutes.halo.tick,first.catalog.cityTick);
+  assert.equal(replay.catalog.version,first.catalog.version);
+  p.layout(replay.catalog);
+  const client=createLocalPlates(replay.catalog),anchor=()=>client.places.find(s=>s.id==='halo').arrival;
+  for(const now of [150,400,1000,10000]){
+    const time=Math.floor(now*120/1000);client.advance(time);
+    const wire=p.send(now).actor,place=anchor(),expected=plateToWorld(place.x,place.y,place.z);
+    assert.equal(wire.x,Math.round(expected.x*1000));
+    assert.equal(wire.z,Math.round(expected.z*1000));
+    if(now===150)assert.ok(wire.x>before&&wire.x<before+250);
+  }
+  assert.equal(p.seat.actor.x,14000);
 });

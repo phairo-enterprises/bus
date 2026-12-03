@@ -1,4 +1,6 @@
 import stateMachine from './vendor/whatwg-url/url-state-machine.cjs';
+import {cityTargets,retargetCities} from '../../plate/community-drift.js';
+import {PLATE_HZ} from '../../plate/plate-movement.js';
 
 const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
 const fail = (status, code, error, extra = {}) => ({ status, code, error, ...extra });
@@ -7,7 +9,7 @@ const fail = (status, code, error, extra = {}) => ({ status, code, error, ...ext
 const catalogByteBudget = 2 * 1024 * 1024;
 const emptyCatalog = () => ({ id: 1, version: 0n, nextLink: 1n, halo: 3n, gears: 2n, byteBudgetUsed: 128 });
 
-export function plateCatalog(db, knownVersion) {
+export function plateCatalog(db, knownVersion,now=0) {
   const state = db.worldCatalog.id.find(1) ?? emptyCatalog();
   const version = Number(state.version);
   if (version === knownVersion) return undefined;
@@ -20,7 +22,8 @@ export function plateCatalog(db, knownVersion) {
     support[id] = Number(votes);
     linkPlates.push({ id, name, url });
   }
-  return { version, linkPlates, support };
+  const drift=db.worldCityDrift?.id.find(1);
+  return {version,linkPlates,support,...(drift?{cityRoutes:JSON.parse(drift.routes),cityTick:Math.floor(now*PLATE_HZ/1000)}:{})};
 }
 
 function linkSize(id, name, url) {
@@ -56,19 +59,22 @@ export function parsePlateEdit(text) {
 }
 
 // The caller persists seat and catalogue changes in the same SpacetimeDB transaction.
-export function applyPlateEdit(db, seat, edit) {
+export function applyPlateEdit(db, seat, edit,now=0) {
   const last = seat.lastPlateEdit;
   const key = JSON.stringify(edit);
   if (last?.request === key) {
-    return { plateSeq: last.seq, id: last.id, catalog: plateCatalog(db) };
+    return { plateSeq: last.seq, id: last.id, catalog: plateCatalog(db,undefined,now) };
   }
   const expected = (last?.seq ?? 0) + 1;
   if (edit.seq !== expected) return fail(409, 'plate_sequence_conflict', 'Plate edit sequence mismatch.', { expected });
   const previous = db.worldCatalog.id.find(1);
+  const before=plateCatalog(db,undefined,now);
   const state = previous ? { ...previous } : emptyCatalog();
   if (state.version >= maxSafe) return fail(409, 'plate_limit', 'The catalogue has reached its version limit.');
 
-  let id;
+  let id,saveLink;
+  let links=before.linkPlates;
+  const support={...before.support};
   if (edit.op === 'add') {
     if (db.worldLink.url.find(edit.url)) return fail(409, 'duplicate_plate', 'This link already has a plate.');
     const ordinal = state.nextLink;
@@ -77,7 +83,8 @@ export function applyPlateEdit(db, seat, edit) {
     if (ordinal >= maxSafe || state.byteBudgetUsed + size > catalogByteBudget) {
       return fail(409, 'plate_limit', 'The shared plate catalogue is full.');
     }
-    db.worldLink.insert({ ordinal, name: edit.name, url: edit.url, votes: 1n });
+    saveLink=()=>db.worldLink.insert({ordinal,name:edit.name,url:edit.url,votes:1n});
+    links=[...links,{id,name:edit.name,url:edit.url}];support[id]=1;
     state.byteBudgetUsed += size;
     state.nextLink++;
   } else {
@@ -89,13 +96,28 @@ export function applyPlateEdit(db, seat, edit) {
       const row = db.worldLink.ordinal.find(BigInt(id.slice(5)));
       if (!row) return fail(404, 'plate_not_found', 'Choose a community plate.');
       if (row.votes >= maxSafe) return fail(409, 'plate_limit', 'This plate has reached its support limit.');
-      db.worldLink.ordinal.update({ ...row, votes: row.votes + 1n });
+      saveLink=()=>db.worldLink.ordinal.update({...row,votes:row.votes+1n});
     }
+    support[id]++;
   }
   state.version++;
-  if (previous) db.worldCatalog.id.update(state);
-  else db.worldCatalog.insert(state);
-  seat.lastPlateEdit = { seq: edit.seq, request: key, id };
-  return { plateSeq: edit.seq, id, catalog: plateCatalog(db) };
+  const catalog={version:Number(state.version),linkPlates:links,support};
+  if(db.worldCityDrift){
+    const tick=Math.floor(now*PLATE_HZ/1000);
+    const routes=retargetCities(cityTargets(before.linkPlates,before.support),cityTargets(links,support),before.cityRoutes??{},tick);
+    const prior=db.worldCityDrift.id.find(1);
+    if(prior||Object.keys(routes).length){
+      const row={id:1,routes:JSON.stringify(routes)};
+      // Route coordinates and IDs are all ASCII. Preserve the existing receipt
+      // budget before writing geometry, votes or the player's edit sequence.
+      if(state.byteBudgetUsed+row.routes.length+64>catalogByteBudget)return fail(409,'plate_limit','This move exceeds the shared catalogue capacity.');
+      if(prior)db.worldCityDrift.id.update(row);else db.worldCityDrift.insert(row);
+      catalog.cityRoutes=routes;catalog.cityTick=tick;
+    }
+  }
+  saveLink?.();
+  if(previous)db.worldCatalog.id.update(state);else db.worldCatalog.insert(state);
+  seat.lastPlateEdit={seq:edit.seq,request:key,id};
+  return { plateSeq: edit.seq, id, catalog };
 }
 

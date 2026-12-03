@@ -46,17 +46,29 @@ function landmarkInk(place){
 
 const tau=2*Math.PI;
 export function createWorldLayout(places) {
-  const plates=[courtPlate,...places.map(landmarkPlate),...terrain,...arcadeDistrictPlates];
+  const foundations=places.map(landmarkPlate);
+  const obstacles=places.map(landmarkSolids),sections=restaurantSections(places),counters=sections.map(restaurantCounter);
+  const drifts=new Map(),plates=[courtPlate,...foundations,...terrain,...arcadeDistrictPlates];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
-    maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...places.flatMap(landmarkSolids),...restaurantSections(places).map(restaurantCounter)]};
+    maxZ:courtPlate.maxZ,plates,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters]};
   for (const plate of [TERRAIN_BOUNDS,...plates]) {
     space.minX=Math.min(space.minX,plate.minX);
     space.width=Math.max(space.width,plate.maxX);
     space.minZ=Math.min(space.minZ,plate.minZ);
     space.maxZ=Math.max(space.maxZ,plate.maxZ);
   }
-  const signature=terrainRevision+':'+JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color]));
-  return {places,space,signature};
+  places.forEach((place,i)=>{
+    if(!place.driftTarget)return;
+    const slab=foundations[i],counter=counters[sections.findIndex(s=>s.placeId===place.id)];
+    const carrying=[...obstacles[i],counter];
+    for(const body of [slab,...carrying])body.drifting=true;
+    const dx=place.driftTarget.x-place.x,dz=place.driftTarget.z-place.z;
+    space.minX=Math.min(space.minX,slab.minX+dx);space.width=Math.max(space.width,slab.maxX+dx);
+    space.minZ=Math.min(space.minZ,slab.minZ+dz);space.maxZ=Math.max(space.maxZ,slab.maxZ+dz);
+    drifts.set(place.id,{place,slab,carrying});
+  });
+  const signature=terrainRevision+':'+JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color,...(p.driftTarget?[p.driftTarget]:[])]));
+  return {places,space,signature,drifts};
 }
 export const worldSpace=createWorldLayout(WORLD_PLACES).space;
 const foundations=WORLD_PLACES.length+1;
@@ -371,4 +383,16 @@ export function buildWorldLandmarks(T,stage,own,layout) {
     mesh.userData.staticGround=true;
     stage.add(mesh);
   }
+  const moving=[];
+  if(layout?.drifts?.size)for(const object of stage.children){
+    const id=object.userData.plateId??object.userData.landmarkId?.replace(/^restaurant-/,'');
+    const place=layout.drifts.get(id)?.place;
+    if(place){
+      object.userData.driftingCity=true;
+      moving.push({object,place,dx:object.position.x-place.x,dz:object.position.z-place.z});
+    }
+  }
+  return moving.length?()=>{for(const {object,place,dx,dz} of moving){
+    object.position.x=place.x+dx;object.position.z=place.z+dz;
+  }}:null;
 }

@@ -4,7 +4,7 @@ import {createLocalPlates,createSharedPlates} from './local-link-plates.js?v=voi
 import {createWorldOnline} from './world-online.js?v=void-20261202-1';
 import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions,houseResults} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
-import {BASIS_SCALE,PLATE_SCALE} from './plate-movement.js?v=void-20261202-1';
+import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
 import {createLocalCadence} from './local-cadence.js?v=local-world-20261202-2';
 import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-20261202-2';
 
@@ -34,6 +34,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const cadence=createLocalCadence();
   let destinationLoad='open';
   let localPlates=createLocalPlates(), sharedPlates=null, sharedSession=null;
+  let sharedCityTick=0,sharedCityReceived=0;
   // Membership identifies a community destination, independent of the slabs
   // used to draw its terrain. Only the active body's input is simulated.
   const hiddenPeers=new Set();
@@ -121,6 +122,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   },
     onCatalog(catalog) {
       sharedPlates=createSharedPlates(catalog);
+      sharedCityTick=catalog.cityTick??0;sharedCityReceived=clock();
       sharedSession ??= {};
       if (seat.state().mode==='live') game.setWorldLayout(sharedPlates.layout);
     },
@@ -138,6 +140,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     },
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
+    sandbox?.setOnline?.(status.mode==='live');
     if (status.mode==='live') parkPlate();
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       sharedPlates=null;sharedSession=null;hiddenPeers.clear();visitingSpeakers.clear();departingShared=false;
@@ -169,6 +172,13 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function elapsedSinceRestore(tick=activeTick()) { return Math.max(0,tick-snapshotStart); }
   function sceneClock(elapsed) { return (Number.isFinite(snapshotSource?.app.clock)?snapshotSource.app.clock:0)+elapsed/120; }
   function admitLocalStep(map,pose,tick) {
+    const shared=live(),plates=shared?sharedPlates:localPlates;
+    if(plates?.drifting && (shared||!demo.active)){
+      const now=shared?sharedCityTick+Math.floor((clock()-sharedCityReceived)*PLATE_HZ/1000):
+        (snapshotSource?.session.tick??0)+Math.max(0,tick-pauseTicks-snapshotStart);
+      game.advanceCityDrift(plates,now,shared&&Boolean(frame?.plateId));
+      parkedView=null;
+    }
     if (demo.active || live()) return true;
     const rate=sceneRate(map,pose), admitted=cadence.advance(rate);
     if (map.worldActivity!=='cloud' || localRoom!=='cloud') return admitted;
@@ -563,17 +573,24 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       const parked=parkedBodiesAt(base.actor);
       if (parked.length) base={...base,peers:base.peers?.length?[...base.peers,...parked]:parked};
     }
-    if(sandbox && base.mapId===hub && base.mode==='play' && !demo.active){
-      sandbox.mobile.attach(base.map);
+    if(demo.active)base=demo.view(base);
+    if(sandbox && base.mapId===hub){
+      let housing;
+      if(!live()){
+        sandbox.mobile.attach(base.map);
+        sandbox.housing?.attach(base.map);
+        housing=sandbox.housing?.view();
+      }
+      sandbox.population.setResidents?.(housing?.residents??[]);
       const visible=base.peers??[];
       // Hiding a player changes the view. Their admitted seat still occupies
       // its sandbox slot and displaces the corresponding local approximation.
       const confirmed=shared?peers:visible;
       const localPopulation=sandbox.population.view(base.map,base.actor,confirmed);
       base={...base,peers:[...visible,...localPopulation],markers:[...(base.markers??[]),...sandbox.population.far(base.actor,confirmed)],
-        mobilePlates:sandbox.mobile.bodies};
+        ...(!live()?{housing,mobilePlates:sandbox.mobile.bodies}:{})};
     }
-    return demo.active ? demo.view(base) : base;
+    return base;
   }
   return {join,leave,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     get sharedPlateId(){return live()?frame?.plateId??null:null;},

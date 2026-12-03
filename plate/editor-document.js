@@ -4,6 +4,8 @@ const idPattern=/^[A-Za-z0-9_-]{1,80}$/;
 const coordinate=value=>Number.isInteger(value)&&Math.abs(value)<=2**25;
 const safeName=value=>typeof value==='string'&&value.trim().length>0&&value.length<=64&&!/[\u0000-\u001f\u007f]/.test(value);
 export const editorId=value=>typeof value==='string'&&idPattern.test(value);
+export const subscriptionTarget=value=>typeof value==='string'&&value.trim().length>0&&
+  value.length<=80&&!/[\u0000-\u001f\u007f]/.test(value);
 const assetPattern=/^(?:shape\/(?:box|ramp|sphere|column)|terrain\/[A-Za-z0-9_-]{1,100}|cabinet\/[A-Za-z0-9_-]{1,80}\/(?:body|glass|screen)|landmark\/[A-Za-z0-9_-]{1,80}\/(?:body|label)|court\/\d{1,5})$/;
 function transform(part){
   if(!part||![part.x,part.y,part.z].every(coordinate)||!Number.isInteger(part.turn)||part.turn<0||part.turn>3)return null;
@@ -48,5 +50,7 @@ export function normalizeEditorDocument(value){
     if(expanded>2048)return null;
     placed.add(placement.id);placements.push({id:placement.id,item:placement.item,...pose});
   }
-  return {schema:1,id:value.id,name:value.name.trim(),items,placements};
+  if(value.subscriptionId!==undefined&&!subscriptionTarget(value.subscriptionId))return null;
+  return {schema:1,id:value.id,name:value.name.trim(),items,placements,
+    ...(value.subscriptionId===undefined?{}:{subscriptionId:value.subscriptionId.trim()})};
 }

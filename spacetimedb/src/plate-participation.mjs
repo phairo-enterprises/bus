@@ -1,6 +1,7 @@
 import {restaurantServicePoint,restaurantCounter} from '../../plate/restaurant-sections.js';
 import {PLATE_SCALE,PLATE_HZ,compileMovement,MOVEMENT_COMPONENTS,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
-import {unitsPerMetre,communitySlot,rankedCities,landmarkPlate,landmarkSolids} from '../../plate/community-geometry.js';
+import {unitsPerMetre,landmarkPlate,landmarkSolids} from '../../plate/community-geometry.js';
+import {cityAnchor,cityTargets} from '../../plate/community-drift.js';
 import {court} from '../../plate/arcade-court.js';
 import {WORLD_CONTROL_HOLD_TICKS} from './world/world-movement.mjs';
 
@@ -19,14 +20,14 @@ function plateMap(id) {
   return maps.get(custom);
 }
 function locate(catalog,id) {
-  const cities=rankedCities([{id:'halo'},{id:'gears'},...catalog.linkPlates],catalog.support);
-  const i=cities.findIndex(p=>p.id===id);
-  return i<0?null:{...communitySlot(i),version:catalog.version};
+  const target=cityTargets(catalog.linkPlates,catalog.support).get(id);
+  return target?{target,route:catalog.cityRoutes?.[id],version:catalog.version}:null;
 }
 function publishPose(seat) {
   const {body,anchor}=seat.plateRun;
   const mm=n=>Math.round(n*1000/(scale*unit));
-  Object.assign(seat.actor,{x:anchor.x*1000+mm(body.x),y:mm(-body.y)||0,z:anchor.z*1000+mm(body.z),vy:0});
+  const at=anchor.target?cityAnchor(anchor.route,anchor.target,seat.plateRun.tick):{x:anchor.x*unit,z:anchor.z*unit};
+  Object.assign(seat.actor,{x:mm(at.x*scale+body.x),y:mm(-body.y)||0,z:mm(at.z*scale+body.z),vy:0});
 }
 function advance(seat,now) {
   const run=seat.plateRun, map=plateMap(run.id), slab=map.foundation;

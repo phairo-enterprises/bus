@@ -2,7 +2,7 @@ import {buildArcadeDistrict} from './arcade-district.js';
 import {court,buildCourt} from './arcade-court.js';
 import {terrainTemplate} from './courtyard-stream.js';
 import {worldSpace,workshopSlabs,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
-import {normalizeEditorDocument} from './editor-document.js';
+import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
 
 function uuid(prefix){
   return prefix+'-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
@@ -148,6 +148,16 @@ export function createWorkshop({storage,library,makeId=uuid}){
       undo=null;},
     select(id){if(documents.some(r=>r.document.id===id)){active=id;persist();}},
     rename(name){edit(d=>{d.name=name;});},
+    subscribePlate(target){
+      if(!subscriptionTarget(target))throw Error('Enter a plate ID, resource or cause of 1–80 characters.');
+      edit(d=>{d.subscriptionId=target.trim();});
+    },
+    commitments(){
+      const sources=new Map(remote.map(row=>[row.id,{id:row.id,name:row.name,
+        subscriptionId:row.subscriptionId??row.document?.subscriptionId??row.id}]));
+      for(const {document:d} of documents)sources.set(d.id,{id:d.id,name:d.name,subscriptionId:d.subscriptionId??d.id});
+      return [...sources.values()];
+    },
     entries(){
       const list=[...library.entries];
       for(const row of documents)for(const it of row.document.items)list.push({...it,id:row.document.id+'/'+it.id,group:row.document.name});
@@ -216,6 +226,8 @@ export function createWorkshop({storage,library,makeId=uuid}){
     async publish(network,expectedRevision){
       const row=own(),sent=row.document,base=row.revision;
       const receipt=await network.publish(sent,expectedRevision);
+      if(sent.subscriptionId!==undefined&&receipt.subscriptionId!==sent.subscriptionId)
+        throw Error('Plate geometry published. This host did not confirm the whole-plate subscription. The choice is saved locally.');
       const committed=workshopKey(JSON.stringify(sent));
       // Edits replace the document object. The host acknowledged only the
       // snapshot sent above, even if this plate changed while waiting.
