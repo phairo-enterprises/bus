@@ -2,9 +2,31 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
 import {createCabinetPreview} from '../plate/cabinet-preview.js';
+import {createHollowSoulScene} from '../plate/hollow-soul-scene.js';
 import {cabinetScreenAspect,cabinetScreenFrame,createCabinetScreenView} from '../plate/cabinet-shell.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('Hollow Soul cabinet paints the authored entrance without opening a guest session',async()=>{
+  let opens=0,fills=0;
+  const guest=createHollowSoulScene({loadClient:()=>{opens++;throw Error('unexpected session');}});
+  const ctx={fillRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){fills++;}};
+  const image={getContext:()=>ctx},camera=new T.PerspectiveCamera(90,1,1,200);
+  const d={id:'hollow-soul',x:0,y:75,z:-65,normalX:0,normalZ:1};
+  const state={mapId:'backup-strats',nearDeviceId:d.id,devices:[d],actor:{y:75}};
+  globalThis.THREE=T;
+  try {
+    const preview=createCabinetPreview({createElement:()=>image},()=>guest.cabinetView().map.id,()=>guest.cabinetView());
+    camera.updateMatrixWorld();
+    preview.observe(state,camera,600,()=>false);
+    await Promise.resolve();
+    preview.observe(state,camera,600,()=>false);
+    assert.equal(preview.drawable(d.id)?.image,image);
+    assert.ok(fills>0);
+    assert.equal(opens,0);
+    assert.equal(guest.getState().visible,false);
+  } finally {delete globalThis.THREE;}
+});
 
 test('a visible strip of cabinet glass requests the embedded course after its center leaves the viewport',()=>{
   const camera=new T.PerspectiveCamera(90,1,1,100);

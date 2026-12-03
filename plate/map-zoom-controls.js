@@ -5,8 +5,13 @@ const key='max.observation-map.scale';
 export function createMapZoomControls(map,group,cameraZoom) {
   const lock=group.querySelector('[data-map-lock]'),smaller=group.querySelector('[data-map-smaller]'),
     larger=group.querySelector('[data-map-larger]');
+  // The drawing canvas also contains the transparent main-body outline. Only
+  // the projected frame should intercept world input when map zoom is unlocked.
+  const input=map.ownerDocument.createElement('div');
+  input.className='map-zoom-input';input.setAttribute('aria-hidden','true');input.hidden=true;
+  map.after(input);
   let locked=true,focused=false,scale=1,projection=1,lastPosition='';
-  let lastAnchor=null,keyboard=null,revision=0;
+  let lastAnchor=null,keyboard=null,revision=0,lastRegion='';
   const invalidate=()=>{revision++;};
   const keyboardChanges=new MutationObserver(invalidate),resizes=new ResizeObserver(invalidate);
   resizes.observe(group.parentElement);
@@ -18,7 +23,7 @@ export function createMapZoomControls(map,group,cameraZoom) {
     lock.title=locked?'Unlock minimap zoom':'Lock minimap zoom';
     smaller.hidden=larger.hidden=locked&&!focused;
     smaller.disabled=scale<=minScale;larger.disabled=scale>=maxScale;
-    map.classList.toggle('map-zoom-input',!locked && !group.hidden);
+    input.hidden=locked || group.hidden;
   }
   function resize(value){
     if(!Number.isFinite(value))return;
@@ -46,21 +51,21 @@ export function createMapZoomControls(map,group,cameraZoom) {
     const units=e.deltaMode===1?16:e.deltaMode===2?map.clientHeight:1;
     buttonZoom(Math.exp(-clamp(e.deltaY*units,-400,400)*.0025));
   }
-  map.addEventListener('wheel',wheel,{passive:false});group.addEventListener('wheel',wheel,{passive:false});
+  input.addEventListener('wheel',wheel,{passive:false});group.addEventListener('wheel',wheel,{passive:false});
   function distance(){const [a,b]=touches.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));}
-  map.addEventListener('pointerdown',e=>{
+  input.addEventListener('pointerdown',e=>{
     if(locked || e.pointerType==='mouse' || touches.size===2)return;
     e.preventDefault();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    try{map.setPointerCapture(e.pointerId);}catch{}
+    try{input.setPointerCapture(e.pointerId);}catch{}
     if(touches.size===2)gesture={distance:distance(),scale};
   });
-  map.addEventListener('pointermove',e=>{
+  input.addEventListener('pointermove',e=>{
     if(!touches.has(e.pointerId))return;
     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(gesture && touches.size===2)resize(gesture.scale*distance()/gesture.distance);
   });
   function release(e){if(touches.delete(e.pointerId) && gesture){save();gesture=null;}}
-  for(const name of ['pointerup','pointercancel','lostpointercapture'])map.addEventListener(name,release);
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])input.addEventListener(name,release);
   window.addEventListener('blur',resetGesture);showState();
   return {
     get scale(){return scale;},get locked(){return locked;},
@@ -84,10 +89,13 @@ export function createMapZoomControls(map,group,cameraZoom) {
     },
     update(placement,width,height){
       if(!placement){
-        if(!group.hidden){group.hidden=true;map.classList.remove('map-zoom-input');resetGesture();}
+        if(!group.hidden){group.hidden=true;input.hidden=true;resetGesture();}
         return;
       }
       if(group.hidden){group.hidden=false;showState();invalidate();}
+      if(!input.hidden && lastRegion!==placement.hitRegion){
+        input.style.clipPath=lastRegion=placement.hitRegion;
+      }
       const {x,y,radius,ballRadius,lockPoint}=placement;
       const socket=lockPoint && Number.isFinite(lockPoint.x) && Number.isFinite(lockPoint.y)?lockPoint:null;
       const state=[x,y,radius,ballRadius,width,height,socket?.x??-1,socket?.y??-1,socket?.radius??0].map(Math.round).join('/')+'/'+locked+'/'+revision;

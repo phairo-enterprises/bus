@@ -30,6 +30,12 @@ jobs:
       - name: Build the production SpacetimeDB module
         shell: pwsh
         run: ./local-world/start.ps1 -PrepareOnly
+      - name: Retain the compiled world module for publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: worlds-fastest-spacetimedb-module
+          path: local-world/runtime/world.js
+          if-no-files-found: error
       - name: Install the verification browser
         id: browser
         shell: pwsh

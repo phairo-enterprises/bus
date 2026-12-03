@@ -33,6 +33,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   }
   const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer]);
   const fields=panorama.fields;
+  const handoffs=[];
   let timedFrame=false,layoutKey=null;
   const resetGraphics=()=>panorama.clearStage(layoutKey);
   renderer.domElement?.addEventListener('webglcontextrestored',resetGraphics);
@@ -125,6 +126,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     if(camera)borders.view(camera,renderer.domElement?.clientWidth||1,renderer.domElement?.clientHeight||1,false);
     donutGain=1;
     visibleNear=false;
+    handoffs.length=0;
     farCount = 0;
     middleCount = 0;
     hiddenCount = 0;
@@ -148,6 +150,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       const band = !Number.isFinite(metres) ? 'hidden' : metres < centerDistance ? 'near' : metres < middleDistance ? 'middle' : 'far';
       const layer = {hidden:hiddenLayer, far:fields[nearest].layer, near:NEAR_FIELD_LAYER, middle:0}[band];
       if (layer !== entry.layer) {
+        entry.handoff=band==='far' && (entry.layer===0 || entry.layer===NEAR_FIELD_LAYER);
         // A frozen panorama contains remote bodies. Live name labels belong
         // to the observed near or middle image and never enter a cube capture.
         const showLabels=band==='near' || band==='middle';
@@ -159,6 +162,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         farCount++;
         const field=fields[nearest];
         if (!entry.shown) continue;
+        if(entry.handoff && borders.admits(object))handoffs.push(entry);
         field.count++;
         panorama.observe(field,entry,bounds);
         field.extent=Math.max(field.extent,bounds.min.distanceTo(field.origin),bounds.max.distanceTo(field.origin));
@@ -186,6 +190,10 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     }
     basis=camera ? cameraBasis(camera) : null;
     panorama.display(camera,cameraForward);
+    for(const entry of handoffs){
+      if(entry.capturedPosition)entry.handoff=false;
+      else visibleNear=true;
+    }
     if(!timedFrame)panorama.endFrame();
   }
 
@@ -216,8 +224,21 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     if(primary)primary.y+=(16-unit)/unit;
     return {primary,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
   }
+  function drawVisible(paint) {
+    // A visible surface crossing into the Outer sphere keeps a coarse image
+    // until the scheduled capture has pixels for it. Capture and picking keep
+    // their own layers and live name labels never enter the handoff.
+    const restore=[];
+    for(const entry of handoffs)if(entry.handoff){
+      entry.object.traverse(child=>{
+        if(child.layers.mask & (1<<entry.layer)){restore.push([child,child.layers.mask]);child.layers.set(NEAR_FIELD_LAYER);}
+      });
+    }
+    try{return borders.draw(paint);}
+    finally{for(const [child,mask] of restore)child.layers.mask=mask;}
+  }
   return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
-    drawVisible:borders.draw,donutGain:()=>donutGain,hasVisibleNear:()=>visibleNear,
+    drawVisible,donutGain:()=>donutGain,hasVisibleNear:()=>visibleNear,
     farResolution:panorama.farResolution,setFarResolution:panorama.setFarResolution,
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },
     endFrame(now) { timedFrame=false; panorama.endFrame(now); },

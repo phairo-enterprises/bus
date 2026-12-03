@@ -5,6 +5,7 @@ import {drawGravyPickup,pickupLook} from './gravy-avatar.js';
 import {cabinetScreenAspect,cabinetScreenFrame,createCabinetScreenView} from './cabinet-shell.js';
 import {courseColors,sceneColors,swatchCss} from './arcade-palette.js';
 import {actorInks} from './actor-inks.js';
+import {addHollowSoulFloor} from './hollow-soul-floor.js';
 
 const panelWidth=37,panelHeight=panelWidth/cabinetScreenAspect;
 // A cabinet displays the entrance at miniature scale. Axes are fixed to its
@@ -12,7 +13,7 @@ const panelWidth=37,panelHeight=panelWidth/cabinetScreenAspect;
 const courseUnits=6, yaw=.38, pitch=.21,sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
 const axes={right:{x:cy,y:0,z:sy},up:{x:sy*sp,y:cp,z:-cy*sp},forward:{x:sy*cp,y:-sp,z:-cy*cp}};
 
-function compileDestination(T,{map,actor,peers,markers}){
+function compileDestination(T,{map,actor,peers=[],markers=[]}){
   const group=new T.Group(),box=new T.BoxGeometry(1,1,1),resources=new Set([box]);
   const own=v=>{resources.add(v);return v;},palette=new Map();
   function paint(color){
@@ -21,19 +22,27 @@ function compileDestination(T,{map,actor,peers,markers}){
   }
   const block=(parent,x,y,z,w,h,d,color)=>{
     const mesh=new T.Mesh(box,paint(color));mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
+    return mesh;
   };
   const pickups=[];
-  let units=courseUnits,origin;
+  let units=courseUnits,origin,roomFloor;
   if(map.room){
     const {width,depth,floor}=map.room;
-    block(group,width/2,-floor-6,depth/2,width,12,depth,courseColors.roomFloor);
+    if(addHollowSoulFloor(T,group,own,map.room,paint))roomFloor=group.children[0];
+    else roomFloor=block(group,width/2,-floor-6,depth/2,width,12,depth,courseColors.roomFloor);
+    for(const mark of map.room.landmarks??[])block(group,mark.x,-floor+12,mark.z,6,24,6,courseColors.roomMark);
+    for(const {from,to} of map.room.barriers??[]){
+      const x=to.x-from.x,z=to.z-from.z;
+      if(x || z)block(group,from.x+x/2,-floor+18,from.z+z/2,Math.hypot(x,z),6,6,courseColors.barrier)
+        .rotation.y=Math.atan2(-z,x);
+    }
     const loot=own(new T.OctahedronGeometry(7));
     for(const marker of markers){
       if(marker.kind!=='loot')continue;
       const mesh=new T.Mesh(loot,paint(actorInks.loot));
       mesh.position.set(marker.x,-marker.y+10,marker.z);group.add(mesh);
     }
-    for(const body of [actor,...peers]){
+    for(const body of actor?[actor,...peers]:peers){
       pickups.push({x:body.x,y:-body.y+16,z:body.z,kind:'avatar',radius:16});
     }
     units=Math.hypot(width,depth)/panelWidth;
@@ -90,7 +99,7 @@ function compileDestination(T,{map,actor,peers,markers}){
       swatch.copy(obj.material.color);
       if(colors && obj.material.vertexColors)swatch.multiply(edgeColor.fromBufferAttribute(colors,ia));
       swatch.multiplyScalar(.67+.32*Math.max(0,normal.y)+.15*Math.max(0,-normal.x));
-      faces.push({poly,side:obj.material.side,opacity:obj.material.opacity,fill:'#'+swatch.getHexString(),d:map.room && obj.geometry===box?Infinity:poly.reduce((sum,p)=>sum+p.d,0)/poly.length});
+      faces.push({poly,side:obj.material.side,opacity:obj.material.opacity,fill:'#'+swatch.getHexString(),d:obj===roomFloor?Infinity:poly.reduce((sum,p)=>sum+p.d,0)/poly.length});
     }
   });
   for(const p of pickups) {

@@ -220,6 +220,58 @@ async function leaveUi(player) {
 }
 
 const cityName='West Observatory',cityUrl='https://backupstrats.com/world/';
+async function verifyHaloJump(player,witness,ground) {
+  const own=[],peer=[],attempts=[];
+  function listen(page,subject,rows,jumper) {
+    async function receive(response) {
+      if(!response.ok()||response.url()!==database+'/call/world_sync')return;
+      try {
+        const result=JSON.parse(await response.json()),f=result.frame;
+        if(f?.plateId!=='halo'||!Number.isSafeInteger(result.accepted))return;
+        const p=f.peers.find(p=>p.id===subject.id&&p.name===subject.name&&p.plateId==='halo');
+        if(!Number.isFinite(p?.sampledAt))return;
+        const input=JSON.parse(response.request().postDataJSON()[1]);
+        if(input.seq===result.accepted)rows.push({at:p.sampledAt,y:jumper?f.actor.y:p.y,
+          seq:result.accepted,jump:input.jump});
+      }catch{/* Closing pages and non-confirming receipts cannot prove motion. */}
+    }
+    page.on('response',receive);
+    return ()=>page.off('response',receive);
+  }
+  const detach=[listen(player.page,witness,own,true),listen(witness.page,player,peer,false)];
+  const deadline=Date.now()+20000;
+  const sleep=()=>new Promise(resolve=>setTimeout(resolve,50));
+  try {
+    for(let n=0;n<3 && Date.now()<deadline;n++){
+      const startOwn=own.length,startPeer=peer.length;
+      await player.page.locator('[data-command="play.jump"]:visible').first().click({timeout:Math.max(1,deadline-Date.now())});
+      let edge;
+      while(Date.now()<deadline){
+        edge??=own.slice(startOwn).find(s=>s.jump);
+        if(edge){
+          const a=own.slice(startOwn).filter(s=>s.at>edge.at);
+          const b=peer.slice(startPeer).filter(s=>s.at>edge.at);
+          if(a.some(s=>s.y>ground)&&b.some(s=>s.y>ground))return;
+          // A normal Halo jump lasts under 600 ms. Only a released input and
+          // later ground samples on BOTH seats open a new observation window.
+          if(a.some(s=>s.at>=edge.at+750&&s.y===ground&&!s.jump)&&
+             b.some(s=>s.at>=edge.at+750&&s.y===ground))break;
+        }
+        await sleep();
+      }
+      const summarize=rows=>{
+        const r=rows.filter(s=>!edge||s.at>=edge.at).sort((a,b)=>a.at-b.at);
+        const first=edge&&r.find(s=>s.at>edge.at);
+        return {samples:r.length,peakY:r.length?Math.max(...r.map(s=>s.y)):null,
+          firstAfterInputMs:first?first.at-edge.at:null,
+          maxGapMs:r.length>1?Math.max(...r.slice(1).map((s,i)=>s.at-r[i].at)):null};
+      };
+      attempts.push({seq:edge?.seq??null,own:summarize(own.slice(startOwn)),peer:summarize(peer.slice(startPeer))});
+      if(!edge)break;
+    }
+    throw Error('Both Halo seats did not observe the same jump by '+player.name+'. '+JSON.stringify(attempts));
+  }finally{for(const stop of detach)stop();}
+}
 async function verifyPlateMotion(players) {
   const plateId='halo';
   async function waitForSeat(page,accept) {
@@ -241,9 +293,7 @@ async function verifyPlateMotion(players) {
     const isPeer=p=>p.id===id && p.name===name && p.plateId===plateId;
     const before=await waitForSeat(other,f=>f.peers.some(isPeer));
     const ground=before.peers.find(isPeer).y;
-    await Promise.all([
-      waitForSeat(page,f=>f.actor.y>ground),waitForSeat(other,f=>f.peers.some(p=>isPeer(p) && p.y>ground)),
-      command(page,'play.jump')]);
+    await verifyHaloJump(players[index],players[1-index],ground);
   }
   for(const [index,{page}] of players.entries()){
     await openPlates(page);

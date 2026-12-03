@@ -40,6 +40,7 @@ export function transactionPanel(browser=window) {
   async function load() {
     const owner=++generation;
     newer.disabled=older.disabled=refresh.disabled=true;
+    summary.textContent='Reading network receipts…';
     try {
       const result=await readNetworkReceipts(browser,{before:pages.at(-1),limit:25});
       if(owner!==generation) return;

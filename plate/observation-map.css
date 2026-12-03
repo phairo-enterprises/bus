@@ -27,7 +27,11 @@
 .single-shell #plate #map-view { top:max(8px,env(safe-area-inset-top)); }
 .single-shell:not(.command-board-ready) #plate #map-view { right:max(95px,env(safe-area-inset-right)); }
 
-#plate #observationMap.map-zoom-input {pointer-events:auto;touch-action:none;}
+#plate .map-zoom-input {
+  position:absolute;inset:0;z-index:2;pointer-events:auto;touch-action:none;
+  clip-path:inset(50%);
+}
+#plate .map-zoom-input[hidden] { display:none; }
 #plate #map-zoom-controls {
   position:absolute;inset:0 auto auto 0;z-index:4;width:0;height:0;
   pointer-events:none;touch-action:manipulation;

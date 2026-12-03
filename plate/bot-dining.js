@@ -22,7 +22,7 @@ function blocked(a,b,solids) {
 }
 const inside=(p,plate)=>p.x>=plate.minX && p.x<=plate.maxX && p.z>=plate.minZ && p.z<=plate.maxZ;
 
-export function createResidentDining(entry,restaurants,solids,grounds,hash) {
+export function createResidentDining(entry,restaurants,solids,grounds,hash,paceChangedAt=0) {
   const home=entry.home;
   const minX=Math.ceil(home.minX+radius),maxX=Math.floor(home.maxX-radius);
   const minZ=Math.ceil(home.minZ+radius),maxZ=Math.floor(home.maxZ-radius);
@@ -65,13 +65,17 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash) {
   }
   stops.push(target);
   let travel=0;
+  const tripScale=walk?2:3;
   const trips=stops.slice(1).map((p,i)=>{
-    const duration=Math.max(1,Math.ceil(distance(p,stops[i])/(walk?1:6)));
+    const duration=tripScale*Math.max(1,Math.ceil(distance(p,stops[i])/(walk?1:6)));
     const leg={start:travel,duration,route:vector(stops[i],p,mode)};
     travel+=duration;return leg;
   });
   const duty=2100+hash%2101,dwell=180+(hash>>>12)%181;
   const period=duty+2*travel+dwell;
+  const walkTicks=Math.max(1,3*distance(base,patrolEnd)),pause=120+(hash>>>8)%121;
+  const laps=Math.max(1,Math.floor(duty/(2*(walkTicks+pause))));
+  const halfLap=Math.floor(duty/(2*laps));
   // Compare preferences among foods that have cooled off. With three dishes,
   // a bot's last two meals cycle out of favour before either is chosen again.
   const preference=section.menu.map((name,i)=>({name,taste:(hash>>>(i*9))&511}));
@@ -84,9 +88,16 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash) {
     }
     menu.push(choice);
   }
-  const offset=(entry.ordinal<6?hash%duty:hash%period);
+  // Carry the meal count and the current journey across a saved world's
+  // pace change. Only time spent in transit stretches under the new clock.
+  const oldTravel=travel/tripScale,oldPeriod=duty+2*oldTravel+dwell;
+  const oldTime=paceChangedAt+(entry.ordinal<6?hash%duty:hash%oldPeriod);
+  const phase=oldTime%oldPeriod;
+  const travelled=Math.min(oldTravel,Math.max(0,phase-duty))+
+    Math.max(0,phase-duty-oldTravel-dwell);
+  const offset=Math.floor(oldTime/oldPeriod)*period+phase+travelled*(tripScale-1)-paceChangedAt;
   return {base,patrol,section,mode,trips,travel,duty,dwell,offset,period,menu,
-    patrolLaps:Math.max(1,Math.floor(duty/(2*Math.max(1,distance(base,patrolEnd)))))};
+    halfLap,walkTicks,patrolTicks:halfLap*2*laps};
 }
 
 function clockFor(d,clock) {
@@ -95,13 +106,23 @@ function clockFor(d,clock) {
 }
 function legAt(d,t) {
   const leg=d.trips.find(l=>t<=l.start+l.duration)??d.trips.at(-1);
-  return sampleTraversal(leg.route,t-leg.start,leg.duration);
+  return easedStep(leg.route,t-leg.start,leg.duration);
+}
+// Accelerate and brake on the same integer curve in either direction. Only
+// the ends ease; a long flight spends most of its time at cruising speed.
+function easedStep(route,t,duration) {
+  const ramp=Math.min(30,Math.floor(duration/4));
+  if(!ramp)return sampleTraversal(route,t,duration);
+  const total=2*ramp*(duration-ramp);
+  const step=t<ramp?t*t:t>duration-ramp?total-(duration-t)**2:ramp*(2*t-ramp);
+  return sampleTraversal(route,step,total);
 }
 export function residentPosition(d,clock,home) {
   const phase=(clock+d.offset)%d.period;
   if(phase<d.duty){
-    const p=(phase*2*d.patrolLaps)%(2*d.duty);
-    const place=sampleTraversal(d.patrol,Math.min(p,2*d.duty-p),d.duty);
+    const tick=Math.min(phase,d.patrolTicks);
+    const half=Math.floor(tick/d.halfLap),time=Math.min(tick%d.halfLap,d.walkTicks);
+    const place=easedStep(d.patrol,half%2?d.walkTicks-time:time,d.walkTicks);
     return point(home,place.x,place.z);
   }
   const outbound=phase-d.duty;

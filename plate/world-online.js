@@ -23,7 +23,7 @@ function joinMessage(error) {
 const samePose = (a,b) => a?.x===b?.x && a?.y===b?.y && a?.z===b?.z;
 
 export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{},
-    readPose=()=>null, readSpeechPose, visitForUtterance, hearUtterance, readScopeYaw=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
+    readPose=()=>null, readSpeechPose, visitForUtterance, hearUtterance, saidUtterance, readScopeYaw=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
   const transport = createSpacetimeWorld(browser);
   const replay = createMotionReplay();
   let current = {mode:'idle', name:'', message:''};
@@ -41,7 +41,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       if(!seat || room!==visitRoom || (room==='world' && !seat.courtyardPose) || seat.plateId)return false;
       return visitForUtterance?.(anchor,speak,room)===true;
     },
-    hear:hearUtterance
+    hear:hearUtterance,said:saidUtterance
   });
   let reconnectTimer, reconnectDelay = 2000, reconnectName = '', reconnectResume = false;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
@@ -133,10 +133,23 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     } finally { owner.editing=false; }
   }
 
+  function setWaitView(owner,view){
+    if(!view||owner.waitView&&view.version<owner.waitView.version)return;
+    if((owner.waitView?.currentId??null)!==view.currentId){
+      nearby.reset();
+      peers.clear();
+      cursor=null;
+    }
+    owner.waitView=view;
+  }
   function accept(frame, acceptedCommand=null) {
+    setWaitView(seat,frame.waitRooms);
+    if((frame.waitRoomId??null)!==(seat.waitView?.currentId??null) || frame.waitRoomVersion<seat.waitView?.version){
+      frame={...frame,peers:[],nearbyPeers:undefined,peerView:null};
+    }
+    if(seat.waitView)frame={...frame,waitRooms:seat.waitView};
     lastPeerPose=frame.actor;
     const {nearbyPeers:mail,...publicFrame}=frame;
-    nearby.observe(mail);
     frame=publicFrame;
     replay.observe(frame,acceptedCommand);
     const view = frame.peerView;
@@ -169,6 +182,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       frame = {...frame,packRace:packView};
     }
     onFrame(frame,Array.from(peers.values()));
+    nearby.observe(mail);
   }
 
   function schedule(delay=0) {
@@ -232,7 +246,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     let delay = 0;
     try {
       const observe=packet===acknowledgedRest && Boolean(packet.pose) && room==='world';
-      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw(),observe);
+      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw(),observe,owner.waitView?.version);
       if (seat !== owner) return;
       if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
           (packet.pose && (data.frame.app.room!=='world' || !samePose(data.frame.actor,packet.pose)))) {
@@ -346,8 +360,9 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
             stopReconnect();
             publish('local',name,'Name already in use · Local play only');
           } else {
-            if (current.mode!=='local' || current.connection!=='retrying') {
-              publish('local',name,'Local play · Retrying game server',{connection:'retrying'});
+            const message=error.code==='room_full'?'World full · Playing locally until a seat opens':'Local play · Retrying game server';
+            if (current.mode!=='local' || current.message!==message) {
+              publish('local',name,message,{connection:'retrying'});
             }
             retryAdmission(name,!position);
           }
@@ -428,7 +443,18 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if(!seat||current.mode!=='live')throw new Error('Connect to the shared World to collect funded Globs.');
     return transport.collectGlobSet(seat.token,completionId);
   }
-  return {join,leave,input,clearInput,action,audit,editPlate,nearby,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet,state:()=>current,
+  async function waitRoom(command){
+    const owner=seat;
+    if(!owner?.waitView||current.mode!=='live')throw Error('Wait 4 Me is unavailable on this host.');
+    const receipt=await transport.waitRoom(owner.token,{...command,version:owner.waitView.version});
+    if(seat!==owner)throw Error('The shared session ended.');
+    if(!receipt.view||!Number.isSafeInteger(receipt.view.version))throw Error('Invalid room receipt.');
+    setWaitView(owner,receipt.view);
+    schedule();
+    if(receipt.stale)throw Error('The room changed. Review its current admission and try again.');
+    return owner.waitView;
+  }
+  return {join,leave,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,collectGlobSet,state:()=>current,
     spectate:transport.spectate,get canPark(){return !pendingJoin && (!seat || (room==='world' && !actions.length && !command?.action));},
     get supportsPlatePlay(){return Boolean(seat?.plateParticipation && seat.courtyardPose);},
     sharedPlateInFlight(){return Boolean(seat && (seat.plateId || command?.action?.startsWith('platePlay:') || actions.some(a=>a.startsWith('platePlay:'))));},

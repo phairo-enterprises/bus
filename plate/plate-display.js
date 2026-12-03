@@ -8,6 +8,34 @@ export const FAR_RESOLUTION_KEY='max.world.far-snapshot-pixels.v1';
 export const FAR_RESOLUTIONS=Object.freeze([0,512,1024,2048]);
 export const FAR_FACE_CAPACITY=72;
 
+// Keep the entire observed horizon inside the face budget. Adjacent depth
+// slices share a capture only when the current view would overflow the cache.
+// Directions and observers remain independent, including at cube seams.
+export function fitFarBands(groups) {
+  let width=1;
+  let result=groups;
+  function faceCount() {
+    let count=0;
+    for(const bands of result)for(const band of bands.values())for(const face of band.items)if(face.length)count++;
+    return count;
+  }
+  while(faceCount()>FAR_FACE_CAPACITY){
+    width*=2;
+    result=groups.map(bands=>{
+      const merged=new Map();
+      for(const [level,source] of bands){
+        const key=Math.floor(level/width)*width;
+        let target=merged.get(key);
+        if(!target){target={min:Infinity,max:0,items:Array.from({length:6},()=>[])};merged.set(key,target);}
+        target.min=Math.min(target.min,source.min);target.max=Math.max(target.max,source.max);
+        for(let i=0;i<6;i++)for(const entry of source.items[i])target.items[i].push(entry);
+      }
+      return merged;
+    });
+  }
+  return result;
+}
+
 export function readFarResolution() {
   try {
     const value=Number(localStorage.getItem(FAR_RESOLUTION_KEY));
@@ -97,7 +125,7 @@ export function setWorldRaster(id,persist=true){
 export function donutSamplingGain(metres,depth,observerDepth,centerRadius=NEAR_METRES) {
   if(!(metres>centerRadius && depth>0))return 1;
   const entryDepth=observerDepth+(depth-observerDepth)*centerRadius/metres;
-  return entryDepth>0 ? Math.max(1,Math.min(2,depth/entryDepth)) : 2;
+  return Math.max(1,entryDepth>0 ? depth/entryDepth : metres/centerRadius);
 }
 
 // Grow immediately to cover the largest visible request. Give a smaller
@@ -105,7 +133,7 @@ export function donutSamplingGain(metres,depth,observerDepth,centerRadius=NEAR_M
 export function createDonutRaster() {
   let current=1,releaseAt=0;
   return (demand,now)=>{
-    const next=Math.ceil(Math.max(1,Math.min(2,demand))*4)/4;
+    const next=Math.ceil(Math.max(1,demand)*4)/4;
     if(next>=current){current=next;releaseAt=now+750;}
     else if(now>=releaseAt){current=next;releaseAt=now+750;}
     return current;

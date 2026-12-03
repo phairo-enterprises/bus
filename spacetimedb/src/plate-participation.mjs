@@ -46,13 +46,26 @@ function advance(seat,now) {
       return;
     }
     // With no held or buffered movement a grounded body stays put until the next input.
-    if (!held && run.body.grounded && !run.body.vx && !run.body.vz && !run.body.dashTicks && !run.body.motion) {
+    const motion=run.body.motion;
+    const idle=!motion || (motion.startup && !motion.speed && !motion.activeCode && !motion.retentionTicks &&
+      !motion.scanLength && !motion.pending.length && !motion.followup.length);
+    if ((!held || !run.x && !run.z) && run.body.grounded && !run.body.vx && !run.body.vz && !run.body.dashTicks && idle) {
       run.tick=next;
       run.body.logicTick=next-run.start;
       break;
     }
   }
   publishPose(seat);
+}
+// Between a rider's own requests the host still owns the simulation. A
+// witness reads that same tick without consuming anyone else's queued input.
+export function projectedPlateSeat(seat,now) {
+  const run=seat.plateRun;
+  if(!run || run.tick>=Math.floor(now*PLATE_HZ/1000))return seat;
+  const projected={...seat,actor:{...seat.actor},
+    plateRun:{...run,body:JSON.parse(JSON.stringify(run.body))}};
+  advance(projected,now);
+  return projected;
 }
 // Only this host's simulation can create or advance participation. Free coordinates,
 // activities and teleports leave the component before they move the public sphere.

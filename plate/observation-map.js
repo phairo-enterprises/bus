@@ -47,14 +47,29 @@ globalThis.ObservationMap=(()=>{
   }
   // From any pitch, only silhouette edges of the projected housing constrain
   // the portrait. Internal diagonals and rear ribs must never shrink it.
-  function frameClearance(center,outline){
+  function frameSilhouette(outline){
+    const points=outline.slice().sort((a,b)=>a.x-b.x||a.y-b.y);
+    function chain(points){
+      const edge=[];
+      for(const p of points){
+        while(edge.length>1){
+          const a=edge.at(-2),b=edge.at(-1);
+          if((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)>0)break;
+          edge.pop();
+        }
+        edge.push(p);
+      }
+      edge.pop();
+      return edge;
+    }
+    return [...chain(points),...chain(points.reverse())];
+  }
+  function frameClearance(center,edge){
+    if(edge.length<3)return 0;
     let radius=Infinity;
-    for(const [i,j] of [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]){
-      const a=outline[i],b=outline[j],dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
-      if(length<.001)continue;
-      const side=p=>dx*(p.y-a.y)-dy*(p.x-a.x);
-      if(outline.some(p=>side(p)>.001) && outline.some(p=>side(p)<-.001))continue;
-      radius=Math.min(radius,Math.abs(side(center))/length);
+    for(let i=0;i<edge.length;i++){
+      const a=edge[i],b=edge[(i+1)%edge.length],dx=b.x-a.x,dy=b.y-a.y;
+      radius=Math.min(radius,Math.abs(dx*(center.y-a.y)-dy*(center.x-a.x))/Math.hypot(dx,dy));
     }
     return Math.max(0,radius-1);
   }
@@ -163,7 +178,7 @@ globalThis.ObservationMap=(()=>{
     const range=(7*5**progress)/(Math.max(ratio,1)*rangeScale);
     const deviceDensity=canvas.ownerDocument.defaultView.devicePixelRatio||1;
     const projectedBall=16/unitsPerMetre/range*mapScale*magnification*f/(1+magnification*optical({x:0,y:0,z:mapCenter}).z);
-    const clearance=frameClearance(hand,outline);
+    const silhouette=frameSilhouette(outline),clearance=frameClearance(hand,silhouette);
     // Keep the rolling portrait readable on a low-detail map. Scale it back
     // with a small housing and leave the surrounding terrain visible.
     const ballRadius=Math.min(clearance,Math.max(projectedBall,Math.min(clearance*.28,28/deviceDensity)));
@@ -301,7 +316,8 @@ globalThis.ObservationMap=(()=>{
     v.placement={x:hand.x,y:hand.y,radius:Math.max(ballRadius+4,Math.min(width,height)/2),ballRadius,progress,range,width,height,
       planeY:primary.y,detail,opacity,physicalScale:gain,pupil,rearFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
       lockPoint:{...screen(projector.socket.position),radius:Math.max(4,.057*magnification*f)},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
-      rasterWidth:layerW,rasterHeight:layerH,frame:outline.map(q=>[q.x,q.y])};
+      rasterWidth:layerW,rasterHeight:layerH,frame:outline.map(q=>[q.x,q.y]),
+      hitRegion:'polygon('+silhouette.map(p=>p.x.toFixed(2)+'px '+p.y.toFixed(2)+'px').join(',')+')'};
   }
   function placement(canvas){return !canvas?.hidden && views.get(canvas)?.placement || null;}
   return Object.freeze({draw,hide,placement,setSize,setOpacity,setDetail,get size(){return size;},get opacity(){return opacity;},get detail(){return detail;}});

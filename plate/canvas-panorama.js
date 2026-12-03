@@ -1,5 +1,5 @@
 import {radialBand} from './plate-camera.js';
-import {FAR_FACE_CAPACITY,FAR_RESOLUTIONS,farFaceSizes,farPixelBudget,readFarResolution} from './plate-display.js';
+import {FAR_FACE_CAPACITY,FAR_RESOLUTIONS,fitFarBands,farFaceSizes,farPixelBudget,readFarResolution} from './plate-display.js';
 import {createPanoramaArchive,createStaticPanoramaArchive} from './panorama-archive.js?v=void-20261202-1';
 
 // The Canvas renderer stores transparent cube faces. Both capture and display
@@ -211,8 +211,9 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     const jobs=[];
     camera.getWorldDirection(gaze);
     frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const fitted=fitFarBands(groups.map(group=>group.bands));
     for(const [owner,group] of groups.entries()) {
-      for(const [level,band] of group.bands)for(const [i,items] of band.items.entries()) {
+      for(const [level,band] of fitted[owner])for(const [i,items] of band.items.entries()) {
         if(!items.length)continue;
         const eligible=typeof createImageBitmap==='function' && items.every(item=>item.staticKey);
         const key=JSON.stringify([group.key,i,...items.map(item=>

@@ -6,13 +6,12 @@ import {createResidentDining,residentPosition,diningStatus} from './bot-dining.j
 import {surveyPaymentReceipt} from './dire-custody.js';
 
 const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=8;
-const regionSize=1024, vicinity=880, clearance=100;
+const regionSize=1024, vicinity=880, clearance=100, visibilityLead=96;
 const mix=n=>{n=Math.imul(n^n>>>16,0x21f0aaad);n=Math.imul(n^n>>>15,0x735a2d97);return (n^n>>>15)>>>0;};
 const humanName=n=>'H'+String(n+1).padStart(3,'0');
 const botName=n=>'B'+String(n+1).padStart(4,'0');
 const cell=(x,z)=>Math.floor(x/regionSize)+','+Math.floor(z/regionSize);
 const triangle=(t,span)=>{const p=t%(2*span);return p<span?p:span*2-p;};
-const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 
 function makeRegister(seed){
   // Shuffle 1,000 slots once. Ten belong to each human irrespective of where
@@ -31,7 +30,10 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
   const owners=makeRegister(seed);
   let state=read('economy',null)??{credits:10,reserve:10000,locked:0,reveals:{},misses:{},observed:{},receipts:[],sequence:0};
   let activeClock=Number(read('clock',0))||0,lastFlush=activeClock,source=null,index=new Map(),entries=[];
+  let paceChangedAt=read('residentPaceSince',null);
+  if(!Number.isSafeInteger(paceChangedAt)){paceChangedAt=activeClock;write('residentPaceSince',paceChangedAt);}
   let nearest=[],previousCell,previousX,previousY,previousZ,previousFrame=-Infinity,lastSeen=new Set(),onlineHumans=1,knownBots=0;
+  let visibleIds=new Set(),rankChanged=true;
   const witnessed=new Map();
   let writerGeneration=0;
   function reload(){
@@ -94,7 +96,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
         if(!canWrite() || generation!==writerGeneration)return;
         state=read('economy',state);
         if(!ground || (state.workEpoch??0)>=epoch)return;
-        const p=position(bot,null,ground,surveyClock);
+        const p=position(bot,ground,surveyClock);
         const firm=state.firms??={},from=firm[buyer]??10,to=firm[seller]??10;
         state.workEpoch=epoch;
         if(from>0 && !coveredBots.has(seller) && !coveredBots.has(buyer)){
@@ -110,6 +112,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
   }
   function arrange(map){
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
+    visibleIds.clear();
     const grounds=source.filter(p=>p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
     previousFrame=-Infinity;
@@ -125,12 +128,12 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
       const z=home.minZ+14+mix(hash)%Math.max(1,Math.floor(home.maxZ-home.minZ-28-spanZ));
       const entry={id:'sandbox-'+(isHuman?humanName(ordinal):botName(ordinal)),ordinal,isHuman,home,x,z,spanX,spanZ,phase:hash%65536};
       entries.push(entry);
-      entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash);
+      entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt);
       if(!entry.dining){
         // A completely occupied slab has no departure lane. This resident
         // starts from the public arcade aisle instead of passing through walls.
         entry.home=grounds[0];entry.x=390;entry.z=116;
-        entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash);
+        entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt);
       }
       const start=entry.dining?.base??entry,end=entry.dining?.section??entry;
       // One static index covers the full outbound and return corridor. Query
@@ -159,18 +162,12 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
     }
     onlineHumans=1+coveredHumans.size;knownBots=coveredBots.size;
   }
-  function position(e,actor,ground=supportSpace?.residentSupport?.get(e.home.id)??e.home,clock=activeClock){
+  function position(e,ground=supportSpace?.residentSupport?.get(e.home.id)??e.home,clock=activeClock){
     const resident=residents.get(e.id);
     if(resident)return {x:resident.x,y:resident.y,z:resident.z};
     if(e.dining)return residentPosition(e.dining,clock,ground);
-    const t=e.phase+Math.floor(activeClock/2);
-    let x=e.x+triangle(t,e.spanX),z=e.z+triangle(Math.floor(t/2),e.spanZ);
-    const dx=actor?x-actor.x:0,dz=actor?z-actor.z:0,len=Math.max(Math.abs(dx),Math.abs(dz),1);
-    if(actor && len<clearance*2){
-      const distance=clearance*2-len;
-      x=clamp(x+Math.round((dx||1)*distance/len),e.home.minX+12,e.home.maxX-12);
-      z=clamp(z+Math.round(dz*distance/len),e.home.minZ+12,e.home.maxZ-12);
-    }
+    const t=e.phase+Math.floor(clock/3);
+    const x=e.x+triangle(t,e.spanX),z=e.z+triangle(Math.floor(t/2),e.spanZ);
     return {x,y:plateFloorAt(ground,x,z),z};
   }
   function view(map,actor,peers=[]){
@@ -181,17 +178,16 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
     if(key!==previousCell || activeClock-previousFrame>=24 ||
       Math.max(Math.abs(actor.x-previousX),Math.abs(actor.y-previousY),Math.abs(actor.z-previousZ))>=64){
       previousCell=key;previousX=actor.x;previousY=actor.y;previousZ=actor.z;
-      previousFrame=activeClock;nearest=[];
+      previousFrame=activeClock;nearest=[];rankChanged=true;
       const bx=Math.floor(actor.x/regionSize),bz=Math.floor(actor.z/regionSize);
       const seen=new Set();
       for(let ix=bx-2;ix<=bx+2;ix++)for(let iz=bz-2;iz<=bz+2;iz++)
         for(const e of index.get(ix+','+iz)??[]){
           if(seen.has(e))continue;
           seen.add(e);
-          const p=position(e,null),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
-          if(d<=(vicinity+250)**2)nearest.push({e,d});
+          const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
+          if(d<=(vicinity+250)**2)nearest.push({e,distance:Math.sqrt(d)});
         }
-      nearest.sort((a,b)=>a.d-b.d);
     }
     const radius2=vicinity**2, realNearby=peers.filter(p=>(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2<=radius2);
     const local=[],limit=Math.max(0,nearbyLimit-realNearby.length);
@@ -201,13 +197,21 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
     const present=[];
     for(const r of residents.values()){
       const e=entries[humans-1+r.ordinal];
-      if(e?.id===r.id)present.push({e,d:(r.x-actor.x)**2+(r.z-actor.z)**2+(r.y-actor.y)**2});
+      if(e?.id===r.id)present.push({e,priority:Math.hypot(r.x-actor.x,r.z-actor.z,r.y-actor.y)-(visibleIds.has(e.id)?visibilityLead:0)});
     }
-    const candidates=present.length ? [...present,...nearest.filter(({e})=>!residents.has(e.id))].sort((a,b)=>a.d-b.d) : nearest;
+    // A marginally closer passer-by should not evict a sphere that is already
+    // in view. A substantially nearer resident and every real peer still enter.
+    if(rankChanged){
+      for(const c of nearest)c.priority=c.distance-(visibleIds.has(c.e.id)?visibilityLead:0);
+      nearest.sort((a,b)=>a.priority-b.priority);
+      rankChanged=false;
+    }
+    const candidates=present.length?[...present,...nearest.filter(({e})=>!residents.has(e.id))]
+      .sort((a,b)=>a.priority-b.priority):nearest;
     for(const {e} of candidates){
       if(local.length>=limit)break;
       if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
-      const p=position(e,actor),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
+      const p=position(e),d=(p.x-actor.x)**2+(p.z-actor.z)**2+(p.y-actor.y)**2;
       // Keep a guest at the counter visible from across it. Both bodies still
       // need clearance, even when the player stands inside the service point.
       const atTable=e.dining && p.x===e.dining.section.x && p.y===e.dining.section.y && p.z===e.dining.section.z;
@@ -215,12 +219,17 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
       if(d>radius2 || d<(resident?0:atTable?32:clearance)**2 || realNearby.some(r=>(r.x-p.x)**2+(r.z-p.z)**2+(r.y-p.y)**2<200**2))continue;
       // Several customers can share a service point. One projected sphere
       // occupies that footprint; the remaining render slots show other bodies.
-      if(local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<30**2))continue;
+      const separation=visibleIds.has(e.id)?20:32;
+      if(local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<separation**2))continue;
       const name=e.isHuman?humanName(e.ordinal):botName(e.ordinal);
       const dining=!resident && e.dining && diningStatus(e.dining,activeClock);
       local.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,name:name+' · Local approximation',ordinal:e.ordinal,
         ...(dining?{dining}:{})});
       if(!e.isHuman){lastSeen.add(e.ordinal);witnessed.set(e.ordinal,{tick:activeClock,x:p.x,y:Math.round(p.y),z:p.z});}
+    }
+    if(local.length!==visibleIds.size || local.some(p=>!visibleIds.has(p.id))){
+      visibleIds=new Set(local.map(p=>p.id));
+      rankChanged=true;
     }
     return local;
   }
@@ -231,7 +240,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true){
       const groups=new Map();farAt=activeClock;
       for(const e of entries){
         if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
-        const p=position(e,null),d=residents.has(e.id)?null:e.dining;
+        const p=position(e),d=residents.has(e.id)?null:e.dining;
         const phase=d?(activeClock+d.offset)%d.period:0;
         const region=residents.has(e.id)?'Housing':!d || phase<d.duty?e.home.region??e.home.id:
           phase>=d.duty+d.travel && phase<d.duty+d.travel+d.dwell?d.section.name:'Vector Traversal';

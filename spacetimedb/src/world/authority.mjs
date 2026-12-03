@@ -3,6 +3,7 @@ import { courseMoveLimit, packCourseMove, courseRecordValid, courseResultValid, 
 // in backupstrats.com/index.html. Poses use the original integer millimetres.
 import { WORLD_COURSE, WORLD_REFERENCE, crossesGate, stepCourse } from './course.mjs';
 import { buildPeerView } from './peer-view.mjs';
+import {projectedPlateSeat} from '../plate-participation.mjs';
 import { PACK_RACE_GATES, packRaceView } from './pack-race.mjs';
 import { packRaceDelta } from './pack-delta.mjs';
 import { restoreGearDrive } from './gear-program.mjs';
@@ -541,6 +542,7 @@ export function worldFrame(seat, others, now, options={}) {
     };
   }
   if (packRace) return {...frame,packRace:packRaceDelta(packRace,seat,options,others),peers:[]};
+  others=others.map(other=>other===seat?other:projectedPlateSeat(other,now));
   if (options.peerProtocol===1 && seat.app.room==='world') {
     return {...frame,...buildPeerView(seat,others,now,options,worldPeerHorizontal,worldPeerSample)};
   }

@@ -8,6 +8,7 @@ import { peerDiscovery } from './world/peer-rendezvous.mjs';
 import {applyPlateParticipation} from './plate-participation.mjs';
 import {editorVersion} from './editor-library.mjs';
 import {readRaceSpectators} from './world/race-spectator.mjs';
+import {readWaitBook,waitFrame,speechSeats} from './wait-rooms.mjs';
 
 const leaseMs = 30_000;
 const heartbeatMs = 5_000;
@@ -81,7 +82,9 @@ function viewOptions(peerCursor = '', packCursor = '') {
     const view = parseJSON(peerCursor, 256);
     options.peerCursor = typeof view?.cursor === 'string' ? view.cursor : '';
     options.observe = view?.observe===true;
+    if(Number.isSafeInteger(view?.waitVersion))options.waitVersion=view.waitVersion;
     options.spatialWhisper = view?.spatialWhisper === 1;
+    options.chatEntries = options.spatialWhisper && view?.chatEntries === 1;
     if (Number.isSafeInteger(view?.catalogVersion) && view.catalogVersion >= 0) options.catalogVersion = view.catalogVersion;
     if (Number.isFinite(view?.scopeYaw) && Math.abs(view.scopeYaw) <= Math.PI) options.scopeYaw = view.scopeYaw;
   }
@@ -89,7 +92,8 @@ function viewOptions(peerCursor = '', packCursor = '') {
 }
 
 function joined(db, row, seat, seats, now) {
-  const frame = worldFrame(seat, seats, now, viewOptions());
+  const book=readWaitBook(db,seats);
+  const frame = worldFrame(seat, seats.filter(s=>book.locations[s.id]===book.locations[seat.id]), now, viewOptions());
   commitSeat(db, row, seat);
   return {
     id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, accepted: seat.lastSeq, frame,
@@ -163,7 +167,9 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     if (failure) return failure;
   }
   const options=viewOptions(peerCursor,packCursor);
-  const capabilityChanged=Boolean(seat.spatialWhisper) !== Boolean(options.spatialWhisper);
+  const capabilityChanged=Boolean(seat.spatialWhisper)!==Boolean(options.spatialWhisper) || Boolean(seat.chatEntries)!==Boolean(options.chatEntries);
+  if(options.chatEntries) seat.chatEntries=1;
+  else delete seat.chatEntries;
   if (options.spatialWhisper) seat.spatialWhisper=1;
   else delete seat.spatialWhisper;
   // A repeated neutral plate pose asks for a fresh observation. Its rendered
@@ -182,8 +188,13 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     delete seat.packRace;
     delete seat.packViewBase;
   }
-  const frame = worldFrame(seat, seats, now, options);
-  frame.nearbyPeers = peerDiscovery(db,seat,seats,now);
+  const book=readWaitBook(db,seats);
+  const frame = worldFrame(seat,seats.filter(other=>book.locations[other.id]===book.locations[seat.id]),now,options);
+  frame.waitRoomId=book.locations[seat.id]??null;
+  frame.waitRoomVersion=book.version;
+  if(db.worldWaitRooms&&options.waitVersion!==book.version)frame.waitRooms=waitFrame(db,book,seat);
+  const speakers=speechSeats(db,book,seats);
+  frame.nearbyPeers = peerDiscovery(db,speakers.find(s=>s.id===seat.id),speakers,now);
   if(!observing || capabilityChanged || priorRoster!==seat.peerRoster){
     for (const other of changed) commitSeat(db, rows.get(other.id), other);
   }

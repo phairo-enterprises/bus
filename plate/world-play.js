@@ -1,3 +1,4 @@
+import {chatEntry} from './chat-entry.js';
 import {sessionActorViews} from './session-badges.js';
 import {WORLD_PLACES,worldSpace,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {createLocalPlates,createSharedPlates} from './local-link-plates.js?v=void-20261202-1';
@@ -7,6 +8,7 @@ import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
 import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
 import {createLocalCadence} from './local-cadence.js?v=local-world-20261202-2';
 import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-20261202-2';
+import {emptyWaitRooms,waitRoomView,createDeviceWaitRooms,WAIT_ROOM_REACH_MM} from './wait-rooms.js';
 
 const hub='backup-strats';
 const cardinal={left:'west',right:'east',forward:'north',backward:'south',jump:'wait'};
@@ -107,10 +109,31 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   let lastNotice='', previousWarp;
   const visitingSpeakers=new Map();
+  const chatHistory=[];
+  let chatSerial=0;
+  const chatScope=()=>[live()?'shared':'local',state().mapId,live()?frame?.plateId??'':activePlate?.id??'',waitRooms.state().currentId??''].join('/');
+  function rememberChat(name,value,point){
+    const entry=chatEntry(value);
+    if(!entry || !point)return false;
+    const {x,y,z=0}=point;
+    chatHistory.push({id:++chatSerial,scope:chatScope(),name,entry,point:{x,y,z},at:Date.now()});
+    if(chatHistory.length>50)chatHistory.shift();
+    return true;
+  }
+  function saidUtterance(event){
+    if(!live() || !frame || frame.app.room!==event.room || frame.plateId || state().mapId!==mapId(event.room))return;
+    rememberChat(seat.state().name,event.entry??event.text,mapPose(event.room,event.anchor));
+  }
+  function speak(value,whisper=false){
+    if(waitRooms.state().canSpeak===false)return false;
+    if(live())return whisper?seat.nearby.whisper(value):seat.nearby.speakHere(value);
+    return !whisper && rememberChat(seat.state().name||'Local player',value,state().actor);
+  }
   const nextFrame=callback=>browser.requestAnimationFrame ? browser.requestAnimationFrame(callback) : browser.setTimeout(callback,16);
   function hearUtterance(event) {
     if(!live() || !frame || frame.app.room!==event.room || frame.plateId || state().mapId!==mapId(event.room))return;
-    notify(event.name+' · '+event.text);
+    rememberChat(event.name,event.entry??event.text,mapPose(event.room,event.anchor));
+    if(event.here)return;
     visitingSpeakers.set(event.speaker,event);
     nextFrame(()=>nextFrame(()=>{
       if(visitingSpeakers.get(event.speaker)===event)visitingSpeakers.delete(event.speaker);
@@ -133,7 +156,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       return room==='world'?outerCoordinates(current.actor):activityCoordinates(current.actor);
     },
     visitForUtterance:(anchor,speak,room)=>game.visitForUtterance(mapPose(room,anchor),speak),
-    hearUtterance,
+    hearUtterance,saidUtterance,
     readScopeYaw() {
       const local=state(), view=basis(local.mapId,local.arrival);
       return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
@@ -141,6 +164,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
     sandbox?.setOnline?.(status.mode==='live');
+    if(['joining','idle','error','local'].includes(status.mode)){
+      const previous=chatHistory.length;
+      for(let i=chatHistory.length-1;i>=0;i--)if(chatHistory[i].scope.startsWith('shared/'))chatHistory.splice(i,1);
+      if(chatHistory.length!==previous)chatSerial++;
+    }
     if (status.mode==='live') parkPlate();
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       sharedPlates=null;sharedSession=null;hiddenPeers.clear();visitingSpeakers.clear();departingShared=false;
@@ -156,6 +184,24 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
   }});
   const live=()=>seat.state().mode==='live';
+  const deviceRooms=createDeviceWaitRooms(browser,()=>outerCoordinates(state().actor));
+  const outsideRooms=waitRoomView(emptyWaitRooms(),{id:'',owner:''});
+  const waitRooms={
+    state(){return live()?seat.waitView??outsideRooms:deviceRooms.state();},
+    available(){return state().mapId===hub&&!localRoom&&!activePlate&&!frame?.plateId&&seat.state().mode!=='joining'&&(!live()||Boolean(seat.waitView));},
+    nearEntrance(room){
+      if(!room?.anchor)return false;
+      const at=outerCoordinates(state().actor);
+      return Math.hypot(at.x-room.anchor.x,at.y-room.anchor.y,at.z-room.anchor.z)<WAIT_ROOM_REACH_MM;
+    },
+    async command(cmd){
+      if(state().mapId!==hub || localRoom || activePlate || frame?.plateId)throw Error('Return to the courtyard to use this entrance.');
+      if(cmd.op==='leave')cmd={...cmd,roomId:cmd.roomId??waitRooms.state().currentId};
+      if(live())return seat.waitRoom(cmd);
+      if(seat.state().mode==='joining')throw Error('Wait for the shared connection or continue on this device.');
+      return deviceRooms.command(cmd);
+    }
+  };
   function sceneRate(map,actor) {
     if (map.worldActivity==='cloud' && localRoom==='cloud') return .5;
     if (map.id!==hub || destinationLoad==='open') return 120;
@@ -538,9 +584,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const overlaps=p=>p.x===actor.x && p.y===actor.y && p.z===actor.z;
     return poses.some(overlaps)?poses.filter(p=>!overlaps(p)):poses;
   }
+  let interior=null,interiorSource=null;
   function view(local) {
     const shared=local.mapId===mapId(frame?.app.room);
     let displayPeers=hiddenPeers.size?peers.filter(p=>!hiddenPeers.has(p.id) || (frame?.plateId && p.plateId===frame.plateId)):peers;
+    if(live()&&(frame?.waitRoomId??null)!==waitRooms.state().currentId)displayPeers=[];
     if(shared && !frame.plateId && visitingSpeakers.size){
       displayPeers=displayPeers.filter(p=>visitingSpeakers.get(p.id)?.room!==frame.app.room);
       for(const event of visitingSpeakers.values())if(event.room===frame.app.room && !hiddenPeers.has(event.speaker)){
@@ -569,6 +617,16 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       base={...base,actor:{...base.actor,...mapPose('rat',direct.local)},
         peers:[...base.peers.filter(p=>p.id!==direct.id),confirmed]};
     }
+    const room=local.mapId===hub && !demo.active && waitRooms.available() && waitRooms.state().currentRoom;
+    if(room){
+      if(interior?.waitRoom.id!==room.id || interiorSource!==local.map){
+        interiorSource=local.map;
+        interior={...local.map,name:room.name,waitRoom:room,devices:[],
+          worldLayout:{...local.map.worldLayout,signature:JSON.stringify([local.map.worldLayout?.signature,'wait-room',room.id])}};
+      }
+      return {...base,map:interior,devices:interior.devices,nearDeviceId:null,arcadeRide:null,
+        markers:[],peers:shared?displayPeers:[],housing:null,mobilePlates:null};
+    }
     if (!demo.active && local.mode==='play' && local.mapId===hub && !live() && plateBodies.size) {
       const parked=parkedBodiesAt(base.actor);
       if (parked.length) base={...base,peers:base.peers?.length?[...base.peers,...parked]:parked};
@@ -592,7 +650,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     return base;
   }
-  return {join,leave,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
+  return {speak,chatLog:()=>chatHistory.filter(e=>e.scope===chatScope()),chatVersion:()=>chatSerial?chatScope()+'/'+chatSerial:'',
+    join,leave,waitRooms,disconnect:seat.leave,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     get sharedPlateId(){return live()?frame?.plateId??null:null;},
     get canPlaySharedPlate(){return live() && seat.supportsPlatePlay && canEditPlaces();},
     playSharedPlate(id){return live() && seat.supportsPlatePlay && canEditPlaces() && sharedPlates.places.some(p=>p.type==='city' && p.id===id) && seat.action('platePlay:'+id);},

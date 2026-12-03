@@ -10,6 +10,28 @@ function device(){
   return {localStorage:{getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)}};
 }
 
+test('standing at the public spawn keeps nearby residents visible as they pass each other',()=>{
+  const sandbox=createWorldSandbox(device());
+  const game=createPlateGame(null,{stepSandbox:sandbox.step}),{map,actor}=game.start({mode:'play'});
+  let previous=new Set(),rapidReturns=0;
+  const lastSeen=new Map();
+  try{
+    sandbox.housing.attach(map);
+    for(let t=0;t<=1200;t+=4){
+      if(t)game.step(4);
+      sandbox.population.setResidents(sandbox.housing.view().residents);
+      const visible=new Set(sandbox.population.view(map,actor).map(p=>p.id));
+      for(const id of visible){
+        if(!previous.has(id) && t-lastSeen.get(id)<120)rapidReturns++;
+        lastSeen.set(id,t);
+      }
+      previous=visible;
+    }
+    assert.ok(lastSeen.size>8,'residents can enter and leave the view');
+    assert.ok(rapidReturns<=10,'residents flickered out and back '+rapidReturns+' times');
+  }finally{sandbox.housing.destroy();game.destroy();}
+});
+
 test('stationary courtyard coasts while local inhabitants walk and refreshes immediately for a moving shared peer',()=>{
   const sandbox=createWorldSandbox(device());
   const game=createPlateGame(null,{mobilePlates:sandbox.mobile});
