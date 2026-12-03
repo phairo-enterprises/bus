@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js?asset=e3TDGfhXxCaPs9A-pj4VWzBk6vFk6KAb3a7copG5nY8';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="dd0602432de19d1f0e4df623ee9e81a472157e754c961a9dbf9329b1044bd9b0";
+const version="9ffe72f60138a5b5e1ea022f6f286d811d82d5fd5870d1a1289accd10b694e36";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -60,6 +60,38 @@ async function activeRelease(worker){
   }finally{channel.port1.close();}
 }
 let preparation;
+// The original bare worker did not report its version. A recovery document
+// under that worker can fingerprint its actual responses, even when several
+// complete historical releases with identical title HTML are still on disk.
+const legacyProofPaths=['/index.html','/map-bootstrap.js','/main.js','/plate/plate-ui.js','/plate/map-catalog.js'];
+async function recoverLegacyRelease(event){
+  const prior=self.registration.active, evidence=event.data.hashes;
+  const waiting=self.registration.waiting;
+  if(!waiting || waiting.scriptURL!==self.location.href || !prior ||
+    prior.scriptURL!==new URL('/map-stream-worker.js',self.location.origin).href ||
+    !legacyProofPaths.every(path=>typeof evidence?.[path]==='string' && /^sha256-[A-Za-z0-9+/]{43}=$/.test(evidence[path])))return false;
+  const cache=await caches.open(assetCache), keys=await cache.keys();
+  const stored=new Set(keys.map(key=>key.url)), matches=[];
+  for(const key of keys){
+    const address=new URL(key.url);
+    if(address.search!=='?offline' || !address.pathname.startsWith('/.plate-content/'))continue;
+    address.search='';
+    const response=await cache.match(address.href);
+    if(!response || await (await cache.match(key)).text()!=='complete')return false;
+    const bytes=await response.arrayBuffer(), digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    if(cacheAddress('sha256-'+btoa(String.fromCharCode(...digest)))!==address.href)return false;
+    const manifest=JSON.parse(new TextDecoder().decode(bytes));
+    if(manifest.worker || !legacyProofPaths.every(path=>manifest.files?.[path]?.integrity===evidence[path]))continue;
+    if(!manifest.startup.every(path=>stored.has(cacheAddress(manifest.files[path].integrity))))return false;
+    matches.push(Array.from(digest,byte=>byte.toString(16).padStart(2,'0')).join(''));
+  }
+  if(matches.length!==1 || await activeRelease(prior) || self.registration.active!==prior ||
+    self.registration.waiting!==waiting)return false;
+  await pinDocuments(matches[0]);
+  if(self.registration.active!==prior || self.registration.waiting!==waiting)return false;
+  await self.skipWaiting();
+  return true;
+}
 function prepareOffline() {
   if(!preparation) preparation=(async()=>{
     const cache=await caches.open(assetCache), marker=cacheAddress(integrity)+'?offline';
@@ -108,6 +140,13 @@ self.addEventListener('activate',event=>{
   })());
 });
 self.addEventListener('message',event=>{
+  if(event.data?.type==='map-stream:recover-legacy' && event.ports[0] && event.source?.type==='window' &&
+    event.source.frameType!=='nested' && ['/update/','/update/index.html'].some(path=>
+      new URL(event.source.url).origin===self.location.origin && new URL(event.source.url).pathname===path)){
+    event.waitUntil(recoverLegacyRelease(event).then(result=>event.ports[0].postMessage(result),
+      ()=>event.ports[0].postMessage(false)));
+    return;
+  }
   if(event.data==='map-stream:document-release' && event.source?.id && event.ports[0]){
     event.waitUntil(documentRelease(event.source.id).then(
       release=>event.ports[0].postMessage(release),

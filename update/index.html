@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Update World’s Fastest</title>
+<p role="status">Checking the installed game…</p>
+<script type="module">
+const status=document.querySelector('[role="status"]');
+async function update(){
+  let service;
+  try{service=navigator.serviceWorker;}catch(error){
+    if(error.name==='SecurityError'){location.replace('/');return;}
+    throw error;
+  }
+  const previous=service?.controller;
+  if(!previous){ location.replace('/');return; }
+  if(navigator.onLine===false)throw Error('Reconnect to check for a game update.');
+  const marker=await fetch('/map-stream-version.js?release-check='+crypto.randomUUID(),
+    {cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+  const release=marker.ok && /export const version="([0-9a-f]{64})";/.exec(await marker.text())?.[1];
+  if(!release)throw Error('The published game version is unavailable.');
+  const script=new URL('/map-stream-worker.js?release='+release,location.origin).href;
+  if(previous.scriptURL===script){location.replace('/');return;}
+  const registration=await service.register(script,{type:'module',scope:'/',updateViaCache:'none'});
+  const next=[registration.installing,registration.waiting,registration.active].find(worker=>worker?.scriptURL===script);
+  if(!next)throw Error('The new game has not been downloaded.');
+  if(next.state==='installing')await new Promise(resolve=>{
+    const check=()=>{if(next.state!=='installing'){next.removeEventListener('statechange',check);resolve();}};
+    next.addEventListener('statechange',check);check();
+  });
+  if(next.state==='redundant')throw Error('The new game could not be verified.');
+  if(next.state==='installed' && service.controller===previous){
+    const paths=['/index.html','/map-bootstrap.js','/main.js','/plate/plate-ui.js','/plate/map-catalog.js'];
+    const hashes=Object.fromEntries(await Promise.all(paths.map(async path=>{
+      const response=await fetch(path+'?installed-check='+crypto.randomUUID(),
+        {cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+      if(!response.ok)throw Error('An installed game file is unavailable.');
+      const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await response.arrayBuffer()));
+      return [path,'sha256-'+btoa(String.fromCharCode(...digest))];
+    })));
+    if(service.controller===previous){
+      const channel=new MessageChannel();
+      const accepted=await new Promise(resolve=>{
+        const timer=setTimeout(()=>resolve(false),15000);
+        channel.port1.onmessage=event=>{clearTimeout(timer);resolve(event.data===true);};
+        next.postMessage({type:'map-stream:recover-legacy',hashes},[channel.port2]);
+      });
+      channel.port1.close();
+      if(!accepted && service.controller===previous)throw Error('The installed game could not be identified. Open sessions are still available.');
+    }
+  }
+  if(service.controller!==next)await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{service.removeEventListener('controllerchange',check);reject(Error('The new game is still waiting.'));},15000);
+    function check(){if(service.controller===next){clearTimeout(timer);service.removeEventListener('controllerchange',check);resolve();}}
+    service.addEventListener('controllerchange',check);check();
+  });
+  location.replace('/');
+}
+update().catch(error=>{status.textContent=error.message+' Reload this page to retry.';});
+</script>
+</html>
