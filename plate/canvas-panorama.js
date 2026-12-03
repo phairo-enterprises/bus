@@ -34,7 +34,45 @@ function clipTriangle(a,b,c) {
   return polygon;
 }
 
-export function visiblePrimitive(a,b,c,width,height,emit) {
+// Clip the world triangle or line before its optical near plane. Both
+// positions and texture coordinates cross each boundary by the same fraction.
+function sliceEdge(a,b,da,db){
+  const t=da/(da-db),mix=(p,q)=>p+(q-p)*t;
+  const p=screenPoint(mix(a.hx,b.hx),mix(a.hy,b.hy),mix(a.d,b.d),a.near);
+  p.wx=mix(a.wx,b.wx);p.wy=mix(a.wy,b.wy);p.wz=mix(a.wz,b.wz);
+  if(a.u!==undefined){p.u=mix(a.u,b.u);p.v=mix(a.v,b.v);}
+  return p;
+}
+function wallDistance(p,plane){
+  const n=plane.normal;return n.x*p.wx+n.y*p.wy+n.z*p.wz+plane.constant;
+}
+export function visiblePrimitive(a,b,c,width,height,emit){
+  const volume=a.volume;
+  if(!volume || (a.inside && b.inside && (!c || c.inside))){screenPrimitive(a,b,c,width,height,emit);return;}
+  const count=a.core && b.core && (!c || c.core)?1:volume.planes.length;
+  let poly=c?[a,b,c]:[a,b];
+  for(let i=0;i<count;i++){
+    const plane=volume.planes[i],dist=poly.map(p=>wallDistance(p,plane));
+    if(dist.every(d=>d<0))return;
+    if(dist.every(d=>d>=0))continue;
+    if(!c){
+      const cut=sliceEdge(poly[0],poly[1],dist[0],dist[1]);
+      if(dist[0]<0)poly[0]=cut;else poly[1]=cut;
+      continue;
+    }
+    const result=[];
+    for(let n=0;n<poly.length;n++){
+      const next=(n+1)%poly.length;
+      if(dist[n]>=0)result.push(poly[n]);
+      if((dist[n]<0)!==(dist[next]<0))result.push(sliceEdge(poly[n],poly[next],dist[n],dist[next]));
+    }
+    poly=result;
+  }
+  if(!c){screenPrimitive(poly[0],poly[1],null,width,height,emit);return;}
+  for(let i=1;i+1<poly.length;i++)screenPrimitive(poly[0],poly[i],poly[i+1],width,height,emit);
+}
+
+function screenPrimitive(a,b,c,width,height,emit) {
   function draw(p,q,r) {
     if(Math.max(p.x,q.x,r?.x??q.x)<0 || Math.min(p.x,q.x,r?.x??q.x)>width ||
        Math.max(p.y,q.y,r?.y??q.y)<0 || Math.min(p.y,q.y,r?.y??q.y)>height)return;

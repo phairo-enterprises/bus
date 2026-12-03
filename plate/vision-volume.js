@@ -1,0 +1,88 @@
+import {supportBelow,plateFloorAt} from './tectonic-plates.js';
+import {unitsPerMetre} from './community-geometry.js';
+
+// The courtyard sky originally used this radius in authored world units.
+export const VISION_WALL_RADIUS=10000;
+export const VISION_WIDTH=.78,VISION_HEIGHT=.42;
+const mapRadii=new WeakMap();
+export function visionWallRadius(map){
+  if(!map)return VISION_WALL_RADIUS;
+  if(mapRadii.has(map))return mapRadii.get(map);
+  let minX=0,maxX=map.width||map.room?.width||0,minZ=0,maxZ=map.room?.depth||0;
+  for(const plate of map.space?.plates??[]){
+    minX=Math.min(minX,plate.minX);maxX=Math.max(maxX,plate.maxX);
+    minZ=Math.min(minZ,plate.minZ);maxZ=Math.max(maxZ,plate.maxZ);
+  }
+  const radius=Math.max(VISION_WALL_RADIUS,Math.hypot(maxX-minX,maxZ-minZ)/.72);
+  mapRadii.set(map,radius);
+  return radius;
+}
+
+// A forward half-ellipsoid, open at the avatar's bearing plane. The same
+// convex facets define the sky wall, Canvas polygon cuts and GPU clip planes.
+export function createVisionVolume(T){
+  const sides=12,bands=3,local=[],triangles=[],localPlanes=[];
+  for(let j=0;j<bands;j++){
+    const angle=j*Math.PI/(2*bands);
+    for(let i=0;i<sides;i++){
+      const phi=i*Math.PI*2/sides;
+      local.push(new T.Vector3(VISION_WIDTH*Math.cos(angle)*Math.cos(phi),VISION_HEIGHT*Math.cos(angle)*Math.sin(phi),Math.sin(angle)));
+    }
+  }
+  const tip=local.push(new T.Vector3(0,0,1))-1;
+  const inward=new T.Vector3(0,0,.25);
+  for(let j=0;j<bands;j++)for(let i=0;i<sides;i++){
+    const a=j*sides+i,b=j*sides+(i+1)%sides,c=j+1===bands?tip:b+sides;
+    triangles.push(a,b,c);
+    if(j+1<bands)triangles.push(a,c,a+sides);
+    const plane=new T.Plane().setFromCoplanarPoints(local[a],local[b],local[c]);
+    if(plane.distanceToPoint(inward)<0)plane.negate();
+    localPlanes.push(plane);
+  }
+  const rearPlane=new T.Plane(new T.Vector3(0,0,1));
+  localPlanes.unshift(rearPlane);
+  const transform=new T.Matrix4(),normalMatrix=new T.Matrix3(),origin=new T.Vector3();
+  const vertices=local.map(()=>new T.Vector3()),planes=localPlanes.map(p=>p.clone());
+  const cutPoints=[],intersection=new T.Vector3(),uniformScale=new T.Vector3();
+  const cutBuffer=new T.BufferAttribute(new Float32Array((sides+2)*3),3);
+  const cutGeometry=new T.BufferGeometry().setAttribute('position',cutBuffer),cutIndices=[];
+  for(let i=1;i<=sides;i++)cutIndices.push(0,i,i+1);
+  cutGeometry.setIndex(cutIndices);
+  let radius=NaN,yaw=NaN,cutHeight=-Infinity;
+  function update(actor,map,support=map.space?.plates?supportBelow(map,actor):null){
+    const range=visionWallRadius(map),height=16-actor.y,z=actor.z??0;
+    const heading=actor.lookX||actor.lookZ?Math.atan2(actor.lookX,actor.lookZ):(actor.facing<0?-1:1)*Math.PI/2;
+    const bottom=support?-plateFloorAt(support,actor.x,z)-(support.thickness||0):-(map.room?.floor??Infinity);
+    if(radius===range && yaw===heading && cutHeight===bottom && origin.x===actor.x && origin.y===height && origin.z===z)return;
+    radius=range;yaw=heading;cutHeight=bottom;origin.set(actor.x,height,z);
+    transform.makeRotationY(yaw).scale(uniformScale.setScalar(radius)).setPosition(origin);
+    normalMatrix.getNormalMatrix(transform);
+    for(let i=0;i<planes.length;i++)planes[i].copy(localPlanes[i]).applyMatrix4(transform,normalMatrix);
+    for(let i=0;i<vertices.length;i++)vertices[i].copy(local[i]).applyMatrix4(transform);
+    // The rear cut exposes the strata beneath a supporting floor when viewed
+    // from outside. Seal only that cut. The lower terrain still exists in front.
+    cutPoints.length=0;
+    for(let i=0;i<sides;i++){
+      const a=vertices[i],b=vertices[(i+1)%sides],aIn=a.y<=cutHeight,bIn=b.y<=cutHeight;
+      if(aIn)cutPoints.push(a);
+      if(aIn!==bIn)cutPoints.push(a.clone().lerp(b,(cutHeight-a.y)/(b.y-a.y)));
+    }
+    for(let i=0;i<cutPoints.length;i++)cutBuffer.setXYZ(i,cutPoints[i].x,cutPoints[i].y,cutPoints[i].z);
+    cutBuffer.needsUpdate=true;cutGeometry.setDrawRange(0,Math.max(0,cutPoints.length-2)*3);
+  }
+  // Most scenery is deep inside the wall. Only the rear plane can intersect
+  // anything in this inscribed sphere, independent of the avatar's heading.
+  const insideCore=p=>origin.distanceToSquared(p)<(.36*radius)**2;
+  function contains(p){return planes[0].distanceToPoint(p)>=-1e-6 &&
+    (insideCore(p)||planes.every(plane=>plane.distanceToPoint(p)>=-1e-6));}
+  function visibleFrom(eye,p){
+    if(!contains(p))return false;
+    const from=planes[0].distanceToPoint(eye),to=planes[0].distanceToPoint(p);
+    if(from>=0 || to-from<1e-6 || !cutPoints.length)return true;
+    intersection.lerpVectors(eye,p,-from/(to-from));
+    return intersection.y>=cutHeight || !contains(intersection);
+  }
+  const geometry=new T.BufferGeometry().setFromPoints(local);geometry.setIndex(triangles);
+  return {geometry,cutGeometry,cutPoints,vertices,triangles,transform,planes,update,contains,visibleFrom,insideCore,
+    radiusMetres:()=>radius/unitsPerMetre};
+}

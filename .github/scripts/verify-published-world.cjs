@@ -7,26 +7,59 @@ const {chromium} = require('playwright-core');
 const origin=process.env.ARCADE_VERIFY_ORIGIN || 'https://backupstrats.com';
 const versionOf=text=>/export const version="([0-9a-f]{64})";/.exec(text)?.[1];
 
-// Runs in the page. Sample the independently composed map pixels in screen
-// coordinates so a backing painted over the whole hologram fails the check.
-function aperturePixels(requireOverhang){
+// Sample the composited hologram independently of its placement diagnostics.
+// The sphere and rim may be opaque while the terrain lets the scene show through.
+function hologramPixels(){
   const canvas=document.getElementById('observationMap'),view=ObservationMap.placement(canvas);
-  if(!view?.aperture)return false;
-  const {left,right,top,bottom}=view.aperture,box=canvas.getBoundingClientRect();
-  if(right<=left || bottom<=top || ![top,bottom].includes(view.nearRimY))return false;
+  if(!view || view.frame.length<3)return false;
+  const rect=canvas.getBoundingClientRect(),scene=document.getElementById('scene').getBoundingClientRect();
+  if(!rect.width || !rect.height)return false;
+  const polygon=new Path2D(),probe=document.createElement('canvas').getContext('2d');
+  view.frame.forEach(([x,y],i)=>polygon[i?'lineTo':'moveTo'](scene.left+x,scene.top+y));polygon.closePath();
   const {width,height}=canvas,pixels=canvas.getContext('2d').getImageData(0,0,width,height).data;
-  let backed=0,above=0,below=0,open=0;
-  for(let y=0;y<height;y+=2)for(let x=0;x<width;x+=2){
-    const sx=box.left+(x+.5)*box.width/width,sy=box.top+(y+.5)*box.height/height;
-    const alpha=pixels[4*(y*width+x)+3];
-    if(sx<=left+3 || sx>=right-3)continue;
-    if(sy>top+3 && sy<bottom-3){if(alpha!==255)return false;backed++;}
-    if(sy<top-3 || sy>bottom+3){
-      if(alpha===0)open++;
-      else if(alpha>4 && alpha<248){if(sy<top)above++;else below++;}
-    }
+  const stride=Math.max(1,Math.floor(Math.max(width,height)/180)),colors=new Set();
+  let sample=0,translucent=0,opaque=0;
+  for(let y=0;y<height;y+=stride)for(let x=0;x<width;x+=stride){
+    if(!probe.isPointInPath(polygon,rect.left+(x+.5)*rect.width/width,rect.top+(y+.5)*rect.height/height))continue;
+    sample++;
+    const i=(y*width+x)*4,alpha=pixels[i+3];
+    if(alpha>250)opaque++;
+    if(alpha<5 || alpha>245)continue;
+    translucent++;colors.add((pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2]);
   }
-  return backed>10 && open>10 && (!requireOverhang || (above>0 && below>0));
+  return sample>20 && translucent>5 && colors.size>=(view.progress>=.999?2:3) && opaque<sample*.6;
+}
+
+// Test screen coordinates against the projected rim silhouette, independently
+// of the CSS input region. A floating control can legitimately cover either.
+function projectedMapInput(){
+  const canvas=document.getElementById('observationMap'),view=ObservationMap.placement(canvas);
+  if(!view || view.frame.length<3)return false;
+  const scene=document.getElementById('scene'),box=scene.getBoundingClientRect();
+  const polygon=new Path2D(),probe=document.createElement('canvas').getContext('2d');
+  view.frame.forEach(([x,y],i)=>polygon[i?'lineTo':'moveTo'](x,y));polygon.closePath();
+  const xs=view.frame.map(p=>p[0]),ys=view.frame.map(p=>p[1]);
+  const left=Math.max(0,Math.min(...xs)-8),right=Math.min(box.width,Math.max(...xs)+8);
+  const top=Math.max(0,Math.min(...ys)-8),bottom=Math.min(box.height,Math.max(...ys)+8);
+  let inside=0,outside=0;
+  for(let row=0;row<=14;row++)for(let col=0;col<=14;col++){
+    const x=left+(right-left)*col/14,y=top+(bottom-top)*row/14;
+    const expected=probe.isPointInPath(polygon,x,y);
+    if([[-2,0],[2,0],[0,-2],[0,2]].some(([dx,dy])=>probe.isPointInPath(polygon,x+dx,y+dy)!==expected))continue;
+    const first=document.elementsFromPoint(box.left+x,box.top+y).find(el=>el===scene||el.matches('.map-zoom-input'));
+    if(!first)continue;
+    if(first.matches('.map-zoom-input')!==expected)return false;
+    if(expected)inside++;else outside++;
+  }
+  return inside>4 && outside>4;
+}
+
+function projection(){
+  const v=ObservationMap.placement(document.getElementById('observationMap'));
+  if(!v)return null;
+  return {worldScale:v.worldScale,progress:v.progress,range:v.range,y:v.y,
+    span:Math.max(...v.frame.map(p=>p[0]))-Math.min(...v.frame.map(p=>p[0])),
+    front:v.frontFaces,rear:v.rearFaces};
 }
 
 async function awaitDeployment() {
@@ -133,32 +166,19 @@ async function verify() {
     const lock=page.locator('#map-zoom-controls [data-map-lock]');
     await page.waitForFunction(()=>{
       const view=ObservationMap.placement(document.getElementById('observationMap'));
-      return view?.physicalScale>0 && Number.isFinite(view.planeY) && Number.isFinite(view.lockPoint.x+view.lockPoint.y);
+      return view?.physicalScale>0 && Number.isFinite(view.lockPoint?.x+view.lockPoint?.y);
     });
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'false');
-    // The docked backing blocks the world only inside its input aperture.
-    await page.waitForFunction(aperturePixels,false);
-    await page.waitForFunction(()=>{
-      const canvas=document.getElementById('observationMap'),box=canvas.getBoundingClientRect();
-      const {width,height}=canvas;
-      const pixels=canvas.getContext('2d').getImageData(0,0,width,height).data;
-      const onMap=(x,y)=>document.elementFromPoint(x,y)?.matches('.map-zoom-input');
-      let world=false,covered=0;
-      for(let row=0;row<=12;row++)for(let col=0;col<=12;col++){
-        const x=box.x+1+(box.width-2)*col/12,y=box.y+1+(box.height-2)*row/12;
-        const target=document.elementFromPoint(x,y);
-        world ||= target?.id==='scene';
-        if(!onMap(x-2,y-2)||!onMap(x+2,y-2)||!onMap(x-2,y+2)||!onMap(x+2,y+2))continue;
-        const px=Math.floor((x-box.left)*width/box.width),py=Math.floor((y-box.top)*height/box.height);
-        if(pixels[(py*width+px)*4+3]<254)return false;
-        covered++;
-      }
-      return world && covered>=6;
-    });
-    const width=await map.evaluate(canvas=>canvas.getBoundingClientRect().width);
+    await page.waitForFunction(hologramPixels);
+    await page.waitForFunction(projectedMapInput);
+    const defaultMap=await page.evaluate(projection);
     await page.locator('#map-zoom-controls [data-map-smaller]').click();
-    await page.waitForFunction(before=>document.getElementById('observationMap').getBoundingClientRect().width<before-1,width);
+    await page.waitForFunction(before=>{
+      const view=ObservationMap.placement(document.getElementById('observationMap'));
+      const xs=view?.frame?.map(p=>p[0]);
+      return xs && Math.max(...xs)-Math.min(...xs)<before-1;
+    },defaultMap.span);
     await page.locator('#map-zoom-controls [data-map-larger]').click();
     await lock.click();
     assert.equal(await lock.getAttribute('aria-pressed'),'true');
@@ -174,7 +194,7 @@ async function verify() {
     await page.mouse.move(worldPoint.x,worldPoint.y+drag,{steps:6});await page.mouse.up();
     await page.waitForFunction(()=>{
       const view=ObservationMap.placement(document.getElementById('observationMap'));
-      return view && Math.abs(view.opticalPitch)<.055 && view.rearFaces>0 && view.ballRadius>2;
+      return !view || Math.abs(view.opticalPitch)<.055;
     });
     async function tilt(pixels){
       while(pixels){
@@ -183,31 +203,57 @@ async function verify() {
         await page.mouse.move(worldPoint.x,worldPoint.y+step,{steps:2});await page.mouse.up();pixels-=step;
       }
     }
+    // Orbit can carry the map out of the lens. Check that it returns when the
+    // camera comes back to the reference pose.
     await tilt(-145);
-    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.opticalPitch>.7);
-    await page.waitForFunction(aperturePixels,true);
-    await tilt(-330);
-    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.inverted);
-    await page.waitForFunction(aperturePixels,false);
-    await tilt(475-drag);
-    await page.mouse.move(worldPoint.x,worldPoint.y);
-    for(let i=0;i<8;i++)await page.mouse.wheel(0,2200);
-    const overview=await page.waitForFunction(()=>{
-      const canvas=document.getElementById('observationMap'),frame=ObservationMap.placement(canvas);
-      if(!frame || frame.progress<.99 || frame.width<innerWidth*.32 || frame.height<innerHeight*.15 ||
-          frame.frame.some(([x,y])=>x<0 || y<0 || x>innerWidth || y>innerHeight))return false;
-      return {range:frame.range,ratio:frame.progress};
+    await page.waitForFunction(()=>{
+      const v=ObservationMap.placement(document.getElementById('observationMap'));
+      return !v || v.opticalPitch>.7;
     });
-    await page.waitForFunction(aperturePixels,false);
-    const beforeFocus=await overview.jsonValue();
+    await tilt(-330);
+    await page.waitForFunction(()=>{
+      const v=ObservationMap.placement(document.getElementById('observationMap'));
+      return !v || v.inverted;
+    });
+    await tilt(475-drag);
+    await page.waitForFunction(hologramPixels);
+    await page.mouse.move(worldPoint.x,worldPoint.y);
+    const samples=[await page.evaluate(projection)];
+    for(let i=0;i<100 && samples.at(-1).progress<.999;i++){
+      const scale=samples.at(-1).worldScale;
+      await page.mouse.wheel(0,scale>=.55 && scale<1?65:220);
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      const next=await page.evaluate(projection);
+      assert.ok(next,'The map went out of view while zooming out at the reference pitch.');
+      samples.push(next);
+    }
+    assert.ok(samples[0].worldScale<1 && samples[0].progress===0 && samples[0].rear>0,
+      'The close rear map must be smaller than the forward world.');
+    const handoff=samples.findIndex(v=>v.worldScale>=1-1e-6);
+    assert.ok(handoff>0 && samples[handoff-1].worldScale>.8,'Wheel input should approach equal scale continuously.');
+    const before=samples[handoff-1],after=samples[handoff];
+    assert.ok(Math.abs(after.y-before.y)<.05*page.viewportSize().height &&
+      Math.abs(after.span/before.span-1)<.25,'The projected frame and sphere must stay continuous at equal scale.');
+    for(const [i,v] of samples.entries()){
+      assert.ok(v.worldScale>0 && v.worldScale<=1+1e-6 && v.progress>=0 && v.progress<=1);
+      if(i<handoff)assert.equal(v.progress,0,'The front half must stay folded before equal scale.');
+      if(i>=handoff)assert.ok(Math.abs(v.worldScale-1)<=1e-6,'The rear map must stay at world scale.');
+      if(i>0)assert.ok(v.progress>=samples[i-1].progress,'Zooming out must keep revealing the front half.');
+    }
+    assert.ok(samples.some(v=>v.progress>0 && v.progress<1),'The map must unfold over an interval.');
+    const overview=samples.at(-1);
+    assert.ok(overview.progress>=.999 && overview.rear>0 && overview.front>0,'The overview must draw both halves.');
+    assert.ok(overview.y>samples[handoff].y+1,'The overview sphere must descend after the scale handoff.');
+    await page.waitForFunction(hologramPixels);
     await page.locator('#map-view').click();
     await page.waitForFunction(before=>{
       const view=ObservationMap.placement(document.getElementById('observationMap'));
       return document.getElementById('map-view').getAttribute('aria-pressed')==='true' &&
-        view?.opacity===1 && view.range===before.range && view.progress===before.ratio;
-    },beforeFocus);
+        view && view.range===before.range && view.progress===before.progress;
+    },overview);
     await page.locator('#map-view').click();
-    await page.waitForFunction(()=>ObservationMap.placement(document.getElementById('observationMap'))?.opacity<1);
+    await page.waitForFunction(()=>document.getElementById('map-view').getAttribute('aria-pressed')==='false' &&
+      ObservationMap.placement(document.getElementById('observationMap'))?.opacity<1);
     async function cameraZoom() {
       await command('board.apps');await command('app.camera');await command('zoom');
       return Number.parseFloat(await page.locator('.cb-description:visible').innerText());
@@ -217,7 +263,12 @@ async function verify() {
       for(let i=0;i<5 && !await zoomOut.isVisible();i++)await page.keyboard.press('Escape');
       await zoomOut.waitFor();
     }
-    await cameraZoom();await command('100');await returnToPlayKeys();
+    // Preserve access to the camera's extreme zoom through the normal controls.
+    await page.mouse.move(worldPoint.x,worldPoint.y);
+    for(let i=0;i<8;i++)await page.mouse.wheel(0,2200);
+    const deepZoom=await cameraZoom();
+    assert.ok(deepZoom>0 && deepZoom<.01,'The camera control must retain and display deep zoom.');
+    await command('100');await returnToPlayKeys();
     await command('play.zoomOut');
     const afterPointer=await cameraZoom();
     assert.ok(afterPointer>0 && afterPointer<100,'The visible Zoom out key must reduce the camera zoom.');

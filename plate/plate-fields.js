@@ -20,7 +20,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   const projector=createBlindSpotProjector(T,scene);
   const borders=createRenderBorders(T);
   let entries = [], farCount = 0, middleCount = 0, hiddenCount = 0,donutGain=1,visibleNear=false;
-  let lastScope = null, mapBodies = [];
+  let lastScope = null, mapBodies = [], visionRadius;
   const point = new T.Vector3(), cameraForward = new T.Vector3();
   let mapBearing, basis;
   // The map observes local geometry in all directions. Only the primary
@@ -96,7 +96,8 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     entries.splice(i,1);
   }
 
-  function update(actor, seconds, camera, scope = null) {
+  function update(actor, seconds, camera, scope = null, wallRadius) {
+    visionRadius=wallRadius;
     if(!timedFrame)panorama.beginFrame();
     const unit = PLATE_UNITS_PER_METRE;
     const observeFrom = avatar => ({x:avatar.x/unit, y:1-avatar.y/unit, z:(avatar.z??0)/unit,
@@ -223,7 +224,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     }
     const primary=mapPose(mapBodies[0]);
     if(primary)primary.y+=(16-unit)/unit;
-    return {primary,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
+    return {primary,visionRadius,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
   }
   function drawVisible(paint) {
     // A visible surface crossing into the Outer sphere keeps a coarse image
