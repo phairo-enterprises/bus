@@ -16,6 +16,7 @@ import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './p
 import {createWorkshopPanel} from './workshop-panel.js';
 import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
+import {createFocusedGamepadReader} from './gamepad-input.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
@@ -1954,8 +1955,12 @@ function keyboard(event, down) {
 }
 window.addEventListener('keydown', e => keyboard(e,true));
 window.addEventListener('keyup', e => keyboard(e,false));
-window.addEventListener('blur',releaseInputs);
-document.addEventListener('visibilitychange', () => { if (document.hidden) releaseInputs(); });
+function releaseWindowInputs() {
+  releaseInputs();
+  lastPad = {};
+}
+window.addEventListener('blur',releaseWindowInputs);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseWindowInputs(); });
 for (const key of document.querySelectorAll('[data-hold]')) {
   const action = key.dataset.hold;
   key.addEventListener('pointerdown',e => {
@@ -1973,7 +1978,8 @@ $('demobtn').onclick = switchToDemo;
 
 let lastPad = {};
 let heldOnGuestExit = new Set();
-function readPadKeys() {
+const readPadKeys = createFocusedGamepadReader(document, samplePadKeys);
+function samplePadKeys() {
   let pad;
   try {
     pad = navigator.getGamepads && [...navigator.getGamepads()].find(p => p?.mapping === 'standard');
