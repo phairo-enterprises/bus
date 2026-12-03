@@ -485,13 +485,35 @@ function retryGlobCourse(level) {
   }
   enter(level);
 }
-function openGlobs() {
+function globReceiptText(receipt) {
+  const labels={
+    awaiting_human_proof:'Replay verified · awaiting human verification',
+    awaiting_funding:'Human play verified · awaiting reserve',
+    awaiting_reserve:'Human play verified · awaiting reserve',
+    mined:'Mined'
+  };
+  const parts=[labels[receipt.status]??receipt.status];
+  const performance=receipt.performance;
+  if(performance && typeof performance.elapsedTicks==='string' && /^\d{1,20}$/.test(performance.elapsedTicks) &&
+      Number.isSafeInteger(performance.ticksPerSecond) && performance.ticksPerSecond>0){
+    const {elapsedTicks,ticksPerSecond}=performance;
+    const ms=BigInt(elapsedTicks)*1000n/BigInt(ticksPerSecond);
+    const seconds=ms/1000n+'.'+String(ms%1000n).padStart(3,'0');
+    parts.push('Host replay '+seconds+' s ('+elapsedTicks+' ticks at '+ticksPerSecond+' Hz)');
+  }
+  if(receipt.status==='mined'){
+    const transfer=receipt.miningTransfer,units=transfer?.units??receipt.minedUnits;
+    if(units!=null)parts.push(units+' World Gravy Globs credited'+(transfer?.fundingRef?' from reserve '+transfer.fundingRef:''));
+  }
+  return parts.join(' · ');
+}
+function openGlobs(settledReceipt) {
   const claims=tex('div','');
-  const balance=tex('p','Reading mining balance…'),history=tex('ol','');
-  const description=tex('p','Collect every Gravy Glob in a Subgame Zero level. A shared host can replay the inputs. Mining requires verified human play and available funded Globs.');
+  const balance=tex('p','Reading World wallet…'),history=tex('ol','');
+  const description=tex('p','Collect every story Glob in a Subgame Zero level to finish the World’s Fastest all-Globs challenge. The host replays the run. A World wallet payment requires separate verification of human play and available Gravy Globs in the reserve.');
   const state=game.getState(),trial=tex('div','');
   if(state.globRun && state.mode==='play'){
-    const status=tex('p',state.map.name+' · '+state.globRun.found+'/'+state.globRun.total+' Gravy Globs');
+    const status=tex('p',state.map.name+' · '+state.globRun.found+'/'+state.globRun.total+' story pickups');
     const timeClass=state.globRun.timeClass;
     void globPersonalBest(timeClass).then(best=>{if(best)status.append(' · Local best '+raceTime(best));});
     trial.append(status,button('Retry '+state.map.name,()=>retryGlobCourse(state.mapId)));
@@ -505,9 +527,19 @@ function openGlobs() {
     }));
   }
   openDialog('gravy-globs','Gravy Globs',trial,description,balance,claims,history);
+  const savedStatuses=new Map(),hostReceipts=new Map();
+  function showHostReceipt(receipt){
+    if(!receipt?.runId)return;
+    hostReceipts.set(receipt.runId,receipt);
+    const saved=savedStatuses.get(receipt.runId);
+    if(saved)saved.textContent=globReceiptText(receipt);
+  }
+  if(settledReceipt?.status==='mined'){
+    showHostReceipt(settledReceipt);
+    claims.append(tex('p','Collection receipt · '+(knownMaps.get(settledReceipt.levelId)?.name??settledReceipt.levelId)+' · '+globReceiptText(settledReceipt)));
+  }
   void latestGlobSets().then(records=>{
     if(!records.length) {history.replaceWith(tex('p','No complete sets recorded on this device yet.'));return;}
-    const labels={awaiting_human_proof:'Replay verified · awaiting human verification',awaiting_funding:'Human play verified · awaiting funding',mined:'Mined'};
     const retryLevels=new Set([state.mapId]);
     for(const record of records) {
       const level=knownMaps.get(record.level)?.name ?? record.level;
@@ -515,33 +547,41 @@ function openGlobs() {
         retryLevels.add(record.level);
         trial.append(button('Practice '+level,()=>retryGlobCourse(record.level)));
       }
-      history.append(tex('li',level+' · '+record.count+' collected'+
-        (Number.isSafeInteger(record.ticks)?' in '+raceTime(record.ticks):'')+' · '+(labels[record.status]??record.status)+
-        (record.receipt?.status==='mined'?' · '+record.receipt.minedUnits+' units':'')+
-        (record.error?' · '+record.error:'')+' · '+new Date(record.at).toLocaleString()));
+      const entry=tex('li',level+' · '+record.count+' story pickups'+
+        (Number.isSafeInteger(record.ticks)?' · Device time '+raceTime(record.ticks):'')+' · ');
+      const receipt=hostReceipts.get(record.id)??record.receipt;
+      const status=tex('span',receipt?globReceiptText(receipt):record.status);
+      savedStatuses.set(record.id,status);
+      entry.append(status,(record.error&&!receipt?' · '+record.error:'')+' · '+new Date(record.at).toLocaleString());
+      history.append(entry);
     }
   });
   Promise.resolve(world?.globEconomy()).then(data=>{
+    showHostReceipt(data?.latest);
+    if(data?.latest && data.latest.runId!==settledReceipt?.runId && !data.pending?.some(set=>set.runId===data.latest.runId)){
+      claims.append(tex('p','Latest host receipt · '+(knownMaps.get(data.latest.levelId)?.name??data.latest.levelId)+' · '+globReceiptText(data.latest)));
+    }
     for(const set of data?.pending??[]){
-      const line=tex('div',''),note=tex('p',(knownMaps.get(set.levelId)?.name??set.levelId)+' · Human play verified');
-      const collect=button('Collect funded Globs',async()=>{
+      showHostReceipt(set);
+      const line=tex('div',''),note=tex('p',(knownMaps.get(set.levelId)?.name??set.levelId)+' · '+globReceiptText(set));
+      const collect=button('Collect World Gravy Globs',async()=>{
         collect.disabled=true;
         try{
           const awarded=await world.collectGlobSet(set.completionId);
           if(awarded.status!=='mined'){
-            note.textContent='No funded allocation can cover this set yet.';
+            note.textContent='Awaiting a reserve allocation for this set.';
             collect.disabled=false;return;
           }
           const local=(await latestGlobSets()).find(r=>r.id===awarded.runId);
           if(local)await keepGlobSet({...local,status:awarded.status,receipt:awarded});
-          if(claims.isConnected)openGlobs();
+          if(claims.isConnected)openGlobs(awarded);
         }catch(error){note.textContent=error.message||'Collection could not be confirmed.';collect.disabled=false;}
       });
       line.append(note,collect);claims.append(line);
     }
-    balance.textContent=data?'Balance '+data.balance+' units · '+data.completedSets+' complete sets · '+data.minedSets+' mined sets':
-      'Connect to a shared host to read the mining balance.';
-  },()=>{balance.textContent='The shared host could not return the mining balance.';});
+    balance.textContent=data?'World wallet · '+data.balance+' spendable Gravy Globs · '+data.completedSets+' complete sets · '+data.minedSets+' mined sets':
+      'Connect to a shared host to read the World wallet.';
+  },()=>{balance.textContent='The shared host could not return the World wallet.';});
 }
 function openHost() {
   const invited=invitedWorldHost(),saved=invited??currentWorldHost(),form=document.createElement('form'),status=tex('p','');
