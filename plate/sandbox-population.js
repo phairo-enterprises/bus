@@ -17,6 +17,59 @@ const botName=n=>'B'+String(n+1).padStart(4,'0');
 const cell=(x,z)=>Math.floor(x/regionSize)+','+Math.floor(z/regionSize);
 const triangle=(t,span)=>{const p=t%(2*span);return p<span?p:span*2-p;};
 
+// The published v1 seed selects a home by its slot in this list. Keep the
+// original order, even when geometry is inserted or streamed in a different
+// order. City foundations precede these slots in the saved city layout.
+const residentHomeSlots = `
+spiral-walk city-spine
+north-approach north-climb north-crest north-launch north-landing upper-traverse upper-mesa
+north-return north-return-bend north-return-grade court-west-return
+east-approach east-climb east-mesa east-switchback east-return-grade east-return-deck east-runway
+east-runway-landing east-balcony
+quarry-approach quarry-descent quarry-basin quarry-channel quarry-bench quarry-rise quarry-rim
+quarry-spur quarry-spur-grade quarry-overlook quarry-low-spur
+south-approach south-climb south-deck south-ledge-one south-ledge-two south-ledge-three
+south-high-bank south-east-ramp south-low-bank south-grade-return south-return-corner
+ridge-step-one ridge-step-two ridge-step-three ridge-spine ridge-summit ridge-horn
+eastern-sill eastern-backstep eastern-shelf shelf-ramp shelf-lip shelf-split
+mountain-footslope mountain-lower-traverse west-face-ramp west-face-bend west-face-climb
+west-face-terrace west-face-rim west-saddle east-face-ramp east-face-balcony east-face-traverse
+east-face-bend east-face-final mountain-saddle summit-ramp split-mountain-summit split-mountain-horn
+mountain-window-floor mountain-window-exit mountain-window-chamber mountain-window-west-wall
+mountain-window-east-wall mountain-window-roof window-stair window-stair-bend window-stair-top
+grotto-shelf grotto-spur
+basin-southern-rise basin-fork basin-east-bridge basin-east-turn basin-east-cliff basin-crown
+basin-rim-grade basin-west-turn basin-west-grade basin-to-north-ridge basin-to-north-landing
+basin-tunnel-approach basin-tunnel-turn basin-tunnel-floor basin-tunnel-west-wall
+basin-tunnel-east-wall basin-tunnel-roof basin-dry-wash basin-inner-shelf basin-escape-ramp
+basin-lookout basin-outward-spur
+viaduct-bypass-west viaduct-bypass-corner viaduct-bypass-ridge viaduct-bypass-bank
+escarpment-approach escarpment-first-bench escarpment-short-face escarpment-west-shoulder
+escarpment-hilltop-ramp escarpment-hilltop escarpment-long-shelf escarpment-long-bend
+escarpment-east-rise escarpment-east-shoulder escarpment-bridge-landing escarpment-sky-bridge
+escarpment-top-gully escarpment-ledge-steps escarpment-return-chute escarpment-return-to-bridge
+headland-link headland-fork headland-inner-fork headland-cliff-road headland-window-bench
+headland-west-steps headland-south-crown headland-final-grade headland-nose headland-curved-descent
+headland-middle-turn headland-inner-grade headland-inner-balcony headland-last-cut
+basin-court-descent basin-south-bend basin-south-descent basin-east-lower-turn basin-inner-descent
+undercourt-north-floor undercourt-floor undercourt-west-bank undercourt-east-bank
+undercourt-back-bank basin-north-grade basin-north-turn basin-east-cut basin-east-notch
+basin-east-return-grade basin-east-return-shelf basin-east-court-ascent basin-east-court-door
+basin-west-cut basin-west-bend basin-quarry-ascent basin-quarry-turn
+rim-northwest-wall rim-northwest-stair rim-northwest-peak rim-north-saddle rim-north-peak
+rim-northeast-saddle rim-northeast-peak rim-east-north-saddle rim-east-crown rim-east-south-saddle
+rim-southeast-peak rim-south-east-saddle rim-south-crown rim-south-saddle rim-southwest-crown
+rim-southwest-traverse rim-southwest-turn rim-west-crown rim-west-saddle rim-west-upper-bend
+rim-west-upper-face rim-north-summit-ascent rim-north-summit-bench rim-south-approach
+rim-south-switchback rim-south-switchback-bend rim-south-switchback-return rim-south-saddle-entry
+rim-west-entry-bench rim-west-first-grade rim-west-switchback rim-west-final-grade
+rim-east-basin-step rim-east-basin-bench rim-east-balcony-link rim-east-approach rim-east-lower-bench
+rim-east-high-bench rim-north-inner-buttress rim-north-inner-bench rim-northeast-spur
+rim-east-north-spur rim-east-south-spur rim-south-peak-foot rim-southwest-peak-foot
+rim-west-upper-spur rim-west-peak-foot
+arcade-motor-hall arcade-gallery-ramp arcade-flight-gallery
+`.trim().split(/\s+/);
+
 function makeRegister(seed){
   // Shuffle 1,000 slots once. Ten belong to each human irrespective of where
   // a bot travels. Public IDs and physical neighbours do not reveal ownership.
@@ -135,8 +188,14 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   function arrange(map){
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
     visibleEntries=[];lastArrival=-Infinity;
-    const grounds=source.filter(p=>!p.corners && p.region!=='basin-skin' && p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
+    const eligible=source.filter(p=>!p.corners && p.region!=='basin-skin' && p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
+    const byId=new Map(eligible.map(plate=>[plate.id,plate])),court=byId.get('backup-strats');
+    // Retired homes fall back to the court in their own slot. Other identities
+    // retain their homes, including when a new tower is added next to a route.
+    const places=map.worldLayout?.places??WORLD_PLACES;
+    const grounds=court?[court,...places.map(p=>byId.get(p.id)).filter(Boolean),
+      ...residentHomeSlots.map(id=>byId.get(id)??court)]:eligible;
     previousFrame=-Infinity;
     if(!grounds.length){nearest=[];market.routes(entries,activeClock);return;}
     const restaurants=restaurantSections(map.worldLayout?.places??WORLD_PLACES);
