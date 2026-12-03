@@ -418,9 +418,10 @@
       panel.dataset.size=pref.size||'normal';
       const range=placementBounds();
       let top=range.top+(pref.y??1)*range.travelY;
-      if(pref.y==null && view==='play' && !full && ['arcade','course'].includes(gameContext().id)){
-        // Leave the lower observation shelf and its portrait clear across
-        // ordinary camera tilts. A saved or dragged placement still wins.
+      const portraitPhone=win.matchMedia('(pointer:coarse) and (orientation:portrait) and (max-width:600px)').matches;
+      if(pref.y==null && !portraitPhone && view==='play' && !full && ['arcade','course'].includes(gameContext().id)){
+        // On a portrait phone the projected map sits higher. Keeping the
+        // automatic keyboard at the bottom leaves the portrait above Jump.
         const reserve=Math.min(150,range.bounds.height*.2);
         top=Math.max(range.top,Math.min(top,range.bounds.height-panel.offsetHeight-reserve));
       }
