@@ -2097,6 +2097,7 @@ function hollowControlContext() {
 
 const observationMap = $('observationMap');
 const mapView = $('map-view');
+if(commandBoard && integrated)chatButton.after(mapView);
 let mapFocused=false,restingOpacity=.58;
 try{
   const stored=localStorage.getItem('max.observation-map.resting-opacity');
