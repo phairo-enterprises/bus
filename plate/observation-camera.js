@@ -76,15 +76,24 @@ export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=
 // A timed course owns its camera until the player leaves. Keep the outer
 // inspector itself so course flight cannot move the parked courtyard eye.
 export function createProofCourseCamera(read,apply){
-  let mapId,parked,returnMap;
+  let currentMap,parked,returnMap;
   function selectMap(map){
-    if(map.id===mapId)return false;
-    const previousMap=mapId;
-    mapId=map.id;
+    if(map.id===currentMap?.id)return false;
+    const previousMap=currentMap;
+    currentMap=map;
     returnMap=undefined;
-    if(map.worldActivity==='course'){
+    if(map.worldActivity==='course' || map.campaign==='Rat Race' || map.cabinetExhibit?.destinationCampaign==='Rat Race'){
       const camera=read();
-      parked={mapId:previousMap,camera};
+      if(parked){
+        // Starting the race from a manually flown loading room gives the
+        // controls back to the racer. Later stages retain the chosen lens.
+        if(previousMap?.cabinetExhibit && camera.lensState.view==='free'){
+          camera.lensState.select('follow');
+          return true;
+        }
+        return false;
+      }
+      parked={mapId:previousMap?.id,camera};
       const observer=createObservationCamera();
       const mode=camera.lensState.view;
       const lensState=createCameraViewState(mode==='free'?'follow':mode,observer.reset);
@@ -94,7 +103,7 @@ export function createProofCourseCamera(read,apply){
     }
     if(parked){
       apply(parked.camera);
-      if(parked.mapId===mapId)returnMap=mapId;
+      if(parked.mapId===map.id)returnMap=map.id;
       else parked.camera.observer.reset();
       parked=undefined;
       return true;

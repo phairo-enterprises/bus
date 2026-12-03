@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
+import {cabinetExhibit} from '../plate/cabinet-exhibit.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {RAT_MAPS} from '../plate/rat-maps.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from '../plate/observation-camera.js';
 import {createCameraViewState} from '../plate/plate-camera.js';
 import {createCameraAim} from '../plate/camera-aim.js';
@@ -42,6 +45,74 @@ test('the proof course takes the arrows and parks a flown inspector through manu
   assert.equal(travel.takeReturnPose(courtyard.id),false);
   state.lensState.select('close');
   assert.equal(state.lensState.zoom,.42);
+});
+
+test('Rat Race takes player input through a cabinet and restores the parked courtyard camera',()=>{
+  const savedModes=[];
+  let state={observer:createObservationCamera(),lensState:createCameraViewState('close',mode=>savedModes.push(mode))};
+  const travel=createProofCourseCamera(()=>({...state}),next=>{state=next;});
+  const course=RAT_MAPS.find(map=>map.name==='Hard to Believe');
+  const game=createPlateGame(null,{maps:RAT_MAPS,onChange:({map})=>travel.selectMap(map)});
+  const courtyard=game.start({mode:'play'}),device=courtyard.devices.find(d=>d.id==='subgame-2');
+  const eye=new T.PerspectiveCamera(46),center=new T.Vector3();
+  const position=()=>{
+    state.observer.frame(eye,center,courtyard.actor,1000,720,state.lensState.zoom,radius);
+    return eye.position.toArray();
+  };
+  state.lensState.setZoom(.42);state.lensState.select('free');state.lensState.setZoom(2);
+  position();state.observer.orbit(42,-13);state.observer.fly(1,0,0,.3);
+  const parked=position();
+  const chamber=cabinetExhibit(courtyard,{...device,id:'workshop-copy',targetId:device.id},2,course);
+  assert.equal(game.enterExhibit(chamber),true);
+  assert.equal(state.lensState.view,'follow');
+  assert.equal(state.lensState.zoom,1);
+  state.lensState.select('free');state.observer.orbit(-30,55);
+  assert.equal(game.enterMap(course.id),true);
+  assert.equal(state.lensState.view,'follow');
+  const start=game.getState().actor.x;
+  game.press('right');for(let i=0;i<24;i++)game.step();game.press('right',false);
+  assert.ok(game.getState().actor.x>start);
+  state.lensState.select('wide');state.lensState.setZoom(.7);
+  assert.equal(game.enterMap(course.next),true);
+  assert.equal(state.lensState.view,'wide');
+  assert.equal(state.lensState.zoom,.7);
+  state.lensState.select('free');state.observer.orbit(42,27);
+  assert.equal(travel.selectMap(game.getState().map),false);
+  assert.equal(state.lensState.view,'free');
+  assert.equal(game.enterMap(courtyard.mapId),true);
+  assert.equal(state.lensState.zoom,2);assert.equal(state.lensState.view,'free');
+  assert.deepEqual(position(),parked);
+  assert.deepEqual(savedModes,['free']);
+  assert.equal(travel.takeReturnPose(courtyard.mapId),true);
+  assert.equal(travel.takeReturnPose(courtyard.mapId),false);
+  state.lensState.select('close');assert.equal(state.lensState.zoom,.42);
+  game.destroy();
+});
+
+test('canceling a Rat Race cabinet or entering the race directly preserves the outer camera',()=>{
+  let state={observer:createObservationCamera(),lensState:createCameraViewState('free')};
+  const travel=createProofCourseCamera(()=>({...state}),next=>{state=next;});
+  const courtyard=createPlateGame(null).start({mode:'play'});
+  const [course]=RAT_MAPS;
+  const device=courtyard.devices.find(d=>d.id==='subgame-2');
+  const chamber=cabinetExhibit(courtyard,device,2,course);
+  travel.selectMap(courtyard.map);
+  state.lensState.setZoom(2);
+  const outer=state;
+  for(const destination of [chamber,course]){
+    assert.equal(travel.selectMap(destination),true);
+    assert.notEqual(state.observer,outer.observer);
+    assert.equal(state.lensState.view,'follow');
+    assert.equal(travel.selectMap(courtyard.map),true);
+    assert.equal(state.observer,outer.observer);
+    assert.equal(state.lensState,outer.lensState);
+    assert.equal(travel.takeReturnPose(courtyard.mapId),true);
+  }
+  for(const destination of [undefined,{campaign:'Subgame Zero'}]){
+    assert.equal(travel.selectMap(cabinetExhibit(courtyard,device,2,destination)),false);
+    assert.equal(state.lensState.view,'free');assert.equal(travel.active,false);
+    travel.selectMap(courtyard.map);
+  }
 });
 
 test('the free overview contains the wall and hologram through orbit and the deepest follow zoom fits both',()=>{

@@ -1211,13 +1211,21 @@ function loadCabinetScene(device,launch,destination=null) {
   if(!device || transfer || program)return;
   if(game.getState().mapId!==hubId){launch();return;}
   closeDialog();takeControl();releaseInputs();
-  const state=world.view(game.getState()),zone=cabinetExhibit(state,device,renderer.viewState().zoom);
-  const optical=renderer.viewAngles();
+  const state=world.view(game.getState()),zone=cabinetExhibit(state,device,renderer.viewState().zoom,knownMaps.get(destination));
   zone.cabinetExhibit.selected=state.selectedDeviceId;
-  transfer={launch,destination,departure:state,origin:{...state.actor},angles:optical,
+  // Copy the outer frame while its camera still owns the renderer. Redrawing
+  // the courtyard after entry would switch out of the loading room's camera.
+  renderer.draw(state,{screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,reducedMotion:reducedMotion.matches});
+  const source=renderer.frameSource(),still=document.createElement('canvas');
+  still.className='cabinet-departure-frame';still.setAttribute('aria-hidden','true');
+  still.width=source.width;still.height=source.height;
+  if(still.width && still.height)still.getContext('2d').drawImage(source,0,0);
+  transfer={launch,destination,origin:{...state.actor},angles:null,
     stills:freezeCabinetScreens(zone.cabinetExhibit.devices,screenFeeds.drawable,document)};
   if(destination)transfer.preload=game.prepareMap(destination).then(()=>true,()=>false);
   if(!game.enterExhibit(zone)){transfer=null;launch();return;}
+  if(still.width && still.height){source.after(still);transfer.still=still;}
+  transfer.angles=renderer.viewAngles();
   enterChamberGame.disabled=false;
   enterChamberGame.textContent='Enter '+device.name;
   chamberActions.hidden=false;
@@ -2269,15 +2277,7 @@ function frame(time) {
     if(!outer.map.cabinetExhibit){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     else {
       chamberActions.hidden=panel.open || commandsBlocked;
-      if(transfer.departure){
-        // Capture during this paint, while the WebGL drawing buffer still contains the departure frame.
-        renderer.draw(transfer.departure,{screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,reducedMotion:reducedMotion.matches});
-        const source=renderer.frameSource(),still=document.createElement('canvas');
-        still.className='cabinet-departure-frame';still.setAttribute('aria-hidden','true');
-        still.width=source.width;still.height=source.height;
-        if(still.width && still.height){still.getContext('2d').drawImage(source,0,0);source.after(still);transfer.still=still;}
-        transfer.departure=null;
-      }else if(transfer.still){
+      if(transfer.still){
         const a=outer.actor,b=transfer.origin,angles=renderer.viewAngles();
         if(Math.hypot(a.x-b.x,a.y-b.y,(a.z??0)-(b.z??0))>.125 || angles.some((v,i)=>v!==transfer.angles[i])){
           transfer.still.remove();transfer.still=null;

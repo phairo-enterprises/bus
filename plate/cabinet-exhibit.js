@@ -28,7 +28,7 @@ function chamberWalls(x,z,floor,color){
   return walls;
 }
 
-export function cabinetExhibit(state,device,zoom) {
+export function cabinetExhibit(state,device,zoom,destination) {
   const radius=clamp(166/Math.max(.01,zoom),92,300);
   const {x,y,z}=Math.hypot(state.actor.x-device.x,state.actor.z-device.z)<=radius ? device : state.actor;
   const floor=y+52, base=state.map.space;
@@ -42,7 +42,7 @@ export function cabinetExhibit(state,device,zoom) {
     const top=plateFloorAt(p,minX,minZ);
     plates.push({...p,minX,maxX,minZ,maxZ,floor:top,gradeX:plateFloorAt(p,maxX,minZ)-top,gradeZ:plateFloorAt(p,minX,maxZ)-top});
   }
-  const exhibit={x,y,z,radius,device:device.id,name:device.name,color:device.color,
+  const exhibit={x,y,z,radius,device:device.id,name:device.name,color:device.color,destinationCampaign:destination?.campaign,
     devices:state.devices.filter(d=>Math.abs(d.x-x)<radius+38 && Math.abs(d.z-z)<radius+38),
     sourceLayout:state.map.worldLayout && {places:state.map.worldLayout.places,signature:state.map.worldLayout.signature},
     peers:(state.peers??[]).filter(p=>Math.abs(p.x-x)<radius && Math.abs(p.z-z)<radius).map(p=>({x:p.x,y:p.y,z:p.z})),
