@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {vehicleDetailText} from '../plate/comma-trail-session.js';
 import {createTrailPlayback, createTrailGpu, createTrailCanvas, trailStrokes} from '../plate/comma-trail-view.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -47,30 +48,55 @@ test('body-frame prediction stays anchored to its measured heading and expires a
   playback.receive(event([p,sample(1000,1000),sample(3000,3000)]),0);
   playback.frame(0);
   const frame=playback.frame(500), plans=[];
-  trailStrokes(frame,(a,b,color)=>{if(color===0xffb950)plans.push([a,b]);});
+  trailStrokes({...frame,showRoad:true},(a,b,color)=>{if(color===0xffb950)plans.push([a,b]);});
   assert.deepEqual(plans,[[[0,.08,.5],[1,.58,-9.5]]]);
   assert.equal(playback.frame(1500).preview,null);
 });
 
-test('both engine renderers receive finite, three-dimensional driven and predicted strokes from the same pose',()=>{
+test('GPU and Canvas show a moving Gravy Guy with zero strokes by default and two optional road strokes',()=>{
   const playback=createTrailPlayback();
-  playback.receive(event([sample(0,0),sample(1000,10000,2000,1000,1571)],{live:true,preview:{
-    path:[[0,0,0],[4000,1000,500]],lanes:[[[0,-1200,0],[4000,-1200,0]]]
-  }}),0);
+  const plan={path:[[0,0,0],[4000,1000,500]],lanes:[[[0,-1200,0],[4000,-1200,0]]]};
+  const first=sample(0,0), last=sample(1000,10000,2000,1000,1571);
+  first.telemetry={preview:plan};
+  playback.receive(event([first,last]),0);
   const frame=playback.frame(0);
-  let vertices,segments=0;
-  const gpu=createTrailGpu(T,{render(scene,camera){
-    assert.equal(camera.aspect,1.5);
-    const g=scene.children[0].geometry;
-    vertices=g.drawRange.count;
-    assert.ok(vertices>100);
-    assert.ok(g.getAttribute('position').array.slice(0,vertices*3).every(Number.isFinite));
-  }});
-  const ctx={fillRect(){},beginPath(){},moveTo(x,y){assert.ok(Number.isFinite(x)&&Number.isFinite(y));},
-    lineTo(x,y){assert.ok(Number.isFinite(x)&&Number.isFinite(y));},stroke(){segments++;}};
-  gpu.draw(frame,600,400);gpu.dispose();
-  createTrailCanvas(T,ctx)(frame,600,400);
-  assert.ok(segments>vertices/2-20 && segments<=vertices/2);
+  const drawPositions=[], marks=[];
+  const doc={createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData(){},drawImage(){}})})};
+  globalThis.document=doc;
+  globalThis.THREE=T;
+  try {
+    const gpu=createTrailGpu(T,{render(scene,camera){
+      assert.equal(camera.aspect,1.5);
+      const [lines,avatar]=scene.children;
+      assert.equal(avatar.children.length,1);
+      assert.ok(avatar.children[0].isSprite && avatar.children[0].material.map.isCanvasTexture);
+      drawPositions.push(avatar.position.toArray());
+      marks.push(lines.geometry.drawRange.count/2);
+      assert.equal(lines.visible,lines.geometry.drawRange.count>0);
+    }});
+    let strokes=0;
+    const sprites=[];
+    const canvas=createTrailCanvas(T,{canvas:{ownerDocument:doc},save(){},restore(){},fillRect(){},beginPath(){},
+      moveTo(){},lineTo(){},stroke(){strokes++;},drawImage(image,x,y,w,h){sprites.push([x,y,w,h]);}});
+    for (const v of [frame,playback.frame(1000),{...frame,showRoad:true}]) {
+      gpu.draw(v,600,400);canvas(v,600,400);
+    }
+    gpu.dispose();
+    assert.deepEqual(marks,[0,0,2]); assert.equal(strokes,2);
+    assert.equal(sprites.length,3);assert.ok(sprites.flat().every(Number.isFinite));
+    assert.notDeepEqual(drawPositions[0],drawPositions[1]);
+    assert.notDeepEqual(sprites[0].slice(0,2),sprites[1].slice(0,2));
+  } finally {delete globalThis.document;delete globalThis.THREE;}
+});
+
+test('opt-in vehicle status distinguishes pedals, a signed request and actual reverse motion',()=>{
+  assert.equal(vehicleDetailText(undefined,{pedals:false,reverse:false}),'');
+  const data={gear:'reverse',speedMmps:0,gasPressed:true,brakePressed:false,commandAccelMmps2:-1250};
+  assert.equal(vehicleDetailText(data),'Gas pedal pressed · Brake pedal released · Decel request 1.25 m/s² · Reverse gear selected');
+  assert.equal(vehicleDetailText({...data,speedMmps:-1},{pedals:false}),'Moving in reverse');
+  assert.match(vehicleDetailText({gear:'drive',speedMmps:200,commandAccelMmps2:1000},{reverse:false}),
+    /Gas pedal unavailable · Brake pedal unavailable · Accel request 1.00/);
 });
 
 test('natural completion requests one further part while an explicit end seek stays on that part',()=>{
@@ -82,4 +108,18 @@ test('natural completion requests one further part while an explicit end seek st
   play.receive(data,1000);
   play.seek(150);
   assert.equal(play.frame(1250).nextPart,false);
+});
+
+test('optional live road projects forward/right/up from the sphere under a quarter turn in stage units',async()=>{
+  const {forEachCommaRoadSegment}=await import('../plate/comma-road-lines.js');
+  const preview={lanes:[],path:[[0,0,0],[1000,2000,3000]]};
+  const lines=[];
+  forEachCommaRoadSegment({x:7,y:12,z:13,lookX:1000,lookZ:0},preview,(a,b,tint)=>lines.push([a,b,tint]));
+  assert.equal(lines.length,1);
+  const [[a,b,tint]]=lines;
+  assert.equal(tint,0xffb950);
+  assert.ok(Math.abs(a.x-7)<1e-8 && Math.abs(a.y+9.68)<1e-8 && Math.abs(a.z-13)<1e-8);
+  assert.ok(Math.abs(b.x-36)<1e-8 && Math.abs(b.y-77.32)<1e-8 && Math.abs(b.z-71)<1e-8);
+  forEachCommaRoadSegment(null,preview,()=>assert.fail('missing actor'));
+  forEachCommaRoadSegment({x:0,y:0,z:0,lookX:0,lookZ:0},preview,()=>assert.fail('no heading'));
 });

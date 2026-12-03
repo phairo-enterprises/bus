@@ -37,7 +37,8 @@ import {restaurantSections} from './restaurant-sections.js';
 import {nearestRestaurant} from './restaurant-scene.js';
 import {createRestaurantOrders} from './restaurant-orders.js';
 import {createFoodCustodyPanel} from './food-custody-panel.js';
-import {createDrivingSession} from './comma-trail-session.js';
+import {createDrivingSession, vehicleDetailText} from './comma-trail-session.js';
+import {attachCommaInput,isCommaLocalOrigin,COMMA_DIRECT_ORIGIN} from './comma-input.js';
 import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {createLocalDemoSave} from './local-demo-save.js';
@@ -243,7 +244,7 @@ function openWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
-  raceRecords,spiralPortals,
+  raceRecords,spiralPortals,drivingPreferences:preferences.driving,
   onChange(state){
     // Switch input ownership with the map, before its first rendered frame.
     if(renderer.selectCameraMap(state.map)){
@@ -407,6 +408,65 @@ function openDrivingTrails(){
   drivingSession??=createDrivingSession();
   openDialog('comma','Driving trails',drivingSession.element);
 }
+// The normal control deck always drives the manual sphere. Following the car
+// leaves that deck parked until the player takes control of the second avatar.
+let driveButtons=null, manualSpawned=false;
+const quickDrive=button('Control second avatar',()=>changeDriving({manual:!game.driving.manual}),'action');
+quickDrive.id='driving-avatar-switch';quickDrive.hidden=true;
+const drivingReadout=tex('output','');
+drivingReadout.id='driving-vehicle-readout';drivingReadout.hidden=true;
+root.append(quickDrive,drivingReadout);
+let controlsKey='';
+
+function changeDriving(change) {
+  const driving=game.driving,startedManual=driving.manual;
+  game.driving.configure(change);
+  if(driving.manual!==startedManual){
+    releaseInputs();world.clear();game.clearInput();
+    if(driving.manual && !manualSpawned && driving.pose && game.mapId===hubId && !world.live() && !world.watching){
+      manualSpawned=true;
+      const car=driving.pose;
+      game.placeActor({...car,x:car.x+48},{arrival:true});
+    }
+  }
+  preferences.driving=driving.preferences();save();
+  document.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled:driving.enabled,details:driving.details}}));
+  updateDrivingControls();
+}
+function updateDrivingControls() {
+  const d=game.driving;
+  const available=d.enabled && Boolean(d.pose);
+  const visible=available && shellActive() && !panel.open && game.mapId===hubId && !isHollowSoul() && !reviveActive();
+  if(quickDrive.hidden===visible)quickDrive.hidden=!visible;
+  const readout=visible && d.fresh && d.details && d.reading ? vehicleDetailText(d.reading) : '';
+  if(drivingReadout.textContent!==readout)drivingReadout.textContent=readout;
+  if(drivingReadout.hidden===Boolean(readout))drivingReadout.hidden=!readout;
+  const label=d.manual?'Turn off second avatar':'Control second avatar';
+  if(quickDrive.textContent!==label)quickDrive.textContent=label;
+  if(!driveButtons || !driveButtons.root.isConnected)return;
+  const summary=d.details?vehicleDetailText(d.reading):'';
+  const key=[d.enabled,d.manual,d.details,d.fresh,available,summary].join('/');
+  if(controlsKey===key)return;
+  controlsKey=key;
+  const {car,second,details,status,reading}=driveButtons;
+  car.textContent=d.enabled?'Turn car mode off':'Turn car mode on';car.setAttribute('aria-pressed',String(d.enabled));
+  second.textContent=label;second.disabled=!available;second.setAttribute('aria-pressed',String(d.manual));
+  details.textContent=d.details?'Hide vehicle details':'Show vehicle details';details.setAttribute('aria-pressed',String(d.details));
+  const message=!d.enabled?'Car input off':d.fresh?'Receiving car motion':available?'Waiting for fresh car motion':'Waiting for a connected comma';
+  status.textContent=message+(available?(d.manual?' · Controlling second avatar':' · Following car avatar'):' · Manual avatar available');
+  reading.hidden=!d.details;reading.textContent=summary;
+}
+function openCarMode() {
+  const car=button('',()=>changeDriving({car:!game.driving.enabled}));
+  const second=button('',()=>{changeDriving({manual:!game.driving.manual});closeDialog();});
+  const details=button('',()=>changeDriving({details:!game.driving.details}));
+  const status=tex('p',''),reading=tex('p','');
+  const controls=list(status,car,second,details,reading);
+  if(!isCommaLocalOrigin(location))controls.append(link('Open nearby comma',COMMA_DIRECT_ORIGIN+'/'));
+  controls.append(button('Saved driving trails',openDrivingTrails));
+  driveButtons={root:controls,car,second,details,status,reading};controlsKey='';
+  openDialog('car','Car mode',controls);updateDrivingControls();
+}
 function suspendDrivingView(){
   drivingSession?.suspend();
   root.classList.remove('driving-trail-view');
@@ -451,7 +511,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!=='race-spectator' && !['car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -517,6 +577,7 @@ function selectDevice(id, travel=true) {
   updateHud(game.getState());
 }
 function pickCabinet(id) {
+  if(!game.driving.manual)return;
   const state=game.getState();
   if (program || isHollowSoul() || state.mapId!==hubId || !devices.has(id)) return;
   if (state.mode==='demo') takeControl();
@@ -1248,6 +1309,7 @@ function pickLandmark(id) {
   else openDialog('landmark',place.name,button('Visit '+place.name,()=>{closeDialog();world.go(place);}));
 }
 function interact() {
+  if(game.mapId===hubId && !game.driving.manual)return false;
   if(world.portalState?.realm && world.portalState.realm!=='world'){openPortalNetwork();return true;}
   if(game.getState().map.cabinetExhibit && transfer){
     const state=game.getState(),gate=exhibitGate(state.map,state.actor);
@@ -1835,7 +1897,7 @@ function openMenu() {
       button('Camera',openCameraViews),button('Minimap',openMapSettings),
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
-      button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+      button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
@@ -1846,7 +1908,7 @@ function openMenu() {
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
-    button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+    button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
   ));
@@ -2180,6 +2242,7 @@ function hold(action, source, down) {
     return;
   }
   if(freeFlight())return;
+  if(game.mapId===hubId && !game.driving.manual)return;
   if (downNow && world.watching) takeControl();
   world.input(action,downNow);
   game.press(action,downNow);
@@ -2429,6 +2492,7 @@ function moveWithStick(x,y) {
     reviveStick.y=Math.abs(y)>threshold?Math.sign(y):0;
     return;
   }
+  if(game.mapId===hubId && !game.driving.manual)return;
   if ((x || y) && game.getState().mode === 'demo') takeControl();
   game.setAnalog(x,y);
   world.analog(x,y);
@@ -2455,6 +2519,7 @@ if (commandBoard) {
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
     {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Minimap settings',keywords:'opacity size maximum full fidelity geometry',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
+    {id:'car',label:'Car mode',keywords:'vehicle input second manual avatar',run:openCarMode},
     {id:'comma',label:'Driving trails',keywords:'comma 4 vehicle telemetry delivery breadcrumbs seed runs',run:openDrivingTrails},
     {id:'text-world',label:'Text world',keywords:'2D chat tables world places move avatar',run:openTextWorld},
     {id:'spatial-chat',label:'Nearby chat',keywords:'Wait 4 Me speak text audio script whisper',run:openChat},
@@ -2652,7 +2717,7 @@ function frame(time) {
   if(courtyardTour && !tourAvailable())closeDialog();
   if (!program && !raceSpectator && !courtyardTour?.active) world.tick(time);
   if (!program) gauge.syncScope();
-  const engine=game.getState(),observed=world.view(engine);
+  const engine=game.getState(),observed=game.driving.view(world.view(engine));
   const outer=courtyardTour?.active && observed.mapId!==hubId?engine:observed;
   if(spiralPortals.active && (outer.mapId!==hubId || outer.mode!=='play' || !localCourtyard(outer,world.status())))spiralPortals.cancel();
   if(transfer){
@@ -2706,7 +2771,7 @@ function frame(time) {
   const liveFeed=regularCourt && screenFeeds.hasSources();
   const idle=regularCourt?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
     devicePixelRatio,mapControls.scale,mapControls.locked,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
-    reducedMotion.matches,obscured,liveFeed]):0;
+    reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
   const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:idle;
   // Keep the displayed courtyard behind a static menu. A software GPU can
   // otherwise spend every available frame repainting it while a player types.
@@ -2723,7 +2788,7 @@ function frame(time) {
   function drawMap(){
     const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
     const {view}=renderer.viewState();
-    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
+    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{hidePortrait:Boolean(state.drivingBodies) && !mapFocused,actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
       anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
     return ObservationMap.placement(observationMap);
@@ -2755,6 +2820,7 @@ function frame(time) {
       if(commandBoard && touchDeck.pageId==='plate-graphics')showDialogKeys('graphics','Graphics');
     }
   }
+  if(game.driving.pose)updateDrivingControls();
   if (!hollow.visible) updateHud(local);
   else {
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';
@@ -2797,7 +2863,11 @@ function syncShell() {
 function openEntry() {
   if (program) return;
   const url=new URL(location.href), entry=url.searchParams;
-  if(entry.get('open')==='comma'){
+  if(entry.get('open')==='car'){
+    takeControl();openCarMode();
+  } else if(isCommaLocalOrigin(location) && !entry.has('open') && !entry.has('play') && !entry.has('preview')){
+    takeControl();
+  } else if(entry.get('open')==='comma'){
     openDrivingTrails();
   } else if (entry.get('open')==='game-museum') {
     entry.delete('open');
@@ -2824,6 +2894,17 @@ function openEntry() {
       form.elements.namedItem('name').value=name;form.requestSubmit();
     }
   }
+}
+if(!program){
+  document.addEventListener('wf-comma-input',event=>{
+    const first=!game.driving.pose,wasManual=game.driving.manual;
+    if(!game.acceptVehicleInput(event.detail,world.live()))return;
+    if(first && game.getState().mode==='demo' && shellActive())takeControl();
+    if(wasManual && !game.driving.manual){releaseInputs();world.clear();game.clearInput();}
+    updateDrivingControls();
+  });
+  document.addEventListener('wf-comma-stale',()=>{game.driving.markStale();updateDrivingControls();});
+  attachCommaInput(window,{enabled:game.driving.enabled,details:game.driving.details});
 }
 document.addEventListener('max-plate-entry',openEntry);
 document.addEventListener('max-text-world',()=>{if(!program)openTextWorld();});

@@ -1,3 +1,4 @@
+import {createDrivingAvatars} from './driving-avatars.js';
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
@@ -109,6 +110,7 @@ export function createPlateGame(canvas, options={}) {
   const catalog = new Map([[hubId,hub], ...maps.filter(m=>m.id!==hubId).map(m=>[m.id,m])]);
   const scale = PLATE_SCALE;
   let map=hub, actor=spawnPlateBody(...hub.spawn,hub);
+  const driving=createDrivingAvatars(options.drivingPreferences);
   let loadingMap=null,failedMap=null;
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
   let admitLocalStep=options.admitLocalStep, movementTick=0;
@@ -697,12 +699,13 @@ export function createPlateGame(canvas, options={}) {
       const apron=Math.max(960,Math.abs(actor.vx)/scale+movement.blink+176,Math.abs(actor.vz)/scale+movement.blink+176);
       const trail=edges.teleport && actor.voidTrail;
       const recall=trail?.count?{x:trail.samples[trail.first*4+1]/scale,z:trail.samples[trail.first*4+3]/scale}:null;
-      if(!stream.around(actor.x/scale,actor.z/scale,apron,recall)){waitingForTerrain=true;return;}
+      const vehicle=driving.manual?null:driving.pose;
+      if(!stream.around(vehicle?.x??actor.x/scale,vehicle?.z??actor.z/scale,apron,recall)){waitingForTerrain=true;return;}
       waitingForTerrain=false;
     }
     tick++; mapTick++;
     if (!parkedMovement && admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick)) return;
-    const external=options.externalDriver?.(map);
+    const external=options.externalDriver?.(map) || (map.id===hubId && !driving.manual);
     const localRider=map.id===hubId && controller==='play' && !external;
     if(!parkedMovement){
       if(options.stepSandbox)options.stepSandbox(hub,localRider?actor:null,scale);
@@ -932,7 +935,13 @@ export function createPlateGame(canvas, options={}) {
     gravityEnabled=enabled;
     setWorldLayout(baseWorldLayout,true);
   }
-  return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
+  function acceptVehicleInput(detail,keepSeparate=false) {
+    const spawn=map.id===hubId?{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale}:sharedGameStart;
+    // Maintain separate local origins when an existing second body or live seat is present.
+    if(!driving.pose && (keepSeparate || driving.preferences().manual===true))return driving.accept(detail,{...spawn,x:spawn.x+48});
+    return driving.accept(detail,spawn);
+  }
+  return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     get mapId(){return map.id;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},

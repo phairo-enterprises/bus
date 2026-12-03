@@ -1,3 +1,5 @@
+import {forEachDrivingBody} from './driving-avatars.js';
+import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
 import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
@@ -341,10 +343,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const markerStyle={loot:[actorInks.loot,7,10],drop:[actorInks.drop,7,10],shot:[actorInks.shot,3,17],zeroShot:[actorInks.zeroShot,3,0],
     localRegion:[actorInks.localRegion,9,24]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
-  function placePeers(poses) {
+  function placePeers(poses,state,firstPerson) {
     const present=new Set();
-    for (const peer of poses) {
-      if (peer.id==null || ![peer.x,peer.y,peer.z].every(Number.isFinite)) continue;
+    function place(peer) {
+      if (peer.id==null || ![peer.x,peer.y,peer.z].every(Number.isFinite)) return;
       present.add(peer.id);
       let body=peers.get(peer.id);
       if (!body) {
@@ -358,6 +360,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       body.position.set(peer.x,-peer.y,peer.z);
       badges.update(body,peer);
     }
+    for(const peer of poses)place(peer);
+    forEachDrivingBody(state,firstPerson,place);
     for (const [id,body] of peers) {
       if (present.has(id)) continue;
       badges.remove(body);
@@ -742,6 +746,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   function draw(state,options={}) {
     if(disposed || !state?.map || !state.actor) return;
     const {map,actor}=state;
+    if(state.commaRoad && !commaRoad)commaRoad=createCommaRoadLines(T,scene);
+    commaRoad?.update(state.commaRoad?.actor,state.commaRoad?.preview);
     courseCamera.selectMap(map);
     const {view,zoom}=lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
@@ -767,7 +773,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(hub)updateCities?.();
     drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;
-    if (peerPoses?.length || peers.size) placePeers(peerPoses??[]);
+    if (peerPoses?.length || peers.size || state.drivingBodies) {
+      const first=view==='first' || (['follow','close','wide'].includes(view) && zoom>=5);
+      placePeers(peerPoses??[],state,first);
+    }
     const shots=state.equipment?.shots;
     if(state.mobilePlates)mobileScene(state.mobilePlates);
     else for(const mesh of mobileMeshes.values())mesh.visible=false;
@@ -920,7 +929,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
     fields.endFrame();
   }
-  let trailScene;
+  let trailScene,commaRoad;
   function drawDrivingTrail(frame) {
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h)return;
@@ -945,6 +954,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     badges.clear();
     traveler.dispose();
     signage.destroy();
+    commaRoad?.dispose();
     trailScene?.dispose();
     nearPass.dispose();
     fields.dispose();

@@ -29,6 +29,25 @@ test('blocked worker storage leaves the direct browser game available',async()=>
   await boot({getRegistration:async()=>null,register:blocked}).ready;
 });
 
+test('local HTTP gameplay gets v4 identifiers from browser entropy before scripts start',async()=>{
+  let draws=0;
+  const crypto={getRandomValues(bytes){
+    assert.equal(bytes.byteLength,16);
+    return bytes.fill(++draws);
+  }};
+  const options={location:new URL('http://192.168.66.1:12783/'),isSecureContext:false,crypto};
+  const run=boot(undefined,{pageOverrides:options});
+  assert.equal(crypto.randomUUID(),'01010101-0101-4101-8101-010101010101');
+  assert.equal(crypto.randomUUID(),'02020202-0202-4202-8202-020202020202');
+  await run.ready;
+  assert.equal(run.requests.length,0);
+  const native=()=> 'native';
+  const nativeCrypto={randomUUID:native,getRandomValues:assert.fail};
+  await boot(undefined,{pageOverrides:{...options,crypto:nativeCrypto}}).ready;
+  assert.equal(nativeCrypto.randomUUID,native);
+  assert.equal(crypto.subtle,undefined);
+});
+
 test('a slow replacement installs in the background while the verified current game opens',async()=>{
   const sent=[],active={postMessage:data=>sent.push(data)};
   const installing={state:'installing',addEventListener(){},removeEventListener(){}};

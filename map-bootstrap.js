@@ -5,6 +5,19 @@ try {
   document.documentElement.dataset.arcadeLook=localStorage.getItem('backup-strats.arcade-look') || 'tesseract';
 } catch {}
 
+// The comma serves this same game over a local HTTP link. Browsers expose
+// getRandomValues there, while reserving the randomUUID shortcut for HTTPS.
+if (location.protocol === 'http:' && !globalThis.isSecureContext &&
+    globalThis.crypto?.getRandomValues && !crypto.randomUUID) {
+  Object.defineProperty(crypto, 'randomUUID', {configurable:true, writable:true, value() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+  }});
+}
+
 globalThis.mapStreamReady=(async()=>{
   const denied=error=>['SecurityError','NotAllowedError','NotSupportedError'].includes(error?.name);
   let service,registration;

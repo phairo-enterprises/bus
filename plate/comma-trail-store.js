@@ -52,6 +52,8 @@ function parseTelemetry(raw) {
   };
   if (raw.steeringMdeg !== undefined) data.steeringMdeg = integer(raw.steeringMdeg, -2_000_000, 2_000_000, 'steering angle');
   if (raw.accelMmps2 !== undefined) data.accelMmps2 = integer(raw.accelMmps2, -200_000, 200_000, 'acceleration');
+  if (raw.commandAccelMmps2 !== undefined)
+    data.commandAccelMmps2 = integer(raw.commandAccelMmps2, -100_000, 100_000, 'longitudinal acceleration request');
   if (raw.brakePressed !== undefined) data.brakePressed = boolean(raw.brakePressed, 'brake flag');
   if (raw.gasPressed !== undefined) data.gasPressed = boolean(raw.gasPressed, 'gas flag');
   if (raw.preview !== undefined) {

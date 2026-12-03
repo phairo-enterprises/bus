@@ -37,8 +37,9 @@ https://backupstrats.com/c4d
 
 World’s Fastest driving trails · experimental comma 4 bench installer
 https://backupstrats.com/c4-trails
-  Selects ph/comma4-trails-v1. This branch adds GPS-free motion capture, Wi-Fi
-  phone pairing, and a camera-free trail view to the i3 application source.
+  Selects ph/comma4-trails-v1. The comma can host the game on its own Wi-Fi.
+  A parked QR join enables live control of a Gravy Guy ball on the phone.
+  The game also supports a second independently controlled ball and route seeds.
   It inherits i3's forced Accord 11G profile. Device boot, the physical Wi-Fi link
   and vehicle compatibility still require validation. Use this candidate on a bench.
   Source and reproduction https://backupstrats.com/c4-trails.SOURCE.txt

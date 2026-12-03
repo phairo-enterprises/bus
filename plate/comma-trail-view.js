@@ -1,9 +1,12 @@
+import {createCommaRoadLines, forEachCommaRoadSegment} from './comma-road-lines.js';
+import {createGravyAvatar, drawGravyAvatar} from './gravy-avatar.js';
+
 // Session coordinates are local millimetres: forward, right, up. Convert to
 // the engine's right-handed presentation frame (right, up, backward) only for drawing.
 export function createTrailPlayback() {
   let samples = [], trip, segment, live = false, preview = null;
   let playing = false, time = 0, previousFrame = null, firstTime = 0, updatedAt = 0;
-  let more = false;
+  let more = false, bounds = null;
   function seek(value) {
     if (!samples.length) return;
     time = Math.max(samples[0].tMs, Math.min(samples.at(-1).tMs, value));
@@ -15,6 +18,7 @@ export function createTrailPlayback() {
     const continuation = data?.append && trip === data.trip && segment === data.segment;
     if (!continuation) {
       samples = [];
+      bounds = null;
       previousFrame = null;
       playing = false;
     }
@@ -26,7 +30,13 @@ export function createTrailPlayback() {
     const incoming = data?.samples ?? [];
     if (!continuation && incoming.length) firstTime = incoming[0].tMs;
     for (const p of live && incoming.length > 2048 ? incoming.slice(-2048) : incoming) {
-      if (p.tMs > (samples.at(-1)?.tMs ?? -Infinity)) samples.push(p);
+      if (p.tMs <= (samples.at(-1)?.tMs ?? -Infinity)) continue;
+      samples.push(p);
+      if (!bounds) bounds = {min:[p.xMm,p.yMm,p.zMm], max:[p.xMm,p.yMm,p.zMm]};
+      [p.xMm,p.yMm,p.zMm].forEach((value,i) => {
+        bounds.min[i] = Math.min(bounds.min[i], value);
+        bounds.max[i] = Math.max(bounds.max[i], value);
+      });
     }
     if (live) {
       if (samples.length > 2048) samples.splice(0, samples.length - 2048);
@@ -69,7 +79,7 @@ export function createTrailPlayback() {
         }
       }
     }
-    return {start, end, time, live, stale, playing, nextPart, samples, index:lo,
+    return {start, end, time, live, stale, playing, nextPart, samples, index:lo, bounds,
       telemetry:a.telemetry, preview:plan, planOrigin,
       car:{xMm:lerp('xMm'), yMm:lerp('yMm'), zMm:lerp('zMm'), yaw}};
   }
@@ -82,110 +92,82 @@ export function createTrailPlayback() {
     }};
 }
 
-const ink = {trail:0x58ebd3, plan:0xffb950, lane:0x9caec5, car:0xeaf5ff, glass:0x88bdea, grid:0x25374c};
-// The 3D frame follows the car. Source samples and exported seed coordinates stay immutable.
-export function trailStrokes(frame, emit) {
-  const {car, samples, index, preview} = frame;
-  const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
-  const position = p => {
-    const f = (p.xMm - car.xMm) / 1000, r = (p.yMm - car.yMm) / 1000;
-    return [-f * sin + r * cos, (p.zMm - car.zMm) / 1000, -f * cos - r * sin];
-  };
-  // Draw recent nearby motion at native resolution. The complete route is
-  // available by seeking through the same saved samples, including long stops.
-  let next = [0, 0.05, 0];
-  for (let i = index; i >= Math.max(0, index - 640); i--) {
-    const point = position(samples[i]);
-    point[1] += 0.05;
-    if (Math.hypot(...point) < 180 && Math.hypot(...next) < 180) emit(next, point, ink.trail);
-    next = point;
-  }
-  const gridF = Math.floor(car.xMm / 5000) * 5000, gridR = Math.floor(car.yMm / 5000) * 5000;
-  const grid = (f,r) => position({xMm:gridF+f, yMm:gridR+r, zMm:car.zMm-120});
-  for (let n = -40000; n <= 40000; n += 5000) {
-    emit(grid(n,-40000),grid(n,40000),ink.grid);
-    emit(grid(-40000,n),grid(40000,n),ink.grid);
-  }
-  function polyline(points, color) {
-    for (let j = 1; j < points.length; j++) emit(points[j-1], points[j], color);
-  }
-  if (preview) {
-    const p=frame.planOrigin, s=Math.sin(p.yawMrad/1000), c=Math.cos(p.yawMrad/1000);
-    const planPoint=([f,r,u]) => position({xMm:p.xMm+f*c-r*s, yMm:p.yMm+f*s+r*c, zMm:p.zMm+u+80});
-    for (const line of preview.lanes ?? []) polyline(line.map(planPoint), ink.lane);
-    polyline((preview.path ?? []).map(planPoint), ink.plan);
-  }
-  // Wireframe sedan with a sloping windshield and shorter front hood. Nose is -Z.
-  const ring = (width, height, front, rear) => [
-    [-width,height,front],[width,height,front],[width,height,rear],[-width,height,rear]
-  ];
-  const sill = ring(.92,.25,-2.35,2.25), shoulder = ring(.96,.82,-2.25,2.12);
-  const glass = ring(.82,.87,-1.42,1.48), roof = ring(.68,1.52,-.58,.88);
-  for (const [lower, upper, color] of [[sill,shoulder,ink.car],[glass,roof,ink.glass]]) {
-    for(let i=0;i<4;i++) {
-      emit(lower[i],lower[(i+1)%4],color); emit(upper[i],upper[(i+1)%4],color); emit(lower[i],upper[i],color);
-    }
-  }
-  for (const x of [-.97,.97]) for (const z of [-1.48,1.43]) {
-    const wheel = [];
-    for(let i=0;i<=10;i++) {
-      const a=i*Math.PI/5;
-      wheel.push([x,.32+.32*Math.cos(a),z+.32*Math.sin(a)]);
-    }
-    polyline(wheel,ink.car);
-  }
+const avatarRadius = 16/29;
+
+// The default camera stays fixed over the recorded coordinates so the sphere
+// moves across the screen, including when every optional line is hidden.
+function spherePosition(frame, aspect) {
+  if (frame.showRoad || !frame.bounds) return [0,0,0];
+  const {min,max} = frame.bounds;
+  const span = max.map((n,i) => n-min[i]);
+  const metresPerMm = Math.min(.001, 8 * Math.min(1,aspect)/Math.max(1,Math.hypot(...span)));
+  const relative = [frame.car.xMm,frame.car.yMm,frame.car.zMm].map((value,i) =>
+    (value - (min[i]+max[i])/2)*metresPerMm);
+  return [relative[1], relative[2], -relative[0]];
 }
 
-const maxSegments = 2048;
+// Optional predicted geometry uses a metre-for-metre camera beside the sphere.
+// Pose samples and exported seed coordinates remain independent of the display.
+function predictionPose(frame) {
+  if (!frame.showRoad || !frame.preview) return null;
+  const {car,planOrigin:p}=frame;
+  const sine=Math.sin(car.yaw), cosine=Math.cos(car.yaw), yaw=p.yawMrad/1000-car.yaw;
+  const f=(p.xMm-car.xMm)/1000, r=(p.yMm-car.yMm)/1000;
+  return {x:-f*sine+r*cosine, y:(car.zMm-p.zMm)/1000, z:-f*cosine-r*sine,
+    lookX:Math.sin(yaw),lookZ:-Math.cos(yaw)};
+}
+
+export function trailStrokes(frame, emit) {
+  forEachCommaRoadSegment(predictionPose(frame),frame.preview,(a,b,tint) =>
+    emit([a.x,a.y,a.z],[b.x,b.y,b.z],tint),1);
+}
+
 function cameraFor(T) {
-  const c = new T.PerspectiveCamera(46,1,.15,240);
-  c.position.set(8.5,12.5,15);
-  c.lookAt(0,0,-4);
-  c.updateMatrixWorld();
-  return c;
+  const camera = new T.PerspectiveCamera(46,1,.15,240);
+  camera.position.set(6,8,12);
+  camera.lookAt(0,.5,0);
+  camera.updateMatrixWorld();
+  return camera;
 }
 
 export function createTrailGpu(T, renderer) {
   const scene = new T.Scene(), camera = cameraFor(T);
   scene.background = new T.Color(0x0c1422);
-  const geometry = new T.BufferGeometry(), material = new T.LineBasicMaterial({vertexColors:true});
-  const locations = new T.BufferAttribute(new Float32Array(maxSegments*6),3);
-  const colors = new T.BufferAttribute(new Float32Array(maxSegments*6),3);
-  geometry.setAttribute('position',locations);geometry.setAttribute('color',colors);
-  const lines = new T.LineSegments(geometry,material);lines.frustumCulled=false;scene.add(lines);
+  const roads=createCommaRoadLines(T,scene,1);
+  const resources=[];
+  const avatar = createGravyAvatar(T, resource => {resources.push(resource); return resource;});
+  avatar.scale.setScalar(1/29);
+  scene.add(avatar);
   return {draw(frame,w,h) {
     camera.aspect=w/h;camera.updateProjectionMatrix();
-    let vertex=0;
-    trailStrokes(frame,(a,b,tint)=>{
-      if(vertex>=2*maxSegments)return;
-      const r=((tint>>16)&255)/255,g=((tint>>8)&255)/255,blue=(tint&255)/255;
-      for(const point of [a,b]) {
-        locations.setXYZ(vertex,...point);colors.setXYZ(vertex,r,g,blue);vertex++;
-      }
-    });
-    geometry.setDrawRange(0,vertex);locations.needsUpdate=true;colors.needsUpdate=true;
+    avatar.position.fromArray(spherePosition(frame,camera.aspect));
+    roads.update(predictionPose(frame),frame.preview);
     renderer.render(scene,camera);
-  },dispose(){geometry.dispose();material.dispose();}};
+  },dispose(){roads.dispose();for(const resource of resources)resource.dispose();}};
 }
 
 export function createTrailCanvas(T, ctx) {
-  const camera=cameraFor(T), a=new T.Vector3(), b=new T.Vector3();
+  const camera=cameraFor(T), a=new T.Vector3(), b=new T.Vector3(), center=new T.Vector3();
   return (frame,w,h)=>{
     camera.aspect=w/h;camera.updateProjectionMatrix();
     ctx.fillStyle='#0c1422';ctx.fillRect(0,0,w,h);
     trailStrokes(frame,(first,last,color)=>{
       a.fromArray(first).applyMatrix4(camera.matrixWorldInverse);
       b.fromArray(last).applyMatrix4(camera.matrixWorldInverse);
-      // Clip edges that cross the near plane before the perspective divide.
       const near=-camera.near;
       if(a.z>=near && b.z>=near)return;
       if(a.z>=near)a.lerp(b,(near-a.z)/(b.z-a.z));
       else if(b.z>=near)b.lerp(a,(near-b.z)/(a.z-b.z));
       a.applyMatrix4(camera.projectionMatrix);b.applyMatrix4(camera.projectionMatrix);
-      ctx.strokeStyle='#'+color.toString(16).padStart(6,'0');
-      ctx.lineWidth = color === ink.grid ? 0.8 : color === ink.trail ? 2.5 : 1.75;
+      ctx.strokeStyle='#'+color.toString(16).padStart(6,'0');ctx.lineWidth=1.75;
       ctx.beginPath();ctx.moveTo((a.x+1)*w/2,(1-a.y)*h/2);
       ctx.lineTo((b.x+1)*w/2,(1-b.y)*h/2);ctx.stroke();
     });
+    center.fromArray(spherePosition(frame,camera.aspect));
+    center.y+=avatarRadius;
+    center.applyMatrix4(camera.matrixWorldInverse);
+    const px=avatarRadius * h * camera.projectionMatrix.elements[5]/(-2*center.z);
+    center.applyMatrix4(camera.projectionMatrix);
+    drawGravyAvatar(ctx,(center.x+1)*w/2,(1-center.y)*h/2,px);
   };
 }
