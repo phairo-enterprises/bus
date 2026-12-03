@@ -204,6 +204,13 @@ function openWorkshop(){
 }
 const game = createPlateGame(canvas, {
   raceRecords,spiralPortals,
+  onChange(state){
+    // Switch input ownership with the map, before its first rendered frame.
+    if(renderer.selectCameraMap(state.map)){
+      releaseInputs();
+      touchDeck?.refresh();
+    }
+  },
   composeWorldLayout:base=>composeWorkshop(base,editorParts,workshop.library,PLATE_DEVICES,editorSerial),
   stepSandbox:sandbox?.step,
   isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
@@ -659,7 +666,7 @@ function openWorld() {
   if (world.canEditPlaces()) choices.push(button('Community plates',()=>openLinkPlates()));
   if(!activity)choices.push(button('Local world & Bot-Bot Mafia',openLocalPopulation));
   for (const [label,cmd] of world.actions) choices.push(button(label,()=>{
-    closeDialog();world.action(cmd);
+    closeDialog();runWorldAction(cmd);
   }));
   choices.push(button('Demo mode',switchToDemo),button('Scene snapshots',openSnapshots),
     button('Back to play',closeDialog));
@@ -813,6 +820,11 @@ function localCourtyard(state,session){
   return state.mapId===hubId && !state.map.waitRoom && !world.live() &&
     session.mode!=='joining' && session.connection!=='retrying' && !reviveActive() && !isHollowSoul();
 }
+function runWorldAction(cmd){
+  // Race again can restart the timer without changing the current map.
+  const restart=cmd==='enterCourse' && game.getState().map.worldActivity==='course';
+  if(world.action(cmd) && restart && freeFlight())switchPlateView('follow');
+}
 function openLocalPlay(){
   const state=world.view(game.getState());
   if(!localCourtyard(state,world.status())){
@@ -836,7 +848,7 @@ function openLocalPlay(){
     },
     runCourse, snapshot,
     campaign:()=>{closeDialog();openDevice(devices.get('subgame-0'));},
-    proof:()=>{closeDialog();world.action('enterCourse');},
+    proof:()=>{closeDialog();runWorldAction('enterCourse');},
     housing:openHousing,population:openLocalPopulation,tutorial:openTutorial,
     lessons:EngineLessons.lessons.length,stages:PLATE_MAPS.filter(map=>map.campaign==='Subgame Zero').length
   });
