@@ -297,7 +297,8 @@ export function buildPaving(T,stage,own,space) {
 function makeLabel(T,own,place) {
   const canvas=document.createElement('canvas');
   canvas.width=384; canvas.height=64;
-  const ctx=canvas.getContext('2d');
+  // Both panorama backends read these pixels to identify the baked label.
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.font='600 30px monospace';
   const text=place.name.toUpperCase(), ink=Math.min(384,Math.ceil(ctx.measureText(text).width)+18);
   ctx.fillStyle=tesseractLook?'#0b1033e8':'#0a1a1de0'; ctx.fillRect((384-ink)/2,8,ink,46);

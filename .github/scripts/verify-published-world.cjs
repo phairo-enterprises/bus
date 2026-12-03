@@ -118,15 +118,15 @@ async function verify() {
       }));
       throw new Error('Published title failed to open: '+JSON.stringify({state,issues:bootIssues.slice(-8)}),{cause:error});
     }
-    const activeRelease = await page.evaluate(() => new Promise(resolve => {
+    const documentRelease = await page.evaluate(() => new Promise(resolve => {
       const controller = navigator.serviceWorker.controller;
       if (!controller) { resolve(null); return; }
       const channel = new MessageChannel();
       const timer = setTimeout(() => {channel.port1.close();resolve(null);}, 3000);
       channel.port1.onmessage = event => {clearTimeout(timer);channel.port1.close();resolve(event.data);};
-      controller.postMessage('map-stream:release',[channel.port2]);
+      controller.postMessage('map-stream:document-release',[channel.port2]);
     }));
-    assert.equal(activeRelease,version,'The playable title must be controlled by the published release.');
+    assert.equal(documentRelease,version,'The playing tab must be pinned to the published release.');
 
     const command=id=>page.locator('[data-command="'+id+'"]:visible').first().click();
     await command('play.jump');

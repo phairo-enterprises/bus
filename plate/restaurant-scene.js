@@ -36,7 +36,7 @@ export function buildRestaurantSections(T,stage,own,sections){
     for(const x of [-8.5,8.5])part(x,20,2.4,1.3,16,1.3,f.edge);
     part(0,27.25,-.4,20,1.6,8,f.shine,-.14,.80);
     const canvas=document.createElement('canvas');canvas.width=192;canvas.height=40;
-    const c=canvas.getContext('2d');
+    const c=canvas.getContext('2d',{willReadFrequently:true});
     c.fillStyle=swatchCss(f.dark);c.fillRect(0,0,192,40);
     c.fillStyle=swatchCss(f.lamp);c.fillRect(0,37,192,3);
     c.font='bold 23px monospace';c.textAlign='center';c.textBaseline='middle';
