@@ -58,6 +58,9 @@ export function createMapZoomControls(map,group,camera) {
   }
   function buttonZoom(ratio){camera.setZoom(camera.viewState().zoom*ratio);showState();}
   function resetGesture(){touches.clear();gesture=null;}
+  // Mark the exposed map surface as a tap target. Otherwise Chromium can
+  // redirect one finger of a pinch to a nearby key even inside the rim.
+  input.addEventListener('click',event=>event.stopPropagation());
   lock.addEventListener('click',()=>{
     locked=!locked;resetGesture();showState();
   });
