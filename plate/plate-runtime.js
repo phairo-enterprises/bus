@@ -254,7 +254,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function currentAbilities() {
     if(map.tagPad && (cast.active==='janky' || cast.active==='dicey'))return jumpOnly;
-    return map.id===hubId && movement===gravyPlan ? courtyardGravy : abilities;
+    return (map.id===hubId || map.engineTutorial) && movement.id==='gravy' && movement.gears ? courtyardGravy : abilities;
   }
   function getState() {
     const closest=closestDevice();
@@ -537,6 +537,7 @@ export function createPlateGame(canvas, options={}) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
     if (!component || map.campaign==='Subgame Zero') return false;
     movement=plateMovementPlan(id);
+    if(map.engineTutorial && parked)parked.movement=movement;
     if (race) race.ranked=false;
     resetPlateMotion(actor);
     movementTick=tick;
@@ -668,7 +669,7 @@ export function createPlateGame(canvas, options={}) {
     const place=map.id===hubId && attachedPlace();
     const priorPlatePose=place && bodyPose(actor);
     const available=currentAbilities();
-    const skills=movement===gravyPlan ?
+    const skills=movement===gravyPlan || available===courtyardGravy ?
       (map.campaign==='Subgame Zero' || available.groundJump ? available : {...available,groundJump:true}) :
       abilities.groundDash || abilities.airDash;
     const basis=map.space && controller==='play' ?
@@ -801,5 +802,6 @@ export function createPlateGame(canvas, options={}) {
   }
   function setLocalStepAdmission(fn) {admitLocalStep=fn;}
   return {start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
+    getMovementSource:()=>structuredClone(sources.get(movement)),
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
 }

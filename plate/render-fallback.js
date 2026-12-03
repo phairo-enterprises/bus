@@ -13,6 +13,7 @@ import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
 import {buildCourt} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
 import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
+import {buildTutorialScene,buildTutorialGate} from './tutorial-scene.js';
 import {buildWaitRoomScene} from './wait-room-scene.js';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {cabinetArtwork} from './court-signage.js';
@@ -100,7 +101,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const vision=createAvatarVision({retentionSeconds:0});
   let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, solids=[], targets=[];
   let liveOrWaiting=new Set();
-  let updateArcade=null,updateCities=null;
+  let updateArcade=null,updateCities=null,updateTutorial=null;
   const movingMeshes=new Map();
   let drawHousing;
   let mapScope=null, counts={near:0,middle:0,far:0,hidden:0};
@@ -141,12 +142,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     buildTeleportPads(T,stage,own,state.map);
     const exhibit=state.map.cabinetExhibit;
-    updateArcade=null;updateCities=null;
-    if(state.map.waitRoom)buildWaitRoomScene(T,stage,own,box,state.map);
+    updateArcade=null;updateCities=null;updateTutorial=null;
+    if(state.map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,own,state.map,canvas.ownerDocument);
+    else if(state.map.waitRoom)buildWaitRoomScene(T,stage,own,box,state.map);
     else if (state.mapId==='backup-strats' || exhibit) {
       buildCourt(T,stage,own,box,state.map.space);
       updateArcade=buildArcadeDistrict(T,stage,own);
       updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout);
+      if(!exhibit)buildTutorialGate(T,stage,own,canvas.ownerDocument);
       if(!exhibit)buildWorkshopMeshes(T,stage,own,state.map.worldLayout,state.devices,canvas.ownerDocument);
       const cabinetBody=cabinetBodies(T,own),edges=own(new T.EdgesGeometry(box));
       const wire=own(new T.LineBasicMaterial({color:courseColors.wire,transparent:true,opacity:.36}));
@@ -475,6 +478,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     panorama.begin(origins);
     updateActivity?.(state.worldActivity?.completedGates||0,state.worldActivity,a);
     updateArcade?.(state.arcadeRide);
+    updateTutorial?.(state.tutorialFrame);
     if(state.mapId==='backup-strats')updateCities?.();
     drawHousing?.(state.housing);
     const nearest=new T.Vector3();

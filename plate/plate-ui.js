@@ -1,3 +1,7 @@
+import {EngineLessons} from '../tutorial-catalog.js';
+import {createTutorialCaptions} from './tutorial-scene.js';
+import {EngineLessonPanel} from '../tutorial-panel.js';
+import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialGate,atTutorialExit} from './tutorial-rooms.js';
 import {getArcadeLook,setArcadeLook} from './arcade-look.js';
 import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
@@ -53,7 +57,8 @@ const program = params.get('view') === 'program';
 const commandBoard = !program && window.MAXCommandBoard;
 const revive = createReviveScene();
 const reviveActive = () => revive.getState().visible;
-const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS];
+const tutorialMap=createTutorialMap(EngineLessons);
+const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS,tutorialMap];
 const knownMaps = new Map(maps.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
 const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
@@ -226,6 +231,7 @@ const game = createPlateGame(canvas, {
 });
 refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
+const renderTutorialCaptions=createTutorialCaptions(root);
 const renderSpeech=createSpeechOverlay(root);
 const renderWaitRooms=createWaitRoomOverlay(root,openChat);
 let nearbyRoom=null;
@@ -579,7 +585,7 @@ function openWorld() {
   choices.push(button('Demo mode',switchToDemo),button('Scene snapshots',openSnapshots),
     button('Back to play',closeDialog));
   // The command board assigns unused physical keys in menu order. Append new destinations.
-  if(!activity)choices.push(button('Restaurants & routing',openRouting),button('Housing & furniture',openHousing));
+  if(!activity)choices.push(button('Restaurants & routing',openRouting),button('Housing & furniture',openHousing),button('Engine tutorial',openTutorial));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -781,8 +787,53 @@ function openRestaurant(stop){
   items.push(button('Restaurants & routing',openRouting),button('Back to play',closeDialog));
   openDialog('restaurant',stop.name,...items);
 }
+let lessonOpen=false,lessonTeacher='B0001',lastLessonRoom=null;
+function openTutorial(){
+  if(program || isHollowSoul() || reviveActive())return;
+  if(game.getState().mapId!==TUTORIAL_ID)enter(TUTORIAL_ID);
+  else closeDialog();
+}
+function teachLesson(id){
+  const state=game.getState(),room=tutorialRoomAt(state.map,state.actor);
+  if(!room || room.id!==id || program)return;
+  closeDialog();
+  releaseInputs();
+  lessonOpen=true;
+  EngineLessonPanel.open(id,{game,bot:lessonTeacher,population:sandbox?.population,
+    openEditor:()=>{enter(hubId);if(game.getState().mapId===hubId)openWorkshop();},
+    travel:travelLesson,onBotChange:name=>{lessonTeacher=name;},
+    onClose:()=>{lessonOpen=false;if(shellActive())canvas.focus({preventScroll:true});}});
+}
+function travelLesson(id){
+  const room=tutorialMap.tutorial.rooms.find(r=>r.id===id);
+  if(!room)return false;
+  if(lessonOpen)EngineLessonPanel.close();
+  if(game.getState().mapId!==TUTORIAL_ID)openTutorial();
+  if(game.getState().mapId!==TUTORIAL_ID)return false;
+  game.placeActor({x:room.x,y:room.y,z:room.z+26,lookX:0,lookZ:-1024},{arrival:true});
+  previousHud='';updateHud(game.getState());
+  teachLesson(id);return true;
+}
+function tutorialView(state){
+  if(!state.map.engineTutorial){lastLessonRoom=null;return null;}
+  const room=tutorialRoomAt(state.map,state.actor),lab=room?.station?EngineLessonPanel.movementLab(game):null;
+  if(room?.id!==lastLessonRoom){
+    if(lab && room.property)lab.select(room.property);
+    lastLessonRoom=room?.id;
+  }
+  return {room:room?.id??null,teacher:lessonTeacher,poses:lab?.sample()??[]};
+}
+function visitJunction(junction){
+  const options=[junction.from,junction.to].map(id=>{
+    const lesson=tutorialMap.tutorial.rooms.find(r=>r.id===id);
+    return button(lesson.title,()=>{closeDialog();travelLesson(id);});
+  });
+  openDialog('tutorial-crossing','Related lessons',list(...options,button('Back to gallery',closeDialog)));
+}
 function pickLandmark(id) {
   if (program || !shellActive()) return;
+  if(id===TUTORIAL_GATE.id){openTutorial();return;}
+  if(id.startsWith('lesson/')){teachLesson(id.slice(7));return;}
   const stop=sections().find(s=>s.id===id);
   if(stop){openRestaurant(stop);return;}
   const place=world.places.find(p=>p.id===id);
@@ -808,6 +859,14 @@ function interact() {
   if(world.waitRooms.available() && world.waitRooms.state().currentId){
     openChat(nearbyRoom?.id);return true;
   }
+  const state=game.getState();
+  if(state.map.engineTutorial){
+    const room=tutorialRoomAt(state.map,state.actor),junction=tutorialJunctionAt(state.map,state.actor);
+    if(room){teachLesson(room.id);return true;}
+    if(junction){visitJunction(junction);return true;}
+    if(atTutorialExit(state.map,state.actor)){enter(hubId);return true;}
+  }
+  if(state.mapId===hubId && atTutorialGate(state.actor)){openTutorial();return true;}
   const stop=atRestaurant();
   if (stop){openRestaurant(stop);return true;}
   if (game.interact()) return true;
@@ -1282,7 +1341,7 @@ function openMenu() {
       button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('World destinations',openWorld),button('Play online',openOnline),
-      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('TextMe',openTextMe)
+      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
     ));
     return;
   }
@@ -1292,7 +1351,7 @@ function openMenu() {
     button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('World destinations',openWorld),button('Play online',openOnline),
     button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
-      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('TextMe',openTextMe)
+      () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
   ));
 }
 function openCabinets() {
@@ -1486,10 +1545,13 @@ function updateHud(state) {
     toast(state.lastWarpWasRecall ? 'Void recall · drift stopped' :
       state.warpDistance ? 'Warp · moved '+state.warpDistance+' world pixels' : 'Warp blocked');
   }
+  const tutorialRoom=tutorialRoomAt(state.map,state.actor),crossing=tutorialJunctionAt(state.map,state.actor);
+  const atExit=atTutorialExit(state.map,state.actor);
+  const tutorialStop=tutorialRoom??crossing??(atExit?{id:'tutorial-exit'}:null)??(hub && !state.map.waitRoom && atTutorialGate(state.actor)?TUTORIAL_GATE:null);
   const nearPlace=state.map.waitRoom ? nearbyRoom : hub ? nearestRestaurant(sections(),state.actor) ?? world.nearby(state.actor) ?? nearbyRoom : null;
   const session=world.status();
   const worldSummary=world.summary;
-  const fingerprint = [state.map.waitRoom?.id,nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
+  const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
     state.storyPad?.label,state.castMember,state.hasDash,state.hasJump,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
@@ -1504,8 +1566,8 @@ function updateHud(state) {
   $('playhud').hidden = title; $('playbar').hidden = title; $('touchpad').hidden = demo || Boolean(commandBoard);
   $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub; $('use').hidden = demo || !hub;
   $('use').hidden = demo || (!hub && !state.passage && !state.storyPad);
-  if (nearPlace || state.map.worldActivity) $('use').hidden=demo;
-  $('use').disabled = !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
+  if (nearPlace || tutorialStop || state.map.worldActivity) $('use').hidden=demo;
+  $('use').disabled = !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':'Dash';
   const jumpPad=root.querySelector('.jump-pad');
   jumpPad.hidden = !state.hasJump;
@@ -1532,6 +1594,9 @@ function updateHud(state) {
   else if(nearby?.form)$('mapobjective').textContent='Use to board '+nearby.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
   if (state.map.cabinetExhibit) $('mapobjective').textContent='Explore the pedestal. The green gate enters the game. The amber gate returns to the cabinet.';
+  if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:
+    crossing?'Use · '+crossing.title:atExit?'Use · Return to courtyard':'Follow a gallery to the next lesson.';
+  else if(tutorialStop)$('mapobjective').textContent='Use · Enter engine tutorial';
   if (state.canRecall) $('mapobjective').textContent='Void · Recall to stop drifting';
   if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';
   $('world-session').textContent=session.mode==='idle' ? '' : session.message;
@@ -1662,7 +1727,7 @@ for (const key of document.querySelectorAll('[data-hold]')) {
 $('help').onclick = openHelp; $('menu').onclick = openMenu;
 if (integrated) $('menu').textContent = 'Settings';
 $('start').onclick = startSelectedGame; $('takeover').onclick = takeControl;
-$('use').onclick = () => { interact(); canvas.focus({preventScroll:true}); };
+$('use').onclick = () => { interact(); if(!lessonOpen)canvas.focus({preventScroll:true}); };
 $('back').onclick = () => { enter(hubId); };
 $('demobtn').onclick = switchToDemo;
 
@@ -1742,6 +1807,7 @@ try {
           syncCityGeometry(previous.worldLayout,next.map.worldLayout);
           next.map=previous;
         }
+      if(next.map.engineTutorial)next.map=tutorialMap;
       if(next.map.cabinetExhibit && previous?.id===next.map.id && next.map.cabinetExhibit.signature===previous.cabinetExhibit?.signature)next.map=previous;
       monitorState=next;receivedAt=performance.now();
     }
@@ -1751,7 +1817,7 @@ const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
 const pDeck=window.MAXTouchDeck;
 let touchDeck=null;
-const controlsBlocked=()=>Boolean(touchDeck?.blocking);
+const controlsBlocked=()=>lessonOpen || Boolean(touchDeck?.blocking);
 function movement(label,short,action) {
   return {label,short,down:source => {
     if (game.getState().mode === 'demo') takeControl();
@@ -1801,10 +1867,11 @@ if (commandBoard) {
     {id:'plate',label:'Return to plate',run:() => isHollowSoul() ? closeHollowSoul() : enter(hubId)},
     ...(integrated?[{id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}]:[]),
     {id:'textme',label:'TextMe',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:openTextMe},
-    {id:'housing',label:'Housing & furniture',run:openHousing}
+    {id:'housing',label:'Housing & furniture',run:openHousing},
+    {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
   touchDeck=commandBoard.create({root,canvas,actions,apps,onStick:moveWithStick,
-    isActive:()=>shellActive() && !panel.open,openSettings:openMenu,
+    isActive:()=>shellActive() && !panel.open && !lessonOpen,openSettings:openMenu,
     tasks:() => {
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
       if (screenFeeds.hasSources()) active.push({id:'screen-source',label:'Screen source',run:openScreens,close:screenFeeds.clear});
@@ -1823,7 +1890,7 @@ if (commandBoard) {
       if(state.hasDash) keys.push('dash');
       if(state.equipment?.gun)keys.push('shoot');
       if(state.equipment?.modeCount>1)keys.push('switchMode');
-      if(state.map.waitRoom || !hub || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
+      if(state.map.waitRoom || !hub || atTutorialGate(state.actor) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
       keys.push('camera','zoomIn','zoomOut');
       if(state.mode==='play')keys.push('mapFocus');
       if(state.mode==='demo') keys.push('launch');
@@ -1856,7 +1923,7 @@ if (commandBoard) {
   };
   touchDeck=pDeck.create({root,canvas,actions:action,presets:pDeck.positions,
     onStick:moveWithStick,
-    defaultShown:integrated || undefined,sharedPointer:integrated,isActive:shellActive,
+    defaultShown:integrated || undefined,sharedPointer:integrated,isActive:()=>shellActive() && !lessonOpen,
     onKeyboardChange:visible=>{if(integrated) document.body.classList.toggle('game-keyboard-visible',visible);},
     prepare:()=>{if(panel.open) closeDialog();},readContext:()=>{
       if (isHollowSoul()) return hollowControlContext();
@@ -1966,7 +2033,9 @@ function frame(time) {
   const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
     hasJump:false,hasDash:false,canWarp:false,canRecall:false,canDive:false} : outer;
   const hollow = hollowScene.getState();
-  const state = program && monitorState && time - receivedAt < 2200 ? monitorState : hollow.plate || local;
+  const display=program && monitorState && time-receivedAt<2200?monitorState:hollow.plate??local;
+  const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
+  if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
   if (!mapAvailable && mapFocused) updateMapFocus(false);
   mapView.hidden=!mapAvailable || panel.open || commandsBlocked;
@@ -1994,6 +2063,7 @@ function frame(time) {
   if(paint){
     renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
       reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills});
+    renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
     paintedMap=state.map;lastPaint=time;
   }
   if (!hollow.visible) updateHud(local);
@@ -2025,6 +2095,7 @@ function frame(time) {
   displayFrame=requestAnimationFrame(frame);
 }
 function syncShell() {
+  if (!shellVisible() && lessonOpen)EngineLessonPanel.close();
   if (!shellVisible() && isHollowSoul()) hollowScene.close();
   if (!shellVisible() && guestCabinet.open) {
     guestCabinet.close();
