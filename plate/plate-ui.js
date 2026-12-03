@@ -1997,9 +1997,10 @@ function frame(time) {
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
   }
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
-  renderSpeech(world,renderer.projectSpeech,mapAvailable && !mapFocused && !panel.open && !commandsBlocked && !practice.visible);
-  nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,renderer.fields.inspect().middleDistance,
-    local.mapId===hubId && mapAvailable && !mapFocused && !panel.open && !commandsBlocked && !practice.visible,time);
+  const showWorldLabels=mapAvailable && !mapFocused && !panel.open && !commandsBlocked && !practice.visible;
+  const outerMetres=renderer.fields.inspect().middleDistance;
+  renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
+  nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,local.mapId===hubId && showWorldLabels,time);
   if (!mapAvailable || panel.open || commandsBlocked) {
     ObservationMap.hide(observationMap);
   } else if(paint || observationMap.hidden) {

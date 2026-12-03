@@ -1,5 +1,6 @@
 import {createWaitRoomPanel} from './wait-room-panel.js';
 import {audioEntryView,createAudioComposer} from './chat-audio.js';
+import {unitsPerMetre} from './community-geometry.js';
 
 function element(tag,text){
   const node=document.createElement(tag);
@@ -109,14 +110,16 @@ export function createChatPanel(world,selectedRoomId=null){
 export function createSpeechOverlay(root){
   const layer=element('div');layer.className='world-speech';layer.setAttribute('aria-hidden','true');root.append(layer);
   const nodes=new Map();let cache='',items=[];
-  return (world,project,visible)=>{
+  return (world,project,actor,outerMetres,visible)=>{
     layer.hidden=!visible;
     if(!visible)return;
     const key=world.chatVersion();
     if(key!==cache){cache=key;items=world.chatLog().slice(-6);}
-    const now=Date.now(),seen=new Set(),spots=[];
+    const now=Date.now(),seen=new Set(),spots=[],liveRadius=outerMetres*unitsPerMetre;
     for(const item of [...items].reverse()){
       if(now-item.at>8500)continue;
+      const {x,y,z}=item.point;
+      if(Math.hypot(x-actor.x,y-actor.y,z-actor.z)>=liveRadius)continue;
       const p=project(item.point);
       if(!p || spots.some(q=>Math.abs(q.x-p.x)<.12 && Math.abs(q.y-p.y)<.075))continue;
       spots.push(p);seen.add(item.id);
