@@ -1,4 +1,5 @@
 import {createAvatarSurface} from './avatar-surface.js';
+import {createHollowSoulStage} from './hollow-soul-scene-renderer.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
 import {displayPixelRatio} from './plate-display.js';
@@ -439,11 +440,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, canControl=(
   canvas.addEventListener('pointerdown',down);
   canvas.addEventListener('pointermove',move);
   for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
-  function draw(state,options={}) {
-    if(disposed || !state?.map || !state.actor) return;
-    const {map,actor}=state;
-    const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w || !h) return;
+  function fitDisplay(w,h) {
     const ratio=displayPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
     const resized=w!==previousWidth||h!==previousHeight||ratio!==previousScale;
     if(resized) {
@@ -451,6 +448,26 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, canControl=(
       renderer.setSize(w,h,false);
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
+    return resized;
+  }
+  let hollowStage = null, lastCampaignScene = null;
+  function drawHollowSoul(campaign) {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (disposed || !campaign?.avatar || !campaign.bounds || !w || !h) return false;
+    const resized = fitDisplay(w,h);
+    if (!hollowStage) hollowStage = createHollowSoulStage(T,renderer);
+    signage.draw(camera,null,[],w,h,false);
+    if (lastCampaignScene !== campaign || resized) hollowStage.draw(campaign,w,h);
+    lastCampaignScene = campaign;
+    return true;
+  }
+  function draw(state,options={}) {
+    if(disposed || !state?.map || !state.actor) return;
+    const {map,actor}=state;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(!w || !h) return;
+    lastCampaignScene = null;
+    fitDisplay(w,h);
     const reset=stageId!==map.id;
     if(reset) build(state);
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
@@ -611,6 +628,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, canControl=(
     setVideo(null);
     badges.clear();
     signage.destroy();
+    hollowStage?.dispose();
     avatarImage.dispose();
     nearPass.dispose();
     fields.dispose();
@@ -618,5 +636,5 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, canControl=(
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,orbit,destroy,viewState,setView,setZoom,resetView,fields,toggleObserver,movementBasis};
+  return {draw,drawHollowSoul,orbit,destroy,viewState,setView,setZoom,resetView,fields,toggleObserver,movementBasis};
 }

@@ -27,3 +27,42 @@
 #guest-screen { flex: 1; min-height: 0; }
 #guest-screen:empty { display: none; }
 #guest-screen iframe { display: block; width: 100%; height: 100%; border: 0; }
+#guest-cabinet.soul-scene, #guest-cabinet.soul-scene::backdrop { background: transparent; }
+#plate:has(#guest-cabinet.soul-scene) #chrome { visibility: hidden; }
+#guest-cabinet.soul-scene header {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  background: linear-gradient(#081117ef, #081117bb);
+}
+#guest-cabinet.soul-scene header strong { margin-inline-end: auto; }
+#guest-cabinet.soul-scene button:not(.command-board button) {
+  min-height: 40px;
+  padding: .4rem .7rem;
+  border: 1px solid #69817c;
+  border-radius: .2rem;
+  background: #152421;
+  color: #f0f0dc;
+  font: inherit;
+  cursor: pointer;
+}
+#guest-cabinet.soul-scene .soul-reader {
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 1rem));
+  max-height: min(46dvh, 26rem);
+  margin: .5rem;
+  overflow: auto;
+  padding: .65rem .9rem;
+  background: #111b1aeb;
+  color: #f0f0dc;
+  border-inline-start: .2rem solid #d7ad64;
+  font: .93rem/1.4 system-ui, sans-serif;
+}
+.soul-reader h2 { margin: 0; font-size: 1.2rem; }
+.soul-reader p { margin: .35rem 0; }
+.soul-reader p:empty { display: none; }
+.soul-choices { display: flex; flex-wrap: wrap; gap: .3rem; }
+@media (max-width: 40rem) {
+  #guest-cabinet.soul-scene header { gap: .25rem; }
+  #guest-cabinet.soul-scene header button { font-size: .8rem; }
+  #guest-cabinet.soul-scene .soul-reader { max-height: 32dvh; }
+}

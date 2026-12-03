@@ -350,10 +350,49 @@ function interact() {
 function message(title, text) {
   openDialog('message', title, tex('p', text), button('Back to play', closeDialog));
 }
-let guestProbe = null;
+let guestProbe = null, soulCabinet = null, soulClient = null;
+function mountCabinetBoard(container) {
+  if (!commandBoard) return;
+  if (touchDeck?.setMount) touchDeck.setMount(container);
+  else {
+    const board = root.querySelector('.command-board');
+    if (board) (container || root).append(board);
+  }
+}
+function stopSoulScene() {
+  if (!soulCabinet) return;
+  soulCabinet.destroy();
+  soulCabinet = null;
+  mountCabinetBoard(null);
+  touchDeck?.suspend?.();
+}
+function openGuestCampaign() {
+  if (!guestCabinet.open) return;
+  guestProbe?.abort();
+  guestProbe = null;
+  guestContinue.hidden = true;
+  stopSoulScene();
+  const frame = document.createElement('iframe');
+  frame.title = 'Hollow Soul';
+  frame.addEventListener('load', () => {
+    if (!guestCabinet.open || !frame.isConnected) return;
+    frame.contentDocument?.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      guestCabinet.close();
+    });
+  });
+  frame.src = '/guest/';
+  $('guest-status').hidden = true;
+  $('guest-screen').replaceChildren(frame);
+  frame.focus();
+}
 const guestRetry = button('Try again', checkHollowSoul, 'guest-retry');
 guestRetry.hidden = true;
 $('guest-status').after(guestRetry);
+const guestContinue = button('Open full campaign',openGuestCampaign);
+guestContinue.hidden = true;
+$('guest-return').before(guestContinue);
 
 function openHollowSoul() {
   if (guestCabinet.open) return;
@@ -384,20 +423,31 @@ async function checkHollowSoul() {
         response.headers.get('X-Hollow-Soul-Entry') !== 'isolated-guest-v1') {
       throw new Error('Guest unavailable');
     }
-    const frame = document.createElement('iframe');
-    frame.title = 'Hollow Soul';
-    frame.addEventListener('load', () => {
-      if (!guestCabinet.open || !frame.isConnected) return;
-      frame.contentDocument?.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        event.preventDefault();
-        guestCabinet.close();
-      });
-    });
-    frame.src = '/guest/';
-    status.hidden = true;
-    $('guest-screen').replaceChildren(frame);
-    frame.focus();
+    clearTimeout(timer);
+    guestContinue.hidden = false;
+    try {
+      const [{mountHollowSoulCabinet},{createHollowSoulGuestClient}] = await Promise.all([
+        import('./hollow-soul-cabinet.js'), import('./hollow-soul-guest-client.js')
+      ]);
+      if (guestProbe !== probe || !guestCabinet.open) return;
+      soulClient ||= createHollowSoulGuestClient();
+      const campaign = await soulClient.open();
+      if (guestProbe !== probe || !guestCabinet.open) return;
+      soulCabinet = mountHollowSoulCabinet({screen:$('guest-screen'),dialog:guestCabinet,
+        campaign,client:soulClient,renderer,readPad:readPadKeys,hasBoard:!!commandBoard,
+        boardBlocking:() => !!(commandBoard && touchDeck?.blocking),
+        continueCampaign:openGuestCampaign,returnToCourt:() => guestCabinet.close()});
+      if (soulCabinet) {
+        guestContinue.hidden = true;
+        status.hidden = true;
+        mountCabinetBoard(guestCabinet);
+        if (commandBoard) touchDeck.refresh();
+        return;
+      }
+    } catch {
+      if (guestProbe !== probe || !guestCabinet.open) return;
+    }
+    openGuestCampaign();
   } catch {
     if (guestProbe === probe && guestCabinet.open) {
       status.textContent = 'Hollow Soul is currently unavailable.';
@@ -409,9 +459,11 @@ async function checkHollowSoul() {
   }
 }
 function releaseGuest() {
+  stopSoulScene();
   guestProbe?.abort();
   guestProbe = null;
   guestRetry.hidden = true;
+  guestContinue.hidden = true;
   $('guest-screen').replaceChildren();
 }
 $('guest-return').onclick = () => guestCabinet.close();
@@ -943,15 +995,20 @@ let touchDeck=null;
 if (commandBoard) {
   function movement(label, action) {
     return {label, down:source => {
+      if (soulCabinet) { soulCabinet.input(action); return; }
       if (game.getState().mode === 'demo') takeControl();
       hold(action,source,true);
-    }, up:source => hold(action,source,false)};
+    }, up:source => {if (!soulCabinet) hold(action,source,false);}};
   }
   const actions = {
     up:movement('Forward','forward'), down:movement('Back','backward'),
     left:movement('Left','left'), right:movement('Right','right'),
     jump:movement('Jump','jump'), warp:movement('Warp','teleport'), dash:movement('Dash','dash'),
-    use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); interact();}},
+    use:{label:'Use',down:() => {
+      if (soulCabinet) {soulCabinet.input('interact');return;}
+      if (game.getState().mode === 'demo') takeControl();
+      interact();
+    }},
     launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera}
   };
   const apps = [
@@ -964,14 +1021,19 @@ if (commandBoard) {
     {id:'plate',label:'Return to plate',run:() => enter(hubId)},
     {id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}
   ];
-  touchDeck=commandBoard.create({root,canvas,actions,apps,isActive:()=>shellActive() && !panel.open,
+  const boardActive = () => (shellActive() && !panel.open) || !!(soulCabinet && guestCabinet.open && shellVisible());
+  touchDeck=commandBoard.create({root,canvas,actions,
+    apps:() => soulCabinet ? [{id:'cabinet-return',label:'Return to cabinet',run:() => guestCabinet.close()}] : apps,
+    isActive:boardActive,
     tasks:() => {
+      if (soulCabinet) return [{id:'game',label:'Hollow Soul',run:() => touchDeck.close()}];
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
       if (screenSource) active.push({id:'screen-source',label:'Screen source',run:openScreens,close:clearSource});
       return active;
     },
     onKeyboardChange:visible => document.body.classList.toggle('game-keyboard-visible',visible),
     readContext:() => {
+      if (soulCabinet) return {id:'arcade',keys:['up','down','left','right','use'],blocked:!boardActive()};
       const state=game.getState(), hub=state.mapId===hubId;
       const keys=['left','right'];
       if(state.hasJump) keys.push('jump');
@@ -984,7 +1046,7 @@ if (commandBoard) {
     }
   });
   document.body.classList.add('command-board-ready');
-  document.addEventListener('shellgamekeyboard',() => {if(shellActive()) touchDeck.toggleFull();});
+  document.addEventListener('shellgamekeyboard',() => {if(boardActive()) touchDeck.toggleFull();});
 } else if (pDeck && !program) {
   const virtual=(code,label,short,selector)=>pDeck.gameKey(canvas,code,label,short,selector && root.querySelector(selector));
   const cameraButton=pDeck.command('Change camera','Camera',()=>window.dispatchEvent(new Event('max-camera-next')));
@@ -1062,7 +1124,10 @@ function syncShell() {
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
-    if(integrated) {closeDialog();touchDeck?.suspend();}
+    if(integrated) {
+      if (soulCabinet && !document.hidden) touchDeck?.refresh();
+      else {closeDialog();touchDeck?.suspend();}
+    }
     return;
   }
   touchDeck?.refresh();
