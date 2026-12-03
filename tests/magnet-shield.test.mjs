@@ -21,11 +21,12 @@ test('a shield pulls Globs within its three-dimensional field one tick at a time
 const abilities={groundJump:false,groundDash:false,airJump:false,airDash:false};
 function replay(revision,hasShield,level='cartown',startingAbilities=abilities){
   const session=crypto.randomUUID(),run=crypto.randomUUID();
-  let row;
+  let row,trial;
   const tx={sender:{toHexString:()=>'gravy'},timestamp:{microsSinceUnixEpoch:0n},db:{
     worldAdmission:{sessionKey:{find:()=>({serial:1n})}},
     worldSeat:{id:{find:()=>({body:JSON.stringify({lastSeen:Number(tx.timestamp.microsSinceUnixEpoch/1000n)})})}},
     globCompletion:{id:{find:()=>null},insert:value=>value},
+    globTrialEvidence:{completionId:{find:id=>trial?.completionId===id?trial:null},insert:value=>(trial=value)},
     globPlayer:{owner:{find:()=>null},insert:()=>{}},
     globRun:{owner:{find:()=>row,update:value=>{row=value;},delete:()=>{row=null;}},insert:value=>{row=value;}}
   }};

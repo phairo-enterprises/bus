@@ -15,6 +15,12 @@ export const globCompletion=table({name:'glob_completion'},{
   count:t.u32(),steps:t.u64(),initialSkills:t.u8(),skillsCorroborated:t.bool(),
   humanEvidence:t.string(),fundingRef:t.string(),minedUnits:t.u64(),pendingOwner:t.string().index()
 });
+// Immutable replay facts, written at the final contact. Earlier completions only stored input steps.
+export const globTrialEvidence=table({name:'glob_trial_evidence'},{
+  completionId:t.string().primaryKey(),objective:t.string(),rulesVersion:t.u16(),levelId:t.string(),
+  terrainRevision:t.u16(),physicsRevision:t.u16(),startTick:t.u64(),elapsedTicks:t.u64(),ticksPerSecond:t.u32(),
+  initialSkills:t.u16(),initialMagnet:t.bool()
+});
 export const globFunding=table({name:'glob_funding'},{
   reference:t.string().primaryKey(),issuer:t.string(),currency:t.string(),cashMinor:t.u64(),
   funded:t.u64(),remaining:t.u64(),unitsPerSet:t.u64(),opened:t.u64(),available:t.bool().index()
