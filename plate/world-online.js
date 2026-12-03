@@ -9,6 +9,8 @@ import {updateEditorConnection} from './editor-network.js';
 export {readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
 
 const rest = () => ({x:0,z:0,jump:false});
+const maxTimerDelay = 0x7fffffff;
+const hostRetryDelay = error => Number.isSafeInteger(error.retryAfterMs) ? Math.max(0,error.retryAfterMs) : 0;
 const validPose = pose => pose && ['x','y','z'].every(axis => Number.isSafeInteger(pose[axis]));
 function validFrame(frame) {
   return frame && validPose(frame.actor) && Number.isSafeInteger(frame.tick) && typeof frame.app?.room === 'string';
@@ -44,6 +46,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     hear:hearUtterance,said:saidUtterance
   });
   let reconnectTimer, reconnectDelay = 2000, reconnectName = '', reconnectResume = false;
+  let reconnectNotBefore = 0;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
   let poseReceipts, lastPoseSeq, plateMove, plateClutch, freeDestination;
@@ -202,25 +205,31 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   function schedule(delay=0) {
     if (!seat || busy) return;
     browser.clearTimeout(timer);
-    timer = browser.setTimeout(sync,Math.max(delay,nextSync-now(),retryUntil-now(),0));
+    const wait = Math.ceil(Math.max(delay,nextSync-now(),retryUntil-now(),0));
+    // Browser timers accept signed 32-bit delays. Keep long host cooldowns intact.
+    timer = wait > maxTimerDelay ? browser.setTimeout(()=>schedule(),maxTimerDelay) : browser.setTimeout(sync,wait);
   }
   function stopReconnect() {
     browser.clearTimeout(reconnectTimer);
     reconnectName='';
     reconnectResume=false;
     reconnectDelay=2000;
+    reconnectNotBefore=0;
   }
-  function retryAdmission(name,resume=false) {
+  function retryAdmission(name,resume=false,minimumDelay=0) {
     reconnectName=name;
     reconnectResume=resume;
+    reconnectNotBefore=Math.max(reconnectNotBefore,now()+minimumDelay);
     browser.clearTimeout(reconnectTimer);
     if (browser.document?.hidden || browser.navigator?.onLine===false) return;
+    const wait=Math.ceil(Math.max(reconnectDelay,reconnectNotBefore-now()));
     reconnectTimer=browser.setTimeout(()=>{
-      if (reconnectName!==name || seat) return;
+      if (reconnectName!==name || seat || browser.document?.hidden || browser.navigator?.onLine===false) return;
+      if (now()<reconnectNotBefore) {retryAdmission(name,resume);return;}
       const pose=resume ? null : readPose();
       if (resume || pose) void join(name,pose,true);
       else retryAdmission(name);
-    },reconnectDelay);
+    },Math.min(wait,maxTimerDelay));
     reconnectDelay=Math.min(60000,reconnectDelay*2);
   }
   function makeCommand() {
@@ -323,7 +332,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         {connection:'retrying',profileStatus:owner.profileStatus,holdScene:current.holdScene});
       // The previous request may already have committed. Resend the exact
       // packet and sequence until acknowledged before sampling another input.
-      retryUntil = now() + retryMs;
+      retryUntil = now() + Math.max(retryMs,hostRetryDelay(error));
       retryMs = Math.min(2000,retryMs * 2);
     } finally {
       if (seat === owner) { busy = false; schedule(delay); }
@@ -397,7 +406,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
             if (current.mode!=='local' || current.message!==message) {
               publish('local',name,message,{connection:'retrying'});
             }
-            retryAdmission(name,!position);
+            retryAdmission(name,!position,hostRetryDelay(error));
           }
         } else {
           stopReconnect();

@@ -16,6 +16,7 @@ import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './p
 import {createWorkshopPanel} from './workshop-panel.js';
 import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
+import {createFocusedGamepadReader} from './gamepad-input.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
@@ -2065,8 +2066,12 @@ function keyboard(event, down) {
 }
 window.addEventListener('keydown', e => keyboard(e,true));
 window.addEventListener('keyup', e => keyboard(e,false));
-window.addEventListener('blur',releaseInputs);
-document.addEventListener('visibilitychange', () => { if (document.hidden) releaseInputs(); });
+function releaseWindowInputs() {
+  releaseInputs();
+  lastPad = {};
+}
+window.addEventListener('blur',releaseWindowInputs);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseWindowInputs(); });
 for (const key of document.querySelectorAll('[data-hold]')) {
   const action = key.dataset.hold;
   key.addEventListener('pointerdown',e => {
@@ -2084,7 +2089,8 @@ $('demobtn').onclick = switchToDemo;
 
 let lastPad = {};
 let heldOnGuestExit = new Set();
-function readPadKeys() {
+const readPadKeys = createFocusedGamepadReader(document, samplePadKeys);
+function samplePadKeys() {
   let pad;
   try {
     pad = navigator.getGamepads && [...navigator.getGamepads()].find(p => p?.mapping === 'standard');
@@ -2097,12 +2103,6 @@ function readPadKeys() {
     forward:p(12)||pad.axes[1]<-.45,backward:p(13)||pad.axes[1]>.45,
     jump:p(0),teleport:p(1),use:p(2),dive:p(3),dash:p(5),clutch:p(6),shoot:p(7),switchMode:p(4),start:p(9)};
 }
-// A hidden tab can miss every poll between losing and regaining focus.
-function rearmPadClutch() {
-  if(readPadKeys()?.clutch)heldOnGuestExit.add('clutch');
-}
-window.addEventListener('focus',rearmPadClutch);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)rearmPadClutch();});
 function pollPad() {
   if (program || document.hidden) return;
   const keys = readPadKeys();
@@ -2114,7 +2114,7 @@ function pollPad() {
     }
     return;
   }
-  if(keys.clutch && (!document.hasFocus() || controlsBlocked() || panel.open))heldOnGuestExit.add('clutch');
+  if(keys.clutch && (controlsBlocked() || panel.open))heldOnGuestExit.add('clutch');
   for (const action of heldOnGuestExit) {
     if (!keys[action]) heldOnGuestExit.delete(action);
     keys[action] = false;
