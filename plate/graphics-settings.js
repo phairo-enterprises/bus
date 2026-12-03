@@ -43,3 +43,20 @@ export function webglDevice(gl,isWebGL2) {
   } catch {}
   return kind+' · adapter name unavailable';
 }
+
+// A newer worker can be serving this tab the release it opened with.
+export async function playingRelease() {
+  let channel;
+  try {
+    const worker=navigator.serviceWorker?.controller;
+    if(!worker)return null;
+    channel=new MessageChannel();
+    const release=await new Promise(resolve=>{
+      const timeout=setTimeout(()=>resolve(null),1000);
+      channel.port1.onmessage=event=>{clearTimeout(timeout);resolve(event.data);};
+      worker.postMessage('map-stream:document-release',[channel.port2]);
+    });
+    return typeof release==='string' && /^[0-9a-f]{64}$/.test(release)?release.slice(0,12):null;
+  }catch{return null;}
+  finally{channel?.port1.close();channel?.port2.close();}
+}
