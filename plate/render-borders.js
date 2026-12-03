@@ -1,0 +1,167 @@
+// Sprite.center is measured from the lower-left corner in Three.
+export function billboardBorder(x,y,width,height,center,rotation,out={}) {
+  const c=Math.cos(rotation),s=Math.sin(rotation),dx=(.5-center.x)*width,dy=(.5-center.y)*height;
+  out.x=x+c*dx-s*dy;out.y=y-s*dx-c*dy;
+  out.halfW=(Math.abs(c)*width+Math.abs(s)*height)/2;
+  out.halfH=(Math.abs(s)*width+Math.abs(c)*height)/2;
+  return out;
+}
+
+// World geometry carries an enclosing 3D border. Linked children share their
+// parent's plane tests. A billboard can face any direction, so its world
+// border encloses every orientation; its final border is a screen rectangle.
+export function createRenderBorders(T) {
+  const position=new T.Vector3(),scale=new T.Vector3(),span=new T.Vector3();
+  const viewMatrix=new T.Matrix4(),paneMatrix=new T.Matrix4(),frustum=new T.Frustum();
+  const records=new Map(),nodeByObject=new WeakMap(),moving=new Set(),rejected=new Set(),muted=[];
+  let staticTree=null,stage=null;
+  const fixedSprites=new Set(),movingSprites=new Set(),unculledSprites=[];
+  const imageBorder={};
+
+  function node(object) {
+    const n={object,box:new T.Box3(),children:[]};
+    if(object)nodeByObject.set(object,n);
+    return n;
+  }
+  function measure(n,sprites) {
+    const {object,box}=n;
+    box.makeEmpty();
+    n.screenSized=object.isSprite && object.material.sizeAttenuation===false;
+    if(object.isSprite) {
+      sprites.add(object);
+      position.setFromMatrixPosition(object.matrixWorld);
+      scale.setFromMatrixScale(object.matrixWorld);
+      const c=object.center;
+      const radius=Math.hypot(Math.max(c.x,1-c.x)*scale.x,Math.max(c.y,1-c.y)*scale.y);
+      box.set(position,position).expandByScalar(radius);
+    } else if(object.geometry) {
+      if(!object.geometry.boundingBox)object.geometry.computeBoundingBox();
+      box.copy(object.geometry.boundingBox);
+      const pane=object.userData.cabinetPane;
+      if(pane){
+        // A newly decoded feed can change aspect after the field assignment.
+        // Its complete glass aperture is known before any feed is requested.
+        paneMatrix.compose(object.position,object.quaternion,scale.set(pane.width,pane.height,1));
+        box.applyMatrix4(paneMatrix.premultiply(object.parent.matrixWorld));
+      }else box.applyMatrix4(object.matrixWorld);
+    }
+    for(let i=0;i<object.children.length;i++){
+      const child=object.children[i];
+      if(n.children[i]?.object!==child)n.children[i]=node(child);
+      measure(n.children[i],sprites);
+      box.union(n.children[i].box);
+      n.screenSized||=n.children[i].screenSized;
+    }
+    n.children.length=object.children.length;
+  }
+  function cluster(children) {
+    if(children.length===1)return children[0];
+    const n=node(null);
+    for(const child of children){n.box.union(child.box);n.screenSized||=child.screenSized;}
+    if(children.length>8){
+      n.box.getSize(span);
+      const axis=span.x>span.z && span.x>span.y?'x':span.z>span.y?'z':'y';
+      const mid=c=>c.box.min[axis]+c.box.max[axis];
+      children.sort((a,b)=>mid(a)-mid(b));
+      const half=Math.floor(children.length/2);
+      n.children=[cluster(children.slice(0,half)),cluster(children.slice(half))];
+    }else n.children=children;
+    return n;
+  }
+  function add(object,dynamic=true) {
+    const n=node(object);
+    object.updateWorldMatrix(true,true);
+    measure(n,dynamic?movingSprites:fixedSprites);
+    records.set(object,n);
+    if(dynamic)moving.add(n);
+  }
+  function index(root,stable) {
+    stage=root;records.clear();moving.clear();rejected.clear();fixedSprites.clear();movingSprites.clear();
+    const fixed=[];
+    for(const object of stage.children){
+      add(object,!stable.has(object));
+      if(stable.has(object))fixed.push(records.get(object));
+    }
+    staticTree=fixed.length?cluster(fixed):null;
+  }
+  function refresh() {
+    movingSprites.clear();
+    for(const n of moving){
+      n.object.updateWorldMatrix(true,true);
+      measure(n,movingSprites);
+    }
+  }
+  // Only retain planes that actually cut the parent. A box intersecting the
+  // near plane is kept even when its center and several corners fall behind it.
+  function planesFor(box,mask){
+    if(box.isEmpty())return mask;
+    for(let i=0;i<6;i++){
+      const bit=1<<i;
+      if(!(mask&bit))continue;
+      const {normal:v,constant}=frustum.planes[i],{min,max}=box;
+      const hi=constant+v.x*(v.x>=0?max.x:min.x)+v.y*(v.y>=0?max.y:min.y)+v.z*(v.z>=0?max.z:min.z);
+      if(hi< -1e-6)return -1;
+      const lo=constant+v.x*(v.x>=0?min.x:max.x)+v.y*(v.y>=0?min.y:max.y)+v.z*(v.z>=0?min.z:max.z);
+      if(lo>=0)mask^=bit;
+    }
+    return mask;
+  }
+  function exclude(n){
+    if(n.object)rejected.add(n.object);
+    else for(const child of n.children)exclude(child);
+  }
+  function view(camera,w,h,includeFar=true) {
+    rejected.clear();
+    // Leave a physical-pixel fringe for strokes and antialiasing.
+    viewMatrix.copy(camera.projectionMatrix);
+    for(const i of [0,4,8,12])viewMatrix.elements[i]*=w/(w+2);
+    for(const i of [1,5,9,13])viewMatrix.elements[i]*=h/(h+2);
+    frustum.setFromProjectionMatrix(viewMatrix.multiply(camera.matrixWorldInverse));
+    function billboardVisible(sprite) {
+      position.setFromMatrixPosition(sprite.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      const depth=-position.z;
+      if(depth<camera.near-1e-6 || (includeFar && depth>camera.far+1e-6))return false;
+      scale.setFromMatrixScale(sprite.matrixWorld);
+      if(sprite.material.sizeAttenuation===false)scale.multiplyScalar(depth);
+      const p=camera.projectionMatrix.elements;
+      const {x,y,halfW,halfH}=billboardBorder((1+p[0]*position.x/depth-p[8])*w/2,
+        (1-p[5]*position.y/depth+p[9])*h/2,scale.x*p[0]*w/(2*depth),
+        scale.y*p[5]*h/(2*depth),sprite.center,sprite.material.rotation,imageBorder);
+      return x+halfW>=-1 && x-halfW<=w+1 && y+halfH>=-1 && y-halfH<=h+1;
+    }
+    function visit(n,mask) {
+      if(!n.screenSized)mask=planesFor(n.box,mask);
+      if(mask<0){exclude(n);return;}
+      if(!mask)return;
+      if(n.object?.isSprite && !n.children.length && !billboardVisible(n.object)){exclude(n);return;}
+      for(const child of n.children)visit(child,mask);
+    }
+    // Canvas clips at the avatar's near plane and extends to the live field limit.
+    const mask=includeFar?63:47;
+    if(staticTree)visit(staticTree,mask);
+    for(const n of moving)visit(n,mask);
+  }
+  function admits(object) {
+    for(let p=object;p && p!==stage;p=p.parent)if(rejected.has(p) || !p.visible)return false;
+    return true;
+  }
+  function draw(paint) {
+    // Panorama captures, minimap observations and picking retain their own view.
+    for(const object of rejected)if(object.visible){object.visible=false;muted.push(object);}
+    // r128's built-in sprite sphere assumes a centered, world-sized image.
+    // The 2D border above is authoritative for offset and screen-sized images.
+    for(const sprites of [fixedSprites,movingSprites])for(const s of sprites){
+      if(s.frustumCulled && (s.center.x!==.5 || s.center.y!==.5 || s.material.sizeAttenuation===false)){
+        s.frustumCulled=false;unculledSprites.push(s);
+      }
+    }
+    try{return paint();}
+    finally{
+      for(const object of muted)object.visible=true;muted.length=0;
+      for(const s of unculledSprites)s.frustumCulled=true;unculledSprites.length=0;
+    }
+  }
+  return {index,add,refresh,view,admits,draw,bounds:object=>nodeByObject.get(object).box,
+    remove(object){moving.delete(records.get(object));records.delete(object);},
+    rejectedCount:()=>rejected.size};
+}

@@ -10,7 +10,7 @@ import {addCourseSlope,addDepthCourse} from './course-slope.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
-import {worldPixelRatio} from './plate-display.js';
+import {worldPixelRatio,createDonutRaster} from './plate-display.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
 import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
@@ -20,7 +20,7 @@ import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
-import {cabinetBodies,cabinetGlass,cabinetScreenAspect as logoAspect} from './cabinet-shell.js';
+import {cabinetBodies,cabinetGlass,cabinetScreenAspect as logoAspect,cabinetScreenFrame,createCabinetScreenView} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
@@ -45,10 +45,18 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (/creating WebGL context/i.test(error.message)) return null;
     throw error;
   }
+  if(!renderer.capabilities.isWebGL2 &&
+    !(renderer.extensions.has('WEBGL_depth_texture') && renderer.extensions.has('EXT_frag_depth'))){
+    // The Canvas renderer also separates the Center from the Donut on
+    // devices without the depth support needed to composite the GPU passes.
+    renderer.dispose();
+    return null;
+  }
   canvas.style.imageRendering='auto';
   const scene = new T.Scene();
   scene.background = new T.Color(sceneColors.void);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
+  const screenView=createCabinetScreenView(T);
   const aimCamera = createCameraAim(T,camera);
   const drawingCamera=createDrawingCamera(T),zoomAnchor=new T.Vector3();
   const fixed = new Set(), transient = new Set();
@@ -81,6 +89,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const nearPass = createNearFieldPass(T,renderer);
   const gl = renderer.getContext();
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
+  const donutRaster=createDonutRaster();
   const box = own(new T.BoxGeometry(1,1,1));
   const boxEdges = own(new T.EdgesGeometry(box));
   const panel = own(new T.PlaneGeometry(1,1));
@@ -257,27 +266,30 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   const outlineColor=courseColors.wire;
   let stagePaint=courseColors;
-  function cabinet(device) {
+  function cabinet(device,live) {
     const group=new T.Group();
     group.userData.cabinetId=device.id;group.userData.enamelAccent=device.color;
     group.position.set(device.x,-device.y,device.z);
     group.rotation.y=device.yaw;
     stage.add(group);
     const small=device.kind==='handheld';
-    const faceZ=12, w=small?56:48, displayWidth=small?29:37;
+    const pane=cabinetScreenFrame(device),w=small?56:48,displayWidth=pane.width;
     const finish=arcadeFinish(device.color);
     for(const [i,dimensions] of cabinetGlass(small).entries())
       block(group,...dimensions,small && i===0?finish.dark:finish.enamel,outlineColor);
-    const centerY=small?49:75;
     const shell=group.children.slice();
     group.add(cabinetBody(device));
     if(device.form==='cockpit')group.add(cockpitBody(T,perMap,device));
-    const screen=plane(group,0,centerY,faceZ+.22,displayWidth,displayWidth/logoAspect,backing);
+    const screen=plane(group,0,pane.y+device.y,12.22,displayWidth,pane.height,backing);
+    screen.userData.cabinetPane={width:pane.width,height:pane.height};
     const idle=cabinetArtwork(T,canvas.ownerDocument,device,perMap);
     signage.build(device);
     const focus = block(group,0,2,0,w+5,2,small?27:40,activeColor);
-    const monitor={id:device.id,slot:device.slot,screen,width:displayWidth,focus,shell,selected:null,device,group,idle};
-    group.userData.prepareFarCapture=()=>updateScreen(monitor);
+    const monitor={id:device.id,slot:device.slot,screen,pane,width:displayWidth,focus,shell,selected:null,device,group,idle};
+    if(live){
+      group.userData.prepareFarCapture=()=>updateScreen(monitor);
+      group.userData.prepareHologram=group.userData.prepareFarCapture;
+    }
     screens.push(monitor);
   }
   function gate(x,y,label) {
@@ -393,7 +405,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const object of stage.children.slice(beforeTerrain))authoredTerrain.add(object);
     screens=[]; gateObjects=[]; coinObjects=[];
     globObjects.clear();lastGlobs=null;
-    if(hub || exhibit) for(const device of exhibit?.devices ?? state.devices) cabinet(device);
+    if(hub || exhibit) for(const device of exhibit?.devices ?? state.devices) cabinet(device,!exhibit);
     if(exhibit){
       for(const monitor of screens){
         monitor.selected=monitor.id===exhibit.selected;monitor.focus.visible=monitor.selected;updateScreen(monitor);
@@ -585,13 +597,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
     fields.beginFrame(undefined,options.displayGap);
-    const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
-    const resized=w!==previousWidth||h!==previousHeight||ratio!==previousScale;
-    if(resized) {
-      renderer.setPixelRatio(ratio);
-      renderer.setSize(w,h,false);
-      previousWidth=w; previousHeight=h; previousScale=ratio;
-    }
     const reset=stageId!==map.id;
     if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state,options.cabinetStills);
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
@@ -723,13 +728,20 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope);
+    const gain=donutRaster(fields.donutGain(),performance.now());
+    const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide,gain);
+    if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
+      renderer.setDrawingBufferSize(w,h,ratio);
+      previousWidth=w; previousHeight=h; previousScale=ratio;
+    }
+    screenView.update(camera);
     for(const monitor of screens){
-      if(monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER)))updateScreen(monitor);
+      if((monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) && screenView.intersects(monitor.pane))updateScreen(monitor);
       if(monitor.image)activeScreens.add(monitor.image);
     }
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
-    nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.inspect().near>0 || Boolean(scope));
+    fields.drawVisible(()=>nearPass.draw(scene,drawingCamera(camera,zoomAnchor),fields.hasVisibleNear() || Boolean(scope)));
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary);
     fields.endFrame();
   }

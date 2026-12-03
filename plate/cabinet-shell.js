@@ -2,6 +2,32 @@
 // the solid enamel and trim inside them, shared by both world renderers.
 import {arcadeColors,arcadeFinish,tesseractLook} from './arcade-palette.js';
 export const cabinetScreenAspect=1408/1029;
+export function cabinetScreenFrame(device) {
+  const small=device.kind==='handheld',width=small?29:37;
+  return {x:device.x+device.normalX*12.22,y:-device.y+(small?49:75),z:device.z+device.normalZ*12.22,
+    rightX:device.normalZ,rightZ:-device.normalX,width,height:width/cabinetScreenAspect};
+}
+
+// The cabinet owns the pane. Test the full oriented rectangle against each
+// camera plane before asking for live pixels. A cut edge stays drawable.
+export function createCabinetScreenView(T) {
+  const projection=new T.Matrix4(),frustum=new T.Frustum();
+  return {
+    update(camera) {
+      projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(projection);
+    },
+    intersects(frame) {
+      for(const {normal,constant} of frustum.planes) {
+        const center=normal.x*frame.x+normal.y*frame.y+normal.z*frame.z+constant;
+        const span=Math.abs(normal.x*frame.rightX+normal.z*frame.rightZ)*frame.width/2+
+          Math.abs(normal.y)*frame.height/2;
+        if(center+span<0)return false;
+      }
+      return true;
+    }
+  };
+}
 const pedestal=[[0,14,0,12,28,12],[0,49,0,56,43,24]];
 const upright=[[0,21,0,43,42,35],[0,46,4,54,8,37],[0,75,0,48,50,24]];
 export const cabinetGlass=small=>small?pedestal:upright;

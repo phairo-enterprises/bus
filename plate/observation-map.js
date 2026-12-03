@@ -126,7 +126,9 @@ globalThis.ObservationMap=(()=>{
         if(slope>0)limit=Math.min(limit,space/slope);
       }
     }
-    const magnification=limit*Math.min(1,ratio);
+    // Reserve room around a compact map in the play view. Pullback and
+    // manual enlargement can still use the full available field of view.
+    const magnification=limit*Math.min(1,ratio*(.6+.4*progress));
     let gain=depth*magnification;
     // At astronomical world zoom, move the dedicated lens along its real
     // avatar sightline. Equivalent triangles retain the exact image without
@@ -146,11 +148,12 @@ globalThis.ObservationMap=(()=>{
       return {x:w/2+f*dot(delta,b.right)/dz,y:h/2-f*dot(delta,b.up)/dz,depth:dz};
     }
     function screen(p){return {...projectWorld(projector.localPoint(p)),u:p.u,v:p.v};}
-    const hand=screen({x:0,y:0,z:0}),outline=hull.map(screen);
-    // The physical body remains clear inside its full-sized extent. Its three-
-    // dimensional corner marks follow the world lens, separately from the map.
+    // Center the avatar and the observed world together in the physical
+    // housing. Uniform scale preserves angles on the horizontal map.
+    const mapCenter=(back+front)/2,mapScale=(front-back)/2;
+    const hand=screen({x:0,y:0,z:mapCenter}),outline=hull.map(screen);
     const bodyRadius=anchor?.radius??0;
-    const showBody=bodyRadius>3 && worldDepth>1.3 && Number.isFinite(anchor?.x+anchor?.y);
+    const showBody=bodyRadius>3 && !pupil && Number.isFinite(anchor?.x+anchor?.y);
     const points=[...outline];if(showBody)points.push({x:anchor.x-bodyRadius*1.3,y:anchor.y-bodyRadius*1.3},
       {x:anchor.x+bodyRadius*1.3,y:anchor.y+bodyRadius*1.3});
     const left=clamp(Math.floor(Math.min(...points.map(p=>p.x)))-3,0,w-1);
@@ -158,20 +161,26 @@ globalThis.ObservationMap=(()=>{
     const width=Math.max(1,Math.min(w,Math.ceil(Math.max(...points.map(p=>p.x)))+3)-left);
     const height=Math.max(1,Math.min(h,Math.ceil(Math.max(...points.map(p=>p.y)))+3)-top);
     const range=(7*5**progress)/(Math.max(ratio,1)*rangeScale);
-    const projectedBall=16/unitsPerMetre/range*magnification*f/(1+magnification*optical({x:0,y:0,z:0}).z);
-    const ballRadius=Math.min(projectedBall,frameClearance(hand,outline));
+    const deviceDensity=canvas.ownerDocument.defaultView.devicePixelRatio||1;
+    const projectedBall=16/unitsPerMetre/range*mapScale*magnification*f/(1+magnification*optical({x:0,y:0,z:mapCenter}).z);
+    const clearance=frameClearance(hand,outline);
+    // Keep the rolling portrait readable on a low-detail map. Scale it back
+    // with a small housing and leave the surrounding terrain visible.
+    const ballRadius=Math.min(clearance,Math.max(projectedBall,Math.min(clearance*.28,28/deviceDensity)));
     const quality=levels[detail],full=detail==='full',cap=Math.min(quality.cap,Math.max(w,h));
     const density=Math.min(quality.density,cap/Math.max(width,height));
     const layerW=Math.max(1,Math.round(width*density)),layerH=Math.max(1,Math.round(height*density));
     const state=[primary.x,primary.y,primary.z,primary.yaw,actorColor,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
-      b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,ex,ey,bodyRadius,range,ratio,opacity,detail,zoom,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
+      b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,deviceDensity,ex,ey,bodyRadius,range,ratio,opacity,detail,zoom,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
     const changed=!v.state || state.some((value,i)=>value!==v.state[i]);
     // Geometry and screens can move under a stationary camera; refresh those
     // samples on a bounded cadence. Focus, look and sizing stay immediate.
     if(!changed && time-v.last<quality.refresh)return;
     v.state=state;v.last=time;canvas.hidden=false;canvas.dataset.size=size;
     canvas.style.width=width+'px';canvas.style.height=height+'px';canvas.style.transform='translate('+left+'px,'+top+'px)';
-    const dp=Math.min(1.5,canvas.ownerDocument.defaultView.devicePixelRatio||1);
+    // The terrain has its own raster budget. Give the authored 64-texel
+    // portrait enough display pixels even on a dense phone screen.
+    const dp=Math.min(deviceDensity,Math.max(1.5,28/Math.max(1,ballRadius)));
     const outW=Math.max(1,Math.round(width*dp)),outH=Math.max(1,Math.round(height*dp));
     if(canvas.width!==outW||canvas.height!==outH){canvas.width=outW;canvas.height=outH;}
     if(v.layer.width!==layerW||v.layer.height!==layerH){v.layer.width=layerW;v.layer.height=layerH;}
@@ -180,9 +189,11 @@ globalThis.ObservationMap=(()=>{
     const angle=Math.abs(b.forward.y),alpha=opacity*(opacity+(1-opacity)*(.2+.8*angle));
     function local(point) {
       const x=point.x-primary.x,z=point.z-primary.z;
-      return {x:(x*R.x+z*R.z)/range,y:(point.y-primary.y)/range,z:(x*F.x+z*F.z)/range,u:point.u??0,v:point.v??0};
+      return {x:(x*R.x+z*R.z)*mapScale/range,y:(point.y-primary.y)*mapScale/range,
+        z:mapCenter+(x*F.x+z*F.z)*mapScale/range,u:point.u??0,v:point.v??0};
     }
-    const planes=[['x',-breadth,1],['x',breadth,-1],['y',lo,1],['y',hi,-1],['z',back,1],['z',progress,-1]];
+    const visibleFront=mapCenter+progress*mapScale;
+    const planes=[['x',-breadth,1],['x',breadth,-1],['y',lo,1],['y',hi,-1],['z',back,1],['z',visibleFront,-1]];
     const scene=[];let rearFaces=0;
     function primitive(vertices,color,edge,texture,lines=false,material){
       let cropped=vertices;
@@ -202,13 +213,13 @@ globalThis.ObservationMap=(()=>{
         const [a,b,c]=points,area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
         if(material.side===0 ? area>=0 : area<=0)return;
       }
-      if(cropped.some(q=>q.z<-.001))rearFaces++;
+      if(cropped.some(q=>q.z<mapCenter-.001))rearFaces++;
       scene.push({points,color,edge,texture,lines,opacity:material?.opacity??1,depth:points.reduce((a,p)=>a+p.depth,0)/points.length});
     }
     function inVolume(s){
-      const c=local(s),ww=s.w/(2*range),hh=s.h/(2*range),dd=s.d/(2*range);
+      const c=local(s),ww=s.w*mapScale/(2*range),hh=s.h*mapScale/(2*range),dd=s.d*mapScale/(2*range);
       const horizontal=Math.abs(R.x)*ww+Math.abs(R.z)*dd,depth=Math.abs(F.x)*ww+Math.abs(F.z)*dd;
-      return Math.abs(c.x)<=breadth+horizontal && c.y+hh>=lo && c.y-hh<=hi && c.z+depth>=back && c.z-depth<=progress;
+      return Math.abs(c.x)<=breadth+horizontal && c.y+hh>=lo && c.y-hh<=hi && c.z+depth>=back && c.z-depth<=visibleFront;
     }
     const shapes=plateauShapes(terrain,unitsPerMetre,projector),plateIds=new Set(shapes.map(s=>s.plateId));
     const seen=[...shapes,...(snapshot.solids??[]).filter(s=>!s.plateId || !plateIds.has(s.plateId))].filter(s=>finite(s)&&inVolume(s));
@@ -273,27 +284,23 @@ globalThis.ObservationMap=(()=>{
       ctx.globalAlpha=alpha*materialOpacity;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);
       ctx.lineTo(points[1].x,points[1].y);ctx.lineTo(points[2].x,points[2].y);ctx.closePath();ctx.fill();
     }
-    ctx.globalAlpha=alpha;
     if(showBody){
-      const physical=16/unitsPerMetre;
-      function world(delta){
-        const depth=worldDepth+dot(delta,b.forward);
-        return {x:w/2+f*dot({x:worldEye.x+delta.x,y:worldEye.y+delta.y,z:worldEye.z+delta.z},b.right)/depth,
-          y:h/2-f*dot({x:worldEye.x+delta.x,y:worldEye.y+delta.y,z:worldEye.z+delta.z},b.up)/depth};
+      // The main body has an empty interior and eight perimeter marks at
+      // its real projected radius. Map focus affects only the instrument.
+      ctx.globalAlpha=.66;ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.25;
+      ctx.beginPath();
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4,half=.11;
+        ctx.moveTo(anchor.x+bodyRadius*Math.cos(a-half),anchor.y+bodyRadius*Math.sin(a-half));
+        ctx.lineTo(anchor.x+bodyRadius*Math.cos(a+half),anchor.y+bodyRadius*Math.sin(a+half));
       }
-      // Six short tangential edges give the true physical sphere its extent;
-      // the center, surface and intervening world pixels stay transparent.
-      for(const [axis,tangent] of [['x','y'],['y','z'],['z','x']])for(const sign of [-1,1]){
-        const a={x:0,y:0,z:0},b={x:0,y:0,z:0};
-        a[axis]=b[axis]=physical*sign;a[tangent]=-physical*.14;b[tangent]=physical*.14;
-        line(ctx,[world(a),world(b)],projector.ink.body,1.3);
-      }
+      ctx.stroke();
     }
     ctx.globalAlpha=1;
     if(ballRadius>.32)globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor);
     v.placement={x:hand.x,y:hand.y,radius:Math.max(ballRadius+4,Math.min(width,height)/2),ballRadius,progress,range,width,height,
       planeY:primary.y,detail,opacity,physicalScale:gain,pupil,rearFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
-      lockPoint:{...screen({x:0,y:0,z:-.32}),radius:Math.max(4,.057*magnification*f)},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
+      lockPoint:{...screen(projector.socket.position),radius:Math.max(4,.057*magnification*f)},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
       rasterWidth:layerW,rasterHeight:layerH,frame:outline.map(q=>[q.x,q.y])};
   }
   function placement(canvas){return !canvas?.hidden && views.get(canvas)?.placement || null;}

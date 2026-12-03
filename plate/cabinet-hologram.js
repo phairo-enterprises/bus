@@ -4,6 +4,7 @@ const compiled=new WeakMap();
 // Cabinet geometry is shared with the courtyard. Store indexed world-space
 // vertices once per placed shell. Read the live screen material at paint time.
 export function cabinetHologram(root,units) {
+  root.userData.prepareHologram?.();
   const cached=compiled.get(root);
   if(cached){cached.refresh();return cached;}
   const T=globalThis.THREE,parts=[],color=new T.Color(),point=new T.Vector3();

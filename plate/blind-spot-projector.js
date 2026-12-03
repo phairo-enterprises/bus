@@ -61,8 +61,8 @@ export function createBlindSpotProjector(T,scene){
   plane.setIndex([0,1,2,0,2,3,0,3,4,0,4,5,0,5,6,0,6,7]);
   part(frame,plane,foil).name='Hologram datum';
   const socketGeometry=new T.OctahedronGeometry(.057,0),socket=part(surface,socketGeometry,lock);
-  socket.position.z=-.32;socket.name='Minimap lock';socket.userData.mapLock=true;
-  const pin=part(surface,box,rail);pin.position.z=-.32;pin.position.y=-.035;pin.scale.set(.09,.06,.09);
+  socket.name='Minimap lock';socket.userData.mapLock=true;
+  const pin=part(surface,box,rail);pin.scale.set(.09,.06,.09);
   object.traverse(n=>n.layers.set(30));
   const geometryVertices=new WeakMap();
   function vertices(geometry){
@@ -77,6 +77,8 @@ export function createBlindSpotProjector(T,scene){
     object.rotation.y=azimuth;object.scale.set(-gain*unit,gain*unit,gain*unit);
     surface.position.z=offset;
     frame.position.z=(front+back)/2;frame.scale.set(breadth,1,(front-back)/2);
+    socket.position.set(breadth*.84,0,frame.position.z);
+    pin.position.copy(socket.position);pin.position.y=-.035;
     object.updateWorldMatrix(true,true);
   }
   function localPoint(p){

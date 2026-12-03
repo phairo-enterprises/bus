@@ -101,6 +101,7 @@ export function createMapZoomControls(map,group,cameraZoom) {
       }
       function clear(p){
         if(p.x<half || p.x>width-half || p.y<half || p.y>height-half ||
+          Math.hypot(p.x-x,p.y-y)<ballRadius+half ||
           selected.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<half*2+2))return false;
         // Hit-test the actual top element. Empty spaces inside the command
         // keyboard pass through while its keys and open panels retain input.

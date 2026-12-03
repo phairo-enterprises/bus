@@ -2,7 +2,7 @@ import {buildCourseTerrain} from './course-terrain.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {gravyGlobs} from './gravy-run.js';
 import {drawGravyPickup,pickupLook} from './gravy-avatar.js';
-import {cabinetScreenAspect} from './cabinet-shell.js';
+import {cabinetScreenAspect,cabinetScreenFrame,createCabinetScreenView} from './cabinet-shell.js';
 import {courseColors,sceneColors,swatchCss} from './arcade-palette.js';
 import {actorInks} from './actor-inks.js';
 
@@ -102,7 +102,7 @@ function compileDestination(T,{map,actor,peers,markers}){
 }
 
 export function createCabinetPreview(doc,destination,load) {
-  const T=globalThis.THREE,pin=new T.Vector3(),screen=new T.Vector3(),image=doc.createElement('canvas');
+  const T=globalThis.THREE,screenView=createCabinetScreenView(T),image=doc.createElement('canvas');
   image.width=192;image.height=Math.round(image.width/cabinetScreenAspect);
   const ctx=image.getContext('2d',{alpha:false});
   let current=null,course=null,pending=null,failed=null,lastEye='',lastPaint=-Infinity,frame=0,visible=false;
@@ -141,12 +141,12 @@ export function createCabinetPreview(doc,destination,load) {
       const id=d && !hasFeed(d.id) && destination(d.targetId??d.id);
       current=null;visible=false;
       if(!id || !ctx){pending=null;failed=null;return;}
-      pin.set(d.x+d.normalX*12.22,-d.y+75,d.z+d.normalZ*12.22);
-      const dx=camera.position.x-pin.x,dy=camera.position.y-pin.y,dz=camera.position.z-pin.z;
+      const pane=cabinetScreenFrame(d);
+      const dx=camera.position.x-pane.x,dy=camera.position.y-pane.y,dz=camera.position.z-pane.z;
       const distance=dx*d.normalX+dz*d.normalZ;
-      screen.copy(pin).project(camera);
-      if(distance<=.1 || Math.abs(state.actor.y-d.y)>105 || Math.abs(screen.x)>1.15 || Math.abs(screen.y)>1.15 ||
-        screen.z< -1 || screen.z>1 || height*panelWidth*camera.projectionMatrix.elements[5]/(2*Math.hypot(dx,dy,dz))<9)return;
+      screenView.update(camera);
+      if(distance<=.1 || Math.abs(state.actor.y-d.y)>105 || !screenView.intersects(pane) ||
+        height*pane.width*camera.projectionMatrix.elements[5]/(2*Math.hypot(dx,dy,dz))<9)return;
       current=d.id;
       if(pending && pending!==id)pending=null;
       if(course?.id!==id){
@@ -162,7 +162,8 @@ export function createCabinetPreview(doc,destination,load) {
       const side=dx*d.normalZ-dz*d.normalX,key=[side,dy,distance].map(v=>Math.round(v*3)).join('/');
       const now=performance.now();
       if(key!==lastEye && (!lastEye || now-lastPaint>=65)){
-        paint(side,dy,distance);lastPaint=now;lastEye=key;frame++;
+        const modelScale=panelWidth/pane.width;
+        paint(side*modelScale,dy*modelScale,distance*modelScale);lastPaint=now;lastEye=key;frame++;
       }
       visible=Boolean(lastEye);
     },
