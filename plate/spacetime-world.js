@@ -105,6 +105,15 @@ function save(browser, key, token) {
   return 'unavailable';
 }
 
+function retryAfterMs(header) {
+  if (!header) return undefined;
+  if (/^\d+$/.test(header)) return Math.min(Number.MAX_SAFE_INTEGER, Number(header) * 1000);
+  // HTTP dates start with a weekday. Date.parse also accepts unrelated numeric strings.
+  if (!/^[A-Za-z]{3,9}[, ]/.test(header)) return undefined;
+  const deadline = Date.parse(header);
+  return Number.isFinite(deadline) ? Math.max(0, deadline - Date.now()) : undefined;
+}
+
 export function createSpacetimeWorld(browser) {
   const connections = new Map(), identities = new Map(), pending = new Map();
   async function post(url, args, token, keepalive=false,policy=null,signal=null) {
@@ -135,7 +144,9 @@ export function createSpacetimeWorld(browser) {
         if(response.ok)decoded=JSON.parse(new TextDecoder().decode(bytes));
       }else if(response.ok)decoded=await response.json();
       outcome=response.ok?'ok':'rejected';
-      if (!response.ok) throw Object.assign(new Error('SpacetimeDB returned HTTP '+response.status+'.'),{status:response.status});
+      if (!response.ok) throw Object.assign(new Error('SpacetimeDB returned HTTP '+response.status+'.'),{
+        status:response.status,retryAfterMs:retryAfterMs(response.headers?.get('Retry-After'))
+      });
       if(typeof decoded==='string'){
         const reply=JSON.parse(decoded);
         if(['world_join','world_spectate'].includes(measurement.operation)&&reply&&!reply.error)measurement.policy=networkTariff(reply.networkTariff);

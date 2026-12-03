@@ -15,11 +15,13 @@ function joined(pose,token='first-seat') {
   return json({id:token,displayName:'Indigo',courtyardPose:1,admissionPose:pose,frame:frame(pose)});
 }
 
-function setup(t,respond) {
+function setup(t,respond,identity=()=>Response.json({identity:'player',token:'player-token'})) {
   let clock=0, id=0, pose=start;
+  const epoch=Date.UTC(2026,11,3,12);
+  t.mock.method(Date,'now',()=>epoch+clock);
   const scheduled=new Map(), calls=[], frames=[];
-  const browser={
-    location:new URL('http://127.0.0.1:3181/'),document:{cookie:''},
+  const browser=Object.assign(new EventTarget(),{
+    location:new URL('http://127.0.0.1:3181/'),document:Object.assign(new EventTarget(),{cookie:'',hidden:false}),
     navigator:{onLine:true},crypto:{randomUUID},performance:{now:()=>clock},
     setTimeout(callback,ms) {
       scheduled.set(++id,{callback,time:clock+ms});
@@ -27,14 +29,14 @@ function setup(t,respond) {
     },
     clearTimeout(key) { scheduled.delete(key); },
     async fetch(url,init) {
-      if (new URL(url).pathname==='/v1/identity') return Response.json({identity:'player',token:'player-token'});
+      if (new URL(url).pathname==='/v1/identity') return identity();
       const path=new URL(url).pathname.split('/').pop();
       const args=JSON.parse(init.body);
       const call={path,args,body:path==='world_sync'?JSON.parse(args[1]):null,headers:new Headers(init.headers)};
       calls.push(call);
       return path==='world_leave' ? json({ok:true}) : respond(call);
     }
-  };
+  });
   const client=createWorldOnline({browser,readPose:()=>pose,onFrame:next=>frames.push(next)});
   t.after(()=>client.leave());
   async function advance(ms) {
@@ -50,7 +52,7 @@ function setup(t,respond) {
     }
     clock=end;
   }
-  return {client,calls,frames,advance,move:point=>{pose=point;}};
+  return {client,browser,calls,frames,advance,move:point=>{pose=point;}};
 }
 
 test('a 405 keeps the sphere local and reconnects its latest position before reporting online',async t=>{
@@ -114,12 +116,12 @@ test('a full World keeps local play active and admits the current pose when a se
   assert.deepEqual(frames.map(f=>f.actor),[moving]);
 });
 
-test('a transport throttle after a lost join keeps the original seat request until a receipt arrives',async t=>{
+test('a transport throttle after a lost join retries the original seat request when its cooldown expires',async t=>{
   let joins=0;
-  const {client,calls,advance,move}=setup(t,call=>{
+  const {client,browser,calls,advance,move}=setup(t,call=>{
     if (call.path==='world_join') {
       if (++joins===1) throw new TypeError('Failed to fetch');
-      if (joins===2) return new Response('',{status:429});
+      if (joins===2) return new Response(null,{status:429,headers:{'Retry-After':'10'}});
       return joined(JSON.parse(call.args[2]));
     }
     return json({accepted:call.body.seq,frame:frame(call.body.pose)});
@@ -127,13 +129,89 @@ test('a transport throttle after a lost join keeps the original seat request unt
   await client.join('Indigo',start);
   move(moving);
   await advance(2000);
+  assert.equal(client.state().connection,'retrying');
+  assert.equal(joins,2);
   move(airborne);
-  await client.join('Indigo',airborne);
+  browser.document.hidden=true;
+  browser.document.dispatchEvent(new Event('visibilitychange'));
+  await advance(3000);
+  browser.document.hidden=false;
+  browser.document.dispatchEvent(new Event('visibilitychange'));
+  browser.dispatchEvent(new Event('online'));
+  await advance(6999);
+  assert.equal(joins,2);
+  await advance(1);
   assert.deepEqual(calls[1].args,calls[0].args);
   assert.deepEqual(calls[2].args,calls[0].args);
-  await advance(0);
   assert.equal(client.state().mode,'live');
   assert.deepEqual(calls.at(-1).body.pose,airborne);
+});
+
+test('first-time identity throttling preserves local play and retries on the date supplied by the host',async t=>{
+  let identities=0;
+  const {client,calls,frames,advance,move}=setup(t,call=>call.path==='world_join'
+    ? joined(JSON.parse(call.args[2]))
+    : json({accepted:call.body.seq,frame:frame(call.body.pose)}),()=>{
+    if(++identities===1)return new Response(null,{status:429,headers:{'Retry-After':new Date(Date.now()+8000).toUTCString()}});
+    return Response.json({identity:'player',token:'player-token'});
+  });
+  assert.equal((await client.join('Indigo',start)).mode,'local');
+  assert.equal(client.state().connection,'retrying');
+  move(moving);
+  await advance(7999);
+  assert.equal(identities,1);
+  assert.equal(calls.length,0);
+  assert.equal(frames.length,0);
+  await advance(1);
+  assert.equal(identities,2);
+  assert.deepEqual(JSON.parse(calls[0].args[2]),moving);
+  assert.deepEqual(frames.map(f=>f.actor),[moving]);
+  assert.equal(client.state().mode,'live');
+});
+
+test('a throttled first movement receipt holds the original packet and delays the online state',async t=>{
+  let syncs=0;
+  const receipt=Promise.withResolvers();
+  const {client,calls,frames,advance,move}=setup(t,call=>{
+    if(call.path==='world_join')return joined(JSON.parse(call.args[2]));
+    if(++syncs===1)return new Response(null,{status:429,headers:{'Retry-After':'6'}});
+    return receipt.promise;
+  });
+  await client.join('Indigo',start);
+  await advance(0);
+  assert.equal(syncs,1);
+  assert.notEqual(client.state().mode,'live');
+  move(moving);
+  client.input({x:1});
+  await advance(5999);
+  assert.equal(syncs,1);
+  await advance(1);
+  assert.equal(syncs,2);
+  assert.deepEqual(calls[2].args,calls[1].args);
+  assert.equal(frames.length,0);
+  assert.notEqual(client.state().mode,'live');
+  receipt.resolve(json({accepted:calls[1].body.seq,frame:frame(start)}));
+  await settle();
+  assert.equal(client.state().mode,'live');
+  assert.deepEqual(frames.map(f=>f.actor),[start]);
+});
+
+test('a profile rejection stops admission retries',async t=>{
+  const {client,calls,advance}=setup(t,()=>json({code:'invalid_profile'},403));
+  assert.equal((await client.join('Indigo',start)).mode,'error');
+  await advance(60000);
+  assert.equal(calls.length,1);
+});
+
+test('an unconfigured public title stays local without issuing an identity or a join',async t=>{
+  const {client,browser,calls,advance}=setup(t,()=>assert.fail('Unexpected admission'),()=>assert.fail('Unexpected identity'));
+  browser.location=new URL('https://backupstrats.com/');
+  const status=await client.join('Indigo',start);
+  assert.equal(status.mode,'local');
+  assert.equal(status.localHost,true);
+  assert.notEqual(status.connection,'retrying');
+  await advance(60000);
+  assert.equal(calls.length,0);
 });
 
 test('a lost admission can be replayed and replaced after the host confirms its lease ended',async t=>{
