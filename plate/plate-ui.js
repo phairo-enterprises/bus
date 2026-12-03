@@ -7,7 +7,7 @@ import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
-import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference} from './graphics-settings.js';
+import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
@@ -32,6 +32,7 @@ import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {housingPanel} from './housing-view.js';
 import {localPlayPanel} from './local-play-panel.js';
+import {createRaceRecords} from './race-records.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
@@ -70,6 +71,9 @@ try { preferences = JSON.parse(localStorage.getItem(preferenceKey)) || {}; } cat
 if (typeof preferences !== 'object' || Array.isArray(preferences)) preferences = {};
 if (!preferences.files || typeof preferences.files !== 'object') preferences.files = {};
 const save = () => { try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); } catch {} };
+let raceStorage;
+try {raceStorage=window.localStorage;} catch {}
+const raceRecords=createRaceRecords(raceStorage);
 const formatDevice = device => device.category ?? (device.slot === null ? 'Card game' : 'Subgame ' + device.slot);
 const deviceName = device => device.slot === null && !device.category
   ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
@@ -190,6 +194,7 @@ function openWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
+  raceRecords,
   composeWorldLayout:base=>composeWorkshop(base,editorParts,workshop.library,PLATE_DEVICES,editorSerial),
   stepSandbox:sandbox?.step,
   isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
@@ -218,10 +223,6 @@ const game = createPlateGame(canvas, {
   },
   onExit(mapId, result) {
     if (!result?.ticks) return;
-    if (result.ranked && Number.isFinite(result.bestTicks)) {
-      preferences.records = {...preferences.records, [mapId]: result.bestTicks};
-      save();
-    }
     const best = result.bestTicks ? ' / Best ' + raceTime(result.bestTicks) : '';
     toast((knownMaps.get(mapId)?.name || 'Course') + ' / ' + raceTime(result.ticks) + best);
   },
@@ -790,7 +791,6 @@ function openLocalPlay(){
     return;
   }
   const course='rat-028';
-  const best=preferences.records?.[course];
   const runCourse=()=>loadCabinetScene(devices.get('subgame-2'),()=>enter(course),course);
   const snapshot=()=>{
     const population=sandbox.population.counts(), wallet=sandbox.population.economy();
@@ -801,7 +801,10 @@ function openLocalPlay(){
   };
   sandbox.housing.attach(game.getState().map);
   const view=localPlayPanel({
-    courseName:knownMaps.get(course).name, bestTime:Number.isSafeInteger(best) && best>0?raceTime(best):null,
+    courseName:knownMaps.get(course).name, bestTime:()=>{
+      const ticks=raceRecords.get(course);
+      return ticks?raceTime(ticks):null;
+    },
     runCourse, snapshot,
     campaign:()=>{closeDialog();openDevice(devices.get('subgame-0'));},
     proof:()=>{closeDialog();world.action('enterCourse');},
@@ -1352,7 +1355,15 @@ function openGraphicsSettings() {
     else {gpu.value=gpuPreference();toast('This browser could not save the GPU preference.');}
   };
   const device=renderer.graphicsDevice?.() ?? 'Canvas 2D';
-  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),tierField,quality,gpuField);
+  const screen=root.dataset.screenId;
+  const build=tex('p',screen?'Game screen '+screen:'');
+  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,gpuField);
+  void playingRelease().then(release=>{
+    if(!release || !build.isConnected)return;
+    build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
+    if(commandBoard && currentDialog==='graphics' && touchDeck.pageId==='plate-graphics')
+      showDialogKeys('graphics','Graphics');
+  });
 }
 function openCameraViews() {
   if (!renderer) return;
@@ -1418,6 +1429,15 @@ function openCameraViews() {
   openDialog('camera','Camera',modeField,zoomField,button('Graphics',openGraphicsSettings),reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
 window.addEventListener('storage',event=>{
+  if(event.storageArea===raceStorage && event.newValue!==null){
+    raceRecords.receive(event.key);
+    if(event.key===preferenceKey){
+      // A tab on the previous release can still finish a ranked course.
+      try {for(const [course,ticks] of Object.entries(JSON.parse(event.newValue)?.records??{})){
+        if(knownMaps.has(course))raceRecords.set(course,ticks);
+      }} catch {}
+    }
+  }
   if(event.key===FIELD_RADII_KEY || event.key===MIDDLE_DISTANCE_KEY || event.key===null){
     const {center,outer}=readFieldRadii();renderer?.fields.setRadii(center,outer);
   }

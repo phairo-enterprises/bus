@@ -121,13 +121,18 @@ const imports=Object.fromEntries([...modulePaths.keys()].sort().map(key=>[key,as
 // document contributes its own address to its import map.
 for(const file of ['/plate/index.html','/index.html']){
   const source=await readFile(filename(file),'utf8');
-  const stamped=source.replace(/(<script type="importmap" id="release-imports">)[\s\S]*?(<\/script>)/,
+  let stamped=source.replace(/(<script type="importmap" id="release-imports">)[\s\S]*?(<\/script>)/,
     (_,open,close)=>open+JSON.stringify({imports})+close)
     .replace(/\b(src|href|data-plate-module|data-plate-document)="([^"]+)"/g,(attribute,name,spec)=>{
       const target=local(spec,file);
       if(!files[target] || !(/\.(?:js|css)$/.test(target) || name==='data-plate-document'))return attribute;
       return name+'="'+assetURL(target)+'"';
     });
+  if(file==='/plate/index.html'){
+    // The mounted screen carries its own ID even when the browser blocks workers.
+    const screen=stamped.replace(/(<main id="plate")(?: data-screen-id="[0-9a-f]+")?/, '$1');
+    stamped=screen.replace('<main id="plate"', '<main id="plate" data-screen-id="'+hex(screen).slice(0,12)+'"');
+  }
   await output(file,stamped);
   files[file]={integrity:'sha256-'+digest(stamped),bytes:Buffer.byteLength(stamped)};
 }

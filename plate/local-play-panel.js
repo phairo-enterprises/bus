@@ -15,8 +15,9 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,hou
     item.append(element('strong',label),' ',element('small',description));
     item.addEventListener('click',run);
     parent.append(item);
+    return item;
   }
-  action(choices,courseName,'Rat Race · Seven precision jumps'+(bestTime?' · Local best '+bestTime:''),runCourse);
+  const courseDetail=action(choices,courseName,'',runCourse).querySelector('small');
   action(choices,'Subgame Zero','Story files · '+stages+' mapped stages',campaign);
   action(choices,'Four-Gate Proof Course','Timed run · Race the best local replay',proof);
   const stats=element('dl');
@@ -34,6 +35,9 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,hou
     return value;
   });
   function refresh(){
+    const best=bestTime();
+    const description='Rat Race · Seven precision jumps'+(best?' · Local best '+best:'');
+    if(courseDetail.textContent!==description)courseDetail.textContent=description;
     const current=snapshot();
     fields.forEach(([key],i)=>{values[i].textContent=format.format(current[key]);});
   }

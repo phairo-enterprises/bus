@@ -125,7 +125,7 @@ export function createPlateGame(canvas, options={}) {
   let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
   let held=cleanInput(), edges=cleanInput(), stick=null, notice='', finishReported=false;
   let race=null;
-  const bestTimes=new Map();
+  const bestTimes=options.raceRecords??new Map();
   let limitX=2200*scale;
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
   const cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame?.bind(globalThis);
