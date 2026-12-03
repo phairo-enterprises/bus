@@ -1,7 +1,7 @@
 import {gameFunctions, gamesForFunction, museumGames, retrospective} from '../axiom-gauge/game-lexicon.js';
 
 // Use the same dialog, focus and bindings as every other World destination.
-export function openGameMuseum({openDialog, tex, button, link, list, visit, back}) {
+export function openGameMuseum({openDialog, tex, button, link, list, visit, back, assessments}) {
   const paragraph = value => tex('p', value);
   function page(id, title, items) {
     openDialog('museum-'+id, title, list(...items));
@@ -12,20 +12,27 @@ export function openGameMuseum({openDialog, tex, button, link, list, visit, back
     anchor.rel = 'noopener noreferrer';
     return anchor;
   }
-  function exhibit(game, previous) {
+  function exhibit(game, previous, term) {
     const position = retrospective.positions[game.id];
+    const returnHere = ()=>exhibit(game,previous,term);
+    const terms = gameFunctions.filter(candidate=>game.terms.includes(candidate.id));
+    function openReviews() {
+      if (term || terms.length===1) return assessments(term??terms[0],game,returnHere);
+      page(game.id+'-categories', 'Assess '+game.title, [
+        ...terms.map(choice=>button(choice.name, ()=>assessments(choice,game,returnHere))),
+        button('Back to '+game.title,returnHere)
+      ]);
+    }
     page(game.id, game.title, [
       paragraph(game.edition+' · '+game.excerpt),
       paragraph(game.adaptation),
       paragraph('Original museum placement · '+game.neighbor),
       ...game.visits.map(([id, title])=>button(title, ()=>visit(id))),
-      ...game.terms.map(id=>{
-        const term = gameFunctions.find(term=>term.id===id);
-        return button(term.name, ()=>category(term));
-      }),
+      button('Community assessments', openReviews),
+      ...terms.map(choice=>button(choice.name, ()=>category(choice))),
       button('Why these sources?', ()=>page(game.id+'-sources', game.excerpt, [
         ...game.sources.flatMap(item=>[paragraph(item.basis), source(item.title, item.url)]),
-        button('Back to '+game.title, ()=>exhibit(game, previous))
+        button('Back to '+game.title, returnHere)
       ])),
       ...(position ? [button('The Guardian · #'+position+' of '+retrospective.size, ranking)] : []),
       button('Back', previous)
@@ -36,8 +43,9 @@ export function openGameMuseum({openDialog, tex, button, link, list, visit, back
     page(term.id, term.name, [
       paragraph(term.actions.join(' → ')),
       paragraph(term.complete),
-      ...games.map(game=>button(game.title+' · '+game.excerpt, ()=>exhibit(game, ()=>category(term)))),
+      ...games.map(game=>button(game.title+' · '+game.excerpt, ()=>exhibit(game, ()=>category(term), term))),
       ...(!games.length ? [paragraph('No playable excerpt has been catalogued for this action yet.')] : []),
+      button('Community definitions', ()=>assessments(term,null,()=>category(term))),
       button('All functional categories', lexicon)
     ]);
   }

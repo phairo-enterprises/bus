@@ -83,7 +83,7 @@ async function visit(file){
   if(file.endsWith('.html')){
     for(const match of source.matchAll(/(?:src|href)=["']([^"']+)["']/g))refs.push(match[1]);
     for(const match of source.matchAll(/\bimport\(\s*["']([^"']+)["']/g))refs.push(match[1]);
-  }else if(file.endsWith('.js')){
+  }else if(/\.m?js$/.test(file)){
     for(const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)["']([^"']+)["']/g))refs.push(match[1]);
   }else if(file.endsWith('.css')){
     for(const match of source.matchAll(/url\(\s*["']?([^)"']+)/g))refs.push(match[1]);
@@ -94,7 +94,7 @@ async function visit(file){
     // The browser uses the generated spatial catalog and verified tiles.
     if(file==='/plate/world-landmarks.js' && dest==='/plate/world-terrain.js')continue;
     if(!dest || !await stat(filename(dest)).then(s=>s.isFile(),()=>false))continue;
-    if(file.endsWith('.js') && dest.endsWith('.js')){
+    if(/\.m?js$/.test(file) && /\.m?js$/.test(dest)){
       const resolved=new URL(spec,'https://map.invalid'+file);
       modulePaths.set(dest+resolved.search,dest);
     }

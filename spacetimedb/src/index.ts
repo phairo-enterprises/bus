@@ -7,6 +7,10 @@ import {roomCommand} from './wait-rooms.mjs';
 import * as globTables from './glob-tables';
 import * as portalTables from './portal-tables';
 import {portalCommand} from './portal-service.mjs';
+import * as axiomTables from './axiom-tables';
+import {axiomCommand} from './axiom-service.mjs';
+import {sha256} from '@noble/hashes/sha2.js';
+import {bytesToHex,utf8ToBytes} from '@noble/hashes/utils.js';
 import * as currencyTables from './currency-tables';
 import {currencyCommand,attestWorldObjective} from './creator-currency.mjs';
 import {beginRun,submitRun,globEconomy,recordGlobFunding,printGravyGlobs,attestGlobPlay,meteringPolicy,collectGlobSet} from './glob-service.mjs';
@@ -54,7 +58,7 @@ const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),v
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
 const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
-  editorCatalog,editorReader,editorPlate,worldWaitRooms,...portalTables,...globTables,...currencyTables }, {
+  editorCatalog,editorReader,editorPlate,worldWaitRooms,...portalTables,...globTables,...currencyTables,...axiomTables }, {
   env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
     WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
@@ -64,6 +68,10 @@ export const world_portal=world.procedure(
   (ctx,{sessionId,request})=>ctx.withTx(tx=>JSON.stringify(portalCommand(tx,sessionId,request)))
 );
 
+export const world_axiom_gauge=world.procedure(
+  {sessionId:t.string(),packet:t.string()},t.string(),
+  (ctx,{sessionId,packet})=>ctx.withTx(tx=>JSON.stringify(axiomCommand(tx,sessionId,packet,(text:string)=>bytesToHex(sha256(utf8ToBytes(text)))))),
+);
 export const world_creator_currency=world.procedure(
   {sessionId:t.string(),packet:t.string()},t.string(),
   (ctx,{sessionId,packet})=>ctx.withTx(tx=>JSON.stringify(currencyCommand(tx,sessionId,packet,printGravyGlobs)))

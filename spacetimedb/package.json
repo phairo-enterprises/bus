@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@noble/hashes": "2.0.1",
     "spacetimedb": "2.14.1",
     "tr46": "5.1.1"
   },

@@ -490,6 +490,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   function globEconomy() {
     return seat && current.mode==='live' ? transport.globEconomy(seat.token) : null;
   }
+  function axiomGauge(packet){
+    if(!seat||current.mode!=='live')throw Error('Connect to the shared World to use the community gauge.');
+    return transport.axiomGauge(seat.token,packet);
+  }
   function creatorCurrency(packet){
     if(!seat||current.mode!=='live')throw Error('Connect to the shared World to open the currency exchange.');
     return transport.creatorCurrency(seat.token,packet);
@@ -517,7 +521,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     schedule();
     return result;
   }
-  return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,collectGlobSet,state:()=>current,
+  return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet,state:()=>current,
     portalCommand,get portalState(){return seat?.portals;},
     spectate:transport.spectate,get canPark(){return !pendingJoin && (!seat || (room==='world' && !actions.length && !command?.action));},
     get supportsPlatePlay(){return Boolean(seat?.plateParticipation && seat.courtyardPose);},
