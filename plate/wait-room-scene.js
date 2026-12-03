@@ -6,7 +6,7 @@ import {worldToPlate} from './world-coordinates.js';
 // local architecture, independently of the courtyard cabinet and activity art.
 export function buildWaitRoomScene(T,stage,own,box,map){
   const waiting=Boolean(map.waitRoom.waitingRoomFor),space=map.space;
-  buildPaving(T,stage,own,{...space,paving:waiting?[0x31313f,0x41404a,0x4a4545,0x564c49]:
+  if(space?.plates)buildPaving(T,stage,own,{...space,paving:waiting?[0x31313f,0x41404a,0x4a4545,0x564c49]:
     [0x172f37,0x223e44,0x24363f,0x30444c]});
   const surface=own(new T.MeshStandardMaterial({color:waiting?0x685643:0x304e55,roughness:.85}));
   const trim=own(new T.MeshBasicMaterial({color:waiting?0xffc78c:0x84ede1}));
@@ -14,7 +14,7 @@ export function buildWaitRoomScene(T,stage,own,box,map){
     const mesh=new T.Mesh(box,material);
     mesh.position.set(x,y,z);mesh.scale.set(w,h,d);stage.add(mesh);return mesh;
   }
-  for(const solid of space.solids??[]){
+  for(const solid of space?.solids??[]){
     const floor=plateSurfaceAt(map,solid.x,solid.z)??space.floor;
     const height=Math.max(1,floor-solid.top);
     block(surface,solid.x,-solid.top-height/2,solid.z,2*solid.halfWidth,height,2*solid.halfDepth);

@@ -511,7 +511,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     setWaitView(owner,receipt.view);
     schedule();
     if(receipt.stale)throw Error('The room changed. Review its current admission and try again.');
-    return owner.waitView;
+    return command.op==='plateQuote'?{plateTerms:receipt.plateTerms??null}:owner.waitView;
   }
   async function portalCommand(packet){
     const owner=seat;

@@ -69,7 +69,7 @@ const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordina
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
 const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
   editorCatalog,editorReader,editorPlate,worldWaitRooms,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
-  env:{GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
+  env:{WAIT_ROOM_PLATE_TERMS:t.option(t.string()),GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
     WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
 export default world;

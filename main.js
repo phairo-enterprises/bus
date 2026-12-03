@@ -31,6 +31,7 @@ function setShellLaunched(launched) {
     let gameModule;
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
+    let pendingTextEntry = route.get('view') === 'text';
     let pendingWorldEntry = route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum'].includes(route.get('open'));
 
@@ -93,13 +94,25 @@ function setShellLaunched(launched) {
         closeGame.hidden = !playing || paused;
     }
 
+    function openPendingEntry() {
+        if (pendingTextEntry) {
+            pendingTextEntry = false;
+            pendingWorldEntry = false;
+            document.dispatchEvent(new Event('max-text-world'));
+        } else if (pendingWorldEntry) {
+            pendingWorldEntry = false;
+            document.dispatchEvent(new Event('max-plate-entry'));
+        }
+    }
+
     async function enter(event) {
         if (!player && window.backupStratsRendererUnavailable) return;
-        if (event?.isTrusted) requestImmersion();
+        if (event?.isTrusted && !pendingTextEntry) requestImmersion();
         setShellLaunched(true);
         if (!player) return;
         if (document.body.classList.contains('playing')) {
             document.getElementById('scene')?.focus({preventScroll:true});
+            openPendingEntry();
             return;
         }
         if (document.body.classList.contains('loading-game')) return;
@@ -113,10 +126,7 @@ function setShellLaunched(launched) {
             syncGameVisibility();
             document.dispatchEvent(new Event('shellstatechange'));
             if (!player.inert) document.getElementById('scene')?.focus({preventScroll:true});
-            if (pendingWorldEntry) {
-                pendingWorldEntry = false;
-                document.dispatchEvent(new Event('max-plate-entry'));
-            }
+            openPendingEntry();
         } catch (error) {
             console.error('World’s Fastest could not open.',error);
             gameModule = null;
@@ -141,7 +151,13 @@ function setShellLaunched(launched) {
         immersionPrompt?.focus({preventScroll:true});
     });
     document.addEventListener('shellstatechange', syncGameVisibility);
-    if (player && pendingWorldEntry) {
+    document.getElementById('enter-text-world')?.addEventListener('click', event => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        pendingTextEntry = true;
+        enter(event);
+    });
+    if (player && (pendingWorldEntry || pendingTextEntry)) {
         document.addEventListener('DOMContentLoaded', () => enter(), {once:true});
     }
 
