@@ -58,7 +58,7 @@ function metrics(entry,summary){
 
 // Navigation drives both the dialog and the six selectable objects in the courtyard.
 // A catalogue read never records a view. A person opens a particular submission to view it.
-export function createAxiomPanel({call,getScope,setBoard,open,returnToWorld}){
+export function createAxiomPanel({call,getScope,setBoard,open,returnToWorld,reviewableGames}){
   const root=dom('section'),status=dom('p'),body=dom('div');
   root.className='axiom-panel';status.setAttribute('role','status');body.className='menu-list';
   root.append(status,body);
@@ -124,6 +124,16 @@ export function createAxiomPanel({call,getScope,setBoard,open,returnToWorld}){
     const form=dom('form');form.className='menu-list';
     body.append(dom('h3',parent?'Review in '+parent.title:'Submit a category'),form);
     const subject=field(form,parent?'Work being reviewed':'Comparison subject',{initial:draft.subject??(parent?'':'Video games')});
+    const games=parent?reviewableGames?.():null;
+    if(games?.length){
+      const choices=dom('datalist');
+      choices.id='published-game-review-subjects';
+      for(const game of games){
+        const option=dom('option',game.title);option.value='museum:game/'+game.id;
+        choices.append(option);
+      }
+      subject.setAttribute('list',choices.id);form.append(choices);
+    }
     const title=field(form,parent?'Review title':'Category name',{initial:draft.title??''});
     const basis=field(form,parent?'Review and evidence':'What qualifies for this category?',{multiline:true,limit:2000,initial:draft.description??''});
     const outlet=parent&&field(form,'Source or outlet (optional)',{optional:true});

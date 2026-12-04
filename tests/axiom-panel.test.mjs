@@ -18,7 +18,7 @@ class Element {
   }
 }
 
-function harness(t){
+function harness(t,reviewableGames){
   const previous=globalThis.document;
   globalThis.document={createElement:tag=>new Element(tag)};
   t.after(()=>{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;});
@@ -27,6 +27,7 @@ function harness(t){
   let identity=0,root,hold=null,opens=0;
   const packets=[];
   const panel=createAxiomPanel({
+    reviewableGames,
     async call(packet){
       const actor=identity;packets.push({actor,...packet});
       const result=await accounts[actor](packet);
@@ -91,6 +92,19 @@ test('a museum draft preserves the selected subject and publishes only after con
   assert.ok(f.root.textContent.includes('Two paths reach the installation.'));
   await f.click('Back to museum assessments');
   assert.equal(returns,1);
+});
+
+test('a published plate is discoverable by title and reviewed under its immutable ID',async t=>{
+  const f=harness(t,()=>[{id:'plate-7',title:'Canyon Express'}]),api=f.accounts[0];
+  const parent=(await api({type:'summary'})).categories[0];
+  f.panel.editSubmission({parent},()=>{});
+  const choices=[...f.root.descendants()].find(node=>node.tag==='datalist');
+  const [game]=choices.children;
+  assert.equal(game.textContent,'Canyon Express');
+  assert.equal(game.value,'museum:game/plate-7');
+  f.publish({'Work being reviewed':game.value,'Review title':'Canyon route','Review and evidence':'Played the published ramp.'});
+  await f.until(()=>axiomWorldPage().title==='Canyon route');
+  assert.equal((await api({type:'summary'})).reviews[0].subject,'museum:game/plate-7');
 });
 
 test('physical selection records a free view, covers its measured cost, and exposes the matching contribution receipt',async t=>{

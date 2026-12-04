@@ -7,6 +7,7 @@ import {extraStations,stationApproach,stationSeat,rideDuration} from './arcade-d
 import {worldToPlate} from './world-coordinates.js';
 import {WAIT_ROOM_REACH_MM} from './wait-rooms.js';
 import {createCourtyardStream} from './courtyard-stream.js';
+import {mountRestoreDeck,restoreDeck} from './city-example-restore.js';
 import {platesAtFixed,plateFloorAtFixed,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
 import {workshopVerticalSpan} from './workshop-contacts.js';
 import {worldSpace,WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
@@ -97,9 +98,10 @@ export function createPlateGame(canvas, options={}) {
   let baseWorldLayout=null,deferredPose=null,waitingForTerrain=false,gravityEnabled=true;
   const stream=options.readTerrainTile || (typeof window!=='undefined' && typeof fetch==='function')
     ? createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true),options.readTerrainTile) : null;
-  let chatSlab=null;
+  let chatSlab=null,archiveDeck=null;
   function courtyardMap(layout) {
-    const composed=options.composeWorldLayout?.(layout)??layout;
+    const prepared=options.composeWorldLayout?.(layout)??layout;
+    const composed=archiveDeck?mountRestoreDeck(prepared??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'},archiveDeck):prepared;
     const loaded=stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'}):composed;
     if(!chatSlab)return courtyard(loaded,gravityEnabled);
     const space=loaded?.space??worldSpace;
@@ -428,6 +430,16 @@ export function createPlateGame(canvas, options={}) {
         minZ:Math.floor(p.z-radius),maxZ:Math.ceil(p.z+radius),floor:Math.ceil(p.y)};
     }
     setWorldLayout(baseWorldLayout,true,null,true);
+  }
+  function setArchiveVisit(visit,sha){
+    if(!visit&&!archiveDeck)return null;
+    archiveDeck=null;
+    if(visit){
+      const base=options.composeWorldLayout?.(baseWorldLayout)??baseWorldLayout;
+      archiveDeck=restoreDeck(visit,sha,base?.space??worldSpace);
+    }
+    setWorldLayout(baseWorldLayout,true);
+    return archiveDeck?.arrival??null;
   }
   function moveToMap(id, keepInput=false, storyFile=null,entry=null) {
     const target=catalog.get(id);
@@ -967,7 +979,7 @@ export function createPlateGame(canvas, options={}) {
     return driving.accept(detail,spawn);
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    get mapId(){return map.id;},
+    setArchiveVisit,get mapId(){return map.id;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};

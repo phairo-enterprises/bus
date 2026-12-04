@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {authoredCityExamples,readCityExamples} from '../plate/gauge-city-roster.js';
+
+const category={id:'cat',type:'category',subject:'museum:function/linked-route',title:'Routes with alternatives',
+  rank:1,selected:true,supporters:3};
+function review(id,game,timely,timeless,reference=id) {
+  return {type:'review',id,categoryId:'cat',subject:'museum:game/'+game,timely,timeless,
+    source:{outlet:'Contributor',reference}};
+}
+function source(reviews,scope='shared',definitions=[category]) {
+  return async p=>{
+    if(p.type==='summary'){
+      const rows=[...definitions,...reviews].slice(p.offset,p.offset+3);
+      const end=p.offset+rows.length;
+      return {scope,categories:rows.filter(row=>row.type==='category'),reviews:rows.filter(row=>row.type==='review'),
+        nextOffset:end<definitions.length+reviews.length?end:null};
+    }
+    const rows=reviews.filter(row=>row.categoryId===p.categoryId&&row.subject===p.subject);
+    const total=Math.min(rows.length,p.limitTotal??rows.length),end=Math.min(total,p.offset+1);
+    return {scope,categoryId:p.categoryId,subject:p.subject,reviews:rows.slice(p.offset,end),total,nextOffset:end<total?end:null};
+  };
+}
+const published=(id,title,counts={})=>({id,title,destination:'community/'+id,...counts});
+
+test('authored examples preserve playable rationale and carry no invented house rank',()=>{
+  const rows=authoredCityExamples();
+  assert.equal(rows.length,3);
+  assert(rows.every(row=>row.visit && row.scope==='authored' && row.usage===null && row.subscribers===null));
+  assert(rows.every(row=>row.qualifiedBy[0].references.length && row.qualifiedBy[0].functions.length &&
+    row.qualifiedBy[0].rank===undefined && !row.basis.includes('Guardian')));
+  const halo=rows.find(row=>row.id==='halo');assert.equal(halo.title,'Halo');assert.equal(halo.workTitle,'Halo: Combat Evolved');
+});
+
+test('shared evidence admits all playable tied leaders, with distinct lenses and game-level attention',async()=>{
+  const reviews=[review('one','a',4,2),review('repost','a',4,2,'one'),review('two','b',4,1),review('three','c',1,4),
+    review('four','unbuilt',3,4),review('five','d',0,1)];
+  const communityGames=[published('a','First',{subscribers:2,usage:2}),published('b','Second',{subscribers:2,usage:3}),
+    published('c','Third',{subscribers:1,usage:999}),published('d','Fourth',{subscribers:50,usage:5000})];
+  const roster=await readCityExamples({communityGames,call:source(reviews)});
+  const group=roster[0];
+  assert.equal(group.id,'gauge-cat');assert.equal(group.title,category.title);
+  assert.deepEqual(group.members.map(row=>row.id),['b','a','c']);
+  assert.deepEqual(group.visits.map(v=>v.id),['community/b','community/a','community/c']);
+  assert.equal(group.subscribers,null);assert.equal(group.featuredMember.id,'b');
+  assert.equal(roster.length,4);
+  const first=group.members.find(row=>row.id==='a').qualifiedBy[0];
+  assert.equal(first.lens,'timely');assert.equal(first.sourceCount,1);assert(first.tied);assert.equal(first.rankedSubjects,5);
+  assert.deepEqual(first.references,['one']);
+  assert.deepEqual(group.members.find(row=>row.id==='c').qualifiedBy.map(q=>q.lens),['timeless']);
+});
+
+test('an unreachable best game or conflicting cited scores cannot qualify a runner-up',async()=>{
+  const reviews=[review('one','c',2,1),review('two','unbuilt',4,3),review('a','conflict',4,4,'ref'),review('b','conflict',1,2,'ref')];
+  const roster=await readCityExamples({call:source(reviews),communityGames:[published('c','Third'),published('conflict','Conflicting')]});
+  assert.deepEqual(roster,authoredCityExamples());
+});
+
+test('a paid display title cannot claim another game’s evidence and device activity cannot set shared standings',async()=>{
+  const reviews=[review('one','real',4,4)];
+  const opts={communityGames:[published('pretender','Real'),published('real','Shared city')]};
+  assert.deepEqual(await readCityExamples({...opts,call:source(reviews,'device')}),authoredCityExamples());
+  const roster=await readCityExamples({...opts,call:source(reviews)});
+  assert(roster.some(row=>row.id==='real'));assert(!roster.some(row=>row.id==='pretender'));
+  assert.equal(roster.find(row=>row.id==='real').subscribers,null);
+});
+
+test('changed Gauge scope or incomplete evidence cannot publish a partial selection',async()=>{
+  const reviews=[review('one','real',4,4)];const call=source(reviews);
+  const opts={communityGames:[published('real','Real')],getScope:()=>'shared'};
+  await assert.rejects(readCityExamples({...opts,call:async p=>p.type==='evidence'?{...(await call(p)),scope:'device'}:call(p)}),/connection changed/);
+  await assert.rejects(readCityExamples({...opts,call:async p=>p.type==='evidence'?{...(await call(p)),total:2}:call(p)}),/Incomplete/);
+});
+
+test('only positively supported winning definitions confer eligibility, including ties across definitions',async()=>{
+  const definitions=[category,{...category,id:'joint',title:'Connected routes'},
+    {...category,id:'runner',rank:3,selected:false,supporters:1},
+    {...category,id:'empty',rank:null,selected:false,supporters:0}];
+  const reviews=['cat','joint','runner','empty'].map(id=>({...review('review-'+id,id,4,4),categoryId:id}));
+  const communityGames=reviews.map(r=>published(r.categoryId,r.categoryId));
+  const roster=await readCityExamples({call:source(reviews,'shared',definitions),communityGames});
+  assert.deepEqual(roster.filter(r=>r.scope==='shared').map(r=>r.id),['cat','joint']);
+  assert.equal(roster.find(r=>r.id==='joint').qualifiedBy[0].categorySupporters,3);
+});
+
+test('two editions sharing a declared series produce one compilation and retain every playable excerpt',async()=>{
+  const reviews=[review('a','edition-a',4,4),review('b','edition-b',4,4)];
+  const details={seriesId:'one-series',series:'One series'};
+  const games=[published('edition-a','First edition',{...details,usage:3}),published('edition-b','Later edition',details)];
+  const roster=await readCityExamples({call:source(reviews),communityGames:games});
+  const series=roster.find(r=>r.id==='one-series');
+  assert.equal(series.kind,'series-compilation');assert.equal(series.title,'One series');
+  assert.equal(series.members.length,2);assert.equal(series.visits.length,2);
+  assert.equal(series.usage,null);assert.equal(series.featuredMember.usage,3);
+  assert.equal(roster.filter(row=>row.scope==='shared').length,1);
+  assert.equal(roster.find(row=>row.id==='hollow-soul').visits.length,3);
+});
+
+test('ledger reads rank actual subscriptions first, preserve reported zero, and leave missing totals unknown',async()=>{
+  const rows=await readCityExamples({readAttention:async ids=>{
+    assert(ids.includes('hollow-soul'));
+    return new Map([['hollow-soul',{subscribers:1,usage:0,subscribed:true}],['halo',{subscribers:0,usage:50,subscribed:false}]]);
+  }});
+  assert.deepEqual(rows.map(row=>row.id),['hollow-soul','halo','dark-souls']);
+  assert.equal(rows[0].subscribed,true);assert.equal(rows[0].usage,0);assert.equal(rows[1].subscribers,0);
+  assert.equal(rows[2].subscribers,null);assert.equal(rows[2].usage,null);
+});

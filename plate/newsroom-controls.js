@@ -64,7 +64,7 @@ function routeText(place,horizonTicks){
 
 // Both the readout and the projection consume this same model sample. Opening
 // the desk changes presentation only; the world continues on its own clock.
-export function createNewsroomControls({readPlaces,readSupport,readFeed,doc}){
+export function createNewsroomControls({readPlaces,readSupport,readFeed,refreshExamples,doc}){
   let element=null,horizonSelect=null,placeSelect=null,details=null,summary=null;
   let selected=null,horizon=0,sample=null,sampledMap=null,nextSample=0;
   let catalogueKey='',expanded=false,feed='local',sampledPlaces=null,housing=[];
@@ -98,6 +98,10 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,doc}){
       item.className=key;item.textContent=label;legend.append(item);
     }
     element.append(details,summary,legend);
+    if(refreshExamples){
+      const refresh=doc.createElement('button');refresh.type='button';refresh.textContent='Refresh game selection';
+      refresh.addEventListener('click',refreshExamples);element.append(refresh);
+    }
   }
   function updateReadout(){
     const rows=sample.places;
@@ -116,7 +120,8 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,doc}){
     horizonSelect.disabled=!available;
     const route=place?(place.gameTitle?place.gameTitle+' · ':'')+
       (available?routeText(place,horizon):'Displayed at '+locationText(place.x,place.z)+'.')+
-      (place.support===null?'':' · Support '+place.support):'No locations reported.';
+      (place.support===null?'':' · Support '+place.support+(place.exampleId?' for this berth':''))+
+      (place.exampleBasis?' · '+place.exampleBasis:''):'No locations reported.';
     const overview=!available?(feed==='held'?'Last shared layout. Reconnect for a forecast.':'Awaiting the shared plate catalogue.'):moving.length
       ?moving.length+(moving.length===1?' plate is':' plates are')+' moving on the current routes.'
       :'All reported plates are holding position.';

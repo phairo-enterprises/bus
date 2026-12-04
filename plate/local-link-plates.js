@@ -3,6 +3,7 @@ import {unitsPerMetre} from './community-geometry.js';
 import {cityTargets,cityAnchor,retargetCities,translateCity} from './community-drift.js';
 import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
+import {placeCityExamples} from './city-example-layout.js';
 
 const initialSupport={halo:3,gears:2};
 const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
@@ -47,7 +48,7 @@ export function createSharedPlates(catalog) {
 export function createLocalPlates(app={}) {
   const links=[], ids=new Set(), urls=new Set(), support={...initialSupport};
   const records=Array.isArray(app.linkPlates)?app.linkPlates.slice():[];
-  let next=1, layout=null, outerName=app.outerName;
+  let next=1, layout=null, outerName=app.outerName, examples=null, exampleKey=null;
   const journal=Array.isArray(app.journal)?app.journal.slice():[];
   function append(id,name,url) {
     if (typeof name!=='string' || !name.trim() || name.length>54) throw new Error('Enter a place name of 1–54 characters.');
@@ -88,8 +89,8 @@ export function createLocalPlates(app={}) {
       const dest=cityTargets(links,support);
       routes=retargetCities(targets,dest,routes,tick);targets=dest;at=tick;
     }
-    if (!links.length && support.halo===3 && support.gears===2&&!Object.keys(routes).length&&!Object.keys(museumRoutes).length) {layout=null;return;}
-    const places=WORLD_PLACES.map(p=>({...p}));
+    if (!examples && !links.length && support.halo===3 && support.gears===2&&!Object.keys(routes).length&&!Object.keys(museumRoutes).length) {layout=null;return;}
+    const places=(examples?placeCityExamples(WORLD_PLACES,examples):WORLD_PLACES).map(p=>({...p}));
     for (const link of links) places.push({...link,type:'city',color:swatchCss(arcadeFinish(arcadeColors.green).accent)});
     places.filter(p=>p.type==='city').forEach(p=>{
       const target=targets.get(p.id),a=cityAnchor(routes[p.id],target,at);
@@ -158,6 +159,11 @@ export function createLocalPlates(app={}) {
   function snapshot() {
     return {linkPlates:records.slice(),support:{...app.support,...support},journal:journal.slice(),cityRoutes:structuredClone(routes),cityTick:at,...(Object.keys(museumRoutes).length?{museumRoutes:structuredClone(museumRoutes)}:{}),...(outerName?{outerName}:{})};
   }
-  return {add,vote,pushMuseum,visit,snapshot,advance,get drifting(){return Boolean(layout?.drifts.size);},get layout(){return layout;},get places(){return layout?.places ?? WORLD_PLACES;},
+  function setExamples(rows){
+    const key=JSON.stringify(rows);
+    if(key===exampleKey)return false;
+    examples=rows;exampleKey=key;arrange();return true;
+  }
+  return {add,vote,pushMuseum,visit,snapshot,advance,setExamples,get drifting(){return Boolean(layout?.drifts.size);},get layout(){return layout;},get places(){return layout?.places ?? WORLD_PLACES;},
     votes:id=>support[id]};
 }

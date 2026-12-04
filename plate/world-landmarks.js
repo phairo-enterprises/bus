@@ -16,6 +16,8 @@ import {spiralPlates} from './dev-spiral-path.js';
 import {hollowSoulSupercuts} from './hollow-soul-supercuts.js';
 import {MUSEUM_PLATES,museumPlate} from './museum-anchors.js';
 import {translateTerrain} from './community-drift.js';
+import {authoredCityExamples} from './gauge-city-roster.js';
+import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
 import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,isEnclosure} from './arcade-palette.js';
@@ -42,10 +44,10 @@ const destinations = [
   ['rat','Rat Race','gate',0,10,arcadeColors.orange,1.4],
   ['house','Jungle Skybox','house',-9,11,arcadeColors.blue,2.6],
   ['peer','Peer station','peer',7,5,arcadeColors.cyan,1.5],
-  ['halo','Halo city','city',-12,20,arcadeColors.purple,3.9],
-  ['gears','Gears of War city','city',14,29,arcadeColors.red,3.9]
+  ['halo','West community dock','city',-12,20,arcadeColors.purple,3.9],
+  ['gears','East community dock','city',14,29,arcadeColors.red,3.9]
 ];
-export const WORLD_PLACES = destinations.map(([id,name,type,x,z,color,approach]) => ({
+const fixedPlaces = destinations.map(([id,name,type,x,z,color,approach]) => ({
   id,name,type,color:swatchCss(vanillaFinish(color).accent),...worldToPlate(x,0,z),arrival:worldToPlate(x,0,z-approach)
 })).concat(districtDestinations.map(([id,name,x,z,accent])=>({
   id,name,type:'district',color:swatchCss(arcadeFinish(arcadeColors[accent]).accent),
@@ -56,6 +58,8 @@ export const WORLD_PLACES = destinations.map(([id,name,type,x,z,color,approach])
   id,name,type:'district',museumGame:gameId,museumCut:cutId,color:swatchCss(arcadeFinish(arcadeColors[gameId==='halo'?'cyan':'purple']).accent),
   x,y:court.floor,z,arrival:{x,y:court.floor,z}
 })));
+
+export const WORLD_PLACES=placeCityExamples(fixedPlaces,authoredCityExamples());
 
 // The fixed docks join the original slips to existing walkable ground. An
 // exhibit can leave its slip without stretching its approach across the world.

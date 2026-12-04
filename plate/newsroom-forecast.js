@@ -40,7 +40,8 @@ function samplePlace(place,support,horizon){
   const projected=moving?cityAnchor({x,z,tick:0},target,horizon):{x,z};
   const movable=type==='city'||type==='community'||Boolean(museumGame)||Boolean(destination);
   const remainingTicks=moving?Math.ceil(Math.max(Math.abs(x-target.x),Math.abs(z-target.z))/COMMUNITY_DRIFT_PER_TICK):movable?0:null;
-  return {id,name,type,x,y,z,color,museumGame,gameTitle,support:type==='city'?(support?.(id)??null):null,
+  return {id,name,type:place.exampleOnly?'city':type,x,y,z,color,museumGame,gameTitle,
+    exampleId:place.exampleId,exampleBasis:place.exampleBasis,support:type==='city'?(support?.(id)??null):null,
     target,projected,remainingTicks};
 }
 

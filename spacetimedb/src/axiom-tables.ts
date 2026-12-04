@@ -12,3 +12,5 @@ export const axiomRequest=table({name:'axiom_request'},{id:t.string().primaryKey
 export const axiomHistory=table({name:'axiom_history'},{id:t.string().primaryKey(),record:t.string()});
 export const axiomEvidenceGroup=table({name:'axiom_evidence_group'},{id:t.string().primaryKey(),count:t.u32()});
 export const axiomEvidenceMember=table({name:'axiom_evidence_member'},{id:t.string().primaryKey(),entry:t.string()});
+export const cityAttention=table({name:'city_attention'},{id:t.string().primaryKey(),subscribers:t.u64(),usage:t.u64()});
+export const citySubscriber=table({name:'city_subscriber'},{id:t.string().primaryKey()});

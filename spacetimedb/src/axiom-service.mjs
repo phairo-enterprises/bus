@@ -2,6 +2,7 @@
 // sender's position on that target, and (for a transfer) the recipient wallet.
 import {normalizeCommunityEvent,processCommunityEvent,createCommunityViewer,redirectableAmount} from '../../axiom-gauge/community.mjs';
 import {recordEvidenceIndex,readEvidencePage} from './axiom-evidence.mjs';
+import {cityAttentionCommand} from './city-attention.mjs';
 import {networkTariff,quoteNetworkCost} from '../../plate/network-tariff.js';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -136,6 +137,7 @@ export function axiomCommand(tx,session,raw,hash){
   let p;
   try{p=JSON.parse(raw);}catch{return bad('Supply a gauge request.');}
   if(!p||typeof p!=='object'||Array.isArray(p))return bad('Supply a gauge request.');
+  if(['cityAttention','citySubscribe','cityVisit'].includes(p.type))return cityAttentionCommand(db,owner,p);
   const catalog=db.axiomCatalog.id.find(0)??{id:0,count:0,decimals:-1,networkFees:'0'};
   const policy=readPolicy(tx);
   const decimals=catalog.decimals>=0?catalog.decimals:(policy?.unit==='gravy-globs'?policy.decimals:0);
