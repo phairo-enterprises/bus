@@ -8,7 +8,6 @@ import {plateAt,plateFloorAt,platePatches} from './tectonic-plates.js?v=void-202
 import {worldToPlate,plateToWorld} from './world-coordinates.js';
 export {worldToPlate,plateToWorld} from './world-coordinates.js';
 import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
-import {NEAR_METRES,DEFAULT_MIDDLE_METRES} from './plate-display.js';
 import {districtDestinations} from './creator-district.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {basinPlates} from './world-basin.js';
@@ -361,10 +360,11 @@ export function buildPaving(T,stage,own,space) {
       const artCols=Math.ceil(width/(32*unit)),artRows=Math.ceil(depth/(32*unit));
       // A thin run can reach across a whole field. Cut only the long axis
       // of these runs, leaving broad terrain and distant stand-ins batched.
-      const donutWidth=(DEFAULT_MIDDLE_METRES-NEAR_METRES)*unit;
+      // The authored strip length is independent of the selected display fields.
+      const stripLength=13*unit;
       const tileWidth=width/artCols,tileDepth=depth/artRows,alongX=tileWidth>tileDepth;
       const long=Math.max(tileWidth,tileDepth),short=Math.min(tileWidth,tileDepth);
-      const parts=long>2*short ? Math.ceil(long/donutWidth) : 1;
+      const parts=long>2*short ? Math.ceil(long/stripLength) : 1;
       const cols=artCols*(alongX?parts:1),rows=artRows*(alongX?1:parts);
       for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
         const part=(alongX?i:j)%parts;

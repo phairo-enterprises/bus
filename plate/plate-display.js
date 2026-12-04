@@ -1,7 +1,7 @@
 // World coordinates are metres. Each plate maps its authored coordinates to
 // metres before sharing these observer-centred presentation ranges.
-export const NEAR_METRES = 16;
-export const DEFAULT_MIDDLE_METRES = 29;
+export const NEAR_METRES = 12;
+export const DEFAULT_MIDDLE_METRES = 21.75;
 export const MIDDLE_DISTANCE_KEY = 'max.world.middle-distance-metres.v1';
 export const FIELD_RADII_KEY='max.world.field-radii.v1';
 export const FAR_RESOLUTION_KEY='max.world.far-snapshot-pixels.v1';
@@ -50,6 +50,20 @@ export function readFarResolution() {
 // when the projection eye is translated away from the captured view.
 export function farImageFits(focalPixels,range,baseline,faceSize){
   return faceSize>=2*focalPixels && range>baseline && baseline*focalPixels<=range-baseline;
+}
+
+export function shellFitsPixel(near,far,radius,offset,baseline,screenSlope,focalPixels,steps){
+  // A point and its shell image lie on the same capture ray. Their viewing
+  // rays form a triangle with doubled area <= baseline * radial separation.
+  // A faceted shell can sit inside its vertex radius. Unit directions on one
+  // cube-face triangle differ by at most 2*sqrt(2)/steps in chord length.
+  const proxyNear=(radius-offset)*(1-4/(steps*steps)),proxyFar=radius+offset;
+  if(Math.min(near,proxyNear)<=baseline)return false;
+  const separation=Math.max(proxyFar-near,far-proxyNear);
+  // At the corner of a perspective viewport, a single display pixel spans
+  // atan(slope+1/focalPixels)-atan(slope); that corner is the worst case.
+  const inverseSine=Math.hypot(1,focalPixels*(1+screenSlope*screenSlope)+screenSlope);
+  return baseline*separation*inverseSine<=(near-baseline)*(proxyNear-baseline);
 }
 
 // A cached patch has no per-pixel world depth. Keep clipping the original
@@ -106,7 +120,8 @@ export function readFieldRadii(storage) {
   } catch {}
   try {
     const outer=Number((storage || globalThis.localStorage).getItem(MIDDLE_DISTANCE_KEY));
-    if(validFieldRadii(NEAR_METRES,outer))return {center:NEAR_METRES,outer};
+    // The earlier outer-only setting always ran with a 16 m Center.
+    if(validFieldRadii(16,outer))return {center:16,outer};
   }catch{}
   return {center:NEAR_METRES,outer:DEFAULT_MIDDLE_METRES};
 }
@@ -175,21 +190,26 @@ export function worldPixelRatio(w,h,requested,maxSide,gain=1){
 }
 
 export const CENTER_RESOLUTION_KEY='max.world.center-resolution.v1';
-export const CENTER_RESOLUTIONS=Object.freeze([['low','192 × 128'],['standard','384 × 256'],['high','768 × 512']]);
-let centerResolution;
-try{centerResolution=globalThis.localStorage?.getItem(CENTER_RESOLUTION_KEY);}catch{}
-const validCenter=id=>CENTER_RESOLUTIONS.some(([key])=>key===id);
-if(!validCenter(centerResolution))centerResolution='standard';
-export const centerRasterMode=()=>centerResolution;
+export const CENTER_RESOLUTIONS=Object.freeze([
+  ['blob','Up to 24 × 16 · soft',24],['coarser','Up to 48 × 32 · soft',48],['coarse','Up to 96 × 64',96],
+  ['low','Up to 192 × 128',192],['standard','Up to 384 × 256',384],['high','Up to 768 × 512',768],
+  ['native','Full world resolution',Infinity]
+]);
+const centerPreset=id=>CENTER_RESOLUTIONS.find(([key])=>key===id);
+let centerResolution=centerPreset('standard');
+try{centerResolution=centerPreset(globalThis.localStorage?.getItem(CENTER_RESOLUTION_KEY))??centerResolution;}catch{}
+export const centerRasterMode=()=>centerResolution[0];
+export const centerSoftEdges=()=>centerResolution[0]==='blob' || centerResolution[0]==='coarser';
 export function setCenterRaster(id,persist=true){
-  if(!validCenter(id))return false;
-  centerResolution=id;
+  const preset=centerPreset(id);
+  if(!preset)return false;
+  centerResolution=preset;
   if(persist)try{globalThis.localStorage?.setItem(CENTER_RESOLUTION_KEY,id);}catch{}
   return true;
 }
 export function centerBufferSize(width,height){
-  const cap=centerResolution==='low'?192:centerResolution==='high'?768:384;
-  const scale=Math.min(.5,cap/width,(cap*2/3)/height);
+  const cap=centerResolution[2];
+  const scale=cap===Infinity?1:Math.min(.5,cap/width,(cap*2/3)/height);
   return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
 }
 
@@ -216,6 +236,12 @@ export function centerRasterPitch(corePitch,distanceFraction){
   if(corePitch<=1.25)return 1;
   const pitch=centerPitchAt(corePitch,distanceFraction);
   if(pitch<=1.25)return 1;
+  // A new Canvas sampling grid must start at the pitch it replaces. Otherwise
+  // an arbitrarily small dolly can change every sampled edge in the courtyard.
+  const enter=Math.min(1,(corePitch-1.25)/.125);
+  const coarse=1+(corePitch-1)*enter*enter*(3-2*enter);
   const middle=(1+corePitch)/2;
-  return corePitch>2 && pitch<(middle+corePitch)/2 ? middle : corePitch;
+  if(corePitch<=2 || pitch>=(middle+corePitch)/2)return coarse;
+  const split=Math.min(1,(corePitch-2)/.25);
+  return coarse+(middle-coarse)*split*split*(3-2*split);
 }

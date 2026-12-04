@@ -25,9 +25,10 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
       defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}}};
   const cameraFrame={primary:{x:4,y:0,z:0,yaw:0},cameraBasis:cameraBasis(camera),projector,visionRadius:2000,
     solids:[],secondary:{x:30000,y:0,z:0}};
-  function sample(coverage,landmark={id:courtPlate.id,name:'Backup Strats'}){
+  let optics;
+  function sample(coverage,landmark={id:courtPlate.id,name:'Backup Strats'},visionPlacement='auto'){
     rects.length=0;labels.length=0;
-    draw(canvas,cameraFrame,{terrain:[courtPlate],landmark,view:'follow',zoom:.001/coverage,
+    optics=draw(canvas,cameraFrame,{terrain:[courtPlate],landmark,view:'follow',visionPlacement,zoom:.001/coverage,
       viewport:{width:900,height:900},overviewProgress:coverage});
     return placement(canvas);
   }
@@ -47,14 +48,26 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
   assert.equal(sample(200,{id:'another-foundation',name:'Backup Strats'}).placeSymbol,null);
   assert.deepEqual(labels,[]);
 
-  for(const view of ['first','follow']){
+  for(const view of ['first','follow','close','wide']){
     draw(canvas,cameraFrame,{terrain:[courtPlate],view,zoom:5,viewport:{width:900,height:900}});
-    assert.equal(placement(canvas).corner,true);
-    assert.equal(placement(canvas).hitRegion,'inset(50%)');
-    assert.ok(placement(canvas).x>700 && placement(canvas).y<180);
+    assert.equal(placement(canvas),null);
+    assert.equal(canvas.hidden,true);
   }
-  assert.equal(sample(100).corner,undefined);
-  camera.position.y=-120000;camera.lookAt(0,0,0);camera.updateMatrixWorld();
-  cameraFrame.cameraBasis=cameraBasis(camera);
-  assert.equal(sample(100),null);
+  assert.ok(sample(100).frame.length>=3);
+  for(const [coverage,alpha] of [[4,0],[4/1.2,1/3],[2,1]]){
+    for(const pose of ['above','below','inverted','away']){
+      camera.position.y=pose==='below'?-120000:120000;
+      camera.up.set(0,pose==='inverted'?-1:1,0);
+      camera.lookAt(0,0,pose==='away'?400000:0);camera.updateMatrixWorld();
+      cameraFrame.cameraBasis=cameraBasis(camera);
+      const housing=sample(coverage);
+      if(pose==='above')assert.ok(housing);
+      if(pose==='away')assert.equal(housing,null);
+      assert.ok(Math.abs(optics.visionOpacity-alpha)<1e-8,pose+' at coverage '+coverage);
+      for(const mode of ['aligned','beside']){
+        sample(coverage,undefined,mode);
+        assert.equal(optics.visionOpacity,1);
+      }
+    }
+  }
 });

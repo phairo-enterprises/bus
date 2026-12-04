@@ -3,7 +3,7 @@ import {forEachDrivingBody} from './driving-avatars.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
-import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -581,9 +581,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     camera=>{({lensState,observer,yaw,pitch}=camera);shot=null;}
   );
   const setZoom=value=>lensState.setZoom(value);
+  const followHeight=createFollowCameraHeight();
+  const setCameraHeight=value=>followHeight.set(lensState.view,lensState.zoom,value);
   function viewState(){
     const {view,zoom,minZoom}=lensState;
-    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom};
+    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom)};
   }
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
@@ -940,7 +942,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (camera.fov!==fov) {camera.fov=fov;camera.updateProjectionMatrix();}
     const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
     const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
-    const cp=Math.cos(pitch);
+    camera.userData.levelFollowDepth=distance-advance;
+    const orbitPitch=followHeight.orbitPitch(view,zoom,pitch,distance,followHub?44:spatialStage?12:16);
+    const cp=Math.cos(orbitPitch);
     center.set(aimX,aimY,aimZ);
     shot=view==='director'?findShot(actor.x,actor.y,actorZ):null;
     let viewYaw=yaw;
@@ -957,7 +961,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     } else if(view==='free') {
       viewYaw=observer.frame(camera,center,actor,w,h,zoom,visionWallRadius(map),options.overviewRatio);
     } else {
-      camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(pitch),center.z+distance*Math.cos(yaw)*cp);
+      camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(orbitPitch),center.z+distance*Math.cos(yaw)*cp);
     }
     aimCamera(center,viewYaw,shot?.id);
     if(bodyLook && actor.lookRoll)camera.rotateZ(-actor.lookRoll);
@@ -1102,7 +1106,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
+  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom)],frameSource:()=>canvas,setView,setZoom,setCameraHeight,resetView,fields,toggleObserver,movementBasis,
     setCinematic:active=>lensState.setCinematic(active),
     graphicsDevice,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

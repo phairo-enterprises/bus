@@ -51,16 +51,21 @@ for(const diameter of [36,44]){
   });
 }
 
-function mapControlsFixture(t) {
-  const element=()=>Object.assign(new EventTarget(),{dataset:{},setAttribute(){}});
-  const ownerDocument={createElement:element,querySelector:()=>null};
+function mapControlsFixture(t,saved=[]) {
+  const element=()=>Object.assign(new EventTarget(),{dataset:{},style:{},setAttribute(){},toggleAttribute(){}});
+  const bounds={left:0,top:0,right:800,bottom:600};
+  const ownerDocument={createElement:element,querySelector:()=>null,elementFromPoint:()=>({closest:()=>null})};
   const canvas={clientWidth:800,clientHeight:600,ownerDocument};
-  const lock=element();
-  const group=Object.assign(element(),{querySelector:selector=>selector==='[data-map-lock]'?lock:element(),append(){},parentElement:element()});
-  const map={ownerDocument,after(){}};
+  const lock=Object.assign(element(),{offsetWidth:36}),buttons=[];
+  const group=Object.assign(element(),{querySelector:selector=>selector==='[data-map-lock]'?lock:element(),
+    append:button=>buttons.push(button),contains:()=>false,parentElement:{getBoundingClientRect:()=>bounds}});
+  let input;
+  const map={ownerDocument,after:target=>{input=target;}};
   let zoom=1;
   const controlsCamera={viewState:()=>({zoom,minZoom:0}),setZoom:value=>{zoom=value;}};
+  const store=new Map(saved);
   const stubs={
+    document:ownerDocument,localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},
     window:Object.assign(new EventTarget(),{matchMedia:()=>({matches:false})}),
     MutationObserver:class {},ResizeObserver:class {observe(){}}
   };
@@ -70,7 +75,7 @@ function mapControlsFixture(t) {
     t.after(()=>{if(previous)Object.defineProperty(globalThis,name,previous);else delete globalThis[name];});
   }
   const controls=createMapZoomControls(map,group,controlsCamera);
-  return {canvas,controls,group,lock,controlsCamera};
+  return {canvas,controls,group,lock,controlsCamera,input,panButton:buttons[1],store};
 }
 
 function keyEvent(group,type,key) {
@@ -95,14 +100,66 @@ test('changing minimap focus or lock during a movement press preserves its relea
     if(mode==='focused')controls.setFocused(true);
     else lock.dispatchEvent(new Event('click'));
     assert.equal(keyEvent(group,'keyup','ArrowUp').cancelBubble,false);
-    const beforeZoom=controlsCamera.viewState().zoom;
+    const beforeZoom=controlsCamera.viewState().zoom,beforeMap=controls.magnification;
     const zoomPress=keyEvent(group,'keydown','ArrowDown');
     assert.ok(zoomPress.cancelBubble && zoomPress.defaultPrevented);
-    assert.ok(controlsCamera.viewState().zoom<beforeZoom);
+    assert.equal(controlsCamera.viewState().zoom,beforeZoom);
+    assert.ok(controls.magnification<beforeMap);
     assert.equal(keyEvent(group,'keyup','ArrowDown').cancelBubble,false);
     if(mode==='focused')controls.setFocused(false);
     else lock.dispatchEvent(new Event('click'));
   }
+});
+
+test('independent map magnification follows only hand-set world stops in either direction',t=>{
+  const key='max.observation-map.world-stops.v1';
+  const {controls,controlsCamera,group,store}=mapControlsFixture(t,[[key,JSON.stringify([['follow/1.00000000',{mag:'2',pan:null}]])]]);
+  controls.setFocused(true);
+  assert.equal(controls.magnification,1);
+  keyEvent(group,'keydown','+');
+  for(let i=1;i<=50;i++){
+    controlsCamera.setZoom(1-i/100);
+    assert.equal(controls.magnification,1.2);
+  }
+  keyEvent(group,'keydown','-');
+  assert.equal(controls.magnification,1);
+  const sweep=Array.from({length:51},(_,i)=>.5+i/100);
+  function read(z){controlsCamera.setZoom(z);return controls.magnification;}
+  const forward=sweep.map(read),reverse=[...sweep].reverse().map(read).reverse();
+  assert.deepEqual(forward,reverse);
+  assert.ok(forward.every((m,i)=>i===0||m>forward[i-1]));
+  assert.equal(read(.25),1);
+  assert.equal(read(2),1.2);
+  assert.equal(JSON.parse(store.get(key)).length,2);
+});
+
+test('map drag follows the projected lip, pinch changes magnification and the hidden map releases input',t=>{
+  const {controls,controlsCamera,group,input,panButton}=mapControlsFixture(t);
+  controls.setFocused(true);
+  const placement={x:400,y:350,ballRadius:13,radius:100,progress:0,pan:0,hitRegion:'inset(0)',
+    panStops:[{x:400,y:300,depth:4},{x:400,y:400,depth:2}]};
+  controls.update({...placement,emerging:true,frame:[[100,598],[700,598],[700,600],[100,600]],
+    lockPoint:{x:660,y:601}},800,600);
+  assert.equal(group.hidden,true);assert.equal(input.hidden,true);
+  controls.update(placement,800,600);
+  assert.equal(group.hidden,false);assert.equal(input.hidden,false);
+  const pointer=(name,id,x,y)=>input.dispatchEvent(Object.assign(new Event(name,{cancelable:true}),{pointerId:id,clientX:x,clientY:y,button:0}));
+  pointer('pointerdown',1,400,300);
+  pointer('pointermove',1,400,350);
+  assert.equal(controls.pan,.5);
+  pointer('pointermove',1,400,400);
+  assert.equal(controls.pan,1);
+  pointer('pointerup',1,400,400);
+  panButton.dispatchEvent(new Event('click'));assert.equal(controls.pan,0);
+  panButton.dispatchEvent(new Event('click'));assert.equal(controls.pan,.5);
+  pointer('pointerdown',1,400,330);pointer('pointerdown',2,440,330);
+  pointer('pointermove',2,480,330);
+  assert.equal(controls.magnification,2);
+  assert.equal(controlsCamera.viewState().zoom,1);
+  pointer('pointerup',2,480,330);pointer('pointermove',1,400,330);
+  assert.ok(Math.abs(controls.pan-.5)<1e-6);
+  controls.update(null,800,600);assert.equal(input.hidden,true);
+  pointer('pointermove',1,400,399);assert.ok(Math.abs(controls.pan-.5)<1e-6);
 });
 
 test('minimap buttons keep native keyboard activation in the control group',t=>{

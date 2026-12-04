@@ -1,24 +1,29 @@
-import {centerBufferSize,centerPitchAt,centerPixelPitch,worldPixelRatio} from './plate-display.js';
+import {centerBufferSize,centerPitchAt,centerPixelPitch,centerSoftEdges,worldPixelRatio} from './plate-display.js';
 
 // Stage objects select this layer from the observing avatar's position. The
 // display camera only projects them. Far-cube captures use a separate layer.
 export const NEAR_FIELD_LAYER = 3;
 export const NEAR_RIM_LAYER = 6;
+const transparentOrder=(a,b)=>a.groupOrder-b.groupOrder || a.object.renderOrder-b.object.renderOrder || b.z-a.z || a.object.id-b.object.id;
 
 // Both halves of a spanning surface consult the same captured depth at the
 // same destination pixel. Comparing a full-resolution fragment with a
 // reduced-depth sample independently would leave gaps or double-blend glass.
 const partitionShader=`
-  uniform vec2 centerScreenScale,centerPitch;
+  uniform vec2 centerScreenScale,centerPitch,centerGrid;
   uniform vec4 centerRegion;
   uniform mat4 centerInverse;
   uniform vec3 centerEyes[2];
   uniform float centerRadius;
+  float centerCellSize(float pitch){
+    return centerGrid.x/max(1.,floor(centerGrid.x/max(1.,pitch)+.5));
+  }
+  vec2 centerCell(vec2 pixel,float stepSize){
+    vec2 tile=floor(pixel/centerGrid.x)*centerGrid.x;
+    return tile+(floor((pixel-tile)/stepSize)+.5)*stepSize;
+  }
   vec2 centerSampleGrid(vec2 pixel,float pitch){
-    vec2 tile=floor(pixel/64.)*64.;
-    float stepSize=64./max(1.,floor(64./max(1.,pitch)+.5));
-    vec2 snapped=tile+(floor((pixel-tile)/stepSize)+.5)*stepSize;
-    return clamp((snapped-centerRegion.xy)/centerRegion.zw,0.,1.);
+    return clamp((centerCell(pixel,centerCellSize(pitch))-centerRegion.xy)/centerRegion.zw,0.,1.);
   }
   float centerPixelSpan(sampler2D depths,vec2 pixel){
     vec2 location=(pixel-centerRegion.xy)/centerRegion.zw;
@@ -42,9 +47,9 @@ export function createNearFieldPass(T, renderer) {
   const fieldEyes=[new T.Vector3(),new T.Vector3()],pitches=new T.Vector2();
   const crop=new T.PerspectiveCamera(),cropTransform=new T.Matrix4(),bounds=new T.Box3(),corners=new T.Vector4();
   const spriteScale=new T.Vector3();
-  const region=new T.Vector4();
+  const region=new T.Vector4(),grid=new T.Vector2();
   const patched=new WeakSet();
-  const partition={centerScreenScale:{value:new T.Vector2()},centerRegion:{value:region},
+  const partition={centerScreenScale:{value:new T.Vector2()},centerRegion:{value:region},centerGrid:{value:grid},
     centerInverse:{value:new T.Matrix4()},centerEyes:{value:fieldEyes},
     centerPitch:{value:pitches},centerRadius:{value:1}};
   const rimUniforms={...partition,centerRimOnly:{value:false},centerSelectionDepth:{value:null}};
@@ -62,7 +67,7 @@ export function createNearFieldPass(T, renderer) {
       Object.assign(shader.uniforms,rimUniforms);
       const declarations=`uniform bool centerRimOnly;uniform sampler2D centerSelectionDepth;\n`+partitionShader+'\n';
       shader.fragmentShader=declarations+shader.fragmentShader.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/,main=>main+`
-        if(centerRimOnly && centerPixelSpan(centerSelectionDepth,gl_FragCoord.xy*centerScreenScale)>1.25)discard;`);
+        if(centerRimOnly && centerPixelSpan(centerSelectionDepth,gl_FragCoord.xy*centerScreenScale)>centerGrid.y)discard;`);
     };
     material.needsUpdate=true;
   }
@@ -84,20 +89,42 @@ export function createNearFieldPass(T, renderer) {
     // transfers these encoded values directly to the same destination.
     target.texture.encoding = renderer.outputEncoding;
     const material = new T.ShaderMaterial({
-      uniforms:{...partition,colorMap:{value:target.texture},depthMap:{value:target.depthTexture},sourceSize:{value:new T.Vector2()}},
+      uniforms:{...partition,colorMap:{value:target.texture},depthMap:{value:target.depthTexture},
+        sourceSize:{value:new T.Vector2()},softEdges:{value:false}},
       extensions:{fragDepth:true}, transparent:true, premultipliedAlpha:true,
       depthTest:true, depthWrite:false, toneMapped:false,
       vertexShader:`uniform vec2 sourceSize;uniform vec4 centerRegion;
         void main(){gl_Position=vec4((centerRegion.xy+uv*centerRegion.zw)/sourceSize*2.-1.,0.,1.);}`,
-      fragmentShader:`uniform sampler2D colorMap,depthMap;\n`+partitionShader+`
+      fragmentShader:`uniform sampler2D colorMap,depthMap;uniform bool softEdges;\n`+partitionShader+`
+        vec4 matchingColor(vec4 base,vec4 neighbor,vec2 uv,float depth){
+          // Preserve depth boundaries. Only coplanar samples may contribute
+          // neighboring color; an empty neighbor softens alpha on this side.
+          if(neighbor.a<=0. || abs(texture2D(depthMap,uv).r-depth)>0.00000012)return base;
+          return neighbor;
+        }
         void main(){
           vec2 pixel=gl_FragCoord.xy*centerScreenScale;
           float pitch=centerPixelSpan(depthMap,pixel);
-          if(pitch<=1.25)discard;
+          if(pitch<=centerGrid.y)discard;
           vec2 uv=centerSampleGrid(pixel,pitch);
           vec4 color=texture2D(colorMap,uv);
           if(color.a<=0.) discard;
-          gl_FragDepthEXT=texture2D(depthMap,uv).r;
+          float depth=texture2D(depthMap,uv).r;
+          if(softEdges && pitch>2.){
+            float stepSize=centerCellSize(pitch);
+            vec2 cell=centerCell(pixel,stepSize),phase=(pixel-cell)/stepSize;
+            vec2 edge=smoothstep(vec2(.22),vec2(.5),abs(phase));
+            vec2 shift=sign(phase)*stepSize/centerRegion.zw;
+            vec2 u=uv+vec2(shift.x,0.),v=uv+vec2(0.,shift.y);
+            vec4 x=texture2D(colorMap,u),y=texture2D(colorMap,v),xy=texture2D(colorMap,uv+shift);
+            vec2 empty=vec2(x.a<=0.?1.:0.,y.a<=0.?1.:0.);
+            float coverage=1.-min(1.,length(edge*empty));
+            if(coverage<=0.)discard;
+            vec4 a=mix(color,matchingColor(color,x,u,depth),edge.x*.5);
+            vec4 b=mix(matchingColor(color,y,v,depth),matchingColor(color,xy,uv+shift,depth),edge.x*.5);
+            color=mix(a,b,edge.y*.5)*coverage;
+          }
+          gl_FragDepthEXT=depth;
           gl_FragColor=color;
         }`
     });
@@ -132,7 +159,7 @@ export function createNearFieldPass(T, renderer) {
       for(const child of object.children) collect(child,groupOrder);
     }
     collect(scene,0);
-    transparent.sort((a,b)=>a.groupOrder-b.groupOrder || a.object.renderOrder-b.object.renderOrder || b.z-a.z || a.object.id-b.object.id);
+    transparent.sort(transparentOrder);
     return {opaque,transparent,multipleMaterials};
   }
 
@@ -148,6 +175,30 @@ export function createNearFieldPass(T, renderer) {
     finally { for(const [m,[color,depth]] of previous) {m.colorWrite=color; m.depthWrite=depth;} }
   }
 
+  // Project the tangents to a physical field sphere, including off-axis
+  // lenses. A slab can cover the display while only a small disk of that slab
+  // can contribute coarse samples. Its native rim is drawn independently.
+  function fieldCrop(eyes,optical,radius,width,height){
+    let left=width,bottom=height,right=0,top=0;
+    const projection=optical.projectionMatrix.elements;
+    for(const [i,eye] of eyes.entries()){
+      if(pitches.getComponent(i)<=grid.y)continue;
+      const p=projected.copy(eye).applyMatrix4(optical.matrixWorldInverse);
+      const depth=-p.z;
+      if(depth+radius<=0)continue;
+      if(depth<=radius)return [0,0,width,height];
+      const denominator=(depth-radius)*(depth+radius);
+      const cx=p.x*depth/denominator,cy=p.y*depth/denominator;
+      const dx=radius*Math.sqrt(p.x*p.x+denominator)/denominator;
+      const dy=radius*Math.sqrt(p.y*p.y+denominator)/denominator;
+      left=Math.min(left,width*.5*(1-projection[8]+projection[0]*(cx-dx)));
+      right=Math.max(right,width*.5*(1-projection[8]+projection[0]*(cx+dx)));
+      bottom=Math.min(bottom,height*.5*(1-projection[9]+projection[5]*(cy-dy)));
+      top=Math.max(top,height*.5*(1-projection[9]+projection[5]*(cy+dy)));
+    }
+    return [left,bottom,right,top];
+  }
+
   function draw(scene, camera, hasNear = true, selectPlanes,field,optical=camera) {
     const originalMask=camera.layers.mask;
     const batches=hasNear || selectPlanes?renderItems(scene,camera,hasNear?originalMask | (1<<NEAR_FIELD_LAYER):originalMask):null;
@@ -160,6 +211,12 @@ export function createNearFieldPass(T, renderer) {
     const reference=worldPixelRatio(w,h,globalThis.devicePixelRatio);
     const width=previousTarget?.width??Math.max(1,Math.round(Math.min(w*reference,size.x)));
     const height=previousTarget?.height??Math.max(1,Math.round(Math.min(h*reference,size.y)));
+    const budget=centerBufferSize(width,height);
+    const fullPitch=Math.max(width/budget.width,height/budget.height);
+    const period=fullPitch<=16?64:Math.ceil(8*fullPitch);
+    // Retire the separate pass when rounding already puts one source cell
+    // on each reference pixel. Larger low-tier cells keep eight per tile.
+    grid.set(period,period/(period-.5));
     const eyes=[field.primary,field.secondary??field.primary];
     for(let i=0;i<eyes.length;i++){
       const eye=fieldEyes[i].copy(eyes[i]).applyMatrix4(optical.matrixWorldInverse);
@@ -169,7 +226,7 @@ export function createNearFieldPass(T, renderer) {
     // When both projected grids fit one sample, draw every near surface
     // straight into the normal scene, preserving native glass sort order.
     const largest=Math.max(pitches.x,pitches.y);
-    if(largest<=1.25){
+    if(largest<=grid.y){
       camera.layers.enable(NEAR_FIELD_LAYER);
       try{renderer.render(scene,camera);}finally{camera.layers.mask=originalMask;}
       return;
@@ -179,6 +236,33 @@ export function createNearFieldPass(T, renderer) {
     // real mesh extents. A rim object with native pitch uses the native pass.
     let left=width,bottom=height,right=0,top=0,coarse=false;
     const {opaque,transparent}=batches;
+    const peers=[];
+    if(centerSoftEdges()){
+      for(const items of [transparent,opaque])for(let j=items.length-1;j>=0;j--){
+        const item=items[j],{object,material}=item;
+        if(!item.near || !object.isSprite || !material.userData.centerPeerMaterial)continue;
+        const position=projected.setFromMatrixPosition(object.matrixWorld);
+        spriteScale.setFromMatrixScale(object.matrixWorld);
+        const depth=-corners.set(position.x,position.y,position.z,1).applyMatrix4(optical.matrixWorldInverse).z;
+        if(depth<=optical.near)continue;
+        const diameter=Math.max(spriteScale.x,spriteScale.y)*height*.5*optical.projectionMatrix.elements[5]/depth;
+        const pitch=Math.max(...eyes.map((eye,i)=>centerPitchAt(pitches.getComponent(i),eye.distanceTo(position)/field.radius)));
+        if(pitch<=2 || diameter>2.3*pitch)continue;
+        // At ~one field cell, point-sampling can miss a visible sphere for
+        // an entire frame. Draw its integrated color at the body's position
+        // and let ordinary depth tests and glass ordering supply occlusion.
+        item.sourceMaterial=material;item.material=material.userData.centerPeerMaterial();
+        item.near=false;item.layers=1;peers.push(item);
+        if(items===opaque){
+          opaque.splice(j,1);item.z=position.applyMatrix4(projection).z;
+          transparent.push(item);
+        }
+      }
+      if(peers.length)transparent.sort(transparentOrder);
+    }
+    function peerMaterials(sampling){
+      for(const item of peers)item.object.material=sampling?item.material:item.sourceMaterial;
+    }
     for(const items of [opaque,transparent])for(const item of items){
       if(!item.near)continue;
       const {object}=item;
@@ -196,7 +280,7 @@ export function createNearFieldPass(T, renderer) {
           if(!object.geometry.boundingBox)object.geometry.computeBoundingBox();
           bounds.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld);
         }
-        const outside=eyes.every((eye,i)=>centerPitchAt(pitches.getComponent(i),bounds.distanceToPoint(eye)/field.radius)<=1.25);
+        const outside=eyes.every((eye,i)=>centerPitchAt(pitches.getComponent(i),bounds.distanceToPoint(eye)/field.radius)<=grid.y);
         if(outside){item.near=false;item.layers=1;continue;}
       }
       coarse=true;
@@ -206,7 +290,7 @@ export function createNearFieldPass(T, renderer) {
         const dx=Math.max(Math.abs(bounds.min.x-eye.x),Math.abs(bounds.max.x-eye.x));
         const dy=Math.max(Math.abs(bounds.min.y-eye.y),Math.abs(bounds.max.y-eye.y));
         const dz=Math.max(Math.abs(bounds.min.z-eye.z),Math.abs(bounds.max.z-eye.z));
-        return centerPitchAt(pitches.getComponent(i),Math.hypot(dx,dy,dz)/field.radius)<=1.25;
+        return centerPitchAt(pitches.getComponent(i),Math.hypot(dx,dy,dz)/field.radius)<=grid.y;
       });
       if(item.spanning){item.layers|=1<<NEAR_RIM_LAYER;bindRimMaterial(item.material);}
       if(left<=0 && bottom<=0 && right>=width && top>=height)continue;
@@ -218,9 +302,13 @@ export function createNearFieldPass(T, renderer) {
         left=Math.min(left,px);right=Math.max(right,px);bottom=Math.min(bottom,py);top=Math.max(top,py);
       }
     }
-    if(!coarse){
+    const [fieldLeft,fieldBottom,fieldRight,fieldTop]=fieldCrop(eyes,optical,field.radius,width,height);
+    left=Math.max(left,fieldLeft);right=Math.min(right,fieldRight);
+    bottom=Math.max(bottom,fieldBottom);top=Math.min(top,fieldTop);
+    if(!coarse || right<=left || top<=bottom){
       camera.layers.enable(NEAR_FIELD_LAYER);
-      try{renderer.render(scene,camera);}finally{camera.layers.mask=originalMask;}
+      peerMaterials(true);
+      try{renderer.render(scene,camera);}finally{peerMaterials(false);camera.layers.mask=originalMask;}
       return;
     }
     // Round the crop out to a stable tile boundary to avoid reallocations
@@ -232,7 +320,6 @@ export function createNearFieldPass(T, renderer) {
     top=Math.min(height,Math.ceil((top+largest)/64)*64);
     if(right<=left || top<=bottom){left=bottom=0;right=width;top=height;}
     region.set(left,bottom,right-left,top-bottom);
-    const budget=centerBufferSize(width,height);
     const targetWidth=Math.max(1,Math.min(region.z,2*budget.width));
     const targetHeight=Math.max(1,Math.min(region.w,2*budget.height));
     prepare(targetWidth,targetHeight);
@@ -242,6 +329,7 @@ export function createNearFieldPass(T, renderer) {
     crop.projectionMatrix.premultiply(cropTransform);
     crop.projectionMatrixInverse.copy(crop.projectionMatrix).invert();
     const sampling=quad.material.uniforms;
+    sampling.softEdges.value=centerSoftEdges();
     sampling.sourceSize.value.set(width,height);
     partition.centerInverse.value.copy(crop.projectionMatrixInverse);
     partition.centerRadius.value=field.radius;
@@ -267,6 +355,7 @@ export function createNearFieldPass(T, renderer) {
       renderer.render(overlay,lens);
     }
     try {
+      peerMaterials(true);
       for(const item of opaque)item.object.layers.mask=item.layers;
       for(const item of transparent) item.object.layers.mask=0;
       camera.layers.mask=originalMask;
@@ -324,6 +413,7 @@ export function createNearFieldPass(T, renderer) {
         first=end;
       }
     } finally {
+      peerMaterials(false);
       for(const item of [...opaque,...transparent]) item.object.layers.mask=item.original;
       scene.background=previousBackground;
       destination(); renderer.setClearColor(clearColor,previousAlpha);
