@@ -1,5 +1,5 @@
-/* Command legends retain the archived capital masks. Dialogue, filenames and
-   user input use the same cell with distinct lowercase and punctuation. */
+/* Locus supplies the arcade display lettering. The original entrance monospace
+   carries reading, player input, and numerical feedback. */
 @font-face {
   font-family: "Locus Text";
   src: url("./locus-text.woff") format("woff");
@@ -9,7 +9,7 @@
 }
 
 :root {
-  --locus-reading: "Locus Text", ui-monospace, monospace;
+  --immersion-reading: monospace;
   --locus-display: "Locus Bitmap", "Locus Text", ui-monospace, monospace;
 }
 
@@ -17,17 +17,18 @@
    mounting. Only the font family is shared across all those components. */
 @layer game-lettering {
   :root, :where(body, body *) {
-    font-family: var(--game-face, var(--locus-reading)) !important;
+    font-family: var(--game-face, var(--immersion-reading)) !important;
   }
   :where(h1, h2, h3, h4, h5, h6, legend, button, kbd, summary, th, .brand,
          .world-name, .cb-title, .mode-tag, .panel-kicker, .selector-heading,
-         .locus-entry-bar, .slot-tag, .max-game-key, .max-qwerty, #campaign) {
+         .slot-tag, .max-game-key, .max-qwerty, #campaign) {
     --game-face: var(--locus-display);
     font-synthesis: none;
   }
   :where(input, textarea, select, option, output, code, pre, .cb-key-name,
-         .title-build, .panel-option small, .field-label, .world-speech, .cb-binding) {
-    --game-face: var(--locus-reading);
+         .title-build, .panel-option small, .field-label, .world-speech, .cb-binding,
+         #mapobjective, #world-session, #race) {
+    --game-face: var(--immersion-reading);
   }
   .command-board kbd::after { font-family: var(--locus-display) !important; }
 }

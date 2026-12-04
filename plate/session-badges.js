@@ -1,4 +1,3 @@
-import {locusReading as locusText} from './locus-canvas.js';
 import {actorInks} from './actor-inks.js';
 import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
@@ -56,7 +55,6 @@ export function createSessionBadges(T,doc) {
       const canvas=doc.createElement('canvas');
       canvas.width=512;canvas.height=64;
       const texture=new T.CanvasTexture(canvas);
-      texture.magFilter=T.NearestFilter;
       const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false,alphaTest:.03}));
       sprite.position.y=46;
       sprite.layers.mask=body.layers.mask;
@@ -67,11 +65,11 @@ export function createSessionBadges(T,doc) {
     }
     const ctx=entry.canvas.getContext('2d');
     ctx.clearRect(0,0,512,64);
-    ctx.font=vanilla?'600 27px sans-serif':'600 27px monospace';
+    ctx.font='600 27px monospace';
     ctx.textAlign='center';ctx.textBaseline='middle';
-    const width=Math.min(512,Math.ceil(locusText.width(ctx,text))+18);
+    const width=Math.min(512,Math.ceil(ctx.measureText(text).width)+18);
     ctx.fillStyle=glass;ctx.fillRect((512-width)/2,9,width,46);
-    ctx.fillStyle=color;locusText.fill(ctx,text,256,32,490);
+    ctx.fillStyle=color;ctx.fillText(text,256,32,490);
     entry.sprite.scale.set(128,16,1);
     Object.assign(entry,{text,color,width,priority:peer.kind==='ghost'?0:peer.kind==='player'?1:2});
     entry.texture.needsUpdate=true;

@@ -9,7 +9,7 @@ function setShellLaunched(launched) {
     document.body.classList.toggle('paused', !launched);
     const prompt = document.getElementById('immersion-prompt');
     if (prompt) {
-        prompt.textContent = launched ? 'Initiate immersion' : 'Resume';
+        prompt.textContent = launched ? '// INITIATE IMMERSION //' : '// RESUME //';
         if (!launched) prompt.focus({ preventScroll: true });
     }
     document.dispatchEvent(new Event('shellstatechange'));
@@ -26,6 +26,7 @@ function setShellLaunched(launched) {
     const status = document.getElementById('entry-status');
     const player = document.getElementById('game-player');
     const closeGame = document.getElementById('close-game');
+    const gameThemes = document.querySelectorAll('link[data-game-theme]');
     const plateDocument = document.currentScript.dataset.plateDocument;
     const plateModule = document.currentScript.dataset.plateModule;
     let gameModule;
@@ -90,6 +91,7 @@ function setShellLaunched(launched) {
         const paused = document.body.classList.contains('paused');
         player.hidden = !playing;
         player.inert = !playing || paused;
+        for (const theme of gameThemes) theme.media = player.inert ? 'not all' : 'all';
         const game = document.getElementById('plate');
         if (game) game.hidden = !playing;
         closeGame.hidden = !playing || paused;

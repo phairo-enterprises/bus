@@ -1,6 +1,7 @@
 // Each bank faces its aisle. Positions, collisions and cabinet arrivals share
 // the same placement; the side-view course maps keep their own coordinates.
 import {arcadeColors,arcadeFinish,tesseractLook} from './arcade-palette.js';
+import {distanceGlass} from './plate-materials.js';
 export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, radius:16});
 export const sharedGameStart = Object.freeze({x:390,y:court.floor,z:116});
 // The outermost fins and the north arch have footings just past the aisles.
@@ -113,12 +114,38 @@ export function buildCourt(T,stage,own,unitBox) {
     const lattice=new T.LineSegments(frame,ink);
     lattice.rotation.set(.32,.55,.10);bezel.add(lattice);
   }
+  // The fins retain a solid footing and center spine. One inset pane per
+  // fin replaces its broad upper mass and shares the original silhouette.
+  const finFrame=tesseractLook?own(new T.BufferGeometry()):null;
+  const finGlass=new Map();
+  if(finFrame){
+    const points=[],normals=[],indices=[];
+    for(const [width,height,depth,cy] of [[1,.18,1,-.41],[.17,.82,.98,.09]]){
+      const {position,normal}=unitBox.attributes,start=points.length/3;
+      for(let i=0;i<position.count;i++){
+        points.push(position.getX(i)*width,position.getY(i)*height+cy,position.getZ(i)*depth);
+        normals.push(normal.getX(i),normal.getY(i),normal.getZ(i));
+      }
+      for(const i of unitBox.index.array)indices.push(start+i);
+    }
+    finFrame.setIndex(indices);
+    finFrame.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    finFrame.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+  }
+  function fin(paint,x,y,z,w,h,d){
+    const body=part(finFrame??unitBox,paint.enamel,x,y,z,w,h,d);
+    if(!finFrame)return;
+    if(!finGlass.has(paint))finGlass.set(paint,distanceGlass(finish(paint.accent,false),.23,own));
+    const levels=finGlass.get(paint),pane=new T.Mesh(unitBox,levels[0]);
+    pane.position.y=.09;pane.scale.set(.96,.818,.96);pane.glassLod=levels;
+    body.add(pane);
+  }
   for (let j=0;j<5;j++) {
     const z=-160+j*90, height=106-j*12;
-    part(unitBox,cyan.enamel,-14,height/2,z,18,height,22);
+    fin(cyan,-14,height/2,z,18,height,22);
     part(unitBox,cyan.accent,-14,height,z,19,3,24);
     const x=court.width+16;
-    part(unitBox,blue.enamel,x,48,z,18,96,13);
+    fin(blue,x,48,z,18,96,13);
     const cap=part(unitBox,blue.accent,x,104,z+13,17,38,9);
     cap.rotation.x=.72;
   }

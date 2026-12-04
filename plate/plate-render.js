@@ -17,7 +17,7 @@ import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
 import {addCourseSlope,addDepthCourse} from './course-slope.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
-import {createPlateMaterials} from './plate-materials.js?v=a2b309878af7';
+import {createPlateMaterials,createCabinetGlassFinish} from './plate-materials.js?v=a2b309878af7';
 import {worldPixelRatio,createDonutRaster} from './plate-display.js';
 import {gpuPreference,webglDevice} from './graphics-settings.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
@@ -67,6 +67,7 @@ const skyFloorClip=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
 // must discard its own shadow independently, leaving the space between open.
 export function createAvatarClipPass(T,renderer,scene,volume) {
   const floor=[],materials=new Map(),lastLayout=new WeakMap();
+  const starFloor=[],openPlane=new T.Plane(new T.Vector3(),0);
   // r128 puts both the global plane count and the intersection plane count in
   // every shader key. Under a rotating eye, keep those capacities constant and
   // vary the active prefix/group lengths as data. Small WebGL1 implementations
@@ -125,6 +126,20 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
       }
     }else for(const shadow of shadows)for(const plane of shadow)(floor[n++]??=new T.Plane()).copy(plane).negate();
     floor.length=n;
+    const starShadows=volume.starShadows??shadows;
+    const glassFloor=starShadows.length!==shadows.length;
+    if(glassFloor){
+      // A zero plane cannot contain a point in its positive half-space.
+      // Disable glass groups only on stars, retaining this view's shader layout.
+      let at=0;
+      for(const shadow of shadows){
+        const count=stable?groupSize:shadow.length;
+        const opaque=starShadows.includes(shadow);
+        for(let i=0;i<count;i++,at++)starFloor[at]=opaque?floor[at]:openPlane;
+      }
+      while(at<n)starFloor[at++]=openPlane;
+      starFloor.length=n;
+    }
     const nextLayout=stable?'fixed':grouped?shadows.map(shadow=>shadow.length).join(','):'';
     if(stable){floorClip=steadyFloor;worldClip=steadyWorld;}
     else if(grouped && layout!==nextLayout){
@@ -165,7 +180,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
         if(grouped || lastLayout.has(material))material.needsUpdate=true;
         lastLayout.set(material,layout);
       }
-      material.clippingPlanes=floor;material.clipIntersection=true;
+      material.clippingPlanes=glassFloor && material.userData?.voidStars?starFloor:floor;material.clipIntersection=true;
     }
     try{
       renderer.clippingPlanes=selectPlanes(volume.planes);
@@ -337,6 +352,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const coinShape = own(new T.CylinderGeometry(1,1,.38,8));
   coinShape.rotateX(Math.PI/2);
   const material = createPlateMaterials(T,own);
+  const finishCabinetGlass=createCabinetGlassFinish(T,own,material);
   const cabinetBody=cabinetBodies(T,own);
   const backing = own(new T.MeshBasicMaterial({color:tesseractLook?sceneColors.void:0x101820,side:T.DoubleSide,depthTest:true,depthWrite:true}));
   const markerEdges = new Map([[coinShape,own(new T.EdgesGeometry(coinShape))],
@@ -534,7 +550,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const [i,dimensions] of cabinetGlass(small).entries())
       block(group,...dimensions,small && i===0?finish.dark:finish.enamel,outlineColor);
     const shell=group.children.slice();
-    group.selectCabinetBody=mountCabinetBody(group,device,cabinetBody);
+    for(const part of shell)finishCabinetGlass(part,true);
+    group.selectCabinetBody=mountCabinetBody(group,device,cabinetBody,shell);
     if(device.form==='cockpit')group.add(cockpitBody(T,perMap,device));
     const screen=plane(group,0,pane.y+device.y,12.22,displayWidth,pane.height,backing);
     screen.userData.cabinetPane={width:pane.width,height:pane.height};
@@ -684,6 +701,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(exhibit){
       for(const monitor of screens){
         monitor.selected=monitor.id===exhibit.selected;monitor.focus.visible=monitor.selected;updateScreen(monitor);
+        for(const part of monitor.shell)finishCabinetGlass(part,monitor.selected);
         const image=stills?.get(monitor.id);
         if(image){
           const aspect=image.width/image.height;
@@ -1020,7 +1038,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const selected=monitor.id===state.selectedDeviceId;
       if(monitor.selected!==selected) {
         for(const part of monitor.shell) {
-          part.material=material(part.material.color.getHex(),'face',selected);
+          finishCabinetGlass(part,selected);
           part.children[0].material=material(outlineColor,'line',selected);
         }
         monitor.selected=selected;

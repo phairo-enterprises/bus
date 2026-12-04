@@ -173,6 +173,7 @@ function boundedMeshes(T,group,own,bounds){
     const geo=exact||o.isSprite?o.geometry:limitGeometry(T,o,bounds,own);
     if(!geo&&!o.isSprite)return;
     const c=o.isSprite?new T.Sprite(o.material):o.isLineSegments?new T.LineSegments(geo,o.material):new T.Mesh(geo,o.material);
+    if(o.glassLod)c.glassLod=o.glassLod;
     if(exact)o.matrixWorld.decompose(c.position,c.quaternion,c.scale);
     if(o.userData.cabinetScreen)c.userData.frozenCabinetScreen=true;
     c.userData.staticGround=!!o.userData.staticGround;

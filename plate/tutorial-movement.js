@@ -1,4 +1,3 @@
-import {locusText} from './locus-canvas.js';
 import {createMovementExperiment} from './tutorial-movement-model.js';
 
 function loadStyles(){
@@ -38,10 +37,10 @@ function paint(canvas,poses,selected){
     const x=origin+pose.x*scale, y=ground-7+Math.min(0,pose.y)*24-Math.abs(pose.z)*18;
     ctx.fillStyle=pose.color;ctx.beginPath();ctx.arc(x,y,5.6,0,Math.PI*2);ctx.fill();
     ctx.fillStyle='#f1fcff';ctx.beginPath();ctx.arc(x-1.6,y-1.8,1.5,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#d7e5eb';ctx.font='10px system-ui';ctx.textAlign='right';
+    ctx.fillStyle='#d7e5eb';ctx.font='10px monospace';ctx.textAlign='right';
     const p=pose.raw;
     const reserve=selected.startsWith('retain-')?'   reserve '+p.retention+' ticks':'';
-    locusText.fill(ctx,'x '+p.x.toFixed(1)+'   height '+(-p.y).toFixed(1)+'   z '+p.z.toFixed(1)+(p.gear?'   G'+p.gear:'')+reserve,width-8,ground-23);
+    ctx.fillText('x '+p.x.toFixed(1)+'   height '+(-p.y).toFixed(1)+'   z '+p.z.toFixed(1)+(p.gear?'   G'+p.gear:'')+reserve,width-8,ground-23);
   });
 }
 

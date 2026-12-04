@@ -1,5 +1,6 @@
 import {supportBelow,plateContains,plateFloorAt,platesInBounds} from './tectonic-plates.js';
 import {unitsPerMetre} from './community-geometry.js';
+import {tesseractLook} from './arcade-palette.js';
 
 // The courtyard sky originally used this radius in authored world units.
 export const VISION_WALL_RADIUS=10000;
@@ -78,7 +79,7 @@ export function createVisionVolume(T){
   const slots=Array.from({length:1+neighborLimit},()=>({
     planes:[],corners:[],eye:new T.Vector3(),thickness:NaN
   }));
-  const floorShadowPlanes=slots[0].planes,floorShadows=[],shadowCenter=new T.Vector3();
+  const floorShadowPlanes=slots[0].planes,floorShadows=[],starShadows=[],shadowCenter=new T.Vector3();
   const cutPoints=[],cutPolygons=[],intersection=new T.Vector3(),uniformScale=new T.Vector3();
   // From above a convex support, the four rays through its top edges bound the
   // directions it blocks. Start the cut just below its parallel underside so
@@ -166,12 +167,21 @@ export function createVisionVolume(T){
       }
       neighbors.sort((a,b)=>a.distance-b.distance);
     }
-    floorShadows.length=0;
-    if(solidSupport)floorShadows.push(floorShadowPlanes);
+    floorShadows.length=0;starShadows.length=0;
+    function addShadow(planes,plate){
+      if(!planes.length)return;
+      floorShadows.push(planes);
+      // A default courtyard checker is glass in buildPaving. Keep its body
+      // and rear-face cutout intact while letting the distant stars transmit.
+      const glassChecker=map.id==='backup-strats' && map.space && !map.space.paving &&
+        tesseractLook && !plate?.region && !plate?.workshop;
+      if(!glassChecker)starShadows.push(planes);
+    }
+    addShadow(floorShadowPlanes,support);
     for(let i=0;i<neighborLimit;i++){
       const slot=slots[i+1];
       if(updateFloorShadow(slot,neighbors[i]?.plate,actor.x,height,z))changed=true;
-      if(slot.planes.length)floorShadows.push(slot.planes);
+      addShadow(slot.planes,neighbors[i]?.plate);
     }
     // Unrecognized authored meshes retain their original rear closure. Their
     // dimensions alone do not describe the walkable surface or its openings.
@@ -314,8 +324,8 @@ export function createVisionVolume(T){
     }
     if(!Number.isFinite(distance))return null;
     wallPoint.copy(origin).addScaledVector(direction,distance*.998);
-    return clipFloor && inFloorShadow(wallPoint)?null:wallPoint;
+    return clipFloor && starShadows.some(shadow=>shadow.every(plane=>plane.distanceToPoint(wallPoint)>=0))?null:wallPoint;
   }
-  return {geometry,cutGeometry,cutPoints,cutPolygons,rearDeck,aboveDeck,origin,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
+  return {geometry,cutGeometry,cutPoints,cutPolygons,rearDeck,aboveDeck,origin,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,starShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
     radiusMetres:()=>radius/unitsPerMetre};
 }

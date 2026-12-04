@@ -26,7 +26,8 @@ import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2
 import {cabinetArtwork} from './court-signage.js';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect,cabinetScreenFrame} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
-import {courseColors,sceneColors,swatchCss} from './arcade-palette.js';
+import {arcadeFinish,courseColors,sceneColors,swatchCss,tesseractLook} from './arcade-palette.js';
+import {createPlateMaterials,createCabinetGlassFinish,selectGlass} from './plate-materials.js';
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
 import {createAvatarVision} from './avatar-vision.js';
@@ -205,16 +206,36 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(!exhibit)buildTutorialGate(T,stage,own,canvas.ownerDocument);
       if(!exhibit)buildWorkshopMeshes(T,stage,own,state.map.worldLayout,state.devices,canvas.ownerDocument);
       const cabinetBody=cabinetBodies(T,own),edges=own(new T.EdgesGeometry(box));
+      const cabinetMaterial=createPlateMaterials(T,own);
+      const finishCabinetGlass=createCabinetGlassFinish(T,own,cabinetMaterial);
       const wire=own(new T.LineBasicMaterial({color:courseColors.wire,transparent:true,opacity:.36}));
       const display=own(new T.PlaneGeometry(1,1,2,2));
       for (const d of exhibit?.devices ?? state.devices) {
         const group=new T.Group();group.position.set(d.x,-d.y,d.z);group.rotation.y=d.yaw;
         group.userData.cabinetId=d.id;group.userData.enamelAccent=d.color;stage.add(group);
         const small=d.kind==='handheld';
-        for(const [x,y,z,w,h,depth] of cabinetGlass(small)) {
-          const cage=new T.LineSegments(edges,wire);cage.position.set(x,y,z);cage.scale.set(w,h,depth);group.add(cage);
+        const finish=arcadeFinish(d.color),shell=[];
+        for(const [i,[x,y,z,w,h,depth]] of cabinetGlass(small).entries()) {
+          const cage=new T.LineSegments(edges,wire);
+          if(tesseractLook){
+            const pane=new T.Mesh(box,cabinetMaterial(small && i===0?finish.dark:finish.enamel));
+            finishCabinetGlass(pane,d.id===(exhibit?.selected??state.selectedDeviceId));
+            pane.position.set(x,y,z);pane.scale.set(w,h,depth);
+            pane.add(cage);group.add(pane);shell.push(pane);
+          }else{
+            cage.position.set(x,y,z);cage.scale.set(w,h,depth);group.add(cage);
+          }
         }
-        group.selectCabinetBody=mountCabinetBody(group,d,cabinetBody);
+        group.selectCabinetBody=mountCabinetBody(group,d,cabinetBody,shell);
+        let lastSelected;
+        group.selectCabinetGlass=selected=>{
+          if(lastSelected===selected)return;
+          lastSelected=selected;
+          for(const pane of shell){
+            finishCabinetGlass(pane,selected);
+            pane.children[0].material=cabinetMaterial(courseColors.wire,'line',selected);
+          }
+        };
         if(d.form==='cockpit')group.add(cockpitBody(T,own,d));
         const image=stills?.get(d.id);
         const screen=new T.Mesh(display,image?exhibitScreenMaterial(T,own,image):cabinetArtwork(T,canvas.ownerDocument,d,own));
@@ -729,7 +750,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       camera.projectionMatrix.elements[5],depth,centerDistance*unit));
     let donutGain=1;
     panorama.begin(origins,camera);
-    for(const cabinet of cabinets.values())cabinet.cabinetRoot.selectCabinetBody(a,middle*unit,mapScope);
+    for(const [id,cabinet] of cabinets){
+      cabinet.cabinetRoot.selectCabinetBody(a,middle*unit,mapScope);
+      cabinet.cabinetRoot.selectCabinetGlass(id===state.selectedDeviceId);
+    }
     updateActivity?.(state.worldActivity?.completedGates||0,state.worldActivity,state.actor);
     updateArcade?.(state.arcadeRide);
     updateTutorial?.(state.tutorialFrame);
@@ -839,6 +863,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         }
         if(item.lastYaw!==undefined)item.lastYaw=object.rotation.y;
       }
+      if(object.glassLod){
+        const range=mapScope?Math.min(item.bounds.distanceToPoint(origins[0]),item.bounds.distanceToPoint(origins[1])):
+          item.bounds.distanceToPoint(origins[0]);
+        selectGlass(object,range,centerDistance*unit,middle*unit);
+      }
       const material=object.material;
       const map=material.map;
       item.revision=material.color.getHex()+','+(material.opacity??1)+','+(map?.version??0);
@@ -924,15 +953,21 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     ctx.fillStyle=exterior;ctx.fillRect(0,0,w,h);
     projectOccluders=false;
     if(state.map.space){
-      const wall=new Path2D(),verts=volume.vertices.map(p=>{
+      const verts=volume.vertices.map(p=>{
         const vertex=project(p);vertex.inside=true;return vertex;
       });
-      function face(p,q,r){
-        if((q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)<=0)return;
-        wall.moveTo(p.x,p.y);wall.lineTo(q.x,q.y);wall.lineTo(r.x,r.y);wall.closePath();
+      function skyPath(clipVolume){
+        const path=new Path2D();
+        for(const vertex of verts)vertex.volume=clipVolume;
+        function face(p,q,r){
+          if((q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)<=0)return;
+          path.moveTo(p.x,p.y);path.lineTo(q.x,q.y);path.lineTo(r.x,r.y);path.closePath();
+        }
+        const idx=volume.triangles;
+        for(let i=0;i<idx.length;i+=3)visiblePrimitive(verts[idx[i]],verts[idx[i+1]],verts[idx[i+2]],w,h,face);
+        return path;
       }
-      const idx=volume.triangles;
-      for(let i=0;i<idx.length;i+=3)visiblePrimitive(verts[idx[i]],verts[idx[i+1]],verts[idx[i+2]],w,h,face);
+      const wall=skyPath(volume);
       if(courtyard)ctx.fillStyle=seaInk;
       else{
         const grad=ctx.createLinearGradient(0,0,0,h);
@@ -943,7 +978,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       ctx.fill(wall);
       if(courtyard){
-        ctx.save();ctx.clip(wall);
+        const starWall=volume.starShadows.length===volume.floorShadows.length?wall:
+          skyPath({planes:volume.planes,floorShadows:volume.starShadows});
+        ctx.save();ctx.clip(starWall);
         const samples=starField.sample({x:a.x,y:16-a.y,z:a.z??0},options.reducedMotion?null:Date.now()/1000);
         for(const star of samples){
           const position=volume.skyPoint(star);if(!position)continue;

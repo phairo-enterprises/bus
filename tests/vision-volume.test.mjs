@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 import {BLIND_SPOT_DROP,createVisionVolume,visionWallRadius} from '../plate/vision-volume.js';
 import {createVoidSky} from '../plate/world-stars.js';
+import {createAvatarClipPass} from '../plate/plate-render.js';
 import {screenPoint,visiblePrimitive} from '../plate/canvas-panorama.js';
 import {createRenderBorders} from '../plate/render-borders.js';
 import {projectHollowSoulFloor} from '../plate/hollow-soul-floor.js';
@@ -11,6 +12,38 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const actor={x:0,y:0,z:0,lookX:0,lookZ:1};
 const slab={minX:-100,maxX:100,minZ:-100,maxZ:100,floor:0,thickness:12};
 const map={space:{plates:[slab]}};
+
+test('stars transmit through courtyard checks while adjacent rock and the foreground floor still occlude',()=>{
+  const volume=createVisionVolume(T),court={...slab,id:'backup-strats',maxZ:10};
+  const ridge={...slab,id:'ridge',region:'north-ridge',minZ:10,maxZ:200};
+  const ground={id:'backup-strats',space:{plates:[court,ridge]}};
+  volume.update(actor,ground,court);
+  const down=new T.Vector3(0,-1,.25).normalize(),across=new T.Vector3(0,-1,3).normalize();
+  assert.equal(volume.floorShadows.length,2);
+  assert.equal(volume.starShadows.length,1);
+  const star=volume.skyPoint(down);
+  assert.ok(star);
+  assert.equal(volume.contains(star),false);
+  assert.equal(volume.skyPoint(across),null);
+  assert.equal(volume.skyPoint(new T.Vector3(0,-1,-1)),null);
+
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera();
+  const points=createVoidSky(T,r=>r,volume).points,mesh=new T.Mesh();
+  scene.add(points,mesh);
+  for(const isWebGL2 of [false,true]){
+    const renderer={capabilities:{isWebGL2,maxFragmentUniforms:256},clippingPlanes:[],localClippingEnabled:false};
+    createAvatarClipPass(T,renderer,scene,volume)(camera,()=>{
+      const world=mesh.material.clippingPlanes,stars=points.material.clippingPlanes;
+      const next=isWebGL2?8:volume.floorShadowPlanes.length;
+      assert.ok(world[0].normal.lengthSq()>0);
+      assert.equal(stars[0].normal.lengthSq(),0);
+      assert.equal(stars[next],world[next]);
+    });
+  }
+  ground.space.paving=[0x404040];
+  volume.update(actor,ground,court);
+  assert.equal(volume.skyPoint(down),null);
+});
 
 test('the solid rear deck stays below and behind the avatar in flight, pitch and roll',()=>{
   const volume=createVisionVolume(T),camera=new T.Vector3(),target=new T.Vector3();

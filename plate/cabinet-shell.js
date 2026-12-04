@@ -47,7 +47,7 @@ export function setCabinetDetail(mode) {
   return true;
 }
 
-function enclosure(T,small,colorset,detailed) {
+function enclosure(T,small,colorset,detailed,glazed) {
   const positions=[], colors=[], indices=[], swatches=new Map();
   const {shadow,dark,enamel,edge,shine,accent}=colorset;
   function quad(a,b,c,d,color) {
@@ -56,20 +56,27 @@ function enclosure(T,small,colorset,detailed) {
     for(const vertex of [a,b,c,d]){positions.push(...vertex);colors.push(r,g,blue);}
     indices.push(start,start+1,start+2,start,start+2,start+3);
   }
-  function rim(y,w,d,z,x) {
-    return [[x-w/2,y,z+d/2],[x+w/2,y,z+d/2],[x+w/2,y,z-d/2],[x-w/2,y,z-d/2]];
+  function rim(y,w,d,z) {
+    return [[-w/2,y,z+d/2],[w/2,y,z+d/2],[w/2,y,z-d/2],[-w/2,y,z-d/2]];
   }
   // Each station is one cross section through the body. Adjacent sections
   // fold into a bevel, a shadow under a lip, or the vertical enamel panel.
-  function casing(sections,cap,x=0) {
-    const rings=sections.map(([y,w,d,z])=>rim(y,w,d,z,x));
+  function casing(sections,cap,windowBand=-1) {
+    const rings=sections.map(([y,w,d,z])=>rim(y,w,d,z));
     const base=rings[0];quad(base[3],base[2],base[1],base[0],shadow);
     for(let j=1;j<rings.length;j++) {
       const a=rings[j-1],b=rings[j],front=sections[j][4];
       const toned=new T.Color(front);
       const side=toned.multiplyScalar(.80).getHex(),back=toned.multiplyScalar(.78).getHex();
       for(let i=0;i<4;i++) {
-        const n=(i+1)%4;quad(a[i],a[n],b[n],b[i],i===0?front:i===2?back:side);
+        const n=(i+1)%4,ink=i===0?front:i===2?back:side;
+        if(glazed && j===windowBand){
+          // Keep the corner posts. The existing outer envelope now supplies
+          // the only broad pane between them, including from the rear aisle.
+          const along=(row,t)=>row[i].map((v,k)=>v+(row[n][k]-v)*t);
+          quad(a[i],along(a,.07),along(b,.07),b[i],ink);
+          quad(along(a,.93),a[n],b[n],along(b,.93),ink);
+        }else quad(a[i],a[n],b[n],b[i],ink);
       }
     }
     quad(...rings.at(-1),cap);
@@ -119,7 +126,7 @@ function enclosure(T,small,colorset,detailed) {
       casing([[1,12,11,0],[3,12,11,0,edge],[4,9,9,0,dark],[28,9,9,0,enamel]],dark);
     } else {
       casing([[2,39,30,0],[5,41,32,0,dark],[7,38,29,0,edge],[39,40,30,0,enamel],
-        [42,41,31,0,dark]],shadow);
+        [42,41,31,0,dark]],shadow,3);
       // The original projecting control shelf gets a rolled nose and two
       // inset stations. The switches sit below the monitor's bottom edge.
       casing([[42,48,30,3],[44,52,34,4,dark],[47.5,52,35,4,enamel],[49.5,49,32,4,edge]],enamel);
@@ -137,7 +144,7 @@ function enclosure(T,small,colorset,detailed) {
     }
     casing([[small?28:49,width-5,19,0],[small?30:52,width-2,22,0,edge],
       [top-3,width-2,22,0,enamel],[top-1,width-3,21,0,edge],
-      [top,width-5,19,0,dark]],enamel);
+      [top,width-5,19,0,dark]],enamel,2);
     bezel(0,cy,[[screen+5,sh+5,11.02],[screen+3,sh+3,13.5,[edge,enamel,shine,edge]],
       [screen+.4,sh+.4,12.26,[tesseractLook?edge:0x48616b,tesseractLook?enamel:0x344c55,shadow,dark]]]);
     panel(0,cy,12.10,screen+.4,sh+.4,tesseractLook?shadow:0x101820);
@@ -176,20 +183,22 @@ function enclosure(T,small,colorset,detailed) {
 
 export function cabinetBodies(T,own) {
   const shapes=new Map(), finish=own(new T.MeshBasicMaterial({vertexColors:true}));
-  return (device,detailed=true,paint=null)=>{
-    const small=device.kind==='handheld',key=[small,device.color,detailed,Boolean(paint)].join(':');
-    if(!shapes.has(key)) shapes.set(key,own(enclosure(T,small,paint??arcadeFinish(device.color),detailed)));
+  return (device,detailed=true,paint=null,glazed=false)=>{
+    const small=device.kind==='handheld',key=[small,device.color,detailed,Boolean(paint),glazed].join(':');
+    if(!shapes.has(key)) shapes.set(key,own(enclosure(T,small,paint??arcadeFinish(device.color),detailed,glazed)));
     return new T.Mesh(shapes.get(key),finish);
   };
 }
 
-export function mountCabinetBody(group,device,make) {
-  const high=make(device),low=make(device,false);
+export function mountCabinetBody(group,device,make,shell=[]) {
+  const glazed=tesseractLook && shell.length>0;
+  const high=make(device,true,null,glazed),low=make(device,false);
   group.add(high,low);
   low.visible=false;
   const close=(body,range)=>body && Math.hypot(device.x-body.x,device.y-body.y,device.z-(body.z??0))<=range;
   return (body,range,secondary)=>{
     high.visible=detailMode==='high' || (detailMode==='auto' && Boolean(close(body,range)||close(secondary,range)));
     low.visible=!high.visible;
+    if(glazed)for(const part of shell)part.visible=high.visible;
   };
 }

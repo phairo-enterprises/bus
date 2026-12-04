@@ -268,3 +268,15 @@
     & .command-board:not(.cb-expanded) .cb-key kbd::before { width: 12px; height: 12px; }
   }
 }
+
+:root .single-shell button#close-game[type=button] {
+    border: 2px solid var(--locus-green);
+    border-radius: 0;
+    background: var(--locus-dark);
+    color: var(--locus-bright);
+    box-shadow: 2px 2px 0 #000;
+}
+:root .single-shell button#close-game[type=button]:focus-visible {
+    outline: 2px solid var(--locus-amber);
+    outline-offset: 2px;
+}

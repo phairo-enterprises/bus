@@ -19,6 +19,13 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
     elements.set(id, Object.assign(new EventTarget(), {tagName: tag.toUpperCase(), focus() {}}));
   }
   document.getElementById = id => elements.get(id);
+  const gameThemes = [...title.matchAll(/<link\b[^>]*data-game-theme[^>]*>/g)].map(([link]) => ({
+    media: link.match(/\bmedia="([^"]+)"/)?.[1]
+  }));
+  document.querySelectorAll = selector => {
+    assert.equal(selector, 'link[data-game-theme]');
+    return gameThemes;
+  };
   document.currentScript = {dataset: {plateDocument: '/plate/index.html', plateModule: 'data:text/javascript,export{}'}};
   document.importNode = node => ({...node});
   const player = elements.get('game-player');
@@ -43,7 +50,8 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
     elements.get(id).dispatchEvent(event);
     return event;
   }
-  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents,
+  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, gameThemes,
+    pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
     get playing() { return classes.has('playing'); }};
 }
@@ -56,6 +64,28 @@ test('the public text URL opens the text view only after the courtyard has mount
   await t.waitFor(() => assert.ok(entry.playing));
   assert.equal(entry.fetches, 1);
   assert.deepEqual(entry.intents, [{type: 'max-text-world', game: entry.game, inert: false}]);
+});
+
+test('the cave keeps its original prompt and only the active game receives its lettering and shell styles', async t => {
+  assert.match(title, /<div id="shell-overlay">\s*<button id="immersion-prompt" type="button">\/\/ INITIATE IMMERSION \/\/<\/button>/);
+  assert.doesNotMatch(title, /id="open-game"|class="locus-entry"|src="\/plate\/plate-logo\.png"/);
+  const themeLinks = [...title.matchAll(/<link\b[^>]*href="([^"]*locus[^"]*)"[^>]*>/g)];
+  assert.equal(themeLinks.length, 3);
+  assert.ok(themeLinks.every(([link]) => link.includes('data-game-theme media="not all"')));
+
+  const entry = createTitle();
+  const checkMedia = media => assert.deepEqual(entry.gameThemes.map(theme => theme.media), [media,media,media]);
+  entry.ready();
+  checkMedia('not all');
+  entry.click('immersion-prompt');
+  await t.waitFor(() => assert.ok(entry.playing));
+  checkMedia('all');
+  entry.pause();
+  checkMedia('not all');
+  entry.click('immersion-prompt');
+  checkMedia('all');
+  entry.click('close-game');
+  checkMedia('not all');
 });
 
 test('returning to the title and selecting Text world reuses the mounted game', async t => {
