@@ -353,6 +353,26 @@ function openChat(roomId=null){
   openDialog('spatial-chat','Wait 4 Me · Nearby chat',button('Text world',openTextWorld),createChatPanel(world,room));
   if(!room)panelBody.querySelector('form:not([hidden]) textarea')?.focus({preventScroll:true});
 }
+let fgptPanel=null;
+function leaveFgpt(){
+  fgptPanel?.close();
+  fgptPanel=null;
+}
+async function openFgpt(){
+  if(program)return;
+  leaveFgpt();
+  const slot=tex('section','Opening Frankenstein GPT…');
+  openDialog('fgpt','Frankenstein GPT',slot);
+  try{
+    const {createFgptPanel}=await import('./fgpt-panel.js');
+    if(!slot.isConnected || !panel.open || currentDialog!=='fgpt')return;
+    fgptPanel=createFgptPanel(slot,{
+      world,sandbox,gauge,callGauge,gaugeScope,
+      localCourt:()=>localCourtyard(game.getState(),world.status()) && !sandbox.online,
+      scene:()=>({map:game.getState().mapId,renderer:renderer.graphicsDevice?.()??'Canvas 2D',gpuPreference:gpuPreference()})
+    });
+  }catch(error){slot.textContent=error.message;}
+}
 backgroundWorkshopRead();
 function saveStory(map, abilities,cast=game.storyCast()) {
   const slot = preferences.files[activeFile] || {};
@@ -512,6 +532,7 @@ function openCardTable(device){
 }
 function openDialog(id, title, ...children) {
   if (program) return;
+  if(id!=='fgpt' && currentDialog==='fgpt')leaveFgpt();
   if(id!==newsroomId && newsroom.expanded)newsroom.close();
   panel.classList.toggle('newsroom-desk',id===newsroomId);
   if(id!=='comma' && currentDialog==='comma')suspendDrivingView();
@@ -525,11 +546,12 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','fgpt','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
+  if(currentDialog==='fgpt')leaveFgpt();
   if(newsroom.expanded)newsroom.close();
   if(currentDialog==='comma')suspendDrivingView();
   leaveTextWorld();
@@ -562,6 +584,7 @@ panel.addEventListener('click', event => {
 panel.addEventListener('close', () => {
   // A close event can arrive after its button has already opened the next page.
   if(panel.open || (currentDialog && touchDeck?.pageId==='plate-'+currentDialog))return;
+  if(currentDialog==='fgpt')leaveFgpt();
   if(newsroom.expanded)newsroom.close();
   leaveTextWorld();
   leaveCourtyardTour();
@@ -1958,7 +1981,7 @@ function openMenu() {
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
-      button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
+      button('Frankenstein GPT',openFgpt),button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
       button('Cabinets',openCabinets),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
     ));
@@ -1968,7 +1991,7 @@ function openMenu() {
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
     button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
-    button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+    button('Frankenstein GPT',openFgpt),button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
   ));
@@ -2594,6 +2617,7 @@ if (commandBoard) {
     {id:'comma',label:'Driving trails',keywords:'comma 4 vehicle telemetry delivery breadcrumbs seed runs',run:openDrivingTrails},
     {id:'text-world',label:'Text world',keywords:'2D chat tables world places move avatar',run:openTextWorld},
     {id:'spatial-chat',label:'Nearby chat',keywords:'Wait 4 Me speak text audio script whisper',run:openChat},
+    {id:'fgpt',label:'Frankenstein GPT',keywords:'OpenClaw arena government prompt selector egregore Bot-Bot Mafia speech',run:openFgpt},
     {id:'world',label:'World destinations',run:openWorld},
     {id:'game-museum',label:'Axiom Gauge · Game museum',keywords:'rankings functional lexicon Dark Souls Halo Hollow Soul supercuts',run:openMuseum},
     {id:'spiral-boards',label:'Dev Spiral boards',keywords:'start finish point link portals challenges',run:openSpiralBoards},
@@ -2720,7 +2744,7 @@ try{
 }catch{}
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
 let settingsFrame=null;
-const staticMenus=new Set(['','camera','graphics','settings','minimap','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
+const staticMenus=new Set(['','camera','graphics','settings','minimap','receipts','textme','housing','local-play','spatial-chat','fgpt','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
 function updateMapFocus(active) {

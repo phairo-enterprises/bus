@@ -17,7 +17,11 @@ Get-ChildItem -LiteralPath $root -File | Where-Object {
     $_.Name -match '^(?:(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$'
 } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $bundle }
 Copy-Item -LiteralPath (Join-Path $root 'Play-Local-World.cmd') -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $root 'Play with Frankenstein GPT.cmd') -Destination $bundle
+New-Item -ItemType Directory -Path (Join-Path $bundle 'docs') | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'docs/frankenstein-arena.md') -Destination (Join-Path $bundle 'docs')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'cards') -Destination $local -Recurse
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fgpt') -Destination $local -Recurse
 foreach ($file in @('start.ps1','server.mjs','demo-api.mjs','guest-forward.mjs','hollow-soul-library.mjs','guest-authority.mjs')) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $local
 }

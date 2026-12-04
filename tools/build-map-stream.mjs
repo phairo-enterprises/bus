@@ -149,7 +149,7 @@ function stampTitles(build){
 }
 // These are immutable application dependencies. Install them independently
 // of course data so a panel opened for the first time offline can still load.
-for(const url of Object.keys(files))startup.add(url);
+for(const url of Object.keys(files))if(url!=='/plate/fgpt-panel.js')startup.add(url);
 for(const chunk of chunks)files[chunk.url]={integrity:chunk.integrity,bytes:chunk.bytes,chunk:true};
 // Ignore only the generated stamps when identifying the worker implementation.
 // A worker-only edit must produce a new release URL without a self-hash cycle.

@@ -429,10 +429,16 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       trace:e?'Assignment signature '+(c.lane+1)+' of 10':'',owner:owner==null?'':humanName(owner),
       fee:1+Math.min(3,state.misses[bot]??0)};
   }
-  async function transact(bot,human,observe){
+  async function transact(bot,human,observe,claim=null){
     const perform=()=>{
-      if(!canWrite())return 'The local demo is paused in this tab.';
       const previous=read('economy',state);
+      if(claim){
+        if(observe || typeof claim.id!=='string' || !/^[a-z0-9-]{1,80}$/i.test(claim.id) ||
+            !Number.isInteger(claim.fee) || claim.fee<1 || claim.fee>4)return 'Invalid arena claim.';
+        const settled=previous.receipts.find(r=>r.arenaId===claim.id);
+        if(settled)return settled.bot===botName(bot) && settled.human===human ? {...settled} : 'This arena turn already settled a different proposal.';
+      }
+      if(!canWrite())return 'The local demo is paused in this tab.';
       state={...previous,reveals:{...previous.reveals},misses:{...previous.misses},observed:{...previous.observed},receipts:[...previous.receipts]};
       if(!Number.isSafeInteger(bot)||bot<0||bot>=bots||coveredBots.has(bot))return 'Local bot unavailable.';
       const balance=state.credits,prior=state.locked;
@@ -445,7 +451,9 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         state.observed[bot]=witness;state.reserve--;state.credits++;event='Field observation';
       } else {
         if(!Number.isInteger(human)||human<0||human>=humans || state.reveals[bot]!=null)return 'No unresolved assignment selected.';
-        const fee=briefing(bot).fee;if(state.credits<fee)return 'Insufficient sandbox credits.';
+        const fee=briefing(bot).fee;
+        if(claim && fee!==claim.fee)return 'The investigation fee changed. Request a fresh proposal.';
+        if(state.credits<fee)return 'Insufficient sandbox credits.';
         state.credits-=fee;state.reserve+=fee;
         if(owners[bot]===human){
           state.reveals[bot]=human;
@@ -454,9 +462,10 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         } else {state.misses[bot]=(state.misses[bot]??0)+1;event='Unconfirmed '+humanName(human);}
       }
       const receipt={n:++state.sequence,bot:botName(bot),event,credits:state.credits-balance,locked:state.locked-prior};
+      if(claim)Object.assign(receipt,{arenaId:claim.id,human,confirmed:owners[bot]===human});
       state.receipts.push(receipt);
       if(storage&&!write('economy',state)){state=previous;return 'Device storage is full. No credits were transferred.';}
-      return receipt.bot+' · '+event;
+      return claim ? {...receipt} : receipt.bot+' · '+event;
     };
     try{return await serial(perform);}catch{return 'The local register is busy. No receipt was confirmed.';}
   }
