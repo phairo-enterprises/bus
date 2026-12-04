@@ -58,6 +58,11 @@ const worldLink = table({ name: 'world_link' }, {
   votes: t.u64(),
 });
 const worldCityDrift=table({name:'world_city_drift'},{id:t.u8().primaryKey(),routes:t.string()});
+const worldCityMotion=table({name:'world_city_motion'},{id:t.u8().primaryKey(),snapshot:t.string()});
+const worldCityWorkshop=table({name:'world_city_workshop'},{id:t.u8().primaryKey(),shapes:t.string()});
+const worldNewsDesk=table({name:'world_news_desk'},{id:t.u8().primaryKey(),dirty:t.bool(),
+  editorVersion:t.string(),catalogVersion:t.string(),plates:t.string()});
+const worldNewsWalk=table({name:'world_news_walk'},{id:t.u8().primaryKey(),tick:t.u64(),readers:t.string(),visible:t.string()});
 const worldWaitRooms=table({name:'world_wait_rooms'},{id:t.u8().primaryKey(),book:t.string()});
 
 const reviveRoom=table({name:'revive_room'},{mode:t.string().primaryKey(),body:t.string()});
@@ -67,7 +72,7 @@ const editorCatalog=table({name:'editor_catalog'},{id:t.u8().primaryKey(),count:
 const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),version:t.u64(),choices:t.string()});
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
-const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
+const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldCityMotion, worldCityWorkshop, worldNewsDesk, worldNewsWalk, worldPeerLink,
   editorCatalog,editorReader,editorPlate,worldWaitRooms,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
   env:{WAIT_ROOM_PLATE_TERMS:t.option(t.string()),GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
     WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}

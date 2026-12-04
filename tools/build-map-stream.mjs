@@ -6,6 +6,7 @@ import {PLATE_MAPS} from '../plate/plate-maps.js';
 
 import {createWorldTerrain} from '../plate/world-terrain.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
+import {workshopSourceShapes} from './workshop-source-shapes.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const digest=bytes=>createHash('sha256').update(bytes).digest('base64');
@@ -19,6 +20,7 @@ async function output(url,content){
   if(saved!==content)throw new Error('Map stream release file needs regeneration: '+url);
 }
 if(!check)await mkdir(filename(data),{recursive:true});
+await output('/spacetimedb/src/workshop-source-shapes.mjs',workshopSourceShapes());
 for(const campaign of new Set(PLATE_MAPS.map(map=>map.campaign))){
   const maps=PLATE_MAPS.filter(map=>map.campaign===campaign);
   for(let i=0;i<maps.length;i+=16){

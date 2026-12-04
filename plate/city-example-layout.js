@@ -1,11 +1,13 @@
 import {worldToPlate} from './world-coordinates.js';
+import {cityGenreProfile} from './gauge-city-roster.js';
 
 const berths=['halo','gears'];
 export const exampleRouteId=id=>'example/'+encodeURIComponent(id);
 
 function exampleFields(row) {
   return {name:row.title,exampleId:row.id,exampleRouteId:exampleRouteId(row.id),exampleBasis:row.basis,
-    exampleDestination:row.destination,exampleScope:row.scope,exampleVisits:row.visits??[],exampleRow:row};
+    exampleDestination:row.destination,exampleScope:row.scope,exampleVisits:row.visits??[],exampleRow:row,
+    cityProfile:cityGenreProfile(row)};
 }
 
 function circulating(rows) {
@@ -30,7 +32,7 @@ export function placeCityExamples(places,examples) {
   const result=places.filter(place=>!place.exampleOnly).map(place=>{
     const index=berths.indexOf(place.id);
     if(index<0)return place;
-    const {exampleId,exampleRouteId,exampleBasis,exampleDestination,exampleVisits,exampleScope,exampleRow,...base}=place;
+    const {exampleId,exampleRouteId,exampleBasis,exampleDestination,exampleVisits,exampleScope,exampleRow,cityProfile,...base}=place;
     return {...base,name:index===0?'West community dock':'East community dock'};
   });
   const displays=result.filter(place=>berths.includes(place.id));

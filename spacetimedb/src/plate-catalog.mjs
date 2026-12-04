@@ -4,6 +4,9 @@ import {chargePlateFee} from './creator-currency.mjs';
 import stateMachine from './vendor/whatwg-url/url-state-machine.cjs';
 import {cityTargets,retargetCities} from '../../plate/community-drift.js';
 import {PLATE_HZ} from '../../plate/plate-movement.js';
+import {canReachCityHelm,validCompilationId} from '../../plate/city-steering.js';
+import {advanceWorldNews,sharedCityPlate,steerWorldCity} from './newsroom-world.mjs';
+import {onSharedWorkshop,projectedPlateSeat} from './plate-participation.mjs';
 
 const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
 const fail = (status, code, error, extra = {}) => ({ status, code, error, ...extra });
@@ -26,14 +29,32 @@ export function plateCatalog(db, knownVersion,now=0) {
     linkPlates.push({ id, name, url });
   }
   const drift=db.worldCityDrift?.id.find(1);
+  const motion=db.worldCityMotion?.id.find(1);
+  const desk=db.worldNewsDesk?.id.find(1);
   const museumRoutes={};
   for(const place of MUSEUM_PLATES){
     const row=db.museumPlacement?.id.find(place.id);
     if(row)museumRoutes[row.id]=JSON.parse(row.route);
   }
   const hasMuseum=Object.keys(museumRoutes).length>0;
-  return {version,linkPlates,support,...(drift?{cityRoutes:JSON.parse(drift.routes)}:{}),
-    ...(hasMuseum?{museumRoutes}:{}),...(drift||hasMuseum?{cityTick:Math.floor(now*PLATE_HZ/1000)}:{})};
+  const cityTectonics=motion&&JSON.parse(motion.snapshot);
+  if(cityTectonics){
+    cityTectonics.cities=cityTectonics.cities.filter(city=>city.active);
+    cityTectonics.readers=[];
+  }
+  const catalog={version,linkPlates,support,...(drift?{cityRoutes:JSON.parse(drift.routes)}:{}),
+    ...(cityTectonics?{cityTectonics}:{}),
+    ...(desk?{cityBulletin:JSON.parse(desk.plates)}:{}),
+    ...(hasMuseum?{museumRoutes}:{}),...(drift||hasMuseum||motion?{cityTick:Math.floor(now*PLATE_HZ/1000)}:{})};
+  // Collision faces are available to the rider authority on demand. HTTP
+  // serializes the public bulletin and plate motion without the host mesh.
+  if(db.worldCityWorkshop){
+    let shapes;
+    Object.defineProperty(catalog,'cityWorkshopGeometry',{get(){
+      return shapes??=JSON.parse(db.worldCityWorkshop.id.find(1)?.shapes??'{}');
+    }});
+  }
+  return catalog;
 }
 
 function linkSize(id, name, url) {
@@ -51,6 +72,12 @@ export function parsePlateEdit(text) {
   let edit;
   try { edit = JSON.parse(text); } catch { return null; }
   if (!edit || !Number.isSafeInteger(edit.seq) || edit.seq < 1) return null;
+  if(edit.op==='steerCity'){
+    if(Object.keys(edit).length!==4 || !validCompilationId(edit.id) || !Object.hasOwn(edit,'target'))return null;
+    const target=edit.target;
+    if(target!==null && (!museumPoint(target) || Object.keys(target).length!==2))return null;
+    return {seq:edit.seq,op:edit.op,id:edit.id,target:target && {x:target.x,z:target.z}};
+  }
   if(edit.op==='museumPush'||edit.op==='museumTeleport'){
     if(Object.keys(edit).length!==5||!museumPlate(edit.id)||!museumPoint(edit))return null;
     if(edit.op==='museumPush'&&Math.abs(edit.x)+Math.abs(edit.z)!==1)return null;
@@ -86,6 +113,23 @@ export function applyPlateEdit(db, seat, edit,now=0,payer=null) {
   const before=plateCatalog(db,undefined,now);
   const state = previous ? { ...previous } : emptyCatalog();
   if (state.version >= maxSafe) return fail(409, 'plate_limit', 'The catalogue has reached its version limit.');
+
+  if(edit.op==='steerCity'){
+    const tick=Math.floor(now*PLATE_HZ/1000);
+    const city=sharedCityPlate(before,'example/'+encodeURIComponent(edit.id),tick,true);
+    if(!city)return fail(404,'city_retired','This compilation has no active plate.');
+    const waitRecord=db.worldWaitRooms?.id.find(1);
+    if(!seat.admissionPose || seat.app.room!=='world' || (seat.portalRealm && seat.portalRealm!=='world') ||
+      (waitRecord && JSON.parse(waitRecord.book).locations[seat.id]))return fail(409,'city_room','Return to the city plate to steer it.');
+    const actor=projectedPlateSeat(seat,now,()=>before).actor;
+    const at=worldToPlate(actor.x/1000,actor.y/1000,actor.z/1000);
+    if(!canReachCityHelm(at,city) && !onSharedWorkshop(before,city,at))
+      return fail(409,'city_reach','Stand on the city plate to steer it.');
+    if(db.worldNewsWalk)advanceWorldNews(db,now,()=>before,tick);
+    if(!steerWorldCity(db,edit.id,edit.target,tick))return fail(409,'city_route','This course is already set or unavailable.');
+    seat.lastPlateEdit={seq:edit.seq,request:key,id:edit.id};
+    return {plateSeq:edit.seq,id:edit.id,catalog:plateCatalog(db,undefined,now)};
+  }
 
   if(edit.op==='museumPush'||edit.op==='museumTeleport'){
     if(!db.museumPlacement||!payer)return fail(503,'museum_unavailable','Shared museum placement is unavailable.');

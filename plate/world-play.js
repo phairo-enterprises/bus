@@ -14,11 +14,17 @@ import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-202
 import {emptyWaitRooms,waitRoomView,createDeviceWaitRooms,WAIT_ROOM_REACH_MM} from './wait-rooms.js';
 import {createCityArchive,verifyCityExample} from './city-example-archive.js';
 import {cityReceiptId} from './city-attention.js';
+import {canReachCityHelm,clearanceTarget,helmFootprint,validPlatePlay} from './city-steering.js';
+import {createNewsroomReaders} from './newsroom-readers.js';
+import {createSharedNewsReaders} from './shared-news-readers.js';
+import {NEWSROOM_TABLE} from './starting-district.js';
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 
 const hub='backup-strats';
 const cardinal={left:'west',right:'east',forward:'north',backward:'south',jump:'wait'};
 const clock=()=>performance.now();
+const presenceKey=place=>place?.exampleRouteId??place?.id;
+const cityPlace=(places,id)=>places.find(p=>(p.type==='city'||p.exampleId) && (p.id===id||p.exampleRouteId===id));
 function mapPose(room,pose) {
   return room==='world' ? worldToPlate(pose.x/1000,pose.y/1000,pose.z/1000) : activityPose(room,pose);
 }
@@ -39,12 +45,16 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   let frame=null, peers=[], localRoom=null, pausedAt=null, pauseTicks=0;
   let populationReceived=0;
+  const sharedNewsReaders=createSharedNewsReaders();
   const state=()=>game.getState();
   let snapshotSource=null, snapshotStart=0, outerPose=null;
   const cadence=createLocalCadence();
   let movementHistory=nativeMovementHistory(), parkedHistory=null;
   let destinationLoad='open',link='local',requestedRate='auto';
   let localPlates=createLocalPlates({museumRoutes:deviceMuseumRoutes(browser)}), sharedPlates=null, sharedSession=null;
+  let selectedCommunityParts=null;
+  const makeReaders=saved=>createNewsroomReaders({seed:sandbox?.population?.seed??318,desk:NEWSROOM_TABLE,saved});
+  let news=makeReaders(),newsClock=0,newsOffset=0,awaitingNewsRoster=false;
   let sharedExamples=null, notifiedScope=null, pendingCityPlay=null, archiveWarning=false;
   const cityArchive=createCityArchive(browser);
   function catalogChanged(){browser.dispatchEvent?.(new Event('max-city-catalog-change'));}
@@ -59,7 +69,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (!activePlate) return;
     const body=game.capturePlateBody(activePlate);
     if (body) {
-      plateBodies.set(activePlate.id,body);
+      plateBodies.set(presenceKey(activePlate),body);
       parkedView=null;
     }
   }
@@ -94,6 +104,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (room!==oldRoom || (room==='course' && !next.app.racing)) coursePresses.clear();
     frame=next;
     populationReceived=clock();
+    sharedNewsReaders.receive(next.population,populationReceived);
     demo.receive(next);
     if (!target) return;
     peers=sessionActorViews(next,roster,mapPose);
@@ -184,6 +195,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
     const sharedScene=status.mode==='live' || status.mode==='interrupted' || status.holdScene;
+    if(status.holdScene||status.mode==='interrupted'||status.connection==='retrying')sharedNewsReaders.view(clock(),false);
     if(sharedScene||status.mode==='joining')game.setArchiveVisit?.(null);
     sandbox?.setOnline?.(sharedScene);
     if(['joining','idle','error','local'].includes(status.mode))transcript.releaseSeat();
@@ -193,6 +205,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       parkPlate();
     }
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
+      if(!status.holdScene&&status.connection!=='retrying')sharedNewsReaders.clear();
       sharedPlates=null;sharedSession=null;sharedExamples=null;hiddenPeers.clear();visitingSpeakers.clear();departingShared=false;
     }
     game.setWorldLayout(sharedScene ? sharedPlates?.layout ?? null : localPlates.layout);
@@ -208,6 +221,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
   }});
   const live=()=>seat.state().mode==='live';
+  const readSharedNews=()=>sharedNewsReaders.view(clock(),live()&&seat.state().connection==='connected');
   const deviceRooms=createDeviceWaitRooms(browser,()=>outerCoordinates(state().actor),devicePlace);
   const outsideRooms=waitRoomView(emptyWaitRooms(),{id:'',owner:''});
   const waitRooms={
@@ -270,13 +284,21 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   function elapsedSinceRestore(tick=activeTick()) { return Math.max(0,tick-snapshotStart); }
   function sceneClock(elapsed) { return (Number.isFinite(snapshotSource?.app.clock)?snapshotSource.app.clock:0)+elapsed/120; }
-  function admitLocalStep(map,pose,tick) {
+  function admitLocalStep(map,pose,tick,controller) {
     const shared=live(),plates=shared?sharedPlates:localPlates;
     if(plates?.drifting && (shared||!demo.active)){
       const now=shared?sharedCityTick+Math.floor((clock()-sharedCityReceived)*PLATE_HZ/1000):
         (snapshotSource?.session.tick??0)+Math.max(0,tick-pauseTicks-snapshotStart);
       game.advanceCityDrift(plates,now,shared&&Boolean(frame?.plateId));
       parkedView=null;
+    }
+    if(sandbox&&!awaitingNewsRoster&&!demo.active&&localPlateMode()&&!seat.state().holdScene&&map.id===hub&&
+      sandbox.housing?.canAdvance&&controller==='play'){
+      const now=(snapshotSource?.session.tick??0)+Math.max(0,tick-pauseTicks-snapshotStart);
+      newsClock=now+newsOffset;
+      news.advance(newsClock,localPlates.places,receipt=>{
+        editLocalLayout(()=>localPlates.recordNewsArrival(receipt));
+      },sandbox.population.newsReaderAvailable);
     }
     if (demo.active || live()) return true;
     const rate=sceneRate(map,pose), admitted=cadence.advance(rate);
@@ -298,11 +320,20 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   game.setLocalStepAdmission(admitLocalStep);
   const activePlates=()=>live()?sharedPlates:localPlates;
   const places=()=>activePlates()?.places ?? WORLD_PLACES;
+  function setCommunityParts(parts){
+    selectedCommunityParts=parts;
+    if(live())return false;
+    if(!localPlates.setCommunityParts(parts,sceneTick()))return false;
+    editLocalLayout(()=>{});
+    return true;
+  }
   function setCityExamples(rows,scope){
     if(scope!==(live()?sharedSession:localPlates)||!scope||!Array.isArray(rows))return false;
     const plates=activePlates();
     if(!plates)return false;
+    if(plates===localPlates)awaitingNewsRoster=false;
     const outgoing=plates.places.filter(p=>p.exampleId),scene=state().map;
+    rememberPlate();
     if(!plates.setExamples(rows))return false;
     const incoming=new Map(plates.places.filter(p=>p.exampleId).map(p=>[p.exampleId,p]));
     for(const p of outgoing){
@@ -316,8 +347,21 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     if(live())sharedExamples=rows;
     const previous=activePlate;
-    activePlate=previous&&plates.places.find(p=>p.id===previous.id);
+    activePlate=previous&&plates.places.find(p=>presenceKey(p)===presenceKey(previous));
     game.setWorldLayout(plates.layout,false,activePlate&&{previous,next:activePlate});
+    // A gallery dock can be smaller than the berth that just carried the
+    // compilation. Preserve the parked loadout at the new walkable entrance.
+    if(!live())for(const next of incoming.values()){
+      const key=presenceKey(next),body=plateBodies.get(key);
+      if(!body || game.validPlateBody(body,next))continue;
+      const safe={...body};
+      for(const axis of ['x','y','z'])safe[axis]=Math.round(next.arrival[axis]*PLATE_SCALE)-Math.round(next[axis]*PLATE_SCALE);
+      plateBodies.set(key,safe);
+      if(activePlate===next){
+        activePlate=null;
+        if(game.resumePlateBody(next,safe))activePlate=next;
+      }
+    }
     return true;
   }
   const canRestoreCityExample=()=>localPlateMode()&&!seat.state().holdScene&&!localRoom&&state().mapId===hub;
@@ -365,13 +409,13 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   };
   function enterPlate(id) {
     if (!localPlateMode() || state().mapId!==hub || localRoom) return false;
-    const place=localPlates.places.find(p=>p.id===id && p.type==='city');
+    const place=cityPlace(localPlates.places,id);
     if (!place) return false;
     game.setArchiveVisit?.(null);
-    if (activePlate?.id===id) return true;
+    if (activePlate===place) return true;
     parkPlate();
     takeOver(); clear();
-    const body=plateBodies.get(id);
+    const body=plateBodies.get(presenceKey(place));
     const entered=body ? game.resumePlateBody(place,body) : game.spawnPlateBodyAt(place);
     if (!entered) return false;
     activePlate=place;
@@ -386,13 +430,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   function deletePlate(id) {
     if (!localPlateMode()) return false;
-    if (activePlate?.id===id) leavePlate();
+    const key=presenceKey(cityPlace(localPlates.places,id))??id;
+    if (presenceKey(activePlate)===key) leavePlate();
     parkedView=null;
-    return plateBodies.delete(id);
+    return plateBodies.delete(key);
   }
   function editLocalLayout(edit) {
     const result=edit();
-    const next=activePlate && localPlates.places.find(p=>p.id===activePlate.id);
+    const next=activePlate && localPlates.places.find(p=>presenceKey(p)===presenceKey(activePlate));
     const previous=activePlate;
     activePlate=next;
     game.setWorldLayout(localPlates.layout,false,next && {previous,next});
@@ -407,6 +452,22 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (!canEditPlaces()) throw new Error('Return to the courtyard to support a plate.');
     if (live()) return seat.editPlate({op:'vote',id});
     editLocalLayout(()=>localPlates.vote(id,sceneTick()));
+  }
+  function reachableCity(id) {
+    if(!canEditPlaces() || waitRooms.state().currentId)return null;
+    const place=places().find(p=>p.exampleId===id);
+    return place && (canReachCityHelm(state().actor,helmFootprint(place)) || game.standingOnCityWorkshop?.(id))?place:null;
+  }
+  function steerCity(id,course) {
+    const place=reachableCity(id);
+    if(!place)throw Error('Stand on the city plate to steer it.');
+    const directions={east:['x',1],west:['x',-1],north:['z',-1],south:['z',1]};
+    if(course!=='auto' && !Object.hasOwn(directions,course))throw Error('Choose a plate course.');
+    const city=helmFootprint(place);
+    const target=course==='auto'?null:clearanceTarget(city,...directions[course]);
+    if(live())return seat.editPlate({op:'steerCity',id,target});
+    if(!editLocalLayout(()=>localPlates.steerCity(id,target,sceneTick())))throw Error('This course is already set or unavailable.');
+    return id;
   }
   function nearbyMuseum(local){
     if(local.mapId!==hub||local.mode!=='play'||local.map.waitRoom||local.arcadeRide)return null;
@@ -674,7 +735,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const outer=room==='world'?pose:snapshot.app.outer;
     if (!outer || ![outer.x,outer.y,outer.z].every(Number.isSafeInteger)) return false;
     const saved=snapshot.app.platePresences;
-    let restoredPlates, restoredHistory;
+    let restoredPlates, restoredHistory,restoredReaders;
     const bodies=new Map();
     try {
       restoredHistory=nativeMovementHistory(snapshot.sharedPlate?.nativeRecording);
@@ -682,17 +743,27 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         restoredHistory.retention(snapshot.session.retention);
       if(restoredHistory.latest>snapshot.session.tick)throw Error('The native recording extends beyond this scene.');
       restoredPlates=createLocalPlates(snapshot.app);
+      if(saved?.roster!==undefined){
+        if(!Array.isArray(saved.roster) || saved.roster.some(row=>!row || typeof row.title!=='string' ||
+          typeof row.id!=='string' || !validPlatePlay('platePlay:example/'+encodeURIComponent(row.id))))
+          throw Error('Invalid saved city roster.');
+        restoredPlates.setExamples(saved.roster);
+      }
+      if(selectedCommunityParts)restoredPlates.setCommunityParts(selectedCommunityParts);
+      restoredReaders=makeReaders(snapshot.app.newsReaders);
       if (saved!==undefined) {
-        const cities=new Map(restoredPlates.places.filter(p=>p.type==='city').map(p=>[p.id,p]));
         const space=restoredPlates.layout?.space??worldSpace;
         if (saved?.version!==1 || !Array.isArray(saved.bodies)) throw Error('Invalid saved plate presences.');
         for (const entry of saved.bodies) {
           if (!Array.isArray(entry) || entry.length!==2) throw Error('Invalid saved plate entry.');
           const [id,body]=entry;
-          if (!cities.has(id) || bodies.has(id) || !game.validPlateBody(body,cities.get(id),space)) throw Error('Invalid saved plate body.');
-          bodies.set(id,structuredClone(body));
+          const place=cityPlace(restoredPlates.places,id),key=presenceKey(place)??id;
+          const retired=!place && typeof id==='string' && id.startsWith('example/') && validPlatePlay('platePlay:'+id);
+          if ((!place&&!retired) || bodies.has(key) || !game.validPlateBody(body,place,space)) throw Error('Invalid saved plate body.');
+          bodies.set(key,structuredClone(body));
         }
-        if (saved.activeId!==null && (room!=='world' || !bodies.has(saved.activeId))) throw Error('Invalid active plate.');
+        if (saved.activeId!==null && (room!=='world' || !bodies.has(presenceKey(cityPlace(restoredPlates.places,saved.activeId)))))
+          throw Error('Invalid active plate.');
       }
     }
     catch(error) { notify(error.message);return false; }
@@ -701,6 +772,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     plateBodies=bodies;
     parkedView=null;
     localPlates=restoredPlates;
+    news=restoredReaders;newsClock=snapshot.app.newsReaders?.clock??snapshot.session.tick;
+    // A saved visitor can be heading to a Gauge compilation absent from the
+    // bootstrap examples. Wait for the first complete bulletin before testing
+    // whether that destination has genuinely left its berth.
+    awaitingNewsRoster=Boolean(snapshot.app.newsReaders);
+    newsOffset=Math.max(0,newsClock-snapshot.session.tick);
     catalogChanged();
     game.setWorldLayout(localPlates.layout);
     game.takeControl();
@@ -744,8 +821,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const tick=(oldSession?.tick ?? 0)+elapsedTicks;
     if (!Number.isSafeInteger(tick)) throw new Error('This scene exceeds the supported tick range.');
     rememberPlate();
+    const readerState=news.snapshot();
     const app={...prior?.app,...current,...localPlates.snapshot(),room,link,rate:requestedRate,load:destinationLoad,clock:sceneClock(elapsedTicks),
-      platePresences:{version:1,activeId:activePlate?.id??null,bodies:structuredClone([...plateBodies])},
+      ...(readerState?{newsReaders:readerState}:{}),
+      platePresences:{version:1,activeId:activePlate?.id??null,bodies:structuredClone([...plateBodies]),
+        ...(plateBodies.size?{roster:localPlates.places.filter(p=>p.exampleRow).map(p=>p.exampleRow)}:{})},
       outer:room==='world'?null:{...outerPose},
       housing:{...prior?.app.housing,...current.housing}};
     if (room==='rat') app.raceStartTick=tick-Math.round(app.elapsed*120/1000);
@@ -812,6 +892,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (localRoom || state().map.worldActivity) game.enterMap(hub);
     localRoom=null;frame=null;peers=[];
     snapshotSource=null;snapshotStart=activeTick();outerPose=null;
+    newsOffset=newsClock;
     destinationLoad='open';link='local';requestedRate='auto';cadence.restore();
   }
   function parkedBodiesAt(actor) {
@@ -819,7 +900,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (!parkedView || parkedView.places!==places || parkedView.active!==activePlate) {
       const poses=[];
       for (const place of places) {
-        const body=plateBodies.get(place.id);
+        const body=plateBodies.get(presenceKey(place));
         if (!body || place.id===activePlate?.id) continue;
         poses.push({id:'plate-body:'+place.id,kind:'parked',
           x:(Math.round(place.x*PLATE_SCALE)+body.x)/PLATE_SCALE,
@@ -902,6 +983,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       const sample=!localScene && frame?.population;
       const sinceReceipt=live() && seat.state().connection==='connected'?Math.min(120,Math.floor((clock()-populationReceived)*PLATE_HZ/1000)):0;
       const population=sandbox.populationForFrame(sample,sample?.tick+sinceReceipt);
+      population.setNewsReaders?.(localScene?news.readers():readSharedNews());
       population.setResidents?.(housing?.residents??[]);
       const visible=base.peers??[];
       // Hiding a player changes the view. Their admitted seat still occupies
@@ -914,6 +996,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return base;
   }
   return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},travelUnavailable,
+    newsReaders:()=>localPlateMode()&&!seat.state().holdScene?news.readers():readSharedNews(),
     speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
     recorder,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     configureLocalConnection,
@@ -923,11 +1006,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     },
     get sharedPlateId(){return live()?frame?.plateId??null:null;},
     get canPlaySharedPlate(){return live() && seat.supportsPlatePlay && canEditPlaces();},
-    playSharedPlate(id){return live() && seat.supportsPlatePlay && canEditPlaces() && sharedPlates.places.some(p=>p.type==='city' && p.id===id) && seat.action('platePlay:'+id);},
+    playSharedPlate(id){return live() && seat.supportsPlatePlay && canEditPlaces() && sharedPlates.places.some(p=>(p.type==='city'||p.exampleId) && p.id===id) && seat.action('platePlay:'+id);},
     leaveSharedPlate(){return live() && Boolean(frame?.plateId) && seat.action('plateLeave');},
     get visibilityPeers(){return peers.filter(p=>p.kind==='player').map(p=>({id:p.id,name:p.name,hidden:hiddenPeers.has(p.id),forced:Boolean(frame?.plateId && p.plateId===frame.plateId)}));},
     setPeerHidden(id,hidden){if(hidden)hiddenPeers.add(id);else hiddenPeers.delete(id);},
-    enterPlate,leavePlate,deletePlate,hasPlate:id=>localPlateMode() && plateBodies.has(id),get activePlateId(){return activePlate?.id??null;},
+    enterPlate,leavePlate,deletePlate,hasPlate:id=>localPlateMode() && plateBodies.has(presenceKey(cityPlace(localPlates.places,id))??id),
+    get activePlateId(){return activePlate?.id??null;},
     reviveVisit:seat.reviveVisit,spectate:seat.spectate,get canSpectate(){return seat.canPark && (!live() || state().mapId===hub);},
     localRaceSample(){
       const local=state();
@@ -937,9 +1021,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     },
     status:seat.state, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
     beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,axiomGauge:seat.axiomGauge,collectGlobSet:seat.collectGlobSet,
-    setCityExamples,playCityExample,restoreCityExample,canRestoreCityExample,cityArchive,get places(){return places();},
+    setCityExamples,setCommunityParts,playCityExample,restoreCityExample,canRestoreCityExample,cityArchive,get places(){return places();},
     get exampleCandidates(){return activePlates()?.exampleCandidates??[];},get plateScope(){return live()?sharedSession:localPlates;},
-    canEditPlaces,addPlace,supportPlace,moveMuseumPlate,nearbyMuseum,pushFacingMuseum,placeSupport:id=>activePlates()?.votes(id),
+    canEditPlaces,addPlace,supportPlace,reachableCity,steerCity,moveMuseumPlate,nearbyMuseum,pushFacingMuseum,placeSupport:id=>activePlates()?.votes(id),
     get watching(){return demo.active;},get demoSource(){return demo.source;},
     get frame(){return frame;}, get peerCount(){return peers.filter(p=>p.kind==='player').length;},
     get summary(){

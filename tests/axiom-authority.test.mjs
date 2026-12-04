@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {axiomCommand} from '../spacetimedb/src/axiom-service.mjs';
+import {readNewsroomRoster} from '../spacetimedb/src/newsroom-roster.mjs';
+import {worldToPlate} from '../plate/world-coordinates.js';
 
 const digest=text=>createHash('sha256').update(text).digest('hex');
 function table(primary,{unique=[],indices=[]}={}){
@@ -37,6 +39,62 @@ function submit(participant,title){
   const r=participant.act('category',{title,description:'A community-defined criterion.',subject:'Game reviews'});
   assert(r.ok);return r.receipt;
 }
+
+test('news desk elects the published game from shared evidence and invalidates on committed standings changes',()=>{
+  const {db,join,tariff}=setup(), author=join('a'),viewer=join('b');
+  tariff('0');
+  db.worldNewsDesk=table('id');
+  db.worldNewsDesk.insert({id:1,dirty:false,readers:'keep this snapshot'});
+  db.cityAttention=table('id');db.citySubscriber=table('id');
+  const tile=(id,width)=>({id,name:id,parts:[{asset:'shape/box',size:[width,10,40],x:0,y:0,z:0,turn:0}]});
+  const placement=(id,item,x)=>({id,item,x,y:0,z:0,turn:1});
+  db.editorPlate=table('id');db.editorPlate.insert({id:'relay',ordinal:5,document:JSON.stringify({
+    schema:1,id:'relay',name:'Relay',items:[tile('north',160),tile('reserve',800)],
+    placements:[placement('north-a','north',30),placement('north-b','north',90),placement('reserve-a','reserve',800)]})});
+  db.communityPlate=table('id');db.communityPlate.insert({id:'relay',title:'Relay',handle:'North district',counts:'[["north",1]]'});
+  db.communityPlate.iter=()=>[db.communityPlate.id.find('relay')];
+  const catalog={linkPlates:[],support:{halo:3,gears:2},cityRoutes:{halo:{x:-220,z:610,tick:10,stepTicks:16}}};
+  const roster=()=>readNewsroomRoster(db,catalog,10);
+  function consume(expected){
+    const row=db.worldNewsDesk.id.find(1);
+    assert.equal(row.dirty,expected);
+    assert.equal(row.readers,'keep this snapshot');
+    db.worldNewsDesk.id.update({...row,dirty:false});
+  }
+  const before=roster();
+  assert.equal(before.length,3);
+  assert(!before.some(p=>p.exampleId==='relay'));consume(false);
+  const definition=author.act('category',{subject:'museum:function/shortcut-return',title:'A shorter return',description:'A new way back.'});
+  assert(definition.ok);consume(true);
+  const categoryId=definition.receipt;
+  const review={type:'review',id:randomUUID(),categoryId,subject:'museum:game/relay',title:'Relay return tested',description:'The return crosses the north span.',
+    timely:4,timeless:3,source:{outlet:'Course observer',reference:'course/north-relay'}};
+  assert(author.call(review).ok);consume(true);
+  assert(author.call(review).ok);consume(false);
+  assert(!roster().some(p=>p.exampleId==='relay'));
+  assert(viewer.act('view',{targetId:categoryId}).ok);consume(false);
+  assert(viewer.act('subscribe',{targetId:categoryId}).ok);consume(true);
+  const winner=roster()[0],origin=worldToPlate(0,0,0);
+  assert.deepEqual([winner.id,winner.name,winner.exampleId],['halo','Relay','relay']);
+  assert.equal(winner.x,origin.x-220);assert.equal(winner.z,origin.z+610);
+  assert.deepEqual(winner.cityProfile,{id:'relay',genres:[{id:'museum:function/shortcut-return',label:'Return by a shortcut'}],subscribers:0,usage:0});
+  const envelope=winner.cityAttachments;
+  assert(envelope && winner.workshopGeometry);
+  // The two rotated 160 by 40 tiles are 60 units apart. The unselected
+  // reserve tile would extend both dimensions well beyond the exposed dock.
+  assert.equal(Math.max(...envelope.boxes.map(b=>b.maxX))-Math.min(...envelope.boxes.map(b=>b.minX)),100);
+  assert.equal(Math.max(...envelope.boxes.map(b=>b.maxZ))-Math.min(...envelope.boxes.map(b=>b.minZ)),160);
+  assert.equal(winner.workshopGeometry.geometry.plates.length,2);
+  consume(false);
+  const sub={type:'citySubscribe',compilationId:'relay',enabled:true,id:randomUUID()};
+  assert(viewer.call(sub).ok);consume(true);
+  assert(viewer.call(sub).ok);consume(false);
+  assert(viewer.call({...sub,id:randomUUID()}).ok);consume(false);
+  const visit={type:'cityVisit',compilationId:'relay',destination:'community/relay',id:randomUUID()};
+  assert(viewer.call(visit).ok);consume(true);
+  assert(viewer.call(visit).ok);consume(false);
+  assert.deepEqual(roster().map(p=>[p.exampleId,p.cityProfile.subscribers,p.cityProfile.usage]),[['relay',1,1]]);
+});
 
 test('sender-bound support uses real fractional Gravy Globs, preserves private chains and settles retries once',()=>{
   const {db,join,tariff}=setup(),author=join('a'),viewer=join('b',1n),other=join('c');

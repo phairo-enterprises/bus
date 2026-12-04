@@ -1,9 +1,11 @@
+import {PLATE_DEVICES} from './plate-devices.js';
+export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
-import {court, courtPlate, sharedGameStart, placeDevice, deviceSolid} from './arcade-court.js?v=void-20261202-1';
-import {extraStations,stationApproach,stationSeat,rideDuration} from './arcade-district.js';
+import {court, courtPlate, sharedGameStart, deviceSolid} from './arcade-court.js?v=void-20261202-1';
+import {stationApproach,stationSeat,rideDuration} from './arcade-district.js';
 import {worldToPlate} from './world-coordinates.js';
 import {WAIT_ROOM_REACH_MM} from './wait-rooms.js';
 import {createCourtyardStream} from './courtyard-stream.js';
@@ -20,28 +22,6 @@ import {eyeHeading,turnEye,startEyeManeuver,stepEyeManeuver} from './avatar-eye.
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
-const slots = [
-  ['Space Mystery Dungeon Spectacular','cabinet','playable'],
-  ['World’s Fastest','cabinet','locked'],
-  ['Rat Race','cabinet','playable'],
-  ['MAX! Level Revive','cabinet','playable'],
-  ['Super Jump Adventure','handheld','unavailable'],
-  ['Super Jump Masters','cabinet','unavailable'],
-  ['Max Jump Space Masters','cabinet','unavailable'],
-  ['Super Jump Challenge for Kidz','handheld','unavailable'],
-  ['Never Ending Tournament Battle','handheld','unavailable']
-];
-export const PLATE_DEVICES = Object.freeze([
-  ...slots.map(([name,kind,availability],slot) => ({
-    id:'subgame-'+slot,slot,name,title:name,kind,availability
-  })),
-  {id:'backup-strats-card',slot:null,name:'Backup Strats',title:'Backup Strats',
-    kind:'cabinet',availability:'server'},
-  {id:'backup-strats-pocket',slot:null,name:'Backup Strats',title:'Backup Strats',
-    kind:'handheld',availability:'server'},
-  {id:'hollow-soul',slot:null,name:'Hollow Soul',title:'Hollow Soul',
-    kind:'cabinet',availability:'server',category:'Guest game',badge:'HS'}
-].map(placeDevice).concat(extraStations));
 const deviceById = new Map(PLATE_DEVICES.map(device => [device.id,device]));
 const cabinetSolids=PLATE_DEVICES.flatMap(device=>{
   const shell=deviceSolid(device);
@@ -336,15 +316,35 @@ export function createPlateGame(canvas, options={}) {
     return slab && x>=slab.minX*scale && x<=slab.maxX*scale &&
       z>=slab.minZ*scale && z<=slab.maxZ*scale;
   }
+  function withinCity(place,slab,body,space=map.space){
+    if(onFoundation(slab,body.x,body.z))return true;
+    const bounds=place.cityTectonics?.bounds;
+    if(!bounds || body.y>(place.y+space.radius)*scale)return false;
+    const dx=body.x/scale-place.x,dz=body.z/scale-place.z;
+    if(dx<bounds.minX||dx>bounds.maxX||dz<bounds.minZ||dz>bounds.maxZ)return false;
+    // The envelope keeps an airborne rider attached. Only real editor faces
+    // and slabs qualify a grounded body at an outlying excerpt.
+    if(body.grounded!==true)return true;
+    for(const p of platesAtFixed({space},body.x,body.z,scale)){
+      if(p.cityId===place.id && p.workshop && plateFloorAtFixed(p,body.x,body.z,scale)===body.y)return true;
+    }
+    const x=body.x/scale,z=body.z/scale,r=space.radius;
+    for(const solids of [space.solids,space.roundSolids??[]])for(const s of solidsInBounds({space},x-r,x+r,z-r,z+r,solids)){
+      if(s.cityId!==place.id || !s.workshop)continue;
+      const top=s.shape?workshopVerticalSpan(s,body.x,body.z,r*scale,scale)?.top:s.top*scale;
+      if(top===body.y)return true;
+    }
+    return false;
+  }
   function bodyPose(body) {
     return {x:body.x,y:body.y,z:body.z,lookX:body.lookX,lookZ:body.lookZ,vy:body.vy,
       ...(body.lookPitch?{lookPitch:body.lookPitch}:{}),...(body.lookRoll?{lookRoll:body.lookRoll}:{}),
       airJumpSpent:body.airJumpSpent,airDashSpent:body.airDashSpent,coyote:body.coyote,lipJump:Boolean(body.lipJump)};
   }
   function capturePlateBody(place) {
-    if (map.id!==hubId || place?.type!=='city') return null;
+    if (map.id!==hubId || (place?.type!=='city' && !place?.exampleId)) return null;
     const body=departurePose ?? actor;
-    if (!onFoundation(placeFoundation(place),body.x,body.z)) return null;
+    if (!withinCity(place,placeFoundation(place),body)) return null;
     return {...bodyPose(body),x:body.x-Math.round(place.x*scale),y:body.y-Math.round(place.y*scale),
       z:body.z-Math.round(place.z*scale),
       movement:structuredClone(sources.get(movement))};
@@ -356,12 +356,12 @@ export function createPlateGame(canvas, options={}) {
     if (place) {
       const x=body.x+Math.round(place.x*scale), y=body.y+Math.round(place.y*scale), z=body.z+Math.round(place.z*scale);
       const slab=space?.plates?.find(s=>s.id===place.id);
-      if (![x,y,z,y+body.vy].every(Number.isSafeInteger) || !onFoundation(slab,x,z)) return false;
+      if (![x,y,z,y+body.vy].every(Number.isSafeInteger) || !withinCity(place,slab,{x,y,z},space)) return false;
     }
     try { plateMovementPlan(body.movement); return true; } catch { return false; }
   }
   function installPlateBody(place,pose,plan) {
-    if (map.id!==hubId || place?.type!=='city' || !onFoundation(placeFoundation(place),pose.x,pose.z)) return false;
+    if (map.id!==hubId || (place?.type!=='city' && !place?.exampleId) || !withinCity(place,placeFoundation(place),pose)) return false;
     deferredPose=null;waitingForTerrain=false;
     beforeDeparture();
     loadingMap=null;failedMap=null;
@@ -398,13 +398,40 @@ export function createPlateGame(canvas, options={}) {
     beforeDeparture=callback;
     attachedPlace=current;
   }
+  function supportingWorkshop(){
+    const parts=map.worldLayout?.workshopParts;
+    if(!actor.grounded || !parts?.some(p=>p.community))return null;
+    for(const slab of platesAtFixed(map,actor.x,actor.z,scale)){
+      if(slab.workshop && plateFloorAtFixed(slab,actor.x,actor.z,scale)===actor.y)
+        return parts.find(p=>p.community && p.plateId===slab.workshop);
+    }
+    const r=map.space.radius,x=actor.x/scale,z=actor.z/scale;
+    for(const solids of [map.space.solids,map.space.roundSolids??[]]){
+      for(const s of solidsInBounds(map,x-r,x+r,z-r,z+r,solids)){
+        if(!s.workshop)continue;
+        const top=s.shape?workshopVerticalSpan(s,actor.x,actor.z,r*scale,scale)?.top:s.top*scale;
+        if(top===actor.y)return parts.find(p=>p.community && p.plateId===s.workshop);
+      }
+    }
+    return null;
+  }
+  function dockPosition(part){
+    const travel=part.travel;
+    return {x:part.x+(travel?travel.city.x-travel.x:0),y:-part.y,z:part.z+(travel?travel.city.z-travel.z:0)};
+  }
   function setWorldLayout(layout=null,force=false,attached=null,terrainUpdate=false) {
     if (!force && baseWorldLayout===layout) return;
+    const priorDock=map.id===hubId && !terrainUpdate && supportingWorkshop();
     baseWorldLayout=layout;
     hub=courtyardMap(layout);
     catalog.set(hubId,hub);
     if (map.id===hubId) {
       map=hub;
+      if(priorDock){
+        const next=map.worldLayout?.workshopParts?.find(p=>p.plateId===priorDock.plateId &&
+          p.placement===priorDock.placement && p.serial===priorDock.serial);
+        if(next)attached={previous:dockPosition(priorDock),next:dockPosition(next)};
+      }
       if (attached) {
         // The same foundation moved. Keep its body, held controls and gear phase.
         for (const axis of ['x','y','z']) {
@@ -741,7 +768,7 @@ export function createPlateGame(canvas, options={}) {
     }
     tick++; mapTick++;
     if(!parkedMovement && controller==='play')stepEyeManeuver(actor);
-    if (!parkedMovement && admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick)) return;
+    if (!parkedMovement && admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick,controller)) return;
     const external=options.externalDriver?.(map) || (map.id===hubId && !driving.manual);
     const localRider=map.id===hubId && controller==='play' && !external;
     if(!parkedMovement){
@@ -799,7 +826,7 @@ export function createPlateGame(canvas, options={}) {
       }
     }
     if (parkedMovement)return;
-    if (place && !onFoundation(placeFoundation(place),actor.x,actor.z)) {
+    if (place && !withinCity(place,placeFoundation(place),actor)) {
       // Free travel continues across the boundary. Leave the plate body
       // on its last admitted tick, before the first step beyond its edge.
       departurePose=priorPlatePose;
@@ -982,5 +1009,6 @@ export function createPlateGame(canvas, options={}) {
     setArchiveVisit,get mapId(){return map.id;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
-    advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};
+    advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody,
+    standingOnCityWorkshop:id=>supportingWorkshop()?.travel?.city.exampleId===id};
 }

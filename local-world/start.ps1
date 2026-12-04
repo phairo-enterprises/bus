@@ -16,11 +16,13 @@ if (Test-Path -LiteralPath (Join-Path $module 'src')) {
   $sources += Get-Item -LiteralPath (Join-Path $root 'axiom-gauge/community.mjs'), (Join-Path $root 'axiom-gauge/game-lexicon.js')
   foreach ($shared in @(
     'actor-inks.js','arcade-court.js','arcade-look.js','arcade-palette.js','chamber-collision.js',
-    'community-drift.js','community-geometry.js','community-plate-names.js','course-depth.js','digital-portals.js',
-    'editor-document.js','editor-face-contact.js','editor-mesh.js','gravy-run.js','museum-anchors.js',
-    'network-tariff.js','pack-contact.js','plate-movement.js','restaurant-sections.js','tectonic-plates.js',
+    'city-example-layout.js','city-footprint.js','city-steering.js','city-tectonic-entries.js','city-tectonics.js',
+    'community-assembly.js','community-drift.js','community-geometry.js','community-plate-names.js','community-workshop-geometry.js','course-depth.js','digital-portals.js',
+    'editor-document.js','editor-face-contact.js','editor-mesh.js','gauge-city-roster.js','gravy-run.js','museum-anchors.js',
+    'network-tariff.js','newsroom-readers.js','pack-contact.js','plate-materials.js','plate-movement.js',
+    'restaurant-sections.js','starting-district.js','tectonic-plates.js','tutorial-rooms.js',
     'revive/combat.js','revive/round-arena.js','revive/reverse-tag.js',
-    'starting-district.js','tutorial-rooms.js','wait-rooms.js','workshop-contacts.js','world-coordinates.js','zero-cast.js','zero-jumps.js','zero-maps.js'
+    'wait-rooms.js','workshop-contacts.js','workshop-parts.js','world-coordinates.js','zero-cast.js','zero-jumps.js','zero-maps.js'
   )) {
     $sources += Get-Item -LiteralPath (Join-Path $root "plate/$shared")
   }

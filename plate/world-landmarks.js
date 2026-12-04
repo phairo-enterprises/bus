@@ -133,7 +133,8 @@ export function createWorldLayout(places) {
     }
     drifts.set(place.id,{place,slab:slab??movingSlabs[0],carrying,movingSlabs});
   });
-  const signature=terrainRevision+':'+JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color,...(p.driftTarget?[p.driftTarget]:[])]));
+  const signature=terrainRevision+':'+JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color,
+    ...(p.driftTarget?[p.driftTarget]:[]),...(p.cityTectonics?[p.cityTectonics.halfWidth,p.cityTectonics.halfDepth]:[])]));
   return {places,space,signature,drifts};
 }
 export const worldSpace=createWorldLayout(WORLD_PLACES).space;

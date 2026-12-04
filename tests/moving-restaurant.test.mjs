@@ -56,7 +56,7 @@ test('customers follow a reranked Halo counter and remain discoverable beyond th
   const originalX=stop.x;
   plates.advance(80);population.sampleTick(80);
   const moved=customer();
-  assert.equal(stop.x,originalX+80);
+  assert.ok(stop.x>originalX && stop.x-originalX<1/100);
   assert.equal(moved.id,diner.id);assert.deepEqual([moved.x,moved.z],[stop.x,stop.z]);
   translateCity(layout.drifts.get('halo'),8192,0);
   const distant=customer();

@@ -19,7 +19,7 @@ export const retrospective = {
 };
 
 export const museumGames = [
-  {id:'dark-souls', title:'Dark Souls', edition:'2011 original', terms:['linked-route','shortcut-return'],
+  {id:'dark-souls', title:'Dark Souls', edition:'2011 original', terms:['shortcut-return','linked-route'],
     excerpt:'Undead Parish and Firelink Shrine', neighbor:'Crosswell',
     adaptation:'Climb the aqueduct to the Parish gallery, then drop to the shrine landing. The original church lift is compressed into a playable one-way descent.',
     visits:[['museum-dark-souls','Visit the Parish shortcut']],
@@ -27,7 +27,7 @@ export const museumGames = [
       {title:'Dark Souls Design Works · developer interview',url:'https://www.barnardtranslations.com/post/dark-souls-design-works',basis:'Miyazaki describes Firelink as a small hub connected to many places. This explains the choice of a hub-and-return excerpt.'},
       {title:'DS Map · Undead Parish',url:'https://dsmap.link/en/ds1/undead-parish/',basis:'The area guide identifies the Parish lift and its Firelink endpoint. It supplies the particular connection used for the adaptation.'}
     ]},
-  {id:'halo', title:'Halo: Combat Evolved', edition:'2001 original', terms:['linked-route','approach-choice'],
+  {id:'halo', title:'Halo: Combat Evolved', edition:'2001 original', terms:['approach-choice','linked-route'],
     excerpt:'The Silent Cartographer', neighbor:'West community dock',
     adaptation:'Roll along the open beach or climb the inland saddle. Both approaches lead to the installation entrance.',
     visits:[['museum-halo','Visit the Cartographer landing']],
