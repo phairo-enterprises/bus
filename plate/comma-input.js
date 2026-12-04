@@ -1,4 +1,5 @@
 import {cleanPreview, parseTrailChunk} from './comma-trail-store.js';
+import {createCommaReplayCatchup} from './comma-replay-catchup.js';
 
 export const COMMA_DIRECT_ORIGIN = 'http://192.168.66.1:12783';
 export function isCommaLocalOrigin(location) {
@@ -23,11 +24,15 @@ export function latestCommaInput(data, cursor) {
 export function attachCommaInput(browser, initial = {}) {
   if (!isCommaLocalOrigin(browser.location)) return;
   const doc = browser.document;
+  const catchup = createCommaReplayCatchup(browser);
   let enabled = initial.enabled !== false, details = Boolean(initial.details);
   let cursor = null, timer, active, stale = true, generation = 0;
 
   function lostSignal() {
-    if (!stale) doc.dispatchEvent(new CustomEvent('wf-comma-stale'));
+    if (!stale) {
+      doc.dispatchEvent(new CustomEvent('wf-comma-stale'));
+      catchup.settled();
+    }
     stale = true;
   }
   function stop() {
@@ -59,6 +64,7 @@ export function attachCommaInput(browser, initial = {}) {
         cursor = result.cursor;
         stale = false;
         doc.dispatchEvent(new CustomEvent('wf-comma-input',{detail:result.input}));
+        catchup.observe(result.cursor);
       }
     } catch {
       if (epoch === generation) { lostSignal(); delay = 1000; }
@@ -72,7 +78,8 @@ export function attachCommaInput(browser, initial = {}) {
   }
   function restart() {
     stop();
-    if (!enabled || doc.hidden) { lostSignal(); return; }
+    if (!enabled || doc.hidden) { catchup.pause(); lostSignal(); return; }
+    catchup.resume();
     poll();
   }
   doc.addEventListener('wf-comma-config',event => {
@@ -84,7 +91,7 @@ export function attachCommaInput(browser, initial = {}) {
     restart();
   });
   doc.addEventListener('visibilitychange',restart);
-  browser.addEventListener('pagehide',() => { stop(); lostSignal(); });
+  browser.addEventListener('pagehide',() => { stop(); catchup.pause(); lostSignal(); });
   browser.addEventListener('pageshow',restart);
   poll();
 }
