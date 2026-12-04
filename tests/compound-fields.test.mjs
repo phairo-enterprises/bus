@@ -64,6 +64,11 @@ test('a single surface through the rim draws native fragments and keeps both Cen
           assert.equal(quad.uniforms.centerInverse,partition.centerInverse);
           assert.equal(quad.uniforms.centerRegion,partition.centerRegion);
           assert.equal(quad.uniforms.centerScreenScale,partition.centerScreenScale);
+          const rect=partition.centerRegion.value,step=partition.centerSourceStep.value;
+          assert.equal(quad.uniforms.centerSourceStep,partition.centerSourceStep);
+          const source=[...targets].find(target=>target.depthTexture===rimDepth);
+          assert.equal(step.x,rect.z/source.width);
+          assert.equal(step.y,rect.w/source.height);
           assert.equal(decision(quad.fragmentShader),nativeDecision);
           assert.ok(quad.fragmentShader.includes('centerPixelSpan(depthMap,pixel)'));
           paired++;rimDepth=null;

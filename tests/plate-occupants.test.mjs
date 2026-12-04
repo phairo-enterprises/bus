@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import test from 'node:test';
+import {createPlateOccupants} from '../plate/plate-occupants.js';
+import {createPlateFields} from '../plate/plate-fields.js';
+import {sessionActorViews} from '../plate/session-badges.js';
+import {peerTint} from '../plate/gravy-avatar.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+function plateCapture(){
+  const camera=new T.OrthographicCamera(-72,72,72,-72,1,2000);
+  camera.position.set(0,30,0);camera.updateMatrixWorld(true);
+  const viewProjection=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  return {width:24,height:24,bounds:new T.Box3(new T.Vector3(-64,-12,-1100),new T.Vector3(64,60,-900)),
+    viewProjection,inverseViewProjection:viewProjection.clone().invert()};
+}
+function player(x,z,tint){
+  const body=new T.Group();body.add(new T.Sprite(new T.SpriteMaterial()));
+  body.position.set(x,0,z);body.userData.plateOccupant={far:true,tint,plateId:'city'};
+  return body;
+}
+
+test('four moving colors share one draw, retain doorway depth, and immediately restore their source sprites',()=>{
+  const active=new Map([['city',plateCapture()]]),camera=new T.PerspectiveCamera(50,1,1,2000);
+  const actors=new Map([0xc95959,0x72ba68,0x5c96e5,0x000000].map((color,i)=>[i,player(-45+i*30,-980-i*12,color)]));
+  const batch=createPlateOccupants(T);
+  try{
+    batch.update(actors,active,camera,100);
+    const geometry=batch.dots.geometry,position=geometry.getAttribute('position'),colors=geometry.getAttribute('color');
+    assert.equal(geometry.drawRange.count,4);
+    for(const [i,body] of actors){
+      assert.equal(body.children[0].visible,false);
+      const sample=new T.Vector3().fromBufferAttribute(position,i),center=body.position.clone();center.y+=16;
+      assert.ok(sample.distanceTo(center)<=4.0001);
+      assert.ok(Math.abs(sample.z-center.z)<.001);
+      assert.equal(new T.Color().fromBufferAttribute(colors,i).getHex(),body.userData.plateOccupant.tint);
+    }
+    const body=actors.get(0);
+    // The building's opaque front lies at -1000. The same live sample
+    // crosses behind its depth on entry and in front again on departure.
+    assert.ok(position.getZ(0)>-1000);
+    body.position.z=-1030;batch.update(actors,active,camera,100);
+    assert.ok(position.getZ(0)<-1000);
+    body.position.z=-972;batch.update(actors,active,camera,100);
+    assert.ok(position.getZ(0)>-1000);
+    assert.deepEqual(body.position.toArray(),[-45,0,-972]);
+    actors.delete(3);batch.update(actors,active,camera,100);
+    assert.equal(geometry.drawRange.count,3);
+    active.clear();batch.update(actors,active,camera,100);
+    assert.equal(batch.dots.visible,false);
+    assert.ok([...actors.values()].every(body=>body.children[0].visible));
+  }finally{batch.dispose();}
+});
+
+test('promoted, off-plate, ghost, and large projected actors keep their original portraits',()=>{
+  const a=player(0,-1000,0xffffff),b=player(0,-1000,0x112233),c=player(0,-1000,0x445566);
+  a.userData.plateOccupant.far=false;b.position.y=100;c.userData.plateOccupant.ghost=true;
+  const actors=new Map([[0,a],[1,b],[2,c]]),active=new Map([['city',plateCapture()]]);
+  const batch=createPlateOccupants(T),camera=new T.PerspectiveCamera(50,1,1,2000);
+  try{
+    batch.update(actors,active,camera,100);assert.equal(batch.dots.visible,false);
+    a.userData.plateOccupant.far=true;
+    batch.update(actors,active,camera,1000);assert.equal(batch.dots.visible,false);
+    assert.ok([...actors.values()].every(body=>body.children[0].visible));
+  }finally{batch.dispose();}
+});
+
+test('an untagged rider leaves and rejoins the moving upper deck without selecting a lower plate',()=>{
+  const lower=plateCapture(),upper=plateCapture();
+  lower.bounds.max.y=0;
+  upper.bounds.min.y=34;upper.bounds.max.y=40;
+  const active=new Map([['lower',lower],['upper',upper]]),camera=new T.PerspectiveCamera(50,1,1,2000);
+  const rider=player(2,-990,0x123456),actors=new Map([['rider',rider]]),batch=createPlateOccupants(T);
+  rider.userData.plateOccupant.plateId='community';rider.position.y=40;
+  try{
+    batch.update(actors,active,camera,100);
+    assert.equal(rider.userData.plateOccupant.lastSnapshotId,'upper');
+    assert.equal(batch.dots.visible,true);
+    const drift=new T.Vector3(200,0,0),translate=new T.Matrix4().makeTranslation(-200,0,0);
+    upper.bounds.translate(drift);upper.viewProjection.multiply(translate);
+    upper.inverseViewProjection.copy(upper.viewProjection).invert();
+    batch.update(actors,active,camera,100);
+    assert.ok(rider.children[0].visible);
+    rider.position.add(drift);batch.update(actors,active,camera,100);
+    assert.equal(rider.children[0].visible,false);
+    assert.ok(Math.abs(batch.dots.geometry.getAttribute('position').getX(0)-202)<=4);
+  }finally{batch.dispose();}
+});
+
+test('the far field never bakes a live body into its panorama as the body moves into scope',()=>{
+  const stage=new T.Group(),scene=new T.Scene();scene.add(stage);
+  const camera=new T.PerspectiveCamera(70,1,1,3000);camera.updateMatrixWorld(true);
+  const renderer={capabilities:{maxTextureSize:1024},xr:{enabled:false},
+    domElement:{clientWidth:48,clientHeight:48,addEventListener(){},removeEventListener(){}},
+    getRenderTarget:()=>null,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,
+    getClearAlpha:()=>1,getClearColor(){},setRenderTarget(){},setClearColor(){},render(){}};
+  const fields=createPlateFields(T,renderer,scene,stage,[]),actor={x:0,y:29,z:0,facing:1,lookX:0,lookZ:-1};
+  const body=player(0,-1000,0xff0000);body.children[0].scale.set(36,36,1);
+  stage.add(body);
+  try{
+    fields.indexStage();fields.setRadii(12,21.75);
+    fields.update(actor,0,camera);
+    assert.equal(body.userData.plateOccupant.far,true);assert.equal(body.children[0].layers.mask,1);
+    const pose={...actor,z:-980};
+    body.position.z=-982;fields.update(actor,1,camera,pose);
+    assert.equal(body.userData.plateOccupant.far,false);
+    assert.equal(body.position.z,-982);
+  }finally{fields.dispose();}
+});
+
+test('the world roster passes authored cast and explicit actor colors through coordinate conversion',()=>{
+  const frame={app:{room:'world'}},roster=[{id:'a',color:'#345678'},{id:'b',color:0},{id:'c',character:'dicey'}];
+  const peers=sessionActorViews(frame,roster,()=>({x:0,y:0,z:0}));
+  assert.deepEqual(peers.map(peerTint),[0x345678,0,0x82bde6]);
+});

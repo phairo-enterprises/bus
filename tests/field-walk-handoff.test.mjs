@@ -4,6 +4,7 @@ import test from 'node:test';
 import {createPlateFields,PLATE_UNITS_PER_METRE as unit} from '../plate/plate-fields.js';
 import {NEAR_FIELD_LAYER} from '../plate/near-field-pass.js';
 import {setLodDistance,lodDistance} from '../plate/object-lod.js';
+import {createVisionVolume} from '../plate/vision-volume.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 function testRenderer(){
@@ -61,11 +62,18 @@ test('a moving visible body remains in the map and the world on both legs across
       const path=[inner-1,inner+.2,outer-.2,outer+.2,outer+1,outer+.2,outer-.2,inner+.2,inner-1];
       for(const [tick,metres] of path.entries()){
         body.position.set(0,0,metres*unit);
+        // The normal view resets its clipping range as the lens moves. A
+        // cold far face still draws the body itself, even past this plane.
+        camera.far=inner*unit;
+        camera.updateProjectionMatrix();
         fields.update(actor,tick/60,camera);
         const band=metres<inner?'near':metres<outer?'middle':'far';
         assert.equal(fields.inspect()[band],1);
         if(band==='far')assert.equal(body.layers.mask,1<<1);
-        fields.drawVisible(()=>assert.equal(body.layers.mask,band==='near'?1<<NEAR_FIELD_LAYER:1));
+        fields.drawVisible(()=>{
+          assert.equal(body.layers.mask,band==='near'?1<<NEAR_FIELD_LAYER:1);
+          assert.ok(body.position.clone().project(camera).z<1,`clipped ${band} body at ${metres} m`);
+        });
         const solids=fields.mapSnapshot().solids;
         assert.equal(solids.length,1);
         assert.ok(Math.abs(solids[0].z-metres)<1e-5);
@@ -76,4 +84,30 @@ test('a moving visible body remains in the map and the world on both legs across
       body.visible=true;
     }
   }finally{fields.dispose();body.geometry.dispose();body.material.dispose();}
+});
+
+test('vertical transitions and both map observers share the physical eye height',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(60,1,1,4000);
+  scene.add(stage);
+  const point=new T.Mesh(new T.BoxGeometry(.1,.1,.1),new T.MeshBasicMaterial());
+  stage.add(point);
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
+  const volume=createVisionVolume(T);
+  const actor={x:0,y:-90,z:0,facing:1,lookX:0,lookZ:1};
+  const scope={...actor,x:4000,y:85};
+  try{
+    fields.indexStage();fields.setRadii(12,21.75);
+    for(const [owner,body] of [['primary',actor],['secondary',scope]]){
+      volume.update(body,{});
+      camera.position.copy(volume.origin);camera.lookAt(volume.origin.clone().add(new T.Vector3(0,1,.001)));
+      camera.updateMatrixWorld(true);
+      for(const [height,expected] of [[11.95,'near'],[12.05,'middle'],[21.80,'far'],[21.70,'middle'],[11.95,'near']]){
+        point.position.copy(volume.origin);point.position.y+=height*unit;
+        fields.update(actor,0,camera,scope,volume.radiusMetres(),volume);
+        assert.equal(fields.inspect()[expected],1,`${owner} at ${height} m`);
+        assert.ok(fields.centerProjection()[owner].distanceTo(volume.origin)<1e-8);
+        assert.ok(Math.abs(fields.mapFrame()[owner].y*unit-volume.origin.y)<1e-8);
+      }
+    }
+  }finally{fields.dispose();point.geometry.dispose();point.material.dispose();}
 });

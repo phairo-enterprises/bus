@@ -2081,8 +2081,8 @@ function openCameraViews() {
     closeDialog();
   });
   optic.setAttribute('aria-pressed',String(reviveOptics.enabled));
-  const [focusField,focus]=makeSelect('Scope sample distance',[1.25,2,4,8,16].map(n=>
-    [String(n),Number((n*middleDistance).toFixed(1))+' m']),String(reviveOptics.focus));
+  const [focusField,focus]=makeSelect('Scope sample distance',[['0','From current lens'],
+    ...[1.25,2,4,8,16].map(n=>[String(n),Number((n*middleDistance).toFixed(1))+' m'])],String(reviveOptics.focus));
   focus.onchange=()=>reviveOptics.setFocus(Number(focus.value));
   const observer=button(renderer.fields.inspect().observer ? 'Release observer' : 'Add observer',()=>{
     const active=renderer.toggleObserver(game.getState());

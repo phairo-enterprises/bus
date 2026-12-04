@@ -1,3 +1,4 @@
+import {createPlateSnapshots} from './plate-snapshots.js';
 import {createBlindSpotProjector} from './blind-spot-projector.js';
 import {createRenderBorders} from './render-borders.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
@@ -5,6 +6,7 @@ import {createEnvironmentProxies} from './environment-proxy.js';
 import {selectGlass} from './plate-materials.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {cameraBasis} from './plate-camera.js';
+import {eyeHeading} from './avatar-eye.js';
 import {readFieldRadii,validFieldRadii,farImageFits,farBoundsInsideField,worldPixelRatio} from './plate-display.js';
 import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
 import {createFarPanoramas,createStaticIdentifier} from './far-panorama.js?v=void-20261202-1';
@@ -18,7 +20,15 @@ const farLayer = 1;
 const hiddenLayer = 2;
 const secondFarLayer = 4;
 
-export function createPlateFields(T, renderer, scene, stage, lights, submitPanorama) {
+export function fieldObserver(avatar){
+  const unit=PLATE_UNITS_PER_METRE;
+  // The aperture, visibility planes and field spheres share the physical
+  // eye, 16 authored units above the actor's base.
+  return {x:avatar.x/unit,y:(16-avatar.y)/unit,z:(avatar.z??0)/unit,
+    pitch:avatar.lookPitch??0,roll:avatar.lookRoll??0,heading:eyeHeading(avatar)};
+}
+
+export function createPlateFields(T, renderer, scene, stage, lights, submitPanorama, eyeDepth) {
   const bounds = new T.Box3();
   const projector=createBlindSpotProjector(T,scene);
   const borders=createRenderBorders(T);
@@ -36,10 +46,11 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     centerDistance=center;middleDistance=outer;return true;
   }
   const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer],submitPanorama);
+  const snapshots=createPlateSnapshots(T,renderer,scene,lights,submitPanorama??((scene,lens)=>renderer.render(scene,lens)),eyeDepth);
   const fields=panorama.fields;
   const handoffs=[];
   let timedFrame=false,layoutKey=null;
-  const resetGraphics=()=>panorama.clearStage(layoutKey);
+  const resetGraphics=()=>{panorama.clearStage(layoutKey);snapshots.invalidateViews();};
   renderer.domElement?.addEventListener('webglcontextrestored',resetGraphics);
   for (const light of lights) {
     light.layers.enable(5);
@@ -56,26 +67,28 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     stage.updateWorldMatrix(true, true);
     proxies.index(stage,authored??new Set(),mapId);
     borders.index(stage,authored??new Set());
-    entries=[];
+    entries=[];snapshots.clear();
     layoutKey=layout;
     const identify=createStaticIdentifier({snapshot:true});
-    function indexObject(object,staticKey){
+    function indexObject(object,staticKey,plateGeometry){
       // Group nodes carry transforms and picking identity. Their children can
       // occupy different distance fields. A cabinet or a live body is one
       // observed device, with its own screen/label capture and minimap image.
-      if(object.isGroup && !object.userData.cabinetId && object.children.length){
-        object.children.forEach((child,i)=>indexObject(child,staticKey && staticKey+'/'+i));
+      if(object.isGroup && !object.userData.cabinetId && !object.userData.plateOccupant && object.children.length){
+        object.children.forEach((child,i)=>indexObject(child,staticKey && staticKey+'/'+i,plateGeometry));
         return;
       }
       if(borders.bounds(object).isEmpty())return;
       const entry=measureObject(object);
       entry.staticKey=staticKey;
+      if(plateGeometry)snapshots.add(entry);
       entries.push(entry);
     }
     for(const [i,root] of stage.children.entries()){
       const sig=layout && authored?.has(root) && identify(root);
-      indexObject(root,sig && i+'-'+sig);
+      indexObject(root,sig && i+'-'+sig,authored?.has(root) || root.userData.driftingCity);
     }
+    snapshots.finishIndex();
     vision.clear();
     mapBodies = [];
     lastScope = null;
@@ -112,10 +125,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     rearDeck=volume?.rearDeck;
     if(!timedFrame)panorama.beginFrame();
     const unit = PLATE_UNITS_PER_METRE;
-    const observeFrom = avatar => ({x:avatar.x/unit, y:1-avatar.y/unit, z:(avatar.z??0)/unit,pitch:avatar.lookPitch??0,roll:avatar.lookRoll??0,
-      heading:avatar.lookX || avatar.lookZ ? Math.atan2(avatar.lookX,avatar.lookZ) :
-        (avatar.facing < 0 ? -Math.PI/2 : Math.PI/2)});
-    const bodies = [observeFrom(actor)];
+    const bodies = [fieldObserver(actor)];
     bodies[0].halfAngle=Math.PI;
     if (camera) {
       camera.getWorldDirection(cameraForward);
@@ -125,7 +135,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     lastScope = null;
     if (scope && Number.isFinite(scope.x) && Number.isFinite(scope.y) && [-1,1].includes(scope.facing)) {
       lastScope = {x:scope.x, y:scope.y, z:scope.z??0, lookX:scope.lookX, lookZ:scope.lookZ, facing:scope.facing};
-      bodies.push(observeFrom(scope));
+      bodies.push(fieldObserver(scope));
     }
     mapBodies = bodies;
     for (const [i,field] of fields.entries()) {
@@ -135,6 +145,13 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       panorama.prepare(field);
     }
     let liveDepth = 0;
+    function includeLiveDepth(box){
+      const f=cameraForward,p=camera.position;
+      const depth=((f.x>=0?box.max:box.min).x-p.x)*f.x+
+        ((f.y>=0?box.max:box.min).y-p.y)*f.y+
+        ((f.z>=0?box.max:box.min).z-p.z)*f.z;
+      liveDepth=Math.max(liveDepth,depth);
+    }
     const surface=renderer.domElement;
     const pixels=surface?.clientHeight?surface.clientHeight*worldPixelRatio(surface.clientWidth,surface.clientHeight):0;
     const focalPixels=camera?pixels*.5*Math.abs(camera.projectionMatrix.elements[5]):0;
@@ -177,6 +194,8 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
         object.userData.renderLodVariant=useDetail?'detail':'base';
       }
       const environment=object.environmentLod;
+      // Preserve the component geometry/material observed by the eye-depth cache
+      // when a whole-plate image takes over the main display.
       if(environment)proxies.select(object,entry.shown?metres:Infinity,lodDistance(environment.key,environment.defaultMetres),camera,focalPixels);
       if(entry.panes)for(const pane of entry.panes){
         const box=borders.bounds(pane);
@@ -187,7 +206,9 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       const field=fields[nearest];
       // A solid needs its actual triangles for the eye's backface and terrain
       // cuts. A color-only shell has neither the face normals nor their depth.
-      const originalFar=band==='far' && (Boolean(volume && entry.hasSolid) ||
+      const occupant=object.userData.plateOccupant;
+      if(occupant)occupant.far=band==='far' && entry.shown && borders.admits(object);
+      const originalFar=band==='far' && (entry.snapshotGroup || occupant || Boolean(volume && entry.hasSolid) ||
         !farImageFits(focalPixels,metres*unit,field.baseline,panorama.farResolution()||256) ||
         !farBoundsInsideField(bounds,volume));
       // The open table is a reading surface. Its chart uses the display's
@@ -195,8 +216,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       const nearLayer=object.userData.newsroomDetail?0:NEAR_FIELD_LAYER;
       const layer = {hidden:hiddenLayer, far:originalFar?0:field.layer, near:nearLayer, middle:0}[band];
       if (layer !== entry.layer || band!==entry.band) {
-        // A frozen panorama contains remote bodies. Live name labels belong
-        // to the observed near or middle image and never enter a cube capture.
+        // Actors keep their live position while the terrain image is reused.
         const showLabels=band==='near' || band==='middle';
         object.traverse(child=>child.layers.set(child.userData.peerLabel && !showLabels ? hiddenLayer : layer));
         entry.layer=layer;
@@ -212,14 +232,16 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
         field.extent=Math.max(field.extent,bounds.min.distanceTo(field.origin),bounds.max.distanceTo(field.origin));
       } else if (camera && borders.admits(object)) {
         if(layer===NEAR_FIELD_LAYER)visibleNear=true;
-        const f=cameraForward,p=camera.position;
-        const depth=((f.x>=0?bounds.max:bounds.min).x-p.x)*f.x+
-          ((f.y>=0?bounds.max:bounds.min).y-p.y)*f.y+
-          ((f.z>=0?bounds.max:bounds.min).z-p.z)*f.z;
-        liveDepth=Math.max(liveDepth,depth);
+        includeLiveDepth(bounds);
       }
       if (band === 'middle') middleCount++;
     }
+    panorama.display(camera,cameraForward,focalPixels);
+    snapshots.update(camera,focalPixels,volume,borders,panorama.capturePlate,
+      Math.min(panorama.farResolution() || 256,256,renderer.capabilities.maxTextureSize??256),scope?.plateId);
+    // Only resolved faces can bypass the optical far plane. Every visible
+    // fallback below still submits the original geometry at its real depth.
+    if(camera)for(const entry of handoffs)if(!entry.capturedPosition)includeLiveDepth(borders.bounds(entry.object));
     if (camera && liveDepth >= camera.far) {
       // Extend by the visible depth beyond the primary plane. The long
       // optical-eye offset at deep zoom consumes none of the depth range.
@@ -227,13 +249,12 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       camera.updateProjectionMatrix();
     }
     basis=camera ? cameraBasis(camera) : null;
-    panorama.display(camera,cameraForward,focalPixels);
     if(!timedFrame)panorama.endFrame();
   }
 
   function dispose() {
     renderer.domElement?.removeEventListener('webglcontextrestored',resetGraphics);
-    projector.dispose();panorama.dispose();proxies.dispose();
+    projector.dispose();panorama.dispose();snapshots.dispose();proxies.dispose();
   }
 
   function mapSolids(selectedDeviceId) {
@@ -262,7 +283,6 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     const unit=PLATE_UNITS_PER_METRE;
     const mapPose = body => body && {x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll};
     const primary=mapPose(mapBodies[0]);
-    if(primary)primary.y+=(16-unit)/unit;
     return {primary,visionRadius,rearDeck,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis};
   }
   function mapSnapshot(selectedDeviceId) {
@@ -277,19 +297,20 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
         if(child.layers.mask & (1<<entry.layer)){restore.push([child,child.layers.mask]);child.layers.set(0);}
       });
     }
-    try{return borders.draw(paint);}
+    try{return snapshots.draw(()=>borders.draw(paint));}
     finally{for(const [child,mask] of restore)child.layers.mask=mask;}
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapFrame,mapSolids,mapSnapshot,pickRoots:borders.pickRoots,
     centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
       radius:centerDistance*PLATE_UNITS_PER_METRE};},
-    drawVisible,hasVisibleNear:()=>visibleNear,
+    activePlateSnapshots:()=>snapshots.active,drawVisible,hasVisibleNear:()=>visibleNear,
     farResolution:panorama.farResolution,setFarResolution:panorama.setFarResolution,
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },
     endFrame(now) { timedFrame=false; panorama.endFrame(now); },
     objectLods:()=>objectLodChoices(stage),
     setRadii,setDistance(metres) {return setRadii(centerDistance,metres);},
     inspect() { return {near:entries.length-middleCount-farCount-hiddenCount, middle:middleCount, far:farCount, proxies:proxies.inspect(),
-      hidden:hiddenCount, culledBorders:borders.rejectedCount(), centerDistance,middleDistance, cache:panorama.inspect(), observer:lastScope && {...lastScope}}; }
+      hidden:hiddenCount, culledBorders:borders.rejectedCount(), centerDistance,middleDistance, cache:panorama.inspect(),
+      plateSnapshots:snapshots.inspect(), observer:lastScope && {...lastScope}}; }
   };
 }

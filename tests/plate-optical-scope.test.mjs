@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import test from 'node:test';
+import {createReviveOptics} from '../plate/revive-optics.js';
+import {createFallbackRenderer} from '../plate/render-fallback.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+const unit=29;
+function canvasDocument(){
+  const doc={createElement(){
+    const canvas=Object.assign(new EventTarget(),{style:{},ownerDocument:doc,setAttribute(){},after(){},
+      remove(){this.removed=true;},width:384,height:384,clientWidth:960,clientHeight:540});
+    const context={canvas,images:[],fills:0,drawImage(...args){this.images.push(args);},fill(){this.fills++;},
+      createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)};},
+      putImageData(){},setTransform(){},save(){},restore(){},beginPath(){},closePath(){},
+      fillRect(){},clip(){},rect(){},moveTo(){},lineTo(){},stroke(){}};
+    canvas.getContext=()=>context;return canvas;
+  }};
+  return doc;
+}
+
+test('opening the scope preserves the displayed ray and remote sample distances remain selectable',()=>{
+  const doc=canvasDocument(),scene=doc.createElement(),sensors=[];
+  const body={x:120,y:64,z:38,facing:1,lookX:0,lookZ:1};
+  const state={actor:body,map:{}};
+  const basis={eye:{x:36,y:112,z:-90},forward:{x:0,y:-.6,z:.8},up:{x:0,y:.8,z:.6},fov:46};
+  const fields={inspect:()=>({centerDistance:12,middleDistance:21.75}),farResolution:()=>256};
+  const main={viewState:()=>({view:'follow'}),opticalBasis:()=>basis,fields};
+  const scope=createReviveOptics(scene,bitmap=>{
+    const sensor={bitmap,frames:[],fields:{setRadii(){},setFarResolution(){}},
+      draw(s,options){assert.equal(s,state);this.frames.push(options.opticalEye);},
+      destroy(){this.disposed=true;}};
+    sensors.push(sensor);return sensor;
+  });
+  scope.draw(state,main,0,true,{});
+  assert.equal(sensors.length,0);
+  assert.equal(scope.toggle(),true);
+  scope.draw(state,main,1,true,{});
+  const first=sensors[0].frames[0];
+  assert.deepEqual([first.x,16-first.y,first.z],Object.values(basis.eye));
+  assert.deepEqual([first.lookX,first.lookY,first.lookZ],Object.values(basis.forward));
+  assert.deepEqual(first.up,basis.up);
+  function magnification(optic){
+    const size=Math.min(scene.clientWidth,scene.clientHeight)*.58;
+    return size/scene.clientHeight*Math.tan(basis.fov*Math.PI/360)/Math.tan(optic.fov*Math.PI/360);
+  }
+  assert.ok(Math.abs(magnification(first)-2)<1e-9);
+  scope.setFocus(2);
+  scope.draw(state,main,2,true,{});
+  const remote=sensors[0].frames[1];
+  assert.equal(remote.fromLens,undefined);
+  assert.equal(remote.fov,22);
+  assert.equal(Math.hypot(remote.x-body.x,remote.y-body.y,remote.z-body.z),2*21.75*unit);
+  scope.hide();
+  assert.equal(sensors[0].bitmap.hidden,true);
+  scope.setFocus(0);
+  scene.clientWidth=320;scene.clientHeight=840;
+  scope.draw(state,main,3,true,{});
+  assert.ok(Math.abs(magnification(sensors[0].frames[2])-2)<1e-9);
+  assert.equal(sensors[0].bitmap.hidden,false);
+  assert.equal(scope.toggle(),false);
+  assert.ok(sensors[0].disposed && sensors[0].bitmap.removed);
+  scope.destroy();
+});
+
+test('the optical sensor draws original distant room faces and moving colored players at their true projected centers',t=>{
+  const doc=canvasDocument(),surface=doc.createElement();
+  let time=0;
+  for(const [key,value] of Object.entries({THREE:T,window:new EventTarget(),document:doc,
+    Path2D:class {moveTo(){}lineTo(){}closePath(){}rect(){}},performance:{now:()=>time}})){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);
+  }
+  const renderer=createFallbackRenderer(surface,{canControl:()=>false});
+  t.after(()=>renderer.destroy());
+  const a={x:200,y:0,z:50,facing:1,lookX:0,lookZ:1};
+  const map={id:'scope-room',spawn:[200,0],room:{width:400,depth:2400,floor:0,
+    landmarks:[{x:260,z:1300},{x:200,z:250}],barriers:[]}};
+  const state={actor:a,map,mapId:map.id,devices:[],mode:'play',tick:0,peers:[
+    {id:'red',x:160,y:0,z:1050,color:0xbf263a},{id:'blue',x:240,y:0,z:1050,color:0x278aff},
+    {id:'offscreen',x:1600,y:0,z:1050,color:0xffff00}]};
+  const optic={...a,lookY:0,fov:22,fromLens:true,up:{x:0,y:1,z:0}};
+  const ctx=surface.getContext('2d');
+  const focal=192/Math.tan(11*Math.PI/180);
+  for(const displacement of [0,22,-34]){
+    state.peers[0].x=160+displacement;time+=100;state.tick+=12;ctx.images.length=0;ctx.fills=0;
+    renderer.draw(state,{opticalEye:optic});
+    assert.ok(ctx.fills>0,'source room triangles are drawn');
+    assert.equal(ctx.images.length,2,'both visible actors have one live portrait');
+    assert.notEqual(ctx.images[0][0],ctx.images[1][0],'each tint keeps its own portrait');
+    const centers=ctx.images.map(([,x,y,w])=>x+w/2).sort((a,b)=>a-b);
+    const expected=state.peers.slice(0,2).map(p=>192-(p.x-a.x)*focal/(p.z-a.z)).sort((a,b)=>a-b);
+    expected.forEach((x,i)=>assert.ok(Math.abs(centers[i]-x)<1e-6));
+  }
+  const red=state.peers[0];
+  red.x=200;red.z=2050;time+=100;ctx.images.length=0;
+  renderer.draw(state,{opticalEye:optic});
+  assert.equal(ctx.images.length,1,'a close opaque pillar hides the far red player');
+  red.x=130;time+=100;ctx.images.length=0;
+  renderer.draw(state,{opticalEye:optic});
+  assert.equal(ctx.images.length,2,'the same player reappears after clearing the pillar');
+  const offset=1_000_000;
+  state.map={...map,id:'distant-scope-room',room:{...map.room,landmarks:[{x:offset+260,z:offset+1300}]}};
+  state.mapId=state.map.id;
+  for(const body of [a,optic,...state.peers]){body.x+=offset;body.z+=offset;}
+  time+=100;ctx.images.length=0;
+  renderer.draw(state,{opticalEye:optic});
+  const centers=ctx.images.map(([,x,,width])=>x+width/2).sort((a,b)=>a-b);
+  const expected=state.peers.slice(0,2).map(p=>192-(p.x-a.x)*focal/(p.z-a.z)).sort((a,b)=>a-b);
+  assert.equal(centers.length,2);
+  expected.forEach((x,i)=>assert.ok(Math.abs(centers[i]-x)<1e-6,'physical world translation preserves the scoped bearing'));
+});

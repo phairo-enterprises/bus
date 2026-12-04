@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createRequire} from 'node:module';
+import {buildWorkshopMeshes} from '../plate/workshop-geometry.js';
 import {createPieceLibrary,createWorkshop,composeWorkshop} from '../plate/plate-workshop.js';
 import {slideWorkshopShape,workshopVerticalSpan} from '../plate/workshop-contacts.js';
 import {normalizeEditorDocument} from '../plate/editor-document.js';
@@ -10,6 +12,23 @@ const base={signature:'test',places:[],space:{floor:430,minX:-400,width:400,minZ
   gravityFluid:{bottom:500},plates:[{id:'ground',minX:-400,maxX:400,minZ:-400,maxZ:400,floor:430,thickness:25}],solids:[]}};
 const triangle={vertices:[[0,0,0],[80,0,0],[0,0,80]],faces:[[0,1,2]]};
 const paint=0x817d85;
+test('neighboring workshop plates retain separate render owners after spatial batching and city travel',()=>{
+  const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+  const stage=new T.Group(),city={x:10,z:20},travel={city,x:10,z:20};
+  const box={asset:'shape/box',...zero,size:[10,8,12],color:paint,travel};
+  const parts=[{...box,plateId:'community/west'},{...box,x:32,plateId:'community/east'},
+    {...box,plateId:'community/west',x:16},{...box,x:48,mesh:triangle,plateId:'community/east'}];
+  buildWorkshopMeshes(T,stage,resource=>resource,{workshopParts:parts},[]);
+  const meshes=[];
+  stage.traverse(object=>{if(object.isMesh)meshes.push(object);});
+  assert.equal(meshes.length,3,'two boxes on the west plate still share a draw');
+  const counts=id=>meshes.filter(mesh=>mesh.userData.plateId===id).map(mesh=>mesh.geometry.attributes.position.count).sort((a,b)=>a-b);
+  assert.deepEqual(counts('community/west'),[72]);
+  assert.deepEqual(counts('community/east'),[3,36]);
+  const before=meshes.map(mesh=>mesh.getWorldPosition(new T.Vector3()));
+  city.x+=9;city.z-=4;
+  meshes.forEach((mesh,i)=>assert.deepEqual(mesh.getWorldPosition(new T.Vector3()).sub(before[i]).toArray(),[9,0,-4]));
+});
 function device(){let saved;return ()=>createWorkshop({storage:{getItem:()=>saved,setItem:(_,v)=>{saved=v;}},library});}
 function layout(e){return composeWorkshop(base,e.projected(),library,[],'edit');}
 test('plate allowance applies at placement; aligned paint survives save and keeps its own budget and collision',()=>{

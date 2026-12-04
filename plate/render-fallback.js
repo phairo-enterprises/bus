@@ -35,7 +35,7 @@ import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
 import {createAvatarVision} from './avatar-vision.js';
 import {readFieldRadii,validFieldRadii,worldPixelRatio,centerBufferSize,centerPixelPitch,centerRasterMode,centerRasterPitch,centerSoftEdges,farImageFits,farBoundsInsideField} from './plate-display.js';
-import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
+import {fieldObserver,PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
@@ -694,10 +694,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!inspecting)lensState.setCinematic(state.actor.eyeManeuver);
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     const optic=options.opticalEye;
-    const a=optic??state.actor, w=optic?canvas.width:canvas.clientWidth,h=optic?canvas.height:canvas.clientHeight;
+    const a=optic && !optic.fromLens?optic:state.actor;
+    const w=optic?canvas.width:canvas.clientWidth,h=optic?canvas.height:canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();
-    if(!dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
+    if(!optic && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
@@ -723,7 +724,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     let viewYaw=frameYaw;
     if(optic){
       camera.fov=optic.fov;camera.updateProjectionMatrix();
-      camera.position.set(a.x,16-a.y,a.z);
+      camera.position.set(optic.x,16-optic.y,optic.z);
       center.copy(camera.position).add(direction.set(optic.lookX,optic.lookY,optic.lookZ));
       viewYaw=Math.atan2(-optic.lookX,-optic.lookZ);
     }else if(view==='free'){
@@ -737,7 +738,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const angle=yaw-.95;
       camera.position.set(shot.x+dist*Math.sin(angle)*cp,-shot.y+48+dist*Math.sin(pitch+.12),(shot.z||0)+dist*Math.cos(angle)*cp);
     }else camera.position.copy(center).add(direction.set(sy*cp,Math.sin(orbitPitch),cy*cp).multiplyScalar(dist));
-    if(inspecting)aimNewsroom(center,viewYaw);
+    if(optic?.up){camera.up.copy(optic.up);camera.lookAt(center);}
+    else if(inspecting)aimNewsroom(center,viewYaw);
     else aimCamera(center,tracking?yaw-.95:viewYaw,tracking?shot.id:null);
     if(bodyLook && a.lookRoll)camera.rotateZ(-a.lookRoll);
     zoomAnchor.set(a.x,-a.y+16,a.z||0);
@@ -746,7 +748,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
       else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(state.map),a,options.overviewRatio,dist);
     }
-    if(optic)volume.update(a,state.map,null,Math.asin(optic.lookY));
+    if(optic && !optic.fromLens)volume.update(a,state.map,null,Math.asin(optic.lookY));
     else volume.update(a,state.map,undefined,a.lookPitch??0,a.lookRoll??0);
     setAvatarClip(camera,a.x,-a.y+16,a.z||0,visionWallRadius(state.map));
     options.observeCabinet?.(state,camera,canvas.clientHeight);
@@ -787,20 +789,21 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         }
       }
     }
-    body={x:a.x/unit,y:1-a.y/unit,z:(a.z||0)/unit,heading:bearing(a),pitch:a.lookPitch??0,roll:a.lookRoll??0,halfAngle:Math.PI};
+    body=fieldObserver(a);
+    body.halfAngle=Math.PI;
     const secondary=options.program ? state.observationAvatar : scope;
     mapScope=secondary?.mapId===mapId ? secondary : null;
-    const observers=[body,...(mapScope?[{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,heading:bearing(mapScope)}]:[])];
+    const observers=mapScope?[body,fieldObserver(mapScope)]:[body];
     const origins=observers.map(p=>new T.Vector3(p.x*unit,p.y*unit,p.z*unit));
     const opticalDepth=p=>m[3]*p.x+m[7]*p.y+m[11]*p.z+m[15];
     const observerDepths=origins.map(opticalDepth);
     const referenceRatio=worldPixelRatio(w,h,globalThis.devicePixelRatio);
-    const corePitches=observerDepths.map(depth=>centerPixelPitch(w*referenceRatio,h*referenceRatio,
+    const corePitches=optic?[]:observerDepths.map(depth=>centerPixelPitch(w*referenceRatio,h*referenceRatio,
       camera.projectionMatrix.elements[5],depth,centerDistance*unit));
-    panorama.begin(origins,camera);
+    if(!optic)panorama.begin(origins,camera);
     for(const [id,cabinet] of cabinets){
       const lod=cabinet.cabinetRoot.cabinetLod;
-      cabinet.cabinetRoot.selectCabinetBody(a,lodDistance(lod.key,lod.defaultMetres)*unit,mapScope);
+      cabinet.cabinetRoot.selectCabinetBody(a,optic?Infinity:lodDistance(lod.key,lod.defaultMetres)*unit,mapScope);
       cabinet.cabinetRoot.selectCabinetGlass(id===state.selectedDeviceId);
     }
     updateActivity?.(state.worldActivity?.completedGates||0,state.worldActivity,state.actor);
@@ -830,7 +833,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});
     }
     function classify(item) {
-      if(optic && !opticSlice.intersectsBox(item.bounds))return;
+      if(optic){
+        if(!opticSlice.intersectsBox(item.bounds) || (item.object && !borders.admits(item.object)))return;
+        // The optical image reads the current source triangles and body poses.
+        // Never substitute a cached face or composite the low-resolution core.
+        item.centerField=false;
+        enqueue(item,project,focal,w,h,queue);
+        return;
+      }
       let distance=Infinity,owner=0;
       for(const [index,observer] of observers.entries()) {
         item.bounds.clampPoint(origins[index],nearest).multiplyScalar(1/unit);
@@ -841,7 +851,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(distance>=middle){
         counts.far++;
         const visible=!item.object || borders.admits(item.object);
-        const canProjectImage=!eyeOcclusion.active && !item.object?.isMesh &&
+        const canProjectImage=!item.sphere && !eyeOcclusion.active && !item.object?.isMesh &&
           farImageFits(focalPixels,distance*unit,panorama.baseline(owner),panorama.farResolution()||192) &&
           farBoundsInsideField(item.bounds,volume);
         if(!canProjectImage){
@@ -880,14 +890,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const mesh=movingMeshes.get(p.id);if(!mesh)continue;
       mesh.visible=p.hp>0;mesh.position.set(p.x,-p.floor-p.thickness/2,p.z);mesh.material.color.setHex(plateTint(p));
     }
-    environmentProxies.prepare(origins,camera,focalPixels,environmentDistance);
+    // The scope owns an independent scene. Restore walkable city parcels and
+    // their source meshes there even if the surrounding view uses a card.
+    const switchDistance=optic?()=>Infinity:environmentDistance;
+    environmentProxies.prepare(origins,camera,focalPixels,switchDistance);
     borders.refresh();
     borders.view(camera,w,h,false,volume);
     eyeOcclusion.reset(a.x,16-a.y,a.z??0);
+    const scopeAtEye=optic && camera.position.distanceToSquared(volume.origin)<1e-12;
     const frameItems=[];
     for(const item of all) {
       const {object,id}=item;
-      if (!object.visible || !object.material.visible) continue;
+      if (!object.visible || !object.material.visible || (scopeAtEye && !borders.admits(object))) continue;
       let shown=true;
       for(let p=object.parent;p && shown;p=p.parent)shown=p.visible;
       if(!shown)continue;
@@ -895,7 +909,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const env=object.environmentLod;
       if(env){
         const distance=Math.min(...origins.map(origin=>item.bounds.distanceToPoint(origin)))/unit;
-        const active=environmentProxies.select(object,distance,environmentDistance(env.key,env.defaultMetres),camera,focalPixels);
+        const active=environmentProxies.select(object,distance,switchDistance(env.key,env.defaultMetres),camera,focalPixels);
         if(active && item.proxyShape?.geometry!==env.bake.geometry){
           const g=object.geometry,pos=g.attributes.position;
           const points=Array.from({length:pos.count},(_,i)=>new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(object.matrixWorld));
@@ -928,14 +942,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(object.glassLod){
         const range=mapScope?Math.min(item.bounds.distanceToPoint(origins[0]),item.bounds.distanceToPoint(origins[1])):
           item.bounds.distanceToPoint(origins[0]);
-        selectGlass(object,range,centerDistance*unit,middle*unit);
+        selectGlass(object,optic?0:range,centerDistance*unit,middle*unit);
       }
       const material=object.material;
       const map=material.map;
       item.revision=material.color.getHex()+','+(material.opacity??1)+','+(map?.version??0);
       if(item.renderDetail){
         const lod=object.workshopLod,range=lodDistance(lod.key,lod.defaultMetres??WORKSHOP_DETAIL_METRES)*unit;
-        item.useWorkshopDetail=origins.every(origin=>item.bounds.distanceToPoint(origin)>=range);
+        item.useWorkshopDetail=Boolean(optic) || origins.every(origin=>item.bounds.distanceToPoint(origin)>=range);
         object.userData.renderLodVariant=item.useWorkshopDetail?'detail':'base';
         item.revision+=item.useWorkshopDetail?',detail':',base';
       }
@@ -1059,7 +1073,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
     }
     projectOccluders=true;
-    panorama.draw(ctx,camera,project,w,h,focalPixels,now,frameGap,lastWork,enqueue,paintQueue,record);
+    if(!optic)panorama.draw(ctx,camera,project,w,h,focalPixels,now,frameGap,lastWork,enqueue,paintQueue,record);
     for(const item of handoffs)if(!observed.has(item.key)){
       item.centerField=false;
       record(item,item.center);
@@ -1070,15 +1084,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(surface.style.opacity!==cssOpacity)surface.style.opacity=cssOpacity;
     if(visionOpacity===0){targets=[];cutPath=null;lastWork=performance.now()-now;return;}
-    const surfaceSamplers=[];
-    for(const f of queue){
-      const owner=f.item?.surfaceOwner;
-      if(owner==null || !f.item.centerField || !f.p)continue;
-      const sample=surfaceSamplers[owner]??=createCanvasCenterSampler(T,origins[owner],centerDistance*unit,
-        corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h);
-      sample(f);
+    if(optic)paintQueue(ctx,queue);
+    else{
+      const surfaceSamplers=[];
+      for(const f of queue){
+        const owner=f.item?.surfaceOwner;
+        if(owner==null || !f.item.centerField || !f.p)continue;
+        const sample=surfaceSamplers[owner]??=createCanvasCenterSampler(T,origins[owner],centerDistance*unit,
+          corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h);
+        sample(f);
+      }
+      paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0),inspecting);
     }
-    paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0),inspecting);
     cutPath=null;
     if(volume.planes[0].distanceToPoint(camera.position)<0){
       cutPath=new Path2D();
@@ -1168,8 +1185,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     centerDistance=center;middle=outer;dirty=true;return true;
   }
   function mapFrame(){
-    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,cabinetHologram,primary:body&&{x:body.x,y:body.y+(16-unit)/unit,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
-      secondary:mapScope&&{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,yaw:bearing(mapScope)},
+    const scope=mapScope&&fieldObserver(mapScope);
+    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,cabinetHologram,primary:body&&{x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
+      secondary:scope&&{x:scope.x,y:scope.y,z:scope.z,yaw:scope.heading,pitch:scope.pitch,roll:scope.roll},
       cameraBasis,bearing:yaw+Math.PI};
   }
   const fields={

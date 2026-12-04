@@ -2,6 +2,7 @@ import {createDrawSubmissions} from './draw-submissions.js';
 import {locusText} from './locus-canvas.js';
 import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
+import {createPlateOccupants} from './plate-occupants.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
@@ -334,7 +335,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
   sun.position.set(-.35,1,.65);
   scene.add(sun);
-  const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun],submissions.panorama);
+  const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun],submissions.panorama,eyeDepth);
   const graphicsDevice=()=>device;
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const box = own(new T.BoxGeometry(1,1,1));
@@ -461,6 +462,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   const peers=new Map();
+  const occupants=createPlateOccupants(T);
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
   let drawHousing;
@@ -486,12 +488,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       let body=peers.get(peer.id);
       if (!body) {
         body=avatar.clone();
+        body.userData.plateOccupant={};
         body.visible=true;
         stage.add(body);
         fields.trackObject(body);
         peers.set(peer.id,body);
       }
-      body.children[0].material=avatarMaterial(T,own,peerTint(peer),Boolean(peer.ghost));
+      const tint=peerTint(peer),ghost=Boolean(peer.ghost);
+      Object.assign(body.userData.plateOccupant,{plateId:peer.plateId,tint,ghost});
+      body.children[0].material=avatarMaterial(T,own,tint,ghost);
       body.position.set(peer.x,-peer.y,peer.z);
       badges.update(body,peer);
     }
@@ -740,6 +745,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain,map.id);
+    stage.add(occupants.dots);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
     plateLayout=map.space?.plates;
@@ -1074,6 +1080,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume);
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
+    occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]));
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;
@@ -1134,6 +1141,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     releaseScreenMaterials(new Set());
     badges.clear();
     traveler.dispose();
+    occupants.dispose();
     signage.destroy();
     commaRoad?.dispose();
     trailScene?.dispose();

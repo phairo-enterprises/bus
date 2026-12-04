@@ -10,7 +10,7 @@ import {captureCourt,shapeDefaults} from './plate-workshop.js';
 import {attachToCity} from './community-assembly.js';
 import {arcadeColors,paintedFinish,mixSwatches,swatchCss,stoneTone,tesseractLook} from './arcade-palette.js';
 
-function mergeStatic(T,source,stage,own) {
+function mergeStatic(T,source,stage,own,plateId) {
   source.updateMatrixWorld(true);
   const batches=new Map(),separate=[],point=new T.Vector3(),normal=new T.Vector3(),center=new T.Vector3(),normalMatrix=new T.Matrix3();
   source.traverse(object=>{
@@ -53,10 +53,14 @@ function mergeStatic(T,source,stage,own) {
       material.opacity=1;material.transparent=false;material.depthWrite=true;
       mesh.glassLod=distanceGlass(material,nearOpacity,own);mesh.material=mesh.glassLod[0];
     }
-    mesh.position.copy(center).add(b.origin);mesh.userData.staticGround=b.ground;stage.add(mesh);
+    mesh.position.copy(center).add(b.origin);mesh.userData.staticGround=b.ground;
+    if(plateId)mesh.userData.plateId=plateId;
+    stage.add(mesh);
   }
   for(const o of separate){
-    const copy=o.clone(false);o.matrixWorld.decompose(copy.position,copy.quaternion,copy.scale);stage.add(copy);
+    const copy=o.clone(false);o.matrixWorld.decompose(copy.position,copy.quaternion,copy.scale);
+    if(plateId)copy.userData.plateId=plateId;
+    stage.add(copy);
   }
 }
 export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
@@ -103,7 +107,7 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
     }
     return;
   }
-  const source=new T.Group(),cache=new Map(),cabinet=cabinetBodies(T,own);
+  const sources=new Map(),cache=new Map(),cabinet=cabinetBodies(T,own);
   const box=own(new T.BoxGeometry(1,1,1)),edges=own(new T.EdgesGeometry(box));
   const wire=own(new T.LineBasicMaterial({color:arcadeColors.wire,transparent:true,opacity:.36}));
   let architecture;
@@ -192,6 +196,7 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
       // Keep the indexed physical mesh intact. A painted replacement shares
       // its bounds and transform, and can be selected separately per observer.
       const mesh=new T.Mesh(template.base,template.material);
+      if(part.plateId)mesh.userData.plateId=part.plateId;
       if(template.detail){
         const placement=part.placement??[part.x,part.y,part.z].join(',');
         const key='workshop/'+(part.plateId??'local')+'/'+placement+'/'+(part.serial??0);
@@ -204,7 +209,10 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
     const key=JSON.stringify([part.asset,part.size,part.rise,part.color,Object.hasOwn(part,'baseColor')]);
     if(!cache.has(key))cache.set(key,build(part));
     const group=cache.get(key).clone(true);
-    group.position.set(part.x,part.y-court.floor,part.z);group.rotation.y=part.turn*Math.PI/2;source.add(group);
+    group.position.set(part.x,part.y-court.floor,part.z);group.rotation.y=part.turn*Math.PI/2;
+    // Pieces sharing paint and a spatial bin may still travel or promote independently.
+    if(!sources.has(part.plateId))sources.set(part.plateId,new T.Group());
+    sources.get(part.plateId).add(group);
   }
-  mergeStatic(T,source,stage,own);
+  for(const [plateId,source] of sources)mergeStatic(T,source,stage,own,plateId);
 }

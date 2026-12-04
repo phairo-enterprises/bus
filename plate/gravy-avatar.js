@@ -251,6 +251,8 @@ export function peerTint(peer){
   if(peer.manualDrivingBody)return 0x94b8ec;
   if(peer.ghost)return actorInks.ghost;
   if(ZERO_CAST[peer.character]?.color)return ZERO_CAST[peer.character].color;
+  if(Number.isInteger(peer.color) && peer.color>=0 && peer.color<=0xffffff)return peer.color;
+  if(typeof peer.color==='string' && /^#[0-9a-f]{6}$/i.test(peer.color))return Number.parseInt(peer.color.slice(1),16);
   if(!peer.approximate)return surface.color;
   const ordinal=Number.isInteger(peer.ordinal)?peer.ordinal:0;
   return residentColors[(ordinal+(peer.bot?1:0))%residentColors.length];

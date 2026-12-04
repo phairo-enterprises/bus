@@ -606,7 +606,15 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
     clear.dispose();
     cameraTarget.dispose();
   }
-  return {fields,beginFrame,endFrame,prepare,observe,display,clearStage,dispose,
+  // Share the frame deadline across the spherical and individual plate captures.
+  function capturePlate(paint){
+    if(frameStart===undefined || lastCapture===frameStart)return;
+    const start=performance.now(),spare=frameStep-Math.max(frameCost,start-frameStart);
+    if(spare<=faceCost+1 || pressure>=.8)return;
+    paint();faceCost=.7*faceCost+.3*Math.max(.1,performance.now()-start);
+    lastCapture=frameStart;
+  }
+  return {fields,beginFrame,endFrame,prepare,observe,display,capturePlate,clearStage,dispose,
     farResolution:()=>quality,setFarResolution(size){if(FAR_RESOLUTIONS.includes(size))quality=size;},
     inspect:()=>({captures,reuses,staticRestores,residentFaces:faces.size,residentPixels,
       archivedFaces:archive.size,framePressure:pressure})};
