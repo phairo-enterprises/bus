@@ -206,7 +206,7 @@ globalThis.ObservationMap=(()=>{
     const center={x:0,y:0,z:0},centerEye=cameraPoint(center);
     const hand=centerEye.z>=near?screen(centerEye):null;
     const ring=y=>[[-breadth,back],[breadth,back],[breadth,front],[-breadth,front]].map(([x,z])=>({x,y,z}));
-    const railY=-(projector.deckDrop-.05)/(unitsPerMetre*gain);
+    const railY=projector.socket.position.y;
     // A shallow bevel gives the frame depth when the datum is edge-on.
     const rimHeight=.026*(1+front),lower=ring(railY-rimHeight),upper=ring(railY);
     const datum=projector.localPoint(upper[0]),normalPoint=projector.localPoint({...upper[0],y:railY+1});
