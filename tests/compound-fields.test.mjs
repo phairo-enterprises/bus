@@ -81,6 +81,10 @@ test('a single surface through the rim draws native fragments and keeps both Cen
       mesh.material.onBeforeCompile(shader,renderer);
       programs.add(mesh.material.customProgramCacheKey());
       assert.ok(shader.uniforms.avatarWorldCount && shader.uniforms.avatarDepthEnabled && shader.uniforms.avatarSurfaceTest);
+      assert.equal(shader.uniforms.avatarDrawToWorld.value,camera.matrixWorld);
+      const physical=mesh.getWorldPosition(new T.Vector3());
+      const sample=physical.clone().applyMatrix4(view.matrixWorldInverse).applyMatrix4(shader.uniforms.avatarDrawToWorld.value);
+      assert.ok(sample.distanceTo(physical)<1e-8);
       assert.ok(shader.fragmentShader.includes('centerUsesCapture(centerPixelSpan(centerSelectionDepth,pixel),pixel)'));
       if(shader.uniforms.centerRimOnly.value){
         rimDepth=shader.uniforms.centerSelectionDepth.value;
@@ -95,7 +99,7 @@ test('a single surface through the rim draws native fragments and keeps both Cen
   const surface=createEyeSurfacePass(T,scene,depth,eye,pass.bindRimMaterial);
   const volume={planes:[new T.Plane()],floorShadows:[[new T.Plane()]]};
   const clip=createAvatarClipPass(T,renderer,scene,volume);
-  const draw=()=>surface(true,()=>clip(camera,()=>pass.draw(scene,camera,true,null,field)));
+  const draw=()=>surface(true,()=>clip(camera,()=>pass.draw(scene,camera,true,null,field)),camera);
   try{
     draw();camera.position.x=1;camera.updateMatrixWorld();draw();
     assert.equal(paired,2);

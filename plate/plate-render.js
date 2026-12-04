@@ -209,7 +209,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
 // Material hooks survive the different near/middle drawing passes. The eye
 // uniforms only apply to the displayed world, never a minimap or cache capture.
 export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
-  const installed=new WeakSet(),enabled={value:false};
+  const installed=new WeakSet(),enabled={value:false},drawToWorld={value:new T.Matrix4()};
   function bind(material,face){
     if(!material || installed.has(material))return;
     installed.add(material);
@@ -224,8 +224,11 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
       if(!shader.vertexShader.includes(vertexHook))return;
       shader.uniforms.avatarSurfaceTest=enabled;
       shader.uniforms.avatarSurfaceEye={value:eye};
-      shader.vertexShader='varying vec3 avatarWorldPoint;\n'+shader.vertexShader.replace(vertexHook,
-        'avatarWorldPoint=cameraPosition+(vec4(mvPosition.xyz,0.0)*viewMatrix).xyz;\n'+vertexHook);
+      // r128 uploads its camera uniforms selectively by material. mvPosition
+      // already includes skinning, instance transforms and sprite billboarding.
+      shader.uniforms.avatarDrawToWorld=drawToWorld;
+      shader.vertexShader='varying vec3 avatarWorldPoint;\nuniform mat4 avatarDrawToWorld;\n'+shader.vertexShader.replace(vertexHook,
+        'avatarWorldPoint=(avatarDrawToWorld*mvPosition).xyz;\n'+vertexHook);
       shader.fragmentShader='varying vec3 avatarWorldPoint;\nuniform bool avatarSurfaceTest;\nuniform vec3 avatarSurfaceEye;\n'+shader.fragmentShader;
       if(face){
         shader.fragmentShader=shader.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/,main=>main+`
@@ -239,7 +242,8 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
     },()=>compile);
     material.needsUpdate=true;
   }
-  return (test,paint)=>{
+  return (test,paint,lens)=>{
+    drawToWorld.value=lens.matrixWorld;
     stage.traverseVisible(o=>{
       if(!o.material)return;
       const face=o.isMesh===true;
@@ -1103,7 +1107,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
     if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens);
     const centerProjection=fields.centerProjection();
-    drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))));
+    drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))),lens);
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
     if(deck.visible || cut.visible){
