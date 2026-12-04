@@ -511,7 +511,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       localRoom=null;frame=null;
     }
     if (state().mapId!==hub) game.enterMap(hub);
-    game.placeActor({...place.arrival,lookX:0,lookZ:place.museumGame?-1024:1024},{arrival:true});
+    game.placeActor({lookX:0,lookZ:place.museumGame?-1024:1024,...place.arrival},{arrival:true});
     if (!live()) localPlates.visit(place,sceneTick());
     notify(place.name);
     return true;

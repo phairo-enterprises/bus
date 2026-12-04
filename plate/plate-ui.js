@@ -67,6 +67,7 @@ import {transactionPanel} from './transaction-panel.js';
 import {creatorCurrencyPanel} from './creator-currency-panel.js';
 import {openGameMuseum} from './game-museum.js';
 import {museumAssessmentPanel} from './museum-assessments.js';
+import {atNewsroomTable,createNewsroomControls,newsroomId,newsroomInspection} from './newsroom-controls.js';
 import {museumComparisonsPanel} from './museum-comparisons.js';
 import {createAxiomPanel} from './axiom-panel.js';
 import {createLocalAxiom} from './axiom-local.js';
@@ -201,6 +202,13 @@ if (!renderer) {
   throw new Error('3D rendering could not start on this device.');
 }
 let world;
+const newsroom=createNewsroomControls({doc:document,readPlaces:()=>world.places,readSupport:id=>world.placeSupport(id),
+  readFeed(){
+    const {mode,holdScene}=world.status();
+    if(mode==='interrupted'||holdScene)return 'held';
+    if(mode==='joining'||(mode==='live'&&!world.plateScope))return 'waiting';
+    return mode==='live'?'shared':'local';
+  }});
 let raceSpectator=null;
 const sandbox=program?null:createWorldSandbox(window);
 let orderStorage;
@@ -308,7 +316,7 @@ const gauge=createAxiomPanel({
     if(!world.live() && localCourtyard(game.getState(),world.status())){
       takeControl();
       game.placeActor(axiomWorldArrival,{arrival:true});
-    }else toast('The Gauge is on the Backup Strats courtyard floor, between the starting position and the east cabinet bank.');
+    }else toast('Follow East Street to the newsroom. Axiom Gauge is in the hall beyond the table.');
   }
 });
 deviceGauge.onChange(()=>{if(!program && !world.live())void gauge.refresh();});
@@ -525,6 +533,8 @@ function openCardTable(device){
 function openDialog(id, title, ...children) {
   if (program) return;
   if(id!=='fgpt' && currentDialog==='fgpt')leaveFgpt();
+  if(id!==newsroomId && newsroom.expanded)newsroom.close();
+  panel.classList.toggle('newsroom-desk',id===newsroomId);
   if(id!=='comma' && currentDialog==='comma')suspendDrivingView();
   if(id!=='text-world')leaveTextWorld();
   if(id!=='courtyard-tour')leaveCourtyardTour();
@@ -536,12 +546,13 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!=='race-spectator' && !['car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','fgpt','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','fgpt','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
   if(currentDialog==='fgpt')leaveFgpt();
+  if(newsroom.expanded)newsroom.close();
   if(currentDialog==='comma')suspendDrivingView();
   leaveTextWorld();
   leaveCourtyardTour();
@@ -574,6 +585,7 @@ panel.addEventListener('close', () => {
   // A close event can arrive after its button has already opened the next page.
   if(panel.open || (currentDialog && touchDeck?.pageId==='plate-'+currentDialog))return;
   if(currentDialog==='fgpt')leaveFgpt();
+  if(newsroom.expanded)newsroom.close();
   leaveTextWorld();
   leaveCourtyardTour();
   leaveCardTable();
@@ -1303,6 +1315,19 @@ function visitJunction(junction){
 }
 function pickLandmark(id) {
   if (program || !shellActive()) return;
+  if(id===newsroomId){
+    if(!game.driving.manual || world.portalState?.realm && world.portalState.realm!=='world')return;
+    const state=game.getState();
+    if(state.mapId!==hubId || state.map.waitRoom)return;
+    if(atNewsroomTable(state)){
+      if(state.mode==='demo')takeControl();
+      const controls=newsroom.open(game.getState(),performance.now());
+      if(controls)openDialog(newsroomId,'Plate forecast',controls);
+    }else{
+      openDialog('landmark','Tectonic newsroom',button('Visit the forecast table',()=>{closeDialog();world.go({id});}));
+    }
+    return;
+  }
   const gaugePick=activateAxiomWorld(id);
   if(gaugePick){
     if(gaugePick.type!=='page')gauge.show(gaugePick.type==='entry'?gaugePick.id:undefined);
@@ -1349,11 +1374,15 @@ function interact() {
     openChat(nearbyRoom?.id);return true;
   }
   const state=game.getState();
+  if(atNewsroomTable(state)){pickLandmark(newsroomId);return true;}
   if(state.map.engineTutorial){
     const room=tutorialRoomAt(state.map,state.actor),junction=tutorialJunctionAt(state.map,state.actor);
     if(room){teachLesson(room.id);return true;}
     if(junction){visitJunction(junction);return true;}
-    if(atTutorialExit(state.map,state.actor)){enter(hubId);return true;}
+    if(atTutorialExit(state.map,state.actor)){
+      if(enter(hubId) && !world.live())game.placeActor({...TUTORIAL_GATE,z:TUTORIAL_GATE.z+32,lookX:0,lookZ:-1024},{arrival:true});
+      return true;
+    }
   }
   if(state.mapId===hubId && atTutorialGate(state.actor)){openTutorial();return true;}
   const stop=atRestaurant();
@@ -1364,7 +1393,7 @@ function interact() {
   const local=game.getState();
   if (local.mapId===hubId) {
     const place=world.nearby(local.actor);
-    if(place && ['rat','creator-start','creator-hollow'].includes(place.id)){pickLandmark(place.id);return true;}
+    if(place && ['rat','creator-start','creator-hollow',newsroomId].includes(place.id)){pickLandmark(place.id);return true;}
     if (place) return world.interact(place);
   }
   if (nearbyRoom && world.waitRooms.available()){openChat(nearbyRoom.id);return true;}
@@ -2189,11 +2218,12 @@ function updateHud(state) {
   const atExit=atTutorialExit(state.map,state.actor);
   const tutorialStop=tutorialRoom??crossing??(atExit?{id:'tutorial-exit'}:null)??(hub && !state.map.waitRoom && atTutorialGate(state.actor)?TUTORIAL_GATE:null);
   const nearPlace=state.map.waitRoom ? nearbyRoom : hub ? nearestRestaurant(sections(),state.actor) ?? world.nearby(state.actor) ?? nearbyRoom : null;
+  const atDesk=atNewsroomTable(state);
   const areaName=hub && !state.map.waitRoom?creatorLocation(state.map,state.actor):'';
   const session=world.status();
   const worldSummary=world.summary;
   const museum=world.nearbyMuseum(state);
-  const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
+  const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,atDesk,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
     areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
@@ -2211,7 +2241,7 @@ function updateHud(state) {
   pushMuseumButton.hidden=!museum;
   $('use').hidden = demo || (!hub && !state.passage && !state.storyPad);
   if (nearPlace || tutorialStop || state.map.worldActivity) $('use').hidden=demo;
-  $('use').disabled = !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
+  $('use').disabled = !atDesk && !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':state.castMember==='spicy'?'Dash / Swing':'Dash';
   root.querySelector('[data-hold="clutch"]').hidden=!state.hasClutch;
   const jumpPad=root.querySelector('.jump-pad');
@@ -2248,6 +2278,7 @@ function updateHud(state) {
   if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:
     crossing?'Use · '+crossing.title:atExit?'Use · Return to courtyard':'Follow a gallery to the next lesson.';
   else if(tutorialStop)$('mapobjective').textContent='Use · Enter engine tutorial';
+  if(atDesk)$('mapobjective').textContent='Use · Inspect the plate forecast';
   if (state.canRecall) $('mapobjective').textContent='Void · Recall to stop drifting';
   if (state.canStopDrift) $('mapobjective').textContent='Void · Warp to stop here';
   if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';
@@ -2411,7 +2442,7 @@ for (const key of document.querySelectorAll('[data-hold]')) {
 $('help').onclick = openHelp; $('menu').onclick = openMenu;
 if (integrated) $('menu').textContent = 'Settings';
 $('start').onclick = startSelectedGame; $('takeover').onclick = takeControl;
-$('use').onclick = () => { interact(); if(!lessonOpen)canvas.focus({preventScroll:true}); };
+$('use').onclick = () => { interact(); if(!lessonOpen && !panel.open)canvas.focus({preventScroll:true}); };
 $('back').onclick = () => { enter(hubId); };
 $('demobtn').onclick = switchToDemo;
 
@@ -2866,7 +2897,11 @@ function frame(time) {
   // needs the scene primed when changing maps. Keep published program feeds live.
   if(textViewActive() && !liveFeed)paint=state.map!==paintedMap;
   if(paint){
-    renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
+    if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
+    const forecast=program?null:newsroom.view(state,time);
+    const cameraState=newsroom.expanded?newsroomInspection(state,canvas.clientWidth,canvas.clientHeight):state;
+    renderer.draw(cameraState,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
+      newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,newsroomScale:cameraState.newsroomScale,
       reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
       drawMap:showMap?drawMap:null,overviewRatio:ObservationMap.overviewRatio(mapControls.scale)});
     reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{
