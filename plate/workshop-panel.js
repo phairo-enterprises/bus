@@ -3,6 +3,7 @@
 import {colorParts} from './plate-workshop.js';
 import {createVertexPanel} from './editor-vertex-panel.js';
 import {COMMUNITY_HANDLE_FEE} from './community-plate-names.js';
+import {roomPointToEditor} from './editor-room-binding.js';
 
 export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const panel=document.createElement('section');panel.className='plate-workshop';
@@ -37,6 +38,35 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   destination.onchange=()=>{target.parentElement.hidden=destination.value!=='';};
   button(belt(support),'Set whole-plate subscription',()=>{
     workshop.subscribePlate(destination.value||target.value);repaint();return 'Whole-plate subscription saved.';
+  });
+  const transfer=section('Import and export'),roomFile=field(transfer,'Room packet or plate JSON',input('file'));
+  roomFile.accept='.json,application/json';
+  const roomScale=field(transfer,'Editor units per source unit',input('number','8'));
+  roomScale.min=1;roomScale.max=65536;roomScale.step=1;
+  transfer.append(el('p','Source coordinates stay unchanged in the saved room. The presentation scale must preserve every fraction exactly.'));
+  const roomDetails=el('p');transfer.append(roomDetails);
+  function importRoom(value,source){
+    const doc=workshop.importDocument(value,{scale:roomScale.valueAsNumber,pose:pose(),source});
+    changed();repaint();
+    return doc.name+' imported and saved on this device.';
+  }
+  const transferActions=belt(transfer);
+  button(transferActions,'Import selected JSON',async()=>{
+    const file=roomFile.files?.[0];
+    if(!file)throw Error('Select a room packet or exported plate JSON.');
+    if(file.size>262144)throw Error('The import exceeds the plate document size limit.');
+    return importRoom(await file.text(),{fileName:file.name});
+  });
+  button(transferActions,'Import Crosswell Workshop',async()=>{
+    const response=await fetch(new URL('./room-packets/crosswell-workshop.json',import.meta.url));
+    if(!response.ok)throw Error('The Crosswell source packet is unavailable. Select its JSON file to import it.');
+    return importRoom(await response.json());
+  });
+  button(transferActions,'Export current plate JSON',()=>{
+    const url=URL.createObjectURL(new Blob([workshop.exportDocument()],{type:'application/json'})),link=el('a');
+    link.href=url;link.download=workshop.document.id+'.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    return 'Plate JSON exported with its source room binding.';
   });
   const catalog=section('Piece library'),search=field(catalog,'Find pieces',input('search')),assets=field(catalog,'Library piece',el('select'));
   assets.size=5;
@@ -175,6 +205,12 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     const budget=workshop.budget();allowance.value=budget.limit;polygonAllowance.value=budget.polygonLimit;
     ledger.textContent=budget.vertices+' / '+budget.limit+' base vertices · '+budget.polygons+' / '+budget.polygonLimit+' base polygons · '+budget.detailVertices+' ReShade vertices';
     const doc=workshop.document,rows=workshop.commitments(),sub=doc.subscriptionId??doc.id;
+    const binding=doc.roomBinding;
+    roomDetails.textContent=binding?[
+      binding.source.room.id+' · '+binding.source.contacts.length+' source contacts · '+binding.source.interactions.length+' interaction anchors.',
+      ...binding.source.interactions.map(p=>{const [x,,z]=roomPointToEditor(binding,[p.anchor.u,0,p.anchor.v]);return p.id+' at local X '+x+', Z '+z+'.';}),
+      'The original campaign authority still owns interaction results and the journal. Importing a room creates no campaign save.'
+    ].join(' '):'No campaign source binding on this plate.';
     const known=rows.some(r=>r.id===sub);
     options(destination,[[doc.id,'This plate'],...rows.filter(r=>r.id!==doc.id).map(r=>[r.id,r.name]),['','Named resource or cause']],known?sub:'');
     target.value=known?'':sub;destination.onchange();

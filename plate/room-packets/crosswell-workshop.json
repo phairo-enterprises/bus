@@ -1,0 +1,219 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "sha256": {
+      "START-HERE.md": "e510093abde7bc8dd0d42f5add3e86dc4d045e11f00e9a7873e1ee6b5a00be99",
+      "experiments/object-local-motion/starter-route-data.mjs": "08c6471b4202e6d9bcad972fcddc27d56fd09589b82bc4aa9beb9f116c2fda6c",
+      "experiments/object-local-motion/starter-route-render-bindings.mjs": "97216fbfb16138d53a883bc609f2b79bff050a546abc709f15161c9d39b3628b",
+      "experiments/object-local-motion/regional-story-content.mjs": "2b0c1b69e4bd5bef427ccca5b7c8c447f883e53cfef0c7349b23f5d1d5cc6e0a",
+      "experiments/object-local-motion/regional-story-state.mjs": "0acb395d8cb5698c5c3aeb4640333403587f07e5e8863b5b540d08cc8f33631e",
+      "experiments/object-local-motion/long-route-session.mjs": "cef4b65b6be8346a6fba630fee019950d080d4e452aa508e94a6d0d79099a775",
+      "experiments/object-local-motion/STARTER-ROUTE-SOURCE-BOUNDARY.md": "03ae00c0442f9efdf64ec31730abde6a68c0baaea6d148509347c313f4e30b9c",
+      "experiments/object-local-motion/regional-story-play-journey.test.mjs": "8f12de1589f071187da8a48c5a71de1babf96849a309e9b3c7cefb58d6ffe006",
+      "experiments/object-local-motion/test-results.txt": "930990e983b35057b223bb03b8280e31e03b06115d18fbdba5d79e2ae341031c",
+      "evidence/PLAY-RECORD.json": "c96f418982b867a6cc678a3c414e69bff26f9c1464cca01eb564a4e8f6f714df",
+      "saves/waterline.experimental-long-route-replay.json": "e9b4c419df36f6cc784aa962919c5cb13d9f4f0ea42b5870c11bb0ffe52216bc"
+    },
+    "sourceRecords": {
+      "file": "Crosswell-starter-A0-source-records.json",
+      "sha256": "ffaf86023db1b3339910a6cd71ff96cee82bce3ab109ddad67af3c7383781be3"
+    }
+  },
+  "room": {
+    "id": "starter:A0",
+    "label": "Crosswell courtyard/workshop",
+    "bounds": {
+      "minX": 192,
+      "maxX": 208,
+      "minY": -106,
+      "maxY": -90
+    },
+    "polygon": [
+      [
+        192,
+        -106
+      ],
+      [
+        208,
+        -106
+      ],
+      [
+        208,
+        -90
+      ],
+      [
+        192,
+        -90
+      ]
+    ],
+    "vertices": [
+      [
+        192,
+        0,
+        -106
+      ],
+      [
+        208,
+        0,
+        -106
+      ],
+      [
+        208,
+        0,
+        -90
+      ],
+      [
+        192,
+        0,
+        -90
+      ],
+      [
+        192,
+        -0.25,
+        -106
+      ],
+      [
+        208,
+        -0.25,
+        -106
+      ],
+      [
+        208,
+        -0.25,
+        -90
+      ],
+      [
+        192,
+        -0.25,
+        -90
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2,
+      4,
+      5,
+      6,
+      4,
+      6,
+      7,
+      0,
+      1,
+      5,
+      0,
+      5,
+      4,
+      1,
+      2,
+      6,
+      1,
+      6,
+      5,
+      2,
+      3,
+      7,
+      2,
+      7,
+      6,
+      3,
+      0,
+      4,
+      3,
+      4,
+      7
+    ],
+    "landmarks": [
+      {
+        "id": "FL01-courtyard",
+        "label": "Courtyard / Workshop",
+        "x": 200,
+        "y": -98
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "id": "starter:A01:from",
+      "rooms": [
+        "starter:A0",
+        "starter:A01"
+      ],
+      "regions": [
+        [
+          [
+            197,
+            -98
+          ],
+          [
+            203,
+            -98
+          ],
+          [
+            203,
+            -90
+          ],
+          [
+            197,
+            -90
+          ]
+        ],
+        [
+          [
+            197,
+            -98
+          ],
+          [
+            203,
+            -98
+          ],
+          [
+            203,
+            -90
+          ],
+          [
+            197,
+            -90
+          ]
+        ]
+      ],
+      "requires": [],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "FL01-courtyard",
+      "label": "Workshop counter",
+      "x": 200,
+      "y": -98,
+      "style": "counter"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "ASK_COUNTER",
+      "sceneId": "FL01",
+      "label": "Ask at the counter",
+      "objectId": "starter:A0",
+      "anchor": {
+        "u": 200,
+        "v": -98
+      },
+      "range": 1,
+      "kind": "dialogue",
+      "facts": [
+        "sluice-route",
+        "kilnreach-destination"
+      ],
+      "npcId": "counter-worker"
+    }
+  ]
+}

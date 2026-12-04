@@ -70,12 +70,26 @@ export const sceneLabels = {
   READ_ARCHIVE_NOTICE: "Read Archive notice N1"
 };
 
-export const imperialLines = {
+const imperialLines = {
   REQUEST_IMPERIAL_WORK: [{"speaker":"HERO","text":"Is there inspection work?"},{"speaker":"CLERK","text":"I can open a local request for your assigned floor."},{"speaker":"HERO","text":"Open it."},{"speaker":"CLERK","text":"Your request is on the board."}],
   ACCEPT_IMPERIAL_ADMISSION: [{"speaker":"GATE WORKER","text":"Your assigned floor only. The return passage stays open."}],
   INSPECT_IMPERIAL_CLUE: [{"speaker":"FRAME ENTRY","text":"Frame F17: removed from order. Return-floor inspection pending."},{"speaker":"ASSOCIATED PACKING RECEIPT","text":"Frame F17. Listed contents: fitting K17."},{"speaker":"HERO","text":"The frame and the fitting are separate entries."}]
 };
 
+const recoveryClue = {
+ label:'Inspect K17 and its test report',
+ lines:[{speaker:'LABEL',text:'Fitting K17: old-intake test passed. Current-setting test not recorded. Refer to the return floor.'},
+   {speaker:'HERO',text:'This only reports the old setting.'}]
+};
+
+export function imperialInteraction(type,workApproach) {
+ if(type==='INSPECT_IMPERIAL_CLUE' && workApproach==='recovery')return recoveryClue;
+ if(imperialLines[type])return {label:sceneLabels[type],lines:imperialLines[type]};
+}
+
+export function returnWorksLabel(r,type){
+ return type==='INSPECT_RETURN_PIECE'&&r.returnWorks.piece.condition==='damaged'?'Inspect T1 and receiver':sceneLabels[type];
+}
 export function returnWorksLines(r,type,{repeat=false,knowledgeBranch=null}={}){
  const s=r.returnWorks;
  if(type==='REQUEST_RETURN_WORKS'){
@@ -85,7 +99,21 @@ export function returnWorksLines(r,type,{repeat=false,knowledgeBranch=null}={}){
   return [...approach,...(clue?[{speaker:'DAVI',text:'The return line. Pieces leave this floor whole and come back damaged.'}]:[]),{speaker:'HERO',text:'Let me check the line.'},{speaker:'DAVI',text:'The marked lane. Leave through the public hall.'},...(branch==='recovery-report'?[{speaker:'HERO',text:'I have not tested K17.'},{speaker:'DAVI',text:'Then leave its result as reported. Look at this one.'}]:[]),{speaker:'DAVI',text:'This piece passed the local check.'}];
  }
  if(type==='START_RETURN_CYCLE')return [{speaker:'HERO',text:'I will send this one through the return.'},{speaker:'DAVI',text:'Stand clear of the tray.'}];
- if(type==='INSPECT_RETURN_PIECE')return s.piece.condition==='intact'?[{speaker:'T1',text:'Identity mark T1. The marked edge is intact.'},{speaker:'HERO',text:'It is whole here.'}]:[{speaker:'T1',text:'Identity mark T1. A crack now crosses the marked edge.'},...(s.inspections.intact?[{speaker:'HERO',text:'It was whole when it left here.'},{speaker:'DAVI',text:'It came back like that.'},{speaker:'HERO',text:'Somewhere on the return, then.'}]:[{speaker:'DAVI',text:'It left here whole. Look at the returning edge.'},{speaker:'HERO',text:'That is where the crack is now.'}])];
+ if(type==='INSPECT_RETURN_PIECE'){
+  if(s.piece.condition==='intact')return [{speaker:'T1',text:'Identity mark T1. The marked edge is intact.'},{speaker:'HERO',text:'It is whole here.'}];
+  const sawIntact=s.inspections.intact?.actorID===r.bodies.avatar.id;
+  const lines=[{speaker:'T1',text:'Identity mark T1. A crack now crosses the marked edge.'},...(sawIntact?[{speaker:'HERO',text:'It was whole when it left here.'},{speaker:'DAVI',text:'It came back like that.'},{speaker:'HERO',text:'Somewhere on the return, then.'}]:[{speaker:'DAVI',text:'It left here whole. Look at the returning edge.'},{speaker:'HERO',text:'That is where the crack is now.'}])];
+  const repair=r.returnRepair,receipt=repair?.diagnosticReceipt,jaw=repair?.jaw?.body?.positionBits;
+  // Original return-repair diagnostic selector: contact needs the same jaw pose,
+  // not just the retained receipt of an earlier stroke. Missing facts add no claim.
+  if(receipt?.jawAfterBits&&jaw){
+   const touching=repair.t1Placement==='tray'&&receipt.plateContact===true&&
+    jaw.u===receipt.jawAfterBits.u&&jaw.v===receipt.jawAfterBits.v;
+   lines.push({speaker:'HERO',text:touching?'The receiving jaw is against the cracked edge.':
+    repair.t1Placement==='rack'?'T1 remains damaged on its rack.':'The receiving jaw has retracted. T1 remains damaged.'});
+  }
+  return lines;
+ }
  return [];
 }
 

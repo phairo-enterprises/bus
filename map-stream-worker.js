@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js?asset=e3TDGfhXxCaPs9A-pj4VWzBk6vFk6KAb3a7copG5nY8';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="d41096700cb8b0263ed0f1aa9dd4d7c9b43cb6af0a1074473394632242a37c08";
+const version="9dbb4bb1df77296e68b75e191e8c0cd26b67d83b604e40d14b845556864e1041";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -184,7 +184,7 @@ self.addEventListener('fetch',event=>{
   const route=aliases[url.pathname]||url.pathname;
   if(request.integrity && route.startsWith('/plate/map-data/'))return;
   if(!/\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(route) &&
-    !route.startsWith('/plate/map-data/'))return;
+    !route.startsWith('/plate/map-data/') && !route.startsWith('/plate/room-packets/'))return;
   event.respondWith((async()=>{
     const release=request.mode==='navigate' ? version : await documentRelease(event.clientId);
     const {files}=await currentManifest(release), file=files[route];

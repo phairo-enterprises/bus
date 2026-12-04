@@ -1,0 +1,190 @@
+{
+  "title": "Hollow Soul | Crosswell T1 inspection",
+  "edition": "Crosswell opening, retained v47 long route. Default profile A, Hollow, dispatch.",
+  "donor": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "sha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "sourceRoot": "Hollow-Soul-Crosswell/experiments/object-local-motion/",
+    "files": [
+      {
+        "path": "long-route-session.mjs",
+        "sha256": "cef4b65b6be8346a6fba630fee019950d080d4e452aa508e94a6d0d79099a775"
+      },
+      {
+        "path": "long-route-play/client.mjs",
+        "sha256": "8726712ec1224170e20e250bcd6b936683c251c8937d5a7e4508dad269150735"
+      },
+      {
+        "path": "return-works-state.mjs",
+        "sha256": "e28dd5363f0e4fbf7218f0c8a195769f0a90a0d28dc70bb5742a8a2bb4779717"
+      },
+      {
+        "path": "return-repair-state.mjs",
+        "sha256": "27b83c3a65a79fee43f20e501e18c52fd427a8bb288339a067e450b1b3de596e"
+      },
+      {
+        "path": "return-repair-content.mjs",
+        "sha256": "4d21a5fa9fd1d43c57d5036f88533bc952b18197bd4538217f6349ff4d3368b0"
+      }
+    ]
+  },
+  "cabinet": {
+    "repository": "phairo-enterprises/bus",
+    "ref": "ba3541e7daa65298915275823afb89a8c8066d63",
+    "adapter": "plate/hollow-soul-v47.js",
+    "selectors": "plate/hollow-soul-v47-story.js"
+  },
+  "method": "Fresh original campaign, ordinary accepted movement and interactions, original selector compared with release cabinet open/input. Adapter transport used the native authority in memory. Reopen means reread of that authority, not a process restart or public device run.",
+  "selection": {
+    "acceptedCommand": "long-route-play/client.mjs lines 30, 51–54 and 585. The explicitly accepted INSPECT_RETURN_PIECE selects the current receiver state even when it adds no story record.",
+    "reopenedOriginal": "Without an accepted command the original client selects the most recent applicable stored story event. A transient reread does not create a new inspection record.",
+    "diagnostic": "return-repair-state.mjs lines 166–171. If T1 is damaged, append the HERO line for tray + plateContact true + jaw still at recorded after-position, else for rack, else for retraction. Checked conditions apply only to these reachable states.",
+    "authority": "long-route-session.mjs line 192 and long-route-play/client.mjs line 32 both remove the T1 inspection offer once T1 is racked.",
+    "releasedCabinet": "plate/hollow-soul-v47.js lines 41–47, 186 derives inspection dialogue from base Return Works text and ties immediate conversation to a new matching journal record."
+  },
+  "scope": "Actor recovery-avatar observed the crack and the jaw touching T1. Retraction and storage belong to later actions. The tested route granted no new ending credit for the inspections.",
+  "dialogue": {
+    "intact": [
+      {
+        "speaker": "T1",
+        "text": "Identity mark T1. The marked edge is intact."
+      },
+      {
+        "speaker": "HERO",
+        "text": "It is whole here."
+      }
+    ],
+    "damagedBase": [
+      {
+        "speaker": "T1",
+        "text": "Identity mark T1. A crack now crosses the marked edge."
+      },
+      {
+        "speaker": "HERO",
+        "text": "It was whole when it left here."
+      },
+      {
+        "speaker": "DAVI",
+        "text": "It came back like that."
+      },
+      {
+        "speaker": "HERO",
+        "text": "Somewhere on the return, then."
+      }
+    ],
+    "contact": {
+      "speaker": "HERO",
+      "text": "The receiving jaw is against the cracked edge."
+    },
+    "retracted": {
+      "speaker": "HERO",
+      "text": "The receiving jaw has retracted. T1 remains damaged."
+    },
+    "rackSelector": {
+      "speaker": "HERO",
+      "text": "T1 remains damaged on its rack."
+    },
+    "storeAction": {
+      "speaker": "HERO",
+      "text": "T1 stays damaged. Its marked rack is clear of the receiving tray."
+    }
+  },
+  "observations": [
+    {
+      "revision": 3919,
+      "action": "INSPECT_RETURN_PIECE",
+      "state": "intact tray",
+      "donor": [
+        "intact"
+      ],
+      "cabinet": [
+        "intact"
+      ],
+      "durableInspectionRows": 1
+    },
+    {
+      "revision": 4046,
+      "action": "INSPECT_RETURN_PIECE",
+      "state": "damaged tray, first inspection, jaw extended against T1",
+      "donor": [
+        "damagedBase",
+        "contact"
+      ],
+      "cabinet": [
+        "damagedBase"
+      ],
+      "donorLabel": "Inspect T1 and receiver",
+      "cabinetLabel": "Inspect T1 at the receiving tray",
+      "durableInspectionRows": 2
+    },
+    {
+      "revision": 4047,
+      "action": "INSPECT_RETURN_PIECE",
+      "state": "damaged tray, second inspection, jaw still against T1",
+      "donor": [
+        "damagedBase",
+        "contact"
+      ],
+      "cabinet": null,
+      "durableInspectionRows": 2
+    },
+    {
+      "revision": 4082,
+      "action": "HOLD_RETURN_FEED",
+      "effect": "jaw retracts"
+    },
+    {
+      "revision": 4117,
+      "action": "INSPECT_RETURN_PIECE",
+      "state": "damaged tray, jaw retracted",
+      "donor": [
+        "damagedBase",
+        "retracted"
+      ],
+      "cabinet": null,
+      "durableInspectionRows": 2
+    },
+    {
+      "revision": 4118,
+      "action": "STORE_DAMAGED_T1",
+      "state": "T1 on its marked rack",
+      "donor": [
+        "storeAction"
+      ],
+      "cabinet": [
+        "storeAction"
+      ],
+      "donorOffersT1Inspection": false,
+      "cabinetOffersT1Inspection": false,
+      "explicitSelectorOnAcceptedState": [
+        "damagedBase",
+        "rackSelector"
+      ]
+    }
+  ],
+  "reopenedCabinet": {
+    "revision": 4118,
+    "immediateConversation": null,
+    "inspectionEntries": [
+      {
+        "revision": 3919,
+        "dialogue": [
+          "intact"
+        ]
+      },
+      {
+        "revision": 4046,
+        "dialogue": [
+          "damagedBase"
+        ]
+      }
+    ],
+    "storageEntry": {
+      "revision": 4118,
+      "dialogue": [
+        "storeAction"
+      ]
+    },
+    "finding": "One intact and one damaged inspection persisted. Rereads did not add entries. The damaged entry omits the jaw-contact line. Reading the journal after HOLD and storage does not replace the original encounter with later jaw or rack conditions."
+  }
+}

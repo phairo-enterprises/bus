@@ -52,7 +52,7 @@ function publish(db,owner,expected,input){
   if(previous&&previous.owner!==owner)return failure(403,'library_owner','Another player owns this plate.');
   const prior=previous&&JSON.parse(previous.document);
   if(prior){
-    for(const key of ['subscriptionId','vertexBudget','polygonBudget']){
+    for(const key of ['subscriptionId','vertexBudget','polygonBudget','roomBinding']){
       if(doc[key]===undefined&&prior[key]!==undefined)doc[key]=prior[key];
     }
   }
@@ -65,7 +65,8 @@ function publish(db,owner,expected,input){
     return failure(413,'library_capacity','This edit exceeds the plate geometry allowances.');
   const document=JSON.stringify(doc),subscriptionId=doc.subscriptionId??doc.id;
   if(document.length>262144)return failure(413,'library_capacity','This plate exceeds the shared geometry budget.');
-  if(previous?.document===document)return {id:doc.id,revision:previous.revision,subscriptionId};
+  const binding=doc.roomBinding===undefined?{}:{roomBinding:doc.roomBinding};
+  if(previous?.document===document)return {id:doc.id,revision:previous.revision,subscriptionId,...binding};
   if(expected!==(previous?.revision??0))return failure(409,'library_revision','The shared plate changed. Refresh the library before publishing.');
   const saved=db.editorCatalog.id.find(1),catalog=saved?{...saved}:initial();
   const revision=expected+1;
@@ -75,7 +76,7 @@ function publish(db,owner,expected,input){
   updateCommunityItems(db,doc,revision);
   catalog.version++;
   if(saved)db.editorCatalog.id.update(catalog);else db.editorCatalog.insert(catalog);
-  return {id:doc.id,revision,subscriptionId};
+  return {id:doc.id,revision,subscriptionId,...binding};
 }
 function subscribe(db,owner,plateId,itemId,enabled){
   if(!editorId(plateId)||(itemId!==''&&!editorId(itemId))||typeof enabled!=='boolean')return failure(400,'library_choice','Invalid subscription.');

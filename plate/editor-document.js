@@ -1,6 +1,7 @@
 // This wire format is shared by the local composer and the SpacetimeDB publisher.
 // Transforms stay editable after joining geometry into render batches.
 import {normalizeMesh,alignedMeshes,validPlateBudget,plateCost} from './editor-mesh.js';
+import {normalizeRoomBinding} from './editor-room-binding.js';
 const idPattern=/^[A-Za-z0-9_-]{1,80}$/;
 const coordinate=value=>Number.isInteger(value)&&Math.abs(value)<=2**25;
 const safeName=value=>typeof value==='string'&&value.trim().length>0&&value.length<=64&&!/[\u0000-\u001f\u007f]/.test(value);
@@ -63,7 +64,10 @@ export function normalizeEditorDocument(value){
   if(value.subscriptionId!==undefined&&!subscriptionTarget(value.subscriptionId))return null;
   if(value.vertexBudget!==undefined&&!validPlateBudget(value.vertexBudget))return null;
   if(value.polygonBudget!==undefined&&(!Number.isInteger(value.polygonBudget)||value.polygonBudget<1||value.polygonBudget>65536))return null;
+  const roomBinding=value.roomBinding===undefined?undefined:normalizeRoomBinding(value.roomBinding);
+  if(value.roomBinding!==undefined&&!roomBinding)return null;
   const doc={schema:1,id:value.id,name:value.name.trim(),items,placements,
+    ...(roomBinding===undefined?{}:{roomBinding}),
     ...(value.vertexBudget===undefined?{}:{vertexBudget:value.vertexBudget}),
     ...(value.polygonBudget===undefined?{}:{polygonBudget:value.polygonBudget}),
     ...(value.subscriptionId===undefined?{}:{subscriptionId:value.subscriptionId.trim()})};

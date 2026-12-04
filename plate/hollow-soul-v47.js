@@ -1,7 +1,7 @@
 import {hollowSoulRooms} from './hollow-soul-native-geometry.js';
 import {hollowSoulRooms as districtRooms} from './hollow-soul-rooms.js';
 import {hollowWalkExits} from './hollow-soul-walk.js';
-import {regionalScenes, regionalStoryLines, sceneLabels, imperialLines, returnWorksLines,
+import {regionalScenes, regionalStoryLines, sceneLabels, imperialInteraction, returnWorksLabel, returnWorksLines,
   serviceRouteLines, returnRepairLines, finalControlLines} from './hollow-soul-v47-story.js';
 
 const directions=['north','south','east','west'];
@@ -26,6 +26,17 @@ function position(body) {
   return {x:fp32(body.positionBits.u),y:fp32(body.positionBits.v)};
 }
 
+function inspectionReceiverAt(repair,sequence,actorID) {
+  // Later HOLD/storage/T2 motion must not rewrite an earlier T1 observation.
+  const records=repair.records.filter(event=>event.actorID===actorID&&event.sequence<=sequence);
+  const diagnostic=records.find(event=>event.type==='DIAGNOSTIC_RECEIVER_STROKE')?.receipt;
+  if(!diagnostic)return undefined;
+  const retracted=records.some(event=>event.type==='RETRACT_RECEIVER_JAW');
+  return {t1Placement:records.some(event=>event.type==='STORE_DAMAGED_T1')?'rack':'tray',
+    diagnosticReceipt:diagnostic,
+    jaw:{body:{positionBits:retracted?diagnostic.jawBeforeBits:diagnostic.jawAfterBits}}};
+}
+
 function journal(rules) {
   const actor=rules.bodies.avatar.id, records=[];
   function add(record,id,lines,label=sceneLabels[id]) {
@@ -36,13 +47,15 @@ function journal(rules) {
     add(event,id,regionalStoryLines(id,event.variant),regionalScenes.get(id)?.label || title(id));
   }
   for(const event of rules.imperialStory.records) {
-    if(imperialLines[event.type]) add(event,event.type,imperialLines[event.type]);
+    const interaction=imperialInteraction(event.type,event.workApproach??rules.imperialStory.workApproach);
+    if(interaction)add(event,event.type,interaction.lines,interaction.label);
   }
   const works=rules.returnWorks, repair=rules.returnRepair, inspected=works.inspections;
   for(const event of works.records) {
-    const historical={...works,piece:{condition:event.condition},
-      inspections:{intact:inspected.intact?.sequence<=event.sequence}};
-    add(event,event.type,returnWorksLines({...rules,returnWorks:historical},event.type,{knowledgeBranch:event.knowledgeBranch}));
+    const historical={...rules,returnWorks:{...works,piece:{condition:event.condition},
+      inspections:{intact:inspected.intact?.actorID===event.actorID&&inspected.intact.sequence<=event.sequence?inspected.intact:null}},
+      returnRepair:inspectionReceiverAt(repair,event.sequence,event.actorID)};
+    add(event,event.type,returnWorksLines(historical,event.type,{knowledgeBranch:event.knowledgeBranch}),returnWorksLabel(historical,event.type));
   }
   for(const event of rules.serviceRoute.records) add(event,event.type,serviceRouteLines(rules,event.type));
   for(const event of repair.records) {
@@ -83,7 +96,8 @@ function editionCommands(snapshot,turnOnly) {
   for(const {type,payload} of snapshot.interactions) {
     if(reserved && !['FINISH_COURSE','CANCEL_COURSE'].includes(type))continue;
     const id=[type,...Object.values(payload)].join(':');
-    offer(id,regionalScenes.get(payload.interactionId)?.label || labels[type] || title(type),type,payload);
+    offer(id,regionalScenes.get(payload.interactionId)?.label ||
+      imperialInteraction(type,rules.imperialStory.workApproach)?.label || returnWorksLabel(rules,type) || labels[type] || title(type),type,payload);
   }
   if(!reserved) {
     for(const contact of snapshot.contacts) {
@@ -181,9 +195,25 @@ function projection(snapshot,turnOnly,command,floors) {
       landmarks.push({id:encounter.opponent.body.id,label:'Opponent',x:opp.x+offset.offsetU+origin.x,y:opp.y+offset.offsetV+origin.y});
   }
   const records=journal(rules), commands=editionCommands(snapshot,turnOnly), resources=rules.playerResources;
+  let conversation=command?records.find(r=>r.actionId===command.requestId):undefined;
+  // An accepted inspection selects the live original receiver content, including
+  // repeats with no new record and duplicate receipts carrying a newer snapshot.
+  if(command?.type==='INSPECT_RETURN_PIECE'&&
+    records.some(record=>record.id===command.type&&record.revision<=snapshot.receipt.revision)) {
+    conversation={id:command.type,label:returnWorksLabel(rules,command.type),lines:returnWorksLines(rules,command.type),
+      revision:snapshot.receipt.revision,actionId:command.requestId};
+  }
+  // A new request after admission has transient speech, not another journal entry.
+  // A transport retry of the first request still finds its original action above.
+  if(!conversation && command?.type==='REQUEST_RETURN_WORKS' &&
+    records.some(record=>record.id===command.type && record.revision<snapshot.receipt.revision)) {
+    conversation={id:command.type,label:sceneLabels[command.type],
+      lines:returnWorksLines(rules,command.type,{repeat:true}),
+      revision:snapshot.receipt.revision,actionId:command.requestId};
+  }
   const view={room,roomLabel,bounds,avatar:{...actor,name:rules.bodies.avatar.id,facing:fp32((riding?rules.bikeNavigation:rules.combat).yawBits)},
     revision:state.revision,mode:rules.mode,bike,resourceUnits:rules.resource.units,landmarks,records,
-    returnWorks:returnWorksView(rules,room),conversation:command?records.find(r=>r.actionId===command.requestId):undefined,
+    returnWorks:returnWorksView(rules,room),conversation,
     editionDetails:['HP '+resources.hp+' / '+resources.maxHP+' · Food portions '+resources.remainingPortions],
     editionActions:Array.from(commands,([action,{label,shortcut}])=>({action,label,...(shortcut?{shortcut:true}:{})}))};
   if(!inside)view.exploreFloor=(_view,scale,floor)=>projectFloor(floors.get(room),bodies.avatar,bounds,scale,floor);
