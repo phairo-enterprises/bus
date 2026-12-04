@@ -30,19 +30,44 @@ function digest(values) {
   for(const value of values){a=Math.imul(a^value,16777619);b=Math.imul(b,33)^value;}
   return (a>>>0).toString(36)+'.'+(b>>>0).toString(36)+'.'+values.length;
 }
-export function createStaticIdentifier(){
+// Runtime identities stay in memory. Persistent archive keys use the authored
+// vertex bytes below so identical geometry can be reused in another session.
+const attributeIds=new WeakMap(),authoredGeometry=new WeakMap();
+let nextAttributeId=0;
+function attributeId(attribute){
+  if(!attributeIds.has(attribute))attributeIds.set(attribute,++nextAttributeId);
+  return attributeIds.get(attribute);
+}
+function geometryRevision(geometry){
+  const state=[geometry.id,geometry.drawRange.start,geometry.drawRange.count];
+  function add(name,attribute){
+    if(!attribute)return;
+    state.push(name,attributeId(attribute),(attribute.data??attribute).version,attribute.itemSize,attribute.normalized);
+    if(attribute.isInterleavedBufferAttribute)state.push(attributeId(attribute.data),attribute.offset,attribute.data.stride);
+  }
+  add('index',geometry.index);
+  for(const [name,attribute] of Object.entries(geometry.attributes))add(name,attribute);
+  for(const group of geometry.groups)state.push(group.start,group.count,group.materialIndex);
+  return state.join(':');
+}
+export function createStaticIdentifier({snapshot=false}={}){
   const geometries=new WeakMap(), encoder=new TextEncoder();
   function geometryKey(g){
-    if(geometries.has(g))return geometries.get(g);
+    const prior=geometries.get(g);
+    // A synchronous stage inventory cannot interleave geometry edits.
+    if(snapshot && prior)return prior;
+    const revision=geometryRevision(g);
+    if(prior?.revision===revision)return prior;
     const parts=[];
     for(const [name,attr] of Object.entries({...g.attributes,index:g.index})){
       if(!attr)continue;
       const v=attr.array;
       if(!v)return null;
       parts.push(name,attr.itemSize,attr.normalized,digest(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)));
+      if(attr.isInterleavedBufferAttribute)parts.push(attr.offset,attr.data.stride);
     }
     parts.push(JSON.stringify(g.groups),g.drawRange.start,g.drawRange.count);
-    const key=parts.join('/');
+    const key={bytes:parts.join('/'),revision};
     geometries.set(g,key);
     return key;
   }
@@ -62,9 +87,14 @@ export function createStaticIdentifier(){
         const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height);
         parts.push(c.width,c.height,digest(pixels.data),p.material.rotation,p.material.alphaTest,...p.center.toArray());
       }
-      const geometry=p.isSprite?'sprite':geometryKey(p.geometry);
-      if(!geometry){safe=false;return;}
-      parts.push(geometry);
+      if(p.isSprite)parts.push('sprite');
+      else{
+        const geometry=geometryKey(p.geometry);
+        if(!geometry){safe=false;return;}
+        parts.push(geometry.bytes);
+        // An older observer may still hold the original key after reindexing.
+        if(!authoredGeometry.has(p))authoredGeometry.set(p,geometry.revision);
+      }
       for(const m of Array.isArray(p.material)?p.material:[p.material]){
         if(m.isShaderMaterial || Object.values(m).some(v=>v?.isTexture && !(label && v===m.map))){safe=false;return;}
         parts.push(m.type,m.visible,m.color?.getHex(),m.emissive?.getHex(),m.emissiveIntensity,
@@ -76,7 +106,7 @@ export function createStaticIdentifier(){
   };
 }
 
-export function createFarPanoramas(T, renderer, scene, layers) {
+export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,lens)=>renderer.render(scene,lens)) {
   const faces = new Map(), clearColor = new T.Color();
   const patches=new Map();
   const archive=createPanoramaArchive(), restoring=new Set();
@@ -218,12 +248,19 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   // Detect pose, appearance, screen content and visibility changes only when
   // the frame scheduler admits an inspection of an already captured face.
   function appearance(items) {
-    const state=[];
-    for(const {object} of items) {
+    const state=[],revisions=new Map();
+    for(const entry of items) {
+      const object=entry.object;
       state.push(...object.matrixWorld.elements);
       object.traverseVisible(part=>{
         if(part.userData.peerLabel)return;
         state.push(part.id,part.userData.screenRevision,...part.position.toArray(),...part.quaternion.toArray(),...part.scale.toArray());
+        if(part.geometry && !part.isSprite){
+          let revision=revisions.get(part.geometry);
+          if(revision===undefined){revision=geometryRevision(part.geometry);revisions.set(part.geometry,revision);}
+          state.push(revision);
+          if(entry.staticKey && authoredGeometry.get(part)!==revision)entry.staticKey=null;
+        }
         if(!part.material)return;
         for(const m of Array.isArray(part.material)?part.material:[part.material]){
           const t=m.map;
@@ -265,7 +302,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       renderer.setClearColor(0,0);
       renderer.setRenderTarget(target);
       for(const {object} of slot.items)object.traverse(p=>{if(p.layers.mask & (1<<field.layer))p.layers.enable(5);});
-      renderer.render(scene,lens);
+      submit(scene,lens);
     } catch(error) {
       if(!tile?.target)target.dispose();
       throw error;
@@ -283,7 +320,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       depths:captureDepths(field.anchor,slot.items,poses),captured:frameStart};
     if(!tile)residentPixels+=faceSize*faceSize;
     faces.set(key,fresh);
-    if(slot.persistKey && canArchive(fresh)){
+    if(slot.persistKey && slot.items.every(entry=>entry.staticKey) && canArchive(fresh)){
       fresh.encoded=encode(fresh);
       permanent.put(slot.persistKey,fresh.encoded);
     }
@@ -374,6 +411,10 @@ export function createFarPanoramas(T, renderer, scene, layers) {
         const current=fields.flatMap(f=>Array.from(f.bands.values())).filter(b=>b.count).flatMap(b=>b.slots).find(s=>s.key===key);
         if(epoch!==generation || !admitted.has(key) || faces.has(key) || !current)return;
         if(bytes.byteLength!==faceSize*faceSize*4)throw Error('Panorama dimensions changed');
+        const stamp=persistKey?appearance(current.items):saved.stamp;
+        if(persistKey && !current.items.every(entry=>entry.staticKey)){
+          current.persistKey=null;durableLookups.set(key,true);return;
+        }
         if(!makeRoom(faceSize))return;
         const poses=saved.poses.map(p=>new T.Vector3(...p));
         // Legacy permanent tiles identify immutable geometry, material and pose.
@@ -383,7 +424,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
         texture.needsUpdate=true;
         residentPixels+=faceSize*faceSize;
         faces.set(key,{texture,size:faceSize,archived:!persistKey,checked:lastStart,captured:persistKey?lastStart:saved.captured,
-          stamp:persistKey?appearance(current.items):saved.stamp,poses,depths});
+          stamp,poses,depths});
         if(persistKey)staticRestores++;
         reuses++;
       }catch{

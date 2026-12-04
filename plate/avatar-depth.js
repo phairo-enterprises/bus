@@ -52,18 +52,38 @@ void main(){
 }`;
 }
 
-export function createAvatarDepth(T,renderer,stage,size=512) {
+// A ray reaches a cube face when its signed major coordinate is at least
+// the magnitudes of the other two. Compare the box's largest major coordinate
+// with its closest point to each other axis. Include both faces at a seam.
+function cubeFaces(box,eye){
+  const {min,max}=box;
+  const fringe=1e-6*Math.max(1,Math.abs(eye.x),Math.abs(eye.y),Math.abs(eye.z),
+    Math.abs(min.x),Math.abs(min.y),Math.abs(min.z),Math.abs(max.x),Math.abs(max.y),Math.abs(max.z));
+  if(!Number.isFinite(fringe))return 63;
+  const dx=Math.max(0,min.x-eye.x,eye.x-max.x),dy=Math.max(0,min.y-eye.y,eye.y-max.y),
+    dz=Math.max(0,min.z-eye.z,eye.z-max.z);
+  const x=Math.max(dy,dz)-fringe,y=Math.max(dx,dz)-fringe,z=Math.max(dx,dy)-fringe;
+  return (max.x-eye.x>=x?1:0)|(eye.x-min.x>=x?2:0)|(max.y-eye.y>=y?4:0)|
+    (eye.y-min.y>=y?8:0)|(max.z-eye.z>=z?16:0)|(eye.z-min.z>=z?32:0);
+}
+
+export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=>renderer.render(scene,lens)) {
   size=Math.min(size,renderer.capabilities.maxCubemapSize);
   const target=new T.WebGLCubeRenderTarget(size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,
     generateMipmaps:false,format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false});
   const captureScene=new T.Scene(),camera=new T.CubeCamera(.05,10000,target);
   captureScene.autoUpdate=false;
+  // Three r128 shares one Layers object between its six cube cameras.
+  for(const [face,lens] of camera.children.entries()){
+    lens.layers=new T.Layers();lens.layers.set(face);
+  }
   const unused=new T.MeshBasicMaterial({visible:false});
   const actors=new Map(),materials=new Map(),previousColor=new T.Color();
   const uniforms={avatarDepthMap:{value:target.texture},avatarDepthEye:{value:new T.Vector3()},
     avatarDepthFar:{value:0},avatarDepthEnabled:{value:false},avatarDepthSize:{value:size}};
-  let frame=0,dirty=true,validFaces=0;
-  const invalidate=()=>{dirty=true;};
+  const geometryBounds=new WeakMap();
+  let frame=0,eyeMoved=false,validFaces=0;
+  const invalidate=()=>{validFaces=0;};
   renderer.domElement?.addEventListener('webglcontextrestored',invalidate);
 
   function depthFor(source){
@@ -88,14 +108,13 @@ export function createAvatarDepth(T,renderer,stage,size=512) {
       }
       depth.blending=T.NoBlending;depth.toneMapped=false;
       record={depth,version:-1,frame:0};materials.set(source,record);
-      dirty=true;
     }
     if(record.frame===frame)return record.depth;
     record.frame=frame;
     const {depth}=record;
     if(source.isShaderMaterial){
       // The author may animate a discard threshold or vertex uniform in place.
-      dirty=true;
+      record.changed=frame;
       if(record.version!==source.version){
         depth.vertexShader=source.vertexShader;depth.fragmentShader=packedFragment(source.fragmentShader);
         depth.defines={...source.defines};
@@ -105,19 +124,19 @@ export function createAvatarDepth(T,renderer,stage,size=512) {
       for(const key of depthProperties){
         if(!(key in source))continue;
         const value=source[key];
-        if(value!==depth[key]){depth[key]=value;depth.needsUpdate=true;dirty=true;}
+        if(value!==depth[key]){depth[key]=value;depth.needsUpdate=true;record.changed=frame;}
       }
       for(const [key,texture] of [['alpha',depth.alphaMap??(depth.alphaTest?depth.map:null)],['height',depth.displacementMap]]){
         if(!texture)continue;
         if(texture.matrixAutoUpdate)texture.updateMatrix();
         if(record[key+'Version']!==texture.version || !record[key]?.equals(texture.matrix)){
-          (record[key]??=new T.Matrix3()).copy(texture.matrix);record[key+'Version']=texture.version;dirty=true;
+          (record[key]??=new T.Matrix3()).copy(texture.matrix);record[key+'Version']=texture.version;record.changed=frame;
         }
       }
     }
     const side=source.side;
     if(depth.side!==side || record.version!==source.version){
-      depth.side=side;depth.needsUpdate=true;record.version=source.version;dirty=true;
+      depth.side=side;depth.needsUpdate=true;record.version=source.version;record.changed=frame;
     }
     return depth;
   }
@@ -126,51 +145,97 @@ export function createAvatarDepth(T,renderer,stage,size=512) {
     if(!object.isMesh)return;
     const source=object.material;
     let record=actors.get(object);
-    let depth;
+    let depth,changed=!record,deformed=object.isInstancedMesh || object.isSkinnedMesh || object.morphTargetInfluences?.length;
     if(Array.isArray(source)){
       depth=record?.groupMaterials??[];
-      if(depth.length!==source.length){depth.length=source.length;dirty=true;}
+      if(depth.length!==source.length){depth.length=source.length;changed=true;}
       let solid=false;
       for(let i=0;i<source.length;i++){
         const next=depthFor(source[i]);solid ||= next!==unused;
-        if(depth[i]!==next){depth[i]=next;dirty=true;}
+        if(next!==unused){
+          changed||=materials.get(source[i]).changed===frame;
+          deformed||=source[i].isShaderMaterial || source[i].displacementMap;
+        }
+        if(depth[i]!==next){depth[i]=next;changed=true;}
       }
       if(!solid)return;
-    }else{depth=depthFor(source);if(depth===unused)return;}
+    }else{
+      depth=depthFor(source);if(depth===unused)return;
+      changed||=materials.get(source).changed===frame;
+      deformed||=source.isShaderMaterial || source.displacementMap;
+    }
     if(!record){
       const proxy=object.isSkinnedMesh?new T.SkinnedMesh(object.geometry,depth):object.isInstancedMesh?
         new T.InstancedMesh(object.geometry,depth,0):new T.Mesh(object.geometry,depth);
       proxy.matrixAutoUpdate=false;
-      record={proxy,frame:0};actors.set(object,record);captureScene.add(proxy);dirty=true;
+      record={proxy,faces:0};actors.set(object,record);captureScene.add(proxy);
     }
     const {proxy}=record,geometry=object.geometry;
     record.frame=frame;
     if(Array.isArray(source))record.groupMaterials=depth;
-    if(proxy.material!==depth || proxy.geometry!==geometry || !proxy.matrixWorld.equals(object.matrixWorld))dirty=true;
+    const attribute=geometry.attributes.position,revision=attribute?.version??attribute?.data?.version;
+    const shapeChanged=record.attribute!==attribute || record.revision!==revision || proxy.geometry!==geometry;
+    const moved=!proxy.matrixWorld.equals(object.matrixWorld);
+    changed||=shapeChanged || moved || proxy.material!==depth || proxy.frustumCulled!==object.frustumCulled;
     proxy.material=depth;proxy.geometry=geometry;proxy.frustumCulled=object.frustumCulled;
     proxy.matrixWorld.copy(object.matrixWorld);
-    const revision=geometry.attributes.position?.version,indexRevision=geometry.index?.version;
-    if(record.revision!==revision || record.indexRevision!==indexRevision || record.start!==geometry.drawRange.start || record.count!==geometry.drawRange.count)dirty=true;
-    record.revision=revision;record.indexRevision=indexRevision;record.start=geometry.drawRange.start;record.count=geometry.drawRange.count;
+    const indexRevision=geometry.index?.version;
+    changed||=record.index!==geometry.index || record.indexRevision!==indexRevision ||
+      record.start!==geometry.drawRange.start || record.count!==geometry.drawRange.count;
+    record.attribute=attribute;record.revision=revision;record.index=geometry.index;record.indexRevision=indexRevision;
+    record.start=geometry.drawRange.start;record.count=geometry.drawRange.count;
+    if(Array.isArray(source)){
+      const groups=record.groups??=[],expected=geometry.groups.length*3;
+      if(groups.length!==expected){groups.length=expected;changed=true;}
+      for(let i=0;i<geometry.groups.length;i++){
+        const {start,count,materialIndex}=geometry.groups[i],j=i*3;
+        if(groups[j]!==start || groups[j+1]!==count || groups[j+2]!==materialIndex)changed=true;
+        groups[j]=start;groups[j+1]=count;groups[j+2]=materialIndex;
+      }
+    }
+    const uv=geometry.attributes.uv,uvRevision=uv?.version??uv?.data?.version;
+    changed||=record.uv!==uv || record.uvRevision!==uvRevision;
+    record.uv=uv;record.uvRevision=uvRevision;
     if(object.isInstancedMesh){
-      if(proxy.instanceMatrix!==object.instanceMatrix || record.instances!==object.instanceMatrix.version || proxy.count!==object.count)dirty=true;
+      if(proxy.instanceMatrix!==object.instanceMatrix || record.instances!==object.instanceMatrix.version || proxy.count!==object.count)changed=true;
       proxy.instanceMatrix=object.instanceMatrix;proxy.count=object.count;record.instances=object.instanceMatrix.version;
     }
     if(object.isSkinnedMesh){
-      proxy.skeleton=object.skeleton;proxy.bindMatrix.copy(object.bindMatrix);proxy.bindMatrixInverse.copy(object.bindMatrixInverse);dirty=true;
+      proxy.skeleton=object.skeleton;proxy.bindMatrix.copy(object.bindMatrix);proxy.bindMatrixInverse.copy(object.bindMatrixInverse);changed=true;
     }
-    if(object.morphTargetInfluences){proxy.morphTargetInfluences=object.morphTargetInfluences;dirty=true;}
+    if(object.morphTargetInfluences?.length){proxy.morphTargetInfluences=object.morphTargetInfluences;changed=true;}
+
+    const previous=record.faces;
+    if(deformed || !attribute || attribute.itemSize<3 || attribute.normalized || attribute.isGLBufferAttribute || attribute.isFloat16BufferAttribute){
+      record.faces=63;record.box=null;
+    }else{
+      if(shapeChanged || moved || !record.box){
+        // Compute from current CPU positions. An in-place BufferAttribute edit
+        // may leave geometry.boundingBox at the previous revision.
+        let local=geometryBounds.get(geometry);
+        if(!local || local.attribute!==attribute || local.revision!==revision){
+          local={attribute,revision,box:new T.Box3().setFromBufferAttribute(attribute)};
+          geometryBounds.set(geometry,local);
+        }
+        (record.box??=new T.Box3()).copy(local.box).applyMatrix4(object.matrixWorld);
+        record.faces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
+      }else if(eyeMoved)record.faces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
+    }
+    proxy.layers.mask=record.faces;
+    if(changed || previous!==record.faces)validFaces &= ~(previous|record.faces);
   }
 
   function capture(eye,far,forward){
     frame++;
-    if(!uniforms.avatarDepthEye.value.equals(eye) || far!==uniforms.avatarDepthFar.value)dirty=true;
+    eyeMoved=!uniforms.avatarDepthEye.value.equals(eye);
+    if(eyeMoved || far!==uniforms.avatarDepthFar.value)invalidate();
     uniforms.avatarDepthEye.value.copy(eye);uniforms.avatarDepthFar.value=far;
     stage.updateWorldMatrix(true,true);stage.traverseVisible(sync);
-    for(const [object,record] of actors)if(record.frame!==frame){captureScene.remove(record.proxy);actors.delete(object);dirty=true;}
+    for(const [object,record] of actors)if(record.frame!==frame){
+      validFaces &= ~record.faces;captureScene.remove(record.proxy);actors.delete(object);
+    }
     for(const [source,record] of materials)if(record.frame!==frame){record.depth.dispose();materials.delete(source);}
     uniforms.avatarDepthEnabled.value=actors.size>0;
-    if(dirty)validFaces=0;
     let needed=63;
     if(forward){
       // A face can be skipped only when all four of its corner rays lie on
@@ -191,9 +256,9 @@ export function createAvatarDepth(T,renderer,stage,size=512) {
       for(const [i,lens] of camera.children.entries()){
         if(!(needed & (1<<i)))continue;
         if(lens.far!==far){lens.far=far;lens.updateProjectionMatrix();}
-        renderer.setRenderTarget(target,i);renderer.clear(true,true,false);renderer.render(captureScene,lens);
+        renderer.setRenderTarget(target,i);renderer.clear(true,true,false);submit(captureScene,lens);
       }
-      validFaces|=needed;dirty=false;
+      validFaces|=needed;
     }finally{
       renderer.setRenderTarget(previous,face,level);renderer.setClearColor(previousColor,alpha);
       renderer.xr.enabled=xr;renderer.autoClear=auto;renderer.clippingPlanes=planes;renderer.localClippingEnabled=local;

@@ -2860,7 +2860,8 @@ function frame(time) {
   function drawMap(){
     const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
     const {view}=renderer.viewState();
-    return ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{hidePortrait:Boolean(state.drivingBodies) && !mapFocused,actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
+    return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{readSolids:()=>renderer.fields.mapSolids(local.selectedDeviceId),
+      hidePortrait:Boolean(state.drivingBodies) && !mapFocused,actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
       anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
       magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
@@ -2890,7 +2891,10 @@ function frame(time) {
   }
   if(currentDialog==='graphics'){
     const raster=$('graphics-raster-size'),surface=renderer.frameSource?.()??canvas;
-    const size='Scene buffer '+surface.width+' × '+surface.height+' px';
+    const counts=renderer.drawSubmissions?.();
+    const size='Scene buffer '+surface.width+' × '+surface.height+' px'+(counts?
+      ' · Last 3D paint used '+counts.total+' WebGL draws ('+counts.world+' view, '+counts.eye+' eye depth, '+counts.panorama+' panorama), '+
+      counts.triangles+' triangles, '+counts.lines+' lines, '+counts.points+' points':'');
     if(raster && raster.textContent!==size){
       raster.textContent=size;
       if(commandBoard && touchDeck.pageId==='plate-graphics')showDialogKeys('graphics','Graphics');

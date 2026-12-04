@@ -6,10 +6,10 @@ Installer SHA-256        43993714830e3e330ad7347f0e8aa7a51d9a48a8acfdd34172b096e
 Git blob SHA-1           17adbce55ae589098df97a97242ffd1c1623f1b5
 Installation repository  https://github.com/phairo-enterprises/ph.git
 Selected mutable branch  comma4-trails-v1
-Application revision     3c379bb411ef086b77382150a6f35c4f5f033307 (prepared December 4, 2026)
+Application revision     55c6d098dd84c7dda7d338ef4f8795e3a793d790 (prepared December 4, 2026)
 Application base commit  f66e80a4c58380aaa0252c9dd1c1f8cdaea5bb66
-Embedded game build      3614c3eea1bc
-Game ZIP SHA-256         42b616f9f31da748ad609351c60ce10d6c93f750db20b106b2e201df81a20173
+Embedded game build      ce8a3261961e
+Game ZIP SHA-256         01fc58d9234e9b5c54909bc220c04da7f96d04ca804c4ac4f2871a43ac95b9db
 
 The ARM64 launcher downloads the application from the selected branch during
 installation. The SHA-256 above identifies the launcher bytes. The branch head
@@ -40,10 +40,10 @@ https://backupstrats.com/c4.SOURCE.txt
 https://github.com/phairo-enterprises/ph/actions/runs/40129958609
 
 Application source at the prepared revision
-https://github.com/phairo-enterprises/ph/tree/3c379bb411ef086b77382150a6f35c4f5f033307
+https://github.com/phairo-enterprises/ph/tree/55c6d098dd84c7dda7d338ef4f8795e3a793d790
 
 Device settings, signal selection, seed-data format, and validation procedure
-https://github.com/phairo-enterprises/ph/blob/3c379bb411ef086b77382150a6f35c4f5f033307/COMMA4_BUILD_PROFILES.md
+https://github.com/phairo-enterprises/ph/blob/55c6d098dd84c7dda7d338ef4f8795e3a793d790/COMMA4_BUILD_PROFILES.md
 
 Retain the source and notices with redistributed copies.
 https://backupstrats.com/c4-trails.NOTICES.txt

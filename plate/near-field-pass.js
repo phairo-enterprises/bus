@@ -41,7 +41,7 @@ const partitionShader=`
     return max(pitch.x,pitch.y);
   }`;
 
-export function createNearFieldPass(T, renderer) {
+export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.render(scene,lens)) {
   const size = new T.Vector2(), clearColor = new T.Color();
   const projected = new T.Vector3(), projection = new T.Matrix4(), frustum = new T.Frustum();
   const fieldEyes=[new T.Vector3(),new T.Vector3()],pitches=new T.Vector2();
@@ -203,7 +203,7 @@ export function createNearFieldPass(T, renderer) {
     const originalMask=camera.layers.mask;
     const batches=hasNear || selectPlanes?renderItems(scene,camera,hasNear?originalMask | (1<<NEAR_FIELD_LAYER):originalMask):null;
     if(selectPlanes && !batches.multipleMaterials)renderer.clippingPlanes=selectPlanes(batches.opaque,batches.transparent,camera);
-    if (!hasNear) { renderer.render(scene, camera); return; }
+    if (!hasNear) { submit(scene, camera); return; }
     const previousTarget = renderer.getRenderTarget();
     const face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
     renderer.getDrawingBufferSize(size);
@@ -228,7 +228,7 @@ export function createNearFieldPass(T, renderer) {
     const largest=Math.max(pitches.x,pitches.y);
     if(largest<=grid.y){
       camera.layers.enable(NEAR_FIELD_LAYER);
-      try{renderer.render(scene,camera);}finally{camera.layers.mask=originalMask;}
+      try{submit(scene,camera);}finally{camera.layers.mask=originalMask;}
       return;
     }
     // The field occupies a shrinking rectangle as the lens retreats. Restrict
@@ -308,7 +308,7 @@ export function createNearFieldPass(T, renderer) {
     if(!coarse || right<=left || top<=bottom){
       camera.layers.enable(NEAR_FIELD_LAYER);
       peerMaterials(true);
-      try{renderer.render(scene,camera);}finally{peerMaterials(false);camera.layers.mask=originalMask;}
+      try{submit(scene,camera);}finally{peerMaterials(false);camera.layers.mask=originalMask;}
       return;
     }
     // Round the crop out to a stable tile boundary to avoid reallocations
@@ -338,13 +338,13 @@ export function createNearFieldPass(T, renderer) {
     const previousAlpha = renderer.getClearAlpha();
     renderer.getClearColor(clearColor);
     const destination=()=>renderer.setRenderTarget(previousTarget,face,mip);
-    function drawCrop(){crop.layers.mask=camera.layers.mask;renderer.render(scene,crop);}
+    function drawCrop(){crop.layers.mask=camera.layers.mask;submit(scene,crop);}
     function drawRim(depth){
       destination();
       camera.layers.set(NEAR_RIM_LAYER);
       rimUniforms.centerSelectionDepth.value=depth;
       rimUniforms.centerRimOnly.value=true;
-      try{renderer.render(scene,camera);}finally{
+      try{submit(scene,camera);}finally{
         rimUniforms.centerRimOnly.value=false;rimUniforms.centerSelectionDepth.value=null;
       }
     }
@@ -352,7 +352,14 @@ export function createNearFieldPass(T, renderer) {
       destination();
       quad.material.uniforms.depthMap.value=depth;
       quad.material.depthWrite=writesDepth;
-      renderer.render(overlay,lens);
+      submit(overlay,lens);
+    }
+    // Material arrays are submitted as geometry groups by r128. Keep the full
+    // pass schedule when the object-level lists cannot account for each group.
+    const grouped=batches.multipleMaterials;
+    let lastCoarseGlass=-1;
+    for(let i=transparent.length-1;i>=0;i--){
+      if(transparent[i].near){lastCoarseGlass=i;break;}
     }
     try {
       peerMaterials(true);
@@ -360,24 +367,29 @@ export function createNearFieldPass(T, renderer) {
       for(const item of transparent) item.object.layers.mask=0;
       camera.layers.mask=originalMask;
       camera.layers.disable(NEAR_FIELD_LAYER);
-      renderer.render(scene,camera);
+      submit(scene,camera);
       scene.background=null;
       renderer.autoClear=false;
       renderer.setClearColor(0,0);
       camera.layers.set(NEAR_FIELD_LAYER);
       renderer.setRenderTarget(target);
       renderer.clear(true,true,false);
-      drawCrop();
-      if(opaque.some(item=>item.spanning))drawRim(target.depthTexture);
-      composite(target.depthTexture,true);
+      if(grouped || opaque.some(item=>item.near)){
+        drawCrop();
+        if(opaque.some(item=>item.spanning))drawRim(target.depthTexture);
+        composite(target.depthTexture,true);
+      }
       if (!transparent.length) return;
 
       // The coarse color buffer must reject glass behind real opaque objects
       // from either field, including the area behind a transparent logo.
-      renderer.setRenderTarget(target);
-      camera.layers.mask=originalMask;
-      camera.layers.disable(NEAR_FIELD_LAYER);
-      onlyDepth(opaque,false,drawCrop);
+      if(grouped || (lastCoarseGlass>=0 && opaque.some(item=>!item.near && item.material.depthWrite))){
+        renderer.setRenderTarget(target);
+        camera.layers.mask=originalMask;
+        camera.layers.disable(NEAR_FIELD_LAYER);
+        if(!grouped)for(const item of opaque)if(!item.material.depthWrite)item.object.layers.mask=0;
+        onlyDepth(opaque,false,drawCrop);
+      }
       for(const item of opaque) item.object.layers.mask=0;
       for(let first=0;first<transparent.length;) {
         const {near,material}=transparent[first];
@@ -402,10 +414,11 @@ export function createNearFieldPass(T, renderer) {
           camera.layers.mask=originalMask;
           camera.layers.disable(NEAR_FIELD_LAYER);
           destination();
-          renderer.render(scene,camera);
+          submit(scene,camera);
           // Depth-writing native cutouts must also occlude later coarse draws.
-          if(batch.some(item=>item.material.depthWrite)) {
+          if((grouped || end<=lastCoarseGlass) && batch.some(item=>item.material.depthWrite)) {
             renderer.setRenderTarget(target);
+            if(!grouped)for(const item of batch)if(!item.material.depthWrite)item.object.layers.mask=0;
             onlyDepth(batch,false,drawCrop);
           }
         }

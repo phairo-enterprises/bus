@@ -1,3 +1,4 @@
+import {createDrawSubmissions} from './draw-submissions.js';
 import {locusText} from './locus-canvas.js';
 import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
@@ -275,8 +276,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const stage = new T.Group();
   scene.add(stage);
   const volume=createVisionVolume(T);
-  const eyeDepth=createAvatarDepth(T,renderer,stage);
-  const nearPass=createNearFieldPass(T,renderer);
+  const submissions=createDrawSubmissions(renderer);
+  const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye);
+  const nearPass=createNearFieldPass(T,renderer,submissions.world);
   const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume);
   const cutScene=new T.Scene();
@@ -316,7 +318,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
   sun.position.set(-.35,1,.65);
   scene.add(sun);
-  const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
+  const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun],submissions.panorama);
   const graphicsDevice=()=>device;
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const donutRaster=createDonutRaster();
@@ -790,7 +792,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (labelId) {onCabinet?.(labelId); return;}
     ndc.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height);
     raycaster.setFromCamera(ndc,camera);
-    const roots=[stage];
+    const roots=fields.pickRoots(raycaster.ray);
     if (scopeAvatar) roots.push(scopeAvatar);
     for (const {object,uv,point} of raycaster.intersectObjects(roots,true)) {
       // Respect live observation layers and the frontmost visible surface.
@@ -887,6 +889,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
+    submissions.begin();
     fields.beginFrame(undefined,options.displayGap);
     const reset=stageId!==map.id;
     if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state,options.cabinetStills);
@@ -1062,7 +1065,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(canvas.style.opacity!==cssOpacity)canvas.style.opacity=cssOpacity;
     if(visionOpacity===0){
-      signage.draw(camera,state,screens,w,h,false,visiblePoint);fields.endFrame();return;
+      signage.draw(camera,state,screens,w,h,false,visiblePoint);fields.endFrame();submissions.finish();return;
     }
     const lens=drawingCamera(camera,zoomAnchor);
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
@@ -1075,10 +1078,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
       deckPosition.needsUpdate=true;
       const clear=renderer.autoClear;renderer.autoClear=false;
-      try{renderer.render(cutScene,lens);}finally{renderer.autoClear=clear;}
+      try{submissions.world(cutScene,lens);}finally{renderer.autoClear=clear;}
     }
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
     fields.endFrame();
+    submissions.finish();
   }
   let trailScene,commaRoad;
   function drawDrivingTrail(frame) {
@@ -1117,5 +1121,5 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom)],frameSource:()=>canvas,setView,setZoom,setCameraHeight,resetView,fields,toggleObserver,movementBasis,
     setCinematic:active=>lensState.setCinematic(active),
-    graphicsDevice,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
+    graphicsDevice,drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

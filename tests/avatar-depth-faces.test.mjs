@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+import {createAvatarDepth} from '../plate/avatar-depth.js';
+import {buildCourt,court,sharedGameStart} from '../plate/arcade-court.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+const allFaces=[0,1,2,3,4,5];
+
+function captureFixture(stage,onFace=()=>{}){
+  const eye=new T.Vector3(),events=new EventTarget(),faces=[];
+  let face=0,target=null;
+  const renderer={domElement:events,capabilities:{maxCubemapSize:512},xr:{enabled:false},autoClear:true,
+    getClearColor(){},getClearAlpha:()=>1,setClearColor(){},clear(){},getRenderTarget:()=>target,
+    getActiveCubeFace:()=>face,getActiveMipmapLevel:()=>0,setRenderTarget(t,i=0){target=t;face=i;},
+    render(scene,lens){faces.push(face);onFace(scene,lens,face);}};
+  const depth=createAvatarDepth(T,renderer,stage);
+  return {eye,events,capture(forward=null,far=5000){
+    faces.length=0;depth.capture(eye,far,forward);return [...faces];
+  },dispose:depth.dispose};
+}
+
+test('a changed depth writer refreshes its previous and current faces, even across camera turns',()=>{
+  const stage=new T.Group(),mat=new T.MeshBasicMaterial(),shape=new T.BoxGeometry(2,2,2);
+  const solid=()=>new T.Mesh(shape,mat),mover=solid(),west=solid();
+  const fixed=new T.Mesh(shape,new T.MeshBasicMaterial());
+  mover.position.x=20;west.position.x=-20;fixed.position.y=20;stage.add(mover,west,fixed);
+  const f=captureFixture(stage);
+  try{
+    assert.deepEqual(f.capture(),allFaces);assert.deepEqual(f.capture(),[]);
+    mover.position.x++;assert.deepEqual(f.capture(),[0]);
+    mover.position.set(20,20,0);assert.deepEqual(f.capture(),[0,2]);
+    mover.position.x=0;assert.deepEqual(f.capture(),[0,2]);
+    mat.side=T.DoubleSide;assert.deepEqual(f.capture(),[1,2]);
+    mover.visible=false;assert.deepEqual(f.capture(),[2]);
+    west.position.x--;assert.deepEqual(f.capture(new T.Vector3(1,0,0)),[]);
+    assert.deepEqual(f.capture(new T.Vector3(-1,0,0)),[1]);
+    west.material.depthWrite=false;assert.deepEqual(f.capture(),[1]);
+    west.material.depthWrite=true;assert.deepEqual(f.capture(),[1]);
+    stage.remove(west);assert.deepEqual(f.capture(),[1]);
+    f.eye.x=1;assert.deepEqual(f.capture(),allFaces);
+    assert.deepEqual(f.capture(null,100),allFaces);
+    f.events.dispatchEvent(new Event('webglcontextrestored'));assert.deepEqual(f.capture(null,100),allFaces);
+  }finally{f.dispose();}
+});
+
+test('depth membership tracks edited vertices, group ranges, shared geometry and uncertain vertex positions',()=>{
+  const stage=new T.Group(),geo=new T.BoxGeometry(2,2,2),mat=new T.MeshBasicMaterial();
+  const mesh=new T.Mesh(geo,[mat]);mesh.position.x=50;stage.add(mesh);
+  const other=new T.Mesh(geo,mat);other.position.z=50;stage.add(other);
+  const f=captureFixture(stage);
+  try{
+    f.capture();assert.deepEqual(f.capture(),[]);
+    geo.groups[0].count=0;assert.deepEqual(f.capture(),[0]);
+    const attr=geo.attributes.position;
+    geo.computeBoundingBox(); // Deliberately leave Three's geometry box stale.
+    for(let i=0;i<attr.count;i++)attr.setX(i,attr.getX(i)-101);
+    attr.needsUpdate=true;
+    assert.deepEqual(f.capture(),[0,1,4]);
+    mesh.material=new T.ShaderMaterial();assert.deepEqual(f.capture(),allFaces);
+    assert.deepEqual(f.capture(),allFaces); // A vertex uniform can move the surface arbitrarily.
+    stage.remove(mesh);assert.deepEqual(f.capture(),allFaces);
+    const instanced=new T.InstancedMesh(geo,mat,2);stage.add(instanced);
+    assert.deepEqual(f.capture(),allFaces);assert.deepEqual(f.capture(),[]);
+    instanced.instanceMatrix.needsUpdate=true;assert.deepEqual(f.capture(),allFaces);
+    stage.remove(instanced);assert.deepEqual(f.capture(),allFaces);
+    const oldUv=geo.attributes.uv;geo.setAttribute('uv',oldUv.clone());
+    assert.deepEqual(f.capture(),[1]);
+    mat.displacementMap=new T.Texture();assert.deepEqual(f.capture(),allFaces);
+  }finally{f.dispose();}
+});
+
+test('courtyard face selection covers an exhaustive Three frustum and box reference',t=>{
+  const stage=new T.Group(),unit=new T.BoxGeometry(1,1,1);
+  buildCourt(T,stage,resource=>resource,unit);
+  const mover=new T.Mesh(unit,new T.MeshBasicMaterial());
+  mover.position.set(sharedGameStart.x+40,-court.floor+16,sharedGameStart.z);
+  stage.add(mover);
+  const frustum=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Box3();
+  let referenceCandidates=0,faceCandidates=0,referenceDraws=0,selectedDraws=0,visited=0;
+  const f=captureFixture(stage,(scene,lens,face)=>{
+    visited++;
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse));
+    for(const proxy of scene.children){
+      const geometry=proxy.geometry;
+      if(!geometry.boundingBox)geometry.computeBoundingBox();
+      bounds.copy(geometry.boundingBox).applyMatrix4(proxy.matrixWorld);
+      const selected=lens.layers.test(proxy.layers);
+      if(frustum.intersectsBox(bounds))assert.ok(selected,'intersects face '+face);
+      referenceCandidates++;faceCandidates+=Number(selected);
+      if(frustum.intersectsObject(proxy)){referenceDraws++;selectedDraws+=Number(selected);}
+    }
+  });
+  try{
+    for(let step=0;step<=20;step++){
+      f.eye.set(sharedGameStart.x+step*2,-court.floor+16+step/2,sharedGameStart.z+step);
+      f.capture();
+    }
+    assert.ok(faceCandidates<referenceCandidates/2);
+    assert.ok(selectedDraws<referenceDraws);
+    t.diagnostic(JSON.stringify({courtyardMeshes:stage.children.length,poses:21,faces:visited,
+      referenceCandidates,faceCandidates,referenceDraws,selectedDraws}));
+    mover.position.z++;
+    assert.deepEqual(f.capture(),[5]);
+  }finally{f.dispose();}
+});
