@@ -1,5 +1,7 @@
 import {reviewEvidenceSummary} from '../axiom-gauge/community.mjs';
 import {gamesForFunction} from '../axiom-gauge/game-lexicon.js';
+import {outsideWorks} from '../axiom-gauge/works-lexicon.js';
+import {museumWorkSubject} from './museum-assessments.js';
 
 const lenses = {timely:'Timely', timeless:'Timeless'};
 const changed = 'The Gauge connection changed. Reopen the definition in the current catalog.';
@@ -10,14 +12,16 @@ export async function readMuseumComparison({term, category, call, getScope}) {
   if (category.type !== 'category' || key(category.subject) !== 'museum:function/'+term.id) {
     throw Error('Choose a definition for this player action.');
   }
-  const games = gamesForFunction(term.id);
+  // A new community assessment can contribute evidence for a work the source
+  // catalog has not classified under this criterion yet.
+  const games = term.medium ? outsideWorks.filter(work=>work.medium===term.medium) : gamesForFunction(term.id);
   if (!games.length) return {scope:null, reports:[]};
   if (!call) throw Error('The Gauge is unavailable in this World session.');
   const origin = getScope?.();
   let scope;
   const reports = [];
   for (const game of games) {
-    const subject = 'museum:game/'+game.id, categoryId = category.id;
+    const subject = museumWorkSubject(game), categoryId = category.id;
     const rows = [], ids = new Set();
     let total, offset = 0;
     do {
@@ -72,18 +76,18 @@ export function museumComparisonsPanel({term, category, call, getScope, back, te
     content.replaceChildren();
     if (origin !== getScope?.()) { status.textContent = changed; return; }
     const {scope, reports} = data;
-    if (!reports.length) { status.textContent = 'No curated museum games for this action yet.'; return; }
+    if (!reports.length) { status.textContent = 'No cataloged works for this criterion yet.'; return; }
     status.textContent = scope === 'shared' ? 'Shared World Gauge' : 'Device practice Gauge · evidence on this device only.';
     const label = lenses[lens], other = lens === 'timely' ? 'timeless' : 'timely';
     const table = tex('table','','museum-scores'), head = tex('thead',''), body = tex('tbody','');
     const header = tex('tr','');
-    for (const title of ['Game','Place',label+' / 4','Cited sources','Evidence gaps']) {
+    for (const title of [term.medium==='anime'?'Anime':'Game','Place',label+' / 4','Cited sources','Evidence gaps']) {
       const cell = tex('th',title);
       cell.setAttribute('scope','col');
       header.append(cell);
     }
     head.append(header);
-    table.append(tex('caption',label+' comparison of '+reports.length+' eligible museum game'+(reports.length === 1 ? '' : 's')),head,body);
+    table.append(tex('caption',label+' comparison of '+reports.length+' eligible work'+(reports.length === 1 ? '' : 's')),head,body);
     for (const {game,report,rank,tied} of orderMuseumComparison(reports,lens)) {
       const score = report[lens], row = tex('tr',''), name = tex('th',game.title+' · '+game.edition);
       name.setAttribute('scope','row');

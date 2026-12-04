@@ -27,6 +27,18 @@ const read=(call,...ids)=>call({type:'cityAttention',compilationIds:ids});
 const sub=(target,enabled=true)=>({type:'citySubscribe',id:randomUUID(),compilationId:target,enabled});
 const visit=(target,destination)=>({type:'cityVisit',id:randomUUID(),compilationId:target,destination});
 
+test('host participants subscribe independently to an outside work without creating a playable excerpt',()=>{
+  const {admit,db}=authority(),a=admit('a'),b=admit('b');
+  assert.equal(a(sub('one-piece')).rows[0].subscribers,1);
+  assert.equal(a(sub('one-piece')).rows[0].subscribers,1);
+  assert.equal(b(sub('one-piece')).rows[0].subscribers,2);
+  assert.equal(a(visit('one-piece','museum-halo')).status,404);
+  assert.equal(a(visit('one-piece','one-piece')).status,404);
+  db.editorPlate.insert({id:'one-piece'});db.communityPlate.insert({id:'one-piece',counts:'[["square",1]]'});
+  assert.equal(a(visit('one-piece','community/one-piece')).status,404);
+  assert.deepEqual(read(b,'one-piece').rows[0],{id:'one-piece',subscribed:true,subscribers:2,usage:0});
+});
+
 test('active identity, unique subscriptions, unrelated receipts and replay-safe plays use distinct counters',()=>{
   const {admit}=authority(),a=admit('aa'),b=admit('bb');
   assert.equal(a(sub('halo'),randomUUID()).status,401);

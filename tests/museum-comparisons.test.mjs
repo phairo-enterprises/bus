@@ -1,11 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gameFunctions} from '../axiom-gauge/game-lexicon.js';
+import {functionalAxes} from '../axiom-gauge/works-lexicon.js';
+import {outsideAssessmentTerm} from '../plate/museum-assessments.js';
 import {museumComparisonsPanel, orderMuseumComparison, readMuseumComparison} from '../plate/museum-comparisons.js';
 
 const term = gameFunctions.find(item=>item.id === 'linked-route');
 const category = {id:'curator-definition', type:'category', title:'Connected places', subject:'Museum:Function/Linked-Route'};
 const options = {term, category};
+
+test('outside anime use their own review subjects and keep unrated journeys unranked', async()=>{
+  const criterion=outsideAssessmentTerm(functionalAxes.find(axis=>axis.id==='journeying-party'));
+  const definition={...category,subject:'museum:function/journeying-party'};
+  const subjects=[];
+  const result=await readMuseumComparison({term:criterion,category:definition,call:request=>{
+    subjects.push(request.subject);
+    return {scope:'device',categoryId:definition.id,subject:request.subject,total:0,reviews:[],nextOffset:null};
+  }});
+  assert.deepEqual(subjects.sort(),['museum:anime/jojo','museum:anime/one-piece']);
+  assert.ok(orderMuseumComparison(result.reports,'timely').every(row=>row.rank===null));
+});
+
+test('a cited community assessment can rank an edition still unassessed in the source catalog', async()=>{
+  const criterion=outsideAssessmentTerm(functionalAxes.find(axis=>axis.id==='collision-boost'));
+  const definition={...category,subject:'museum:function/collision-boost'};
+  const result=await readMuseumComparison({term:criterion,category:definition,call:request=>{
+    const reviews=request.subject==='museum:game/gears' ? [{id:'source-1',type:'review',categoryId:definition.id,
+      subject:request.subject,timely:0,timeless:null,source:{outlet:'Playtest',reference:'A recorded comparison'}}] : [];
+    return {scope:'device',categoryId:definition.id,subject:request.subject,total:reviews.length,reviews,nextOffset:null};
+  }});
+  const ranked=orderMuseumComparison(result.reports,'timely').filter(row=>row.rank!==null);
+  assert.deepEqual(ranked.map(row=>[row.game.id,row.report.timely.mean]),[['gears',0]]);
+  assert.ok(result.reports.every(row=>row.game.medium==='game'));
+});
 const row = (id, ref, timely, timeless) => ({id, timely, timeless,
   ...(ref ? {source:{outlet:'Reviewer',reference:ref}} : {})});
 const groups = {

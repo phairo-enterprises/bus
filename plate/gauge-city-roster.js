@@ -1,10 +1,13 @@
 import {gameFunctions, museumGames} from '../axiom-gauge/game-lexicon.js';
 import {reviewEvidenceSummary} from '../axiom-gauge/community.mjs';
+import {functionalAxes,outsideWorks} from '../axiom-gauge/works-lexicon.js';
 
 const key = value => String(value ?? '').normalize('NFKC').trim().toLowerCase();
 const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
-const gameSubject = /^museum:(game|series)\/[^/\s]+$/u;
+const gameSubject = /^museum:(game|series|anime)\/[^/\s]+$/u;
+const mediumForDefinition=new Map([...gameFunctions.map(term=>[term.id,'game']),
+  ...functionalAxes.map(axis=>[axis.id,axis.medium])].map(([id,medium])=>['museum:function/'+id,medium]));
 const catalog = () => museumGames.filter(game => game.visits?.[0] && game.sources?.length).map(game => ({
   id:game.id, title:game.title, series:game.series ?? (game.id === 'halo' ? 'Halo' : game.title),
   edition:game.edition, destination:game.visits[0][0], excerpt:game.excerpt,
@@ -35,6 +38,12 @@ function compareAttention(a,b) {
   };
   const left=a.attentionScope==='compilation'?a:(a.featuredMember??a);
   const right=b.attentionScope==='compilation'?b:(b.featuredMember??b);
+  if ('residentSubscribers' in a || 'residentSubscribers' in b) {
+    // A service may not know a newly published work yet. Its observed resident
+    // support is a lower bound; keep the missing participant total on the row.
+    const support = row => row.platePoints ?? row.residentSubscribers ?? row.subscribers;
+    return observed(support(a), support(b)) || observed(left.usage,right.usage);
+  }
   return observed(left.subscribers,right.subscribers) || observed(left.usage,right.usage);
 }
 
@@ -139,8 +148,9 @@ function compilations(authored,games,qualifications) {
     }
     const reasons=members.flatMap(member=>member.qualifiedBy);
     const title=reasons[0].category;
+    const visits=uniqueVisits(members),destination=visits[0]?.id??null;
     results.push({...row(first,reasons),id:'gauge-'+categoryId,title,series:null,seriesId:null,workTitle:first.workTitle,
-      members,visits:uniqueVisits(members),kind:'functional-compilation',subscribers:null,usage:null,
+      members,visits,destination,visit:destination,kind:'functional-compilation',subscribers:null,usage:null,
       featuredMember:{id:first.id,subscribers:first.subscribers,usage:first.usage},
       basis:members.map(member=>member.workTitle+' — '+member.basis).join(' ')});
   }
@@ -148,7 +158,8 @@ function compilations(authored,games,qualifications) {
     const members=[...works.values()].sort(compareAttention),first=members[0];
     const reasons=members.flatMap(member=>member.qualifiedBy);
     const result=row(first,reasons);
-    results.push({...result,id:first.seriesId||first.id,kind:'series-compilation',members,visits:uniqueVisits(members),
+    const visits=uniqueVisits(members),destination=visits[0]?.id??null;
+    results.push({...result,id:first.seriesId||first.id,kind:'series-compilation',members,visits,destination,visit:destination,
       ...(members.length>1?{subscribers:null,usage:null,featuredMember:{id:first.id,subscribers:first.subscribers,usage:first.usage}}:{})});
   }
   return results.sort((a,b)=>compareAttention(a,b) || Number(b.scope!=='authored')-Number(a.scope!=='authored'));
@@ -170,9 +181,41 @@ export function applyCityAttention(rows,attention) {
   }).sort((a,b)=>compareAttention(a,b)||Number(b.scope!=='authored')-Number(a.scope!=='authored'));
 }
 
-export async function readCityExamples({call,getScope,communityGames=[],attention,readAttention}={}) {
+function addOutsideWorks(authored,games) {
+  for (const work of outsideWorks) {
+    const mounted=games.get(work.id);
+    if (mounted) continue;
+    const entry={id:work.id,title:work.title,workTitle:work.title,edition:work.edition,
+      series:work.series,seriesId:null,visits:[],destination:null,visit:null,excerpt:null,
+      subjects:[work.medium==='anime'?'museum:anime/'+work.id:'museum:game/'+work.id],
+      subscribers:null,usage:null};
+    games.set(entry.id,entry);
+    authored.push(row(entry,[{kind:'outside-catalog',references:[...new Set(work.claims.map(claim=>claim.source.url))],
+      basis:work.edition+' · Outside '+(work.medium==='anime'?'anime':'game')+' catalog.'}]));
+  }
+}
+
+function addResidentSupport(rows,edition) {
+  return rows.map(entry=>{
+    const supporters=new Set();
+    const works=entry.members??[entry];
+    for(const work of works){
+      for(const decision of edition.byWork[work.id]?.decisions??[]){
+        if(decision.subscribed)supporters.add(decision.readerId);
+      }
+    }
+    const points=supporters.size;
+    const participants=count(entry.subscribers);
+    const total=participants===null?null:count(participants+points);
+    return {...entry,residentSubscribers:points,participantSubscribers:participants,platePoints:total,
+      subscribers:total};
+  }).sort((a,b)=>compareAttention(a,b)||Number(b.scope!=='authored')-Number(a.scope!=='authored'));
+}
+
+export async function readCityExamples({call,getScope,communityGames=[],attention,readAttention,outsideEdition}={}) {
   const authored=authoredCityExamples();
   const games=new Map(catalog().map(candidate).map(game=>[game.id,game]));
+  if(outsideEdition)addOutsideWorks(authored,games);
   for(const published of communityGames){
     const game=candidate(published);if(!game)continue;
     // A community title cannot take ownership of an authored destination through a matching name.
@@ -188,7 +231,8 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
     const rows=compilations(authored,games,qualified);
     const known=readAttention?await readAttention(rows.map(row=>row.id)):attention;
     if(origin!==getScope?.())throw Error('Gauge connection changed during city selection.');
-    return known?applyCityAttention(rows,known):rows;
+    const observed=known?applyCityAttention(rows,known):rows;
+    return outsideEdition?addResidentSupport(observed,outsideEdition):observed;
   };
   if(!call)return fallback();
   let scope;
@@ -213,7 +257,9 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
     // elects every tied definition. Review supporters never become subscribers to a game.
     if(category.selected!==true || category.rank!==1 || !(count(category.supporters)>0))continue;
     const discovered=data.groups.get(categoryId);
-    const subjects=[...discovered.keys()].sort(compare);
+    const medium=mediumForDefinition.get(key(category.subject));
+    const subjects=[...discovered.keys()].filter(subject=>!medium ||
+      (subject.startsWith('museum:anime/')?'anime':'game')===medium).sort(compare);
     if(!subjects.some(subject=>bySubject.has(subject)))continue;
     // Include games without a playable excerpt in the comparison. A runner-up must not
     // acquire first place just because the actual winner has no reachable destination yet.
@@ -231,7 +277,7 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
           ...(data.scope==='device'?{sampleDefinition:category.sample===true}:{}),
           mean:high,sourceCount:report.sourceCount,rank:1,tied:winners.length>1,rankedSubjects:known.length,
           references:report.inputs.map(input=>input.reference),
-          basis:(data.scope==='device'?'Device practice. ':'Shared World. ')+(winners.length>1?'Joint first':'First')+' among '+known.length+' scored game or series entries for '+category.title+
+          basis:(data.scope==='device'?'Device practice. ':'Shared World. ')+(winners.length>1?'Joint first':'First')+' among '+known.length+' scored entries for '+category.title+
             ' ('+lens+'), '+Number(high.toFixed(3))+'/4 from '+report.sourceCount+' cited source(s).'});
       }
     }

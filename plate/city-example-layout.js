@@ -9,8 +9,12 @@ function exampleFields(row) {
 }
 
 function circulating(rows) {
-  const engaged=rows.some(row=>row.subscribers>0||row.usage>0);
-  return engaged?rows.filter(row=>row.subscribers!==0||row.usage!==0):rows;
+  const engaged=rows.some(row=>row.subscribers>0||row.residentSubscribers>0||row.usage>0);
+  return rows.filter(row=>{
+    if(row.residentSubscribers>0)return true;
+    if(!row.destination && row.qualifiedBy?.every(reason=>reason.kind==='outside-catalog'))return row.subscribers>0;
+    return !engaged||row.subscribers!==0||row.usage!==0;
+  });
 }
 
 // A retired entrance stays eligible in the directory. Its directory entry has

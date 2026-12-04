@@ -306,6 +306,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(!plates.setExamples(rows))return false;
     const incoming=new Map(plates.places.filter(p=>p.exampleId).map(p=>[p.exampleId,p]));
     for(const p of outgoing){
+      if(!p.exampleDestination)continue;
       const replacement=incoming.get(p.exampleId);
       if((!replacement || replacement.id!==p.id || replacement.exampleBasis!==p.exampleBasis ||
           JSON.stringify(replacement.exampleVisits)!==JSON.stringify(p.exampleVisits))&&scene.id===hub){
@@ -607,6 +608,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     request.record(true);
   }
   function playCityExample(id,destination,enterCabinet){
+    if(!destination)return false;
     const place=activePlates()?.exampleCandidates.find(p=>p.exampleId===id);
     if(!place || !(place.exampleDestination===destination || place.exampleVisits?.some(visit=>visit.id===destination)))return false;
     if(seat.state().holdScene || seat.state().mode==='joining' || seat.state().mode==='interrupted')return false;
