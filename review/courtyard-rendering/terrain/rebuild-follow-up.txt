@@ -1,0 +1,23 @@
+Courtyard rebuild on a tile transition
+
+On build 0db8643865e8, a simulated 276.49 m round trip from the Dev Spiral to
+the east runway landing visited 672 positions, requested 12 tile chunks and
+installed five terrain layouts including the initial one. The apron was 960
+authored units. The stream read the release's integrity-verified tile files.
+
+When an installed layout changes, plate-runtime.js line 99 replaces the
+courtyard layout. On the next rendered frame, plate-render.js line 880
+detects the new signature or plates array, calls build and clears the
+entire stage at line 606. Line 608 disposes its transient resources and
+line 710 rebuilds the field index. The route counted installs. Measuring
+the CPU time and missed display frames for each rebuild requires a
+rendered trace on the target device. Reusing unchanged scenery across
+these installs is a separate engineering follow-up.
+
+Reproduction from a checkout containing the patched build
+
+    node terrain-handoff.mjs . tesseract
+
+The runwayRoundTrip entry in the printed JSON contains the route counts.
+Passing a baseline checkout after the look argument also compares the
+distant shared-edge gaps against that release.

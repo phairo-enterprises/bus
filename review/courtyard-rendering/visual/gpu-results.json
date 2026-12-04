@@ -1,0 +1,309 @@
+{
+  "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 Laptop GPU (0x00002D19) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.15.9202)",
+  "version": "OpenGL ES 3.0 (ANGLE 2.1 git hash: unknown hash)",
+  "egl": "1.5",
+  "cubemapSide": 512,
+  "sampleWindow": [
+    65,
+    65
+  ],
+  "slopes": [
+    0,
+    0.125,
+    -0.125
+  ],
+  "depths": [
+    128,
+    256,
+    512
+  ],
+  "dX": 0.125,
+  "dZ": 0.003,
+  "seamPerWindow": {
+    "firstFace": 2112,
+    "exactTie": 1,
+    "secondFace": 2112
+  },
+  "public": {
+    "lookupSHA256": "20a60c3524dcab43e69f5c7b8f3ec94e13b01d8d3a274f4bcb7c4945b3addd10",
+    "sourceSHA256": "e8c9ef6022f61cf34f3ae59cf9e752535210239e890cfa4fb5424ddb480f3ad8",
+    "faces": {
+      "-X": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4216
+      },
+      "+X": {
+        "openErrors": 469,
+        "wallHidden": 4225,
+        "foreVisible": 4176,
+        "gapVisible": 4195,
+        "adjacentVisible": 4173
+      },
+      "-Y": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4216
+      },
+      "+Y": {
+        "openErrors": 69,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4222
+      },
+      "-Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+Z": {
+        "openErrors": 469,
+        "wallHidden": 4225,
+        "foreVisible": 4176,
+        "gapVisible": 4195,
+        "adjacentVisible": 4173
+      }
+    },
+    "seams": {
+      "-X/-Y": {
+        "openErrors": 149,
+        "wallHidden": 4225,
+        "foreVisible": 4199,
+        "gapVisible": 4194,
+        "adjacentVisible": 4225
+      },
+      "-X/+Y": {
+        "openErrors": 32,
+        "wallHidden": 4225,
+        "foreVisible": 4205,
+        "gapVisible": 4219,
+        "adjacentVisible": 4225
+      },
+      "+X/-Y": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+X/+Y": {
+        "openErrors": 256,
+        "wallHidden": 4225,
+        "foreVisible": 4198,
+        "gapVisible": 4196,
+        "adjacentVisible": 4225
+      },
+      "-X/-Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-X/+Z": {
+        "openErrors": 385,
+        "wallHidden": 4225,
+        "foreVisible": 4173,
+        "gapVisible": 4166,
+        "adjacentVisible": 4225
+      },
+      "+X/-Z": {
+        "openErrors": 385,
+        "wallHidden": 4225,
+        "foreVisible": 4173,
+        "gapVisible": 4166,
+        "adjacentVisible": 4225
+      },
+      "+X/+Z": {
+        "openErrors": 2,
+        "wallHidden": 4225,
+        "foreVisible": 4224,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-Y/-Z": {
+        "openErrors": 149,
+        "wallHidden": 4225,
+        "foreVisible": 4200,
+        "gapVisible": 4194,
+        "adjacentVisible": 4225
+      },
+      "-Y/+Z": {
+        "openErrors": 32,
+        "wallHidden": 4225,
+        "foreVisible": 4205,
+        "gapVisible": 4219,
+        "adjacentVisible": 4225
+      },
+      "+Y/-Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+Y/+Z": {
+        "openErrors": 20,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4224,
+        "adjacentVisible": 4225
+      }
+    },
+    "glError": 0
+  },
+  "candidate": {
+    "lookupSHA256": "b7956a0dac9653da756c05f3edd0531e33d323a7ea17d62c1b3581c80ab952ca",
+    "sourceSHA256": "81ad98f433ba762d4ee2aee6fc63cf71a6a2cb512e42c5736425b39569ed4144",
+    "faces": {
+      "-X": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+X": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-Y": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+Y": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      }
+    },
+    "seams": {
+      "-X/-Y": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-X/+Y": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+X/-Y": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+X/+Y": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-X/-Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-X/+Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+X/-Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+X/+Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-Y/-Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "-Y/+Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+Y/-Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      },
+      "+Y/+Z": {
+        "openErrors": 0,
+        "wallHidden": 4225,
+        "foreVisible": 4225,
+        "gapVisible": 4225,
+        "adjacentVisible": 4225
+      }
+    },
+    "glError": 0
+  },
+  "picturedOpenCases": {
+    "faces": {
+      "direction": "+Z",
+      "slope": 0.0,
+      "z": 512
+    },
+    "seams": {
+      "direction": "-X/+Z",
+      "slope": 0.125,
+      "z": 128
+    }
+  }
+}

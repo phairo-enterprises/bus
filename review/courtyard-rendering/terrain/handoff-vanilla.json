@@ -1,0 +1,130 @@
+{
+  "titleBuild": "0db8643865e8",
+  "look": "vanilla",
+  "slopes": 146,
+  "crossedOwners": 47,
+  "cornerComparisons": 584,
+  "interiorComparisons": 438,
+  "pendingRetained": 146,
+  "installs": 420,
+  "cornerMaxErrorInPlateUnits": 0.000020345052689663135,
+  "interiorMaxErrorInPlateUnits": 0.000018062938124785433,
+  "materialHandoffs": {
+    "MeshBasicMaterial/false/1/true -> MeshStandardMaterial/false/1/true": 102,
+    "MeshStandardMaterial/true/0.84/true -> MeshStandardMaterial/true/0.84/true": 44
+  },
+  "residentRampsGainingMarkings": 113,
+  "joints": {
+    "gradedPeers": 13,
+    "flatPeers": 238,
+    "acrossDifferentOwners": 74,
+    "flatPeerOffsets": 233,
+    "maxErrorGradedPair": 0,
+    "maxErrorFlatPair": 16
+  },
+  "jointChange": {
+    "improved": 251,
+    "same": 0,
+    "worse": 0,
+    "worstNewGapUnits": 0,
+    "beforeMaximumGapUnits": 1760
+  },
+  "jointExamples": [
+    {
+      "a": "quarry-descent",
+      "b": "quarry-approach",
+      "units": 14
+    },
+    {
+      "a": "quarry-descent",
+      "b": "quarry-basin",
+      "units": 4
+    },
+    {
+      "a": "quarry-rise",
+      "b": "quarry-bench",
+      "units": 4
+    },
+    {
+      "a": "quarry-rise",
+      "b": "quarry-rim",
+      "units": 14
+    },
+    {
+      "a": "quarry-spur",
+      "b": "quarry-overlook",
+      "units": 0
+    }
+  ],
+  "examples": {
+    "quarry-descent": {
+      "apronCoordinates": {
+        "far": [
+          -821,
+          -5057
+        ],
+        "near": [
+          -821,
+          -5056
+        ]
+      },
+      "owner": "-1,0",
+      "topCorners": [
+        -603.9999980926514,
+        -603.9999980926514,
+        -430,
+        -430
+      ],
+      "material": "MeshBasicMaterial/false/1/true -> MeshStandardMaterial/false/1/true",
+      "addedMarkingMeshes": 3
+    },
+    "headland-cliff-road": {
+      "apronCoordinates": {
+        "far": [
+          -9153,
+          1799
+        ],
+        "near": [
+          -9152,
+          1799
+        ]
+      },
+      "owner": "-2,0",
+      "topCorners": [
+        -53,
+        -53,
+        -314,
+        -314
+      ],
+      "material": "MeshBasicMaterial/false/1/true -> MeshStandardMaterial/false/1/true",
+      "addedMarkingMeshes": 4
+    },
+    "creator-ridge-ascent": {
+      "apronCoordinates": {
+        "far": [
+          1240,
+          13248
+        ],
+        "near": [
+          1240,
+          13247
+        ]
+      },
+      "owner": "0,1",
+      "topCorners": [
+        -430.00000181652257,
+        3120.0000018165233,
+        -430.00000181652257,
+        3120.0000018165233
+      ],
+      "material": "MeshBasicMaterial/false/1/true -> MeshStandardMaterial/false/1/true",
+      "addedMarkingMeshes": 21
+    }
+  },
+  "runwayRoundTrip": {
+    "metres": 276.49134477167706,
+    "positions": 672,
+    "layoutChangesIncludingInitial": 5,
+    "requestedChunks": 12
+  }
+}

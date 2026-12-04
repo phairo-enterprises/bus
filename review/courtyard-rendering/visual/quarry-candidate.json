@@ -1,0 +1,422 @@
+{
+  "route": "quarry-descent",
+  "map": "backup-strats",
+  "renderer": "Canvas fallback / Skia",
+  "view": "follow",
+  "zoom": 1,
+  "unitsPerMetre": 29,
+  "rendererSHA256": "602b0c5fe294ddeb5397fc48a377a18e6c2067b26bec14aadb9279e2b545b0f6",
+  "frames": [
+    {
+      "frame": 0,
+      "tick": 0,
+      "fraction": 0.02,
+      "modes": {
+        "normal": {
+          "file": "normal-0.png",
+          "sha256": "d8f9e4ff350629158356764869dbf50d1aae45a330c7af8231dabbac22812f35"
+        },
+        "mask": {
+          "file": "mask-0.png",
+          "sha256": "712665452e1f0e634c03d72e48ed5eaf76dfa8c3d44b1720efe1329031c82e74"
+        },
+        "sky": {
+          "file": "sky-0.png",
+          "sha256": "a630696a920a6fc8515ee485fe0a0538434acc53870e4e497841cf215718b0e3"
+        }
+      },
+      "pose": {
+        "eye": {
+          "xyz": [
+            -1210.76,
+            -584.52,
+            189.5
+          ],
+          "quaternionXYZW": [
+            0,
+            0.7071067811865475,
+            0,
+            0.7071067811865476
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "camera": {
+          "xyz": [
+            -1535.76,
+            -569.52,
+            189.49999999999994
+          ],
+          "quaternionXYZW": [
+            0,
+            -0.7071067811865476,
+            0,
+            0.7071067811865475
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "fovDegrees": 52,
+        "clip": [
+          1,
+          76855
+        ]
+      },
+      "buffer": [
+        960,
+        540
+      ],
+      "pixels": {
+        "black": 287449,
+        "blackExterior": 251922,
+        "blackRearMask": 33441,
+        "exteriorChangedToSky": 251920
+      }
+    },
+    {
+      "frame": 1,
+      "tick": 25,
+      "fraction": 0.27,
+      "modes": {
+        "normal": {
+          "file": "normal-1.png",
+          "sha256": "d8e26876f029500eb2b51d7733e9de82b436db7474a7dbc39da3ec102f7cde4b"
+        },
+        "mask": {
+          "file": "mask-1.png",
+          "sha256": "3e151cb59f1633de418f53cda70625eb15547327144007bdfaf712222416d900"
+        },
+        "sky": {
+          "file": "sky-1.png",
+          "sha256": "753d4e50d8562a1251946ce96d3b63ad28178876959b81629ab6285eb53141ae"
+        }
+      },
+      "pose": {
+        "eye": {
+          "xyz": [
+            -1007.76,
+            -541.02,
+            189.5
+          ],
+          "quaternionXYZW": [
+            0,
+            0.7071067811865475,
+            0,
+            0.7071067811865476
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "camera": {
+          "xyz": [
+            -1332.76,
+            -526.02,
+            189.49999999999994
+          ],
+          "quaternionXYZW": [
+            0,
+            -0.7071067811865476,
+            0,
+            0.7071067811865475
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "fovDegrees": 52,
+        "clip": [
+          1,
+          76855
+        ]
+      },
+      "buffer": [
+        960,
+        540
+      ],
+      "pixels": {
+        "black": 285306,
+        "blackExterior": 249790,
+        "blackRearMask": 33441,
+        "exteriorChangedToSky": 249788
+      }
+    },
+    {
+      "frame": 2,
+      "tick": 50,
+      "fraction": 0.5,
+      "modes": {
+        "normal": {
+          "file": "normal-2.png",
+          "sha256": "3c325bf7c38de4b4a26e212b794701870ba9f7090f4f93b3225c8fc4eebc6670"
+        },
+        "mask": {
+          "file": "mask-2.png",
+          "sha256": "b91bd93df2722ea4c4bcfe76ed4e6e43571fa219078a77e1e999f309af848b52"
+        },
+        "sky": {
+          "file": "sky-2.png",
+          "sha256": "a091d094332acc2b52b87b0cc28f661d93f7f6eeef89299467b0cb57160282cd"
+        }
+      },
+      "pose": {
+        "eye": {
+          "xyz": [
+            -821,
+            -501,
+            189.5
+          ],
+          "quaternionXYZW": [
+            0,
+            0.7071067811865475,
+            0,
+            0.7071067811865476
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "camera": {
+          "xyz": [
+            -1146,
+            -486,
+            189.49999999999994
+          ],
+          "quaternionXYZW": [
+            0,
+            -0.7071067811865476,
+            0,
+            0.7071067811865475
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "fovDegrees": 52,
+        "clip": [
+          1,
+          76855
+        ]
+      },
+      "buffer": [
+        960,
+        540
+      ],
+      "pixels": {
+        "black": 283048,
+        "blackExterior": 247529,
+        "blackRearMask": 33441,
+        "exteriorChangedToSky": 247527
+      }
+    },
+    {
+      "frame": 3,
+      "tick": 75,
+      "fraction": 0.27,
+      "modes": {
+        "normal": {
+          "file": "normal-3.png",
+          "sha256": "d8e26876f029500eb2b51d7733e9de82b436db7474a7dbc39da3ec102f7cde4b"
+        },
+        "mask": {
+          "file": "mask-3.png",
+          "sha256": "3e151cb59f1633de418f53cda70625eb15547327144007bdfaf712222416d900"
+        },
+        "sky": {
+          "file": "sky-3.png",
+          "sha256": "753d4e50d8562a1251946ce96d3b63ad28178876959b81629ab6285eb53141ae"
+        }
+      },
+      "pose": {
+        "eye": {
+          "xyz": [
+            -1007.76,
+            -541.02,
+            189.5
+          ],
+          "quaternionXYZW": [
+            0,
+            0.7071067811865475,
+            0,
+            0.7071067811865476
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "camera": {
+          "xyz": [
+            -1332.76,
+            -526.02,
+            189.49999999999994
+          ],
+          "quaternionXYZW": [
+            0,
+            -0.7071067811865476,
+            0,
+            0.7071067811865475
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "fovDegrees": 52,
+        "clip": [
+          1,
+          76855
+        ]
+      },
+      "buffer": [
+        960,
+        540
+      ],
+      "pixels": {
+        "black": 285306,
+        "blackExterior": 249790,
+        "blackRearMask": 33441,
+        "exteriorChangedToSky": 249788
+      }
+    },
+    {
+      "frame": 4,
+      "tick": 100,
+      "fraction": 0.02,
+      "modes": {
+        "normal": {
+          "file": "normal-4.png",
+          "sha256": "d8f9e4ff350629158356764869dbf50d1aae45a330c7af8231dabbac22812f35"
+        },
+        "mask": {
+          "file": "mask-4.png",
+          "sha256": "712665452e1f0e634c03d72e48ed5eaf76dfa8c3d44b1720efe1329031c82e74"
+        },
+        "sky": {
+          "file": "sky-4.png",
+          "sha256": "a630696a920a6fc8515ee485fe0a0538434acc53870e4e497841cf215718b0e3"
+        }
+      },
+      "pose": {
+        "eye": {
+          "xyz": [
+            -1210.76,
+            -584.52,
+            189.5
+          ],
+          "quaternionXYZW": [
+            0,
+            0.7071067811865475,
+            0,
+            0.7071067811865476
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "camera": {
+          "xyz": [
+            -1535.76,
+            -569.52,
+            189.49999999999994
+          ],
+          "quaternionXYZW": [
+            0,
+            -0.7071067811865476,
+            0,
+            0.7071067811865475
+          ],
+          "forward": [
+            1,
+            0,
+            2.220446049250313e-16
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "fovDegrees": 52,
+        "clip": [
+          1,
+          76855
+        ]
+      },
+      "buffer": [
+        960,
+        540
+      ],
+      "pixels": {
+        "black": 287449,
+        "blackExterior": 251922,
+        "blackRearMask": 33441,
+        "exteriorChangedToSky": 251920
+      }
+    }
+  ],
+  "returnPixelsMatch": true
+}

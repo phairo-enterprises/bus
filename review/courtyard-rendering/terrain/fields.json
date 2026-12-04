@@ -1,0 +1,116 @@
+{
+  "before": {
+    "titleBuild": "d5beff70b5fd",
+    "allFaces": {
+      "stepsPerFaceAxis": 12,
+      "trianglesPerFace": 288,
+      "totalTriangles": 1728,
+      "totalVertices": 1014,
+      "sharedEdgeSegments": 144,
+      "occupiedMasksChecked": 64
+    },
+    "pixels": {
+      "centerAt1920x1080": {
+        "low": {
+          "width": 192,
+          "height": 108
+        },
+        "standard": {
+          "width": 384,
+          "height": 216
+        },
+        "high": {
+          "width": 768,
+          "height": 432
+        }
+      },
+      "midNativeDrawBuffer": [
+        1920,
+        1080
+      ],
+      "nativePixelRatioAtUnityGain": 1,
+      "midGainAt22m": 1.3739224137931034,
+      "farFaceDefault": 1024,
+      "oneOccupiedFaceAtDefaultCeiling": 1024,
+      "availableFarResolutions": [
+        0,
+        512,
+        1024,
+        2048
+      ]
+    },
+    "radii": {
+      "center": 16,
+      "outer": 29
+    },
+    "layers": [
+      8,
+      1,
+      2
+    ],
+    "afterForward": [
+      8,
+      8,
+      1
+    ]
+  },
+  "after": {
+    "titleBuild": "0db8643865e8",
+    "allFaces": {
+      "stepsPerFaceAxis": 11,
+      "trianglesPerFace": 242,
+      "totalTriangles": 1452,
+      "totalVertices": 864,
+      "sharedEdgeSegments": 132,
+      "occupiedMasksChecked": 64
+    },
+    "pixels": {
+      "centerAt1920x1080": {
+        "low": {
+          "width": 192,
+          "height": 108
+        },
+        "standard": {
+          "width": 384,
+          "height": 216
+        },
+        "high": {
+          "width": 768,
+          "height": 432
+        }
+      },
+      "midNativeDrawBuffer": [
+        1920,
+        1080
+      ],
+      "nativePixelRatioAtUnityGain": 1,
+      "midGainAt22m": 1.3739224137931034,
+      "farFaceDefault": 1024,
+      "oneOccupiedFaceAtDefaultCeiling": 1024,
+      "availableFarResolutions": [
+        0,
+        512,
+        1024,
+        2048
+      ]
+    },
+    "radii": {
+      "center": 16,
+      "outer": 29
+    },
+    "layers": [
+      8,
+      1,
+      2
+    ],
+    "afterForward": [
+      8,
+      8,
+      1
+    ]
+  },
+  "reductions": {
+    "trianglesPerOccupiedFacePercent": 15.972222222222221,
+    "texturePixelsPercent": 0
+  }
+}

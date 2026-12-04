@@ -1,0 +1,102 @@
+{
+  "area": {
+    "overview": 3775,
+    "loaded": 1552,
+    "preview": 713,
+    "files": 5
+  },
+  "build": 82.6436,
+  "count": {
+    "nodes": 3613,
+    "meshes": 3529,
+    "triangles": 42242
+  },
+  "index": [
+    118.41380000000001,
+    137.91290000000004
+  ],
+  "inspect": {
+    "near": 53,
+    "middle": 177,
+    "far": 3352,
+    "hidden": 0,
+    "culledBorders": 1888,
+    "centerDistance": 16,
+    "middleDistance": 29,
+    "cache": {
+      "captures": 0,
+      "reuses": 0,
+      "staticRestores": 0,
+      "residentFaces": 0,
+      "residentPixels": 0,
+      "archivedFaces": 0,
+      "framePressure": 1
+    },
+    "observer": null
+  },
+  "checks": 38,
+  "fieldTimes": [
+    {
+      "median": 1.927,
+      "p90": 3.36
+    },
+    {
+      "median": 1.145,
+      "p90": 2.005
+    }
+  ],
+  "nearCpu": [
+    {
+      "median": 4.825,
+      "p90": 7.943
+    },
+    {
+      "median": 1.068,
+      "p90": 1.953
+    }
+  ],
+  "comparisons": [
+    [
+      {
+        "hash": -45234599,
+        "scans": 10,
+        "calls": 12,
+        "world": 9
+      },
+      {
+        "hash": -45234599,
+        "scans": 1,
+        "calls": 12,
+        "world": 9
+      }
+    ],
+    [
+      {
+        "hash": 722006979,
+        "scans": 10,
+        "calls": 12,
+        "world": 9
+      },
+      {
+        "hash": 722006979,
+        "scans": 1,
+        "calls": 12,
+        "world": 9
+      }
+    ],
+    [
+      {
+        "hash": -45234599,
+        "scans": 10,
+        "calls": 12,
+        "world": 9
+      },
+      {
+        "hash": -45234599,
+        "scans": 1,
+        "calls": 12,
+        "world": 9
+      }
+    ]
+  ]
+}
