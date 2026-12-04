@@ -175,7 +175,10 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       const originalFar=band==='far' && (Boolean(volume && entry.hasSolid) ||
         !farImageFits(focalPixels,metres*unit,field.baseline,panorama.farResolution()||256) ||
         !farBoundsInsideField(bounds,volume));
-      const layer = {hidden:hiddenLayer, far:originalFar?0:field.layer, near:NEAR_FIELD_LAYER, middle:0}[band];
+      // The open table is a reading surface. Its chart uses the display's
+      // detail while its pedestal and the surrounding room retain the near grid.
+      const nearLayer=object.userData.newsroomDetail?0:NEAR_FIELD_LAYER;
+      const layer = {hidden:hiddenLayer, far:originalFar?0:field.layer, near:nearLayer, middle:0}[band];
       if (layer !== entry.layer || band!==entry.band) {
         // A frozen panorama contains remote bodies. Live name labels belong
         // to the observed near or middle image and never enter a cube capture.
@@ -193,7 +196,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
         panorama.observe(field,entry,bounds);
         field.extent=Math.max(field.extent,bounds.min.distanceTo(field.origin),bounds.max.distanceTo(field.origin));
       } else if (camera && borders.admits(object)) {
-        if(band==='near')visibleNear=true;
+        if(layer===NEAR_FIELD_LAYER)visibleNear=true;
         const f=cameraForward,p=camera.position;
         const depth=((f.x>=0?bounds.max:bounds.min).x-p.x)*f.x+
           ((f.y>=0?bounds.max:bounds.min).y-p.y)*f.y+

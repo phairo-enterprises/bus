@@ -68,6 +68,7 @@ import {creatorCurrencyPanel} from './creator-currency-panel.js';
 import {openGameMuseum} from './game-museum.js';
 import {museumAssessmentPanel} from './museum-assessments.js';
 import {atNewsroomTable,createNewsroomControls,newsroomId,newsroomInspection} from './newsroom-controls.js';
+import {bindPanelBackdrop} from './panel-backdrop.js';
 import {museumComparisonsPanel} from './museum-comparisons.js';
 import {createAxiomPanel} from './axiom-panel.js';
 import {createLocalAxiom} from './axiom-local.js';
@@ -607,18 +608,12 @@ function closeDialog() {
 }
 $('close-panel').onclick = closeDialog;
 panel.addEventListener('cancel', event => {event.preventDefault();closeDialog();});
-let pressedBackdrop=false;
-function isBackdrop(event) {
-  if (event.target!==panel) return false;
-  const bounds=panel.getBoundingClientRect();
-  return event.clientX<bounds.left || event.clientX>bounds.right || event.clientY<bounds.top || event.clientY>bounds.bottom;
-}
-panel.addEventListener('pointerdown',event=>{pressedBackdrop=event.button===0 && isBackdrop(event);});
-panel.addEventListener('click', event => {
-  // Mobile browsers can deliver a cabinet tap's compatibility click to the
-  // dialog it just opened. Only a press begun on this backdrop can dismiss it.
-  if (pressedBackdrop && isBackdrop(event)) closeDialog();
-  pressedBackdrop=false;
+bindPanelBackdrop(panel,(x,y)=>{
+  if(currentDialog===newsroomId && newsroom.expanded){
+    const hit=renderer.newsroomAt(x,y);
+    if(hit){newsroom.inspectAt(hit);return;}
+  }
+  closeDialog();
 });
 panel.addEventListener('close', () => {
   // A close event can arrive after its button has already opened the next page.
@@ -629,7 +624,6 @@ panel.addEventListener('close', () => {
   leaveCardTable();
   stopSpectating();
   suspendDrivingView();
-  pressedBackdrop=false;
   currentDialog = '';
   panelJumpButton = null;
   if (shellActive()) canvas.focus({preventScroll:true});
@@ -2998,7 +2992,8 @@ function frame(time) {
     const forecast=program?null:newsroom.view(state,time);
     const cameraState=newsroom.expanded?newsroomInspection(state,canvas.clientWidth,canvas.clientHeight):state;
     renderer.draw(cameraState,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
-      newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,newsroomScale:cameraState.newsroomScale,
+      newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
+      newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
       reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
       drawMap:showMap?drawMap:null,overviewRatio:ObservationMap.overviewRatio(mapControls.scale)});
     reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{

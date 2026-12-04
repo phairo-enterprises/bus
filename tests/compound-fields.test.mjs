@@ -184,6 +184,25 @@ test('visible scenery stays in the frame while crossing into an uncaptured far s
   }finally{fields.dispose();mesh.geometry.dispose();mesh.material.dispose();}
 });
 
+test('the expanded chart stays readable beside its coarse physical desk in the same near field',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(60,1,1,5000);
+  const geometry=new T.BoxGeometry(10,10,2),material=new T.MeshBasicMaterial();
+  const desk=new T.Mesh(geometry,material),chart=new T.Mesh(geometry,material);
+  chart.userData.newsroomDetail=true;
+  desk.position.set(0,10,100);chart.position.set(0,25,100);
+  scene.add(stage);stage.add(desk,chart);
+  const actor={x:0,y:0,z:0,lookX:0,lookZ:1,facing:1};
+  camera.position.y=16;camera.lookAt(chart.position);camera.updateMatrixWorld(true);
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:1024}},scene,stage,[]);
+  try{
+    fields.indexStage();fields.update(actor,0,camera);
+    assert.equal(fields.inspect().near,2);
+    assert.equal(desk.layers.mask,1<<NEAR_FIELD_LAYER);
+    assert.equal(chart.layers.mask,1);
+    assert.equal(fields.mapSnapshot().solids.length,2);
+  }finally{fields.dispose();geometry.dispose();material.dispose();}
+});
+
 test('a far solid retains its detail and projects from the inspection lens on every frame',()=>{
   const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(60,1,1,5000);
   scene.add(stage);

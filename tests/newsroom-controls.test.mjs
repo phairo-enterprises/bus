@@ -5,6 +5,8 @@ import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {NEWSROOM_TABLE,startingDistrictFloors} from '../plate/starting-district.js';
 import {newsroomProjection} from '../plate/newsroom-table.js';
+import {newsroomPlaceAt,newsroomPointAt} from '../plate/newsroom-table.js';
+import {bindPanelBackdrop} from '../plate/panel-backdrop.js';
 import {platesInBounds,plateFloorAt,solidsInBounds} from '../plate/tectonic-plates.js';
 
 class Element extends EventTarget {
@@ -14,6 +16,55 @@ class Element extends EventTarget {
   replaceChildren(...children){this.children=children;}
   choose(value){this.value=value;this.dispatchEvent(new Event('change'));}
 }
+
+test('modal backdrop routes deliberate map taps, preserving controls, gestures and opening clicks',()=>{
+  const panel=new Element(),hits=[];
+  panel.getBoundingClientRect=()=>({left:70,right:100,top:0,bottom:100});
+  bindPanelBackdrop(panel,(x,y)=>hits.push([x,y]));
+  const emit=(type,x,y,extra={})=>panel.dispatchEvent(Object.assign(new Event(type),{clientX:x,clientY:y,button:0,...extra}));
+  emit('click',10,20); // Mobile compatibility click after Use or an overview tap.
+  emit('pointerdown',80,20);emit('click',80,20);
+  emit('pointerdown',10,20);emit('pointermove',60,20);emit('click',10,20);
+  emit('pointerdown',10,20);emit('pointerdown',12,22,{isPrimary:false});emit('click',10,20);
+  emit('pointerdown',10,20);emit('pointercancel',10,20);emit('click',10,20);
+  emit('pointerdown',10,20);emit('click',11,20);
+  assert.deepEqual(hits,[[11,20]]);
+});
+
+test('a plotted pin, a terrain coordinate and the keyboard selector share one inspection without moving the actor',()=>{
+  const table=NEWSROOM_TABLE,actor={x:table.x,z:table.z,y:table.y};
+  const pin=(id,x,exampleId)=>({id,name:exampleId,type:'city',x,z:x,y:0,exampleId,
+    exampleBasis:'Selected from Timely evidence.',exampleRow:{subscribers:3,usage:9}});
+  const map={space:{minX:0,width:2000,minZ:0,maxZ:2000,plates:[]},
+    worldLayout:{places:[pin('west',400,'North'),pin('east',1400,'South')]}};
+  const state={actor,map,mapId:'backup-strats'};
+  const desk=createNewsroomControls({readFeed:()=>'local',readSupport:()=>7,doc:{createElement:()=>new Element()}});
+  const controls=desk.open(state,0);
+  const [,field,details,status,,evidence]=controls.children,picker=field.children[1];
+  const sample=desk.view(state,0);
+  function locate(predicate){
+    for(let y=.04;y<1;y+=.008)for(let x=.02;x<.98;x+=.008)if(predicate(x,y))return {u:x,v:y};
+    assert.fail('Expected a selectable map position.');
+  }
+  desk.inspectAt(locate((u,v)=>newsroomPlaceAt(sample,desk.selected,u,v)==='east'));
+  assert.equal(desk.selected,'east');assert.equal(picker.value,'east');
+  assert.match(details.textContent,/Support 7 for this berth/);
+  assert.match(evidence.children[1].textContent,/Distinct subscribers.*3.*Entries.*9/);
+  assert.match(evidence.children[2].textContent,/Timely evidence/);
+  map.worldLayout.places=[pin('west',400,'South'),pin('east',1400,'North')];
+  desk.view(state,400);
+  assert.equal(desk.selected,'west','the selected game follows a berth change');
+  map.worldLayout.places=[pin('east',1400,'North')];
+  const latest=desk.view(state,800);
+  assert.equal(desk.selected,'east');assert.match(status.textContent,/South has left/);
+  const hit=locate((u,v)=>!newsroomPlaceAt(latest,desk.selected,u,v) && newsroomPointAt(latest,desk.selected,u,v));
+  desk.inspectAt(hit);
+  assert.equal(desk.selected,null);assert.ok(desk.point);assert.equal(picker.value,'');
+  assert.match(details.textContent,/Map coordinate/);assert.equal(evidence.hidden,true);
+  picker.choose('east');assert.equal(desk.selected,'east');assert.equal(desk.point,null);
+  desk.close();desk.inspectAt(hit);assert.equal(desk.point,null);assert.equal(desk.selected,null);
+  assert.deepEqual(actor,{x:table.x,z:table.z,y:table.y});
+});
 
 test('all four projected chart corners clear the desk controls at phone, desktop, ultrawide and 4K sizes',()=>{
   const table=NEWSROOM_TABLE,p=newsroomProjection,floor=startingDistrictFloors.find(p=>p.id==='newsroom-floor');
@@ -57,6 +108,7 @@ test('travel and inspection use the current city route without advancing or repl
   assert.ok(controls);
   const [horizon,places,detail,status]=controls.children;
   const picker=places.children[1],slider=horizon.children[1];
+  assert.deepEqual(slider.children.slice(-3).map(o=>o.textContent),['+1 hour','+1 day','+7 days']);
   assert.match(status.textContent,/moving/);
   picker.choose('gears');slider.choose('120');
   const route=desk.view(game.getState(),503).places.find(p=>p.id==='gears');

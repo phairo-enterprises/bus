@@ -801,13 +801,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const raycaster=new T.Raycaster();
   raycaster.layers.enable(NEAR_FIELD_LAYER);
   const ndc=new T.Vector2();
-  function pickCabinet(x,y) {
-    if (!(onCabinet || onLandmark) || (stageId!=='backup-strats' && stageId!=='engine-tutorial')) return;
+  function pickCabinet(x,y,chartOnly=false) {
+    if ((!chartOnly && !(onCabinet || onLandmark)) || (stageId!=='backup-strats' && stageId!=='engine-tutorial')) return;
     const bounds=canvas.getBoundingClientRect();
     if (x<bounds.left || x>=bounds.right || y<bounds.top || y>=bounds.bottom) return;
     if(canvas.style.opacity==='0')return;
     const labelId=signage.pick(x,y);
-    if (labelId) {onCabinet?.(labelId); return;}
+    if (labelId) {if(!chartOnly)onCabinet?.(labelId); return;}
     ndc.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height);
     raycaster.setFromCamera(ndc,camera);
     const roots=fields.pickRoots(raycaster.ray);
@@ -827,6 +827,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         if (node.userData.landmarkId) landmark=node.userData.landmarkId;
       }
       if (!visible) continue;
+      if(chartOnly){
+        if(object.userData.newsroomChartBase && uv)return {u:uv.x,v:1-uv.y};
+        // Raised transparent relief belongs to the map. Continue to the
+        // ink-bearing base beneath it, stopping at any other visible face.
+        if(object.userData.newsroomChart || object.userData.newsroomRelief)continue;
+        return;
+      }
       if (id) {
         if (object.userData.liveScreen && onScreen) onScreen(id);
         else onCabinet?.(id);
@@ -1138,6 +1145,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     renderer.dispose();
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom)],frameSource:()=>canvas,setView,setZoom,setCameraHeight,resetView,fields,toggleObserver,movementBasis,
-    setCinematic:active=>lensState.setCinematic(active),
+    newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
     graphicsDevice,drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

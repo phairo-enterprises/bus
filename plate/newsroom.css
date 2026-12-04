@@ -7,6 +7,9 @@
 #plate .newsroom-readout .field-label {display:grid; gap:.2rem; min-width:0;}
 #plate .newsroom-readout select {width:100%; min-width:0; margin:0;}
 #plate .newsroom-readout p {margin:0; line-height:1.35;}
+#plate .newsroom-readout details {grid-column:1 / -1; min-width:0;}
+#plate .newsroom-readout summary {cursor:pointer;}
+#plate .newsroom-readout details p {margin:.35rem 0 0;}
 #plate .newsroom-legend {display:flex; flex-wrap:wrap; gap:.2rem 1rem; font-size:.84em; grid-column:1 / -1;}
 #plate .newsroom-legend span::before {content:''; display:inline-block; box-sizing:border-box; width:.63em; height:.63em; border-radius:50%; margin-right:.4em;}
 #plate .newsroom-legend .current::before {background:#60ffe0;}

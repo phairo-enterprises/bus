@@ -40,8 +40,12 @@ function samplePlace(place,support,horizon){
   const projected=moving?cityAnchor({x,z,tick:0},target,horizon):{x,z};
   const movable=type==='city'||type==='community'||Boolean(museumGame)||Boolean(destination);
   const remainingTicks=moving?Math.ceil(Math.max(Math.abs(x-target.x),Math.abs(z-target.z))/COMMUNITY_DRIFT_PER_TICK):movable?0:null;
-  return {id,name,type:place.exampleOnly?'city':type,x,y,z,color,museumGame,gameTitle,
-    exampleId:place.exampleId,exampleBasis:place.exampleBasis,support:type==='city'?(support?.(id)??null):null,
+  // A compilation can rotate between a tower city and a district entrance.
+  // Its participation travels with the compilation. The vote stays with the berth.
+  return {id,name,type,x,y,z,color,museumGame,gameTitle,
+    exampleId:place.exampleId,exampleBasis:place.exampleBasis,exampleScope:place.exampleScope,
+    subscribers:place.exampleRow?.subscribers??null,usage:place.exampleRow?.usage??null,
+    support:type==='city'?(support?.(id)??null):null,
     target,projected,remainingTicks};
 }
 
