@@ -67,3 +67,9 @@ Final disposable replay: `sha256:15ff64af85c983aa1a6b1fe85d74b047e3a4239e9181969
 ## Next authored work
 
 The retained Quiet Station chapter continues with physical stopping-sled work and shelter-brace preparation. Those mechanics are not restored by this reservoir revision. The existing downstream provisional action definitions are not evidence of their restoration. Import, rendering, cabinet acceptance and public deployment remain with the engine account.
+
+## Reading the sample control
+
+At the reservoir control, the available valve actions now show the cartridge level, valve position and remaining supply. Closing a partly filled cartridge holds the displayed level. Opening the drain shows the level falling. Reaching the eight-unit mark stops the valve and offers the existing observation action. Reading the dial costs no action and grants no story evidence.
+
+The game supplies these labels through `getAvailableInteractions()`. A client drawing the dial can call `getSampleGauge()` on a reservoir session. It returns the current reading only while the avatar is on foot at the control. Reopening uses the accepted fixture state in the same journal format.

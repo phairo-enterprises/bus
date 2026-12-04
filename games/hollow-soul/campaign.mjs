@@ -9,6 +9,8 @@ import { reservoirCampaignInputs } from './engine-game/campaign/reservoir-bindin
 import { getCampaignContent as getReservoirContent } from './engine-game/campaign/reservoir-progression.mjs';
 import { hashValue } from './engine-game/vendor/authority/state/hash-state.js';
 
+import { readSampleGauge, labelGaugeActions } from './engine-game/campaign/sample-fixture/gauge.mjs';
+
 const HIGHFOLD_REPLAY = 'reconstructed-integrated-campaign-replay.v1';
 const RESERVOIR_REPLAY = 'reconstructed-reservoir-campaign-replay.v1';
 const need = (condition, code) => { if (!condition) throw Error(code); };
@@ -32,7 +34,15 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
     return withContent(createIntegratedCampaignSession({ ...integratedCampaignInputs(profile), ...slot }), getCampaignContent);
   }
   need(replay === null || replay.schema === RESERVOIR_REPLAY, 'CAMPAIGN_REPLAY_VERSION');
-  return withContent(createReservoirCampaignSession({ ...reservoirCampaignInputs(profile), ...slot }), getReservoirContent);
+  const game = withContent(createReservoirCampaignSession({ ...reservoirCampaignInputs(profile), ...slot }), getReservoirContent);
+  const getSampleGauge = () => readSampleGauge(game.getAcceptedState().rules);
+  return Object.freeze({
+    ...game,
+    getSampleGauge,
+    getAvailableInteractions() {
+      return labelGaugeActions(game.getAvailableInteractions(), getSampleGauge());
+    }
+  });
 }
 
 /** Explicit same-profile upgrade. Validate the old authority first, then replay
