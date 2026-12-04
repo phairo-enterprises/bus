@@ -35,9 +35,16 @@ function inMotion(part) {
 
 function excerpt(visit,layout) {
   const space=layout.space, id=visit.id;
+  const local=id.startsWith('workshop/');
+  let plateId=id;
+  if(local){
+    try {plateId=decodeURIComponent(id.slice('workshop/'.length));}
+    catch {return {id,label:visit.label,available:false};}
+  }
   const place=layout.places.find(p=>p.id===id);
-  const sourceParts=(layout.workshopParts??[]).filter(p=>p.plateId===id);
-  const sourceSlabs=(space.plates??[]).filter(p=>p.museumId===id||p.dockId===id||p.workshop===id||
+  const sourceParts=(layout.workshopParts??[]).filter(p=>p.plateId===plateId&&(!local||!p.community));
+  if(local&&!sourceParts.length)return {id,label:visit.label,available:false};
+  const sourceSlabs=(space.plates??[]).filter(p=>p.museumId===id||p.dockId===id||p.workshop===plateId||
     (place?.museumCut && p.supercutId===place.museumCut && !p.workshop));
   if(!sourceParts.length&&!sourceSlabs.length)return {id,label:visit.label,available:false};
   const first=sourceParts[0], position=place?.arrival??place;
@@ -48,7 +55,7 @@ function excerpt(visit,layout) {
     copy.x=px-x;copy.z=pz-z;
     return copy;
   });
-  const owned=rows=>(rows??[]).filter(p=>p.workshop===id).map(p=>geometry(p,x,z));
+  const owned=rows=>(rows??[]).filter(p=>p.workshop===plateId).map(p=>geometry(p,x,z));
   return {id,label:visit.label,available:true,arrival:{x:0,y,z:0},
     slabs:sourceSlabs.map(p=>geometry(p,x,z)),parts,solids:owned(space.solids),roundSolids:owned(space.roundSolids)};
 }

@@ -3,6 +3,27 @@ import {worldToPlate} from './world-coordinates.js';
 const berths=['halo','gears'];
 export const exampleRouteId=id=>'example/'+encodeURIComponent(id);
 
+function exampleFields(row) {
+  return {name:row.title,exampleId:row.id,exampleRouteId:exampleRouteId(row.id),exampleBasis:row.basis,
+    exampleDestination:row.destination,exampleScope:row.scope,exampleVisits:row.visits??[],exampleRow:row};
+}
+
+function circulating(rows) {
+  const engaged=rows.some(row=>row.subscribers>0||row.usage>0);
+  return engaged?rows.filter(row=>row.subscribers!==0||row.usage!==0):rows;
+}
+
+// A retired entrance stays eligible in the directory. Its directory entry has
+// no physical coordinates and cannot be mistaken for a currently placed dock.
+export function qualifiedCityExamples(places,rows) {
+  const active=new Map(places.filter(p=>p.exampleId).map(p=>[p.exampleId,p]));
+  if(!rows)return [...active.values()].map(p=>({...p,exampleActive:true}));
+  return rows.map(row=>{
+    const place=active.get(row.id);
+    return place?{...place,exampleActive:true}:{id:exampleRouteId(row.id),...exampleFields(row),exampleActive:false};
+  });
+}
+
 // Only the two original berths have saved plate bodies and host vote IDs.
 // A game's public route follows its compilation, even after the roster changes.
 export function placeCityExamples(places,examples) {
@@ -13,7 +34,7 @@ export function placeCityExamples(places,examples) {
     return {...base,name:index===0?'West community dock':'East community dock'};
   });
   const displays=result.filter(place=>berths.includes(place.id));
-  for(const [index,row] of examples.entries()){
+  for(const [index,row] of circulating(examples).entries()){
     const route=exampleRouteId(row.id);
     let place=index<berths.length?displays.find(p=>p.id===berths[index]):null;
     if(!place){
@@ -25,8 +46,7 @@ export function placeCityExamples(places,examples) {
         ...worldToPlate(x,0,z),arrival:worldToPlate(x,0,z-.75)};
       result.push(place);
     }
-    Object.assign(place,{name:row.title,exampleId:row.id,exampleRouteId:route,exampleBasis:row.basis,
-      exampleDestination:row.destination,exampleScope:row.scope,exampleVisits:row.visits??[],exampleRow:row});
+    Object.assign(place,exampleFields(row));
   }
   return result;
 }

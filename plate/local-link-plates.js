@@ -3,7 +3,7 @@ import {unitsPerMetre} from './community-geometry.js';
 import {cityTargets,cityAnchor,retargetCities,translateCity} from './community-drift.js';
 import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
-import {placeCityExamples} from './city-example-layout.js';
+import {placeCityExamples,qualifiedCityExamples} from './city-example-layout.js';
 
 const initialSupport={halo:3,gears:2};
 const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
@@ -165,5 +165,5 @@ export function createLocalPlates(app={}) {
     examples=rows;exampleKey=key;arrange();return true;
   }
   return {add,vote,pushMuseum,visit,snapshot,advance,setExamples,get drifting(){return Boolean(layout?.drifts.size);},get layout(){return layout;},get places(){return layout?.places ?? WORLD_PLACES;},
-    votes:id=>support[id]};
+    get exampleCandidates(){return qualifiedCityExamples(layout?.places??WORLD_PLACES,examples);},votes:id=>support[id]};
 }

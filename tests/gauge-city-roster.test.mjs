@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {authoredCityExamples,readCityExamples} from '../plate/gauge-city-roster.js';
+import {createLocalAxiom} from '../plate/axiom-local.js';
 
 const category={id:'cat',type:'category',subject:'museum:function/linked-route',title:'Routes with alternatives',
   rank:1,selected:true,supporters:3};
@@ -104,4 +105,35 @@ test('ledger reads rank actual subscriptions first, preserve reported zero, and 
   assert.deepEqual(rows.map(row=>row.id),['hollow-soul','halo','dark-souls']);
   assert.equal(rows[0].subscribed,true);assert.equal(rows[0].usage,0);assert.equal(rows[1].subscribers,0);
   assert.equal(rows[2].subscribers,null);assert.equal(rows[2].usage,null);
+});
+
+test('the standalone device Gauge can qualify a playable map through actual subscriptions and cited practice reviews',async()=>{
+  const device={},call=createLocalAxiom(device);
+  const map={id:'local-courtyard',title:'Courtyard sprint',destination:'workshop/local-courtyard'};
+  const roster=()=>readCityExamples({call,communityGames:[map],getScope:()=>'device'});
+  const write=(type,fields)=>call({type,id:crypto.randomUUID(),...fields});
+  try{
+    assert.deepEqual(await roster(),authoredCityExamples());
+    await write('view',{targetId:'sample-replayability'});
+    await write('subscribe',{targetId:'sample-replayability'});
+    assert.deepEqual(await roster(),authoredCityExamples());
+    await write('review',{categoryId:'sample-replayability',subject:'museum:game/local-courtyard',
+      title:'Two playable returns',description:'The second lap uses a shorter return route.',timely:4,timeless:null,
+      source:{outlet:'Local playtest',reference:'local-test/route-observation-1'}});
+    const placed=(await roster()).find(row=>row.id===map.id);
+    assert.equal(placed.scope,'device');assert.equal(placed.destination,map.destination);
+    assert.equal(placed.qualifiedBy[0].sampleDefinition,true);assert.match(placed.basis,/Device practice/);
+    assert(!placed.qualifiedBy.some(b=>b.scope==='shared'));
+    const other=createLocalAxiom({});
+    try{assert.deepEqual(await readCityExamples({call:other,communityGames:[map]}),authoredCityExamples());}
+    finally{other.close();}
+  }finally{call.close();}
+});
+
+test('sample review fixtures cannot elect a practice game and authentic eligible local definitions remain scoped',async()=>{
+  const fixtures=[{...review('fixture','demo',4,4),sample:true},{...review('observed','recorded',2,2),sample:false}];
+  const communityGames=[published('demo','Demo'),published('recorded','Recorded')];
+  const found=await readCityExamples({call:source(fixtures,'device',[{...category,sample:false}]),communityGames});
+  assert(!found.some(row=>row.id==='demo'));assert.equal(found[0].id,'recorded');assert.equal(found[0].scope,'device');
+  assert.equal(found[0].qualifiedBy[0].sampleDefinition,false);
 });

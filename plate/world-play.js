@@ -14,6 +14,7 @@ import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-202
 import {emptyWaitRooms,waitRoomView,createDeviceWaitRooms,WAIT_ROOM_REACH_MM} from './wait-rooms.js';
 import {createCityArchive,verifyCityExample} from './city-example-archive.js';
 import {cityReceiptId} from './city-attention.js';
+import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 
 const hub='backup-strats';
 const cardinal={left:'west',right:'east',forward:'north',backward:'south',jump:'wait'};
@@ -540,6 +541,15 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   function findPlace(id){
     let place=places().find(p=>p.id===id || p.exampleRouteId===id)??creatorCourses.get(id);
+    if(!place&&!live()&&typeof id==='string'&&id.startsWith('workshop/')){
+      const scene=state().map;
+      const slab=scene.space.plates.find(p=>typeof p.workshop==='string'&&
+        !p.workshop.startsWith('community/')&&'workshop/'+encodeURIComponent(p.workshop)===id);
+      if(slab){
+        const x=Math.round((slab.minX+slab.maxX)/2),z=Math.round((slab.minZ+slab.maxZ)/2);
+        place={id,type:'district',name:slab.name??'Workshop excerpt',arrival:{x,y:plateFloorAt(slab,x,z),z}};
+      }
+    }
     if(!place&&typeof id==='string'&&id.startsWith('community/')){
       const part=state().map.worldLayout?.workshopParts?.find(p=>p.plateId===id&&p.community);
       if(part){
@@ -589,7 +599,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     request.record(true);
   }
   function playCityExample(id,destination,enterCabinet){
-    const place=places().find(p=>p.exampleId===id);
+    const place=activePlates()?.exampleCandidates.find(p=>p.exampleId===id);
     if(!place || !(place.exampleDestination===destination || place.exampleVisits?.some(visit=>visit.id===destination)))return false;
     if(seat.state().holdScene || seat.state().mode==='joining' || seat.state().mode==='interrupted')return false;
     const scope=live()?sharedSession:localPlates;
@@ -918,7 +928,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     },
     status:seat.state, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
     beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,axiomGauge:seat.axiomGauge,collectGlobSet:seat.collectGlobSet,
-    setCityExamples,playCityExample,restoreCityExample,canRestoreCityExample,cityArchive,get places(){return places();},get plateScope(){return live()?sharedSession:localPlates;},
+    setCityExamples,playCityExample,restoreCityExample,canRestoreCityExample,cityArchive,get places(){return places();},
+    get exampleCandidates(){return activePlates()?.exampleCandidates??[];},get plateScope(){return live()?sharedSession:localPlates;},
     canEditPlaces,addPlace,supportPlace,moveMuseumPlate,nearbyMuseum,pushFacingMuseum,placeSupport:id=>activePlates()?.votes(id),
     get watching(){return demo.active;},get demoSource(){return demo.source;},
     get frame(){return frame;}, get peerCount(){return peers.filter(p=>p.kind==='player').length;},

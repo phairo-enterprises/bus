@@ -72,6 +72,7 @@ import {museumComparisonsPanel} from './museum-comparisons.js';
 import {createAxiomPanel} from './axiom-panel.js';
 import {createLocalAxiom} from './axiom-local.js';
 import {readCityExamples} from './gauge-city-roster.js';
+import {reviewableWorkshopGames} from './workshop-city-games.js';
 import {createCityAttention} from './city-attention.js';
 import {createCityArchivePanel} from './city-example-archive.js';
 import {activateAxiomWorld,nearbyAxiomWorld,setAxiomWorldPage,axiomWorldArrival} from './axiom-world.js';
@@ -230,6 +231,8 @@ let editorFingerprint=JSON.stringify(editorParts),editorSerial=workshopKey(edito
 function refreshWorkshopWorld(){
   const parts=workshop.projected(),fingerprint=JSON.stringify(parts);
   const generation=++editorGeneration;
+  // A rename can change a candidate's display title without changing any geometry.
+  if(world)scheduleCityExamples();
   const terrain=parts.filter(p=>p.asset.startsWith('terrain/')).map(p=>p.asset.slice(8));
   const apply=()=>{
     if(generation!==editorGeneration || fingerprint===editorFingerprint)return;
@@ -330,14 +333,10 @@ function citySource(){
   const status=world.status();
   return program || status.holdScene || ['interrupted','joining'].includes(status.mode)?null:world.plateScope;
 }
-function publishedCityGames(){
-  if(!world.live() || !editorNetwork.connected)return [];
-  const games=new Map();
-  for(const part of game.getState().map.worldLayout?.workshopParts??[]){
-    if(!part.community?.title || !part.plateId?.startsWith('community/') || games.has(part.plateId))continue;
-    games.set(part.plateId,{id:part.plateId.slice('community/'.length),title:part.community.title,destination:part.plateId});
-  }
-  return [...games.values()];
+function workshopCandidates(){
+  if(!citySource())return [];
+  const source=world.live()?(editorNetwork.connected?'shared':null):'device';
+  return reviewableWorkshopGames(game.getState().map,workshop.documents,source);
 }
 function scheduleCityExamples(){
   const request=++cityRequest;
@@ -352,9 +351,12 @@ function scheduleCityExamples(){
       return callGauge(packet);
     };
     try{
-      const rows=await readCityExamples({call,getScope:gaugeScope,communityGames:publishedCityGames(),readAttention:ids=>cityAttention.read(ids)});
+      const rows=await readCityExamples({call,getScope:gaugeScope,communityGames:workshopCandidates(),readAttention:ids=>cityAttention.read(ids)});
       if(!valid())return;
-      if(world.setCityExamples(rows,scope) && panel.open && currentDialog==='world')renderWorldMenu();
+      if(world.setCityExamples(rows,scope) && panel.open){
+        if(currentDialog==='world')renderWorldMenu();
+        if(currentDialog==='inactive-compilations')openInactiveCompilations();
+      }
     }catch{ /* Keep the last complete selection in this world until the next catalogue change. */ }
   },75);
 }
@@ -365,7 +367,7 @@ globalThis.addEventListener('max-city-example-play',event=>{
   void cityAttention.visit(id,destination,receiptId).catch(()=>toast('Compilation entered. Its usage receipt could not be saved.'));
 });
 const gauge=createAxiomPanel({
-  call:callGauge, getScope:gaugeScope, reviewableGames:publishedCityGames,
+  call:callGauge, getScope:gaugeScope, reviewableGames:workshopCandidates,
   setBoard:setAxiomWorldPage,
   open:content=>openDialog('axiom-gauge','Axiom Gauge',content),
   returnToWorld:()=>{
@@ -995,11 +997,17 @@ function visitMuseumExhibit(id){
     takeControl();selectDevice('hollow-soul');openDevice(devices.get('hollow-soul'));
   }else if(!world.go({id}))toast('This exhibit is reachable from the World courtyard.');
 }
-function openCityCompilation(place){
+function openInactiveCompilations(){
+  const inactive=world.exampleCandidates.filter(place=>!place.exampleActive);
+  openDialog('inactive-compilations','Inactive compilations',...(inactive.length?[]:[tex('p','All qualifying compilations currently have an entrance.')]),
+    list(...inactive.map(place=>button(place.name,()=>openCityCompilation(place,openInactiveCompilations))),
+      button('Back to World destinations',openWorld)));
+}
+function openCityCompilation(place,back=closeDialog){
   const scope=citySource();
   if(!scope)return;
-  const currentPlace=()=>scope===citySource() && world.places.find(p=>p.exampleId===place.exampleId);
-  rememberExample(place,game.getState().map);
+  const currentPlace=()=>scope===citySource() && world.exampleCandidates.find(p=>p.exampleId===place.exampleId);
+  if(place.exampleActive!==false)rememberExample(place,game.getState().map);
   const visits=place.exampleVisits?.length?place.exampleVisits:[{id:place.exampleDestination,label:place.gameTitle}];
   const buttons=visits.filter(v=>v.id).map(v=>button(v.label||'Enter compilation',()=>{
     const current=currentPlace();
@@ -1039,7 +1047,7 @@ function openCityCompilation(place){
   }
   toggle.disabled=true;
   openDialog('landmark',place.name,...(place.exampleBasis?[tex('p',place.exampleBasis)]:[]),counts,
-    list(...buttons,toggle,button('Back to play',closeDialog)),archivePanel());
+    list(...buttons,toggle,button(back===closeDialog?'Back to play':'Back to inactive compilations',back)),archivePanel());
   void cityAttention.read([place.exampleId]).then(metrics=>{if(currentPlace())showMetrics(metrics.get(place.exampleId));})
     .catch(()=>showMetrics(null));
 }
@@ -1104,6 +1112,7 @@ function renderWorldMenu() {
   if(!activity)choices.push(button('Portal network',openPortalNetwork));
   if(world.canCapture())choices.push(button('Connection & crowd',openLocalConnection));
   if(!activity)choices.push(button('Axiom Gauge · Game museum',openMuseum));
+  if(!activity && world.exampleCandidates.some(place=>!place.exampleActive))choices.push(button('Inactive compilations',openInactiveCompilations));
   if(!activity)choices.push(button('Compilation archive',()=>openDialog('landmark','Compilation archive',archivePanel(),button('Back to World destinations',openWorld))));
   if(tourAvailable())choices.push(button('Two-bot courtyard tour',openCourtyardTour));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));

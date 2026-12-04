@@ -105,6 +105,37 @@ test('text travel, text play and newsroom pins follow stable compilations while 
   await Promise.all(writes);
 });
 
+test('confirmed inactive compilations leave the map, retain their archive and regain a physical entrance through a subscription or completed play',async t=>{
+  const {world,game,ledger,refresh,receipts,writes}=openWorld(t,new IDBFactory());
+  const [leader,subscribeAgain,playAgain]=await refresh();
+  await ledger.subscribe(leader.id,true);
+  await refresh();
+  const pinned=()=>newsroomForecast(game.getState().map,{places:world.places}).places.filter(p=>p.exampleId);
+  assert.deepEqual(pinned().map(p=>p.exampleId),[leader.id]);
+  const archived=await world.cityArchive.list();
+  for (const row of [subscribeAgain,playAgain]) {
+    const candidate=world.exampleCandidates.find(p=>p.exampleId===row.id);
+    assert.equal(candidate.exampleActive,false);
+    assert.equal(candidate.arrival,undefined);
+    assert.equal(world.go({id:candidate.exampleRouteId}),false);
+    const entry=archived.find(p=>p.id===row.id);
+    assert.ok(entry);
+    const record=await world.cityArchive.get(entry.sha256);
+    assert.equal(record.payload.id,row.id);
+    assert.ok(record.payload.visits.some(v=>v.id===row.destination && v.available));
+  }
+  assert.equal(receipts.length,0);
+  await ledger.subscribe(subscribeAgain.id,true);
+  await refresh();
+  assert.equal(world.exampleCandidates.find(p=>p.exampleId===subscribeAgain.id).exampleActive,true);
+  assert.equal(world.exampleCandidates.find(p=>p.exampleId===playAgain.id).exampleActive,false);
+  assert.equal(await world.playCityExample(playAgain.id,playAgain.destination),true);
+  await Promise.all(writes);
+  await refresh();
+  assert.deepEqual(new Set(pinned().map(p=>p.exampleId)),new Set([leader.id,subscribeAgain.id,playAgain.id]));
+  assert.equal(receipts.length,1);
+});
+
 test('two participants share host totals while a lost entry acknowledgement and a device-only subscription keep their own scope',async t=>{
   function table() {
     const values=new Map();

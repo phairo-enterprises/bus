@@ -40,7 +40,7 @@ function compareAttention(a,b) {
 
 function row(game,qualifications) {
   return {...game, subscribed:null,qualifiedBy:qualifications, basis:qualifications.map(q=>q.basis).join(' '),
-    scope:qualifications.some(q=>q.kind==='gauge')?'shared':'authored'};
+    scope:qualifications.find(q=>q.kind==='gauge')?.scope??'authored'};
 }
 
 export function authoredCityExamples() {
@@ -53,13 +53,14 @@ export function authoredCityExamples() {
   });
 }
 
-async function sharedCatalog(read) {
+async function readCatalog(read) {
   const definitions=new Map(), groups=new Map(), seen=new Set();
-  let offset=0;
+  const deviceReviews=new Set();
+  let offset=0,scope;
   do {
     const page=await read({type:'summary',offset});
-    if(page.scope==='device')return null;
-    if(!Array.isArray(page.categories)||!Array.isArray(page.reviews)) throw Error('Incomplete shared Gauge catalog.');
+    scope=page.scope;
+    if(!Array.isArray(page.categories)||!Array.isArray(page.reviews)) throw Error('Incomplete Gauge catalog.');
     for(const entry of [...page.categories,...page.reviews]){
       if(!entry?.id||seen.has(entry.id))throw Error('Inconsistent shared Gauge catalog.');
       seen.add(entry.id);
@@ -68,6 +69,7 @@ async function sharedCatalog(read) {
     for(const item of page.reviews) {
       const subject=key(item.subject);
       if(item.type!=='review'||!gameSubject.test(subject))continue;
+      if(scope==='device'&&item.sample===false)deviceReviews.add(item.id);
       if(!groups.has(item.categoryId))groups.set(item.categoryId,new Map());
       const subjects=groups.get(item.categoryId);
       if(!subjects.has(subject))subjects.set(subject,new Set());
@@ -77,10 +79,10 @@ async function sharedCatalog(read) {
     if(next!=null&&(!Number.isSafeInteger(next)||next<=offset||next!==seen.size))throw Error('Invalid Gauge catalog page.');
     offset=next;
   }while(offset!=null);
-  return {definitions,groups};
+  return {definitions,groups,scope,deviceReviews};
 }
 
-async function evidence(read,categoryId,subject,expectedIds) {
+async function evidence(read,categoryId,subject,expectedIds,data) {
   const rows=[],ids=new Set();
   let offset=0;
   const total=expectedIds.size;
@@ -88,7 +90,7 @@ async function evidence(read,categoryId,subject,expectedIds) {
     // Freeze each immutable evidence group at the catalog boundary. A new submission
     // during pagination belongs to the next refresh, across all compared subjects.
     const page=await read({type:'evidence',categoryId,subject,offset,limitTotal:total});
-    if(page.scope!=='shared'||page.categoryId!==categoryId||key(page.subject)!==subject||
+    if(page.scope!==data.scope||page.categoryId!==categoryId||key(page.subject)!==subject||
         !Number.isSafeInteger(total)||total<0||page.total!==total||!Array.isArray(page.reviews))
       throw Error('Incomplete shared Gauge evidence.');
     for(const review of page.reviews){
@@ -104,7 +106,8 @@ async function evidence(read,categoryId,subject,expectedIds) {
       throw Error('Invalid Gauge evidence page.');
     offset=page.nextOffset;
   }while(true);
-  return reviewEvidenceSummary(rows,{categoryId,subject,complete:true});
+  const submitted=data.scope==='device'?rows.filter(review=>data.deviceReviews.has(review.id)):rows;
+  return reviewEvidenceSummary(submitted,{categoryId,subject,complete:true});
 }
 
 function compilations(authored,games,qualifications) {
@@ -148,7 +151,7 @@ function compilations(authored,games,qualifications) {
     results.push({...result,id:first.seriesId||first.id,kind:'series-compilation',members,visits:uniqueVisits(members),
       ...(members.length>1?{subscribers:null,usage:null,featuredMember:{id:first.id,subscribers:first.subscribers,usage:first.usage}}:{})});
   }
-  return results.sort((a,b)=>compareAttention(a,b) || Number(b.scope==='shared')-Number(a.scope==='shared'));
+  return results.sort((a,b)=>compareAttention(a,b) || Number(b.scope!=='authored')-Number(a.scope!=='authored'));
 }
 
 function uniqueVisits(members) {
@@ -164,7 +167,7 @@ export function applyCityAttention(rows,attention) {
       subscribed:typeof metric.subscribed==='boolean'?metric.subscribed:(row.subscribed??null),
       // An actual compilation total is preferable to its featured constituent's counts.
       ...(count(metric.subscribers)!==null&&count(metric.usage)!==null?{attentionScope:'compilation'}: {})};
-  }).sort((a,b)=>compareAttention(a,b)||Number(b.scope==='shared')-Number(a.scope==='shared'));
+  }).sort((a,b)=>compareAttention(a,b)||Number(b.scope!=='authored')-Number(a.scope!=='authored'));
 }
 
 export async function readCityExamples({call,getScope,communityGames=[],attention,readAttention}={}) {
@@ -197,8 +200,7 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
     scope=page.scope;
     return page;
   };
-  const data=await sharedCatalog(read);
-  if(!data)return fallback();
+  const data=await readCatalog(read);
   const bySubject=new Map();
   for(const game of games.values())for(const s of game.subjects){
     if(!bySubject.has(s))bySubject.set(s,[]);
@@ -216,7 +218,7 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
     // Include games without a playable excerpt in the comparison. A runner-up must not
     // acquire first place just because the actual winner has no reachable destination yet.
     const reports=[];
-    for(const subject of subjects)reports.push(await evidence(read,categoryId,subject,discovered.get(subject)));
+    for(const subject of subjects)reports.push(await evidence(read,categoryId,subject,discovered.get(subject),data));
     for(const lens of ['timely','timeless']){
       const known=reports.filter(report=>report[lens].mean!==null);
       if(!known.length)continue;
@@ -224,11 +226,12 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
       const winners=known.filter(report=>report[lens].mean===high);
       for(const report of winners)for(const game of bySubject.get(report.subject)??[]){
         if(!qualified.has(game.id))qualified.set(game.id,[]);
-        qualified.get(game.id).push({kind:'gauge',categoryId,category:category.title,categorySubject:category.subject,
+        qualified.get(game.id).push({kind:'gauge',scope:data.scope,categoryId,category:category.title,categorySubject:category.subject,
           categorySupporters:category.supporters,categoryRank:category.rank,lens,subject:report.subject,
+          ...(data.scope==='device'?{sampleDefinition:category.sample===true}:{}),
           mean:high,sourceCount:report.sourceCount,rank:1,tied:winners.length>1,rankedSubjects:known.length,
           references:report.inputs.map(input=>input.reference),
-          basis:(winners.length>1?'Joint first':'First')+' among '+known.length+' scored game or series entries for '+category.title+
+          basis:(data.scope==='device'?'Device practice. ':'Shared World. ')+(winners.length>1?'Joint first':'First')+' among '+known.length+' scored game or series entries for '+category.title+
             ' ('+lens+'), '+Number(high.toFixed(3))+'/4 from '+report.sourceCount+' cited source(s).'});
       }
     }

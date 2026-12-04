@@ -44,4 +44,9 @@ test('a community mesh retains face geometry in part space and contacts in its o
   assert.deepEqual(v.parts[0].mesh,part.mesh);
   assert.deepEqual(v.roundSolids[0].vertices,[[0,427,0],[3,427,0],[0,423,4]]);
   assert.equal(v.parts[0].community,undefined);
+  const localId='private cut',route='workshop/'+encodeURIComponent(localId);
+  const localPart={...part,community:undefined,plateId:localId};
+  const localRecord=captureCityExample({exampleRow:{id:'practice',title:'Practice',destination:route}},{
+    places:[],workshopParts:[localPart],space:{...space,roundSolids:space.roundSolids.map(s=>({...s,workshop:localId}))}});
+  assert.equal(verifyCityExample(localRecord).visits[0].roundSolids.length,1);
 });
