@@ -5,6 +5,16 @@ import {cityReceiptId,createCityAttention} from '../plate/city-attention.js';
 
 const ids=()=>crypto.randomUUID();
 const browser=()=>({indexedDB:new IDBFactory(),crypto});
+test('an older host omitting a new work preserves recognized counts on the same page',async()=>{
+  const ledger=createCityAttention({getScope:()=>true,callShared:async()=>({scope:'shared',rows:[
+    {id:'halo',subscribers:1,usage:4,subscribed:true}
+  ]})});
+  const rows=await ledger.read(['one-piece','halo']);
+  assert.equal(rows.get('one-piece').scope,'unavailable');
+  assert.equal(rows.get('one-piece').subscribers,null);
+  assert.equal(rows.get('halo').scope,'shared');assert.equal(rows.get('halo').usage,4);
+  ledger.close();
+});
 test('direct HTTP phone sessions issue valid distinct city receipts',()=>{
   const insecure={crypto:{getRandomValues:array=>crypto.getRandomValues(array)}};
   const id=cityReceiptId(insecure);

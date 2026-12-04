@@ -3,7 +3,7 @@ import {NEWSROOM_TABLE} from '../../plate/starting-district.js';
 import {createNewsroomReaders} from '../../plate/newsroom-readers.js';
 import {createCityTectonics} from '../../plate/city-tectonics.js';
 import {tectonicEntries} from '../../plate/city-tectonic-entries.js';
-import {readNewsroomRoster} from './newsroom-roster.mjs';
+import {publishedOutsideEdition,readNewsroomRoster} from './newsroom-roster.mjs';
 
 const sampleTicks=PLATE_HZ/4;
 const leaseTicks=30*PLATE_HZ;
@@ -93,7 +93,7 @@ export function advanceWorldNews(db,now,readCatalog,exactTick){
   const walk=db.worldNewsWalk.id.find(1);
   const priorTick=walk?Number(walk.tick):boundary;
   const prior=db.worldNewsDesk.id.find(1);
-  const editorVersion=String(db.editorCatalog.id.find(1)?.version??0n);
+  const editorVersion=String(db.editorCatalog.id.find(1)?.version??0n)+'/'+publishedOutsideEdition.revision;
   const catalogVersion=String(db.worldCatalog.id.find(1)?.version??0n);
   const refresh=!prior||prior.dirty||prior.editorVersion!==editorVersion||prior.catalogVersion!==catalogVersion;
   if(walk&&(boundary<priorTick||boundary===priorTick&&!refresh))return JSON.parse(walk.visible);

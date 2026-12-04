@@ -9,6 +9,7 @@ import {PLATE_MAPS} from '../plate/plate-maps.js';
 import {createTextNavigation} from '../plate/text-navigation.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {cityAttentionCommand} from '../spacetimedb/src/city-attention.mjs';
+import {outsideNewsEdition} from '../axiom-gauge/works-news.js';
 
 function openWorld(t,indexedDB,authority={}) {
   const browser=Object.assign(new EventTarget(),{indexedDB,crypto:globalThis.crypto,setTimeout,clearTimeout,
@@ -25,13 +26,39 @@ function openWorld(t,indexedDB,authority={}) {
     receipts.push(detail);
     writes.push(ledger.visit(detail.id,detail.destination,detail.receiptId));
   });
-  async function refresh() {
-    const rows=await readCityExamples({readAttention:ids=>ledger.read(ids)});
+  async function refresh(outsideEdition) {
+    const rows=await readCityExamples({outsideEdition,readAttention:ids=>ledger.read(ids)});
     world.setCityExamples(rows,world.plateScope);
     return rows;
   }
   return {game,world,ledger,navigation,receipts,writes,refresh};
 }
+
+test('news, a participant and a later edition rotate stable works through the map without inventing playable anime',async t=>{
+  const {game,world,ledger,navigation,receipts,refresh}=openWorld(t,new IDBFactory());
+  await refresh(outsideNewsEdition({asOf:'2025-05-15'}));
+  assert.equal(world.exampleCandidates.find(p=>p.exampleId==='jojo').exampleActive,false);
+  assert.equal(world.places.some(p=>p.exampleId==='gears'),true);
+  const issue=outsideNewsEdition(),rows=await refresh(issue);
+  const jojo=rows.find(row=>row.id==='jojo');
+  assert.equal(jojo.platePoints,issue.byWork.jojo.points);
+  const map=()=>newsroomForecast(game.getState().map,{places:world.places}).places;
+  assert(map().some(p=>p.exampleId==='gears')&&map().some(p=>p.exampleId==='jojo'));
+  assert.equal(await world.playCityExample('jojo',null),false);
+  assert.equal(await world.playCityExample('jojo','museum-halo'),false);
+  const id='example/jojo';
+  assert(navigation.read().destinations.some(p=>p.id==='place:'+id));
+  assert(!navigation.read().destinations.some(p=>p.id==='play:'+id));
+  await navigation.travel('place:'+id);
+  const city=world.places.find(p=>p.exampleId==='jojo');
+  assert.equal(game.getState().actor.x,city.arrival.x);
+  assert.equal(receipts.length,0);
+  await ledger.subscribe('jojo',true);await ledger.subscribe('jojo',true);
+  const promoted=(await refresh(issue)).find(row=>row.id==='jojo');
+  assert.equal(promoted.residentSubscribers,jojo.residentSubscribers);
+  assert.equal(promoted.participantSubscribers,1);assert.equal(promoted.usage,0);
+  assert.equal(promoted.platePoints,jojo.platePoints+1);
+});
 
 test('a successful excerpt entry and its subscription follow the compilation through rotation and reopen',async t=>{
   const db=new IDBFactory();

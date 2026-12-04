@@ -14,6 +14,7 @@ if (Test-Path -LiteralPath (Join-Path $module 'src')) {
   $sources = @(Get-ChildItem -LiteralPath (Join-Path $module 'src') -Recurse -File)
   $sources += @(Get-Item -LiteralPath (Join-Path $module 'package.json'), (Join-Path $module 'tsconfig.json'))
   $sources += Get-Item -LiteralPath (Join-Path $root 'axiom-gauge/community.mjs'), (Join-Path $root 'axiom-gauge/game-lexicon.js')
+  $sources += Get-Item -LiteralPath (Join-Path $root 'axiom-gauge/works-lexicon.js'), (Join-Path $root 'axiom-gauge/works-news.js'), (Join-Path $root 'axiom-gauge/outside-bulletins.js'), (Join-Path $root 'plate/replay-digest.js')
   foreach ($shared in @(
     'actor-inks.js','arcade-court.js','arcade-look.js','arcade-palette.js','chamber-collision.js',
     'city-example-layout.js','city-footprint.js','city-steering.js','city-tectonic-entries.js','city-tectonics.js',

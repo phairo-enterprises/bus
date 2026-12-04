@@ -23,7 +23,10 @@ export function tectonicEntries(places,landmarks=places){
   return active.map(p=>{
     const {cityTectonics,...original}=p;
     const slab=landmarkPlate(original);
-    const {id,subscribers,usage,genres}=p.cityProfile;
+    const {id,usage,genres}=p.cityProfile;
+    // A device with unavailable participant counts can still move a city on
+    // its observed resident votes. Public totals retain their unknown value.
+    const subscribers=p.cityProfile.subscribers??p.cityProfile.residentSubscribers??null;
     const genreId=genres[0]?.id??null;
     return {id,plateId:p.id,x:p.x,z:p.z,genreId,genreAnchor:centers.get(genreId)??null,subscribers,usage,
       ...(p.cityAttachments?{attachments:{side:p.cityAttachments.side,boxes:p.cityAttachments.boxes}}:{}),

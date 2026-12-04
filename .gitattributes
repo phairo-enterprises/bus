@@ -14,6 +14,9 @@
 /axiom-gauge/community.mjs -text
 /axiom-gauge/custody.mjs -text
 /axiom-gauge/game-lexicon.js -text
+/axiom-gauge/works-lexicon.js -text
+/axiom-gauge/works-news.js -text
+/axiom-gauge/outside-bulletins.js -text
 /vendor/three-r128.min.js -text
 /world/*.js -text
 /world/index.html -text

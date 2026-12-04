@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {authoredCityExamples,cityGenreProfile,readCityExamples,readSharedCityExamples} from '../plate/gauge-city-roster.js';
 import {placeCityExamples} from '../plate/city-example-layout.js';
 import {createLocalAxiom} from '../plate/axiom-local.js';
+import {outsideNewsEdition} from '../axiom-gauge/works-news.js';
 
 const category={id:'cat',type:'category',subject:'museum:function/linked-route',title:'Routes with alternatives',
   rank:1,selected:true,supporters:3};
@@ -24,6 +25,31 @@ function source(reviews,scope='shared',definitions=[category]) {
   };
 }
 const published=(id,title,counts={})=>({id,title,destination:'community/'+id,...counts});
+
+test('like-medium elections can join outside works, count each resident once and preserve missing participant totals',async()=>{
+  const criterion={...category,subject:'museum:function/journeying-party'};
+  const entries=[
+    {...review('voyage','one-piece',3,null),subject:'museum:anime/one-piece'},
+    {...review('journey','jojo',3,null),subject:'museum:anime/jojo'},
+    review('unrelated','halo',4,null)
+  ];
+  const edition=outsideNewsEdition();
+  const opts={outsideEdition:edition,call:source(entries,'shared',[criterion])};
+  const expected=new Set(['jojo','one-piece'].flatMap(id=>edition.byWork[id].decisions.filter(r=>r.subscribed).map(r=>r.readerId)));
+  assert(expected.size>0&&expected.size<edition.byWork.jojo.points+edition.byWork['one-piece'].points);
+  const read=async(attention)=>(await readCityExamples({...opts,attention})).find(row=>row.id==='gauge-cat');
+  const unknown=await read();
+  assert.deepEqual(unknown.members.map(m=>m.id).sort(),['jojo','one-piece']);
+  assert.deepEqual(unknown.visits,[]);assert.equal(unknown.destination,null);
+  assert.equal(unknown.residentSubscribers,expected.size);assert.equal(unknown.platePoints,null);
+  const known=await read({'gauge-cat':{subscribers:2,usage:0}});
+  assert.equal(known.platePoints,2+expected.size);
+  assert.equal(known.qualifiedBy[0].rankedSubjects,2);
+  const gameOpts={outsideEdition:edition,call:source(entries,'shared',[{...category,subject:'museum:function/real-time-combat'}])};
+  const halo=(await readCityExamples(gameOpts)).find(r=>r.id==='halo');
+  assert.equal(halo.qualifiedBy[0].rankedSubjects,1);
+  assert.equal(halo.qualifiedBy[0].mean,4);
+});
 
 test('authored examples preserve playable rationale and carry no invented house rank',()=>{
   const rows=authoredCityExamples();

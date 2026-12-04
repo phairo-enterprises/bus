@@ -35,5 +35,6 @@ test('two observers, delayed receipts and a quieter connection advance the same 
   fast.observe(epoch+7200000);
   assert.equal(fast.state().cities.reduce((total,c)=>total+c.visits,0),count);
   const catalog=plateCatalog(fast.db,undefined,epoch+7200000);
-  assert(catalog.cityBulletin.every(p=>p.cityProfile.id===p.exampleId&&p.exampleVisits.length>0));
+  assert(catalog.cityBulletin.every(p=>p.cityProfile.id===p.exampleId &&
+    (p.exampleDestination ? p.exampleVisits.some(v=>v.id===p.exampleDestination) : p.exampleVisits.length===0)));
 });

@@ -25,6 +25,11 @@ export function sharedCityPlaces(base,bulletin,directory){
       destination:host.exampleDestination??host.exampleRow?.destination??detail?.destination,
       visits:host.exampleVisits??host.exampleRow?.visits??detail?.visits??[],
       subscribers:host.cityProfile?.subscribers??host.exampleRow?.subscribers??null,
+      outsideEdition:host.cityProfile?.outsideEdition??null,
+      outsideRevision:host.cityProfile?.outsideRevision??null,
+      platePoints:host.cityProfile?.platePoints??null,
+      residentSubscribers:host.cityProfile?.residentSubscribers??null,
+      participantSubscribers:host.cityProfile?.participantSubscribers??null,
       usage:host.cityProfile?.usage??host.exampleRow?.usage??null,
       subscribed:detail?.subscribed??null,
       ...(host.exampleMembers?{members:host.exampleMembers}:{})};

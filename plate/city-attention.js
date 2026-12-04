@@ -106,13 +106,14 @@ export function createCityAttention({callShared,getScope=()=>null,browser=global
     return response;
   }
   function unpack(rows,ids,scope){
-    if(!Array.isArray(rows)||rows.length!==ids.length)throw Error('Incomplete compilation counts.');
+    if(!Array.isArray(rows)||rows.length>ids.length)throw Error('Invalid compilation counts.');
     const result=new Map();
     for(const row of rows){
       if(!ids.includes(row?.id)||result.has(row.id)||!validCount(row.subscribers)||!validCount(row.usage)||
           typeof row.subscribed!=='boolean')throw Error('Invalid compilation counts.');
       result.set(row.id,{id:row.id,subscribers:row.subscribers,usage:row.usage,subscribed:row.subscribed,scope});
     }
+    for(const id of ids)if(!result.has(id))result.set(id,unknown(id));
     return result;
   }
   async function read(list){

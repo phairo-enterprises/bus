@@ -75,7 +75,12 @@ test('compiled World admits two seats and refreshes their shared newsroom bullet
   for(const guest of [first,second]){
     const packet=await guest.call('world_sync',[guest.session,JSON.stringify({seq:1,x:0,z:0,jump:false}),'','']);
     assert.equal(packet.accepted,1);
-    assert.deepEqual(packet.catalog.cityBulletin.map(p=>p.exampleId),['halo']);
+    const byWork=new Map(packet.catalog.cityBulletin.map(place=>[place.exampleId,place]));
+    assert.equal(byWork.get('halo').cityProfile.participantSubscribers,1);
+    assert.equal(byWork.get('halo').cityProfile.residentSubscribers,1);
+    assert.equal(byWork.get('gears').cityProfile.platePoints,2);
+    assert.equal(byWork.get('jojo').cityProfile.genres[0].id,'museum:function/journeying-party');
+    assert.match(byWork.get('jojo').cityProfile.outsideRevision,/^[0-9a-f]{64}$/);
     assert.equal(new Set(packet.frame.population.newsReaders.map(r=>r.readerId)).size,3);
   }
 });

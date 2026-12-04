@@ -4,6 +4,7 @@ import {forecastDuration,newsroomProjection,newsroomPlaceAt,newsroomPointAt} fro
 import {plateToWorld} from './world-coordinates.js';
 import {PLATE_HZ} from './plate-movement.js';
 import {unitsPerMetre} from './community-geometry.js';
+import {cataloguedCityWorks} from './outside-works-panel.js';
 
 export const newsroomId=NEWSROOM_TABLE.id;
 
@@ -112,12 +113,13 @@ function tectonicKey(places){
 
 // Both the readout and the projection consume this same model sample. Opening
 // the desk changes presentation only; the world continues on its own clock.
-export function createNewsroomControls({readPlaces,readSupport,readFeed,readReaders,refreshExamples,doc}){
+export function createNewsroomControls({readPlaces,readSupport,readFeed,readReaders,refreshExamples,openOutside,doc}){
   let element=null,horizonSelect=null,placeSelect=null,details=null,summary=null,plateFacts=null,activity=null;
   let selected=null,selectedExample=null,horizon=0,sample=null,sampledMap=null,nextSample=0;
   let evidence=null,participation=null,basis=null,selectedName='',point=null,rotationNotice='';
   let catalogueKey='',expanded=false,feed='local',sampledPlaces=null,housing=[];
   let readersKey='',physicalKey='',sharedReaderFrame=null;
+  let workControls=null,workKey='';
   function field(label){
     const wrapper=doc.createElement('label'),select=doc.createElement('select');
     wrapper.className='field-label';
@@ -150,11 +152,17 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,readRead
     plateFacts=doc.createElement('p');activity=doc.createElement('p');
     element.append(details,summary,plateFacts,activity,legend);
     evidence=doc.createElement('details');
-    const heading=doc.createElement('summary');heading.textContent='Why this game is here';
+    const heading=doc.createElement('summary');heading.textContent='Why this work is here';
     participation=doc.createElement('p');basis=doc.createElement('p');
     evidence.append(heading,participation,basis);element.append(evidence);
+    if(openOutside){
+      workControls=doc.createElement('div');evidence.append(workControls);
+      const browse=doc.createElement('button');browse.type='button';browse.className='panel-option';
+      browse.textContent='Outside works · Games and anime';
+      browse.addEventListener('click',()=>openOutside(null));element.append(browse);
+    }
     if(refreshExamples){
-      const refresh=doc.createElement('button');refresh.type='button';refresh.textContent='Refresh game selection';
+      const refresh=doc.createElement('button');refresh.type='button';refresh.textContent='Refresh work selection';
       refresh.addEventListener('click',refreshExamples);element.append(refresh);
     }
   }
@@ -186,7 +194,7 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,readRead
     }
     const moving=rows.filter(p=>p.remainingTicks>0);
     const tracked=selectedExample?rows.find(p=>p.exampleId===selectedExample):rows.find(p=>p.id===selected);
-    if(selectedExample && !tracked)rotationNotice=selectedName+' has left the displayed game selection. ';
+    if(selectedExample && !tracked)rotationNotice=selectedName+' has left the displayed selection. ';
     const place=point?null:tracked??moving[0]??rows.find(p=>p.type==='city')??rows[0];
     selected=place?.id??null;
     selectedExample=place?.exampleId??null;selectedName=place?.name??'';
@@ -199,10 +207,26 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,readRead
     evidence.hidden=!place?.exampleId;
     if(place?.exampleId){
       const countText=value=>value==null?'unknown':String(value);
-      const counts='Distinct subscribers: '+countText(place.subscribers)+' · Entries: '+countText(place.usage);
+      const source=sampledPlaces?.find(item=>item.id===place.id);
+      const row=source?.exampleRow;
+      const counts=row && 'platePoints' in row
+        ? 'Plate points · '+countText(row.platePoints)+' · Resident subscriptions · '+countText(row.residentSubscribers)+
+          ' · Participant subscriptions · '+countText(row.participantSubscribers)+' · Entries · '+countText(row.usage)
+        : 'Distinct subscribers: '+countText(place.subscribers)+' · Entries: '+countText(place.usage);
       if(participation.textContent!==counts)participation.textContent=counts;
       const reason=place.exampleBasis??'Qualification evidence unavailable.';
       if(basis.textContent!==reason)basis.textContent=reason;
+      if(workControls){
+        const works=cataloguedCityWorks(source);
+        const identity=JSON.stringify(works.map(work=>work.id));
+        if(identity!==workKey){
+          workKey=identity;
+          workControls.replaceChildren(...works.map(work=>{
+            const open=doc.createElement('button');open.type='button';open.className='panel-option';open.textContent='Inspect '+work.title;
+            open.addEventListener('click',()=>openOutside(work.id));return open;
+          }));
+        }
+      }
     }
     const uncertain=rows.filter(p=>p.target && p.remainingTicks===null).length;
     const routes=[];
@@ -267,6 +291,12 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,readRead
   function close(){
     expanded=false;nextSample=0;rotationNotice='';
   }
-  return {open,close,view,inspectAt,get expanded(){return expanded;},get selected(){return expanded?selected:null;},
+  function selectExample(exampleId){
+    if(!expanded || !exampleId)return false;
+    const place=sample?.places.find(item=>item.exampleId===exampleId);
+    if(!place)return false;
+    selectPlace(place.id);return true;
+  }
+  return {open,close,view,inspectAt,selectExample,get expanded(){return expanded;},get selected(){return expanded?selected:null;},
     get point(){return expanded?point:null;}};
 }

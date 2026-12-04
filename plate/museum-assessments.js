@@ -1,5 +1,9 @@
 const functionSubject = term => 'museum:function/'+term.id;
-const gameSubject = game => 'museum:game/'+game.id;
+export const museumWorkSubject = work => 'museum:'+(work.medium === 'anime' ? 'anime' : 'game')+'/'+work.id;
+
+export function outsideAssessmentTerm(axis) {
+  return {id:axis.id, name:axis.name, medium:axis.medium, actions:[], complete:axis.test};
+}
 const scopeChanged = 'The Gauge connection changed. Refresh to read the current catalog.';
 // Keep the same subject equivalence as the Gauge's comparison groups.
 const subjectKey = item => item.subject.normalize('NFKC').toLowerCase();
@@ -33,7 +37,7 @@ export async function readMuseumAssessments({term, game, call, getScope}) {
     }
     if (game) {
       for (const item of page.reviews) {
-        if (item.type === 'review' && subjectKey(item) === gameSubject(game)) reviews.set(item.id,item);
+        if (item.type === 'review' && subjectKey(item) === museumWorkSubject(game)) reviews.set(item.id,item);
       }
     }
     offset = nextPage(page,offset);
@@ -44,7 +48,7 @@ export async function readMuseumAssessments({term, game, call, getScope}) {
   const matches = [...reviews.values()].filter(review=>categories.has(review.categoryId));
   const evidence = new Map();
   for (const categoryId of new Set(matches.map(review=>review.categoryId))) {
-    const subject = gameSubject(game);
+    const subject = museumWorkSubject(game);
     let limitTotal;
     offset = 0;
     do {
@@ -70,7 +74,7 @@ export function museumAssessmentPanel({term, game, call, getScope, openEditor, o
   status.setAttribute('role','status');
   const results = list();
   const panel = list(tex('p',game ? game.title+' · '+game.edition+' · '+term.name : term.name),
-    tex('p',term.actions.join(' → ')), tex('p',term.complete), status, results, button('Back',back));
+    ...(term.actions.length ? [tex('p',term.actions.join(' → '))] : []), tex('p',term.complete), status, results, button('Back',back));
 
   async function load() {
     const origin = getScope?.();
@@ -85,7 +89,7 @@ export function museumAssessmentPanel({term, game, call, getScope, openEditor, o
       if (!data.categories.length) results.append(tex('p','No community definition for this action in this catalog.'));
       for (const category of data.categories) {
         results.append(tex('h3',category.title),tex('p',category.rank == null ? 'Definition unranked' : 'Definition rank '+category.rank));
-        if (!game && compare) results.append(button('Compare games in this definition',guarded(()=>compare(category))));
+        if (!game && compare) results.append(button('Compare '+(term.medium === 'anime' ? 'anime' : 'games')+' in this definition',guarded(()=>compare(category))));
         const rows = data.reviews.filter(review=>review.categoryId===category.id);
         if (game && !rows.length) results.append(tex('p','No assessment of '+game.title+' under this definition.'));
         for (const review of rows) {
@@ -95,10 +99,10 @@ export function museumAssessmentPanel({term, game, call, getScope, openEditor, o
           if (openRecord) results.append(button('Open review in Axiom Gauge',guarded(()=>openRecord(review))));
         }
         if (openRecord) results.append(button('Open definition in Axiom Gauge',guarded(()=>openRecord(category))));
-        if (game && openEditor) results.append(button('Submit a review of '+game.title,guarded(()=>openEditor({parent:category,subject:gameSubject(game)}))));
+        if (game && openEditor) results.append(button('Submit a review of '+game.title,guarded(()=>openEditor({parent:category,subject:museumWorkSubject(game)}))));
       }
       if (openEditor) results.append(button('Submit a definition for '+term.name,guarded(()=>openEditor({
-        parent:null, subject:functionSubject(term), title:term.name, description:term.actions.join(' → ')+'. '+term.complete
+        parent:null, subject:functionSubject(term), title:term.name, description:[term.actions.join(' → '),term.complete].filter(Boolean).join('. ')
       }))));
     } catch (error) {
       status.textContent = 'Community assessments unavailable. '+(error?.message || 'The Gauge request failed.');

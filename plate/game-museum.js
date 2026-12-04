@@ -1,7 +1,7 @@
 import {gameFunctions, gamesForFunction, museumGames, retrospective} from '../axiom-gauge/game-lexicon.js';
 
 // Use the same dialog, focus and bindings as every other World destination.
-export function openGameMuseum({openDialog, tex, button, link, list, visit, back, assessments}) {
+export function openGameMuseum({openDialog, tex, button, link, list, visit, back, assessments, outside}) {
   const paragraph = value => tex('p', value);
   function page(id, title, items) {
     openDialog('museum-'+id, title, list(...items));
@@ -69,6 +69,7 @@ export function openGameMuseum({openDialog, tex, button, link, list, visit, back
   function home() {
     page('home', 'Axiom Gauge · Game museum', [
       button('Browse by player action', lexicon), button('Compare historical rankings', ranking),
+      ...(outside?[button('Outside works · Games and anime',()=>outside(null,home))]:[]),
       ...museumGames.map(game=>button(game.title+' · '+game.excerpt, ()=>exhibit(game, home))),
       button('Back to World destinations', back)
     ]);

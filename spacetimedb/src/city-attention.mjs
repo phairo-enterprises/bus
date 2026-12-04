@@ -1,7 +1,9 @@
 import {museumGames} from '../../axiom-gauge/game-lexicon.js';
 import {invalidateNewsroomRoster} from './newsroom-roster.mjs';
+import {outsideWorks} from '../../axiom-gauge/works-lexicon.js';
 
 const authored=new Map(museumGames.map(game=>[game.id,new Set(game.visits.map(([id])=>id))]));
+const catalogIds=new Set(outsideWorks.map(work=>work.id));
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const validId=id=>typeof id==='string'&&id.length>0&&id.length<=192&&id===id.trim()&&!/[\u0000-\u001f\u007f]/u.test(id);
 const key=(...parts)=>JSON.stringify(parts);
@@ -22,7 +24,7 @@ function published(db,id) {
   return plate&&db.editorPlate.id.find(id)&&JSON.parse(plate.counts).some(([,n])=>n>0);
 }
 function known(db,id) {
-  if(authored.has(id)||db.cityAttention.id.find(id)||published(db,id))return true;
+  if(authored.has(id)||catalogIds.has(id)||db.cityAttention.id.find(id)||published(db,id))return true;
   const category=definition(db,id);
   if(!category?.supporters)return false;
   const group=key('category',null,category.subject.normalize('NFKC').toLowerCase());
@@ -32,7 +34,8 @@ function known(db,id) {
 function acceptedDestination(db,id,destination){
   const game=[...authored].find(([,visits])=>visits.has(destination))?.[0];
   const publishedId=destination.startsWith('community/')?destination.slice(10):'';
-  const work=game || (validId(publishedId)&&published(db,publishedId)?publishedId:null);
+  const work=game || (validId(publishedId)&&!catalogIds.has(publishedId)&&!authored.has(publishedId)&&
+    published(db,publishedId)?publishedId:null);
   if(!work)return false;
   if(id===work)return true;
   const category=definition(db,id);

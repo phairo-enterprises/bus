@@ -67,13 +67,15 @@ import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clear
 import {transactionPanel} from './transaction-panel.js';
 import {creatorCurrencyPanel} from './creator-currency-panel.js';
 import {openGameMuseum} from './game-museum.js';
-import {museumAssessmentPanel} from './museum-assessments.js';
+import {cataloguedCityWorks,openOutsideWorks} from './outside-works-panel.js';
+import {museumAssessmentPanel,outsideAssessmentTerm} from './museum-assessments.js';
 import {atNewsroomTable,createNewsroomControls,newsroomId,newsroomInspection} from './newsroom-controls.js';
 import {bindPanelBackdrop} from './panel-backdrop.js';
 import {museumComparisonsPanel} from './museum-comparisons.js';
 import {createAxiomPanel} from './axiom-panel.js';
 import {createLocalAxiom} from './axiom-local.js';
 import {readCityExamples} from './gauge-city-roster.js';
+import {outsideNewsEdition} from '../axiom-gauge/works-news.js';
 import {reviewableWorkshopGames} from './workshop-city-games.js';
 import {createCityAttention} from './city-attention.js';
 import {createCityArchivePanel} from './city-example-archive.js';
@@ -212,6 +214,7 @@ let world;
 const newsroom=createNewsroomControls({doc:document,readPlaces:()=>world.places,readSupport:id=>world.placeSupport(id),
   readReaders:()=>world.newsReaders(),
   refreshExamples:scheduleCityExamples,
+  openOutside:id=>openOutsideCatalog(id,()=>pickLandmark(newsroomId),true),
   readFeed(){
     const {mode,holdScene}=world.status();
     if(mode==='interrupted'||holdScene)return 'held';
@@ -328,6 +331,7 @@ const gaugeScope=()=>world.live()?world.plateScope:deviceGaugeScope;
 const cityAttention=createCityAttention({browser:window,getScope:()=>world.live()?world.plateScope:null,
   callShared:packet=>world.axiomGauge(packet)});
 function rememberExample(place,map){
+  if(!place.exampleDestination)return;
   void world.cityArchive.remember(place,map).catch(()=>toast('This compilation could not be archived on this device.'));
 }
 function archivePanel(){
@@ -356,11 +360,13 @@ function scheduleCityExamples(){
       return callGauge(packet);
     };
     try{
-      const rows=await readCityExamples({call,getScope:gaugeScope,communityGames:workshopCandidates(),readAttention:ids=>cityAttention.read(ids)});
+      const rows=await readCityExamples({call,getScope:gaugeScope,communityGames:workshopCandidates(),
+        outsideEdition:outsideNewsEdition(),readAttention:ids=>cityAttention.read(ids)});
       if(!valid())return;
       if(world.setCityExamples(rows,scope) && panel.open){
         if(currentDialog==='world')renderWorldMenu();
         if(currentDialog==='inactive-compilations')openInactiveCompilations();
+        if(currentDialog==='outside-works')panelBody.firstElementChild?.refreshPlacement?.();
       }
     }catch{ /* Keep the last complete selection in this world until the next catalogue change. */ }
   },75);
@@ -590,7 +596,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -972,21 +978,45 @@ function openSpiralBoards(levelNumber){
     }
   }));
 }
+function openMuseumAssessments(term,game,back) {
+  const returnHere=()=>openMuseumAssessments(term,game,back);
+  openDialog('museum-assessments','Community assessments',museumAssessmentPanel({
+    term,game,back,tex,button,list,call:callGauge,getScope:gaugeScope,
+    compare(category) {
+      openDialog('museum-comparison','Community rankings',museumComparisonsPanel({
+        term,category,call:callGauge,getScope:gaugeScope,tex,button,list,back:returnHere
+      }));
+    },
+    openEditor:draft=>gauge.editSubmission(draft,returnHere),
+    openRecord:entry=>gauge.openSubmission(entry.id,returnHere)
+  }));
+}
+function openOutsideCatalog(id,back,atDesk=false){
+  function placeFor(workId){
+    const candidates=world.exampleCandidates;
+    const own=candidates.find(place=>place.exampleId===workId);
+    if(own?.exampleActive)return own;
+    return candidates.find(place=>place.exampleActive && cataloguedCityWorks(place).some(work=>work.id===workId))??own;
+  }
+  openOutsideWorks({openDialog,tex,button,link,list,back,placeFor,atDesk,attention:cityAttention,getScope:citySource,
+    assessments:(axis,work,previous)=>openMuseumAssessments(outsideAssessmentTerm(axis),work,previous),
+    async locate(place){
+      const current=world.exampleCandidates.find(item=>item.exampleId===place.exampleId);
+      if(!current?.exampleActive){toast('This work changed places. Reopen its entry for its current location.');return;}
+      if(atDesk){
+        pickLandmark(newsroomId);
+        if(!newsroom.selectExample(current.exampleId))toast('This work is no longer on the forecast table.');
+        return;
+      }
+      closeDialog();
+      try{if(!await world.go({id:current.exampleRouteId}))toast('The outside works can be reached from the World courtyard.');}
+      catch{toast('The trip to this work could not be completed.');}
+    }},id);
+}
 function openMuseum() {
   if (isHollowSoul() || reviveActive()) return;
-  function assessments(term,game,back) {
-    openDialog('museum-assessments','Community assessments',museumAssessmentPanel({
-      term, game, back, tex, button, list, call:callGauge, getScope:gaugeScope,
-      compare(category) {
-        openDialog('museum-comparison','Compare museum games',museumComparisonsPanel({
-          term, category, call:callGauge, getScope:gaugeScope, tex, button, list, back:()=>assessments(term,game,back)
-        }));
-      },
-      openEditor:draft=>gauge.editSubmission(draft,()=>assessments(term,game,back)),
-      openRecord:entry=>gauge.openSubmission(entry.id,()=>assessments(term,game,back))
-    }));
-  }
-  openGameMuseum({openDialog, tex, button, link, list, assessments, back:openWorld, visit:visitMuseumExhibit});
+  openGameMuseum({openDialog,tex,button,link,list,assessments:openMuseumAssessments,
+    outside:openOutsideCatalog,back:openWorld,visit:visitMuseumExhibit});
 }
 function visitMuseumExhibit(id){
   closeDialog();
@@ -1027,6 +1057,11 @@ function openCityCompilation(place,back=closeDialog){
       }).catch(()=>toast('This compilation is unavailable.'));
     }
   }));
+  for(const work of cataloguedCityWorks(place))buttons.push(button('Inspect '+work.title,()=>
+    openOutsideCatalog(work.id,()=>{
+      const current=currentPlace();
+      if(current)openCityCompilation(current,back);else back();
+    })));
   let subscribed=null;
   const counts=tex('p','Reading activity…'),toggle=button('Subscribe',async()=>{
     if(!currentPlace() || subscribed===null)return;

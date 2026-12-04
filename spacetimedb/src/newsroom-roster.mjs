@@ -1,4 +1,5 @@
 import {newsroomGaugePage} from './axiom-evidence.mjs';
+import {outsideNewsEdition} from '../../axiom-gauge/works-news.js';
 import {readSharedCityExamples} from '../../plate/gauge-city-roster.js';
 import {placeCityExamples} from '../../plate/city-example-layout.js';
 import {cityTargets,cityAnchor} from '../../plate/community-drift.js';
@@ -28,11 +29,13 @@ function publishedWorkshops(db) {
   return {games,parts};
 }
 
-export function readNewsroomRoster(db,catalog,tick) {
+export const publishedOutsideEdition=outsideNewsEdition();
+
+export function readNewsroomRoster(db,catalog,tick,outsideEdition=publishedOutsideEdition) {
   const workshop=publishedWorkshops(db);
   const examples=readSharedCityExamples({
     call:packet=>newsroomGaugePage(db,packet),
-    communityGames:workshop.games,
+    communityGames:workshop.games,outsideEdition,
     readAttention:ids=>new Map(ids.map(id=>{
       const row=db.cityAttention?.id.find(id);
       return [id,{subscribers:Number(row?.subscribers??0n),usage:Number(row?.usage??0n)}];

@@ -67,6 +67,10 @@ test('two independent plates join a game city through free excerpt choices while
   assert.equal(first.maxX,second.minX);
   assert.equal(first.maxZ,second.maxZ);
   assert.equal(first.minX,layout.places.find(p=>p.id==='gears').x+116);
+  cities.setExamples([{id:'gears',title:'Gears of War'}, {id:'one-piece',title:'One Piece'}]);
+  const rotated=composeWorkshop(cities.layout,pieces,library,[],'public');
+  const attached=rotated.space.plates.filter(p=>p.workshop?.startsWith('community/'));
+  assert.equal(Math.min(...attached.map(p=>p.minX)),rotated.places.find(p=>p.exampleId==='gears').x+116);
   assert.equal(plateAt({space:{plates:[first,second]}},first.minX+10,first.maxZ-10).id,first.id);
   run('second',pick('a','square',false));editor.replaceRemote(read());
   assert.deepEqual(editor.projected().map(p=>p.plateId),['community/b']);

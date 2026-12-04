@@ -54,7 +54,8 @@ test('news desk elects the published game from shared evidence and invalidates o
   db.communityPlate=table('id');db.communityPlate.insert({id:'relay',title:'Relay',handle:'North district',counts:'[["north",1]]'});
   db.communityPlate.iter=()=>[db.communityPlate.id.find('relay')];
   const catalog={linkPlates:[],support:{halo:3,gears:2},cityRoutes:{halo:{x:-220,z:610,tick:10,stepTicks:16}}};
-  const roster=()=>readNewsroomRoster(db,catalog,10);
+  // Isolate the shared Gauge election from the published culture desk's resident votes.
+  const roster=()=>readNewsroomRoster(db,catalog,10,null);
   function consume(expected){
     const row=db.worldNewsDesk.id.find(1);
     assert.equal(row.dirty,expected);

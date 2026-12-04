@@ -102,8 +102,11 @@ export function createLocalPlates(app={},shared=false) {
       if(!shared)tectonics.sync(tectonicEntries(WORLD_PLACES),at);
       layout=null;return;
     }
+    // A legacy host supplies no physical election. Its client may browse a
+    // newer culture desk, but cannot install that edition's cities in host space.
+    const localSelection=examples && (!shared || !examples.some(row=>row.outsideRevision));
     const entries=bulletin!==null?sharedCityPlaces(WORLD_PLACES,bulletin,examples):
-      examples?placeCityExamples(WORLD_PLACES,examples):WORLD_PLACES;
+      localSelection?placeCityExamples(WORLD_PLACES,examples):WORLD_PLACES;
     const places=entries.map(p=>({...p}));
     for (const link of links) places.push({...link,type:'city',color:swatchCss(arcadeFinish(arcadeColors.green).accent)});
     places.filter(p=>p.type==='city').forEach(p=>{
@@ -241,9 +244,15 @@ export function createLocalPlates(app={},shared=false) {
     get drifting(){return Boolean(layout?.drifts.size);},get layout(){return layout;},get places(){return layout?.places ?? WORLD_PLACES;},
     get exampleCandidates(){
       const places=layout?.places??WORLD_PLACES;
-      if(bulletin===null||!examples)return qualifiedCityExamples(places,examples);
-      const byId=new Map(examples.map(row=>[row.id,row]));
-      for(const place of places)if(place.exampleRow)byId.set(place.exampleId,place.exampleRow);
-      return qualifiedCityExamples(places,[...byId.values()]);
+        let directory=examples;
+        if(bulletin!==null && examples){
+          const byId=new Map(examples.map(row=>[row.id,row]));
+          for(const place of places)if(place.exampleRow)byId.set(place.exampleId,place.exampleRow);
+          directory=[...byId.values()];
+        }
+        const candidates=qualifiedCityExamples(places,directory);
+        if(!shared)return candidates;
+        const revision=bulletin?.find(place=>place.cityProfile?.outsideRevision)?.cityProfile.outsideRevision??null;
+        return candidates.map(place=>({...place,hostOutsideRevision:revision}));
     },votes:id=>support[id]};
 }
