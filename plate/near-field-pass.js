@@ -105,11 +105,11 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     target.texture.encoding = renderer.outputEncoding;
     const material = new T.ShaderMaterial({
       uniforms:{...partition,colorMap:{value:target.texture},depthMap:{value:target.depthTexture},
-        sourceSize:{value:new T.Vector2()},softEdges:{value:false}},
+        sourceSize:{value:new T.Vector2()},compositeRegion:{value:new T.Vector4()},softEdges:{value:false}},
       extensions:{fragDepth:true}, transparent:true, premultipliedAlpha:true,
       depthTest:true, depthWrite:false, toneMapped:false,
-      vertexShader:`uniform vec2 sourceSize;uniform vec4 centerRegion;
-        void main(){gl_Position=vec4((centerRegion.xy+uv*centerRegion.zw)/sourceSize*2.-1.,0.,1.);}`,
+      vertexShader:`uniform vec2 sourceSize;uniform vec4 compositeRegion;
+        void main(){gl_Position=vec4((compositeRegion.xy+uv*compositeRegion.zw)/sourceSize*2.-1.,0.,1.);}`,
       fragmentShader:`uniform sampler2D colorMap,depthMap;uniform bool softEdges;\n`+partitionShader+`
         vec4 matchingColor(vec4 base,vec4 neighbor,vec2 uv,float depth){
           // Preserve depth boundaries. Only coplanar samples may contribute
@@ -315,9 +315,9 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       // Disjoint transparent draws can share a color/depth capture and one
       // destination composite. Keep a guard for the depth lookup, snapped
       // cell and soft neighbor taps. Unknown vertex deformation stays alone.
-      const canBatch=item.spanning && item.material.transparent && bounded && !item.material.isShaderMaterial &&
-        !item.material.displacementMap && !object.morphTargetInfluences?.length && (object.isMesh || object.isSprite);
-      if(!canBatch && left<=0 && bottom<=0 && right>=width && top>=height)continue;
+      const canCrop=item.material.transparent && bounded && !item.material.isShaderMaterial &&
+        !item.material.displacementMap && !object.morphTargetInfluences?.length && (object.isMesh || object.isSprite || object.isLine);
+      if(!canCrop && left<=0 && bottom<=0 && right>=width && top>=height)continue;
       if(!bounded){left=bottom=0;right=width;top=height;continue;}
       let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
       for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
@@ -327,9 +327,11 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
         x0=Math.min(x0,px);x1=Math.max(x1,px);y0=Math.min(y0,py);y1=Math.max(y1,py);
       }
       left=Math.min(left,x0);right=Math.max(right,x1);bottom=Math.min(bottom,y0);top=Math.max(top,y1);
-      if(canBatch && Number.isFinite(x0)){
-        const guard=(centerSoftEdges()?3:2)*Math.max(largest,finestCropPitch)+2;
-        item.rimRect={left:x0-guard,right:x1+guard,bottom:y0-guard,top:y1+guard};
+      if(canCrop && Number.isFinite(x0)){
+        const stroke=object.isLine?(item.material.linewidth||1)*Math.max(finestCropPitch,renderer.getPixelRatio?.()||1):0;
+        const guard=(centerSoftEdges()?3:2)*Math.max(largest,finestCropPitch)+2+stroke;
+        item.sampleRect={left:x0-guard,right:x1+guard,bottom:y0-guard,top:y1+guard};
+        if(item.spanning)item.rimRect=item.sampleRect;
       }
     }
     const [fieldLeft,fieldBottom,fieldRight,fieldTop]=fieldCrop(eyes,optical,field.radius,width,height);
@@ -379,7 +381,21 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
         rimUniforms.centerRimOnly.value=false;rimUniforms.centerSelectionDepth.value=null;
       }
     }
-    function composite(depth,writesDepth) {
+    function composite(depth,writesDepth,batch) {
+      const output=sampling.compositeRegion.value.copy(region);
+      if(batch && batch.every(item=>item.sampleRect)){
+        // Sampling still uses the full captured color/depth coordinate system.
+        // Limit fragment execution to the union of expanded primitive bounds.
+        let x0=right,y0=top,x1=left,y1=bottom;
+        for(const {sampleRect:rect} of batch){
+          x0=Math.min(x0,rect.left);y0=Math.min(y0,rect.bottom);
+          x1=Math.max(x1,rect.right);y1=Math.max(y1,rect.top);
+        }
+        x0=Math.max(left,Math.floor(x0));y0=Math.max(bottom,Math.floor(y0));
+        x1=Math.min(right,Math.ceil(x1));y1=Math.min(top,Math.ceil(y1));
+        if(x0>=x1 || y0>=y1)return;
+        output.set(x0,y0,x1-x0,y1-y0);
+      }
       destination();
       quad.material.uniforms.depthMap.value=depth;
       quad.material.depthWrite=writesDepth;
@@ -453,7 +469,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           renderer.clear(false,true,false);
           onlyDepth(batch,true,drawCrop);
           if(transparent[first].spanning)drawRim(alphaDepth.depthTexture);
-          composite(alphaDepth.depthTexture,material.depthWrite);
+          composite(alphaDepth.depthTexture,material.depthWrite,batch);
         } else {
           camera.layers.mask=originalMask;
           camera.layers.disable(NEAR_FIELD_LAYER);
