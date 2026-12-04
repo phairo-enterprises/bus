@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {physicalFootprint,cityOverlap,contactIntervals} from '../plate/city-footprint.js';
 import test from 'node:test';
 import {createCityTectonics,attachCityForecast,forecastTectonicCity} from '../plate/city-tectonics.js';
 import {createLocalPlates,createSharedPlates} from '../plate/local-link-plates.js';
@@ -186,5 +187,29 @@ test('a swept diagonal corner impact survives the forecast and replay, and exact
     assert.equal(model.sample(hour).get('light').damage,expected);
     assert.equal(model.sample(7*24*hour).get('light').damage,expected);
     assert.deepEqual([...restored.sample(7*24*hour)],[...model.sample(7*24*hour)]);
+  }
+});
+
+test('indexed component contacts match direct face checks in either direction and across cache offsets',()=>{
+  const pieces=Array.from({length:24},(_,i)=>({minX:3*(i%6),maxX:3*(i%6)+2,minZ:4*Math.floor(i/6),maxZ:4*Math.floor(i/6)+2}));
+  const a=physicalFootprint(8,8,{side:1,boxes:pieces});
+  const b=physicalFootprint(9,11,{side:-1,boxes:pieces});
+  for(const [first,second] of [[a,b],[b,a]])for(const axis of ['x','z']){
+    for(const cross of [-17,-3,8,12,-3]){
+      const spans=contactIntervals(first,second,axis,cross);
+      assert.equal(contactIntervals(first,second,axis,cross),spans);
+      for(let along=-40;along<=40;along++){
+        const x=axis==='x'?along:cross,z=axis==='x'?cross:along;
+        for(const touch of [false,true]){
+          const expected=first.footprint.some(p=>second.footprint.some(q=>{
+            const w=Math.min(p.maxX,q.maxX+x)-Math.max(p.minX,q.minX+x);
+            const d=Math.min(p.maxZ,q.maxZ+z)-Math.max(p.minZ,q.minZ+z);
+            return touch?w>=0&&d>=0:w>0&&d>0;
+          }));
+          assert.equal(cityOverlap(first,second,x,z,touch),expected);
+          if(!touch)assert.equal(spans.some(([lo,hi])=>along>lo&&along<hi),expected);
+        }
+      }
+    }
   }
 });

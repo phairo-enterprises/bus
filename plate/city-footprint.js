@@ -41,24 +41,70 @@ export function physicalFootprint(halfWidth,halfDepth,attachments){
   return {bounds:Object.freeze(bounds),footprint:Object.freeze(footprint.map(Object.freeze)),mass:unionArea(footprint)};
 }
 
+const trees=new WeakMap(),sections=new WeakMap();
+// Reuse each rigid assembly's local spatial index throughout its route.
+function index(rects){
+  let root=trees.get(rects);
+  if(root)return root;
+  function branch(items){
+    const bounds={...items[0]};
+    for(const r of items){
+      bounds.minX=Math.min(bounds.minX,r.minX);bounds.maxX=Math.max(bounds.maxX,r.maxX);
+      bounds.minZ=Math.min(bounds.minZ,r.minZ);bounds.maxZ=Math.max(bounds.maxZ,r.maxZ);
+    }
+    const node={bounds,count:items.length};
+    if(items.length<=6)node.items=items;
+    else{
+      const x=(bounds.maxX-bounds.minX)>=(bounds.maxZ-bounds.minZ);
+      items.sort(x?(a,b)=>a.minX+a.maxX-b.minX-b.maxX:(a,b)=>a.minZ+a.maxZ-b.minZ-b.maxZ);
+      const mid=Math.floor(items.length/2);
+      node.left=branch(items.slice(0,mid));node.right=branch(items.slice(mid));
+    }
+    return node;
+  }
+  root=branch(rects.slice());trees.set(rects,root);return root;
+}
+function visitPairs(a,b,mayMeet,visit){
+  if(!mayMeet(a.bounds,b.bounds))return false;
+  if(a.items&&b.items){
+    for(const p of a.items)for(const q of b.items)if(mayMeet(p,q)&&visit(p,q))return true;
+    return false;
+  }
+  if(!a.items&&(b.items||a.count>=b.count))return visitPairs(a.left,b,mayMeet,visit)||visitPairs(a.right,b,mayMeet,visit);
+  return visitPairs(a,b.left,mayMeet,visit)||visitPairs(a,b.right,mayMeet,visit);
+}
+
 function overlap(a,b,x,z,touch){
   const gap=Math.max(a.minX-b.maxX-x,x-a.maxX+b.minX,a.minZ-b.maxZ-z,z-a.maxZ+b.minZ);
   return touch?gap<=0:gap<0;
 }
 export function cityOverlap(a,b,x,z,touch=false){
   if(!overlap(a.bounds,b.bounds,x,z,touch))return false;
-  return a.footprint.some(p=>b.footprint.some(q=>overlap(p,q,x,z,touch)));
+  if(a.footprint.length===1&&b.footprint.length===1)return true;
+  return visitPairs(index(a.footprint),index(b.footprint),(p,q)=>overlap(p,q,x,z,touch),()=>true);
 }
 // At the fixed cross-axis coordinate, merge forbidden intervals of all
 // physical components. The spaces between selected pieces remain open.
 export function contactIntervals(a,b,axis,cross){
-  const spans=[];
-  for(const p of a.footprint)for(const q of b.footprint){
-    const lo=axis==='x'?p.minZ-q.maxZ:p.minX-q.maxX;
-    const hi=axis==='x'?p.maxZ-q.minZ:p.maxX-q.minX;
-    if(!(lo<cross&&cross<hi))continue;
-    spans.push(axis==='x'?[p.minX-q.maxX,p.maxX-q.minX]:[p.minZ-q.maxZ,p.maxZ-q.minZ]);
+  let others=sections.get(a.footprint);
+  if(!others){others=new WeakMap();sections.set(a.footprint,others);}
+  let pair=others.get(b.footprint);
+  if(!pair){pair={};others.set(b.footprint,pair);}
+  if(pair[axis]?.cross===cross)return pair[axis].merged;
+  const starts=new Map();
+  const min=axis==='x'?'minZ':'minX',max=axis==='x'?'maxZ':'maxX';
+  const mayMeet=(p,q)=>p[min]-q[max]<cross&&cross<p[max]-q[min];
+  const collect=(p,q)=>{
+    const lo=axis==='x'?p.minX-q.maxX:p.minZ-q.maxZ;
+    const hi=axis==='x'?p.maxX-q.minX:p.maxZ-q.minZ;
+    if(hi>(starts.get(lo)??-Infinity))starts.set(lo,hi);
+    return false;
+  };
+  if(mayMeet(a.bounds,b.bounds)){
+    if(a.footprint.length===1&&b.footprint.length===1)collect(a.footprint[0],b.footprint[0]);
+    else visitPairs(index(a.footprint),index(b.footprint),mayMeet,collect);
   }
+  const spans=[...starts];
   spans.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
   const merged=[];
   for(const pair of spans){
@@ -66,6 +112,7 @@ export function contactIntervals(a,b,axis,cross){
     if(last&&pair[0]<last[1])last[1]=Math.max(last[1],pair[1]);
     else merged.push(pair);
   }
+  pair[axis]={cross,merged};
   return merged;
 }
 export function contactEscape(a,b,axis,start,end,cross,sweep){
@@ -106,10 +153,8 @@ export function diagonalContactTick(a,b,x,z,dx,dz,duration,position){
   const x0=Math.min(x,x+dx),x1=Math.max(x,x+dx),z0=Math.min(z,z+dz),z1=Math.max(z,z+dz);
   if(x0>a.bounds.maxX-b.bounds.minX||x1<a.bounds.minX-b.bounds.maxX||
     z0>a.bounds.maxZ-b.bounds.minZ||z1<a.bounds.minZ-b.bounds.maxZ)return first;
-  for(const p of a.footprint)for(const q of b.footprint){
-    if(x0>=p.maxX-q.minX||x1<=p.minX-q.maxX||z0>=p.maxZ-q.minZ||z1<=p.minZ-q.maxZ)continue;
-    inspect(p,q);
-    if(first===1)return first;
-  }
+  const mayMeet=(p,q)=>x0<p.maxX-q.minX&&x1>p.minX-q.maxX&&z0<p.maxZ-q.minZ&&z1>p.minZ-q.maxZ;
+  if(a.footprint.length===1&&b.footprint.length===1)inspect(a.footprint[0],b.footprint[0]);
+  else visitPairs(index(a.footprint),index(b.footprint),mayMeet,(p,q)=>{inspect(p,q);return first===1;});
   return first;
 }

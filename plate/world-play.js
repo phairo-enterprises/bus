@@ -14,7 +14,7 @@ import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-202
 import {emptyWaitRooms,waitRoomView,createDeviceWaitRooms,WAIT_ROOM_REACH_MM} from './wait-rooms.js';
 import {createCityArchive,verifyCityExample} from './city-example-archive.js';
 import {cityReceiptId} from './city-attention.js';
-import {canReachCityHelm,clearanceTarget,helmFootprint} from './city-steering.js';
+import {canReachCityHelm,clearanceTarget,helmFootprint,validPlatePlay} from './city-steering.js';
 import {createNewsroomReaders} from './newsroom-readers.js';
 import {createSharedNewsReaders} from './shared-news-readers.js';
 import {NEWSROOM_TABLE} from './starting-district.js';
@@ -23,6 +23,8 @@ import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 const hub='backup-strats';
 const cardinal={left:'west',right:'east',forward:'north',backward:'south',jump:'wait'};
 const clock=()=>performance.now();
+const presenceKey=place=>place?.exampleRouteId??place?.id;
+const cityPlace=(places,id)=>places.find(p=>(p.type==='city'||p.exampleId) && (p.id===id||p.exampleRouteId===id));
 function mapPose(room,pose) {
   return room==='world' ? worldToPlate(pose.x/1000,pose.y/1000,pose.z/1000) : activityPose(room,pose);
 }
@@ -67,7 +69,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (!activePlate) return;
     const body=game.capturePlateBody(activePlate);
     if (body) {
-      plateBodies.set(activePlate.id,body);
+      plateBodies.set(presenceKey(activePlate),body);
       parkedView=null;
     }
   }
@@ -331,6 +333,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(!plates)return false;
     if(plates===localPlates)awaitingNewsRoster=false;
     const outgoing=plates.places.filter(p=>p.exampleId),scene=state().map;
+    rememberPlate();
     if(!plates.setExamples(rows))return false;
     const incoming=new Map(plates.places.filter(p=>p.exampleId).map(p=>[p.exampleId,p]));
     for(const p of outgoing){
@@ -344,8 +347,21 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     if(live())sharedExamples=rows;
     const previous=activePlate;
-    activePlate=previous&&plates.places.find(p=>p.id===previous.id);
+    activePlate=previous&&plates.places.find(p=>presenceKey(p)===presenceKey(previous));
     game.setWorldLayout(plates.layout,false,activePlate&&{previous,next:activePlate});
+    // A gallery dock can be smaller than the berth that just carried the
+    // compilation. Preserve the parked loadout at the new walkable entrance.
+    if(!live())for(const next of incoming.values()){
+      const key=presenceKey(next),body=plateBodies.get(key);
+      if(!body || game.validPlateBody(body,next))continue;
+      const safe={...body};
+      for(const axis of ['x','y','z'])safe[axis]=Math.round(next.arrival[axis]*PLATE_SCALE)-Math.round(next[axis]*PLATE_SCALE);
+      plateBodies.set(key,safe);
+      if(activePlate===next){
+        activePlate=null;
+        if(game.resumePlateBody(next,safe))activePlate=next;
+      }
+    }
     return true;
   }
   const canRestoreCityExample=()=>localPlateMode()&&!seat.state().holdScene&&!localRoom&&state().mapId===hub;
@@ -393,13 +409,13 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   };
   function enterPlate(id) {
     if (!localPlateMode() || state().mapId!==hub || localRoom) return false;
-    const place=localPlates.places.find(p=>p.id===id && (p.type==='city'||p.exampleId));
+    const place=cityPlace(localPlates.places,id);
     if (!place) return false;
     game.setArchiveVisit?.(null);
-    if (activePlate?.id===id) return true;
+    if (activePlate===place) return true;
     parkPlate();
     takeOver(); clear();
-    const body=plateBodies.get(id);
+    const body=plateBodies.get(presenceKey(place));
     const entered=body ? game.resumePlateBody(place,body) : game.spawnPlateBodyAt(place);
     if (!entered) return false;
     activePlate=place;
@@ -414,13 +430,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   function deletePlate(id) {
     if (!localPlateMode()) return false;
-    if (activePlate?.id===id) leavePlate();
+    const key=presenceKey(cityPlace(localPlates.places,id))??id;
+    if (presenceKey(activePlate)===key) leavePlate();
     parkedView=null;
-    return plateBodies.delete(id);
+    return plateBodies.delete(key);
   }
   function editLocalLayout(edit) {
     const result=edit();
-    const next=activePlate && localPlates.places.find(p=>p.id===activePlate.id);
+    const next=activePlate && localPlates.places.find(p=>presenceKey(p)===presenceKey(activePlate));
     const previous=activePlate;
     activePlate=next;
     game.setWorldLayout(localPlates.layout,false,next && {previous,next});
@@ -726,19 +743,27 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         restoredHistory.retention(snapshot.session.retention);
       if(restoredHistory.latest>snapshot.session.tick)throw Error('The native recording extends beyond this scene.');
       restoredPlates=createLocalPlates(snapshot.app);
+      if(saved?.roster!==undefined){
+        if(!Array.isArray(saved.roster) || saved.roster.some(row=>!row || typeof row.title!=='string' ||
+          typeof row.id!=='string' || !validPlatePlay('platePlay:example/'+encodeURIComponent(row.id))))
+          throw Error('Invalid saved city roster.');
+        restoredPlates.setExamples(saved.roster);
+      }
       if(selectedCommunityParts)restoredPlates.setCommunityParts(selectedCommunityParts);
       restoredReaders=makeReaders(snapshot.app.newsReaders);
       if (saved!==undefined) {
-        const cities=new Map(restoredPlates.places.filter(p=>p.type==='city').map(p=>[p.id,p]));
         const space=restoredPlates.layout?.space??worldSpace;
         if (saved?.version!==1 || !Array.isArray(saved.bodies)) throw Error('Invalid saved plate presences.');
         for (const entry of saved.bodies) {
           if (!Array.isArray(entry) || entry.length!==2) throw Error('Invalid saved plate entry.');
           const [id,body]=entry;
-          if (!cities.has(id) || bodies.has(id) || !game.validPlateBody(body,cities.get(id),space)) throw Error('Invalid saved plate body.');
-          bodies.set(id,structuredClone(body));
+          const place=cityPlace(restoredPlates.places,id),key=presenceKey(place)??id;
+          const retired=!place && typeof id==='string' && id.startsWith('example/') && validPlatePlay('platePlay:'+id);
+          if ((!place&&!retired) || bodies.has(key) || !game.validPlateBody(body,place,space)) throw Error('Invalid saved plate body.');
+          bodies.set(key,structuredClone(body));
         }
-        if (saved.activeId!==null && (room!=='world' || !bodies.has(saved.activeId))) throw Error('Invalid active plate.');
+        if (saved.activeId!==null && (room!=='world' || !bodies.has(presenceKey(cityPlace(restoredPlates.places,saved.activeId)))))
+          throw Error('Invalid active plate.');
       }
     }
     catch(error) { notify(error.message);return false; }
@@ -799,7 +824,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const readerState=news.snapshot();
     const app={...prior?.app,...current,...localPlates.snapshot(),room,link,rate:requestedRate,load:destinationLoad,clock:sceneClock(elapsedTicks),
       ...(readerState?{newsReaders:readerState}:{}),
-      platePresences:{version:1,activeId:activePlate?.id??null,bodies:structuredClone([...plateBodies])},
+      platePresences:{version:1,activeId:activePlate?.id??null,bodies:structuredClone([...plateBodies]),
+        ...(plateBodies.size?{roster:localPlates.places.filter(p=>p.exampleRow).map(p=>p.exampleRow)}:{})},
       outer:room==='world'?null:{...outerPose},
       housing:{...prior?.app.housing,...current.housing}};
     if (room==='rat') app.raceStartTick=tick-Math.round(app.elapsed*120/1000);
@@ -874,7 +900,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (!parkedView || parkedView.places!==places || parkedView.active!==activePlate) {
       const poses=[];
       for (const place of places) {
-        const body=plateBodies.get(place.id);
+        const body=plateBodies.get(presenceKey(place));
         if (!body || place.id===activePlate?.id) continue;
         poses.push({id:'plate-body:'+place.id,kind:'parked',
           x:(Math.round(place.x*PLATE_SCALE)+body.x)/PLATE_SCALE,
@@ -984,7 +1010,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     leaveSharedPlate(){return live() && Boolean(frame?.plateId) && seat.action('plateLeave');},
     get visibilityPeers(){return peers.filter(p=>p.kind==='player').map(p=>({id:p.id,name:p.name,hidden:hiddenPeers.has(p.id),forced:Boolean(frame?.plateId && p.plateId===frame.plateId)}));},
     setPeerHidden(id,hidden){if(hidden)hiddenPeers.add(id);else hiddenPeers.delete(id);},
-    enterPlate,leavePlate,deletePlate,hasPlate:id=>localPlateMode() && plateBodies.has(id),get activePlateId(){return activePlate?.id??null;},
+    enterPlate,leavePlate,deletePlate,hasPlate:id=>localPlateMode() && plateBodies.has(presenceKey(cityPlace(localPlates.places,id))??id),
+    get activePlateId(){return activePlate?.id??null;},
     reviveVisit:seat.reviveVisit,spectate:seat.spectate,get canSpectate(){return seat.canPark && (!live() || state().mapId===hub);},
     localRaceSample(){
       const local=state();

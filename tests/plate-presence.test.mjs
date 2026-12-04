@@ -25,6 +25,31 @@ function scene(browser,sandbox=null) {
   return {game,world,place,pose,walk};
 }
 
+test('a local rider follows its compilation into a gallery berth and resumes after an offline restore',()=>{
+  const {world,game,pose}=scene();
+  const rows=['one','two','three'].map(id=>({id,title:id,destination:'museum-halo'}));
+  world.setCityExamples(rows,world.plateScope);
+  assert.ok(world.enterPlate('halo'));
+  game.setMovement('spring');
+  world.setCityExamples([rows[1],rows[2],rows[0]],world.plateScope);
+  const moved=world.places.find(p=>p.exampleId==='one'),after=pose();
+  assert.equal(moved.type,'district');
+  assert.equal(world.activePlateId,'example/one');
+  assert.equal(after.x,moved.arrival.x);
+  assert.equal(after.z,moved.arrival.z);
+  assert.equal(world.hasPlate('halo'),false);
+  const saved=parseSceneSnapshot(JSON.stringify(world.capture()));
+  const resumed=scene();
+  assert.ok(resumed.world.restore(saved));
+  assert.equal(resumed.world.activePlateId,moved.id);
+  assert.equal(resumed.game.getState().movement,'spring');
+  assert.deepEqual(resumed.pose(),pose());
+  resumed.world.setCityExamples([rows[1],rows[2]],resumed.world.plateScope);
+  assert.equal(resumed.world.activePlateId,null);
+  assert.equal(resumed.world.hasPlate('halo'),false);
+  assert.equal(resumed.world.hasPlate('example/one'),true);
+});
+
 test('free travel parks the component; each community plate resumes independently until deleted',()=>{
   const {game,world,place,pose,walk}=scene();
   assert.equal(world.enterPlate('north-climb'),false);
