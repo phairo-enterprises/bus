@@ -53,7 +53,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     borders.index(stage,authored??new Set());
     entries=[];
     layoutKey=layout;
-    const identify=createStaticIdentifier();
+    const identify=createStaticIdentifier({snapshot:true});
     function indexObject(object,staticKey){
       // Group nodes carry transforms and picking identity. Their children can
       // occupy different distance fields. A cabinet or a live body is one
