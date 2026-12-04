@@ -58,6 +58,8 @@ For example, a player waiting outside a room asks whether to go in. The room's c
 
 ## Compare arrangements
 
+Choose **Review in Axiom Gauge** on a turn, select the category for your experiment, then open **Draft review**. Use the same category and comparison subject for all three arrangements. The draft includes the arrangement, selected prompt, call count, provider time and any recorded format check, rating or settlement. You can edit the draft before sharing it.
+
 1. Pick an observable outcome in advance, such as an accurate account of whether a queued player can speak. Freeze the request, game snapshot, model and starting Genesis. Give each arrangement its own copy so one candidate's handoff cannot coach the next.
 2. Run the same cases against each arrangement through a hosted API. Count every attempted turn, including ties, provider failures and rejected answers. Rotate the order when repeating cases. Include cases where the cheapest route should succeed and cases where intentions conflict.
 3. Report accepted turns per attempted turn and useful ratings per rated turn, alongside the number of unrated turns. Record referee-confirmed outcomes separately. Compare model calls, elapsed provider time and reported token usage. Missing token counts stay unknown. A token count becomes a monetary cost only with a known provider tariff. A Gravy Glob settlement needs the world's own receipt.

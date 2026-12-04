@@ -24,6 +24,10 @@ class Element {
   whenEnabled(){
     return this.disabled ? new Promise(resolve=>{this.onEnabled=resolve;}) : Promise.resolve();
   }
+  querySelector(selector){
+    assert.equal(selector,'[data-review]');
+    return Array.from(this.walk()).find(node=>node.dataset.review==='true')??null;
+  }
   *walk(){for(const child of this.children){yield child;yield* child.walk();}}
 }
 test('an arena turn pairs the prompt, keeps sharing explicit, and records the paid referee result alongside the player rating',{timeout:5000},async t=>{
@@ -44,7 +48,7 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
       const matched=contract?.field==='waitForMe.queue.position';
       const result=contract?{answer:matched?'2.':null,answerCheck:{matched,field:contract.field,suffix:contract.suffix},status:matched?'accepted':'rejected'}:
         {answer:'Check the assignment.',proposal:{kind:'identify-owner',bot:1,human:4},presentation:'action-receipt-v1'};
-      return Response.json({receipt:{...last,id:body.id,...result},request:body,stats:[]});
+      return Response.json({receipt:{...last,id:body.id,mode:body.mode,...result},request:body,stats:[]});
     }
     if(path.endsWith('/outcome'))return Response.json({outcome:body.outcome,stats:[]});
     if(path.endsWith('receipt?id=older'))return Response.json({turn:older});
@@ -60,7 +64,9 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
   const sandbox={housing:{canAdvance:true},population:{counts:()=>({nearbyBots:[1]}),economy:()=>({credits:8,locked:2}),
     briefing:()=>({clue:'Assignment register 1 of 10',trace:'',fee:2}),
     transact:async(...args)=>{calls.push(['settle',args]);return {n:2,confirmed:false,credits:-2,locked:0};}}};
-  const panel=createFgptPanel(root,{world,sandbox,localCourt:()=>!world.live(),scene:()=>({map:'courtyard',renderer:'integrated',gpuPreference:'low-power'})});
+  const reviews=[],category={id:'arena-study',title:'Courtyard comparison'};
+  const panel=createFgptPanel(root,{world,sandbox,localCourt:()=>!world.live(),scene:()=>({map:'courtyard',renderer:'integrated',gpuPreference:'low-power'}),
+    gaugeScope:()=>'device',callGauge:async()=>({categories:[category]}),gauge:{editSubmission:draft=>reviews.push(draft)}});
   t.after(panel.close);
   const find=(tag,label)=>Array.from(root.walk()).find(e=>e.tag===tag && (!label || e.text===label));
   const until=async fn=>{
@@ -88,6 +94,20 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
   assert.deepEqual(calls.find(c=>c[0]==='settle')[1],[1,4,false,{id:packet.id,fee:2}]);
   assert.equal(calls.filter(c=>c[0]==='/api/fgpt/outcome').length,2);
   assert.ok(root.textContent.includes('Your rating · useful'));
+  const openGaugeDraft=async()=>{
+    find('button','Review in Axiom Gauge').onclick();
+    await until(()=>find('button','Draft review'));
+    find('button','Draft review').onclick();
+    return reviews.at(-1);
+  };
+  const firstReview=await openGaugeDraft();
+  assert.equal(firstReview.parent,category);
+  assert.match(firstReview.title,/selector/);
+  assert.match(firstReview.description,/Player rating · useful/);
+  assert.match(firstReview.description,/Device referee #2/);
+  assert.match(firstReview.description,/Role calls · 2/);
+  assert.match(firstReview.description,/Provider time · 15 ms/);
+  assert.doesNotMatch(firstReview.description,/Which assignment should I test/);
   find('button','Post reply to nearby Wait 4 Me').onclick();
   await until(()=>calls.some(c=>c[0]==='speak'));
   const history=find('label','Recent turns').children[0];
@@ -114,6 +134,7 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
   });
   await t.test('spendable-balance format carries the live observation and format rule separately',async()=>{
     world.live=()=>false;
+    find('label','Selection method').children[0].value='government';
     find('label','Answer format').children[0].value='economy.credits';
     find('textarea').value='Give my spendable balance.';
     find('form').onsubmit({preventDefault(){}});
@@ -122,5 +143,11 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
     assert.deepEqual(packet.context.answerContract,{kind:'observed-integer',field:'economy.credits',suffix:' credits.'});
     assert.ok(root.textContent.includes('Latest exact-answer check · failed'));
     assert.equal(find('button','Post reply to nearby Wait 4 Me'),undefined);
+    const failedReview=await openGaugeDraft();
+    assert.equal(failedReview.subject,firstReview.subject);
+    assert.equal(failedReview.parent,firstReview.parent);
+    assert.match(failedReview.title,/government/);
+    assert.match(failedReview.description,/Latest exact-answer check · economy.credits · failed/);
+    assert.doesNotMatch(failedReview.description,/Player rating|Device referee/);
   });
 });

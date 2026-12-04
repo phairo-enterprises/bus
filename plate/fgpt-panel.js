@@ -207,10 +207,17 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
       if(scope!==gaugeScope()){status.textContent='The Gauge changed. Read the categories again.';return;}
       const parent=data.categories.find(c=>c.id===select.value);
       if(!parent)return;
-      const evidence=['Arena turn '+receipt.id,receipt.mode+' / '+receipt.promptId+' · '+receipt.status];
+      const evidence=['Arena turn '+receipt.id,receipt.mode+' / '+(receipt.promptId??'pending selection')+' · '+receipt.status];
+      if(Number.isSafeInteger(receipt.calls))evidence.push('Role calls · '+receipt.calls);
+      if(Number.isSafeInteger(receipt.latencyMs))evidence.push('Provider time · '+receipt.latencyMs+' ms');
+      if(typeof receipt.answerCheck?.matched==='boolean'){
+        evidence.push('Latest exact-answer check · '+receipt.answerCheck.field+' · '+(receipt.answerCheck.matched?'passed':'failed'));
+      }
+      const rating=outcomes.find(o=>o.source==='player');
+      if(rating)evidence.push('Player rating · '+rating.kind);
       const observed=outcomes.find(o=>o.source==='bot-bot-mafia');
       if(observed)evidence.push(outcomeLine(observed));
-      gauge.editSubmission({parent,subject:'Frankenstein GPT / '+receipt.mode,title:'Arena turn '+receipt.id.slice(0,8),description:evidence.join('\n')});
+      gauge.editSubmission({parent,subject:'Frankenstein GPT',title:receipt.mode+' · arena turn '+receipt.id.slice(0,8),description:evidence.join('\n')});
     });
     section.append(label('Gauge comparison category',select),open);
   }
