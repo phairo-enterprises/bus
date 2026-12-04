@@ -26,6 +26,10 @@ function geometry(input){
       const detail=normalizeMesh(input.detail);
       if(!detail||!alignedMeshes(mesh,detail))return null;
       part.detail=detail;
+      if(input.lodMetres!==undefined){
+        if(!Number.isFinite(input.lodMetres)||input.lodMetres<0)return null;
+        part.lodMetres=input.lodMetres;
+      }
     }
   }else if(input.mesh!==undefined||input.detail!==undefined)return null;
   for(const key of ['size','rise','color']){

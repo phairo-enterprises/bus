@@ -86,26 +86,31 @@ export function saveFarResolution(value) {
   return true;
 }
 
-// Reserve a normal face for every admitted direction/depth band. A larger
-// ceiling first sharpens the leading visible face, then shares the remaining
-// backing pixels among the other faces. A stationary ranking is deterministic.
+// A 90-degree face needs two focal lengths of samples. Pay for complete
+// depth bands only: a partial set of faces cannot replace their live meshes.
 export function farPixelBudget(base,maximum) {
   return maximum>base ? 16*1024*1024 : FAR_FACE_CAPACITY*base*base;
 }
-export function farFaceSizes(requests,base,maximum) {
+export function farFaceSizes(requests,base,maximum,focalPixels) {
+  const ceiling=maximum || base;
+  const required=Math.max(base,2*focalPixels);
+  const size=[base,...FAR_RESOLUTIONS].find(side=>side>=required && side<=ceiling);
   const sizes=new Map();
-  for(const {key} of requests){
-    sizes.set(key,base);
-    if(sizes.size===FAR_FACE_CAPACITY)break;
+  if(!size)return sizes;
+  const capacity=Math.min(FAR_FACE_CAPACITY,Math.floor(farPixelBudget(base,ceiling)/(size*size)));
+  const bands=new Map();
+  for(const {band,key} of requests){
+    if(!bands.has(band))bands.set(band,new Set());
+    bands.get(band).add(key);
   }
-  if(!sizes.size || maximum<=base)return sizes;
-  let spare=farPixelBudget(base,maximum)-sizes.size*base*base;
-  function promote(key,size){
-    const cost=size*size-sizes.get(key)**2;
-    if(cost>0 && cost<=spare){spare-=cost;sizes.set(key,size);}
+  // Requests are ranked by visibility and bearing. Observers at the same
+  // anchor may share a face, so charge it only on first admission.
+  for(const keys of bands.values()){
+    let additional=0;
+    for(const key of keys)if(!sizes.has(key))additional++;
+    if(sizes.size+additional>capacity)continue;
+    for(const key of keys)sizes.set(key,size);
   }
-  promote(sizes.keys().next().value,maximum);
-  for(let size=512;size<=maximum;size*=2)for(const key of sizes.keys())promote(key,size);
   return sizes;
 }
 
@@ -144,49 +149,32 @@ export function displayPixelRatio(width, height, requested = globalThis.devicePi
 }
 
 export const WORLD_RASTER_KEY='max.world.viewport-resolution.v1';
-export const WORLD_RASTER_MODES=Object.freeze([['low','360p reference'],['standard','720p reference'],['high','1080p reference'],['native','Display resolution with supersampling'],['display','Match display pixels']]);
+export const WORLD_RASTER_MODES=Object.freeze([['low','360p reference'],['standard','720p reference'],['high','1080p reference'],['display','Match display pixels']]);
 function initialRaster(){
   try{return globalThis.localStorage?.getItem(WORLD_RASTER_KEY);}catch{return null;}
 }
 const validRaster=id=>WORLD_RASTER_MODES.some(([key])=>key===id);
 let worldRaster=initialRaster();
-if(!validRaster(worldRaster))worldRaster='native';
+if(!validRaster(worldRaster))worldRaster='display';
 export const worldRasterMode=()=>worldRaster;
 export function useCanvasRasterDefault(){
   if(!validRaster(initialRaster()))worldRaster='display';
 }
 export function setWorldRaster(id,persist=true){
+  if(id==='native')id='display'; // Older Full PC profiles saved this name.
   if(!validRaster(id))return false;
   worldRaster=id;
   if(persist)try{globalThis.localStorage?.setItem(WORLD_RASTER_KEY,id);}catch{}
   return true;
 }
-// Projection scales as 1 / optical depth. Compare each visible Donut border
-// with its projected size on the same observer ray at the Center boundary.
-// An offset camera (including deep zoom) has a different depth from the body.
-export function donutSamplingGain(metres,depth,observerDepth,centerRadius=NEAR_METRES) {
-  if(!(metres>centerRadius && depth>0))return 1;
-  const entryDepth=observerDepth+(depth-observerDepth)*centerRadius/metres;
-  return Math.max(1,entryDepth>0 ? depth/entryDepth : metres/centerRadius);
-}
-
-// Grow immediately to cover the largest visible request. Give a smaller
-// allocation time to settle so crossing a border cannot resize every frame.
-export function createDonutRaster() {
-  let current=1,releaseAt=0;
-  return (demand,now)=>{
-    const next=Math.ceil(Math.max(1,demand)*4)/4;
-    if(next>=current){current=next;releaseAt=now+750;}
-    else if(now>=releaseAt){current=next;releaseAt=now+750;}
-    return current;
-  };
-}
-export function worldPixelRatio(w,h,requested,maxSide,gain=1){
+// Both rims share one reference raster. Projection shrinks authored texels
+// with optical depth. Increasing the viewport density for the most distant
+// object would multiply every draw, including unrelated foreground pixels.
+export function worldPixelRatio(w,h,requested,maxSide){
   const native=displayPixelRatio(w,h,requested,maxSide);
   if(worldRaster==='display')return native;
   const height=worldRaster==='standard'?720:worldRaster==='low'?360:1080;
-  const base=worldRaster==='native' ? native : Math.min(native,height/Math.min(w,h),(height*16/9)/Math.max(w,h));
-  return displayPixelRatio(w,h,base*gain,maxSide);
+  return Math.min(native,height/Math.min(w,h),(height*16/9)/Math.max(w,h));
 }
 
 export const CENTER_RESOLUTION_KEY='max.world.center-resolution.v1';
@@ -225,23 +213,19 @@ export function centerPixelPitch(width,height,projectionY,observerDepth,radius){
   return Math.max(1,closePitch*Math.min(1,chord/Math.min(width,height)));
 }
 
-// Flat at both endpoints: the inner pixels hold their size near the eye,
-// and the outermost Center samples already match the Donut's grid.
+// Project a constant-size sample through a linearly increasing depth. The
+// two calibrations are the selected pitch at the body and one reference
+// pixel on the inner rim. Textures beyond it minify on that same raster.
 export function centerPitchAt(corePitch,distanceFraction){
-  const t=Math.max(0,Math.min(1,(distanceFraction-.75)*4));
-  return 1+(corePitch-1)*(1-t*t*(3-2*t));
+  const t=Math.max(0,Math.min(1,distanceFraction));
+  return corePitch/(1+(corePitch-1)*t);
 }
 
 export function centerRasterPitch(corePitch,distanceFraction){
-  if(corePitch<=1.25)return 1;
   const pitch=centerPitchAt(corePitch,distanceFraction);
-  if(pitch<=1.25)return 1;
-  // A new Canvas sampling grid must start at the pitch it replaces. Otherwise
-  // an arbitrarily small dolly can change every sampled edge in the courtyard.
-  const enter=Math.min(1,(corePitch-1.25)/.125);
-  const coarse=1+(corePitch-1)*enter*enter*(3-2*enter);
-  const middle=(1+corePitch)/2;
-  if(corePitch<=2 || pitch>=(middle+corePitch)/2)return coarse;
-  const split=Math.min(1,(corePitch-2)/.25);
-  return coarse+(middle-coarse)*split*split*(3-2*split);
+  // Canvas clips spans on a finite set of grids. Snap to the closest
+  // quarter-octave (at most 9.1% pitch error), including the two endpoints.
+  if(pitch===1 || pitch===corePitch)return pitch;
+  const snapped=2**(Math.round(4*Math.log2(pitch))/4);
+  return Math.abs(Math.log(pitch/corePitch))<Math.abs(Math.log(pitch/snapped)) ? corePitch : snapped;
 }

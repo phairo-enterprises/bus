@@ -24,7 +24,7 @@ function cityForExcerpt(part,places){
 
 // Keep an excerpt's internal coordinates and rotations. Dock the resulting
 // footprints at their edges, with every plate's first placement at court height.
-export function assembleCommunity(parts,places,bounds){
+export function assembleCommunity(parts,places,bounds,onPlaced){
   const groups=new Map(),assembled=[],destinations=new Map();
   for(const p of parts){
     if(!p.community){assembled.push(p);continue;}
@@ -42,13 +42,16 @@ export function assembleCommunity(parts,places,bounds){
       lexical(a[0].plateId,b[0].plateId));
     const city=destinations.get(plates[0][0].plateId);
     const dock=city;
-    const travel=city?.driftTarget?{city,x:city.x,z:city.z}:null;
+    // The pieces below are authored on whole pixels. Transfer the fractional
+    // city offset once through the same anchor used by their collision and chart.
+    const travel=city?.driftTarget||city?.cityTectonics?{city,x:Math.round(city.x),z:Math.round(city.z)}:null;
     // Unattached game groups extend west, clear of the native north-court cuts.
-    const direction=!city||city.id==='halo'?-1:1;
-    let edge=dock?Math.round(dock.x)+direction*116:-1100;
+    const direction=!city || (city.exampleId??city.id)==='halo'?-1:1;
+    const extent=city?.cityTectonics?.halfWidth??116;
+    let edge=dock?Math.round(dock.x)+direction*extent:-1100;
+    const dockEdge=edge;
     const entryZ=dock?Math.round(dock.z):nextZ;
     let deepest=0;
-
     for(const pieces of plates){
       let left=Infinity,right=-Infinity,front=Infinity,back=-Infinity;
       for(const part of pieces){
@@ -58,7 +61,11 @@ export function assembleCommunity(parts,places,bounds){
       }
       const dx=edge-(direction===1?left:right),dz=entryZ-back;
       const baseHeight=pieces[0].y;
-      for(const part of pieces)assembled.push({...part,x:part.x+dx,y:part.y-baseHeight,z:part.z+dz,...(travel?{travel}:{})});
+      for(const part of pieces){
+        const placed={...part,x:part.x+dx,y:part.y-baseHeight,z:part.z+dz,...(travel?{travel}:{})};
+        assembled.push(placed);
+        if(city?.exampleId)onPlaced?.(placed,city,direction,dockEdge,entryZ);
+      }
       deepest=Math.max(deepest,back-front);
       edge+=direction*Math.max(1,right-left);
     }

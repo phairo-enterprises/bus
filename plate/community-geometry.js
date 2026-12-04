@@ -24,12 +24,13 @@ export function landmarkSolids(place) {
   const solids=[];
   function box(x,z,halfWidth,halfDepth,height) {
     // Quantize authored polar geometry once so physics stays on the integer grid.
-    solids.push({x:Math.round(place.x+x*unit),z:Math.round(place.z+z*unit),
+    solids.push({x:place.type==='city'?place.x+Math.round(x*unit):Math.round(place.x+x*unit),
+      z:place.type==='city'?place.z+Math.round(z*unit):Math.round(place.z+z*unit),
       halfWidth:Math.round(halfWidth*unit),halfDepth:Math.round(halfDepth*unit),
       top:Math.round(place.y-height*unit)});
   }
   if (place.type==='city') {
-    for (const t of cityTowers) box(t.x,t.z,t.r*.76,t.r*.76,t.h);
+    if(!place.exampleId)for (const t of cityTowers) box(t.x,t.z,t.r*.76,t.r*.76,t.h);
   } else if (place.type==='gate') {
     for (const x of [-1.15,1.15]) box(x,.14,.045,.14,2.1);
   } else if (place.type==='house') {
@@ -47,9 +48,20 @@ export function landmarkPlate(place) {
   const [w,d]=footprint[place.type];
   const arrival=place.arrival ?? place;
   const service=restaurantServicePoint(place),counter=restaurantCounter(service);
-  return {id:place.id,floor:place.y,thickness:courtPlate.thickness,
-    minX:Math.floor(Math.min(place.x-w*unit,arrival.x-court.radius,service.x-court.radius,counter.x-counter.halfWidth)),
-    maxX:Math.ceil(Math.max(place.x+w*unit,arrival.x+court.radius,service.x+court.radius,counter.x+counter.halfWidth)),
-    minZ:Math.floor(Math.min(place.z-d*unit,arrival.z-court.radius,service.z-court.radius,counter.z-counter.halfDepth)),
-    maxZ:Math.ceil(Math.max(place.z+d*unit,arrival.z+court.radius,service.z+court.radius,counter.z+counter.halfDepth))};
+  // Round the authored city footprint once in plate-local coordinates. A late
+  // reader at a fractional anchor must get the same slab as a carried rider.
+  const ox=place.type==='city'?place.x:0,oz=place.type==='city'?place.z:0;
+  const foundation={id:place.id,floor:place.y,thickness:courtPlate.thickness,
+    minX:ox+Math.floor(Math.min(place.x-w*unit,arrival.x-court.radius,service.x-court.radius,counter.x-counter.halfWidth)-ox),
+    maxX:ox+Math.ceil(Math.max(place.x+w*unit,arrival.x+court.radius,service.x+court.radius,counter.x+counter.halfWidth)-ox),
+    minZ:oz+Math.floor(Math.min(place.z-d*unit,arrival.z-court.radius,service.z-court.radius,counter.z-counter.halfDepth)-oz),
+    maxZ:oz+Math.ceil(Math.max(place.z+d*unit,arrival.z+court.radius,service.z+court.radius,counter.z+counter.halfDepth)-oz)};
+  if(place.cityTectonics){
+    const {halfWidth,halfDepth}=place.cityTectonics;
+    foundation.minX=Math.min(foundation.minX,place.x-halfWidth);
+    foundation.maxX=Math.max(foundation.maxX,place.x+halfWidth);
+    foundation.minZ=Math.min(foundation.minZ,place.z-halfDepth);
+    foundation.maxZ=Math.max(foundation.maxZ,place.z+halfDepth);
+  }
+  return foundation;
 }

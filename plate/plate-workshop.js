@@ -1,12 +1,16 @@
 import {buildArcadeDistrict} from './arcade-district.js';
 import {court,buildCourt} from './arcade-court.js';
 import {terrainTemplate} from './courtyard-stream.js';
-import {worldSpace,workshopSlabs,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
+import {worldSpace,workshopSlabs,WORLD_PLACES} from './world-landmarks.js';
 import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
 import {localAtlasDocument,mergeLocalAtlasPage} from './phone-atlas-import.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
 import {alignedMeshes,normalizeMesh,plateCost,validPlateBudget,joinBoxes,weldMeshes} from './editor-mesh.js';
-import {triangleCollider} from './editor-face-contact.js';
+import {physicalWorkshopPart,shapeDefaults,workshopPartBounds} from './community-workshop-geometry.js';
+import {workshopSources} from './browser-workshop-geometry.js';
+export {shapeDefaults} from './community-workshop-geometry.js';
+import {expandWorkshopParts,rotate,transformPart} from './workshop-parts.js';
+export {rotate,transformPart} from './workshop-parts.js';
 import {assembleCommunity,attachToCity} from './community-assembly.js';
 
 function uuid(prefix){
@@ -20,15 +24,6 @@ export function workshopKey(text){
   return text.length+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36);
 }
 const origin=()=>({x:0,y:0,z:0,turn:0});
-export const shapeDefaults={box:{size:[116,24,87],color:0x637b8a},ramp:{size:[174,18,87],rise:[58,0],color:0x758c77},
-  sphere:{size:[45,45,45],color:0x9bf5d8},column:{size:[44,87,44],color:0xb78768}};
-export function rotate(x,z,q){
-  switch(q&3){case 1:return [z,-x];case 2:return [-x,-z];case 3:return [-z,x];default:return [x,z];}
-}
-export function transformPart(parent,part){
-  const [x,z]=rotate(part.x,part.z,parent.turn);
-  return {...part,x:parent.x+x,y:parent.y+part.y,z:parent.z+z,turn:(parent.turn+part.turn)&3};
-}
 export function colorParts(parts,color){
   return parts.map(part=>{
     const p={...part};
@@ -339,100 +334,39 @@ export function createWorkshop({storage,library,makeId=uuid}){
     projected(){
       const docs=documents.map(row=>row.document),ids=new Set(docs.map(d=>d.id));
       for(const row of remote)if(!ids.has(row.id)&&row.document){const d=readWorkshopDocument(row.document);if(d)docs.push(d);}
-      function expand(d,community){
-        const items=new Map(d.items.map(i=>[i.id,i.parts]));
-        return d.placements.flatMap(p=>(items.get(p.item)??[]).map((a,i)=>
-          ({...transformPart(p,a),plateId:community?'community/'+d.id:d.id,placement:p.id,serial:i,...(community?{community}:{})})));
-      }
-      const parts=docs.flatMap(d=>expand(d));
+      const parts=docs.flatMap(d=>expandWorkshopParts(d));
       for(const row of remote){
         const meta=row.community,doc=readWorkshopDocument(meta?.document);
-        if(doc)parts.push(...expand(doc,{title:meta.title,ordinal:meta.ordinal,handle:meta.handle}));
+        if(doc)parts.push(...expandWorkshopParts(doc,{title:meta.title,ordinal:meta.ordinal,handle:meta.handle}));
       }
       return parts;
     }
   };
 }
-function rotatedPlate(original,anchor,part,group){
-  const corners=[];
-  for(const a of [0,1])for(const b of [0,1]){
-    const localX=(a?original.maxX:original.minX)-anchor.x, localZ=(b?original.maxZ:original.minZ)-anchor.z;
-    const [x,z]=rotate(localX,localZ,part.turn);
-    corners.push([part.x+x,part.z+z,court.floor+anchor.y-part.y-(court.floor-original.floor)+(original.gradeX??0)*a+(original.gradeZ??0)*b]);
-  }
-  const minX=Math.min(...corners.map(c=>c[0])),maxX=Math.max(...corners.map(c=>c[0])),
-    minZ=Math.min(...corners.map(c=>c[1])),maxZ=Math.max(...corners.map(c=>c[1]));
-  const height=(x,z)=>corners.find(p=>p[0]===x&&p[1]===z)[2],floor=height(minX,minZ);
-  const plate={id:'workshop-'+part.plateId+'-'+part.placement+'-'+part.serial,workshop:part.plateId,
-    region:group,color:original.color??0x576a73,thickness:original.thickness,
-    minX,maxX,minZ,maxZ,floor,gradeX:height(maxX,minZ)-floor,gradeZ:height(minX,maxZ)-floor};
-  if(original.supercutId)Object.assign(plate,{supercutId:original.supercutId,gameId:original.gameId,sourceRoom:original.sourceRoom});
-  if(original.corners)plate.corners=original.corners.map(([x,z])=>{
-    const [dx,dz]=rotate(x-anchor.x,z-anchor.z,part.turn);
-    return [part.x+dx,part.z+dz];
-  });
-  return plate;
-}
 export function composeWorkshop(base,parts,library,devices,signature){
   if(!parts.length)return base;
   const layout=base??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
   const source=new Map(worldSpace.plates.map(p=>[p.id,p])),placed=[],solids=[],roundSolids=[],cabinets=[];
-  if(parts.some(p=>p.community))parts=assembleCommunity(parts,layout.places,p=>{
-    const [type,id]=p.asset.split('/');
-    let points;
-    if(p.mesh){points=p.mesh.vertices.map(([x,,z])=>[x,z]);}
-    else{
-      let x0=-32,x1=32,z0=-32,z1=32;
-      if(type==='shape'){
-        const [w,,d]=p.size??shapeDefaults[id].size;
-        const centered=id==='sphere'||id==='column';
-        x0=centered?-w/2:0;x1=x0+w;z0=centered?-d/2:0;z1=z0+d;
-      }else if(type==='terrain'){
-        const template=source.get(id)??terrainTemplate(id);
-        if(template){x0=z0=0;x1=template.maxX-template.minX;z1=template.maxZ-template.minZ;}
-      }else if(type==='landmark'){
-        const p=source.get(id),place=WORLD_PLACES.find(q=>q.id===id);
-        if(p&&place){x0=p.minX-place.x;x1=p.maxX-place.x;z0=p.minZ-place.z;z1=p.maxZ-place.z;}
-      }
-      points=[[x0,z0],[x0,z1],[x1,z0],[x1,z1]];
-    }
-    const corners=points.map(([x,z])=>rotate(x,z,p.turn));
-    return {minX:p.x+Math.floor(Math.min(...corners.map(c=>c[0]))),maxX:p.x+Math.ceil(Math.max(...corners.map(c=>c[0]))),
-      minZ:p.z+Math.floor(Math.min(...corners.map(c=>c[1]))),maxZ:p.z+Math.ceil(Math.max(...corners.map(c=>c[1])))};
-  });
+  const sources=workshopSources(devices);
+  if(parts.some(p=>p.community))parts=assembleCommunity(parts,layout.places,part=>workshopPartBounds(part,sources));
   for(const part of parts){
     const collections=part.travel||part.plateId?[placed,solids,roundSolids,cabinets]:null;
     const offsets=collections?.map(rows=>rows.length);
     const [type,id,layer]=part.asset.split('/');
-    const asset=library.assets.get(part.asset);
-    if(part.mesh){
-      const transformed=part.mesh.vertices.map(([x,y,z])=>{
-        const [dx,dz]=rotate(x,z,part.turn);return [part.x+dx,court.floor-part.y-y,part.z+dz];
-      });
-      for(const f of part.mesh.faces)roundSolids.push(triangleCollider(f.map(i=>transformed[i])));
-    }else if(type==='terrain' && (source.has(id) || terrainTemplate(id))){
-      const p=source.get(id)??terrainTemplate(id);placed.push(rotatedPlate(part.color===undefined?p:{...p,color:part.color},asset.at,part,'workshop-'+part.plateId));
-    }else if(type==='shape' && (id==='box'||id==='ramp')){
-      const defaults=shapeDefaults[id],[w,h,d]=part.size??defaults.size;
-      const [rx,rz]=id==='ramp'?(part.rise??defaults.rise):[0,0];
-      placed.push(rotatedPlate({minX:0,minZ:0,maxX:w,maxZ:d,floor:court.floor,thickness:h,
-        gradeX:-rx,gradeZ:-rz,color:part.color??defaults.color},origin(),part,'workshop-'+part.plateId));
-    }else if(type==='shape' && (id==='sphere'||id==='column')){
-      const [w,h,d]=part.size??shapeDefaults[id].size,bottom=court.floor-part.y;
-      roundSolids.push({shape:id,x:part.x,z:part.z,top:bottom-h,bottom,
-        halfWidth:(part.turn%2?d:w)/2,halfDepth:(part.turn%2?w:d)/2});
-    }else if(type==='cabinet' && layer==='body'){
-      const d=devices.find(d=>d.id===id);if(!d)continue;
-      const small=d.kind==='handheld',w=small?28:27,z=small?12:23;
-      solids.push({x:part.x,z:part.z,top:court.floor-part.y-(small?71:100),halfWidth:part.turn%2?z:w,halfDepth:part.turn%2?w:z});
-      cabinets.push({...d,...(part.color!==undefined?{color:part.color}:{}),x:part.x,y:court.floor-part.y,z:part.z,yaw:part.turn*Math.PI/2,normalX:rotate(0,1,part.turn)[0],normalZ:rotate(0,1,part.turn)[1]});
-    }else if(type==='landmark'&&layer==='body'){
-      const target=WORLD_PLACES.find(p=>p.id===id);if(!target)continue;
-      for(const s of landmarkSolids({...target,x:0,y:0,z:0})){
-        const [x,z]=rotate(s.x,s.z,part.turn);
-        solids.push({...s,x:part.x+x,z:part.z+z,top:court.floor-part.y+s.top,
-          halfWidth:part.turn%2?s.halfDepth:s.halfWidth,halfDepth:part.turn%2?s.halfWidth:s.halfDepth});
-      }
+    const geometry=physicalWorkshopPart(part,court.floor,sources);
+    for(const slab of geometry.plates){
+      const terrain=type==='terrain'?(source.get(id)??terrainTemplate(id)):null;
+      slab.region='workshop-'+part.plateId;
+      slab.color=part.color??terrain?.color??shapeDefaults[id]?.color??0x576a73;
+      if(terrain?.supercutId)Object.assign(slab,{supercutId:terrain.supercutId,gameId:terrain.gameId,sourceRoom:terrain.sourceRoom});
+      placed.push(slab);
+    }
+    solids.push(...geometry.solids);
+    roundSolids.push(...geometry.roundSolids);
+    if(type==='cabinet' && layer==='body'){
+      const device=devices.find(d=>d.id===id);
+      if(device)cabinets.push({...device,...(part.color!==undefined?{color:part.color}:{}),x:part.x,y:court.floor-part.y,
+        z:part.z,yaw:part.turn*Math.PI/2,normalX:rotate(0,1,part.turn)[0],normalZ:rotate(0,1,part.turn)[1]});
     }
     if(collections)collections.forEach((rows,index)=>{
       for(let i=offsets[index];i<rows.length;i++){

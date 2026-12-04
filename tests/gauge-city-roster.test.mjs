@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {authoredCityExamples,readCityExamples} from '../plate/gauge-city-roster.js';
+import {authoredCityExamples,cityGenreProfile,readCityExamples,readSharedCityExamples} from '../plate/gauge-city-roster.js';
+import {placeCityExamples} from '../plate/city-example-layout.js';
 import {createLocalAxiom} from '../plate/axiom-local.js';
 import {outsideNewsEdition} from '../axiom-gauge/works-news.js';
 
@@ -11,7 +12,7 @@ function review(id,game,timely,timeless,reference=id) {
     source:{outlet:'Contributor',reference}};
 }
 function source(reviews,scope='shared',definitions=[category]) {
-  return async p=>{
+  return p=>{
     if(p.type==='summary'){
       const rows=[...definitions,...reviews].slice(p.offset,p.offset+3);
       const end=p.offset+rows.length;
@@ -57,6 +58,43 @@ test('authored examples preserve playable rationale and carry no invented house 
   assert(rows.every(row=>row.qualifiedBy[0].references.length && row.qualifiedBy[0].functions.length &&
     row.qualifiedBy[0].rank===undefined && !row.basis.includes('Guardian')));
   const halo=rows.find(row=>row.id==='halo');assert.equal(halo.title,'Halo');assert.equal(halo.workTitle,'Halo: Combat Evolved');
+});
+
+test('genre and attention stay attached to a compilation when a different game takes its dock',async()=>{
+  const docks=[{id:'halo'},{id:'gears'}];
+  const rows=authoredCityExamples();
+  const halo=rows.find(game=>game.id==='halo');
+  const fresh=placeCityExamples(docks,rows);
+  const first=fresh.find(p=>p.exampleId==='halo');
+  assert.deepEqual(first.cityProfile,{id:'halo', genres:[
+    {id:'museum:function/approach-choice',label:'Choose an approach'},
+    {id:'museum:function/linked-route',label:'Traverse linked places'}], subscribers:null,usage:null});
+  const focused=placeCityExamples(fresh,[{...halo,subscribers:0,usage:1}]);
+  const second=focused.find(p=>p.exampleId==='halo');
+  assert.notEqual(second.id,first.id);
+  assert.deepEqual(second.cityProfile,{...first.cityProfile,subscribers:0,usage:1});
+  assert.equal(focused.find(p=>p.id===first.id).cityProfile,undefined);
+});
+
+test('host transaction and browser elect identical cities, functions and counts when a new game qualifies',async()=>{
+  const games=[published('one','First city'),published('two','Next city')];
+  const scores=[review('a','one',3,3)];
+  const readAttention=()=>new Map([['two',{subscribers:0,usage:7,subscribed:false}]]);
+  async function refresh() {
+    const call=source(scores);
+    const host=readSharedCityExamples({call,communityGames:games,readAttention});
+    const browser=await readCityExamples({call:async p=>call(p),communityGames:games,readAttention:async()=>readAttention()});
+    assert.deepEqual(host,browser);
+    return host.filter(row=>row.scope==='shared');
+  }
+  assert.deepEqual((await refresh()).map(row=>row.id),['one']);
+  scores.push(review('b','two',4,4));
+  const [winner]=await refresh();
+  assert.deepEqual(cityGenreProfile(winner),{id:'two', genres:[{id:category.subject,label:'Traverse linked places'}],subscribers:0,usage:7});
+  const other={...winner,qualifiedBy:[{kind:'gauge',categorySubject:'replayability',category:'A review criterion'}]};
+  assert.deepEqual(cityGenreProfile(other).genres,[]);
+  assert.throws(()=>readSharedCityExamples({call:source(scores,'device')}),/Shared Gauge/);
+  assert.throws(()=>readSharedCityExamples({call:async p=>source(scores)(p)}),/synchronously/);
 });
 
 test('shared evidence admits all playable tied leaders, with distinct lenses and game-level attention',async()=>{

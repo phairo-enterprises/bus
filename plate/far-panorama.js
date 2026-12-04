@@ -272,7 +272,7 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
     return state.join('/');
   }
   function renderFace(job,stamp) {
-    const {field,index,slot,key}=job, start=performance.now();
+    const {band:field,index,slot,key}=job, start=performance.now();
     const tile=faces.get(key);
     const faceSize=job.size;
     if(!tile && !makeRoom(faceSize))return;
@@ -467,11 +467,14 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
       field.orb.scale.setScalar(radius);
       field.orb.renderOrder=-1000-Math.log2(Math.max(1,radius));
       for(const [index,slot] of field.slots.entries()){
-        const members=slot.items.map(e=>e.object.id).join(',');
+        const members=slot.items.map(({object})=>{
+          const variant=object.userData.renderLodVariant;
+          return variant===undefined?object.id:object.id+':'+variant;
+        }).join(',');
         if(!members){slot.key=null;slot.preview=null;slot.members='';continue;}
         const key=field.cell+'|'+index+'|'+members;
         const d=faceDirections[index], facing=d[0]*forward.x+d[1]*forward.y+d[2]*forward.z;
-        requests.push({field,index,slot,key,members,facing,radius});
+        requests.push({band:field,index,slot,key,members,facing,radius});
       }
     }
     if(requests.length){
@@ -483,10 +486,10 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
       requests.sort((a,b)=>Number(b.visible)-Number(a.visible) || b.facing-a.facing || a.radius-b.radius);
     }
     const maximum=Math.min(quality,renderer.capabilities.maxTextureSize);
-    const sizes=farFaceSizes(requests,baseSize,maximum);
+    const sizes=farFaceSizes(requests,baseSize,maximum,focalPixels);
     admitted.clear();
     for(const request of requests){
-      const {field,index,slot,members}=request;
+      const {band:field,index,slot,members}=request;
       const size=sizes.get(request.key),suffix=quality?'|'+quality+'/'+(size??baseSize):'';
       const key=request.key+suffix,tile=faces.get(key);
       if(key!==slot.key){
@@ -496,7 +499,7 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
         if(prior && prior.split('|',1)[0]===field.cell)slot.preview=prior;
         slot.members=members;
         slot.persistKey=slot.items.every(e=>e.staticKey)
-          ? field.cell+'|'+index+'|'+slot.items.map(e=>e.staticKey).join(',')+suffix : null;
+          ? field.cell+'|'+index+'|'+slot.items.map(e=>e.staticKey+':'+(e.object.userData.renderLodVariant??'')).join(',')+suffix : null;
       }
       slot.key=key;
       slot.anchor=field.anchor;

@@ -4,6 +4,7 @@ import { courseMoveLimit, packCourseMove, courseRecordValid, courseResultValid, 
 import { WORLD_COURSE, WORLD_REFERENCE, crossesGate, stepCourse } from './course.mjs';
 import { buildPeerView } from './peer-view.mjs';
 import {projectedPlateSeat} from '../plate-participation.mjs';
+import {validPlatePlay} from '../../../plate/city-steering.js';
 import {startingDistrictEntrances, NEWSROOM_TABLE, newsroomArrival} from '../../../plate/starting-district.js';
 import {plateToWorld} from '../../../plate/world-coordinates.js';
 import { PACK_RACE_GATES, packRaceView } from './pack-race.mjs';
@@ -96,8 +97,7 @@ export function parseWorldCommand(body) {
       ![-1,0,1].includes(body.x) || ![-1,0,1].includes(body.z) ||
       typeof body.jump !== 'boolean') return null;
   const action = Object.hasOwn(body,'action') ? body.action : '';
-  if (!worldActions.has(action) && action!=='plateLeave' &&
-      !(typeof action==='string' && /^platePlay:(?:halo|gears|link-[1-9]\d{0,15})$/.test(action))) return null;
+  if (!worldActions.has(action) && action!=='plateLeave' && !validPlatePlay(action)) return null;
   const command = {seq:body.seq, x:body.x, z:body.z, jump:body.jump, action};
   if (Object.hasOwn(body,'plateMove')) {
     if (action || body.pose || !['dash','dive'].includes(body.plateMove)) return null;
@@ -565,7 +565,7 @@ export function worldFrame(seat, others, now, options={}) {
     };
   }
   if (packRace) return {...frame,packRace:packRaceDelta(packRace,seat,options,others),peers:[]};
-  others=others.map(other=>other===seat?other:projectedPlateSeat(other,now));
+  others=others.map(other=>other===seat?other:projectedPlateSeat(other,now,options.readPlateCatalog));
   if (options.peerProtocol===1 && seat.app.room==='world') {
     return {...frame,...buildPeerView(seat,others,now,options,worldPeerHorizontal,worldPeerSample)};
   }

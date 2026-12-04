@@ -25,6 +25,31 @@ function scene(browser,sandbox=null) {
   return {game,world,place,pose,walk};
 }
 
+test('a local rider follows its compilation into a gallery berth and resumes after an offline restore',()=>{
+  const {world,game,pose}=scene();
+  const rows=['one','two','three'].map(id=>({id,title:id,destination:'museum-halo'}));
+  world.setCityExamples(rows,world.plateScope);
+  assert.ok(world.enterPlate('halo'));
+  game.setMovement('spring');
+  world.setCityExamples([rows[1],rows[2],rows[0]],world.plateScope);
+  const moved=world.places.find(p=>p.exampleId==='one'),after=pose();
+  assert.equal(moved.type,'district');
+  assert.equal(world.activePlateId,'example/one');
+  assert.equal(after.x,moved.arrival.x);
+  assert.equal(after.z,moved.arrival.z);
+  assert.equal(world.hasPlate('halo'),false);
+  const saved=parseSceneSnapshot(JSON.stringify(world.capture()));
+  const resumed=scene();
+  assert.ok(resumed.world.restore(saved));
+  assert.equal(resumed.world.activePlateId,moved.id);
+  assert.equal(resumed.game.getState().movement,'spring');
+  assert.deepEqual(resumed.pose(),pose());
+  resumed.world.setCityExamples([rows[1],rows[2]],resumed.world.plateScope);
+  assert.equal(resumed.world.activePlateId,null);
+  assert.equal(resumed.world.hasPlate('halo'),false);
+  assert.equal(resumed.world.hasPlate('example/one'),true);
+});
+
 test('free travel parks the component; each community plate resumes independently until deleted',()=>{
   const {game,world,place,pose,walk}=scene();
   assert.equal(world.enterPlate('north-climb'),false);
@@ -69,13 +94,13 @@ test('a city body follows its foundation through a support vote and a file round
   world.supportPlace(id);
   assert.equal(place(id).x,old.x);
   const monitor=structuredClone(game.getState().map);
-  game.step(1);
+  game.step(32);
   const moved=place(id), current=pose();
   const nextSample=structuredClone(game.getState().map.worldLayout);
   syncCityGeometry(monitor.worldLayout,nextSample);
   assert.equal(monitor.worldLayout.places.find(p=>p.id===id).x,moved.x);
   assert.equal(monitor.space.plates.find(p=>p.id===id).minX,game.getState().map.space.plates.find(p=>p.id===id).minX);
-  assert.equal(Math.abs(moved.x-old.x),1);
+  assert.ok(Math.abs(moved.x-old.x)>0 && Math.abs(moved.x-old.x)<1/100);
   assert.equal(current.x-moved.x,start.x-old.x);
   assert.equal(current.z-moved.z,start.z-old.z);
   assert.equal(world.activePlateId,id);

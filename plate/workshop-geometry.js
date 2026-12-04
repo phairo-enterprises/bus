@@ -1,4 +1,5 @@
 import {terrainTemplate} from './courtyard-stream.js';
+import {WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {distanceGlass} from './plate-materials.js';
 import {court} from './arcade-court.js';
 import {buildPaving,buildLandmark,buildHollowCutDetails,worldSpace,WORLD_PLACES} from './world-landmarks.js';
@@ -60,6 +61,20 @@ function mergeStatic(T,source,stage,own) {
 }
 export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
   if(!layout?.workshopParts?.length)return;
+  if(layout.workshopParts.some(part=>part.community)){
+    const communities=new Map();
+    for(const part of layout.workshopParts){
+      const key=part.community?part.plateId:null;
+      if(!communities.has(key))communities.set(key,[]);
+      const {community,...source}=part;communities.get(key).push(source);
+    }
+    for(const [key,parts] of communities){
+      const first=stage.children.length;
+      buildWorkshopMeshes(T,stage,own,{workshopParts:parts},devices,doc);
+      if(key)for(const root of stage.children.slice(first)){root.userData.citySource=key;root.userData.cityWorkshop=true;}
+    }
+    return;
+  }
   if(layout.workshopParts.some(part=>part.travel)){
     const groups=new Map();
     for(const {travel,...part} of layout.workshopParts){
@@ -162,7 +177,12 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
       // Keep the indexed physical mesh intact. A painted replacement shares
       // its bounds and transform, and can be selected separately per observer.
       const mesh=new T.Mesh(template.base,template.material);
-      if(template.detail)mesh.workshopLod=template;
+      if(template.detail){
+        const placement=part.placement??[part.x,part.y,part.z].join(',');
+        const key='workshop/'+(part.plateId??'local')+'/'+placement+'/'+(part.serial??0);
+        mesh.workshopLod={...template,key,label:'Workshop mesh · '+placement+' / '+(part.serial??0),
+          defaultMetres:part.lodMetres??WORKSHOP_DETAIL_METRES};
+      }
       mesh.position.set(part.x,part.y-court.floor,part.z);mesh.rotation.y=part.turn*Math.PI/2;
       stage.add(mesh);continue;
     }

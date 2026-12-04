@@ -3,7 +3,7 @@ import {centerRasterMode,worldRasterMode,setCenterRaster,setWorldRaster,saveFarR
 export const graphicsTiers=[
   {id:'switch-1',label:'Switch 1 target / Potato',center:'low',world:'standard',far:0},
   {id:'switch-2',label:'Switch 2 target',center:'standard',world:'high',far:512},
-  {id:'desktop',label:'Full PC',center:'high',world:'native',far:2048},
+  {id:'desktop',label:'Full PC',center:'high',world:'display',far:2048},
   {id:'display-4k',label:'4K display',center:'standard',world:'display',far:0}
 ];
 

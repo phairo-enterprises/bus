@@ -8,6 +8,8 @@ import {newsroomProjection} from '../plate/newsroom-table.js';
 import {newsroomPlaceAt,newsroomPointAt} from '../plate/newsroom-table.js';
 import {bindPanelBackdrop} from '../plate/panel-backdrop.js';
 import {platesInBounds,plateFloorAt,solidsInBounds} from '../plate/tectonic-plates.js';
+import {createCityTectonics,attachCityForecast} from '../plate/city-tectonics.js';
+import {PLATE_HZ} from '../plate/plate-movement.js';
 
 class Element extends EventTarget {
   children=[];
@@ -16,6 +18,112 @@ class Element extends EventTarget {
   replaceChildren(...children){this.children=children;}
   choose(value){this.value=value;this.dispatchEvent(new Event('change'));}
 }
+
+test('an open newsroom selection follows its game when the Gauge exchanges its berth',()=>{
+  const slots=[{id:'west',x:10},{id:'east',x:40}];
+  const games=['Ridgeline','Night Circuit'];
+  const assign=order=>slots.map((s,i)=>({...s,z:0,y:0,type:'city',name:order[i],exampleId:order[i]}));
+  const map={worldLayout:{places:assign(games)},space:{plates:[]}};
+  const state={map,mapId:'backup-strats',actor:{...NEWSROOM_TABLE}};
+  const desk=createNewsroomControls({readFeed:()=>'local',doc:{createElement:()=>new Element()}});
+  const selector=desk.open(state,0).children[1].children[1];
+  selector.choose('east');
+  map.worldLayout.places=assign([...games].reverse());
+  desk.view(state,300);
+  assert.equal(desk.selected,'west');
+  assert.equal(selector.value,'west');
+  selector.choose('east');
+  assert.equal(desk.selected,'east');
+});
+
+test('the table measures an off-center attached span and picks up attachment edits on the same map',()=>{
+  const b={minX:-29,maxX:261,minZ:-58,maxZ:29};
+  const city={id:'test',type:'city',name:'Attached workshop',x:0,y:0,z:0,
+    cityTectonics:{halfWidth:8,halfDepth:8,bounds:b,visits:0,damage:0}};
+  const map={space:{plates:[]},worldLayout:{places:[city]}};
+  const state={map,mapId:'backup-strats',actor:{...NEWSROOM_TABLE}};
+  const desk=createNewsroomControls({readFeed:()=>'local',doc:{createElement:()=>new Element()}});
+  const facts=desk.open(state,0).children[4];
+  const original=desk.view(state,1);
+  assert.match(facts.textContent,/Plate span 10\.0 .*3\.0 m/);
+  b.maxX=551;
+  const edited=desk.view(state,251);
+  assert.match(facts.textContent,/Plate span 20\.0 .*3\.0 m/);
+  assert.equal(original.places[0].cityTectonics.bounds.maxX,261);
+  assert.equal(edited.places[0].cityTectonics.bounds.maxX,551);
+  assert.equal(edited.terrain.length,0);
+});
+
+test('the same open table shows growth after arrival and forecasts contact damage without applying it',()=>{
+  const model=createCityTectonics();
+  const cities=[{id:'ridge',plateId:'west',x:0,z:0,genreId:'platform',genreAnchor:{x:150,z:0}},
+    {id:'glade',plateId:'east',x:24,z:0,genreId:null,genreAnchor:null}];
+  model.sync(cities.map(c=>({...c,halfWidth:8,halfDepth:10,subscribers:null,usage:null})),0);
+  const places=cities.map(c=>({id:c.plateId,exampleId:c.id,type:'city',name:c.id,x:c.x,y:0,z:c.z,
+    cityProfile:{genres:c.genreId?[{id:c.genreId,label:'Platformers'}]:[]}}));
+  function receive(tick){
+    const values=model.sample(tick);
+    for(const p of places){
+      p.cityTectonics=values.get(p.exampleId);
+      p.x=p.cityTectonics.x;p.z=p.cityTectonics.z;
+      attachCityForecast(p,model,tick);
+    }
+  }
+  receive(0);
+  const map={worldLayout:{places},space:{plates:[]}};
+  const state={map,mapId:'backup-strats',actor:{...NEWSROOM_TABLE}};
+  const desk=createNewsroomControls({readPlaces:()=>places,readFeed:()=>'local',doc:{createElement:()=>new Element()}});
+  const [time,city,,summary,facts]=desk.open(state,0).children;
+  assert.match(facts.textContent,/Genre Platformers.*Plate span 0\.6 .*0\.7 m.*0 completed newsroom visits/);
+  assert.ok(model.arrive({readerId:'r2',compilationId:'ridge',plateId:'west',readTick:2,arrivalTick:3}));
+  receive(3);desk.view(state,250);
+  assert.match(facts.textContent,/Plate span 0\.8 .*1\.0 m.*1 completed newsroom visit/);
+  city.children[1].choose('east');
+  time.children[1].choose(String(86400*PLATE_HZ));
+  const sample=desk.view(state,251).places.find(p=>p.id==='east');
+  assert.ok(sample.projected.x>sample.x);
+  assert.match(facts.textContent,/Damaging contacts 0.*Projected contacts 1 at \+1 day/);
+  assert.equal(model.sample(3).get('glade').damage,0);
+  receive(3+86400*PLATE_HZ);time.children[1].choose('0');
+  const current=desk.view(state,502).places.find(p=>p.id==='east');
+  assert.equal(current.x,sample.projected.x);
+  assert.match(facts.textContent,/Damaging contacts 1/);
+  assert.doesNotMatch(facts.textContent,/Projected contacts/);
+  assert.ok(model.steer('glade',{x:-16,z:0},3+86400*PLATE_HZ));
+  receive(3+86400*PLATE_HZ);desk.view(state,753);
+  assert.match(summary.textContent,/uncertain arrival time/);
+});
+
+test('the news desk updates reader choices and arrivals while the selected plate and terrain stay fixed',()=>{
+  const tile={id:'yard',minX:1,maxX:10,minZ:1,maxZ:10,floor:0};
+  const city={id:'west',exampleId:'new-game',type:'city',name:'New game',x:7,z:8,y:0};
+  const state={actor:{...NEWSROOM_TABLE},mapId:'backup-strats',map:{
+    space:{plates:[tile]},worldLayout:{places:[city]}
+  }};
+  const resident={readerId:'news-1',phase:'reading',position:{x:NEWSROOM_TABLE.x,y:0,z:NEWSROOM_TABLE.z}};
+  let feed='local';
+  const desk=createNewsroomControls({readPlaces:()=>[city],readFeed:()=>feed,
+    readReaders:()=>[resident],doc:{createElement:()=>new Element()}});
+  const controls=desk.open(state,0),first=desk.view(state,1);
+  const activity=controls.children[5],picker=controls.children[1].children[1];
+  assert.match(activity.textContent,/1 resident reading at the news desk/);
+  Object.assign(resident,{phase:'visiting',compilationId:'new-game',plateId:'west',title:'New game',readTick:5});
+  resident.position.x-=1;
+  const travelling=desk.view(state,251);
+  assert.match(activity.textContent,/1 resident travelling to New game/);
+  assert.equal(first.readers[0].phase,'reading');
+  assert.notEqual(first.readers[0].position.x,travelling.readers[0].position.x);
+  assert.equal(travelling.terrain,first.terrain);
+  assert.equal(desk.selected,'west');assert.equal(picker.value,'west');
+  Object.assign(resident,{phase:'arrived',arrivalTick:14});
+  const arrived=desk.view(state,502);
+  assert.equal(arrived.readers[0].arrivalTick,14);
+  assert.match(activity.textContent,/resident at New game/);
+  assert.equal(desk.view(state,753),arrived);
+  feed='held';const disconnected=desk.view(state,1004);
+  assert.equal(activity.hidden,true);
+  assert.deepEqual(disconnected.readers,[]);
+});
 
 test('modal backdrop routes deliberate map taps, preserving controls, gestures and opening clicks',()=>{
   const panel=new Element(),hits=[];
@@ -40,7 +148,7 @@ test('a plotted pin, a terrain coordinate and the keyboard selector share one in
   const state={actor,map,mapId:'backup-strats'};
   const desk=createNewsroomControls({readFeed:()=>'local',readSupport:()=>7,doc:{createElement:()=>new Element()}});
   const controls=desk.open(state,0);
-  const [,field,details,status,,evidence]=controls.children,picker=field.children[1];
+  const [,field,details,status,,,,evidence]=controls.children,picker=field.children[1];
   const sample=desk.view(state,0);
   function locate(predicate){
     for(let y=.04;y<1;y+=.008)for(let x=.02;x<.98;x+=.008)if(predicate(x,y))return {u:x,v:y};

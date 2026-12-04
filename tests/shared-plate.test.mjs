@@ -114,12 +114,13 @@ test('the committed support edit, replay, late reader, and shared rider use the 
   assert.equal(replay.catalog.version,first.catalog.version);
   p.layout(replay.catalog);
   const client=createLocalPlates(replay.catalog),anchor=()=>client.places.find(s=>s.id==='halo').arrival;
-  for(const now of [150,400,1000,10000]){
+  for(const now of [150,400,1000,10000,100_000,500_000_000]){
     const time=Math.floor(now*120/1000);client.advance(time);
     const wire=p.send(now).actor,place=anchor(),expected=plateToWorld(place.x,place.y,place.z);
     assert.equal(wire.x,Math.round(expected.x*1000));
     assert.equal(wire.z,Math.round(expected.z*1000));
-    if(now===150)assert.ok(wire.x>before&&wire.x<before+250);
+    if(now===150)assert.equal(wire.x,before);
+    if(now===10000)assert.ok(wire.x>before&&wire.x<=before+1);
   }
   assert.equal(p.seat.actor.x,14000);
 });

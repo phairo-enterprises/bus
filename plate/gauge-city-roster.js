@@ -52,6 +52,40 @@ function row(game,qualifications) {
     scope:qualifications.find(q=>q.kind==='gauge')?.scope??'authored'};
 }
 
+const functionsBySubject = new Map([...gameFunctions,...functionalAxes].map(term => ['museum:function/'+term.id,term.name]));
+const genresByWork = new Map(museumGames.map(game => [game.id,game.terms.map(term=>'museum:function/'+term)]));
+const outsideByWork = new Map(outsideWorks.map(work=>[work.id,work.claims
+  .filter(claim=>claim.status==='present').map(claim=>'museum:function/'+claim.axisId)]));
+
+// The winning definition identifies the represented function or genre. Generic
+// review criteria can qualify a compilation without assigning a genre to it.
+export function cityGenreProfile(compilation) {
+  const represented = new Map();
+  for (const reason of compilation.qualifiedBy ?? []) {
+    const subject = key(reason.categorySubject);
+    if (reason.kind === 'gauge' && /^museum:(function|genre)\/[^/\s]+$/u.test(subject)) {
+      represented.set(subject, functionsBySubject.get(subject) ?? subject.slice(subject.indexOf('/')+1));
+    }
+  }
+  const genres = [...represented].sort(([a],[b]) => compare(a,b));
+  // Authored terms describe the entrance's playable excerpt in primary-first
+  // order. For a collection use stable work IDs, independent of display rank.
+  const works = compilation.members?.map(member=>member.id).sort(compare) ?? [compilation.id];
+  for (const work of works) {
+    const outside=compilation.outsideEdition ? outsideByWork.get(work)??[] : [];
+    for (const subject of [...outside,...genresByWork.get(work)??[]]) {
+      if (represented.has(subject)) continue;
+      const name = functionsBySubject.get(subject);
+      if (name) { represented.set(subject,name); genres.push([subject,name]); }
+    }
+  }
+  return {id:compilation.id, genres:genres.map(([id,label])=>({id,label})),
+    subscribers:count(compilation.subscribers), usage:count(compilation.usage),
+    ...(compilation.outsideEdition?{outsideEdition:compilation.outsideEdition,outsideRevision:compilation.outsideRevision,
+      participantSubscribers:compilation.participantSubscribers,residentSubscribers:compilation.residentSubscribers,
+      platePoints:compilation.platePoints}:{})};
+}
+
 export function authoredCityExamples() {
   const authored=new Map(museumGames.map(game=>[game.id,game]));
   return catalog().map(candidate).map(game=>{
@@ -62,12 +96,12 @@ export function authoredCityExamples() {
   });
 }
 
-async function readCatalog(read) {
+function* readCatalog(read) {
   const definitions=new Map(), groups=new Map(), seen=new Set();
   const deviceReviews=new Set();
   let offset=0,scope;
   do {
-    const page=await read({type:'summary',offset});
+    const page=yield* read({type:'summary',offset});
     scope=page.scope;
     if(!Array.isArray(page.categories)||!Array.isArray(page.reviews)) throw Error('Incomplete Gauge catalog.');
     for(const entry of [...page.categories,...page.reviews]){
@@ -91,14 +125,14 @@ async function readCatalog(read) {
   return {definitions,groups,scope,deviceReviews};
 }
 
-async function evidence(read,categoryId,subject,expectedIds,data) {
+function* evidence(read,categoryId,subject,expectedIds,data) {
   const rows=[],ids=new Set();
   let offset=0;
   const total=expectedIds.size;
   do {
     // Freeze each immutable evidence group at the catalog boundary. A new submission
     // during pagination belongs to the next refresh, across all compared subjects.
-    const page=await read({type:'evidence',categoryId,subject,offset,limitTotal:total});
+    const page=yield* read({type:'evidence',categoryId,subject,offset,limitTotal:total});
     if(page.scope!==data.scope||page.categoryId!==categoryId||key(page.subject)!==subject||
         !Number.isSafeInteger(total)||total<0||page.total!==total||!Array.isArray(page.reviews))
       throw Error('Incomplete shared Gauge evidence.');
@@ -207,12 +241,15 @@ function addResidentSupport(rows,edition) {
     const points=supporters.size;
     const participants=count(entry.subscribers);
     const total=participants===null?null:count(participants+points);
-    return {...entry,residentSubscribers:points,participantSubscribers:participants,platePoints:total,
+    return {...entry,outsideEdition:edition.asOf,outsideRevision:edition.revision,
+      residentSubscribers:points,participantSubscribers:participants,platePoints:total,
       subscribers:total};
   }).sort((a,b)=>compareAttention(a,b)||Number(b.scope!=='authored')-Number(a.scope!=='authored'));
 }
 
-export async function readCityExamples({call,getScope,communityGames=[],attention,readAttention,outsideEdition}={}) {
+// Every read is performed by the supplied authority. The browser awaits each
+// page; the host reads the same pages synchronously within one transaction.
+function* selectCityExamples({call,getScope,communityGames=[],attention,readAttention,outsideEdition}={},sharedOnly=false) {
   const authored=authoredCityExamples();
   const games=new Map(catalog().map(candidate).map(game=>[game.id,game]));
   if(outsideEdition)addOutsideWorks(authored,games);
@@ -227,24 +264,24 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
   }
   const qualified=new Map();
   const origin=getScope?.();
-  const fallback=async()=>{
+  function* finish(){
     const rows=compilations(authored,games,qualified);
-    const known=readAttention?await readAttention(rows.map(row=>row.id)):attention;
+    const known=readAttention?yield readAttention(rows.map(row=>row.id)):attention;
     if(origin!==getScope?.())throw Error('Gauge connection changed during city selection.');
     const observed=known?applyCityAttention(rows,known):rows;
     return outsideEdition?addResidentSupport(observed,outsideEdition):observed;
-  };
-  if(!call)return fallback();
+  }
+  if(!call)return yield* finish();
   let scope;
-  const read=async packet=>{
+  function* read(packet){
     if(origin!==getScope?.())throw Error('Gauge connection changed during city selection.');
-    const page=await call(packet);
+    const page=yield call(packet);
     if(origin!==getScope?.()||scope&&page?.scope!==scope)throw Error('Gauge connection changed during city selection.');
-    if(!['shared','device'].includes(page?.scope))throw Error(page?.error || 'Shared Gauge unavailable.');
+    if(!['shared','device'].includes(page?.scope) || sharedOnly && page.scope!=='shared')throw Error(page?.error || 'Shared Gauge unavailable.');
     scope=page.scope;
     return page;
-  };
-  const data=await readCatalog(read);
+  }
+  const data=yield* readCatalog(read);
   const bySubject=new Map();
   for(const game of games.values())for(const s of game.subjects){
     if(!bySubject.has(s))bySubject.set(s,[]);
@@ -264,7 +301,7 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
     // Include games without a playable excerpt in the comparison. A runner-up must not
     // acquire first place just because the actual winner has no reachable destination yet.
     const reports=[];
-    for(const subject of subjects)reports.push(await evidence(read,categoryId,subject,discovered.get(subject),data));
+    for(const subject of subjects)reports.push(yield* evidence(read,categoryId,subject,discovered.get(subject),data));
     for(const lens of ['timely','timeless']){
       const known=reports.filter(report=>report[lens].mean!==null);
       if(!known.length)continue;
@@ -282,5 +319,23 @@ export async function readCityExamples({call,getScope,communityGames=[],attentio
       }
     }
   }
-  return fallback();
+  return yield* finish();
+}
+
+export async function readCityExamples(options) {
+  const selection=selectCityExamples(options);
+  let step=selection.next();
+  while(!step.done)step=selection.next(await step.value);
+  return step.value;
+}
+
+export function readSharedCityExamples(options) {
+  if(typeof options?.call!=='function')throw Error('A shared Gauge transaction is required.');
+  const selection=selectCityExamples(options,true);
+  let step=selection.next();
+  while(!step.done){
+    if(typeof step.value?.then==='function')throw Error('A shared Gauge transaction must read synchronously.');
+    step=selection.next(step.value);
+  }
+  return step.value;
 }

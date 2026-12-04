@@ -165,6 +165,9 @@ export function openOutsideWorks({openDialog,tex,button,link,list,back,assessmen
       travel.hidden=!current?.exampleActive;
       travel.textContent=atDesk?'Show on forecast table':'Visit '+(current?.name??work.title);
       location.textContent=travel.hidden?'No active map placement reported for this work.':'On the map · '+current.name;
+      if(current && Object.hasOwn(current,'hostOutsideRevision') && current.hostOutsideRevision!==edition.revision){
+        location.textContent+=' The shared host has not published plate motion for this culture desk edition.';
+      }
       return current;
     }
     refreshPlacement();

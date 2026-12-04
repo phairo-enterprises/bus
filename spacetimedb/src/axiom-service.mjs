@@ -1,7 +1,8 @@
 // Writes run inside one World transaction. An action loads its target, the
 // sender's position on that target, and (for a transfer) the recipient wallet.
 import {normalizeCommunityEvent,processCommunityEvent,createCommunityViewer,redirectableAmount} from '../../axiom-gauge/community.mjs';
-import {recordEvidenceIndex,readEvidencePage} from './axiom-evidence.mjs';
+import {recordEvidenceIndex,readEvidencePage,rankGroup,publicRank} from './axiom-evidence.mjs';
+import {invalidateNewsroomRoster} from './newsroom-roster.mjs';
 import {cityAttentionCommand} from './city-attention.mjs';
 import {networkTariff,quoteNetworkCost} from '../../plate/network-tariff.js';
 
@@ -71,25 +72,16 @@ function history(db,actor,hash,payload){
   actor.count=sequence;actor.head=digest;
   return {sequence,previous,hash:digest};
 }
-function group(item){
-  return JSON.stringify([item.type,item.categoryId??null,item.subject.normalize('NFKC').toLowerCase()]);
-}
 function updateRank(db,item,count,delta){
   if(!count)return;
-  const key=group(item),id=pair(key,count),old=db.axiomRank.id.find(id);
+  const key=rankGroup(item),id=pair(key,count),old=db.axiomRank.id.find(id);
   const entries=(old?.entries??0)+delta;
   if(entries)save(db.axiomRank,'id',{id,group:key,supporters:count,entries});
   else db.axiomRank.id.delete(id);
 }
 function entrySummary(db,row,owner,partOffset=0,limit=pageSize){
   const entry=JSON.parse(row.body);
-  let rank=null;
-  if(entry.supporters){
-    rank=1;
-    for(const bucket of db.axiomRank.group.filter(group(entry))){
-      if(bucket.supporters>entry.supporters)rank+=bucket.entries;
-    }
-  }
+  const rank=publicRank(db,entry);
   const end=Math.min(partOffset+limit,row.parts);
   for(let i=partOffset;i<end;i++)entry.contributions.push(JSON.parse(db.axiomPart.id.find(pair(row.id,i)).body));
   return {...entry,authoredByViewer:owner===row.owner,rank,selected:rank===1,contributionCount:row.parts,nextOffset:end<row.parts?end:null};
@@ -221,6 +213,7 @@ export function axiomCommand(tx,session,raw,hash){
   save(db.axiomEntry,'id',row);
   if(creating&&item.type==='review')recordEvidenceIndex(db,item);
   save(db.axiomCatalog,'id',catalog);
+  if(creating || item.type==='category' && item.supporters!==priorSupporters)invalidateNewsroomRoster(db);
   const receipt={ok:true,scope:'shared',receipt:instruction.id,proof,settlement,...meta};
   db.axiomRequest.insert({id:instruction.id,owner,instruction:encoded,receipt:JSON.stringify(receipt)});
   return receipt;

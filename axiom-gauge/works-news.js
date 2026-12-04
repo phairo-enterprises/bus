@@ -1,4 +1,5 @@
-import {outsideWorks} from './works-lexicon.js';
+import {functionalAxes,outsideWorks} from './works-lexicon.js';
+import {replayDigest} from '../plate/replay-digest.js';
 
 import {outsideBulletins,outsideIssueDate} from './outside-bulletins.js';
 export {outsideBulletins,outsideIssueDate};
@@ -100,5 +101,9 @@ export function outsideNewsEdition({asOf=outsideIssueDate,bulletins=outsideBulle
     }
   }
   const latest=[...featured.values()].map(id=>byWork[id].bulletin);
-  return {asOf,bulletins:selectStories(latest,mix,limitedWorks),byWork};
+  const selected=selectStories(latest,mix,limitedWorks);
+  // Cache identity for the host bulletin and its reader. Same-date corrections
+  // to evidence, identities, criteria, news or individual votes require a refresh.
+  const revision=replayDigest(JSON.stringify([asOf,works,functionalAxes,selected,byWork]));
+  return {asOf,revision,bulletins:selected,byWork};
 }

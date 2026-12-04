@@ -7,6 +7,7 @@ import {PLATE_HZ} from '../plate/plate-movement.js';
 import {createPlateRenderer} from '../plate/plate-render.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 import {newsroomInspection} from '../plate/newsroom-controls.js';
+import {newsroomForecast} from '../plate/newsroom-forecast.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
@@ -140,4 +141,80 @@ test('the physical chart opens above the same desk and paints each forecast at w
   draw({});
   assert.ok(compact.visible&&open.every(o=>!o.visible));
   for(const item of resources)item.dispose();
+});
+
+test('the compact map fits distant routes and the chart shows measured plates, actual readers and forecast damage once',()=>{
+  const contexts=[];
+  const doc={createElement(){
+    const ctx={ops:[],path:[],beginPath(){this.path=[];},
+      moveTo(...p){this.path.push(['move',...p]);},lineTo(...p){this.path.push(['line',...p]);},
+      rect(...p){this.path.push(['rect',...p]);},arc(...p){this.path.push(['arc',...p]);},
+      closePath(){},stroke(){this.ops.push([this.strokeStyle,this.path]);},
+      fill(){this.ops.push([this.fillStyle,this.path]);},fillText(){},fillRect(){},
+      clearRect(){this.ops=[];},drawImage(){},save(){},restore(){},clip(){}};
+    contexts.push(ctx);
+    return {getContext:()=>ctx};
+  }};
+  const city={id:'test',type:'district',exampleId:'featured-game',landmarkType:'district',name:'Example',x:300,z:500,
+    target:{x:300,z:-250000},projected:{x:320,z:510},
+    cityTectonics:{halfWidth:8,halfDepth:4,damage:0,bounds:{minX:-20,maxX:140,minZ:-40,maxZ:40}},projectedTectonics:{damage:1}};
+  const chart=buildNewsroomTable(T,new T.Group(),res=>res,doc,{worldLayout:{places:[city]}});
+  const [overview,base,,symbols]=contexts;
+  const route=overview.ops.find(([ink,path])=>ink==='#ffd27c' && path[0]?.[0]==='move');
+  assert.ok(route);
+  for(const [,x,z] of route[1])assert.ok(x>=6+4&&x<=378-4&&z>=41+4&&z<=153-4);
+  const end=route[1][1];
+  assert.ok(overview.ops.some(([ink,path])=>ink==='#ffd27c' && path[0]?.[0]==='arc' &&
+    path[0][1]===end[1] && path[0][2]===end[2]));
+  const data={places:[city],readers:[{position:{x:310,z:505}}],terrain:[],horizonTicks:PLATE_HZ,
+    bounds:{minX:0,maxX:600,minZ:0,maxZ:600}};
+  chart({newsroom:data,newsroomExpanded:true,newsroomSelected:city.id});
+  const footprints=base.ops.filter(([ink,path])=>ink==='#79ffca'&&path[0]?.[0]==='rect');
+  assert.equal(footprints.length,2);
+  for(const [,[rect]] of footprints)assert.equal(rect[3]/rect[4],2);
+  const readers=base.ops.filter(([ink,path])=>ink==='#e6b2ff' && path[0][2]<330);
+  assert.equal(readers.length,2);
+  const rings=base.ops.filter(([ink,path])=>ink==='#f3f6e8'&&path[0]?.[3]===8);
+  assert.equal(rings.length,2);
+  for(const [i,[,[reader]]] of readers.entries()){
+    const [,left,,width]=footprints[i][1][0];
+    const scale=width/160;
+    const [,cx,cz]=rings[i][1][0];
+    assert.ok(Math.abs(left-(cx-20*scale))<1e-9,'the assembly extends farther east of its anchor');
+    assert.ok(Math.abs(reader[1]-(cx+10*scale))<1e-9);
+    assert.ok(Math.abs(reader[2]+4-(cz+5*scale))<1e-9);
+  }
+  assert.equal(base.ops.filter(([ink,path])=>ink==='#ff8a74' && path[0][2]<330).length,2);
+  assert.equal(symbols.ops.length,0,'a district has neither a tower relief nor a duplicate raised copy of its pins');
+
+  // Two selected rooms lie east of the berth with a 40-unit gap. Keep
+  // their individual outlines at Now and at the seven-day destination.
+  const foundation={minX:-80,maxX:80,minZ:-40,maxZ:40};
+  const doors=[{minX:80,maxX:480,minZ:-20,maxZ:0},{minX:520,maxX:1080,minZ:-20,maxZ:0}];
+  const bounds={minX:-80,maxX:1080,minZ:-40,maxZ:40};
+  const shapes=[{bounds,footprint:[foundation,...doors]},{footprint:bounds,attachments:doors}];
+  for(const shape of shapes){
+    const destination={x:630,z:510};
+    const place={...city,driftTarget:destination,
+      cityTectonics:{halfWidth:80,halfDepth:40,damage:0,...shape}};
+    const map={space:{minX:300,minZ:500,width:301,maxZ:501,plates:[]},worldLayout:{places:[place]}};
+    const forecast=newsroomForecast(map,{horizonTicks:7*24*3600*PLATE_HZ});
+    assert.deepEqual(forecast.places[0].projected,destination);
+    assert.deepEqual(forecast.bounds,{minX:220,maxX:1710,minZ:460,maxZ:550});
+    base.ops=[];
+    chart({newsroom:forecast,newsroomExpanded:true,newsroomSelected:city.id});
+    for(const color of ['#79ffca','#ffd27c']){
+      const paths=base.ops.filter(([ink,path])=>ink===color && path[0]?.[0]==='rect').map(([,path])=>path);
+      assert.equal(paths.length,2,'shape is drawn in both the world and detail panes');
+      for(const path of paths){
+        assert.equal(path.length,3,'no mirrored wing or surrounding envelope');
+        const [floor,inner,outer]=path,scale=floor[3]/160;
+        assert.ok(Math.abs(inner[1]-floor[1]-floor[3])<1e-8);
+        assert.ok(Math.abs(outer[1]-inner[1]-inner[3]-40*scale)<1e-8,'the 40-unit gap stays open');
+        assert.ok(Math.abs(outer[3]-560*scale)<1e-8);
+      }
+      const local=paths[1];
+      assert.ok(local[0][1]>=466 && local[2][1]+local[2][3]<=758,'whole wing stays in the detail pane');
+    }
+  }
 });

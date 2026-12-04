@@ -6,6 +6,7 @@ import {EngineLessonPanel} from '../tutorial-panel.js';
 import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialExit} from './tutorial-rooms.js';
 import {arcadeLookOptions,getArcadeLook,setArcadeLook} from './arcade-look.js';
 import {cabinetDetails,cabinetDetail,setCabinetDetail} from './cabinet-shell.js';
+import {OBJECT_LOD_KEY,lodDistance,reloadLodDistances,setLodDistance} from './object-lod.js';
 import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
@@ -211,6 +212,7 @@ if (!renderer) {
 }
 let world;
 const newsroom=createNewsroomControls({doc:document,readPlaces:()=>world.places,readSupport:id=>world.placeSupport(id),
+  readReaders:()=>world.newsReaders(),
   refreshExamples:scheduleCityExamples,
   openOutside:id=>openOutsideCatalog(id,()=>pickLandmark(newsroomId),true),
   readFeed(){
@@ -242,7 +244,7 @@ function refreshWorkshopWorld(){
   const apply=()=>{
     if(generation!==editorGeneration || fingerprint===editorFingerprint)return;
     editorParts=parts;editorFingerprint=fingerprint;editorSerial=workshopKey(fingerprint);
-    game.refreshWorldLayout();
+    if(!world?.setCommunityParts(editorParts))game.refreshWorldLayout();
     if(world)scheduleCityExamples();
   };
   if(terrain.every(hasTerrainTemplate))apply();
@@ -316,6 +318,7 @@ const game = createPlateGame(canvas, {
 });
 refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
+world.setCommunityParts(editorParts);
 const deviceGauge=createLocalAxiom(window);
 const deviceGaugeScope=Symbol('device gauge');
 const callGauge=async packet=>{
@@ -1076,8 +1079,24 @@ function openCityCompilation(place,back=closeDialog){
       (row.scope==='device'?'On this device':'In this world')+' · '+row.subscribers+' subscribers · '+row.usage+' plays';
   }
   toggle.disabled=true;
+  const helm=[];
+  if(world.reachableCity(place.exampleId)){
+    const [field,course]=makeSelect('Plate course',[['auto','Automatic genre route'],['north','Clear north'],
+      ['south','Clear south'],['west','Clear west'],['east','Clear east']],'auto');
+    const status=tex('p','');status.setAttribute('role','status');
+    const apply=button('Set plate course',async()=>{
+      if(!currentPlace() || apply.disabled)return;
+      apply.disabled=true;
+      try{
+        await world.steerCity(place.exampleId,course.value);
+        status.textContent=course.value==='auto'?'Automatic genre route resumed.':'Plate is steering '+course.value+'.';
+      }catch(error){status.textContent=error.message;}
+      finally{apply.disabled=false;}
+    });
+    helm.push(field,apply,status);
+  }
   openDialog('landmark',place.name,...(place.exampleBasis?[tex('p',place.exampleBasis)]:[]),counts,
-    list(...buttons,toggle,button(back===closeDialog?'Back to play':'Back to inactive compilations',back)),archivePanel());
+    list(...buttons,toggle,...helm,button(back===closeDialog?'Back to play':'Back to inactive compilations',back)),archivePanel());
   void cityAttention.read([place.exampleId]).then(metrics=>{if(currentPlace())showMetrics(metrics.get(place.exampleId));})
     .catch(()=>showMetrics(null));
 }
@@ -1950,7 +1969,21 @@ function openGraphicsSettings() {
   const build=tex('p',screen?'Game screen '+screen:'');
   const raster=tex('p','');
   raster.id='graphics-raster-size';
-  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,gpuField);
+  const lodControls=document.createDocumentFragment();
+  const rows=renderer.fields.objectLods?.()??[];
+  if(rows.length){
+    const objects=new Map(rows.map(row=>[row.key,row]));
+    const [field,object]=makeSelect('Object LOD',rows.map(row=>[row.key,row.label]),rows[0].key);
+    const distanceField=tex('label','Swap distance (metres)','field-label'),distance=document.createElement('input');
+    distance.type='number';distance.min='0';distance.step='any';distance.required=true;
+    const load=()=>{const row=objects.get(object.value);distance.value=String(lodDistance(row.key,row.defaultMetres));};
+    object.onchange=load;load();
+    distanceField.append(distance);
+    lodControls.append(field,distanceField,button('Apply object distance',()=>{
+      if(distance.reportValidity() && setLodDistance(object.value,distance.valueAsNumber))toast('Object swap distance applied.');
+    }),button('Restore authored distance',()=>{setLodDistance(object.value,null);load();}));
+  }
+  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,lodControls,gpuField);
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
     build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
@@ -2071,6 +2104,7 @@ function openCameraViews() {
     ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
 window.addEventListener('storage',event=>{
+  if(event.key===OBJECT_LOD_KEY || event.key===null)reloadLodDistances();
   if(event.storageArea===raceStorage && event.newValue!==null){
     raceRecords.receive(event.key);
     if(event.key===preferenceKey){
@@ -3012,7 +3046,7 @@ function frame(time) {
     return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{readSolids:()=>renderer.fields.mapSolids(local.selectedDeviceId),
       hidePortrait:Boolean(state.drivingBodies) && !mapFocused,actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
       anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
-      magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,
+      magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
   }
   const showMap=mapAvailable && !obscured && !firstPerson;

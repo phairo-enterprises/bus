@@ -1,4 +1,5 @@
 import {createTraversal,sampleTraversal} from './vector-traversal.js';
+import {PLATE_SCALE} from './plate-movement.js';
 import {plateFloorAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 
 const radius=16;
@@ -54,7 +55,7 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash,paceC
   }
   const section=restaurants.find(r=>r.placeId===home.id) ?? restaurants.reduce((best,r)=>
     (r.x-base.x)**2+(r.z-base.z)**2 < (best.x-base.x)**2+(best.z-base.z)**2 ? r:best);
-  const target={x:section.x,y:section.y,z:section.z};
+  const target={x:Math.round(section.x),y:section.y,z:Math.round(section.z)};
   const walk=inside(target,home) && point(home,target.x,target.z).y===target.y && !blocked(base,target,solids);
   const mode=walk?'walking':'flying';
   const vector=(a,b,m)=>createTraversal({space:'simulated',mover:entry.id,mode:m,points:[a,b]});
@@ -117,6 +118,7 @@ function clockFor(d,clock) {
 function legAt(d,t,homeX,homeZ) {
   const leg=d.trips.find(l=>t<=l.start+l.duration)??d.trips.at(-1);
   let route=leg.route;
+  let scale=1;
   const counterX=d.section.x-d.target.x,counterZ=d.section.z-d.target.z;
   if(homeX || homeZ || counterX || counterZ){
     // The ascent stays over home and the descent stays over the counter.
@@ -126,11 +128,16 @@ function legAt(d,t,homeX,homeZ) {
     const [a,b]=route.points;
     route=leg.translated??=createTraversal(route);
     const [start,end]=route.points;
-    start.x=a.x+(descent?counterX:homeX);start.z=a.z+(descent?counterZ:homeZ);
-    end.x=b.x+(ascent?homeX:counterX);end.z=b.z+(ascent?homeZ:counterZ);
+    // Translated dining stops can sit between authored pixels on a moving city.
+    // Keep traversal interpolation integral, including its BigInt path.
+    if(![homeX,homeZ,counterX,counterZ].every(Number.isInteger))scale=PLATE_SCALE;
+    start.x=(a.x+(descent?counterX:homeX))*scale;start.z=(a.z+(descent?counterZ:homeZ))*scale;
+    end.x=(b.x+(ascent?homeX:counterX))*scale;end.z=(b.z+(ascent?homeZ:counterZ))*scale;
     route.legs[0].dx=end.x-start.x;route.legs[0].dz=end.z-start.z;
   }
-  return easedStep(route,t-leg.start,leg.duration,leg.ramp);
+  const position=easedStep(route,t-leg.start,leg.duration,leg.ramp);
+  position.x/=scale;position.z/=scale;
+  return position;
 }
 // Accelerate and brake on the same integer curve in either direction. Only
 // the ends ease; a long flight spends most of its time at cruising speed.

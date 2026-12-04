@@ -6,6 +6,7 @@ import {PLATE_MAPS} from '../plate/plate-maps.js';
 
 import {createWorldTerrain} from '../plate/world-terrain.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
+import {workshopSourceShapes} from './workshop-source-shapes.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const digest=bytes=>createHash('sha256').update(bytes).digest('base64');
@@ -19,6 +20,7 @@ async function output(url,content){
   if(saved!==content)throw new Error('Map stream release file needs regeneration: '+url);
 }
 if(!check)await mkdir(filename(data),{recursive:true});
+await output('/spacetimedb/src/workshop-source-shapes.mjs',workshopSourceShapes());
 for(const campaign of new Set(PLATE_MAPS.map(map=>map.campaign))){
   const maps=PLATE_MAPS.filter(map=>map.campaign===campaign);
   for(let i=0;i<maps.length;i+=16){
@@ -47,12 +49,13 @@ for (const [order,p] of terrain.entries()) {
     if(!cells.has(area))cells.set(area,new Set());
     cells.get(area).add(owner);
   }
-  // Exact anchors keep saved editor templates in position. The distant silhouette
-  // carries a coarse extent and a single height, never a collision surface.
+  // Preserve existing editor and population anchors. The visual overview also
+  // needs signed grades and exact thickness before a collision tile is loaded.
   const coarse=n=>Math.round(n/32)*32;
   overview.push([p.id,p.region,owner,p.color,p.minX,p.minZ,p.floor,
     p.maxX,p.maxZ,
-    coarse(p.floor+((p.gradeX??0)+(p.gradeZ??0))/2),Math.max(8,coarse(p.thickness))]);
+    coarse(p.floor+((p.gradeX??0)+(p.gradeZ??0))/2),Math.max(8,coarse(p.thickness)),
+    p.thickness,...(p.gradeZ?[p.gradeX??0,p.gradeZ]:p.gradeX?[p.gradeX]:[])]);
 }
 for(const [owner,rows] of owners) {
   const payload=JSON.stringify(rows)+'\n',url=data+'court-'+owner.replace(',','_')+'-'+hex(payload).slice(0,16)+'.json';
@@ -65,7 +68,7 @@ await output('/plate/courtyard-catalog.js',
   'export const TERRAIN_CELL_SIZE='+cellSize+';\nexport const TERRAIN_BOUNDS='+JSON.stringify(edges)+';\n'+
   'export const TERRAIN_CELLS='+JSON.stringify(Object.fromEntries([...cells].map(([id,set])=>[id,[...set].sort()])))+';\n'+
   'export const TERRAIN_CHUNKS='+JSON.stringify(refs)+';\n'+
-  'export const TERRAIN_OVERVIEW='+JSON.stringify(overview)+'.map(([id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness])=>({id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness}));\n');
+  'export const TERRAIN_OVERVIEW='+JSON.stringify(overview)+'.map(([id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness,previewThickness,previewGradeX,previewGradeZ])=>({id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness,previewThickness,previewGradeX,previewGradeZ}));\n');
 
 const files={}, startup=new Set(), visited=new Set(), modulePaths=new Map();
 function local(spec,base){

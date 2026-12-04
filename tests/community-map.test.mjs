@@ -19,6 +19,7 @@ function table(key='id',indices=[]){
 }
 const session='01234567-89ab-4def-8012-3456789abcde';
 const at={x:27,y:48,z:20,turn:0};
+const originals=[{id:'halo',title:'Halo',destination:'museum-halo'},{id:'gears',title:'Gears of War',destination:'community/road'}];
 function candidate(id){return {schema:1,id,name:'Saved map',items:[
   {id:'square',name:'Plaza',parts:[{...at,asset:'shape/box',size:[100,10,90]}]},
   {id:'ramp',name:'Exit',parts:[{...at,asset:'shape/ramp',size:[80,10,80],rise:[16,0]}]}],
@@ -59,9 +60,8 @@ test('two independent plates join a game city through free excerpt choices while
   assert.equal(snapshot.plates[0].document,undefined);
   const library={entries:[],assets:new Map()},editor=createWorkshop({library,storage:{getItem:()=>null,setItem(){}}});
   editor.replaceRemote(snapshot);
-  const pieces=editor.projected(),cities=createLocalPlates();
-  cities.setExamples([{id:'halo',title:'Halo'}, {id:'gears',title:'Gears of War'}]);
-  const layout=composeWorkshop(cities.layout,pieces,library,[],'public');
+  const cities=createLocalPlates();cities.setExamples(originals);
+  const pieces=editor.projected(),layout=composeWorkshop(cities.layout,pieces,library,[],'public');
   assert.equal(pieces.length,2);
   const [first,second]=layout.space.plates.filter(p=>p.workshop?.startsWith('community/'));
   assert.equal(first.maxX,second.minX);
@@ -70,7 +70,7 @@ test('two independent plates join a game city through free excerpt choices while
   cities.setExamples([{id:'gears',title:'Gears of War'}, {id:'one-piece',title:'One Piece'}]);
   const rotated=composeWorkshop(cities.layout,pieces,library,[],'public');
   const attached=rotated.space.plates.filter(p=>p.workshop?.startsWith('community/'));
-  assert.equal(Math.max(...attached.map(p=>p.maxX)),rotated.places.find(p=>p.exampleId==='gears').x-116);
+  assert.equal(Math.min(...attached.map(p=>p.minX)),rotated.places.find(p=>p.exampleId==='gears').x+116);
   assert.equal(plateAt({space:{plates:[first,second]}},first.minX+10,first.maxZ-10).id,first.id);
   run('second',pick('a','square',false));editor.replaceRemote(read());
   assert.deepEqual(editor.projected().map(p=>p.plateId),['community/b']);
@@ -91,7 +91,7 @@ test('two independent clients see the city excerpt, collider and grounded sphere
   const piece={plateId:'community/road',placement:'ramp',serial:0,asset:'shape/ramp',x:224,y:10,z:0,turn:0,
     size:[100,12,90],rise:[20,0],community:{title:'Gears of War',ordinal:1}};
   const library={entries:[],assets:new Map()},compose=base=>composeWorkshop(base,[piece],library,[],'road');
-  const cities=createLocalPlates();cities.vote('gears',10);
+  const cities=createLocalPlates();cities.setExamples(originals);cities.vote('gears',10);
   const game=createPlateGame(null,{composeWorldLayout:compose});game.start({mode:'play'});game.setWorldLayout(cities.layout);
   const slab=()=>game.getState().map.space.plates.find(p=>p.workshop===piece.plateId);
   const p=slab(),dx=50,dz=30;
@@ -106,11 +106,56 @@ test('two independent clients see the city excerpt, collider and grounded sphere
   };
   check();
   game.advanceCityDrift(cities,118,false);check();
-  const late=createLocalPlates(cities.snapshot()),lateSlab=compose(late.layout).space.plates.find(s=>s.workshop===piece.plateId);
+  const late=createLocalPlates(cities.snapshot());late.setExamples(originals);
+  const lateSlab=compose(late.layout).space.plates.find(s=>s.workshop===piece.plateId);
   assert.deepEqual([lateSlab.minX,lateSlab.minZ],[p.minX,p.minZ]);
   game.advanceCityDrift(cities,1400,false);late.advance(1400);game.step(1);check();
   assert.deepEqual([lateSlab.minX,lateSlab.minZ],[p.minX,p.minZ]);
   assert.equal(game.getState().actor.inVoid,false);
+});
+
+test('Halo excerpts follow Halo in the east berth; another game detaches and a grounded rider follows footprint growth',()=>{
+  const halo={id:'halo',title:'Halo',destination:'museum-halo'};
+  const dark={id:'dark-souls',title:'Dark Souls',destination:'museum-dark-souls'};
+  const published=(id,title)=>({plateId:'community/'+id,placement:'floor',serial:0,asset:'shape/box',x:224,y:0,z:0,
+    size:[80,8,90],turn:0,community:{title,handle:'Independent '+id,ordinal:1}});
+  const parts=[published('halo-map','Halo'),published('gears-map','Gears of War')];
+  const compose=base=>composeWorkshop(base,parts,{entries:[],assets:new Map()},[],'map');
+  const cities=createLocalPlates();cities.setExamples([dark,halo]);
+  const game=createPlateGame(null,{composeWorldLayout:compose});
+  game.start({mode:'play'});game.setWorldLayout(cities.layout);
+  const map=()=>game.getState().map;
+  const slab=id=>map().space.plates.find(s=>s.workshop==='community/'+id);
+  const source=()=>map().worldLayout.workshopParts.find(p=>p.plateId==='community/halo-map');
+  const city=()=>cities.places.find(p=>p.exampleId==='halo');
+  assert.equal(city().id,'gears');
+  assert.equal(slab('halo-map').maxX,city().x-116);
+  assert.equal(slab('gears-map').maxX,-1100);
+  const prior=slab('halo-map'),x=prior.minX+40,z=prior.minZ+40;
+  assert.ok(game.placeActor({x,y:prior.floor,z},{arrival:true}));
+  assert.equal(game.getState().actor.grounded,true);
+  for(let n=1;n<=2;n++){
+    assert.ok(cities.recordNewsArrival({readerId:'resident-'+n,readTick:0,arrivalTick:n,compilationId:'halo',plateId:'gears'}));
+    game.setWorldLayout(cities.layout);
+    const p=slab('halo-map');
+    assert.equal(p.maxX,city().x-city().cityTectonics.halfWidth);
+    assert.equal(source().community.handle,'Independent halo-map');
+    assert.equal(source().travel.city.exampleId,'halo');
+    const stage=new THREE.Group();
+    buildWorkshopMeshes(THREE,stage,r=>r,{workshopParts:[source()]},[],null);
+    const bounds=new THREE.Box3().setFromObject(stage);
+    assert.equal(bounds.max.x,p.maxX);
+    assert.equal(bounds.max.z,p.maxZ);
+    assert.deepEqual([game.getState().actor.x,game.getState().actor.z],[p.minX+40,p.minZ+40]);
+    assert.equal(game.getState().actor.grounded,true);
+  }
+  const functional={id:'approach',title:'Approach choices',destination:'museum-halo',
+    members:[{id:'halo',series:'Halo'},{id:'gears',series:'Gears of War'}]};
+  cities.setExamples([dark,functional]);game.setWorldLayout(cities.layout);
+  const nested=map().worldLayout.workshopParts;
+  assert.equal(nested.find(p=>p.plateId==='community/gears-map').travel.city.exampleId,'approach');
+  assert.equal(nested.find(p=>p.plateId==='community/halo-map').travel.city.exampleId,'approach');
+  assert.equal(slab('gears-map').maxX,slab('halo-map').minX);
 });
 
 test('a community-selected native Hollow Soul room keeps its rotated source footprint, scenery, markers and sign',()=>{

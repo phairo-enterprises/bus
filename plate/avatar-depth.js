@@ -83,6 +83,8 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     avatarDepthFar:{value:0},avatarDepthEnabled:{value:false},avatarDepthSize:{value:size}};
   const geometryBounds=new WeakMap();
   let frame=0,eyeMoved=false,validFaces=0;
+  const viewBounds=new T.Frustum(),viewProjection=new T.Matrix4();
+  const capturePlanes=[],rearPlane=new T.Plane();
   const invalidate=()=>{validFaces=0;};
   renderer.domElement?.addEventListener('webglcontextrestored',invalidate);
 
@@ -168,6 +170,13 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       const proxy=object.isSkinnedMesh?new T.SkinnedMesh(object.geometry,depth):object.isInstancedMesh?
         new T.InstancedMesh(object.geometry,depth,0):new T.Mesh(object.geometry,depth);
       proxy.matrixAutoUpdate=false;
+      // The cubemap has six independent lenses. Resolve the authored terrain
+      // faces for the active cube lens and restore the index before the next
+      // pass, just as the live surface does for the display camera.
+      if(object.previewRange){
+        proxy.onBeforeRender=object.onBeforeRender;
+        proxy.onAfterRender=object.onAfterRender;
+      }
       record={proxy,faces:0};actors.set(object,record);captureScene.add(proxy);
     }
     const {proxy}=record,geometry=object.geometry;
@@ -207,7 +216,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
 
     const previous=record.faces;
     if(deformed || !attribute || attribute.itemSize<3 || attribute.normalized || attribute.isGLBufferAttribute || attribute.isFloat16BufferAttribute){
-      record.faces=63;record.box=null;
+      record.allFaces=63;record.box=null;
     }else{
       if(shapeChanged || moved || !record.box){
         // Compute from current CPU positions. An in-place BufferAttribute edit
@@ -218,15 +227,42 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
           geometryBounds.set(geometry,local);
         }
         (record.box??=new T.Box3()).copy(local.box).applyMatrix4(object.matrixWorld);
-        record.faces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
-      }else if(eyeMoved)record.faces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
+        record.allFaces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
+      }else if(eyeMoved)record.allFaces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
+    }
+    record.faces=record.allFaces;
+    if(record.box && capturePlanes.length){
+      // The side cube faces straddle the avatar's rear clipping plane. A
+      // solid entirely behind it cannot occlude a displayed fragment. Retain
+      // a cube texel of angular margin at the plane for nearest filtering.
+      const {min,max}=record.box,eye=uniforms.avatarDepthEye.value;
+      const farthest=Math.max(Math.abs(min.x-eye.x),Math.abs(max.x-eye.x),Math.abs(min.y-eye.y),
+        Math.abs(max.y-eye.y),Math.abs(min.z-eye.z),Math.abs(max.z-eye.z));
+      const fringe=2*farthest/size;
+      for(const p of capturePlanes){
+        const n=p.normal;
+        const support=n.x*(n.x>=0?max.x:min.x)+n.y*(n.y>=0?max.y:min.y)+n.z*(n.z>=0?max.z:min.z)+p.constant;
+        if(support < -fringe*(Math.abs(n.x)+Math.abs(n.y)+Math.abs(n.z))){record.faces=0;break;}
+      }
     }
     proxy.layers.mask=record.faces;
     if(changed || previous!==record.faces)validFaces &= ~(previous|record.faces);
   }
 
-  function capture(eye,far,forward){
+  function capture(eye,far,forward,displayCamera){
     frame++;
+    capturePlanes.length=0;
+    if(forward)capturePlanes.push(rearPlane.set(forward,-eye.dot(forward)));
+    if(displayCamera){
+      // A blocker of a displayed point lies on its segment to the avatar.
+      // Expand every display-frustum plane to include that eye, so a blocker
+      // outside a detached lens remains eligible along the shared sightline.
+      viewProjection.multiplyMatrices(displayCamera.projectionMatrix,displayCamera.matrixWorldInverse);
+      for(const p of viewBounds.setFromProjectionMatrix(viewProjection).planes){
+        p.constant=Math.max(p.constant,-p.normal.dot(eye));
+        capturePlanes.push(p);
+      }
+    }
     eyeMoved=!uniforms.avatarDepthEye.value.equals(eye);
     if(eyeMoved || far!==uniforms.avatarDepthFar.value)invalidate();
     uniforms.avatarDepthEye.value.copy(eye);uniforms.avatarDepthFar.value=far;
