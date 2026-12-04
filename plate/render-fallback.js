@@ -39,6 +39,7 @@ import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
+import {createCanvasCenterSampler} from './canvas-center-bands.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const vanilla=getArcadeLook()==='vanilla';
@@ -495,10 +496,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         top:Math.min(f.p.y,f.q.y,third.y)-pad,bottom:Math.max(f.p.y,f.q.y,third.y)+pad};
     }
     function flush(batch){
-      pending.delete(batch.pitch);
+      pending.delete(batch.key);
       const scale=referenceRatio/batch.pitch;
       const x0=Math.max(0,Math.floor(batch.left*scale)),y0=Math.max(0,Math.floor(batch.top*scale));
       const x1=Math.min(Math.ceil(w*scale),Math.ceil(batch.right*scale)),y1=Math.min(Math.ceil(h*scale),Math.ceil(batch.bottom*scale));
+      if(batch.clip){ctx.save();ctx.clip(batch.clip);}
       ctx.imageSmoothingEnabled=false;
       const tileX=Math.floor(x0/budget.width)*budget.width,tileY=Math.floor(y0/budget.height)*budget.height;
       for(let y=tileY;y<y1;y+=budget.height)for(let x=tileX;x<x1;x+=budget.width){
@@ -512,25 +514,38 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         ctx.drawImage(centerImage,dx,dy,width,height,(x+dx)/scale,(y+dy)/scale,width/scale,height/scale);
       }
       ctx.imageSmoothingEnabled=true;
+      if(batch.clip)ctx.restore();
     }
-    for(const f of queue){
-      const pitch=f.item?.centerField ? f.item.centerPitch??corePitch : 1;
-      // Picking uses the same sorted triangles and selectable sprites even
-      // when two disjoint paint operations can share one composite.
-      if((!f.point && f.r) || (f.picture && f.item.id))targets.push(f);
-      if(pitch===1 && !pending.size){paintPrimitive(ctx,f);continue;}
+    function paintAtPitch(f,pitch,clip,plane){
+      const key=clip??pitch;
+      if(pitch===1 && !clip && !pending.size){paintPrimitive(ctx,f);return;}
       const area=footprint(f,2*pitch/referenceRatio);
-      for(const other of pending.values())if(other.pitch!==pitch && overlaps(area,other))flush(other);
-      if(pitch===1){paintPrimitive(ctx,f);continue;}
-      let batch=pending.get(pitch);
+      for(const other of pending.values()){
+        if(other.key!==key && (!plane || plane!==other.plane) && overlaps(area,other))flush(other);
+      }
+      if(pitch===1){
+        if(clip){ctx.save();ctx.clip(clip);}
+        paintPrimitive(ctx,f);
+        if(clip)ctx.restore();
+        return;
+      }
+      let batch=pending.get(key);
       if(!batch){
-        batch={pitch,...area,items:[]};
-        pending.set(pitch,batch);
+        batch={key,pitch,clip,plane,...area,items:[]};
+        pending.set(key,batch);
       }else{
         batch.left=Math.min(batch.left,area.left);batch.right=Math.max(batch.right,area.right);
         batch.top=Math.min(batch.top,area.top);batch.bottom=Math.max(batch.bottom,area.bottom);
       }
       batch.items.push({f,area});
+    }
+    for(const f of queue){
+      // A mixed-resolution face still has exactly one position in picking
+      // and painter order. Its disjoint masks apply at destination resolution.
+      if((!f.point && f.r) || (f.picture && f.item.id))targets.push(f);
+      if(f.surfaceBands){
+        for(const band of f.surfaceBands)paintAtPitch(f,band.pitch,band.clip,f.surfacePlane);
+      }else paintAtPitch(f,f.surfacePitch??(f.item?.centerField ? f.item.centerPitch??corePitch : 1));
     }
     for(const batch of pending.values())flush(batch);
   }
@@ -701,7 +716,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       record(item,item.center);
       if(item.object && !borders.admits(item.object))return;
       item.centerField=distance<centerDistance;
-      if(item.centerField)item.centerPitch=centerRasterPitch(corePitches[owner],distance/centerDistance);
+      if(item.centerField){
+        item.centerPitch=centerRasterPitch(corePitches[owner],distance/centerDistance);
+        item.surfaceOwner=null;
+        if(item.object && item.centerPitch>1){
+          const {min,max}=item.bounds,origin=origins[owner],radius=centerDistance*unit;
+          const spansRadius=min.distanceToSquared(max)>=radius*radius;
+          const farX=Math.max(Math.abs(min.x-origin.x),Math.abs(max.x-origin.x));
+          const farY=Math.max(Math.abs(min.y-origin.y),Math.abs(max.y-origin.y));
+          const farZ=Math.max(Math.abs(min.z-origin.z),Math.abs(max.z-origin.z));
+          if(spansRadius || (distance<=.75*centerDistance && farX*farX+farY*farY+farZ*farZ>=radius*radius))item.surfaceOwner=owner;
+        }
+      }
       const first=queue.length;
       enqueue(item,project,focal,w,h,queue,!item.centerField);
       if(!item.centerField && queue.length>first){
@@ -867,6 +893,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(surface.style.opacity!==cssOpacity)surface.style.opacity=cssOpacity;
     if(visionOpacity===0){targets=[];cutPath=null;lastWork=performance.now()-now;return;}
+    const surfaceSamplers=[];
+    for(const f of queue){
+      const owner=f.item?.surfaceOwner;
+      if(owner==null || !f.item.centerField || !f.p)continue;
+      const sample=surfaceSamplers[owner]??=createCanvasCenterSampler(T,origins[owner],centerDistance*unit,
+        corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h);
+      sample(f);
+    }
     paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0));
     cutPath=null;
     if(volume.planes[0].distanceToPoint(camera.position)<0){

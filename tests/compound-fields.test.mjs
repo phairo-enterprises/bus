@@ -43,7 +43,8 @@ test('a single surface through the rim draws native fragments and keeps both Cen
   const eye=new T.Vector3(0,0,-200),field={primary:eye,secondary:null,radius:464};
   const targets=new Set(),draws=[];
   const programs=new Set();
-  let current=null,rimDepth=null,partition=null,paired=0;
+  let current=null,rimDepth=null,partition=null,nativeDecision=null,paired=0;
+  const decision=shader=>shader.match(/float centerPixelSpan\([\s\S]*?\n  \}/)?.[0];
   const renderer={domElement:{clientWidth:3840,clientHeight:2160,addEventListener(){},removeEventListener(){}},autoClear:true,
     capabilities:{isWebGL2:true,maxFragmentUniforms:256,maxCubemapSize:512},
     getRenderTarget:()=>current,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,
@@ -58,6 +59,7 @@ test('a single surface through the rim draws native fragments and keeps both Cen
           assert.equal(quad.uniforms.centerInverse,partition.centerInverse);
           assert.equal(quad.uniforms.centerRegion,partition.centerRegion);
           assert.equal(quad.uniforms.centerScreenScale,partition.centerScreenScale);
+          assert.equal(decision(quad.fragmentShader),nativeDecision);
           assert.ok(quad.fragmentShader.includes('centerPixelSpan(depthMap,pixel)'));
           paired++;rimDepth=null;
         }
@@ -75,6 +77,7 @@ test('a single surface through the rim draws native fragments and keeps both Cen
         assert.ok(rimDepth);
         assert.notEqual(rimDepth,current?.depthTexture);
         partition=shader.uniforms;
+        nativeDecision=decision(shader.fragmentShader);assert.ok(nativeDecision);
       }else assert.equal(shader.uniforms.centerSelectionDepth.value,null);
     }};
   const pass=createNearFieldPass(T,renderer);
@@ -84,7 +87,7 @@ test('a single surface through the rim draws native fragments and keeps both Cen
   const clip=createAvatarClipPass(T,renderer,scene,volume);
   const draw=()=>surface(true,()=>clip(camera,()=>pass.draw(scene,camera,true,null,field)));
   try{
-    draw();draw();
+    draw();camera.position.x=1;camera.updateMatrixWorld();draw();
     assert.equal(paired,2);
     assert.equal(programs.size,1);
     assert.ok(draws.includes(1<<NEAR_RIM_LAYER));
