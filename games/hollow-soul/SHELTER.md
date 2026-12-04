@@ -18,3 +18,5 @@ node experiments/object-local-motion/verify-reservoir-route.mjs --shelter
 ```
 
 The continuous route starts at Crosswell A, follows the dispatched Hollow protagonist through Nell and the reservoir to Corvin, then exercises the rack, blocked exit, pin, return control and save reopening.
+
+From the secured shelter return, the [test-floor chapter](TEST-FLOOR.md) leads through Last Spill and back to Nell.
