@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
 import {createWorldTerrain} from '../plate/world-terrain.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
 import {plateFloorAtFixed} from '../plate/tectonic-plates.js';
 import {BASIS_SCALE,PLATE_SCALE} from '../plate/plate-movement.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
-import {TERRAIN_CHUNKS,TERRAIN_CELLS,TERRAIN_CELL_SIZE} from '../plate/courtyard-catalog.js';
+import {TERRAIN_CHUNKS,TERRAIN_CELLS,TERRAIN_CELL_SIZE,TERRAIN_OVERVIEW} from '../plate/courtyard-catalog.js';
+import {groupCoursePreview} from '../plate/creator-district.js';
+import {addTerrainPreviews} from '../plate/terrain-preview.js';
 
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const slabs=createWorldTerrain(worldToPlate);
 const tiles=new Map();
 for(const [id,chunk] of Object.entries(TERRAIN_CHUNKS)) {
@@ -27,6 +31,60 @@ test('every closed cell footprint refers to the original signed slab without cut
       assert(TERRAIN_CELLS[x+','+z]?.includes(owner));
   }
   assert.equal(owned.size,slabs.length);
+});
+
+test('the distant terrain preserves every authored footprint, grade, thickness and open gap',()=>{
+  const batches=groupCoursePreview(TERRAIN_OVERVIEW),source=new Map(slabs.map(p=>[p.id,p]));
+  const previews=batches.flatMap(b=>b.plates);
+  assert.equal(previews.length,slabs.length);
+  assert.equal(new Set(previews.map(p=>p.id)).size,slabs.length);
+  for(const p of previews){
+    const original=source.get(p.id);
+    for(const key of ['minX','maxX','minZ','maxZ','floor','thickness','gradeX','gradeZ','color'])
+      assert.equal(p[key],original[key]??0,p.id+' '+key);
+  }
+  const picks=['course-safeside-jungle-landing-0','course-safeside-jungle-landing-1',
+    'east-runway','hollow-A0-0-prop-0'];
+  const selected=previews.filter(p=>picks.includes(p.id)),stage=new T.Group();
+  addTerrainPreviews(T,stage,g=>g,[{kind:'solid',plates:selected}]);stage.updateMatrixWorld(true);
+  const ray=new T.Raycaster(undefined,new T.Vector3(0,-1,0));
+  const top=(x,z)=>{
+    ray.ray.origin.set(x,10000,z);
+    return ray.intersectObjects(stage.children)[0]?.point.y;
+  };
+  for(const p of selected){
+    const x=.75*p.minX+.25*p.maxX,z=.25*p.minZ+.75*p.maxZ;
+    assert.equal(top(x,z),-(p.floor+.25*p.gradeX+.75*p.gradeZ),p.id);
+  }
+  assert.equal(top(1564,2090),undefined,'the 34-unit first course gap remains open');
+  assert(previews.filter(p=>p.region==='hollow-structure').length>=526);
+});
+
+test('a distant deck edge remains visible edge-on and the sorted front-face ranges reverse with the eye',()=>{
+  const plates=Array.from({length:4},(_,i)=>({region:'course-test',color:0xabcdef,minX:100*i,
+    maxX:100*i+60,minZ:0,maxZ:50,floor:0,thickness:12}));
+  const stage=new T.Group();
+  addTerrainPreviews(T,stage,g=>g,[{kind:'deck',plates}]);
+  const inspect=(x,y,z)=>{
+    const camera=new T.PerspectiveCamera(50,16/9,1,1000000);
+    camera.position.set(x,y,z);camera.lookAt(130,0,0);camera.updateMatrixWorld();
+    return stage.children.map(mesh=>{
+      const [start,count]=mesh.previewRange(camera,1920,1080);
+      const p=mesh.geometry.attributes.position,idx=mesh.geometry.index;
+      for(let i=start;i<start+count;i+=3){
+        const a=new T.Vector3().fromBufferAttribute(p,idx.getX(i)).add(mesh.position);
+        const b=new T.Vector3().fromBufferAttribute(p,idx.getX(i+1)).add(mesh.position);
+        const c=new T.Vector3().fromBufferAttribute(p,idx.getX(i+2)).add(mesh.position);
+        const normal=b.sub(a).cross(c.sub(a));
+        if(y!==-6)assert(normal.dot(camera.position.clone().sub(a))>=0);
+      }
+      return count/3;
+    });
+  };
+  assert.equal(inspect(-100,100,200).reduce((a,b)=>a+b),24);
+  assert.equal(inspect(500,-100,-250).reduce((a,b)=>a+b),24);
+  assert.equal(inspect(130,3000,90000).reduce((a,b)=>a+b),8);
+  assert(inspect(130,-6,90000).reduce((a,b)=>a+b)>0);
 });
 
 test('a streamed sphere traverses the east runway cell seam on the same integer ticks as the authored grade',async()=>{

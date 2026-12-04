@@ -4,7 +4,7 @@ import test from 'node:test';
 import {createPlateFields,PLATE_UNITS_PER_METRE} from '../plate/plate-fields.js';
 import {createNearFieldPass,NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from '../plate/near-field-pass.js';
 import {centerBufferSize,centerPixelPitch,centerPitchAt,centerRasterPitch,setCenterRaster,centerRasterMode,
-  createDonutRaster,donutSamplingGain,fitFarBands,FAR_FACE_CAPACITY,farImageFits,farBoundsInsideField,worldPixelRatio} from '../plate/plate-display.js';
+  fitFarBands,FAR_FACE_CAPACITY,farImageFits,farBoundsInsideField,worldPixelRatio} from '../plate/plate-display.js';
 import {createVisionVolume} from '../plate/vision-volume.js';
 import {createAvatarDepth} from '../plate/avatar-depth.js';
 import {createAvatarClipPass,createEyeSurfacePass} from '../plate/plate-render.js';
@@ -27,7 +27,12 @@ test('Center pitch follows the inner Donut projection across zoom, aspect, tiers
           const pitch=centerPixelPitch(w,h,p,dist,radius);
           assert.ok(Math.abs(pitch-Math.max(1,full*Math.min(1,chord/Math.min(w,h))))<1e-8);
           assert.equal(centerPixelPitch(w,h,p,dist*2,radius*2),pitch);
-          assert.equal(centerPitchAt(pitch,.75),pitch);
+          for(const fraction of [.1,.25,.5,.75,.999]){
+            const at=centerPitchAt(pitch,fraction);
+            const expectedDepth=(1-fraction)/pitch+fraction;
+            assert.ok(Math.abs(at*expectedDepth-1)<1e-12);
+            assert.ok(Math.abs(Math.log2(centerRasterPitch(pitch,fraction)/at))<=.125+1e-12);
+          }
           assert.equal(centerPitchAt(pitch,1),1);
           assert.equal(centerRasterPitch(pitch,1),1);
         }
@@ -71,7 +76,7 @@ test('a single surface through the rim draws native fragments and keeps both Cen
       mesh.material.onBeforeCompile(shader,renderer);
       programs.add(mesh.material.customProgramCacheKey());
       assert.ok(shader.uniforms.avatarWorldCount && shader.uniforms.avatarDepthEnabled && shader.uniforms.avatarSurfaceTest);
-      assert.ok(shader.fragmentShader.includes('centerPixelSpan(centerSelectionDepth,gl_FragCoord.xy*centerScreenScale)'));
+      assert.ok(shader.fragmentShader.includes('centerUsesCapture(centerPixelSpan(centerSelectionDepth,pixel),pixel)'));
       if(shader.uniforms.centerRimOnly.value){
         rimDepth=shader.uniforms.centerSelectionDepth.value;
         assert.ok(rimDepth);
@@ -125,7 +130,7 @@ test('a one-cell near peer retains body coverage independently of grid phase',()
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,1,5000);
   const body=new T.SpriteMaterial({depthWrite:true}),micro=new T.SpriteMaterial({transparent:true,depthWrite:true});
   body.userData.centerPeerMaterial=()=>micro;
-  const peer=new T.Sprite(body);peer.scale.set(36,36,1);peer.layers.set(NEAR_FIELD_LAYER);scene.add(peer);
+  const peer=new T.Sprite(body);peer.scale.set(6,6,1);peer.layers.set(NEAR_FIELD_LAYER);scene.add(peer);
   camera.position.z=18.9*29;camera.updateMatrixWorld();
   const renderer={domElement:{clientWidth:1280,clientHeight:720},getRenderTarget:()=>null,
     getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,getDrawingBufferSize:v=>v.set(1280,720),
@@ -141,14 +146,21 @@ test('a one-cell near peer retains body coverage independently of grid phase',()
   }finally{setCenterRaster(was,false);pass.dispose();body.dispose();micro.dispose();}
 });
 
-test('a widened Donut retains projected samples up to the drawing-buffer budget',()=>{
-  const ramp=createDonutRaster();
-  for(const metres of [16,32,64,96]){
-    const gain=ramp(donutSamplingGain(metres,metres,0,16),metres);
-    assert.equal(160/metres*gain,10);
+test('a texel matching the Center rim continues to shrink across both outer fields on one raster',()=>{
+  const width=1920,height=1080,center=12,outer=21.75;
+  const camera=new T.PerspectiveCamera(60,width/height,.01,1000);
+  const ratio=worldPixelRatio(width,height,1,8192);
+  assert.equal(ratio,1);
+  for(const retreat of [0,6,40]){
+    camera.position.z=retreat;camera.updateMatrixWorld();
+    const texel=2*(retreat+center)/(height*ratio*camera.projectionMatrix.elements[5]);
+    for(const metres of [center,center+.001,18,outer-.001,outer,outer+.001,90]){
+      const left=new T.Vector3(0,0,-metres).project(camera);
+      const right=new T.Vector3(texel,0,-metres).project(camera);
+      const pixels=(right.x-left.x)*width*ratio/2;
+      assert.ok(Math.abs(pixels-(retreat+center)/(retreat+metres))<1e-10);
+    }
   }
-  assert.equal(worldPixelRatio(512,256,1,8192,6),6);
-  assert.equal(worldPixelRatio(2048,2048,1,8192,6),2);
 });
 
 test('a full far cache retains every occupied direction and depth for both observers',()=>{

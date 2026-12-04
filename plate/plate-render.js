@@ -18,7 +18,7 @@ import {addCourseSlope,addDepthCourse} from './course-slope.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials,createCabinetGlassFinish} from './plate-materials.js?v=a2b309878af7';
-import {worldPixelRatio,createDonutRaster} from './plate-display.js';
+import {worldPixelRatio} from './plate-display.js';
 import {gpuPreference,webglDevice} from './graphics-settings.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
 import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
@@ -336,7 +336,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun],submissions.panorama);
   const graphicsDevice=()=>device;
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
-  const donutRaster=createDonutRaster();
   const box = own(new T.BoxGeometry(1,1,1));
   const webEndpoints=new T.BufferAttribute(new Float32Array(6),3);
   const webGeometry=own(new T.BufferGeometry());
@@ -738,7 +737,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,tesseractLook?actorInks.sweeper:0xb56049,tesseractLook?arcadeFinish(arcadeColors.red).shine:0xf4ad7e):null;
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
-    fields.indexStage(layoutKey,authoredTerrain);
+    fields.indexStage(layoutKey,authoredTerrain,map.id);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
     plateLayout=map.space?.plates;
@@ -1065,8 +1064,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     eyeBody.mesh.visible=eyeOpacity>0;
     if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume);
-    const gain=donutRaster(fields.donutGain(),performance.now());
-    const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide,gain);
+    const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;

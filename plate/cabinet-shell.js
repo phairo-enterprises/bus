@@ -1,6 +1,7 @@
 // The glass envelopes, screen and selection target are independent. This is
 // the solid enamel and trim inside them, shared by both world renderers.
 import {arcadeColors,arcadeFinish,tesseractLook} from './arcade-palette.js';
+import {CABINET_DETAIL_METRES} from './object-lod.js';
 export const cabinetScreenAspect=1408/1029;
 export function cabinetScreenFrame(device) {
   const small=device.kind==='handheld',width=small?29:37;
@@ -191,14 +192,18 @@ export function cabinetBodies(T,own) {
 }
 
 export function mountCabinetBody(group,device,make,shell=[]) {
+  group.cabinetLod={key:'cabinet/'+(device.id??[device.x,device.y,device.z].join(',')),
+    label:device.name??device.id??'Cabinet',defaultMetres:device.lodMetres??CABINET_DETAIL_METRES};
   const glazed=tesseractLook && shell.length>0;
   const high=make(device,true,null,glazed),low=make(device,false);
   group.add(high,low);
   low.visible=false;
+  high.userData.renderLodVariant='detailed';low.userData.renderLodVariant='simple';
   const close=(body,range)=>body && Math.hypot(device.x-body.x,device.y-body.y,device.z-(body.z??0))<=range;
   return (body,range,secondary)=>{
     high.visible=detailMode==='high' || (detailMode==='auto' && Boolean(close(body,range)||close(secondary,range)));
     low.visible=!high.visible;
+    group.userData.renderLodVariant=high.visible?'detailed':'simple';
     if(glazed)for(const part of shell)part.visible=high.visible;
   };
 }

@@ -6,6 +6,7 @@ import {EngineLessonPanel} from '../tutorial-panel.js';
 import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialExit} from './tutorial-rooms.js';
 import {arcadeLookOptions,getArcadeLook,setArcadeLook} from './arcade-look.js';
 import {cabinetDetails,cabinetDetail,setCabinetDetail} from './cabinet-shell.js';
+import {OBJECT_LOD_KEY,lodDistance,reloadLodDistances,setLodDistance} from './object-lod.js';
 import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
@@ -1921,7 +1922,21 @@ function openGraphicsSettings() {
   const build=tex('p',screen?'Game screen '+screen:'');
   const raster=tex('p','');
   raster.id='graphics-raster-size';
-  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,gpuField);
+  const lodControls=document.createDocumentFragment();
+  const rows=renderer.fields.objectLods?.()??[];
+  if(rows.length){
+    const objects=new Map(rows.map(row=>[row.key,row]));
+    const [field,object]=makeSelect('Object LOD',rows.map(row=>[row.key,row.label]),rows[0].key);
+    const distanceField=tex('label','Swap distance (metres)','field-label'),distance=document.createElement('input');
+    distance.type='number';distance.min='0';distance.step='any';distance.required=true;
+    const load=()=>{const row=objects.get(object.value);distance.value=String(lodDistance(row.key,row.defaultMetres));};
+    object.onchange=load;load();
+    distanceField.append(distance);
+    lodControls.append(field,distanceField,button('Apply object distance',()=>{
+      if(distance.reportValidity() && setLodDistance(object.value,distance.valueAsNumber))toast('Object swap distance applied.');
+    }),button('Restore authored distance',()=>{setLodDistance(object.value,null);load();}));
+  }
+  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,lodControls,gpuField);
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
     build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
@@ -2042,6 +2057,7 @@ function openCameraViews() {
     ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
 window.addEventListener('storage',event=>{
+  if(event.key===OBJECT_LOD_KEY || event.key===null)reloadLodDistances();
   if(event.storageArea===raceStorage && event.newValue!==null){
     raceRecords.receive(event.key);
     if(event.key===preferenceKey){
@@ -2983,7 +2999,7 @@ function frame(time) {
     return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{readSolids:()=>renderer.fields.mapSolids(local.selectedDeviceId),
       hidePortrait:Boolean(state.drivingBodies) && !mapFocused,actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
       anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
-      magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,
+      magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
   }
   const showMap=mapAvailable && !obscured && !firstPerson;

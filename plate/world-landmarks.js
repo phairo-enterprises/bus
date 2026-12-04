@@ -10,6 +10,7 @@ import {worldToPlate,plateToWorld} from './world-coordinates.js';
 export {worldToPlate,plateToWorld} from './world-coordinates.js';
 import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {districtDestinations} from './creator-district.js';
+import {addTerrainPreviews} from './terrain-preview.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {startingDistrictFloors,startingDistrictEntrances,NEWSROOM_TABLE,newsroomArrival,newsroomPedestal,districtSigns} from './starting-district.js';
 import {basinPlates} from './world-basin.js';
@@ -344,22 +345,7 @@ export function buildPaving(T,stage,own,space) {
     const ink=new T.Mesh(marksGeometry,markings);
     ink.position.set(cx,-floor,cz);ink.userData.staticGround=true;ink.userData.plateId=plate.id;stage.add(ink);
   }
-  if (space.terrainPreview) {
-    for (const p of space.terrainPreview) {
-      const paint=terrainPaint(p);
-      const enclosure=isEnclosure(p);
-      const farKey='far-'+paint;
-      let material=regionMaterials.get(farKey);
-      if (!enclosure && !material) {
-        material=own(new T.MeshBasicMaterial({color:paint}));
-        regionMaterials.set(farKey,material);
-      }
-      const mesh=enclosure?enclosureMesh(tile,p):new T.Mesh(tile,material);
-      mesh.scale.set(p.maxX-p.minX,p.thickness,p.maxZ-p.minZ);
-      mesh.position.set((p.minX+p.maxX)/2,-p.previewFloor-p.thickness/2,(p.minZ+p.maxZ)/2);
-      mesh.userData.staticGround=true;stage.add(mesh);
-    }
-  }
+  if(space.terrainPreview)addTerrainPreviews(T,stage,own,space.terrainPreview);
   // The procedural bowl and ribbon use the same integer vertices as the floors
   // under the runner. Two faces per cap suffice at either raster resolution.
   const panels=space.plates.filter(p=>!p.workshop && (p.region==='basin-skin'||p.region==='spiral-boards'));
@@ -436,6 +422,7 @@ function makeLabel(T,own,place) {
 export function buildLandmark(T,place,own) {
   const group=new T.Group();
   group.userData.landmarkId=place.id;
+  if(place.exampleId)group.userData.cityVisits=(place.exampleVisits??[]).map(visit=>visit.id);
   group.position.set(place.x,-place.y,place.z);
   group.scale.setScalar(unit);
   // Batch the authored translucent faces and their edges once per landmark,
@@ -517,6 +504,7 @@ export function buildLandmark(T,place,own) {
   group.add(new T.Mesh(panes,own(faceMaterial)));
   const lineMaterial=own(new T.LineBasicMaterial({color:ink,transparent:true,opacity:.86,depthWrite:false}));
   group.add(new T.LineSegments(geometry(edges),lineMaterial));
+  if(place.type==='city' && place.exampleId)for(const part of group.children)part.userData.unloadedCityDisplay=true;
   group.add(makeLabel(T,own,place));
   return group;
 }
@@ -551,8 +539,14 @@ export function buildHollowCutDetails(T,stage,own,cuts) {
 
 export function buildWorldLandmarks(T,stage,own,layout) {
   const map={space:layout?.space ?? worldSpace};
+  const firstSurface=stage.children.length;
   buildPaving(T,stage,own,map.space);
   buildHollowCutDetails(T,stage,own,map.space.plates.filter(p=>p.supercutId && !p.workshop));
+  const cityBySlab=new Map(map.space.plates.filter(p=>p.museumId||p.dockId||p.supercutId).map(p=>[p.id,p.dockId??p.museumId??p.supercutId]));
+  for(const surface of stage.children.slice(firstSurface)){
+    const city=cityBySlab.get(surface.userData.plateId);
+    if(city)surface.userData.citySource=city;
+  }
   const places=layout?.places ?? WORLD_PLACES;
   for(const place of places)if(!place.museumCut && !place.districtFloor && place.id!==NEWSROOM_TABLE.id)stage.add(buildLandmark(T,place,own));
   // Keep the actual route legible from the starting floor and each branch.

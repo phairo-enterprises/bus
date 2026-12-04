@@ -111,8 +111,7 @@ export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy){
     if(outer===inner){f.surfacePitch=pitches[inner];return;}
     // Tiny cuts along a curved mesh can use one local sample. A slab
     // crossing the whole taper needs separate pitches within its triangle.
-    const crossesTransition=point.distanceToSquared(origin)<=(.75*radius)**2 && max>=radius**2;
-    if(!crossesTransition && Math.max(a.distanceToSquared(b),a.distanceToSquared(c),b.distanceToSquared(c))<radius*radius){
+    if(outer===inner+1 && Math.max(a.distanceToSquared(b),a.distanceToSquared(c),b.distanceToSquared(c))<radius*radius*.0025){
       if(f.r)tri.getMidpoint(point);else line.getCenter(point);
       f.surfacePitch=pitches[band(point.distanceToSquared(origin))];return;
     }

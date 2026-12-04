@@ -344,7 +344,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       return screenPoint((d+offset.dot(face.right))*size/2,(d-offset.dot(face.vertical))*size/2,d);
     };
     const queue=[];
-    for(const item of items)enqueue(item,project,size/2,size,size,queue);
+    for(const item of items)enqueue(item,project,size/2,size,size,queue,true);
     entry.ctx.clearRect(0,0,size,size);
     paint(entry.ctx,queue);
     entry.coverage=null;
@@ -370,8 +370,11 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       for(const [level,band] of fitted[owner])for(const [i,items] of band.items.entries()) {
         if(!items.length)continue;
         const eligible=typeof createImageBitmap==='function' && items.every(item=>item.staticKey);
-        const key=JSON.stringify([group.key,i,...items.map(item=>
-          eligible ? [item.key,item.staticKey,item.revision] : item.key)]);
+        const key=JSON.stringify([group.key,i,...items.map(item=>{
+          const variant=item.object?.userData?.renderLodVariant;
+          if(eligible)return [item.key,item.staticKey,item.revision,variant];
+          return variant===undefined?item.key:[item.key,variant];
+        })]);
         const face=faces[i];
         jobs.push({band,group,radius:(band.min+band.max)/2,key,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
           visible:items.some(item=>frustum.intersectsBox(item.bounds)),priority:face.forward.dot(gaze)});
@@ -380,7 +383,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     const elapsed=performance.now()-now;
     const busy=frameGap>1000/16 || Math.max(work,elapsed)>1000/24*.70;
     jobs.sort((a,b)=>Number(b.visible)-Number(a.visible) || b.priority-a.priority || a.radius-b.radius);
-    const sizes=farFaceSizes(jobs,baseSize,quality);
+    const sizes=farFaceSizes(jobs,baseSize,quality,focalPixels);
     wanted=new Set();
     for(const job of jobs){
       job.size=sizes.get(job.key);

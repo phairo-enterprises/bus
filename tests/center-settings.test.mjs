@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {CENTER_RESOLUTIONS,FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,centerBufferSize,centerPixelPitch,
-  centerRasterMode,centerSoftEdges,donutSamplingGain,readFieldRadii,setCenterRaster} from '../plate/plate-display.js';
+  centerPitchAt,centerRasterMode,centerSoftEdges,readFieldRadii,setCenterRaster} from '../plate/plate-display.js';
 
 test('a fresh camera uses closer rings while both generations of saved radius preferences retain their physical distances',()=>{
   const records=new Map(),prefs={getItem:key=>records.get(key)??null};
@@ -20,7 +20,6 @@ test('a fresh camera uses closer rings while both generations of saved radius pr
 test('each Center setting gives a distinct sample width at 1080p while the Donut density and native endpoint stay fixed',()=>{
   const old=centerRasterMode();
   try{
-    const gain=donutSamplingGain(20,20,0);
     let previous=Infinity;
     for(const [id] of CENTER_RESOLUTIONS){
       assert.equal(setCenterRaster(id,false),true);
@@ -30,7 +29,7 @@ test('each Center setting gives a distinct sample width at 1080p while the Donut
       const pitch=centerPixelPitch(1920,1080,2,0,12);
       assert.ok(pitch<previous);
       previous=pitch;
-      assert.equal(donutSamplingGain(20,20,0),gain);
+      assert.equal(centerPitchAt(pitch,1),1);
     }
     assert.equal(previous,1);
     for(const [w,h] of [[391,843],[3840,2160]]){
