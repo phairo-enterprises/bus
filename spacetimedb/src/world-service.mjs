@@ -72,11 +72,12 @@ function readRoster(db, now) {
 
 function commitSeat(db, row, seat) {
   const body = JSON.stringify(seat);
-  if (row.body === body) return;
+  if (row.body === body) return body;
   db.worldSeat.id.update({ ...row, body });
   // A live seat is durable. Its last committed progress moves to the profile
   // in the same transaction that retires it, including after a host restart.
   if (!row.body) storeProgress(db, row.profileKey, seat);
+  return body;
 }
 
 function viewOptions(peerCursor = '', packCursor = '') {
@@ -94,11 +95,12 @@ function viewOptions(peerCursor = '', packCursor = '') {
   return options;
 }
 
-function joined(db, row, seat, seats, now) {
+function joined(db, row, seat, seats, now, onNewAdmission) {
   const book=readWaitBook(db,seats,now);
   const frame = worldFrame(seat, seats.filter(s=>samePortalRealm(s,seat)&&book.locations[s.id]===book.locations[seat.id]), now, viewOptions());
   if(db.portalPlayer)frame.portals=portalFrame(db,seat,row.profileKey.split('/')[0]);
-  commitSeat(db, row, seat);
+  const body = commitSeat(db, row, seat);
+  if (onNewAdmission) onNewAdmission('admission/' + seat.id, new TextEncoder().encode(body).byteLength);
   return {
     id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, plateClutch:1, accepted: seat.lastSeq, frame,
     plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db,undefined,now),
@@ -106,7 +108,7 @@ function joined(db, row, seat, seats, now) {
   };
 }
 
-export function joinWorld(db, sender, now, rawName, sessionId, poseJSON) {
+export function joinWorld(db, sender, now, rawName, sessionId, poseJSON, onNewAdmission) {
   if (!uuidV4.test(sessionId)) return invalidSession();
   const name = displayName(rawName);
   if (!name) return failure(400, 'invalid_name', 'Enter a player name of 1–20 letters, numbers, spaces, underscores, or hyphens.');
@@ -147,7 +149,7 @@ export function joinWorld(db, sender, now, rawName, sessionId, poseJSON) {
   if(saved?.digitalVisit?.back){seat.portalRealm=saved.digitalVisit.realm;seat.portalReturn=saved.digitalVisit.back;}
   const row = db.worldSeat.insert({ id, profileKey, body: '' });
   seats.push(seat);
-  return joined(db, row, seat, seats, now);
+  return joined(db, row, seat, seats, now, onNewAdmission);
 }
 
 export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, packCursor) {
