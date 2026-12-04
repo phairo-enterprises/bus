@@ -171,7 +171,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
   // occupied patches; empty sides cost no fullscreen texture reads.
   function spherePatches(mask){
     if(patches.has(mask))return patches.get(mask);
-    const positions=[],indices=[],steps=12;
+    const positions=[],indices=[],steps=11;
     for(let face=0;face<6;face++){
       if(!(mask & (1<<face)))continue;
       const start=positions.length/3;

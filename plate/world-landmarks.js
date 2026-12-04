@@ -320,6 +320,7 @@ export function buildPaving(T,stage,own,space) {
     ink.position.set(cx,-floor,cz);ink.userData.staticGround=true;ink.userData.plateId=plate.id;stage.add(ink);
   }
   if (space.terrainPreview) {
+    const rampBoxes=new Map();
     for (const p of space.terrainPreview) {
       const paint=terrainPaint(p);
       const enclosure=isEnclosure(p);
@@ -329,8 +330,30 @@ export function buildPaving(T,stage,own,space) {
         material=own(new T.MeshBasicMaterial({color:paint}));
         regionMaterials.set(farKey,material);
       }
-      const mesh=enclosure?enclosureMesh(tile,p):new T.Mesh(tile,material);
-      mesh.scale.set(p.maxX-p.minX,p.thickness,p.maxZ-p.minZ);
+      const width=p.maxX-p.minX,depth=p.maxZ-p.minZ;
+      let geometry=tile;
+      if(p.previewGradeX || p.previewGradeZ){
+        const gradeX=p.previewGradeX??0,gradeZ=p.previewGradeZ??0;
+        const key=[width,p.thickness,depth,gradeX,gradeZ].join('/');
+        geometry=rampBoxes.get(key);
+        if(!geometry){
+          geometry=own(new T.BufferGeometry());
+          // Every box has the same closed faces and UVs. Only the positions
+          // and normals change with the grade.
+          geometry.setIndex(tile.index);
+          geometry.setAttribute('uv',tile.getAttribute('uv'));
+          const positions=tile.getAttribute('position').clone();
+          for(let i=0;i<positions.count;i++){
+            const x=positions.getX(i),z=positions.getZ(i);
+            positions.setXYZ(i,x*width,positions.getY(i)*p.thickness-x*gradeX-z*gradeZ,z*depth);
+          }
+          geometry.setAttribute('position',positions);
+          geometry.computeVertexNormals();
+          rampBoxes.set(key,geometry);
+        }
+      }
+      const mesh=enclosure?enclosureMesh(geometry,p):new T.Mesh(geometry,material);
+      if(geometry===tile)mesh.scale.set(width,p.thickness,depth);
       mesh.position.set((p.minX+p.maxX)/2,-p.previewFloor-p.thickness/2,(p.minZ+p.maxZ)/2);
       mesh.userData.staticGround=true;stage.add(mesh);
     }
