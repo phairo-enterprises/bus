@@ -408,7 +408,11 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     for(let i=transparent.length-1;i>=0;i--){
       if(transparent[i].near){lastCoarseGlass=i;break;}
     }
+    const previousSceneUpdate=scene.autoUpdate;
     try {
+      // renderItems updated the world matrices. These synchronous color and
+      // depth passes only change layers, material flags and render targets.
+      scene.autoUpdate=false;
       peerMaterials(true);
       for(const item of opaque)item.object.layers.mask=item.layers;
       for(const item of transparent) item.object.layers.mask=0;
@@ -486,6 +490,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
         first=end;
       }
     } finally {
+      scene.autoUpdate=previousSceneUpdate;
       peerMaterials(false);
       for(const item of [...opaque,...transparent]) item.object.layers.mask=item.original;
       scene.background=previousBackground;
