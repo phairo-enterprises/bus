@@ -56,9 +56,16 @@ export function createGravyAvatar(T,own,tint=surface.color){
   return root;
 }
 
-export function visibleAvatarEye(state,view,camera,eye){
-  return view!=='first' && !state.drivingBodies && !state.actor.hollowSoulTraveler &&
-    camera.position.distanceToSquared(eye)>radius*radius;
+export function avatarEyeOpacity(state,view,camera,eye){
+  if(view==='first' || state.drivingBodies || state.actor.hollowSoulTraveler)return 0;
+  const distance=camera.position.distanceTo(eye);
+  if(distance<=radius)return 0;
+  if(view==='free' || view==='director')return 1;
+  // Keep a screen-filling shell clear while the map portrait emerges.
+  // The shell reaches full opacity as the lens takes in the surrounding room.
+  const halfHeight=distance*Math.tan(camera.fov*Math.PI/360);
+  const t=Math.max(0,Math.min(1,(halfHeight-1.35*radius)/(2*radius)));
+  return .28*t*t*(3-2*t);
 }
 
 // The body's local +Z is its line of sight. Concentric spherical caps follow
@@ -75,10 +82,16 @@ export function createAvatarEyeMesh(T,own){
   cap(.274,1.003,0x337a78);
   cap(.141,1.006,0x122d3c);
   cap(.032,1.009,0xe1fff4,-.066,.066);
-  return {mesh,update(actor,eye){
+  const materials=[mesh.material,...mesh.children.map(part=>part.material)];
+  return {mesh,update(actor,eye,opacity=1){
     mesh.position.copy(eye);
     mesh.rotation.set(-(actor.lookPitch??0),eyeHeading(actor),actor.lookRoll??0,'YXZ');
     mesh.material.color.setHex(actor.color??surface.color);
+    for(const material of materials){
+      material.opacity=opacity;
+      material.transparent=opacity<1;
+      material.depthWrite=opacity===1;
+    }
   }};
 }
 
@@ -251,7 +264,7 @@ export function avatarMaterial(T,own,tint,ghost=false){
 }
 
 let eyePortrait=null;
-export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false){
+export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false,opacity=1){
   if(!(screenRadius>0))return;
   const art=avatarArt(globalThis.THREE,ctx.canvas.ownerDocument,tint,plainTint);
   let image=coarse?art.coarse:art.detail;
@@ -264,7 +277,7 @@ export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.col
     image=eyePortrait.portrait.image;
   }
   const side=screenRadius*frame/radius;
-  ctx.save();ctx.imageSmoothingEnabled=side<image.width;
+  ctx.save();ctx.globalAlpha*=opacity;ctx.imageSmoothingEnabled=side<image.width;
   ctx.drawImage(image,x-side/2,y-side/2,side,side);ctx.restore();
 }
 globalThis.drawGravyAvatar=drawGravyAvatar;

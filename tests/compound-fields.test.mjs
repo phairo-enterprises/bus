@@ -2,11 +2,108 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import {createPlateFields,PLATE_UNITS_PER_METRE} from '../plate/plate-fields.js';
-import {NEAR_FIELD_LAYER} from '../plate/near-field-pass.js';
-import {createDonutRaster,donutSamplingGain,fitFarBands,FAR_FACE_CAPACITY,farImageFits,farBoundsInsideField,worldPixelRatio} from '../plate/plate-display.js';
+import {createNearFieldPass,NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from '../plate/near-field-pass.js';
+import {centerBufferSize,centerPixelPitch,centerPitchAt,centerRasterPitch,setCenterRaster,centerRasterMode,
+  createDonutRaster,donutSamplingGain,fitFarBands,FAR_FACE_CAPACITY,farImageFits,farBoundsInsideField,worldPixelRatio} from '../plate/plate-display.js';
 import {createVisionVolume} from '../plate/vision-volume.js';
+import {createAvatarDepth} from '../plate/avatar-depth.js';
+import {createAvatarClipPass,createEyeSurfacePass} from '../plate/plate-render.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('Center pitch follows the inner Donut projection across zoom, aspect, tiers and radius edits',()=>{
+  const original=centerRasterMode();
+  try{
+    for(const mode of ['low','standard','high']){
+      setCenterRaster(mode,false);
+      for(const [w,h] of [[1280,720],[720,1280],[3840,2160]]){
+        const budget=centerBufferSize(w,h),full=Math.max(w/budget.width,h/budget.height);
+        const radius=16*PLATE_UNITS_PER_METRE,half=radius*Math.SQRT1_2;
+        const lens=new T.PerspectiveCamera(52,w/h,1,50000),p=lens.projectionMatrix.elements[5];
+        for(const dist of [0,325,650,1300,10000]){
+          const left=new T.Vector3(-half,0,-dist-half).project(lens);
+          const right=new T.Vector3(half,0,-dist-half).project(lens);
+          const chord=(right.x-left.x)*w/2;
+          const pitch=centerPixelPitch(w,h,p,dist,radius);
+          assert.ok(Math.abs(pitch-Math.max(1,full*Math.min(1,chord/Math.min(w,h))))<1e-8);
+          assert.equal(centerPixelPitch(w,h,p,dist*2,radius*2),pitch);
+          assert.equal(centerPitchAt(pitch,.75),pitch);
+          assert.equal(centerPitchAt(pitch,1),1);
+          assert.equal(centerRasterPitch(pitch,1),1);
+        }
+      }
+    }
+  }finally{setCenterRaster(original,false);}
+});
+
+test('a single surface through the rim draws native fragments and keeps both Center targets bounded',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,1,5000);
+  const mesh=new T.Mesh(new T.PlaneGeometry(1400,900),new T.MeshBasicMaterial({transparent:true}));
+  mesh.position.z=-400;mesh.layers.set(NEAR_FIELD_LAYER);scene.add(mesh);
+  const eye=new T.Vector3(0,0,-200),field={primary:eye,secondary:null,radius:464};
+  const targets=new Set(),draws=[];
+  const programs=new Set();
+  let current=null,rimDepth=null,partition=null,nativeDecision=null,paired=0;
+  const decision=shader=>shader.match(/float centerPixelSpan\([\s\S]*?\n  \}/)?.[0];
+  const renderer={domElement:{clientWidth:3840,clientHeight:2160,addEventListener(){},removeEventListener(){}},autoClear:true,
+    capabilities:{isWebGL2:true,maxFragmentUniforms:256,maxCubemapSize:512},
+    getRenderTarget:()=>current,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,
+    getClearAlpha:()=>1,getClearColor:()=>{},setClearColor(){},clear(){},
+    getDrawingBufferSize:size=>size.set(3840,2160),
+    setRenderTarget(t){current=t;if(t)targets.add(t);},
+    render(world,view){
+      if(world!==scene){
+        const quad=world.children[0].material;
+        if(rimDepth){
+          assert.equal(quad.uniforms.depthMap.value,rimDepth);
+          assert.equal(quad.uniforms.centerInverse,partition.centerInverse);
+          assert.equal(quad.uniforms.centerRegion,partition.centerRegion);
+          assert.equal(quad.uniforms.centerScreenScale,partition.centerScreenScale);
+          assert.equal(decision(quad.fragmentShader),nativeDecision);
+          assert.ok(quad.fragmentShader.includes('centerPixelSpan(depthMap,pixel)'));
+          paired++;rimDepth=null;
+        }
+        return;
+      }
+      if(!view.layers.test(mesh.layers))return;
+      draws.push(view.layers.mask);
+      const shader={...T.ShaderLib.basic,uniforms:{}};
+      mesh.material.onBeforeCompile(shader,renderer);
+      programs.add(mesh.material.customProgramCacheKey());
+      assert.ok(shader.uniforms.avatarWorldCount && shader.uniforms.avatarDepthEnabled && shader.uniforms.avatarSurfaceTest);
+      assert.ok(shader.fragmentShader.includes('centerPixelSpan(centerSelectionDepth,gl_FragCoord.xy*centerScreenScale)'));
+      if(shader.uniforms.centerRimOnly.value){
+        rimDepth=shader.uniforms.centerSelectionDepth.value;
+        assert.ok(rimDepth);
+        assert.notEqual(rimDepth,current?.depthTexture);
+        partition=shader.uniforms;
+        nativeDecision=decision(shader.fragmentShader);assert.ok(nativeDecision);
+      }else assert.equal(shader.uniforms.centerSelectionDepth.value,null);
+    }};
+  const pass=createNearFieldPass(T,renderer);
+  const depth=createAvatarDepth(T,renderer,scene);
+  const surface=createEyeSurfacePass(T,scene,depth,eye,pass.bindRimMaterial);
+  const volume={planes:[new T.Plane()],floorShadows:[[new T.Plane()]]};
+  const clip=createAvatarClipPass(T,renderer,scene,volume);
+  const draw=()=>surface(true,()=>clip(camera,()=>pass.draw(scene,camera,true,null,field)));
+  try{
+    draw();camera.position.x=1;camera.updateMatrixWorld();draw();
+    assert.equal(paired,2);
+    assert.equal(programs.size,1);
+    assert.ok(draws.includes(1<<NEAR_RIM_LAYER));
+    assert.ok(draws.includes(1<<NEAR_FIELD_LAYER));
+    assert.equal(mesh.layers.mask,1<<NEAR_FIELD_LAYER);
+    assert.equal(current,null);
+    const budget=centerBufferSize(3840,2160);
+    assert.equal(targets.size,2);
+    for(const t of targets){assert.ok(t.width<=2*budget.width);assert.ok(t.height<=2*budget.height);}
+    targets.clear();draws.length=0;
+    camera.position.z=30000;camera.updateMatrixWorld();
+    draw();
+    assert.equal(targets.size,0);
+    assert.equal(mesh.layers.mask,1<<NEAR_FIELD_LAYER);
+  }finally{depth.dispose();pass.dispose();mesh.geometry.dispose();mesh.material.dispose();}
+});
 
 test('a widened Donut retains projected samples up to the drawing-buffer budget',()=>{
   const ramp=createDonutRaster();

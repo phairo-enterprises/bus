@@ -1,18 +1,73 @@
-import {centerBufferSize,worldPixelRatio} from './plate-display.js';
+import {centerBufferSize,centerPitchAt,centerPixelPitch,worldPixelRatio} from './plate-display.js';
 
 // Stage objects select this layer from the observing avatar's position. The
 // display camera only projects them. Far-cube captures use a separate layer.
 export const NEAR_FIELD_LAYER = 3;
+export const NEAR_RIM_LAYER = 6;
+
+// Both halves of a spanning surface consult the same captured depth at the
+// same destination pixel. Comparing a full-resolution fragment with a
+// reduced-depth sample independently would leave gaps or double-blend glass.
+const partitionShader=`
+  uniform vec2 centerScreenScale,centerPitch;
+  uniform vec4 centerRegion;
+  uniform mat4 centerInverse;
+  uniform vec3 centerEyes[2];
+  uniform float centerRadius;
+  vec2 centerSampleGrid(vec2 pixel,float pitch){
+    vec2 tile=floor(pixel/64.)*64.;
+    float stepSize=64./max(1.,floor(64./max(1.,pitch)+.5));
+    vec2 snapped=tile+(floor((pixel-tile)/stepSize)+.5)*stepSize;
+    return clamp((snapped-centerRegion.xy)/centerRegion.zw,0.,1.);
+  }
+  float centerPixelSpan(sampler2D depths,vec2 pixel){
+    vec2 location=(pixel-centerRegion.xy)/centerRegion.zw;
+    if(any(lessThan(location,vec2(0.))) || any(greaterThan(location,vec2(1.))))return 1.;
+    float depth=texture2D(depths,location).r;
+    if(depth>=1.){
+      location=centerSampleGrid(pixel,max(centerPitch.x,centerPitch.y));
+      depth=texture2D(depths,location).r;
+      if(depth>=1.)return 1.;
+    }
+    vec4 view=centerInverse*vec4(location*2.-1.,depth*2.-1.,1.);
+    vec3 p=view.xyz/view.w;
+    vec2 r=vec2(distance(p,centerEyes[0]),distance(p,centerEyes[1]))/centerRadius;
+    vec2 pitch=mix(centerPitch,vec2(1.),smoothstep(vec2(.75),vec2(1.),r));
+    return max(pitch.x,pitch.y);
+  }`;
 
 export function createNearFieldPass(T, renderer) {
   const size = new T.Vector2(), clearColor = new T.Color();
   const projected = new T.Vector3(), projection = new T.Matrix4(), frustum = new T.Frustum();
+  const fieldEyes=[new T.Vector3(),new T.Vector3()],pitches=new T.Vector2();
+  const crop=new T.PerspectiveCamera(),cropTransform=new T.Matrix4(),bounds=new T.Box3(),corners=new T.Vector4();
+  const spriteScale=new T.Vector3();
+  const region=new T.Vector4();
+  const patched=new WeakSet();
+  const partition={centerScreenScale:{value:new T.Vector2()},centerRegion:{value:region},
+    centerInverse:{value:new T.Matrix4()},centerEyes:{value:fieldEyes},
+    centerPitch:{value:pitches},centerRadius:{value:1}};
+  const rimUniforms={...partition,centerRimOnly:{value:false},centerSelectionDepth:{value:null}};
   let target, alphaDepth, quad, overlay, lens;
 
-  function prepare(width, height) {
-    // Keep at least two display samples per near-field pixel, including on
-    // smaller devices. The middle field retains the full drawing buffer.
-    const {width:w,height:h}=centerBufferSize(width,height);
+  // Install before the regular eye-surface and floor hooks. The same program
+  // serves the normal draw and the native end of a surface spanning the rim.
+  function bindRimMaterial(material){
+    if(!material || patched.has(material))return;
+    patched.add(material);
+    const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+    material.customProgramCacheKey=()=>key+'/center-rim';
+    material.onBeforeCompile=function(shader,gl){
+      compile.call(this,shader,gl);
+      Object.assign(shader.uniforms,rimUniforms);
+      const declarations=`uniform bool centerRimOnly;uniform sampler2D centerSelectionDepth;\n`+partitionShader+'\n';
+      shader.fragmentShader=declarations+shader.fragmentShader.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/,main=>main+`
+        if(centerRimOnly && centerPixelSpan(centerSelectionDepth,gl_FragCoord.xy*centerScreenScale)>1.25)discard;`);
+    };
+    material.needsUpdate=true;
+  }
+
+  function prepare(w,h) {
     if (target) {
       if (target.width !== w || target.height !== h) {target.setSize(w, h); alphaDepth.setSize(w, h);}
       return;
@@ -29,17 +84,20 @@ export function createNearFieldPass(T, renderer) {
     // transfers these encoded values directly to the same destination.
     target.texture.encoding = renderer.outputEncoding;
     const material = new T.ShaderMaterial({
-      uniforms:{colorMap:{value:target.texture}, depthMap:{value:target.depthTexture}},
+      uniforms:{...partition,colorMap:{value:target.texture},depthMap:{value:target.depthTexture},sourceSize:{value:new T.Vector2()}},
       extensions:{fragDepth:true}, transparent:true, premultipliedAlpha:true,
       depthTest:true, depthWrite:false, toneMapped:false,
-      vertexShader:`varying vec2 sampleUv;
-        void main(){sampleUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-      fragmentShader:`uniform sampler2D colorMap,depthMap;
-        varying vec2 sampleUv;
+      vertexShader:`uniform vec2 sourceSize;uniform vec4 centerRegion;
+        void main(){gl_Position=vec4((centerRegion.xy+uv*centerRegion.zw)/sourceSize*2.-1.,0.,1.);}`,
+      fragmentShader:`uniform sampler2D colorMap,depthMap;\n`+partitionShader+`
         void main(){
-          vec4 color=texture2D(colorMap,sampleUv);
+          vec2 pixel=gl_FragCoord.xy*centerScreenScale;
+          float pitch=centerPixelSpan(depthMap,pixel);
+          if(pitch<=1.25)discard;
+          vec2 uv=centerSampleGrid(pixel,pitch);
+          vec4 color=texture2D(colorMap,uv);
           if(color.a<=0.) discard;
-          gl_FragDepthEXT=texture2D(depthMap,sampleUv).r;
+          gl_FragDepthEXT=texture2D(depthMap,uv).r;
           gl_FragColor=color;
         }`
     });
@@ -65,7 +123,7 @@ export function createNearFieldPass(T, renderer) {
       if(Array.isArray(material) && (layers & mask))multipleMaterials=true;
       if (material?.visible && (layers & mask) && (!object.frustumCulled ||
           (object.isSprite ? frustum.intersectsSprite(object) : object.geometry && frustum.intersectsObject(object)))) {
-        const entry={object,material,layers,near:Boolean(layers & (1<<NEAR_FIELD_LAYER)),groupOrder};
+        const entry={object,material,layers,original:layers,near:Boolean(layers & (1<<NEAR_FIELD_LAYER)),groupOrder};
         if (material.transparent) {
           entry.z=projected.setFromMatrixPosition(object.matrixWorld).applyMatrix4(projection).z;
           transparent.push(entry);
@@ -90,7 +148,7 @@ export function createNearFieldPass(T, renderer) {
     finally { for(const [m,[color,depth]] of previous) {m.colorWrite=color; m.depthWrite=depth;} }
   }
 
-  function draw(scene, camera, hasNear = true, selectPlanes) {
+  function draw(scene, camera, hasNear = true, selectPlanes,field,optical=camera) {
     const originalMask=camera.layers.mask;
     const batches=hasNear || selectPlanes?renderItems(scene,camera,hasNear?originalMask | (1<<NEAR_FIELD_LAYER):originalMask):null;
     if(selectPlanes && !batches.multipleMaterials)renderer.clippingPlanes=selectPlanes(batches.opaque,batches.transparent,camera);
@@ -100,12 +158,108 @@ export function createNearFieldPass(T, renderer) {
     renderer.getDrawingBufferSize(size);
     const {clientWidth:w,clientHeight:h}=renderer.domElement;
     const reference=worldPixelRatio(w,h,globalThis.devicePixelRatio);
-    prepare(previousTarget?.width ?? Math.min(w*reference,size.x),previousTarget?.height ?? Math.min(h*reference,size.y));
+    const width=previousTarget?.width??Math.max(1,Math.round(Math.min(w*reference,size.x)));
+    const height=previousTarget?.height??Math.max(1,Math.round(Math.min(h*reference,size.y)));
+    const eyes=[field.primary,field.secondary??field.primary];
+    for(let i=0;i<eyes.length;i++){
+      const eye=fieldEyes[i].copy(eyes[i]).applyMatrix4(optical.matrixWorldInverse);
+      pitches.setComponent(i,centerPixelPitch(width,height,optical.projectionMatrix.elements[5],-eye.z,field.radius));
+      eye.copy(eyes[i]).applyMatrix4(camera.matrixWorldInverse);
+    }
+    // When both projected grids fit one sample, draw every near surface
+    // straight into the normal scene, preserving native glass sort order.
+    const largest=Math.max(pitches.x,pitches.y);
+    if(largest<=1.25){
+      camera.layers.enable(NEAR_FIELD_LAYER);
+      try{renderer.render(scene,camera);}finally{camera.layers.mask=originalMask;}
+      return;
+    }
+    // The field occupies a shrinking rectangle as the lens retreats. Restrict
+    // both coarse attachments to the projected near draws, including their
+    // real mesh extents. A rim object with native pitch uses the native pass.
+    let left=width,bottom=height,right=0,top=0,coarse=false;
+    const {opaque,transparent}=batches;
+    for(const items of [opaque,transparent])for(const item of items){
+      if(!item.near)continue;
+      const {object}=item;
+      const bounded=object.isSprite || (object.geometry && !object.isSkinnedMesh && !object.isInstancedMesh);
+      if(bounded){
+        if(object.isSprite){
+          const position=projected.setFromMatrixPosition(object.matrixWorld);
+          spriteScale.setFromMatrixScale(object.matrixWorld);
+          const {x,y}=object.center;
+          const extent=Math.hypot(Math.max(x,1-x)*spriteScale.x,Math.max(y,1-y)*spriteScale.y);
+          const depth=object.material.sizeAttenuation===false?
+            Math.abs(corners.set(position.x,position.y,position.z,1).applyMatrix4(camera.matrixWorldInverse).z):1;
+          bounds.set(position,position).expandByScalar(extent*depth);
+        }else{
+          if(!object.geometry.boundingBox)object.geometry.computeBoundingBox();
+          bounds.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld);
+        }
+        const outside=eyes.every((eye,i)=>centerPitchAt(pitches.getComponent(i),bounds.distanceToPoint(eye)/field.radius)<=1.25);
+        if(outside){item.near=false;item.layers=1;continue;}
+      }
+      coarse=true;
+      // A compound entry can straddle the ring. Decide actual drawable
+      // extents here; only a crossing primitive is partitioned per fragment.
+      item.spanning=!bounded || eyes.every((eye,i)=>{
+        const dx=Math.max(Math.abs(bounds.min.x-eye.x),Math.abs(bounds.max.x-eye.x));
+        const dy=Math.max(Math.abs(bounds.min.y-eye.y),Math.abs(bounds.max.y-eye.y));
+        const dz=Math.max(Math.abs(bounds.min.z-eye.z),Math.abs(bounds.max.z-eye.z));
+        return centerPitchAt(pitches.getComponent(i),Math.hypot(dx,dy,dz)/field.radius)<=1.25;
+      });
+      if(item.spanning){item.layers|=1<<NEAR_RIM_LAYER;bindRimMaterial(item.material);}
+      if(left<=0 && bottom<=0 && right>=width && top>=height)continue;
+      if(!bounded){left=bottom=0;right=width;top=height;continue;}
+      for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
+        corners.set(x,y,z,1).applyMatrix4(projection);
+        if(corners.w<=camera.near){left=bottom=0;right=width;top=height;break;}
+        const px=(1+corners.x/corners.w)*width/2,py=(1+corners.y/corners.w)*height/2;
+        left=Math.min(left,px);right=Math.max(right,px);bottom=Math.min(bottom,py);top=Math.max(top,py);
+      }
+    }
+    if(!coarse){
+      camera.layers.enable(NEAR_FIELD_LAYER);
+      try{renderer.render(scene,camera);}finally{camera.layers.mask=originalMask;}
+      return;
+    }
+    // Round the crop out to a stable tile boundary to avoid reallocations
+    // for each tiny walk step. Keep both attachments below four times the
+    // selected Center sample budget even when a foreground slab fills 4K.
+    left=Math.max(0,Math.floor((left-largest)/64)*64);
+    bottom=Math.max(0,Math.floor((bottom-largest)/64)*64);
+    right=Math.min(width,Math.ceil((right+largest)/64)*64);
+    top=Math.min(height,Math.ceil((top+largest)/64)*64);
+    if(right<=left || top<=bottom){left=bottom=0;right=width;top=height;}
+    region.set(left,bottom,right-left,top-bottom);
+    const budget=centerBufferSize(width,height);
+    const targetWidth=Math.max(1,Math.min(region.z,2*budget.width));
+    const targetHeight=Math.max(1,Math.min(region.w,2*budget.height));
+    prepare(targetWidth,targetHeight);
+    crop.copy(camera,false);
+    cropTransform.makeScale(width/region.z,height/region.w,1);
+    cropTransform.setPosition((width-2*left-region.z)/region.z,(height-2*bottom-region.w)/region.w,0);
+    crop.projectionMatrix.premultiply(cropTransform);
+    crop.projectionMatrixInverse.copy(crop.projectionMatrix).invert();
+    const sampling=quad.material.uniforms;
+    sampling.sourceSize.value.set(width,height);
+    partition.centerInverse.value.copy(crop.projectionMatrixInverse);
+    partition.centerRadius.value=field.radius;
+    partition.centerScreenScale.value.set(width/(previousTarget?.width??size.x),height/(previousTarget?.height??size.y));
     const previousBackground = scene.background, previousAutoClear = renderer.autoClear;
     const previousAlpha = renderer.getClearAlpha();
     renderer.getClearColor(clearColor);
-    const {opaque,transparent}=batches;
     const destination=()=>renderer.setRenderTarget(previousTarget,face,mip);
+    function drawCrop(){crop.layers.mask=camera.layers.mask;renderer.render(scene,crop);}
+    function drawRim(depth){
+      destination();
+      camera.layers.set(NEAR_RIM_LAYER);
+      rimUniforms.centerSelectionDepth.value=depth;
+      rimUniforms.centerRimOnly.value=true;
+      try{renderer.render(scene,camera);}finally{
+        rimUniforms.centerRimOnly.value=false;rimUniforms.centerSelectionDepth.value=null;
+      }
+    }
     function composite(depth,writesDepth) {
       destination();
       quad.material.uniforms.depthMap.value=depth;
@@ -113,6 +267,7 @@ export function createNearFieldPass(T, renderer) {
       renderer.render(overlay,lens);
     }
     try {
+      for(const item of opaque)item.object.layers.mask=item.layers;
       for(const item of transparent) item.object.layers.mask=0;
       camera.layers.mask=originalMask;
       camera.layers.disable(NEAR_FIELD_LAYER);
@@ -123,7 +278,8 @@ export function createNearFieldPass(T, renderer) {
       camera.layers.set(NEAR_FIELD_LAYER);
       renderer.setRenderTarget(target);
       renderer.clear(true,true,false);
-      renderer.render(scene,camera);
+      drawCrop();
+      if(opaque.some(item=>item.spanning))drawRim(target.depthTexture);
       composite(target.depthTexture,true);
       if (!transparent.length) return;
 
@@ -132,12 +288,12 @@ export function createNearFieldPass(T, renderer) {
       renderer.setRenderTarget(target);
       camera.layers.mask=originalMask;
       camera.layers.disable(NEAR_FIELD_LAYER);
-      onlyDepth(opaque,false,()=>renderer.render(scene,camera));
+      onlyDepth(opaque,false,drawCrop);
       for(const item of opaque) item.object.layers.mask=0;
       for(let first=0;first<transparent.length;) {
         const {near,material}=transparent[first];
         let end=first+1;
-        while(end<transparent.length && transparent[end].near===near &&
+        while(!transparent[first].spanning && end<transparent.length && !transparent[end].spanning && transparent[end].near===near &&
           (!near || transparent[end].material.depthWrite===material.depthWrite)) end++;
         const batch=transparent.slice(first,end);
         for(const item of batch) item.object.layers.mask=item.layers;
@@ -145,12 +301,13 @@ export function createNearFieldPass(T, renderer) {
           camera.layers.set(NEAR_FIELD_LAYER);
           renderer.setRenderTarget(target);
           renderer.clear(true,false,false);
-          renderer.render(scene,camera);
+          drawCrop();
           // Capture the depth of contributing glass fragments separately so a
           // depthWrite:false wire can still be composited over a distant screen.
           renderer.setRenderTarget(alphaDepth);
           renderer.clear(false,true,false);
-          onlyDepth(batch,true,()=>renderer.render(scene,camera));
+          onlyDepth(batch,true,drawCrop);
+          if(transparent[first].spanning)drawRim(alphaDepth.depthTexture);
           composite(alphaDepth.depthTexture,material.depthWrite);
         } else {
           camera.layers.mask=originalMask;
@@ -160,14 +317,14 @@ export function createNearFieldPass(T, renderer) {
           // Depth-writing native cutouts must also occlude later coarse draws.
           if(batch.some(item=>item.material.depthWrite)) {
             renderer.setRenderTarget(target);
-            onlyDepth(batch,false,()=>renderer.render(scene,camera));
+            onlyDepth(batch,false,drawCrop);
           }
         }
         for(const item of batch) item.object.layers.mask=0;
         first=end;
       }
     } finally {
-      for(const item of [...opaque,...transparent]) item.object.layers.mask=item.layers;
+      for(const item of [...opaque,...transparent]) item.object.layers.mask=item.original;
       scene.background=previousBackground;
       destination(); renderer.setClearColor(clearColor,previousAlpha);
       renderer.autoClear=previousAutoClear;
@@ -182,5 +339,5 @@ export function createNearFieldPass(T, renderer) {
     quad.geometry.dispose();
     quad.material.dispose();
   }
-  return {draw, dispose};
+  return {draw, dispose,bindRimMaterial};
 }

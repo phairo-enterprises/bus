@@ -192,3 +192,30 @@ export function centerBufferSize(width,height){
   const scale=Math.min(.5,cap/width,(cap*2/3)/height);
   return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
 }
+
+// The front +/-45 degree chord is on the inner rim of the Donut. Its
+// projected width controls the screen footprint of one Center sample.
+// Once the rim fills the view, keep the selected close-up pixel size.
+export function centerPixelPitch(width,height,projectionY,observerDepth,radius){
+  const coarse=centerBufferSize(width,height);
+  const closePitch=Math.max(width/coarse.width,height/coarse.height);
+  const halfChord=radius*Math.SQRT1_2;
+  const chordDepth=Math.max(0,observerDepth)+halfChord;
+  const chord=height*Math.abs(projectionY)*halfChord/chordDepth;
+  return Math.max(1,closePitch*Math.min(1,chord/Math.min(width,height)));
+}
+
+// Flat at both endpoints: the inner pixels hold their size near the eye,
+// and the outermost Center samples already match the Donut's grid.
+export function centerPitchAt(corePitch,distanceFraction){
+  const t=Math.max(0,Math.min(1,(distanceFraction-.75)*4));
+  return 1+(corePitch-1)*(1-t*t*(3-2*t));
+}
+
+export function centerRasterPitch(corePitch,distanceFraction){
+  if(corePitch<=1.25)return 1;
+  const pitch=centerPitchAt(corePitch,distanceFraction);
+  if(pitch<=1.25)return 1;
+  const middle=(1+corePitch)/2;
+  return corePitch>2 && pitch<(middle+corePitch)/2 ? middle : corePitch;
+}

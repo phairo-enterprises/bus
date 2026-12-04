@@ -204,7 +204,6 @@ globalThis.ObservationMap=(()=>{
       return cut(vertices.map(cameraPoint),'z',near,1).map(screen);
     }
     const center={x:0,y:0,z:0},centerEye=cameraPoint(center);
-    const hand=centerEye.z>=near?screen(centerEye):null;
     const ring=y=>[[-breadth,back],[breadth,back],[breadth,front],[-breadth,front]].map(([x,z])=>({x,y,z}));
     const railY=projector.socket.position.y;
     // A shallow bevel gives the frame depth when the datum is edge-on.
@@ -223,15 +222,26 @@ globalThis.ObservationMap=(()=>{
       hide(canvas);return;
     }
     const deviceDensity=canvas.ownerDocument.defaultView.devicePixelRatio||1;
-    const projectedBall=hand?16*worldScale*opticalScale/coverage*nearMap*f/centerEye.z:0;
+    // Above 1x the follow lens travels to the eye on a different part of
+    // its rail. Cancel its actual travel when projecting the map portrait.
+    const portraitScale=follow && zoom>1 ? .25*(5/zoom-1)/4 : worldScale;
+    const projectedBall=centerEye.z>=near?16*portraitScale*opticalScale/coverage*f/centerEye.z:0;
     const radiusCap=Math.min(w,h)*.075;
     const mapSpan=Math.min(w,Math.max(...outline.map(p=>p.x))-Math.min(...outline.map(p=>p.x)));
     const portraitRadius=phone?Math.min(15,mapSpan*.044):Math.min(13,mapSpan*.025);
-    const ballRadius=hand?Math.min(radiusCap,Math.max(projectedBall,portraitRadius)):0;
+    const ballRadius=projectedBall>0?nearMap*Math.min(radiusCap,Math.max(projectedBall,portraitRadius)):0;
     const bodyRadius=anchor?.radius??0;
-    const showBody=!pupil && !freeCamera && bodyRadius>3 && Number.isFinite(anchor?.x+anchor?.y);
+    // Both bodies stand on the same deck. Lower the miniature by the
+    // difference in their projected radii; their centers meet at parity.
+    const heightFraction=follow && bodyRadius>0?Math.min(1,ballRadius/bodyRadius):1;
+    const portraitEye=heightFraction===1?centerEye:cameraPoint({x:0,y:railY*(1-heightFraction),z:0});
+    const hand=portraitEye.z>=near?screen(portraitEye):null;
+    const paintPortrait=hand && ballRadius>.32 && hand.x+ballRadius>0 && hand.x-ballRadius<w &&
+      hand.y+ballRadius>0 && hand.y-ballRadius<h && (!hidePortrait || visionPlacement==='auto' && coverage>=4);
+    const bodyOutline=.66*clamp((bodyRadius-3)/2,0,1)*(follow?clamp(2-zoom,0,1):1);
+    const showBody=!freeCamera && bodyOutline>0 && Number.isFinite(anchor?.x+anchor?.y);
     const points=[...outline];
-    if(hand)points.push({x:hand.x-ballRadius,y:hand.y-ballRadius},{x:hand.x+ballRadius,y:hand.y+ballRadius});
+    if(paintPortrait)points.push({x:hand.x-ballRadius,y:hand.y-ballRadius},{x:hand.x+ballRadius,y:hand.y+ballRadius});
     if(showBody)points.push({x:anchor.x-bodyRadius-2,y:anchor.y-bodyRadius-2},{x:anchor.x+bodyRadius+2,y:anchor.y+bodyRadius+2});
     const left=clamp(Math.floor(Math.min(...points.map(p=>p.x)))-3,0,w-1);
     const top=clamp(Math.floor(minY(points))-3,0,h-1);
@@ -369,7 +379,7 @@ globalThis.ObservationMap=(()=>{
     const sx=outW/width,sy=outH/height;
     ctx.setTransform(sx,0,0,sy,-left*sx,-top*sy);ctx.clearRect(left,top,width,height);
     if(showBody){
-      ctx.globalAlpha=.66;ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.25;
+      ctx.globalAlpha=bodyOutline;ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.25;
       ctx.beginPath();
       for(let i=0;i<8;i++){
         const a=i*Math.PI/4,half=.11;
@@ -402,14 +412,23 @@ globalThis.ObservationMap=(()=>{
       const cap=[inset(previous),a,inset(next)].map(cameraPoint);
       if(cap.every(p=>p.z>=near))line(ctx,cap.map(screen),projector.ink.body,1.65);
     }
-    ctx.save();
-    if(progress===0){
-      ctx.beginPath();
-      for(const [i,p] of glass.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);
-      ctx.closePath();ctx.clip();
+    // Fade in geometry beyond the glass as the survey opens. The normal
+    // map stays at its chosen opacity on both sides of the fold.
+    const opened=clamp(Math.max(progress,Math.abs(housingRange-nearRange)/nearRange),0,1);
+    const outside=opened*opened*(3-2*opened);
+    function drawTerrain(outsideGlass){
+      ctx.save();
+      if(outside<1){
+        ctx.beginPath();
+        if(outsideGlass)ctx.rect(rasterLeft,rasterTop,rasterW,rasterH);
+        for(const [i,p] of glass.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);
+        ctx.closePath();ctx.clip('evenodd');
+      }
+      ctx.imageSmoothingEnabled=true;ctx.globalAlpha=alpha*(outsideGlass?outside:1);
+      ctx.drawImage(v.layer,rasterLeft,rasterTop,rasterW,rasterH);ctx.restore();
     }
-    ctx.imageSmoothingEnabled=true;ctx.globalAlpha=alpha;ctx.drawImage(v.layer,rasterLeft,rasterTop,rasterW,rasterH);
-    ctx.restore();
+    drawTerrain(false);
+    if(outside>0 && outside<1)drawTerrain(true);
     // A place symbol survives after its physical footprint becomes too
     // small to identify. Its leader follows the true survey coordinates.
     // More distant ground and observers keep their full zoom range.
@@ -438,7 +457,10 @@ globalThis.ObservationMap=(()=>{
         }
       }
     }
-    if(hand && ballRadius>.32 && progress>0 && (!hidePortrait || visionPlacement==='auto' && coverage>=4))globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor,false,plainTint);
+    if(paintPortrait){
+      ctx.globalAlpha=1;
+      globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor,false,plainTint);
+    }
     // A remote observation may project inside the persistent portrait or
     // its place label at this scale. Keep its dot at the actual location.
     if(placeSymbol && secondary){

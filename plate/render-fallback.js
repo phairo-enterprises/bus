@@ -9,7 +9,7 @@ import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
-import {drawGravyAvatar,drawGravyPickup,visibleAvatarEye,peerTint,pickupLook} from './gravy-avatar.js';
+import {drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
@@ -29,7 +29,7 @@ import {courseColors,sceneColors,swatchCss} from './arcade-palette.js';
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
 import {createAvatarVision} from './avatar-vision.js';
-import {readFieldRadii,validFieldRadii,worldPixelRatio,centerBufferSize,donutSamplingGain,createDonutRaster,farImageFits,farBoundsInsideField} from './plate-display.js';
+import {readFieldRadii,validFieldRadii,worldPixelRatio,centerBufferSize,centerPixelPitch,centerRasterPitch,donutSamplingGain,createDonutRaster,farImageFits,farBoundsInsideField} from './plate-display.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createCameraAim} from './camera-aim.js';
@@ -39,6 +39,7 @@ import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
+import {createCanvasCenterSampler} from './canvas-center-bands.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const vanilla=getArcadeLook()==='vanilla';
@@ -427,16 +428,23 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
   }
 
-  function paintPrimitive(context,f,pickables) {
+  function paintPrimitive(context,f,padding=2) {
     const p=f.point;
     if(f.clip || f.masks){
       context.save();
       if(f.clip)context.clip(f.clip);
-      if(f.masks)for(const path of f.masks)context.clip(path,'evenodd');
+      if(f.masks){
+        // Each eye mask includes the viewport exterior. Bound its raster
+        // work to this triangle before intersecting those large paths.
+        const third=f.r??f.q;
+        const x=Math.min(f.p.x,f.q.x,third.x)-padding,y=Math.min(f.p.y,f.q.y,third.y)-padding;
+        const right=Math.max(f.p.x,f.q.x,third.x)+padding,bottom=Math.max(f.p.y,f.q.y,third.y)+padding;
+        context.beginPath();context.rect(x,y,right-x,bottom-y);context.clip();
+        for(const path of f.masks)context.clip(path,'evenodd');
+      }
     }
     if(f.tile) {
       textureTriangle(context,f.tile,f.p,f.q,f.r);
-      if(pickables)pickables.push(f);
     } else if(f.picture) {
       const bitmapLabel=locusText.isLabelCanvas(f.picture),smooth=context.imageSmoothingEnabled;
       if(bitmapLabel)context.imageSmoothingEnabled=false;
@@ -445,11 +453,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         context.drawImage(f.picture,-f.w/2,-f.h/2,f.w,f.h);context.restore();
       }else context.drawImage(f.picture,p.x-f.w/2,p.y-f.h/2,f.w,f.h);
       if(bitmapLabel)context.imageSmoothingEnabled=smooth;
-      if(pickables && f.item.id)pickables.push(f);
     } else if(f.kind){
       drawGravyPickup(context,p.x,p.y,f.r,cameraBasis,f.kind);
-      } else if(f.sphere){
-        drawGravyAvatar(context,p.x,p.y,f.r,cameraBasis,f.item.eyePose,f.color,f.item.centerField,Boolean(f.item.eyePose));
+    } else if(f.sphere){
+      drawGravyAvatar(context,p.x,p.y,f.r,cameraBasis,f.item.eyePose,f.color,f.item.centerField,Boolean(f.item.eyePose),f.item.opacity);
     } else if(p) {
         context.fillStyle=f.color;context.beginPath();context.arc(p.x,p.y,f.r,0,Math.PI*2);context.fill();
     } else {
@@ -457,53 +464,90 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(f.r) {context.lineTo(f.r.x,f.r.y);context.closePath();context.fillStyle=f.color;context.fill();}
       else {context.strokeStyle=f.color;context.stroke();}
       context.globalAlpha=1;
-      if(f.r && pickables)pickables.push(f);
     }
     if(f.clip || f.masks)context.restore();
   }
 
-  function paintQueue(context,queue,pickables) {
+  function paintQueue(context,queue) {
     queue.sort((a,b)=>b.d-a.d);
-    for(const f of queue)paintPrimitive(context,f,pickables);
+    for(const f of queue)paintPrimitive(context,f);
   }
 
-  // Preserve painter order across translucent surfaces. Composite only the
-  // dirty rectangle of each consecutive run of coarse Center primitives.
+  // Hold disjoint patches until something must paint over them. Overlapping
+  // pixels retain painter order across opaque surfaces and glass.
   let cutPath=null;
-  function paintFields(queue,w,h,referenceRatio) {
-    const size=centerBufferSize(w*referenceRatio,h*referenceRatio);
-    if(centerImage.width!==size.width || centerImage.height!==size.height){
-      centerImage.width=size.width;centerImage.height=size.height;
+  function paintFields(queue,w,h,referenceRatio,corePitch) {
+    const budget=centerBufferSize(w*referenceRatio,h*referenceRatio);
+    if(centerImage.width!==budget.width || centerImage.height!==budget.height){
+      centerImage.width=budget.width;centerImage.height=budget.height;
     }
-    const sx=size.width/w,sy=size.height/h;
-    centerContext.setTransform(sx,0,0,sy,0,0);
     queue.sort((a,b)=>b.d-a.d);
-    let l=w,t=h,r=0,b=0;
-    function flush(){
-      if(r<=l || b<=t)return;
-      const x=Math.max(0,Math.floor(l*sx)-1),y=Math.max(0,Math.floor(t*sy)-1);
-      const width=Math.min(size.width,Math.ceil(r*sx)+1)-x,height=Math.min(size.height,Math.ceil(b*sy)+1)-y;
-      if(width>0 && height>0){
-        ctx.imageSmoothingEnabled=false;
-        ctx.drawImage(centerImage,x,y,width,height,x/sx,y/sy,width/sx,height/sy);
-        ctx.imageSmoothingEnabled=true;
-        centerContext.save();centerContext.resetTransform();centerContext.clearRect(x,y,width,height);centerContext.restore();
+    const pending=new Map();
+    function overlaps(a,b){
+      return a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top;
+    }
+    function footprint(f,pad){
+      if(f.point){
+        const dx=f.border?.halfW??f.r*2,dy=f.border?.halfH??f.r*2;
+        return {left:f.point.x-dx-pad,right:f.point.x+dx+pad,top:f.point.y-dy-pad,bottom:f.point.y+dy+pad};
       }
-      l=w;t=h;r=b=0;
+      const third=f.r??f.q;
+      return {left:Math.min(f.p.x,f.q.x,third.x)-pad,right:Math.max(f.p.x,f.q.x,third.x)+pad,
+        top:Math.min(f.p.y,f.q.y,third.y)-pad,bottom:Math.max(f.p.y,f.q.y,third.y)+pad};
+    }
+    function flush(batch){
+      pending.delete(batch.key);
+      const scale=referenceRatio/batch.pitch;
+      const x0=Math.max(0,Math.floor(batch.left*scale)),y0=Math.max(0,Math.floor(batch.top*scale));
+      const x1=Math.min(Math.ceil(w*scale),Math.ceil(batch.right*scale)),y1=Math.min(Math.ceil(h*scale),Math.ceil(batch.bottom*scale));
+      if(batch.clip){ctx.save();ctx.clip(batch.clip);}
+      ctx.imageSmoothingEnabled=false;
+      const tileX=Math.floor(x0/budget.width)*budget.width,tileY=Math.floor(y0/budget.height)*budget.height;
+      for(let y=tileY;y<y1;y+=budget.height)for(let x=tileX;x<x1;x+=budget.width){
+        const dx=Math.max(x0-x,0),dy=Math.max(y0-y,0);
+        const width=Math.min(x1-x,budget.width)-dx,height=Math.min(y1-y,budget.height)-dy;
+        if(width<=0 || height<=0)continue;
+        const tile={left:x/scale,top:y/scale,right:(x+budget.width)/scale,bottom:(y+budget.height)/scale};
+        centerContext.resetTransform();centerContext.clearRect(dx,dy,width,height);
+        centerContext.setTransform(scale,0,0,scale,-x,-y);
+        for(const entry of batch.items)if(overlaps(tile,entry.area))paintPrimitive(centerContext,entry.f,2/scale);
+        ctx.drawImage(centerImage,dx,dy,width,height,(x+dx)/scale,(y+dy)/scale,width/scale,height/scale);
+      }
+      ctx.imageSmoothingEnabled=true;
+      if(batch.clip)ctx.restore();
+    }
+    function paintAtPitch(f,pitch,clip,plane){
+      const key=clip??pitch;
+      if(pitch===1 && !clip && !pending.size){paintPrimitive(ctx,f);return;}
+      const area=footprint(f,2*pitch/referenceRatio);
+      for(const other of pending.values()){
+        if(other.key!==key && (!plane || plane!==other.plane) && overlaps(area,other))flush(other);
+      }
+      if(pitch===1){
+        if(clip){ctx.save();ctx.clip(clip);}
+        paintPrimitive(ctx,f);
+        if(clip)ctx.restore();
+        return;
+      }
+      let batch=pending.get(key);
+      if(!batch){
+        batch={key,pitch,clip,plane,...area,items:[]};
+        pending.set(key,batch);
+      }else{
+        batch.left=Math.min(batch.left,area.left);batch.right=Math.max(batch.right,area.right);
+        batch.top=Math.min(batch.top,area.top);batch.bottom=Math.max(batch.bottom,area.bottom);
+      }
+      batch.items.push({f,area});
     }
     for(const f of queue){
-      if(!f.item?.centerField){flush();paintPrimitive(ctx,f,targets);continue;}
-      paintPrimitive(centerContext,f,targets);
-      if(f.point){
-        const dx=f.border?.halfW ?? f.r*2,dy=f.border?.halfH ?? f.r*2;
-        l=Math.min(l,f.point.x-dx);r=Math.max(r,f.point.x+dx);
-        t=Math.min(t,f.point.y-dy);b=Math.max(b,f.point.y+dy);
-      }else{
-        l=Math.min(l,f.p.x-1,f.q.x-1,(f.r??f.q).x-1);r=Math.max(r,f.p.x+1,f.q.x+1,(f.r??f.q).x+1);
-        t=Math.min(t,f.p.y-1,f.q.y-1,(f.r??f.q).y-1);b=Math.max(b,f.p.y+1,f.q.y+1,(f.r??f.q).y+1);
-      }
+      // A mixed-resolution face still has exactly one position in picking
+      // and painter order. Its disjoint masks apply at destination resolution.
+      if((!f.point && f.r) || (f.picture && f.item.id))targets.push(f);
+      if(f.surfaceBands){
+        for(const band of f.surfaceBands)paintAtPitch(f,band.pitch,band.clip,f.surfacePlane);
+      }else paintAtPitch(f,f.surfacePitch??(f.item?.centerField ? f.item.centerPitch??corePitch : 1));
     }
-    flush();
+    for(const batch of pending.values())flush(batch);
   }
 
   function draw(state,options={}) {
@@ -610,6 +654,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const origins=observers.map(p=>new T.Vector3(p.x*unit,p.y*unit,p.z*unit));
     const opticalDepth=p=>m[3]*p.x+m[7]*p.y+m[11]*p.z+m[15];
     const observerDepths=origins.map(opticalDepth);
+    const referenceRatio=worldPixelRatio(w,h,globalThis.devicePixelRatio);
+    const corePitches=observerDepths.map(depth=>centerPixelPitch(w*referenceRatio,h*referenceRatio,
+      camera.projectionMatrix.elements[5],depth,centerDistance*unit));
     let donutGain=1;
     panorama.begin(origins,camera);
     for(const cabinet of cabinets.values())cabinet.cabinetRoot.selectCabinetBody(a,middle*unit,mapScope);
@@ -669,6 +716,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       record(item,item.center);
       if(item.object && !borders.admits(item.object))return;
       item.centerField=distance<centerDistance;
+      if(item.centerField){
+        item.centerPitch=centerRasterPitch(corePitches[owner],distance/centerDistance);
+        item.surfaceOwner=null;
+        if(item.object && item.centerPitch>1){
+          const {min,max}=item.bounds,origin=origins[owner],radius=centerDistance*unit;
+          const spansRadius=min.distanceToSquared(max)>=radius*radius;
+          const farX=Math.max(Math.abs(min.x-origin.x),Math.abs(max.x-origin.x));
+          const farY=Math.max(Math.abs(min.y-origin.y),Math.abs(max.y-origin.y));
+          const farZ=Math.max(Math.abs(min.z-origin.z),Math.abs(max.z-origin.z));
+          if(spansRadius || (distance<=.75*centerDistance && farX*farX+farY*farY+farZ*farZ>=radius*radius))item.surfaceOwner=owner;
+        }
+      }
       const first=queue.length;
       enqueue(item,project,focal,w,h,queue,!item.centerField);
       if(!item.centerField && queue.length>first){
@@ -745,10 +804,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
     const subject=traveler.update(state.actor,optic?'first':view,zoom);
-    if(!optic && visibleAvatarEye(state,view,camera,volume.origin)){
+    const eyeOpacity=optic?0:avatarEyeOpacity(state,view,camera,volume.origin);
+    if(eyeOpacity>0){
       const center=volume.origin,actor=state.actor;
       const eyePose={x:center.x/unit,y:center.y/unit,z:center.z/unit,yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
-      enqueue({ball:true,sphere:true,centerField:true,center,radius:16,color:actor.color,eyePose},
+      enqueue({ball:true,sphere:true,centerField:true,center,radius:16,color:actor.color,eyePose,opacity:eyeOpacity},
         point=>projectAt(point,camera.near),focal,w,h,queue);
     }
     if (subject) {
@@ -833,7 +893,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(surface.style.opacity!==cssOpacity)surface.style.opacity=cssOpacity;
     if(visionOpacity===0){targets=[];cutPath=null;lastWork=performance.now()-now;return;}
-    paintFields(queue,w,h,worldPixelRatio(w,h,globalThis.devicePixelRatio));
+    const surfaceSamplers=[];
+    for(const f of queue){
+      const owner=f.item?.surfaceOwner;
+      if(owner==null || !f.item.centerField || !f.p)continue;
+      const sample=surfaceSamplers[owner]??=createCanvasCenterSampler(T,origins[owner],centerDistance*unit,
+        corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h);
+      sample(f);
+    }
+    paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0));
     cutPath=null;
     if(volume.planes[0].distanceToPoint(camera.position)<0){
       cutPath=new Path2D();
