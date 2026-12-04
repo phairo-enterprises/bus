@@ -4,6 +4,13 @@ import {centerBufferSize,centerPitchAt,centerPixelPitch,centerSoftEdges,worldPix
 // display camera only projects them. Far-cube captures use a separate layer.
 export const NEAR_FIELD_LAYER = 3;
 export const NEAR_RIM_LAYER = 6;
+// The field's shader hooks add clipping and visibility tests while retaining
+// the previous vertex and depth program. Unknown hooks keep the complete replay.
+const depthHookParents=new WeakMap();
+export function depthPreservingHook(hook,parent){
+  depthHookParents.set(hook,parent);
+  return hook;
+}
 const transparentOrder=(a,b)=>a.groupOrder-b.groupOrder || a.object.renderOrder-b.object.renderOrder || b.z-a.z || a.object.id-b.object.id;
 
 // Both halves of a spanning surface consult the same captured depth at the
@@ -74,7 +81,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     patched.add(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
     material.customProgramCacheKey=()=>key+'/center-rim';
-    material.onBeforeCompile=function(shader,gl){
+    material.onBeforeCompile=depthPreservingHook(function(shader,gl){
       compile.call(this,shader,gl);
       Object.assign(shader.uniforms,rimUniforms);
       const declarations=`uniform bool centerRimOnly;uniform sampler2D centerSelectionDepth;\n`+partitionShader+'\n';
@@ -83,7 +90,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           vec2 pixel=gl_FragCoord.xy*centerScreenScale;
           if(centerUsesCapture(centerPixelSpan(centerSelectionDepth,pixel),pixel))discard;
         }`);
-    };
+    },()=>compile);
     material.needsUpdate=true;
   }
 
@@ -189,6 +196,60 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     }
     try { paint(); }
     finally { for(const [m,[color,depth]] of previous) {m.colorWrite=color; m.depthWrite=depth;} }
+  }
+
+  const geometryBounds=new WeakMap(),modelView=new T.Matrix4();
+  function opticalLimit(item,camera,farthest){
+    const {object,material}=item,unknown=farthest?Infinity:-Infinity;
+    if((!object.isMesh && !object.isSprite && !object.isLine && !object.isPoints) ||
+       object.isSkinnedMesh || object.isInstancedMesh || object.morphTargetInfluences?.length ||
+       object.customDepthMaterial || material.isShaderMaterial || material.displacementMap ||
+       object.onBeforeRender!==T.Object3D.prototype.onBeforeRender || object.onAfterRender!==T.Object3D.prototype.onAfterRender ||
+       material.onBeforeRender || material.stencilWrite)return unknown;
+    let hook=material.onBeforeCompile;
+    for(let i=0;i<8 && depthHookParents.has(hook);i++)hook=depthHookParents.get(hook)(material);
+    if(hook!==T.Material.prototype.onBeforeCompile)return unknown;
+    // A negative offset can only bring glass closer. A positive offset can
+    // only push an occluder away. Other signs need the actual rasterized slope.
+    const sign=farthest?1:-1;
+    if(material.polygonOffset && (sign*material.polygonOffsetFactor>0 || sign*material.polygonOffsetUnits>0))return unknown;
+    const m=modelView.multiplyMatrices(camera.matrixWorldInverse,object.matrixWorld).elements;
+    if(m[3]!==0 || m[7]!==0 || m[11]!==0 || m[15]!==1 || !Number.isFinite(m[14]))return unknown;
+    // The stock sprite shader expands in view XY at constant optical depth.
+    if(object.isSprite)return -m[14]+sign*1e-6*Math.max(1,Math.abs(m[14]));
+    const position=object.geometry?.attributes.position;
+    if(!position || position.isInterleavedBufferAttribute || position.usage!==T.StaticDrawUsage ||
+       position.normalized || !(position.array instanceof Float32Array))return unknown;
+    let saved=geometryBounds.get(object.geometry);
+    if(!saved || saved.position!==position || saved.version!==position.version){
+      saved={position,version:position.version,box:new T.Box3().setFromBufferAttribute(position)};
+      geometryBounds.set(object.geometry,saved);
+    }
+    const {min,max}=saved.box;
+    const value=-m[14]-m[2]*(sign*m[2]<0?max.x:min.x)
+      -m[6]*(sign*m[6]<0?max.y:min.y)-m[10]*(sign*m[10]<0?max.z:min.z);
+    const error=1e-6*(1+Math.abs(m[14])+Math.abs(m[2])*Math.max(Math.abs(min.x),Math.abs(max.x))+
+      Math.abs(m[6])*Math.max(Math.abs(min.y),Math.abs(max.y))+Math.abs(m[10])*Math.max(Math.abs(min.z),Math.abs(max.z)));
+    return Number.isFinite(value)&&Number.isFinite(error)?value+sign*error:unknown;
+  }
+
+  function replayDepthLimit(camera,glass){
+    const p=camera.projectionMatrix.elements;
+    if(!camera.isPerspectiveCamera || camera.isArrayCamera || renderer.capabilities?.logarithmicDepthBuffer ||
+       renderer.xr?.isPresenting || !(camera.near>0 && camera.far>camera.near) ||
+       p[2] || p[3] || p[6] || p[7] || p[11]!==-1 || p[15]!==0 || !(p[14]<0))return Infinity;
+    let limit=0;
+    for(const item of glass){
+      if(!item.material.depthTest || (!item.near && !item.material.depthWrite))continue;
+      if(item.material.depthFunc!==T.LessDepth && item.material.depthFunc!==T.LessEqualDepth)return Infinity;
+      if(!item.near)continue;
+      limit=Math.max(limit,opticalLimit(item,camera,true));
+      if(!Number.isFinite(limit))return Infinity;
+    }
+    // Keep two 16-bit window-depth codes of separation, including equality
+    // under a strict LESS test. Perspective window depth is a + p[14]/(2*z).
+    const inverse=1/Math.max(camera.near,limit)+4/(65535*p[14]);
+    return inverse>0?1/inverse:Infinity;
   }
 
   // Project the tangents to a physical field sphere, including off-axis
@@ -438,7 +499,16 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
         renderer.setRenderTarget(target);
         camera.layers.mask=originalMask;
         camera.layers.disable(NEAR_FIELD_LAYER);
-        if(!grouped)for(const item of opaque)if(!item.material.depthWrite)item.object.layers.mask=0;
+        if(!grouped){
+          const ordinary=opaque.every(({material:m})=>!m.depthWrite || !m.depthTest ||
+            m.depthFunc===T.LessDepth || m.depthFunc===T.LessEqualDepth);
+          const limit=ordinary && !scene.overrideMaterial?replayDepthLimit(camera,transparent):Infinity;
+          for(const item of opaque){
+            if(!item.material.depthWrite || (!item.near && Number.isFinite(limit) &&
+              (item.material.depthFunc===T.LessDepth || item.material.depthFunc===T.LessEqualDepth) &&
+              opticalLimit(item,camera,false)>limit))item.object.layers.mask=0;
+          }
+        }
         onlyDepth(opaque,false,drawCrop);
       }
       for(const item of opaque) item.object.layers.mask=0;

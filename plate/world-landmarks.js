@@ -134,7 +134,8 @@ export function createWorldLayout(places) {
     drifts.set(place.id,{place,slab:slab??movingSlabs[0],carrying,movingSlabs});
   });
   const signature=terrainRevision+':'+JSON.stringify(places.map(p=>[p.id,p.name,p.type,p.x,p.y,p.z,p.arrival,p.color,
-    ...(p.driftTarget?[p.driftTarget]:[]),...(p.cityTectonics?[p.cityTectonics.halfWidth,p.cityTectonics.halfDepth]:[])]));
+    ...(p.driftTarget?[p.driftTarget]:[]),...(p.exampleId?[p.exampleId,p.exampleDestination,(p.exampleVisits??[]).map(v=>v.id)]:[]),
+    ...(p.cityTectonics?[p.cityTectonics.halfWidth,p.cityTectonics.halfDepth]:[])]));
   return {places,space,signature,drifts};
 }
 export const worldSpace=createWorldLayout(WORLD_PLACES).space;
@@ -423,7 +424,9 @@ function makeLabel(T,own,place,fontSize=30) {
 export function buildLandmark(T,place,own) {
   const group=new T.Group();
   group.userData.landmarkId=place.id;
-  if(place.exampleId)group.userData.cityVisits=(place.exampleVisits??[]).map(visit=>visit.id);
+  if(place.exampleId)group.userData.cityExample=place.exampleId;
+  if(place.exampleId)group.userData.cityVisits=place.exampleVisits?.length
+    ?place.exampleVisits.map(visit=>visit.id):[place.exampleDestination].filter(Boolean);
   group.position.set(place.x,-place.y,place.z);
   group.scale.setScalar(unit);
   // Batch the authored translucent faces and their edges once per landmark,
@@ -466,7 +469,7 @@ export function buildLandmark(T,place,own) {
       break;
     case 'city':
       ring(0,.025,0,4,3.3,8);
-      for(const t of cityTowers) solid(t.x,0,t.z,t.r,t.h,t.sides,t.rotation,t.taper);
+      if(!place.exampleId)for(const t of cityTowers) solid(t.x,0,t.z,t.r,t.h,t.sides,t.rotation,t.taper);
       break;
     case 'spiral':
       for(let i=1;i<5;i++) ring(0,.025,0,i*.48,i*.48,24);

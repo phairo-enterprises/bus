@@ -394,7 +394,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   function enqueue(item,project,focal,w,h,queue,panoramaFace=false) {
     const {object}=item,{points,indices}=item.useWorkshopDetail?item.renderDetail:item;
-    if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart) {
+    if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart ||
+       (object?.userData.cityDisplayParcel && object.material.map?.image && !object.material.map.image.data && object.geometry.attributes.uv)) {
       const source=item.screenRight && item.screenOptions?.screenFeed?.(item.id);
       const feed=item.screenRight && (source?.image || item.screenOptions?.screenSource);
       const picture=feed||object.material.map?.image;

@@ -8,7 +8,7 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
 // Record submissions at the pass boundary, including geometry groups. All
 // source meshes fit inside both projections so this fixture isolates ordering.
-function trace(surfaces){
+function trace(surfaces,configure=()=>{}){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,.1,5000);
   const background=new T.Color(0x223366);scene.background=background;
   const region={primary:new T.Vector3(),radius:400},records=[],clears=[];
@@ -44,6 +44,7 @@ function trace(surfaces){
   const pass=createNearFieldPass(T,renderer),mode=centerRasterMode();
   setCenterRaster('standard',false);
   try{
+    configure(scene,camera,renderer);
     pass.draw(scene,camera,true,undefined,region);
     assert.equal(scene.background,background);assert.equal(target,null);
     assert.equal(renderer.autoClear,true);assert.equal(camera.layers.mask,1);
@@ -65,7 +66,7 @@ test('native glass after the last Center run never replays opaque or transparent
 });
 
 test('only native writers ahead of later Center glass reach its depth buffer; the crop still clears and the rim shares its depth',()=>{
-  const {records,clears}=trace([['sky',220,false,[[1,false]]],['floor',200,false,solid],['rear-cutout',160,false,cutout],
+  const {records,clears}=trace([['sky',220,false,[[1,false]]],['floor',80,false,solid],['rear-cutout',160,false,cutout],
     ['rear-glass',140,false,glass],['center-glass',100,true,glass,true],['front-cutout',30,false,cutout]]);
   assert.deepEqual(records,[
     'display sky color','display floor color','center floor depth',
@@ -73,6 +74,43 @@ test('only native writers ahead of later Center glass reach its depth buffer; th
     'center center-glass color','alpha center-glass depth','display center-glass color rim','display composite','display front-cutout color'
   ]);
   assert.deepEqual(clears,[['center',true,true],['center',true,false],['alpha',false,true]]);
+});
+
+test('only the duplicate opaque depth draw behind all Center glass is removed',()=>{
+  const scene=[['front',60,false,solid],['equal',100,false,solid],['far',240,false,solid],
+    ['crossing',240,false,solid,true],['pane',100,true,glass]];
+  const {records}=trace(scene,(world)=>{
+    const [front,equal,far,crossing,pane]=world.children;
+    equal.material=far.material=front.material;
+    crossing.rotation.y=Math.PI/3;
+    pane.material.polygonOffset=true;pane.material.polygonOffsetFactor=-1;
+  });
+  assert.ok(records.includes('center front depth'));
+  assert.ok(records.includes('center equal depth'));
+  assert.ok(records.includes('center crossing depth'));
+  assert.ok(records.includes('display far color'));
+  assert.ok(!records.includes('center far depth'));
+});
+
+test('unknown projection, animation and depth semantics keep the original replay',()=>{
+  const surfaces=[['far',240,false,solid],['pane',100,true,glass]];
+  const settings=[
+    ([far])=>{far.material.onBeforeCompile=()=>{};},
+    ([far])=>{far.customDepthMaterial=far.material;},
+    ([,pane])=>{pane.material.isShaderMaterial=true;},
+    ([,pane])=>{pane.onBeforeRender=()=>{};},
+    ([,pane])=>{pane.geometry.attributes.position.setUsage(T.DynamicDrawUsage);},
+    ([,pane])=>{pane.morphTargetInfluences=[.25];},
+    ([far])=>{far.material.polygonOffset=true;far.material.polygonOffsetUnits=-1;},
+    ([,pane])=>{pane.material.polygonOffset=true;pane.material.polygonOffsetUnits=1;},
+    ([,pane])=>{pane.material.depthFunc=T.GreaterDepth;},
+    (_,camera)=>{camera.projectionMatrix.elements[2]=.05;},
+    (_,camera,renderer)=>{renderer.capabilities={logarithmicDepthBuffer:true};}
+  ];
+  for(const configure of settings){
+    const {records}=trace(surfaces,(world,camera,renderer)=>configure(world.children,camera,renderer));
+    assert.ok(records.includes('center far depth'));
+  }
 });
 
 test('materials drawn as geometry groups keep their passes even when single-material lists lack a writer',()=>{

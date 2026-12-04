@@ -62,7 +62,8 @@ export function assembleCommunity(parts,places,bounds,onPlaced){
       const dx=edge-(direction===1?left:right),dz=entryZ-back;
       const baseHeight=pieces[0].y;
       for(const part of pieces){
-        const placed={...part,x:part.x+dx,y:part.y-baseHeight,z:part.z+dz,...(travel?{travel}:{})};
+        const placed={...part,x:part.x+dx,y:part.y-baseHeight,z:part.z+dz,
+          ...(travel?{travel}:{}),...(city?.exampleId?{cityOwner:city.exampleId}:{})};
         assembled.push(placed);
         if(city?.exampleId)onPlaced?.(placed,city,direction,dockEdge,entryZ);
       }
