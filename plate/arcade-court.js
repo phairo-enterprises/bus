@@ -139,7 +139,7 @@ export function buildCourt(T,stage,own,unitBox) {
   function fin(paint,x,y,z,w,h,d){
     const body=part(finFrame??unitBox,paint.enamel,x,y,z,w,h,d);
     if(!finFrame)return;
-    if(!finGlass.has(paint))finGlass.set(paint,distanceGlass(finish(paint.accent,false),.23,own));
+    if(!finGlass.has(paint))finGlass.set(paint,distanceGlass(finish(paint.accent,false),.52,own));
     const levels=finGlass.get(paint),pane=new T.Mesh(unitBox,levels[0]);
     pane.position.y=.09;pane.scale.set(.96,.818,.96);pane.glassLod=levels;
     body.add(pane);

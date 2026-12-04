@@ -61,17 +61,42 @@ export function creatorPaths() {
 // Group nearby slabs in the draw list without changing their footprints.
 // The physical tile retains authority when the player reaches the course.
 export function groupCoursePreview(entries) {
-  const groups=new Map(),cell=1536;
+  const groups=new Map();
   for(const entry of entries){
     const p={...entry,thickness:entry.previewThickness??entry.thickness,
       gradeX:entry.previewGradeX??0,gradeZ:entry.previewGradeZ??0};
     const kind=isEnclosure(p)?'enclosure':
       p.region.startsWith('course-') && !p.gradeX && !p.gradeZ?'deck':'solid';
+    // Keep the existing translucent sort origins. Opaque terrain can share
+    // the full 4096-unit streaming cell without reordering blended pixels.
+    const cell=kind==='enclosure'?1536:4096;
     const x=Math.floor((p.minX+p.maxX)/(2*cell)),z=Math.floor((p.minZ+p.maxZ)/(2*cell));
     const key=[p.owner,x,z,kind].join('/');
     let group=groups.get(key);
     if(!group){group={owner:p.owner,kind,plates:[]};groups.set(key,group);}
     group.plates.push(p);
   }
-  return [...groups.values()];
+  const batches=[];
+  function split(group){
+    const {plates,owner,kind}=group;
+    if(kind==='enclosure' || plates.length<=48){
+      batches.push(group);
+      return;
+    }
+    // Keep sparse cells in one draw. Cut dense cells across their longest
+    // axis so an offscreen course wing need not submit every triangle.
+    let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+    for(const p of plates){
+      const x=p.minX+p.maxX,z=p.minZ+p.maxZ;
+      minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+      minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z);
+    }
+    const center=maxX-minX>maxZ-minZ?p=>p.minX+p.maxX:p=>p.minZ+p.maxZ;
+    plates.sort((a,b)=>center(a)-center(b));
+    const middle=Math.floor(plates.length/2);
+    split({owner,kind,plates:plates.slice(0,middle)});
+    split({owner,kind,plates:plates.slice(middle)});
+  }
+  for(const group of groups.values())split(group);
+  return batches;
 }

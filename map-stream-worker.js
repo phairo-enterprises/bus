@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js?asset=e3TDGfhXxCaPs9A-pj4VWzBk6vFk6KAb3a7copG5nY8';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="d82557dbf987e0f4839015cf1bb697c1bcd65b5d2472ab44048349ddbf9dc552";
+const version="c7a0d461b38cdc3e659b346865d696c6480e41351d976def0f0710c7a07a86f3";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -140,6 +140,16 @@ self.addEventListener('activate',event=>{
   })());
 });
 self.addEventListener('message',event=>{
+  if(event.data==='plate-program:find-window' && event.source?.type==='window'){
+    event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(windows=>{
+      if(windows.some(client=>{
+        const url=new URL(client.url);
+        return url.origin===self.location.origin && ['/plate','/plate/','/plate/index.html'].includes(url.pathname) &&
+          url.searchParams.get('view')==='program';
+      }))event.source.postMessage('plate-program:watching');
+    }));
+    return;
+  }
   if(event.data?.type==='map-stream:recover-legacy' && event.ports[0] && event.source?.type==='window' &&
     event.source.frameType!=='nested' && ['/update/','/update/index.html'].some(path=>
       new URL(event.source.url).origin===self.location.origin && new URL(event.source.url).pathname===path)){

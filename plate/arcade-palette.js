@@ -87,11 +87,11 @@ const stoneRegions={
   'east-roof-ward':[0x78717b,orange], 'west-roof-ward':[0x657780,blue]
 };
 const terrainColors=new Map();
-// The enclosing ground is one blue-gray glass. Adjacent checker tiles vary in
-// value within that family, including the tiles on destination foundations.
+// The enclosure and observation panes share a smoked blue-gray finish.
+// Stronger alternating values keep the solid paving readable at phone scale.
 export const enclosureColor=tesseractLook?0x242e3b:0x576281;
-export const enclosureOpacity=.65;
-export const courtGlassChecks=Object.freeze([0x1e2632,enclosureColor,0x202935,0x293440]);
+export const enclosureOpacity=.84;
+export const courtChecks=Object.freeze([0x2a3543,0x3b4b5b,0x293643,0x384959]);
 export const isEnclosure=({region})=>region==='mountain-rim'||region==='undercourt-basin'||region==='basin-skin';
 for(const [region,[source,accent]] of Object.entries(stoneRegions)){
   // Keep the ochre and quarry green legible against the void without lighting
