@@ -179,8 +179,8 @@ export function createSpacetimeWorld(browser) {
     const receipt=await post(db.base+(reviveMode?'/call/world_revive_watch':'/call/world_spectate'),reviveMode?[reviveMode]:[],null,false,null,signal);
     return typeof receipt==='string'?JSON.parse(receipt):receipt;
   }
-  async function account(db,name) {
-    const key='max.spacetime.identity.v1:'+db.base+':'+name.toLowerCase();
+  async function account(db,name,namespace='max.spacetime.identity.v1:') {
+    const key=namespace+db.base+':'+name.toLowerCase();
     async function acquire() {
       if (identities.has(key)) return identities.get(key);
       let token=stored(browser,key);
@@ -304,11 +304,20 @@ export function createSpacetimeWorld(browser) {
   function globEconomy(id){return call(connection(id),'world_glob_economy',[id]);}
   function axiomGauge(id,packet){return call(connection(id),'world_axiom_gauge',[id,JSON.stringify(packet)]);}
   function creatorCurrency(id,packet){return call(connection(id),'world_creator_currency',[id,JSON.stringify(packet)]);}
+  async function carReplayStore() {
+    const db=target(browser);
+    if (!db) throw Error('Select the SpacetimeDB host in Play online to save or load a car clip.');
+    const identity=await account(db,'car','max.spacetime.car-replay.v1:');
+    if (identity.profileStatus==='unavailable') throw Error('Browser storage is required to recover the saved car clip.');
+    const owner={...identity,base:db.base};
+    const request=(revision,tape)=>call(owner,'world_car_replay',[revision,tape]);
+    return {base:db.base,read:()=>request('',''),save:(revision,tape)=>request(revision,JSON.stringify(tape))};
+  }
   function collectGlobSet(id,completionId){return call(connection(id),'world_glob_collect',[id,completionId]);}
   async function leave(id) {
     const seat=connections.get(id);
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,spectate,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
+  return {join,sync,leave,spectate,carReplayStore,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
 }

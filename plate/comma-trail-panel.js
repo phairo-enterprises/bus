@@ -3,6 +3,7 @@ import {importTrailStream} from './comma-trail-import.js';
 import {cleanPreview, parseTrailChunk} from './comma-trail-store.js';
 import {appendDrivingChunk, exportDrivingReplay, importDrivingFile, listDrivingSegments, readDrivingPages, readDrivingSamples} from './comma-replay-client.js';
 import {createReplaySampler} from './character-path-replay.js';
+import {createCarFitPanel} from './comma-car-panel.js';
 
 const chunkSize = 512;
 const replaySize = 4096;
@@ -337,6 +338,7 @@ export function createCommaTrailPanel() {
       // expressly marked fresh by the device may move the car-controlled ball.
       const age = Date.now() - event.data.observedAtMs;
       const fresh = event.data.live === true && Number.isSafeInteger(event.data.observedAtMs) && age >= 0 && age <= 1500;
+      if (fresh) document.dispatchEvent(new CustomEvent('wf-comma-observations',{detail:chunk}));
       if (fresh)
         document.dispatchEvent(new CustomEvent('wf-comma-input', {detail:{
         trip:chunk.trip, segment:chunk.segment, sample:chunk.samples.at(-1), preview:cleanPreview(event.data.preview)
@@ -387,7 +389,9 @@ export function createCommaTrailPanel() {
     connect.href = COMMA_DIRECT_ORIGIN + '/';
     root.append(element('p','For the first connection, scan the Wi-Fi code on the parked comma, then open the nearby game.'),connect);
   }
-  root.append(fileLabel, pick, part, replayButton, exportButton, fit, status, notice);
+  root.append(fileLabel, pick, part, replayButton, exportButton, fit, createCarFitPanel(detail=>{
+    follow=false;revision++;emit(detail);
+  }), status, notice);
   refreshList().catch(handle);
   return root;
 }

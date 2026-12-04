@@ -22,6 +22,7 @@ import {museumRelocationPanel} from './museum-relocation-panel.js';
 import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
 import {createFocusedGamepadReader,sampleStandardGamepad} from './gamepad-input.js';
+import {createCarControls} from './car-controls.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
@@ -255,6 +256,7 @@ function openWorkshop(){
   openDialog('plate-editor','Tectonic plate editor',editorPanel);
   backgroundWorkshopRead();
 }
+const carControls=createCarControls();
 const game = createPlateGame(canvas, {
   raceRecords,spiralPortals,drivingPreferences:preferences.driving,
   onChange(state){
@@ -430,9 +432,8 @@ drivingReadout.id='driving-vehicle-readout';drivingReadout.hidden=true;
 root.append(quickDrive,drivingReadout);
 let controlsKey='';
 
-function changeDriving(change) {
-  const driving=game.driving,startedManual=driving.manual;
-  game.driving.configure(change);
+function switchDrivingBody(startedManual) {
+  const driving=game.driving;
   if(driving.manual!==startedManual){
     releaseInputs();world.clear();game.clearInput();
     if(driving.manual && !manualSpawned && driving.pose && game.mapId===hubId && !world.live() && !world.watching){
@@ -441,6 +442,12 @@ function changeDriving(change) {
       game.placeActor({...car,x:car.x+48},{arrival:true});
     }
   }
+}
+function changeDriving(change) {
+  const driving=game.driving,startedManual=driving.manual;
+  if (change.manual===false && game.manualCar) game.setMovement(previousManualMovement);
+  driving.configure(change);
+  switchDrivingBody(startedManual);
   preferences.driving=driving.preferences();save();
   document.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled:driving.enabled,details:driving.details}}));
   updateDrivingControls();
@@ -468,12 +475,29 @@ function updateDrivingControls() {
   status.textContent=message+(available?(d.manual?' · Controlling second avatar':' · Following car avatar'):' · Manual avatar available');
   reading.hidden=!d.details;reading.textContent=summary;
 }
+let previousManualMovement='gravy';
+function toggleSimulatedCar() {
+  const active=game.getState().movement==='car';
+  if (!localCourtyard(game.getState(),world.status())) return;
+  const wasManual=game.driving.manual;
+  if (!active) previousManualMovement=game.getMovementSource();
+  if (!game.setMovement(active ? previousManualMovement : 'car')) {
+    toast('Leave the ride or put down the furniture to drive.');return;
+  }
+  releaseInputs();
+  closeDialog();takeControl();switchDrivingBody(wasManual);
+  if (!active && freeFlight()) switchPlateView('follow');
+}
 function openCarMode() {
   const car=button('',()=>changeDriving({car:!game.driving.enabled}));
   const second=button('',()=>{changeDriving({manual:!game.driving.manual});closeDialog();});
   const details=button('',()=>changeDriving({details:!game.driving.details}));
   const status=tex('p',''),reading=tex('p','');
   const controls=list(status,car,second,details,reading);
+  const manualCar=game.getState().movement==='car';
+  const simulate=button(manualCar?'Restore previous movement':'Drive a simulated car',toggleSimulatedCar);
+  simulate.disabled=!localCourtyard(game.getState(),world.status());
+  controls.append(simulate,tex('p','Up / Down drive forward or reverse. Left / Right steer fully. A S D F G turn left, H centers, and J K L semicolon apostrophe turn right. Space brakes. On a controller, steer with the left stick, drive with RT, hold LB + RT for reverse, and brake with LT.'));
   if(!isCommaLocalOrigin(location))controls.append(link('Open nearby comma',COMMA_DIRECT_ORIGIN+'/'));
   controls.append(button('Saved driving trails',openDrivingTrails));
   driveButtons={root:controls,car,second,details,status,reading};controlsKey='';
@@ -2018,6 +2042,7 @@ function openMovement() {
     controls.append(field,tex('p','With the fluid removed, jump or dive to drift. Warp stops the airborne sphere in place.'));
   }
   for (const [id, component] of Object.entries(MOVEMENT_COMPONENTS)) {
+    if (id==='car') continue; // Car mode selects the manual body and displays its controls.
     const entry = button(component.name, () => {
       game.setMovement(id);
       closeDialog();
@@ -2310,6 +2335,7 @@ function hold(action, source, down) {
   game.press(action,downNow);
 }
 function releaseInputs() {
+  carControls.clear();
   touchDeck?.releaseInputs?.();
   if(heldSources.get('clutch')?.has('pad'))heldOnGuestExit.add('clutch');
   flightStick.x=flightStick.y=0;
@@ -2320,6 +2346,20 @@ function releaseInputs() {
 }
 const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : interact();
 const maneuverKeys={ArrowUp:'front',ArrowDown:'back',ArrowLeft:'left',ArrowRight:'right'};
+// Register before the command board so car chords reach the selected movement
+// component while menus, text fields, modified keys and other games retain ownership.
+function acceptsManualCarControls() {
+  return game.manualCar && !program && shellActive() && !controlsBlocked() && !panel.open &&
+    !freeFlight() && !world.live() && !world.watching && !isHollowSoul() && !reviveActive();
+}
+function manualCarKeys(event,down) {
+  const active=acceptsManualCarControls();
+  if (!carControls.key(event,down,active)) return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if (active) game.setCarControl(carControls.read());
+}
+window.addEventListener('keydown',event=>manualCarKeys(event,true),true);
+window.addEventListener('keyup',event=>manualCarKeys(event,false),true);
 window.addEventListener('keydown',event=>{
   if(!event.altKey || event.ctrlKey || event.metaKey || !shellActive() || program || panel.open || controlsBlocked() ||
       event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
@@ -2425,10 +2465,13 @@ $('demobtn').onclick = switchToDemo;
 
 let lastPad = {};
 let heldOnGuestExit = new Set();
-const readPadKeys = createFocusedGamepadReader(document, () => sampleStandardGamepad(navigator));
+const readPadKeys = createFocusedGamepadReader(document, () => sampleStandardGamepad(navigator,game.manualCar));
 function pollPad(time) {
   if (program || document.hidden) return;
   const keys = readPadKeys();
+  const carActive=acceptsManualCarControls();
+  carControls.gamepad(keys,carActive);
+  if (carActive) game.setCarControl(carControls.read());
   if (!keys) {
     heldOnGuestExit.clear();
     if (Object.keys(lastPad).length) {
@@ -2460,7 +2503,9 @@ function pollPad(time) {
       const seconds=Math.min(50,time-(lastDisplayTime??time))/1000;
       renderer.orbit(keys.lookX*270*seconds,keys.lookY*200*seconds);
     }
-    if(freeFlight()){
+    if(carActive){
+      if(edge('start'))openMenu();
+    }else if(freeFlight()){
       for(const action of ['left','right','forward','backward','jump','dive'])hold(action,'pad',keys[action]);
       if(edge('start'))openMenu();
     }else if (state.mode === 'demo') {

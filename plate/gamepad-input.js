@@ -1,5 +1,7 @@
+import {standardCarControl} from './car-controls.js';
+
 // Standard axes 0/1 move the body. Axes 2/3 turn the view independently.
-export function sampleStandardGamepad(navigator) {
+export function sampleStandardGamepad(navigator, car = false) {
   let pad;
   try {
     pad = navigator.getGamepads && [...navigator.getGamepads()].find(p => p?.mapping === 'standard');
@@ -14,7 +16,9 @@ export function sampleStandardGamepad(navigator) {
     if (!Number.isFinite(axis) || Math.abs(axis) <= deadZone) return 0;
     return Math.sign(axis) * (Math.min(1, Math.abs(axis)) - deadZone) / (1 - deadZone);
   }
+  const vehicle = car ? standardCarControl(pad) : null;
   return {
+    ...(vehicle ? {carDrive:vehicle.drive,carBrake:vehicle.brake,carSteer:vehicle.steer} : {}),
     left:pressed(14)||pad.axes[0]<-.45, right:pressed(15)||pad.axes[0]>.45,
     forward:pressed(12)||pad.axes[1]<-.45, backward:pressed(13)||pad.axes[1]>.45,
     lookX:look(2), lookY:look(3),

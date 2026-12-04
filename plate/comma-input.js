@@ -18,7 +18,8 @@ export function latestCommaInput(data, cursor) {
   const next = start + samples.length;
   if (data.next !== next) throw Error('Invalid live cursor.');
   if (cursor && cursor.trip === trip && cursor.segment === segment && next <= cursor.next) return {};
-  return {cursor:{trip,segment,next}, input:{trip,segment,sample:samples.at(-1),preview:cleanPreview(data.preview)}};
+  return {cursor:{trip,segment,next}, observations:{trip,segment,start,samples},
+    input:{trip,segment,sample:samples.at(-1),preview:cleanPreview(data.preview)}};
 }
 
 export function attachCommaInput(browser, initial = {}) {
@@ -64,6 +65,7 @@ export function attachCommaInput(browser, initial = {}) {
         cursor = result.cursor;
         stale = false;
         doc.dispatchEvent(new CustomEvent('wf-comma-input',{detail:result.input}));
+        doc.dispatchEvent(new CustomEvent('wf-comma-observations',{detail:result.observations}));
         catchup.observe(result.cursor);
       }
     } catch {

@@ -3,6 +3,8 @@ import {courseDepthSlice,courseHalfWidth} from './course-depth.js';
 import {wallProfiles,slideWalls,wallsAt} from './chamber-collision.js';
 import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds,boardEdges} from './tectonic-plates.js';
 import {workshopVerticalSpan,slideWorkshopShape,workshopWireContact} from './workshop-contacts.js';
+import {unitsPerMetre} from './community-geometry.js';
+import {CAR_MODEL,carHeading,createCarState,stepCar} from '../spacetimedb/src/world/car-movement.mjs';
 
 // Each pixel contains 16 subpixels, each split twice more into sixteenths.
 // Coordinates are integer lattice positions. The simulation advances 120 times
@@ -92,6 +94,7 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
     ['gears', gravyGears], ['retain', {maxSpeed:62, holdTicks:24}],
     ['handling', {turnTicks:12, carryDescent:true,ledgeSpeed:3,clutch:true}]
   ]},
+  car: {id:'car',name:'Gravy Guy · Car',base:'gravy',script:[['vehicle',CAR_MODEL]]},
   spring: {id:'spring', name:'Spring Step', script:[
     ['stride', 38], ['leap', 118], ['gravity', 3], ['blink', 80]
   ]},
@@ -153,13 +156,22 @@ export function compileMovement(component) {
     throw new TypeError('Invalid movement component');
   }
   const plan = {id:component.id.slice(0,64), name:component.name.trim().slice(0,64), stride:0, leap:0, gravity:0, blink:80};
+  if (component.script.some(instruction=>instruction?.[0]==='vehicle')) {
+    if (component.base!=='gravy' || component.script.length!==1 || component.script[0]?.[0]!=='vehicle')
+      throw new RangeError('Unknown character movement base');
+    Object.assign(plan,compileMovement(MOVEMENT_COMPONENTS.gravy),{id:plan.id,name:plan.name});
+  }
   if(tint!==undefined)plan.color=tint;
   const used = new Set();
   for (const instruction of component.script) {
     if (!Array.isArray(instruction) || instruction.length !== 2) throw new TypeError('Invalid movement instruction');
     const [op, arg] = instruction;
     if (used.has(op)) throw new RangeError('Duplicate movement instruction');
-    if (op === 'gears') plan.gears = compileGears(arg);
+    if (op === 'vehicle') {
+      if (component.base!=='gravy' || arg!==CAR_MODEL) throw new RangeError('Unknown vehicle component');
+      plan.vehicle=arg;
+      plan.leap=0; plan.blink=0;
+    } else if (op === 'gears') plan.gears = compileGears(arg);
     else if (op === 'handling') {
       if (!arg || !inRange(arg.turnTicks,1,120) || typeof arg.carryDescent!=='boolean')
         throw new RangeError('Invalid movement handling');
@@ -187,6 +199,8 @@ export function teleportBody(body, x, y) {
 }
 
 export function resetPlateMotion(body) {
+  if (body.carState) delete body.carState;
+  if (body.carFitBoundary) delete body.carFitBoundary;
   body.motion = null;
   body.freeDrift=false;
   body.clutchActive=false;
@@ -567,6 +581,14 @@ export function wireSlopeContact(map,pose,pitch){
   return null;
 }
 
+const idleCar=Object.freeze({drive:0,brake:0,steer:0});
+const carScale=scale*unitsPerMetre;
+// Splitting off whole metres keeps the projection exact at the int32-mm limits.
+function carLattice(um) {
+  const metres=Math.trunc(um/1000000);
+  return metres*carScale+Math.round((um-metres*1000000)*carScale/1000000);
+}
+
 // An ability object is the earned loadout of this particular character.
 // A boolean retains the original stride-component calling convention.
 export function stepPlateBody(body, input, plan, map, maxX, abilities = false, basis = null, tick = body.logicTick ?? 0, worldTick = tick) {
@@ -575,6 +597,18 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   if (body.logicTick !== undefined && body.logicTick !== tick) resetPlateMotion(body);
   body.logicTick = tick+1;
   body.flatLaunch=false;
+  let carStart,carEnd;
+  if (plan.vehicle===CAR_MODEL) {
+    carStart=body.carState??createCarState({xMm:0,yMm:0,zMm:0,yawMrad:0});
+    carEnd=stepCar(carStart,input.carControl??idleCar);
+    // The original character body still owns wall, edge and ground contacts.
+    // Jump and camera-relative runner controls do not enter the vehicle.
+    input={}; basis=null; abilities=false;
+    const heading=carHeading(carEnd.yawUrad);
+    body.lookX=Math.round(heading.right*BASIS_SCALE/heading.unit);
+    body.lookZ=-Math.round(heading.forward*BASIS_SCALE/heading.unit);
+  }
+  const previousX=body.x;
   const previousY = body.y, previousZ=body.z;
   const wasClutched=body.clutchActive;
   const clutch=plan.id==='gravy' && plan.handling?.clutch===true && (input.clutch===true || body.clutchForced===true);
@@ -620,7 +654,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const entryVx=body.vx,entryVz=body.vz;
   const medium=body.grounded ? support?.contact ?? map.space?.contact : fluid;
   const traction=plan.lift ? BASIS_SCALE : wasVoid ? 0 : clamp(Math.trunc(medium?.traction??BASIS_SCALE),0,BASIS_SCALE);
-  if (traction) {
+  if (carEnd) {
+    body.vx=carLattice(carEnd.yUm)-carLattice(carStart.yUm);
+    body.vz=carLattice(carStart.xUm)-carLattice(carEnd.xUm);
+    body.freeDrift=false;
+  } else if (traction) {
     let targetX,targetZ;
     if (plan.gears) {
       if((body.freeDrift || (wasClutched && !clutch)) && (entryVx || entryVz)) {
@@ -924,6 +962,25 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.lipJump=false;
     body.airJumpSpent = false; body.airJumpsUsed = 0; body.airDashSpent = false;
     if (body.airDashing) body.dashTicks = 0;
+  }
+  if (carEnd) {
+    const dx=x-previousX,dz=body.z-previousZ;
+    const contacted=dx!==advanceX || dz!==advanceZ;
+    // The portable model assumes its fixed road grade and no world obstacle.
+    // A courtyard wall, slope or drop changes the local body's motion. Latch
+    // that boundary until reset so this continuation cannot appear equivalent.
+    if (contacted || !body.grounded || y!==previousY || carStart.gradePermille || carStart.gradeChangePer100m) {
+      body.carFitBoundary??=contacted?'world-contact':'world-road-profile';
+      carEnd={...carEnd,xUm:carStart.xUm-Math.round(dz*1000000/carScale),
+        yUm:carStart.yUm+Math.round(dx*1000000/carScale),
+        zMm:carStart.zMm-Math.round((y-previousY)*1000/carScale),xRemainder:0,yRemainder:0,zRemainder:0,
+        gradePermille:0,speedMilliMmps:contacted?0:carEnd.speedMilliMmps};
+      if (carEnd.gradeChangePer100m) {
+        delete carEnd.gradeChangePer100m; delete carEnd.stationUm;
+        delete carEnd.stationRemainder; delete carEnd.gradeRemainder;
+      }
+    }
+    body.carState=carEnd;
   }
   teleportBody(body, x, y);
 }
