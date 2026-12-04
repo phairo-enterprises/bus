@@ -21,7 +21,7 @@ import {createPlateMaterials,createCabinetGlassFinish} from './plate-materials.j
 import {worldPixelRatio} from './plate-display.js';
 import {gpuPreference,webglDevice} from './graphics-settings.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
-import {createNearFieldPass, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
+import {createNearFieldPass,depthPreservingHook, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {buildCourt, court} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
@@ -103,6 +103,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
       .replace(skyFloorClip,floorClip);
   }
   function programKey(){return materials.get(this).key+'/floor:'+layout;}
+  depthPreservingHook(compile,material=>materials.get(material)?.compile);
   function selectPlanes(active){
     if(!stable)return active;
     worldCount.value=active.length;
@@ -216,7 +217,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
     material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face);
     material.extensions??={};
     if(face)material.extensions.derivatives=true;
-    material.onBeforeCompile=function(shader,renderer){
+    material.onBeforeCompile=depthPreservingHook(function(shader,renderer){
       compile.call(this,shader,renderer);
       const vertexHook='#include <clipping_planes_vertex>';
       if(!shader.vertexShader.includes(vertexHook))return;
@@ -234,7 +235,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
         `);
       }
       depth.patchShader(shader,'avatarWorldPoint');
-    };
+    },()=>compile);
     material.needsUpdate=true;
   }
   return (test,paint)=>{
@@ -423,6 +424,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const drawSubject=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','');
     };
+    depthPreservingHook(drawSubject,()=>T.Material.prototype.onBeforeCompile);
     group.traverse(part=>{
       part.layers.set(NEAR_FIELD_LAYER);
       if(part.isMesh && !subjectMaterials.has(part.material)){

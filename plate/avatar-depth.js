@@ -83,7 +83,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     avatarDepthFar:{value:0},avatarDepthEnabled:{value:false},avatarDepthSize:{value:size}};
   const geometryBounds=new WeakMap();
   let frame=0,eyeMoved=false,validFaces=0;
-  const viewBounds=new T.Frustum(),viewProjection=new T.Matrix4();
+  const viewBounds=new T.Frustum(),viewProjection=new T.Matrix4(),displayOrigin=new T.Vector3();
   const capturePlanes=[],rearPlane=new T.Plane();
   const invalidate=()=>{validFaces=0;};
   renderer.domElement?.addEventListener('webglcontextrestored',invalidate);
@@ -258,8 +258,13 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       // Expand every display-frustum plane to include that eye, so a blocker
       // outside a detached lens remains eligible along the shared sightline.
       viewProjection.multiplyMatrices(displayCamera.projectionMatrix,displayCamera.matrixWorldInverse);
+      displayOrigin.setFromMatrixPosition(displayCamera.matrixWorld);
       for(const p of viewBounds.setFromProjectionMatrix(viewProjection).planes){
-        p.constant=Math.max(p.constant,-p.normal.dot(eye));
+        // r128 does not upload cameraPosition for Basic/Lambert without an
+        // environment map. Their existing eye shader can sample P - camera
+        // as well as P. Lines can sample the origin. Keep intervening writers
+        // for all three, including when the display camera is detached.
+        p.constant=Math.max(p.constant,p.constant+p.normal.dot(displayOrigin),0,-p.normal.dot(eye));
         capturePlanes.push(p);
       }
     }

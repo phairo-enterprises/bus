@@ -115,6 +115,24 @@ test('detached and alternate lenses retain off-screen blockers between the obser
   }finally{fixture.dispose();}
 });
 
+test('camera-relative eye queries retain a blocker outside the physical display cone',()=>{
+  const stage=new T.Group(),geometry=new T.BoxGeometry(1,1,1),material=new T.MeshBasicMaterial();
+  for(const x of [50,-300]){
+    const mesh=new T.Mesh(geometry,material);mesh.position.set(x,0,-50);stage.add(mesh);
+  }
+  const admitted=new Set();
+  const fixture=captureFixture(stage,(scene,lens)=>{
+    for(const mesh of scene.children)if(lens.layers.test(mesh.layers))admitted.add(mesh.matrixWorld.elements[12]);
+  });
+  const lens=new T.PerspectiveCamera(20,1,10,400);
+  lens.position.x=120;lens.updateMatrixWorld();fixture.eye.x=100;
+  // The screen center at (120,0,-100) can sample (0,0,-100). Its ray from the eye crosses (50,0,-50).
+  try{
+    fixture.capture(new T.Vector3(0,0,-1),500,lens);
+    assert(admitted.has(50));assert(!admitted.has(-300));
+  }finally{fixture.dispose();}
+});
+
 test('courtyard face selection covers an exhaustive Three frustum and box reference',t=>{
   const stage=new T.Group(),unit=new T.BoxGeometry(1,1,1);
   buildCourt(T,stage,resource=>resource,unit);
