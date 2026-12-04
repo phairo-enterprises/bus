@@ -243,6 +243,35 @@ try {
   assert.equal(rules().sampleFixture.source + rules().sampleFixture.level + rules().sampleFixture.drained, 16);
   console.log('Quiet Station accepted and reopened:', game.getAcceptedState().revision, game.exportReplay().replayHash);
 
+  if (process.argv.includes('--shelter')) {
+    walkTo(270,232);
+    game.handoff('campaign:shelter-gallery');
+    walkTo(270,220);
+    reject('CAMPAIGN_INTERACT', { interactionId:'SECURE_SHELTER_RETURN' });
+    walkTo(273,217);
+    reject('PIN_SHELTER_BRACE');
+    walkTo(276,217);
+    sample('TAKE_SHELTER_BRACE');
+    const owner = rules().bodies.avatar.id;
+    assert.equal(rules().shelterBrace.holder, owner);
+    walkTo(270,232);
+    assert.ok(!game.getAvailableContacts().some(c=>c.contactId==='campaign:shelter-gallery'));
+    const carrying = game.getAcceptedState();
+    assert.throws(()=>game.handoff('campaign:shelter-gallery'));
+    assert.deepEqual(game.getAcceptedState(), carrying);
+    walkTo(273,217);
+    sample('PIN_SHELTER_BRACE');
+    walkTo(270,220);
+    campaignAct('SECURE_SHELTER_RETURN');
+    await reopen();
+    assert.equal(rules().shelterBrace.securedBy, owner);
+    assert.equal(rules().shelterBrace.phase, 'pinned');
+    assert.deepEqual(rules().shelterBrace.records.map(r=>r.type), ['TAKE_SHELTER_BRACE','PIN_SHELTER_BRACE']);
+    assert.ok(rules().campaign.tokens.includes('SHELTER_FEED_ISOLATED'));
+    assert.equal(rules().campaign.mechanisms['shelter-feed'], 'isolated');
+    console.log('Shelter return secured and reopened', game.getAcceptedState().revision);
+  }
+
 } finally {
   await rm(dir, {recursive:true, force:true});
 }

@@ -73,3 +73,5 @@ The retained Quiet Station chapter continues with physical stopping-sled work an
 At the reservoir control, the available valve actions now show the cartridge level, valve position and remaining supply. Closing a partly filled cartridge holds the displayed level. Opening the drain shows the level falling. Reaching the eight-unit mark stops the valve and offers the existing observation action. Reading the dial costs no action and grants no story evidence.
 
 The game supplies these labels through `getAvailableInteractions()`. A client drawing the dial can call `getSampleGauge()` on a reservoir session. It returns the current reading only while the avatar is on foot at the control. Reopening uses the accepted fixture state in the same journal format.
+
+The campaign now continues from Corvin to the [shelter return](SHELTER.md). Existing reservoir journals remain playable and can be upgraded for that chapter.

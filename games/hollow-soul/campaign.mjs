@@ -11,6 +11,9 @@ import { hashValue } from './engine-game/vendor/authority/state/hash-state.js';
 
 import { readSampleGauge, labelGaugeActions } from './engine-game/campaign/sample-fixture/gauge.mjs';
 
+import { createShelterCampaignSession } from './experiments/object-local-motion/shelter-session.mjs';
+
+const SHELTER_REPLAY = 'hollow-soul-shelter-replay.v1';
 const HIGHFOLD_REPLAY = 'reconstructed-integrated-campaign-replay.v1';
 const RESERVOIR_REPLAY = 'reconstructed-reservoir-campaign-replay.v1';
 const need = (condition, code) => { if (!condition) throw Error(code); };
@@ -33,14 +36,20 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   if (replay?.schema === HIGHFOLD_REPLAY) {
     return withContent(createIntegratedCampaignSession({ ...integratedCampaignInputs(profile), ...slot }), getCampaignContent);
   }
-  need(replay === null || replay.schema === RESERVOIR_REPLAY, 'CAMPAIGN_REPLAY_VERSION');
-  const game = withContent(createReservoirCampaignSession({ ...reservoirCampaignInputs(profile), ...slot }), getReservoirContent);
+  need(replay === null || [RESERVOIR_REPLAY,SHELTER_REPLAY].includes(replay.schema), 'CAMPAIGN_REPLAY_VERSION');
+  const create = replay?.schema === RESERVOIR_REPLAY ? createReservoirCampaignSession : createShelterCampaignSession;
+  const game = withContent(create({ ...reservoirCampaignInputs(profile), ...slot }), getReservoirContent);
   const getSampleGauge = () => readSampleGauge(game.getAcceptedState().rules);
   return Object.freeze({
     ...game,
     getSampleGauge,
     getAvailableInteractions() {
-      return labelGaugeActions(game.getAvailableInteractions(), getSampleGauge());
+      const options = labelGaugeActions(game.getAvailableInteractions(), getSampleGauge());
+      return options.map(option => {
+        if (option.type === 'TAKE_SHELTER_BRACE') return { ...option, label: 'Take the shelter brace from the rack' };
+        if (option.type === 'PIN_SHELTER_BRACE') return { ...option, label: 'Pin the brace at the shelter return' };
+        return option;
+      });
     }
   });
 }
@@ -49,10 +58,11 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
  * every accepted action into the new version. No positions or story facts are
  * injected. Keep the source journal and this receipt with the upgraded slot. */
 export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
-  need(replay?.schema === HIGHFOLD_REPLAY, 'CAMPAIGN_UPGRADE_SOURCE_VERSION');
+  need([HIGHFOLD_REPLAY,RESERVOIR_REPLAY].includes(replay?.schema), 'CAMPAIGN_UPGRADE_SOURCE_VERSION');
   const source = openHollowSoulCampaign({ ...profile, replay });
   const before = source.getAcceptedState();
-  need(!before.rules.campaign.records.some(r => r.interactionId === 'TEST_SAFE_SAMPLE'), 'CAMPAIGN_UPGRADE_SAMPLE_ALREADY_TESTED');
+  need(!before.rules.campaign.records.some(r => r.interactionId === 'SECURE_SHELTER_RETURN'), 'CAMPAIGN_UPGRADE_SHELTER_ALREADY_SECURED');
+  need(replay.schema !== HIGHFOLD_REPLAY || !before.rules.campaign.records.some(r => r.interactionId === 'TEST_SAFE_SAMPLE'), 'CAMPAIGN_UPGRADE_SAMPLE_ALREADY_TESTED');
   const target = openHollowSoulCampaign({ ...profile, matchId: replay.matchId });
   const ruleset = target.getAcceptedState().ruleset;
   for (const entry of replay.actions) {
@@ -60,7 +70,8 @@ export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
   }
   const gameplay = state => {
     const { ruleset: version, previousStateHash, rules, ...envelope } = state;
-    const { bindingHash, sampleFixture, ...retained } = rules;
+    const { bindingHash, shelterBrace, ...retained } = rules;
+    if (replay.schema === HIGHFOLD_REPLAY) delete retained.sampleFixture;
     return { ...envelope, rules: retained };
   };
   need(hashValue(gameplay(before)) === hashValue(gameplay(target.getAcceptedState())), 'CAMPAIGN_UPGRADE_STATE_MISMATCH');
@@ -80,8 +91,8 @@ export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
       targetReplayHash: upgraded.replayHash,
       acceptedActions: replay.actions.length,
       actionSerial: replay.actionSerial,
-      sourceVersion: HIGHFOLD_REPLAY,
-      targetVersion: RESERVOIR_REPLAY
+      sourceVersion: replay.schema,
+      targetVersion: SHELTER_REPLAY
     })
   });
 }
