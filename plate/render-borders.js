@@ -17,6 +17,8 @@ export function createRenderBorders(T) {
   let staticTree=null,stage=null;
   const fixedSprites=new Set(),movingSprites=new Set(),unculledSprites=[];
   const imageBorder={};
+  const meshRaycast=T.Mesh.prototype.raycast;
+  let pickOrder=[],pickMatches=new Uint8Array();
 
   function node(object) {
     const n={object,box:new T.Box3(),children:[]};
@@ -69,6 +71,8 @@ export function createRenderBorders(T) {
     return n;
   }
   function add(object,dynamic=true) {
+    const old=records.get(object);
+    if(old?.pickIndex!==undefined)pickOrder[old.pickIndex]=null;
     const n=node(object);
     object.updateWorldMatrix(true,true);
     measure(n,dynamic?movingSprites:fixedSprites);
@@ -78,11 +82,57 @@ export function createRenderBorders(T) {
   function index(root,stable) {
     stage=root;records.clear();moving.clear();rejected.clear();fixedSprites.clear();movingSprites.clear();
     const fixed=[];
-    for(const object of stage.children){
+    pickOrder=new Array(stage.children.length);
+    pickMatches=new Uint8Array(stage.children.length);
+    for(const [i,object] of stage.children.entries()){
       add(object,!stable.has(object));
-      if(stable.has(object))fixed.push(records.get(object));
+      if(stable.has(object)){
+        const n=records.get(object);
+        fixed.push(n);
+        if(object.isMesh && object.raycast===meshRaycast && object.frustumCulled && !object.children.length &&
+            !object.workshopLod && !object.isInstancedMesh && !object.isSkinnedMesh &&
+            !object.morphTargetInfluences?.length && !object.userData.cabinetPane){
+          n.pickIndex=i;
+          pickOrder[i]=object;
+        }
+      }
     }
     staticTree=fixed.length?cluster(fixed):null;
+  }
+  function pickRoots(ray) {
+    if(!stage)return [];
+    if(stage.raycast!==T.Object3D.prototype.raycast)return [stage];
+    pickMatches.fill(0);
+    const padded=new T.Box3();
+    function visit(n) {
+      if(n.box.isEmpty() || !ray.intersectsBox(padded.copy(n.box).expandByScalar(1e-6)))return;
+      if(n.object){if(n.pickIndex!==undefined)pickMatches[n.pickIndex]=1;}
+      else for(const child of n.children)visit(child);
+    }
+    if(staticTree)visit(staticTree);
+    // Confirm misses using current transforms and geometry. A plane through
+    // the ray cheaply rejects most boxes with two support-point dot products.
+    const axis=Math.abs(ray.direction.z)>=Math.abs(ray.direction.y)?2:1;
+    const nx=-ray.direction.getComponent(axis),other=ray.direction.x;
+    const offset=-nx*ray.origin.x-other*ray.origin.getComponent(axis);
+    const roots=[],plane=new T.Plane();
+    for(let i=0;i<stage.children.length;i++){
+      const object=stage.children[i];
+      // Preserve recursive raycasts and stable distance ties for compounds,
+      // off-index roots, changed layers, screen-sized sprites and live bodies.
+      if(pickOrder[i]===object && !pickMatches[i] && !object.children.length &&
+          object.raycast===meshRaycast && object.frustumCulled && !object.morphTargetInfluences?.length){
+        const box=object.geometry?.boundingBox,m=object.matrixWorld.elements;
+        if(box && m[3]===0 && m[7]===0 && m[11]===0 && m[15]===1){
+          plane.normal.set(nx*m[0]+other*m[axis],nx*m[4]+other*m[4+axis],nx*m[8]+other*m[8+axis]);
+          plane.constant=offset+nx*m[12]+other*m[12+axis];
+          if(sideOf(box,plane)!==0)continue;
+          if(!ray.intersectsBox(padded.copy(box).applyMatrix4(object.matrixWorld).expandByScalar(1e-6)))continue;
+        }
+      }
+      roots.push(object);
+    }
+    return roots;
   }
   function refresh() {
     movingSprites.clear();
@@ -189,7 +239,11 @@ export function createRenderBorders(T) {
       for(const s of unculledSprites)s.frustumCulled=true;unculledSprites.length=0;
     }
   }
-  return {index,add,refresh,view,admits,draw,bounds:object=>nodeByObject.get(object).box,
-    remove(object){moving.delete(records.get(object));records.delete(object);},
+  return {index,add,refresh,view,admits,draw,pickRoots,bounds:object=>nodeByObject.get(object).box,
+    remove(object){
+      const n=records.get(object);
+      if(n?.pickIndex!==undefined)pickOrder[n.pickIndex]=null;
+      moving.delete(n);records.delete(object);
+    },
     rejectedCount:()=>rejected.size};
 }

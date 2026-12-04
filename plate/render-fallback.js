@@ -1047,14 +1047,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!validFieldRadii(center,outer))return false;
     centerDistance=center;middle=outer;dirty=true;return true;
   }
+  function mapFrame(){
+    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,cabinetHologram,primary:body&&{x:body.x,y:body.y+(16-unit)/unit,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
+      secondary:mapScope&&{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,yaw:bearing(mapScope)},
+      cameraBasis,bearing:yaw+Math.PI};
+  }
   const fields={
     inspect:()=>({...counts,culledBorders:borders.rejectedCount(),centerDistance,middleDistance:middle,observer:mapScope,panorama:panorama.inspect()}),
     farResolution:panorama.farResolution,
     setFarResolution(size){panorama.setFarResolution(size);dirty=true;},
     setRadii,setDistance(value){return setRadii(centerDistance,value);},
-    mapSnapshot:()=>({visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,cabinetHologram,primary:body&&{x:body.x,y:body.y+(16-unit)/unit,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
-      secondary:mapScope&&{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,yaw:bearing(mapScope)},
-      cameraBasis,bearing:yaw+Math.PI,solids})
+    mapFrame,mapSolids:()=>solids,mapSnapshot:()=>({...mapFrame(),solids})
   };
   let paintTrail;
   function drawDrivingTrail(frame) {

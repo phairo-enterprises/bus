@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {createFarPanoramas} from '../plate/far-panorama.js';
+import {createFarPanoramas,createStaticIdentifier} from '../plate/far-panorama.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const vector=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -30,8 +30,8 @@ function fixture(){
     cache.beginFrame(time,16);cache.display(camera,forward,280);cache.endFrame(time+1);time+=170;
     return [...field.bands.values()].find(b=>b.count)?.orb;
   }
-  function landmark(p,half){
-    const object=new T.Object3D();scene.add(object);object.position.copy(p);object.layers.set(1);
+  function landmark(p,half,object=new T.Object3D()){
+    scene.add(object);object.position.copy(p);object.layers.set(1);
     scene.updateMatrixWorld(true);
     return {object,position:p,min:half.clone().negate(),max:half};
   }
@@ -102,4 +102,99 @@ test('a cold cube seam stays live until both faces exist; broad depths stay live
     assert.ok(frame([broad],0,vector()).visible);
     assert.ok(broad.capturedPosition);
   }finally{cache.dispose();}
+});
+
+test('a geometry edit refreshes both warm seam faces without recapturing the other observer',()=>{
+  const {cache,frame,landmark,origins}=fixture();
+  const mesh=new T.Mesh(new T.BoxGeometry(30,30,30),new T.MeshBasicMaterial());
+  const entry=landmark(vector(4000,0,-4000),vector(15,15,15),mesh);
+  const other=landmark(vector(116,0,-6000),vector(15,15,15));
+  const eye=vector(),scope=vector(116,0,0);
+  function step(){
+    frame([entry],0,eye);frame([other],1,scope);
+  }
+  try{
+    for(let i=0;i<8;i++)step();
+    assert.equal(cache.inspect().captures,3);
+    function editsBothFaces(edit){
+      const before=origins.length;
+      edit();
+      for(let i=0;i<10;i++)step();
+      assert.equal(origins.length,before+2);
+      assert.ok(origins.slice(before).every(p=>p.equals(eye)));
+    }
+    editsBothFaces(()=>{
+      const p=mesh.geometry.attributes.position;
+      p.setX(0,p.getX(0)/2);p.needsUpdate=true;
+    });
+    editsBothFaces(()=>{mesh.geometry.setAttribute('position',mesh.geometry.attributes.position.clone());});
+    editsBothFaces(()=>{mesh.geometry.setDrawRange(0,6);});
+    const captures=cache.inspect().captures;
+    for(let i=0;i<10;i++)step();
+    assert.equal(cache.inspect().captures,captures);
+  }finally{cache.dispose();}
+});
+
+test('static geometry keys follow edited bytes and interleaved sources across independent objects',()=>{
+  const identify=createStaticIdentifier(),material=new T.MeshBasicMaterial();
+  function model(){
+    const geometry=new T.BufferGeometry();
+    const data=new T.InterleavedBuffer(new Float32Array([0,0,0,1,0,0,0,1,0]),3);
+    geometry.setAttribute('position',new T.InterleavedBufferAttribute(data,3,0));
+    return new T.Mesh(geometry,material);
+  }
+  const mesh=model(),same=model(),first=identify(mesh),attribute=mesh.geometry.attributes.position;
+  assert.equal(first,createStaticIdentifier()(same));
+  const original=attribute.data;
+  attribute.data=new T.InterleavedBuffer(original.array.slice(),3);
+  attribute.data.array[0]=.25;
+  const replaced=identify(mesh);
+  assert.notEqual(first,replaced);
+  attribute.setX(1,4);attribute.needsUpdate=true;
+  assert.notEqual(replaced,identify(mesh));
+  attribute.data=original;
+  assert.equal(first,identify(mesh));
+});
+
+test('an archive lookup in flight cannot restore the old authored geometry to a second observer',async t=>{
+  const reads=[],turn=()=>new Promise(resolve=>setImmediate(resolve));
+  const db={close(){},transaction(_stores,mode='readonly'){
+    assert.equal(mode,'readonly');
+    return {objectStore:()=>({get(id){const request={id};reads.push(request);return request;}})};
+  }};
+  const original=Object.getOwnPropertyDescriptor(globalThis,'indexedDB');
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'indexedDB',original);else delete globalThis.indexedDB;});
+  Object.defineProperty(globalThis,'indexedDB',{configurable:true,value:{open(){
+    const request={result:db};queueMicrotask(()=>request.onsuccess());return request;
+  }}});
+  const {cache,frame,landmark,origins}=fixture();
+  const model=new T.Mesh(new T.BoxGeometry(20,20,20),new T.MeshBasicMaterial());
+  const entry=landmark(vector(0,0,-12000),vector(10,10,10),model);
+  const identify=createStaticIdentifier(),initialKey=identify(model);
+  entry.staticKey=initialKey;cache.clearStage('geometry-edit');
+  async function returnSavedFace(index){
+    const request=reads[index],key=JSON.parse(request.id)[2],size=Number(key.slice(key.lastIndexOf('/')+1));
+    assert.equal(size,1024);
+    request.result={value:{blob:{arrayBuffer:async()=>new ArrayBuffer(size*size*4)},poses:[entry.position.toArray()]}};
+    request.onsuccess();await turn();
+  }
+  try{
+    frame([entry],0,vector());await turn();
+    await returnSavedFace(0);
+    assert.equal(cache.inspect().staticRestores,1);
+    assert.equal(origins.length,0);
+    frame([entry],1,vector(116,0,0));await turn();
+    assert.equal(reads.length,2);
+    const p=model.geometry.attributes.position;
+    p.setX(0,5);p.needsUpdate=true;
+    assert.notEqual(identify(model),initialKey);
+    await returnSavedFace(1);
+    assert.equal(cache.inspect().staticRestores,1);
+    frame([entry],1,vector(116,0,0));
+    assert.deepEqual(origins.map(v=>v.x),[116]);
+    assert.equal(entry.staticKey,null);
+    for(let i=0;i<6;i++)frame([entry],0,vector());
+    assert.deepEqual(origins.map(v=>v.x),[116,0]);
+    assert.equal(reads.length,2);
+  }finally{cache.dispose();db.onversionchange?.();}
 });

@@ -15,7 +15,7 @@ const farLayer = 1;
 const hiddenLayer = 2;
 const secondFarLayer = 4;
 
-export function createPlateFields(T, renderer, scene, stage, lights) {
+export function createPlateFields(T, renderer, scene, stage, lights, submitPanorama) {
   const bounds = new T.Box3();
   const projector=createBlindSpotProjector(T,scene);
   const borders=createRenderBorders(T);
@@ -31,7 +31,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     if(!validFieldRadii(center,outer))return false;
     centerDistance=center;middleDistance=outer;return true;
   }
-  const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer]);
+  const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer],submitPanorama);
   const fields=panorama.fields;
   const handoffs=[];
   let timedFrame=false,layoutKey=null;
@@ -53,7 +53,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     borders.index(stage,authored??new Set());
     entries=[];
     layoutKey=layout;
-    const identify=createStaticIdentifier();
+    const identify=createStaticIdentifier({snapshot:true});
     function indexObject(object,staticKey){
       // Group nodes carry transforms and picking identity. Their children can
       // occupy different distance fields. A cabinet or a live body is one
@@ -214,9 +214,8 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     projector.dispose();panorama.dispose();
   }
 
-  function mapSnapshot(selectedDeviceId) {
+  function mapSolids(selectedDeviceId) {
     const unit=PLATE_UNITS_PER_METRE;
-    const mapPose = body => body && {x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll};
     const solids=[];
     for (const e of entries) {
       const {object,min,max}=e;
@@ -233,9 +232,17 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         cabinetRoot:cabinetId && !far ? object : null,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
         ground:Boolean(staticGround),plateId:object.userData.plateId});
     }
+    return solids;
+  }
+  function mapFrame() {
+    const unit=PLATE_UNITS_PER_METRE;
+    const mapPose = body => body && {x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll};
     const primary=mapPose(mapBodies[0]);
     if(primary)primary.y+=(16-unit)/unit;
-    return {primary,visionRadius,rearDeck,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
+    return {primary,visionRadius,rearDeck,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis};
+  }
+  function mapSnapshot(selectedDeviceId) {
+    return {...mapFrame(),solids:mapSolids(selectedDeviceId)};
   }
   function drawVisible(paint) {
     // Fill missing faces with the original at display resolution, including
@@ -249,7 +256,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     try{return borders.draw(paint);}
     finally{for(const [child,mask] of restore)child.layers.mask=mask;}
   }
-  return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
+  return {indexStage, trackObject, untrackObject, update, dispose, mapFrame,mapSolids,mapSnapshot,pickRoots:borders.pickRoots,
     centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
       radius:centerDistance*PLATE_UNITS_PER_METRE};},
     drawVisible,donutGain:()=>donutGain,hasVisibleNear:()=>visibleNear,
