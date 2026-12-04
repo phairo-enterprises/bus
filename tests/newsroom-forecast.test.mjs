@@ -8,6 +8,8 @@ import {createCourtyardStream} from '../plate/courtyard-stream.js';
 import {TERRAIN_OVERVIEW} from '../plate/courtyard-catalog.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {PLATE_HZ,PLATE_SCALE} from '../plate/plate-movement.js';
+import {unitsPerMetre} from '../plate/community-geometry.js';
 
 const mapOf=layout=>({worldLayout:layout,space:layout.space});
 const pin=(chart,id)=>chart.places.find(place=>place.id===id);
@@ -47,25 +49,85 @@ test('a mid-route forecast matches later city, community pin and docked footprin
   const map=mapOf(layout);
   cities.advance(47);
   const now=newsroomForecast(map,{support:cities.votes});
-  const forecast=newsroomForecast(map,{support:cities.votes,horizonTicks:350});
+  const shortAxis=Math.abs(pin(now,'gears').target.z-pin(now,'gears').z);
+  const horizon=Math.ceil(shortAxis*PLATE_SCALE*cities.snapshot().cityRoutes.gears.stepTicks)+17;
+  const forecast=newsroomForecast(map,{support:cities.votes,horizonTicks:horizon});
   assert.equal(forecast.places.filter(p=>p.id==='community/yard').length,1);
-  assert.ok(pin(forecast,'gears').remainingTicks>350);
+  assert.ok(pin(forecast,'gears').remainingTicks>horizon);
+  assert.equal(pin(forecast,'gears').projected.z,pin(forecast,'gears').target.z);
   const pieceId=layout.space.plates.find(p=>p.workshop==='community/yard').id;
   const footprint=chart=>chart.terrain.find(p=>p.id===pieceId);
   assert.notDeepEqual(pin(now,'gears').projected,pin(forecast,'gears').projected);
   assert.deepEqual(coords(pin(now,'gears')),coords(cities.places.find(p=>p.id==='gears')));
-  cities.advance(397);
+  cities.advance(47+horizon);
   const observed=newsroomForecast(map);
   for(const id of ['gears','halo','community/yard'])assert.deepEqual(pin(forecast,id).projected,coords(pin(observed,id)));
   assert.deepEqual(footprint(forecast),footprint(observed));
   assert.deepEqual(forecast.bounds,now.bounds);
-  const final=newsroomForecast(map,{horizonTicks:10_000});
-  cities.advance(10_397);
+  const ticksLeft=pin(observed,'gears').remainingTicks;
+  const final=newsroomForecast(map,{horizonTicks:ticksLeft});
+  cities.advance(47+horizon+ticksLeft-1);
+  assert.equal(pin(newsroomForecast(map),'gears').remainingTicks,1);
+  cities.advance(47+horizon+ticksLeft);
   const arrived=newsroomForecast(map);
   assert.equal(pin(arrived,'gears').remainingTicks,0);
   assert.equal(pin(arrived,'gears').target,null);
   assert.deepEqual(pin(final,'gears').projected,coords(pin(arrived,'gears')));
   assert.deepEqual(footprint(final),footprint(arrived));
+});
+
+test('ordinary migration preserves fractional progress through votes, a half-route reversal and reload',()=>{
+  const cities=createLocalPlates();
+  const get=(world,horizon=0)=>pin(newsroomForecast(mapOf(world.layout),{horizonTicks:horizon}),'halo');
+  cities.vote('gears',0);
+  const original=get(cities),origin=coords(original),route=cities.snapshot().cityRoutes.halo;
+  const tenSeconds=10*PLATE_HZ;
+  const predicted=get(cities,tenSeconds);
+  const distance=Math.hypot(predicted.projected.x-origin.x,predicted.projected.z-origin.z)/unitsPerMetre;
+  // Fixed 2160-pixel-high camera, 60-degree vertical FOV, city at 10 m
+  // on the optical axis. Use worst-case lateral travel and the closest depth.
+  const pixels=1080/Math.tan(Math.PI/6)*distance/(10-distance);
+  assert.ok(distance>0 && pixels<0.2);
+  for(let t=1;t<=tenSeconds;t+=7)cities.vote('gears',t);
+  assert.deepEqual(cities.snapshot().cityRoutes.halo,route);
+  cities.advance(tenSeconds);
+  assert.deepEqual(coords(get(cities)),predicted.projected);
+  const halfway=Math.floor(original.remainingTicks/2)+7;
+  cities.advance(halfway);
+  const before=get(cities);
+  const extra=cities.votes('gears')-cities.votes('halo')+1;
+  for(let i=0;i<extra;i++)cities.vote('halo',halfway);
+  const reversed=get(cities);
+  assert.deepEqual(coords(reversed),coords(before));
+  assert.deepEqual(reversed.target,origin);
+  assert.ok(reversed.remainingTicks>0 && reversed.remainingTicks<=halfway);
+  const snapshot=JSON.parse(JSON.stringify(cities.snapshot()));
+  assert.ok(snapshot.cityRoutes.halo.subX || snapshot.cityRoutes.halo.subZ ||
+    Number.isInteger(before.x) && Number.isInteger(before.z));
+  const restored=createLocalPlates(snapshot),late=createSharedPlates({...snapshot,version:42});
+  for(const t of [halfway,halfway+15,halfway+16,halfway+reversed.remainingTicks]){
+    cities.advance(t);restored.advance(t);late.advance(t);
+    assert.deepEqual(get(restored,17),get(cities,17));
+    assert.deepEqual(get(late,17),get(cities,17));
+    assert.deepEqual(restored.layout.space.plates.find(p=>p.id==='halo'),cities.layout.space.plates.find(p=>p.id==='halo'));
+  }
+  assert.deepEqual(coords(get(cities)),origin);
+});
+
+test('unmarked saved and shared city routes keep the old pace until assigned a new destination',()=>{
+  const data={version:7,support:{halo:3,gears:4},linkPlates:[],cityTick:200,
+    cityRoutes:{halo:{x:-12*unitsPerMetre,z:20*unitsPerMetre,tick:100}}};
+  for(const cities of [createLocalPlates(data),createSharedPlates(data)]){
+    const city=()=>pin(newsroomForecast(mapOf(cities.layout),{horizonTicks:3}),'halo');
+    const before=city();
+    assert.equal(before.remainingTicks,26*unitsPerMetre-100);
+    cities.vote('gears',203);
+    assert.deepEqual(coords(city()),before.projected);
+    assert.deepEqual(cities.snapshot().cityRoutes.halo,data.cityRoutes.halo);
+    cities.vote('halo',203);cities.vote('halo',203);cities.vote('halo',203);
+    assert.ok(cities.snapshot().cityRoutes.halo.stepTicks>0);
+    assert.deepEqual(coords(city()),before.projected);
+  }
 });
 
 test('current museum routes and later support changes supersede earlier destinations',()=>{

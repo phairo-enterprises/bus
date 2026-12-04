@@ -1,6 +1,6 @@
 import {MUSEUM_PLATES,museumPoint,museumPlate,museumPosition,museumMove,validMuseumRoute} from './museum-anchors.js';
 import {unitsPerMetre} from './community-geometry.js';
-import {cityTargets,cityAnchor,retargetCities,translateCity} from './community-drift.js';
+import {cityTargets,cityAnchor,restoreCityRoute,retargetCities,translateCity} from './community-drift.js';
 import {WORLD_PLACES,createWorldLayout,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
 import {placeCityExamples,qualifiedCityExamples} from './city-example-layout.js';
@@ -75,9 +75,8 @@ export function createLocalPlates(app={}) {
   let targets=cityTargets(links,support),routes={},at=app.cityTick??0;
   if(!Number.isSafeInteger(at)||at<0)throw Error('Invalid city travel clock.');
   for(const [id,r] of Object.entries(app.cityRoutes??{})){
-    if(!targets.has(id)||!r||![r.x,r.z,r.tick].every(Number.isSafeInteger)||r.tick<0||r.tick>at||
-        Math.max(Math.abs(r.x),Math.abs(r.z))>2**30)throw Error('Invalid city travel record.');
-    routes[id]={x:r.x,z:r.z,tick:r.tick};
+    if(!targets.has(id))throw Error('Invalid city travel record.');
+    routes[id]=restoreCityRoute(r,at);
   }
   const museumRoutes={};
   for(const [id,route] of Object.entries(app.museumRoutes??{})){
@@ -97,8 +96,11 @@ export function createLocalPlates(app={}) {
       const {x,y,z}=worldToPlate(0,0,0);
       Object.assign(p,{x:x+a.x,y,z:z+a.z});
       p.arrival={x:p.x,y,z:p.z-(p.url?1.4:3.9)*unitsPerMetre};
-      if(a.x!==target.x||a.z!==target.z)p.driftTarget={x:x+target.x,z:z+target.z};
-      else delete routes[p.id];
+      if(a.x!==target.x||a.z!==target.z){
+        p.driftTarget={x:x+target.x,z:z+target.z};
+        const route=routes[p.id];
+        if(route.stepTicks)p.driftClock={stepTicks:route.stepTicks,phase:(at-route.tick)%route.stepTicks};
+      }else delete routes[p.id];
     });
     for(const place of places){
       const route=museumRoutes[place.id];
@@ -124,8 +126,9 @@ export function createLocalPlates(app={}) {
         continue;
       }
       const target=targets.get(id),a=cityAnchor(routes[id],target,tick);
-      translateCity(drift,origin.x+a.x-drift.place.x,origin.z+a.z-drift.place.z);
-      moved=true;
+      const dx=origin.x+a.x-drift.place.x,dz=origin.z+a.z-drift.place.z;
+      if(drift.place.driftClock)drift.place.driftClock.phase=(tick-routes[id].tick)%routes[id].stepTicks;
+      if(dx||dz){translateCity(drift,dx,dz);moved=true;}
       if(a.x===target.x&&a.z===target.z){layout.drifts.delete(id);delete routes[id];}
     }
     return moved;

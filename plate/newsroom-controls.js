@@ -1,6 +1,6 @@
 import {NEWSROOM_TABLE} from './starting-district.js';
 import {newsroomForecast} from './newsroom-forecast.js';
-import {newsroomProjection} from './newsroom-table.js';
+import {forecastDuration,newsroomProjection} from './newsroom-table.js';
 import {plateToWorld} from './world-coordinates.js';
 import {PLATE_HZ} from './plate-movement.js';
 
@@ -43,8 +43,8 @@ export function newsroomInspection(state,width,height){
   return {...state,actor,newsroomScale};
 }
 
-const horizons=[[0,'Now'],[PLATE_HZ/4,'+0.25 s'],[PLATE_HZ,'+1 s'],
-  [5*PLATE_HZ,'+5 s'],[60*PLATE_HZ,'+1 min']];
+const hour=60*60,day=24*hour;
+const horizons=[0,.25,1,5,60,hour,day,7*day].map(seconds=>seconds*PLATE_HZ);
 
 function locationText(x,z){
   const point=plateToWorld(x,0,z);
@@ -56,10 +56,9 @@ function routeText(place,horizonTicks){
   const now=locationText(place.x,place.z);
   if(place.remainingTicks===null)return 'Fixed landmark at '+now+'.';
   if(place.remainingTicks===0)return 'Holding at '+now+'.';
-  const time=(place.remainingTicks/PLATE_HZ).toFixed(2);
   const projected=horizonTicks?' Projected at '+locationText(place.projected.x,place.projected.z)+'.':'';
   return 'Now at '+now+'.'+projected+' Target at '+locationText(place.target.x,place.target.z)+
-    ' in '+time+' s if the route holds.';
+    ' in '+forecastDuration(place.remainingTicks)+' if the route holds.';
 }
 
 // Both the readout and the projection consume this same model sample. Opening
@@ -84,7 +83,7 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,refreshE
     element=doc.createElement('section');
     element.className='newsroom-readout';
     horizonSelect=field('Forecast horizon');
-    horizonSelect.replaceChildren(...horizons.map(([ticks,label])=>option(String(ticks),label)));
+    horizonSelect.replaceChildren(...horizons.map(ticks=>option(String(ticks),ticks?'+'+forecastDuration(ticks):'Now')));
     horizonSelect.addEventListener('change',()=>{
       horizon=Number(horizonSelect.value);nextSample=0;
     });

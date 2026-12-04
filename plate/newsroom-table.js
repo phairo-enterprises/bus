@@ -7,6 +7,17 @@ const ink={glass:'#102c38',grid:'#315663',low:'#65a6ae',high:'#b1e5d5',
   type:'#f2fff3',label:'#a2c6c9',route:'#ffc969',city:'#60ffe0'};
 export const newsroomProjection=Object.freeze({width:220,height:110,centerHeight:77,zOffset:-9,tilt:-.52});
 
+export function forecastDuration(ticks){
+  const seconds=ticks/PLATE_HZ;
+  for(const [unit,length] of [['day',86400],['hour',3600],['min',60],['s',1]]){
+    if(seconds>=length || unit==='s'){
+      const value=Number((seconds/length).toFixed(2));
+      const plural=value!==1 && (unit==='hour' || unit==='day');
+      return value+' '+unit+(plural?'s':'');
+    }
+  }
+}
+
 function write(ctx,message,x,y,size,color,maxWidth){
   ctx.font=size+'px sans-serif';ctx.textBaseline='middle';ctx.fillStyle=color;
   locusReading.fill(ctx,message,x,y,maxWidth);
@@ -237,8 +248,7 @@ export function buildNewsroomTable(T,stage,own,doc,map){
       markers(relief.ctx,view,data.places,focus?.id);
       legend(ctx,view);
     }
-    const seconds=data.horizonTicks/PLATE_HZ;
-    write(ctx,seconds?('+'+seconds+' s'):'Now',467,20,36,ink.route,245);
+    write(ctx,data.horizonTicks?'+'+forecastDuration(data.horizonTicks):'Now',467,20,36,ink.route,245);
     dot(ctx,18,370,5,ink.city);write(ctx,'City',30,370,27,ink.type);
     dot(ctx,150,370,6,ink.route,true);write(ctx,'Forecast',164,370,27,ink.type);
     write(ctx,'N',detailedWidth-25,20,22,ink.type);

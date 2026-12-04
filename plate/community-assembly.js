@@ -21,7 +21,9 @@ export function assembleCommunity(parts,places,bounds){
     const city=places.find(p=>(p.type==='city'||p.type==='district')&&
       (p.id===group||communityNameKey(p.name.replace(/ city$/i,''))===group));
     const dock=city;
-    const travel=city?.driftTarget?{city,x:city.x,z:city.z}:null;
+    // The pieces below are authored on whole pixels. Transfer the fractional
+    // city offset once through the same anchor used by their collision and chart.
+    const travel=city?.driftTarget?{city,x:Math.round(city.x),z:Math.round(city.z)}:null;
     // Unattached game groups extend west, clear of the native north-court cuts.
     const direction=!city||city.id==='halo'?-1:1;
     let edge=dock?Math.round(dock.x)+direction*116:-1100;

@@ -22,7 +22,8 @@ const court = {id:'backup-strats',name:'Backup Strats',x:300,y:430,z:175,color:'
 
 export function restaurantServicePoint(place) {
   const [dx,dz]=stops[place.type]??[0,0];
-  return {x:Math.round(place.x+dx),y:Math.round(place.y),z:Math.round(place.z+dz)};
+  const city=place.type==='city';
+  return {x:city?place.x+dx:Math.round(place.x+dx),y:Math.round(place.y),z:city?place.z+dz:Math.round(place.z+dz)};
 }
 
 export function restaurantSections(places) {
@@ -31,8 +32,8 @@ export function restaurantSections(places) {
     const section={id:'restaurant-'+place.id,placeId:place.id,name:place.name+' restaurant',
       ...restaurantServicePoint(place),color:place.color,menu:Object.freeze(menus[place.id] ?? menus.city)};
     if(place.driftTarget)Object.defineProperties(section,{
-      x:{enumerable:true,get:()=>Math.round(place.x+stops.city[0])},
-      z:{enumerable:true,get:()=>Math.round(place.z+stops.city[1])}
+      x:{enumerable:true,get:()=>place.x+stops.city[0]},
+      z:{enumerable:true,get:()=>place.z+stops.city[1]}
     });
     return Object.freeze(section);
   });

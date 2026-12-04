@@ -1,4 +1,4 @@
-import {cityAnchor,COMMUNITY_DRIFT_PER_TICK} from './community-drift.js';
+import {forecastCityMotion} from './community-drift.js';
 import {court} from './arcade-court.js';
 
 const terrainCache=new WeakMap();
@@ -37,9 +37,9 @@ function samplePlace(place,support,horizon){
   const destination=place.driftTarget;
   const moving=destination&&(x!==destination.x||z!==destination.z);
   const target=moving?{x:destination.x,z:destination.z}:null;
-  const projected=moving?cityAnchor({x,z,tick:0},target,horizon):{x,z};
   const movable=type==='city'||type==='community'||Boolean(museumGame)||Boolean(destination);
-  const remainingTicks=moving?Math.ceil(Math.max(Math.abs(x-target.x),Math.abs(z-target.z))/COMMUNITY_DRIFT_PER_TICK):movable?0:null;
+  const {projected,remainingTicks}=moving?forecastCityMotion(x,z,target,place.driftClock,horizon):
+    {projected:{x,z},remainingTicks:movable?0:null};
   return {id,name,type:place.exampleOnly?'city':type,x,y,z,color,museumGame,gameTitle,
     exampleId:place.exampleId,exampleBasis:place.exampleBasis,support:type==='city'?(support?.(id)??null):null,
     target,projected,remainingTicks};
@@ -58,6 +58,7 @@ function communityPlaces(parts){
     places.push({id:part.plateId,name:part.community.handle??part.community.title+' · '+part.community.ordinal,
       type:'community',gameTitle:part.community.title,
       x,y:court.floor-part.y,z,color:ride?.city.color??'#86b7ce',
+      driftClock:ride?.city.driftClock,
       driftTarget:goal?{x:x+goal.x-ride.city.x,z:z+goal.z-ride.city.z}:null});
   }
   return places;
