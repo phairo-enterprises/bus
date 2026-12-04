@@ -1,6 +1,6 @@
 import {
   WORLD_HZ, advanceWorldSeat, applyWorldCommand, captureWorldProgress, createWorldSeat,
-  parseWorldCommand, parseWorldPose, restoreWorldProgress, worldFrame, worldReleaseAllowed
+  parseWorldCommand, parseWorldPose, restoreWorldProgress, worldFrame, worldReleaseAllowed, worldVisitIds
 } from './world/authority.mjs';
 import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
 import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
@@ -101,7 +101,7 @@ function joined(db, row, seat, seats, now) {
   commitSeat(db, row, seat);
   return {
     id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, plateClutch:1, accepted: seat.lastSeq, frame,
-    plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db,undefined,now),
+    plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db,undefined,now), visitPlaces:worldVisitIds,
     ...(seat.admissionPose ? { courtyardPose: 1, admissionPose: seat.admissionPose } : {})
   };
 }

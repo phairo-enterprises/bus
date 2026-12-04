@@ -50,6 +50,9 @@ const node=(asset,pose=origin())=>({asset,...pose});
 function newPlate(name,id=uuid('plate')){return {schema:1,id,name,items:[],placements:[]};}
 export function captureCourt(T,own){
   const stage=new T.Group();buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)));
+  for(const mesh of stage.children){
+    if(mesh.userData.workshopTurn)mesh.rotation.y-=mesh.userData.workshopTurn*Math.PI/2;
+  }
   const annex=new T.Group();buildArcadeDistrict(T,annex,own);
   const labels=['West driving marquee','East driving marquee','Driving bay frames','Propeller guide tower','Propeller carriage','Propeller rotor'];
   annex.children.forEach((m,i)=>{m.userData.workshopName=labels[i];});
@@ -60,7 +63,7 @@ export function createPieceLibrary(devices,T){
   const entries=[],assets=new Map(),sets=new Map();
   function add(id,name,parts,group){entries.push({id,name,parts,group});}
   function element(asset,name,at,group){
-    const part=node(asset);
+    const part=node(asset,{...origin(),turn:at.turn});
     add(asset,name,[part],group);assets.set(asset,{name,at,...part});return {...part,...at};
   }
   function group(id,name,parts,category){
@@ -90,6 +93,7 @@ export function createPieceLibrary(devices,T){
   }
   group('cabinet-bank','Backup Strats cabinet banks',cabinetParts,'Cabinets');
   for(const p of WORLD_PLACES){
+    if(p.districtFloor)continue;
     const parts=['body','label'].map(k=>element('landmark/'+p.id+'/'+k,p.name+' · '+k,
       {x:Math.round(p.x),y:Math.round(court.floor-p.y),z:Math.round(p.z),turn:0},'Landmark pieces'));
     group('landmark/'+p.id,p.name,parts,'Landmarks');
@@ -99,7 +103,7 @@ export function createPieceLibrary(devices,T){
     if(!T)return;
     const resources=[],parts=[];
     for(const [i,mesh] of captureCourt(T,r=>(resources.push(r),r)).entries()){ 
-      const at={x:Math.round(mesh.position.x),y:Math.round(mesh.position.y+court.floor),z:Math.round(mesh.position.z),turn:0};
+      const at={x:Math.round(mesh.position.x),y:Math.round(mesh.position.y+court.floor),z:Math.round(mesh.position.z),turn:mesh.userData.workshopTurn??0};
       const category=mesh.userData.staticGround?'Aisle marking':mesh.geometry.type==='TorusGeometry'?'Arch ring':'Arcade frame';
       parts.push(element('court/'+i,mesh.userData.workshopName??category+' '+(i+1),at,'Arcade architecture'));
     }
@@ -115,10 +119,33 @@ function setLocal(storage,key,value){
   storage.setItem(key,raw);
 }
 const key='max.tectonic-workshop.v1';
+// The saved first-gallery architecture group was relative to court/0 at
+// (390, -62). Record the five colored bays in their original wire coordinates.
+const firstGalleryBayOffsets=[
+  ['court/53',-1640],['court/54',-1140],['court/55',-1810],['court/56',-1470],['court/57',-1980]
+];
+function readWorkshopDocument(raw){
+  const doc=normalizeEditorDocument(raw);
+  for(const item of doc?.items??[]){
+    const anchor=item.parts[0];
+    if(anchor.asset!=='court/0' || anchor.x!==0 || anchor.y!==0 || anchor.z!==0 || anchor.turn!==0)continue;
+    // All five must still occupy that release's exact gallery layout.
+    // Individual placements have no release or source-orientation metadata.
+    const bays=firstGalleryBayOffsets.map(([asset,x])=>item.parts.find(p=>
+      p.asset===asset && p.x===x && p.y===0 && p.z===82 && p.turn===0));
+    if(bays.every(Boolean))for(const p of bays)p.turn=1;
+  }
+  return doc;
+}
 export function createWorkshop({storage,library,makeId=uuid}){
   let data;
   try{data=JSON.parse(storage.getItem(key));}catch{}
-  const documents=(Array.isArray(data?.documents)?data.documents:[]).map(row=>({document:normalizeEditorDocument(row.document),revision:Math.max(0,Number(row.revision)||0),committed:typeof row.committed==='string'?row.committed:null})).filter(row=>row.document);
+  const documents=(Array.isArray(data?.documents)?data.documents:[]).map(row=>{
+    const document=readWorkshopDocument(row.document);
+    let committed=typeof row.committed==='string'?row.committed:null;
+    if(document && committed && committed===workshopKey(JSON.stringify(row.document)))committed=workshopKey(JSON.stringify(document));
+    return {document,revision:Math.max(0,Number(row.revision)||0),committed};
+  }).filter(row=>row.document);
   let active=documents.some(r=>r.document.id===data?.active)?data.active:documents[0]?.document.id;
   if(!documents.length){const doc=newPlate('Tectonic plate');documents.push({document:doc,revision:0});active=doc.id;}
   let remote=[],subscriptions=[],undo=null;
@@ -226,7 +253,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
     entries(){
       const list=[...library.entries];
       for(const row of documents)for(const it of row.document.items)list.push({...it,id:row.document.id+'/'+it.id,group:row.document.name});
-      for(const row of remote)if(!documents.some(d=>d.document.id===row.id))for(const it of row.document?.items??[])
+      for(const row of remote)if(!documents.some(d=>d.document.id===row.id))for(const it of readWorkshopDocument(row.document)?.items??[])
         list.push({...it,id:row.id+'/'+it.id,group:row.name});
       return list;
     },
@@ -281,7 +308,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
       let modified=false;
       for(const published of remote){
         if(!published.owned)continue;
-        const doc=normalizeEditorDocument(published.document);
+        const doc=readWorkshopDocument(published.document);
         if(!doc)continue;
         const row=documents.find(r=>r.document.id===doc.id),signature=workshopKey(JSON.stringify(doc));
         if(!row){documents.push({document:doc,revision:published.revision,committed:signature});modified=true;continue;}
@@ -311,7 +338,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
     },
     projected(){
       const docs=documents.map(row=>row.document),ids=new Set(docs.map(d=>d.id));
-      for(const row of remote)if(!ids.has(row.id)&&row.document){const d=normalizeEditorDocument(row.document);if(d)docs.push(d);}
+      for(const row of remote)if(!ids.has(row.id)&&row.document){const d=readWorkshopDocument(row.document);if(d)docs.push(d);}
       function expand(d,community){
         const items=new Map(d.items.map(i=>[i.id,i.parts]));
         return d.placements.flatMap(p=>(items.get(p.item)??[]).map((a,i)=>
@@ -319,7 +346,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
       }
       const parts=docs.flatMap(d=>expand(d));
       for(const row of remote){
-        const meta=row.community,doc=normalizeEditorDocument(meta?.document);
+        const meta=row.community,doc=readWorkshopDocument(meta?.document);
         if(doc)parts.push(...expand(doc,{title:meta.title,ordinal:meta.ordinal,handle:meta.handle}));
       }
       return parts;
