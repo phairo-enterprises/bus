@@ -47,14 +47,14 @@ for (const [order,p] of terrain.entries()) {
     if(!cells.has(area))cells.set(area,new Set());
     cells.get(area).add(owner);
   }
-  // Grouped courses retain their single-height silhouette. A standalone ramp
-  // needs just its signed rise to keep both ends attached to the landscape.
+  // Flight routes use this quantized midpoint when replaying resident history.
+  // Standalone ramps also carry their signed rise for rendering.
   const coarse=n=>Math.round(n/32)*32;
   const gradeX=p.gradeX??0,gradeZ=p.gradeZ??0;
   const midpoint=p.floor+(gradeX+gradeZ)/2;
   const ramp=(gradeX || gradeZ) && !p.region.startsWith('course-') && p.region!=='hollow-structure';
   const row=[p.id,p.region,owner,p.color,p.minX,p.minZ,p.floor,p.maxX,p.maxZ,
-    ramp?midpoint:coarse(midpoint),Math.max(8,coarse(p.thickness))];
+    coarse(midpoint),Math.max(8,coarse(p.thickness))];
   if(ramp){
     row.push(gradeX);
     if(gradeZ)row.push(gradeZ);
