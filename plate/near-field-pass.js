@@ -506,6 +506,15 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       }
       if (!transparent.length) return;
 
+      const ordinary=!grouped && lastCoarseGlass>=0 && !scene.overrideMaterial &&
+        opaque.every(({material:m})=>!m.depthWrite || !m.depthTest ||
+          m.depthFunc===T.LessDepth || m.depthFunc===T.LessEqualDepth);
+      const limit=ordinary?replayDepthLimit(camera,transparent):Infinity;
+      function needsReplay(item){
+        const m=item.material;
+        return m.depthWrite && (item.near || !Number.isFinite(limit) ||
+          (m.depthFunc!==T.LessDepth && m.depthFunc!==T.LessEqualDepth) || opticalLimit(item,camera,false)<=limit);
+      }
       // The coarse color buffer must reject glass behind real opaque objects
       // from either field, including the area behind a transparent logo.
       if(grouped || (lastCoarseGlass>=0 && opaque.some(item=>!item.near && item.material.depthWrite))){
@@ -513,13 +522,8 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
         camera.layers.mask=originalMask;
         camera.layers.disable(NEAR_FIELD_LAYER);
         if(!grouped){
-          const ordinary=opaque.every(({material:m})=>!m.depthWrite || !m.depthTest ||
-            m.depthFunc===T.LessDepth || m.depthFunc===T.LessEqualDepth);
-          const limit=ordinary && !scene.overrideMaterial?replayDepthLimit(camera,transparent):Infinity;
           for(const item of opaque){
-            if(!item.material.depthWrite || (!item.near && Number.isFinite(limit) &&
-              (item.material.depthFunc===T.LessDepth || item.material.depthFunc===T.LessEqualDepth) &&
-              opticalLimit(item,camera,false)>limit))item.object.layers.mask=0;
+            if(!needsReplay(item))item.object.layers.mask=0;
           }
         }
         onlyDepth(opaque,false,drawCrop);
@@ -563,10 +567,16 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           destination();
           submit(scene,camera);
           // Depth-writing native cutouts must also occlude later coarse draws.
-          if((grouped || end<=lastCoarseGlass) && batch.some(item=>item.material.depthWrite)) {
-            renderer.setRenderTarget(target);
-            if(!grouped)for(const item of batch)if(!item.material.depthWrite)item.object.layers.mask=0;
-            onlyDepth(batch,false,drawCrop);
+          if(grouped || end<=lastCoarseGlass) {
+            let any=false;
+            for(const item of batch){
+              if(grouped?item.material.depthWrite:needsReplay(item))any=true;
+              else if(!grouped)item.object.layers.mask=0;
+            }
+            if(any){
+              renderer.setRenderTarget(target);
+              onlyDepth(batch,false,drawCrop);
+            }
           }
         }
         for(const item of batch) item.object.layers.mask=0;

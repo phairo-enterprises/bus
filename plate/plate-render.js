@@ -1,4 +1,7 @@
+import {createTerrainMarkBatch} from './terrain-mark-batch.js';
 import {createDrawSubmissions} from './draw-submissions.js';
+import {createSphereComparison} from './sphere-comparison.js';
+import {createSphereSourceRevision} from './sphere-source-revision.js';
 import {locusText} from './locus-canvas.js';
 import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
@@ -111,10 +114,10 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
     for(let i=0;i<worldSlots.length;i++)worldSlots[i]=active[i]??active[0];
     return worldSlots;
   }
-  function draw(camera,paint){
+  function draw(camera,paint,extraPlanes){
     const previousPlanes=renderer.clippingPlanes,previousLocal=renderer.localClippingEnabled;
     const shadows=volume.floorShadows;
-    stable=stableHardware && shadows.length<=groupCount && shadows.every(shadow=>shadow.length<=groupSize);
+    stable=!extraPlanes?.length && stableHardware && shadows.length<=groupCount && shadows.every(shadow=>shadow.length<=groupSize);
     const grouped=stable || shadows.length>1;
     let n=0;
     if(stable){
@@ -167,6 +170,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
     const mask=camera.layers.mask | (1<<NEAR_FIELD_LAYER);
     function bind(material){
       if(!material.visible || materials.has(material))return;
+      if(material.terrainMarkBatch)bind(material.terrainMarkBatch);
       const state={planes:material.clippingPlanes,intersection:material.clipIntersection};
       materials.set(material,state);
       if(grouped){
@@ -185,7 +189,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
       material.clippingPlanes=glassFloor && material.userData?.voidStars?starFloor:floor;material.clipIntersection=true;
     }
     try{
-      renderer.clippingPlanes=selectPlanes(volume.planes);
+      renderer.clippingPlanes=extraPlanes?.length ? [...volume.planes,...extraPlanes] : selectPlanes(volume.planes);
       renderer.localClippingEnabled=floor.length>0;
       if(floor.length)scene.traverseVisible(object=>{
         if(!object.material || !(object.layers.mask & mask))return;
@@ -212,6 +216,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   const installed=new WeakSet(),enabled={value:false},drawToWorld={value:new T.Matrix4()};
   function bind(material,face){
     if(!material || installed.has(material))return;
+    if(material.terrainMarkBatch)bind(material.terrainMarkBatch,face);
     installed.add(material);
     bindRimMaterial(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
@@ -298,8 +303,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(stage);
   const volume=createVisionVolume(T);
   const submissions=createDrawSubmissions(renderer);
+  let sphereComparison=null,sourceRevision=null;
+  function releaseComparison(){
+    sphereComparison?.dispose();sphereComparison=null;sourceRevision=null;
+  }
   const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye);
-  const nearPass=createNearFieldPass(T,renderer,submissions.world);
+  let submitWorld=submissions.world;
+  const nearPass=createNearFieldPass(T,renderer,(pass,lens)=>submitWorld(pass,lens));
   const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume);
   const cutScene=new T.Scene();
@@ -340,6 +350,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   sun.position.set(-.35,1,.65);
   scene.add(sun);
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun],submissions.panorama,eyeDepth);
+  const selectComparison=fields.setOuterComparison;
+  fields.setOuterComparison=enabled=>{
+    const active=selectComparison(enabled);
+    if(enabled===false)releaseComparison();
+    return active;
+  };
+  canvas.addEventListener('webglcontextrestored',releaseComparison);
   const graphicsDevice=()=>device;
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const box = own(new T.BoxGeometry(1,1,1));
@@ -749,6 +766,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain,map.id);
+    submitWorld=createTerrainMarkBatch(T,stage,perMap,submissions.world,
+      renderer.capabilities.isWebGL2 || renderer.extensions.has('OES_element_index_uint'),
+      renderer.capabilities.floatVertexTextures?renderer.capabilities.maxTextureSize:0);
     stage.add(occupants.dots);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
@@ -1106,15 +1126,36 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const lens=drawingCamera(camera,zoomAnchor);
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
     if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens);
-    const centerProjection=fields.centerProjection();
-    drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))),lens);
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
-    if(deck.visible || cut.visible){
-      for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
-      deckPosition.needsUpdate=true;
+    function drawRear(viewLens){
+      if(!deck.visible && !cut.visible)return;
+      if(deck.visible){
+        for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
+        deckPosition.needsUpdate=true;
+      }
       const clear=renderer.autoClear;renderer.autoClear=false;
-      try{submissions.world(cutScene,lens);}finally{renderer.autoClear=clear;}
+      try{submissions.world(cutScene,viewLens);}finally{renderer.autoClear=clear;}
+    }
+    function paintInward(faceLens){
+      const mask=faceLens.layers.mask;
+      faceLens.layers.set(0);faceLens.layers.enable(NEAR_FIELD_LAYER);
+      try{
+        drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(faceLens,
+          ()=>sphereComparison.paintSprites(scene,faceLens,()=>submissions.world(scene,faceLens)),
+          faceLens.userData.opticalClipPlanes)),faceLens);
+        drawRear(faceLens);
+      }finally{faceLens.layers.mask=mask;}
+    }
+    if(fields.outerComparison()){
+      sphereComparison??=createSphereComparison(T,renderer,submissions.world);
+      sourceRevision??=createSphereSourceRevision(T);
+      const revision=sourceRevision(scene,state.tick,volume);
+      if(!sphereComparison.draw(lens,camera,Math.round(w*ratio),Math.round(h*ratio),paintInward,revision))paintInward(lens);
+    }else{
+      const centerProjection=fields.centerProjection();
+      drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))),lens);
+      drawRear(lens);
     }
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
     fields.endFrame();
@@ -1150,6 +1191,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     commaRoad?.dispose();
     trailScene?.dispose();
     nearPass.dispose();
+    canvas.removeEventListener('webglcontextrestored',releaseComparison);
+    releaseComparison();
     eyeDepth.dispose();
     fields.dispose();
     for(const resource of transient) resource.dispose();
@@ -1158,5 +1201,5 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom)],frameSource:()=>canvas,setView,setZoom,setCameraHeight,resetView,fields,toggleObserver,movementBasis,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
-    graphicsDevice,drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
+    graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

@@ -2058,7 +2058,21 @@ function openCameraViews() {
     input.type='number';input.min='0';input.step='any';input.required=true;input.inputMode='decimal';
     input.value=String(value);field.append(input);radiusFields.append(field);return input;
   }
-  const {centerDistance,middleDistance}=renderer.fields.inspect();
+  const fieldState=renderer.fields.inspect();
+  const {center:centerDistance,outer:middleDistance,resolution}=fieldState.configured;
+  const comparison=button('Inward Outer Sphere · Alt+O',()=>{
+    toggleOuterComparison();
+    closeDialog();
+  });
+  comparison.setAttribute('aria-pressed',String(fieldState.outerComparison));
+  comparison.setAttribute('aria-keyshortcuts','Alt+O');
+  const comparisonStatus=[];
+  if(fieldState.outerComparison){
+    const projection=renderer.sphereComparison?.();
+    const detail=projection?.ready?projection.faces.length+' cubefaces at '+projection.faceSize+' px':
+      projection?'Live geometry while the sphere is unavailable':'Canvas panorama with live geometry';
+    comparisonStatus.push(tex('p',detail));
+  }
   const centerRadius=radiusInput('Center radius (metres)',centerDistance);
   const outerRadius=radiusInput('Donut outer radius (metres)',middleDistance);
   const apply=button('Apply radii',()=>{
@@ -2071,7 +2085,7 @@ function openCameraViews() {
   });
   const [farField,far]=makeSelect('Outer sphere image resolution',FAR_RESOLUTIONS.map(n=>[
     String(n),n?'Up to '+n+' px per face':'Low'
-  ]),String(renderer.fields.farResolution()));
+  ]),String(resolution));
   far.onchange=()=>{
     const size=Number(far.value);
     if(saveFarResolution(size))renderer.fields.setFarResolution(size);
@@ -2099,9 +2113,13 @@ function openCameraViews() {
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
   const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
-  openDialog('camera','Camera',modeField,zoomField,heightField,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
+  openDialog('camera','Camera',modeField,zoomField,heightField,comparison,...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
     tex('p','Drag to look. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
     ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
+}
+function toggleOuterComparison(){
+  const active=renderer.fields.setOuterComparison(!renderer.fields.inspect().outerComparison);
+  toast(active?(renderer.graphicsDevice?'Inward Outer Sphere':'Inward Outer Sphere · Canvas fallback'):'Normal fields');
 }
 window.addEventListener('storage',event=>{
   if(event.key===OBJECT_LOD_KEY || event.key===null)reloadLodDistances();
@@ -2506,6 +2524,11 @@ const maneuverKeys={ArrowUp:'front',ArrowDown:'back',ArrowLeft:'left',ArrowRight
 window.addEventListener('keydown',event=>{
   if(!event.altKey || event.ctrlKey || event.metaKey || !shellActive() || program || panel.open || controlsBlocked() ||
       event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
+  if(event.code==='KeyO' && !event.shiftKey && game.getState().mode==='play'){
+    event.preventDefault();event.stopImmediatePropagation();
+    if(!event.repeat)toggleOuterComparison();
+    return;
+  }
   const move=maneuverKeys[event.code];
   if(!move || game.getState().mode!=='play')return;
   event.preventDefault();event.stopImmediatePropagation();
@@ -3097,7 +3120,7 @@ function frame(time) {
   const showPortals=local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
   localPortalWalk(showPortals && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
   renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels);
-  const outerMetres=renderer.fields.inspect().middleDistance;
+  const outerMetres=renderer.fields.inspect().configured.outer;
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);
   mapControls.update(observationMap.hidden || firstPerson?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);

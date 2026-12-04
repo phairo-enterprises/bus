@@ -7,7 +7,7 @@ import {selectGlass} from './plate-materials.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {cameraBasis} from './plate-camera.js';
 import {eyeHeading} from './avatar-eye.js';
-import {readFieldRadii,validFieldRadii,farImageFits,farBoundsInsideField,worldPixelRatio} from './plate-display.js';
+import {createFieldComparison,farImageFits,farBoundsInsideField,worldPixelRatio} from './plate-display.js';
 import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
 import {createFarPanoramas,createStaticIdentifier} from './far-panorama.js?v=void-20261202-1';
 import {NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from './near-field-pass.js?v=bd36c08648c5';
@@ -40,12 +40,9 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   // The map observes local geometry in all directions. Only the primary
   // projection clips that geometry against the avatar plane.
   const vision = createAvatarVision({retentionSeconds:0});
-  let {center:centerDistance,outer:middleDistance}=readFieldRadii();
-  function setRadii(center,outer){
-    if(!validFieldRadii(center,outer))return false;
-    centerDistance=center;middleDistance=outer;return true;
-  }
   const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer],submitPanorama);
+  const comparison=createFieldComparison(panorama,(center,outer)=>{centerDistance=center;middleDistance=outer;});
+  let {center:centerDistance,outer:middleDistance}=comparison.configured;
   const snapshots=createPlateSnapshots(T,renderer,scene,lights,submitPanorama??((scene,lens)=>renderer.render(scene,lens)),eyeDepth);
   const fields=panorama.fields;
   const handoffs=[];
@@ -201,24 +198,25 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
         const box=borders.bounds(pane);
         const range=lastScope?Math.min(box.distanceToPoint(fields[0].origin),box.distanceToPoint(fields[1].origin)):
           box.distanceToPoint(fields[0].origin);
-        selectGlass(pane,range,centerDistance*unit,middleDistance*unit);
+        selectGlass(pane,range,comparison.configured.center*unit,comparison.configured.outer*unit);
       }
       const field=fields[nearest];
       // A solid needs its actual triangles for the eye's backface and terrain
       // cuts. A color-only shell has neither the face normals nor their depth.
       const occupant=object.userData.plateOccupant;
       if(occupant)occupant.far=band==='far' && entry.shown && borders.admits(object);
-      const originalFar=band==='far' && (entry.snapshotGroup || occupant || Boolean(volume && entry.hasSolid) ||
+      const originalFar=band==='far' && (comparison.active() || entry.snapshotGroup || occupant || Boolean(volume && entry.hasSolid) ||
         !farImageFits(focalPixels,metres*unit,field.baseline,panorama.farResolution()||256) ||
         !farBoundsInsideField(bounds,volume));
       // The open table is a reading surface. Its chart uses the display's
       // detail while its pedestal and the surrounding room retain the near grid.
       const nearLayer=object.userData.newsroomDetail?0:NEAR_FIELD_LAYER;
       const layer = {hidden:hiddenLayer, far:originalFar?0:field.layer, near:nearLayer, middle:0}[band];
-      if (layer !== entry.layer || band!==entry.band) {
+      const showLabels=metres<comparison.configured.outer;
+      if (layer !== entry.layer || band!==entry.band || showLabels!==entry.showLabels) {
         // Actors keep their live position while the terrain image is reused.
-        const showLabels=band==='near' || band==='middle';
         object.traverse(child=>child.layers.set(child.userData.peerLabel && !showLabels ? hiddenLayer : layer));
+        entry.showLabels=showLabels;
         entry.layer=layer;
         entry.band=band;
       }
@@ -237,7 +235,9 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       if (band === 'middle') middleCount++;
     }
     panorama.display(camera,cameraForward,focalPixels);
-    snapshots.update(camera,focalPixels,volume,borders,panorama.capturePlate,
+    // The inward comparison acquires the current source on real cubefaces.
+    // A cached card from the normal presentation must not enter that capture.
+    snapshots.update(comparison.active()?null:camera,focalPixels,volume,borders,panorama.capturePlate,
       Math.min(panorama.farResolution() || 256,256,renderer.capabilities.maxTextureSize??256),scope?.plateId);
     // Only resolved faces can bypass the optical far plane. Every visible
     // fallback below still submits the original geometry at its real depth.
@@ -265,7 +265,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       // The map already has the underlying terrain and the dock landmark.
       if (!e.shown || e.layer===undefined || e.layer===hiddenLayer ||
           object.userData.terrainPreview || object.userData.cityDisplayParcel) continue;
-      const far=e.band==='far',cached=e.layer===farLayer || e.layer===secondFarLayer;
+      const cached=e.layer===farLayer || e.layer===secondFarLayer;
       // A cold visible face uses the live object in drawVisible until the first capture.
       const position=cached ? e.capturedPosition??(borders.admits(object)?e.position:null) : e.position;
       if (!position) continue;
@@ -274,7 +274,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
         y:(position.y+(min.y+max.y)/2)/unit,
         z:(position.z+(min.z+max.z)/2)/unit,
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
-        cabinetRoot:cabinetId && !far ? object : null,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
+        cabinetRoot:cabinetId && e.showLabels ? object : null,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
         ground:Boolean(staticGround),plateId:object.userData.plateId});
     }
     return solids;
@@ -304,13 +304,12 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
       radius:centerDistance*PLATE_UNITS_PER_METRE};},
     activePlateSnapshots:()=>snapshots.active,drawVisible,hasVisibleNear:()=>visibleNear,
-    farResolution:panorama.farResolution,setFarResolution:panorama.setFarResolution,
+    ...comparison.controls,
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },
     endFrame(now) { timedFrame=false; panorama.endFrame(now); },
     objectLods:()=>objectLodChoices(stage),
-    setRadii,setDistance(metres) {return setRadii(centerDistance,metres);},
     inspect() { return {near:entries.length-middleCount-farCount-hiddenCount, middle:middleCount, far:farCount, proxies:proxies.inspect(),
-      hidden:hiddenCount, culledBorders:borders.rejectedCount(), centerDistance,middleDistance, cache:panorama.inspect(),
+      hidden:hiddenCount, culledBorders:borders.rejectedCount(), centerDistance,middleDistance, outerComparison:comparison.active(),configured:{...comparison.configured},cache:panorama.inspect(),
       plateSnapshots:snapshots.inspect(), observer:lastScope && {...lastScope}}; }
   };
 }

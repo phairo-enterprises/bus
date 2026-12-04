@@ -92,7 +92,7 @@ test('only native writers ahead of later Center glass reach its depth buffer; th
     ['rear-glass',140,false,glass],['center-glass',100,true,glass,true],['front-cutout',30,false,cutout]]);
   assert.deepEqual(records,[
     'display sky color','display floor color','center floor depth',
-    'display rear-cutout color','display rear-glass color','center rear-cutout depth',
+    'display rear-cutout color','display rear-glass color',
     'center center-glass color','alpha center-glass depth','display center-glass color rim','display composite','display front-cutout color'
   ]);
   assert.deepEqual(clears,[['center',true,true],['center',true,false],['alpha',false,true]]);
@@ -112,6 +112,25 @@ test('only the duplicate opaque depth draw behind all Center glass is removed',(
   assert.ok(records.includes('center crossing depth'));
   assert.ok(records.includes('display far color'));
   assert.ok(!records.includes('center far depth'));
+});
+
+test('transparent replay follows moving occluder bounds while keeping the display draw and sort position',()=>{
+  const panels=[['board',165,false,cutout,true],['window',100,true,glass]];
+  function render(z,tilt,configure=()=>{}){
+    return trace(panels,(world)=>{
+      const [board,pane]=world.children;
+      // A fixed authored order keeps the board ahead of the window in all poses.
+      board.renderOrder=-1;board.position.z=-z;board.rotation.y=tilt;
+      configure(board,pane);
+    }).records;
+  }
+  for(const [z,tilt,needsDepth] of [[165,0,false],[100,0,true],[75,0,true],[165,.25,true],[165,0,false]]){
+    const records=render(z,tilt);
+    assert.equal(records.includes('center board depth'),needsDepth);
+    assert.ok(records.indexOf('display board color')<records.indexOf('center window color'));
+  }
+  assert.ok(render(165,0,board=>{board.material.onBeforeCompile=()=>{};}).includes('center board depth'));
+  assert.ok(render(165,0,(_,pane)=>{pane.material.depthFunc=T.GreaterDepth;}).includes('center board depth'));
 });
 
 test('unknown projection, animation and depth semantics keep the original replay',()=>{

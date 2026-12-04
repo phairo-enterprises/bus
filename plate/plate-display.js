@@ -139,6 +139,39 @@ export function saveFieldRadii(center,outer,storage) {
 export const readMiddleDistance=storage=>readFieldRadii(storage).outer;
 export const saveMiddleDistance=(outer,storage)=>saveFieldRadii(readFieldRadii(storage).center,outer,storage);
 
+// The temporary comparison changes the image handoff, while glass, labels,
+// speech and optical instruments keep their normal viewing distances.
+export function createFieldComparison(panorama,apply){
+  const configured={...readFieldRadii(),resolution:panorama.farResolution()};
+  let active=false;
+  function refresh(){
+    const settings=active?{center:.01,outer:.02,resolution:2048}:configured;
+    panorama.setFarResolution(settings.resolution);
+    apply(settings.center,settings.outer);
+  }
+  function setRadii(center,outer){
+    if(!validFieldRadii(center,outer))return false;
+    configured.center=center;configured.outer=outer;refresh();return true;
+  }
+  return {
+    configured,active:()=>active,
+    controls:{
+      outerComparison:()=>active,
+      setRadii,setDistance:outer=>setRadii(configured.center,outer),
+      farResolution:panorama.farResolution,
+      setFarResolution(size){
+        if(!FAR_RESOLUTIONS.includes(size))return;
+        configured.resolution=size;refresh();
+      },
+      setOuterComparison(enabled){
+        if(typeof enabled!=='boolean')return false;
+        if(active!==enabled){active=enabled;refresh();}
+        return active;
+      }
+    }
+  };
+}
+
 // The CSS box times the browser's display scale is the drawable pixel count.
 // A single canvas stays within a 16-megapixel allocation and the renderer’s
 // maximum supported dimension; 1440p and 4K use their full drawable area.

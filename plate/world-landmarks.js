@@ -346,7 +346,7 @@ export function buildPaving(T,stage,own,space) {
     if(!marks.length)return;
     const marksGeometry=own(new T.BufferGeometry());
     marksGeometry.setAttribute('position',new T.Float32BufferAttribute(marks,3));
-    const ink=new T.Mesh(marksGeometry,markings);
+    const ink=new T.Mesh(marksGeometry,markings);ink.terrainMarking=true;
     ink.position.set(cx,-floor,cz);ink.userData.staticGround=true;ink.userData.plateId=plate.id;stage.add(ink);
   }
   if(space.terrainPreview)addTerrainPreviews(T,stage,own,space.terrainPreview);

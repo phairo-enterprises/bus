@@ -138,7 +138,7 @@ export function createReviveOptics(sceneCanvas,createSensor){
           const lens=alignedLens?.map===state.map?alignedLens:null;
           optic={...scopeEye(actor,lens?.forward??aim,0),fromLens:true};
           if(lens){optic.x+=lens.x;optic.y+=lens.y;optic.z+=lens.z;optic.up=lens.up;optic.fov=lens.fov;}
-        }else optic=scopeEye(actor,aim,focus*ranges.middleDistance*unitsPerMetre);
+        }else optic=scopeEye(actor,aim,focus*(ranges.configured?.outer??ranges.middleDistance)*unitsPerMetre);
         const size=Math.max(1,Math.round(Math.min(w,h)*.58));
         const pixels=Math.min(1024,Math.round(size*(globalThis.devicePixelRatio||1)));
         if(bitmap.width!==pixels){bitmap.width=bitmap.height=pixels;lastSample=-Infinity;}

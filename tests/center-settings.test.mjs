@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {CENTER_RESOLUTIONS,FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,centerBufferSize,centerPixelPitch,
-  centerPitchAt,centerRasterMode,centerSoftEdges,readFieldRadii,setCenterRaster} from '../plate/plate-display.js';
+  centerPitchAt,centerRasterMode,centerSoftEdges,readFieldRadii,setCenterRaster,createFieldComparison} from '../plate/plate-display.js';
+
+test('temporary inward field handoff preserves ordinary radii and concurrent preference changes',()=>{
+  let resolution=512,radii;
+  const comparison=createFieldComparison({farResolution:()=>resolution,setFarResolution:n=>{resolution=n;}},
+    (center,outer)=>{radii=[center,outer];});
+  const controls=comparison.controls;
+  controls.setRadii(7,18);controls.setOuterComparison(true);
+  assert.deepEqual(radii,[.01,.02]);assert.equal(controls.farResolution(),2048);
+  assert.deepEqual(comparison.configured,{center:7,outer:18,resolution:512});
+  controls.setDistance(26);controls.setFarResolution(0);assert.equal(controls.farResolution(),2048);
+  assert.equal(controls.setRadii(10,5),false);
+  controls.setOuterComparison(false);assert.deepEqual(radii,[7,26]);assert.equal(controls.farResolution(),0);
+});
 
 test('a fresh camera uses closer rings while both generations of saved radius preferences retain their physical distances',()=>{
   const records=new Map(),prefs={getItem:key=>records.get(key)??null};
