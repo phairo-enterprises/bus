@@ -23,6 +23,8 @@ test('the solid rear deck stays below and behind the avatar in flight, pitch and
       assert.ok(Math.abs(local.y+BLIND_SPOT_DROP)<1e-7);
       assert.ok(i<2?Math.abs(local.z)<1e-7:local.z<-9999);
     }
+    const lowerPole=new T.Vector3(0,-16,0).applyMatrix4(pose);
+    assert.ok(volume.aboveDeck(lowerPole),'the physical sphere must clear the rear surface');
     camera.set(0,45,-200).applyMatrix4(pose);
     assert.ok(volume.aboveDeck(camera));
     target.set(0,-120,120).applyMatrix4(pose);
