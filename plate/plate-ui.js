@@ -2455,7 +2455,7 @@ const directions={
 };
 const textNavigation=createTextNavigation({
   game,world,maps:[...PLATE_MAPS,tutorialMap],districtCourses:[...creatorCourses.values()],devices:PLATE_DEVICES,
-  hold,use:interact,isOpen:textViewActive,
+  hold,use:interact,setManualDriving:manual=>changeDriving({manual}),isOpen:textViewActive,
   prepareMovement(){if(freeFlight())switchPlateView('follow');},
   enterMap(id){
     // Map blockouts use the independent play slot; never advance an open story save.
