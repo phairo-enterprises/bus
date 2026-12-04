@@ -112,7 +112,11 @@ export function createNearFieldPass(T, renderer) {
       quad.material.depthWrite=writesDepth;
       renderer.render(overlay,lens);
     }
+    const previousSceneUpdate=scene.autoUpdate;
     try {
+      // renderItems updated the world matrices. These synchronous color and
+      // depth passes only change layers, material flags and render targets.
+      scene.autoUpdate=false;
       for(const item of transparent) item.object.layers.mask=0;
       camera.layers.mask=originalMask;
       camera.layers.disable(NEAR_FIELD_LAYER);
@@ -167,6 +171,7 @@ export function createNearFieldPass(T, renderer) {
         first=end;
       }
     } finally {
+      scene.autoUpdate=previousSceneUpdate;
       for(const item of [...opaque,...transparent]) item.object.layers.mask=item.layers;
       scene.background=previousBackground;
       destination(); renderer.setClearColor(clearColor,previousAlpha);
