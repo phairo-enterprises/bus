@@ -331,9 +331,10 @@ export function buildPaving(T,stage,own,space) {
         regionMaterials.set(farKey,material);
       }
       const width=p.maxX-p.minX,depth=p.maxZ-p.minZ;
-      let geometry=tile;
+      let geometry=tile,midpoint=p.previewFloor;
       if(p.previewGradeX || p.previewGradeZ){
         const gradeX=p.previewGradeX??0,gradeZ=p.previewGradeZ??0;
+        midpoint=p.floor+(gradeX+gradeZ)/2;
         const key=[width,p.thickness,depth,gradeX,gradeZ].join('/');
         geometry=rampBoxes.get(key);
         if(!geometry){
@@ -354,7 +355,7 @@ export function buildPaving(T,stage,own,space) {
       }
       const mesh=enclosure?enclosureMesh(geometry,p):new T.Mesh(geometry,material);
       if(geometry===tile)mesh.scale.set(width,p.thickness,depth);
-      mesh.position.set((p.minX+p.maxX)/2,-p.previewFloor-p.thickness/2,(p.minZ+p.maxZ)/2);
+      mesh.position.set((p.minX+p.maxX)/2,-midpoint-p.thickness/2,(p.minZ+p.maxZ)/2);
       mesh.userData.staticGround=true;stage.add(mesh);
     }
   }
