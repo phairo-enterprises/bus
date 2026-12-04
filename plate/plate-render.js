@@ -7,7 +7,7 @@ import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomA
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {avatarMaterial,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,visibleAvatarEye,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarMaterial,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,avatarEyeOpacity,peerTint,pickupLook} from './gravy-avatar.js';
 import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
@@ -63,7 +63,7 @@ const skyFloorClip=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
 // Three projects the global field and the local planes into each draw camera.
 // Its stock intersection clips one convex floor shadow. At a seam, each slab
 // must discard its own shadow independently, leaving the space between open.
-function createAvatarClipPass(T,renderer,scene,volume) {
+export function createAvatarClipPass(T,renderer,scene,volume) {
   const floor=[],materials=new Map(),lastLayout=new WeakMap();
   // r128 puts both the global plane count and the intersection plane count in
   // every shader key. Under a rotating eye, keep those capacities constant and
@@ -189,11 +189,12 @@ function createAvatarClipPass(T,renderer,scene,volume) {
 
 // Material hooks survive the different near/middle drawing passes. The eye
 // uniforms only apply to the displayed world, never a minimap or cache capture.
-function createEyeSurfacePass(T,stage,depth,eye){
+export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   const installed=new WeakSet(),enabled={value:false};
   function bind(material,face){
     if(!material || installed.has(material))return;
     installed.add(material);
+    bindRimMaterial(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
     material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face);
     material.extensions??={};
@@ -273,7 +274,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(stage);
   const volume=createVisionVolume(T);
   const eyeDepth=createAvatarDepth(T,renderer,stage);
-  const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin);
+  const nearPass=createNearFieldPass(T,renderer);
+  const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume);
   const cutScene=new T.Scene();
   const cut=new T.Mesh(own(volume.cutGeometry),own(new T.MeshBasicMaterial({color:sceneColors.void,side:T.BackSide,depthWrite:false,toneMapped:false})));
@@ -313,7 +315,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   sun.position.set(-.35,1,.65);
   scene.add(sun);
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
-  const nearPass = createNearFieldPass(T,renderer);
   const graphicsDevice=()=>device;
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const donutRaster=createDonutRaster();
@@ -396,6 +397,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     plane(parent,x,y,z,w,h,mat);
   }
   const avatar=createGravyAvatar(T,own);
+  const subjectMaterials=new WeakSet();
   function attachSubject(group){
     // The rear vision plane passes through the subject. Keep the full body
     // visible in the near pass while depth-testing its parts against the room.
@@ -404,7 +406,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     };
     group.traverse(part=>{
       part.layers.set(NEAR_FIELD_LAYER);
-      if (part.isMesh) part.material.onBeforeCompile=drawSubject;
+      if(part.isMesh && !subjectMaterials.has(part.material)){
+        subjectMaterials.add(part.material);
+        part.material.onBeforeCompile=drawSubject;
+        nearPass.bindRimMaterial(part.material);
+      }
     });
     scene.add(group);
   }
@@ -1021,8 +1027,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
     const travelerVisible=Boolean(traveler.update(actor,view,zoom));
-    eyeBody.mesh.visible=visibleAvatarEye(state,view,camera,volume.origin);
-    if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin);
+    const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin);
+    eyeBody.mesh.visible=eyeOpacity>0;
+    if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume);
     const gain=donutRaster(fields.donutGain(),performance.now());
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide,gain);
@@ -1047,7 +1054,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const lens=drawingCamera(camera,zoomAnchor);
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
     if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal);
-    drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes))));
+    const centerProjection=fields.centerProjection();
+    drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))));
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
     if(deck.visible || cut.visible){

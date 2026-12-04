@@ -5,7 +5,7 @@ import {cameraBasis} from './plate-camera.js';
 import {readFieldRadii,validFieldRadii,donutSamplingGain,farImageFits,farBoundsInsideField,worldPixelRatio} from './plate-display.js';
 import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
 import {createFarPanoramas,createStaticIdentifier} from './far-panorama.js?v=void-20261202-1';
-import {NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
+import {NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 
 // The plate draws the World model at 29 authored units per metre. Classify
 // the nearest point on each field entry, independently of its display camera.
@@ -42,6 +42,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     light.layers.enable(farLayer);
     light.layers.enable(secondFarLayer);
     light.layers.enable(NEAR_FIELD_LAYER);
+    light.layers.enable(NEAR_RIM_LAYER);
   }
 
   function indexStage(layout=null,authored=null) {
@@ -247,6 +248,8 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     finally{for(const [child,mask] of restore)child.layers.mask=mask;}
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
+    centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
+      radius:centerDistance*PLATE_UNITS_PER_METRE};},
     drawVisible,donutGain:()=>donutGain,hasVisibleNear:()=>visibleNear,
     farResolution:panorama.farResolution,setFarResolution:panorama.setFarResolution,
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },
