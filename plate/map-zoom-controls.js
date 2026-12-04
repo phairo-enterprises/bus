@@ -43,21 +43,80 @@ export function createMapZoomControls(map,group,camera) {
     invalidate();showState();
   }
   visionButton.addEventListener('click',()=>setVisionPlacement(placementModes[(placementModes.indexOf(placementMode)+1)%3]));
-  const touches=new Map();
-  let gesture;
+  const panButton=map.ownerDocument.createElement('button');
+  panButton.type='button';panButton.textContent='↕';group.append(panButton);
+  const touches=new Map(),stops=new Map();
+  const stopsKey='max.observation-map.world-stops.v1';
+  let gesture,drag,lastPlacement,currentStop,magnification=1,pan=null;
+  try{
+    const saved=JSON.parse(localStorage.getItem(stopsKey)??'[]');
+    if(Array.isArray(saved))for(const pair of saved){
+      if(!Array.isArray(pair))continue;
+      const [id,value]=pair;
+      const zoom=typeof id==='string'?Number(id.split('/')[1]):NaN;
+      if(Number.isFinite(zoom) && zoom>0 && Number.isFinite(value?.mag) && value.mag>=minScale && value.mag<=maxScale &&
+        (value.pan===null || Number.isFinite(value.pan) && value.pan>=0 && value.pan<=1)){
+        stops.set(id,{mag:value.mag,pan:value.pan,zoom});
+      }
+    }
+  }catch{}
+  function selectStop(){
+    const {zoom,view}=camera.viewState();
+    const prefix=(view??'follow')+'/',id=prefix+zoom.toPrecision(9);
+    if(id===currentStop)return;
+    currentStop=id;
+    const exact=stops.get(id);
+    if(exact){magnification=exact.mag;pan=exact.pan;return;}
+    // A continuous rail can visit arbitrarily many lens values. Only hand-set
+    // stops carry state; the map follows those settings in either direction.
+    let lower,upper;
+    for(const [name,s] of stops){
+      if(!name.startsWith(prefix))continue;
+      if(s.zoom<zoom && (!lower || s.zoom>lower.zoom))lower=s;
+      if(s.zoom>=zoom && (!upper || s.zoom<upper.zoom))upper=s;
+    }
+    if(!lower || !upper){
+      const stop=lower??upper;magnification=stop?.mag??1;pan=stop?.pan??null;return;
+    }
+    const t=Math.log(zoom/lower.zoom)/Math.log(upper.zoom/lower.zoom);
+    magnification=lower.mag*Math.pow(upper.mag/lower.mag,t);
+    const front=clamp(camera.overviewProgress?.()??0,0,1),neutral=front/(1+front);
+    pan=lower.pan===null && upper.pan===null?null:(lower.pan??neutral)*(1-t)+(upper.pan??neutral)*t;
+  }
+  function remember(){
+    stops.set(currentStop,{mag:magnification,pan,zoom:camera.viewState().zoom});
+    invalidate();
+  }
+  function saveStops(){
+    try{localStorage.setItem(stopsKey,JSON.stringify([...stops].map(([id,s])=>[id,{mag:s.mag,pan:s.pan}])));}catch{}
+  }
+  function setPan(value){
+    selectStop();
+    pan=clamp(value,0,1);remember();showState();
+  }
+  function setMagnification(value){
+    selectStop();
+    magnification=clamp(value,minScale,maxScale);remember();showState();
+  }
+  panButton.addEventListener('click',()=>{
+    const at=pan??lastPlacement?.pan??0;
+    setPan(at<.25?.5:at<.75?1:0);saveStops();
+  });
   function showState(){
     lock.setAttribute('aria-pressed',String(locked));
     lock.title=locked?'Unlock minimap zoom':'Lock minimap zoom';
-    smaller.hidden=larger.hidden=locked && !focused && !overview;
-    const {zoom,minZoom}=camera.viewState();
-    smaller.disabled=zoom<=minZoom;larger.disabled=zoom>=5;
+    smaller.hidden=larger.hidden=panButton.hidden=locked && !focused && !overview;
+    selectStop();
+    smaller.disabled=magnification<=minScale;larger.disabled=magnification>=maxScale;
+    panButton.title=panButton.ariaLabel='Cycle map view between rear, centered and forward';
+    input.title='Drag the map to pan. Use the wheel or two fingers to change map magnification.';
     visionButton.hidden=!overview && !focused;
     visionButton.textContent={auto:'A',aligned:'⊙',beside:'◧'}[placementMode];
     visionButton.title=visionButton.ariaLabel='Vision placement: '+placementMode+'. Cycle placement';
     input.hidden=(locked && !focused) || group.hidden;
   }
-  function buttonZoom(ratio){camera.setZoom(camera.viewState().zoom*ratio);showState();}
-  function resetGesture(){touches.clear();gesture=null;}
+  function buttonZoom(ratio){selectStop();setMagnification(magnification*ratio);saveStops();}
+  function resetGesture(){touches.clear();gesture=null;drag=null;}
   // Mark the exposed map surface as a tap target. Otherwise Chromium can
   // redirect one finger of a pinch to a nearby key even inside the rim.
   input.addEventListener('click',event=>event.stopPropagation());
@@ -82,21 +141,40 @@ export function createMapZoomControls(map,group,camera) {
   }
   input.addEventListener('wheel',wheel,{passive:false});group.addEventListener('wheel',wheel,{passive:false});
   function distance(){const [a,b]=touches.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));}
+  function startDrag(pointer){
+    const [front,back]=lastPlacement?.panStops??[];
+    if(!front || !back){drag=null;return;}
+    const dx=back.x-front.x,dy=back.y-front.y,length=dx*dx+dy*dy;
+    if(length<1){drag=null;return;}
+    drag={...pointer,dx,dy,length,pan:pan??lastPlacement.pan};
+  }
   input.addEventListener('pointerdown',e=>{
-    if((locked && !focused) || e.pointerType==='mouse' || touches.size===2)return;
+    if((locked && !focused) || touches.size===2 || e.button>0)return;
     e.preventDefault();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     try{input.setPointerCapture(e.pointerId);}catch{}
-    if(touches.size===2)gesture={distance:distance(),zoom:camera.viewState().zoom};
+    selectStop();
+    if(touches.size===2){drag=null;gesture={distance:distance(),magnification};}
+    else startDrag(touches.get(e.pointerId));
   });
   input.addEventListener('pointermove',e=>{
     if(!touches.has(e.pointerId))return;
     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(gesture && touches.size===2)camera.setZoom(gesture.zoom*distance()/gesture.distance);
+    if(gesture && touches.size===2)setMagnification(gesture.magnification*distance()/gesture.distance);
+    else if(drag){
+      const movement=((e.clientX-drag.x)*drag.dx+(e.clientY-drag.y)*drag.dy)/drag.length;
+      setPan(drag.pan+movement);
+    }
   });
-  function release(e){if(touches.delete(e.pointerId) && gesture){gesture=null;}}
+  function release(e){
+    if(!touches.delete(e.pointerId))return;
+    gesture=null;drag=null;
+    if(touches.size)startDrag(touches.values().next().value);
+    saveStops();
+  }
   for(const name of ['pointerup','pointercancel','lostpointercapture'])input.addEventListener(name,release);
   window.addEventListener('blur',resetGesture);showState();
   return {
+    get magnification(){selectStop();return magnification;},get pan(){selectStop();return pan;},
     get scale(){return scale();},get locked(){return locked;},get visionPlacement(){return placementMode;},setVisionPlacement,
     setFocused(value){focused=Boolean(value);invalidate();showState();},
     layout(projected,canvas){
@@ -117,7 +195,16 @@ export function createMapZoomControls(map,group,camera) {
       return {anchor:projected,available:{left:0,top:0,right:width,bottom:height}};
     },
     update(placement,width,height){
-      if(!placement){
+      lastPlacement=placement;
+      let sliver=false;
+      if(placement?.emerging){
+        const ys=placement.frame.map(p=>p[1]);
+        const diameter=lock.offsetWidth || (portraitPhone.matches || landscapePhone.matches?44:36);
+        const socket=placement.lockPoint,half=diameter/2;
+        sliver=!socket || socket.x<half || socket.x>width-half || socket.y<half || socket.y>height-half ||
+          Math.max(...ys)-Math.min(...ys)<diameter;
+      }
+      if(!placement || sliver){
         if(!group.hidden){group.hidden=true;input.hidden=true;resetGesture();}
         return;
       }
@@ -125,8 +212,8 @@ export function createMapZoomControls(map,group,camera) {
       if(nextOverview!==overview){overview=nextOverview;invalidate();showState();}
       if(group.hidden){group.hidden=false;showState();invalidate();}
       if(!smaller.hidden){
-        const {zoom,minZoom}=camera.viewState();
-        smaller.disabled=zoom<=minZoom;larger.disabled=zoom>=5;
+        selectStop();
+        smaller.disabled=magnification<=minScale;larger.disabled=magnification>=maxScale;
       }
       if(!input.hidden && lastRegion!==placement.hitRegion){
         input.style.clipPath=lastRegion=placement.hitRegion;
@@ -189,6 +276,7 @@ export function createMapZoomControls(map,group,camera) {
       }
       const point=place(lock,socket??{x,y:y+(inner+outer)*.5},Boolean(socket));
       if(!visionButton.hidden)place(visionButton,{x:point.x,y:point.y-half*2-4});
+      if(!panButton.hidden)place(panButton,{x:point.x,y:point.y+half*2+4});
       if(!smaller.hidden){place(smaller,{x:point.x-half*2-4,y:point.y});place(larger,{x:point.x+half*2+4,y:point.y});}
     }
   };

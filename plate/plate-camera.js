@@ -3,6 +3,60 @@ export const cameraModes=[['follow','Third person'],['director','Cinematic camer
 
 const initialZoom=view=>view==='first'?5:1;
 
+export const cameraZoomPercents=[.0001,.001,.01,.1,1,3,5,10,20,40,65,85,100,125,160,200,250,350,500];
+export const followHeightOptions=[[-100,'Shoulder'],[-50,'Low'],[0,'Standard'],[25,'Elevated']];
+export const hasFollowHeight=view=>view==='follow' || view==='close' || view==='wide';
+
+export function createFollowCameraHeight(storage){
+  const key='max.plate.camera-height.v1',saved=new Map();
+  const stop=zoom=>{
+    const rounded=Number(zoom.toPrecision(9));
+    return rounded===5 && zoom<5?zoom:Math.max(Number.EPSILON,rounded);
+  };
+  const validZoom=z=>Number.isFinite(z) && z>=Number.EPSILON && z<5;
+  const validHeight=value=>followHeightOptions.some(([height])=>height===value);
+  try{
+    storage??=globalThis.localStorage;
+    const pairs=JSON.parse(storage?.getItem(key)??'[]');
+    if(Array.isArray(pairs))for(const pair of pairs){
+      if(Array.isArray(pair) && validZoom(pair[0]) && validHeight(pair[1]))saved.set(stop(pair[0]),pair[1]);
+    }
+  }catch{}
+  let sorted=[],lastZoom,lastHeight;
+  function rebuild(){
+    // Untouched menu stops keep their factory height. A hand-set wheel or
+    // pinch position also becomes a stop, so revisiting it works both ways.
+    const stops=new Map([Number.EPSILON,...cameraZoomPercents.map(n=>n/100)].map(z=>[stop(z),0]));
+    for(const [z,value] of saved)stops.set(z,value);
+    sorted=[...stops].sort(([a],[b])=>a-b);lastZoom=undefined;
+  }
+  rebuild();
+  function at(zoom){
+    if(!saved.size || !validZoom(zoom))return 0;
+    if(zoom===lastZoom)return lastHeight;
+    lastZoom=zoom;
+    const z=stop(zoom),upper=sorted.findIndex(([level])=>level>=z);
+    if(upper===0 || sorted[upper][0]===z)return lastHeight=sorted[upper][1];
+    const [lo,a]=sorted[upper-1],[hi,b]=sorted[upper];
+    return lastHeight=a+(b-a)*Math.log(zoom/lo)/Math.log(hi/lo);
+  }
+  function set(view,zoom,value){
+    if(!hasFollowHeight(view) || !validZoom(zoom) || !validHeight(value))return false;
+    saved.set(stop(zoom),value);rebuild();
+    try{storage?.setItem(key,JSON.stringify([...saved]));}catch{}
+    return true;
+  }
+  function orbitPitch(view,zoom,pitch,arm,lift){
+    const height=hasFollowHeight(view)?at(zoom):0;
+    if(!height)return pitch;
+    // Calibrate shoulder against each follow rig's neutral lift above the eye.
+    // Rotate around the existing aim and restore the eye direction at 500%.
+    const angle=Math.asin(Math.min(1,lift/arm));
+    return pitch+height/100*angle*Math.min(1,(5-zoom)/4);
+  }
+  return {at,set,orbitPitch};
+}
+
 // First person occupies the eye endpoint of the follow rail. Free camera
 // keeps its own zoom and restores the previous rail on return.
 export function createCameraViewState(savedMode,onChange=()=>{}){
@@ -95,7 +149,7 @@ export function cameraBasis(camera){
   const m=camera.matrixWorld.elements;
   return {right:{x:m[0],y:m[1],z:m[2]},up:{x:m[4],y:m[5],z:m[6]},
     forward:{x:-m[8],y:-m[9],z:-m[10]},eye:{x:m[12],y:m[13],z:m[14]},
-    near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect};
+    near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect,levelFollowDepth:camera.userData.levelFollowDepth};
 }
 
 // Depth bands bound the radial error of one spherical image while allowing

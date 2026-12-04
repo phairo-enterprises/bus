@@ -98,7 +98,7 @@ export function createAvatarEyeMesh(T,own){
 // Both map backends use the original mesh and a CPU raster of the r128
 // flat-shaded standard material. This keeps the fixed pixel grid available
 // when the browser cannot create a WebGL context.
-function createPortrait(T,document,kind,tint,size=pixels){
+function createPortrait(T,document,kind,tint,size=pixels,tangy=false){
   const image=document.createElement('canvas');
   image.width=image.height=size;
   const ctx=image.getContext('2d'), raster=ctx.createImageData(size,size);
@@ -115,6 +115,14 @@ function createPortrait(T,document,kind,tint,size=pixels){
   const specular=body.material.color.toArray().map(c=>.04+(c-.04)*surface.metalness);
   const emission=body.material.emissive.toArray(), color=new Uint8ClampedArray(3);
   const alpha2=surface.roughness**4;
+  // The costume was drawn in the original studio portrait's 64-texel frame.
+  // Lift those same vertices onto the front of the sphere; crown tips extend beyond the shell.
+  const studioUp=new T.Vector3(0,1,-.28).normalize(),studioEye=new T.Vector3(0,.28,1).normalize();
+  const ornaments=tangy?tangyArtwork.map(([ink,points])=>[ink,points.map(([px,py])=>{
+    const x=(px/pixels-.5)*frame,y=(.5-py/pixels)*frame;
+    return new T.Vector3(x,0,0).addScaledVector(studioUp,y)
+      .addScaledVector(studioEye,Math.sqrt(Math.max(0,radius**2-x*x-y*y)));
+  })]):null;
   let lastKey;
   function shade(){
     const nl=Math.max(0,normal.dot(sun)), nv=Math.max(0,normal.dot(eye)), nh=Math.max(0,normal.dot(half));
@@ -189,6 +197,31 @@ function createPortrait(T,document,kind,tint,size=pixels){
         }
       }
     }
+    if(ornaments){
+      for(const [ink,points] of ornaments){
+        const projected=points.map(point=>{
+          const v=edge.copy(point).applyMatrix4(rotation);
+          return [size/2+v.dot(right)*size/frame,size/2-v.dot(up)*size/frame,v.dot(eye)];
+        });
+        // Back-facing crown tips can still protrude beyond the silhouette.
+        if(projected.some(p=>p[2]<0)){
+          ctx.save();ctx.beginPath();ctx.rect(0,0,size,size);
+          ctx.arc(size/2,size/2,radius*size/frame,0,2*Math.PI);ctx.clip('evenodd');
+          paintPolygon(ctx,ink,projected);ctx.restore();
+        }
+        const visible=[];
+        let previous=projected.at(-1);
+        for(const p of projected){
+          if((previous[2]<0)!==(p[2]<0)){
+            const t=previous[2]/(previous[2]-p[2]);
+            visible.push([previous[0]+(p[0]-previous[0])*t,previous[1]+(p[1]-previous[1])*t]);
+          }
+          if(p[2]>=0)visible.push(p);
+          previous=p;
+        }
+        if(visible.length>=3)paintPolygon(ctx,ink,visible);
+      }
+    }
   }
   return {image,update,dispose(){body.geometry.dispose();body.material.dispose();}};
 }
@@ -199,6 +232,21 @@ const castMaterials=new WeakMap();
 const residentColors=[actorInks.localPeople,actorInks.localBots,
   ...[0x91bfa0,0x849ac4,0xc6a2b1,0xc3b780].map(color=>dominantSwatch(color,.45))];
 const costumeColors=new Set(Object.values(ZERO_CAST).map(character=>character.color));
+const tangyArtwork=[
+  ['#925535',[[8,19],[5,6],[20,12]]],
+  ['#f4d89d',[[8,19],[5,6],[13,14]]],
+  ['#925535',[[24,9],[30,0],[37,9]]],
+  ['#f4d89d',[[24,9],[30,0],[31,8]]],
+  ['#925535',[[44,12],[58,6],[54,21]]],
+  ['#f4d89d',[[44,12],[58,6],[50,15]]],
+  ['#562c40',[[28,30],[36,30],[35,35],[38,48],[32,53],[27,48],[30,35]]],
+  ['#c84f55',[[29,31],[35,31],[33,35],[36,47],[32,50],[29,47],[31,35]]]
+];
+function paintPolygon(ctx,ink,points){
+  ctx.fillStyle=ink;ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);
+  for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);
+  ctx.closePath();ctx.fill();
+}
 export function peerTint(peer){
   if(peer.manualDrivingBody)return 0x94b8ec;
   if(peer.ghost)return actorInks.ghost;
@@ -223,20 +271,7 @@ function avatarArt(T,doc,tint,plainTint=false){
   if(!plainTint && tint===ZERO_CAST.tangy.color){
     const ctx=image.getContext('2d');
     ctx.save();ctx.scale(image.width/pixels,image.height/pixels);
-    function polygon(fill,points){
-      ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(...points[0]);
-      for(const p of points.slice(1))ctx.lineTo(...p);
-      ctx.closePath();ctx.fill();
-    }
-    // Three crown spikes and a knotted tie share the sphere's 64-texel grid.
-    polygon('#925535',[[8,19],[5,6],[20,12]]);
-    polygon('#f4d89d',[[8,19],[5,6],[13,14]]);
-    polygon('#925535',[[24,9],[30,0],[37,9]]);
-    polygon('#f4d89d',[[24,9],[30,0],[31,8]]);
-    polygon('#925535',[[44,12],[58,6],[54,21]]);
-    polygon('#f4d89d',[[44,12],[58,6],[50,15]]);
-    polygon('#562c40',[[28,30],[36,30],[35,35],[38,48],[32,53],[27,48],[30,35]]);
-    polygon('#c84f55',[[29,31],[35,31],[33,35],[36,47],[32,50],[29,47],[31,35]]);
+    for(const [ink,points] of tangyArtwork)paintPolygon(ctx,ink,points);
     ctx.restore();
   }
   const coarse=doc.createElement('canvas');
@@ -257,24 +292,68 @@ export function avatarMaterial(T,own,tint,ghost=false){
     texture.magFilter=T.NearestFilter;
     const material=own(new T.SpriteMaterial({map:texture,transparent:ghost,opacity:ghost ? .45 : 1,
       depthWrite:!ghost,alphaTest:ghost ? .04 : .25,toneMapped:false}));
+    let blob,lastVersion;
+    material.userData.centerPeerMaterial=()=>{
+      if(!blob){
+        // Collapse the actual portrait to a single representative color. Its
+        // physical circle still supplies coverage as it moves between cells.
+        const image=texture.image,doc=image.ownerDocument??globalThis.document;
+        const samples=image.getContext('2d').getImageData(0,0,image.width,image.height).data;
+        const rgb=[0,0,0];let alpha=0;
+        for(let i=0;i<samples.length;i+=4){
+          const a=samples[i+3];alpha+=a;
+          for(let channel=0;channel<3;channel++)rgb[channel]+=a*samples[i+channel];
+        }
+        const mask=doc.createElement('canvas');mask.width=mask.height=32;
+        const ctx=mask.getContext('2d'),pixels=ctx.createImageData(32,32);
+        const area=alpha/(255*image.width*image.height);
+        // A symmetric smoothstep feather of half-width h adds π h²/5
+        // to the disk's integrated area. Match the authored alpha coverage.
+        const disk=Math.sqrt(area/(Math.PI*(1+.1*.1/5))),feather=.1*disk;
+        for(let y=0;y<32;y++)for(let x=0;x<32;x++){
+          const r=Math.hypot(x-15.5,y-15.5)/32;
+          const t=feather?Math.min(1,Math.max(0,(disk+feather-r)/(2*feather))):0,i=(y*32+x)*4;
+          for(let channel=0;channel<3;channel++)pixels.data[i+channel]=rgb[channel]/Math.max(1,alpha);
+          pixels.data[i+3]=255*t*t*(3-2*t);
+        }
+        ctx.putImageData(pixels,0,0);
+        const map=own(new T.CanvasTexture(mask));map.generateMipmaps=false;
+        map.minFilter=map.magFilter=T.LinearFilter;
+        blob=own(new T.SpriteMaterial({map,transparent:true,opacity:material.opacity,
+          alphaTest:1/255,depthWrite:material.depthWrite,toneMapped:false}));
+        blob.onBeforeCompile=(shader,renderer)=>material.onBeforeCompile.call(material,shader,renderer);
+        blob.customProgramCacheKey=()=>material.customProgramCacheKey()+'/one-cell-peer';
+      }
+      blob.clippingPlanes=material.clippingPlanes;blob.clipIntersection=material.clipIntersection;
+      if(lastVersion!==material.version){lastVersion=material.version;blob.needsUpdate=true;}
+      return blob;
+    };
     material.addEventListener('dispose',()=>inks.delete(key));
     inks.set(key,material);
   }
   return inks.get(key);
 }
 
-let eyePortrait=null;
+const eyePortraits=[null,null];
 export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false,opacity=1){
   if(!(screenRadius>0))return;
-  const art=avatarArt(globalThis.THREE,ctx.canvas.ownerDocument,tint,plainTint);
-  let image=coarse?art.coarse:art.detail;
-  if(basis && Number.isFinite(pose?.yaw) && (tint===surface.color || plainTint)){
-    if(eyePortrait?.tint!==tint || eyePortrait.doc!==ctx.canvas.ownerDocument){
+  const doc=ctx.canvas.ownerDocument;
+  let image;
+  if(basis && Number.isFinite(pose?.yaw)){
+    const slot=coarse?0:1;
+    const paint=!plainTint && tint!==surface.color && costumeColors.has(tint)?dominantSwatch(tint,.45):tint;
+    const tangy=!plainTint && tint===ZERO_CAST.tangy.color;
+    let eyePortrait=eyePortraits[slot];
+    if(!eyePortrait || eyePortrait.paint!==paint || eyePortrait.tangy!==tangy || eyePortrait.doc!==doc){
       eyePortrait?.portrait.dispose();
-      eyePortrait={tint,doc:ctx.canvas.ownerDocument,portrait:createPortrait(globalThis.THREE,ctx.canvas.ownerDocument,'avatar',tint)};
+      const portrait=createPortrait(globalThis.THREE,doc,'avatar',paint,coarse?pixels:pixels*2,tangy);
+      eyePortrait=eyePortraits[slot]={doc,paint,tangy,portrait};
     }
     eyePortrait.portrait.update(basis,pose);
     image=eyePortrait.portrait.image;
+  }else{
+    const art=avatarArt(globalThis.THREE,doc,tint,plainTint);
+    image=coarse?art.coarse:art.detail;
   }
   const side=screenRadius*frame/radius;
   ctx.save();ctx.globalAlpha*=opacity;ctx.imageSmoothingEnabled=side<image.width;

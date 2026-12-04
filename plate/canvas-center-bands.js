@@ -1,5 +1,30 @@
 import {centerRasterPitch} from './plate-display.js';
 
+// Every destination pixel centre still selects the same integer source
+// texel if the two grids drift by less than half a cell over the viewport.
+export function sameNearestGrid(sx,sy,outX,outY,width,height){
+  return Math.abs(sx-outX)*width<.5 && Math.abs(sy-outY)*height<.5;
+}
+
+// Straight-alpha ImageData must be averaged in premultiplied space; invisible
+// source RGB must not tint the four low-resolution cells around a small sphere.
+export function integrateBillboardCells(high,integrated,samples){
+  const {width,height,data}=integrated,stride=width*samples;
+  for(let row=0;row<height;row++)for(let col=0;col<width;col++){
+    let r=0,g=0,b=0,alpha=0;
+    for(let j=0;j<samples;j++){
+      let i=((row*samples+j)*stride+col*samples)*4;
+      for(let k=0;k<samples;k++,i+=4){
+        const a=high[i+3];alpha+=a;r+=high[i]*a;g+=high[i+1]*a;b+=high[i+2]*a;
+      }
+    }
+    if(!alpha)continue;
+    const at=(row*width+col)*4;
+    data[at]=r/alpha;data[at+1]=g/alpha;data[at+2]=b/alpha;
+    data[at+3]=alpha/(samples*samples);
+  }
+}
+
 // The projected intersection of a plane and a sphere is a conic. Intersect
 // one display scanline at a time to partition it without antialiasing a new
 // seam between translucent draws. Visible triangles keep their own masks.

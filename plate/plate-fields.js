@@ -20,7 +20,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   const projector=createBlindSpotProjector(T,scene);
   const borders=createRenderBorders(T);
   let entries = [], farCount = 0, middleCount = 0, hiddenCount = 0,donutGain=1,visibleNear=false;
-  let lastScope = null, mapBodies = [], visionRadius;
+  let lastScope = null, mapBodies = [], visionRadius,rearDeck;
   const point = new T.Vector3(), cameraForward = new T.Vector3();
   let mapBearing, basis;
   // The map observes local geometry in all directions. Only the primary
@@ -101,6 +101,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
 
   function update(actor, seconds, camera, scope = null, wallRadius, volume) {
     visionRadius=wallRadius;
+    rearDeck=volume?.rearDeck;
     if(!timedFrame)panorama.beginFrame();
     const unit = PLATE_UNITS_PER_METRE;
     const observeFrom = avatar => ({x:avatar.x/unit, y:1-avatar.y/unit, z:(avatar.z??0)/unit,pitch:avatar.lookPitch??0,roll:avatar.lookRoll??0,
@@ -221,7 +222,8 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       const {object,min,max}=e;
       if (!e.shown || e.layer===undefined || e.layer===hiddenLayer) continue;
       const far=e.band==='far',cached=e.layer===farLayer || e.layer===secondFarLayer;
-      const position=cached ? e.capturedPosition : e.position;
+      // A cold visible face uses the live object in drawVisible until the first capture.
+      const position=cached ? e.capturedPosition??(borders.admits(object)?e.position:null) : e.position;
       if (!position) continue;
       const {cabinetId,staticGround}=object.userData;
       solids.push({x:(position.x+(min.x+max.x)/2)/unit,
@@ -233,7 +235,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     }
     const primary=mapPose(mapBodies[0]);
     if(primary)primary.y+=(16-unit)/unit;
-    return {primary,visionRadius,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
+    return {primary,visionRadius,rearDeck,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
   }
   function drawVisible(paint) {
     // Fill missing faces with the original at display resolution, including

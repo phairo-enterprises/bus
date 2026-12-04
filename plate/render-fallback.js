@@ -7,7 +7,7 @@ import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -29,7 +29,7 @@ import {courseColors,sceneColors,swatchCss} from './arcade-palette.js';
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
 import {createAvatarVision} from './avatar-vision.js';
-import {readFieldRadii,validFieldRadii,worldPixelRatio,centerBufferSize,centerPixelPitch,centerRasterPitch,donutSamplingGain,createDonutRaster,farImageFits,farBoundsInsideField} from './plate-display.js';
+import {readFieldRadii,validFieldRadii,worldPixelRatio,centerBufferSize,centerPixelPitch,centerRasterMode,centerRasterPitch,centerSoftEdges,donutSamplingGain,createDonutRaster,farImageFits,farBoundsInsideField} from './plate-display.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createCameraAim} from './camera-aim.js';
@@ -39,7 +39,7 @@ import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
-import {createCanvasCenterSampler} from './canvas-center-bands.js';
+import {createCanvasCenterSampler,integrateBillboardCells,sameNearestGrid} from './canvas-center-bands.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const vanilla=getArcadeLook()==='vanilla';
@@ -103,6 +103,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const eyeOcclusion=createCanvasEyeOcclusion();
   const starField=createVoidStars(),starColors=voidTints.map(swatchCss);
   const centerImage=canvas.ownerDocument.createElement('canvas'),centerContext=centerImage.getContext('2d');
+  let coverageImage,coverageContext,integratedImage,integratedContext;
   const donutRaster=createDonutRaster();
   surface.style.imageRendering='auto';
   let worldStage;
@@ -173,6 +174,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     dirty=true;
   }
   function setZoom(value){lensState.setZoom(value);dirty=true;}
+  const followHeight=createFollowCameraHeight();
+  function setCameraHeight(value){if(followHeight.set(lensState.view,lensState.zoom,value))dirty=true;}
   function disposeMap() {
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
@@ -473,14 +476,42 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     for(const f of queue)paintPrimitive(context,f);
   }
 
+  // A one-texel sphere can straddle four cells without covering any of their
+  // centres. Integrate the already-clipped sprite, including alpha, over its
+  // coarse cells. Each sprite occupies at most a few dozen cells on this path.
+  function paintSmallBillboard(f,sx,sy){
+    if(!f.point || !f.r)return false;
+    const half=f.r*1.125;
+    if(2*half*Math.max(sx,sy)>4)return false;
+    const x=Math.floor((f.point.x-half)*sx),y=Math.floor((f.point.y-half)*sy);
+    const width=Math.ceil((f.point.x+half)*sx)-x,height=Math.ceil((f.point.y+half)*sy)-y;
+    if(!width || !height)return true;
+    if(!coverageImage){
+      coverageImage=canvas.ownerDocument.createElement('canvas');coverageImage.width=coverageImage.height=40;
+      coverageContext=coverageImage.getContext('2d',{willReadFrequently:true});
+      integratedImage=canvas.ownerDocument.createElement('canvas');integratedImage.width=integratedImage.height=5;
+      integratedContext=integratedImage.getContext('2d');
+    }
+    const samples=8,sw=width*samples,sh=height*samples;
+    coverageContext.resetTransform();coverageContext.clearRect(0,0,sw,sh);
+    coverageContext.setTransform(sx*samples,0,0,sy*samples,-x*samples,-y*samples);
+    paintPrimitive(coverageContext,f,2/Math.min(sx,sy));
+    const high=coverageContext.getImageData(0,0,sw,sh).data;
+    const integrated=integratedContext.createImageData(width,height);
+    integrateBillboardCells(high,integrated,samples);
+    integratedContext.putImageData(integrated,0,0);
+    centerContext.save();centerContext.imageSmoothingEnabled=false;
+    centerContext.drawImage(integratedImage,0,0,width,height,x/sx,y/sy,width/sx,height/sy);
+    centerContext.restore();return true;
+  }
+
   // Hold disjoint patches until something must paint over them. Overlapping
   // pixels retain painter order across opaque surfaces and glass.
   let cutPath=null;
   function paintFields(queue,w,h,referenceRatio,corePitch) {
     const budget=centerBufferSize(w*referenceRatio,h*referenceRatio);
-    if(centerImage.width!==budget.width || centerImage.height!==budget.height){
-      centerImage.width=budget.width;centerImage.height=budget.height;
-    }
+    const gutter=centerSoftEdges()?1:0;
+    const outX=surface.width/w,outY=surface.height/h;
     queue.sort((a,b)=>b.d-a.d);
     const pending=new Map();
     function overlaps(a,b){
@@ -497,21 +528,49 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     function flush(batch){
       pending.delete(batch.key);
+      // The direct pass can be supersampled. Enter from its actual pixel grid
+      // before moving to the authored Center reference ratio.
+      const t=Math.min(1,(batch.pitch-1)/.125),blend=t*t*(3-2*t);
       const scale=referenceRatio/batch.pitch;
-      const x0=Math.max(0,Math.floor(batch.left*scale)),y0=Math.max(0,Math.floor(batch.top*scale));
-      const x1=Math.min(Math.ceil(w*scale),Math.ceil(batch.right*scale)),y1=Math.min(Math.ceil(h*scale),Math.ceil(batch.bottom*scale));
+      const sx=outX+(scale-outX)*blend,sy=outY+(scale-outY)*blend;
+      if(!gutter && sameNearestGrid(sx,sy,outX,outY,w,h)){
+        // Rasterize at the original source transform. The nearest blit would
+        // copy each resulting texel to exactly the pixel already beneath it.
+        ctx.save();
+        if(batch.clip)ctx.clip(batch.clip);
+        ctx.setTransform(sx,0,0,sy,0,0);
+        for(const {f} of batch.items)paintPrimitive(ctx,f,2/Math.min(sx,sy));
+        ctx.restore();return;
+      }
+      if(centerImage.width!==budget.width+2*gutter || centerImage.height!==budget.height+2*gutter){
+        centerImage.width=budget.width+2*gutter;centerImage.height=budget.height+2*gutter;
+      }
+      const x0=Math.max(0,Math.floor(batch.left*sx)),y0=Math.max(0,Math.floor(batch.top*sy));
+      const x1=Math.min(Math.ceil(w*sx),Math.ceil(batch.right*sx)),y1=Math.min(Math.ceil(h*sy),Math.ceil(batch.bottom*sy));
       if(batch.clip){ctx.save();ctx.clip(batch.clip);}
-      ctx.imageSmoothingEnabled=false;
+      ctx.imageSmoothingEnabled=Boolean(gutter);
       const tileX=Math.floor(x0/budget.width)*budget.width,tileY=Math.floor(y0/budget.height)*budget.height;
       for(let y=tileY;y<y1;y+=budget.height)for(let x=tileX;x<x1;x+=budget.width){
         const dx=Math.max(x0-x,0),dy=Math.max(y0-y,0);
         const width=Math.min(x1-x,budget.width)-dx,height=Math.min(y1-y,budget.height)-dy;
         if(width<=0 || height<=0)continue;
-        const tile={left:x/scale,top:y/scale,right:(x+budget.width)/scale,bottom:(y+budget.height)/scale};
-        centerContext.resetTransform();centerContext.clearRect(dx,dy,width,height);
-        centerContext.setTransform(scale,0,0,scale,-x,-y);
-        for(const entry of batch.items)if(overlaps(tile,entry.area))paintPrimitive(centerContext,entry.f,2/scale);
-        ctx.drawImage(centerImage,dx,dy,width,height,(x+dx)/scale,(y+dy)/scale,width/scale,height/scale);
+        const tile={left:(x-gutter)/sx,top:(y-gutter)/sy,right:(x+budget.width+gutter)/sx,bottom:(y+budget.height+gutter)/sy};
+        const sw=width+2*gutter,sh=height+2*gutter;
+        centerContext.resetTransform();centerContext.clearRect(dx,dy,sw,sh);
+        centerContext.setTransform(sx,0,0,sy,gutter-x,gutter-y);
+        for(const entry of batch.items)if(overlaps(tile,entry.area)){
+          if(gutter && paintSmallBillboard(entry.f,sx,sy))continue;
+          paintPrimitive(centerContext,entry.f,2/Math.min(sx,sy));
+        }
+        if(gutter){
+          // Bilinear reconstruction reads the neighbouring texel. Paint it on
+          // both tiles, then give each destination pixel exactly one owner.
+          const left=Math.ceil((x+dx)*outX/sx-.5),top=Math.ceil((y+dy)*outY/sy-.5);
+          const right=Math.ceil((x+dx+width)*outX/sx-.5),bottom=Math.ceil((y+dy+height)*outY/sy-.5);
+          ctx.save();ctx.beginPath();ctx.rect(left/outX,top/outY,(right-left)/outX,(bottom-top)/outY);ctx.clip();
+        }
+        ctx.drawImage(centerImage,dx,dy,sw,sh,(x+dx-gutter)/sx,(y+dy-gutter)/sy,sw/sx,sh/sy);
+        if(gutter)ctx.restore();
       }
       ctx.imageSmoothingEnabled=true;
       if(batch.clip)ctx.restore();
@@ -548,6 +607,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }else paintAtPitch(f,f.surfacePitch??(f.item?.centerField ? f.item.centerPitch??corePitch : 1));
     }
     for(const batch of pending.values())flush(batch);
+    if(centerRasterMode()==='native' && (centerImage.width>1 || centerImage.height>1)){
+      centerImage.width=1;centerImage.height=1;
+    }
   }
 
   function draw(state,options={}) {
@@ -577,8 +639,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       pitch=-(a.lookPitch??0);
     }
     center.set(a.x,-a.y+31,a.z||0);
-    const cp=Math.cos(pitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
     const dist=view==='close'?205:view==='wide'?490:325;
+    camera.userData.levelFollowDepth=dist;
+    const orbitPitch=optic?pitch:followHeight.orbitPitch(view,zoom,pitch,dist,15);
+    const cp=Math.cos(orbitPitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
     camera.aspect=w/h;camera.fov=52;camera.updateProjectionMatrix();
     const tracking=view==='director' && stations.length>0;
     let viewYaw=yaw;
@@ -597,7 +661,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       shot=stations.find(s=>s.id===slotsByMap[mapId]) || stations.reduce((nearest,s)=>distance(s)<distance(nearest)?s:nearest);
       const angle=yaw-.95;
       camera.position.set(shot.x+dist*Math.sin(angle)*cp,-shot.y+48+dist*Math.sin(pitch+.12),(shot.z||0)+dist*Math.cos(angle)*cp);
-    }else camera.position.copy(center).add(direction.set(sy*cp,Math.sin(pitch),cy*cp).multiplyScalar(dist));
+    }else camera.position.copy(center).add(direction.set(sy*cp,Math.sin(orbitPitch),cy*cp).multiplyScalar(dist));
     aimCamera(center,tracking?yaw-.95:viewYaw,tracking?shot.id:null);
     if(bodyLook && a.lookRoll)camera.rotateZ(-a.lookRoll);
     zoomAnchor.set(a.x,-a.y+16,a.z||0);
@@ -886,6 +950,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     panorama.draw(ctx,camera,project,w,h,focalPixels,now,frameGap,lastWork,enqueue,paintQueue,record);
     for(const item of handoffs)if(!observed.has(item.key)){
       item.centerField=false;
+      record(item,item.center);
       enqueue(item,project,focal,w,h,queue,true);
     }
     const mapPlacement=options.drawMap?.();
@@ -980,7 +1045,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     farResolution:panorama.farResolution,
     setFarResolution(size){panorama.setFarResolution(size);dirty=true;},
     setRadii,setDistance(value){return setRadii(centerDistance,value);},
-    mapSnapshot:()=>({visionRadius:volume.radiusMetres(),projector,cabinetHologram,primary:body&&{x:body.x,y:body.y+(16-unit)/unit,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
+    mapSnapshot:()=>({visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,cabinetHologram,primary:body&&{x:body.x,y:body.y+(16-unit)/unit,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
       secondary:mapScope&&{x:mapScope.x/unit,y:1-mapScope.y/unit,z:mapScope.z/unit,yaw:bearing(mapScope)},
       cameraBasis,bearing:yaw+Math.PI,solids})
   };
@@ -997,11 +1062,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     paintTrail(frame,w,h);
     dirty=true;
   }
-  return {draw,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
+  return {draw,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom)],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
     setCinematic:active=>lensState.setCinematic(active),opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>eyeBasis?eyeBasis(id,sequence):id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,
-    viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
+    viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
     destroy(){listeners.abort();traveler.dispose();travelerParts.length=0;projector.dispose();disposeMap();if(surface!==canvas)surface.remove();}
   };
