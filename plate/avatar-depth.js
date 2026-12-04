@@ -5,30 +5,47 @@ uniform samplerCube avatarDepthMap;
 uniform vec3 avatarDepthEye;
 uniform float avatarDepthFar, avatarDepthSize;
 uniform bool avatarDepthEnabled;
+vec2 avatarTexelCenter(vec2 uv){
+  return (clamp(floor((uv*.5+.5)*avatarDepthSize),0.0,avatarDepthSize-1.0)+.5)*(2.0/avatarDepthSize)-1.0;
+}
+vec3 avatarDepthSampleRay(vec3 ray){
+  vec3 a=abs(ray);
+  // Snap in each cube face's texture coordinates. Flipping an axis after
+  // rounding can otherwise select the other texel at an exact boundary.
+  if(a.x>=a.y && a.x>=a.z){
+    float s=sign(ray.x);
+    vec2 uv=avatarTexelCenter(vec2(-s*ray.z,-ray.y)/a.x);
+    return vec3(s,-uv.y,-s*uv.x);
+  }
+  if(a.y>=a.z){
+    float s=sign(ray.y);
+    vec2 uv=avatarTexelCenter(vec2(ray.x,s*ray.z)/a.y);
+    return vec3(uv.x,s,s*uv.y);
+  }
+  float s=sign(ray.z);
+  vec2 uv=avatarTexelCenter(vec2(s*ray.x,-ray.y)/a.z);
+  return vec3(s*uv.x,-uv.y,s);
+}
 bool avatarOccluded(vec3 world) {
   vec3 delta=world-avatarDepthEye;
   float distanceToEye=length(delta);
   if(distanceToEye<0.001)return false;
   vec3 ray=delta/distanceToEye;
-  float stored=avatarDepthFar*dot(textureCube(avatarDepthMap,ray),
-    (255.0/256.0)/vec4(16777216.0,65536.0,256.0,1.0));
+  vec3 sampleRay=ray;
   float expected=distanceToEye;
   // Compare at the center of the captured texel, on the visible fragment's
   // own plane. A constant depth bias makes grazing floors stripe or vanish.
 #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
   vec3 normal=cross(dFdx(world),dFdy(world));
-  vec3 a=abs(ray);float major=max(a.x,max(a.y,a.z));
-  vec3 face=ray/major;
-  vec3 sampleRay=(clamp(floor((face*.5+.5)*avatarDepthSize),0.0,avatarDepthSize-1.0)+.5)*(2.0/avatarDepthSize)-1.0;
-  if(a.x>=a.y && a.x>=a.z)sampleRay.x=sign(ray.x);
-  else if(a.y>=a.z)sampleRay.y=sign(ray.y);
-  else sampleRay.z=sign(ray.z);
+  sampleRay=avatarDepthSampleRay(ray);
   float divisor=dot(normal,normalize(sampleRay));
   float numerator=dot(normal,delta);
   if(numerator*divisor>0.0)expected=min(expected,numerator/divisor);
 #else
   expected-=distanceToEye*2.0/avatarDepthSize;
 #endif
+  float stored=avatarDepthFar*dot(textureCube(avatarDepthMap,sampleRay),
+    (255.0/256.0)/vec4(16777216.0,65536.0,256.0,1.0));
   return stored<avatarDepthFar*.999999 && expected>stored+max(.035,stored*.00008);
 }`;
 

@@ -47,12 +47,19 @@ for (const [order,p] of terrain.entries()) {
     if(!cells.has(area))cells.set(area,new Set());
     cells.get(area).add(owner);
   }
-  // Exact anchors keep saved editor templates in position. The distant silhouette
-  // carries a coarse extent and a single height, never a collision surface.
+  // Flight routes use this quantized midpoint when replaying resident history.
+  // Standalone ramps also carry their signed rise for rendering.
   const coarse=n=>Math.round(n/32)*32;
-  overview.push([p.id,p.region,owner,p.color,p.minX,p.minZ,p.floor,
-    p.maxX,p.maxZ,
-    coarse(p.floor+((p.gradeX??0)+(p.gradeZ??0))/2),Math.max(8,coarse(p.thickness))]);
+  const gradeX=p.gradeX??0,gradeZ=p.gradeZ??0;
+  const midpoint=p.floor+(gradeX+gradeZ)/2;
+  const ramp=(gradeX || gradeZ) && !p.region.startsWith('course-') && p.region!=='hollow-structure';
+  const row=[p.id,p.region,owner,p.color,p.minX,p.minZ,p.floor,p.maxX,p.maxZ,
+    coarse(midpoint),Math.max(8,coarse(p.thickness))];
+  if(ramp){
+    row.push(gradeX);
+    if(gradeZ)row.push(gradeZ);
+  }
+  overview.push(row);
 }
 for(const [owner,rows] of owners) {
   const payload=JSON.stringify(rows)+'\n',url=data+'court-'+owner.replace(',','_')+'-'+hex(payload).slice(0,16)+'.json';
@@ -65,7 +72,9 @@ await output('/plate/courtyard-catalog.js',
   'export const TERRAIN_CELL_SIZE='+cellSize+';\nexport const TERRAIN_BOUNDS='+JSON.stringify(edges)+';\n'+
   'export const TERRAIN_CELLS='+JSON.stringify(Object.fromEntries([...cells].map(([id,set])=>[id,[...set].sort()])))+';\n'+
   'export const TERRAIN_CHUNKS='+JSON.stringify(refs)+';\n'+
-  'export const TERRAIN_OVERVIEW='+JSON.stringify(overview)+'.map(([id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness])=>({id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness}));\n');
+  'export const TERRAIN_OVERVIEW='+JSON.stringify(overview)+'.map(([id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness,gradeX,gradeZ])=>{\n'+
+  '  const slab={id,region,owner,color,minX,minZ,floor,maxX,maxZ,previewFloor,thickness};\n'+
+  '  if(gradeX)slab.previewGradeX=gradeX;\n  if(gradeZ)slab.previewGradeZ=gradeZ;\n  return slab;\n});\n');
 
 const files={}, startup=new Set(), visited=new Set(), modulePaths=new Map();
 function local(spec,base){

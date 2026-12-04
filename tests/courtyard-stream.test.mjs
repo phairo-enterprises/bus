@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {createCourtyardStream} from '../plate/courtyard-stream.js';
+import {buildPaving,createWorldLayout,WORLD_PLACES} from '../plate/world-landmarks.js';
+import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {createWorldTerrain} from '../plate/world-terrain.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
-import {plateFloorAtFixed} from '../plate/tectonic-plates.js';
+import {plateFloorAt,plateFloorAtFixed} from '../plate/tectonic-plates.js';
 import {BASIS_SCALE,PLATE_SCALE} from '../plate/plate-movement.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
-import {TERRAIN_CHUNKS,TERRAIN_CELLS,TERRAIN_CELL_SIZE} from '../plate/courtyard-catalog.js';
+import {TERRAIN_CHUNKS,TERRAIN_CELLS,TERRAIN_CELL_SIZE,TERRAIN_OVERVIEW} from '../plate/courtyard-catalog.js';
 
 const slabs=createWorldTerrain(worldToPlate);
 const tiles=new Map();
@@ -67,4 +71,40 @@ test('a streamed sphere traverses the east runway cell seam on the same integer 
   const far=stream.getState().map.space;
   assert.equal(far.populationSites,local.populationSites);
   assert(!far.residentSupport.has('east-runway'));
+});
+
+test('distant ramp meshes reach all four authored corners',()=>{
+  const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+  const authored=new Map(slabs.map(p=>[p.id,p]));
+  const ramps=TERRAIN_OVERVIEW.filter(p=>p.previewGradeX || p.previewGradeZ);
+  assert(ramps.length>0);
+  const stage=new T.Group();
+  buildPaving(T,stage,resource=>resource,{plates:[],terrainPreview:ramps});
+  stage.updateMatrixWorld();
+  for(const [i,p] of ramps.entries()){
+    const mesh=stage.children[i], vertices=mesh.geometry.getAttribute('position');
+    const tops=new Map();
+    for(let j=0;j<vertices.count;j++){
+      const vertex=new T.Vector3().fromBufferAttribute(vertices,j).applyMatrix4(mesh.matrixWorld);
+      const key=vertex.x+','+vertex.z;
+      tops.set(key,Math.max(tops.get(key)??-Infinity,vertex.y));
+    }
+    for(const x of [p.minX,p.maxX])for(const z of [p.minZ,p.maxZ]){
+      assert(tops.get(x+','+z)===-plateFloorAt(authored.get(p.id),x,z),p.id);
+    }
+  }
+});
+
+test('upgrading ramp visuals preserves a resident’s meal history at the saved clock',()=>{
+  const {map,actor}=createPlateGame(null).start({mode:'play'});
+  const {space}=createCourtyardStream(()=>{}).layout(createWorldLayout(WORLD_PLACES));
+  const sandbox=createWorldSandbox({});
+  sandbox.setOnline(true);
+  const population=sandbox.populationForFrame({version:1,seed:318,tick:1500},1500);
+  population.view({...map,space},actor);
+  for(const [tick,meals] of [[1500,0],[100000,7]]){
+    population.sampleTick(tick);
+    const status=population.residentDining('bot',12);
+    assert.deepEqual([status.restaurantId,status.activity,status.meals],['restaurant-peer','Going to eat',meals]);
+  }
 });

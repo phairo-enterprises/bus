@@ -8,8 +8,9 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
 // Record submissions at the pass boundary, including geometry groups. All
 // source meshes fit inside both projections so this fixture isolates ordering.
-function trace(surfaces){
+function trace(surfaces,{autoUpdate=true,failDuringCrop=false}={}){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,.1,5000);
+  scene.autoUpdate=autoUpdate;
   const background=new T.Color(0x223366);scene.background=background;
   const region={primary:new T.Vector3(),radius:400},records=[],clears=[];
   const ids=new Map([[null,'display']]);
@@ -34,6 +35,8 @@ function trace(surfaces){
     setRenderTarget(t){target=t;if(!ids.has(t))ids.set(t,ids.size===1?'center':'alpha');},
     render(world,lens){
       if(world!==scene){records.push('display composite');return;}
+      assert.equal(scene.autoUpdate,false);
+      if(failDuringCrop && ids.get(target)==='center')throw Error('Interrupted crop');
       if(renderer.autoClear)assert.equal(world.background,background);
       for(const m of world.children)if(m.layers.test(lens.layers)){
         const materials=Array.isArray(m.material)?m.geometry.groups.map(g=>m.material[g.materialIndex]):[m.material];
@@ -44,7 +47,10 @@ function trace(surfaces){
   const pass=createNearFieldPass(T,renderer),mode=centerRasterMode();
   setCenterRaster('standard',false);
   try{
-    pass.draw(scene,camera,true,undefined,region);
+    const draw=()=>pass.draw(scene,camera,true,undefined,region);
+    if(failDuringCrop)assert.throws(draw,/Interrupted crop/);
+    else draw();
+    assert.equal(scene.autoUpdate,autoUpdate);
     assert.equal(scene.background,background);assert.equal(target,null);
     assert.equal(renderer.autoClear,true);assert.equal(camera.layers.mask,1);
     for(const [i,mesh] of scene.children.entries()){
@@ -59,6 +65,11 @@ function trace(surfaces){
 }
 
 const solid=[[1,true]],glass=[[.5,false]],cutout=[[.7,true]];
+test('an interrupted crop restores the original scene update mode and object layers',()=>{
+  const surfaces=[['floor',160,false,solid],['pillar',100,true,solid],['glass',30,false,cutout]];
+  for(const autoUpdate of [true,false])trace(surfaces,{autoUpdate,failDuringCrop:true});
+});
+
 test('native glass after the last Center run never replays opaque or transparent depth',()=>{
   assert.deepEqual(trace([['floor',160,false,solid],['pillar',100,true,solid],['glass',30,false,cutout]]).records,
     ['display floor color','center pillar color','display composite','display glass color']);
