@@ -2,12 +2,12 @@
 
 The candidate is [draft PR #119](https://github.com/phairo-enterprises/bus/pull/119), head `5583774e7d7db2311fe9138b93a5b3de6e527d39`, title build `0db8643865e8`. Its baseline is release commit `ba3541e7daa65298915275823afb89a8c8066d63`, title build `d5beff70b5fd`.
 
-**Hold #119 for the resident simulation correction.** At seed 318 and tick 1,500, the exact ramp midpoint in #119 also changed the dining histories of 146 of 1,000 residents. The Director's [stacked draft #121](https://github.com/phairo-enterprises/bus/pull/121) restores the released flight-clearance input while drawing each ramp from its authored slope. The physical recordings below are for #119 and the public release.
+**Hold #119 for the resident simulation correction.** At seed 318 and tick 1,500, the exact ramp midpoint in #119 also changed the dining histories of 146 of 1,000 residents. The Director's [stacked draft #121](https://github.com/phairo-enterprises/bus/pull/121) restores the released flight-clearance input while drawing each ramp from its authored slope. Both new tests and the generator check passed in an independent run on #121. All 1,074 rendered preview meshes matched #119 in both looks. The physical recordings below are for #119 and the public release.
 
 ## Open a replay
 
 - [Animated quarry approach and retreat](visual/quarry-replay.gif). Each step shows the game image, the floor-shadow control, and the poses of the avatar eye and display camera.
-- [Physical Measure Gate results and replay inputs](physical/review.md). The architect's PC ran both builds in Chrome Incognito and Firefox Private. The complete physical traces, synchronized game captures and importable saves are included in the local review package.
+- [Eight matched laps at Measure Gate](physical/fixed-route.md) and [physical turning and tile-crossing results](physical/review.md). The architect's PC ran both builds in Chrome Incognito and Firefox Private. The complete physical traces, synchronized game captures and importable saves are included in the local review package.
 
 ## What the checks establish
 
