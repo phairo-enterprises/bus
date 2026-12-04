@@ -5,6 +5,11 @@ import {createPlateGame,PLATE_DEVICES} from '../plate/plate-runtime.js';
 import {PLATE_MAPS} from '../plate/plate-maps.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {WORLD_ACTIVITY_MAPS} from '../plate/activities-world.js';
+import {startingDistrictEntrances,newsroomArrival} from '../plate/starting-district.js';
+import {creatorLocation} from '../plate/creator-atlas.js';
+import {plateSurfaceAt} from '../plate/tectonic-plates.js';
+import {nearbyAxiomWorld} from '../plate/axiom-world.js';
+import {atTutorialGate} from '../plate/tutorial-rooms.js';
 
 function play(t,basis=()=>null) {
   const game=createPlateGame(null,{cameraBasis:basis,maps:[...PLATE_MAPS,...WORLD_ACTIVITY_MAPS]});
@@ -58,6 +63,52 @@ test('world landmark and activity clicks use real entries and retain their norma
   await assert.rejects(navigation.travel('place:gears'));
   await navigation.travel('activity:leaveRoom');
   assert.equal(game.getState().mapId,'backup-strats');
+});
+
+test('the text directory places the same player at each physical starting-district entrance',async t=>{
+  const {game,navigation}=play(t);
+  for(const {id,name,arrival,districtFloor} of startingDistrictEntrances){
+    const destination=navigation.read().destinations.find(row=>row.id==='place:'+id);
+    assert.equal(destination?.label,name);
+    await navigation.travel(destination.id);
+    const {map,mapId,actor}=game.getState();
+    assert.equal(mapId,'backup-strats');
+    assert.deepEqual([actor.x,actor.y,actor.z,actor.lookX,actor.lookZ],
+      [arrival.x,arrival.y,arrival.z,arrival.lookX,arrival.lookZ]);
+    assert.equal(map.space.plates.filter(p=>p.id===districtFloor).length,1);
+    for(const dx of [-map.space.radius,map.space.radius])for(const dz of [-map.space.radius,map.space.radius])
+      assert.equal(plateSurfaceAt(map,actor.x+dx,actor.z+dz),actor.y);
+    if(id==='engine-tutorial-gate')assert.ok(atTutorialGate(actor));
+    if(id==='axiom-hall')assert.equal(nearbyAxiomWorld(actor),'axiom-world/home');
+  }
+  const {map}=game.getState();
+  for(const [x,z,name] of [[-1200,65,'West cabinet gallery'],[1180,-48,'Tutorial terrace'],
+    [1660,-130,'Tectonic newsroom'],[1930,-345,'Axiom Gauge hall']]){
+    game.placeActor({x,z,y:newsroomArrival.y},{arrival:true});
+    const {actor}=game.getState();
+    assert.equal(creatorLocation(map,actor),name);
+    assert.equal(navigation.read().location,map.name+' · '+name);
+  }
+  assert.equal(creatorLocation(map,{x:1930,z:-345,y:newsroomArrival.y-100}),'');
+});
+
+test('a destination the shared seat cannot visit stays visible with its reason',async t=>{
+  const {world,game}=play(t);
+  const course={id:'course-preview',name:'Course start',campaign:'Rat Race'};
+  const unavailable=new Set(['axiom-hall',course.id]);
+  const reason='The connected host does not serve this destination.';
+  const restricted=Object.create(world);
+  restricted.travelUnavailable=place=>unavailable.has(place.id)?reason:null;
+  const nav=createTextNavigation({world:restricted,game,maps:[],devices:[],districtCourses:[course],
+    guestScene:()=>null,isOpen:()=>true});
+  const before=nav.read();
+  for(const id of unavailable){
+    const row=before.destinations.find(p=>p.id==='place:'+id);
+    assert.equal(row.available,false);
+    assert.equal(row.reason,reason);
+    await assert.rejects(nav.travel(row.id),{message:reason});
+  }
+  assert.deepEqual(nav.read().position,before.position);
 });
 
 test('stale room, locked course, guest scene and closed panel commands cannot escape their scopes',async t=>{

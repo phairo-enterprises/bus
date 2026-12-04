@@ -561,23 +561,31 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     return place;
   }
+  function districtTravel(place){return place.type==='district'||(place.type==='city' && sharedPlates);}
+  function travelUnavailable(place){
+    const status=seat.state();
+    if(status.holdScene || status.mode==='interrupted' || status.mode==='joining')return 'Wait for the shared connection or continue on this device.';
+    if(seat.portalState?.realm && seat.portalState.realm!=='world')return 'Cross a hub portal to return to the open World.';
+    if(!live())return null;
+    if(frame?.app.room!=='world')return 'Return to the shared courtyard first.';
+    if(seat.portalState?.control)return 'Return control to the courtyard sphere first.';
+    if(frame.plateId && (place.type==='district'||place.type==='city'))return null;
+    if(seat.courtyardPose && districtTravel(place))return null;
+    return seat.canVisit(place.id)?null:'This shared host has no direct trip to '+place.name+'. Walk there from the courtyard.';
+  }
   function go(place) {
-    if(seat.portalState?.realm && seat.portalState.realm!=='world'){notify('Cross a hub portal to return to the open World.');return false;}
     place=findPlace(place?.id);
     if (!place) return false;
+    const reason=travelUnavailable(place);
+    if(reason){notify(reason);return false;}
     pendingCityPlay=null;
     game.setArchiveVisit?.(null);
     parkPlate();
     takeOver(); clear();
     if (live()) {
-      if (frame?.app.room!=='world') return false;
       if (state().mapId!==hub) game.enterMap(hub);
       if (frame?.plateId && (place.type==='city' || place.type==='district')) return seat.freeTravel(outerCoordinates(place.arrival));
-      const freeDestination=place.type==='district'||(place.type==='city' && sharedPlates);
-      if (!(seat.courtyardPose && freeDestination)){
-        if(place.exampleOnly||place.id.startsWith('community/'))return seat.freeTravel(outerCoordinates(place.arrival));
-        return seat.action('visit:'+place.id);
-      }
+      if (!(seat.courtyardPose && districtTravel(place)))return seat.action('visit:'+place.id);
     } else {
       if (localRoom) practice.action('leaveRoom',practiceNow());
       localRoom=null;frame=null;
@@ -759,6 +767,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function nearby(actor) {
     let closest=null, best=3*29;
     for (const place of places()) {
+      if(place.districtFloor)continue;
       const d=Math.hypot(actor.x-place.x,actor.y-place.y,actor.z-place.z);
       if (d<best) {best=d;closest=place;}
     }
@@ -904,7 +913,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     return base;
   }
-  return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},
+  return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},travelUnavailable,
     speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
     recorder,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     configureLocalConnection,

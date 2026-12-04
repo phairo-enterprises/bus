@@ -4,6 +4,8 @@ import { courseMoveLimit, packCourseMove, courseRecordValid, courseResultValid, 
 import { WORLD_COURSE, WORLD_REFERENCE, crossesGate, stepCourse } from './course.mjs';
 import { buildPeerView } from './peer-view.mjs';
 import {projectedPlateSeat} from '../plate-participation.mjs';
+import {startingDistrictEntrances, NEWSROOM_TABLE, newsroomArrival} from '../../../plate/starting-district.js';
+import {plateToWorld} from '../../../plate/world-coordinates.js';
 import { PACK_RACE_GATES, packRaceView } from './pack-race.mjs';
 import { packRaceDelta } from './pack-delta.mjs';
 import { restoreGearDrive } from './gear-program.mjs';
@@ -24,13 +26,26 @@ const worldPlaces = {
   halo: {name: 'West community dock', x: -12000, z: 20000},
   gears: {name: 'East community dock', x: 14000, z: 29000}
 };
+// Classic seats use named server trips. Convert the same authored arrivals
+// used by free-roam clients to integer wire millimetres.
+for (const {id,name,arrival} of [
+  ...startingDistrictEntrances,{id:NEWSROOM_TABLE.id,name:NEWSROOM_TABLE.name,arrival:newsroomArrival}
+]) {
+  const point=plateToWorld(arrival.x,arrival.y,arrival.z);
+  worldPlaces[id]={name,x:Math.round(point.x*1000),z:Math.round(point.z*1000),arrival:true};
+}
+export const worldVisitIds=Object.freeze(Object.keys(worldPlaces));
+// Older saved profiles used the example game's name for its physical berth.
+const parkedPlaceNames=new Map(Object.values(worldPlaces).map(p=>[p.name,p.name]));
+parkedPlaceNames.set('Halo city',worldPlaces.halo.name);
+parkedPlaceNames.set('Gears of War city',worldPlaces.gears.name);
 const worldGates = PACK_RACE_GATES;
 const worldSteward = 'Course steward';
 const worldPlayer = 'Local player'; // A seat role, independent of a duplicate display name.
 const courseDirections = {east:[1,0],west:[-1,0],north:[0,-1],south:[0,1],wait:[0,0]};
 const worldActions = new Set(['', 'interact', 'leaveRoom', 'enterRace', 'enterHouse', 'equipComponent',
   'enterCourse', 'courseReplay', ...Object.keys(courseDirections).map(d=>'courseStep:'+d),
-  'mission', 'defend', 'trade', 'useHouse', ...practiceGears.map(n=>'gear:'+n), ...practiceGravity.map(n=>'gravity:'+n), ...Object.keys(worldPlaces).map(id => 'visit:' + id)]);
+  'mission', 'defend', 'trade', 'useHouse', ...practiceGears.map(n=>'gear:'+n), ...practiceGravity.map(n=>'gravity:'+n), ...worldVisitIds.map(id => 'visit:' + id)]);
 
 function worldDistance(actor, place) {
   return (actor.x-place.x)**2 + (actor.z-place.z)**2;
@@ -122,11 +137,12 @@ export function restoreWorldProgress(seat, saved) {
   if (!saved || typeof saved !== 'object') return;
   const app = seat.app;
   const body = saved.parkedBody;
+  const placeName=parkedPlaceNames.get(body?.place);
   const parked = Boolean(body && [body.x,body.y,body.z,body.vy].every(n => Number.isSafeInteger(n) && Math.abs(n)<=WORLD_COORDINATE_LIMIT) &&
-      Object.values(worldPlaces).some(place => place.name===body.place));
+      placeName);
   if (parked) {
     worldTeleport(seat,body.x,body.z,body.y,body.vy);
-    app.outerName=body.place;
+    app.outerName=placeName;
     seat.notice='Returned to the parked World body.';
   }
   for (const key of ['rep','visits']) {
@@ -446,7 +462,7 @@ function worldAct(s, command, now) {
     if (a.practice.component) s.notice='Practice '+kind+' set to '+value+' for the practice runner.';
   } else if (action.startsWith('visit:') && a.room==='world') {
     const p=worldPlaces[action.slice(6)];
-    worldTeleport(s,p.x,p.z-1400); a.outerName=p.name; s.notice='Arrived at '+p.name;
+    worldTeleport(s,p.x,p.arrival?p.z:p.z-1400); a.outerName=p.name; s.notice='Arrived at '+p.name;
   } else if (action==='enterRace') {
     worldEnter(s,'rat','Menu');
   } else if (action==='enterHouse') {

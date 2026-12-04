@@ -1,4 +1,5 @@
 import {court} from './arcade-court.js';
+import {TUTORIAL_GATE} from './tutorial-rooms.js';
 
 // The east street and west motor hall already touch the original arcade.
 // New floors dock at their open edges; the northern basin entrance stays clear.
@@ -27,6 +28,28 @@ export const NEWSROOM_TABLE=Object.freeze({
 export const newsroomArrival=Object.freeze({
   x:NEWSROOM_TABLE.x,y:court.floor,z:NEWSROOM_TABLE.z+62,lookX:0,lookZ:-1024
 });
+export const axiomWorldArrival=Object.freeze({
+  x:(AXIOM_FLOOR.minX+AXIOM_FLOOR.maxX)/2,y:court.floor,z:AXIOM_FLOOR.maxZ-26,lookX:0,lookZ:-1024
+});
+export const startingDistrictNames=Object.freeze({
+  'west-cabinet-gallery':'West cabinet gallery',
+  'east-street-turn':'East Street',
+  'tutorial-terrace':'Tutorial terrace',
+  'newsroom-walk':'Newsroom walk',
+  'newsroom-floor':NEWSROOM_TABLE.name,
+  'axiom-hall-walk':'Axiom Gauge hall approach',
+  'axiom-hall':'Axiom Gauge hall'
+});
+
+// These entrances point into the existing buildings. No additional slab or
+// landmark mesh belongs at a cabinet aisle, tutorial gate or Gauge station.
+export const startingDistrictEntrances=Object.freeze([
+  {id:'west-cabinet-gallery',districtFloor:'west-cabinet-gallery',name:startingDistrictNames['west-cabinet-gallery'],
+    arrival:{x:-525,y:court.floor,z:65,lookX:-1024,lookZ:0}},
+  {id:TUTORIAL_GATE.id,districtFloor:'tutorial-terrace',name:'Engine tutorial entrance',
+    arrival:{x:TUTORIAL_GATE.x,y:TUTORIAL_GATE.y,z:TUTORIAL_GATE.z+32,lookX:0,lookZ:-1024}},
+  {id:'axiom-hall',districtFloor:'axiom-hall',name:startingDistrictNames['axiom-hall'],arrival:axiomWorldArrival}
+]);
 export const newsroomPedestal=Object.freeze({
   x:NEWSROOM_TABLE.x,z:NEWSROOM_TABLE.z,halfWidth:34,halfDepth:15,top:court.floor-12
 });

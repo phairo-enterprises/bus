@@ -3,7 +3,7 @@ import {eyeManeuvers} from './avatar-eye.js';
 import {cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
-import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialGate,atTutorialExit} from './tutorial-rooms.js';
+import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialExit} from './tutorial-rooms.js';
 import {arcadeLookOptions,getArcadeLook,setArcadeLook} from './arcade-look.js';
 import {cabinetDetails,cabinetDetail,setCabinetDetail} from './cabinet-shell.js';
 import {syncCityGeometry} from './community-drift.js';
@@ -76,7 +76,8 @@ import {readCityExamples} from './gauge-city-roster.js';
 import {reviewableWorkshopGames} from './workshop-city-games.js';
 import {createCityAttention} from './city-attention.js';
 import {createCityArchivePanel} from './city-example-archive.js';
-import {activateAxiomWorld,nearbyAxiomWorld,setAxiomWorldPage,axiomWorldArrival} from './axiom-world.js';
+import {activateAxiomWorld,setAxiomWorldPage,axiomWorldArrival} from './axiom-world.js';
+import {districtServiceAt} from './district-service.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
@@ -1406,12 +1407,12 @@ function pickLandmark(id) {
   if (program || !shellActive()) return;
   if(id===newsroomId){
     if(!game.driving.manual || world.portalState?.realm && world.portalState.realm!=='world')return;
-    const state=game.getState();
+    const state=world.view(game.getState());
     if(state.mapId!==hubId || state.map.waitRoom)return;
     if(atNewsroomTable(state)){
       scheduleCityExamples();
       if(state.mode==='demo')takeControl();
-      const controls=newsroom.open(game.getState(),performance.now());
+      const controls=newsroom.open(world.view(game.getState()),performance.now());
       if(controls)openDialog(newsroomId,'Plate forecast',controls);
     }else{
       openDialog('landmark','Tectonic newsroom',button('Visit the forecast table',()=>{closeDialog();world.go({id});}));
@@ -1464,8 +1465,9 @@ function interact() {
   if(world.waitRooms.available() && world.waitRooms.state().currentId){
     openChat(nearbyRoom?.id);return true;
   }
-  const state=game.getState();
-  if(atNewsroomTable(state)){pickLandmark(newsroomId);return true;}
+  const state=world.view(game.getState());
+  const service=districtServiceAt(state,game.driving.manual);
+  if(service?.id===newsroomId){pickLandmark(newsroomId);return true;}
   if(state.map.engineTutorial){
     const room=tutorialRoomAt(state.map,state.actor),junction=tutorialJunctionAt(state.map,state.actor);
     if(room){teachLesson(room.id);return true;}
@@ -1475,11 +1477,10 @@ function interact() {
       return true;
     }
   }
-  if(state.mapId===hubId && atTutorialGate(state.actor)){openTutorial();return true;}
+  if(service?.id===TUTORIAL_GATE.id){openTutorial();return true;}
   const stop=atRestaurant();
   if (stop){openRestaurant(stop);return true;}
-  const station=state.mapId===hubId && nearbyAxiomWorld(state.actor);
-  if(station){pickLandmark(station);return true;}
+  if(service){pickLandmark(service.id);return true;}
   if (game.interact()) return true;
   const local=game.getState();
   if (local.mapId===hubId) {
@@ -2307,14 +2308,14 @@ function updateHud(state) {
   }
   const tutorialRoom=tutorialRoomAt(state.map,state.actor),crossing=tutorialJunctionAt(state.map,state.actor);
   const atExit=atTutorialExit(state.map,state.actor);
-  const tutorialStop=tutorialRoom??crossing??(atExit?{id:'tutorial-exit'}:null)??(hub && !state.map.waitRoom && atTutorialGate(state.actor)?TUTORIAL_GATE:null);
+  const tutorialStop=tutorialRoom??crossing??(atExit?{id:'tutorial-exit'}:null);
   const nearPlace=state.map.waitRoom ? nearbyRoom : hub ? nearestRestaurant(sections(),state.actor) ?? world.nearby(state.actor) ?? nearbyRoom : null;
-  const atDesk=atNewsroomTable(state);
+  const service=districtServiceAt(state,game.driving.manual);
   const areaName=hub && !state.map.waitRoom?creatorLocation(state.map,state.actor):'';
   const session=world.status();
   const worldSummary=world.summary;
   const museum=world.nearbyMuseum(state);
-  const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,atDesk,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
+  const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,service?.id,service?.prompt,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
     areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
@@ -2332,7 +2333,7 @@ function updateHud(state) {
   pushMuseumButton.hidden=!museum;
   $('use').hidden = demo || (!hub && !state.passage && !state.storyPad);
   if (nearPlace || tutorialStop || state.map.worldActivity) $('use').hidden=demo;
-  $('use').disabled = !atDesk && !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
+  $('use').disabled = !service && !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':state.castMember==='spicy'?'Dash / Swing':'Dash';
   root.querySelector('[data-hold="clutch"]').hidden=!state.hasClutch;
   const jumpPad=root.querySelector('.jump-pad');
@@ -2368,8 +2369,7 @@ function updateHud(state) {
   if (state.map.cabinetExhibit) $('mapobjective').textContent='Cross to the green gate to enter '+state.map.cabinetExhibit.name+'. The amber gate returns to the cabinet.';
   if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:
     crossing?'Use · '+crossing.title:atExit?'Use · Return to courtyard':'Follow a gallery to the next lesson.';
-  else if(tutorialStop)$('mapobjective').textContent='Use · Enter engine tutorial';
-  if(atDesk)$('mapobjective').textContent='Use · Inspect the plate forecast';
+  if(service)$('mapobjective').textContent='Use · '+service.prompt;
   if (state.canRecall) $('mapobjective').textContent='Void · Recall to stop drifting';
   if (state.canStopDrift) $('mapobjective').textContent='Void · Warp to stop here';
   if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';
@@ -2746,7 +2746,7 @@ if (commandBoard) {
       if(state.hasClutch) keys.push('clutch');
       if(state.equipment?.gun)keys.push('shoot');
       if(state.equipment?.modeCount>1)keys.push('switchMode');
-      if(state.map.waitRoom || !hub || atTutorialGate(state.actor) || atNewsroomTable(state) || (hub && nearbyAxiomWorld(state.actor)) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
+      if(state.map.waitRoom || !hub || districtServiceAt(state,game.driving.manual) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
       keys.push('camera','zoomIn','zoomOut');
       if(state.mode==='play')keys.push('mapFocus');
       if(state.mode==='demo') keys.push('launch');
@@ -2787,7 +2787,7 @@ if (commandBoard) {
       if (isHollowSoul()) return hollowControlContext();
       if (reviveActive()) return {id:'revive',keys:['up','down','left','right','fire','grab'],blocked:panel.open || !shellActive()};
       if(freeFlight())return {id:'arcade',keys:['up','down','left','right','jump','dive','camera','lookL','lookR','zoomIn','zoomOut','mapFocus'],blocked:panel.open || !shellActive()};
-      const state=game.getState(),isHub=state.mapId===hubId;
+      const state=world.view(game.getState()),isHub=state.mapId===hubId;
       let keys;
       if(state.mode==='demo') {
         keys=isHub && !integrated?['previous','next','launch']:['launch'];
@@ -2804,7 +2804,7 @@ if (commandBoard) {
         if(state.hasClutch)keys.push('clutch');
         if(state.equipment?.gun)keys.push('shoot');
         if(state.equipment?.modeCount>1)keys.push('switchMode');
-        if(state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit || atNewsroomTable(state))keys.push('use');
+        if(districtServiceAt(state,game.driving.manual) || state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit)keys.push('use');
       }
       keys.push('zoomIn','zoomOut');
       if(state.mode==='play')keys.push('mapFocus');

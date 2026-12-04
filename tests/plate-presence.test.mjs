@@ -5,6 +5,10 @@ import {createWorldPlay} from '../plate/world-play.js';
 import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {syncCityGeometry} from '../plate/community-drift.js';
+import {atNewsroomTable} from '../plate/newsroom-controls.js';
+import {worldToPlate} from '../plate/world-coordinates.js';
+import {applyWorldCommand,createWorldSeat,parseWorldCommand,worldFrame,worldVisitIds,
+  captureWorldProgress,restoreWorldProgress} from '../spacetimedb/src/world/authority.mjs';
 
 function scene(browser,sandbox=null) {
   const game=createPlateGame(null,{stepSandbox:sandbox?.step});
@@ -152,7 +156,7 @@ function delayedRequest() {
   };
 }
 
-function onlineScene(configured=true,withSandbox=false) {
+function onlineScene(configured=true,withSandbox=false,respondToSync=null) {
   const timers=new Set(), calls=[];
   const admission=delayedRequest(), receipt=delayedRequest();
   const storage=new Map(configured?[['max.world.shared-host.v1','{"server":"https://example.org","database":"test-world"}']]:[]);
@@ -167,7 +171,7 @@ function onlineScene(configured=true,withSandbox=false) {
       const method=path.split('/').pop(), args=JSON.parse(init.body);
       calls.push({method,args});
       if (method==='world_join') return admission.receive(args);
-      if (method==='world_sync') return receipt.receive(args);
+      if (method==='world_sync') return respondToSync?respondToSync(args):receipt.receive(args);
       assert.equal(method,'world_leave');
       return Response.json(JSON.stringify({ok:true}));
     }
@@ -182,6 +186,67 @@ function onlineScene(configured=true,withSandbox=false) {
   return {...scene(browser,sandbox),storage,sandbox,admission,receipt,calls,runFirstSync};
 }
 const frame=actor=>({tick:1,app:{room:'world'},actor});
+
+test('parked profiles from before example circulation retain their body at its physical dock',()=>{
+  for(const [oldName,name] of [['Halo city','West community dock'],['Gears of War city','East community dock']]){
+    const seat=createWorldSeat('returning','Guest',0);
+    const saved={parkedBody:{x:-428,y:612,z:3251,vy:-73,place:oldName}};
+    assert.ok(restoreWorldProgress(seat,saved));
+    assert.equal(seat.app.outerName,name);
+    for(const k of ['x','y','z','vy'])assert.equal(seat.actor[k],saved.parkedBody[k]);
+  }
+});
+
+for(const profile of ['classic','older host','courtyard']){
+  test('starting district travel preserves the '+profile+' shared seat',async t=>{
+    const modern=profile==='courtyard',listed=profile==='classic';
+    const origin={x:0,y:0,z:0},host=createWorldSeat('visitor','Guest',0,modern?origin:undefined);
+    const packets=[];
+    const {world,game,place,pose,admission,runFirstSync}=onlineScene(true,false,args=>{
+      const packet=parseWorldCommand(JSON.parse(args[1]));
+      assert.ok(packet,'the host must recognize every emitted trip');
+      packets.push(packet);
+      assert.ok(applyWorldCommand(host,packet,0));
+      return Response.json(JSON.stringify({accepted:packet.seq,frame:worldFrame(host,[host],0)}));
+    });
+    t.after(()=>{world.disconnect();game.destroy();});
+    const joining=world.join('Guest',{resume:true}),args=await admission.sent;
+    const before=pose();
+    assert.equal(world.go(place('tectonic-newsroom')),false);
+    assert.deepEqual(pose(),before,'pending admission preserves the original body');
+    admission.reply({id:args[1],displayName:'Guest',frame:worldFrame(host,[host],0),
+      ...(modern?{courtyardPose:1,admissionPose:origin}:{}),...(listed?{visitPlaces:worldVisitIds}:{})});
+    await joining;await runFirstSync();
+    assert.equal(world.status().mode,'live');
+    if(profile==='older host'){
+      const parked=pose();
+      assert.match(world.travelUnavailable(place('tectonic-newsroom')),/Walk there/);
+      assert.equal(world.go(place('tectonic-newsroom')),false);
+      assert.deepEqual(pose(),parked);
+      assert.ok(world.go(place('spiral')));await runFirstSync();
+      assert.equal(packets.at(-1).action,'visit:spiral');
+    }else{
+      for(const id of ['west-cabinet-gallery','engine-tutorial-gate','axiom-hall','tectonic-newsroom']){
+        const destination=place(id);
+        assert.equal(world.travelUnavailable(destination),null);
+        assert.ok(world.go(destination));await runFirstSync();
+        assert.equal(packets.at(-1).action,modern?'':'visit:'+id);
+        const at=worldToPlate(host.actor.x/1000,host.actor.y/1000,host.actor.z/1000);
+        assert.ok(Math.hypot(at.x-destination.arrival.x,at.z-destination.arrival.z)<0.025);
+      }
+      assert.ok(atNewsroomTable(game.getState()));
+      if(listed){
+        const enter=parseWorldCommand({seq:host.lastSeq+1,x:0,z:0,jump:false,action:'enterRace'});
+        assert.ok(applyWorldCommand(host,enter,0));
+        const restored=createWorldSeat('returning','Guest',0);
+        assert.ok(restoreWorldProgress(restored,captureWorldProgress(host)));
+        assert.equal(restored.app.outerName,'Tectonic newsroom');
+        assert.deepEqual([restored.actor.x,restored.actor.z],[host.app.outer.x,host.app.outer.z]);
+      }
+    }
+    assert.equal(world.status().mode,'live');
+  });
+}
 function admit(request,args,pose=JSON.parse(args[2])) {
   request.reply({id:args[1],displayName:'Guest',courtyardPose:1,admissionPose:pose,frame:frame(pose)});
 }
