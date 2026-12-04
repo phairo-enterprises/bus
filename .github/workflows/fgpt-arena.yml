@@ -1,8 +1,15 @@
 name: Frankenstein GPT hosted API verification
 
 on:
-  push:
-    branches: [feat/fgpt-engine-arena]
+  pull_request:
+    branches: [gh-pages]
+    paths:
+      - 'local-world/fgpt/**'
+      - 'local-world/server.mjs'
+      - 'plate/fgpt-panel.js'
+      - 'tests/fgpt*.test.mjs'
+      - 'tools/verify-fgpt-api.mjs'
+      - '.github/workflows/fgpt-arena.yml'
   workflow_dispatch:
 
 permissions:

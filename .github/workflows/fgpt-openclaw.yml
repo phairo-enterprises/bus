@@ -1,8 +1,8 @@
 name: Hosted OpenClaw transport
 
 on:
-  push:
-    branches: [feat/fgpt-engine-arena]
+  pull_request:
+    branches: [gh-pages]
     paths:
       - 'local-world/fgpt/openclaw.mjs'
       - 'local-world/fgpt/provider.mjs'
