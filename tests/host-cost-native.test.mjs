@@ -69,7 +69,12 @@ test('native World prices one committed admission and restricts the sponsor invo
     if (token) headers.Authorization = 'Bearer ' + token;
     if (type) headers['Content-Type'] = type;
     const response = await fetch(origin + endpoint, {method, headers, body, redirect: 'error', signal: AbortSignal.timeout(20000)});
-    assert.ok(response.ok, method + ' ' + endpoint + ' returned ' + response.status);
+    if (!response.ok) {
+      let detail = await response.text();
+      if (token) detail = detail.replaceAll(token, '[redacted]');
+      detail = detail.replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted]');
+      assert.fail(method + ' ' + endpoint + ' returned ' + response.status + ' ' + detail.slice(0, 500));
+    }
     return response.json();
   }
   const owner = await request('/v1/identity', 'POST'), player = await request('/v1/identity', 'POST');
@@ -77,8 +82,13 @@ test('native World prices one committed admission and restricts the sponsor invo
   assert.ok(publish.Success?.database_identity);
   const terms = {id: 'native-v1', effectiveFrom: '2000-01-01T00:00:00.000Z', issuer: 'native-host',
     payer: 'native-sponsor', unit: 'test-units', decimals: 0, seatSubunits: '3', seatByteSubunits: '2'};
-  const configure = value => request(database + '/environment', 'PUT', owner.token,
-    JSON.stringify({HOST_COST_TERMS: JSON.stringify(value), HOST_COST_READER: owner.identity}), 'application/json');
+  async function configure(value) {
+    const endpoint = database + '/environment';
+    const metadata = await request(endpoint, 'GET', owner.token);
+    assert.match(metadata.module_hash, /^[0-9a-f]{64}$/i);
+    return request(endpoint + '?' + new URLSearchParams({expected_module_hash: metadata.module_hash}), 'PUT', owner.token,
+      JSON.stringify({HOST_COST_TERMS: JSON.stringify(value), HOST_COST_READER: owner.identity}), 'application/json');
+  }
   await configure(terms);
   const call = async (name, token, args) => JSON.parse(await request(database + '/call/' + name, 'POST', token,
     JSON.stringify(args), 'application/json'));
