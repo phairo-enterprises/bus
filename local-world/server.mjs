@@ -38,7 +38,7 @@ const publicDirs = new Set(['plate','world','vendor','axiom-gauge','revive']);
 // The local tour reads only shipped fixtures and pure simulation modules.
 const tourAsset = /^\/local-world\/cards\/(?:nested\/(?:public\/[a-z0-9-]+\.mjs|original-(?:28|32)\.json|tour-courtyard\.json)|rules\/tour(?:\.mjs|-opening\.json)|referee\/state\/canonical-json\.js)$/;
 const publicRoot = /^(?:[\w-]+\.(?:html|m?js|css|webmanifest|png|ico)|map-stream-manifest\.json|(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$/;
-let engine, site, cards, stopping = false;
+let engine, site, cards, fgpt, stopping = false;
 let resolveEngineClosed;
 const engineClosed = new Promise(resolve=>{resolveEngineClosed=resolve;});
 
@@ -91,6 +91,13 @@ async function ensureDatabase() {
 }
 async function handle(req,res) {
   if(req.headers.host!==host+':'+gamePort){res.writeHead(403).end();return;}
+  if (req.url?.startsWith('/api/fgpt/')) {
+    fgpt ??= import('./fgpt/server.mjs').then(({createArenaApi}) =>
+      createArenaApi({dataDir:path.join(data,'fgpt'),origin:game})).catch(error => {fgpt=null;throw error;});
+    try { await (await fgpt).handle(req,res); }
+    catch { res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'FGPT is unavailable.'})); }
+    return;
+  }
   if(req.url?.startsWith('/api/hollow-soul/'))return localEditions.handle(req,res);
   if (req.url?.startsWith('/guest/')) {
     try {

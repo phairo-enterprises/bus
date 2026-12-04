@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {mkdir, mkdtemp, writeFile, appendFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, writeFile, appendFile} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -13,9 +14,40 @@ if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 
 
 const output = process.env.FGPT_EVIDENCE_DIR;
 await mkdir(output, {recursive:true});
+const storageDir = await mkdtemp(join(tmpdir(), 'fgpt-runner-'));
 const report = {commit:process.env.GITHUB_SHA, runner:process.env.RUNNER_OS, model:process.env.FGPT_MODEL,
-  fixture:'Synthetic courtyard profile. No player ratings collected.', calls:[], turns:[], observations:{}};
-const provider = createProvider();
+  fixture:'Synthetic courtyard profiles. No player ratings collected.', calls:[], turns:[], observations:{}, matched:[], errors:[]};
+
+// Test-only speech service. Render the supplied UTF-8 text to a real WAV file.
+let speechInput;
+const speechServer = createServer(async (req, res) => {
+  try {
+    assert.equal(req.method, 'POST');
+    assert.equal(req.url, '/v1/audio/speech');
+    const parts = [];
+    for await (const part of req) parts.push(part);
+    const packet = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    assert.equal(packet.model, 'espeak-ng');
+    assert.equal(packet.voice, 'en');
+    assert.equal(packet.response_format, 'wav');
+    assert.ok(typeof packet.input === 'string' && packet.input.length > 0 && packet.input.length < 8193);
+    const wav = join(storageDir, 'speech.wav');
+    await new Promise((resolve, reject) => {
+      const child = execFile('espeak-ng', ['-v','en','-w',wav,'--stdin'], {timeout:15000},
+        error => error ? reject(error) : resolve());
+      child.stdin.on('error', reject);
+      child.stdin.end(packet.input + '\n');
+    });
+    speechInput = packet.input;
+    res.writeHead(200, {'Content-Type':'audio/wav'}).end(await readFile(wav));
+  } catch (error) {
+    console.error(error);
+    res.writeHead(500).end('Speech fixture failed');
+  }
+});
+await new Promise((resolve, reject) => speechServer.once('error', reject).listen(0, '127.0.0.1', resolve));
+const provider = createProvider({...process.env, FGPT_SPEECH_MODEL:'espeak-ng', FGPT_SPEECH_VOICE:'en',
+  FGPT_SPEECH_FORMAT:'wav', FGPT_SPEECH_URL:'http://127.0.0.1:' + speechServer.address().port + '/v1/audio/speech'});
 assert.ok(provider.configured);
 const observer = {...provider, async call(packet, scope) {
   const observed = {role:packet.role, pairId:packet.pairId};
@@ -35,7 +67,6 @@ let api;
 const server = createServer((req, res) => api.handle(req, res));
 await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + server.address().port;
-const storageDir = await mkdtemp(join(tmpdir(), 'fgpt-runner-'));
 const openApi = () => createArenaApi({origin, dataDir:storageDir, provider:observer});
 api = openApi();
 let cookie;
@@ -48,6 +79,10 @@ async function request(path, body) {
     method:body ? 'POST' : 'GET', headers, body:body ? JSON.stringify(body) : undefined
   });
   if (!cookie) cookie = response.headers.get('set-cookie')?.split(';')[0];
+  if (path === 'speech' && response.ok) {
+    assert.equal(response.headers.get('content-type'), 'audio/wav');
+    return Buffer.from(await response.arrayBuffer());
+  }
   const data = await response.json();
   assert.ok(response.ok, path + ' returned ' + response.status + ' ' + JSON.stringify(data));
   return data;
@@ -67,6 +102,74 @@ function requireAccepted(turn) {
   assert.equal(turn.receipt.status, 'accepted', turn.id + ' ' + (turn.receipt.reason || turn.receipt.status));
   assert.ok(turn.receipt.answer.trim());
   assert.ok(turn.receipt.successorGenesis.trim());
+}
+
+function inspectWav(bytes) {
+  assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(bytes.toString('ascii', 8, 12), 'WAVE');
+  assert.equal(bytes.readUInt32LE(4) + 8, bytes.length);
+  let format, samples;
+  for (let start = 12; start + 8 <= bytes.length;) {
+    const type = bytes.toString('ascii', start, start + 4);
+    const size = bytes.readUInt32LE(start + 4);
+    const data = start + 8;
+    assert.ok(data + size <= bytes.length);
+    if (type === 'fmt ') {
+      assert.equal(bytes.readUInt16LE(data), 1); // PCM
+      format = {channels:bytes.readUInt16LE(data + 2), sampleRate:bytes.readUInt32LE(data + 4),
+        frameSize:bytes.readUInt16LE(data + 12), bits:bytes.readUInt16LE(data + 14)};
+    }
+    if (type === 'data') samples = bytes.subarray(data, data + size);
+    start = data + size + (size % 2);
+  }
+  assert.ok(format && samples?.length);
+  assert.equal(format.bits, 16);
+  assert.equal(format.frameSize, 2 * format.channels);
+  assert.equal(samples.length % format.frameSize, 0);
+  let nonSilentFrames = 0;
+  for (let offset = 0; offset < samples.length; offset += format.frameSize) {
+    if (samples.readInt16LE(offset) !== 0) nonSilentFrames++;
+  }
+  assert.ok(nonSilentFrames > 0 && format.sampleRate > 0);
+  return {...format, bytes:bytes.length, frames:samples.length / format.frameSize, nonSilentFrames};
+}
+
+async function compareModes() {
+  const expected = '37 credits.';
+  const prompt = 'How many credits are in my wallet? Use exactly this format: <number> credits.';
+  const context = {scene:{map:'Backup Strats', renderer:'synthetic fixture'},
+    economy:{scope:'device', credits:37, locked:0}, waitForMe:{scope:'device', room:true, canSpeak:false}};
+  const profiles = new Set();
+  let baseGenesis;
+  for (const mode of ['direct','selector','government']) {
+    cookie = undefined;
+    const empty = await request('state');
+    assert.ok(empty.configured && empty.speech && cookie && !profiles.has(cookie));
+    assert.equal(empty.last, null);
+    profiles.add(cookie);
+    const firstCall = report.calls.length;
+    const started = performance.now();
+    const turn = await runTurn({id:'matched-' + mode, mode, prompt, context});
+    const elapsedMs = Math.round(performance.now() - started);
+    baseGenesis ??= turn.genesis;
+    assert.equal(turn.genesis, baseGenesis);
+    assert.equal(turn.genesisFrom, null);
+    const calls = report.calls.slice(firstCall);
+    const measured = calls.map(c => c.usage?.total_tokens).filter(Number.isSafeInteger);
+    const receipt = turn.receipt;
+    report.matched.push({mode, id:turn.id, status:receipt.status, expected, answer:receipt.answer,
+      exactMatch:receipt.status === 'accepted' && receipt.answer === expected,
+      calls:calls.length, measuredTokens:measured.length ? measured.reduce((a,b) => a+b, 0) : null,
+      callsWithTokenUsage:measured.length, providerMs:receipt.latencyMs, elapsedMs});
+    if (receipt.status === 'accepted' && !report.observations.speech) {
+      const audio = await request('speech', {id:turn.id});
+      assert.equal(speechInput, receipt.answer);
+      report.observations.speech = {sourceTurn:turn.id, engine:'espeak-ng', exactAcceptedText:true, ...inspectWav(audio)};
+      await writeFile(join(output, 'accepted-line.wav'), audio);
+    }
+  }
+  assert.equal(report.matched.length, 3);
+  assert.ok(report.observations.speech, 'No accepted line reached speech synthesis');
 }
 
 async function exercise() {
@@ -139,16 +242,19 @@ async function exercise() {
 
 const cell = value => String(value ?? '—').replace(/[|<>\r\n]/g, ' ').slice(0, 280);
 try {
-  await exercise();
-  report.status = 'passed';
-} catch (error) {
-  report.status = 'failed';
-  report.error = error.message;
-  process.exitCode = 1;
-  console.error(error);
+  for (const check of [exercise, compareModes]) {
+    try { await check(); }
+    catch (error) {
+      report.errors.push(check.name + ' — ' + error.message);
+      process.exitCode = 1;
+      console.error(error);
+    }
+  }
+  report.status = report.errors.length ? 'failed' : 'passed';
 } finally {
   api.close();
   await new Promise(resolve => server.close(resolve));
+  await new Promise(resolve => speechServer.close(resolve));
   await writeFile(join(output, 'arena-receipts.json'), JSON.stringify(report, null, 2) + '\n');
   const summary = ['## Frankenstein GPT hosted API', '',
     report.status + ' · ' + report.model + ' · ' + report.calls.length + ' provider calls', '',
@@ -167,7 +273,15 @@ try {
   for (const [name, observation] of Object.entries(report.observations)) {
     summary.push('', name + ' — ' + cell(JSON.stringify(observation)));
   }
-  if (report.error) summary.push('', 'Stopped at ' + cell(report.error));
+  if (report.matched.length) {
+    summary.push('', '### Matched wallet question', '',
+      'One fresh profile per method. Exact answer requested: \`37 credits.\`', '',
+      '| Mode | Status | Exact match | Calls | Reported tokens (calls covered) | Provider ms | End-to-end ms |',
+      '| --- | --- | --- | ---: | ---: | ---: | ---: |');
+    for (const row of report.matched) summary.push('| ' + [row.mode,row.status,row.exactMatch,row.calls,
+      (row.measuredTokens ?? 'unknown') + ' (' + row.callsWithTokenUsage + ')',row.providerMs,row.elapsedMs].map(cell).join(' | ') + ' |');
+  }
+  for (const error of report.errors) summary.push('', 'Stopped at ' + cell(error));
   summary.push('', 'The artifact contains the synthetic prompts, model answers, ballots, handoff and usage receipts.');
   await appendFile(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n');
 }

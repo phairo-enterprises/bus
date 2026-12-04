@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp, writeFile, rm} from 'node:fs/promises';
+import {mkdtemp, writeFile, rm, rmdir} from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
 
@@ -43,7 +43,6 @@ export function createOpenClawWorker(model) {
         model:[meta.provider,meta.model].filter(Boolean).join('/'),usage:meta.usage};
     } finally {
       await rm(filename, {force:true});
-      const {rmdir} = await import('node:fs/promises');
       await rmdir(scratch);
     }
   };

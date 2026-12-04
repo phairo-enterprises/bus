@@ -54,7 +54,9 @@ export function createProvider(env = process.env) {
       if (!openclaw) {
         body.temperature = 0;
         body.max_tokens = 384;
-        if (['selector','ballot','pen'].includes(role)) body.response_format = {type:'json_object'};
+        if (['selector','ballot','pen'].includes(role) || (role === 'draft' && input.observation?.investigation)) {
+          body.response_format = {type:'json_object'};
+        }
       }
       const timeout = AbortSignal.timeout(120000);
       const key = createHash('sha256').update(JSON.stringify([scope,pairId])).digest('hex');
@@ -68,7 +70,8 @@ export function createProvider(env = process.env) {
     },
     async speak(text) {
       const response = await post(voiceUrl, env.FGPT_SPEECH_TOKEN, {
-        model:env.FGPT_SPEECH_MODEL, voice:env.FGPT_SPEECH_VOICE || 'alloy', input:text, response_format:'mp3'
+        model:env.FGPT_SPEECH_MODEL, voice:env.FGPT_SPEECH_VOICE || 'alloy', input:text,
+        response_format:env.FGPT_SPEECH_FORMAT || 'mp3'
       }, AbortSignal.timeout(60000));
       const mime = response.headers.get('content-type')?.split(';')[0];
       if (!['audio/mpeg','audio/mp3','audio/wav','audio/ogg','audio/x-wav','audio/flac'].includes(mime)) {

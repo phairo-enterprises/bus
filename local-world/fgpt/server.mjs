@@ -1,8 +1,8 @@
 import {randomBytes, createHash} from 'node:crypto';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync, readFileSync, statSync} from 'node:fs';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {createArenaState, runArenaTurn, arenaStats, recordArenaOutcome} from './arena.mjs';
+import {createArenaState, governmentSeats, runArenaTurn, arenaStats, recordArenaOutcome} from './arena.mjs';
 import {createProvider} from './provider.mjs';
 
 const cookie = 'max-fgpt-profile';
@@ -52,7 +52,19 @@ function checkOutcome(turn, evidence) {
   }
 }
 
-export function createArenaApi({dataDir, origin, provider = createProvider()}) {
+function loadCharter(file) {
+  if (!file) return {};
+  if (statSync(file).size > 32768) throw Error('FGPT charter exceeds 32 KiB.');
+  const config = JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+  if (!object(config) || Object.keys(config).some(key => !['egregore','genesis','seats'].includes(key)) ||
+      ('egregore' in config && !object(config.egregore))) throw Error('Invalid FGPT charter. Use egregore, genesis and seats.');
+  return config;
+}
+
+export function createArenaApi({dataDir, origin, provider = createProvider(), charterFile = process.env.FGPT_CHARTER_FILE}) {
+  const charter = loadCharter(charterFile);
+  const initial = createArenaState(charter);
+  const seats = governmentSeats(charter.seats);
   mkdirSync(dataDir, {recursive:true, mode:0o700});
   const db = new DatabaseSync(join(dataDir,'arena.sqlite'));
   db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, state TEXT NOT NULL)');
@@ -69,10 +81,10 @@ export function createArenaApi({dataDir, origin, provider = createProvider()}) {
       if (row) return {id,state:JSON.parse(row.state)};
     }
     if (!create) throw failure(401,'Open the arena to start a profile.');
-    const fresh = randomBytes(32).toString('hex'), id = digest(fresh), state = createArenaState();
-    insert.run(id,JSON.stringify(state));
+    const fresh = randomBytes(32).toString('hex'), id = digest(fresh);
+    insert.run(id,JSON.stringify(initial));
     res.setHeader('Set-Cookie',cookie+'='+fresh+'; HttpOnly; SameSite=Strict; Path=/api/fgpt/; Max-Age=31536000');
-    return {id,state};
+    return {id,state:initial};
   }
   function save(id, state, revision) {
     if (update.run(state.revision,JSON.stringify(state),id,revision).changes !== 1) {
@@ -96,13 +108,15 @@ export function createArenaApi({dataDir, origin, provider = createProvider()}) {
       const {id,state} = profile(req,res,opening);
       const last = state.turns.at(-1);
       if (opening) return json(res,{configured:provider.configured, provider:provider.name, speech:provider.speech,
+        egregore:state.egregore, seats, genesis:state.genesis, genesisFrom:state.genesisFrom,
         stats:arenaStats(state), last:last?.receipt ?? null, lastRequest:original(last),
         pending:last && (!last.receipt || last.receipt.retryable) ? original(last) : null,
-        outcome:last?.outcomes.at(-1) ?? null, outcomes:last?.outcomes ?? []});
+        outcome:last?.outcomes.at(-1) ?? null, outcomes:last?.outcomes ?? [],
+        history:state.turns.slice(-30).reverse().map(t=>({id:t.id,status:t.receipt?.status ?? 'pending',mode:t.mode,prompt:t.request.prompt}))});
       if (req.method === 'GET' && op === 'receipt') {
         const turn = state.turns.find(item => item.id === target.searchParams.get('id'));
         if (!turn) throw failure(404,'Unknown arena turn.');
-        return json(res,{turn});
+        return json(res,{turn, egregore:state.egregore});
       }
       if (req.method !== 'POST' || !['turn','outcome','speech'].includes(op)) throw failure(404,'Unknown arena operation.');
       const body = await readBody(req);
@@ -136,13 +150,14 @@ export function createArenaApi({dataDir, origin, provider = createProvider()}) {
           investigation.bot < 0 || investigation.bot >= 1000)) throw failure(400,'Invalid investigation bot.');
       let result;
       try {
-        result = await runArenaTurn({state:head, id:body.id, mode:body.mode, prompt:body.prompt, context:body.context,
+        result = await runArenaTurn({state:head, id:body.id, mode:body.mode, prompt:body.prompt, context:body.context, government:seats,
           call:packet => provider.call(packet,id), checkpoint:(snapshot,rev) => save(id,snapshot,rev)});
       } catch (error) {
         if (/Turn ID|pending turn|current Genesis/.test(error.message)) throw failure(409,error.message);
         throw error;
       }
-      return json(res,{receipt:result.receipt, request:original(result.state.turns.find(item => item.id === body.id)), stats:arenaStats(result.state)});
+      const completed = result.state.turns.find(item => item.id === body.id);
+      return json(res,{receipt:result.receipt, request:original(completed), outcomes:completed.outcomes, stats:arenaStats(result.state)});
     } catch(error) {
       json(res,{error:error.status ? error.message : 'The arena could not complete this request.'},error.status || 500);
     } finally {

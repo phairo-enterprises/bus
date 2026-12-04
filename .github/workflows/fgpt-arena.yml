@@ -24,18 +24,27 @@ jobs:
         with:
           node-version: '24.x'
           package-manager-cache: false
+      - name: Verify the arena and engine contracts
+        run: node --test tests/fgpt*.test.mjs
+      - name: Install the speech engine on the hosted runner
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends espeak-ng
       - name: Start the model HTTP service on the hosted CPU
         run: |
           mkdir -p "$FGPT_EVIDENCE_DIR"
           # Official Ollama 0.40.19 Linux amd64 image.
           image=ollama/ollama@sha256:937b59fe25ffdcc9da5bb392243d72f18b2b8e5ddfdd7a29f015ef8e79fb5ba3
           docker run --detach --name fgpt-ollama --publish 127.0.0.1:11434:11434 "$image"
-          curl --fail --silent --show-error --retry 25 --retry-connrefused --retry-delay 2 http://127.0.0.1:11434/api/version > "$FGPT_EVIDENCE_DIR/ollama-version.json"
+          curl --fail --silent --show-error --retry 40 --retry-all-errors --connect-timeout 3 --max-time 8 --retry-max-time 100 --retry-delay 2 http://127.0.0.1:11434/api/version > "$FGPT_EVIDENCE_DIR/ollama-version.json"
           docker exec fgpt-ollama ollama pull "$FGPT_MODEL"
           curl --fail --silent --show-error http://127.0.0.1:11434/api/tags > "$FGPT_EVIDENCE_DIR/model.json"
           jq -e --arg name "$FGPT_MODEL" '.models[] | select(.name == $name and .digest == "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b")' "$FGPT_EVIDENCE_DIR/model.json"
       - name: Verify the arena with model responses over HTTP
         run: node tools/verify-fgpt-api.mjs
+      - name: Record the model service log on failure
+        if: failure()
+        run: docker logs --tail 100 fgpt-ollama || true
       - name: Retain the synthetic turn receipts
         if: always()
         uses: actions/upload-artifact@v4

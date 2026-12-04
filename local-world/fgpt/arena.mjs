@@ -24,7 +24,7 @@ function canonical(value) {
   }
   return JSON.stringify(value);
 }
-function constitution(government) {
+export function governmentSeats(government = seats) {
   check(Array.isArray(government) && government.length > 0 && government.length <= 9, 'Use one to nine occupied seats.');
   const seen = new Set();
   return government.map(({id, intention, weight}) => {
@@ -147,15 +147,17 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
   check(state?.version === 1 && Array.isArray(state.turns), 'Unsupported arena state.');
   check(named(id) && named(prompt) && ['direct','selector','government'].includes(mode), 'Invalid turn ID, prompt or mode.');
   check(typeof call === 'function' && typeof checkpoint === 'function', 'A role provider and checkpoint function are required.');
-  const cabinet = mode === 'government' ? constitution(government) : [];
   const investigation = context?.investigation;
   if (investigation != null) {
     check(Number.isInteger(investigation.bot) && investigation.bot >= 0 && investigation.bot < 1000,
       'Bot-Bot investigations require an offered bot from 0 to 999.');
   }
   const next = copy(state);
-  const request = {prompt, context:copy(context), mode, cabinet};
   let turn = next.turns.find(t => t.id === id);
+  check(!turn || turn.mode === mode, 'Turn ID already belongs to different input.');
+  // An interrupted vote belongs to its original cabinet, including its original weights.
+  const cabinet = mode === 'government' ? governmentSeats(turn?.request.cabinet ?? government) : [];
+  const request = {prompt, context:copy(context), mode, cabinet};
   if (turn) {
     check(canonical(request) === canonical(turn.request), 'Turn ID already belongs to different input.');
     if (turn.receipt && !turn.receipt.retryable) return {state:next, receipt:copy(turn.receipt)};

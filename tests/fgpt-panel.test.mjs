@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createFgptPanel} from '../plate/fgpt-panel.js';
+
+// Exercise the real form, buttons and network boundaries on a hosted Node runner.
+class Element {
+  constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.value='';this.text='';}
+  set textContent(value){this.text=String(value);this.children=[];}
+  get textContent(){return this.text+this.children.map(e=>e.textContent).join('');}
+  setAttribute(key,value){this[key]=value;}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.text='';this.children=nodes;}
+  add(option,index=this.children.length){
+    this.children.splice(index,0,option);
+    if(!this.value)this.value=option.value;
+  }
+  get options(){return this.children;}
+  get valueAsNumber(){return Number(this.value);}
+  *walk(){for(const child of this.children){yield child;yield* child.walk();}}
+}
+test('an arena turn pairs the prompt, keeps sharing explicit, and records the paid referee result alongside the player rating',async t=>{
+  const root=new Element('section'),calls=[];
+  let packet;
+  const last={id:'older',mode:'direct',status:'accepted',answer:'Older reply',calls:2,latencyMs:15,promptId:'direct'};
+  const older={id:'older',receipt:last,request:{prompt:'Older question'},outcomes:[],pairs:[]};
+  const globals={document:{createElement:tag=>new Element(tag)},window:{},Option:class extends Element{
+    constructor(text,value){super('option');this.textContent=text;this.value=value;}
+  },fetch:async(path,opts)=>{
+    calls.push([path,opts.body&&JSON.parse(opts.body)]);
+    const body=opts.body&&JSON.parse(opts.body);
+    if(path.endsWith('/state'))return Response.json({configured:true,stats:[],last,lastRequest:older.request,
+      history:[{...last,prompt:'Older question'}],outcomes:[],speech:false,provider:'Test provider'});
+    if(path.endsWith('/turn')){
+      packet=body;
+      return Response.json({receipt:{...last,id:body.id,answer:'Check the assignment.',proposal:{kind:'identify-owner',bot:1,human:4}},request:body,stats:[]});
+    }
+    if(path.endsWith('/outcome'))return Response.json({outcome:body.outcome,stats:[]});
+    if(path.endsWith('receipt?id=older'))return Response.json({turn:older});
+    throw Error('Unexpected API route '+path);
+  }};
+  for(const [key,value] of Object.entries(globals)){
+    const prior=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>{if(prior)Object.defineProperty(globalThis,key,prior);else delete globalThis[key];});
+  }
+  const world={live:()=>false,waitRooms:{state:()=>({currentId:null,canSpeak:true})},speak:entry=>{calls.push(['speak',entry]);return true;}};
+  const sandbox={housing:{canAdvance:true},population:{counts:()=>({nearbyBots:[1]}),economy:()=>({credits:8,locked:2}),
+    briefing:()=>({clue:'Assignment register 1 of 10',trace:'',fee:2}),
+    transact:async(...args)=>{calls.push(['settle',args]);return {n:2,confirmed:false,credits:-2,locked:0};}}};
+  const panel=createFgptPanel(root,{world,sandbox,localCourt:()=>true,scene:()=>({map:'courtyard',renderer:'integrated',gpuPreference:'low-power'})});
+  t.after(panel.close);
+  const find=(tag,label)=>Array.from(root.walk()).find(e=>e.tag===tag && (!label || e.text===label));
+  const until=fn=>t.waitFor(()=>assert.ok(fn() && !find('button','Refresh arena').disabled),{interval:5,timeout:3000});
+  await until(()=>find('button','Run turn').disabled===false);
+  find('textarea').value='Which assignment should I test?';
+  find('input').checked=true;
+  find('form').onsubmit({preventDefault(){}});
+  await until(()=>root.textContent.includes('Check the assignment.'));
+  assert.equal(packet.mode,'selector');
+  assert.deepEqual(packet.context.investigation,{bot:1,clue:'Assignment register 1 of 10',trace:'',fee:2});
+  assert.deepEqual(packet.context.economy,{scope:'device',credits:8,locked:2});
+  assert.deepEqual(calls.map(c=>c[0]),['/api/fgpt/state','/api/fgpt/turn']);
+  find('button','Mark useful').onclick();
+  await until(()=>root.textContent.includes('Your rating · useful'));
+  find('button','Test B0002 → H005 for 2 sandbox credits').onclick();
+  await until(()=>root.textContent.includes('Device referee #2'));
+  assert.deepEqual(calls.find(c=>c[0]==='settle')[1],[1,4,false,{id:packet.id,fee:2}]);
+  assert.equal(calls.filter(c=>c[0]==='/api/fgpt/outcome').length,2);
+  assert.ok(root.textContent.includes('Your rating · useful'));
+  find('button','Post reply to nearby Wait 4 Me').onclick();
+  await until(()=>calls.some(c=>c[0]==='speak'));
+  const history=find('label','Recent turns').children[0];
+  history.value='older';history.onchange();
+  await until(()=>root.textContent.includes('Older reply'));
+});

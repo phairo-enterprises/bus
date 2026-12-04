@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {arenaStats, createArenaState, recordArenaOutcome, runArenaTurn} from '../local-world/fgpt/arena.mjs';
@@ -169,4 +169,68 @@ test('HTTP profiles restore their own SQLite receipts and isolate provider idemp
     assert.ok(record.key);
   }
   assert.equal(new Set(traffic.map(record => record.key)).size,6);
+});
+
+test('a replacement cabinet governs new turns while interrupted votes retain their seats and obligations', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(),'fgpt-charter-test-'));
+  const charterFile = join(dataDir,'charter.json');
+  const old = {egregore:{id:'original',obligations:['Wait for Mira.']},genesis:'Mira is expected.',
+    seats:[{id:'timekeeper',intention:'Keep promises.',weight:2},{id:'guide',intention:'Offer a move.',weight:1}]};
+  const replacement = {egregore:{id:'later',obligations:['Explain room entry.']},genesis:'Check room access.',
+    seats:[{id:'steward',intention:'Respect fees.',weight:3}]};
+  let interrupted = false;
+  const provider = {name:'fixture', configured:true, speech:false, call(packet) {
+    if (packet.role === 'ballot' && packet.input.seat.id === 'guide' && !interrupted) {
+      interrupted = true;
+      throw Error('Stopped during the vote.');
+    }
+    return fixture(packet);
+  }};
+  let api;
+  const game = await listen((req,res) => api.handle(req,res));
+  const open = () => createArenaApi({dataDir,origin:game.origin,charterFile,provider});
+  t.after(async () => {
+    await game.close();
+    api?.close();
+    await rm(dataDir,{recursive:true,force:true});
+  });
+  await writeFile(charterFile,JSON.stringify({seats:[{id:'guide',intention:'Listen.',weight:0}]}));
+  assert.throws(open,/weights/);
+  await writeFile(charterFile,JSON.stringify(old));
+  api = open();
+  const path = game.origin + '/api/fgpt/';
+  const first = await fetch(path+'state');
+  const cookie = first.headers.get('set-cookie').split(';')[0];
+  assert.equal((await first.json()).genesis,old.genesis);
+  const run = async id => {
+    const result = await fetch(path+'turn',{method:'POST', headers:{origin:game.origin,cookie,'content-type':'application/json'},
+      body:JSON.stringify({...request,id})});
+    assert.equal(result.status,200);
+    return (await result.json()).receipt;
+  };
+  const query = async op => (await fetch(path+op,{headers:{cookie}})).json();
+  assert.equal((await run('original-vote')).retryable,true);
+  await writeFile(charterFile,JSON.stringify(replacement));
+  assert.deepEqual((await query('state')).seats,old.seats);
+  api.close();
+  api = open();
+  const restored = await query('state');
+  assert.deepEqual(restored.egregore.obligations,old.egregore.obligations);
+  assert.deepEqual(restored.seats,replacement.seats);
+  const decided = await run('original-vote');
+  assert.equal(decided.status,'accepted');
+  assert.equal(decided.proposal,null);
+  const {turn} = await query('receipt?id=original-vote');
+  assert.deepEqual(turn.request.cabinet,old.seats);
+  assert.equal(turn.genesis,old.genesis);
+  assert.deepEqual(turn.tally,{lead:2,alternative:1});
+  assert.deepEqual((await run('new-vote')).proposal,elected);
+  const next = await query('receipt?id=new-vote');
+  assert.deepEqual(next.turn.request.cabinet,replacement.seats);
+  assert.equal(next.turn.genesisFrom,'original-vote');
+  assert.equal(next.turn.genesis,decided.successorGenesis);
+  assert.equal(next.egregore.id,old.egregore.id);
+  const fresh = await (await fetch(path+'state')).json();
+  assert.equal(fresh.egregore.id,replacement.egregore.id);
+  assert.equal(fresh.genesis,replacement.genesis);
 });
