@@ -375,3 +375,58 @@ for(const comparison of originalDialogue.imperial.clientComparison.cases) {
     assert.deepEqual((await client.open()).records,accepted.records);
   });
 }
+
+function archiveNoticeFixture({tovanConversationActionID=null, reply}={}) {
+  const snap=fixture(), rules=snap.state.rules;
+  snap.state.revision=4934;
+  rules.travel.avatar.objectId='old-service:A0';
+  const type='READ_ARCHIVE_NOTICE', payload={noticeId:'archive-N1'};
+  snap.interactions=[{type,payload}];
+  const result=storyClient(snap,(command,sequence)=>{
+    assert.equal(command.type,type);
+    assert.deepEqual(command.payload,payload);
+    rules.finalRelease.notice??={type,payload,sequence,actorID:rules.bodies.avatar.id,
+      actionID:command.requestId,tovanConversationActionID};
+  },{reply});
+  return {...result,snap};
+}
+
+for(const tovanConversationActionID of [null,'tovan-visit']) {
+  test(`an accepted N1 reread displays the earned notice with Tovan visit ${Boolean(tovanConversationActionID)}`,async()=>{
+    const {client,calls}=archiveNoticeFixture({tovanConversationActionID});
+    await client.open();
+    const first=await client.input('READ_ARCHIVE_NOTICE:archive-N1');
+    const repeated=await client.input('READ_ARCHIVE_NOTICE:archive-N1');
+    assert.deepEqual(first.conversation.lines.map(line=>line.speaker),
+      tovanConversationActionID?['NOTICE N1','HERO','HERO']:['NOTICE N1','HERO']);
+    assert.deepEqual(repeated.conversation,{...first.conversation,actionId:calls[1].requestId,revision:4936});
+    assert.deepEqual(repeated.records,[first.conversation]);
+    const reopened=await client.open();
+    assert.equal(reopened.conversation,undefined);
+    assert.deepEqual(reopened.records,repeated.records);
+  });
+}
+
+test('a reread requires a confirmed receipt and a prior N1 owned by the actor',async()=>{
+  let fault=null;
+  const {client,snap}=archiveNoticeFixture({reply:value=>{
+    if(fault==='rejected')return {...value,accepted:false};
+    if(fault==='stale')return {...value,receipt:{...value.receipt,revision:value.receipt.revision-1}};
+    return value;
+  }});
+  await client.open();
+  const first=await client.input('interact');
+  fault='rejected';
+  await assert.rejects(client.input('interact'),/did not confirm/);
+  fault='stale';
+  await assert.rejects(client.retry(),/did not confirm/);
+  fault=null;
+  const retry=await client.retry();
+  assert.deepEqual(retry.conversation.lines,first.conversation.lines);
+  assert.deepEqual(retry.records,[first.conversation]);
+  snap.state.rules.finalRelease.notice.actorID='other-avatar';
+  await client.open();
+  const other=await client.input('interact');
+  assert.equal(other.conversation,undefined);
+  assert.equal(other.records.length,0);
+});

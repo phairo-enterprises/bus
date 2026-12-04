@@ -211,6 +211,11 @@ function projection(snapshot,turnOnly,command,floors) {
       lines:returnWorksLines(rules,command.type,{repeat:true}),
       revision:snapshot.receipt.revision,actionId:command.requestId};
   }
+  if(!conversation && command?.type==='READ_ARCHIVE_NOTICE' &&
+    rules.finalRelease.notice?.payload?.noticeId===command.payload.noticeId) {
+    const original=records.find(record=>record.id===command.type && record.revision<snapshot.receipt.revision);
+    if(original)conversation={...original,revision:snapshot.receipt.revision,actionId:command.requestId};
+  }
   const view={room,roomLabel,bounds,avatar:{...actor,name:rules.bodies.avatar.id,facing:fp32((riding?rules.bikeNavigation:rules.combat).yawBits)},
     revision:state.revision,mode:rules.mode,bike,resourceUnits:rules.resource.units,landmarks,records,
     returnWorks:returnWorksView(rules,room),conversation,
