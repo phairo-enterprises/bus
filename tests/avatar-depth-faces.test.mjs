@@ -15,8 +15,8 @@ function captureFixture(stage,onFace=()=>{}){
     getActiveCubeFace:()=>face,getActiveMipmapLevel:()=>0,setRenderTarget(t,i=0){target=t;face=i;},
     render(scene,lens){faces.push(face);onFace(scene,lens,face);}};
   const depth=createAvatarDepth(T,renderer,stage);
-  return {eye,events,capture(forward=null,far=5000){
-    faces.length=0;depth.capture(eye,far,forward);return [...faces];
+  return {eye,events,capture(forward=null,far=5000,display=null){
+    faces.length=0;depth.capture(eye,far,forward,display);return [...faces];
   },dispose:depth.dispose};
 }
 
@@ -68,6 +68,51 @@ test('depth membership tracks edited vertices, group ranges, shared geometry and
     assert.deepEqual(f.capture(),[1]);
     mat.displacementMap=new T.Texture();assert.deepEqual(f.capture(),allFaces);
   }finally{f.dispose();}
+});
+
+test('a side cube face restores rear ground when a stationary avatar turns; a texel on the seam is retained',()=>{
+  const stage=new T.Group(),geo=new T.BoxGeometry(1,1,.05),material=new T.MeshBasicMaterial();
+  for(const z of [-8,-.09]){
+    const mesh=new T.Mesh(geo,material);mesh.position.set(100,0,z);stage.add(mesh);
+  }
+  let admitted=[];
+  const f=captureFixture(stage,(scene,lens,face)=>{
+    if(face===0)admitted=scene.children.filter(p=>lens.layers.test(p.layers)).map(p=>p.matrixWorld.elements[14]);
+  });
+  try{
+    assert(f.capture(new T.Vector3(0,0,1)).includes(0));
+    assert.deepEqual(admitted,[-.09]);
+    assert(f.capture(new T.Vector3(0,0,-1)).includes(0));
+    assert.deepEqual(admitted,[-8,-.09]);
+    assert.deepEqual(f.capture(new T.Vector3(0,0,-1)),[]);
+  }finally{f.dispose();}
+});
+
+test('detached and alternate lenses retain off-screen blockers between the observer and a visible target',()=>{
+  const stage=new T.Group(),g=new T.BoxGeometry(1,1,1),m=new T.MeshBasicMaterial();
+  for(const x of [20,-164]){
+    const mesh=new T.Mesh(g,m);mesh.position.set(x,0,-20);stage.add(mesh);
+  }
+  const byFace=new Map(),seen=()=>new Set([...byFace.values()].flat());
+  const fixture=captureFixture(stage,(scene,lens,i)=>{
+    byFace.set(i,scene.children.filter(p=>lens.layers.test(p.layers)).map(p=>p.matrixWorld.elements[12]));
+  });
+  const lens=new T.PerspectiveCamera(20,1,10,400),forward=new T.Vector3(0,0,-1);
+  try{
+    lens.position.x=100;lens.updateMatrixWorld();
+    const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse));
+    assert(frustum.containsPoint(new T.Vector3(100,0,-100)));
+    assert(!frustum.containsPoint(stage.children[0].position));
+    fixture.capture(forward,500,lens);
+    assert.deepEqual([...seen()],[20]);
+    assert(byFace.get(0).includes(20)&&byFace.get(5).includes(20),'both cube faces at the diagonal seam');
+    fixture.eye.x=-180;lens.position.x=-100;lens.updateMatrixWorld();
+    byFace.clear();fixture.capture(forward,500,lens);
+    assert.deepEqual([...seen()],[-164]);
+    fixture.eye.x=0;lens.position.x=100;lens.updateMatrixWorld();
+    byFace.clear();fixture.capture(forward,500,lens);
+    assert.deepEqual([...seen()],[20]);
+  }finally{fixture.dispose();}
 });
 
 test('courtyard face selection covers an exhaustive Three frustum and box reference',t=>{

@@ -29,7 +29,7 @@ export function landmarkSolids(place) {
       top:Math.round(place.y-height*unit)});
   }
   if (place.type==='city') {
-    for (const t of cityTowers) box(t.x,t.z,t.r*.76,t.r*.76,t.h);
+    if(!place.exampleId)for (const t of cityTowers) box(t.x,t.z,t.r*.76,t.r*.76,t.h);
   } else if (place.type==='gate') {
     for (const x of [-1.15,1.15]) box(x,.14,.045,.14,2.1);
   } else if (place.type==='house') {

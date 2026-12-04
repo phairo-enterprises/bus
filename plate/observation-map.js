@@ -69,10 +69,10 @@ globalThis.ObservationMap=(()=>{
     return {plates,plateTests,branchTests};
   }
   const emptySurvey={shapes:[],byId:new Map(),root:{begin:0,end:0}};
-  function plateauShapes(terrain,unit,projector) {
+  function plateauShapes(terrain,unit,projector,preview) {
     if (!Array.isArray(terrain)) return emptySurvey;
     let cached=terrainMeshes.get(terrain);
-    if(cached && cached.unit===unit && cached.shapes.length===terrain.length){
+    if(cached && cached.unit===unit && cached.residentCount===terrain.length && cached.preview===preview){
       for(const {plate,shape} of cached.moving){
         const x=(plate.minX+plate.maxX)/(2*unit),z=(plate.minZ+plate.maxZ)/(2*unit);
         const dx=x-shape.x,dz=z-shape.z;
@@ -83,7 +83,8 @@ globalThis.ObservationMap=(()=>{
       return cached;
     }
     const moving=[];
-    const shapes=terrain.map(p=>{
+    const all=preview?.length?terrain.concat(preview.flatMap(batch=>batch.plates)):terrain;
+    const shapes=all.map(p=>{
       const top=p.corners?.length===4?p.corners.map(([x,z])=>({
         x:x/unit,z:z/unit,y:-(p.floor+(p.gradeX||0)*(x-p.minX)/(p.maxX-p.minX||1)
           +(p.gradeZ||0)*(z-p.minZ)/(p.maxZ-p.minZ||1))/unit
@@ -104,7 +105,7 @@ globalThis.ObservationMap=(()=>{
     });
     const byId=new Map();
     for(const shape of shapes)if(!byId.has(shape.plateId))byId.set(shape.plateId,shape);
-    cached={shapes,moving,byId,root:surveyBranch(shapes,0,shapes.length),unit};
+    cached={shapes,moving,byId,root:surveyBranch(shapes,0,shapes.length),unit,preview,residentCount:terrain.length};
     terrainMeshes.set(terrain,cached);
     return cached;
   }
@@ -151,7 +152,7 @@ globalThis.ObservationMap=(()=>{
     ctx.stroke();
   }
   function drawHousing(canvas,snapshot,{anchor,viewport,actorColor,hidePortrait=false,plainTint=false,zoom=1,scale=1,magnification=1,pan=null,terrain,landmark,view,freeCamera=false,overviewProgress,visionPlacement='auto',
-      unitsPerMetre=29,time=performance.now(),readSolids}={}) {
+      unitsPerMetre=29,time=performance.now(),readSolids,terrainPreview}={}) {
     const primary=snapshot?.primary,b=snapshot?.cameraBasis,w=viewport?.width,h=viewport?.height;
     const follow=['follow','close','wide'].includes(view);
     if(!canvas||!finite(primary)||!finite(b?.right)||!finite(b?.up)||!finite(b?.forward)||!w||!h ||
@@ -381,7 +382,7 @@ globalThis.ObservationMap=(()=>{
       const horizontal=Math.abs(right.x)*ww+Math.abs(right.z)*dd,depth=Math.abs(forward.x)*ww+Math.abs(forward.z)*dd;
       return Math.abs(c.x)<=breadth+horizontal && c.y+hh>=lo && c.y-hh<=hi && c.z+depth>=surveyBack && c.z-depth<=front;
     }
-    const mesh=plateauShapes(terrain,unitsPerMetre,projector);
+    const mesh=plateauShapes(terrain,unitsPerMetre,projector,terrainPreview);
     const {plates,plateTests,branchTests}=surveyTerrain(mesh,inVolume);
     const distanceSq=s=>(s.x-primary.x)**2+(s.y-primary.y)**2+(s.z-primary.z)**2;
     const nearest=items=>items.sort((a,b)=>distanceSq(a)-distanceSq(b)).slice(0,quality.solids);
