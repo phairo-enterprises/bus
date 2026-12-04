@@ -1,7 +1,11 @@
+import {extendReplayPage, fitReplayPage, measureReplayAlignment, prefixReplayPage, replayPage, verifyReplayContinuation} from './character-path-replay.js';
+import {replayDigest} from './replay-digest.js';
+import {replayChainStart, replayChainNext} from './replay-archive.js';
+
 // Coordinates are integral millimetres in one segment's forward/right/up frame.
 // Every segment has its own origin; record boundaries survive imports and retries.
 export const MAX_CHUNK_SAMPLES = 512;
-// Frequent small live appends rewrite only the tail page, including its recorded lane lines.
+// Fixed page boundaries make the saved replay independent of capture and import packet sizes.
 const pageSamples = 16;
 const gears = new Set(['unknown','park','drive','neutral','reverse','sport','low','brake','eco','manumatic']);
 const chunkSchema = 'wf.comma.trail.v1';
@@ -123,20 +127,23 @@ export function mergeTrailPages(chunk, previous, pages) {
   return {writes, meta, added};
 }
 
+const portablePage = 'wf.max.replay.page.v1';
 let opening;
+
 function database() {
   if (!globalThis.indexedDB) throw Error('Browser storage is unavailable. Keep the comma recording for import later.');
   if (!opening) opening = new Promise((resolve, reject) => {
-    const req = indexedDB.open('wf-comma-trails', 1);
+    const req = indexedDB.open('wf-comma-trails', 2);
     let blocked = false;
-    req.onupgradeneeded = () => {
-      req.result.createObjectStore('segments', {keyPath:['trip','segment']});
-      req.result.createObjectStore('pages');
+    req.onupgradeneeded = event => {
+      // Leave version-one samples recoverable. Each legacy page is replaced only
+      // after a successful fit, with its migration cursor in the same transaction.
+      if (event.oldVersion === 0) {
+        req.result.createObjectStore('segments', {keyPath:['trip','segment']});
+        req.result.createObjectStore('pages');
+      }
     };
-    req.onblocked = () => {
-      blocked = true;
-      reject(Error('Another window is holding the driving trail database open.'));
-    };
+    req.onblocked = () => { blocked = true; reject(Error('Close the older driving trail window to upgrade replay storage.')); };
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
       const db = req.result;
@@ -149,72 +156,267 @@ function database() {
   return opening;
 }
 
-function requestResult(request) {
+function transaction(db, mode, work) {
+  const tx = db.transaction(['segments','pages'], mode, mode === 'readwrite' ? {durability:'strict'} : undefined);
   return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    let result, failure;
+    function guarded(fn) {
+      try { fn(); } catch (error) { failure = error; tx.abort(); }
+    }
+    // All successor requests are scheduled from an active IDB request callback.
+    const read = (req, receive) => { req.onsuccess = () => guarded(() => receive(req.result)); };
+    tx.onabort = () => reject(failure || tx.error || Error('Driving replay transaction aborted.'));
+    tx.oncomplete = () => resolve(result);
+    guarded(() => work(tx.objectStore('segments'), tx.objectStore('pages'), read, value => { result = value; }));
   });
 }
 
-function readPages(store, key, start, length) {
-  const first = pageNumber(start), last = pageNumber(start + length - 1);
-  return store.getAll(IDBKeyRange.bound([...key,first], [...key,last]));
+function range(pages, key, first, last) {
+  return pages.getAll(IDBKeyRange.bound([...key, first], [...key, last]));
+}
+
+function makeRecord(artifact, receipts, before, start) {
+  return {artifact, receipts, before, after:replayChainNext(before, start, artifact.hash)};
+}
+
+function verifyStored(record, start, key, predecessor, indexedCount) {
+  if (!record?.artifact || record.after !== replayChainNext(record.before, start, record.artifact.hash))
+    throw Error('Invalid stored replay page hash.');
+  if (start === 0 || predecessor) {
+    const before = predecessor?.after ?? replayChainStart(...key);
+    if (before !== record.before) throw Error('Stored replay page chain is broken.');
+    verifyReplayContinuation(record.artifact, predecessor?.artifact ?? null);
+  }
+  const points = replayPage(record.artifact);
+  if (points.length !== indexedCount) throw Error('Stored replay page has an invalid sample count.');
+  return points;
+}
+
+function capturePage(existing, predecessor, observations, slot, before, start) {
+  const receipts = existing?.receipts?.slice() ?? [];
+  const oldCount = existing ? replayPage(existing.artifact).length : 0;
+  if (slot > oldCount) throw Error('Driving replay is missing samples before offset ' + (start + slot) + '.');
+  const overlaps = Math.min(observations.length, oldCount - slot);
+  const hashes = observations.map(observation => replayDigest(JSON.stringify(observation)));
+  // Native archives carry only replay data. On overlap, verify against their
+  // actual component and inputs by replaying the inverse fit from the same seed.
+  for (let i = 0; i < overlaps; i++) {
+    const n = slot + i;
+    if (receipts[n] !== undefined && receipts[n] !== null) {
+      if (receipts[n] === hashes[i]) continue;
+    } else {
+      const candidate = n === 0 ? fitReplayPage([observations[i]], predecessor?.artifact ?? null)
+        : extendReplayPage(prefixReplayPage(existing.artifact, n), [observations[i]]);
+      if (candidate.hash === prefixReplayPage(existing.artifact, n + 1).hash) continue;
+    }
+    throw Error('Driving trail conflicts with stored sample ' + (start + n) + '.');
+  }
+  if (overlaps === observations.length) return existing;
+  const added = observations.slice(overlaps);
+  const artifact = existing ? extendReplayPage(existing.artifact, added) : fitReplayPage(added, predecessor?.artifact ?? null);
+  verifyReplayContinuation(artifact, predecessor?.artifact ?? null);
+  for (let i = overlaps; i < observations.length; i++) receipts[slot + i] = hashes[i];
+  return makeRecord(artifact, receipts, before, start);
+}
+
+// Keep only cumulative residuals and the current displacement. A native prefix
+// has no measurements to compare, so subsequent observations cannot certify
+// the maximum fit error for that entire segment.
+function extendAlignment(prior, artifact, observed, start, pageOffset) {
+  if (start && prior?.count !== start) return null;
+  const {maximum, endpointErrorMm} = measureReplayAlignment(artifact, observed, pageOffset);
+  if (prior) for (const axis of Object.keys(maximum)) maximum[axis] = Math.max(maximum[axis], prior.maximum[axis]);
+  const coordinates = ['xMm', 'yMm', 'zMm'];
+  const originMm = prior?.originMm ?? coordinates.map(axis => observed[0][axis]);
+  const end = observed.at(-1);
+  const observedDisplacementMm = coordinates.map((axis,i) => end[axis] - originMm[i]);
+  const replayedDisplacementMm = observedDisplacementMm.map((value,i) => value + endpointErrorMm[i]);
+  return {count:start + observed.length, originMm, maximum, endpointErrorMm, observedDisplacementMm, replayedDisplacementMm};
+}
+
+// Old drives can be many hours long. Serialize small, independently retryable
+// conversion batches with other tabs and downloads. Never expose a mixed page.
+async function migrate(db, key, through) {
+  let done = false;
+  while (!done) {
+    done = await transaction(db, 'readwrite', (segments, pages, read, result) => {
+      read(segments.get(key), row => {
+        const offset = row?.replayNext ?? 0;
+        if (!row || offset >= Math.min(through, row.next)) { result(true); return; }
+        if (offset % pageSamples) throw Error('Invalid legacy driving trail boundary.');
+        const first = pageNumber(offset);
+        const last = Math.min(first + 15, pageNumber(Math.min(through, row.next) - 1));
+        const from = Math.max(0, first - 1);
+        read(range(pages, key, from, last), records => {
+          if (records.length !== last - from + 1) throw Error('Legacy driving trail is missing a page.');
+          let previous = first ? records[0] : null, alignment = row.alignment ?? null;
+          if (previous) {
+            verifyStored(previous, (first - 1) * pageSamples, key, null, pageSamples);
+            if (previous.after !== row.replayHash) throw Error('Stored replay has a broken migration boundary.');
+          }
+          for (let n = first; n <= last; n++) {
+            const raw = records[n - from], start = n * pageSamples;
+            if (!Array.isArray(raw) || raw.length !== Math.min(pageSamples, row.next - start))
+              throw Error('Invalid legacy driving trail page.');
+            const {samples} = parseTrailChunk({schema:chunkSchema, trip:key[0], segment:key[1], start, samples:raw});
+            previous = capturePage(null, previous, samples, 0, previous?.after ?? replayChainStart(...key), start);
+            alignment = extendAlignment(alignment, previous.artifact, samples, start, 0);
+            pages.put(previous, [...key, n]);
+          }
+          const replayNext = Math.min((last + 1) * pageSamples, row.next);
+          segments.put({...row, replayNext, replayHash:previous.after, alignment});
+          result(replayNext >= Math.min(through, row.next));
+        });
+      });
+    });
+  }
+}
+
+function nativeRecord(raw) {
+  const key = segmentKey(raw.trip, raw.segment);
+  const start = integer(raw.start, 0, uintMax, 'replay page offset');
+  if (start % pageSamples) throw Error('Native replay pages must start at a page boundary.');
+  const points = replayPage(raw.artifact);
+  if (!points.length || points.length > pageSamples || start + points.length > uintMax)
+    throw Error('Invalid native replay page size.');
+  return {key, start, points, artifact:raw.artifact};
+}
+
+function importNativePage(input, existing, predecessor, before) {
+  const {artifact, points, start} = input;
+  verifyReplayContinuation(artifact, predecessor?.artifact ?? null);
+  const oldCount = existing ? replayPage(existing.artifact).length : 0;
+  const common = Math.min(oldCount, points.length);
+  if (common && prefixReplayPage(existing.artifact, common).hash !== prefixReplayPage(artifact, common).hash)
+    throw Error('Native driving replay conflicts with stored inputs.');
+  if (points.length <= oldCount) return existing;
+  return makeRecord(artifact, existing?.receipts ?? [], before, start);
 }
 
 async function saveChunks(chunks) {
-  const db = await database();
-  const tx = db.transaction(['pages','segments'], 'readwrite', {durability:'strict'});
-  const pages = tx.objectStore('pages'), segments = tx.objectStore('segments');
-  return new Promise((resolve, reject) => {
-    let i = 0, total = 0, receipt, failure;
-    tx.oncomplete = () => resolve({...receipt, added:total, chunks:chunks.length});
-    tx.onabort = () => reject(failure || tx.error || Error('Driving trail could not be saved.'));
+  const db = await database(), keys = new Map();
+  for (const raw of chunks) {
+    const key = segmentKey(raw?.trip, raw?.segment);
+    keys.set(key.join('/'), key);
+  }
+  for (const key of keys.values()) await migrate(db, key, uintMax);
 
-    // Start the next read/write inside an IDB request callback, so the whole
-    // archive uses one transaction even on browsers with eager auto-commit.
-    function apply() {
-      try {
-        const chunk = parseTrailChunk(chunks[i]), key = [chunk.trip,chunk.segment];
-        const prior = segments.get(key);
-        const data = readPages(pages, key, chunk.start, chunk.samples.length);
-        data.onsuccess = () => {
-          try {
-            const {writes, meta, added} = mergeTrailPages(chunk, prior.result, data.result);
-            for (const [page, contents] of writes) pages.put(contents, [...key,page]);
-            if (added) segments.put(meta);
-            receipt = {trip:chunk.trip, segment:chunk.segment, next:meta.next};
-            total += added;
-            if (++i < chunks.length) apply();
-          } catch (error) { failure = error; tx.abort(); }
-        };
-      } catch (error) { failure = error; tx.abort(); }
+  return transaction(db, 'readwrite', (segments, pages, read, result) => {
+    let index = 0, added = 0;
+    function next() {
+      const raw = chunks[index];
+      const native = raw.schema === portablePage;
+      const chunk = native ? nativeRecord(raw) : parseTrailChunk(raw);
+      const key = native ? chunk.key : [chunk.trip, chunk.segment];
+      const points = native ? chunk.points : chunk.samples;
+      const start = chunk.start, end = start + points.length;
+      read(segments.get(key), row => {
+        const oldNext = row?.next ?? 0;
+        if (start > oldNext) throw Error('Driving trail is missing samples before offset ' + start + '.');
+        if (row && row.replayNext !== oldNext) throw Error('Driving replay migration is incomplete.');
+        const first = pageNumber(start), last = pageNumber(end - 1), from = Math.max(0, first - 1);
+        read(range(pages, key, from, last), records => {
+          let previous = null, lastHash, alignment = row?.alignment ?? null;
+          for (let n = from; n <= last; n++) {
+            const pageStart = n * pageSamples;
+            const expected = Math.min(pageSamples, Math.max(0, oldNext - pageStart));
+            const existing = records[n - from];
+            if (expected) {
+              verifyStored(existing, pageStart, key, previous, expected);
+              if (pageStart + expected === oldNext && existing.after !== row.replayHash)
+                throw Error('Stored driving replay segment hash mismatch.');
+            } else if (existing) throw Error('Unexpected replay page beyond the segment.');
+            if (n < first) { previous = existing; continue; }
+            const before = previous?.after ?? replayChainStart(...key);
+            const offset = Math.max(start, pageStart), until = Math.min(end, pageStart + pageSamples);
+            const record = native ? importNativePage(chunk, existing, previous, before)
+              : capturePage(existing, previous, points.slice(offset - start, until - start), offset - pageStart, before, pageStart);
+            if (record !== existing) {
+              const addedStart = Math.max(offset, oldNext);
+              alignment = native ? null : extendAlignment(alignment, record.artifact,
+                points.slice(addedStart - start, until - start), addedStart, addedStart - pageStart);
+              pages.put(record, [...key, n]);
+            }
+            previous = record;
+            lastHash = record.after;
+          }
+          const nextOffset = Math.max(oldNext, end);
+          const replayHash = end > oldNext ? lastHash : row.replayHash;
+          const firstMs = row?.firstMs ?? points[0].tMs, lastMs = end > oldNext ? points.at(-1).tMs : row.lastMs;
+          const summary = {trip:key[0], segment:key[1], firstMs, lastMs, next:nextOffset,
+            replayNext:nextOffset, replayHash, alignment};
+          if (end > oldNext) {
+            if (row && points[oldNext - start].tMs <= row.lastMs) throw Error('Driving trail time must increase across chunks.');
+            segments.put(summary);
+            added += end - oldNext;
+          }
+          if (++index < chunks.length) next();
+          else result({...summary, added, chunks:index});
+        });
+      });
     }
-    apply();
+    next();
   });
 }
 
 export async function appendTrailChunk(chunk) {
+  if (chunk?.schema !== chunkSchema) throw Error('Choose a driving capture chunk.');
   return saveChunks([chunk]);
+}
+
+export async function appendReplayPage(raw) {
+  if (raw?.schema !== portablePage) throw Error('Choose a native replay page.');
+  return saveChunks([raw]);
 }
 
 export async function importTrailArchive(raw) {
   if (raw?.schema === chunkSchema) return appendTrailChunk(raw);
-  if (raw?.schema !== archiveSchema || !Array.isArray(raw.chunks) || !raw.chunks.length || raw.chunks.length > 65536)
-    throw Error('Choose a comma driving trail chunk or archive.');
+  if (raw?.schema !== archiveSchema || !Array.isArray(raw.chunks) ||
+      !raw.chunks.length || raw.chunks.length > 65536) throw Error('Choose a driving capture or MAX replay archive.');
+  if (raw.chunks.some(chunk => chunk?.schema !== chunkSchema)) throw Error('Invalid driving capture archive.');
   return saveChunks(raw.chunks);
 }
 
 export async function listTrailSegments() {
   const db = await database();
-  return requestResult(db.transaction('segments').objectStore('segments').getAll());
+  return transaction(db, 'readonly', (segments, pages, read, result) => read(segments.getAll(), result));
 }
 
-export async function readTrailSamples(trip, segment, start = 0, limit = MAX_CHUNK_SAMPLES) {
+async function readRange(trip, segment, start, limit) {
   const key = segmentKey(trip, segment);
   integer(start, 0, uintMax, 'sample offset');
   integer(limit, 1, MAX_CHUNK_SAMPLES, 'page length');
   const db = await database();
-  const pages = await requestResult(readPages(db.transaction('pages').objectStore('pages'), key, start, limit));
+  await migrate(db, key, start + limit);
+  return transaction(db, 'readonly', (segments, pages, read, result) => {
+    read(segments.get(key), row => {
+      if (!row || start >= row.next) { result([]); return; }
+      const first = pageNumber(start), last = pageNumber(Math.min(start + limit, row.next) - 1);
+      const from = Math.max(0, first - 1);
+      read(range(pages, key, from, last), records => {
+        if (records.length !== last - from + 1) throw Error('Driving replay is missing a stored page.');
+        const checked = [];
+        for (let n = from; n <= last; n++) {
+          const record = records[n - from], pageStart = n * pageSamples;
+          const count = Math.min(pageSamples, row.next - pageStart);
+          const points = verifyStored(record, pageStart, key, records[n - from - 1], count);
+          if (pageStart + count === row.replayNext && row.replayHash !== record.after)
+            throw Error('Stored driving replay segment hash mismatch.');
+          if (n >= first) checked.push({start:pageStart, artifact:record.artifact, points});
+        }
+        result(checked);
+      });
+    });
+  });
+}
+
+export async function readReplayPages(trip, segment, start = 0, limit = MAX_CHUNK_SAMPLES) {
+  const pages = await readRange(trip, segment, start, limit);
+  return pages.map(page => ({schema:portablePage, trip, segment, start:page.start, artifact:page.artifact}));
+}
+
+export async function readTrailSamples(trip, segment, start = 0, limit = MAX_CHUNK_SAMPLES) {
+  const pages = await readRange(trip, segment, start, limit);
   const slot = start % pageSamples;
-  return pages.flat().slice(slot, slot + limit);
+  return pages.flatMap(page => page.points).slice(slot, slot + limit);
 }

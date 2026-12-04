@@ -30,6 +30,8 @@ jobs:
       - name: Build the production SpacetimeDB module
         shell: pwsh
         run: ./local-world/start.ps1 -PrepareOnly
+      - name: Install IndexedDB for replay tests
+        run: npm ci --prefix tests --ignore-scripts --no-audit --no-fund
       - name: Check movement, editor geometry and shared-world rules in Node
         run: node --test --test-concurrency=3 tests/*.test.mjs
       - name: Retain the compiled world module for publishing
