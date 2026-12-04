@@ -118,7 +118,10 @@ test('an angled plate uses its actual polygon, grade and underside, then release
   assert.equal(volume.contains(new T.Vector3(0,-32,1)),true);
   volume.update(actor,ground);
   assert.equal(shadow.length,5);
-  for(const region of ['mountain-rim','undercourt-basin','basin-skin','spiral-boards']){
+  volume.update(actor,{space:{plates:[{...plate,region:'spiral-boards'}]}});
+  assert.equal(shadow.length,5);
+  assert.equal(volume.contains(new T.Vector3(0,-32,1)),false);
+  for(const region of ['mountain-rim','undercourt-basin','basin-skin']){
     volume.update(actor,{space:{plates:[{...plate,region}]}});
     assert.equal(shadow.length,0);
     assert.equal(volume.cutPoints.length,0);

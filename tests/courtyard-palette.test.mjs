@@ -3,30 +3,54 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {arcadeColors,arcadeFinish,authoredTerrainColor,enclosureColor,terrainPaint} from '../plate/arcade-palette.js';
 import {courtPlate} from '../plate/arcade-court.js';
+import {addTerrainPreviews} from '../plate/terrain-preview.js';
 import {buildPaving,worldSpace} from '../plate/world-landmarks.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const rgb=color=>[color>>16,(color>>8)&255,color&255];
 
-test('the checker floor, mountain rim, and basin share blue-gray glass in the playable scene',()=>{
+test('the courtyard crossing and destination footing stay solid between the smoked observation panes',()=>{
   const rim=worldSpace.plates.find(p=>p.region==='mountain-rim');
   const basin=worldSpace.plates.find(p=>p.region==='basin-skin');
+  const board=worldSpace.plates.find(p=>p.region==='spiral-boards');
+  const footing=worldSpace.plates.find(p=>!p.region && p.id!==courtPlate.id);
   const stage=new T.Group();
-  buildPaving(T,stage,resource=>resource,{plates:[courtPlate,rim,basin]});
+  buildPaving(T,stage,resource=>resource,{plates:[courtPlate,footing,rim,basin,board]});
   const materialsFor=id=>stage.children.filter(mesh=>mesh.userData.plateId===id && mesh.material.vertexColors).map(mesh=>mesh.material);
   const [glass]=materialsFor(basin.id);
   assert.equal(glass.color.getHex(),enclosureColor);
   assert(glass.transparent && glass.depthTest && !glass.depthWrite);
-  assert(glass.opacity>.5 && glass.opacity<.8);
+  assert(glass.opacity>=.8 && glass.opacity<1);
   assert(materialsFor(rim.id).includes(glass));
-  const checks=new Set(materialsFor(courtPlate.id));
-  assert(checks.has(glass));
+  const preview=new T.Group();
+  addTerrainPreviews(T,preview,resource=>resource,[{kind:'enclosure',plates:[rim]}]);
+  assert(preview.children.length && preview.children.every(mesh=>mesh.material.opacity===glass.opacity));
+  const solid=m=>m.opacity===1 && m.depthWrite && !m.transparent;
+  assert(stage.children.some(mesh=>mesh.userData.plateId===board.id && solid(mesh.material)));
+  const foot=materialsFor(footing.id);
+  assert(foot.length && foot.every(solid));
+  const tiles=stage.children.filter(mesh=>mesh.userData.plateId===courtPlate.id);
+  const panes=tiles.filter(mesh=>mesh.material.transparent);
+  assert.equal(panes.length,4);
+  assert(tiles.length-panes.length>4*panes.length);
+  const checks=new Set(tiles.filter(mesh=>solid(mesh.material)).map(mesh=>mesh.material));
   assert.equal(checks.size,2);
+  const channels=[...checks].map(m=>rgb(m.color.getHex()));
+  assert(Math.abs(channels[0][1]-channels[1][1])>=16);
   for(const material of checks){
     const [red,green,blue]=rgb(material.color.getHex());
-    assert(blue>green && green>red && blue<80);
-    assert.equal(material.opacity,glass.opacity);
+    assert(blue>green && green>red);
   }
+  for(const pane of panes){
+    const {x,z}=pane.position,{x:w,z:d}=pane.scale;
+    assert(x-w/2===courtPlate.minX || x+w/2===courtPlate.maxX);
+    assert(z-d/2===courtPlate.minZ || z+d/2===courtPlate.maxZ);
+    assert.equal(pane.material.opacity,glass.opacity);
+  }
+  const painted=new T.Group();
+  buildPaving(T,painted,resource=>resource,{plates:[courtPlate],paving:[0x334455,0x667788,0x123456,0xabcdef]});
+  assert(painted.children.every(mesh=>solid(mesh.material)));
+  assert.deepEqual(new Set(painted.children.map(mesh=>mesh.material.color.getHex())),new Set([0x334455,0x667788]));
 });
 
 test('cabinet enamel reflects the lamp family and the courtyard keeps its regional and custom paint',()=>{

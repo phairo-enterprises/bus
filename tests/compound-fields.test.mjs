@@ -11,6 +11,41 @@ import {createAvatarClipPass,createEyeSurfacePass} from '../plate/plate-render.j
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
+test('phone defaults budget the common world raster in both orientations and honor saved display choices',async t=>{
+  const media={matches:true};
+  const storage=new Map();
+  for(const [key,value] of Object.entries({
+    matchMedia:()=>media,localStorage:{getItem:id=>storage.get(id)??null,setItem:(id,value)=>storage.set(id,value)}
+  })){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>{if(previous)Object.defineProperty(globalThis,key,previous);else delete globalThis[key];});
+  }
+  const {worldRasterMode,worldPixelRatio,setWorldRaster,reloadWorldRaster,WORLD_RASTER_KEY}=
+    await import('../plate/plate-display.js?phone-raster-test');
+  for(const [width,height] of [[412,915],[915,412]]){
+    assert.equal(worldRasterMode(),'standard');
+    const scale=worldPixelRatio(width,height,3);
+    assert.ok(Math.abs(Math.max(width,height)*scale-1280)<1e-8);
+    assert.ok(Math.min(width,height)*scale<=720);
+    assert.equal(worldPixelRatio(width,height,1),1);
+  }
+  assert.equal(storage.size,0);
+  setWorldRaster('display');
+  assert.equal(worldPixelRatio(412,915,3),3);
+  storage.set(WORLD_RASTER_KEY,'low');
+  reloadWorldRaster();
+  assert.equal(worldRasterMode(),'low');
+  storage.set(WORLD_RASTER_KEY,'native');
+  reloadWorldRaster();
+  assert.equal(worldRasterMode(),'display');
+  storage.clear();
+  reloadWorldRaster();
+  assert.equal(worldRasterMode(),'standard');
+  media.matches=false;
+  assert.equal(worldPixelRatio(1920,1080,2),2);
+});
+
 test('Center pitch follows the inner Donut projection across zoom, aspect, tiers and radius edits',()=>{
   const original=centerRasterMode();
   try{

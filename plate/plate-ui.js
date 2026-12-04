@@ -57,12 +57,13 @@ import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
-  worldRasterMode,setWorldRaster,useCanvasRasterDefault,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
+  worldRasterMode,setWorldRaster,reloadWorldRaster,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
 import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen} from './hollow-soul-scene.js?v=void-20261202-1';
 import {appendHollowSoulState,appendHollowSoulJournalArt} from './hollow-soul-evidence.js';
 import {createEditionConnection,isLocalEdition,localCampaignEditions} from './hollow-soul-local.js';
 import {createCabinetPreview} from './cabinet-preview.js';
 import {createScreenFeeds} from './plate-screen-feeds.js?v=void-20261202-1';
+import {createProgramFeed} from './program-feed.js';
 import {saveWorldHost,currentWorldHost,worldInvitationUrl,invitedWorldHost,clearWorldInvitation} from './spacetime-world.js?v=void-20261202-1';
 import {transactionPanel} from './transaction-panel.js';
 import {creatorCurrencyPanel} from './creator-currency-panel.js';
@@ -167,7 +168,7 @@ async function pushNearbyMuseum(){
 const pushMuseumButton=button('Push museum plate',pushNearbyMuseum,'action');
 pushMuseumButton.hidden=true;
 $('use').after(pushMuseumButton);
-let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
+let broadcast, monitorState = null, receivedAt = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
@@ -179,7 +180,6 @@ const rendererOptions = {
   canControl:() => shellActive() && !panel.open && !controlsBlocked()
 };
 const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
-if(!gpuRenderer)useCanvasRasterDefault();
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
 let residentScreen=null;
@@ -2118,7 +2118,7 @@ window.addEventListener('storage',event=>{
     const {center,outer}=readFieldRadii();renderer?.fields.setRadii(center,outer);
   }
   if(event.key===FAR_RESOLUTION_KEY || event.key===null) renderer?.fields.setFarResolution(readFarResolution());
-  if(event.key===WORLD_RASTER_KEY || event.key===null)setWorldRaster(event.newValue??'native',false);
+  if(event.key===WORLD_RASTER_KEY || event.key===null)reloadWorldRaster();
   if(event.key===CENTER_RESOLUTION_KEY || event.key===null)setCenterRaster(event.newValue??'standard',false);
 });
 function openMenu() {
@@ -2669,10 +2669,9 @@ function pollPad(time) {
   lastPad = keys;
 }
 try {
-  broadcast = new BroadcastChannel('backup-strats.plate.program.v1');
-  if (program) broadcast.onmessage = event => {
-    if (event.data?.actor && event.data?.map?.platforms && Array.isArray(event.data.devices)) {
-      const next=event.data, previous=monitorState?.map;
+  const receive=program ? next=>{
+    if (next?.actor && next.map?.platforms && Array.isArray(next.devices)) {
+      const previous=monitorState?.map;
       // BroadcastChannel clones arrays. Keep the same courtyard geometry
       // between movement samples so OBS retains its built stage and far images.
       if(next.map.id===hubId && previous?.id===hubId && next.map.space?.terrainRevision &&
@@ -2685,7 +2684,10 @@ try {
       if(next.map.cabinetExhibit && previous?.id===next.map.id && next.map.cabinetExhibit.signature===previous.cabinetExhibit?.signature)next.map=previous;
       monitorState=next;receivedAt=performance.now();
     }
-  };
+  } : null;
+  let service;
+  try {service=navigator.serviceWorker;} catch {} // Storage can be blocked independently of the channel.
+  broadcast=createProgramFeed(new BroadcastChannel('backup-strats.plate.program.v1'),{receive,service});
 } catch {}
 const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.has(preferences.device) ? preferences.device : integrated ? undefined : 'subgame-0',
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
@@ -3099,10 +3101,9 @@ function frame(time) {
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);
   mapControls.update(observationMap.hidden || firstPerson?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);
-  if (!program && broadcast && time-lastBroadcast>50) {
+  if (!program && broadcast?.frameDue(time)) {
     const source=courtyardTour?.active?local:state,scope=courtyardTour?.active?null:renderer.fields.inspect().observer;
-    broadcast.postMessage({...source, observationAvatar:scope && {...scope,mapId:source.mapId}});
-    lastBroadcast=time;
+    broadcast.send({...source, observationAvatar:scope && {...scope,mapId:source.mapId}});
   }
   displayFrame=requestAnimationFrame(frame);
 }

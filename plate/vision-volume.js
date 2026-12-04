@@ -9,7 +9,7 @@ export const VISION_WIDTH=.78,VISION_HEIGHT=.42;
 // backing together just below its lower tangent, including during a roll.
 export const BLIND_SPOT_DROP=16.5;
 const mapRadii=new WeakMap();
-const glassRegions=new Set(['mountain-rim','undercourt-basin','basin-skin','spiral-boards']);
+const glassRegions=new Set(['mountain-rim','undercourt-basin','basin-skin']);
 // Keep the fragment plane budget bounded on mobile. Rank adjacent decks by
 // distance to their actual shared edge, independently of the inspection camera.
 const neighborLimit=2;
@@ -171,10 +171,10 @@ export function createVisionVolume(T){
     function addShadow(planes,plate){
       if(!planes.length)return;
       floorShadows.push(planes);
-      // A default courtyard checker is glass in buildPaving. Keep its body
-      // and rear-face cutout intact while letting the distant stars transmit.
+      // The main deck contains four glazed corners. Its solid checks occlude
+      // stars at draw time; every other foundation can also clip them here.
       const glassChecker=map.id==='backup-strats' && map.space && !map.space.paving &&
-        tesseractLook && !plate?.region && !plate?.workshop;
+        tesseractLook && plate?.id==='backup-strats' && !plate.workshop;
       if(!glassChecker)starShadows.push(planes);
     }
     addShadow(floorShadowPlanes,support);

@@ -29,7 +29,7 @@ export function createCabinetGlassFinish(T,own,material) {
     if(!tesseractLook){pane.material=near;return;}
     if(!levels.has(near)){
       const solid=own(new T.MeshBasicMaterial({color}));
-      levels.set(near,distanceGlass(solid,near.opacity,own));
+      levels.set(near,distanceGlass(solid,selected?.52:.44,own));
     }
     pane.glassLod=levels.get(near);pane.material=pane.glassLod[0];
   };
@@ -47,7 +47,7 @@ export function createPlateMaterials(T, own) {
       const solid = tesseractLook && role === 'platform';
       const opacity = (edge ? .5 : tesseractLook ? .23 : .1) * (selected ? 1 : .5);
       const parameters = {color, transparent:true, opacity, depthTest:true, depthWrite:false};
-      const value = solid ? new T.MeshLambertMaterial({color,flatShading:true}) :
+      const value = solid ? new T.MeshLambertMaterial({color}) :
         edge ? new T.LineBasicMaterial(parameters) : new T.MeshBasicMaterial(parameters);
       palette.set(key, own(value));
     }

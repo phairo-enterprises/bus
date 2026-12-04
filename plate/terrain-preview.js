@@ -1,8 +1,16 @@
 import {plateFloorAt} from './tectonic-plates.js';
-import {terrainPaint,enclosureColor,tesseractLook} from './arcade-palette.js';
+import {terrainPaint,enclosureColor,enclosureOpacity,tesseractLook} from './arcade-palette.js';
 import {unitsPerMetre} from './community-geometry.js';
 
 const preparedBatches=new WeakMap();
+const rangeCallbacks=new WeakMap();
+
+// These callbacks select a subset of the existing indices. Replacing either
+// callback invalidates the guarantee that vertices stay inside their box.
+export function usesTerrainDrawRange(object){
+  const pair=rangeCallbacks.get(object);
+  return Boolean(pair && object.onBeforeRender===pair[0] && object.onAfterRender===pair[1]);
+}
 
 function firstPlaneAtOrAbove(faces,eye){
   let lo=0,hi=faces.length;
@@ -40,6 +48,7 @@ export function addTerrainPreviews(T,stage,own,batches) {
         geometry.setDrawRange(start,count);
       };
       mesh.onAfterRender=()=>geometry.setDrawRange(0,spec.count);
+      rangeCallbacks.set(mesh,[mesh.onBeforeRender,mesh.onAfterRender]);
     }
     stage.add(mesh);
   }
@@ -49,7 +58,7 @@ export function addTerrainPreviews(T,stage,own,batches) {
     if(!materials.has(enclosure)){
       const unlit=enclosure&&tesseractLook;
       const options=unlit?{vertexColors:true}:{vertexColors:true,roughness:.93,flatShading:true};
-      if(enclosure)Object.assign(options,{transparent:true,opacity:tesseractLook?.78:.84,depthWrite:!tesseractLook});
+      if(enclosure)Object.assign(options,{transparent:true,opacity:tesseractLook?enclosureOpacity:.84,depthWrite:!tesseractLook});
       materials.set(enclosure,own(unlit?new T.MeshBasicMaterial(options):new T.MeshStandardMaterial(options)));
     }
     const material=materials.get(enclosure);

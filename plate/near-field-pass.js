@@ -1,4 +1,5 @@
 import {centerBufferSize,centerPitchAt,centerPixelPitch,centerSoftEdges,worldPixelRatio} from './plate-display.js';
+import {usesTerrainDrawRange} from './terrain-preview.js';
 
 // Stage objects select this layer from the observing avatar's position. The
 // display camera only projects them. Far-cube captures use a separate layer.
@@ -161,7 +162,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
   // Use the same transparent ordering as Three r128. Each consecutive run at
   // one resolution blends in that order; normal glass never writes color-pass depth.
   function renderItems(scene,camera,mask) {
-    scene.updateMatrixWorld(); camera.updateMatrixWorld();
+    camera.updateMatrixWorld();
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projection);
     const opaque=[], transparent=[];
@@ -204,7 +205,8 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     if((!object.isMesh && !object.isSprite && !object.isLine && !object.isPoints) ||
        object.isSkinnedMesh || object.isInstancedMesh || object.morphTargetInfluences?.length ||
        object.customDepthMaterial || material.isShaderMaterial || material.displacementMap ||
-       object.onBeforeRender!==T.Object3D.prototype.onBeforeRender || object.onAfterRender!==T.Object3D.prototype.onAfterRender ||
+       ((object.onBeforeRender!==T.Object3D.prototype.onBeforeRender || object.onAfterRender!==T.Object3D.prototype.onAfterRender) &&
+         !usesTerrainDrawRange(object)) ||
        material.onBeforeRender || material.stencilWrite)return unknown;
     let hook=material.onBeforeCompile;
     for(let i=0;i<8 && depthHookParents.has(hook);i++)hook=depthHookParents.get(hook)(material);
@@ -277,8 +279,19 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
   }
 
   function draw(scene, camera, hasNear = true, selectPlanes,field,optical=camera) {
+    if (!hasNear && !selectPlanes) {submit(scene,camera);return;}
+    // All color and depth passes present the same simulation pose. Three r128
+    // otherwise recomputes every world transform for each glass composite.
+    scene.updateMatrixWorld();
+    const autoUpdate=scene.autoUpdate;
+    scene.autoUpdate=false;
+    try {drawSurfaces(scene,camera,hasNear,selectPlanes,field,optical);}
+    finally {scene.autoUpdate=autoUpdate;}
+  }
+
+  function drawSurfaces(scene,camera,hasNear,selectPlanes,field,optical) {
     const originalMask=camera.layers.mask;
-    const batches=hasNear || selectPlanes?renderItems(scene,camera,hasNear?originalMask | (1<<NEAR_FIELD_LAYER):originalMask):null;
+    const batches=renderItems(scene,camera,hasNear?originalMask | (1<<NEAR_FIELD_LAYER):originalMask);
     if(selectPlanes && !batches.multipleMaterials)renderer.clippingPlanes=selectPlanes(batches.opaque,batches.transparent,camera);
     if (!hasNear) { submit(scene, camera); return; }
     const previousTarget = renderer.getRenderTarget();

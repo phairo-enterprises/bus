@@ -150,16 +150,17 @@ export function displayPixelRatio(width, height, requested = globalThis.devicePi
 
 export const WORLD_RASTER_KEY='max.world.viewport-resolution.v1';
 export const WORLD_RASTER_MODES=Object.freeze([['low','360p reference'],['standard','720p reference'],['high','1080p reference'],['display','Match display pixels']]);
-function initialRaster(){
-  try{return globalThis.localStorage?.getItem(WORLD_RASTER_KEY);}catch{return null;}
-}
 const validRaster=id=>WORLD_RASTER_MODES.some(([key])=>key===id);
-let worldRaster=initialRaster();
-if(!validRaster(worldRaster))worldRaster='display';
-export const worldRasterMode=()=>worldRaster;
-export function useCanvasRasterDefault(){
-  if(!validRaster(initialRaster()))worldRaster='display';
+const phoneViewport=globalThis.matchMedia?.('(pointer:coarse) and (max-width:600px), (pointer:coarse) and (max-height:600px)');
+let worldRaster;
+export function reloadWorldRaster(){
+  let stored;
+  try{stored=globalThis.localStorage?.getItem(WORLD_RASTER_KEY);}catch{}
+  if(stored==='native')stored='display'; // Older Full PC profiles saved this name.
+  worldRaster=validRaster(stored)?stored:null;
 }
+reloadWorldRaster();
+export const worldRasterMode=()=>worldRaster??(phoneViewport?.matches?'standard':'display');
 export function setWorldRaster(id,persist=true){
   if(id==='native')id='display'; // Older Full PC profiles saved this name.
   if(!validRaster(id))return false;
@@ -172,8 +173,9 @@ export function setWorldRaster(id,persist=true){
 // object would multiply every draw, including unrelated foreground pixels.
 export function worldPixelRatio(w,h,requested,maxSide){
   const native=displayPixelRatio(w,h,requested,maxSide);
-  if(worldRaster==='display')return native;
-  const height=worldRaster==='standard'?720:worldRaster==='low'?360:1080;
+  const mode=worldRasterMode();
+  if(mode==='display')return native;
+  const height=mode==='standard'?720:mode==='low'?360:1080;
   return Math.min(native,height/Math.min(w,h),(height*16/9)/Math.max(w,h));
 }
 

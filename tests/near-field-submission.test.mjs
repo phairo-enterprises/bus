@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 import {createNearFieldPass,NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from '../plate/near-field-pass.js';
 import {setCenterRaster,centerRasterMode} from '../plate/plate-display.js';
+import {addTerrainPreviews} from '../plate/terrain-preview.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
@@ -60,6 +61,27 @@ function trace(surfaces,configure=()=>{}){
 }
 
 const solid=[[1,true]],glass=[[.5,false]],cutout=[[.7,true]];
+test('multipass glass uses one set of world transforms and releases it after each paint',()=>{
+  let world,updates=0,draws=0;
+  trace([['ground',80,false,solid],['pane',40,true,glass]],(scene,camera,renderer)=>{
+    world=scene;
+    const update=scene.updateMatrixWorld.bind(scene),render=renderer.render.bind(renderer);
+    scene.updateMatrixWorld=(...args)=>{updates++;update(...args);};
+    scene.children[1].position.x=2;
+    renderer.render=(target,lens)=>{
+      if(target===scene){
+        draws++;
+        if(scene.autoUpdate)scene.updateMatrixWorld();
+        assert.equal(scene.children[1].matrixWorld.elements[12],2);
+      }
+      render(target,lens);
+    };
+  });
+  assert.ok(draws>1);
+  assert.equal(updates,1);
+  assert.equal(world.autoUpdate,true);
+});
+
 test('native glass after the last Center run never replays opaque or transparent depth',()=>{
   assert.deepEqual(trace([['floor',160,false,solid],['pillar',100,true,solid],['glass',30,false,cutout]]).records,
     ['display floor color','center pillar color','display composite','display glass color']);
@@ -110,6 +132,23 @@ test('unknown projection, animation and depth semantics keep the original replay
   for(const configure of settings){
     const {records}=trace(surfaces,(world,camera,renderer)=>configure(world.children,camera,renderer));
     assert.ok(records.includes('center far depth'));
+  }
+});
+
+test('a streaming preview behind Center glass only replays depth if its draw-range callbacks were replaced',()=>{
+  for(const replacement of [null,'onBeforeRender','onAfterRender']){
+    const {records}=trace([['deck',240,false,solid],['pane',100,true,glass]],world=>{
+      const group=new T.Group();
+      addTerrainPreviews(T,group,g=>g,[{kind:'deck',plates:[{minX:-4,maxX:4,minZ:-244,maxZ:-236,
+        floor:0,thickness:2,color:0xdddddd,region:'course-test'}]}]);
+      const mesh=group.children[0],old=world.children[0];
+      mesh.name=old.name;old.geometry.dispose();old.material.dispose();
+      world.remove(old);world.add(mesh);
+      world.children.reverse();
+      if(replacement)mesh[replacement]=()=>{};
+    });
+    assert.ok(records.includes('display deck color'));
+    assert.equal(records.includes('center deck depth'),Boolean(replacement));
   }
 });
 
