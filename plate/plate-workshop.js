@@ -3,6 +3,7 @@ import {court,buildCourt} from './arcade-court.js';
 import {terrainTemplate} from './courtyard-stream.js';
 import {worldSpace,workshopSlabs,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
 import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
+import {localAtlasDocument,mergeLocalAtlasPage} from './phone-atlas-import.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
 import {alignedMeshes,normalizeMesh,plateCost,validPlateBudget,joinBoxes,weldMeshes} from './editor-mesh.js';
 import {triangleCollider} from './editor-face-contact.js';
@@ -162,6 +163,15 @@ export function createWorkshop({storage,library,makeId=uuid}){
       try{persist();}catch(e){documents.pop();active=was;throw e;}
       undo=null;},
     select(id){if(documents.some(r=>r.document.id===id)){active=id;persist();}},
+    importPhoneAtlas(source){
+      const doc=localAtlasDocument(source),prior=documents.find(row=>row.document.id===doc.id);
+      const old=prior?.document,merged=mergeLocalAtlasPage(old,doc),was=active;
+      if(prior)prior.document=merged;else documents.push({document:merged,revision:0});
+      active=doc.id;
+      try{persist();}catch(error){if(prior)prior.document=old;else documents.pop();active=was;throw error;}
+      undo=null;
+      return merged;
+    },
     rename(name){edit(d=>{d.name=name;});},
     budget(){return plateCost(own().document);},
     setBudget(n,polygons=plateCost(own().document).polygonLimit){

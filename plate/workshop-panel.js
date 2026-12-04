@@ -3,6 +3,7 @@
 import {colorParts} from './plate-workshop.js';
 import {createVertexPanel} from './editor-vertex-panel.js';
 import {COMMUNITY_HANDLE_FEE} from './community-plate-names.js';
+import {phoneAtlasLimit} from './phone-atlas-import.js';
 
 export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const panel=document.createElement('section');panel.className='plate-workshop';
@@ -30,6 +31,15 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   button(pa,'Create plate',()=>{workshop.newPlate(name.value.trim());repaint();return 'Plate created.';});
   button(pa,'Rename draft',()=>{workshop.rename(name.value.trim());repaint();return 'Draft renamed.';});
   plates.onchange=()=>{workshop.select(plates.value);repaint();};
+  const atlas=section('Android Atlas'),atlasFile=field(atlas,'Local mesh JSON',input('file'));
+  atlasFile.accept='.json,application/json';
+  button(belt(atlas),'Import local Atlas mesh',async()=>{
+    const file=atlasFile.files?.[0];
+    if(!file||file.size>phoneAtlasLimit)throw Error('Choose an Android Atlas mesh up to 256 KiB.');
+    const doc=workshop.importPhoneAtlas(await file.text());
+    changed();repaint();atlasFile.value='';
+    return doc.name+' is saved in the local workshop.';
+  });
   const support=section('Whole-plate subscription');
   const destination=field(support,'Support destination',el('select'));
   const target=field(support,'Resource or cause',input('text'));target.maxLength=80;

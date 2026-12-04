@@ -1,5 +1,6 @@
 import {createTrailPlayback} from './comma-trail-view.js';
 import {createCommaTrailPanel} from './comma-trail-panel.js';
+import {createPhoneHandoffLink} from './comma-phone-handoff.js';
 
 export function vehicleDetailText(data, {pedals = true, reverse = true} = {}) {
   if (!pedals && !reverse) return '';
@@ -52,7 +53,7 @@ export function createDrivingSession() {
   let revision=0, painted=null;
   document.addEventListener('wf-comma-view',received);
   source.append(summary,createCommaTrailPanel());
-  element.append(source,controls,options);
+  element.append(source,controls,options,createPhoneHandoffLink(document));
   function stamp(ms) {
     const sec=Math.floor(ms/1000);
     return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');

@@ -1,0 +1,112 @@
+name: Android phone telemetry APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gh-pages]
+    paths:
+      - "android/phone-telemetry/**"
+  pull_request:
+    branches: [gh-pages]
+    paths:
+      - "android/phone-telemetry/**"
+      - ".github/workflows/phone-telemetry-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build and check Android recorder
+        working-directory: android/phone-telemetry
+        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Run standalone model checks
+        working-directory: android/phone-telemetry
+        shell: bash
+        run: |
+          set -euo pipefail
+          classes="$RUNNER_TEMP/phone-model-tests"
+          mapfile -t tests < <(grep -rlE 'public[[:space:]]+static[[:space:]]+void[[:space:]]+main[[:space:]]*\(' app/src/test/java --include='*.java')
+          test "${#tests[@]}" -gt 0
+          mkdir -p "$classes"
+          javac --release 17 -d "$classes" -sourcepath app/src/main/java:app/src/test/java "${tests[@]}"
+          for test in "${tests[@]}"; do
+            name="${test#app/src/test/java/}"
+            name="${name%.java}"
+            java -ea -cp "$classes" "${name//\//.}"
+          done
+      - name: Verify the installable package
+        working-directory: android/phone-telemetry
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$("$analyzer" manifest application-id "$apk")" = "com.backupstrats.telemetry"
+          perms="$("$analyzer" manifest permissions "$apk")"
+          if grep -Fxq 'android.permission.INTERNET' <<< "$perms"; then
+            echo 'Local recorder unexpectedly requests internet access' >&2
+            exit 1
+          fi
+          install -m 0644 "$apk" "$RUNNER_TEMP/phone-telemetry.apk"
+      - name: Publish debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-telemetry-debug
+          path: ${{ runner.temp }}/phone-telemetry.apk
+          if-no-files-found: error
+
+  publish-preview:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: android-preview-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-telemetry-debug
+          path: verified
+      - name: Publish verified preview APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="android-traversal-$GITHUB_SHA"
+          asset=MAX-Traversal.apk
+          cp verified/phone-telemetry.apk "$asset"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --draft --prerelease --title "MAX Traversal for Android · preview ${GITHUB_SHA:0:8}" \
+              --notes "Android 10 or later. Download MAX-Traversal.apk to install this debug-signed preview."
+          fi
+          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
+          if ! jq -e --arg name "$asset" 'any(.assets[]; .name == $name and .size > 0)' <<< "$release" >/dev/null; then
+            if [[ $(jq -r '.isDraft' <<< "$release") != true ]]; then
+              echo 'Published preview has no matching APK. The existing release was preserved.' >&2
+              exit 1
+            fi
+            gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+          fi
+          if [[ $(jq -r '.isDraft' <<< "$release") == true ]]; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi
