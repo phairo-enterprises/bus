@@ -1,4 +1,5 @@
 import {museumGames} from '../../axiom-gauge/game-lexicon.js';
+import {invalidateNewsroomRoster} from './newsroom-roster.mjs';
 
 const authored=new Map(museumGames.map(game=>[game.id,new Set(game.visits.map(([id])=>id))]));
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -89,6 +90,7 @@ export function cityAttentionCommand(db,owner,p) {
     }
   }
   if(existing)db.cityAttention.id.update(stats);else db.cityAttention.insert(stats);
+  if(visit || stats.subscribers!==(existing?.subscribers??0n))invalidateNewsroomRoster(db);
   const reply={ok:true,scope:'shared',rows:[row(db,owner,id)]};
   db.axiomRequest.insert({id:p.id,owner,instruction,receipt:JSON.stringify(reply)});
   return reply;

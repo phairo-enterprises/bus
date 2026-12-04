@@ -92,7 +92,12 @@ export function sandboxPanel(sandbox){
         meal.textContent=bots.selectedOptions[0].text+' · '+v.phase;
         if(v.receipt)recent.textContent+=' · '+v.receipt.accepted+' accepted map moves · '+v.receipt.room;
       }
-    }else{meal.textContent='No dining record for this resident.';recent.textContent='';}
+    }else{
+      const visit=!isHuman&&active.newsVisit('sandbox-B'+String(ordinal+1).padStart(4,'0'));
+      const location=visit?.phase==='reading'?'Reading the tectonic bulletin':visit?.phase==='visiting'?'Travelling to '+visit.title:
+        visit?.phase==='arrived'?'Visiting '+visit.title:'Returning to the newsroom';
+      meal.textContent=visit?location:'No dining record for this resident.';recent.textContent='';
+    }
     if(sandbox.online)clue.textContent='Continue in local demo to investigate assignments.';
     else if(isHuman)clue.textContent='Select a bot to investigate its assignment.';
     else clue.textContent=b.owner?b.bot+' belongs to '+b.owner:[b.clue,b.trace,'Local fee '+b.fee+' · bounty 10 locked credits'].filter(Boolean).join(' · ');

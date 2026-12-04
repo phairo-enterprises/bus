@@ -210,6 +210,7 @@ if (!renderer) {
 }
 let world;
 const newsroom=createNewsroomControls({doc:document,readPlaces:()=>world.places,readSupport:id=>world.placeSupport(id),
+  readReaders:()=>world.newsReaders(),
   refreshExamples:scheduleCityExamples,
   readFeed(){
     const {mode,holdScene}=world.status();
@@ -240,7 +241,7 @@ function refreshWorkshopWorld(){
   const apply=()=>{
     if(generation!==editorGeneration || fingerprint===editorFingerprint)return;
     editorParts=parts;editorFingerprint=fingerprint;editorSerial=workshopKey(fingerprint);
-    game.refreshWorldLayout();
+    if(!world?.setCommunityParts(editorParts))game.refreshWorldLayout();
     if(world)scheduleCityExamples();
   };
   if(terrain.every(hasTerrainTemplate))apply();
@@ -314,6 +315,7 @@ const game = createPlateGame(canvas, {
 });
 refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
+world.setCommunityParts(editorParts);
 const deviceGauge=createLocalAxiom(window);
 const deviceGaugeScope=Symbol('device gauge');
 const callGauge=async packet=>{
@@ -1042,8 +1044,24 @@ function openCityCompilation(place,back=closeDialog){
       (row.scope==='device'?'On this device':'In this world')+' · '+row.subscribers+' subscribers · '+row.usage+' plays';
   }
   toggle.disabled=true;
+  const helm=[];
+  if(world.reachableCity(place.exampleId)){
+    const [field,course]=makeSelect('Plate course',[['auto','Automatic genre route'],['north','Clear north'],
+      ['south','Clear south'],['west','Clear west'],['east','Clear east']],'auto');
+    const status=tex('p','');status.setAttribute('role','status');
+    const apply=button('Set plate course',async()=>{
+      if(!currentPlace() || apply.disabled)return;
+      apply.disabled=true;
+      try{
+        await world.steerCity(place.exampleId,course.value);
+        status.textContent=course.value==='auto'?'Automatic genre route resumed.':'Plate is steering '+course.value+'.';
+      }catch(error){status.textContent=error.message;}
+      finally{apply.disabled=false;}
+    });
+    helm.push(field,apply,status);
+  }
   openDialog('landmark',place.name,...(place.exampleBasis?[tex('p',place.exampleBasis)]:[]),counts,
-    list(...buttons,toggle,button(back===closeDialog?'Back to play':'Back to inactive compilations',back)),archivePanel());
+    list(...buttons,toggle,...helm,button(back===closeDialog?'Back to play':'Back to inactive compilations',back)),archivePanel());
   void cityAttention.read([place.exampleId]).then(metrics=>{if(currentPlace())showMetrics(metrics.get(place.exampleId));})
     .catch(()=>showMetrics(null));
 }

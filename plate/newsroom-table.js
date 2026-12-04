@@ -4,7 +4,7 @@ import {cityTowers,unitsPerMetre} from './community-geometry.js';
 import {PLATE_HZ} from './plate-movement.js';
 
 const ink={paper:'#091822',glass:'#10232f',grid:'#263946',low:'#40676e',high:'#73958c',
-  type:'#f3f6e8',label:'#b0c3cb',route:'#ffd27c',city:'#79ffca',desk:'#ff9b82'};
+  type:'#f3f6e8',label:'#b0c3cb',route:'#ffd27c',city:'#79ffca',desk:'#ff9b82',damage:'#ff8a74',reader:'#e6b2ff'};
 export const newsroomProjection=Object.freeze({width:220,height:110,centerHeight:77,zOffset:-9,tilt:-.52});
 
 export function forecastDuration(ticks){
@@ -25,8 +25,9 @@ function write(ctx,message,x,y,size,color,maxWidth){
 
 function around(points){
   let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
-  for(const {x,z} of points){
-    minX=Math.min(minX,x);minZ=Math.min(minZ,z);maxX=Math.max(maxX,x);maxZ=Math.max(maxZ,z);
+  for(const {x,z,bounds,halfWidth=0,halfDepth=0} of points){
+    minX=Math.min(minX,x+(bounds?.minX??-halfWidth));minZ=Math.min(minZ,z+(bounds?.minZ??-halfDepth));
+    maxX=Math.max(maxX,x+(bounds?.maxX??halfWidth));maxZ=Math.max(maxZ,z+(bounds?.maxZ??halfDepth));
   }
   return points.length?{minX,maxX,minZ,maxZ}:{minX:-1,maxX:1,minZ:-1,maxZ:1};
 }
@@ -44,9 +45,17 @@ function cityBounds(place){
   // The world overview always keeps its extent. The detail window includes
   // the actual endpoint even when a selected forecast crosses several cities.
   const p=place.projected??place;
+  const measured=extent(place.cityTectonics);
+  const frame=around([{...place,...measured},{...p,...measured,...extent(place.projectedTectonics)}]);
   const radius=place.radius??11*unitsPerMetre;
-  return {minX:Math.min(place.x,p.x)-radius,maxX:Math.max(place.x,p.x)+radius,
-    minZ:Math.min(place.z,p.z)-radius,maxZ:Math.max(place.z,p.z)+radius};
+  return {minX:frame.minX-radius,maxX:frame.maxX+radius,minZ:frame.minZ-radius,maxZ:frame.maxZ+radius};
+}
+
+function extent(body){
+  if(body?.bounds)return {bounds:body.bounds};
+  if(body?.footprint && !Array.isArray(body.footprint))return {bounds:body.footprint};
+  if(body?.halfWidth>0 && body.halfDepth>0)return {halfWidth:body.halfWidth,halfDepth:body.halfDepth};
+  return {};
 }
 
 function clip(ctx,view,paint){
@@ -128,12 +137,44 @@ function pin(ctx,place,x,y){
   }
 }
 
-function markers(ctx,v,places,selectedId){
+function plateOutline(ctx,v,at,body,color){
+  if(!body)return;
+  let rects=body.footprint;
+  if(!Array.isArray(rects)){
+    const {bounds,halfWidth,halfDepth}=extent(body);
+    if(!bounds && !halfWidth)return;
+    rects=[bounds??{minX:-halfWidth,maxX:halfWidth,minZ:-halfDepth,maxZ:halfDepth}];
+  }
+  let visible=false;
+  ctx.beginPath();
+  for(const rect of rects){
+    const width=(rect.maxX-rect.minX)*v.scale,height=(rect.maxZ-rect.minZ)*v.scale;
+    if(width<1 && height<1)continue;
+    ctx.rect(v.x(at.x+rect.minX),v.z(at.z+rect.minZ),Math.max(1,width),Math.max(1,height));
+    visible=true;
+  }
+  if(!visible)return;
+  ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
+}
+
+function damagePin(ctx,x,z){
+  ctx.beginPath();ctx.moveTo(x-4,z-4);ctx.lineTo(x+4,z+4);
+  ctx.moveTo(x-4,z+4);ctx.lineTo(x+4,z-4);ctx.lineWidth=2;ctx.strokeStyle=ink.damage;ctx.stroke();
+}
+
+function readerPin(ctx,x,z){
+  ctx.beginPath();ctx.moveTo(x,z-4);ctx.lineTo(x+3.5,z);ctx.lineTo(x,z+4);ctx.lineTo(x-3.5,z);
+  ctx.closePath();ctx.fillStyle=ink.reader;ctx.fill();
+}
+
+function markers(ctx,v,places,selectedId,readers){
   clip(ctx,v,()=>{
+    for(const p of places)plateOutline(ctx,v,p,p.cityTectonics,p.cityTectonics?.damage>0?ink.damage:ink.city);
     for(const p of places){
       const at=p.projected??p;
       if(at.x===p.x && at.z===p.z)continue;
       const x=v.x(at.x),z=v.z(at.z),selected=p.id===selectedId;
+      if(selected)plateOutline(ctx,v,at,p.cityTectonics,ink.route);
       routeLine(ctx,v.x(p.x),v.z(p.z),x,z,selected?3:2,ink.route);
       dot(ctx,x,z,selected?6:4,ink.route,true);
     }
@@ -143,6 +184,16 @@ function markers(ctx,v,places,selectedId){
     if(selected){
       const x=v.x(selected.x),z=v.z(selected.z);
       pin(ctx,selected,x,z);dot(ctx,x,z,8,ink.type,true);
+    }
+    for(const p of places){
+      if(p.cityTectonics?.damage>0)damagePin(ctx,v.x(p.x),v.z(p.z));
+      if(p.projectedTectonics?.damage>p.cityTectonics?.damage){
+        const at=p.projected??p;damagePin(ctx,v.x(at.x),v.z(at.z));
+      }
+    }
+    for(const reader of readers){
+      const pos=reader.position;
+      if(Number.isFinite(pos?.x)&&Number.isFinite(pos.z))readerPin(ctx,v.x(pos.x),v.z(pos.z));
     }
   });
 }
@@ -189,15 +240,18 @@ function buildCityRelief(T,own){
 function paintOverview(ctx,places,terrain){
   ctx.fillStyle=ink.paper;ctx.fillRect(0,0,384,192);
   const plates=places.filter(isPlatePin);
-  const bounds=around([table,...plates,...plates.map(p=>p.target??p)]);
+  const bounds=around([table,...plates.flatMap(p=>[p,p.target??p].map(at=>({...at,...extent(p.cityTectonics)})))]);
   const margin=5*unitsPerMetre;
   const view=viewport([6,41,372,112],{minX:bounds.minX-margin,maxX:bounds.maxX+margin,
     minZ:bounds.minZ-margin,maxZ:bounds.maxZ+margin});
   backdrop(ctx,view);
   terrainLayer(ctx,view,terrain,false);terrainLayer(ctx,view,terrain,true);
   clip(ctx,view,()=>{
-    for(const p of plates)if(p.target)
-      routeLine(ctx,view.x(p.x),view.z(p.z),view.x(p.target.x),view.z(p.target.z),3,ink.route);
+    for(const p of plates)if(p.target){
+      const tx=view.x(p.target.x),tz=view.z(p.target.z);
+      routeLine(ctx,view.x(p.x),view.z(p.z),tx,tz,3,ink.route);
+      dot(ctx,tx,tz,4,ink.route,true);
+    }
     for(const p of places)if(p.id!==table.id)pin(ctx,p,view.x(p.x),view.z(p.z));
     pin(ctx,table,view.x(table.x),view.z(table.z));
     const lead=plates.find(p=>p.target)??plates[0];
@@ -419,7 +473,7 @@ export function buildNewsroomTable(T,stage,own,doc,map){
     write(ctx,'N',421,24,27,ink.label);
     if(focus)write(ctx,point?'Map detail':focus.name,local.left,24,34,ink.city,local.width);
     for(const view of views){
-      markers(ctx,view,data.places,point?null:focus?.id);
+      markers(ctx,view,data.places,point?null:focus?.id,data.readers??[]);
       legend(ctx,view);
     }
     if(local)locateDetail(ctx,world,local,focus);
@@ -436,6 +490,12 @@ export function buildNewsroomTable(T,stage,own,doc,map){
     dot(ctx,16,372,4,ink.city);write(ctx,'Plate',28,371,20,ink.label);
     ctx.fillStyle=ink.type;ctx.fillRect(135,370,4,4);write(ctx,'Landmark',151,371,20,ink.label);
     dot(ctx,327,372,5,ink.route,true);write(ctx,'Forecast',340,371,20,ink.label);
+    if(data.readers?.length){
+      readerPin(ctx,470,372);write(ctx,'Readers now',479,371,20,ink.label,130);
+    }
+    if(data.places.some(p=>p.cityTectonics?.damage>0 || p.projectedTectonics?.damage>0)){
+      damagePin(ctx,636,372);write(ctx,'Damage',645,371,20,ink.label,108);
+    }
     base.texture.needsUpdate=true;
   };
 }

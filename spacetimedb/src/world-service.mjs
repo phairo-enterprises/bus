@@ -5,7 +5,8 @@ import {
 import { advancePackRace, packParticipant, placePackRacer } from './world/pack-race.mjs';
 import { applyPlateEdit, parsePlateEdit, plateCatalog } from './plate-catalog.mjs';
 import { peerDiscovery } from './world/peer-rendezvous.mjs';
-import {applyPlateParticipation} from './plate-participation.mjs';
+import {applyPlateParticipation,projectedPlateSeat} from './plate-participation.mjs';
+import {advanceWorldNews,attachNewsReaders} from './newsroom-world.mjs';
 import {addSimulatedTravel} from './creator-currency.mjs';
 import {editorVersion} from './editor-library.mjs';
 import {readRaceSpectators} from './world/race-spectator.mjs';
@@ -52,7 +53,9 @@ function storeProgress(db, profileKey, seat) {
 }
 
 function retire(db, row, seat, now) {
-  if (!seat.packRace) advanceWorldSeat(seat, Math.min(now, seat.lastSeen + leaseMs));
+  const end=Math.min(now,seat.lastSeen+leaseMs);
+  if(seat.plateRun)seat=projectedPlateSeat(seat,end,()=>plateCatalog(db,undefined,end));
+  if (!seat.packRace) advanceWorldSeat(seat,end);
   storeProgress(db, row.profileKey, seat);
   db.worldSeat.id.delete(row.id);
 }
@@ -94,14 +97,18 @@ function viewOptions(peerCursor = '', packCursor = '') {
   return options;
 }
 
-function joined(db, row, seat, seats, now) {
+function joined(db, row, seat, seats, now,worldNow=now) {
   const book=readWaitBook(db,seats,now);
-  const frame = worldFrame(seat, seats.filter(s=>samePortalRealm(s,seat)&&book.locations[s.id]===book.locations[seat.id]), now, viewOptions());
+  const newsReaders=seat.app.room==='world'&&db.worldNewsDesk?advanceWorldNews(db,worldNow,()=>plateCatalog(db,undefined,worldNow)):undefined;
+  const catalog=plateCatalog(db,undefined,worldNow);
+  const frame = worldFrame(seat, seats.filter(s=>samePortalRealm(s,seat)&&book.locations[s.id]===book.locations[seat.id]),now,
+    {...viewOptions(),readPlateCatalog:()=>catalog});
+  attachNewsReaders(db,frame.population,newsReaders);
   if(db.portalPlayer)frame.portals=portalFrame(db,seat,row.profileKey.split('/')[0]);
   commitSeat(db, row, seat);
   return {
     id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, plateClutch:1, accepted: seat.lastSeq, frame,
-    plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog: plateCatalog(db,undefined,now), visitPlaces:worldVisitIds,
+    plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog, visitPlaces:worldVisitIds,
     ...(seat.admissionPose ? { courtyardPose: 1, admissionPose: seat.admissionPose } : {})
   };
 }
@@ -123,7 +130,7 @@ export function joinWorld(db, sender, now, rawName, sessionId, poseJSON) {
     const seat = seats.find(s => s.id === id);
     if (!seat) return failure(409, 'join_ended', 'The previous join ended. Use a fresh session identifier.');
     const committedTime = Math.ceil((seat.epochTick + seat.tick) * 1000 / WORLD_HZ);
-    return joined(db, rows.get(id), seat, seats, committedTime);
+    return joined(db, rows.get(id), seat, seats, committedTime,now);
   }
   if (seats.some(s => rows.get(s.id).profileKey === profileKey)) return failure(409, 'profile_busy', 'Another seat is using this profile.');
   if (seats.some(s => s.displayName.toLowerCase() === name.toLowerCase())) return failure(409, 'name_in_use', 'That display name is already in use.');
@@ -168,16 +175,20 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   if (!replay && command.seq !== seat.lastSeq + 1) return failure(409, 'sequence_conflict', 'World input sequence mismatch.', { expected: seat.lastSeq + 1 });
 
   let recordedTravel=false;
+  const newsReaders=seat.app.room==='world'&&db.worldNewsDesk?advanceWorldNews(db,now,()=>plateCatalog(db,undefined,now)):undefined;
+  let riderCatalog;
+  const readPlateCatalog=()=>riderCatalog??=plateCatalog(db,undefined,now);
   if (seat.plateRun || command.action.startsWith('platePlay:') || command.action==='plateLeave') {
     const version=Number(db.worldCatalog.id.find(1)?.version??0);
     const travel={walking:0,running:0};
     const onTravel=db.currencyObjective?(mode,units)=>{travel[mode]+=units;}:undefined;
-    const failure=applyPlateParticipation(seat,command,now,replay,version,()=>plateCatalog(db),onTravel);
+    const failure=applyPlateParticipation(seat,command,now,replay,version,readPlateCatalog,onTravel);
     if (failure) return failure;
     recordedTravel=Boolean(travel.walking||travel.running);
     if(recordedTravel)addSimulatedTravel(db,sender,travel);
   }
   const options=viewOptions(peerCursor,packCursor);
+  options.readPlateCatalog=readPlateCatalog;
   const capabilityChanged=Boolean(seat.spatialWhisper)!==Boolean(options.spatialWhisper) || Boolean(seat.chatEntries)!==Boolean(options.chatEntries);
   if(options.chatEntries) seat.chatEntries=1;
   else delete seat.chatEntries;
@@ -207,6 +218,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   if(command.action||book.locations[seat.id]){delete seat.portalRace;delete seat.portalControl;}
   const realmSeats=seats.filter(other=>samePortalRealm(seat,other));
   const frame = worldFrame(seat,realmSeats.filter(other=>book.locations[other.id]===book.locations[seat.id]),now,options);
+  attachNewsReaders(db,frame.population,newsReaders);
   if(db.portalPlayer && !book.locations[seat.id])frame.portals=portalFrame(db,seat,sender);
   frame.waitRoomId=book.locations[seat.id]??null;
   frame.waitRoomVersion=book.version;

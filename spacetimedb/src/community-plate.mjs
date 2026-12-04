@@ -66,12 +66,17 @@ export function chooseCommunityExcerpt(db,voter,{plateId,itemId,enabled}){
   return {ok:true};
 }
 
-export function communityExcerpt(db,voter,source,doc){
-  const plate=db.communityPlate?.id.find(source.id);
-  if(!plate)return undefined;
+export function publishedCommunityExcerpt(plate,source,doc){
   const counts=new Map(JSON.parse(plate.counts));
   const selected=doc.items.filter(item=>counts.has(item.id));
   return {handle:plate.handle,title:plate.title,revision:plate.revision,ordinal:source.ordinal,
-    choices:[...currentBallot(db.communityBallot.id.find(voter+'/'+source.id),new Map(JSON.parse(plate.items))).keys()],counts:[...counts],
+    counts:[...counts],
     ...(selected.length?{document:{...doc,items:selected,placements:doc.placements.filter(p=>counts.has(p.item))}}:{})};
+}
+
+export function communityExcerpt(db,voter,source,doc){
+  const plate=db.communityPlate?.id.find(source.id);
+  if(!plate)return undefined;
+  return {...publishedCommunityExcerpt(plate,source,doc),
+    choices:[...currentBallot(db.communityBallot.id.find(voter+'/'+source.id),new Map(JSON.parse(plate.items))).keys()]};
 }

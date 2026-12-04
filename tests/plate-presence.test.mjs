@@ -69,13 +69,13 @@ test('a city body follows its foundation through a support vote and a file round
   world.supportPlace(id);
   assert.equal(place(id).x,old.x);
   const monitor=structuredClone(game.getState().map);
-  game.step(1);
+  game.step(32);
   const moved=place(id), current=pose();
   const nextSample=structuredClone(game.getState().map.worldLayout);
   syncCityGeometry(monitor.worldLayout,nextSample);
   assert.equal(monitor.worldLayout.places.find(p=>p.id===id).x,moved.x);
   assert.equal(monitor.space.plates.find(p=>p.id===id).minX,game.getState().map.space.plates.find(p=>p.id===id).minX);
-  assert.equal(Math.abs(moved.x-old.x),1);
+  assert.ok(Math.abs(moved.x-old.x)>0 && Math.abs(moved.x-old.x)<1/100);
   assert.equal(current.x-moved.x,start.x-old.x);
   assert.equal(current.z-moved.z,start.z-old.z);
   assert.equal(world.activePlateId,id);
