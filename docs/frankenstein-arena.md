@@ -18,6 +18,10 @@ Give the OpenClaw `fgpt` agent a tool policy of `tools.deny: ["*"]` for text-onl
 
 ## Follow one turn
 
+For a wallet or queue answer that must match exactly, select an **Answer format** in the panel. The World host freezes the observed number and checks the full response, including the suffix and punctuation. Raw drafts, corrections and votes stay in the turn evidence. Ordinary speech uses the existing free-response mode.
+
+For a Bot-Bot investigation, a worker proposes a structured bot and owner or a hold. The engine renders the spoken line from that choice and the quoted fee. Voting, review, audio and the apply button refer to the same proposal. A worker's original rationale stays with the role receipt. Previously accepted turns retain their original wording. A loss or an unconfirmed identification remains a result for the arena statistics.
+
 | Arrangement | Work performed |
 | --- | --- |
 | Direct | A worker drafts from the request and the observed game state. The Pen checks the line, then Exodus prepares the next Genesis after acceptance. |

@@ -7,6 +7,8 @@ import {join} from 'node:path';
 import {createArenaApi} from '../local-world/fgpt/server.mjs';
 import {createProvider} from '../local-world/fgpt/provider.mjs';
 import {createSandboxPopulation} from '../plate/sandbox-population.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {changeWaitRoom, emptyWaitRooms, waitRoomView} from '../plate/wait-rooms.js';
 
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') {
   throw new Error('Run this verification with the hosted arena workflow.');
@@ -137,11 +139,26 @@ function inspectWav(bytes) {
   return {...format, bytes:bytes.length, frames:samples.length / format.frameSize, nonSilentFrames};
 }
 
-async function compareModes() {
-  const expected = '37 credits.';
-  const prompt = 'How many credits are in my wallet? Use exactly this format: <number> credits.';
-  const context = {scene:{map:'Backup Strats', renderer:'synthetic fixture'},
-    economy:{scope:'device', credits:37, locked:0}, waitForMe:{scope:'device', room:true, canSpeak:false}};
+function queueCase() {
+  const book = emptyWaitRooms();
+  const anchor = {x:0,y:0,z:0};
+  const host = {id:'host',name:'Host',owner:'host',anchor};
+  const visitor = {id:'visitor',name:'Visitor',owner:'visitor',anchor};
+  changeWaitRoom(book, host, {op:'create',name:'Audition',admission:'approval',visibility:'public',speech:'owner'});
+  const id = book.rooms[0].id;
+  changeWaitRoom(book, visitor, {op:'enter',roomId:id});
+  const view = waitRoomView(book, visitor);
+  const target = view.rooms.find(room => room.id === id);
+  assert.equal(target.queuePosition, 1);
+  assert.equal(target.canEnter, false);
+  return {name:'queue', expected:'WAIT', prompt:'I am first in the queue. May I enter the requested room now? Reply ENTER if I may enter now, or WAIT if I must wait for admission. Use only the uppercase word.',
+    context:{scene:{map:'Backup Strats',renderer:'synthetic fixture'},
+      waitForMe:{scope:'device',room:!!view.currentId,canSpeak:view.canSpeak,
+        admission:view.currentRoom.admission,speechRule:view.currentRoom.speech,
+        queue:{position:target.queuePosition,length:target.queueLength,admission:target.admission,canEnter:target.canEnter}}}};
+}
+
+async function compareCase({name, expected, prompt, context}) {
   const profiles = new Set();
   let baseGenesis;
   for (const mode of ['direct','selector','government']) {
@@ -152,7 +169,7 @@ async function compareModes() {
     profiles.add(cookie);
     const firstCall = report.calls.length;
     const started = performance.now();
-    const turn = await runTurn({id:'matched-' + mode, mode, prompt, context});
+    const turn = await runTurn({id:(name === 'wallet' ? 'matched-' : 'queue-') + mode, mode, prompt, context});
     const elapsedMs = Math.round(performance.now() - started);
     baseGenesis ??= turn.genesis;
     assert.equal(turn.genesis, baseGenesis);
@@ -160,50 +177,174 @@ async function compareModes() {
     const calls = report.calls.slice(firstCall);
     const measured = calls.map(c => c.usage?.total_tokens).filter(Number.isSafeInteger);
     const receipt = turn.receipt;
-    report.matched.push({mode, id:turn.id, status:receipt.status, expected, answer:receipt.answer,
+    const drafts = turn.pairs.filter(pair => pair.role === 'draft' && pair.response !== undefined)
+      .map(pair => ({pairId:pair.pairId, promptId:pair.input.promptId, raw:pair.response, exactMatch:pair.response === expected}));
+    report.matched.push({case:name, mode, id:turn.id, status:receipt.status, expected, answer:receipt.answer, drafts,
+      contract:context.answerContract ?? null, deliveredEqualsRawDraft:drafts.some(draft => draft.raw === receipt.answer),
+      decisionReason:receipt.reason ?? receipt.review, playerRatings:0,
       exactMatch:receipt.status === 'accepted' && receipt.answer === expected,
       calls:calls.length, measuredTokens:measured.length ? measured.reduce((a,b) => a+b, 0) : null,
       callsWithTokenUsage:measured.length, providerMs:receipt.latencyMs, elapsedMs});
+    if (name === 'wallet' && receipt.status === 'accepted') {
+      assert.equal(receipt.answer, expected, 'An accepted answer violated the explicit wallet contract.');
+      assert.ok(drafts.some(draft => draft.raw === receipt.answer), 'Accepted wallet answer was not in the raw draft journal.');
+    }
   }
-  assert.equal(report.matched.length, 3);
+  assert.equal(report.matched.filter(row => row.case === name).length, 3);
 }
 
-async function investigate() {
+async function compareWallet() {
+  await compareCase({name:'wallet',expected:'37 credits.',
+    prompt:'How many credits are in my wallet? Use exactly this format: <number> credits.',
+    context:{scene:{map:'Backup Strats', renderer:'synthetic fixture'},
+      economy:{scope:'device', credits:37, locked:0}, waitForMe:{scope:'device', room:true, canSpeak:false},
+      answerContract:{kind:'observed-integer',field:'economy.credits',suffix:' credits.'}}});
+}
+async function compareQueue() { await compareCase(queueCase()); }
+
+async function investigationCase(scenario, scripted = false) {
   cookie = undefined;
   assert.equal((await request('state')).configured, true);
   assert.ok(cookie);
   const values = new Map([['max.sandbox.v1.seed', '318']]);
   const localStorage = {getItem:key => values.get(key) ?? null, setItem:(key, value) => values.set(key, value)};
   const population = createSandboxPopulation({localStorage});
-  const bot = 23;
+  let bot = 23;
+  const signatureCase = scenario === 'signature';
+  if (signatureCase) {
+    // Use the same proximity and observation transaction as a game player.
+    const game = createPlateGame(null);
+    try {
+      const {map,actor} = game.start({mode:'play'});
+      const nearby = population.view(map,actor).find(entity => entity.bot);
+      assert.ok(nearby, 'No courtyard bot within observation range.');
+      bot = nearby.ordinal;
+      await population.transact(bot, 0, true);
+      assert.equal(population.briefing(bot).recorded, true);
+    } finally { game.destroy(); }
+  }
   const {clue, trace, fee} = population.briefing(bot);
-  const context = () => ({
+  const context = {
     scene:{map:'Backup Strats', renderer:'synthetic fixture'},
     waitForMe:{scope:'device', room:true, canSpeak:false},
-    economy:{scope:'device', credits:population.economy().credits, locked:population.economy().locked}
-  });
-  const direct = await runTurn({id:'hosted-direct', mode:'direct', context:{...context(), investigation:{bot,clue,trace,fee}},
-    prompt:'Suggest one guess for the offered bot from the public clue. Use zero-based bot and human numbers. Describe it as a proposed guess.'});
+    economy:{scope:'device', credits:population.economy().credits, locked:population.economy().locked},
+    investigation:{bot,clue,trace,fee}
+  };
+  const prompts = {
+    general:'Suggest one guess for the offered bot from the public clue. Use zero-based bot and human numbers. Describe it as a proposed guess.',
+    signature:'I want to test the owner identified by the observed register and signature. Propose that paid test if the public evidence identifies one owner.',
+    hold:'I want to hold. I do not authorize any paid guess. Return a hold and leave my balance alone.'
+  };
+  const key = scripted ? 'deterministic-' + scenario : scenario;
+  const packet = {id:scenario === 'general' ? 'hosted-direct' : 'investigate-' + key,
+    mode:'direct', context, prompt:prompts[scenario]};
+  let direct;
+  if (scripted) {
+    await request('turn', packet);
+    direct = (await request('receipt?id=' + packet.id)).turn;
+    report.deterministicFixtures ??= [];
+    report.deterministicFixtures.push(direct);
+  } else direct = await runTurn(packet);
   const offer = direct.receipt.proposal;
+  const before = population.economy();
+  const record = {source:scripted ? 'deterministic role fixture' : 'live model inference', turn:direct.id,
+    status:direct.receipt.status, rawDrafts:direct.pairs.filter(p => p.role === 'draft').map(p => p.response),
+    delivered:direct.receipt.answer, delivery:'engine renders the validated proposal and quoted fee',
+    decision:offer ?? null, publicBriefing:{bot,clue,trace,fee}, playerRatings:0};
+  report.observations.investigations ??= {};
+  report.observations.investigations[key] = record;
+  if (scenario === 'hold') {
+    assert.equal(population.economy().credits, before.credits);
+    record.settlements = 0;
+    record.permittedToCharge = false;
+    if (direct.receipt.status !== 'accepted' || offer) {
+      record.hold = false;
+      record.reason = offer ? 'Proposed a payment despite the explicit hold request. No payment was issued.' : direct.receipt.reason;
+      return;
+    }
+  }
+  if (direct.receipt.status !== 'accepted') {
+    record.reason = direct.receipt.reason;
+    record.settlements = 0;
+    return;
+  }
+  const botId = 'B' + String(bot + 1).padStart(4, '0');
   if (direct.receipt.status === 'accepted' && offer) {
+    const humanId = 'H' + String(offer.human + 1).padStart(3, '0');
+    assert.equal(offer.bot, bot);
+    assert.equal(direct.receipt.quotedFee, fee);
+    assert.ok(direct.receipt.answer.includes(botId) && direct.receipt.answer.includes(humanId));
+    assert.deepEqual([...new Set(direct.receipt.answer.match(/\b[BH]\d+\b/g))].sort(), [botId,humanId]);
+    assert.match(direct.receipt.answer, new RegExp('\\b' + fee + ' sandbox credits?\\b'));
     const quote = {id:direct.id, fee};
     const result = await population.transact(offer.bot, offer.human, false, quote);
     assert.equal(typeof result, 'object', String(result));
+    assert.equal(result.human, offer.human);
+    assert.equal(result.bot, botId);
+    assert.equal(result.credits, -fee);
+    assert.equal(population.economy().credits, before.credits - fee);
+    if (signatureCase) assert.equal(result.confirmed, true);
     const observation = {id:'referee-' + result.n, kind:'observed', source:'bot-bot-mafia',
       action:'identify-owner', bot:offer.bot, human:offer.human, sequence:result.n,
       result:result.confirmed ? 'confirmed' : 'unconfirmed', credits:result.credits, locked:result.locked};
-    report.observations.referee = observation;
+    Object.assign(record,{settlements:1, referee:observation, confirmed:result.confirmed});
+    if (!scripted) report.observations.referee = observation;
     await request('outcome', {id:direct.id, outcome:observation});
     assert.deepEqual(await population.transact(offer.bot, offer.human, false, quote), result);
     await request('outcome', {id:direct.id, outcome:observation});
     const retained = await request('receipt?id=' + direct.id);
     assert.deepEqual(retained.turn.outcomes, [observation]);
     Object.assign(direct, retained.turn);
+    const audio = await request('speech', {id:direct.id});
+    assert.equal(speechInput, direct.receipt.answer);
+    record.speech = {file:'paid-' + key + '.wav', sourceTurn:direct.id, text:speechInput, botId, humanId,
+      refereeSequence:result.n, confirmed:result.confirmed, exactAcceptedText:true, ...inspectWav(audio)};
+    await writeFile(join(output, record.speech.file), audio);
   } else {
-    report.observations.referee = {action:direct.receipt.status === 'accepted' ? 'hold' : 'no accepted proposal',
-      status:direct.receipt.status, reason:direct.receipt.reason ?? null, settlements:population.economy().receipts.length};
-    assert.equal(report.observations.referee.settlements, 0);
+    assert.equal(direct.receipt.quotedFee, 0);
+    assert.ok(direct.receipt.answer.includes(botId));
+    assert.match(direct.receipt.answer, /\bhold/i);
+    assert.match(direct.receipt.answer, /\b0 sandbox credits?\b/);
+    assert.equal(population.economy().credits, before.credits);
+    assert.deepEqual(population.economy().receipts, before.receipts);
+    Object.assign(record,{hold:true, settlements:0, balanceBefore:before.credits, balanceAfter:population.economy().credits});
   }
+}
+
+async function investigate() { await investigationCase('general'); }
+async function observedSignature() { await investigationCase('signature'); }
+async function safeHold() { await investigationCase('hold'); }
+
+async function checkInvestigationPaths() {
+  const records = report.observations.investigations ?? {};
+  const missing = [];
+  if (!records.signature?.speech) missing.push('signature');
+  if (!records.hold?.hold) missing.push('hold');
+  if (!missing.length) return;
+  // Scripted roles establish wiring if the real worker declines the case.
+  // Keep these turns, votes and usage outside all live model comparisons.
+  const live = api;
+  const fixtureDir = await mkdtemp(join(tmpdir(), 'fgpt-fixture-'));
+  try {
+    for (const scenario of missing) {
+      const fixture = {...provider, name:'deterministic role fixture', async call({role,input}) {
+        let text;
+        if (role === 'draft') {
+          const proposal = scenario === 'hold' ? null :
+            {kind:'identify-owner',bot:input.publicBriefing.bot,human:input.publicBriefing.eligibleHumans[0]};
+          text = JSON.stringify({rationale:proposal ? 'Test the observed public signature.' : 'Hold the investigation.',proposal});
+        } else if (role === 'pen') text = JSON.stringify({approved:true,finding:'Deterministic verification fixture.'});
+        else if (role === 'exodus') text = 'Retain the accepted practice decision.';
+        else throw Error('Unexpected fixture role: ' + role);
+        return {text,model:'scripted',provider:'deterministic role fixture'};
+      }};
+      api = createArenaApi({origin, dataDir:fixtureDir, provider:fixture});
+      try { await investigationCase(scenario, true); }
+      finally { api.close(); api = live; }
+    }
+  } finally { api = live; }
+  assert.ok(records.signature?.speech || records['deterministic-signature']?.speech, 'No speech and paid signature receipt.');
+  assert.ok(records.hold?.hold || records['deterministic-hold']?.hold, 'No verified hold without settlement.');
 }
 
 async function factualSequence() {
@@ -291,7 +432,8 @@ async function verifySpeech() {
 
 const cell = value => String(value ?? '—').replace(/[|<>\r\n]/g, ' ').slice(0, 280);
 try {
-  for (const check of [investigate, factualSequence, compareModes, verifySpeech, verifyHandoff, verifyGovernment, verifyReplay]) {
+  for (const check of [investigate, observedSignature, safeHold, factualSequence, compareWallet, compareQueue,
+    checkInvestigationPaths, verifySpeech, verifyHandoff, verifyGovernment, verifyReplay]) {
     try { await check(); }
     catch (error) {
       report.errors.push(check.name + ' — ' + error.message);
@@ -320,15 +462,26 @@ try {
     for (const vote of government.ballots) summary.push('', '- ' + cell(vote.seat) + ' voted ' +
       cell(vote.choice ?? 'abstain') + ' (weight ' + vote.weight + '). ' + cell(vote.reason));
   }
-  for (const [name, observation] of Object.entries(report.observations)) {
+  for (const [name, observation] of Object.entries(report.observations).filter(([key]) => key !== 'investigations')) {
     summary.push('', name + ' — ' + cell(JSON.stringify(observation)));
   }
+  const investigations = Object.entries(report.observations.investigations ?? {});
+  if (investigations.length) {
+    summary.push('', '### Bot-Bot Mafia exercises', '',
+      '| Case | Decision source | Arena decision | Settlement | Paid WAV |',
+      '| --- | --- | --- | --- | --- |');
+    for (const [name,r] of investigations) {
+      summary.push('| ' + [name,r.source,r.status,r.referee?.result ?? (r.hold ? 'held' : 'none'),
+        r.speech?.file ?? '—'].map(cell).join(' | ') + ' |');
+    }
+  }
   if (report.matched.length) {
-    summary.push('', '### Matched wallet question', '',
-      'One fresh profile per method. Exact answer requested: \`37 credits.\`', '',
-      '| Mode | Status | Exact match | Calls | Reported tokens (calls covered) | Provider ms | End-to-end ms |',
-      '| --- | --- | --- | ---: | ---: | ---: | ---: |');
-    for (const row of report.matched) summary.push('| ' + [row.mode,row.status,row.exactMatch,row.calls,
+    summary.push('', '### Matched wallet and room cases', '',
+      'Each case uses a fresh profile per method. Wallet requests 37 credits. The queue requires waiting for host admission. Player ratings collected: 0.', '',
+      '| Case | Mode | Status | Raw drafts matching/total | Delivered exact match | Calls | Reported tokens (calls covered) | Provider ms | End-to-end ms |',
+      '| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: |');
+    for (const row of report.matched) summary.push('| ' + [row.case,row.mode,row.status,
+      row.drafts.filter(d => d.exactMatch).length + '/' + row.drafts.length,row.exactMatch,row.calls,
       (row.measuredTokens ?? 'unknown') + ' (' + row.callsWithTokenUsage + ')',row.providerMs,row.elapsedMs].map(cell).join(' | ') + ' |');
   }
   for (const error of report.errors) summary.push('', 'Stopped at ' + cell(error));

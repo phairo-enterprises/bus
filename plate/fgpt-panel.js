@@ -1,4 +1,10 @@
 const modes=[['selector','Prompt selector'],['government','Government'],['direct','Direct baseline']];
+const formats=[
+  ['free','Free response',''],
+  ['economy.credits','Spendable wallet balance · <number> credits.',' credits.'],
+  ['economy.locked','Locked wallet balance · <number> locked credits.',' locked credits.'],
+  ['waitForMe.queue.position','Wait 4 Me queue position · <number>.','.']
+];
 const botName=i=>'B'+String(i+1).padStart(4,'0');
 const humanName=i=>'H'+String(i+1).padStart(3,'0');
 const localTitle='Open the engine with Play-Local-World.cmd -Title Local to use its companion API.';
@@ -32,7 +38,7 @@ async function request(path,body,signal){
 
 export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,localCourt,scene}){
   const controller=new AbortController(),signal=controller.signal;
-  const status=element('p'),form=element('form'),prompt=element('textarea'),mode=element('select');
+  const status=element('p'),form=element('form'),prompt=element('textarea'),mode=element('select'),format=element('select');
   const investigate=element('input'),bot=element('input'),target=label('Bot number (1–1000)',bot);
   const run=element('button','Run turn'),output=element('section'),stats=element('details');
   const origin=element('p'),controls=element('div');
@@ -41,12 +47,18 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
   status.setAttribute('role','status');root.className='fgpt-panel menu-list';form.className=output.className='menu-list';
   prompt.maxLength=2000;prompt.required=true;prompt.rows=3;
   for(const [id,name] of modes)mode.add(new Option(name,id));
+  for(const [id,name] of formats)format.add(new Option(name,id));
   investigate.type='checkbox';bot.type='number';bot.min='1';bot.max='1000';bot.step='1';
   const nearest=localCourt()?sandbox.population.counts().nearbyBots[0]:null;
   bot.value=String((nearest??0)+1);target.hidden=true;
-  investigate.onchange=()=>{target.hidden=!investigate.checked;};
+  investigate.onchange=()=>{
+    target.hidden=!investigate.checked;format.disabled=investigate.checked;
+    if(investigate.checked)format.value='free';
+  };
+  format.onchange=()=>{investigate.disabled=format.value!=='free';};
   run.type='submit';run.className='panel-option';run.disabled=true;
-  form.append(label('Prompt',prompt),label('Selection method',mode),label('Investigate a Bot-Bot Mafia assignment',investigate),target,run);
+  form.append(label('Prompt',prompt),label('Selection method',mode),label('Answer format',format),
+    label('Investigate a Bot-Bot Mafia assignment',investigate),target,run);
   const refresh=button('Refresh arena',()=>void load());
   root.replaceChildren(status,origin,form,controls,historyLabel,output,stats,refresh);
   let latest=null,lastRequest=null,pending=null,outcomes=[],configured=false,hostSpeech=false,busy=false;
@@ -90,6 +102,12 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
     if(localCourt()){
       const wallet=sandbox.population.economy();
       context.economy={scope:'device',credits:wallet.credits,locked:wallet.locked};
+    }
+    if(format.value!=='free'){
+      const [field,,suffix]=formats.find(([id])=>id===format.value);
+      if(field==='waitForMe.queue.position' && !queue)throw Error('Join a Wait 4 Me queue before requesting its exact position.');
+      if(field.startsWith('economy.') && !context.economy)throw Error('Open the single-player courtyard to read this sandbox wallet.');
+      context.answerContract={kind:'observed-integer',field,suffix};
     }
     if(investigate.checked){
       if(!localCourt())throw Error('Investigations use the single-player courtyard.');
@@ -209,6 +227,9 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
       try{
         const {turn}=await request('receipt?id='+encodeURIComponent(receipt.id),null,signal);
         content.replaceChildren();
+        if(receipt.presentation==='action-receipt-v1' && typeof turn.actionRationale==='string'){
+          content.append(element('h4','Raw model rationale'),element('p',turn.actionRationale));
+        }
         if(turn.selection)content.append(element('p','Selector · '+turn.selection.reason));
         if(turn.tally){
           content.append(element('p','Lead '+turn.tally.lead+' · challenger '+turn.tally.alternative));
@@ -235,6 +256,11 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
     const r=latest,answer=typeof r.answer==='string'?r.answer:'';
     output.append(element('h3','Selected turn'),element('p',r.mode+' / '+(r.promptId??'pending selection')+' · '+r.status));
     if(lastRequest?.prompt)output.append(element('p',lastRequest.prompt));
+    if(typeof r.answerCheck?.matched==='boolean'){
+      const {matched,field,suffix}=r.answerCheck;
+      output.append(element('p','Latest exact-answer check · '+(matched?'passed':'failed')+' · '+field+' with suffix '+JSON.stringify(suffix)));
+    }
+    if(r.presentation==='action-receipt-v1' && answer)output.append(element('h4','Game-rendered proposal'));
     if(answer)output.append(element('blockquote',answer));
     if(r.reason)output.append(element('p',r.reason));
     output.append(evidence(r),button('Review in Axiom Gauge',()=>void work(()=>review(r))));

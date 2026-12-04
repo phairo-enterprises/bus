@@ -1,0 +1,49 @@
+name: Hosted OpenClaw transport
+
+on:
+  push:
+    branches: [feat/fgpt-engine-arena]
+    paths:
+      - 'local-world/fgpt/openclaw.mjs'
+      - 'local-world/fgpt/provider.mjs'
+      - 'tools/verify-fgpt-openclaw.mjs'
+      - '.github/workflows/fgpt-openclaw.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openclaw:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+      - name: Install the gateway and its model on the hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/fgpt-gateway" openclaw@2026.12.2 > "$RUNNER_TEMP/openclaw-install.log" 2>&1 &
+          install_pid=$!
+          docker run --detach --name fgpt-ollama -p 127.0.0.1:11434:11434 ollama/ollama@sha256:937b59fe25ffdcc9da5bb392243d72f18b2b8e5ddfdd7a29f015ef8e79fb5ba3
+          curl --fail --silent --retry-all-errors --retry 40 --retry-delay 2 --retry-max-time 100 http://127.0.0.1:11434/api/version
+          docker exec fgpt-ollama ollama pull qwen2.5:3b
+          curl --fail --silent http://127.0.0.1:11434/api/tags | jq -e '.models[] | select(.name=="qwen2.5:3b" and .digest=="357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b")'
+          wait "$install_pid" || { tail -n 40 "$RUNNER_TEMP/openclaw-install.log"; exit 1; }
+          echo "$RUNNER_TEMP/fgpt-gateway/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Exercise the registered agent through CLI and HTTP
+        run: node tools/verify-fgpt-openclaw.mjs
+      - name: Save transport receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fgpt-openclaw-receipts
+          path: fgpt-openclaw-proof/
+          if-no-files-found: warn
+          retention-days: 14

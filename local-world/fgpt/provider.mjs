@@ -41,7 +41,8 @@ function roleSchema(role,input) {
           {type:'integer',minimum:0,maximum:99};
         const offer = exactObject({kind:{type:'string',enum:['identify-owner']},
           bot:{type:'integer',enum:[input.observation.investigation.bot]},human});
-        return exactObject({answer:{type:'string'},proposal:{anyOf:[offer,{type:'null'}]}});
+        const textField = input.publicBriefing?.presentation === 'action-receipt-v1' ? 'rationale' : 'answer';
+        return exactObject({[textField]:{type:'string'},proposal:{anyOf:[offer,{type:'null'}]}});
       }
   }
   return null;
@@ -94,7 +95,7 @@ export function createProvider(env = process.env) {
       const choice = result.choices?.[0];
       if (!choice?.message || choice.message.tool_calls?.length || choice.finish_reason === 'length' ||
           typeof choice.message.content !== 'string') throw new Error('Incomplete text from the model API.');
-      return {text:choice.message.content, model:result.model || model, provider:this.name, usage:result.usage};
+      return {text:choice.message.content, model:result.model || model, provider:this.name, usage:result.usage, runId:result.id};
     },
     async speak(text) {
       const response = await post(voiceUrl, env.FGPT_SPEECH_TOKEN, {

@@ -1,5 +1,7 @@
 // The host owns persistence, transport, game time and financial authority.
 // Every call below is a fresh, tool-free prompt/response pair.
+import {prepareAnswerContract, checkAnswer} from './answer-contract.mjs';
+
 export const PROMPTS = Object.freeze({
   orient: 'Use one concrete observation to suggest the next useful step.',
   pace: 'Respect the player’s pace. Explain what can wait or what needs attention now.',
@@ -64,6 +66,9 @@ export function recordArenaOutcome({state, id, outcome}) {
     check(['confirmed','unconfirmed'].includes(outcome.result) && Number.isSafeInteger(outcome.sequence) &&
       outcome.sequence >= 0 && Number.isSafeInteger(outcome.credits) && Number.isSafeInteger(outcome.locked),
       'Referee result requires an observed decision, sequence and balance deltas.');
+    if (turn.receipt.quotedFee !== undefined) {
+      check(outcome.credits === -turn.receipt.quotedFee, 'Spendable credit change must match the fee on this proposal.');
+    }
   }
   const prior = next.turns.flatMap(t => t.outcomes.map(o => ({turnId:t.id, outcome:o}))).find(r => r.outcome.id === outcome.id);
   if (prior) {
@@ -152,23 +157,30 @@ function publicBriefing(investigation) {
   let eligibleHumans = [];
   if (register && !investigation.trace) eligibleHumans = Array.from({length:10}, (_,i) => first+i);
   if (register && signature) eligibleHumans = [first+Number(signature[1])-1];
-  return {bot:investigation.bot, fee:investigation.fee, eligibleHumans,
+  return {bot:investigation.bot, fee:investigation.fee, eligibleHumans, presentation:'action-receipt-v1',
     decoding:'Register R names the ten zero-based humans beginning at 10 × (R − 1). A recorded signature S selects offset S − 1. An empty signature leaves ten possibilities. The referee settles a paid guess.'};
 }
 
-function readLine(raw, investigation, briefing) {
-  if (!investigation) return {answer:raw};
+function readLine(raw, briefing) {
+  if (!briefing) return {answer:raw};
   const result = parseObject(raw, r => {
-    if (!named(r.answer) || r.answer.length > 600) return false;
+    // Old in-flight drafts returned an answer. Preserve it as audit evidence.
+    const rationale = r.rationale ?? r.answer;
+    if (!named(rationale) || rationale.length > 600) return false;
     if (r.proposal === null) return true;
     const p = r.proposal;
-    return p?.kind === 'identify-owner' && p.bot === investigation.bot &&
+    return p?.kind === 'identify-owner' && p.bot === briefing.bot &&
       Number.isInteger(p.human) && p.human >= 0 && p.human < 100;
-  }, 'Bot-Bot proposal (provide a spoken answer and either the offered bot with a zero-based owner, or null to hold)');
+  }, 'Bot-Bot proposal (provide a short rationale and either the offered bot with a zero-based owner, or null to hold)');
   const p = result.proposal;
-  if (result.answer.trim().toLowerCase() === 'spoken line') throw new StageFailure('Replace the placeholder with actual advice about this guess or hold.');
-  if (p && !briefing.eligibleHumans.includes(p.human)) throw new StageFailure('The proposed human is outside the public clue. Choose from ' + JSON.stringify(briefing.eligibleHumans) + ' or hold.');
-  return {answer:result.answer, proposal:p === null ? null : {kind:p.kind, bot:p.bot, human:p.human}};
+  const bot = 'B'+String(briefing.bot+1).padStart(4,'0');
+  if (p === null) return {answer:'I propose holding the investigation of '+bot+'. Holding costs 0 sandbox credits.',proposal:null,quotedFee:0};
+  if (!briefing.eligibleHumans.includes(p.human)) throw new StageFailure('The proposed human is outside the public clue. Choose from ' + JSON.stringify(briefing.eligibleHumans) + ' or hold.');
+  const fee = briefing.fee;
+  if (!Number.isInteger(fee) || fee < 1 || fee > 4) throw new StageFailure('The briefing has no valid fee quote. Hold this investigation.');
+  const human = 'H'+String(p.human+1).padStart(3,'0');
+  const answer = 'I propose testing '+bot+' for owner '+human+'. The quoted fee is '+fee+' sandbox credit'+(fee===1?'':'s')+'.';
+  return {answer, proposal:{kind:p.kind, bot:p.bot, human:p.human}, quotedFee:fee};
 }
 
 // Serialize calls per profile. For multiple writers, atomically reject a checkpoint
@@ -199,6 +211,13 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
     turn = {id, mode, request, genesis:next.genesis, genesisFrom:next.genesisFrom, pairs:[], outcomes:[], ballots:[]};
     next.turns.push(turn);
   }
+  const contract = prepareAnswerContract(request.context);
+  if (contract && investigation) {
+    throw Object.assign(new Error('An investigation and an observed-integer answer format require separate turns.'),{code:'INVALID_ANSWER_CONTRACT'});
+  }
+  // Never reuse a legacy ballot, approval or Genesis for different player-facing text.
+  // Archived drafts can still supply their originally returned structured proposal.
+  const publication = stage => investigation ? 'action-receipt-v1/' + stage : contract ? 'observed-integer-v1/' + stage : stage;
   delete turn.receipt;
   async function save() {
     const expectedRevision = next.revision++;
@@ -228,6 +247,8 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
       if (Number.isSafeInteger(tokens) && tokens >= 0) attempt.tokens = tokens;
       if (named(result?.model)) attempt.model = result.model;
       if (named(result?.provider)) attempt.provider = result.provider;
+      if (named(result?.runId)) attempt.runId = result.runId;
+      if (named(result?.sessionId)) attempt.sessionId = result.sessionId;
     } catch (error) {
       attempt.latencyMs = Math.max(0, Date.now() - started);
       attempt.status = 'error';
@@ -258,11 +279,20 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
     const attempts = turn.pairs.flatMap(p => p.attempts);
     return {id, mode, status, promptId:turn.winnerPrompt ?? turn.selection?.promptId ?? (mode === 'direct' ? 'direct' : null),
       answer:null, calls:attempts.length, latencyMs:attempts.reduce((n,a) => n + (a.latencyMs ?? 0), 0),
-      genesisFrom:turn.genesisFrom, ...fields};
+      genesisFrom:turn.genesisFrom, ...(turn.answerCheck ? {answerCheck:turn.answerCheck} : {}), ...fields};
   }
   const briefing = investigation ? publicBriefing(investigation) : null;
+  function inspectCandidate(raw) {
+    if (contract) {
+      const {field,suffix} = request.context.answerContract;
+      const checked = checkAnswer(raw,contract);
+      turn.answerCheck = {matched:checked.ok,field,suffix};
+      if (!checked.ok) throw new StageFailure(checked.finding);
+    }
+    return readLine(raw,briefing);
+  }
   const observation = {request:prompt, observation:request.context, egregore:next.egregore, genesis:turn.genesis,
-    ...(briefing ? {publicBriefing:briefing} : {})};
+    ...(briefing ? {publicBriefing:briefing} : {}), ...(contract ? {answerFormat:contract.instruction} : {})};
   try {
     if (mode !== 'direct') {
       const previous = next.turns.filter(t => t !== turn);
@@ -277,20 +307,21 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
     }
     const lineInstruction = 'Answer the question in request using facts from observation. The player sets the task and answer format. The blueprint is optional advice on emphasis. For a wallet question, economy.credits is the current spendable balance. ' +
       (investigation
-        ? 'Use publicBriefing.eligibleHumans as the possible zero-based owners. If suggesting a guess, pick one listed number and name it as a possibility, pending the referee. A hold is also allowed. Return a JSON object. Write your real advice in answer. For a guess set proposal to an object with kind "identify-owner", bot equal to publicBriefing.bot, and the chosen integer human. For a hold set proposal to null and explain the hold.'
-        : 'Output only the final player-facing answer. If the request gives a format, fill it in once. Omit instructions, commentary and labels. Do not imply any action or payment has happened.');
+        ? 'Choose a proposed guess or a hold. For a guess, return proposal with kind "identify-owner", bot equal to publicBriefing.bot and human equal to one integer from publicBriefing.eligibleHumans. For a hold return proposal null. In rationale, briefly cite the public clue or resource consideration supporting your choice. The game renders the player’s spoken line from your structured choice.'
+        : 'Output only the final player-facing answer. If the request gives a format, fill it in once. Omit instructions, commentary and labels. Do not imply any action or payment has happened.') +
+      (contract ? ' Use the exact format required in answerFormat.' : '');
     const card = turn.selection?.promptId ?? 'direct';
     const draft = (stage, promptId, extra = {}) => dispatch(stage, 'draft',
       lineInstruction + (extra.finding ? ' Your prior answer failed review. Correct the specific finding and write a replacement answer to the original request.' : ''),
       {...observation, promptId, ...(member(PROMPTS,promptId) ? {blueprint:PROMPTS[promptId]} : {}), ...extra});
     async function candidateForBallot(stage, promptId) {
       const first = await draft(stage, promptId);
-      if (!investigation || mode !== 'government') return first;
-      try { readLine(first, investigation, briefing); return first; }
+      if ((!investigation && !contract) || mode !== 'government') return first;
+      try { inspectCandidate(first); return first; }
       catch (error) {
         if (!(error instanceof StageFailure)) throw error;
-        const repaired = await draft(stage + '-repair', promptId, {rejectedLine:first, finding:error.message});
-        readLine(repaired, investigation, briefing);
+        const repaired = await draft(publication(stage + '-repair'), promptId, {rejectedLine:first, finding:error.message});
+        inspectCandidate(repaired);
         return repaired;
       }
     }
@@ -300,11 +331,11 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
     if (mode === 'government') {
       const altId = turn.selection.challengerId;
       const alternative = await candidateForBallot('draft-alternative', altId);
-      const candidates = {lead, alternative};
+      const candidates = investigation ? {lead:readLine(lead,briefing), alternative:readLine(alternative,briefing)} : {lead,alternative};
       const ballots = [];
       const tally = {lead:0, alternative:0};
       for (const seat of cabinet) {
-        const ballot = await checkedPair('vote-' + seat.id,'ballot',
+        const ballot = await checkedPair(publication('vote-' + seat.id),'ballot',
           'Read the player request and the two actual candidate answers. Vote from seat.intention for the candidate that best answers the player using the evidence and requested format. Output one JSON object. Set choice to "lead" to vote for candidates.lead or "alternative" to vote for candidates.alternative. Use null to abstain. Set reason to a sentence about the candidates. Card IDs and seat names are not ballot choices.',
           {...observation, seat, candidates},readBallot);
         ballots.push({seat:seat.id, weight:seat.weight, choice:ballot.choice, reason:ballot.reason});
@@ -316,7 +347,7 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
         turn.receipt = finish('rejected', {reason:'Weighted vote tied or all seats abstained.'});
       } else {
         const winner = tally.lead > tally.alternative ? 'lead' : 'alternative';
-        answer = candidates[winner];
+        answer = winner === 'lead' ? lead : alternative;
         turn.winnerPrompt = winner === 'lead' ? card : altId;
         turn.dissent = ballots.filter(b => b.choice !== winner);
       }
@@ -324,38 +355,43 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
     for (let attempt = 0; !turn.receipt && attempt < 2; attempt++) {
       let candidate, review;
       try {
-        candidate = readLine(answer, investigation, briefing);
+        candidate = inspectCandidate(answer);
       } catch (error) {
         if (!(error instanceof StageFailure)) throw error;
         review = {approved:false, finding:error.message};
       }
       if (candidate) {
-        const raw = await dispatch('review-' + attempt, 'pen',
+        const raw = await dispatch(publication('review-' + attempt), 'pen',
           'Review the text in answer against the player’s request and current observation. The blueprint is background. Approve accurate answers that satisfy the requested format. Reject unsupported claims or extra words that violate an exact format. ' +
           (investigation
-            ? 'The Bot-Bot register is evidence about the owner. A proposal can be a tentative guess from publicBriefing.eligibleHumans or null to hold. Judge the spoken advice accordingly. A proposal is never a confirmed result. '
+            ? 'The game rendered this exact spoken answer from the validated proposal and quoted fee. Display labels B and H count from 1, while proposal.bot and proposal.human count from 0. The player can propose a guess from publicBriefing.eligibleHumans or hold. '
             : 'This turn needs only a text answer. An amount in observation.economy.credits is the spendable wallet balance. Answering a balance question requires no action. ') +
+          (contract ? 'The host already checked the requested exact output format and observed integer. ' : '') +
           'Return a JSON object with boolean approved and a short finding. On rejection identify the exact defect for the writer.',
-          {...observation, answer:candidate.answer, ...(investigation ? {proposal:candidate.proposal} : {}),
+          {...observation, ...candidate,
             promptId:turn.winnerPrompt, dissent:turn.dissent ?? []});
         review = parseObject(raw, r => typeof r.approved === 'boolean' && named(r.finding), 'Pen review');
       }
       if (!review.approved) {
         // A replacement after the vote has no mandate from the cabinet.
         if (mode !== 'government' && attempt === 0) {
-          answer = await draft('repair', turn.winnerPrompt, {rejectedLine:answer, finding:review.finding, votes:turn.ballots});
+          answer = await draft(publication('repair'), turn.winnerPrompt, {rejectedLine:answer, finding:review.finding, votes:turn.ballots});
           continue;
         }
         turn.receipt = finish('rejected', {reason:review.finding});
         break;
       }
-      const successorGenesis = await dispatch('handoff', 'exodus',
+      const successorGenesis = await dispatch(publication('handoff'), 'exodus',
         'Produce a concise successor Genesis from the previous Genesis and the accepted prompt/response pair. Preserve obligations, unresolved objections and relevant timing. Preserve the distinction between advice and a confirmed outcome. Return only the handoff.',
         {previousGenesis:turn.genesis, previousTurnId:turn.genesisFrom, egregore:next.egregore,
           acceptedPair:{id, prompt, ...candidate}, observation:request.context, review, dissent:turn.dissent ?? []});
       next.genesis = successorGenesis;
       next.genesisFrom = id;
-      turn.receipt = finish('accepted', {...candidate, successorGenesis, review:review.finding});
+      if (investigation) {
+        const draftRecord = JSON.parse(answer);
+        turn.actionRationale = draftRecord.rationale ?? draftRecord.answer;
+      }
+      turn.receipt = finish('accepted', {...candidate, ...(briefing ? {presentation:briefing.presentation} : {}), successorGenesis, review:review.finding});
     }
   } catch (error) {
     // Persistence conflicts and host programming failures must reach the owner.

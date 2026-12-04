@@ -32,10 +32,15 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
       history:[{...last,prompt:'Older question'}],outcomes:[],speech:false,provider:'Test provider'});
     if(path.endsWith('/turn')){
       packet=body;
-      return Response.json({receipt:{...last,id:body.id,answer:'Check the assignment.',proposal:{kind:'identify-owner',bot:1,human:4}},request:body,stats:[]});
+      const contract=body.context.answerContract;
+      const matched=contract?.field==='waitForMe.queue.position';
+      const result=contract?{answer:matched?'2.':null,answerCheck:{matched,field:contract.field,suffix:contract.suffix},status:matched?'accepted':'rejected'}:
+        {answer:'Check the assignment.',proposal:{kind:'identify-owner',bot:1,human:4},presentation:'action-receipt-v1'};
+      return Response.json({receipt:{...last,id:body.id,...result},request:body,stats:[]});
     }
     if(path.endsWith('/outcome'))return Response.json({outcome:body.outcome,stats:[]});
     if(path.endsWith('receipt?id=older'))return Response.json({turn:older});
+    if(path.endsWith('receipt?id='+packet?.id))return Response.json({turn:{actionRationale:'The trace suggests this owner.',pairs:[]}});
     throw Error('Unexpected API route '+path);
   }};
   for(const [key,value] of Object.entries(globals)){
@@ -57,9 +62,14 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
   find('form').onsubmit({preventDefault(){}});
   await until(()=>root.textContent.includes('Check the assignment.'));
   assert.equal(packet.mode,'selector');
+  assert.equal(Object.hasOwn(packet.context,'answerContract'),false);
   assert.deepEqual(packet.context.investigation,{bot:1,clue:'Assignment register 1 of 10',trace:'',fee:2});
   assert.deepEqual(packet.context.economy,{scope:'device',credits:8,locked:2});
   assert.deepEqual(calls.map(c=>c[0]),['/api/fgpt/state','/api/fgpt/turn']);
+  assert.ok(root.textContent.includes('Game-rendered proposal'));
+  const panelEvidence=Array.from(root.walk()).find(e=>e.tag==='details' && e.children[0].text==='Turn evidence');
+  panelEvidence.open=true;await panelEvidence.ontoggle();
+  assert.ok(panelEvidence.textContent.includes('Raw model rationaleThe trace suggests this owner.'));
   find('button','Mark useful').onclick();
   await until(()=>root.textContent.includes('Your rating · useful'));
   find('button','Test B0002 → H005 for 2 sandbox credits').onclick();
@@ -72,6 +82,8 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
   const history=find('label','Recent turns').children[0];
   history.value='older';history.onchange();
   await until(()=>root.textContent.includes('Older reply'));
+  assert.ok(!root.textContent.includes('Latest exact-answer check'));
+  assert.ok(!root.textContent.includes('Game-rendered proposal'));
   await t.test('a shared Wait 4 Me turn includes the player’s position and policies while keeping room and member identities private',async()=>{
     world.live=()=>true;
     const lobby={id:'private-lobby-id',name:'Private Lobby Name',admission:'open',speech:'owner',queuePosition:0};
@@ -79,12 +91,25 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
       queue:[{id:'private-peer-id',name:'Private Peer Name'},{id:'private-player-id',name:'Private Player Name'}]};
     world.waitRooms.state=()=>({currentId:lobby.id,currentRoom:lobby,canSpeak:false,rooms:[lobby,target],waitingFor:target.id});
     find('input').checked=false;
+    find('label','Answer format').children[0].value='waitForMe.queue.position';
     find('textarea').value='Can I enter or speak?';
     find('form').onsubmit({preventDefault(){}});
-    await until(()=>packet.prompt==='Can I enter or speak?' && root.textContent.includes('Check the assignment.'));
+    await until(()=>packet.prompt==='Can I enter or speak?' && root.textContent.includes('Latest exact-answer check · passed'));
     assert.deepEqual(packet.context.waitForMe,{scope:'shared',room:true,canSpeak:false,admission:'open',speechRule:'owner',
       queue:{position:2,length:3,admission:'approval',canEnter:false}});
+    assert.deepEqual(packet.context.answerContract,{kind:'observed-integer',field:'waitForMe.queue.position',suffix:'.'});
     assert.doesNotMatch(JSON.stringify(packet),/private[- ](?:lobby|target|peer|player)/i);
     assert.equal(find('button','Post reply to nearby Wait 4 Me').disabled,true);
+  });
+  await t.test('spendable-balance format carries the live observation and format rule separately',async()=>{
+    world.live=()=>false;
+    find('label','Answer format').children[0].value='economy.credits';
+    find('textarea').value='Give my spendable balance.';
+    find('form').onsubmit({preventDefault(){}});
+    await until(()=>packet.prompt==='Give my spendable balance.');
+    assert.deepEqual(packet.context.economy,{scope:'device',credits:8,locked:2});
+    assert.deepEqual(packet.context.answerContract,{kind:'observed-integer',field:'economy.credits',suffix:' credits.'});
+    assert.ok(root.textContent.includes('Latest exact-answer check · failed'));
+    assert.equal(find('button','Post reply to nearby Wait 4 Me'),undefined);
   });
 });

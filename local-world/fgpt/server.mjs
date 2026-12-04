@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {createArenaState, governmentSeats, runArenaTurn, arenaStats, recordArenaOutcome} from './arena.mjs';
 import {createProvider} from './provider.mjs';
+import {prepareAnswerContract} from './answer-contract.mjs';
 
 const cookie = 'max-fgpt-profile';
 const failure = (status, message) => Object.assign(new Error(message), {status});
@@ -49,6 +50,9 @@ function checkOutcome(turn, evidence) {
   }
   if (turn.outcomes.some(item => item.source === 'bot-bot-mafia' && item.id !== evidence.id)) {
     throw failure(409,'The arena already holds a referee observation for this proposal.');
+  }
+  if (turn.receipt.quotedFee !== undefined && evidence.credits !== -turn.receipt.quotedFee) {
+    throw failure(400,'The referee debit must match the fee quoted by this proposal.');
   }
 }
 
@@ -148,6 +152,13 @@ export function createArenaApi({dataDir, origin, provider = createProvider(), ch
       const investigation = body.context.investigation;
       if (investigation != null && (!object(investigation) || !Number.isInteger(investigation.bot) ||
           investigation.bot < 0 || investigation.bot >= 1000)) throw failure(400,'Invalid investigation bot.');
+      if (!turn) {
+        if (investigation && (!Number.isInteger(investigation.fee) || investigation.fee < 1 || investigation.fee > 4)) {
+          throw failure(400,'An investigation requires its quoted fee of 1 to 4 sandbox credits.');
+        }
+        if (investigation && body.context.answerContract != null) throw failure(400,'Use one output contract per turn.');
+        try { prepareAnswerContract(body.context); } catch (error) { throw failure(400,error.message); }
+      }
       let result;
       try {
         result = await runArenaTurn({state:head, id:body.id, mode:body.mode, prompt:body.prompt, context:body.context, government:seats,

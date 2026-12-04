@@ -39,8 +39,10 @@ export function createOpenClawWorker(model) {
       if (reply.status !== 'ok' || !meta || result.meta.aborted || result.payloads?.some(p => p.isError)) {
         throw new Error('OpenClaw returned an incomplete role response.');
       }
-      return {text:result.payloads?.map(p => p.text || '').join('\n').trim(),provider:'OpenClaw',
-        model:[meta.provider,meta.model].filter(Boolean).join('/'),usage:meta.usage};
+      const usage = meta.usage;
+      return {text:result.payloads?.map(p => p.text || '').join('\n'),provider:'OpenClaw',
+        model:[meta.provider,meta.model].filter(Boolean).join('/'),runId:reply.runId,sessionId:meta.sessionId,
+        usage:usage && {...usage,total_tokens:usage.total_tokens ?? usage.totalTokens ?? usage.total}};
     } finally {
       await rm(filename, {force:true});
       await rmdir(scratch);
