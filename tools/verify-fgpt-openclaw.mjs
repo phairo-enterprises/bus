@@ -15,6 +15,11 @@ const dir=await mkdtemp(join(tmpdir(),'fgpt-gateway-'));
 const workspace=join(dir,'workspace');
 const output='fgpt-openclaw-proof';
 await mkdir(workspace);
+// This host supplies its agent instructions and opts out of OpenClaw's starter templates.
+// The workspace persists across the one-turn request files that the CLI adapter cleans up.
+await writeFile(join(workspace,'AGENTS.md'),
+  '# Frankenstein GPT role worker\n\nFollow the current role instruction using its supplied input. Each request is independent.\n',
+  {flag:'wx',mode:0o600});
 await mkdir(output,{recursive:true});
 const token=randomBytes(32).toString('hex');
 process.env.OPENCLAW_STATE_DIR=dir;
@@ -32,7 +37,7 @@ const config={
 };
 await writeFile(process.env.OPENCLAW_CONFIG_PATH, JSON.stringify(config),{mode:0o600});
 const report={commit:process.env.GITHUB_SHA, platform:process.platform,expectedVersion:'2026.12.2',
-  model,agent:'fgpt',thinkingDefault:'off',calls:[],stages:[],status:'running'};
+  model,agent:'fgpt',workspaceInstructions:'AGENTS.md',thinkingDefault:'off',calls:[],stages:[],status:'running'};
 const snapshot=()=>writeFile(join(output,'openclaw.json'),JSON.stringify(report,null,2)+'\n');
 let gateway,stage='installed version';
 let gatewayLog='',gatewayStderr='',startupError;

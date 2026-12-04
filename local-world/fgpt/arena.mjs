@@ -361,14 +361,24 @@ export async function runArenaTurn({state, id, prompt, context = {}, mode = 'gov
         review = {approved:false, finding:error.message};
       }
       if (candidate) {
+        const queue = request.context?.waitForMe?.queue;
+        let reviewFacts;
+        if (investigation) {
+          reviewFacts = {decision:candidate.proposal ? 'propose a paid owner test' : 'hold without a paid guess',
+            quotedFee:candidate.quotedFee, chargeApplied:false, ownerConfirmed:false};
+        } else if (typeof queue?.canEnter === 'boolean') {
+          reviewFacts = {queuedRoom:{entryPermittedNow:queue.canEnter, position:queue.position,
+            admissionRule:queue.admission}, currentRoomSpeechPermitted:request.context.waitForMe.canSpeak};
+        }
         const raw = await dispatch(publication('review-' + attempt), 'pen',
-          'Review the text in answer against the player’s request and current observation. The blueprint is background. Approve accurate answers that satisfy the requested format. Reject unsupported claims or extra words that violate an exact format. ' +
+          'Judge whether answer correctly answers the player’s request. approved is your verdict on the answer’s accuracy and requested format. A correct answer reporting that an action is unavailable earns approval. Only require details the request asks the player to receive. ' +
           (investigation
-            ? 'The game rendered this exact spoken answer from the validated proposal and quoted fee. Display labels B and H count from 1, while proposal.bot and proposal.human count from 0. The player can propose a guess from publicBriefing.eligibleHumans or hold. '
-            : 'This turn needs only a text answer. An amount in observation.economy.credits is the spendable wallet balance. Answering a balance question requires no action. ') +
+            ? 'Judge whether the selected decision fits the player’s mandate and public evidence. The game already rendered the validated bot, possible human and fee in answer. A proposed test awaits the player and referee. Only a referee receipt can confirm ownership. A hold proposes no paid guess and applies no charge. '
+            : 'Compare the meaning of answer to the observation. ') +
+          (reviewFacts?.queuedRoom ? 'entryPermittedNow describes admission to the requested room. Queue position and current-room speech permission describe separate facts. ' : '') +
           (contract ? 'The host already checked the requested exact output format and observed integer. ' : '') +
-          'Return a JSON object with boolean approved and a short finding. On rejection identify the exact defect for the writer.',
-          {...observation, ...candidate,
+          'Return JSON with boolean approved and a short finding. For rejection, specify what the actual answer gets wrong.',
+          {...observation, ...candidate, ...(reviewFacts ? {reviewFacts} : {}),
             promptId:turn.winnerPrompt, dissent:turn.dissent ?? []});
         review = parseObject(raw, r => typeof r.approved === 'boolean' && named(r.finding), 'Pen review');
       }
