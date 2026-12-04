@@ -1,4 +1,5 @@
 import {locusText} from './locus-canvas.js';
+import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
@@ -266,6 +267,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const camera = new T.PerspectiveCamera(46,1,1,18000);
   const screenView=createCabinetScreenView(T);
   const aimCamera = createCameraAim(T,camera);
+  const aimNewsroom = createCameraAim(T,camera);
   const drawingCamera=createDrawingCamera(T),zoomAnchor=new T.Vector3();
   const fixed = new Set(), transient = new Set();
   const own = value => { fixed.add(value); return value; };
@@ -438,7 +440,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const screenMaterials = new Map();
   const signage=courtLabels(T,canvas);
   let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
-  let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null;
+  let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   const peers=new Map();
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
@@ -629,7 +631,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     deck.material.color.copy(scene.background);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
-    updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;
+    updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;updateNewsroom=null;
     if(map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,perMap,map,canvas.ownerDocument);
     else if(map.waitRoom)buildWaitRoomScene(T,stage,perMap,box,map);
     else if (hub || exhibit) {
@@ -637,6 +639,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       updateArcade=buildArcadeDistrict(T,stage,perMap);
       updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout);
       if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,perMap,canvas.ownerDocument);
+      if(!exhibit)updateNewsroom=buildNewsroomTable(T,stage,perMap,canvas.ownerDocument,map);
       if(!exhibit)buildTutorialGate(T,stage,perMap,canvas.ownerDocument);
       if(!exhibit)buildWorkshopMeshes(T,stage,perMap,map.worldLayout,state.devices,canvas.ownerDocument);
     }
@@ -872,8 +875,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(state.commaRoad && !commaRoad)commaRoad=createCommaRoadLines(T,scene);
     commaRoad?.update(state.commaRoad?.actor,state.commaRoad?.preview);
     courseCamera.selectMap(map);
-    lensState.setCinematic(actor.eyeManeuver);
-    const {view,zoom}=lensState;
+    const inspecting=Boolean(options.newsroomExpanded);
+    if(!inspecting)lensState.setCinematic(actor.eyeManeuver);
+    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
       const anchor=state.web.anchor;
@@ -894,6 +898,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     updateArcade?.(state.arcadeRide);
     updateTutorial?.(state.tutorialFrame);
     updateAxiom?.();
+    updateNewsroom?.(options);
     if(hub)updateCities?.();
     drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;
@@ -908,7 +913,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       placeRoomMarkers(shots?.length?[...(state.markers??[]),...shots]:(state.markers??[]));
     const arrived=spatialStage && state.arrival!==arrival;
     const recenter=resetFraming;
-    if (reset || arrived || recenter) {
+    if (!inspecting && (reset || arrived || recenter)) {
       if(!courseCamera.takeReturnPose(map.id)){
         if(!map.cabinetExhibit || lastX===null || recenter)
           yaw=spatialStage ? Math.atan2(-actor.lookX,-actor.lookZ)+(state.arrival?0:.13) : .32;
@@ -918,7 +923,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       resetFraming=false;
     }
     const bodyLook=spatialStage && state.mode==='play' && avatarCameraModes.has(view);
-    if(bodyLook){
+    if(bodyLook && !inspecting){
       yaw=eyeHeading(actor)+Math.PI;
       pitch=-(actor.lookPitch??0);
     }
@@ -934,8 +939,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // The simulation tick clock gives the same tracking delay at 30 and 120 Hz.
     const ticks=Math.max(0,state.tick-(lastTick??state.tick));
     const blend=snap ? 1 : 1-Math.exp(-ticks/(PLATE_HZ*.055));
-    aimX+=(targetX-aimX)*blend; aimY+=(targetY-aimY)*blend; aimZ+=(targetZ-aimZ)*blend;
-    lastTick=state.tick; lastX=actor.x; lastZ=actorZ;
+    if(!inspecting){
+      aimX+=(targetX-aimX)*blend; aimY+=(targetY-aimY)*blend; aimZ+=(targetZ-aimZ)*blend;
+      lastTick=state.tick; lastX=actor.x; lastZ=actorZ;
+      shot=view==='director'?findShot(actor.x,actor.y,actorZ):null;
+    }
     // Preserve a usable horizontal span on tall screens; a fixed vertical
     // field of view otherwise reduces the entire court to a single cabinet.
     const fov=portrait && (followHub || (spatialStage && view==='first'))?58:46;
@@ -943,27 +951,28 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
     const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
     camera.userData.levelFollowDepth=distance-advance;
-    const orbitPitch=followHeight.orbitPitch(view,zoom,pitch,distance,followHub?44:spatialStage?12:16);
+    const framePitch=inspecting?-(actor.lookPitch??0):pitch;
+    const orbitPitch=followHeight.orbitPitch(view,zoom,framePitch,distance,followHub?44:spatialStage?12:16);
     const cp=Math.cos(orbitPitch);
     center.set(aimX,aimY,aimZ);
-    shot=view==='director'?findShot(actor.x,actor.y,actorZ):null;
     let viewYaw=yaw;
-    if (shot) {
+    if (!inspecting && shot) {
       const stationAngle=yaw-.95;
       viewYaw=stationAngle;
       camera.position.set(shot.x+distance*Math.sin(stationAngle)*cp,
         -shot.y+48+distance*Math.sin(pitch+.12),(shot.z??0)+distance*Math.cos(stationAngle)*cp);
     } else if (view==='first') {
-      const look=yaw+Math.PI;
+      const look=inspecting?eyeHeading(actor):yaw+Math.PI;
       viewYaw=look+Math.PI;
       camera.position.set(actor.x,avatarCenter,actorZ);
-      center.set(actor.x+Math.sin(look)*cp*60,camera.position.y-Math.sin(pitch)*60,actorZ+Math.cos(look)*cp*60);
+      center.set(actor.x+Math.sin(look)*cp*60,camera.position.y-Math.sin(framePitch)*60,actorZ+Math.cos(look)*cp*60);
     } else if(view==='free') {
       viewYaw=observer.frame(camera,center,actor,w,h,zoom,visionWallRadius(map),options.overviewRatio);
     } else {
       camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(orbitPitch),center.z+distance*Math.cos(yaw)*cp);
     }
-    aimCamera(center,viewYaw,shot?.id);
+    if(inspecting)aimNewsroom(center,viewYaw);
+    else aimCamera(center,viewYaw,shot?.id);
     if(bodyLook && actor.lookRoll)camera.rotateZ(-actor.lookRoll);
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
     overviewProgress=undefined;

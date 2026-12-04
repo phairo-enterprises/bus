@@ -1,6 +1,6 @@
 export const TUTORIAL_ID='engine-tutorial';
 export const TUTORIAL_BENCH_HEIGHT=62;
-export const TUTORIAL_GATE=Object.freeze({id:'engine-tutorial-gate',name:'Engine tutorial',x:255,y:430,z:160});
+export const TUTORIAL_GATE=Object.freeze({id:'engine-tutorial-gate',name:'Engine tutorial',x:1160,y:430,z:-128});
 
 const floor=430, firstX=180, firstZ=110, strideX=204, strideZ=232, halfDepth=76;
 const roomX=index=>firstX+strideX*index;

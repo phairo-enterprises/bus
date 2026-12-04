@@ -1,14 +1,16 @@
 import {locusReading as locusText} from './locus-canvas.js';
-import {court,courtPlate} from './arcade-court.js';
+import {court} from './arcade-court.js';
+import {AXIOM_FLOOR} from './starting-district.js';
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
 
 export const AXIOM_WORLD_PAGE_SIZE=6;
 const prefix='axiom-world/';
-const home={id:prefix+'home',x:541,z:214};
-const previous={id:prefix+'previous',x:446,z:214};
-const next={id:prefix+'next',x:636,z:214};
+const center=(AXIOM_FLOOR.minX+AXIOM_FLOOR.maxX)/2,front=AXIOM_FLOOR.maxZ-55;
+const home={id:prefix+'home',x:center,z:front};
+const previous={id:prefix+'previous',x:center-95,z:front};
+const next={id:prefix+'next',x:center+95,z:front};
 const slots=Array.from({length:AXIOM_WORLD_PAGE_SIZE},(_,index)=>({
-  id:prefix+'slot/'+index,x:450+91*(index%3),z:45+85*Math.floor(index/3)
+  id:prefix+'slot/'+index,x:center-91+91*(index%3),z:front-169+85*Math.floor(index/3)
 }));
 export const axiomWorldArrival=Object.freeze({x:home.x,y:court.floor,z:home.z+29,lookX:0,lookZ:-1024});
 
@@ -71,7 +73,7 @@ function fitLine(context,text,width){
 }
 
 // The only geometry allocated for a catalogue of any size is the mounted page.
-// Both renderers pick the very same landmark IDs and use the original court floor.
+// Both renderers pick the same landmark IDs on the east hall floor.
 export function buildAxiomWorld(T,stage,own,doc){
   const jewel=own(new T.OctahedronGeometry(10,0));
   const base=own(new T.CylinderGeometry(7,14,7,6));
@@ -93,7 +95,7 @@ export function buildAxiomWorld(T,stage,own,doc){
     label.userData.hitUv=[0,1,0,1];
     for(const object of [body,foot,label]){
       object.userData.landmarkId=station.id;
-      object.userData.plateId=courtPlate.id;
+      object.userData.plateId=AXIOM_FLOOR.id;
       object.userData.axiomDisplay=true;
       stage.add(object);
     }
