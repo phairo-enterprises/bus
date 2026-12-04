@@ -217,14 +217,16 @@ function newMotion() {
 function heading(side, depth, basis) {
   const rightX = basis?.rightX ?? BASIS_SCALE, rightZ = basis?.rightZ ?? 0;
   const divisor = side && depth ? 1448 : BASIS_SCALE;
+  if(basis?.invertedPitch)depth=-depth;
   return [Math.round((side*rightX-depth*rightZ)*BASIS_SCALE/divisor),
     Math.round((side*rightZ+depth*rightX)*BASIS_SCALE/divisor)];
 }
 
 function stickHeading(stick, basis) {
   const rightX=basis?.rightX ?? BASIS_SCALE, rightZ=basis?.rightZ ?? 0;
-  return [Math.round((stick.x*rightX-stick.z*rightZ)/BASIS_SCALE),
-    Math.round((stick.x*rightZ+stick.z*rightX)/BASIS_SCALE)];
+  const depth=basis?.invertedPitch?-stick.z:stick.z;
+  return [Math.round((stick.x*rightX-depth*rightZ)/BASIS_SCALE),
+    Math.round((stick.x*rightZ+depth*rightX)/BASIS_SCALE)];
 }
 
 const stickCode = 10;

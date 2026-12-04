@@ -56,8 +56,8 @@ class Element extends Events {
   hasPointerCapture(id){return this.captures.has(id);}
   releasePointerCapture(id){this.captures.delete(id);}
 }
-function fixture() {
-  const win=new Events(), doc=new Events(), memory=new Map();
+function fixture(memory=new Map()) {
+  const win=new Events(), doc=new Events();
   Object.assign(win,{innerWidth:390,innerHeight:844,localStorage:{
     getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value)
   },setTimeout:()=>0,clearTimeout(){},matchMedia:()=>({matches:true})});
@@ -169,4 +169,81 @@ test('size changes persist by orientation and shared-owner switches release the 
   assert.equal(nextRoot.querySelectorAll('.command-board').length,1);
   assert.equal(f.root.querySelectorAll('.command-board').length,0);
   assert.equal(nextRoot.querySelector('.cb-stick').hidden,true);
+});
+
+test('archived key pages copy legacy bindings, switch by name and restore only the active layout',()=>{
+  const memory=new Map([['max.command-board.v1',JSON.stringify({
+    layouts:{'play.arcade':{'play.up':'KeyI'},'play.course':{'play.up':'KeyO'}},movementMode:'keys'
+  })]]);
+  let f=fixture(memory);
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  const list=()=>{f.board.openRemap();hit('F3');};
+  const pick=label=>{
+    const button=f.root.querySelectorAll('.cb-result').find(button=>button.textContent===label);
+    assert.ok(button,label);button.emit('click');
+  };
+  assert.equal(f.cap('KeyI').dataset.command,'play.up');
+  hit('KeyI');
+  list();
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false]]);
+  const name=f.root.querySelector('input');
+  name.value='Left hand';
+  f.win.emit('keydown',{code:'Enter',target:name});
+  f.board.openRemap();hit('KeyI');hit('KeyU');
+  assert.equal(f.cap('KeyU').dataset.command,'play.up');
+  f=fixture(memory);
+  assert.equal(f.cap('KeyU').dataset.command,'play.up');
+  list();pick('Page 1');
+  assert.equal(f.cap('KeyI').dataset.command,'play.up');
+  list();pick('Left hand');list();pick('Restore defaults');
+  assert.equal(f.cap('KeyW').dataset.command,'play.up');
+  list();pick('Page 1');
+  assert.equal(f.cap('KeyI').dataset.command,'play.up');
+  f.context({id:'course'});
+  assert.equal(f.cap('KeyO').dataset.command,'play.up');
+  list();
+  assert.deepEqual(f.root.querySelectorAll('.cb-result').map(button=>button.textContent),[
+    'Save a copy','Restore defaults','Page 1'
+  ]);
+  pick('Restore defaults');assert.equal(f.cap('KeyW').dataset.command,'play.up');
+  const prefs=JSON.parse(memory.get('max.command-board.v1'));
+  assert.equal(prefs.layouts['play.arcade']['play.up'],'KeyI');
+  assert.equal(prefs.movementMode,'keys');
+});
+
+test('layout copies can be named automatically and backing out or reusing a name preserves them',()=>{
+  const f=fixture();
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  const list=()=>{f.board.openRemap();hit('F3');};
+  list();hit('KeyC');
+  list();
+  assert.deepEqual(f.root.querySelectorAll('.cb-result').map(button=>button.textContent),[
+    'Save a copy','Page 1','Page 2'
+  ]);
+  const current=f.root.querySelectorAll('.cb-result').find(button=>button.textContent==='Page 2');
+  assert.equal(current.getAttribute('aria-pressed'),'true');
+  f.root.querySelector('input').value='page 2';
+  hit('KeyC');
+  assert.match(f.root.querySelector('.cb-feedback').textContent,/already in use/);
+  hit('Escape');assert.equal(f.panel.dataset.view,'remap');
+  hit('Escape');assert.equal(f.panel.dataset.view,'play');
+  assert.equal(JSON.parse(f.memory.get('max.command-board.v1')).keyPages['play.arcade'].copies.length,1);
+});
+
+test('command index rows activate menu choices and select remap slots while movement keeps its hold path',()=>{
+  const f=fixture();
+  const row=label=>f.root.querySelectorAll('.cb-binding').find(entry=>entry.children[1].textContent===label);
+  f.board.openFull();
+  assert.equal(row('Forward').tagName,'SPAN');
+  row('Apps').emit('click');
+  assert.equal(f.panel.dataset.view,'apps');
+  row('Search').emit('click');
+  assert.equal(f.panel.dataset.view,'search');
+  f.board.close();f.board.openRemap();
+  row('Forward').emit('click');
+  assert.equal(row('Forward').getAttribute('aria-pressed'),'true');
+  row('Left').emit('click');
+  assert.equal(f.cap('KeyA').dataset.command,'play.up');
+  assert.equal(f.cap('KeyW').dataset.command,'play.left');
+  assert.deepEqual(f.keys,[]);
 });

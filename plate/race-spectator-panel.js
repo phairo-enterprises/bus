@@ -1,3 +1,4 @@
+import {locusReading as locusText} from './locus-canvas.js';
 import {arcadeColors,arcadeFinish,sceneColors,swatchCss} from './arcade-palette.js';
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
@@ -76,8 +77,8 @@ function drawTrack(canvas,view) {
     ctx.fillStyle=ink.eye;ctx.fillRect(px-radius*.3,py-radius*.22,radius*.17,radius*.22);
     ctx.fillRect(px+radius*.13,py-radius*.22,radius*.17,radius*.22);
     const label='#'+racer.rank+' '+racer.name;
-    ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.lineWidth=3;ctx.strokeText(label,px,py-radius-4);
-    ctx.fillStyle=color;ctx.fillText(label,px,py-radius-4);
+    ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.lineWidth=3;locusText.stroke(ctx,label,px,py-radius-4);
+    ctx.fillStyle=color;locusText.fill(ctx,label,px,py-radius-4);
   });
   scene.sort((a,b)=>b.depth-a.depth).forEach(item=>item.paint());
 }

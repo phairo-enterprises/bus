@@ -1,3 +1,4 @@
+import {locusReading as locusText} from './locus-canvas.js';
 import {getArcadeLook} from './arcade-look.js';
 import {PROOF_MAP, PROOF_COURSE, proofPosition, buildProofCourseScene} from './demo-proof-course.js';
 import {arcadeColors,arcadeFinish,courseColors,swatchCss} from './arcade-palette.js';
@@ -158,12 +159,12 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
       const record=activity?.houseResults,signature=JSON.stringify(record??null);
       if(signature===drawn)return;
       drawn=signature;ink.fillStyle=activityInk.board;ink.fillRect(0,0,256,176);
-      ink.fillStyle=activityInk.heading;ink.font='bold 17px monospace';ink.fillText('JUNGLE SKYBOX',12,26);
+      ink.fillStyle=activityInk.heading;ink.font='bold 17px monospace';locusText.fill(ink,'JUNGLE SKYBOX',12,26);
       ink.fillStyle=activityInk.text;ink.font='14px monospace';
       if(record){
-        ink.fillText(finishCount(record.finishes),12,52);
-        record.rows.forEach((line,i)=>ink.fillText(line,12,75+18*i,232));
-      }else ink.fillText('Resident results display',12,58,232);
+        locusText.fill(ink,finishCount(record.finishes),12,52);
+        record.rows.forEach((line,i)=>locusText.fill(ink,line,12,75+18*i,232));
+      }else locusText.fill(ink,'Resident results display',12,58,232);
       texture.needsUpdate=true;
     };
   } else if (room==='cloud') {
@@ -190,6 +191,7 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
       const canvas=doc.createElement('canvas');
       canvas.width=384;canvas.height=56;
       const ink=canvas.getContext('2d'), texture=own(new T.CanvasTexture(canvas));
+      texture.magFilter=T.NearestFilter;
       const sprite=new T.Sprite(own(new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false})));
       sprite.scale.set(142,21,1);
       sprite.userData.translatedActivity=true;
@@ -204,8 +206,8 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
         ink.clearRect(0,0,384,56);
         ink.font='600 28px sans-serif';ink.textAlign='center';ink.textBaseline='middle';
         ink.strokeStyle=activityInk.board;ink.lineWidth=5;
-        ink.strokeText(text,192,28,376);
-        ink.fillStyle=color;ink.fillText(text,192,28,376);
+        locusText.stroke(ink,text,192,28,376);
+        ink.fillStyle=color;locusText.fill(ink,text,192,28,376);
         texture.needsUpdate=true;
       }
       return {sprite,show};

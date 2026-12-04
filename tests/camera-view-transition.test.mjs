@@ -3,15 +3,62 @@ import test from 'node:test';
 import {createRequire} from 'node:module';
 import {createPlateRenderer} from '../plate/plate-render.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {createCameraViewState} from '../plate/plate-camera.js';
+import {eyeHeading,eyeManeuvers} from '../plate/avatar-eye.js';
 
 const three=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('manual eye drives forward, each cinematic maneuver turns the body and returns the first-person lens',()=>{
+  const game=createPlateGame(null);
+  game.start({mode:'play'});
+  const original=game.getState().actor;
+  game.turnAvatar(50,-80,.38);
+  const turned=game.getState().actor,basis=game.eyeBasis();
+  assert.notEqual(eyeHeading(turned),eyeHeading(original));
+  assert.equal(turned.lookPitch,.48);
+  assert.equal(turned.lookRoll,.38);
+  game.press('forward',true);
+  game.step(50);
+  game.press('forward',false);
+  const moved=game.getState().actor;
+  assert.ok((moved.x-turned.x)*basis.rightZ-(moved.z-turned.z)*basis.rightX>0);
+  assert.equal(eyeHeading(moved),eyeHeading(turned));
+  const lens=createCameraViewState('first');
+  for(const [id,,axis,sign] of eyeManeuvers){
+    assert.equal(game.eyeManeuver(id),true);
+    lens.setCinematic(game.getState().actor.eyeManeuver);
+    assert.equal(lens.view,'director');
+    assert.equal(lens.zoom,1);
+    assert.equal(game.eyeManeuver(id),false);
+    const before=game.getState().actor[axis];
+    game.step(36);
+    assert.ok(Math.abs(Math.cos(game.getState().actor[axis]-before)+1)<1e-10);
+    assert.equal(Math.sign(game.getState().actor[axis]-before),sign);
+    game.step(36);
+    const after=game.getState().actor;
+    assert.equal(after.eyeManeuver,false);
+    assert.ok(Math.abs(Math.cos(after[axis]-before)-1)<1e-10);
+    lens.setCinematic(after.eyeManeuver);
+    assert.equal(lens.view,'first');
+    assert.equal(lens.zoom,5);
+  }
+  const at=game.getState().actor;
+  game.placeActor({...at,lookPitch:Math.PI},{arrival:true});
+  game.press('forward',true);game.step(50);
+  const inverted=game.getState().actor;
+  assert.ok((inverted.x-at.x)*basis.rightZ-(inverted.z-at.z)*basis.rightX<0,
+    'forward keeps following the eye on the far side of a pitch flip');
+  game.destroy();
+});
 
 // Exercise the two renderer entry points and their actual wheel listeners.
 // The graphics contexts only need to support initialization for this test.
 for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
   test(name+' leaves first person on zoom out and restores the eye endpoint on return',t=>{
     const doc={createElement:()=>Object.assign(new EventTarget(),{style:{},setAttribute(){},getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){},drawImage(){}})})};
-    const canvas=Object.assign(doc.createElement(),{ownerDocument:doc,after(){},clientHeight:600});
+    const canvas=Object.assign(doc.createElement(),{ownerDocument:doc,after(){},clientHeight:600,
+      getBoundingClientRect:()=>({left:0,top:0,width:800,height:600})});
     const gl={MAX_VIEWPORT_DIMS:1,MAX_RENDERBUFFER_SIZE:2,getParameter:key=>key===1?[8192,8192]:8192};
     const engine={...three,WebGLRenderer:class {
       capabilities={isWebGL2:true};
@@ -24,7 +71,8 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
       Object.defineProperty(globalThis,key,{value,configurable:true});
       t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
     }
-    const renderer=createRenderer(canvas);
+    const turns=[];
+    const renderer=createRenderer(canvas,{turnAvatar:(...angles)=>{turns.push(angles);return true;}});
     const check=(view,zoom)=>{
       const state=renderer.viewState();
       assert.equal(state.view,view);
@@ -43,5 +91,23 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
     renderer.setView('first');check('first',5);
     renderer.setZoom(Infinity);check('first',5);
     renderer.setZoom(.25);check('follow',.25);
+    function pointer(type,button,x,y,shiftKey=false){
+      canvas.dispatchEvent(Object.assign(new Event(type),{pointerType:'mouse',pointerId:1,button,clientX:x,clientY:y,shiftKey}));
+    }
+    function drag(button,shiftKey=false){
+      pointer('pointerdown',button,480,300,shiftKey);
+      pointer('pointermove',button,400,380,shiftKey);
+      pointer('pointerup',button,400,380,shiftKey);
+    }
+    drag(0);
+    assert.deepEqual(turns.pop(),[-80,80,0]);
+    renderer.setView('director');
+    const original=renderer.viewAngles().slice(1,3);
+    drag(0);assert.equal(turns.length,0);
+    assert.notDeepEqual(renderer.viewAngles().slice(1,3),original);
+    const station=renderer.viewAngles().slice(1,3);
+    drag(2);assert.deepEqual(turns.pop(),[-80,80,0]);
+    drag(2,true);assert.deepEqual(turns.pop(),[0,0,Math.PI/2]);
+    assert.deepEqual(renderer.viewAngles().slice(1,3),station);
   });
 }

@@ -2,10 +2,10 @@ import {createBlindSpotProjector} from './blind-spot-projector.js';
 import {createRenderBorders} from './render-borders.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {cameraBasis} from './plate-camera.js';
-import {readFieldRadii,validFieldRadii,donutSamplingGain} from './plate-display.js';
+import {readFieldRadii,validFieldRadii,donutSamplingGain,farImageFits,farBoundsInsideField,worldPixelRatio} from './plate-display.js';
 import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
 import {createFarPanoramas,createStaticIdentifier} from './far-panorama.js?v=void-20261202-1';
-import {NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
+import {NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 
 // The plate draws the World model at 29 authored units per metre. Classify
 // the nearest point on each field entry, independently of its display camera.
@@ -42,6 +42,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     light.layers.enable(farLayer);
     light.layers.enable(secondFarLayer);
     light.layers.enable(NEAR_FIELD_LAYER);
+    light.layers.enable(NEAR_RIM_LAYER);
   }
 
   function indexStage(layout=null,authored=null) {
@@ -79,7 +80,9 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
   function measureObject(object) {
     bounds.copy(borders.bounds(object));
     const position=new T.Vector3().setFromMatrixPosition(object.matrixWorld);
-    return {object,position,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
+    let hasSolid=false;
+    object.traverse(part=>{if(part.isMesh)hasSolid=true;});
+    return {object,position,hasSolid,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
   }
 
   // A newly admitted or departing sphere only changes its own observation.
@@ -100,7 +103,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     visionRadius=wallRadius;
     if(!timedFrame)panorama.beginFrame();
     const unit = PLATE_UNITS_PER_METRE;
-    const observeFrom = avatar => ({x:avatar.x/unit, y:1-avatar.y/unit, z:(avatar.z??0)/unit,
+    const observeFrom = avatar => ({x:avatar.x/unit, y:1-avatar.y/unit, z:(avatar.z??0)/unit,pitch:avatar.lookPitch??0,roll:avatar.lookRoll??0,
       heading:avatar.lookX || avatar.lookZ ? Math.atan2(avatar.lookX,avatar.lookZ) :
         (avatar.facing < 0 ? -Math.PI/2 : Math.PI/2)});
     const bodies = [observeFrom(actor)];
@@ -123,6 +126,10 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       panorama.prepare(field);
     }
     let liveDepth = 0;
+    const surface=renderer.domElement;
+    const pixels=surface?.clientHeight?surface.clientHeight*worldPixelRatio(surface.clientWidth,surface.clientHeight):0;
+    const focalPixels=camera?pixels*.5*Math.abs(camera.projectionMatrix.elements[5]):0;
+    for(const field of fields)field.baseline=camera?camera.position.distanceTo(field.anchor):0;
     borders.refresh();
     if(camera)borders.view(camera,renderer.domElement?.clientWidth||1,renderer.domElement?.clientHeight||1,false,volume);
     donutGain=1;
@@ -150,22 +157,27 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
         }
       }
       const band = !Number.isFinite(metres) ? 'hidden' : metres < centerDistance ? 'near' : metres < middleDistance ? 'middle' : 'far';
-      if(object.workshopLod)object.geometry=band==='middle'?object.workshopLod.detail:object.workshopLod.base;
-      const layer = {hidden:hiddenLayer, far:fields[nearest].layer, near:NEAR_FIELD_LAYER, middle:0}[band];
-      if (layer !== entry.layer) {
-        entry.handoff=band==='far' && (entry.layer===0 || entry.layer===NEAR_FIELD_LAYER);
+      if(object.workshopLod)object.geometry=band==='near'?object.workshopLod.base:object.workshopLod.detail;
+      const field=fields[nearest];
+      // A solid needs its actual triangles for the eye's backface and terrain
+      // cuts. A color-only shell has neither the face normals nor their depth.
+      const originalFar=band==='far' && (Boolean(volume && entry.hasSolid) ||
+        !farImageFits(focalPixels,metres*unit,field.baseline,panorama.farResolution()||256) ||
+        !farBoundsInsideField(bounds,volume));
+      const layer = {hidden:hiddenLayer, far:originalFar?0:field.layer, near:NEAR_FIELD_LAYER, middle:0}[band];
+      if (layer !== entry.layer || band!==entry.band) {
         // A frozen panorama contains remote bodies. Live name labels belong
         // to the observed near or middle image and never enter a cube capture.
         const showLabels=band==='near' || band==='middle';
         object.traverse(child=>child.layers.set(child.userData.peerLabel && !showLabels ? hiddenLayer : layer));
         entry.layer=layer;
+        entry.band=band;
       }
       if (band === 'hidden') { hiddenCount++; continue; }
-      if (band === 'far') {
-        farCount++;
-        const field=fields[nearest];
+      if (band === 'far')farCount++;
+      if (band === 'far' && !originalFar) {
         if (!entry.shown) continue;
-        if(entry.handoff && borders.admits(object))handoffs.push(entry);
+        if(borders.admits(object))handoffs.push(entry);
         field.count++;
         panorama.observe(field,entry,bounds);
         field.extent=Math.max(field.extent,bounds.min.distanceTo(field.origin),bounds.max.distanceTo(field.origin));
@@ -192,11 +204,7 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
       camera.updateProjectionMatrix();
     }
     basis=camera ? cameraBasis(camera) : null;
-    panorama.display(camera,cameraForward);
-    for(const entry of handoffs){
-      if(entry.capturedPosition)entry.handoff=false;
-      else visibleNear=true;
-    }
+    panorama.display(camera,cameraForward,focalPixels);
     if(!timedFrame)panorama.endFrame();
   }
 
@@ -207,13 +215,13 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
 
   function mapSnapshot(selectedDeviceId) {
     const unit=PLATE_UNITS_PER_METRE;
-    const mapPose = body => body && {x:body.x,y:body.y,z:body.z,yaw:body.heading};
+    const mapPose = body => body && {x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll};
     const solids=[];
     for (const e of entries) {
       const {object,min,max}=e;
       if (!e.shown || e.layer===undefined || e.layer===hiddenLayer) continue;
-      const far=e.layer===farLayer || e.layer===secondFarLayer;
-      const position=far ? e.capturedPosition : e.position;
+      const far=e.band==='far',cached=e.layer===farLayer || e.layer===secondFarLayer;
+      const position=cached ? e.capturedPosition : e.position;
       if (!position) continue;
       const {cabinetId,staticGround}=object.userData;
       solids.push({x:(position.x+(min.x+max.x)/2)/unit,
@@ -228,19 +236,20 @@ export function createPlateFields(T, renderer, scene, stage, lights) {
     return {primary,visionRadius,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis,solids};
   }
   function drawVisible(paint) {
-    // A visible surface crossing into the Outer sphere keeps a coarse image
-    // until the scheduled capture has pixels for it. Capture and picking keep
-    // their own layers and live name labels never enter the handoff.
+    // Fill missing faces with the original at display resolution, including
+    // on the very first frame inside a new cell.
     const restore=[];
-    for(const entry of handoffs)if(entry.handoff){
+    for(const entry of handoffs)if(!entry.capturedPosition){
       entry.object.traverse(child=>{
-        if(child.layers.mask & (1<<entry.layer)){restore.push([child,child.layers.mask]);child.layers.set(NEAR_FIELD_LAYER);}
+        if(child.layers.mask & (1<<entry.layer)){restore.push([child,child.layers.mask]);child.layers.set(0);}
       });
     }
     try{return borders.draw(paint);}
     finally{for(const [child,mask] of restore)child.layers.mask=mask;}
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapSnapshot,
+    centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
+      radius:centerDistance*PLATE_UNITS_PER_METRE};},
     drawVisible,donutGain:()=>donutGain,hasVisibleNear:()=>visibleNear,
     farResolution:panorama.farResolution,setFarResolution:panorama.setFarResolution,
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },

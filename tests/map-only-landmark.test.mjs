@@ -15,7 +15,7 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
   camera.position.set(0,120000,200000);camera.lookAt(0,0,0);camera.updateMatrixWorld();
   const rects=[],labels=[];
   const paint={
-    setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},stroke(){},
+    setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},stroke(){},save(){},restore(){},clip(){},
     drawImage(){},strokeRect(){},strokeText(){},measureText(){return {width:80};},
     fillText(label){labels.push(label);},
     fillRect(x,y,w,h){rects.push({ink:this.fillStyle,x:x+w/2,y:y+h/2,w,h});}
@@ -46,4 +46,15 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
   }
   assert.equal(sample(200,{id:'another-foundation',name:'Backup Strats'}).placeSymbol,null);
   assert.deepEqual(labels,[]);
+
+  for(const view of ['first','follow']){
+    draw(canvas,cameraFrame,{terrain:[courtPlate],view,zoom:5,viewport:{width:900,height:900}});
+    assert.equal(placement(canvas).corner,true);
+    assert.equal(placement(canvas).hitRegion,'inset(50%)');
+    assert.ok(placement(canvas).x>700 && placement(canvas).y<180);
+  }
+  assert.equal(sample(100).corner,undefined);
+  camera.position.y=-120000;camera.lookAt(0,0,0);camera.updateMatrixWorld();
+  cameraFrame.cameraBasis=cameraBasis(camera);
+  assert.equal(sample(100),null);
 });

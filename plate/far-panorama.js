@@ -364,7 +364,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     };
     if(persistKey)permanent.lookup(persistKey,receive);else archive.restore(key,receive);
   }
-  function display(camera,forward) {
+  function display(camera,forward,focalPixels=0) {
     if(frameStart===undefined)beginFrame();
     const full=Math.max(pressure,Math.min(1,Math.max(0,(frameCost/frameStep-.5)*2)));
     const spare=frameStep-Math.max(frameCost,performance.now()-frameStart);
@@ -420,11 +420,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
         if(tile)reuses++;
         const prior=slot.members===members && (faces.has(slot.key)?slot.key:slot.preview);
         slot.preview=null;
-        if(prior){
-          const [x,y,z]=prior.split('|',1)[0].split(',').map(Number);
-          if(Math.max(Math.abs(x-field.anchor.x),Math.abs(y-field.anchor.y),Math.abs(z-field.anchor.z))<=cellSize)
-            slot.preview=prior;
-        }
+        if(prior && prior.split('|',1)[0]===field.cell)slot.preview=prior;
         slot.members=members;
         slot.persistKey=slot.items.every(e=>e.staticKey)
           ? field.cell+'|'+index+'|'+slot.items.map(e=>e.staticKey).join(',')+suffix : null;
@@ -473,6 +469,13 @@ export function createFarPanoramas(T, renderer, scene, layers) {
     }
     for(const field of bands){
       if(!field.orb?.visible)continue;
+      // A shape may span a cube seam. Hand the entire band over together
+      // so the first ready face cannot remove the other half of its mesh.
+      if(field.slots.some(slot=>slot.items.length && !(
+        (faces.get(slot.key)??faces.get(slot.preview))?.size>=2*focalPixels))){
+        field.orb.visible=false;
+        continue;
+      }
       let nearest=Infinity,farthest=0,mask=0;
       for(const [i,slot] of field.slots.entries()){
         const tile=faces.get(slot.key) ?? faces.get(slot.preview);

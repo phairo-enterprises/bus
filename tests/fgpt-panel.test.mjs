@@ -30,14 +30,80 @@ class Element {
   }
   *walk(){for(const child of this.children){yield child;yield* child.walk();}}
 }
+function installPanelEnvironment(t,fetch){
+  const globals={document:{createElement:tag=>new Element(tag)},window:{},Option:class extends Element{
+    constructor(text,value){super('option');this.textContent=text;this.value=value;}
+  },fetch};
+  for(const [key,value] of Object.entries(globals)){
+    const prior=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>{if(prior)Object.defineProperty(globalThis,key,prior);else delete globalThis[key];});
+  }
+}
+
+test('an unavailable companion preserves readable receipts and requires a ready host for new turns and retries',{timeout:5000},async t=>{
+  const root=new Element('section'),requests=[];
+  const saved={id:'saved',mode:'direct',status:'accepted',answer:'Previously recorded answer',calls:1,latencyMs:1};
+  const pending={id:'resume',mode:'selector',prompt:'Interrupted turn',context:{}};
+  const history=[{...saved,prompt:'Saved question'}];
+  let stateResponse=()=>new Response('Site page',{status:404,headers:{'Content-Type':'text/html'}});
+  installPanelEnvironment(t,async(path,options)=>{
+    requests.push([path,options.method??'GET']);
+    assert.equal(options.credentials,'same-origin');
+    if(path==='/api/fgpt/state')return stateResponse();
+    if(path==='/api/fgpt/receipt?id=saved')return Response.json({turn:{receipt:saved,request:{prompt:'Saved question'},outcomes:[]}});
+    throw Error('Unexpected companion request '+path);
+  });
+  const panel=createFgptPanel(root,{localCourt:()=>false,scene:()=>({renderer:'Canvas'}),
+    world:{waitRooms:{state:()=>({canSpeak:true})}}});
+  t.after(panel.close);
+  const find=(tag,text)=>[...root.walk()].find(node=>node.tag===tag && (!text || node.text===text));
+  const run=find('button','Run turn'),refresh=find('button','Refresh arena');
+  const status=[...root.walk()].find(node=>node.role==='status');
+  const reload=async response=>{stateResponse=response;refresh.onclick();await refresh.whenEnabled();};
+  const state=(configured,extra={})=>()=>Response.json({configured,last:saved,history,...extra});
+  await refresh.whenEnabled();
+  assert.match(status.textContent,/companion API is unavailable at this title/);
+  assert.match(status.textContent,/Play with Frankenstein GPT\.cmd/);
+  assert.equal(run.disabled,true);
+  await reload(state(false));
+  assert.match(status.textContent,/local World host has no inference provider/);
+  assert.match(status.textContent,/Close any running local World launcher.*Play with Frankenstein GPT\.cmd/);
+  assert.equal(run.disabled,true);
+  await reload(state(true));
+  assert.equal(run.disabled,false);
+  await reload(()=>{throw new TypeError('Failed to fetch');});
+  assert.match(status.textContent,/could not be reached.*Refresh arena/);
+  assert.equal(run.disabled,true);
+  assert.match(root.textContent,/Previously recorded answer/);
+  find('textarea').value='Attempt while disconnected';
+  find('form').onsubmit({preventDefault(){}});
+  await reload(state(true,{pending,last:null}));
+  assert.equal(find('button','Retry this turn').disabled,false);
+  await reload(()=>new Response('Site page',{status:404}));
+  assert.equal(find('button','Retry this turn').disabled,true);
+  find('button','Retry this turn').onclick();
+  await reload(state(false,{pending,last:null}));
+  assert.equal(find('button','Retry this turn').disabled,true);
+  find('button','Retry this turn').onclick();
+  const picker=find('label','Recent turns').children[0];
+  picker.value='saved';picker.onchange();await refresh.whenEnabled();
+  assert.match(root.textContent,/Previously recorded answer/);
+  await reload(state(true,{pending,last:null}));
+  assert.equal(find('button','Retry this turn').disabled,false);
+  assert.equal(run.disabled,true);
+  assert.deepEqual(requests,[
+    ...Array.from({length:7},()=>['/api/fgpt/state','GET']),
+    ['/api/fgpt/receipt?id=saved','GET'],['/api/fgpt/state','GET']
+  ]);
+});
+
 test('an arena turn pairs the prompt, keeps sharing explicit, and records the paid referee result alongside the player rating',{timeout:5000},async t=>{
   const root=new Element('section'),calls=[];
   let packet;
   const last={id:'older',mode:'direct',status:'accepted',answer:'Older reply',calls:2,latencyMs:15,promptId:'direct'};
   const older={id:'older',receipt:last,request:{prompt:'Older question'},outcomes:[],pairs:[]};
-  const globals={document:{createElement:tag=>new Element(tag)},window:{},Option:class extends Element{
-    constructor(text,value){super('option');this.textContent=text;this.value=value;}
-  },fetch:async(path,opts)=>{
+  installPanelEnvironment(t,async(path,opts)=>{
     calls.push([path,opts.body&&JSON.parse(opts.body)]);
     const body=opts.body&&JSON.parse(opts.body);
     if(path.endsWith('/state'))return Response.json({configured:true,stats:[],last,lastRequest:older.request,
@@ -54,12 +120,7 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
     if(path.endsWith('receipt?id=older'))return Response.json({turn:older});
     if(path.endsWith('receipt?id='+packet?.id))return Response.json({turn:{actionRationale:'The trace suggests this owner.',pairs:[]}});
     throw Error('Unexpected API route '+path);
-  }};
-  for(const [key,value] of Object.entries(globals)){
-    const prior=Object.getOwnPropertyDescriptor(globalThis,key);
-    Object.defineProperty(globalThis,key,{configurable:true,value});
-    t.after(()=>{if(prior)Object.defineProperty(globalThis,key,prior);else delete globalThis[key];});
-  }
+  });
   const world={live:()=>false,waitRooms:{state:()=>({currentId:null,canSpeak:true})},speak:entry=>{calls.push(['speak',entry]);return true;}};
   const sandbox={housing:{canAdvance:true},population:{counts:()=>({nearbyBots:[1]}),economy:()=>({credits:8,locked:2}),
     briefing:()=>({clue:'Assignment register 1 of 10',trace:'',fee:2}),

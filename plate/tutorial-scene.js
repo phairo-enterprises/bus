@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {TUTORIAL_GATE,TUTORIAL_BENCH_HEIGHT} from './tutorial-rooms.js';
 
 const lanes=[['Previous','#9aafff'],['Current','#7ce3bf'],['Proposed','#ffbd77']];
@@ -33,7 +34,7 @@ function sign(T,own,stage,doc,text,x,y,z,width,height,color){
   const surface=doc.createElement('canvas');surface.width=384;surface.height=80;
   const paint=surface.getContext('2d',{willReadFrequently:true});
   const texture=own(new T.CanvasTexture(surface));
-  texture.magFilter=T.LinearFilter;
+  texture.magFilter=T.NearestFilter;
   const material=own(new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false}));
   const object=new T.Sprite(material);
   object.position.set(x,y,z);object.scale.set(width,height,1);
@@ -53,10 +54,10 @@ function sign(T,own,stage,doc,text,x,y,z,width,height,color){
       }
     }
     let size=second?33:(value.length<=12?57:40);paint.font='600 '+size+'px sans-serif';
-    while(size>13 && Math.max(paint.measureText(first).width,paint.measureText(second).width)>362)
+    while(size>13 && Math.max(locusText.width(paint,first),locusText.width(paint,second))>362)
       paint.font='600 '+(--size)+'px sans-serif';
-    paint.fillText(first,194,second?25:40);
-    if(second)paint.fillText(second,194,56);
+    locusText.fill(paint,first,194,second?25:40);
+    if(second)locusText.fill(paint,second,194,56);
     texture.needsUpdate=true;
   }
   write(text);stage.add(object);

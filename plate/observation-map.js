@@ -1,6 +1,11 @@
 // The blind spot carries a horizontal projector at the avatar's elevation.
 // Both world renderers supply the same optical basis and observed geometry.
 globalThis.ObservationMap=(()=>{
+  const locusText=globalThis.MAXLocusText?.reading??{
+    width:(ctx,text)=>ctx.measureText(text).width,
+    stroke:(ctx,...args)=>ctx.strokeText(...args),
+    fill:(ctx,...args)=>ctx.fillText(...args)
+  };
   const views=new WeakMap(),terrainMeshes=new WeakMap();
   const sizes={small:.48,medium:1,large:1.35};
   const saved=key=>{try{return localStorage.getItem('max.observation-map.'+key);}catch{return null;}};
@@ -100,6 +105,42 @@ globalThis.ObservationMap=(()=>{
     for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
     ctx.stroke();
   }
+  // At the eye endpoint the physical rear deck is behind the lens.
+  // Its overhead instrument uses the same survey and has no world hit target.
+  function drawCorner(canvas,ctx,v,snapshot,terrain,w,h,scale,unit,time){
+    const p=snapshot.primary,projector=snapshot.projector;
+    const span=Math.min(184,Math.round(w*.26),Math.round(h*.27));
+    const top=Math.min(60,Math.round(h*.13)),left=w-span-10;
+    const density=Math.min(canvas.ownerDocument.defaultView.devicePixelRatio||1,2);
+    const pixels=Math.max(1,Math.round(span*density));
+    const key=[p.x,p.z,p.yaw,w,h,scale,size,detail,opacity,density];
+    if(v.corner && key.every((n,i)=>n===v.corner[i]) && time-v.last<levels[detail].refresh)return;
+    v.corner=key;v.state=null;v.last=time;
+    canvas.hidden=false;canvas.style.width=span+'px';canvas.style.height=span+'px';
+    canvas.style.transform='translate('+left+'px,'+top+'px)';
+    if(canvas.width!==pixels || canvas.height!==pixels){canvas.width=pixels;canvas.height=pixels;}
+    ctx.setTransform(pixels/span,0,0,pixels/span,0,0);
+    ctx.globalAlpha=1;ctx.fillStyle='#070b10';ctx.fillRect(0,0,span,span);
+    const range=14/overviewRatio(scale),s=span/(2*range),sy=Math.sin(p.yaw),cy=Math.cos(p.yaw);
+    const toMap=({x,z})=>({x:span/2+s*(-cy*(x-p.x)+sy*(z-p.z)),y:span/2-s*(sy*(x-p.x)+cy*(z-p.z))});
+    const shapes=plateauShapes(terrain,unit,projector);
+    const nearby=o=>Math.abs(o.x-p.x)<range*1.5+o.w/2 && Math.abs(o.z-p.z)<range*1.5+o.d/2;
+    const plates=shapes.filter(nearby),ids=new Set(plates.map(o=>o.plateId));
+    const props=(snapshot.solids??[]).filter(o=>nearby(o) && !ids.has(o.plateId));
+    ctx.globalAlpha=opacity;
+    for(const o of [...plates,...props].sort((a,b)=>a.y-b.y)){
+      const corners=o.corners?.slice(4)??[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>({x:o.x+x*o.w/2,z:o.z+z*o.d/2}));
+      const points=corners.map(toMap);
+      ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);
+      for(const pt of points.slice(1))ctx.lineTo(pt.x,pt.y);
+      ctx.closePath();ctx.fillStyle=o.tint??(o.cabinet?projector.ink.cabinet:projector.ink.block);ctx.fill();
+      ctx.strokeStyle=o.edge??projector.ink.edge;ctx.lineWidth=.8;ctx.stroke();
+    }
+    ctx.globalAlpha=1;ctx.strokeStyle=projector.casing.lip;ctx.lineWidth=2;ctx.strokeRect(1,1,span-2,span-2);
+    const c=span/2;
+    ctx.fillStyle=projector.ink.body;ctx.beginPath();ctx.moveTo(c,c-5);ctx.lineTo(c+4,c+4);ctx.lineTo(c-4,c+4);ctx.closePath();ctx.fill();
+    v.placement={corner:true,x:left+c,y:top+c,visionOpacity:1,hitRegion:'inset(50%)'};
+  }
   function draw(canvas,snapshot,{anchor,viewport,actorColor,hidePortrait=false,plainTint=false,zoom=1,scale=1,terrain,landmark,view,freeCamera=false,overviewProgress,visionPlacement='auto',
       unitsPerMetre=29,time=performance.now()}={}) {
     const primary=snapshot?.primary,b=snapshot?.cameraBasis,w=viewport?.width,h=viewport?.height;
@@ -110,9 +151,10 @@ globalThis.ObservationMap=(()=>{
     if(!v){v={layer:canvas.ownerDocument.createElement('canvas'),last:-Infinity};views.set(canvas,v);}
     const follow=['follow','close','wide'].includes(view);
     const nearMap=follow?clamp((5-zoom)/2,0,1):1;
-    if(view==='first' || !nearMap){hide(canvas);return;}
     const projector=snapshot.projector;
     if(!projector || !finite(b.eye)){hide(canvas);return;}
+    if(view==='first' || !nearMap){drawCorner(canvas,ctx,v,snapshot,terrain,w,h,scale,unitsPerMetre,time);return;}
+    v.corner=null;
     const yaw=primary.yaw,forward={x:Math.sin(yaw),y:0,z:Math.cos(yaw)};
     const right={x:-forward.z,y:0,z:forward.x};
     const f=h/(2*Math.tan(clamp(b.fov||48,2,175)*Math.PI/360));
@@ -147,21 +189,10 @@ globalThis.ObservationMap=(()=>{
     const offset=-t*(1+.02*wall/housingRange)*(1-centered);
     const drop=-t*.06*wall*opticalScale*(1-centered);
     const lo=-.39,hi=.49;
-    const base={x:primary.x,y:primary.y+drop,z:primary.z};
+    const base={...primary,y:primary.y+drop};
     projector.configure(base,yaw,unitsPerMetre,gain,breadth,front,back,offset);
-    let eye=b.eye;
+    const eye=b.eye;
     const pupil=follow && zoom>2;
-    if(pupil){
-      // As the eye approaches the attachment, its rear-view lens
-      // presents the same miniature below the main sight line.
-      const depth=Math.max(8,housingRange*worldScale*5)*unitsPerMetre;
-      const blend=clamp(zoom-2,0,1);
-      eye={};
-      for(const axis of ['x','y','z']){
-        const rearEye=base[axis]*unitsPerMetre-depth*(b.forward[axis]-.23*b.up[axis]);
-        eye[axis]=b.eye[axis]+blend*(rearEye-b.eye[axis]);
-      }
-    }
     projector.aim(eye,b,w/h);
     function cameraPoint(local){
       const p=projector.localPoint(local),d={x:p.x-eye.x,y:p.y-eye.y,z:p.z-eye.z};
@@ -173,11 +204,13 @@ globalThis.ObservationMap=(()=>{
       return cut(vertices.map(cameraPoint),'z',near,1).map(screen);
     }
     const center={x:0,y:0,z:0},centerEye=cameraPoint(center);
-    const hand=centerEye.z>=near?screen(centerEye):null;
     const ring=y=>[[-breadth,back],[breadth,back],[breadth,front],[-breadth,front]].map(([x,z])=>({x,y,z}));
-    const railY=-16/(unitsPerMetre*range);
+    const railY=projector.socket.position.y;
     // A shallow bevel gives the frame depth when the datum is edge-on.
     const rimHeight=.026*(1+front),lower=ring(railY-rimHeight),upper=ring(railY);
+    const datum=projector.localPoint(upper[0]),normalPoint=projector.localPoint({...upper[0],y:railY+1});
+    const up={x:normalPoint.x-datum.x,y:normalPoint.y-datum.y,z:normalPoint.z-datum.z};
+    if((eye.x-datum.x)*up.x+(eye.y-datum.y)*up.y+(eye.z-datum.z)*up.z<=0){hide(canvas);return;}
     const hull=corners(-breadth,breadth,lo,hi,back,front);
     const projectedHull=faces.flatMap(face=>project(face.map(i=>hull[i])));
     if(!projectedHull.length){hide(canvas);return;}
@@ -189,15 +222,26 @@ globalThis.ObservationMap=(()=>{
       hide(canvas);return;
     }
     const deviceDensity=canvas.ownerDocument.defaultView.devicePixelRatio||1;
-    const projectedBall=hand?16*worldScale*opticalScale/coverage*nearMap*f/centerEye.z:0;
+    // Above 1x the follow lens travels to the eye on a different part of
+    // its rail. Cancel its actual travel when projecting the map portrait.
+    const portraitScale=follow && zoom>1 ? .25*(5/zoom-1)/4 : worldScale;
+    const projectedBall=centerEye.z>=near?16*portraitScale*opticalScale/coverage*f/centerEye.z:0;
     const radiusCap=Math.min(w,h)*.075;
     const mapSpan=Math.min(w,Math.max(...outline.map(p=>p.x))-Math.min(...outline.map(p=>p.x)));
     const portraitRadius=phone?Math.min(15,mapSpan*.044):Math.min(13,mapSpan*.025);
-    const ballRadius=hand?Math.min(radiusCap,Math.max(projectedBall,portraitRadius)):0;
+    const ballRadius=projectedBall>0?nearMap*Math.min(radiusCap,Math.max(projectedBall,portraitRadius)):0;
     const bodyRadius=anchor?.radius??0;
-    const showBody=!pupil && !freeCamera && bodyRadius>3 && Number.isFinite(anchor?.x+anchor?.y);
+    // Both bodies stand on the same deck. Lower the miniature by the
+    // difference in their projected radii; their centers meet at parity.
+    const heightFraction=follow && bodyRadius>0?Math.min(1,ballRadius/bodyRadius):1;
+    const portraitEye=heightFraction===1?centerEye:cameraPoint({x:0,y:railY*(1-heightFraction),z:0});
+    const hand=portraitEye.z>=near?screen(portraitEye):null;
+    const paintPortrait=hand && ballRadius>.32 && hand.x+ballRadius>0 && hand.x-ballRadius<w &&
+      hand.y+ballRadius>0 && hand.y-ballRadius<h && (!hidePortrait || visionPlacement==='auto' && coverage>=4);
+    const bodyOutline=.66*clamp((bodyRadius-3)/2,0,1)*(follow?clamp(2-zoom,0,1):1);
+    const showBody=!freeCamera && bodyOutline>0 && Number.isFinite(anchor?.x+anchor?.y);
     const points=[...outline];
-    if(hand)points.push({x:hand.x-ballRadius,y:hand.y-ballRadius},{x:hand.x+ballRadius,y:hand.y+ballRadius});
+    if(paintPortrait)points.push({x:hand.x-ballRadius,y:hand.y-ballRadius},{x:hand.x+ballRadius,y:hand.y+ballRadius});
     if(showBody)points.push({x:anchor.x-bodyRadius-2,y:anchor.y-bodyRadius-2},{x:anchor.x+bodyRadius+2,y:anchor.y+bodyRadius+2});
     const left=clamp(Math.floor(Math.min(...points.map(p=>p.x)))-3,0,w-1);
     const top=clamp(Math.floor(minY(points))-3,0,h-1);
@@ -211,7 +255,7 @@ globalThis.ObservationMap=(()=>{
     const rasterH=Math.max(1,Math.min(top+height,Math.ceil(maxY(outline))+2)-rasterTop);
     const density=Math.min(quality.density,cap/Math.max(rasterW,rasterH));
     const layerW=Math.max(1,Math.round(rasterW*density)),layerH=Math.max(1,Math.round(rasterH*density));
-    const state=[primary.x,primary.y,primary.z,primary.yaw,actorColor,hidePortrait,plainTint,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
+    const state=[primary.x,primary.y,primary.z,primary.yaw,primary.pitch,primary.roll,actorColor,hidePortrait,plainTint,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
       b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,deviceDensity,eye.x,eye.y,eye.z,freeCamera,view,visionPlacement,worldScale,progress,wall,bodyRadius,range,ratio,opacity,detail,zoom,landmark?.id,landmark?.name,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
     const changed=!v.state || state.some((value,i)=>value!==v.state[i]);
     // Geometry and screens can move under a stationary camera; refresh those
@@ -335,7 +379,7 @@ globalThis.ObservationMap=(()=>{
     const sx=outW/width,sy=outH/height;
     ctx.setTransform(sx,0,0,sy,-left*sx,-top*sy);ctx.clearRect(left,top,width,height);
     if(showBody){
-      ctx.globalAlpha=.66;ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.25;
+      ctx.globalAlpha=bodyOutline;ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.25;
       ctx.beginPath();
       for(let i=0;i<8;i++){
         const a=i*Math.PI/4,half=.11;
@@ -357,7 +401,7 @@ globalThis.ObservationMap=(()=>{
     const sides=lower.map((p,i)=>project([p,lower[(i+1)%4],upper[(i+1)%4],upper[i]]))
       .filter(edge=>edge.length>=3)
       .sort((a,b)=>b.reduce((n,p)=>n+p.depth,0)/b.length-a.reduce((n,p)=>n+p.depth,0)/a.length);
-    fill(glass,projector.casing.base,.16);
+    fill(glass,'#070b10',1);
     for(const side of sides)fill(side,projector.casing.wall,.64);
     if(glass.length)line(ctx,[...glass,glass[0]],projector.casing.lip,1.35);
     // Short returns along both sides of each corner retain the arcade
@@ -368,8 +412,23 @@ globalThis.ObservationMap=(()=>{
       const cap=[inset(previous),a,inset(next)].map(cameraPoint);
       if(cap.every(p=>p.z>=near))line(ctx,cap.map(screen),projector.ink.body,1.65);
     }
-    ctx.imageSmoothingEnabled=detail!=='low';ctx.globalAlpha=alpha;ctx.drawImage(v.layer,rasterLeft,rasterTop,rasterW,rasterH);
-    ctx.globalAlpha=1;
+    // Fade in geometry beyond the glass as the survey opens. The normal
+    // map stays at its chosen opacity on both sides of the fold.
+    const opened=clamp(Math.max(progress,Math.abs(housingRange-nearRange)/nearRange),0,1);
+    const outside=opened*opened*(3-2*opened);
+    function drawTerrain(outsideGlass){
+      ctx.save();
+      if(outside<1){
+        ctx.beginPath();
+        if(outsideGlass)ctx.rect(rasterLeft,rasterTop,rasterW,rasterH);
+        for(const [i,p] of glass.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);
+        ctx.closePath();ctx.clip('evenodd');
+      }
+      ctx.imageSmoothingEnabled=true;ctx.globalAlpha=alpha*(outsideGlass?outside:1);
+      ctx.drawImage(v.layer,rasterLeft,rasterTop,rasterW,rasterH);ctx.restore();
+    }
+    drawTerrain(false);
+    if(outside>0 && outside<1)drawTerrain(true);
     // A place symbol survives after its physical footprint becomes too
     // small to identify. Its leader follows the true survey coordinates.
     // More distant ground and observers keep their full zoom range.
@@ -382,7 +441,7 @@ globalThis.ObservationMap=(()=>{
         const span=Math.max(...footprint.map(p=>Math.hypot(p.x-at.x,p.y-at.y)))*2;
         if(footprint.length===4 && span<12){
           ctx.font='600 13px system-ui,sans-serif';ctx.textBaseline='middle';
-          const textWidth=ctx.measureText(landmark.name).width;
+          const textWidth=locusText.width(ctx,landmark.name);
           const gap=Math.max(12,ballRadius+6);
           if(width>=textWidth+8 && height>=20){
             const x=clamp(at.x-textWidth-gap,left+4,left+width-textWidth-4);
@@ -391,14 +450,17 @@ globalThis.ObservationMap=(()=>{
             line(ctx,[at,end],projector.casing.lip,1.5);
             ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.5;ctx.strokeRect(at.x-2,at.y-2,4,4);
             ctx.strokeStyle=projector.casing.base;ctx.lineWidth=3;
-            ctx.strokeText(landmark.name,x,y);ctx.fillStyle=projector.ink.body;
-            ctx.fillText(landmark.name,x,y);
+            locusText.stroke(ctx,landmark.name,x,y);ctx.fillStyle=projector.ink.body;
+            locusText.fill(ctx,landmark.name,x,y);
             placeSymbol={name:landmark.name,anchor:at,x,y,width:textWidth};
           }
         }
       }
     }
-    if(hand && ballRadius>.32 && (!hidePortrait || visionPlacement==='auto' && coverage>=4))globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor,false,plainTint);
+    if(paintPortrait){
+      ctx.globalAlpha=1;
+      globalThis.drawGravyAvatar?.(ctx,hand.x,hand.y,ballRadius,b,primary,actorColor,false,plainTint);
+    }
     // A remote observation may project inside the persistent portrait or
     // its place label at this scale. Keep its dot at the actual location.
     if(placeSymbol && secondary){

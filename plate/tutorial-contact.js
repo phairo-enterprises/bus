@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 // Interactive design exhibits. This module only draws diagrams in the lesson
 // panel; it never mutates a player, camera, collision shape or movement plan.
 function el(tag,text){
@@ -28,7 +29,7 @@ function circle(c,x,y,r,color){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
 }
 function text(c,label,x,y,color=ink.white){
-  c.font='12px system-ui';c.fillStyle=color;c.fillText(label,x,y);
+  c.font='12px system-ui';c.fillStyle=color;locusText.fill(c,label,x,y);
 }
 function prepare(canvas,description){
   canvas.setAttribute('role','img');canvas.setAttribute('aria-label',description);

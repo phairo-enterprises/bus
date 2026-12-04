@@ -10,7 +10,7 @@ const directionLabels = [
 ];
 
 export function createTextNavigation({game,world,maps,districtCourses,devices,guestScene,
-  enterMap,selectDevice,hold,use,prepareMovement,isOpen,setTimer=setTimeout,clearTimer=clearTimeout}) {
+  enterMap,selectDevice,hold,use,setManualDriving,prepareMovement,isOpen,setTimer=setTimeout,clearTimer=clearTimeout}) {
   const pulses = new Map();
 
   function lift(action) {
@@ -46,13 +46,21 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
       return {state:guest.state,guest:true,destinations,controls,notice:guest.notice};
     }
 
-    const state = world.view(game.getState());
+    const state = game.driving.view(world.view(game.getState()));
     const session = world.status();
     const rooms = world.waitRooms;
     const inRoom = rooms.available() && rooms.state().currentId;
     const digital = world.portalState?.realm && world.portalState.realm!=='world';
     const ready = !session.holdScene && !['interrupted','joining'].includes(session.mode);
     const moving = ready && state.mode==='play';
+    if (moving && state.drivingBodies) {
+      const manual=Boolean(state.drivingBodies.manual);
+      control(manual?'car-avatar':'manual-avatar',manual?'Follow car avatar':'Control second avatar',()=>{
+        release();
+        setManualDriving(!manual);
+      });
+      if (!manual) return {state,guest:false,destinations,controls,notice:state.notice};
+    }
     if (moving) {
       for (const [id,label] of directionLabels) {
         if (['left','right'].includes(id) || state.map.depthCourse || state.map.space)

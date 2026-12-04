@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
 
 import {getArcadeLook} from './arcade-look.js';
@@ -42,7 +43,7 @@ export function cabinetArtwork(T,doc,device,own) {
   const polygon=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill();};
   function ring(x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();}
   if(device.id==='hollow-soul') {
-    c.font='bold 69px sans-serif';c.textAlign='center';c.fillText('HS',96,87);
+    c.font='bold 69px sans-serif';c.textAlign='center';locusText.fill(c,'HS',96,87);
   } else if(slot===0) {
     polygon([[96,13],[108,49],[147,62],[108,76],[96,112],[82,77],[44,62],[83,48]]);
   } else if(slot===1) {

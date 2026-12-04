@@ -1,5 +1,6 @@
 import {arcadeColors,arcadeFinish,swatchCss,terrainPaint} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
+import {BLIND_SPOT_DROP} from './vision-volume.js';
 
 const vanilla=getArcadeLook()==='vanilla';
 const violet=arcadeFinish(arcadeColors.purple),cyan=arcadeFinish(arcadeColors.cyan);
@@ -28,9 +29,10 @@ export function createBlindSpotProjector(T,scene){
   }
   function configure(primary,azimuth,unit,gain,breadth,front,back,offset){
     object.position.set(primary.x*unit,primary.y*unit,primary.z*unit);
-    object.rotation.y=azimuth;object.scale.set(-gain*unit,gain*unit,gain*unit);
+    object.rotation.set(-(primary.pitch??0),azimuth,primary.roll??0,'YXZ');
+    object.scale.set(-gain*unit,gain*unit,gain*unit);
     surface.position.z=offset;
-    socket.position.set(breadth*.84,0,(front+back)/2);
+    socket.position.set(breadth*.84,-(BLIND_SPOT_DROP-.05)/(gain*unit),(front+back)/2);
     object.updateWorldMatrix(true,true);
   }
   function localPoint(p){

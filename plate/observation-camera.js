@@ -33,7 +33,6 @@ export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=
     // while moving continuously through the last part of the dolly.
     const distanceFraction=(5/zoom-1)/4;
     camera.position.sub(anchor).multiplyScalar(distanceFraction).add(anchor);
-    camera.position.y+=(1-distanceFraction)*6;
     return 0;
   }
   if(zoom>=.25){camera.position.sub(anchor).multiplyScalar(1/zoom).add(anchor);return 0;}

@@ -1,11 +1,13 @@
+import {locusText} from './locus-canvas.js';
 import {forEachDrivingBody} from './driving-avatars.js';
+import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
 import {cameraModes,createCameraViewState,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {avatarMaterial,createGravyAvatar,makePickupMesh,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarMaterial,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,avatarEyeOpacity,peerTint,pickupLook} from './gravy-avatar.js';
 import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
@@ -34,6 +36,7 @@ import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseract
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
+import {createAvatarDepth} from './avatar-depth.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -60,23 +63,69 @@ const skyFloorClip=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
 // Three projects the global field and the local planes into each draw camera.
 // Its stock intersection clips one convex floor shadow. At a seam, each slab
 // must discard its own shadow independently, leaving the space between open.
-function createAvatarClipPass(T,renderer,scene,volume) {
+export function createAvatarClipPass(T,renderer,scene,volume) {
   const floor=[],materials=new Map(),lastLayout=new WeakMap();
+  // r128 puts both the global plane count and the intersection plane count in
+  // every shader key. Under a rotating eye, keep those capacities constant and
+  // vary the active prefix/group lengths as data. Small WebGL1 implementations
+  // and larger authored convex supports retain the compact variable-size path.
+  const groupSize=8,groupCount=3,stableHardware=renderer.capabilities.isWebGL2 && renderer.capabilities.maxFragmentUniforms>=224;
+  const worldSlots=volume.planes.slice(),worldCount={value:worldSlots.length},groupLengths={value:new T.Vector3()};
+  const steadyFloor=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES\n`+['x','y','z'].map((key,group)=>`
+    if(avatarFloorLengths.${key}>0.0){
+      bool hidden=true;
+      for(int i=0;i<${groupSize};i++){
+        if(i>=int(avatarFloorLengths.${key}))break;
+        vec4 p=clippingPlanes[UNION_CLIPPING_PLANES+${group*groupSize}+i];
+        if(dot(vClipPosition,p.xyz)<=p.w){hidden=false;break;}
+      }
+      if(hidden)discard;
+    }`).join('\n')+'\n#endif';
+  const steadyWorld=`#if NUM_CLIPPING_PLANES > 0
+    for(int i=0;i<UNION_CLIPPING_PLANES;i++){
+      if(i>=avatarWorldCount)break;
+      vec4 p=clippingPlanes[i];
+      if(dot(vClipPosition,p.xyz)>p.w)discard;
+    }
+    #endif\n${steadyFloor}`;
+  let stable=false;
   let layout='',floorClip='',worldClip='';
   function compile(shader,renderer){
     materials.get(this).compile.call(this,shader,renderer);
+    if(stable){
+      shader.uniforms.avatarWorldCount=worldCount;shader.uniforms.avatarFloorLengths=groupLengths;
+      shader.fragmentShader='uniform int avatarWorldCount;\nuniform vec3 avatarFloorLengths;\n'+shader.fragmentShader;
+    }
     shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',worldClip)
       .replace(skyFloorClip,floorClip);
   }
   function programKey(){return materials.get(this).key+'/floor:'+layout;}
-  return (camera,paint)=>{
+  function selectPlanes(active){
+    if(!stable)return active;
+    worldCount.value=active.length;
+    for(let i=0;i<worldSlots.length;i++)worldSlots[i]=active[i]??active[0];
+    return worldSlots;
+  }
+  function draw(camera,paint){
     const previousPlanes=renderer.clippingPlanes,previousLocal=renderer.localClippingEnabled;
-    const shadows=volume.floorShadows,grouped=shadows.length>1;
+    const shadows=volume.floorShadows;
+    stable=stableHardware && shadows.length<=groupCount && shadows.every(shadow=>shadow.length<=groupSize);
+    const grouped=stable || shadows.length>1;
     let n=0;
-    for(const shadow of shadows)for(const plane of shadow)(floor[n++]??=new T.Plane()).copy(plane).negate();
+    if(stable){
+      for(let group=0;group<groupCount;group++){
+        const shadow=shadows[group];
+        groupLengths.value.setComponent(group,shadow?.length??0);
+        for(let side=0;side<groupSize;side++){
+          const plane=floor[n++]??=new T.Plane();
+          if(shadow?.[side])plane.copy(shadow[side]).negate();
+        }
+      }
+    }else for(const shadow of shadows)for(const plane of shadow)(floor[n++]??=new T.Plane()).copy(plane).negate();
     floor.length=n;
-    const nextLayout=grouped?shadows.map(shadow=>shadow.length).join(','):'';
-    if(grouped && layout!==nextLayout){
+    const nextLayout=stable?'fixed':grouped?shadows.map(shadow=>shadow.length).join(','):'';
+    if(stable){floorClip=steadyFloor;worldClip=steadyWorld;}
+    else if(grouped && layout!==nextLayout){
       let index=0;
       const cuts=shadows.map(shadow=>{
         const sides=shadow.map(()=>{
@@ -117,7 +166,7 @@ function createAvatarClipPass(T,renderer,scene,volume) {
       material.clippingPlanes=floor;material.clipIntersection=true;
     }
     try{
-      renderer.clippingPlanes=volume.planes;
+      renderer.clippingPlanes=selectPlanes(volume.planes);
       renderer.localClippingEnabled=floor.length>0;
       if(floor.length)scene.traverseVisible(object=>{
         if(!object.material || !(object.layers.mask & mask))return;
@@ -133,17 +182,65 @@ function createAvatarClipPass(T,renderer,scene,volume) {
       materials.clear();
       renderer.clippingPlanes=previousPlanes;renderer.localClippingEnabled=previousLocal;
     }
+  }
+  draw.selectPlanes=selectPlanes;
+  return draw;
+}
+
+// Material hooks survive the different near/middle drawing passes. The eye
+// uniforms only apply to the displayed world, never a minimap or cache capture.
+export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
+  const installed=new WeakSet(),enabled={value:false};
+  function bind(material,face){
+    if(!material || installed.has(material))return;
+    installed.add(material);
+    bindRimMaterial(material);
+    const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+    material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face);
+    material.extensions??={};
+    if(face)material.extensions.derivatives=true;
+    material.onBeforeCompile=function(shader,renderer){
+      compile.call(this,shader,renderer);
+      const vertexHook='#include <clipping_planes_vertex>';
+      if(!shader.vertexShader.includes(vertexHook))return;
+      shader.uniforms.avatarSurfaceTest=enabled;
+      shader.uniforms.avatarSurfaceEye={value:eye};
+      shader.vertexShader='varying vec3 avatarWorldPoint;\n'+shader.vertexShader.replace(vertexHook,
+        'avatarWorldPoint=cameraPosition+(vec4(mvPosition.xyz,0.0)*viewMatrix).xyz;\n'+vertexHook);
+      shader.fragmentShader='varying vec3 avatarWorldPoint;\nuniform bool avatarSurfaceTest;\nuniform vec3 avatarSurfaceEye;\n'+shader.fragmentShader;
+      if(face){
+        shader.fragmentShader=shader.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/,main=>main+`
+          #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+          vec3 eyeFace=cross(dFdx(avatarWorldPoint),dFdy(avatarWorldPoint));
+          if(avatarSurfaceTest && dot(eyeFace,avatarSurfaceEye-avatarWorldPoint)<0.0) discard;
+          #endif
+        `);
+      }
+      depth.patchShader(shader,'avatarWorldPoint');
+    };
+    material.needsUpdate=true;
+  }
+  return (test,paint)=>{
+    stage.traverseVisible(o=>{
+      if(!o.material)return;
+      const face=o.isMesh===true;
+      if(Array.isArray(o.material))o.material.forEach(m=>bind(m,face));
+      else bind(o.material,face);
+    });
+    enabled.value=test;depth.setEnabled(test);
+    try{return paint();}finally{enabled.value=false;depth.setEnabled(false);}
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,turnAvatar,eyeBasis}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
+  const requireHardware=preference!=='low-power';
   let renderer;
   try {
     renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:preference,
-      failIfMajorPerformanceCaveat:preference==='default'});
+      failIfMajorPerformanceCaveat:requireHardware});
   } catch (error) {
     if (/creating WebGL context/i.test(error.message)) return null;
     throw error;
@@ -152,7 +249,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const device=webglDevice(gl,renderer.capabilities.isWebGL2);
   // Repeated depth and transparency passes can stall pointer input when the
   // driver performs them on the CPU. The software scene has its own renderer.
-  if(preference==='default' && /swiftshader|llvmpipe|softpipe|microsoft basic render driver|software rasterizer/i.test(device)){
+  if(requireHardware && /swiftshader|llvmpipe|softpipe|microsoft basic render driver|software rasterizer/i.test(device)){
     renderer.dispose();
     return null;
   }
@@ -176,10 +273,19 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const stage = new T.Group();
   scene.add(stage);
   const volume=createVisionVolume(T);
+  const eyeDepth=createAvatarDepth(T,renderer,stage);
+  const nearPass=createNearFieldPass(T,renderer);
+  const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume);
   const cutScene=new T.Scene();
-  const cut=new T.Mesh(own(volume.cutGeometry),own(new T.MeshBasicMaterial({color:sceneColors.void,side:T.DoubleSide,depthTest:false,depthWrite:false,toneMapped:false})));
+  const cut=new T.Mesh(own(volume.cutGeometry),own(new T.MeshBasicMaterial({color:sceneColors.void,side:T.BackSide,depthWrite:false,toneMapped:false})));
   cut.frustumCulled=false;cutScene.add(cut);
+  const deckGeometry=own(new T.BufferGeometry());
+  const deckPosition=new T.Float32BufferAttribute(new Float32Array(12),3);
+  deckGeometry.setAttribute('position',deckPosition);
+  deckGeometry.setIndex([0,1,2,0,2,3]);
+  const deck=new T.Mesh(deckGeometry,own(new T.MeshBasicMaterial({color:sceneColors.void,depthWrite:false,toneMapped:false})));
+  deck.name='Rear blind spot';deck.frustumCulled=false;cutScene.add(deck);
   const visiblePoint=p=>volume.visibleFrom(camera.position,p);
   const sky=new T.Mesh(own(volume.geometry),own(new T.ShaderMaterial({
     clipping:true,side:T.BackSide,depthTest:false,depthWrite:false,
@@ -202,14 +308,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   })));
   sky.frustumCulled=false;sky.renderOrder=-2000; sky.matrixAutoUpdate=false; scene.add(sky);
   const starSky=createVoidSky(T,own,volume);scene.add(starSky.points);
-  const selectWorldPlanes=(opaque,transparent,lens)=>volume.gpuPlanes(opaque,transparent,lens,starSky.points);
+  const selectWorldPlanes=(opaque,transparent,lens)=>drawAvatarField.selectPlanes(volume.gpuPlanes(opaque,transparent,lens,starSky.points));
   const skyLight = new T.HemisphereLight(sceneColors.skyLight,sceneColors.groundLight,1.0);
   scene.add(skyLight);
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
   sun.position.set(-.35,1,.65);
   scene.add(sun);
   const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun]);
-  const nearPass = createNearFieldPass(T,renderer);
   const graphicsDevice=()=>device;
   const maxDisplaySide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   const donutRaster=createDonutRaster();
@@ -285,13 +390,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const ctx=bitmap.getContext('2d');
     ctx.fillStyle=tesseractLook?'#f0efff':'#dfede9'; ctx.font='bold 36px sans-serif';
     ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.fillText(text,192,33,360);
+    locusText.fill(ctx,text,192,33,360);
     const texture=perMap(new T.CanvasTexture(bitmap));
+    texture.magFilter=T.NearestFilter;
     const mat=perMap(new T.MeshBasicMaterial({map:texture,transparent:true,alphaTest:1/255,depthWrite:false}));
     plane(parent,x,y,z,w,h,mat);
   }
   const avatar=createGravyAvatar(T,own);
-  const traveler=createHollowSoulTraveler(T,group=>{
+  const subjectMaterials=new WeakSet();
+  function attachSubject(group){
     // The rear vision plane passes through the subject. Keep the full body
     // visible in the near pass while depth-testing its parts against the room.
     const drawSubject=shader=>{
@@ -299,10 +406,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     };
     group.traverse(part=>{
       part.layers.set(NEAR_FIELD_LAYER);
-      if (part.isMesh) part.material.onBeforeCompile=drawSubject;
+      if(part.isMesh && !subjectMaterials.has(part.material)){
+        subjectMaterials.add(part.material);
+        part.material.onBeforeCompile=drawSubject;
+        nearPass.bindRimMaterial(part.material);
+      }
     });
     scene.add(group);
-  });
+  }
+  const eyeBody=createAvatarEyeMesh(T,own);
+  attachSubject(eyeBody.mesh);
+  const traveler=createHollowSoulTraveler(T,attachSubject);
   const avatarPoint=new T.Vector3();
   let insetAnchor=null;
   let scopeBody = null, scopeAvatar = null;
@@ -510,6 +624,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     skyPaint.lower.value.setHex(hub?dataVoid.sea:sceneColors.skyLower);
     scene.background.setHex(hub?dataVoid.exterior:sceneColors.void);
     cut.material.color.copy(scene.background);
+    deck.material.color.copy(scene.background);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
     updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;
@@ -639,6 +754,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const right={rightX:BASIS_SCALE,rightZ:0};
   let basisYaw;
   function movementBasis(mapId,gameArrival) {
+    if(eyeBasis)return eyeBasis(mapId,gameArrival);
     // A cabinet arrival can precede its first display frame. Keep the new
     // cabinet-facing body heading until the camera has caught up with it.
     if (mapId!==stageId || gameArrival!==arrival || !avatarCameraModes.has(lensState.view)) return null;
@@ -651,7 +767,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   const center=new T.Vector3();
   let previousWidth=0,previousHeight=0,previousScale=0,lastX=null,aimX=0,aimY=0,aimZ=0;
-  function orbit(dx,dy) {
+  function orbit(dx,dy,body=false,bank=0) {
+    if((body || avatarCameraModes.has(lensState.view)) && turnAvatar?.(dx,dy,bank))return;
     if(lensState.view==='free'){observer.orbit(dx,dy);return;}
     if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);
     if (Number.isFinite(dy)) pitch=(pitch+dy*.006)%(Math.PI*2);
@@ -699,8 +816,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
   };
   function down(event) {
-    if (event.button!==0 || contacts.has(event.pointerId) || !canControl()) return;
-    contacts.set(event.pointerId,{startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,dragged:false});
+    if (![0,2].includes(event.button) || contacts.has(event.pointerId) || !canControl()) return;
+    contacts.set(event.pointerId,{startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,dragged:false,body:event.button===2});
     if (contacts.size>=2) {
       for (const contact of contacts.values()) contact.dragged=true;
       pinch={span:span(),zoom:lensState.zoom};
@@ -719,16 +836,18 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if (Math.hypot(dx,dy)<6) return;
       contact.dragged=true;
     }
-    if (lensState.view==='free' && event.shiftKey) {
+    if (lensState.view==='free' && event.shiftKey && !contact.body) {
       observer.pan(dx,dy);
-    } else orbit(event.pointerType==='mouse'?dx*mouseTurn():dx,dy);
+    } else if(event.shiftKey && (contact.body || avatarCameraModes.has(lensState.view))){
+      orbit(0,0,true,bankFromDrag(canvas,insetAnchor,event.clientX,event.clientY,dx,dy));
+    } else orbit(event.pointerType==='mouse'?dx*mouseTurn():dx,dy,contact.body);
   }
   function release(event) {
     const contact=contacts.get(event.pointerId);
     if (!contact) return;
     contacts.delete(event.pointerId);
     pinch=contacts.size>=2?{span:span(),zoom:lensState.zoom}:null;
-    if (event.type==='pointerup' && !contact.dragged && canControl() &&
+    if (event.type==='pointerup' && !contact.body && !contact.dragged && canControl() &&
       Math.hypot(event.clientX-contact.startX,event.clientY-contact.startY)<6) pickCabinet(event.clientX,event.clientY);
   }
   function wheel(event) {
@@ -738,7 +857,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     setZoom(lensState.zoom*Math.exp(clamp(-event.deltaY*unit*.0018,-2,2)));
   }
   function clearContacts() {contacts.clear();pinch=null;}
+  function contextMenu(event){if(canControl())event.preventDefault();}
   window.addEventListener('blur',clearContacts);
+  canvas.addEventListener('contextmenu',contextMenu);
   canvas.addEventListener('wheel',wheel,{passive:false});
   canvas.addEventListener('pointerdown',down);
   canvas.addEventListener('pointermove',move);
@@ -749,6 +870,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(state.commaRoad && !commaRoad)commaRoad=createCommaRoadLines(T,scene);
     commaRoad?.update(state.commaRoad?.actor,state.commaRoad?.preview);
     courseCamera.selectMap(map);
+    lensState.setCinematic(actor.eyeManeuver);
     const {view,zoom}=lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
@@ -793,6 +915,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       arrival=state.arrival;
       resetFraming=false;
     }
+    const bodyLook=spatialStage && state.mode==='play' && avatarCameraModes.has(view);
+    if(bodyLook){
+      yaw=eyeHeading(actor)+Math.PI;
+      pitch=-(actor.lookPitch??0);
+    }
     const snap=reset||arrived||recenter||lastX===null||Math.hypot(actor.x-lastX,actorZ-lastZ)>100||options.reducedMotion;
     const followHub=spatialStage && ['follow','close','wide'].includes(view);
     const portrait=w/h<.85;
@@ -825,7 +952,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     } else if (view==='first') {
       const look=yaw+Math.PI;
       viewYaw=look+Math.PI;
-      camera.position.set(actor.x,-actor.y+22,actorZ);
+      camera.position.set(actor.x,avatarCenter,actorZ);
       center.set(actor.x+Math.sin(look)*cp*60,camera.position.y-Math.sin(pitch)*60,actorZ+Math.cos(look)*cp*60);
     } else if(view==='free') {
       viewYaw=observer.frame(camera,center,actor,w,h,zoom,visionWallRadius(map),options.overviewRatio);
@@ -833,11 +960,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(pitch),center.z+distance*Math.cos(yaw)*cp);
     }
     aimCamera(center,viewYaw,shot?.id);
+    if(bodyLook && actor.lookRoll)camera.rotateZ(-actor.lookRoll);
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
     overviewProgress=undefined;
     if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
     else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio,distance);
-    volume.update(actor,map,support);
+    volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0);
     if(hub)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
     camera.setViewOffset(w,h,0,0,w,h);
@@ -899,6 +1027,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
     const travelerVisible=Boolean(traveler.update(actor,view,zoom));
+    const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin);
+    eyeBody.mesh.visible=eyeOpacity>0;
+    if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume);
     const gain=donutRaster(fields.donutGain(),performance.now());
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide,gain);
@@ -921,10 +1052,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       signage.draw(camera,state,screens,w,h,false,visiblePoint);fields.endFrame();return;
     }
     const lens=drawingCamera(camera,zoomAnchor);
-    fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes)));
-    if(volume.cutPolygons.length && volume.planes[0].distanceToPoint(camera.position)<0){
+    const detached=camera.position.distanceToSquared(volume.origin)>.01;
+    if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal);
+    const centerProjection=fields.centerProjection();
+    drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))));
+    cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
+    deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
+    if(deck.visible || cut.visible){
+      for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
+      deckPosition.needsUpdate=true;
       const clear=renderer.autoClear;renderer.autoClear=false;
-      try{renderer.render(cutScene,drawingCamera(camera,zoomAnchor));}finally{renderer.autoClear=clear;}
+      try{renderer.render(cutScene,lens);}finally{renderer.autoClear=clear;}
     }
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
     fields.endFrame();
@@ -946,6 +1084,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(disposed) return;
     disposed=true;
     window.removeEventListener('blur',clearContacts);
+    canvas.removeEventListener('contextmenu',contextMenu);
     canvas.removeEventListener('wheel',wheel);
     canvas.removeEventListener('pointerdown',down);
     canvas.removeEventListener('pointermove',move);
@@ -957,11 +1096,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     commaRoad?.dispose();
     trailScene?.dispose();
     nearPass.dispose();
+    eyeDepth.dispose();
     fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming],frameSource:()=>canvas,setView,setZoom,resetView,fields,toggleObserver,movementBasis,
+    setCinematic:active=>lensState.setCinematic(active),
     graphicsDevice,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

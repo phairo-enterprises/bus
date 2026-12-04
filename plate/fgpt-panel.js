@@ -7,7 +7,8 @@ const formats=[
 ];
 const botName=i=>'B'+String(i+1).padStart(4,'0');
 const humanName=i=>'H'+String(i+1).padStart(3,'0');
-const localTitle='Open the engine with Play-Local-World.cmd -Title Local to use its companion API.';
+const companionLauncher='Close any running local World launcher, then start Play with Frankenstein GPT.cmd and open the arena in its browser window.';
+const unavailableHere='The companion API is unavailable at this title. '+companionLauncher;
 
 function element(tag,text=''){
   const node=document.createElement(tag);
@@ -26,11 +27,16 @@ function label(text,input){
 async function request(path,body,signal){
   const options={credentials:'same-origin',cache:'no-store',signal};
   if(body)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const response=await fetch('/api/fgpt/'+path,options);
+  let response;
+  try {response=await fetch('/api/fgpt/'+path,options);}
+  catch(error){
+    if(path!=='state' || signal.aborted)throw error;
+    throw Error('The companion could not be reached. Reconnect and select Refresh arena. '+companionLauncher);
+  }
   const audio=path==='speech' && response.ok;
   const type=response.headers.get('content-type')??'';
   if(audio && type.startsWith('audio/'))return response.blob();
-  if(!type.includes('application/json'))throw Error('The companion API is unavailable here. '+localTitle);
+  if(!type.includes('application/json') || (path==='state' && response.status===404))throw Error(unavailableHere);
   const data=await response.json();
   if(!response.ok || audio)throw Object.assign(Error(typeof data.error==='string'?data.error:'Companion request failed ('+response.status+').'),{status:response.status});
   return data;
@@ -122,8 +128,10 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
   function drawPending(){
     controls.replaceChildren();
     if(!pending)return;
+    const retry=button('Retry this turn',()=>void submit(pending));
+    retry.disabled=!configured;
     controls.append(element('p','Unfinished '+pending.mode+' turn · '+pending.prompt),
-      button('Retry this turn',()=>void submit(pending)));
+      retry);
   }
   function drawHistory(rows){
     history.replaceChildren();
@@ -138,6 +146,7 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
     status.textContent=latest?'Showing saved turn.':'This turn is waiting for a response.';
   });
   async function submit(packet){
+    if(!configured)return;
     await work(async()=>{
       pending=packet;drawPending();status.textContent='Running '+packet.mode+'…';
       let data;
@@ -165,13 +174,16 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
   async function load(){
     await work(async()=>{
       status.textContent='Reading the arena…';
+      configured=false;
+      drawPending();
       const data=await request('state',null,signal);
-      configured=data.configured===true;hostSpeech=data.speech===true;
+      if(typeof data?.configured!=='boolean')throw Error(unavailableHere);
+      configured=data.configured;hostSpeech=data.speech===true;
       latest=data.last;lastRequest=data.lastRequest;outcomes=data.outcomes??[];
       pending=data.pending??null;
       drawHistory(data.history??[]);
       origin.textContent='Renderer · '+scene().renderer+' · '+(data.provider||'No inference provider');
-      status.textContent=configured?'Ready. Each turn uses its own prompt and response.':'Connect an inference provider to the local title. '+localTitle;
+      status.textContent=configured?'Ready. Each turn uses its own prompt and response.':'The local World host has no inference provider configured. '+companionLauncher;
       drawPending();drawResult();drawStats(data.stats);
     });
   }

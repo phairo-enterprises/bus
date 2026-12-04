@@ -1,0 +1,143 @@
+/* Command legends retain the archived capital masks. Dialogue, filenames and
+   user input use the same cell with distinct lowercase and punctuation. */
+@font-face {
+  font-family: "Locus Text";
+  src: url("./locus-text.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --locus-reading: "Locus Text", ui-monospace, monospace;
+  --locus-display: "Locus Bitmap", "Locus Text", ui-monospace, monospace;
+}
+
+/* Independent in-game apps set their own font shorthands, including after
+   mounting. Only the font family is shared across all those components. */
+@layer game-lettering {
+  :root, :where(body, body *) {
+    font-family: var(--game-face, var(--locus-reading)) !important;
+  }
+  :where(h1, h2, h3, h4, h5, h6, legend, button, kbd, summary, th, .brand,
+         .world-name, .cb-title, .mode-tag, .panel-kicker, .selector-heading,
+         .locus-entry-bar, .slot-tag, .max-game-key, .max-qwerty, #campaign) {
+    --game-face: var(--locus-display);
+    font-synthesis: none;
+  }
+  :where(input, textarea, select, option, output, code, pre, .cb-key-name,
+         .title-build, .panel-option small, .field-label, .world-speech, .cb-binding) {
+    --game-face: var(--locus-reading);
+  }
+  .command-board kbd::after { font-family: var(--locus-display) !important; }
+}
+.single-shell #plate #panel { width: min(35rem, calc(100% - 24px)); }
+.command-board.cb-expanded .cb-bindings { grid-auto-rows: max-content; }
+
+/* Keep the map's selected accent. The idle surface, focus mark, and solid
+   single-pixel edges follow the Locus keyboard and project reader. */
+:root:not([data-arcade-look="vanilla"]) {
+  --game-accent: var(--ts-family, #70ffa8);
+  --game-paper: #0a1714;
+  --game-control: #10231e;
+  --game-line: color-mix(in srgb, var(--game-accent) 37%, #20362e);
+  --game-ink: #e4f2e7;
+  --game-note: #bad0c4;
+  --game-cursor: #ffb100;
+}
+
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .command-board.cb-expanded,
+    .max-key-menu, .max-key-editor, #engine-lesson-panel, .hollow-soul-hud) {
+  color: var(--game-ink);
+  background: var(--game-paper);
+  border: 1px solid var(--game-line);
+  border-top: 2px solid var(--game-accent);
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000a;
+  text-shadow: none;
+  scrollbar-color: var(--game-line) var(--game-paper);
+}
+:root:not([data-arcade-look="vanilla"]) #plate #panel :is(h2, h3, legend, summary) {
+  color: var(--game-accent);
+  letter-spacing: 0;
+}
+:root:not([data-arcade-look="vanilla"]) #plate #panel :is(p, td, label, small) {
+  color: var(--game-note);
+}
+#plate #panel :where(p, label, button, summary, li, dd, td) {
+  overflow-wrap: anywhere;
+}
+#plate #panel :is(p, li, dd) { line-height: 1.5; }
+#plate #panel :is(input, select, textarea) { box-sizing: border-box; max-width: 100%; min-width: 0; }
+#plate #panel :is(button, .panel-link, kbd), .command-board .cb-control { letter-spacing: 0; }
+
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .command-board, .max-key-menu,
+    .max-key-editor, #engine-lesson-panel, .hollow-soul-hud, .spatial-file-page, .gauge-reader)
+    :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+         textarea, .panel-link, .file-input, fieldset) {
+  border-radius: 0;
+}
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
+    :is(button, .panel-link, select, textarea, input:not([type="radio"]):not([type="checkbox"]):not([type="range"])) {
+  background: var(--game-control);
+  border: 1px solid var(--game-line);
+  color: var(--game-ink);
+  box-shadow: none;
+}
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
+    :is(button, .panel-link):is(:hover:not(:disabled), [aria-pressed="true"], [aria-selected="true"]) {
+  border-color: var(--game-accent);
+  color: var(--game-accent);
+  background: color-mix(in srgb, var(--game-accent) 10%, var(--game-paper));
+}
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .max-key-menu, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
+    :is(button, a, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--game-cursor);
+  outline-offset: 2px;
+}
+:root:not([data-arcade-look="vanilla"]) :is(#plate #toast, #plate .world-speech span, #plate .cabinet-transfer-actions) {
+  border-radius: 0;
+  color: var(--game-ink);
+  background: var(--game-paper);
+  border: 1px solid var(--game-line);
+}
+
+.spatial-file-page, .gauge-reader {
+  margin: 0;
+  color-scheme: dark;
+  background: var(--game-paper);
+  color: var(--game-ink);
+  line-height: 1.5;
+}
+.spatial-file-page main { max-width: 50rem; }
+:is(.spatial-file-page, .gauge-reader) :is(h1, h2, legend) { color: var(--game-accent); letter-spacing: 0; }
+:is(.spatial-file-page, .gauge-reader) a { color: var(--game-accent); text-underline-offset: .22em; }
+:is(.spatial-file-page, .gauge-reader) :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+input[type="file"]::file-selector-button {
+  padding: .35em .55em;
+  margin-inline-end: .55em;
+  border: 1px solid var(--game-line, currentColor);
+  border-radius: 0;
+  background: var(--game-control, #10231e);
+  color: var(--game-accent, #70ffa8);
+  font: 400 .875rem/1.25 var(--locus-display);
+  cursor: pointer;
+}
+.gauge-reader :is(.hero, .panel, article) { background: var(--game-control); border-color: var(--game-line); border-radius: 0; }
+.gauge-reader :is(.status, .note, label, small) { color: var(--game-note); }
+
+@media (max-width: 600px) {
+  #plate #panel header h2 { font-size: 1.25rem; line-height: 1.2; }
+  #plate #panel header { gap: .5rem; }
+  #plate #panel .close { flex-shrink: 0; }
+  .single-shell #plate #panel .field-label select { font-size: .875rem; }
+  .single-shell.command-board-ready #plate .mast nav button {
+    font-size: .75rem;
+    padding-inline: .5rem;
+    white-space: nowrap;
+  }
+  .single-shell.command-board-ready.playing:not(.game-keyboard-visible):has(#observationMap:not([hidden])) #plate #playhud {
+    top: calc(max(8px, env(safe-area-inset-top)) + 104px);
+    max-width: min(28rem, calc(100vw - 24px));
+  }
+}
