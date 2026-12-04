@@ -1,0 +1,2 @@
+/** Provisional isolated sample geometry and integer units, not production assets. */
+export const SAMPLE_FIXTURE={objectId:'campaign:reservoir',rack:{u:226,v:274},control:{u:224,v:280},origin:{u:220,v:280},capacity:8,sourceCharge:16,quantum:1,unit:"integer quarter-units; provisional sample units only",status:'LOW numerical fixture; not a resource balance, hydraulic model or full assembly capacity'};
