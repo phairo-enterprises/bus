@@ -1,4 +1,5 @@
 import {terrainTemplate} from './courtyard-stream.js';
+import {distanceGlass} from './plate-materials.js';
 import {court} from './arcade-court.js';
 import {buildPaving,buildLandmark,buildHollowCutDetails,worldSpace,WORLD_PLACES} from './world-landmarks.js';
 import {cabinetBodies,cabinetGlass,cabinetScreenAspect} from './cabinet-shell.js';
@@ -19,7 +20,7 @@ function mergeStatic(T,source,stage,own) {
     }
     const line=Boolean(object.isLineSegments),ground=Boolean(object.userData.staticGround);
     object.getWorldPosition(center);
-    const key=[Math.floor(center.x/928),Math.floor(center.y/928),Math.floor(center.z/928),line,ground,m.type,m.roughness,m.metalness,m.opacity,m.transparent,m.depthWrite,m.side,m.flatShading,m.polygonOffset,m.polygonOffsetFactor,m.polygonOffsetUnits].join('/');
+    const key=[Math.floor(center.x/928),Math.floor(center.y/928),Math.floor(center.z/928),line,ground,m.type,m.roughness,m.metalness,m.opacity,m.transparent,m.depthWrite,m.side,m.flatShading,m.polygonOffset,m.polygonOffsetFactor,m.polygonOffsetUnits,m.userData.nearGlassOpacity].join('/');
     let batch=batches.get(key);
     if(!batch){batch={line,ground,origin:center.clone(),material:m,position:[],normal:[],color:[]};batches.set(key,batch);}
     const {position,normal:normals,color}=geometry.attributes,index=geometry.index;
@@ -45,6 +46,12 @@ function mergeStatic(T,source,stage,own) {
     if(b.normal.length)geo.setAttribute('normal',new T.Float32BufferAttribute(b.normal,3));
     geo.computeBoundingBox();geo.boundingBox.getCenter(center);geo.translate(-center.x,-center.y,-center.z);
     const mesh=b.line?new T.LineSegments(geo,material):new T.Mesh(geo,material);
+    const nearOpacity=material.userData.nearGlassOpacity;
+    if(nearOpacity!==undefined){
+      delete material.userData.nearGlassOpacity;
+      material.opacity=1;material.transparent=false;material.depthWrite=true;
+      mesh.glassLod=distanceGlass(material,nearOpacity,own);mesh.material=mesh.glassLod[0];
+    }
     mesh.position.copy(center).add(b.origin);mesh.userData.staticGround=b.ground;stage.add(mesh);
   }
   for(const o of separate){

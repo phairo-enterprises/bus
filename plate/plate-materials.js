@@ -1,5 +1,40 @@
 import {tesseractLook} from './arcade-palette.js';
 
+// Share the same finishes across panes and both renderers. Depth writing
+// resumes only when the distant silhouette is fully opaque.
+export function distanceGlass(solid,nearOpacity,own) {
+  const levels=[];
+  for(let i=0;i<8;i++){
+    const pane=own(solid.clone());
+    pane.opacity=nearOpacity+(1-nearOpacity)*i/8;
+    pane.transparent=true;pane.depthWrite=false;
+    pane.userData.nearGlassOpacity=nearOpacity;
+    levels.push(pane);
+  }
+  levels.push(solid);
+  return levels;
+}
+
+export function selectGlass(mesh,distance,inner,outer) {
+  const levels=mesh.glassLod;
+  const fraction=Math.min(1,Math.max(0,(distance-inner)/(outer-inner)));
+  const index=distance>=outer?levels.length-1:Math.floor(fraction*(levels.length-1));
+  mesh.material=levels[index];
+}
+
+export function createCabinetGlassFinish(T,own,material) {
+  const levels=new Map();
+  return (pane,selected)=>{
+    const color=pane.material.color.getHex(),near=material(color,'face',selected);
+    if(!tesseractLook){pane.material=near;return;}
+    if(!levels.has(near)){
+      const solid=own(new T.MeshBasicMaterial({color}));
+      levels.set(near,distanceGlass(solid,near.opacity,own));
+    }
+    pane.glassLod=levels.get(near);pane.material=pane.glassLod[0];
+  };
+}
+
 // The original arcade artifacts use unlit 10% faces and 50% wires. A shape
 // outside the selection keeps half that opacity. Test against opaque scene
 // depth, but let translucent surfaces behind one another retain their edges.

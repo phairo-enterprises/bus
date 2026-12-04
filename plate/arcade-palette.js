@@ -49,9 +49,13 @@ export function arcadeFinish(accent=cyan) {
   if(typeof accent==='string')accent=parseInt(accent.slice(1),16);
   if(!finishes.has(accent)){
     const base=vanillaFinish(accent);
+    // Reflect a low-value version of the lamp hue across the enamel. A blue
+    // cast on every base used to turn orange and yellow cabinets gray.
+    const reflected=mixSwatches(0,accent,.60);
+    const enamel=dominantSwatch(mixSwatches(0x343b46,reflected,.32));
     const edge=dominantSwatch(mixSwatches(base.edge,accent,.11));
-    finishes.set(accent,Object.freeze({shadow:dominantSwatch(base.shadow),dark:dominantSwatch(base.dark),
-      enamel:dominantSwatch(base.enamel),edge,shine:mixSwatches(edge,wire,.47),
+    finishes.set(accent,Object.freeze({shadow:mixSwatches(0x090d15,enamel,.36),dark:mixSwatches(0x111620,enamel,.62),
+      enamel,edge,shine:mixSwatches(edge,wire,.47),
       accent:mixSwatches(base.accent,accent,.45),lamp:accent}));
   }
   return finishes.get(accent);
@@ -83,10 +87,19 @@ const stoneRegions={
   'east-roof-ward':[0x78717b,orange], 'west-roof-ward':[0x657780,blue]
 };
 const terrainColors=new Map();
-export const enclosureColor=tesseractLook?0x242b38:0x576281;
+// The enclosing ground is one blue-gray glass. Adjacent checker tiles vary in
+// value within that family, including the tiles on destination foundations.
+export const enclosureColor=tesseractLook?0x242e3b:0x576281;
+export const enclosureOpacity=.65;
+export const courtGlassChecks=Object.freeze([0x1e2632,enclosureColor,0x202935,0x293440]);
 export const isEnclosure=({region})=>region==='mountain-rim'||region==='undercourt-basin'||region==='basin-skin';
-for(const [region,[source,accent]] of Object.entries(stoneRegions))
-  terrainColors.set(region,[vanillaStone(source,accent),stoneTone(source,accent)]);
+for(const [region,[source,accent]] of Object.entries(stoneRegions)){
+  // Keep the ochre and quarry green legible against the void without lighting
+  // the entire valley like a cabinet lamp. Serialized and custom paint stay exact.
+  const serialized=vanillaStone(source,accent);
+  const display=tesseractLook?dominantSwatch(mixSwatches(source,0x0b1320,.29)):serialized;
+  terrainColors.set(region,[serialized,display]);
+}
 for(const [region,accent,role] of [['undercourt-basin',cyan,'edge'],['mountain-rim',blue,'shine'],['arcade',blue,'enamel']])
   terrainColors.set(region,[vanillaFinish(accent)[role],arcadeFinish(accent)[role]]);
 terrainColors.set('basin-skin',[0x414c70,0x414c70]);

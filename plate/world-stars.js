@@ -72,6 +72,7 @@ export function createVoidSky(T,own,volume){
     colors=new T.BufferAttribute(new Float32Array(capacity*3),3);
   geometry.setAttribute('position',positions);geometry.setAttribute('color',colors);geometry.setDrawRange(0,0);
   const material=own(new T.PointsMaterial({size:2,sizeAttenuation:false,vertexColors:true,depthTest:false,depthWrite:false,toneMapped:false}));
+  material.userData.voidStars=true;
   const points=new T.Points(geometry,material),tints=voidTints.map(color=>new T.Color(color));
   points.frustumCulled=false;points.renderOrder=-1999;
   let last='',sample;

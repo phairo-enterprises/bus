@@ -1,5 +1,6 @@
 import {createBlindSpotProjector} from './blind-spot-projector.js';
 import {createRenderBorders} from './render-borders.js';
+import {selectGlass} from './plate-materials.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {cameraBasis} from './plate-camera.js';
 import {readFieldRadii,validFieldRadii,donutSamplingGain,farImageFits,farBoundsInsideField,worldPixelRatio} from './plate-display.js';
@@ -80,9 +81,12 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   function measureObject(object) {
     bounds.copy(borders.bounds(object));
     const position=new T.Vector3().setFromMatrixPosition(object.matrixWorld);
-    let hasSolid=false;
-    object.traverse(part=>{if(part.isMesh)hasSolid=true;});
-    return {object,position,hasSolid,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
+    let hasSolid=false,panes=null;
+    object.traverse(part=>{
+      if(part.isMesh)hasSolid=true;
+      if(part.glassLod)(panes??=[]).push(part);
+    });
+    return {object,position,hasSolid,panes,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
   }
 
   // A newly admitted or departing sphere only changes its own observation.
@@ -158,6 +162,12 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
         }
       }
       const band = !Number.isFinite(metres) ? 'hidden' : metres < centerDistance ? 'near' : metres < middleDistance ? 'middle' : 'far';
+      if(entry.panes)for(const pane of entry.panes){
+        const box=borders.bounds(pane);
+        const range=lastScope?Math.min(box.distanceToPoint(fields[0].origin),box.distanceToPoint(fields[1].origin)):
+          box.distanceToPoint(fields[0].origin);
+        selectGlass(pane,range,centerDistance*unit,middleDistance*unit);
+      }
       if(object.workshopLod)object.geometry=band==='near'?object.workshopLod.base:object.workshopLod.detail;
       const field=fields[nearest];
       // A solid needs its actual triangles for the eye's backface and terrain

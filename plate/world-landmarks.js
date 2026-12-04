@@ -1,4 +1,5 @@
 import {locusText} from './locus-canvas.js';
+import {distanceGlass} from './plate-materials.js';
 import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
 import {buildRestaurantSections} from './restaurant-scene.js';
 import {cityTowers,landmarkPlate,landmarkSolids} from './community-geometry.js';
@@ -20,7 +21,7 @@ import {authoredCityExamples} from './gauge-city-roster.js';
 import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
-import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,isEnclosure} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,enclosureOpacity,courtGlassChecks,isEnclosure} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // Standalone deterministic simulation callers can step the full authored world synchronously.
@@ -161,19 +162,21 @@ function checkerTile(T) {
 export function buildPaving(T,stage,own,space) {
   const tile=own(new T.BoxGeometry(1,1,1));
   const checker=tesseractLook?own(checkerTile(T)):tile;
-  const colors=(space.paving??courseColors.paving).map(color=>
+  // Supplied paving belongs to a workshop finish or a separately authored room.
+  const useCourtGlass=tesseractLook && !space.paving;
+  const colors=useCourtGlass?[]:(space.paving??courseColors.paving).map(color=>
     own(new T.MeshStandardMaterial({color,roughness:.88,transparent:tesseractLook,
       opacity:tesseractLook?.88:1,depthWrite:!tesseractLook})));
   const regionMaterials=new Map();
   const markings=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
   const rock=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.94,flatShading:true}));
+  let facadeGlass;
   const enclosureMaterials=new Map();
   let enclosureBox;
-  function enclosureMesh(geometry,plate){
-    const tint=tesseractLook?terrainPaint(plate):enclosureColor;
+  function glassMesh(geometry,tint){
     if(!enclosureMaterials.has(tint)){
       const material=tesseractLook?
-        new T.MeshBasicMaterial({color:tint,vertexColors:true,transparent:true,opacity:.78,depthWrite:false}):
+        new T.MeshBasicMaterial({color:tint,vertexColors:true,transparent:true,opacity:enclosureOpacity,depthWrite:false}):
         new T.MeshStandardMaterial({color:tint,roughness:.94,flatShading:true,transparent:true,opacity:.84});
       enclosureMaterials.set(tint,own(material));
     }
@@ -193,8 +196,10 @@ export function buildPaving(T,stage,own,space) {
     }
     return new T.Mesh(geometry,enclosureMaterials.get(tint));
   }
+  const enclosureMesh=(geometry,plate)=>glassMesh(geometry,tesseractLook?terrainPaint(plate):enclosureColor);
   function slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building){
-    const points=[],colors=[],indices=[];
+    const solid={points:[],colors:[],indices:[]},panes={points:[],colors:[],indices:[]};
+    const {points,colors,indices}=solid;
     const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(([x,z])=>
       [x-cx,floor-plateFloorAt(plate,x,z)+plate.thickness/2,z-cz]);
     const layer=depth=>corners.map(([x,y,z])=>[x,y-depth,z]);
@@ -202,11 +207,11 @@ export function buildPaving(T,stage,own,space) {
     const lower=layer(building?plate.thickness-Math.min(1.5*unit,plate.thickness*.19):plate.thickness*.55);
     const base=layer(plate.thickness);
     const swatch=new T.Color(tesseractLook && isEnclosure(plate)?0xffffff:terrainPaint(plate));
-    function quad(a,b,c,d,shade) {
-      const start=points.length/3;
-      points.push(...a,...b,...c,...d);
-      for(let i=0;i<4;i++)colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
-      indices.push(start,start+1,start+2,start,start+2,start+3);
+    function quad(a,b,c,d,shade,target=solid) {
+      const start=target.points.length/3;
+      target.points.push(...a,...b,...c,...d);
+      for(let i=0;i<4;i++)target.colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
+      target.indices.push(start,start+1,start+2,start,start+2,start+3);
     }
     if(building){
       quad(...corners,1);
@@ -247,16 +252,19 @@ export function buildPaving(T,stage,own,space) {
         const topLeft=along(cap,start),bottomLeft=along(lower,start);
         const topRight=along(cap,end),bottomRight=along(lower,end);
         if(start>0)quad(cap[i],lower[i],bottomLeft,topLeft,.83);
-        quad(topLeft,bottomLeft,bottomRight,topRight,i%2?.60:.53);
+        quad(topLeft,bottomLeft,bottomRight,topRight,i%2?.60:.53,tesseractLook?panes:solid);
         if(end<1)quad(topRight,bottomRight,lower[j],cap[j],.83);
       }else quad(cap[i],lower[i],lower[j],cap[j],.78);
       quad(lower[i],base[i],base[j],lower[j],building?.74:.65);
     }
-    const geometry=own(new T.BufferGeometry());
-    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
-    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-    geometry.setIndex(indices);geometry.computeVertexNormals();
-    return geometry;
+    function indexed(faces){
+      const geometry=own(new T.BufferGeometry());
+      geometry.setAttribute('position',new T.Float32BufferAttribute(faces.points,3));
+      geometry.setAttribute('color',new T.Float32BufferAttribute(faces.colors,3));
+      geometry.setIndex(faces.indices);geometry.computeVertexNormals();
+      return geometry;
+    }
+    return {stone:indexed(solid),glazing:panes.indices.length?indexed(panes):null};
   }
   function paintTerrain(plate,x0,x1,z0,z1,cut){
     const w=x1-x0,d=z1-z0,cx=(x0+x1)/2,cz=(z0+z1)/2,floor=plateFloorAt(plate,cx,cz);
@@ -271,7 +279,16 @@ export function buildPaving(T,stage,own,space) {
     }
     let geometry=tile;
     if(cliff){
-      geometry=slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building);
+      const {stone,glazing}=slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building);
+      geometry=stone;
+      if(glazing){
+        // Only the windows change opacity. The same roof, sill, corner
+        // piers and footing continue to supply depth around each opening.
+        facadeGlass??=distanceGlass(rock,.28,own);
+        const pane=new T.Mesh(glazing,facadeGlass[0]);
+        pane.glassLod=facadeGlass;pane.position.set(cx,-floor-plate.thickness/2,cz);
+        pane.userData.plateId=plate.id;stage.add(pane);
+      }
     }else if(plate.gradeX||plate.gradeZ){
       geometry=own(new T.BoxGeometry(w,plate.thickness,d));
       const pos=geometry.getAttribute('position');
@@ -384,7 +401,8 @@ export function buildPaving(T,stage,own,space) {
     const nx=Math.ceil(width/145),nz=Math.ceil(depth/125);
     const w=width/nx,d=depth/nz;
     for (let i=0;i<nx;i++) for (let j=0;j<nz;j++) {
-      const mesh=new T.Mesh(checker,colors[(plate.id===courtPlate.id?0:2)+(i+j)%2]);
+      const check=(plate.id===courtPlate.id?0:2)+(i+j)%2;
+      const mesh=useCourtGlass?glassMesh(checker,courtGlassChecks[check]):new T.Mesh(checker,colors[check]);
       mesh.position.set(plate.minX+(i+.5)*w,-plate.floor-plate.thickness/2,plate.minZ+(j+.5)*d);
       mesh.scale.set(w,plate.thickness,d);
       mesh.userData.plateId=plate.id;
