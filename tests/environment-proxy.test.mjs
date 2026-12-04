@@ -96,3 +96,69 @@ test('circulating docks show the actual destination and entire city parcels swap
     assert.ok(originalRoots.every(o=>o.visible));
   }finally{p.dispose();}
 });
+import {buildWorkshopMeshes} from '../plate/workshop-geometry.js';
+import {buildLandmark} from '../plate/world-landmarks.js';
+import {landmarkSolids} from '../plate/community-geometry.js';
+
+test('a freshly selected workshop city draws its real custom mesh on either berth and keeps missing visits in place',t=>{
+  const ctx={fillRect(){},fillText(){},measureText:()=>({width:40})};
+  const original=globalThis.document;globalThis.document={createElement:()=>({getContext:()=>ctx})};
+  t.after(()=>{if(original)globalThis.document=original;else delete globalThis.document;});
+  const fixture={vertices:[[0,0,0],[37,0,0],[4,29,9]],faces:[[0,1,2]]};
+  const selected={id:'gears',type:'city',name:'Published district',x:780,y:430,z:290,color:'#ddeeff',exampleId:'gauge/new',
+    exampleDestination:'workshop/east%2Fspire',exampleVisits:[{id:'workshop/east%2Fspire'},{id:'community/west'}]};
+  const left={x:40,y:0,z:5,turn:0,asset:'shape/box',plateId:'east/spire',mesh:fixture,detail:fixture,color:0xff0080};
+  const right={...left,x:100,plateId:'community/west',community:{title:'West',ordinal:1},color:0x22aaff};
+  function build(parts,place){
+    const stage=new T.Group(),dock=buildLandmark(T,place,x=>x);
+    stage.add(dock);
+    buildWorkshopMeshes(T,stage,x=>x,{places:[place],workshopParts:parts},[],globalThis.document);
+    const proxies=createEnvironmentProxies(T);proxies.index(stage,new Set(stage.children),'cold');
+    const models=dock.children.filter(o=>o.userData.cityDisplayParcel);
+    return {models,proxies,dock};
+  }
+  assert.deepEqual(landmarkSolids(selected),[]);
+  const cold=build([],selected);
+  assert.equal(cold.models.length,0);
+  assert.equal(cold.dock.children.find(o=>o.isMesh).geometry.attributes.position.count/3,16);
+  cold.proxies.dispose();
+  const partial=build([left],selected);
+  assert.equal(partial.models.length,1);assert.equal(new T.Color().fromBufferAttribute(partial.models[0].geometry.attributes.color,0).getHex(),0xff0080);
+  const position=partial.models[0].position.toArray(),size=partial.models[0].scale.x;
+  partial.proxies.dispose();
+  const complete=build([left,right],{...selected,id:'halo'});
+  assert.equal(complete.models.length,2);
+  assert.deepEqual(complete.models[0].position.toArray(),position);assert.equal(complete.models[0].scale.x,size);
+  assert.equal(new T.Color().fromBufferAttribute(complete.models[1].geometry.attributes.color,0).getHex(),0x22aaff);
+  assert.equal(complete.models[0].geometry.attributes.position.count,3);
+  complete.proxies.dispose();
+  assert.notEqual(createWorldLayout([selected]).signature,createWorldLayout([{...selected,exampleVisits:[...selected.exampleVisits].reverse()}]).signature);
+});
+import {assembleCommunity} from '../plate/community-assembly.js';
+
+test('title-matched attached rooms share the physical city model and keep their world spacing',t=>{
+  const ctx={fillRect(){},fillText(){},measureText:()=>({width:40})};
+  const original=globalThis.document;globalThis.document={createElement:()=>({getContext:()=>ctx})};
+  t.after(()=>{if(original)globalThis.document=original;else delete globalThis.document;});
+  const place={id:'halo',type:'city',name:'Gears of War',x:500,y:430,z:100,color:'#a89977',exampleId:'gears',
+    exampleDestination:'community/lead',exampleVisits:[{id:'community/lead'}]};
+  const docs=['lead','annex'].map((key,i)=>({plateId:'community/'+key,community:{title:'Gears of War',ordinal:i},
+    x:0,y:0,z:0,asset:'shape/box',turn:0,size:[100,100,80],color:i?0x3366cc:0xcc3333}));
+  const parts=assembleCommunity(docs,[place],p=>({minX:p.x,minZ:p.z,maxX:p.x+100,maxZ:p.z+80}));
+  assert.ok(parts.every(p=>p.cityOwner==='gears'));
+  const stage=new T.Group(),dock=buildLandmark(T,place,x=>x);stage.add(dock);
+  buildWorkshopMeshes(T,stage,x=>x,{places:[place],workshopParts:parts},[],globalThis.document);
+  const p=createEnvironmentProxies(T);p.index(stage,new Set(stage.children),'world');
+  const models=dock.children.filter(m=>m.userData.cityDisplayParcel);
+  assert.ok(models.length);
+  const paints=new Set(),box=new T.Box3();
+  for(const model of models){
+    model.updateMatrix();box.union(model.geometry.boundingBox.clone().applyMatrix4(model.matrix));
+    const attr=model.geometry.attributes.color;
+    for(let i=0;i<attr.count;i++)paints.add(new T.Color().fromBufferAttribute(attr,i).getHex());
+  }
+  assert.ok(paints.has(0x3366cc)&&paints.has(0xcc3333));
+  const size=box.getSize(new T.Vector3());
+  assert.ok(Math.abs(size.x/size.z-200/80)<1e-5);
+  p.dispose();
+});

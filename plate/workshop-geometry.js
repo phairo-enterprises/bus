@@ -61,17 +61,32 @@ function mergeStatic(T,source,stage,own) {
 }
 export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
   if(!layout?.workshopParts?.length)return;
-  if(layout.workshopParts.some(part=>part.community)){
-    const communities=new Map();
+  const localVisits=new Set();
+  for(const place of layout.places??[])for(const visit of place.exampleVisits??[]){
+    if(visit.id.startsWith('workshop/')){
+      try{localVisits.add(decodeURIComponent(visit.id.slice(9)));}catch{}
+    }
+  }
+  if(layout.workshopParts.some(part=>part.community||localVisits.has(part.plateId))){
+    const communities=new Map(),owners=new Map();
     for(const part of layout.workshopParts){
-      const key=part.community?part.plateId:null;
+      const key=part.community||localVisits.has(part.plateId)?part.plateId:null;
+      if(part.cityOwner)owners.set(part.plateId,part.cityOwner);
       if(!communities.has(key))communities.set(key,[]);
       const {community,...source}=part;communities.get(key).push(source);
     }
+    const attached=new Map();
+    for(const [id,owner] of owners){
+      if(!attached.has(owner))attached.set(owner,[]);
+      attached.get(owner).push(id);
+    }
+    for(const dock of stage.children)if(attached.has(dock.userData.cityExample))
+      dock.userData.cityMembers=attached.get(dock.userData.cityExample);
     for(const [key,parts] of communities){
       const first=stage.children.length;
       buildWorkshopMeshes(T,stage,own,{workshopParts:parts},devices,doc);
-      if(key)for(const root of stage.children.slice(first)){root.userData.citySource=key;root.userData.cityWorkshop=true;}
+      if(key)for(const root of stage.children.slice(first)){root.userData.citySource=key;root.userData.cityWorkshop=true;
+        if(owners.has(key))root.userData.cityOwner=owners.get(key);}
     }
     return;
   }
