@@ -374,7 +374,7 @@ export function composeWorkshop(base,parts,library,devices,signature){
       minZ:p.z+Math.floor(Math.min(...corners.map(c=>c[1]))),maxZ:p.z+Math.ceil(Math.max(...corners.map(c=>c[1])))};
   });
   for(const part of parts){
-    const collections=part.travel?[placed,solids,roundSolids,cabinets]:null;
+    const collections=part.travel||part.plateId?[placed,solids,roundSolids,cabinets]:null;
     const offsets=collections?.map(rows=>rows.length);
     const [type,id,layer]=part.asset.split('/');
     const asset=library.assets.get(part.asset);
@@ -409,6 +409,8 @@ export function composeWorkshop(base,parts,library,devices,signature){
     }
     if(collections)collections.forEach((rows,index)=>{
       for(let i=offsets[index];i<rows.length;i++){
+        if(part.plateId)rows[i].workshop=part.plateId;
+        if(!part.travel)continue;
         rows[i].drifting=true;rows[i].cityId=part.travel.city.id;
         attachToCity(rows[i],part.travel);
       }

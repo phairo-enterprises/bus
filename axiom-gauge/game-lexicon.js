@@ -28,7 +28,7 @@ export const museumGames = [
       {title:'DS Map · Undead Parish',url:'https://dsmap.link/en/ds1/undead-parish/',basis:'The area guide identifies the Parish lift and its Firelink endpoint. It supplies the particular connection used for the adaptation.'}
     ]},
   {id:'halo', title:'Halo: Combat Evolved', edition:'2001 original', terms:['linked-route','approach-choice'],
-    excerpt:'The Silent Cartographer', neighbor:'Halo city',
+    excerpt:'The Silent Cartographer', neighbor:'West community dock',
     adaptation:'Roll along the open beach or climb the inland saddle. Both approaches lead to the installation entrance.',
     visits:[['museum-halo','Visit the Cartographer landing']],
     sources:[

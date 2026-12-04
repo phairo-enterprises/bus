@@ -21,8 +21,8 @@ const worldPlaces = {
   rat: {name: 'Rat Race', x: 0, z: 10000},
   house: {name: 'Jungle Skybox', x: -9000, z: 11000},
   peer: {name: 'Peer station', x: 7000, z: 5000},
-  halo: {name: 'Halo city', x: -12000, z: 20000},
-  gears: {name: 'Gears of War city', x: 14000, z: 29000}
+  halo: {name: 'West community dock', x: -12000, z: 20000},
+  gears: {name: 'East community dock', x: 14000, z: 29000}
 };
 const worldGates = PACK_RACE_GATES;
 const worldSteward = 'Course steward';

@@ -47,7 +47,7 @@ test('world landmark and activity clicks use real entries and retain their norma
   await navigation.travel('place:halo');
   const landmark=world.places.find(p=>p.id==='halo');
   assert.equal(game.getState().actor.x,landmark.arrival.x);
-  assert.match(navigation.read().location,/Halo city/);
+  assert.ok(navigation.read().location.includes(landmark.name));
   await navigation.travel('play:halo');
   assert.equal(world.activePlateId,'halo');
   await assert.rejects(navigation.travel('activity:enterCourse'));

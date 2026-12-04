@@ -71,6 +71,10 @@ import {atNewsroomTable,createNewsroomControls,newsroomId,newsroomInspection} fr
 import {museumComparisonsPanel} from './museum-comparisons.js';
 import {createAxiomPanel} from './axiom-panel.js';
 import {createLocalAxiom} from './axiom-local.js';
+import {readCityExamples} from './gauge-city-roster.js';
+import {reviewableWorkshopGames} from './workshop-city-games.js';
+import {createCityAttention} from './city-attention.js';
+import {createCityArchivePanel} from './city-example-archive.js';
 import {activateAxiomWorld,nearbyAxiomWorld,setAxiomWorldPage,axiomWorldArrival} from './axiom-world.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
@@ -203,6 +207,7 @@ if (!renderer) {
 }
 let world;
 const newsroom=createNewsroomControls({doc:document,readPlaces:()=>world.places,readSupport:id=>world.placeSupport(id),
+  refreshExamples:scheduleCityExamples,
   readFeed(){
     const {mode,holdScene}=world.status();
     if(mode==='interrupted'||holdScene)return 'held';
@@ -226,11 +231,14 @@ let editorFingerprint=JSON.stringify(editorParts),editorSerial=workshopKey(edito
 function refreshWorkshopWorld(){
   const parts=workshop.projected(),fingerprint=JSON.stringify(parts);
   const generation=++editorGeneration;
+  // A rename can change a candidate's display title without changing any geometry.
+  if(world)scheduleCityExamples();
   const terrain=parts.filter(p=>p.asset.startsWith('terrain/')).map(p=>p.asset.slice(8));
   const apply=()=>{
     if(generation!==editorGeneration || fingerprint===editorFingerprint)return;
     editorParts=parts;editorFingerprint=fingerprint;editorSerial=workshopKey(fingerprint);
     game.refreshWorldLayout();
+    if(world)scheduleCityExamples();
   };
   if(terrain.every(hasTerrainTemplate))apply();
   void loadTerrainTemplates(terrain).then(apply).catch(()=>{if(generation===editorGeneration)toast('Connect to load the workshop terrain.');});
@@ -305,10 +313,61 @@ refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
 const deviceGauge=createLocalAxiom(window);
 const deviceGaugeScope=Symbol('device gauge');
-const callGauge=packet=>world.live()?world.axiomGauge(packet):deviceGauge(packet);
+const callGauge=async packet=>{
+  if(!world.live())return deviceGauge(packet);
+  const origin=world.plateScope,result=await world.axiomGauge(packet);
+  if(origin===world.plateScope && !['summary','inspect','history','evidence'].includes(packet.type))scheduleCityExamples();
+  return result;
+};
 const gaugeScope=()=>world.live()?world.plateScope:deviceGaugeScope;
+const cityAttention=createCityAttention({browser:window,getScope:()=>world.live()?world.plateScope:null,
+  callShared:packet=>world.axiomGauge(packet)});
+function rememberExample(place,map){
+  void world.cityArchive.remember(place,map).catch(()=>toast('This compilation could not be archived on this device.'));
+}
+function archivePanel(){
+  return createCityArchivePanel(world.cityArchive,(record,visitId)=>world.restoreCityExample(record,visitId),()=>world.canRestoreCityExample());
+}
+let cityRequest=0,cityTimer;
+function citySource(){
+  const status=world.status();
+  return program || status.holdScene || ['interrupted','joining'].includes(status.mode)?null:world.plateScope;
+}
+function workshopCandidates(){
+  if(!citySource())return [];
+  const source=world.live()?(editorNetwork.connected?'shared':null):'device';
+  return reviewableWorkshopGames(game.getState().map,workshop.documents,source);
+}
+function scheduleCityExamples(){
+  const request=++cityRequest;
+  clearTimeout(cityTimer);
+  if(!citySource())return;
+  cityTimer=setTimeout(async()=>{
+    const scope=citySource(),origin=gaugeScope();
+    if(!scope || game.getState().mapId!==hubId)return;
+    const valid=()=>request===cityRequest && citySource()===scope && gaugeScope()===origin;
+    const call=packet=>{
+      if(!valid())throw Error('City catalogue changed.');
+      return callGauge(packet);
+    };
+    try{
+      const rows=await readCityExamples({call,getScope:gaugeScope,communityGames:workshopCandidates(),readAttention:ids=>cityAttention.read(ids)});
+      if(!valid())return;
+      if(world.setCityExamples(rows,scope) && panel.open){
+        if(currentDialog==='world')renderWorldMenu();
+        if(currentDialog==='inactive-compilations')openInactiveCompilations();
+      }
+    }catch{ /* Keep the last complete selection in this world until the next catalogue change. */ }
+  },75);
+}
+globalThis.addEventListener('max-city-catalog-change',scheduleCityExamples);
+cityAttention.onChange(scheduleCityExamples);
+globalThis.addEventListener('max-city-example-play',event=>{
+  const {id,destination,receiptId}=event.detail;
+  void cityAttention.visit(id,destination,receiptId).catch(()=>toast('Compilation entered. Its usage receipt could not be saved.'));
+});
 const gauge=createAxiomPanel({
-  call:callGauge, getScope:gaugeScope,
+  call:callGauge, getScope:gaugeScope, reviewableGames:workshopCandidates,
   setBoard:setAxiomWorldPage,
   open:content=>openDialog('axiom-gauge','Axiom Gauge',content),
   returnToWorld:()=>{
@@ -319,7 +378,8 @@ const gauge=createAxiomPanel({
     }else toast('Follow East Street to the newsroom. Axiom Gauge is in the hall beyond the table.');
   }
 });
-deviceGauge.onChange(()=>{if(!program && !world.live())void gauge.refresh();});
+deviceGauge.onChange(()=>{if(!program && !world.live()){void gauge.refresh();scheduleCityExamples();}});
+scheduleCityExamples();
 const renderTutorialCaptions=createTutorialCaptions(root);
 const renderSpiralMarker=spiralMarker(root,openSpiralBoards);
 const renderPortalNetwork=createPortalOverlay(root),localPortalWalk=createLocalPortalWalk(game,toast);
@@ -644,6 +704,7 @@ function enter(id, storyFile, keepTextView=false) {
   if (!keepTextView) closeDialog();
   if (keepTextView) world.takeOver(); else takeControl();
   if (game.enterMap(id, storyFile)) {
+    if(id===hubId)scheduleCityExamples();
     if(transfer){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     updateHud(game.getState());
     return true;
@@ -927,17 +988,68 @@ function openMuseum() {
       openRecord:entry=>gauge.openSubmission(entry.id,()=>assessments(term,game,back))
     }));
   }
-  openGameMuseum({openDialog, tex, button, link, list, assessments, back:openWorld, visit(id) {
-    closeDialog();
-    if (id==='hollow-soul-cabinet') {
-      if (game.getState().mapId!==hubId) enter(hubId);
-      takeControl();
-      selectDevice('hollow-soul');
-      openDevice(devices.get('hollow-soul'));
-    } else if (!world.go({id})) {
-      toast('This exhibit is reachable from the World courtyard.');
+  openGameMuseum({openDialog, tex, button, link, list, assessments, back:openWorld, visit:visitMuseumExhibit});
+}
+function visitMuseumExhibit(id){
+  closeDialog();
+  if(id==='hollow-soul-cabinet'){
+    if(game.getState().mapId!==hubId)enter(hubId);
+    takeControl();selectDevice('hollow-soul');openDevice(devices.get('hollow-soul'));
+  }else if(!world.go({id}))toast('This exhibit is reachable from the World courtyard.');
+}
+function openInactiveCompilations(){
+  const inactive=world.exampleCandidates.filter(place=>!place.exampleActive);
+  openDialog('inactive-compilations','Inactive compilations',...(inactive.length?[]:[tex('p','All qualifying compilations currently have an entrance.')]),
+    list(...inactive.map(place=>button(place.name,()=>openCityCompilation(place,openInactiveCompilations))),
+      button('Back to World destinations',openWorld)));
+}
+function openCityCompilation(place,back=closeDialog){
+  const scope=citySource();
+  if(!scope)return;
+  const currentPlace=()=>scope===citySource() && world.exampleCandidates.find(p=>p.exampleId===place.exampleId);
+  if(place.exampleActive!==false)rememberExample(place,game.getState().map);
+  const visits=place.exampleVisits?.length?place.exampleVisits:[{id:place.exampleDestination,label:place.gameTitle}];
+  const buttons=visits.filter(v=>v.id).map(v=>button(v.label||'Enter compilation',()=>{
+    const current=currentPlace();
+    if(!current || !(current.exampleDestination===v.id || current.exampleVisits?.some(x=>x.id===v.id))){
+      closeDialog();toast('The city selection changed.');return;
     }
-  }});
+    closeDialog();
+    if(v.id==='hollow-soul-cabinet'){
+      takeControl();selectDevice('hollow-soul');
+      loadCabinetScene(devices.get('hollow-soul'),async prepared=>{
+        try{
+          await openHollowSoul(prepared);
+          if(currentPlace() && isHollowSoul())world.playCityExample(place.exampleId,v.id,()=>true);
+        }catch{toast('Hollow Soul could not open.');}
+      });
+    }else{
+      void Promise.resolve(world.playCityExample(place.exampleId,v.id)).then(entered=>{
+        if(!entered)toast('This compilation is unavailable.');
+      }).catch(()=>toast('This compilation is unavailable.'));
+    }
+  }));
+  let subscribed=null;
+  const counts=tex('p','Reading activity…'),toggle=button('Subscribe',async()=>{
+    if(!currentPlace() || subscribed===null)return;
+    toggle.disabled=true;
+    try{
+      const result=await cityAttention.subscribe(place.exampleId,!subscribed);
+      if(currentPlace())showMetrics({...result.rows.find(row=>row.id===place.exampleId),scope:result.scope});
+    }catch{counts.textContent='The subscription could not be saved.';toggle.disabled=false;}
+  });
+  function showMetrics(row){
+    subscribed=row?.subscribed??null;
+    toggle.disabled=subscribed===null;
+    toggle.textContent=subscribed?'Unsubscribe':'Subscribe';
+    counts.textContent=row?.subscribers==null?'Compilation activity is unavailable.':
+      (row.scope==='device'?'On this device':'In this world')+' · '+row.subscribers+' subscribers · '+row.usage+' plays';
+  }
+  toggle.disabled=true;
+  openDialog('landmark',place.name,...(place.exampleBasis?[tex('p',place.exampleBasis)]:[]),counts,
+    list(...buttons,toggle,button(back===closeDialog?'Back to play':'Back to inactive compilations',back)),archivePanel());
+  void cityAttention.read([place.exampleId]).then(metrics=>{if(currentPlace())showMetrics(metrics.get(place.exampleId));})
+    .catch(()=>showMetrics(null));
 }
 function openCreatorArea() {
   const districts=world.places.filter(place=>place.type==='district');
@@ -976,9 +1088,13 @@ function openLocalConnection(){
 }
 function openWorld() {
   if (isHollowSoul() || reviveActive()) return;
+  scheduleCityExamples();
+  renderWorldMenu();
+}
+function renderWorldMenu() {
   const activity=game.getState().map.worldActivity;
-  const choices=activity ? [] : world.places.filter(place=>!place.url && place.type!=='district').map(place=>button(place.name,()=>{
-    closeDialog();world.go(place);
+  const choices=activity ? [] : world.places.filter(place=>!place.url && (place.type!=='district' || place.exampleId)).map(place=>button(place.name,()=>{
+    closeDialog();world.go(place.exampleRouteId?{id:place.exampleRouteId}:place);
   }));
   if(!activity)choices.unshift(button('Tectonic plate editor',openWorkshop));
   if (world.canSpectate && (!activity || activity==='rat'))choices.push(button('Watch Rat Race',watchRatRace));
@@ -996,6 +1112,8 @@ function openWorld() {
   if(!activity)choices.push(button('Portal network',openPortalNetwork));
   if(world.canCapture())choices.push(button('Connection & crowd',openLocalConnection));
   if(!activity)choices.push(button('Axiom Gauge · Game museum',openMuseum));
+  if(!activity && world.exampleCandidates.some(place=>!place.exampleActive))choices.push(button('Inactive compilations',openInactiveCompilations));
+  if(!activity)choices.push(button('Compilation archive',()=>openDialog('landmark','Compilation archive',archivePanel(),button('Back to World destinations',openWorld))));
   if(tourAvailable())choices.push(button('Two-bot courtyard tour',openCourtyardTour));
   openDialog('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
@@ -1297,6 +1415,7 @@ function pickLandmark(id) {
     const state=game.getState();
     if(state.mapId!==hubId || state.map.waitRoom)return;
     if(atNewsroomTable(state)){
+      scheduleCityExamples();
       if(state.mode==='demo')takeControl();
       const controls=newsroom.open(game.getState(),performance.now());
       if(controls)openDialog(newsroomId,'Plate forecast',controls);
@@ -1316,6 +1435,7 @@ function pickLandmark(id) {
   if(stop){openRestaurant(stop);return;}
   const place=world.places.find(p=>p.id===id);
   if (!place) return;
+  if(place.exampleId && world.nearby(game.getState().actor)?.id===id){openCityCompilation(place);return;}
   if(id==='creator-start' && world.nearby(game.getState().actor)?.id===id){
     openDialog('shared-start','Shared starting area',list(
       button('Subgame Zero',()=>openDevice(devices.get('subgame-0'))),
@@ -1370,7 +1490,7 @@ function interact() {
   const local=game.getState();
   if (local.mapId===hubId) {
     const place=world.nearby(local.actor);
-    if(place && ['rat','creator-start','creator-hollow',newsroomId].includes(place.id)){pickLandmark(place.id);return true;}
+    if(place && (place.exampleId || ['rat','creator-start','creator-hollow',newsroomId].includes(place.id))){pickLandmark(place.id);return true;}
     if (place) return world.interact(place);
   }
   if (nearbyRoom && world.waitRooms.available()){openChat(nearbyRoom.id);return true;}

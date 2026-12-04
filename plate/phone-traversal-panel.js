@@ -68,7 +68,9 @@ export function createPhoneTraversalPanel() {
   section.append(el('summary','Android walking and running'));
   status.setAttribute('role','status');
   file.type = 'file'; file.accept = '.json,application/json';
-  section.append(field('Derived phone traversal', file),load,status,output);
+  const recorder = el('a','Download MAX Traversal for Android');
+  recorder.href = 'https://github.com/phairo-enterprises/bus/releases/download/android-traversal-12b81a58341ea5f4ccee18d0f67fb78d37cb241d/MAX-Traversal.apk';
+  section.append(recorder,field('Derived phone traversal', file),load,status,output);
   let cancelPlayback = () => {};
 
   function show(data) {

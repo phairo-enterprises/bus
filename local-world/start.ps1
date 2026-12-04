@@ -13,7 +13,7 @@ $stamp = Join-Path $bin 'world.sources'
 if (Test-Path -LiteralPath (Join-Path $module 'src')) {
   $sources = @(Get-ChildItem -LiteralPath (Join-Path $module 'src') -Recurse -File)
   $sources += @(Get-Item -LiteralPath (Join-Path $module 'package.json'), (Join-Path $module 'tsconfig.json'))
-  $sources += Get-Item -LiteralPath (Join-Path $root 'axiom-gauge/community.mjs')
+  $sources += Get-Item -LiteralPath (Join-Path $root 'axiom-gauge/community.mjs'), (Join-Path $root 'axiom-gauge/game-lexicon.js')
   foreach ($shared in @(
     'actor-inks.js','arcade-court.js','arcade-look.js','arcade-palette.js','chamber-collision.js',
     'community-drift.js','community-geometry.js','community-plate-names.js','course-depth.js','digital-portals.js',

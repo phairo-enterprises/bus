@@ -85,7 +85,11 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
         }
         if (!state.map.worldActivity) {
           for (const place of world.places) {
-            destination('place:'+place.id,place.name,place.type==='city'?'Community plates':'World places',()=>world.go(place));
+              const address=place.exampleRouteId??place.id;
+              destination('place:'+address,place.name,place.exampleId?'Featured compilations':place.type==='city'?'Community plates':'World places',
+                ()=>world.go({id:address}),address===place.id?{}:{alias:'place:'+place.id});
+              if(place.exampleDestination)
+                destination('play:'+address,'Enter '+place.name,'Playable excerpts',()=>world.playCityExample(place.exampleId,place.exampleDestination));
             if (place.type==='city' && world.canEditPlaces() && (!world.live() || world.canPlaySharedPlate))
               destination('play:'+place.id,'Play on '+place.name,'Plate play',()=>world.live()?world.playSharedPlate(place.id):world.enterPlate(place.id));
           }
@@ -127,7 +131,7 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
   async function perform(key,id) {
     if (!isOpen()) throw Error('Open the world text view to navigate.');
     const scene = entries();
-    const item = scene[key].find(entry=>entry.id===id);
+    const item = scene[key].find(entry=>entry.id===id || entry.alias===id);
     if (!item || item.available===false)
       throw Error(item?.reason || 'This action is unavailable at the current location.');
     if (key==='destinations') release();
