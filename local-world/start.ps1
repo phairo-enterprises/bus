@@ -18,7 +18,7 @@ if (Test-Path -LiteralPath (Join-Path $module 'src')) {
     'actor-inks.js','arcade-court.js','arcade-look.js','arcade-palette.js','chamber-collision.js',
     'community-drift.js','community-geometry.js','community-plate-names.js','course-depth.js','digital-portals.js',
     'editor-document.js','editor-face-contact.js','editor-mesh.js','gravy-run.js','museum-anchors.js',
-    'network-tariff.js','pack-contact.js','plate-movement.js','restaurant-sections.js','tectonic-plates.js',
+    'network-tariff.js','pack-contact.js','plate-movement.js','restaurant-sections.js','source-receipt.js','tectonic-plates.js','textme-records.js',
     'revive/combat.js','revive/round-arena.js','revive/reverse-tag.js',
     'wait-rooms.js','workshop-contacts.js','world-coordinates.js','zero-cast.js','zero-jumps.js','zero-maps.js'
   )) {

@@ -7,6 +7,8 @@ import * as communityPlateTables from './community-plate-tables';
 import {reviveCommand,watchRevive} from './revive-room.mjs';
 import {roomCommand} from './wait-rooms.mjs';
 import * as globTables from './glob-tables';
+import * as hostCostTables from './host-cost-tables';
+import {recordAdmissionCost,monthlyHostInvoice} from './host-cost-service.mjs';
 import * as portalTables from './portal-tables';
 import {portalCommand} from './portal-service.mjs';
 import * as axiomTables from './axiom-tables';
@@ -68,9 +70,10 @@ const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),v
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
 const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
-  editorCatalog,editorReader,editorPlate,worldWaitRooms,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
+  editorCatalog,editorReader,editorPlate,worldWaitRooms,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables,...hostCostTables }, {
   env:{WAIT_ROOM_PLATE_TERMS:t.option(t.string()),GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
-    WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
+    WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string()),
+    HOST_COST_TERMS:t.option(t.string()),HOST_COST_READER:t.option(t.string())}
 });
 export default world;
 
@@ -151,10 +154,16 @@ export const world_peer_signal = world.procedure(
   ))
 );
 
+export const world_host_cost_invoice = world.procedure(
+  {request:t.string()},t.string(),
+  (ctx,{request})=>ctx.withTx(tx=>JSON.stringify(monthlyHostInvoice(tx,request)))
+);
+
 export const world_join = world.procedure(
   { displayName: t.string(), sessionId: t.string(), poseJSON: t.string() }, t.string(),
   (ctx, { displayName, sessionId, poseJSON }) => ctx.withTx(tx => {
-    const result=joinWorld(tx.db,tx.sender.toHexString(),Number(tx.timestamp.microsSinceUnixEpoch/1000n),displayName,sessionId,poseJSON);
+    const result=joinWorld(tx.db,tx.sender.toHexString(),Number(tx.timestamp.microsSinceUnixEpoch/1000n),
+      displayName,sessionId,poseJSON,(eventId:string,seatStateBytes:number)=>recordAdmissionCost(tx,eventId,seatStateBytes));
     return JSON.stringify({...result,networkTariff:meteringPolicy(tx)});
   })
 );
