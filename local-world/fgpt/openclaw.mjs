@@ -12,13 +12,17 @@ export function createOpenClawWorker(model) {
   const executable = process.platform === 'win32' ? 'openclaw.exe' : 'openclaw';
   let workspace;
   async function run(args, signal) {
+    let stdout;
     try {
-      const {stdout} = await execute(executable,args,{windowsHide:true,signal,timeout:130000,
-        maxBuffer:4*1024*1024,encoding:'utf8'});
-      return JSON.parse(stdout.trim().replace(/^\uFEFF/,''));
-    } catch {
-      throw new Error('OpenClaw could not complete the role. Check the fgpt agent, model and gateway.');
+      ({stdout} = await execute(executable,args,{windowsHide:true,signal,timeout:130000,
+        maxBuffer:4*1024*1024,encoding:'utf8'}));
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new Error('The OpenClaw executable is missing from the World host PATH.');
+      if (error.killed || signal?.aborted) throw new Error('The OpenClaw role stopped before it returned a response.');
+      throw new Error('OpenClaw '+args[0]+' failed'+(Number.isInteger(error.code) ? ' (exit '+error.code+')' : '')+'. Check the fgpt agent, model and gateway.');
     }
+    try { return JSON.parse(stdout.trim().replace(/^\uFEFF/,'')); }
+    catch { throw new Error('OpenClaw '+args[0]+' returned an unreadable JSON response.'); }
   }
   return async ({instruction,input,signal}) => {
     if (!workspace) {
