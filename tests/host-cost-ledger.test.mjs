@@ -272,4 +272,9 @@ test('both event and monthly lookups require a reader authorized by the host', (
   delete unconfigured.env.HOST_COST_READER;
   assert.equal(statement(unconfigured).status, 403);
   assert.equal(lookup(tx(end), 1).ok, true);
+  const prefixed = tx(end);
+  prefixed.env.HOST_COST_READER = '0x' + reader.toUpperCase();
+  assert.equal(lookup(prefixed, 1).ok, true);
+  prefixed.env.HOST_COST_READER = '0x' + other;
+  assert.equal(lookup(prefixed, 1).status, 403);
 });

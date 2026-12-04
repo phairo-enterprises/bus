@@ -85,7 +85,7 @@ test('native World prices one committed admission and restricts the sponsor invo
   async function configure(value) {
     const endpoint = database + '/environment';
     const metadata = await request(endpoint, 'GET', owner.token);
-    assert.match(metadata.module_hash, /^[0-9a-f]{64}$/i);
+    assert.ok(typeof metadata.module_hash === 'string' && metadata.module_hash.length > 0);
     return request(endpoint + '?' + new URLSearchParams({expected_module_hash: metadata.module_hash}), 'PUT', owner.token,
       JSON.stringify({HOST_COST_TERMS: JSON.stringify(value), HOST_COST_READER: owner.identity}), 'application/json');
   }

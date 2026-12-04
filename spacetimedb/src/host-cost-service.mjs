@@ -112,7 +112,9 @@ function encodeMonthlyInvoice(group, month, account) {
 
 export function monthlyHostInvoice(tx, requestText) {
   const reader = tx.env.HOST_COST_READER;
-  if (typeof reader !== 'string' || !reader || reader.toLowerCase() !== tx.sender.toHexString().toLowerCase())
+  const identityHex = value => typeof value === 'string' && /^(?:0x)?([a-f0-9]{64})$/i.exec(value)?.[1].toLowerCase();
+  const allowed = identityHex(reader);
+  if (!allowed || allowed !== identityHex(tx.sender.toHexString()))
     return error(403,'host_cost_reader_required','The configured host-cost reader is required.');
   const request = parse(requestText);
   const bad = () => error(400,'invalid_host_cost_query','Invalid host-cost lookup.');
