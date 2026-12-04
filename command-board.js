@@ -16,7 +16,9 @@
   const movementSlots = {launch:'Enter', up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',use:'KeyE',
     shoot:'KeyJ',switchMode:'KeyK',clutch:'KeyG',
     warp:'KeyT',recall:'KeyT',dive:'KeyF',jump:'Space',fire:'Space',grab:'KeyE',dash:'ShiftLeft',previous:'ArrowLeft',next:'ArrowRight',camera:'KeyC',zoomIn:'Equal',zoomOut:'Minus',mapFocus:'KeyV'};
-  const shortGlyph = {Space:'\u2423',ShiftLeft:'\u21e7',Enter:'\u21b5',Backspace:'\u232b'};
+  const shortGlyph = {Escape:'⎋',Space:'␣',ShiftLeft:'⇧',ShiftRight:'⇧',Enter:'↵',Backspace:'⌫',Tab:'⇥',
+    CapsLock:'⇪',MetaLeft:'◆',MetaRight:'◆',ContextMenu:'☰',ControlLeft:'Ctl',ControlRight:'Ctl',
+    PageUp:'⇞',PageDown:'⇟',Home:'↖',End:'↘',Delete:'Del',Insert:'Ins'};
   const shortCaption = {up:'\u2191',down:'\u2193',left:'\u2190',right:'\u2192',warp:'Warp',jump:'Jump',launch:'Go',use:'Use'};
   const captions = {up:'Forward',down:'Back',left:'Left',right:'Right',warp:'Warp forward',jump:'Jump',dash:'Dash',use:'Use',launch:'Start'};
   function createKeyboard(options) {
@@ -100,6 +102,7 @@
         cap.style.setProperty('--cb-width',width);
         const legend=doc.createElement('kbd');
         legend.textContent=label;
+        if(label.length>1)legend.dataset.word='';
         if(shortGlyph[code])legend.dataset.short=shortGlyph[code];
         const name=createElement('span','cb-key-name');
         cap.append(legend,name);
@@ -120,6 +123,10 @@
     const bindSearch=createElement('input','cb-search');
     bindSearch.type='search';bindSearch.placeholder='Find a command';bindSearch.autocomplete='off';
     bindSearch.setAttribute('aria-label','Find a command to bind');
+    const layoutName=createElement('input','cb-search');
+    layoutName.type='text';layoutName.placeholder='Name for a copy';layoutName.autocomplete='off';
+    layoutName.maxLength=32;
+    layoutName.setAttribute('aria-label','Name for a copy of the current key layout');
     const builtin=(id,label,run,code)=>({id,label,run,code});
     const appList=()=>typeof apps==='function'?apps():apps;
     const tool=(id,label,run,code)=>builtin('board.'+id,label,run,code);
@@ -131,9 +138,22 @@
       positionBoard();
       feedbackTimer=win.setTimeout(()=>{feedback.textContent='';positionBoard();},4000);
     }
+    // Page 1 reads and writes the existing per-context mappings, including old saves.
+    function activeCopy(scope) {
+      const book=prefs.keyPages?.[scope];
+      return book?.copies?.[book.active-1];
+    }
+    function bindingsFor(scope) {
+      return activeCopy(scope)?.bindings ?? prefs.layouts?.[scope] ?? {};
+    }
+    function storeBindings(scope,bindings) {
+      const copy=activeCopy(scope);
+      if(copy)copy.bindings=bindings;
+      else (prefs.layouts ||= {})[scope]=bindings;
+    }
     function keyLayout(items,scope) {
       const assigned=new Map(), used=new Set();
-      const choices=prefs.layouts?.[scope];
+      const choices=bindingsFor(scope);
       function reserve(item,code) {
         if(!(slotSet.has(code) || (mode==='cave'&&reserved.has(code)&&code===item.code))||assigned.has(code)||used.has(item.id))return;
         assigned.set(code,item);used.add(item.id);
@@ -263,12 +283,14 @@
     function readFace(context) {
       if(view==='play') {
         const scope='play.'+context.id,base=movement(context);
-        const extras=Object.keys(prefs.layouts?.[scope]||{}).some(id=>id.startsWith('app.'))
-          ?applicationItems().filter(item=>prefs.layouts[scope][item.id]):[];
+        const choices=bindingsFor(scope);
+        const extras=Object.keys(choices).some(id=>id.startsWith('app.'))
+          ?applicationItems().filter(item=>choices[item.id]):[];
         return {scope,title:'Keyboard',items:[...(mode==='cave'?[]:navigation()),...base,...extras]};
       }
       if(view==='apps')return {scope:'apps',title:'Apps',items:[...applicationItems(),tool('search','Search',openSearch),tool('tasks','Task manager',openTasks)]};
       if(view==='page')return {scope:'page.'+page.id,title:page.title,description:page.description,field:page.field,items:page.items};
+      if(view==='layouts')return layoutFace();
       if(view==='tasks') {
         const running=taskItems();
         const items=(closeTaskMode?running.filter(t=>t.close):running).map(t=>builtin('task.'+t.id,t.label,()=>{
@@ -300,13 +322,13 @@
           description:items.length?'Choose a command to bind.':'No matching commands',items};
       }
       const selected=remap.selected;
-      return {scope:'remap',title:selected?'Choose destination key':'Choose command to move',
+      return {scope:'remap',title:'Remap keys',
         description:selected ? 'Choose a new key for '+selected.item.label+'. An occupied key swaps with '+glyph(selected.code)+'.'
           : 'Choose an empty key to find a command, or choose an assigned key to move it.',
         items:selected?[]:[...remap.table.values()]};
     }
     function openRemap() {
-      if(view==='remap')return;
+      if(view==='remap'||view==='layouts')return;
       const context=gameContext();
       const available=view==='play'&&!rawActions?movement({keys:context.commandKeys??context.keys}):[];
       const pool=[...available,...currentItems,...(view==='play'?applicationItems():[])];
@@ -317,6 +339,50 @@
     function endRemap() {
       const previous=remap.previous;
       remap=null;setView(previous);
+    }
+    function openKeyLayouts() {
+      layoutName.value='';
+      setView('layouts');
+    }
+    function layoutFace() {
+      const scope=remap.scope;
+      const book=prefs.keyPages?.[scope];
+      const names=['Page 1',...(book?.copies||[]).map(copy=>copy.name)];
+      const active=book?.active||0;
+      const items=[tool('copy-layout','Save a copy',copyLayout,'KeyC')];
+      if(Object.keys(bindingsFor(scope)).length) {
+        items.push(tool('restore-layout','Restore defaults',()=>{
+          storeBindings(scope,{});save();endRemap();
+          announce('Restored defaults for '+names[active]);
+        },'KeyR'));
+      }
+      names.forEach((name,index)=>items.push({
+        ...tool('layout-'+index,name,()=>{
+          if(book){book.active=index;save();}
+          endRemap();announce('Using '+name);
+        }),pressed:index===active
+      }));
+      return {scope:'binding-pages',title:'Key layouts',description:'Current layout · '+names[active],field:layoutName,items};
+    }
+    function copyLayout() {
+      const scope=remap.scope;
+      const books=prefs.keyPages ||= {};
+      const book=books[scope] ||= {active:0,copies:[]};
+      const names=new Set(['page 1',...book.copies.map(copy=>copy.name.toLowerCase())]);
+      let name=layoutName.value.trim();
+      if(!name) {
+        let number=book.copies.length+2;
+        while(names.has('page '+number))number++;
+        name='Page '+number;
+      }
+      if(names.has(name.toLowerCase())) {
+        announce('That layout name is already in use');
+        layoutName.focus({preventScroll:true});
+        return;
+      }
+      book.copies.push({name,bindings:{...bindingsFor(scope)}});
+      book.active=book.copies.length;
+      save();endRemap();announce('Using '+name);
     }
     function pickRemap(code) {
       if(!remap.selected) {
@@ -331,18 +397,19 @@
     function assignCommand(item,code) {
       const oldCode=[...remap.table].find(([,entry])=>entry.id===item.id)?.[0];
       // Persist the entire ordering, so intervening defaults keep their positions.
-      const layout={...prefs.layouts?.[remap.scope],...Object.fromEntries([...remap.table].map(([key,entry])=>[entry.id,key]))};
+      const layout={...bindingsFor(remap.scope),...Object.fromEntries([...remap.table].map(([key,entry])=>[entry.id,key]))};
       const displaced=remap.table.get(code);
       for(const id of Object.keys(layout))if(layout[id]===code && id!==item.id){
         if(oldCode)layout[id]=oldCode;
         else delete layout[id];
       }
       layout[item.id]=code;
-      (prefs.layouts ||= {})[remap.scope]=layout;
+      storeBindings(remap.scope,layout);
       save();endRemap();
       announce(item.label+' → '+glyph(code)+(displaced && displaced.id!==item.id?' · '+displaced.label+' → '+glyph(oldCode):''));
     }
     function back() {
+      if(view==='layouts'){setView('remap');return;}
       if(view==='remap') {
         if(remap.destination){remap.destination=null;refresh(true);}
         else endRemap();
@@ -386,7 +453,8 @@
     function utilities() {
       const list=[];
       if(view!=='play' || full)list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Escape'));
-      if(view!=='remap' && activeTable.size && !(mode==='cave' && !full) && !typingMode())list.push(tool('remap','Remap keys',openRemap,'F2'));
+      if(view!=='remap' && view!=='layouts' && activeTable.size && !(mode==='cave' && !full) && !typingMode())list.push(tool('remap','Remap keys',openRemap,'F2'));
+      if(view==='remap' && !remap.destination)list.push(tool('key-layouts','Key layouts',openKeyLayouts,'F3'));
       if(view==='search')list.push(tool('typing',prefs.typing!==false?'Hide typing keys':'Show typing keys',toggleTyping,'F3'));
       if(view==='play'&&full)list.push(tool('tasks','Tasks',openTasks,'F4'));
       return list;
@@ -534,7 +602,7 @@
       sizeButton.textContent='Size: '+({small:'S',normal:'M',large:'L'})[layoutPrefs().size||'normal'];
       const showAll=full&&view==='play'||view==='remap'||typingMode();
       title.textContent=face.title;
-      location.textContent=view==='remap'?remap.label:view==='page'&&launcher
+      location.textContent=view==='remap'?remap.label+' / '+(activeCopy(remap.scope)?.name||'Page 1'):view==='layouts'?remap.label:view==='page'&&launcher
         ? (launcher.origin==='search'?'Search':'Apps')+(launcher.pageId===page.id?'':' / '+launcher.label) : '';
       description.textContent=face.description||'';
       const field=face.field;
@@ -555,21 +623,31 @@
       }
       results.replaceChildren();
       const choosing=Boolean(view==='remap' && remap.destination);
-      results.hidden=!typingMode()&&!choosing;
-      if(typingMode()||choosing)for(const item of face.items) {
+      results.hidden=!typingMode()&&!choosing&&view!=='layouts';
+      if(!results.hidden)for(const item of face.items) {
         const result=createElement('button','cb-result');
         result.type='button';result.textContent=item.label;
+        if(typeof item.pressed==='boolean')result.setAttribute('aria-pressed',String(item.pressed));
         if(choosing && item.id.startsWith('play.') && ![...remap.table.values()].some(entry=>entry.id===item.id))
           result.title='This binding becomes active when the move is available.';
         result.addEventListener('click',()=>choosing?assignCommand(item,remap.destination):item.run?.());
         results.append(result);
       }
       bindings.replaceChildren();
-      bindings.hidden=!isExpanded||typingMode()||choosing;
+      bindings.hidden=!isExpanded||typingMode()||choosing||view==='layouts';
       if(!bindings.hidden)for(const code of caps.keys()) {
-        const item=toolTable.get(code)||table.get(code);
+        const utility=toolTable.get(code);
+        const item=utility||table.get(code);
         if(!item)continue;
-        const entry=createElement('span','cb-binding');
+        const selectable=Boolean(utility||view==='remap'||item.run);
+        const entry=createElement(selectable?'button':'span','cb-binding');
+        if(selectable) {
+          entry.type='button';
+          const kind=utility?'tool':'key';
+          entry.addEventListener('click',()=>activate(code,kind));
+          if(view==='remap'&&!utility)entry.setAttribute('aria-pressed',String(remap.selected?.code===code));
+          else if(typeof item.pressed==='boolean')entry.setAttribute('aria-pressed',String(item.pressed));
+        }
         const key=doc.createElement('kbd');
         key.textContent=glyph(code);
         entry.append(key,doc.createTextNode(item.label));
@@ -649,11 +727,14 @@
         e.preventDefault();e.stopImmediatePropagation();finish(token,true);return;
       }
       if(!down||(!isActive())||(panel.hidden&&mode!=='cave')||e.metaKey||e.ctrlKey||e.isComposing)return;
-      if((view!=='remap'||e.target.closest?.('.cb-result')) && (code==='Space'||code==='Enter') && e.target.closest?.('button,a[href]'))return;
+      if((view!=='remap'||e.target.closest?.('.cb-result,.cb-binding')) && (code==='Space'||code==='Enter') && e.target.closest?.('button,a[href]'))return;
       const editing=e.target.matches?.('input,textarea,select,[contenteditable=true]');
       const tool=toolTable.get(code);
       if(editing&&!tool && !(view==='search'&&e.altKey)) {
-        if(view==='remap' && remap.destination && e.target===bindSearch && (code==='Enter'||code==='ArrowDown')){
+        if(view==='layouts'&&e.target===layoutName&&code==='Enter'){
+          e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)copyLayout();
+        }
+        else if(view==='remap' && remap.destination && e.target===bindSearch && (code==='Enter'||code==='ArrowDown')){
           e.preventDefault();e.stopImmediatePropagation();
           const first=results.querySelector('button');
           if(code==='Enter')first?.click();else first?.focus();

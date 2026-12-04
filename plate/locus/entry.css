@@ -1,0 +1,117 @@
+/* The cave and its controls stay live behind this compact launch window. */
+.single-shell .locus-entry {
+    position: absolute;
+    left: 50%;
+    top: 67%;
+    transform: translate(-50%, -50%);
+    width: min(27rem, calc(100% - 32px));
+    box-sizing: border-box;
+    padding: 12px;
+    border: 2px solid var(--locus-green, #00d260);
+    background: #001c0f;
+    color: var(--locus-bright, #70ffa8);
+    box-shadow: inset 0 0 0 2px #000, 4px 4px 0 #000;
+}
+
+.single-shell.playing:not(.paused) .locus-entry,
+.single-shell.qwerty-visible .locus-entry,
+.single-shell.title-console-open .locus-entry { display: none; }
+.single-shell.paused .locus-entry { top: 50%; }
+
+.locus-entry-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--locus-bright, #70ffa8);
+    font: 16px/1 var(--locus-font, monospace);
+    text-transform: uppercase;
+}
+.locus-entry-bar img { width: 34px; height: 28px; image-rendering: pixelated; }
+.locus-entry-bar::after {
+    content: "";
+    flex: 1;
+    height: 6px;
+    border-block: 2px solid #006433;
+}
+.locus-entry h1 {
+    margin: 8px 0 16px;
+    font: 32px/1.1 var(--locus-font, monospace);
+    color: var(--locus-bright, #70ffa8);
+    text-transform: uppercase;
+}
+.locus-entry-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.locus-entry-actions:has(#open-plate-file) { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.locus-entry-actions:has(#open-plate-file) #immersion-prompt { grid-column: 1 / -1; }
+/* Some editions have a third action for opening a saved spatial plate file. */
+.single-shell #shell-overlay .locus-entry-actions :is(#immersion-prompt,#enter-text-world,#open-plate-file) {
+    position: static;
+    transform: none;
+    flex: 1 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: auto;
+    max-width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 6px 12px;
+    border: 2px solid var(--locus-green, #00d260);
+    border-radius: 0;
+    background: #000;
+    box-shadow: none;
+    color: var(--locus-bright, #70ffa8);
+    font: 16px/1.25 var(--locus-font, monospace);
+    text-align: center;
+    text-transform: uppercase;
+    text-decoration: none;
+    animation: none;
+    transition: none;
+    pointer-events: auto;
+    touch-action: manipulation;
+    cursor: pointer;
+}
+.single-shell #shell-overlay .locus-entry-actions #immersion-prompt {
+    border-color: var(--locus-bright, #70ffa8);
+    background: var(--locus-bright, #70ffa8);
+    color: #001c0f;
+}
+.single-shell #shell-overlay .locus-entry-actions #immersion-prompt::before {
+    content: "";
+    width: 1em;
+    height: 1em;
+    background: currentColor;
+    mask: var(--locus-icon-right) center / contain no-repeat;
+    image-rendering: pixelated;
+}
+.single-shell #shell-overlay .locus-entry-actions :is(button,a):is(:hover,:focus-visible) {
+    outline: 2px solid var(--locus-amber, #ffb100);
+    outline-offset: 2px;
+}
+.single-shell.playing #shell-overlay .locus-entry-actions :is(#enter-text-world,#open-plate-file) { display: none; }
+
+:root .single-shell button#close-game[type=button] {
+    border: 2px solid var(--locus-green);
+    border-radius: 0;
+    background: var(--locus-dark);
+    color: var(--locus-bright);
+    box-shadow: 2px 2px 0 #000;
+}
+:root .single-shell button#close-game[type=button]:focus-visible {
+    outline: 2px solid var(--locus-amber);
+    outline-offset: 2px;
+}
+
+@media (max-height: 480px) {
+    .single-shell .locus-entry { top: 46%; padding: 8px; }
+    .locus-entry h1 { margin: 4px 0 8px; font-size: 24px; }
+    .locus-entry-bar img { width: 17px; height: 14px; }
+}
+@media (max-width: 420px) {
+    .locus-entry h1 { font-size: 24px; }
+    .single-shell #shell-overlay .locus-entry-actions :is(#immersion-prompt,#enter-text-world,#open-plate-file) {
+        font-size: 14px;
+        padding-inline: 8px;
+    }
+}

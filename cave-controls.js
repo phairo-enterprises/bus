@@ -1,5 +1,6 @@
 // Complete recovered historical controls; shell owns launch/pause.
 (() => {
+  const paintText = globalThis.MAXLocusText?.fill ?? ((ctx,...args)=>ctx.fillText(...args));
 const immersionEntry = document.body.classList.contains('immersive-entry');
 const caveCanvas = document.getElementById('nexus-canvas');
 let pageSuspended = false;
@@ -238,8 +239,9 @@ const scene = new THREE.Scene();
             context.fillStyle = 'rgba(200, 200, 200, 1)';
             context.textAlign = 'center';
             context.textBaseline = 'middle';
-            context.fillText(labelText, canvas.width / 2, canvas.height / 2);
+            paintText(context,labelText, canvas.width / 2, canvas.height / 2);
             const texture = new THREE.CanvasTexture(canvas);
+            texture.magFilter = THREE.NearestFilter;
             const labelMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
             const labelGeometry = new THREE.PlaneGeometry(size.x * 0.9, size.y * 0.9);
             const labelMesh = new THREE.Mesh(labelGeometry, labelMaterial);
@@ -263,8 +265,9 @@ const scene = new THREE.Scene();
             context.fillStyle = 'rgba(200, 200, 200, 0.7)';
             context.textAlign = 'right';
             context.textBaseline = 'middle';
-            context.fillText(labelText, canvas.width - 5, canvas.height / 2);
+            paintText(context,labelText, canvas.width - 5, canvas.height / 2);
             const texture = new THREE.CanvasTexture(canvas);
+            texture.magFilter = THREE.NearestFilter;
             const labelMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
             const labelGeometry = new THREE.PlaneGeometry(canvas.width / 100, canvas.height / 100);
             const labelMesh = new THREE.Mesh(labelGeometry, labelMaterial);

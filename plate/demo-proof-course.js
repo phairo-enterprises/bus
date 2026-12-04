@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {arcadeColors,arcadeFinish} from './arcade-palette.js';
 // The hosted proof course is a 13 × 5 grid. Its authority encodes changed
 // cells in seven bits after the server tick, including waits between moves.
@@ -52,8 +53,9 @@ export function buildProofCourseScene(T,stage,own,box) {
       const ctx=labelCanvas.getContext('2d');
       if(ctx) {
         ctx.font='bold 48px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-        ctx.fillStyle='white';ctx.fillText(String(index+1),32,34);
+        ctx.fillStyle='white';locusText.fill(ctx,String(index+1),32,34);
         const texture=own(new T.CanvasTexture(labelCanvas));
+        texture.magFilter=T.NearestFilter;
         const label=new T.Sprite(own(new T.SpriteMaterial({map:texture,depthWrite:false})));
         label.position.set(x,-FLOOR+77,z);label.scale.set(25,25,1);stage.add(label);
       }

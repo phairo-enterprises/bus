@@ -1,6 +1,11 @@
 // The blind spot carries a horizontal projector at the avatar's elevation.
 // Both world renderers supply the same optical basis and observed geometry.
 globalThis.ObservationMap=(()=>{
+  const locusText=globalThis.MAXLocusText?.reading??{
+    width:(ctx,text)=>ctx.measureText(text).width,
+    stroke:(ctx,...args)=>ctx.strokeText(...args),
+    fill:(ctx,...args)=>ctx.fillText(...args)
+  };
   const views=new WeakMap(),terrainMeshes=new WeakMap();
   const sizes={small:.48,medium:1,large:1.35};
   const saved=key=>{try{return localStorage.getItem('max.observation-map.'+key);}catch{return null;}};
@@ -417,7 +422,7 @@ globalThis.ObservationMap=(()=>{
         const span=Math.max(...footprint.map(p=>Math.hypot(p.x-at.x,p.y-at.y)))*2;
         if(footprint.length===4 && span<12){
           ctx.font='600 13px system-ui,sans-serif';ctx.textBaseline='middle';
-          const textWidth=ctx.measureText(landmark.name).width;
+          const textWidth=locusText.width(ctx,landmark.name);
           const gap=Math.max(12,ballRadius+6);
           if(width>=textWidth+8 && height>=20){
             const x=clamp(at.x-textWidth-gap,left+4,left+width-textWidth-4);
@@ -426,8 +431,8 @@ globalThis.ObservationMap=(()=>{
             line(ctx,[at,end],projector.casing.lip,1.5);
             ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.5;ctx.strokeRect(at.x-2,at.y-2,4,4);
             ctx.strokeStyle=projector.casing.base;ctx.lineWidth=3;
-            ctx.strokeText(landmark.name,x,y);ctx.fillStyle=projector.ink.body;
-            ctx.fillText(landmark.name,x,y);
+            locusText.stroke(ctx,landmark.name,x,y);ctx.fillStyle=projector.ink.body;
+            locusText.fill(ctx,landmark.name,x,y);
             placeSymbol={name:landmark.name,anchor:at,x,y,width:textWidth};
           }
         }

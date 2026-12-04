@@ -1,0 +1,270 @@
+/* The archive's key faces and index use one-pixel rules. On the plate the
+   case picks up the same tint as the map. Long command names stay in text. */
+:root:not([data-arcade-look="vanilla"]) {
+  --shell-accent: var(--ts-family, var(--locus-bright));
+  --shell-edge: color-mix(in srgb, var(--shell-accent) 32%, #162123);
+  --shell-case: color-mix(in srgb, var(--shell-accent) 5%, #070c10);
+  --shell-face: color-mix(in srgb, var(--shell-accent) 7%, #0c1418);
+  --shell-ink: #e3eee6;
+  --shell-muted: #a9c3b7;
+
+  & :is(.command-board, #plate #panel, .max-key-menu, .max-key-editor, .max-key-layer, .max-qwerty, #plate .mast, #plate #titlecard) {
+    --ts-panel: var(--shell-case);
+    --ts-key: var(--shell-face);
+    --ts-line: var(--shell-edge);
+    --ts-ink: var(--shell-ink);
+    --ts-cyan: var(--shell-accent);
+    --ts-quiet: var(--shell-muted);
+    --ts-green: var(--shell-accent);
+    --ts-yellow: var(--locus-amber);
+    --ts-active: color-mix(in srgb, var(--shell-accent) 18%, var(--shell-case));
+    --ts-bevel: inset 0 -1px #0009;
+  }
+
+  & :is(.command-board.cb-expanded, #plate #panel, .max-key-editor, .max-key-menu) {
+    border: 1px solid var(--shell-edge);
+    border-top: 2px solid var(--shell-accent);
+    border-radius: 0;
+    box-shadow: 0 4px 0 #0006, 0 12px 32px #0006;
+    scrollbar-color: var(--shell-edge) var(--shell-case);
+  }
+  & :is(.command-board.cb-expanded, #plate #panel, .max-key-editor, .max-key-menu) :is(button, select, textarea, input:not([type=range]), .panel-link, .file-input),
+  & .command-board .cb-key,
+  & #plate :is(#menu, #start, .max-key-layer .max-game-key:not(.max-game-stick)) {
+    border-radius: 0;
+  }
+  & #plate #panel header {
+    align-items: center;
+    padding-bottom: .6rem;
+    border-bottom: 1px solid var(--shell-edge);
+  }
+  & :is(#plate #panel header h2, .command-board .cb-title, .max-key-menu h2) {
+    color: var(--shell-accent);
+    font: 400 24px/1.15 var(--locus-font);
+    overflow-wrap: anywhere;
+  }
+  & :is(#plate #panel, .max-key-menu, .max-key-editor) { font-family: ui-monospace, Consolas, monospace; }
+  & #plate #panel .menu-list { gap: 3px; }
+  & #plate #panel :is(input:not([type=checkbox]), textarea, select) {
+    color: var(--shell-ink);
+    background: #080f12;
+    border-color: var(--shell-edge);
+  }
+  & #plate #panel :is(.panel-option, .panel-link):hover,
+  & .command-board :is(.cb-result, .cb-control, .cb-binding):is(:hover, :focus-visible) {
+    color: var(--shell-accent);
+    background: var(--ts-active);
+    border-color: var(--shell-accent);
+  }
+  & #plate #panel button[aria-pressed=true] { border-color: var(--locus-amber); }
+
+  & .single-shell .cave-bumper, & #max-mouse .mouse-case {
+    color: var(--shell-ink);
+    background: var(--shell-case);
+    border: 1px solid var(--shell-accent);
+    border-radius: 0;
+    box-shadow: 0 2px 0 #0009;
+  }
+  & .single-shell .cave-bumper :is(button, #pointer-temp, #shell-mouse) {
+    color: var(--shell-accent);
+    background: transparent;
+    border-radius: 0;
+    font: 400 16px/1 var(--locus-font);
+    letter-spacing: 0;
+  }
+  & .single-shell .cave-bumper button + button { border-inline-start: 1px solid var(--shell-edge); }
+  & .single-shell .cave-bumper button[aria-pressed=true] {
+    background: var(--shell-face);
+    box-shadow: inset 0 -2px var(--locus-amber);
+  }
+  & .single-shell .cave-bumper #pointer-temp small,
+  & #max-mouse .mouse-pad span { color: var(--shell-muted); font: 11px/1.2 ui-monospace, Consolas, monospace; }
+  & #max-mouse .mouse-pad { color: var(--shell-accent); font: 400 16px/1.2 var(--locus-font); }
+  /* render_pointer in the Win32 reference, doubled to fourteen CSS pixels. */
+  & #max-mouse .mouse-point::before {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 0;
+    background: linear-gradient(var(--locus-amber),var(--locus-amber)) center / 2px 100% no-repeat,
+                linear-gradient(var(--locus-amber),var(--locus-amber)) center / 100% 2px no-repeat;
+    box-shadow: none;
+    filter: drop-shadow(1px 1px 0 #000);
+  }
+  & #max-mouse .mouse-point::after { width: 2px; height: 2px; border-radius: 0; background: var(--locus-bright); box-shadow: none; }
+
+  & .command-board { font: 14px/1.3 ui-monospace, Consolas, monospace; }
+  & .command-board.cb-expanded { padding: clamp(5px, 1vw, 12px); gap: 7px; }
+  & .command-board.cb-expanded .cb-head {
+    justify-content: start;
+    align-items: center;
+    gap: 4px 12px;
+    border-bottom: 1px solid var(--shell-edge);
+    padding: 0 0 6px;
+  }
+  & .command-board.cb-expanded .cb-title { display: inline-flex; align-items: center; gap: 9px; }
+  & .command-board .cb-title::before {
+    content: "";
+    flex: none;
+    width: 16px;
+    height: 16px;
+    background: var(--shell-accent);
+    mask: var(--locus-icon-index) center / contain no-repeat;
+    image-rendering: pixelated;
+  }
+  & .command-board[data-view=remap] .cb-title::before { mask-image: var(--locus-icon-remap); }
+  & .command-board[data-view=tasks] .cb-title::before { mask-image: var(--locus-icon-tracker); }
+  & .command-board .cb-location { color: var(--locus-amber); }
+  & .command-board :is(.cb-control, .cb-move) { font: 12px/1.2 ui-monospace, Consolas, monospace; }
+  & .command-board .cb-key { padding: 3px; gap: 2px; justify-content: center; }
+  & .command-board .cb-key kbd {
+    font: 400 16px/1 var(--locus-font);
+    color: var(--shell-accent);
+  }
+  & .command-board .cb-key kbd[data-word] { font: 600 12px/1 ui-monospace, Consolas, monospace; }
+  @media (max-width: 680px) {
+    & .command-board .cb-row .cb-key kbd[data-short] { font-size: 0; }
+  }
+  & .command-board .cb-key[data-command^="board."] kbd { color: var(--shell-accent); }
+  & .command-board .cb-key:disabled { background: var(--shell-case); border-color: #2a3934; }
+  & .command-board .cb-key:disabled kbd { color: #839a8d; }
+  & .command-board .cb-key:is([data-code=KeyF], [data-code=KeyJ])::after {
+    content: "";
+    position: absolute;
+    bottom: 1px;
+    left: 42%;
+    width: 16%;
+    height: 1px;
+    background: var(--shell-muted);
+    pointer-events: none;
+  }
+  & .command-board .cb-key[data-assignable] { border-style: dashed; }
+  & .command-board .cb-key-name { font-family: ui-monospace, Consolas, monospace; }
+  & .command-board .cb-feedback:not(:empty) { color: var(--locus-amber); }
+  & .command-board.cb-expanded:not([data-view=play]) .cb-bindings:not([hidden]):not(:empty) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
+    gap: 3px;
+    max-height: min(24dvh, 176px);
+    border: 0;
+    padding: 0;
+  }
+  & .command-board .cb-bindings[hidden] { display: none; }
+  & .command-board .cb-binding {
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    min-height: 32px;
+    padding: 3px 7px;
+    margin: 0;
+    border: 1px solid var(--shell-edge);
+    background: var(--shell-face);
+    color: var(--shell-ink);
+    font: 12px/1.25 ui-monospace, Consolas, monospace;
+    text-align: start;
+  }
+  & .command-board button.cb-binding { cursor: pointer; }
+  & .command-board .cb-binding kbd {
+    min-width: 2.4ch;
+    padding: 0 4px 0 0;
+    color: var(--shell-accent);
+    border: 0;
+    border-right: 1px solid var(--shell-edge);
+    border-radius: 0;
+    background: transparent;
+    font: 400 16px/1 var(--locus-font);
+  }
+  & .command-board[data-view=remap] :is(.cb-key, .cb-binding)[aria-pressed=true],
+  & .command-board .cb-result[aria-pressed=true] {
+    color: var(--locus-amber);
+    border-color: var(--locus-amber);
+    box-shadow: inset 2px 0 var(--locus-amber);
+  }
+  & .command-board .cb-key[data-held] {
+    background: var(--shell-accent);
+    border-color: var(--shell-accent);
+    box-shadow: none;
+  }
+  & .command-board .cb-key[data-held] :is(kbd, .cb-key-name) { color: var(--shell-case); }
+  & .command-board .cb-key:is(:focus-visible, :not(:disabled):hover) { border-color: var(--shell-accent); }
+  & .command-board .cb-key:focus-visible { outline: 2px solid var(--locus-amber); outline-offset: -2px; }
+  & .command-board .cb-stick {
+    border-color: var(--shell-edge);
+    background: linear-gradient(var(--shell-edge),var(--shell-edge)) center / 1px 100% no-repeat,
+                linear-gradient(var(--shell-edge),var(--shell-edge)) center / 100% 1px no-repeat, var(--shell-case);
+    box-shadow: inset 0 0 0 3px var(--shell-face);
+  }
+  & .command-board .cb-stick-thumb { border-color: var(--shell-accent); background: var(--ts-active); }
+
+  & [data-command="play.up"] { --key-mark: var(--locus-icon-up); }
+  & [data-command="play.down"] { --key-mark: var(--locus-icon-down); }
+  & [data-command="play.left"] { --key-mark: var(--locus-icon-left); }
+  & [data-command="play.right"] { --key-mark: var(--locus-icon-right); }
+  & [data-command="board.apps"] { --key-mark: var(--locus-icon-index); }
+  & [data-command="board.remap"] { --key-mark: var(--locus-icon-remap); }
+  & [data-command="board.tasks"] { --key-mark: var(--locus-icon-tracker); }
+
+  & .command-board .cb-key:is([data-command="play.up"],[data-command="play.down"],[data-command="play.left"],[data-command="play.right"],[data-command="board.apps"],[data-command="board.remap"],[data-command="board.tasks"]) kbd::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    background: currentColor;
+    mask: var(--key-mark) center / contain no-repeat;
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+
+  @container cap (min-width: 32px) {
+    & .command-board.cb-expanded:not([data-view=play]) .cb-row .cb-key-name:not(:empty) {
+      display: block;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+  }
+  @container cap (max-width: 36px) {
+    & .command-board .cb-key kbd { font-size: 12px; }
+    & .command-board .cb-row .cb-key kbd[data-word] { font: 500 clamp(8px, 42cqi, 11px)/1 system-ui, sans-serif; }
+    & .command-board .cb-row .cb-key kbd[data-short],
+    & .command-board .cb-row .cb-key:is([data-code=PrintScreen], [data-code=ScrollLock], [data-code=Pause]) kbd[data-word] { font-size: 0; }
+    & .command-board .cb-row .cb-key kbd[data-short]::after { content: attr(data-short); font: 600 10px/1 system-ui, sans-serif; }
+    & .command-board .cb-key kbd::before { top: auto; bottom: 3px; right: 2px; }
+    & .command-board .cb-key:is([data-command="play.up"],[data-command="play.down"],[data-command="play.left"],[data-command="play.right"],[data-command="board.apps"],[data-command="board.remap"],[data-command="board.tasks"]) .cb-key-name { display: none; }
+  }
+
+  /* A phone cannot fit eighteen thumb-sized columns. Only the closed play
+     face packs live commands; opening the board still shows every physical slot. */
+  @media (max-width: 599px) {
+    & .command-board:not(.cb-expanded) .cb-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+      grid-auto-rows: max(44px, var(--cb-height));
+      grid-auto-flow: row dense;
+      gap: 3px;
+    }
+    & .command-board:not(.cb-expanded) .cb-row { display: contents; }
+    & .command-board:not(.cb-expanded) .cb-row > .cb-key {
+      position: relative;
+      inset: auto;
+      width: auto;
+      height: 100%;
+      padding: 2px;
+    }
+    & .command-board:not(.cb-expanded) .cb-key[data-concealed] { display: none; }
+    & .command-board:not(.cb-expanded) .cb-grid:has([data-command="play.up"]:not([data-concealed])) {
+      & [data-command="play.up"] { grid-area: 1 / 2; }
+      & [data-command="play.left"] { grid-area: 2 / 1; }
+      & [data-command="play.down"] { grid-area: 2 / 2; }
+      & [data-command="play.right"] { grid-area: 2 / 3; }
+    }
+    & .command-board:not(.cb-expanded)[data-stick] .cb-inputs { grid-template-columns: minmax(0,1fr) min(22%,var(--cb-stick-size)); }
+    & .command-board:not(.cb-expanded) .cb-stick { width: 100%; height: auto; aspect-ratio: 1; }
+    & .command-board:not(.cb-expanded) .cb-key kbd[data-short] { font-size: 0; }
+    & .command-board:not(.cb-expanded) .cb-key kbd[data-short]::after { font-size: 13px; }
+    & .command-board:not(.cb-expanded) .cb-key-name { display: block; font: 10px/1.1 ui-monospace, Consolas, monospace; }
+    & .command-board:not(.cb-expanded) .cb-key kbd::before { width: 12px; height: 12px; }
+  }
+}

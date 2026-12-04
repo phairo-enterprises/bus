@@ -30,6 +30,7 @@ window.MAXKeyboardLayout = (() => {
 
 // The standalone entrance paints and hit-tests the same key rectangles.
 function createRecoveredQwerty({THREE, document, window, camera, mount}) {
+  const paintText = globalThis.MAXLocusText?.fill ?? ((ctx,...args)=>ctx.fillText(...args));
   const layout = window.MAXKeyboardLayout;
   const legacyNames = {Escape:'ESC', Backspace:'BACK', Enter:'ENTER', Space:'SPACE',
     ArrowUp:'ArrowUp', ArrowDown:'ArrowDown', ArrowLeft:'ArrowLeft', ArrowRight:'ArrowRight'};
@@ -39,7 +40,7 @@ function createRecoveredQwerty({THREE, document, window, camera, mount}) {
   const texture = new THREE.CanvasTexture(sheet);
   texture.encoding = THREE.sRGBEncoding;
   texture.generateMipmaps = false;
-  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;texture.magFilter = THREE.NearestFilter;
   const geometry = new THREE.PlaneGeometry(1,1);
   const material = new THREE.MeshBasicMaterial({map:texture, depthTest:false, depthWrite:false, transparent:true, toneMapped:false});
   const board = new THREE.Mesh(geometry,material);
@@ -90,10 +91,10 @@ function createRecoveredQwerty({THREE, document, window, camera, mount}) {
         ink.textAlign = 'center';
         ink.textBaseline = 'middle';
         const hint = document.body.classList.contains('immersive-entry') && ({'/':'Debug',M:'Mouse',B:'Move bar'})[key];
-        ink.fillText(cap.label,x+w/2,y+cellHeight*(hint ? .32 : .50),w-2);
+        paintText(ink,cap.label,x+w/2,y+cellHeight*(hint ? .32 : .50),w-2);
         if (hint) {
           ink.font = Math.min(11,cellHeight*.29)+'px system-ui, sans-serif';
-          ink.fillText(hint,x+w/2,y+cellHeight*.75,w-2);
+          paintText(ink,hint,x+w/2,y+cellHeight*.75,w-2);
         }
       });
     });

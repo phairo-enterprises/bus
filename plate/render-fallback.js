@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createTrailCanvas} from './comma-trail-view.js';
@@ -437,10 +438,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       textureTriangle(context,f.tile,f.p,f.q,f.r);
       if(pickables)pickables.push(f);
     } else if(f.picture) {
+      const bitmapLabel=locusText.isLabelCanvas(f.picture),smooth=context.imageSmoothingEnabled;
+      if(bitmapLabel)context.imageSmoothingEnabled=false;
       if(f.rotation){
         context.save();context.translate(p.x,p.y);context.rotate(-f.rotation);
         context.drawImage(f.picture,-f.w/2,-f.h/2,f.w,f.h);context.restore();
       }else context.drawImage(f.picture,p.x-f.w/2,p.y-f.h/2,f.w,f.h);
+      if(bitmapLabel)context.imageSmoothingEnabled=smooth;
       if(pickables && f.item.id)pickables.push(f);
     } else if(f.kind){
       drawGravyPickup(context,p.x,p.y,f.r,cameraBasis,f.kind);

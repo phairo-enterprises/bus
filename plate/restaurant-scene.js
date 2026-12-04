@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
 import {restaurantCounter} from './restaurant-sections.js';
 
@@ -40,7 +41,7 @@ export function buildRestaurantSections(T,stage,own,sections){
     c.fillStyle=swatchCss(f.dark);c.fillRect(0,0,192,40);
     c.fillStyle=swatchCss(f.lamp);c.fillRect(0,37,192,3);
     c.font='bold 23px monospace';c.textAlign='center';c.textBaseline='middle';
-    c.fillStyle='#fff';c.fillText('RESTAURANT',96,19);
+    c.fillStyle='#fff';locusText.fill(c,'RESTAURANT',96,19);
     const map=own(new T.CanvasTexture(canvas));map.magFilter=T.NearestFilter;
     const sign=new T.Sprite(own(new T.SpriteMaterial({map,transparent:true,depthWrite:false})));
     sign.scale.set(30,6.25,1);sign.position.set(0,33,-1);

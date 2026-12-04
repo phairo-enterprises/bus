@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
@@ -340,8 +341,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const ctx=bitmap.getContext('2d');
     ctx.fillStyle=tesseractLook?'#f0efff':'#dfede9'; ctx.font='bold 36px sans-serif';
     ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.fillText(text,192,33,360);
+    locusText.fill(ctx,text,192,33,360);
     const texture=perMap(new T.CanvasTexture(bitmap));
+    texture.magFilter=T.NearestFilter;
     const mat=perMap(new T.MeshBasicMaterial({map:texture,transparent:true,alphaTest:1/255,depthWrite:false}));
     plane(parent,x,y,z,w,h,mat);
   }
