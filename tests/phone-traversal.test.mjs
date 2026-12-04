@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readPhoneTraversal} from '../plate/phone-traversal.js';
+import {lookupDriveAnchor,readPhoneTraversal} from '../plate/phone-traversal.js';
 import {localAtlasDocument,mergeLocalAtlasPage} from '../plate/phone-atlas-import.js';
 import {MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, PLATE_SCALE}
   from '../plate/plate-movement.js';
 import {unitsPerMetre} from '../plate/community-geometry.js';
+import {appendTrailChunk,listTrailSegments,readTrailSamples} from '../plate/comma-trail-store.js';
 
 const pt = (t,x,z,mode='walk') => ({t,x,z,mode});
 const file = (...segments) => ({schema:'wf.phone.traversal.v1',segments:segments.map(samples=>({samples}))});
@@ -50,6 +51,41 @@ test('a GPS-only parking update creates no foot input; confirmed steps replay fr
   assert.match(legs[0].skip,/Waiting for foot/);
   assert.equal(legs[1].t,start+500);
   assert.ok(Math.abs(legs[1].dxMm-700)<10);
+});
+test('drive and phone handoff joins exact clocks in separate local frames, with bounded archive reads',async()=>{
+  const trip='b'.repeat(32), count=0xffffffff, index=2136930321;
+  const row={trip,segment:2,next:count,replayNext:count,firstMs:0,lastMs:(count-1)*50};
+  const capture=file([pt(10,100,300)],[pt(5010,381,-34,'still'),pt(5510,400,-740)]);
+  capture.handoff={trip,segment:2,sampleMs:index*50,phoneT:5010};
+  const {handoff,phoneAnchor}=readPhoneTraversal(capture);
+  assert.deepEqual(phoneAnchor,{segmentIndex:1,index:0,t:5010,east:381,south:-34,mode:'still'});
+  let reads=0;
+  async function read(id,segment,i,n) {
+    reads++;assert.equal(n,1);assert.equal(id,trip);assert.equal(segment,2);
+    return [{tMs:i*50,xMm:7200,yMm:-156,zMm:73}];
+  }
+  assert.deepEqual(await lookupDriveAnchor(handoff,async()=>[row],read),
+    {state:'match',index,count,t:index*50,forward:7200,right:-156,up:73});
+  assert.ok(reads<=32);
+  reads=0;
+  assert.deepEqual(await lookupDriveAnchor({...handoff,sampleMs:index*50+1},async()=>[row],read),{state:'missing'});
+  assert.ok(reads<=32);
+  reads=0;
+  assert.equal((await lookupDriveAnchor(handoff,async()=>[],read)).state,'missing');
+  assert.equal((await lookupDriveAnchor(handoff,async()=>[{...row,replayNext:0}],read)).state,'legacy');
+  assert.equal(reads,0);
+  const unmatched=readPhoneTraversal({...capture,handoff:{...handoff,phoneT:5011}});
+  assert.equal(unmatched.phoneAnchor,null);
+});
+test('the same handoff resolves after local capture import through the native replay store',async()=>{
+  if (!globalThis.indexedDB) await import('fake-indexeddb/auto');
+  const trip='d0'.repeat(16), segment=11, reference={trip,segment,sampleMs:530,phoneT:1150};
+  assert.equal((await lookupDriveAnchor(reference,listTrailSegments,readTrailSamples)).state,'missing');
+  const samples=[30,280,530].map(tMs=>({tMs,xMm:350,yMm:-172,zMm:98,yawMrad:0,
+    telemetry:{gear:'park',speedMmps:0,pitchMrad:0,standstill:true}}));
+  await appendTrailChunk({schema:'wf.comma.trail.v1',trip,segment,start:0,samples});
+  assert.deepEqual(await lookupDriveAnchor(reference,listTrailSegments,readTrailSamples),
+    {state:'match',index:2,count:3,t:530,forward:350,right:-172,up:98});
 });
 test('Atlas mesh import admits a native local plate and keeps only editor geometry',()=>{
   const part={asset:'shape/mesh',x:0,y:0,z:0,turn:0,color:0x334455,

@@ -1,4 +1,7 @@
-import {maxPhoneFileBytes, readPhoneTraversal} from './phone-traversal.js';
+import {lookupDriveAnchor, maxPhoneFileBytes, readPhoneTraversal} from './phone-traversal.js';
+import {listTrailSegments,readTrailSamples} from './comma-trail-store.js';
+
+let currentPhoneImport=null;
 
 function el(tag, text) {
   const node = document.createElement(tag);
@@ -101,7 +104,7 @@ export function createPhoneTraversalPanel() {
       if (!Number.isInteger(index) || !data.segments[index]) return;
       const entry = data.segments[index];
       legs = entry.legs; render = drawCourse(legs,canvas);
-      seek.min = String(legs[0]?.t??0); seek.max = String(legs.at(-1)?.end??0); seek.value = seek.min;
+      seek.min = String(entry.firstT); seek.max = String(entry.lastT); seek.value = seek.min;
       seek.disabled = play.disabled = !legs.length;
       summary.textContent = entry.count+' observations · local Plate Runner replay on level ground · maximum endpoint error '+metres(entry.maxError);
       paint();
@@ -122,6 +125,35 @@ export function createPhoneTraversalPanel() {
       frame=requestAnimationFrame(advance);
     };
     select();
+    if (data.handoff) {
+      const h=data.handoff, p=data.phoneAnchor;
+      const readout=el('p'), check=control('Check local drive again');
+      readout.setAttribute('role','status');
+      output.append(el('h3','Drive to phone handoff'),
+        el('p','Drive '+h.trip.slice(0,8)+' · segment '+h.segment+' · '+h.sampleMs+' ms'),readout,check);
+      if (p) {
+        const jump=control('Seek to phone handoff');
+        jump.onclick=()=>{segment.value=String(p.segmentIndex+1);select();seek.value=String(p.t);paint();};
+        output.append(el('p','Phone observation '+(p.index+1)+' in segment '+(p.segmentIndex+1)+
+          ' at '+p.t+' ms · east '+metres(p.east)+' · south '+metres(p.south)+' · '+p.mode),jump);
+      } else output.append(el('p','No unique phone observation matches '+h.phoneT+' ms on this page.'));
+      check.onclick=async()=>{
+        check.disabled=true;readout.textContent='Checking the local drive archive…';
+        try {
+          const result=await lookupDriveAnchor(h,listTrailSegments,readTrailSamples);
+          if (result.state==='match') readout.textContent='Vehicle replay sample '+(result.index+1)+' of '+result.count+
+            ' · forward '+metres(result.forward)+' · right '+metres(result.right)+' · up '+metres(result.up);
+          else readout.textContent=result.state==='legacy'?
+            'Reference only. Open this drive in Driving trails to upgrade it, then check again.':
+            'Reference only. Import the matching archive in Driving trails, then check again.';
+        } catch(error) {readout.textContent='Reference only. '+error.message;}
+        finally {check.disabled=false;}
+      };
+      void check.onclick();
+    }
+    const forget=control('Clear traversal from tab');
+    forget.onclick=()=>{cancelPlayback();currentPhoneImport=null;output.replaceChildren();status.textContent='Cleared.';};
+    output.append(forget);
   }
   load.onclick = async () => {
     const selected = file.files[0];
@@ -132,12 +164,13 @@ export function createPhoneTraversalPanel() {
     try {
       const data = readPhoneTraversal(JSON.parse(await selected.text()));
       cancelPlayback();
+      currentPhoneImport=data;
       show(data);
-      status.textContent = 'Open in this tab only.'+(data.handoff?
-        ' Linked to local drive '+data.handoff.trip.slice(0,8)+' · segment '+data.handoff.segment+' at '+data.handoff.sampleMs+' ms.':'');
+      status.textContent = 'Open in this tab only.';
       file.value = '';
     } catch(error) {status.textContent = error.message;}
     finally {load.disabled = false;}
   };
+  if (currentPhoneImport) {show(currentPhoneImport);status.textContent='Open in this tab only.';}
   return section;
 }

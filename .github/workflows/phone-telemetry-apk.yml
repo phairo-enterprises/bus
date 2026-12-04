@@ -6,7 +6,6 @@ on:
     branches: [gh-pages]
     paths:
       - "android/phone-telemetry/**"
-      - ".github/workflows/phone-telemetry-apk.yml"
   pull_request:
     branches: [gh-pages]
     paths:
@@ -70,3 +69,44 @@ jobs:
           name: phone-telemetry-debug
           path: ${{ runner.temp }}/phone-telemetry.apk
           if-no-files-found: error
+
+  publish-preview:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: android-preview-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-telemetry-debug
+          path: verified
+      - name: Publish verified preview APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="android-traversal-$GITHUB_SHA"
+          asset=MAX-Traversal.apk
+          cp verified/phone-telemetry.apk "$asset"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --draft --prerelease --title "MAX Traversal for Android · preview ${GITHUB_SHA:0:8}" \
+              --notes "Android 10 or later. Download MAX-Traversal.apk to install this debug-signed preview."
+          fi
+          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
+          if ! jq -e --arg name "$asset" 'any(.assets[]; .name == $name and .size > 0)' <<< "$release" >/dev/null; then
+            if [[ $(jq -r '.isDraft' <<< "$release") != true ]]; then
+              echo 'Published preview has no matching APK. The existing release was preserved.' >&2
+              exit 1
+            fi
+            gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+          fi
+          if [[ $(jq -r '.isDraft' <<< "$release") == true ]]; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi

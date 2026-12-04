@@ -75,7 +75,30 @@ function fitSegment(samples) {
     legs.push(leg);
     if (leg.skip || leg.breakAfter) { origin = after; localX = 0; localZ = 0; }
   }
-  return {legs, count: samples.length, maxError};
+  return {legs, firstT:samples[0].t, lastT:samples.at(-1).t, count: samples.length, maxError};
+}
+
+// Archived MAX driving inputs reconstruct positions in the vehicle frame.
+// Read at most one verified sample per index probe; old uncooked archives stay
+// on the normal driving import/migration path instead of blocking this panel.
+export async function lookupDriveAnchor(handoff, listSegments, readSamples) {
+  const row = (await listSegments()).find(r => r.trip === handoff.trip && r.segment === handoff.segment);
+  if (!row || !row.next || handoff.sampleMs < row.firstMs || handoff.sampleMs > row.lastMs)
+    return {state:'missing'};
+  if (!inRange(row.next,1,0xffffffff)) throw Error('Invalid local drive sample count.');
+  if (row.replayNext !== row.next) return {state:'legacy'};
+  let left=0, right=row.next-1;
+  if (handoff.sampleMs===row.lastMs) left=right;
+  else if (handoff.sampleMs===row.firstMs) right=0;
+  while (left<=right) {
+    const index=Math.floor((left+right)/2);
+    const [point]=await readSamples(handoff.trip,handoff.segment,index,1);
+    if (!point) return {state:'missing'};
+    if (point.tMs===handoff.sampleMs)
+      return {state:'match',index,count:row.next,t:point.tMs,forward:point.xMm,right:point.yMm,up:point.zMm};
+    if (point.tMs<handoff.sampleMs) left=index+1; else right=index-1;
+  }
+  return {state:'missing'};
 }
 
 export function readPhoneTraversal(value) {
@@ -85,14 +108,23 @@ export function readPhoneTraversal(value) {
   const handoff = value.handoff;
   if (handoff !== undefined && (!fields(handoff, ['trip','segment','sampleMs','phoneT']) ||
       typeof handoff.trip !== 'string' || !/^[0-9a-f]{32}$/.test(handoff.trip) ||
-      ![handoff.segment,handoff.sampleMs,handoff.phoneT].every(n => inRange(n, 0, Number.MAX_SAFE_INTEGER))))
+      !inRange(handoff.segment,0,0xffffffff) || !inRange(handoff.sampleMs,0,Number.MAX_SAFE_INTEGER) ||
+      !inRange(handoff.phoneT,0,maxTime)))
     throw Error('Invalid local drive handoff.');
-  let count = 0;
-  const segments = value.segments.map(segment => {
+  let count = 0, phoneAnchor = null, matches = 0;
+  const segments = value.segments.map((segment,segmentIndex) => {
     if (!fields(segment, ['samples']) || !Array.isArray(segment.samples) || !segment.samples.length ||
         (count += segment.samples.length) > maxSamples || !segment.samples.every(validPoint))
       throw Error('Invalid or oversized derived Android traversal.');
+    if (handoff) {
+      const i=segment.samples.findIndex(p=>p.t===handoff.phoneT);
+      if (i>=0) {
+        const p=segment.samples[i];
+        phoneAnchor={segmentIndex,index:i,t:p.t,east:p.x,south:p.z,mode:p.mode};
+        matches++;
+      }
+    }
     return fitSegment(segment.samples);
   });
-  return {segments, count, ...(handoff === undefined ? {} : {handoff: {...handoff}})};
+  return {segments, count, ...(handoff === undefined ? {} : {handoff: {...handoff},phoneAnchor:matches===1?phoneAnchor:null})};
 }
