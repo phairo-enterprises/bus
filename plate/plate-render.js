@@ -65,21 +65,67 @@ const skyFloorClip=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
 // must discard its own shadow independently, leaving the space between open.
 function createAvatarClipPass(T,renderer,scene,volume) {
   const floor=[],materials=new Map(),lastLayout=new WeakMap();
+  // r128 puts both the global plane count and the intersection plane count in
+  // every shader key. Under a rotating eye, keep those capacities constant and
+  // vary the active prefix/group lengths as data. Small WebGL1 implementations
+  // and larger authored convex supports retain the compact variable-size path.
+  const groupSize=8,groupCount=3,stableHardware=renderer.capabilities.isWebGL2 && renderer.capabilities.maxFragmentUniforms>=224;
+  const worldSlots=volume.planes.slice(),worldCount={value:worldSlots.length},groupLengths={value:new T.Vector3()};
+  const steadyFloor=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES\n`+['x','y','z'].map((key,group)=>`
+    if(avatarFloorLengths.${key}>0.0){
+      bool hidden=true;
+      for(int i=0;i<${groupSize};i++){
+        if(i>=int(avatarFloorLengths.${key}))break;
+        vec4 p=clippingPlanes[UNION_CLIPPING_PLANES+${group*groupSize}+i];
+        if(dot(vClipPosition,p.xyz)<=p.w){hidden=false;break;}
+      }
+      if(hidden)discard;
+    }`).join('\n')+'\n#endif';
+  const steadyWorld=`#if NUM_CLIPPING_PLANES > 0
+    for(int i=0;i<UNION_CLIPPING_PLANES;i++){
+      if(i>=avatarWorldCount)break;
+      vec4 p=clippingPlanes[i];
+      if(dot(vClipPosition,p.xyz)>p.w)discard;
+    }
+    #endif\n${steadyFloor}`;
+  let stable=false;
   let layout='',floorClip='',worldClip='';
   function compile(shader,renderer){
     materials.get(this).compile.call(this,shader,renderer);
+    if(stable){
+      shader.uniforms.avatarWorldCount=worldCount;shader.uniforms.avatarFloorLengths=groupLengths;
+      shader.fragmentShader='uniform int avatarWorldCount;\nuniform vec3 avatarFloorLengths;\n'+shader.fragmentShader;
+    }
     shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',worldClip)
       .replace(skyFloorClip,floorClip);
   }
   function programKey(){return materials.get(this).key+'/floor:'+layout;}
-  return (camera,paint)=>{
+  function selectPlanes(active){
+    if(!stable)return active;
+    worldCount.value=active.length;
+    for(let i=0;i<worldSlots.length;i++)worldSlots[i]=active[i]??active[0];
+    return worldSlots;
+  }
+  function draw(camera,paint){
     const previousPlanes=renderer.clippingPlanes,previousLocal=renderer.localClippingEnabled;
-    const shadows=volume.floorShadows,grouped=shadows.length>1;
+    const shadows=volume.floorShadows;
+    stable=stableHardware && shadows.length<=groupCount && shadows.every(shadow=>shadow.length<=groupSize);
+    const grouped=stable || shadows.length>1;
     let n=0;
-    for(const shadow of shadows)for(const plane of shadow)(floor[n++]??=new T.Plane()).copy(plane).negate();
+    if(stable){
+      for(let group=0;group<groupCount;group++){
+        const shadow=shadows[group];
+        groupLengths.value.setComponent(group,shadow?.length??0);
+        for(let side=0;side<groupSize;side++){
+          const plane=floor[n++]??=new T.Plane();
+          if(shadow?.[side])plane.copy(shadow[side]).negate();
+        }
+      }
+    }else for(const shadow of shadows)for(const plane of shadow)(floor[n++]??=new T.Plane()).copy(plane).negate();
     floor.length=n;
-    const nextLayout=grouped?shadows.map(shadow=>shadow.length).join(','):'';
-    if(grouped && layout!==nextLayout){
+    const nextLayout=stable?'fixed':grouped?shadows.map(shadow=>shadow.length).join(','):'';
+    if(stable){floorClip=steadyFloor;worldClip=steadyWorld;}
+    else if(grouped && layout!==nextLayout){
       let index=0;
       const cuts=shadows.map(shadow=>{
         const sides=shadow.map(()=>{
@@ -120,7 +166,7 @@ function createAvatarClipPass(T,renderer,scene,volume) {
       material.clippingPlanes=floor;material.clipIntersection=true;
     }
     try{
-      renderer.clippingPlanes=volume.planes;
+      renderer.clippingPlanes=selectPlanes(volume.planes);
       renderer.localClippingEnabled=floor.length>0;
       if(floor.length)scene.traverseVisible(object=>{
         if(!object.material || !(object.layers.mask & mask))return;
@@ -136,7 +182,9 @@ function createAvatarClipPass(T,renderer,scene,volume) {
       materials.clear();
       renderer.clippingPlanes=previousPlanes;renderer.localClippingEnabled=previousLocal;
     }
-  };
+  }
+  draw.selectPlanes=selectPlanes;
+  return draw;
 }
 
 // Material hooks survive the different near/middle drawing passes. The eye
@@ -258,7 +306,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   })));
   sky.frustumCulled=false;sky.renderOrder=-2000; sky.matrixAutoUpdate=false; scene.add(sky);
   const starSky=createVoidSky(T,own,volume);scene.add(starSky.points);
-  const selectWorldPlanes=(opaque,transparent,lens)=>volume.gpuPlanes(opaque,transparent,lens,starSky.points);
+  const selectWorldPlanes=(opaque,transparent,lens)=>drawAvatarField.selectPlanes(volume.gpuPlanes(opaque,transparent,lens,starSky.points));
   const skyLight = new T.HemisphereLight(sceneColors.skyLight,sceneColors.groundLight,1.0);
   scene.add(skyLight);
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
