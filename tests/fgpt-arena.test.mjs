@@ -8,7 +8,7 @@ import {arenaStats, createArenaState, recordArenaOutcome, runArenaTurn} from '..
 import {createArenaApi} from '../local-world/fgpt/server.mjs';
 import {createProvider} from '../local-world/fgpt/provider.mjs';
 
-const context = {investigation:{bot:8, clue:'District 4', trace:'public lead', fee:1}};
+const context = {investigation:{bot:8, clue:'Assignment register 5 of 10', trace:'Assignment signature 3 of 10', fee:1}};
 const request = {id:'round-1', mode:'government', prompt:'What should I do?', context};
 const elected = {kind:'identify-owner', bot:8, human:42};
 const evidence = {id:'referee-7', kind:'observed', source:'bot-bot-mafia', action:'identify-owner',
@@ -36,6 +36,7 @@ test('one-shot selector, cabinet, Pen and Exodus retain evidence and the elected
   assert.equal(receipt.status,'accepted');
   assert.deepEqual(receipt.proposal,elected);
   assert.equal(receipt.promptId,'resources');
+  assert.deepEqual(calls[1].input.publicBriefing.eligibleHumans,[42]);
   assert.deepEqual(calls.map(c => c.role), ['selector','draft','draft','ballot','ballot','ballot','pen','exodus']);
   assert.equal(new Set(calls.map(c => c.pairId)).size, 8);
   const [turn] = state.turns;
@@ -82,7 +83,53 @@ test('a retry reuses every returned pair and resumes the interrupted role under 
   assert.deepEqual(seen.map(p => p.role),['draft','pen','pen','exodus']);
   assert.equal(seen[1].pairId,seen[2].pairId);
   assert.deepEqual(seen[1].input,seen[2].input);
+  assert.equal(Object.hasOwn(seen[1].input,'proposal'),false);
   assert.equal(resumed.receipt.calls,4);
+});
+
+test('invalid selections and ballots receive one bound correction with the exact validation finding', async () => {
+  const call = packet => {
+    if (!packet.input.validationFinding) {
+      if (packet.role === 'selector') return '{"promptId":"direct","challengerId":"resources","reason":"Try a route."}';
+      if (packet.role === 'ballot') return '{"choice":"orient","reason":"Wrong namespace."}';
+    }
+    return fixture(packet);
+  };
+  const fixed = await runArenaTurn({...request,state:createArenaState(),call});
+  assert.equal(fixed.receipt.status,'accepted');
+  const pairs = fixed.state.turns[0].pairs;
+  const selector = pairs.filter(p => p.role === 'selector');
+  assert.equal(selector.length,2);
+  assert.equal(selector[1].input.rejectedResponse,selector[0].response);
+  assert.match(selector[1].input.validationFinding,/promptId must be one of orient, pace, resources/);
+  const ballots = pairs.filter(p => p.role === 'ballot');
+  assert.equal(ballots.length,6);
+  for (let i=0; i<ballots.length; i+=2) {
+    assert.equal(ballots[i].input.seat.id,ballots[i+1].input.seat.id);
+    assert.equal(ballots[i].response,ballots[i+1].input.rejectedResponse);
+    assert.match(ballots[i+1].input.validationFinding,/choice/);
+  }
+  const refused = await runArenaTurn({...request,state:createArenaState(),
+    call:p => p.role === 'ballot' ? '{"choice":"chair","reason":"No such choice."}' : fixture(p)});
+  assert.equal(refused.receipt.status,'failed');
+  assert.equal(refused.state.turns[0].pairs.filter(p => p.role === 'ballot').length,2);
+  assert.equal(refused.state.genesisFrom,null);
+});
+
+test('a register without a signature permits only its ten public candidates or a hold', async () => {
+  const offer = {investigation:{bot:8,clue:'Assignment register 7 of 10',trace:'',fee:1}};
+  const result = await runArenaTurn({...request,context:offer,mode:'direct',state:createArenaState(),call:p => {
+    if (p.role === 'draft') {
+      assert.deepEqual(p.input.publicBriefing.eligibleHumans,[60,61,62,63,64,65,66,67,68,69]);
+      if (!p.input.finding) return JSON.stringify({answer:'Try human zero.',proposal:{...elected,human:0}});
+      assert.match(p.input.finding,/outside the public clue/);
+      return JSON.stringify({answer:'Try human 60 as a guess.',proposal:{...elected,human:60}});
+    }
+    return fixture(p);
+  }});
+  assert.equal(result.receipt.status,'accepted');
+  assert.equal(result.receipt.proposal.human,60);
+  assert.equal(result.state.turns[0].pairs.filter(p => p.role === 'draft').length,2);
 });
 
 test('invalid owner candidates cannot reach the referee and a tied cabinet does not advance Genesis', async () => {

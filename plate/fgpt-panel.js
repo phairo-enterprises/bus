@@ -82,8 +82,11 @@ export function createFgptPanel(root,{world,sandbox,gauge,callGauge,gaugeScope,l
   }
   function engineContext(){
     const view=scene(),room=world.waitRooms.state(),scope=world.live()?'shared':'device';
+    const queue=room.rooms?.find(candidate=>candidate.queuePosition>0);
     const context={scene:{map:String(view.map).slice(0,100),renderer:String(view.renderer).slice(0,120),gpuPreference:view.gpuPreference},
-      waitForMe:{scope,room:!!room.currentId,canSpeak:room.canSpeak===true}};
+      waitForMe:{scope,room:!!room.currentId,canSpeak:room.canSpeak===true,
+        admission:room.currentRoom?.admission??null,speechRule:room.currentRoom?.speech??null,
+        queue:queue?{position:queue.queuePosition,length:queue.queueLength,admission:queue.admission,canEnter:queue.canEnter}:null}};
     if(localCourt()){
       const wallet=sandbox.population.economy();
       context.economy={scope:'device',credits:wallet.credits,locked:wallet.locked};

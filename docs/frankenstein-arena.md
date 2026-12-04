@@ -8,11 +8,15 @@ Start the installed engine with **Play with Frankenstein GPT.cmd**, enter the co
 
 To use a hosted model, give the World host process `FGPT_URL` (the full HTTPS chat-completions URL), `FGPT_MODEL` and the provider's `FGPT_TOKEN` if required. The launcher respects those settings. A host speech service uses `FGPT_SPEECH_URL`, `FGPT_SPEECH_MODEL` and optional `FGPT_SPEECH_VOICE` and `FGPT_SPEECH_TOKEN`. Choose speech on an accepted answer to request audio. The browser and host provider each select the device available to them. [Host adapters](../local-world/fgpt/provider.mjs)
 
-## Follow one turn
+The compatible HTTP adapter uses JSON Schema for selection, ballots, reviews and structured proposals. Set `FGPT_JSON_MODE=object` for a provider that supports JSON objects only. The Conductor validates the returned card IDs, votes and proposals in both modes.
+
+## Rendering and speech
 
 For the two-GPU setup, select the lower-power option in Graphics under **GPU preference on next load**, reload the game, and read the active renderer in the panel. Configure the inference or speech service on the dedicated GPU. An NVIDIA speech host running Kokoro-FastAPI can expose the speech endpoint on loopback. Set `FGPT_SPEECH_URL=http://127.0.0.1:8880/v1/audio/speech`, `FGPT_SPEECH_MODEL=kokoro` and `FGPT_SPEECH_VOICE=af_bella` before launching the game. **Listen with host voice** sends the accepted line there. The browser's voice button uses the browser speech service. Hardware utilization must be measured on the target machine. [Kokoro-FastAPI device and voice setup](https://github.com/remsky/Kokoro-FastAPI)
 
 Give the OpenClaw `fgpt` agent a tool policy of `tools.deny: ["*"]` for text-only role sessions. The same policy applies when supplying a gateway HTTP URL. The launcher reads its configuration when the World host starts. Close an existing local World launcher before restarting with different provider settings. A completed turn and its exact role packets live in the World data folder under `fgpt/arena.sqlite`; the browser's private profile cookie selects its journal.
+
+## Follow one turn
 
 | Arrangement | Work performed |
 | --- | --- |

@@ -21,6 +21,32 @@ async function limitedBody(response, limit) {
   return Buffer.concat(chunks);
 }
 
+const exactObject = properties => ({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+const explanation = {type:'string'};
+
+function roleSchema(role,input) {
+  switch (role) {
+    case 'selector': {
+      const card = {type:'string',enum:Object.keys(input.cards)};
+      return exactObject({reason:explanation,promptId:card,challengerId:card});
+    }
+    case 'ballot':
+      return exactObject({reason:explanation,choice:{type:['string','null'],enum:['lead','alternative',null]}});
+    case 'pen':
+      return exactObject({finding:explanation,approved:{type:'boolean'}});
+    case 'draft':
+      if (input.observation?.investigation) {
+        const eligible = input.publicBriefing?.eligibleHumans;
+        const human = Array.isArray(eligible) && eligible.length ? {type:'integer',enum:eligible} :
+          {type:'integer',minimum:0,maximum:99};
+        const offer = exactObject({kind:{type:'string',enum:['identify-owner']},
+          bot:{type:'integer',enum:[input.observation.investigation.bot]},human});
+        return exactObject({answer:{type:'string'},proposal:{anyOf:[offer,{type:'null'}]}});
+      }
+  }
+  return null;
+}
+
 export function createProvider(env = process.env) {
   const openclaw = env.FGPT_PROVIDER === 'openclaw';
   const cli = openclaw && !env.FGPT_URL;
@@ -54,8 +80,10 @@ export function createProvider(env = process.env) {
       if (!openclaw) {
         body.temperature = 0;
         body.max_tokens = 384;
-        if (['selector','ballot','pen'].includes(role) || (role === 'draft' && input.observation?.investigation)) {
-          body.response_format = {type:'json_object'};
+        const schema = roleSchema(role,input);
+        if (schema) {
+          body.response_format = env.FGPT_JSON_MODE === 'object' ? {type:'json_object'} :
+            {type:'json_schema',json_schema:{name:'fgpt_'+role,strict:true,schema}};
         }
       }
       const timeout = AbortSignal.timeout(120000);

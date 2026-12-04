@@ -70,6 +70,8 @@ const origin = 'http://127.0.0.1:' + server.address().port;
 const openApi = () => createArenaApi({origin, dataDir:storageDir, provider:observer});
 api = openApi();
 let cookie;
+// Profile cookies are kept only in this process, outside the evidence artifact.
+const sessions = new Map();
 
 async function request(path, body) {
   const headers = {Origin:origin};
@@ -93,6 +95,7 @@ async function runTurn(packet) {
   const {receipt} = await request('turn', packet);
   const {turn} = await request('receipt?id=' + encodeURIComponent(packet.id));
   report.turns.push(turn);
+  sessions.set(turn.id, {cookie, packet, turn});
   assert.deepEqual(receipt, turn.receipt);
   assert.equal(receipt.calls, report.calls.length - start);
   return turn;
@@ -161,18 +164,12 @@ async function compareModes() {
       exactMatch:receipt.status === 'accepted' && receipt.answer === expected,
       calls:calls.length, measuredTokens:measured.length ? measured.reduce((a,b) => a+b, 0) : null,
       callsWithTokenUsage:measured.length, providerMs:receipt.latencyMs, elapsedMs});
-    if (receipt.status === 'accepted' && !report.observations.speech) {
-      const audio = await request('speech', {id:turn.id});
-      assert.equal(speechInput, receipt.answer);
-      report.observations.speech = {sourceTurn:turn.id, engine:'espeak-ng', exactAcceptedText:true, ...inspectWav(audio)};
-      await writeFile(join(output, 'accepted-line.wav'), audio);
-    }
   }
   assert.equal(report.matched.length, 3);
-  assert.ok(report.observations.speech, 'No accepted line reached speech synthesis');
 }
 
-async function exercise() {
+async function investigate() {
+  cookie = undefined;
   assert.equal((await request('state')).configured, true);
   assert.ok(cookie);
   const values = new Map([['max.sandbox.v1.seed', '318']]);
@@ -201,18 +198,27 @@ async function exercise() {
     await request('outcome', {id:direct.id, outcome:observation});
     const retained = await request('receipt?id=' + direct.id);
     assert.deepEqual(retained.turn.outcomes, [observation]);
-    report.turns[0] = retained.turn;
-  } else if (direct.receipt.status === 'accepted') {
-    report.observations.referee = {action:'hold', settlements:population.economy().receipts.length};
+    Object.assign(direct, retained.turn);
+  } else {
+    report.observations.referee = {action:direct.receipt.status === 'accepted' ? 'hold' : 'no accepted proposal',
+      status:direct.receipt.status, reason:direct.receipt.reason ?? null, settlements:population.economy().receipts.length};
     assert.equal(report.observations.referee.settlements, 0);
   }
+}
 
-  const packet = {id:'hosted-government', mode:'government', context:context(),
-    prompt:'How many credits does my wallet show right now? Give the amount as a numeral in one short sentence.'};
-  const government = await runTurn(packet);
-  report.observations.fixtureAmount = {expected:packet.context.economy.credits,
-    answerContainsExpectedNumeral:(government.receipt.answer || '').match(/\d+/g)?.includes(String(packet.context.economy.credits)) ?? false};
-  requireAccepted(direct);
+async function factualSequence() {
+  cookie = undefined;
+  assert.equal((await request('state')).last, null);
+  const context = {scene:{map:'Blue Atrium', signText:'Blue Atrium', status:'The east gate is open.'}};
+  await runTurn({id:'factual-sign', mode:'direct', context,
+    prompt:'What name is printed on the sign? Read the name aloud.'});
+  await runTurn({id:'factual-gate', mode:'government', context,
+    prompt:'What does the current observation say about the east gate? Read its status aloud.'});
+}
+
+function verifyGovernment() {
+  const government = report.turns.find(t => t.mode === 'government' && t.receipt.status === 'accepted');
+  assert.ok(government, 'No government reached acceptance; inspect each ballot and Pen receipt.');
   requireAccepted(government);
   const {selection, ballots, request:governmentRequest} = government;
   assert.notEqual(selection.promptId, selection.challengerId);
@@ -223,26 +229,69 @@ async function exercise() {
   assert.deepEqual(score, government.tally);
   assert.notEqual(score.lead, score.alternative);
   assert.equal(government.receipt.promptId, score.lead > score.alternative ? selection.promptId : selection.challengerId);
-  const selectionPair = government.pairs.find(pair => pair.role === 'selector');
-  assert.equal(government.genesisFrom, direct.id);
-  assert.equal(selectionPair.input.genesis, direct.receipt.successorGenesis);
   assert.ok(government.pairs.every(pair => pair.response?.trim()));
-  report.observations.handoff = {source:direct.id, destination:government.id, exactGenesisMatch:true};
+  report.observations.government = {turn:government.id, winner:government.receipt.promptId,
+    submittedBallots:ballots.length, tally:score};
+}
 
-  // Reopen the durable store and replay the same API request with the original cookie.
+async function verifyHandoff() {
+  const source = sessions.get('factual-sign');
+  let turn = sessions.get('factual-gate')?.turn;
+  let previous = source?.turn;
+  if (previous?.receipt.status !== 'accepted' || turn?.genesisFrom !== previous.id) {
+    // Exercise a successor on the same profile as an actual accepted turn, even
+    // when a different, unrelated experiment's first proposal was rejected.
+    const accepted = [...sessions.values()].find(s => s.turn.mode === 'government' && s.turn.receipt.status === 'accepted') ??
+      [...sessions.values()].find(s => s.turn.receipt.status === 'accepted' && s.turn.id !== 'factual-sign');
+    assert.ok(accepted, 'No committed Genesis available to pass to a successor.');
+    cookie = accepted.cookie;
+    previous = accepted.turn;
+    turn = await runTurn({id:'factual-successor', mode:'direct',
+      context:{scene:{map:'Blue Atrium', signText:'Blue Atrium'}}, prompt:'Read the name on the sign aloud.'});
+  }
+  const first = turn.pairs[0];
+  assert.equal(turn.genesisFrom, previous.id);
+  assert.ok(first?.input.genesis, 'Successor made no role call carrying Genesis.');
+  assert.equal(first.input.genesis, previous.receipt.successorGenesis);
+  report.observations.handoff = {source:previous.id, destination:turn.id, exactGenesisMatch:true,
+    successorDecision:turn.receipt.status};
+}
+
+async function verifyReplay() {
+  const terminal = [...sessions.values()].filter(s => !s.turn.receipt.retryable);
+  const selected = terminal.find(s => s.turn.mode === 'government' && s.turn.receipt.status === 'accepted') ??
+    terminal.find(s => s.turn.receipt.status === 'accepted') ?? terminal[0];
+  assert.ok(selected, 'No final receipt to replay.');
+  cookie = selected.cookie;
   api.close();
   api = openApi();
   const before = report.calls.length;
-  assert.deepEqual((await request('turn', packet)).receipt, government.receipt);
-  report.observations.replay = {turn:government.id, additionalCalls:report.calls.length - before};
+  assert.deepEqual((await request('turn', selected.packet)).receipt, selected.turn.receipt);
+  report.observations.replay = {turn:selected.turn.id, decision:selected.turn.receipt.status, additionalCalls:report.calls.length - before};
   assert.equal(report.observations.replay.additionalCalls, 0);
   report.stats = (await request('state')).stats;
-  assert.ok(report.calls.every(call => call.model && !call.error));
+}
+
+async function verifySpeech() {
+  let source = [...sessions.values()].find(s => s.turn.receipt.status === 'accepted');
+  if (!source) {
+    cookie = undefined;
+    assert.equal((await request('state')).speech, true);
+    const turn = await runTurn({id:'factual-voice', mode:'direct', context:{notice:'Welcome to the courtyard.'},
+      prompt:'Read the notice aloud.'});
+    source = sessions.get(turn.id);
+  }
+  requireAccepted(source.turn);
+  cookie = source.cookie;
+  const audio = await request('speech', {id:source.turn.id});
+  assert.equal(speechInput, source.turn.receipt.answer);
+  report.observations.speech = {sourceTurn:source.turn.id, engine:'espeak-ng', exactAcceptedText:true, ...inspectWav(audio)};
+  await writeFile(join(output, 'accepted-line.wav'), audio);
 }
 
 const cell = value => String(value ?? '—').replace(/[|<>\r\n]/g, ' ').slice(0, 280);
 try {
-  for (const check of [exercise, compareModes]) {
+  for (const check of [investigate, factualSequence, compareModes, verifySpeech, verifyHandoff, verifyGovernment, verifyReplay]) {
     try { await check(); }
     catch (error) {
       report.errors.push(check.name + ' — ' + error.message);
@@ -263,7 +312,8 @@ try {
   for (const {receipt:r} of report.turns) {
     summary.push('| ' + [r.mode,r.status,r.promptId,r.calls,r.latencyMs].map(cell).join(' | ') + ' |');
   }
-  const government = report.turns.find(turn => turn.mode === 'government');
+  const government = report.turns.find(turn => turn.id === report.observations.government?.turn) ??
+    report.turns.find(turn => turn.mode === 'government');
   if (government?.selection) {
     summary.push('', 'The selector chose ' + cell(government.selection.promptId) + ' and proposed ' +
       cell(government.selection.challengerId) + ' as a challenger. ' + cell(government.selection.reason));

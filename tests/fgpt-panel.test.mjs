@@ -47,7 +47,7 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
   const sandbox={housing:{canAdvance:true},population:{counts:()=>({nearbyBots:[1]}),economy:()=>({credits:8,locked:2}),
     briefing:()=>({clue:'Assignment register 1 of 10',trace:'',fee:2}),
     transact:async(...args)=>{calls.push(['settle',args]);return {n:2,confirmed:false,credits:-2,locked:0};}}};
-  const panel=createFgptPanel(root,{world,sandbox,localCourt:()=>true,scene:()=>({map:'courtyard',renderer:'integrated',gpuPreference:'low-power'})});
+  const panel=createFgptPanel(root,{world,sandbox,localCourt:()=>!world.live(),scene:()=>({map:'courtyard',renderer:'integrated',gpuPreference:'low-power'})});
   t.after(panel.close);
   const find=(tag,label)=>Array.from(root.walk()).find(e=>e.tag===tag && (!label || e.text===label));
   const until=fn=>t.waitFor(()=>assert.ok(fn() && !find('button','Refresh arena').disabled),{interval:5,timeout:3000});
@@ -72,4 +72,19 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
   const history=find('label','Recent turns').children[0];
   history.value='older';history.onchange();
   await until(()=>root.textContent.includes('Older reply'));
+  await t.test('a shared Wait 4 Me turn includes the player’s position and policies while keeping room and member identities private',async()=>{
+    world.live=()=>true;
+    const lobby={id:'private-lobby-id',name:'Private Lobby Name',admission:'open',speech:'owner',queuePosition:0};
+    const target={id:'private-target-id',name:'Private Target Name',admission:'approval',canEnter:false,queueLength:3,queuePosition:2,
+      queue:[{id:'private-peer-id',name:'Private Peer Name'},{id:'private-player-id',name:'Private Player Name'}]};
+    world.waitRooms.state=()=>({currentId:lobby.id,currentRoom:lobby,canSpeak:false,rooms:[lobby,target],waitingFor:target.id});
+    find('input').checked=false;
+    find('textarea').value='Can I enter or speak?';
+    find('form').onsubmit({preventDefault(){}});
+    await until(()=>packet.prompt==='Can I enter or speak?' && root.textContent.includes('Check the assignment.'));
+    assert.deepEqual(packet.context.waitForMe,{scope:'shared',room:true,canSpeak:false,admission:'open',speechRule:'owner',
+      queue:{position:2,length:3,admission:'approval',canEnter:false}});
+    assert.doesNotMatch(JSON.stringify(packet),/private[- ](?:lobby|target|peer|player)/i);
+    assert.equal(find('button','Post reply to nearby Wait 4 Me').disabled,true);
+  });
 });
