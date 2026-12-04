@@ -14,6 +14,6 @@ The Hollow Soul account publishes the game under `games/hollow-soul/` on the `ho
 
 ## Campaign handoff
 
-The previous Crosswell comparison reached T1 inspection, storage and reopen. The next game-side checkpoint is replacement T2, both verified returns and the exterior service-road release. Continue from there through the remaining authored routes and endings. Recover the original scripts, dialogue and source geometry wherever they exist. Check edition, actor, inventory, story credit and save continuity against the relevant originals.
+From Crosswell, verify both T2 returns and release the Old Service Road to reach the Flood Archive. From the archive, the player can investigate the canceled relief, open the discharge and carry that evidence to Nell in Highfold. See [Crosswell](CROSSWELL.md) and [the Highfold route](HIGHFOLD.md) for the game packages and disposable-save checks. The remaining authored routes and endings follow. Recover the original scripts, dialogue and source geometry wherever they exist. Check edition, actor, inventory, story credit and save continuity against the relevant originals.
 
 The shared engine provides the host. A title supplies its own components or takes a component from its authored owner. Subgame Zero owns the character movement component that World’s Fastest is designed to clone at boot. Hollow Soul keeps its own campaign rules and identifies any component it uses from another game. A new host capability or compatibility regression goes to the engine team with the smallest reproducing game revision and player action.
