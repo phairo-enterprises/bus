@@ -10,6 +10,7 @@ export {worldToPlate,plateToWorld} from './world-coordinates.js';
 import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {districtDestinations} from './creator-district.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
+import {startingDistrictFloors,NEWSROOM_TABLE,newsroomArrival,newsroomPedestal,districtSigns} from './starting-district.js';
 import {basinPlates} from './world-basin.js';
 import {spiralPlates} from './dev-spiral-path.js';
 import {hollowSoulSupercuts} from './hollow-soul-supercuts.js';
@@ -24,7 +25,7 @@ import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1
 // The browser admits movement through the verified coordinate stream.
 const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
 const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
-const terrainRevision='creator-district-museum-cuts-1';
+const terrainRevision='starting-district-newsroom-1';
 const buildingBodies=new Set([
   'east-tower-shaft','east-tower-podium','east-tower-crown','east-terrace-roof',
   'west-tower-shaft','west-tower-podium','west-tower-crown','west-gallery-corner-roof',
@@ -49,7 +50,9 @@ export const WORLD_PLACES = destinations.map(([id,name,type,x,z,color,approach])
 })).concat(districtDestinations.map(([id,name,x,z,accent])=>({
   id,name,type:'district',color:swatchCss(arcadeFinish(arcadeColors[accent]).accent),
   x,y:court.floor,z,arrival:{x,y:court.floor,z:id==='creator-start'?z:z-24}
-})),MUSEUM_PLATES.map(({id,gameId,cutId,name,x,z})=>({
+})),{id:NEWSROOM_TABLE.id,name:NEWSROOM_TABLE.name,type:'district',
+  x:NEWSROOM_TABLE.x,y:NEWSROOM_TABLE.y,z:NEWSROOM_TABLE.z,arrival:newsroomArrival,
+  color:swatchCss(arcadeFinish(arcadeColors.cyan).accent)},MUSEUM_PLATES.map(({id,gameId,cutId,name,x,z})=>({
   id,name,type:'district',museumGame:gameId,museumCut:cutId,color:swatchCss(arcadeFinish(arcadeColors[gameId==='halo'?'cyan':'purple']).accent),
   x,y:court.floor,z,arrival:{x,y:court.floor,z}
 })));
@@ -74,7 +77,7 @@ function landmarkInk(place){
 
 const tau=2*Math.PI;
 export function createWorldLayout(places) {
-  const foundations=places.map(p=>p.museumCut?null:landmarkPlate(p));
+  const foundations=places.map(p=>p.museumCut||p.id===NEWSROOM_TABLE.id?null:landmarkPlate(p));
   const obstacles=places.map(landmarkSolids),sections=restaurantSections(places),counters=sections.map(restaurantCounter);
   const drifts=new Map();
   const exhibits=places.flatMap(place=>{
@@ -97,9 +100,9 @@ export function createWorldLayout(places) {
     return pieces;
   });
   const ground=[courtPlate,...foundations.filter(Boolean)];
-  const plates=[...ground,...terrain,...arcadeDistrictPlates,...basinPlates,...spiralPlates,...museumDocks,...exhibits];
+  const plates=[...ground,...terrain,...arcadeDistrictPlates,...startingDistrictFloors,...basinPlates,...spiralPlates,...museumDocks,...exhibits];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
-    maxZ:courtPlate.maxZ,plates,foundationCount:ground.length,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters],
+    maxZ:courtPlate.maxZ,plates,foundationCount:ground.length,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters,newsroomPedestal],
     visionRadius:Math.hypot(TERRAIN_BOUNDS.maxX-TERRAIN_BOUNDS.minX,TERRAIN_BOUNDS.maxZ-TERRAIN_BOUNDS.minZ)/.72};
   for (const plate of [TERRAIN_BOUNDS,...plates]) {
     space.minX=Math.min(space.minX,plate.minX);
@@ -527,7 +530,17 @@ export function buildWorldLandmarks(T,stage,own,layout) {
   buildPaving(T,stage,own,map.space);
   buildHollowCutDetails(T,stage,own,map.space.plates.filter(p=>p.supercutId && !p.workshop));
   const places=layout?.places ?? WORLD_PLACES;
-  for(const place of places)if(!place.museumCut)stage.add(buildLandmark(T,place,own));
+  for(const place of places)if(!place.museumCut && place.id!==NEWSROOM_TABLE.id)stage.add(buildLandmark(T,place,own));
+  // Keep the actual route legible from the starting floor and each branch.
+  if(map.space.plates.some(p=>p.id==='newsroom-floor')){
+    for(const sign of districtSigns){
+      const label=makeLabel(T,own,{name:sign.name,color:'#9fe8ef'});
+      label.position.set(sign.x,-court.floor+(sign.height??42),sign.z);
+      label.scale.multiplyScalar(unit);
+      label.userData.plateId=sign.plateId;
+      stage.add(label);
+    }
+  }
   buildRestaurantSections(T,stage,own,restaurantSections(places));
   const paint=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.orange).accent}));
   const dash=own(new T.PlaneGeometry(.09*unit,.35*unit).rotateX(-Math.PI/2));

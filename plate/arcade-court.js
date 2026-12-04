@@ -20,9 +20,11 @@ const banks = {
 const stationLamps={'subgame-2':arcadeColors.yellow,'subgame-4':arcadeColors.green,
   'subgame-6':arcadeColors.purple,'subgame-7':arcadeColors.red};
 const positions = {
-  'subgame-0':['north',390,-120], 'subgame-1':['north',246,-120], 'subgame-2':['north',534,-120],
-  'subgame-3':['west',76,-184], 'subgame-4':['west',76,-4], 'subgame-5':['west',76,104],
-  'subgame-6':['east',704,-112], 'subgame-7':['east',704,-4], 'subgame-8':['east',704,104],
+  'subgame-0':['north',390,-120], 'subgame-2':['north',534,-120], 'subgame-3':['west',76,-184],
+  // Walk through the motor hall for the remaining six stations. Leave the
+  // north-south quarry crossing open between the two groups of cabinets.
+  'subgame-1':['north',-580,-14], 'subgame-4':['north',-750,-14], 'subgame-5':['north',-1080,-14],
+  'subgame-6':['north',-1250,-14], 'subgame-7':['north',-1420,-14], 'subgame-8':['north',-1590,-14],
   'hollow-soul':['north',144,-120], 'backup-strats-card':['west',76,212], 'backup-strats-pocket':['east',704,212]
 };
 export function placeDevice(device) {
@@ -54,9 +56,9 @@ export function buildCourt(T,stage,own,unitBox) {
     return object;
   }
   const ground=own(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2));
-  function strip(color,x,z,w,d) {
+  function strip(color,x,z,w,d,plateId=courtPlate.id) {
     const surface=part(ground,color,x,.35,z,w,1,d,false);
-    surface.userData.staticGround=true;surface.userData.plateId=courtPlate.id;
+    surface.userData.staticGround=true;surface.userData.plateId=plateId;
     return surface;
   }
   // A warm cross-aisle joins the cool-colored branch routes. Short dashes
@@ -70,12 +72,20 @@ export function buildCourt(T,stage,own,unitBox) {
   for (const z of [-30,0,30,60,90,120,150,180,210]) {
     strip(cyan.edge,383,z,7,2); strip(cyan.edge,397,z,7,2);
   }
-  for (const x of [144,246,390,534]) {
-    strip(warm.accent,x,-88,66,3);
-    for (const dx of [-32,32]) strip(warm.edge,x+dx,-83,2,10);
+  const gallery='west-cabinet-gallery';
+  // Keep workshop component ordinals stable as the painted bays move.
+  for (const id of ['hollow-soul','subgame-1','subgame-0','subgame-2']) {
+    const [,x,z]=positions[id],ground=x<0?gallery:courtPlate.id;
+    strip(warm.accent,x,z+32,66,3,ground);
+    for (const dx of [-32,32]) strip(warm.edge,x+dx,z+37,2,10,ground);
   }
-  for (const z of [-112,-4,104,212]) {
-    strip(cyan.accent,110,z,3,51); strip(blue.accent,670,z,3,51);
+  for(const [left,right] of [['subgame-3','subgame-6'],['subgame-4','subgame-7'],
+    ['subgame-5','subgame-8'],['backup-strats-card','backup-strats-pocket']]){
+    for(const [id,tint] of [[left,cyan.accent],[right,blue.accent]]){
+      const [bank,x,z]=positions[id];
+      if(bank==='north')strip(tint,x,z+34,51,3,gallery);
+      else strip(tint,x+(bank==='west'?34:-34),z,3,51);
+    }
   }
   for (const [x,z,angle] of [[304,29,-.74],[476,29,.74]]) {
     const stripe=strip(cyan.edge,x,z,1.8,212);

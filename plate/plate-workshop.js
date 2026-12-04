@@ -310,7 +310,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
       const parts=docs.flatMap(d=>expand(d));
       for(const row of remote){
         const meta=row.community,doc=normalizeEditorDocument(meta?.document);
-        if(doc)parts.push(...expand(doc,{title:meta.title,ordinal:meta.ordinal}));
+        if(doc)parts.push(...expand(doc,{title:meta.title,ordinal:meta.ordinal,handle:meta.handle}));
       }
       return parts;
     }

@@ -1,4 +1,5 @@
 import {locusText} from './locus-canvas.js';
+import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createTrailCanvas} from './comma-trail-view.js';
@@ -98,6 +99,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const camera=new T.PerspectiveCamera(48,1,1,16000), viewProjection=new T.Matrix4(),opticSlice=new T.Frustum();
   const aimCamera=createCameraAim(T,camera);
+  const aimNewsroom=createCameraAim(T,camera);
   const worldScene=new T.Scene(),projector=createBlindSpotProjector(T,worldScene);
   const borders=createRenderBorders(T),volume=createVisionVolume(T);
   const eyeOcclusion=createCanvasEyeOcclusion();
@@ -137,7 +139,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   });
   const vision=createAvatarVision({retentionSeconds:0});
   let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, solids=[], targets=[];
-  let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null;
+  let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   const movingMeshes=new Map();
   let drawHousing;
   let mapScope=null, counts={near:0,middle:0,far:0,hidden:0};
@@ -191,7 +193,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     buildTeleportPads(T,stage,own,state.map);
     const exhibit=state.map.cabinetExhibit;
-    updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;
+    updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;updateNewsroom=null;
     if(state.map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,own,state.map,canvas.ownerDocument);
     else if(state.map.waitRoom)buildWaitRoomScene(T,stage,own,box,state.map);
     else if (state.mapId==='backup-strats' || exhibit) {
@@ -199,6 +201,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       updateArcade=buildArcadeDistrict(T,stage,own);
       updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout);
       if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,own,canvas.ownerDocument);
+      if(!exhibit)updateNewsroom=buildNewsroomTable(T,stage,own,canvas.ownerDocument,state.map);
       if(!exhibit)buildTutorialGate(T,stage,own,canvas.ownerDocument);
       if(!exhibit)buildWorkshopMeshes(T,stage,own,state.map.worldLayout,state.devices,canvas.ownerDocument);
       const cabinetBody=cabinetBodies(T,own),edges=own(new T.EdgesGeometry(box));
@@ -351,7 +354,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   function enqueue(item,project,focal,w,h,queue,useDetail=false) {
     const {object}=item,{points,indices}=useDetail&&item.renderDetail?item.renderDetail:item;
-    if(item.screenRight || object?.userData.frozenCabinetScreen) {
+    if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart) {
       const source=item.screenRight && item.screenOptions?.screenFeed?.(item.id);
       const feed=item.screenRight && (source?.image || item.screenOptions?.screenSource);
       const picture=feed||object.material.map?.image;
@@ -617,8 +620,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     courseCamera.selectMap(state.map);
     if(mapId!==state.mapId || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature) ||
       plateLayout!==state.map.space?.plates)build(state,options.cabinetStills);
-    lensState.setCinematic(state.actor.eyeManeuver);
-    const {view,zoom}=lensState;
+    const inspecting=Boolean(options.newsroomExpanded);
+    if(!inspecting)lensState.setCinematic(state.actor.eyeManeuver);
+    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     const optic=options.opticalEye;
     const a=optic??state.actor, w=optic?canvas.width:canvas.clientWidth,h=optic?canvas.height:canvas.clientHeight;
     if(!w||!h)return;
@@ -627,25 +631,26 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
-    if(arrival!==state.arrival){
+    if(!inspecting && arrival!==state.arrival){
       arrival=state.arrival;
       if(!courseCamera.takeReturnPose(state.mapId) && !state.map.cabinetExhibit)
         yaw=state.map.space || state.map.room?bearing(a)+Math.PI:.32;
     }
     const bodyLook=!optic && Boolean(state.map.space || state.map.room || state.map.depthCourse) &&
       state.mode==='play' && !['director','free'].includes(view);
-    if(bodyLook){
+    if(bodyLook && !inspecting){
       yaw=eyeHeading(a)+Math.PI;
       pitch=-(a.lookPitch??0);
     }
     center.set(a.x,-a.y+31,a.z||0);
+    const frameYaw=inspecting?eyeHeading(a)+Math.PI:yaw,framePitch=inspecting?-(a.lookPitch??0):pitch;
     const dist=view==='close'?205:view==='wide'?490:325;
     camera.userData.levelFollowDepth=dist;
-    const orbitPitch=optic?pitch:followHeight.orbitPitch(view,zoom,pitch,dist,15);
-    const cp=Math.cos(orbitPitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
+    const orbitPitch=optic?framePitch:followHeight.orbitPitch(view,zoom,framePitch,dist,15);
+    const cp=Math.cos(orbitPitch), sy=Math.sin(frameYaw), cy=Math.cos(frameYaw);
     camera.aspect=w/h;camera.fov=52;camera.updateProjectionMatrix();
     const tracking=view==='director' && stations.length>0;
-    let viewYaw=yaw;
+    let viewYaw=frameYaw;
     if(optic){
       camera.fov=optic.fov;camera.updateProjectionMatrix();
       camera.position.set(a.x,16-a.y,a.z);
@@ -655,14 +660,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       viewYaw=observer.frame(camera,center,a,w,h,zoom,visionWallRadius(state.map),options.overviewRatio);
     }else if(view==='first'){
       camera.position.set(a.x,-a.y+16,a.z||0);
-      center.copy(camera.position).add(direction.set(-sy*cp,-Math.sin(pitch),-cy*cp));
+      center.copy(camera.position).add(direction.set(-sy*cp,-Math.sin(framePitch),-cy*cp));
     }else if(tracking) {
       const distance=p=>Math.hypot(a.x-p.x,a.y-p.y,(a.z||0)-(p.z||0));
       shot=stations.find(s=>s.id===slotsByMap[mapId]) || stations.reduce((nearest,s)=>distance(s)<distance(nearest)?s:nearest);
       const angle=yaw-.95;
       camera.position.set(shot.x+dist*Math.sin(angle)*cp,-shot.y+48+dist*Math.sin(pitch+.12),(shot.z||0)+dist*Math.cos(angle)*cp);
     }else camera.position.copy(center).add(direction.set(sy*cp,Math.sin(orbitPitch),cy*cp).multiplyScalar(dist));
-    aimCamera(center,tracking?yaw-.95:viewYaw,tracking?shot.id:null);
+    if(inspecting)aimNewsroom(center,viewYaw);
+    else aimCamera(center,tracking?yaw-.95:viewYaw,tracking?shot.id:null);
     if(bodyLook && a.lookRoll)camera.rotateZ(-a.lookRoll);
     zoomAnchor.set(a.x,-a.y+16,a.z||0);
     overviewProgress=undefined;
@@ -728,6 +734,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     updateArcade?.(state.arcadeRide);
     updateTutorial?.(state.tutorialFrame);
     updateAxiom?.();
+    updateNewsroom?.(options);
     if(state.mapId==='backup-strats')updateCities?.();
     drawHousing?.(state.housing);
     const nearest=new T.Vector3();
