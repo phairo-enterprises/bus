@@ -16,9 +16,17 @@ class Element {
   }
   get options(){return this.children;}
   get valueAsNumber(){return Number(this.value);}
+  get disabled(){return this.isDisabled;}
+  set disabled(value){
+    this.isDisabled=value;
+    if(!value){this.onEnabled?.();this.onEnabled=null;}
+  }
+  whenEnabled(){
+    return this.disabled ? new Promise(resolve=>{this.onEnabled=resolve;}) : Promise.resolve();
+  }
   *walk(){for(const child of this.children){yield child;yield* child.walk();}}
 }
-test('an arena turn pairs the prompt, keeps sharing explicit, and records the paid referee result alongside the player rating',async t=>{
+test('an arena turn pairs the prompt, keeps sharing explicit, and records the paid referee result alongside the player rating',{timeout:5000},async t=>{
   const root=new Element('section'),calls=[];
   let packet;
   const last={id:'older',mode:'direct',status:'accepted',answer:'Older reply',calls:2,latencyMs:15,promptId:'direct'};
@@ -55,7 +63,10 @@ test('an arena turn pairs the prompt, keeps sharing explicit, and records the pa
   const panel=createFgptPanel(root,{world,sandbox,localCourt:()=>!world.live(),scene:()=>({map:'courtyard',renderer:'integrated',gpuPreference:'low-power'})});
   t.after(panel.close);
   const find=(tag,label)=>Array.from(root.walk()).find(e=>e.tag===tag && (!label || e.text===label));
-  const until=fn=>t.waitFor(()=>assert.ok(fn() && !find('button','Refresh arena').disabled),{interval:5,timeout:3000});
+  const until=async fn=>{
+    await find('button','Refresh arena').whenEnabled();
+    assert.ok(fn());
+  };
   await until(()=>find('button','Run turn').disabled===false);
   find('textarea').value='Which assignment should I test?';
   find('input').checked=true;
