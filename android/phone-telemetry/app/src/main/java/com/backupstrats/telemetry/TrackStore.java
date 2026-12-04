@@ -44,12 +44,12 @@ final class TrackStore {
         return id;
     }
 
-    static void save(Context c, String session, long epochOffset, List<Map<String,Object>> points, boolean replaceWindow) {
+    static void save(Context c, String session, long epochOffset, List<Map<String,Object>> points, List<Long> removed) {
+        if (points.isEmpty() && removed.isEmpty()) return;
         SQLiteDatabase d = open(c);
         d.beginTransaction();
         try {
-            if (replaceWindow && !points.isEmpty()) d.delete("points","session=? AND t BETWEEN ? AND ?",
-                    new String[]{session,points.get(0).get("timeMs").toString(),points.get(points.size()-1).get("timeMs").toString()});
+            for (long t : removed) d.delete("points","session=? AND t=?",new String[]{session,Long.toString(t)});
             for (Map<String,Object> p : points) {
                 long t = ((Number)p.get("timeMs")).longValue();
                 ContentValues v = new ContentValues();

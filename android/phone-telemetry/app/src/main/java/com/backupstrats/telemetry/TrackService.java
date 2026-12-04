@@ -34,6 +34,8 @@ public final class TrackService extends Service implements SensorEventListener, 
     private boolean wifiOn, wifiRegistered;
     private long started, offset, revision = -1, lastScanUs = -1, lastImpulseNs;
     private int counter = -1;
+    private final NavigableMap<Long,Map<String,Object>> persisted = new TreeMap<>();
+    private static final String[] STORED_FIELDS = {"xMetres","zMetres","accuracyMetres","speedMps","mode","source","reasonHash","steps","segmentStart"};
     private boolean armed;
     private Mac wifiKey;
     private String lastPlaces = "";
@@ -234,13 +236,36 @@ public final class TrackService extends Service implements SensorEventListener, 
         long generation = ((Number)p.get("revision")).longValue();
         boolean revise = revision >= 0 && generation != revision;
         List<Map<String,Object>> history = revise ? track.recentPath() : track.recentPath(1);
-        // Only journal a history rewrite when a previously recorded estimate actually moved.
+        if (history.isEmpty()) return;
+        long newest = ((Number)history.get(history.size()-1).get("timeMs")).longValue();
+        List<Long> removed = new ArrayList<>();
+        List<Map<String,Object>> changed = new ArrayList<>();
+        if (revise) {
+            long first = ((Number)history.get(0).get("timeMs")).longValue();
+            Set<Long> present = new HashSet<>();
+            for (Map<String,Object> row : history) present.add(((Number)row.get("timeMs")).longValue());
+            for (long k : persisted.subMap(first,true,newest,true).keySet()) if (!present.contains(k)) removed.add(k);
+        }
+        for (Map<String,Object> row : history) {
+            long key = ((Number)row.get("timeMs")).longValue();
+            Map<String,Object> old = persisted.get(key);
+            if (old == null || changedFields(old,row)) changed.add(row);
+        }
         try {
-            TrackStore.save(this,id,offset,history,revise);
+            TrackStore.save(this,id,offset,changed,removed);
         } catch (RuntimeException ex) { storageError(ex); return; }
+        for (long key : removed) persisted.remove(key);
+        for (Map<String,Object> row : changed) persisted.put(((Number)row.get("timeMs")).longValue(),row);
+        persisted.headMap(newest-180000L,false).clear();
+        while (persisted.size()>768) persisted.pollFirstEntry();
         revision = generation;
         display = p;
         if (t >= started) trailDirty = true;
+    }
+
+    private static boolean changedFields(Map<String,Object> old,Map<String,Object> row) {
+        for (String field : STORED_FIELDS) if (!Objects.equals(old.get(field),row.get(field))) return true;
+        return false;
     }
 
     private void storageError(RuntimeException error) {
