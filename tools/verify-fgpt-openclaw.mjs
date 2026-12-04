@@ -25,17 +25,44 @@ const origin='http://127.0.0.1:18789';
 const config={
   gateway:{mode:'local',bind:'loopback',port:18789,auth:{mode:'token',token},
     http:{endpoints:{chatCompletions:{enabled:true}}}},
-  agents:{defaults:{skipBootstrap:true,model:{primary:'ollama/'+model}},entries:{fgpt:{workspace}}},
+  agents:{defaults:{skipBootstrap:true,thinkingDefault:'off',model:{primary:'ollama/'+model}},entries:{fgpt:{workspace}}},
   tools:{deny:['*']},
   models:{providers:{ollama:{api:'ollama',apiKey:'ollama-local',baseUrl:'http://127.0.0.1:11434',
     models:[{id:model,name:model,reasoning:false,input:['text'],contextWindow:32768,maxTokens:384}]}}}
 };
 await writeFile(process.env.OPENCLAW_CONFIG_PATH, JSON.stringify(config),{mode:0o600});
 const report={commit:process.env.GITHUB_SHA, platform:process.platform,expectedVersion:'2026.12.2',
-  model,agent:'fgpt',calls:[],stages:[],status:'running'};
+  model,agent:'fgpt',thinkingDefault:'off',calls:[],stages:[],status:'running'};
 const snapshot=()=>writeFile(join(output,'openclaw.json'),JSON.stringify(report,null,2)+'\n');
 let gateway,stage='installed version';
-let gatewayLog='',startupError;
+let gatewayLog='',gatewayStderr='',startupError;
+const safeText=value=>String(value??'').replaceAll(token,'[redacted]').slice(-1400);
+async function describeHttp(response){
+  const result={status:response.status};
+  try {
+    const body=await response.json();
+    if (response.ok) {
+      result.answer=safeText(body.choices?.[0]?.message?.content);
+      result.id=safeText(body.id);
+    } else {
+      const error=body.error??{};
+      result.error=Object.fromEntries(['type','code','message'].filter(k=>typeof error[k]==='string')
+        .map(k=>[k,safeText(error[k])]));
+    }
+  }catch{result.body='Unreadable gateway response.';}
+  return result;
+}
+async function observeHttpRole(call){
+  // Only this hosted verifier sees the real wire response. The runtime adapter receives it unchanged.
+  const realFetch=globalThis.fetch;
+  globalThis.fetch=async (url,options)=>{
+    const response=await realFetch(url,options);
+    if(String(url)===origin+'/v1/chat/completions')report.httpAdapter=await describeHttp(response.clone());
+    return response;
+  };
+  try{return await call();}
+  finally{globalThis.fetch=realFetch;}
+}
 try {
   await snapshot();
   const run=promisify(execFile);
@@ -54,6 +81,7 @@ try {
   stage='authenticated gateway inventory';
   gateway=spawn('openclaw',['gateway','run'],{stdio:['ignore','pipe','pipe']});
   for (const stream of [gateway.stdout,gateway.stderr]) stream.on('data',chunk=>{gatewayLog=(gatewayLog+chunk.toString()).slice(-8000);});
+  gateway.stderr.on('data',chunk=>{gatewayStderr=(gatewayStderr+chunk.toString()).slice(-3000);});
   gateway.on('error',error=>{startupError=error;});
   let ready=false;
   for(let i=0;i<100;i++){
@@ -70,8 +98,9 @@ try {
   const http=createProvider({FGPT_PROVIDER:'openclaw',FGPT_URL:origin+'/v1/chat/completions',FGPT_TOKEN:token});
   for (const [provider,transport,marker] of [[cli,'CLI','amber kite'],[cli,'CLI','silver finch'],[http,'HTTP','violet crane']]){
     stage=transport+' role '+(report.calls.length+1);
-    const result=await provider.call({role:'draft',pairId:'transport-'+report.calls.length,
+    const call=()=>provider.call({role:'draft',pairId:'transport-'+report.calls.length,
       instruction:'Read the label in the JSON input aloud. Reply with only those two words.',input:{label:marker}},'hosted-openclaw');
+    const result=transport==='HTTP'?await observeHttpRole(call):await call();
     report.calls.push({transport,marker,...result});
     await snapshot();
     assert.ok(result.text.toLowerCase().includes(marker),'The '+transport+' model reply did not contain its supplied label.');
@@ -88,6 +117,18 @@ try {
 }catch(error){
   report.status='failed';report.failedStage=stage;
   report.error=[error.message,error.stdout,error.stderr].filter(Boolean).join('\n').replaceAll(token,'[redacted]').slice(-2800);
+  await snapshot();
+  if(stage.startsWith('HTTP role')){
+    // A separate, documented user-only request distinguishes a gateway failure from an adapter-specific failure.
+    try{
+      const reply=await fetch(origin+'/v1/chat/completions',{method:'POST',signal:AbortSignal.timeout(120000),
+        headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+        body:JSON.stringify({model:'openclaw/fgpt',messages:[{role:'user',content:'Reply with only these two words: coral dusk.'}]})});
+      report.userOnlyBaseline=await describeHttp(reply);
+    }catch(baselineError){report.userOnlyBaseline={error:safeText(baselineError.message)};}
+  }
+  report.gatewayWarnings=safeText(gatewayLog.split('\n').filter(line=>/warn|error|failed|denied|forbidden/i.test(line)).slice(-10).join('\n'));
+  report.gatewayStderr=safeText(gatewayStderr);
   console.error(report.error);process.exitCode=1;
 }finally{
   gateway?.kill('SIGTERM');
