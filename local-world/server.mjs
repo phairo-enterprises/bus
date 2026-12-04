@@ -119,7 +119,8 @@ async function handle(req,res) {
     const parts=raw.split('/').filter(Boolean);
     if (parts.some(p=>p.startsWith('.') || p.includes('\\') || p.includes(':') || p.includes('\0'))) {res.writeHead(404).end();return;}
     if (raw.endsWith('/')) parts.push('index.html');
-    if (parts.length===1 ? !publicRoot.test(parts[0]) : !publicDirs.has(parts[0]) && !tourAsset.test(raw)) {res.writeHead(404).end();return;}
+    const carModule=raw==='/spacetimedb/src/world/car-movement.mjs' || raw==='/spacetimedb/src/world/car-tape.mjs';
+    if (parts.length===1 ? !publicRoot.test(parts[0]) : !publicDirs.has(parts[0]) && !tourAsset.test(raw) && !carModule) {res.writeHead(404).end();return;}
     const filename=path.join(root,...parts);
     const info=await stat(filename);
     if (info.isDirectory()) {res.writeHead(308,{Location:raw+'/'}).end();return;}

@@ -80,13 +80,28 @@ export function importTrailStream(blocks, append = appendTrailChunk) {
   return readRecords(blocks, 'wf.comma.archive.v1', append, true);
 }
 
-async function* readFileBlocks(file) {
+export async function* readFileBlocks(file) {
   const decoder = new TextDecoder('utf-8', {fatal:true});
   for (let offset = 0; offset < file.size; offset += readBytes) {
     const bytes = await file.slice(offset, offset + readBytes).arrayBuffer();
     yield decoder.decode(bytes, {stream:true});
   }
   yield decoder.decode();
+}
+
+// Original observations only. Keep this path independent of the v1 replay
+// encoder, which replaces source positions with fitted positions on storage.
+export async function scanCaptureFile(file, visit) {
+  const prefix = await file.slice(0, 4096).text();
+  if (/^\s*\{\s*"schema"\s*:\s*"wf\.comma\.trail\.v1"/.test(prefix)) {
+    if (file.size > maxRecordChars) throw Error('Driving capture chunk exceeds the record size limit.');
+    await visit(JSON.parse(await file.text()));
+    return;
+  }
+  return readRecords(readFileBlocks(file), 'wf.comma.archive.v1', async record => {
+    await visit(record);
+    return {added:0};
+  }, false);
 }
 
 export async function importTrailFile(file) {

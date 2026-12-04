@@ -111,7 +111,7 @@ export function createPlateGame(canvas, options={}) {
   const catalog = new Map([[hubId,hub], ...maps.filter(m=>m.id!==hubId).map(m=>[m.id,m])]);
   const scale = PLATE_SCALE;
   let map=hub, actor=spawnPlateBody(...hub.spawn,hub);
-  const driving=createDrivingAvatars(options.drivingPreferences);
+  const driving=createDrivingAvatars(options.drivingPreferences,()=>map.id===hubId && controller==='play' && movement.id==='car');
   let loadingMap=null,failedMap=null;
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
   let admitLocalStep=options.admitLocalStep, movementTick=0;
@@ -136,14 +136,21 @@ export function createPlateGame(canvas, options={}) {
   let cast=readZeroCast(null,readStoryAbilities),carryingTag=false,claimableRun=false;
   let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null, lastTime=null, accumulator=0;
   let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
-  let held=cleanInput(), edges=cleanInput(), stick=null, notice='', finishReported=false;
+  let held=cleanInput(), edges=cleanInput(), stick=null, carControl=null, notice='', finishReported=false;
   let race=null;
   const bestTimes=options.raceRecords??new Map();
   let limitX=2200*scale;
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
   const cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame?.bind(globalThis);
   let revision=0, arrival=0;
-  const clearInput = () => {held=cleanInput(); edges=cleanInput(); stick=null;};
+  const clearInput = () => {held=cleanInput(); edges=cleanInput(); stick=null;carControl=null;};
+  const manualCar = () => map.id===hubId && controller==='play' && !worldFlight && movement.id==='car' && driving.manual && !boarded;
+  function setCarControl(input) {
+    if (!manualCar() || !input || !['drive','brake','steer'].every(key=>Number.isInteger(input[key]) &&
+        Math.abs(input[key])<=1000) || input.brake<0) return false;
+    carControl={drive:input.drive,brake:input.brake,steer:input.steer};
+    return true;
+  }
 
   function closestDevice(requestedId) {
     if (map.id !== hubId) return null;
@@ -464,6 +471,7 @@ export function createPlateGame(canvas, options={}) {
     worldFlight=false;
     if (map.campaign==='Subgame Zero') movement=gravyPlan;
     else if (map.campaign==='Rat Race') movement=runnerPlan;
+    else if (map.id!==hubId && movement.id==='car') movement=gravyPlan;
     limitX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*scale;
     if (map.id===hubId && parked) {
       actor=parked.actor;
@@ -613,6 +621,8 @@ export function createPlateGame(canvas, options={}) {
   function setMovement(id) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
     if (!component || map.campaign==='Subgame Zero') return false;
+    if (component.id==='car' && (map.id!==hubId || boarded || options.externalDriver?.(map) || options.isHaulingFurniture?.(map))) return false;
+    if (component.id==='car' || movement.id==='car') clearInput();
     movement=plateMovementPlan(id);
     worldFlight=false;
     if(map.engineTutorial && parked)parked.movement=movement;
@@ -749,6 +759,7 @@ export function createPlateGame(canvas, options={}) {
       {...held,stick,jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
        jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
        shoot:edges.shoot,shootHeld:held.shoot,switchMode:edges.switchMode};
+    if (manualCar() && carControl) input.carControl=carControl;
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
     if(map.depthCourse && input.stick){
@@ -963,11 +974,11 @@ export function createPlateGame(canvas, options={}) {
   function acceptVehicleInput(detail,keepSeparate=false) {
     const spawn=map.id===hubId?{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale}:sharedGameStart;
     // Maintain separate local origins when an existing second body or live seat is present.
-    if(!driving.pose && (keepSeparate || driving.preferences().manual===true))return driving.accept(detail,{...spawn,x:spawn.x+48});
+    if(!driving.pose && (keepSeparate || driving.preferences().manual===true || manualCar()))return driving.accept(detail,{...spawn,x:spawn.x+48});
     return driving.accept(detail,spawn);
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    get mapId(){return map.id;},
+    get mapId(){return map.id;},get manualCar(){return manualCar();},setCarControl,
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody};

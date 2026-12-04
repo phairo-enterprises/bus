@@ -8,12 +8,12 @@ const ticksPerMetre=PLATE_SCALE*PLATE_UNITS_PER_METRE;
 const displacement=millimetres=>Math.round(millimetres*ticksPerMetre/1000);
 const pointKeys=['tMs','xMm','yMm','zMm','yawMrad'];
 
-export function createDrivingAvatars(settings) {
+export function createDrivingAvatars(settings, manualOverride=()=>false) {
   const prefs=settings && typeof settings==='object'?settings:{};
   let enabled=prefs.car!==false, manualPreference=typeof prefs.manual==='boolean'?prefs.manual:null;
   let details=prefs.details===true, car=null, anchor=null, route=null, stale=true, preview=null, telemetry=null;
   let revision=0;
-  const controlsManual=()=>!enabled || !car || manualPreference===true;
+  const controlsManual=()=>!enabled || !car || manualPreference===true || manualOverride();
   const resetDetails=()=>{preview=null;telemetry=null;};
   function configure(changes) {
     if(typeof changes.car==='boolean' && changes.car!==enabled) {

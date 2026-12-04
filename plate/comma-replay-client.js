@@ -39,3 +39,5 @@ export const importDrivingFile = file => run('importTrailFile', file);
 export const exportDrivingReplay = rows => run('exportDrive', rows);
 export const readDrivingPages = (...args) => run('readReplayPages', ...args);
 export const readDrivingSamples = (...args) => run('readTrailSamples', ...args);
+export const fitOriginalCarClip = (...args) => run('fitCaptureClip',...args);
+export const fitLiveCarClip = points => run('fitMeasuredClip',points);

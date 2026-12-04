@@ -2,6 +2,7 @@ import { schema, table, t } from 'spacetimedb/server';
 import { joinWorld, syncWorld, leaveWorld, editWorldPlate, spectateWorld } from './world-service.mjs';
 import { signalWorldPeer } from './world/peer-rendezvous.mjs';
 import {localDemoCheckpoint} from './local-demo.mjs';
+import {carReplay} from './car-replay-service.mjs';
 import {editorLibrary} from './editor-library.mjs';
 import * as communityPlateTables from './community-plate-tables';
 import {reviveCommand,watchRevive} from './revive-room.mjs';
@@ -42,6 +43,12 @@ const worldLocalDemo = table({ name: 'world_local_demo_checkpoint', public: fals
   checkpoint: t.string(),
 });
 
+const worldCarReplay = table({ name: 'world_car_replay_tape', public: false }, {
+  owner: t.identity().primaryKey(),
+  revision: t.u64(),
+  tape: t.string(),
+});
+
 const worldCatalog = table({ name: 'world_catalog' }, {
   id: t.u8().primaryKey(),
   version: t.u64(),
@@ -67,7 +74,7 @@ const editorCatalog=table({name:'editor_catalog'},{id:t.u8().primaryKey(),count:
 const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),version:t.u64(),choices:t.string()});
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
-const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
+const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCarReplay, worldCatalog, worldLink, worldCityDrift, worldPeerLink,
   editorCatalog,editorReader,editorPlate,worldWaitRooms,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
   env:{WAIT_ROOM_PLATE_TERMS:t.option(t.string()),GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
     WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
@@ -77,6 +84,11 @@ export default world;
 export const world_local_demo = world.procedure(
   {expectedRevision:t.string(), checkpoint:t.string()}, t.string(),
   (ctx,{expectedRevision,checkpoint}) => ctx.withTx(tx => JSON.stringify(localDemoCheckpoint(tx,expectedRevision,checkpoint)))
+);
+
+export const world_car_replay = world.procedure(
+  {expectedRevision:t.string(), tape:t.string()}, t.string(),
+  (ctx,{expectedRevision,tape}) => ctx.withTx(tx => JSON.stringify(carReplay(tx,expectedRevision,tape)))
 );
 
 export const world_portal=world.procedure(
