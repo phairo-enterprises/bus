@@ -21,7 +21,8 @@ const partitionShader=`
   uniform vec4 centerRegion;
   uniform mat4 centerInverse;
   uniform vec3 centerEyes[2];
-  uniform float centerRadius,centerSourcePitch;
+  uniform float centerRadius;
+  uniform vec2 centerSourceStep;
   float centerCellSize(float pitch){
     return centerGrid.x/max(1.,floor(centerGrid.x/max(1.,pitch)+.5));
   }
@@ -47,17 +48,17 @@ const partitionShader=`
     vec2 pitch=centerPitch/(1.+(centerPitch-1.)*clamp(r,0.,1.));
     return max(pitch.x,pitch.y);
   }
-  // The crop is bounded in memory. If a requested fine cell is smaller than
-  // a captured texel, resolve its remaining coverage with real scene samples.
-  // The same deterministic four-by-four pattern partitions depth and glass.
+  // A fine cell can reuse a captured sample if its centre lies inside that
+  // cell. Otherwise use the original fragments for the entire cell. This
+  // keeps a straight moving edge intact even on a coarse, bounded crop.
   bool centerUsesCapture(float pitch,vec2 pixel){
     if(pitch<=centerGrid.y)return false;
-    if(pitch>=centerSourcePitch)return true;
-    float coverage=(pitch*pitch-1.)/(centerSourcePitch*centerSourcePitch-1.);
-    vec2 cell=mod(floor(pixel),4.);
-    vec2 low=mod(cell,2.),high=floor(cell*.5);
-    float rank=4.*(2.*mod(low.x+low.y,2.)+low.y)+2.*mod(high.x+high.y,2.)+high.y;
-    return coverage>(rank+.5)/16.;
+    if(pitch>=max(centerSourceStep.x,centerSourceStep.y))return true;
+    float stepSize=centerCellSize(pitch);
+    vec2 cell=centerCell(pixel,stepSize);
+    vec2 source=(floor((cell-centerRegion.xy)/centerSourceStep)+.5)*centerSourceStep;
+    vec2 delta=clamp(source,.5*centerSourceStep,centerRegion.zw-.5*centerSourceStep)+centerRegion.xy-cell;
+    return all(greaterThanEqual(delta,vec2(-.5*stepSize))) && all(lessThan(delta,vec2(.5*stepSize)));
   }`;
 
 export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.render(scene,lens)) {
@@ -70,7 +71,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
   const patched=new WeakSet();
   const partition={centerScreenScale:{value:new T.Vector2()},centerRegion:{value:region},centerGrid:{value:grid},
     centerInverse:{value:new T.Matrix4()},centerEyes:{value:fieldEyes},
-    centerPitch:{value:pitches},centerRadius:{value:1},centerSourcePitch:{value:1}};
+    centerPitch:{value:pitches},centerRadius:{value:1},centerSourceStep:{value:new T.Vector2(1,1)}};
   const rimUniforms={...partition,centerRimOnly:{value:false},centerSelectionDepth:{value:null}};
   let target, alphaDepth, quad, overlay, lens;
 
@@ -128,7 +129,6 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           vec2 pixel=gl_FragCoord.xy*centerScreenScale;
           float pitch=centerPixelSpan(depthMap,pixel);
           if(!centerUsesCapture(pitch,pixel))discard;
-          pitch=max(pitch,centerSourcePitch);
           vec2 uv=centerSampleGrid(pixel,pitch);
           vec4 color=texture2D(colorMap,uv);
           if(color.a<=0.) discard;
@@ -415,7 +415,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     region.set(left,bottom,right-left,top-bottom);
     const targetWidth=Math.max(1,Math.min(region.z,2*budget.width));
     const targetHeight=Math.max(1,Math.min(region.w,2*budget.height));
-    partition.centerSourcePitch.value=Math.max(region.z/targetWidth,region.w/targetHeight);
+    partition.centerSourceStep.value.set(region.z/targetWidth,region.w/targetHeight);
     prepare(targetWidth,targetHeight);
     crop.copy(camera,false);
     cropTransform.makeScale(width/region.z,height/region.w,1);

@@ -8,11 +8,12 @@ export function sessionActorViews(frame,roster,mapPose) {
   const room=frame.app.room, actors=[];
   for (const peer of roster) {
     const pose=mapPose(room,peer);
-    if (pose) actors.push({...pose,id:peer.id,name:peer.name,
+    if (pose) actors.push({...pose,id:peer.id,name:peer.name,color:peer.color,character:peer.character,
       kind:peer.strawman?'strawman':peer.kind==='bot' || peer.bot===true?'bot':'player',rank:peer.rank,band:peer.band,parkedIn:peer.parkedIn,plateId:peer.plateId});
   }
   if (room==='world' && frame.bot && [frame.bot.x,frame.bot.y,frame.bot.z].every(Number.isFinite)) {
-    actors.push({...mapPose(room,frame.bot),id:'world:autopilot',name:'Strawman bot',kind:'bot'});
+    actors.push({...mapPose(room,frame.bot),id:'world:autopilot',name:'Strawman bot',kind:'bot',
+      color:frame.bot.color,character:frame.bot.character});
   }
   if(room!=='world' || actors.length<=99)return actors;
   const origin=mapPose(room,frame.actor);
@@ -79,7 +80,7 @@ export function createSessionBadges(T,doc) {
     for(const e of entries.values()) {
       e.sprite.visible=false;
       // Layer zero is the live middle field; three is the close field.
-      if (!e.body.visible || !(e.body.layers.mask & 9)) continue;
+      if (!e.body.visible || e.body.userData.plateOccupant?.far || !(e.body.layers.mask & 9)) continue;
       point.copy(e.body.position);
       point.y+=e.sprite.position.y;
       const depth=point.distanceTo(camera.position);
