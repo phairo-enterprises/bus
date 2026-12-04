@@ -61,7 +61,7 @@ export function creatorPaths() {
 // Group nearby slabs in the draw list without changing their footprints.
 // The physical tile retains authority when the player reaches the course.
 export function groupCoursePreview(entries) {
-  const groups=new Map(),cell=4096;
+  const groups=new Map(),cell=1536;
   for(const entry of entries){
     const p={...entry,thickness:entry.previewThickness??entry.thickness,
       gradeX:entry.previewGradeX??0,gradeZ:entry.previewGradeZ??0};

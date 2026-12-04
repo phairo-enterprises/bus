@@ -58,7 +58,7 @@ export function addTerrainPreviews(T,stage,own,batches) {
       continue;
     }
     const specs=[];
-    const split=!enclosure && plates.length>=4;
+    const split=!enclosure;
     const families=new Map();
     for(const p of plates){
       swatch.setHex(enclosure&&!tesseractLook?enclosureColor:terrainPaint(p));

@@ -1092,7 +1092,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     const lens=drawingCamera(camera,zoomAnchor);
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
-    if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal);
+    if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens);
     const centerProjection=fields.centerProjection();
     drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))));
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
