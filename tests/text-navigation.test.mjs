@@ -14,6 +14,7 @@ function play(t,basis=()=>null) {
   const state={open:true,guest:null,prepared:0},timers=new Map();
   let timer=0;
   const navigation=createTextNavigation({game,world,maps:PLATE_MAPS,districtCourses:[],devices:PLATE_DEVICES,
+    setManualDriving:manual=>game.driving.configure({manual}),
     guestScene:()=>state.guest,isOpen:()=>state.open,prepareMovement:()=>{state.prepared++;},
     hold(key,_source,down){world.input(key,down);game.press(key,down);},
     enterMap:game.enterMap,selectDevice:game.selectDevice,use:game.interact,
@@ -115,4 +116,27 @@ test('proof-course directions follow the projected grid even when the camera is 
   game.placeActor(before);
   const guidance=world.waitRooms.entranceGuidance(room);
   assert.ok(guidance.forward>0 && Math.abs(guidance.right)<0.001);
+});
+
+test('text and courtyard follow the same car and manual bodies across a control handoff',async t=>{
+  const {game,navigation}=play(t);
+  const sample=(tMs,xMm)=>game.acceptVehicleInput({trip:'a'.repeat(32),segment:0,
+    sample:{tMs,xMm,yMm:0,zMm:0,yawMrad:0}});
+  sample(1,0);sample(2,2000);
+  const car=game.driving.pose;
+  assert.equal(navigation.read().actorName,car.name);
+  assert.deepEqual(navigation.read().position,{x:car.x,y:car.y,z:car.z});
+  await assert.rejects(navigation.act('right'),/unavailable/);
+  await assert.rejects(navigation.travel('place:halo'),/unavailable/);
+  await navigation.act('manual-avatar');
+  const before=navigation.read().position;
+  await navigation.act('right');game.step(24);
+  const walked=navigation.read().position;
+  assert.ok(walked.x>before.x);
+  sample(3,3000);
+  assert.deepEqual(navigation.read().position,walked);
+  await navigation.act('car-avatar');
+  assert.equal(navigation.read().position.z,game.driving.pose.z);
+  await navigation.act('manual-avatar');
+  assert.deepEqual(navigation.read().position,walked);
 });
