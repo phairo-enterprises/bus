@@ -2,9 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createFarPanoramas,createStaticIdentifier} from '../plate/far-panorama.js';
+import {farFaceSizes} from '../plate/plate-display.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const vector=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+
+test('only complete bands with sufficient sampling consume the far texture budget',()=>{
+  const requests=['ab','bcd','ef','a'].flatMap((keys,band)=>Array.from(keys,key=>({band,key})));
+  assert.deepEqual([...farFaceSizes(requests,256,2048,800)],['a','b','c','d'].map(key=>[key,2048]));
+  assert.deepEqual([...farFaceSizes(requests,256,2048,200).values()],Array(6).fill(512));
+  assert.equal(farFaceSizes(requests,256,512,300).size,0);
+});
 
 function fixture(){
   const scene=new T.Scene(),origins=[];
@@ -80,6 +88,24 @@ test('a cached landmark retains its bearing as the shell walks, jumps, reverses 
     assert.ok(second.visible && entry.capturedPosition);
     assert.ok(second.position.equals(vector(120,-12,0)));
     assert.ok([...cache.fields[0].bands.values()].every(b=>!b.orb.visible));
+  }finally{cache.dispose();}
+});
+
+test('switching a far LOD rebuilds both seam faces before showing them and reuses the original on return',()=>{
+  const {cache,frame,landmark,origins}=fixture();
+  try{
+    const entry=landmark(vector(4000,0,-4000),vector(120,80,120));
+    const draw=variant=>{
+      entry.object.userData.renderLodVariant=variant;
+      return frame([entry],0,vector()).visible;
+    };
+    assert.equal(draw('source'),false);
+    assert.equal(draw('source'),true);
+    assert.equal(draw('proxy'),false);
+    assert.equal(entry.capturedPosition,null);
+    assert.equal(draw('proxy'),true);
+    assert.equal(draw('source'),true);
+    assert.equal(origins.length,4);
   }finally{cache.dispose();}
 });
 

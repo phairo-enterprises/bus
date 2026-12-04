@@ -2,6 +2,7 @@ import {TERRAIN_CELL_SIZE,TERRAIN_CELLS,TERRAIN_CHUNKS,TERRAIN_OVERVIEW} from '.
 import {loadMapChunk} from './map-stream.js';
 import {groupCoursePreview} from './creator-district.js';
 
+const previewBatches=groupCoursePreview(TERRAIN_OVERVIEW);
 const byId=new Map(TERRAIN_OVERVIEW.map((p,i)=>[p.id,{...p,order:i}]));
 const ownerCounts=new Map();
 for(const p of TERRAIN_OVERVIEW)ownerCounts.set(p.owner,(ownerCounts.get(p.owner)??0)+1);
@@ -41,7 +42,7 @@ export async function readPopulationSupport(site) {
 
 export function createCourtyardStream(changed,read=readTile) {
   const resident=new Map(),pending=new Map(),failed=new Map();
-  let signature='',rows=[],preview=groupCoursePreview(TERRAIN_OVERVIEW),wanted=new Set(),lastBounds='';
+  let signature='',rows=[],preview=previewBatches,wanted=new Set(),lastBounds='';
   let siteSignature,sites;
   function install(){
     if([...wanted].some(id=>!resident.has(id)))return;
@@ -49,7 +50,7 @@ export function createCourtyardStream(changed,read=readTile) {
     if(key===signature)return;
     signature=key;
     rows=[...wanted].flatMap(id=>resident.get(id)).sort((a,b)=>a[0]-b[0]).map(([,p])=>p);
-    preview=groupCoursePreview(TERRAIN_OVERVIEW.filter(p=>!wanted.has(p.owner)));
+    preview=previewBatches.filter(batch=>!wanted.has(batch.owner));
     for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
     changed();
   }

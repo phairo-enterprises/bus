@@ -1,4 +1,5 @@
 import {sharedGameStart} from './arcade-court.js';
+import {isEnclosure} from './arcade-palette.js';
 
 // Coordinates are in the same authored pixels as the arcade and its terrain.
 // Only the first story and race starts open directly onto the shared plaza.
@@ -57,19 +58,20 @@ export function creatorPaths() {
   return result;
 }
 
-// A distant course reads as one landform per tile. Its complete collision
-// mesh replaces the stand-in as soon as the verified tile becomes resident.
+// Group nearby slabs in the draw list without changing their footprints.
+// The physical tile retains authority when the player reaches the course.
 export function groupCoursePreview(entries) {
-  const result=[],groups=new Map();
-  for(const p of entries){
-    if(!p.region.startsWith('course-') && p.region!=='hollow-structure'){result.push(p);continue;}
-    if(p.region==='hollow-structure')continue; // The floor still represents each room on distant tiles.
-    const key=p.region+'/'+p.owner;
+  const groups=new Map(),cell=4096;
+  for(const entry of entries){
+    const p={...entry,thickness:entry.previewThickness??entry.thickness,
+      gradeX:entry.previewGradeX??0,gradeZ:entry.previewGradeZ??0};
+    const kind=isEnclosure(p)?'enclosure':
+      p.region.startsWith('course-') && !p.gradeX && !p.gradeZ?'deck':'solid';
+    const x=Math.floor((p.minX+p.maxX)/(2*cell)),z=Math.floor((p.minZ+p.maxZ)/(2*cell));
+    const key=[p.owner,x,z,kind].join('/');
     let group=groups.get(key);
-    if(!group){group={...p};groups.set(key,group);result.push(group);continue;}
-    group.minX=Math.min(group.minX,p.minX);group.maxX=Math.max(group.maxX,p.maxX);
-    group.minZ=Math.min(group.minZ,p.minZ);group.maxZ=Math.max(group.maxZ,p.maxZ);
-    group.previewFloor=Math.min(group.previewFloor,p.previewFloor);
+    if(!group){group={owner:p.owner,kind,plates:[]};groups.set(key,group);}
+    group.plates.push(p);
   }
-  return result;
+  return [...groups.values()];
 }

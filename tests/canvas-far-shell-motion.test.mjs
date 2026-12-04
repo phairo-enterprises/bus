@@ -94,3 +94,20 @@ test('Canvas waits for complete cube seams and keeps excessive depth ranges live
   assert.ok(frame(vec(),[broad],vec()).observed.includes(broad));
   pano.clear();
 });
+
+test('Canvas recaptures a switched LOD before displaying either half of its silhouette',()=>{
+  const {frame,pano}=fixture(),eye=vec();
+  const item=landmark('city',vec(4000,0,-4000),vec(120,80,120));
+  item.object=new T.Object3D();
+  function draw(variant){
+    item.object.userData.renderLodVariant=variant;
+    return frame(eye,[item],vec()).observed;
+  }
+  assert.deepEqual(draw('source'),[]);
+  assert.ok(draw('source').includes(item));
+  assert.deepEqual(draw('proxy'),[]);
+  assert.ok(draw('proxy').includes(item));
+  assert.ok(draw('source').includes(item));
+  assert.equal(pano.inspect().captures,4);
+  pano.clear();
+});

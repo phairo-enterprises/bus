@@ -168,6 +168,13 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       const proxy=object.isSkinnedMesh?new T.SkinnedMesh(object.geometry,depth):object.isInstancedMesh?
         new T.InstancedMesh(object.geometry,depth,0):new T.Mesh(object.geometry,depth);
       proxy.matrixAutoUpdate=false;
+      // The cubemap has six independent lenses. Resolve the authored terrain
+      // faces for the active cube lens and restore the index before the next
+      // pass, just as the live surface does for the display camera.
+      if(object.previewRange){
+        proxy.onBeforeRender=object.onBeforeRender;
+        proxy.onAfterRender=object.onAfterRender;
+      }
       record={proxy,faces:0};actors.set(object,record);captureScene.add(proxy);
     }
     const {proxy}=record,geometry=object.geometry;
