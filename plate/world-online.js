@@ -23,6 +23,7 @@ function joinMessage(error) {
 }
 
 const samePose = (a,b) => a?.x===b?.x && a?.y===b?.y && a?.z===b?.z;
+const legacyVisitPlaces=['spiral','rat','house','peer','halo','gears'];
 
 export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{},
     readPose=()=>null, readSpeechPose, visitForUtterance, hearUtterance, saidUtterance, readScopeYaw=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
@@ -367,7 +368,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         stopReconnect();
         seat = {id:joined.id,token:joined.token,name:joined.displayName || name,profileStatus:joined.profileStatus,manual,holdScene,restoreSaved:!position,
             courtyardPose:joined.courtyardPose===1,plateParticipation:joined.plateParticipation===1,plateClutch:joined.plateClutch===1,
-            plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff};
+            plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff,
+            visitPlaces:new Set(Array.isArray(joined.visitPlaces)?joined.visitPlaces:legacyVisitPlaces)};
         acceptCatalog(joined.catalog);
         // Confirm the saved server position on the wire first. Until its
         // receipt arrives, the local character can keep playing on its plate.
@@ -451,6 +453,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   function action(value) {
     if(seat?.portals?.realm && seat.portals.realm!=='world')return false;
     if (!seat || typeof value !== 'string' || !value || actions.length >= 8) return false;
+    if (value.startsWith('visit:') && !seat.visitPlaces.has(value.slice(6))) return false;
     actions.push(value);
     schedule();
     return true;
@@ -529,6 +532,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       return packet=>transport.revive(id,packet);
     },
     spectate:transport.spectate,get canPark(){return !pendingJoin && (!seat || (room==='world' && !actions.length && !command?.action));},
+    canVisit:id=>Boolean(seat?.visitPlaces.has(id)),
     get supportsPlatePlay(){return Boolean(seat?.plateParticipation && seat.courtyardPose);},
     sharedPlateInFlight(){return Boolean(seat && (seat.plateId || command?.action?.startsWith('platePlay:') || actions.some(a=>a.startsWith('platePlay:'))));},
     resumeFreeTravel(){

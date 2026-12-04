@@ -11,7 +11,7 @@ export {worldToPlate,plateToWorld} from './world-coordinates.js';
 import {TERRAIN_BOUNDS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {districtDestinations} from './creator-district.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
-import {startingDistrictFloors,NEWSROOM_TABLE,newsroomArrival,newsroomPedestal,districtSigns} from './starting-district.js';
+import {startingDistrictFloors,startingDistrictEntrances,NEWSROOM_TABLE,newsroomArrival,newsroomPedestal,districtSigns} from './starting-district.js';
 import {basinPlates} from './world-basin.js';
 import {spiralPlates} from './dev-spiral-path.js';
 import {hollowSoulSupercuts} from './hollow-soul-supercuts.js';
@@ -55,7 +55,9 @@ const fixedPlaces = destinations.map(([id,name,type,x,z,color,approach]) => ({
   x,y:court.floor,z,arrival:{x,y:court.floor,z:id==='creator-start'?z:z-24}
 })),{id:NEWSROOM_TABLE.id,name:NEWSROOM_TABLE.name,type:'district',
   x:NEWSROOM_TABLE.x,y:NEWSROOM_TABLE.y,z:NEWSROOM_TABLE.z,arrival:newsroomArrival,
-  color:swatchCss(arcadeFinish(arcadeColors.cyan).accent)},MUSEUM_PLATES.map(({id,gameId,cutId,name,x,z})=>({
+  color:swatchCss(arcadeFinish(arcadeColors.cyan).accent)},startingDistrictEntrances.map(entry=>({
+    ...entry,type:'district',x:entry.arrival.x,y:entry.arrival.y,z:entry.arrival.z,color:swatchCss(arcadeFinish(arcadeColors.cyan).accent)
+})),MUSEUM_PLATES.map(({id,gameId,cutId,name,x,z})=>({
   id,name,type:'district',museumGame:gameId,museumCut:cutId,color:swatchCss(arcadeFinish(arcadeColors[gameId==='halo'?'cyan':'purple']).accent),
   x,y:court.floor,z,arrival:{x,y:court.floor,z}
 })));
@@ -82,7 +84,7 @@ function landmarkInk(place){
 
 const tau=2*Math.PI;
 export function createWorldLayout(places) {
-  const foundations=places.map(p=>p.museumCut||p.id===NEWSROOM_TABLE.id?null:landmarkPlate(p));
+  const foundations=places.map(p=>p.museumCut||p.districtFloor||p.id===NEWSROOM_TABLE.id?null:landmarkPlate(p));
   const obstacles=places.map(landmarkSolids),sections=restaurantSections(places),counters=sections.map(restaurantCounter);
   const drifts=new Map();
   const exhibits=places.flatMap(place=>{
@@ -552,7 +554,7 @@ export function buildWorldLandmarks(T,stage,own,layout) {
   buildPaving(T,stage,own,map.space);
   buildHollowCutDetails(T,stage,own,map.space.plates.filter(p=>p.supercutId && !p.workshop));
   const places=layout?.places ?? WORLD_PLACES;
-  for(const place of places)if(!place.museumCut && place.id!==NEWSROOM_TABLE.id)stage.add(buildLandmark(T,place,own));
+  for(const place of places)if(!place.museumCut && !place.districtFloor && place.id!==NEWSROOM_TABLE.id)stage.add(buildLandmark(T,place,own));
   // Keep the actual route legible from the starting floor and each branch.
   if(map.space.plates.some(p=>p.id==='newsroom-floor')){
     for(const sign of districtSigns){

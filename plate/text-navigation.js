@@ -84,17 +84,22 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
             destination('activity:'+id,label,'World activities',()=>world.action(id));
         }
         if (!state.map.worldActivity) {
+          const travelInfo=place=>{
+            const reason=world.travelUnavailable?.(place);
+            return reason?{available:false,reason}:{};
+          };
           for (const place of world.places) {
-              const address=place.exampleRouteId??place.id;
-              destination('place:'+address,place.name,place.exampleId?'Featured compilations':place.type==='city'?'Community plates':'World places',
-                ()=>world.go({id:address}),address===place.id?{}:{alias:'place:'+place.id});
-              if(place.exampleDestination)
-                destination('play:'+address,'Enter '+place.name,'Playable excerpts',()=>world.playCityExample(place.exampleId,place.exampleDestination));
+            const address=place.exampleRouteId??place.id,info=travelInfo(place);
+            if(address!==place.id)info.alias='place:'+place.id;
+            destination('place:'+address,place.name,place.exampleId?'Featured compilations':place.type==='city'?'Community plates':'World places',
+              ()=>world.go({id:address}),info);
+            if(place.exampleDestination)
+              destination('play:'+address,'Enter '+place.name,'Playable excerpts',()=>world.playCityExample(place.exampleId,place.exampleDestination));
             if (place.type==='city' && world.canEditPlaces() && (!world.live() || world.canPlaySharedPlate))
               destination('play:'+place.id,'Play on '+place.name,'Plate play',()=>world.live()?world.playSharedPlate(place.id):world.enterPlate(place.id));
           }
           for (const place of districtCourses)
-            destination('place:'+place.id,place.name,place.campaign+' district',()=>world.go(place));
+            destination('place:'+place.id,place.name,place.campaign+' district',()=>world.go(place),travelInfo(place));
           if (!world.live()) {
             for (const device of devices)
               destination('cabinet:'+device.id,device.name,'Cabinets',()=>selectDevice(device.id));

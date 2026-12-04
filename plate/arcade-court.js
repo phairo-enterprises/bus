@@ -84,8 +84,12 @@ export function buildCourt(T,stage,own,unitBox) {
     ['subgame-5','subgame-8'],['backup-strats-card','backup-strats-pocket']]){
     for(const [id,tint] of [[left,cyan.accent],[right,blue.accent]]){
       const [bank,x,z]=positions[id];
-      if(bank==='north')strip(tint,x,z+34,51,3,gallery);
-      else strip(tint,x+(bank==='west'?34:-34),z,3,51);
+      if(bank==='north'){
+        const stripe=strip(tint,x,z+34,3,51,gallery);
+        // The original workshop asset runs along Z. Only this instance turns.
+        stripe.rotation.y=Math.PI/2;
+        stripe.userData.workshopTurn=1;
+      }else strip(tint,x+(bank==='west'?34:-34),z,3,51);
     }
   }
   for (const [x,z,angle] of [[304,29,-.74],[476,29,.74]]) {

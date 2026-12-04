@@ -1,18 +1,18 @@
 import {locusReading as locusText} from './locus-canvas.js';
 import {court} from './arcade-court.js';
-import {AXIOM_FLOOR} from './starting-district.js';
+import {AXIOM_FLOOR,axiomWorldArrival} from './starting-district.js';
+export {axiomWorldArrival};
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
 
 export const AXIOM_WORLD_PAGE_SIZE=6;
 const prefix='axiom-world/';
-const center=(AXIOM_FLOOR.minX+AXIOM_FLOOR.maxX)/2,front=AXIOM_FLOOR.maxZ-55;
+const center=axiomWorldArrival.x,front=axiomWorldArrival.z-29;
 const home={id:prefix+'home',x:center,z:front};
 const previous={id:prefix+'previous',x:center-95,z:front};
 const next={id:prefix+'next',x:center+95,z:front};
 const slots=Array.from({length:AXIOM_WORLD_PAGE_SIZE},(_,index)=>({
   id:prefix+'slot/'+index,x:center-91+91*(index%3),z:front-169+85*Math.floor(index/3)
 }));
-export const axiomWorldArrival=Object.freeze({x:home.x,y:court.floor,z:home.z+29,lookX:0,lookZ:-1024});
 
 let title='Categories',items=[],page=0,revision=0;
 const pageCount=()=>Math.max(1,Math.ceil(items.length/AXIOM_WORLD_PAGE_SIZE));
@@ -30,6 +30,13 @@ export function axiomWorldPage(){
 }
 function itemAt(index){
   return items[page*AXIOM_WORLD_PAGE_SIZE+index];
+}
+export function axiomWorldPrompt(id){
+  if(id===home.id)return 'Open Axiom Gauge';
+  if(id===previous.id)return 'Previous Gauge page';
+  if(id===next.id)return 'Next Gauge page';
+  const index=slots.findIndex(slot=>slot.id===id);
+  return index>=0 && itemAt(index)?'Open '+itemAt(index).label:'Open Axiom Gauge';
 }
 export function activateAxiomWorld(id){
   if(id===home.id)return {type:'home'};

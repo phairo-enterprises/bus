@@ -3,6 +3,7 @@ import {courseStart,hollowSoulAnchor} from './creator-district.js';
 import {hollowSoulPlaceAt} from './hollow-soul-world.js';
 import {MUSEUM_PLATES} from './museum-anchors.js';
 import {platesAtFixed,plateFloorAt} from './tectonic-plates.js';
+import {startingDistrictNames} from './starting-district.js';
 
 export const creatorCourses=new Map();
 // Each western district doorway opens onto the existing dock, so editor
@@ -23,12 +24,13 @@ export function creatorLocation(map,actor){
   let name='',nearest=Infinity;
   for(const piece of platesAtFixed(map,actor.x,actor.z,1)){
     const hollow=piece.region?.startsWith('hollow-'),course=creatorCourses.get(piece.region);
-    if(!piece.museumId && !hollow && !course)continue;
+    const district=piece.region==='starting-district' && startingDistrictNames[piece.id];
+    if(!piece.museumId && !hollow && !course && !district)continue;
     const distance=Math.abs(plateFloorAt(piece,actor.x,actor.z)-actor.y);
-    if(distance>=nearest)continue;
+    if(distance>=nearest || (district && distance>1))continue;
     nearest=distance;
-    name=piece.museumId?piece.name:piece.sourceRoom?'Hollow Soul · '+piece.name:
-      hollow?(hollowSoulPlaceAt(hollowSoulAnchor,actor.x,actor.z)??'Hollow Soul'):course.name;
+    name=district || (piece.museumId?piece.name:piece.sourceRoom?'Hollow Soul · '+piece.name:
+      hollow?(hollowSoulPlaceAt(hollowSoulAnchor,actor.x,actor.z)??'Hollow Soul'):course.name);
   }
   return name;
 }
