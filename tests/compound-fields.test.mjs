@@ -97,12 +97,48 @@ test('a single surface through the rim draws native fragments and keeps both Cen
     const budget=centerBufferSize(3840,2160);
     assert.equal(targets.size,2);
     for(const t of targets){assert.ok(t.width<=2*budget.width);assert.ok(t.height<=2*budget.height);}
+    // A single foreground slab can span the viewport after the Center has
+    // shrunk to a few hundred pixels. The target covers that physical disk.
+    mesh.scale.setScalar(100);
+    camera.far=40000;camera.updateProjectionMatrix();
+    for(const metres of [201,202]){
+      targets.clear();partition=null;
+      camera.position.set(1,0,eye.z+metres*PLATE_UNITS_PER_METRE);
+      camera.lookAt(eye);camera.updateMatrixWorld();draw();
+      assert.ok(partition);
+      const crop=partition.centerRegion.value;
+      assert.ok(crop.z<768 && crop.w<720);
+      for(const t of targets){
+        assert.ok(crop.z/t.width<1.27 && crop.w/t.height<1.27);
+      }
+    }
     targets.clear();draws.length=0;
     camera.position.z=30000;camera.updateMatrixWorld();
     draw();
     assert.equal(targets.size,0);
     assert.equal(mesh.layers.mask,1<<NEAR_FIELD_LAYER);
   }finally{depth.dispose();pass.dispose();mesh.geometry.dispose();mesh.material.dispose();}
+});
+
+test('a one-cell near peer retains body coverage independently of grid phase',()=>{
+  const was=centerRasterMode();setCenterRaster('blob',false);
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,1,5000);
+  const body=new T.SpriteMaterial({depthWrite:true}),micro=new T.SpriteMaterial({transparent:true,depthWrite:true});
+  body.userData.centerPeerMaterial=()=>micro;
+  const peer=new T.Sprite(body);peer.scale.set(36,36,1);peer.layers.set(NEAR_FIELD_LAYER);scene.add(peer);
+  camera.position.z=18.9*29;camera.updateMatrixWorld();
+  const renderer={domElement:{clientWidth:1280,clientHeight:720},getRenderTarget:()=>null,
+    getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,getDrawingBufferSize:v=>v.set(1280,720),
+    render(world,lens){assert.equal(world,scene);assert.ok(lens.layers.test(peer.layers));
+      assert.equal(peer.material,micro);assert.ok(peer.material.depthTest && peer.material.depthWrite);}};
+  const pass=createNearFieldPass(T,renderer);
+  try{
+    for(const offset of [0,.1,.25,.5,.75,1]){
+      peer.position.set(-46+offset*30,15+offset*30,14);
+      pass.draw(scene,camera,true,null,{primary:new T.Vector3(),radius:464});
+      assert.equal(peer.material,body);assert.equal(peer.layers.mask,1<<NEAR_FIELD_LAYER);
+    }
+  }finally{setCenterRaster(was,false);pass.dispose();body.dispose();micro.dispose();}
 });
 
 test('a widened Donut retains projected samples up to the drawing-buffer budget',()=>{
@@ -137,6 +173,7 @@ test('visible scenery stays in the frame while crossing into an uncaptured far s
   const actor={x:0,y:0,z:0,facing:1};
   try{
     fields.indexStage('handoff',new Set([mesh]));
+    fields.setRadii(16,29);
     fields.update(actor,0,camera);
     assert.equal(mesh.layers.mask,1);
     actor.z=-10*PLATE_UNITS_PER_METRE;
@@ -205,9 +242,10 @@ test('one transformed scenery group can occupy the Center, Donut and Outer spher
   const actor={x:0,y:0,z:0,facing:1,lookX:0,lookZ:1};
   try {
     fields.indexStage('compound',new Set([landmark]));
+    fields.setRadii(16,29);
     fields.update(actor,0,camera);
     assert.deepEqual(parts.map(mesh=>mesh.layers.mask),[1<<NEAR_FIELD_LAYER,1,1<<1]);
-    assert.deepEqual(fields.mapSnapshot().solids.map(s=>Math.round(s.z)),[4,22]);
+    assert.deepEqual(fields.mapSnapshot().solids.map(s=>Math.round(s.z)),[4,22,40]);
     landmark.visible=false;
     fields.update(actor,0,camera);
     assert.deepEqual(fields.mapSnapshot().solids,[]);

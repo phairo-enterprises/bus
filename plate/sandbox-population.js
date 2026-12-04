@@ -7,12 +7,12 @@ import {createHollowVisit} from './hollow-soul-visitors.js';
 import {HOUSING_DEMO_RULES} from './housing-demo.js';
 import {surveyPaymentReceipt} from './dire-custody.js';
 import {createResidentMarket} from './resident-market.js';
-import {NEAR_METRES} from './plate-display.js';
 import {unitsPerMetre} from './community-geometry.js';
 
 const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=4;
 const regionSize=1024, vicinity=880, clearance=100, arrivalInterval=240;
-const distantStart=NEAR_METRES*unitsPerMetre;
+// The v1 population boundary stays fixed as the display preferences change.
+const distantStart=16*unitsPerMetre;
 const mix=n=>{n=Math.imul(n^n>>>16,0x21f0aaad);n=Math.imul(n^n>>>15,0x735a2d97);return (n^n>>>15)>>>0;};
 const humanName=n=>'H'+String(n+1).padStart(3,'0');
 const botName=n=>'B'+String(n+1).padStart(4,'0');

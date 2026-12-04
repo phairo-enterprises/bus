@@ -1,5 +1,6 @@
 import {EngineLessons} from '../tutorial-catalog.js';
 import {eyeManeuvers} from './avatar-eye.js';
+import {cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
 import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialGate,atTutorialExit} from './tutorial-rooms.js';
@@ -1827,17 +1828,32 @@ function openCameraViews() {
   }
   const asPercent=value=>Number((value*100).toPrecision(3));
   const [zoomField,zoomSelect]=makeSelect('Zoom',[]);
+  const [heightField,heightSelect]=makeSelect('Third-person height at this zoom',[]);
+  function refreshHeight(){
+    const {view,zoom,cameraHeight}=renderer.viewState();
+    heightField.hidden=!hasFollowHeight(view) || zoom>=5;
+    if(heightField.hidden)return;
+    const choices=followHeightOptions.map(([n,label])=>new Option(label,String(n)));
+    if(!followHeightOptions.some(([n])=>n===cameraHeight)){
+      choices.unshift(new Option('Between saved heights',String(cameraHeight)));
+    }
+    heightSelect.replaceChildren(...choices);
+    heightSelect.value=String(cameraHeight);
+  }
+  heightSelect.onchange=()=>{renderer.setCameraHeight(Number(heightSelect.value));refreshHeight();};
   function fillZoomStops() {
     const {zoom,minZoom=.1}=renderer.viewState(),percent=asPercent(zoom),minimum=asPercent(minZoom);
-    const stops=[...new Set([minimum,.0001,.001,.01,.1,1,3,5,10,20,40,65,85,100,125,160,200,250,350,500,percent])]
+    const stops=[...new Set([minimum,...cameraZoomPercents,percent])]
       .filter(n=>n>=minimum).sort((a,b)=>a-b);
     zoomSelect.replaceChildren(...stops.map(n=>new Option(n+'%',String(n))));
     zoomSelect.value=String(percent);
+    refreshHeight();
   }
   fillZoomStops();
   zoomSelect.onchange=()=>{
     renderer.setZoom(Number(zoomSelect.value)/100);
     mode.value=renderer.viewState().view;
+    refreshHeight();
   };
   const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic · nearest'],...slots.map(s=>[s.id,s.name])],slot);
   slotField.hidden=view!=='director';
@@ -1894,7 +1910,7 @@ function openCameraViews() {
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
   const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
-  openDialog('camera','Camera',modeField,zoomField,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
+  openDialog('camera','Camera',modeField,zoomField,heightField,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
     tex('p','Drag to look. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
     ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
@@ -2819,7 +2835,7 @@ function frame(time) {
   const regularCourt=!program && state.mapId===hubId && state.mode==='play';
   const liveFeed=regularCourt && screenFeeds.hasSources();
   const idle=regularCourt?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
-    devicePixelRatio,mapControls.scale,mapControls.locked,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
+    devicePixelRatio,mapControls.scale,mapControls.magnification,mapControls.pan,mapControls.locked,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
   const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:idle;
   // Keep the displayed courtyard behind a static menu. A software GPU can
@@ -2837,12 +2853,13 @@ function frame(time) {
   function drawMap(){
     const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
     const {view}=renderer.viewState();
-    ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{hidePortrait:Boolean(state.drivingBodies) && !mapFocused,actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
-      anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,terrain:state.map.space?.plates,
+    return ObservationMap.draw(observationMap,renderer.fields.mapSnapshot(local.selectedDeviceId),{hidePortrait:Boolean(state.drivingBodies) && !mapFocused,actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
+      anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
+      magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
-    return ObservationMap.placement(observationMap);
   }
-  const showMap=mapAvailable && !obscured;
+  const showMap=mapAvailable && !obscured && !firstPerson;
+  const showForwardVision=()=>!showMap || ObservationMap.visionOpacity(cameraView.view,renderer.overviewProgress(),mapControls.visionPlacement)>0;
   if(showMap===observationMap.hidden)paint=true;
   if(!showMap)ObservationMap.hide(observationMap);
   // The text table polls the same running simulation. Its opaque surface only
@@ -2852,8 +2869,7 @@ function frame(time) {
     renderer.draw(state,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
       reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
       drawMap:showMap?drawMap:null,overviewRatio:ObservationMap.overviewRatio(mapControls.scale)});
-    const visionOpacity=showMap?ObservationMap.placement(observationMap)?.visionOpacity??1:1;
-    reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && visionOpacity>0,{
+    reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{
       screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
       reducedMotion:reducedMotion.matches});
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
@@ -2876,7 +2892,7 @@ function frame(time) {
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
   }
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
-  const showWorldLabels=mapAvailable && ObservationMap.placement(observationMap)?.visionOpacity!==0 && !mapFocused && !panel.open && !commandsBlocked && !practice.visible;
+  const showWorldLabels=mapAvailable && showForwardVision() && !mapFocused && !panel.open && !commandsBlocked && !practice.visible;
   const showPortals=local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
   localPortalWalk(showPortals && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
   renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels);

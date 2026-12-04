@@ -4,10 +4,32 @@ import {createRequire} from 'node:module';
 import {createPlateRenderer} from '../plate/plate-render.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
-import {createCameraViewState} from '../plate/plate-camera.js';
+import {createCameraViewState,createFollowCameraHeight} from '../plate/plate-camera.js';
 import {eyeHeading,eyeManeuvers} from '../plate/avatar-eye.js';
 
 const three=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('hand-set world zoom heights survive reloading and interpolate through untouched stops',()=>{
+  const rows=new Map(),storage={getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,v)};
+  const heights=createFollowCameraHeight(storage);
+  assert.equal(heights.at(.5),0);
+  assert.ok(heights.set('follow',.5,-100) && heights.set('wide',.56,25));
+  assert.ok(heights.set('close',Number.EPSILON,-50));
+  const restored=createFollowCameraHeight(storage);
+  assert.equal(restored.at(.5),-100);assert.equal(restored.at(.56),25);
+  assert.equal(restored.at(.65),0);assert.equal(restored.at(Number.EPSILON),-50);
+  assert.ok(Math.abs(restored.at(Math.sqrt(.5*.56))+37.5)<1e-8);
+  for(const mode of ['director','free','first']){
+    assert.equal(restored.set(mode,.5,-50),false);
+    assert.equal(restored.orbitPitch(mode,.5,.3,200,44),.3);
+  }
+  for(const mode of ['follow','close','wide']){
+    assert.ok(restored.orbitPitch(mode,.5,.3,200,44)<.3);
+    assert.equal(restored.orbitPitch(mode,5,.3,200,44),.3);
+  }
+  assert.equal(restored.set('follow',5,-100),false);
+  assert.equal(restored.set('follow',.5,NaN),false);
+});
 
 test('manual eye drives forward, each cinematic maneuver turns the body and returns the first-person lens',()=>{
   const game=createPlateGame(null);
@@ -56,7 +78,7 @@ test('manual eye drives forward, each cinematic maneuver turns the body and retu
 // The graphics contexts only need to support initialization for this test.
 for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
   test(name+' leaves first person on zoom out and restores the eye endpoint on return',t=>{
-    const doc={createElement:()=>Object.assign(new EventTarget(),{style:{},setAttribute(){},getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){},drawImage(){}})})};
+    const doc={createElement:()=>Object.assign(new EventTarget(),{style:{},setAttribute(){},replaceChildren(){},getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){},drawImage(){}})})};
     const canvas=Object.assign(doc.createElement(),{ownerDocument:doc,after(){},clientHeight:600,
       getBoundingClientRect:()=>({left:0,top:0,width:800,height:600})});
     const gl={MAX_VIEWPORT_DIMS:1,MAX_RENDERBUFFER_SIZE:2,getParameter:key=>key===1?[8192,8192]:8192};
@@ -109,5 +131,50 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
     drag(2);assert.deepEqual(turns.pop(),[-80,80,0]);
     drag(2,true);assert.deepEqual(turns.pop(),[0,0,Math.PI/2]);
     assert.deepEqual(renderer.viewAngles().slice(1,3),station);
+
+    checkFollowHeights(renderer,canvas);
   });
+}
+
+// Stop each real renderer at its public optical-camera observation callback.
+// The input, stage entry, orbit, aim, projection and clipping all run normally.
+function checkFollowHeights(renderer,canvas){
+  canvas.clientWidth=800;
+  const actor={x:20,y:0,z:50,lookX:0,lookZ:1,lookPitch:0,lookRoll:0,facing:1};
+  const map={id:'height-probe',space:{floor:0},spawn:[20,0],platforms:[]};
+  const state={mapId:map.id,map,actor,mode:'play',tick:0,devices:[],arrival:2};
+  const observed=new Error('captured optical pose');
+  function pose(zoom,height){
+    renderer.setZoom(zoom);
+    if(height!==undefined)renderer.setCameraHeight(height);
+    let camera;
+    assert.throws(()=>renderer.draw(state,{reducedMotion:true,observeCabinet(_s,c){
+      camera=c.clone();throw observed;
+    }}),error=>error===observed);
+    const aim=camera.getWorldDirection(new three.Vector3());
+    return {pos:camera.position,aim};
+  }
+  renderer.setView('follow');
+  const neutral=pose(1),low=pose(1,-100),raised=pose(1,25);
+  assert.ok(Math.abs(low.pos.y-16)<1e-9);
+  assert.ok(raised.pos.y>neutral.pos.y && low.aim.y>neutral.aim.y && raised.aim.y<neutral.aim.y);
+  assert.deepEqual(pose(1,0),neutral);
+  pose(.5,-100);const highAgain=pose(1,25);
+  assert.deepEqual(highAgain,raised);
+  assert.deepEqual(pose(.5),pose(.5,-100));
+  assert.equal(renderer.viewState().cameraHeight,-100);
+  assert.deepEqual(pose(1),raised);
+  for(const mode of ['close','wide']){
+    renderer.setView(mode);
+    assert.ok(Math.abs(pose(1,-100).pos.y-16)<1e-9);
+    assert.ok(pose(1,25).pos.y>pose(1,0).pos.y);
+  }
+  renderer.setView('follow');
+  const lowDelta=pose(1,-100).pos.clone().sub(pose(1,0).pos);
+  actor.y=-50;state.tick++;
+  assert.ok(pose(1,-100).pos.clone().sub(pose(1,0).pos).distanceTo(lowDelta)<1e-9);
+  const body={...actor};
+  const eye=pose(5);assert.ok(eye.pos.distanceTo(new three.Vector3(actor.x,16-actor.y,actor.z))<1e-9);
+  assert.ok(Math.abs(eye.aim.y)<1e-12);
+  assert.deepEqual(actor,body);
 }
