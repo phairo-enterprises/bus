@@ -134,6 +134,8 @@ public final class MotionTrack {
     private boolean hasGeo;
     private double lat0, lon0, x0, z0;
     private double cadence = Double.NaN;
+    private long footSpeedAt = UNKNOWN;
+    private double footSpeed;
     private final Set<String> hashes = new java.util.HashSet<>();
     Core() {}
     Core(Core base) {
@@ -149,6 +151,7 @@ public final class MotionTrack {
         revision=base.revision; lastStep=base.lastStep; vehicleAt=base.vehicleAt; cadence=base.cadence;
         lastTrusted=base.lastTrusted; trustedX=base.trustedX; trustedZ=base.trustedZ; trustedRadius=base.trustedRadius;
         hasGeo=base.hasGeo; lat0=base.lat0; lon0=base.lon0; x0=base.x0; z0=base.z0;
+        footSpeedAt=base.footSpeedAt; footSpeed=base.footSpeed;
         hashes.addAll(base.hashes);
     }
 
@@ -218,12 +221,15 @@ public final class MotionTrack {
             put(p);
             return true;
         }
-        boolean running = Double.isFinite(cadence) && cadence >= 2.65;
+        boolean directSpeed = !leavingVehicle && fresh(ms,footSpeedAt,3000);
+        boolean running = directSpeed ? footSpeed >= 2.7 : Double.isFinite(cadence) && cadence >= 2.65;
         double stride = running ? 1.10 : 0.72;
+        if (directSpeed && regular) stride=Math.min(2.8,Math.max(0,footSpeed/cadence));
         double distance = stride * count;
         p.mode = running ? "run" : "walk";
         p.source = "step";
-        if (regular) setSpeed(p, cadence * stride);
+        if (directSpeed) { p.speed=footSpeed; p.speedTime=footSpeedAt; }
+        else if (regular) setSpeed(p, cadence * stride);
         else { p.speed = Double.NaN; p.speedTime = UNKNOWN; }
         if (fresh(ms, p.courseTime, COURSE_MS) && !leavingVehicle) {
             double radians = Math.toRadians(p.course);
@@ -322,6 +328,10 @@ public final class MotionTrack {
         if (innovation * gain > Math.max(30, prior + accuracy)) p.start = true;
         if (measuredSpeed) {
             setSpeed(p, speed);
+            if (fresh(ms,lastStep,5000) && !("vehicle".equals(current.mode)) && speed < 12) {
+                footSpeedAt=ms; footSpeed=speed;
+                p.mode=speed<0.25 ? "still" : (speed>=2.7 ? "run" : "walk");
+            }
             if (Double.isFinite(bearing) && speed >= 0.8) setCourse(p, bearing);
             if (!fresh(ms, lastStep, 5000)) {
                 if (speed < 0.4) p.mode = "still";
@@ -354,6 +364,7 @@ public final class MotionTrack {
         p.x = Math.round(xMetres * 1000); p.z = Math.round(zMetres * 1000);
         p.radius = Math.max(1, Math.min(25, p.radius)); p.mode = "vehicle"; p.source = "vehicle";
         vehicleAt = ms;
+        footSpeedAt = UNKNOWN;
         put(p);
         return true;
     }

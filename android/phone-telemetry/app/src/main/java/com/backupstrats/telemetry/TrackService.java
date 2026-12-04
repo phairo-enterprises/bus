@@ -301,7 +301,10 @@ public final class TrackService extends Service implements SensorEventListener, 
         if (current == this) current = null;
         queue.post(() -> {
             sensors.unregisterListener(this);
-            if (locations != null) locations.removeUpdates(this);
+            if (locations != null) {
+                try { locations.removeUpdates(this); }
+                catch (SecurityException ignored) { /* The location grant can be revoked mid-session. */ }
+            }
             if (wifiRegistered) unregisterReceiver(scans);
         });
         thread.quitSafely();

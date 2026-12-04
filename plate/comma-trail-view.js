@@ -5,7 +5,7 @@ import {createGravyAvatar, drawGravyAvatar} from './gravy-avatar.js';
 // the engine's right-handed presentation frame (right, up, backward) only for drawing.
 export function createTrailPlayback() {
   let samples = [], trip, segment, live = false, preview = null;
-  let playing = false, time = 0, previousFrame = null, firstTime = 0, updatedAt = 0;
+  let playing = false, time = 0, previousFrame = null, firstTime = 0, updatedAt = 0, poseAt;
   let more = false, bounds = null;
   function seek(value) {
     if (!samples.length) return;
@@ -24,6 +24,7 @@ export function createTrailPlayback() {
     }
     more = Boolean(data?.more);
     live = Boolean(data?.live);
+    poseAt = live ? null : data?.poseAt;
     preview = data?.preview ?? null;
     trip = data?.trip;
     segment = data?.segment;
@@ -79,9 +80,12 @@ export function createTrailPlayback() {
         }
       }
     }
+    const fitted = poseAt?.(time);
+    const car = fitted ? {xMm:fitted.xMm, yMm:fitted.yMm, zMm:fitted.zMm, yaw:fitted.yawMrad/1000}
+      : {xMm:lerp('xMm'), yMm:lerp('yMm'), zMm:lerp('zMm'), yaw};
     return {start, end, time, live, stale, playing, nextPart, samples, index:lo, bounds,
       telemetry:a.telemetry, preview:plan, planOrigin,
-      car:{xMm:lerp('xMm'), yMm:lerp('yMm'), zMm:lerp('zMm'), yaw}};
+      car};
   }
   return {receive, frame, seek, suspend(){ previousFrame = null; },
     toggle() {

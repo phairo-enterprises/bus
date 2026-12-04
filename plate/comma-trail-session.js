@@ -1,5 +1,6 @@
 import {createTrailPlayback} from './comma-trail-view.js';
 import {createCommaTrailPanel} from './comma-trail-panel.js';
+import {createPhoneHandoffLink} from './comma-phone-handoff.js';
 
 export function vehicleDetailText(data, {pedals = true, reverse = true} = {}) {
   if (!pedals && !reverse) return '';
@@ -52,7 +53,7 @@ export function createDrivingSession() {
   let revision=0, painted=null;
   document.addEventListener('wf-comma-view',received);
   source.append(summary,createCommaTrailPanel());
-  element.append(source,controls,options);
+  element.append(source,controls,options,createPhoneHandoffLink(document));
   function stamp(ms) {
     const sec=Math.floor(ms/1000);
     return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
@@ -60,7 +61,8 @@ export function createDrivingSession() {
   return {element, suspend(){playback.suspend();painted=null;},
     draw(now,renderer,canvas) {
       const view=playback.frame(now);
-      controls.hidden=options.hidden=!view;
+      controls.hidden=!view;
+      options.hidden=!view?.live;
       if(!view)return false;
       if(view.nextPart)document.dispatchEvent(new Event('wf-comma-next'));
       toggle.hidden=seek.hidden=view.live;
@@ -72,13 +74,13 @@ export function createDrivingSession() {
       }
       const elapsed=stamp(view.time-view.start);
       const status=view.live?(view.stale?'Waiting for motion data':'Live')+' · '+elapsed:elapsed+' / '+stamp(view.end-view.start);
-      const detail=vehicleDetailText(view.stale?null:view.telemetry,{pedals:pedals.checked,reverse:reverse.checked});
+      const detail=view.live ? vehicleDetailText(view.stale?null:view.telemetry,{pedals:pedals.checked,reverse:reverse.checked}) : '';
       const reading=detail?status+' · '+detail:status;
       if(clock.textContent!==reading)clock.textContent=reading;
       const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio;
       if(!painted || w!==painted.w || h!==painted.h || dpr!==painted.dpr ||
           (now-painted.now>=1000/30 && (view.time!==painted.time || view.stale!==painted.stale || revision!==painted.revision))) {
-        renderer.drawDrivingTrail({...view,showRoad:road.checked});
+        renderer.drawDrivingTrail({...view,showRoad:view.live && road.checked});
         painted={w,h,dpr,now,time:view.time,stale:view.stale,revision};
       }
       return true;

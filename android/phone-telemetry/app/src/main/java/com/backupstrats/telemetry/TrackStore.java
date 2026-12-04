@@ -19,6 +19,7 @@ import java.util.UUID;
 
 /** Local metric frames. A new recording starts a new frame. */
 final class TrackStore {
+    static final int PAGE_STRIDE = 100000;
     private static SQLiteDatabase db;
     private TrackStore() {}
 
@@ -140,8 +141,8 @@ final class TrackStore {
 
     static List<String[]> sessions(Context c) {
         List<String[]> result = new ArrayList<>();
-        try (Cursor r = open(c).rawQuery("SELECT s.id,s.epoch FROM sessions s WHERE EXISTS(SELECT 1 FROM points p WHERE p.session=s.id) ORDER BY s.epoch DESC",null)) {
-            while (r.moveToNext()) result.add(new String[]{r.getString(0),r.getString(1)});
+        try (Cursor r = open(c).rawQuery("SELECT s.id,s.epoch,count(*),max(p.t) FROM sessions s JOIN points p ON p.session=s.id GROUP BY s.id ORDER BY s.epoch DESC",null)) {
+            while (r.moveToNext()) result.add(new String[]{r.getString(0),r.getString(1),r.getString(2),r.getString(3)});
         }
         return result;
     }
@@ -151,14 +152,20 @@ final class TrackStore {
     }
 
     /** Consistent cursor view of the selected session, streamed without raw location or identifiers. */
-    static void export(Context c, String session, Writer out) throws IOException {
-        try (Cursor r = open(c).rawQuery("SELECT t,x,z,mode,accuracy,cut FROM points WHERE session=? ORDER BY t",new String[]{session});
+    static void export(Context c, String session, int page,long through, Writer out) throws IOException {
+        if (page < 0) throw new IOException("Invalid export page");
+        SQLiteDatabase d = open(c);
+        d.beginTransactionNonExclusive();
+        try (Cursor r = d.rawQuery("SELECT t,x,z,mode,accuracy,cut FROM points WHERE session=? AND t<=? ORDER BY t LIMIT ? OFFSET ?",
+                     new String[]{session,Long.toString(through),Integer.toString(PAGE_STRIDE+1),Long.toString((long)page*PAGE_STRIDE)});
              JsonWriter json = new JsonWriter(out)) {
             if (!r.moveToFirst()) throw new IOException("Recording has no movement samples");
-            long origin = r.getLong(0);
+            long first = r.getLong(0), end = first;
+            long origin = android.database.DatabaseUtils.longForQuery(d,"SELECT min(t) FROM points WHERE session=?",new String[]{session});
             json.beginObject().name("schema").value("wf.phone.traversal.v1").name("segments").beginArray();
             boolean open = false;
             do {
+                end = r.getLong(0);
                 if (!open || r.getInt(5) == 1) {
                     if (open) json.endArray().endObject();
                     json.beginObject().name("samples").beginArray();
@@ -172,10 +179,11 @@ final class TrackStore {
             } while (r.moveToNext());
             json.endArray().endObject().endArray();
             try (Cursor h = open(c).rawQuery("SELECT trip,segment,sample,t FROM handoffs WHERE session=?",new String[]{session})) {
-                if (h.moveToFirst()) json.name("handoff").beginObject().name("trip").value(h.getString(0))
+                if (h.moveToFirst() && h.getLong(3)>=first && h.getLong(3)<=end) json.name("handoff").beginObject().name("trip").value(h.getString(0))
                     .name("segment").value(h.getLong(1)).name("sampleMs").value(h.getLong(2)).name("phoneT").value(h.getLong(3)-origin).endObject();
             }
             json.endObject();
-        }
+            d.setTransactionSuccessful();
+        } finally { d.endTransaction(); }
     }
 }

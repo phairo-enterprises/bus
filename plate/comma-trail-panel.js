@@ -1,6 +1,8 @@
 import {COMMA_DIRECT_ORIGIN, isCommaLocalOrigin} from './comma-input.js';
-import {importTrailFile, importTrailStream} from './comma-trail-import.js';
-import {appendTrailChunk, cleanPreview, listTrailSegments, parseTrailChunk, readTrailSamples} from './comma-trail-store.js';
+import {importTrailStream} from './comma-trail-import.js';
+import {cleanPreview, parseTrailChunk} from './comma-trail-store.js';
+import {appendDrivingChunk, exportDrivingReplay, importDrivingFile, listDrivingSegments, readDrivingPages, readDrivingSamples} from './comma-replay-client.js';
+import {createReplaySampler} from './character-path-replay.js';
 
 const chunkSize = 512;
 const replaySize = 4096;
@@ -57,12 +59,38 @@ const duration = ms => {
 async function loadPages(trip, segment, start, end) {
   const points = [];
   while (start < end) {
-    const page = await readTrailSamples(trip, segment, start, Math.min(chunkSize, end - start));
+    const page = await readDrivingSamples(trip, segment, start, Math.min(chunkSize, end - start));
     if (!page.length) throw Error('Stored trail is incomplete.');
     points.push(...page);
     start += page.length;
   }
   return points;
+}
+
+export async function loadDrivingReplay(trip, segment, start, end, readPages = readDrivingPages) {
+  const samples = [], samplers = [];
+  let offset = start - start % 16;
+  while (offset < end) {
+    const records = await readPages(trip, segment, offset, Math.min(chunkSize, end-offset));
+    if (!records.length) throw Error('Stored driving replay is incomplete.');
+    for (const record of records) {
+      if (record.start !== offset) throw Error('Stored driving replay is missing a page.');
+      const sampler = createReplaySampler(record.artifact);
+      samplers.push(sampler);
+      samples.push(...sampler.samples.slice(Math.max(0,start-offset), end-offset));
+      offset += sampler.samples.length;
+    }
+  }
+  if (!samples.length || samples.length !== end-start) throw Error('Stored driving replay is incomplete.');
+  return {samples, poseAt(time) {
+    let lo = 0, hi = samplers.length-1;
+    while (lo < hi) {
+      const mid = Math.floor((lo+hi)/2);
+      if (time > samplers[mid].samples.at(-1).tMs) lo = mid+1;
+      else hi = mid;
+    }
+    return samplers[lo].at(Math.round(time));
+  }};
 }
 
 // Keep multi-hour archives off the live feed. Read them only when a stored drive is selected.
@@ -84,7 +112,7 @@ async function* responseText(response) {
 function deviceArchives(imported, status) {
   const details = element('details'), list = element('select'), download = element('a');
   list.setAttribute('aria-label','Drive on the comma');
-  download.textContent = 'Download drive seed';
+  download.textContent = 'Download original capture';
   let offset = 0, generation = 0;
   const newer = button('Newer drives',() => show(Math.max(0,offset-50)));
   const older = button('Older drives',() => show(offset+50));
@@ -94,9 +122,9 @@ function deviceArchives(imported, status) {
     try {
       const result = await fetch('/wf-trails/archive?trip=' + encodeURIComponent(list.value),{mode:'same-origin',cache:'no-store'});
       if (!result.ok) throw Error('The drive could not be read from the comma.');
-      const saved = await importTrailStream(responseText(result));
+      const saved = await importTrailStream(responseText(result), appendDrivingChunk);
       await imported(key(saved.trip,saved.segment));
-      status.textContent = saved.added.toLocaleString() + ' new points saved. Select a segment to replay.';
+      status.textContent = saved.added.toLocaleString() + ' observations fitted. Select a segment to replay.';
     } catch (error) {
       await imported().catch(() => {});
       status.textContent = error.message;
@@ -134,6 +162,9 @@ function deviceArchives(imported, status) {
 
 export function createCommaTrailPanel() {
   const root = element('section'), status = element('p'), pick = element('select'), file = element('input');
+  const fit = element('details'), fitText = element('p');
+  fit.append(element('summary','Movement fit'),fitText);
+  fit.hidden = true;
   status.setAttribute('role', 'status');
   pick.setAttribute('aria-label', 'Saved drive and segment');
   const part = element('select');
@@ -141,16 +172,32 @@ export function createCommaTrailPanel() {
   part.hidden = true;
   file.type = 'file';
   file.accept = '.json,application/json';
-  const fileLabel = element('label', 'Import a comma trail file');
+  const fileLabel = element('label', 'Import a Comma capture or MAX replay');
   fileLabel.className = 'field-label';
   fileLabel.append(file);
-  const notice = element('p', 'The driven trail starts at a local origin. Each segment starts again after a break in motion data. Saved drives stay in this browser and can be exported for map placement.');
+  const notice = element('p', 'The car starts at a local origin after each signal break. Saved replays use fitted movement controls. The original capture stays on the Comma.');
   const embedded = new URLSearchParams(location.hash.slice(1)).get('mode') === 'embedded' && window.parent !== window;
   const link = localPair(location.hash, embedded ? window.parent : window.opener);
   let connected = false, busy = false, follow = true, showing = '', shownNext = 0, revision = 0, listRevision = 0;
   const summaries = new Map();
 
   let replayKey = '', replayPart = 0;
+  function showFit() {
+    const row = summaries.get(pick.value)?.row, alignment = row?.alignment;
+    fit.hidden = !row;
+    if (!row) return;
+    if (!alignment) {
+      fitText.textContent = row.replayHash ? 'The original observations are unavailable for this replay.'
+        : 'Open the captured segment to fit its movement.';
+      return;
+    }
+    const {maximum, endpointErrorMm, observedDisplacementMm, replayedDisplacementMm} = alignment;
+    const distance = v => (Math.hypot(...v)/1000).toFixed(3) + ' m';
+    fitText.textContent = 'Distance from segment start · observed ' + distance(observedDisplacementMm) +
+      ', replayed ' + distance(replayedDisplacementMm) + '. Endpoint error (forward, right, up) ' +
+      endpointErrorMm.join(', ') + ' mm. Largest errors · horizontal ' + maximum.horizontalMm +
+      ' mm, elevation ' + maximum.verticalMm + ' mm, heading ' + maximum.headingMrad + ' mrad.';
+  }
   function setParts() {
     const count = Math.ceil((summaries.get(pick.value)?.row.next ?? 0) / replaySize);
     if (part.options.length !== count) {
@@ -160,6 +207,7 @@ export function createCommaTrailPanel() {
       if (count) part.selectedIndex = Math.max(0, Math.min(previous, count - 1));
     }
     part.hidden = count <= 1;
+    showFit();
   }
   pick.addEventListener('change', () => { setParts(); part.selectedIndex = 0; });
 
@@ -179,7 +227,7 @@ export function createCommaTrailPanel() {
 
   async function refreshList(selected) {
     const ticket = ++listRevision;
-    const rows = await listTrailSegments();
+    const rows = await listDrivingSegments();
     if (ticket !== listRevision) return;
     for (const row of rows) {
       const old = summaries.get(key(row.trip, row.segment));
@@ -193,6 +241,16 @@ export function createCommaTrailPanel() {
     status.textContent = error?.message || 'The trail could not be opened.';
   }
 
+  document.addEventListener('wf-comma-replay-saved', event => {
+    const row = event.detail;
+    if (row?.trip && Number.isSafeInteger(row.firstMs) && Number.isSafeInteger(row.lastMs)) {
+      const previous = summaries.get(key(row.trip, row.segment))?.row;
+      if (!previous || previous.next <= row.next) updateOption(row);
+      setParts();
+    } else refreshList().catch(handle);
+  });
+  document.addEventListener('wf-comma-replay-error', event => handle(event.detail));
+
   async function replay() {
     const row = summaries.get(pick.value)?.row;
     if (!row) { status.textContent = 'Select a saved segment first.'; return; }
@@ -201,12 +259,14 @@ export function createCommaTrailPanel() {
     const index = Math.max(0, part.selectedIndex);
     const start = index * replaySize;
     const end = Math.min(start + replaySize, row.next);
-    const samples = await loadPages(row.trip, row.segment, Math.max(start - 1, 0), end);
+    const run = await loadDrivingReplay(row.trip, row.segment, Math.max(start - 1, 0), end);
+    if (row.replayNext !== row.next) await refreshList();
     if (ticket !== revision) return;
     showing = '';
     replayKey = key(row.trip, row.segment);
     replayPart = index;
-    emit({trip:row.trip, segment:row.segment, samples, preview:null, live:false, append:false, more:end < row.next});
+    status.textContent = row.next === 1 ? 'Initial pose only.' : 'Playing fitted movement controls.';
+    emit({trip:row.trip, segment:row.segment, ...run, preview:null, live:false, append:false, more:end < row.next});
   }
 
   document.addEventListener('wf-comma-next', () => {
@@ -221,23 +281,14 @@ export function createCommaTrailPanel() {
     if (!selected) { status.textContent = 'Select a saved drive first.'; return; }
     exportButton.disabled = true;
     try {
-      const rows = (await listTrailSegments()).filter(r => r.trip === selected.trip).sort((a,b) => a.segment - b.segment);
-      const parts = ['{"schema":"wf.comma.archive.v1","chunks":['];
-      for (const row of rows) {
-        for (let start = 0; start < row.next; start += chunkSize) {
-          const samples = await readTrailSamples(row.trip, row.segment, start, Math.min(chunkSize,row.next-start));
-          if (samples.length !== Math.min(chunkSize,row.next-start)) throw Error('Stored trail is incomplete.');
-          if (parts.length > 1) parts.push(',');
-          parts.push(new Blob([JSON.stringify({schema:'wf.comma.trail.v1',trip:row.trip,segment:row.segment,start,samples})]));
-        }
-      }
-      parts.push(']}');
-      const url = URL.createObjectURL(new Blob(parts,{type:'application/json'})), download = element('a');
+      const rows = (await listDrivingSegments()).filter(r => r.trip === selected.trip);
+      const {blob, hash} = await exportDrivingReplay(rows);
+      const url = URL.createObjectURL(blob), download = element('a');
       download.href = url;
-      download.download = 'comma-' + selected.trip + '.json';
+      download.download = 'max-replay-' + hash.slice(0,12) + '.json';
       download.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      status.textContent = 'Drive export prepared.';
+      status.textContent = 'Exported MAX replay · SHA-256 ' + hash;
     } catch (error) { handle(error); }
     finally { exportButton.disabled = false; }
   });
@@ -247,9 +298,10 @@ export function createCommaTrailPanel() {
     if (!chosen) return;
     file.disabled = true;
     try {
-      const result = await importTrailFile(chosen);
+      const result = await importDrivingFile(chosen);
       await refreshList(key(result.trip,result.segment));
-      status.textContent = result.added.toLocaleString() + ' new points saved. Select a segment to replay.';
+      status.textContent = result.driveHash ? 'Verified MAX replay · SHA-256 ' + result.driveHash
+        : result.added.toLocaleString() + ' observations fitted. Select a segment to replay.';
     } catch (error) {
       await refreshList().catch(() => {});
       handle(error);
@@ -271,7 +323,7 @@ export function createCommaTrailPanel() {
     connected = false;
     revision++;
     showing = '';
-    status.textContent = 'Disconnected. Previously received samples are saved.';
+    status.textContent = 'Disconnected. Fitted replays are saved.';
     emit(null);
   });
 
@@ -284,11 +336,12 @@ export function createCommaTrailPanel() {
       // Archive handoff can replay old trips. Only a currently measured sample
       // expressly marked fresh by the device may move the car-controlled ball.
       const age = Date.now() - event.data.observedAtMs;
-      if (event.data.live === true && Number.isSafeInteger(event.data.observedAtMs) && age >= 0 && age <= 1500)
+      const fresh = event.data.live === true && Number.isSafeInteger(event.data.observedAtMs) && age >= 0 && age <= 1500;
+      if (fresh)
         document.dispatchEvent(new CustomEvent('wf-comma-input', {detail:{
         trip:chunk.trip, segment:chunk.segment, sample:chunk.samples.at(-1), preview:cleanPreview(event.data.preview)
       }}));
-      const result = await appendTrailChunk(chunk);
+      const result = await appendDrivingChunk(chunk);
       if (!connected) return;
       receipt = {trip:chunk.trip,segment:chunk.segment,next:result.next};
       const id = key(chunk.trip,chunk.segment);
@@ -301,7 +354,7 @@ export function createCommaTrailPanel() {
         firstMs:old?.firstMs ?? chunk.samples[0].tMs, lastMs:chunk.samples.at(-1).tMs});
       status.textContent = 'Saved through point ' + result.next.toLocaleString() + ' · ' + chunk.trip.slice(0,8) +
         ' · Segment ' + (chunk.segment + 1);
-      if (!connected || !follow) return;
+      if (!connected || !follow || !fresh) return;
       const ticket = revision;
       const append = showing === id;
       // Joining an existing capture displays a recent window. The full segment stays available for replay.
@@ -334,7 +387,7 @@ export function createCommaTrailPanel() {
     connect.href = COMMA_DIRECT_ORIGIN + '/';
     root.append(element('p','For the first connection, scan the Wi-Fi code on the parked comma, then open the nearby game.'),connect);
   }
-  root.append(fileLabel, pick, part, replayButton, exportButton, status, notice);
+  root.append(fileLabel, pick, part, replayButton, exportButton, fit, status, notice);
   refreshList().catch(handle);
   return root;
 }

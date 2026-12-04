@@ -59,6 +59,7 @@ public final class MotionTrackCheck {
         check(sorted.traversal().equals(delayed.traversal()),"Out-of-order GNSS and detector delivery replays in event time");
         check(!delayed.step(1500,1),"Delayed duplicate must not add a step");
         check(number(delayed.snapshot(2100),"steps")==3,"Three physical steps survive the reorder");
+        near(number(delayed.snapshot(2100),"speedMps"),1.6,0,"Fresh qualified GPS speed outranks fallback stride speed");
         check(delayed.recentPath(2).size()==2,"Live UI can request just the tail");
         check(!delayed.gps(2200,37,-122,UNKNOWN,UNKNOWN,UNKNOWN),"Unknown fix radius is unusable");
     }

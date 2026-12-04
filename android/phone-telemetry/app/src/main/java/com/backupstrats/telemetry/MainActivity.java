@@ -30,6 +30,8 @@ public final class MainActivity extends Activity {
     private TrailView plot;
     private CommaHandoff pending;
     private String exporting, patrolFrame, quality = "";
+    private int exportPage;
+    private long exportThrough;
     private String cell;
     private long qualityChecked;
     private boolean askingPermissions;
@@ -51,7 +53,7 @@ public final class MainActivity extends Activity {
         panel.addView(plot, new LinearLayout.LayoutParams(-1,dp(148)));
         reason = text("",14);
         gps = option("Use GPS fixes and record their local quality");
-        wifi = option("Learn and reuse nearby Wi-Fi landmarks on this phone");
+        wifi = option("Remember Wi-Fi landmarks and their location on this phone");
         toggle = button("Start recording", v -> toggle());
         parked = button("Attach parked Comma endpoint", v -> attachParked());
         button("Set walking direction",v -> direction());
@@ -66,6 +68,8 @@ public final class MainActivity extends Activity {
             gps.setChecked(saved.getBoolean("gps"));
             wifi.setChecked(saved.getBoolean("wifi"));
             exporting = saved.getString("exporting");
+            exportPage = saved.getInt("exportPage");
+            exportThrough = saved.getLong("exportThrough");
             patrolFrame = saved.getString("patrolFrame");
             askingPermissions = saved.getBoolean("asking");
         }
@@ -87,6 +91,7 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b); b.putBoolean("gps",gps.isChecked()); b.putBoolean("wifi",wifi.isChecked());
         b.putString("exporting",exporting); b.putString("patrolFrame",patrolFrame); b.putBoolean("asking",askingPermissions);
+        b.putInt("exportPage",exportPage); b.putLong("exportThrough",exportThrough);
     }
     @Override protected void onResume() { super.onResume(); handler.post(update); }
     @Override protected void onPause() { handler.removeCallbacks(update); super.onPause(); }
@@ -220,7 +225,8 @@ public final class MainActivity extends Activity {
     }
     private void pickReport() {
         TrackService s=active(); if(s==null) return; patrolFrame=s.id;
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),PATROL);
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+                .addCategory(Intent.CATEGORY_OPENABLE),PATROL);
     }
     private void applyReport(Uri uri,String frame) {
         TrackService s=active(); if (s==null || !Objects.equals(frame,s.id)) { say("The report belongs to a different recording."); return; }
@@ -245,12 +251,23 @@ public final class MainActivity extends Activity {
                 String[] labels=new String[list.size()];
                 for(int i=0;i<labels.length;i++) labels[i] = DateFormat.getDateTimeInstance().format(new Date(Long.parseLong(list.get(i)[1])));
                 new AlertDialog.Builder(this).setTitle("Export a recording").setItems(labels,(d,i)->{
-                    exporting=list.get(i)[0];
-                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType("application/json").putExtra(Intent.EXTRA_TITLE,"MAX-traversal.json"),EXPORT);
+                    String[] session=list.get(i);
+                    exporting=session[0]; exportThrough=Long.parseLong(session[3]);
+                    int pages=(int)Math.max(1,(Long.parseLong(session[2])-2)/TrackStore.PAGE_STRIDE+1);
+                    if (pages == 1) { savePage(0,1); return; }
+                    String[] parts=new String[pages];
+                    for (int j=0;j<pages;j++) parts[j]="Part "+(j+1)+" of "+pages;
+                    new AlertDialog.Builder(this).setTitle("Export part of this recording")
+                        .setItems(parts,(dialog,j)->savePage(j,pages)).show();
                 }).show();
             });
         });
+    }
+    private void savePage(int page,int count) {
+        exportPage=page;
+        String name=count==1 ? "MAX-traversal.json" : "MAX-traversal-"+(page+1)+"-of-"+count+".json";
+        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_TITLE,name),EXPORT);
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
@@ -258,13 +275,22 @@ public final class MainActivity extends Activity {
         Uri uri=data.getData();
         if(request==PATROL) { applyReport(uri,patrolFrame); return; }
         if(request!=EXPORT || exporting==null) return;
-        String frame=exporting; exporting=null;
+        String frame=exporting; int page=exportPage; long through=exportThrough; exporting=null;
         files.execute(()->{
-            try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt")) {
-                if(stream==null) throw new IOException();
-                TrackStore.export(this,frame,new OutputStreamWriter(stream,StandardCharsets.UTF_8));
+            File copy=null;
+            try {
+                copy=File.createTempFile("movement-",".partial",getCacheDir());
+                try (Writer writer=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(copy),StandardCharsets.UTF_8))) {
+                    TrackStore.export(this,frame,page,through,writer);
+                }
+                try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt"); InputStream src=new FileInputStream(copy)) {
+                    if(stream==null) throw new IOException();
+                    byte[] buffer=new byte[32768]; int n;
+                    while((n=src.read(buffer))!=-1) stream.write(buffer,0,n);
+                }
                 runOnUiThread(()->say("Movement exported. Open Vector Traversal in MAX to replay it."));
             } catch(Exception ex) { runOnUiThread(()->say("Export failed: "+ex.getMessage())); }
+            finally { if(copy!=null) copy.delete(); }
         });
     }
     private void erase() {

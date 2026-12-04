@@ -89,7 +89,11 @@ final class AtlasPatches {
         JSONObject position=transform((int)x,(int)z).put("id","p-"+id).put("item",id);
         File dir=new File(base(c),frameId(frame));
         if(!dir.isDirectory()&&!dir.mkdirs()) throw new IOException("Atlas storage unavailable");
-        File file=new File(dir,System.currentTimeMillis()+"-"+id+".json");
+        // Workshop recognizes a longer export as an extension of the previous page. Keep
+        // append order even if Android adjusts wall time between two captures.
+        File[] prior=list(dir);
+        long ordinal=prior.length==0?1:Long.parseLong(prior[prior.length-1].getName().split("-",2)[0])+1;
+        File file=new File(dir,String.format(Locale.ROOT,"%019d-%s.json",ordinal,id));
         JSONObject privateRecord=new JSONObject().put("receipt",receipt).put("item",item).put("placement",position);
         AtomicFile record=new AtomicFile(file);
         FileOutputStream out=record.startWrite();

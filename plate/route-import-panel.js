@@ -1,4 +1,5 @@
 import {createTraversal} from './vector-traversal.js';
+import {createPhoneTraversalPanel} from './phone-traversal-panel.js';
 
 const earthRadius = 6371008.8;
 const radians = Math.PI / 180;
@@ -132,7 +133,7 @@ export function createRouteImportPanel() {
   const apply = button('Import selected GPX'), status = element('p');
   status.setAttribute('role', 'status');
   form.append(field('Mover', mover), field('Travel mode', mode), field('GPX file', file), apply, status, output);
-  root.append(form);
+  root.append(createPhoneTraversalPanel(),form);
   function display(data) {
     if (!data) return;
     const select = element('select'), leg = element('p'), segmentLength = element('p');
