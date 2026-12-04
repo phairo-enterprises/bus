@@ -5,6 +5,7 @@ on:
     branches: [gh-pages]
     paths:
       - 'local-world/fgpt/openclaw.mjs'
+      - 'local-world/fgpt/openclaw-prompt.mjs'
       - 'local-world/fgpt/provider.mjs'
       - 'tools/verify-fgpt-openclaw.mjs'
       - '.github/workflows/fgpt-openclaw.yml'

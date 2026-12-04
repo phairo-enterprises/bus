@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
 import {createProvider} from '../local-world/fgpt/provider.mjs';
+import {formatOpenClawRole} from '../local-world/fgpt/openclaw-prompt.mjs';
 
 if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.env.GITHUB_ACTIONS !== 'true') {
   throw new Error('Use the GitHub-hosted OpenClaw transport workflow.');
@@ -57,10 +58,16 @@ async function describeHttp(response){
   }catch{result.body='Unreadable gateway response.';}
   return result;
 }
-async function observeHttpRole(call){
+async function observeHttpRole(call,roleRequest){
   // Only this hosted verifier sees the real wire response. The runtime adapter receives it unchanged.
   const realFetch=globalThis.fetch;
   globalThis.fetch=async (url,options)=>{
+    if(String(url)===origin+'/v1/chat/completions'){
+      const messages=JSON.parse(options.body).messages;
+      assert.deepEqual(messages,[{role:'user',content:formatOpenClawRole(roleRequest.instruction,roleRequest.input)}],
+        'Both OpenClaw transports must carry the same single role request.');
+      report.httpEnvelopeMatchedCli=true;
+    }
     const response=await realFetch(url,options);
     if(String(url)===origin+'/v1/chat/completions')report.httpAdapter=await describeHttp(response.clone());
     return response;
@@ -103,9 +110,10 @@ try {
   const http=createProvider({FGPT_PROVIDER:'openclaw',FGPT_URL:origin+'/v1/chat/completions',FGPT_TOKEN:token});
   for (const [provider,transport,marker] of [[cli,'CLI','amber kite'],[cli,'CLI','silver finch'],[http,'HTTP','violet crane']]){
     stage=transport+' role '+(report.calls.length+1);
-    const call=()=>provider.call({role:'draft',pairId:'transport-'+report.calls.length,
-      instruction:'Read the label in the JSON input aloud. Reply with only those two words.',input:{label:marker}},'hosted-openclaw');
-    const result=transport==='HTTP'?await observeHttpRole(call):await call();
+    const request={role:'draft',pairId:'transport-'+report.calls.length,
+      instruction:'Read the label in the JSON input aloud. Reply with only those two words.',input:{label:marker}};
+    const call=()=>provider.call(request,'hosted-openclaw');
+    const result=transport==='HTTP'?await observeHttpRole(call,request):await call();
     report.calls.push({transport,marker,...result});
     await snapshot();
     assert.ok(result.text.toLowerCase().includes(marker),'The '+transport+' model reply did not contain its supplied label.');

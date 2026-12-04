@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdtemp, writeFile, rm, rmdir} from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {formatOpenClawRole} from './openclaw-prompt.mjs';
 
 const execute = promisify(execFile);
 
@@ -34,7 +35,7 @@ export function createOpenClawWorker(model) {
     const scratch = await mkdtemp(path.join(workspace,'.fgpt-turn-'));
     const filename = path.join(scratch,'request.txt');
     try {
-      await writeFile(filename,instruction+'\nDo not use tools. Input data (JSON)\n'+JSON.stringify(input),{flag:'wx',mode:0o600});
+      await writeFile(filename,formatOpenClawRole(instruction,input),{flag:'wx',mode:0o600});
       const args = ['agent','--agent','fgpt','--session-key','agent:fgpt:role-'+randomUUID(),
         '--thinking','off','--timeout','120','--message-file',filename,'--json'];
       if (model) args.push('--model',model);

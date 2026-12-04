@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { formatOpenClawRole } from './openclaw-prompt.mjs';
 
 function endpoint(value) {
   if (!value) return null;
@@ -76,7 +77,9 @@ export function createProvider(env = process.env) {
         worker ??= (await import('./openclaw.mjs')).createOpenClawWorker(env.FGPT_MODEL);
         return worker({instruction,input,signal});
       }
-      const messages = [{role:'system', content:instruction+'\nDo not use tools.'}, {role:'user', content:JSON.stringify(input)}];
+      const messages = openclaw
+        ? [{role:'user', content:formatOpenClawRole(instruction,input)}]
+        : [{role:'system', content:instruction+'\nDo not use tools.'}, {role:'user', content:JSON.stringify(input)}];
       const body = {model, messages, stream:false};
       if (!openclaw) {
         body.temperature = 0;
