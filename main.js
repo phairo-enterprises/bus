@@ -9,7 +9,7 @@ function setShellLaunched(launched) {
     document.body.classList.toggle('paused', !launched);
     const prompt = document.getElementById('immersion-prompt');
     if (prompt) {
-        prompt.textContent = launched ? '// INITIATE IMMERSION //' : '// RESUME //';
+        prompt.textContent = launched ? 'Initiate immersion' : 'Resume';
         if (!launched) prompt.focus({ preventScroll: true });
     }
     document.dispatchEvent(new Event('shellstatechange'));

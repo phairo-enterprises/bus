@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
 import {buildRestaurantSections} from './restaurant-scene.js';
 import {cityTowers,landmarkPlate,landmarkSolids} from './community-geometry.js';
@@ -392,11 +393,12 @@ function makeLabel(T,own,place) {
   // Both panorama backends read these pixels to identify the baked label.
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.font='600 30px monospace';
-  const text=place.name.toUpperCase(), ink=Math.min(384,Math.ceil(ctx.measureText(text).width)+18);
+  const text=place.name.toUpperCase(), ink=Math.min(384,Math.ceil(locusText.width(ctx,text))+18);
   ctx.fillStyle=tesseractLook?'#0b1033e8':'#0a1a1de0'; ctx.fillRect((384-ink)/2,8,ink,46);
   ctx.fillStyle=landmarkInk(place); ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillText(text,192,32,376);
+  locusText.fill(ctx,text,192,32,376);
   const texture=own(new T.CanvasTexture(canvas));
+  texture.magFilter=T.NearestFilter;
   const label=new T.Sprite(own(new T.SpriteMaterial({map:texture,transparent:true,alphaTest:.03,depthWrite:false})));
   label.position.y=place.type==='city'?6.45:place.type==='spiral'?.6:3.35;
   label.scale.set(4.8,.8,1);

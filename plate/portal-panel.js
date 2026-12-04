@@ -1,3 +1,4 @@
+import {locusReading as locusText} from './locus-canvas.js';
 import {ARCHITECT_GATES,crossesAperture,portalExit} from './digital-portals.js';
 import {worldToPlate,plateToWorld} from './world-coordinates.js';
 
@@ -34,8 +35,8 @@ export function createPortalOverlay(root){
       ctx.lineWidth=2;ctx.fill();ctx.stroke();
       if(Math.abs(top.y-centre.y)*h<6)continue;
       ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.strokeStyle='#100f18';ctx.lineWidth=3;
-      ctx.strokeText(g.label,top.x*w,top.y*h-4);
-      ctx.fillStyle='#fff';ctx.fillText(g.label,top.x*w,top.y*h-4);
+      locusText.stroke(ctx,g.label,top.x*w,top.y*h-4);
+      ctx.fillStyle='#fff';locusText.fill(ctx,g.label,top.x*w,top.y*h-4);
     }
   };
 }

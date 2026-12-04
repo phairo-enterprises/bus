@@ -104,6 +104,7 @@ async function visit(file){
   }
 }
 for(const file of ['/index.html','/plate/index.html','/arcade.html','/world/index.html','/world/classic.html','/arcade.webmanifest',
+  '/axiom-gauge/index.html',
   '/plate/hollow-soul-assets/T1_Inspection_Plate.png','/plate/hollow-soul-assets/highfold-door.webp']){
   startup.add(file);await visit(file);
 }

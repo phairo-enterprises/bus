@@ -1,3 +1,4 @@
+import {locusReading as locusText} from './locus-canvas.js';
 import {court,courtPlate} from './arcade-court.js';
 import {arcadeColors,arcadeFinish,swatchCss} from './arcade-palette.js';
 
@@ -56,15 +57,17 @@ export function nearbyAxiomWorld(actor){
 const colors={
   category:arcadeColors.cyan,review:arcadeColors.blue,score:arcadeColors.yellow,contribution:arcadeColors.green
 };
+const textSegments=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
 function fitLine(context,text,width){
-  if(context.measureText(text).width<=width)return text;
-  let low=0,high=text.length;
+  if(locusText.width(context,text)<=width)return text;
+  const segments=textSegments?Array.from(textSegments.segment(text),row=>row.segment):Array.from(text);
+  let low=0,high=segments.length;
   while(low<high){
     const middle=Math.ceil((low+high)/2);
-    if(context.measureText(text.slice(0,middle)+'…').width<=width)low=middle;
+    if(locusText.width(context,segments.slice(0,middle).join('')+'…')<=width)low=middle;
     else high=middle-1;
   }
-  return text.slice(0,low)+'…';
+  return segments.slice(0,low).join('')+'…';
 }
 
 // The only geometry allocated for a catalogue of any size is the mounted page.
@@ -83,7 +86,7 @@ export function buildAxiomWorld(T,stage,own,doc){
     canvas.width=320;canvas.height=88;
     const context=canvas.getContext('2d');
     const texture=own(new T.CanvasTexture(canvas));
-    texture.minFilter=T.LinearFilter;texture.magFilter=T.LinearFilter;texture.generateMipmaps=false;
+    texture.minFilter=T.LinearFilter;texture.magFilter=T.NearestFilter;texture.generateMipmaps=false;
     const label=new T.Sprite(own(new T.SpriteMaterial({map:texture})));
     label.position.set(station.x,-court.floor+(isTitle?55:42),station.z);
     label.scale.set(80,22,1);
@@ -103,9 +106,9 @@ export function buildAxiomWorld(T,stage,own,doc){
       context.fillStyle=swatchCss(finish.shadow);context.fillRect(0,0,320,88);
       context.fillStyle=swatchCss(finish.accent);context.fillRect(0,0,5,88);
       context.textBaseline='middle';context.fillStyle='#fff';context.font='600 27px sans-serif';
-      context.fillText(fitLine(context,String(row.label),296),12,26);
+      locusText.fill(context,fitLine(context,String(row.label),296),12,26);
       context.fillStyle=swatchCss(finish.shine);context.font='21px sans-serif';
-      context.fillText(fitLine(context,String(row.value??row.kind??''),296),12,63);
+      locusText.fill(context,fitLine(context,String(row.value??row.kind??''),296),12,63);
       texture.needsUpdate=true;
     };
   }

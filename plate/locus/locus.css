@@ -1,0 +1,51 @@
+/* Locus Focus archive: the 5x7 GLYPHS table and command marks come from
+   locus-win32-reference/src/locus_render.c. The monitor comes from
+   locus-console/LocusWidget.c (render_keyboard). Colors are the seven
+   assigned entries in state/locus-palette.txt. */
+@font-face {
+  font-family: 'Locus Bitmap';
+  src: url('./locus.woff') format('woff');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --locus-font: 'Locus Bitmap', ui-monospace, monospace;
+  --locus-black: #000000;
+  --locus-dark: #001c0f;
+  --locus-dim: #006433;
+  --locus-green: #00d260;
+  --locus-bright: #70ffa8;
+  --locus-amber: #ffb100;
+  --locus-red: #ff4040;
+  --locus-icon-index: url('/plate/locus/index.png');
+  --locus-icon-remap: url('/plate/locus/remap.png');
+  --locus-icon-tracker: url('/plate/locus/tracker.png');
+  --locus-icon-monitor: url('/plate/locus/monitor.png');
+  --locus-icon-up: url('/plate/locus/up.png');
+  --locus-icon-down: url('/plate/locus/down.png');
+  --locus-icon-left: url('/plate/locus/left.png');
+  --locus-icon-right: url('/plate/locus/right.png');
+}
+
+/* Place marks inside controls with a text label or accessible name. */
+.locus-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  background-color: currentColor;
+  image-rendering: pixelated;
+  -webkit-mask: var(--locus-icon-image) center / contain no-repeat;
+  mask: var(--locus-icon-image) center / contain no-repeat;
+}
+
+.locus-icon-index   { --locus-icon-image: var(--locus-icon-index); }
+.locus-icon-remap   { --locus-icon-image: var(--locus-icon-remap); }
+.locus-icon-tracker { --locus-icon-image: var(--locus-icon-tracker); }
+.locus-icon-monitor { --locus-icon-image: var(--locus-icon-monitor); }
+.locus-icon-up      { --locus-icon-image: var(--locus-icon-up); }
+.locus-icon-down    { --locus-icon-image: var(--locus-icon-down); }
+.locus-icon-left    { --locus-icon-image: var(--locus-icon-left); }
+.locus-icon-right   { --locus-icon-image: var(--locus-icon-right); }

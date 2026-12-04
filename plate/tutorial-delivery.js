@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {deliveryHouse,deliveryDropOffset} from './delivery-layout.js';
 import {openFoodDelivery,receiveFoodDelivery} from './dire-custody.js';
 import {createTraversal} from './vector-traversal.js';
@@ -34,10 +35,10 @@ function paint(canvas,stop,route) {
   stops.forEach((p,i)=>{
     ctx.fillStyle='#0f1c22';ctx.strokeStyle=p===stop?'#ffd184':'#b7d1d0';
     ctx.lineWidth=p===stop?3:1;ctx.beginPath();ctx.arc(p.x,p.z,7,0,2*Math.PI);ctx.fill();ctx.stroke();
-    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 10px sans-serif';ctx.fillText(String(i+1),p.x,p.z+3.5);
+    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 10px sans-serif';locusText.fill(ctx,String(i+1),p.x,p.z+3.5);
   });
-  ctx.textAlign='left';ctx.fillStyle='#c2d1d3';ctx.font='12px sans-serif';ctx.fillText('Street',6,-19);
-  ctx.fillText('House',15,83);ctx.fillText('Porch',252,157);
+  ctx.textAlign='left';ctx.fillStyle='#c2d1d3';ctx.font='12px sans-serif';locusText.fill(ctx,'Street',6,-19);
+  locusText.fill(ctx,'House',15,83);locusText.fill(ctx,'Porch',252,157);
 }
 export function mountDeliveryLesson(host) {
   const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
