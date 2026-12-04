@@ -2,6 +2,70 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import {screenPoint,visiblePrimitive} from '../plate/canvas-panorama.js';
+import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from '../plate/canvas-eye-occlusion.js';
+
+test('the detached display keeps exactly the eye-visible portions of a line through a doorway',()=>{
+  const depth=createCanvasEyeOcclusion(),eye={x:0,y:0,z:0};
+  depth.reset(eye.x,eye.y,eye.z);
+  function panel(left,right){
+    const p=[{x:left,y:-2,z:4},{x:left,y:2,z:4},{x:right,y:2,z:4},{x:right,y:-2,z:4}];
+    depth.add(p[0],p[1],p[2],0,false);depth.add(p[0],p[2],p[3],0,false);
+    return p;
+  }
+  const wall=panel(-4,-.5);panel(.5,4);
+  const volume={planes:[],floorShadows:[]};
+  for(const offset of [-6,0,6]){
+    const lens={x:offset,y:1,z:-4};
+    function project(x,y,z){
+      const d=z-lens.z,p=screenPoint(100*d+30*(x-lens.x),100*d-30*(y-lens.y),d);
+      return Object.assign(p,{wx:x,wy:y,wz:z,volume,eyeOcclusion:depth,inside:true,core:true});
+    }
+    const intervals=[];
+    visiblePrimitive(project(-3,0,8),project(3,0,8),null,200,200,(p,q)=>intervals.push([p.wx,q.wx]));
+    assert.ok(intervals.every(([a,b])=>a>=-1.00001 && b<=1.00001));
+    assert.ok(Math.abs(intervals.reduce((sum,[a,b])=>sum+b-a,0)-2)<.00001);
+    let prop=0;
+    visiblePrimitive(project(2,0,8),project(3,0,8),project(2,1,8),200,200,()=>prop++);
+    assert.equal(prop,0);
+    assert.ok(eyeFaceVisible(...wall.slice(0,3),eye,lens,0));
+    assert.ok(!eyeFaceVisible(...wall.slice(0,3),eye,{x:0,y:0,z:8},2));
+  }
+  depth.reset(0,0,0);
+  assert.equal(depth.active,false);
+});
+
+test('a projected triangle receives a partial Canvas mask at the moving foreground edge',t=>{
+  class Path {
+    points=[];
+    rect(){}
+    moveTo(x,y){this.points.push([x,y]);}
+    lineTo(x,y){this.points.push([x,y]);}
+    closePath(){}
+  }
+  const previous=globalThis.Path2D;
+  globalThis.Path2D=Path;
+  t.after(()=>{if(previous)globalThis.Path2D=previous;else delete globalThis.Path2D;});
+  const depth=createCanvasEyeOcclusion(),volume={planes:[],floorShadows:[]};
+  const vertex=(x,y,z)=>({x,y,z,equals(p){return p.x===x && p.y===y && p.z===z;}});
+  function project(p){
+    return Object.assign(screenPoint(100*p.z+10*p.x,100*p.z-10*p.y,p.z),
+      {wx:p.x,wy:p.y,wz:p.z,inside:true,core:true,volume,eyeOcclusion:depth});
+  }
+  for(const shift of [0,.5,2]){
+    depth.reset(0,0,0);
+    const corners=[vertex(-2+shift,-2,4),vertex(-2+shift,2,4),vertex(shift,2,4),vertex(shift,-2,4)];
+    const faces=canvasOccludingFaces(corners,[0,1,2,0,2,3]);
+    assert.equal(faces.length,1);
+    const [a,b,c,d]=faces[0].map(index=>corners[index]);
+    depth.add(a,b,c,0,false,d);
+    const triangle=[vertex(-4,-2,8),vertex(4,-2,8),vertex(4,2,8)].map(project);
+    let masks;
+    visiblePrimitive(...triangle,200,200,(p,q,r,paths)=>{masks=paths;},true);
+    assert.equal(masks.length,1);
+    const xs=masks[0].points.map(([x])=>x);
+    assert.ok(Math.abs(Math.max(...xs)-(100+2.5*shift))<1e-6);
+  }
+});
 import {createVisionVolume} from '../plate/vision-volume.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');

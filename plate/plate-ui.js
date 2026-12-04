@@ -1,4 +1,5 @@
 import {EngineLessons} from '../tutorial-catalog.js';
+import {eyeManeuvers} from './avatar-eye.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
 import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialGate,atTutorialExit} from './tutorial-rooms.js';
@@ -159,6 +160,8 @@ let broadcast, monitorState = null, receivedAt = 0, lastBroadcast = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
+  eyeBasis:()=>game.eyeBasis(),
+  turnAvatar:(dx,dy,bank)=>!program && !raceSpectator && !isHollowSoul() && !reviveActive() && game.turnAvatar(dx,dy,bank),
   onCabinet:pickCabinet,
   onLandmark:pickLandmark,
   onScreen:openScreens,
@@ -1662,6 +1665,9 @@ function openHelp() {
     ['Space / F', 'Rise or dive in the void (gamepad A / Y)'], ['T / gamepad B', 'Recall a recent void position and stop drifting'],
     ['G / gamepad LT','Hold the clutch to release Gravy Guy’s brakes and roll downhill'],
     ['J / gamepad RT','Fire a Glob charge'],['K / gamepad LB','Cycle collected weapon modes'],
+    ['Drag', 'Turn the avatar eye. In cinematic view, left-drag the camera and right-drag the eye.'],
+    ['Shift + drag in a circle', 'Roll the eye around its sightline. In cinematic view use the right mouse button.'],
+    ['Alt + ↑ / ↓ / ← / →', 'Front flip, back flip, left roll or right roll with a cinematic camera.'],
     ['E / Enter', 'Use a nearby device'], ['M', 'Open the menu or close a panel']
   ]) {
     const row = table.insertRow();
@@ -1675,6 +1681,12 @@ function openHelp() {
 }
 function freeFlight(){
   return renderer?.viewState().view==='free' && game.getState().mode==='play' && !isHollowSoul() && !reviveActive();
+}
+function performEyeManeuver(id){
+  if(program || raceSpectator || isHollowSoul() || reviveActive() || !game.eyeManeuver(id))return false;
+  if(panel.open)closeDialog();
+  canvas.focus({preventScroll:true});
+  return true;
 }
 function switchPlateView(mode,slot){
   if((renderer.viewState().view==='free')!==(mode==='free'))releaseInputs();
@@ -1858,7 +1870,10 @@ function openCameraViews() {
   center.onchange=()=>setCenterRaster(center.value);
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
-  openDialog('camera','Camera',modeField,zoomField,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,tex('p','Drag to orbit. Use Zoom in and Zoom out, the wheel, or a pinch to zoom.'),panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
+  const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
+  openDialog('camera','Camera',modeField,zoomField,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
+    tex('p','Drag to look. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
+    ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
 window.addEventListener('storage',event=>{
   if(event.storageArea===raceStorage && event.newValue!==null){
@@ -2257,6 +2272,15 @@ function releaseInputs() {
   for (const button of document.querySelectorAll('[data-hold].held')) button.classList.remove('held');
 }
 const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : interact();
+const maneuverKeys={ArrowUp:'front',ArrowDown:'back',ArrowLeft:'left',ArrowRight:'right'};
+window.addEventListener('keydown',event=>{
+  if(!event.altKey || event.ctrlKey || event.metaKey || !shellActive() || program || panel.open || controlsBlocked() ||
+      event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
+  const move=maneuverKeys[event.code];
+  if(!move || game.getState().mode!=='play')return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(!event.repeat)performEyeManeuver(move);
+},true);
 function keyboard(event, down) {
   if (!down && pressedKeys.has(event.code)) {
     hold(pressedKeys.get(event.code),event.code,false);
@@ -2672,7 +2696,7 @@ function savedLocalPlayer(){
 }
 function positionKey(){
   const {mapId,actor}=game.getState();
-  return [mapId,actor.x,actor.y,actor.z,actor.lookX,actor.lookZ].join('/');
+  return [mapId,actor.x,actor.y,actor.z,actor.lookX,actor.lookZ,actor.lookPitch,actor.lookRoll].join('/');
 }
 const entrancePosition=positionKey();
 let rememberLocalPlayer=false;
@@ -2760,6 +2784,7 @@ function frame(time) {
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
+  renderer.setCinematic(state.actor.eyeManeuver);
   const cameraView=renderer.viewState();
   const firstPerson=cameraView.view==='first' || (['follow','close','wide'].includes(cameraView.view) && cameraView.zoom>=5);
   if ((!mapAvailable || firstPerson) && mapFocused) updateMapFocus(false);
@@ -2793,7 +2818,7 @@ function frame(time) {
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
     return ObservationMap.placement(observationMap);
   }
-  const showMap=mapAvailable && !obscured && !firstPerson;
+  const showMap=mapAvailable && !obscured;
   if(showMap===observationMap.hidden)paint=true;
   if(!showMap)ObservationMap.hide(observationMap);
   // The text table polls the same running simulation. Its opaque surface only
@@ -2834,7 +2859,7 @@ function frame(time) {
   const outerMetres=renderer.fields.inspect().middleDistance;
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);
-  mapControls.update(observationMap.hidden?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);
+  mapControls.update(observationMap.hidden || firstPerson?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);
   if (!program && broadcast && time-lastBroadcast>50) {
     const source=courtyardTour?.active?local:state,scope=courtyardTour?.active?null:renderer.fields.inspect().observer;
     broadcast.postMessage({...source, observationAvatar:scope && {...scope,mapId:source.mapId}});

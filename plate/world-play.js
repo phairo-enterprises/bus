@@ -405,7 +405,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const camera=basis(local.mapId,local.arrival);
     if (camera) game.faceActor(camera.rightZ,-camera.rightX);
     const axes=camera ?? {rightX:-local.actor.lookZ,rightZ:local.actor.lookX};
-    const dx=side*axes.rightX-depth*axes.rightZ, dz=side*axes.rightZ+depth*axes.rightX;
+    const travel=axes.invertedPitch?-depth:depth;
+    const dx=side*axes.rightX-travel*axes.rightZ, dz=side*axes.rightZ+travel*axes.rightX;
     // Quantize the camera-relative vector to the gateway's eight directions.
     const threshold=Math.max(Math.abs(dx),Math.abs(dz))*.41421356237;
     seat.input({x:Math.abs(dx)>threshold?Math.sign(dx):0,z:Math.abs(dz)>threshold?Math.sign(dz):0,
@@ -599,7 +600,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const units=snapshot.camera?.yawUnits;
     const yaw=Number.isSafeInteger(units) ? (units%1024)*Math.PI*2/1024 :
       Number.isFinite(snapshot.cameraYaw) ? snapshot.cameraYaw%(Math.PI*2) : null;
-    if (yaw!==null) game.faceActor(Math.round(Math.sin(yaw)*BASIS_SCALE)||0,Math.round(Math.cos(yaw)*BASIS_SCALE)||0);
+    if (yaw!==null) game.faceActor(Math.round(Math.sin(yaw)*BASIS_SCALE)||0,Math.round(Math.cos(yaw)*BASIS_SCALE)||0,
+      snapshot.camera?.lookPitch??0,snapshot.camera?.lookRoll??0);
     if (saved?.activeId && !enterPlate(saved.activeId)) return false;
     notify('Resumed '+state().map.name+' on this device.');
     return true;
@@ -639,7 +641,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const recorderEnd=classicRecorderEnd(prior);
     movementHistory.expire(tick);
     return {...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
-      camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits},cameraYaw:yaw,
+      camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits,lookPitch:local.actor.lookPitch??0,lookRoll:local.actor.lookRoll??0},cameraYaw:yaw,
       sharedPlate:{...prior?.sharedPlate,nativeRecording:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
         ...(recorderEnd ? {recorderEnd} : {})}};
   }

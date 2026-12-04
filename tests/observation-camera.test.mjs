@@ -187,7 +187,7 @@ test('follow zoom reaches the eye and map coverage keeps increasing beyond a rea
     camera.position.copy(center).add(start);aim(center,Math.atan2(start.x,start.z));
     return pullBackToOverview(camera,center,zoom,16/9,radius,actor);
   }
-  const eye=center.clone();eye.y+=6;
+  const eye=center; // The physical eye and the avatar's visibility origin coincide.
   sample(4.999);assert.ok(camera.position.distanceTo(eye)>0 && camera.position.distanceTo(eye)<.1);
   sample(5);assert.ok(camera.position.distanceTo(eye)<1e-10);
   const far=sample(2**-17),finalEye=camera.position.clone(),farther=sample(2**-18);

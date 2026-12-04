@@ -38,9 +38,33 @@ export function fitFarBands(groups) {
 
 export function readFarResolution() {
   try {
-    const value=Number(localStorage.getItem(FAR_RESOLUTION_KEY));
-    return FAR_RESOLUTIONS.includes(value)?value:0;
-  } catch {return 0;}
+    const stored=localStorage.getItem(FAR_RESOLUTION_KEY);
+    const value=Number(stored);
+    if(stored!==null && FAR_RESOLUTIONS.includes(value))return value;
+  } catch {}
+  return 1024;
+}
+
+// A cubeface spans 90 degrees. One texel at its centre subtends roughly
+// 2 / size radians. Bound the apparent motion of the original silhouette
+// when the projection eye is translated away from the captured view.
+export function farImageFits(focalPixels,range,baseline,faceSize){
+  return faceSize>=2*focalPixels && range>baseline && baseline*focalPixels<=range-baseline;
+}
+
+// A cached patch has no per-pixel world depth. Keep clipping the original
+// primitive whenever its bounds can cross a visibility or terrain plane.
+export function farBoundsInsideField(box,volume){
+  if(!volume)return true;
+  function distance(plane,nearest){
+    const n=plane.normal,{min,max}=box;
+    return plane.constant+
+      n.x*((n.x>=0)===nearest?min.x:max.x)+
+      n.y*((n.y>=0)===nearest?min.y:max.y)+
+      n.z*((n.z>=0)===nearest?min.z:max.z);
+  }
+  return volume.planes.every(plane=>distance(plane,true)>0) &&
+    volume.floorShadows.every(shadow=>shadow.some(plane=>distance(plane,false)<0));
 }
 export function saveFarResolution(value) {
   if(!FAR_RESOLUTIONS.includes(value))return false;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
-import {createVisionVolume,visionWallRadius} from '../plate/vision-volume.js';
+import {BLIND_SPOT_DROP,createVisionVolume,visionWallRadius} from '../plate/vision-volume.js';
 import {createVoidSky} from '../plate/world-stars.js';
 import {screenPoint,visiblePrimitive} from '../plate/canvas-panorama.js';
 import {createRenderBorders} from '../plate/render-borders.js';
@@ -11,6 +11,29 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const actor={x:0,y:0,z:0,lookX:0,lookZ:1};
 const slab={minX:-100,maxX:100,minZ:-100,maxZ:100,floor:0,thickness:12};
 const map={space:{plates:[slab]}};
+
+test('the solid rear deck stays below and behind the avatar in flight, pitch and roll',()=>{
+  const volume=createVisionVolume(T),camera=new T.Vector3(),target=new T.Vector3();
+  for(const [height,heading,pitch,roll] of [[0,0,0,0],[-92,1.3,.8,1.15],[-140,-2.2,2.5,Math.PI]]){
+    const body={...actor,y:height,lookX:Math.sin(heading),lookZ:Math.cos(heading),lookPitch:pitch,lookRoll:roll};
+    volume.update(body,{});
+    const pose=new T.Matrix4().makeRotationFromEuler(new T.Euler(-pitch,heading,roll,'YXZ')).setPosition(volume.origin);
+    for(const [i,corner] of volume.rearDeck.entries()){
+      const local=corner.clone().applyMatrix4(pose.clone().invert());
+      assert.ok(Math.abs(local.y+BLIND_SPOT_DROP)<1e-7);
+      assert.ok(i<2?Math.abs(local.z)<1e-7:local.z<-9999);
+    }
+    camera.set(0,45,-200).applyMatrix4(pose);
+    assert.ok(volume.aboveDeck(camera));
+    target.set(0,-120,120).applyMatrix4(pose);
+    assert.equal(volume.visibleFrom(camera,target),false);
+    target.set(0,24,120).applyMatrix4(pose);
+    assert.equal(volume.visibleFrom(camera,target),true);
+    camera.set(0,-45,-200).applyMatrix4(pose);
+    assert.equal(volume.aboveDeck(camera),false);
+    assert.equal(volume.visibleFrom(camera,target),true);
+  }
+});
 
 test('the avatar owns the forward field and its opaque floor shadow as the inspection camera passes underneath',()=>{
   const volume=createVisionVolume(T),eye=new T.Vector3(0,50,-100);
