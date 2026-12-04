@@ -32,7 +32,7 @@ export function createBlindSpotProjector(T,scene){
     object.rotation.set(-(primary.pitch??0),azimuth,primary.roll??0,'YXZ');
     object.scale.set(-gain*unit,gain*unit,gain*unit);
     surface.position.z=offset;
-    socket.position.set(breadth*.84,0,(front+back)/2);
+    socket.position.set(breadth*.84,-(BLIND_SPOT_DROP-.05)/(gain*unit),(front+back)/2);
     object.updateWorldMatrix(true,true);
   }
   function localPoint(p){
@@ -40,5 +40,5 @@ export function createBlindSpotProjector(T,scene){
   }
   const casing={wall:swatchCss(cyan.dark),base:swatchCss(cyan.shadow),lip:swatchCss(cyan.edge)};
   function dispose(){scene.remove(object);}
-  return {ink:mapInk,casing,deckDrop:BLIND_SPOT_DROP,terrainPaint,object,socket,lens,configure,aim,localPoint,dispose};
+  return {ink:mapInk,casing,terrainPaint,object,socket,lens,configure,aim,localPoint,dispose};
 }

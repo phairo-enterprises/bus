@@ -4,7 +4,9 @@ import {unitsPerMetre} from './community-geometry.js';
 // The courtyard sky originally used this radius in authored world units.
 export const VISION_WALL_RADIUS=10000;
 export const VISION_WIDTH=.78,VISION_HEIGHT=.42;
-export const BLIND_SPOT_DROP=2;
+// The physical eye has a 16-unit radius. Keep the housing and its opaque
+// backing together just below its lower tangent, including during a roll.
+export const BLIND_SPOT_DROP=16.5;
 const mapRadii=new WeakMap();
 const glassRegions=new Set(['mountain-rim','undercourt-basin','basin-skin','spiral-boards']);
 // Keep the fragment plane budget bounded on mobile. Rank adjacent decks by
