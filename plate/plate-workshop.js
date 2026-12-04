@@ -3,6 +3,7 @@ import {court,buildCourt} from './arcade-court.js';
 import {terrainTemplate} from './courtyard-stream.js';
 import {worldSpace,workshopSlabs,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
 import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
+import {roomEditorDocument} from './editor-room-binding.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
 import {alignedMeshes,normalizeMesh,plateCost,validPlateBudget,joinBoxes,weldMeshes} from './editor-mesh.js';
 import {triangleCollider} from './editor-face-contact.js';
@@ -162,6 +163,24 @@ export function createWorkshop({storage,library,makeId=uuid}){
       try{persist();}catch(e){documents.pop();active=was;throw e;}
       undo=null;},
     select(id){if(documents.some(r=>r.document.id===id)){active=id;persist();}},
+    importDocument(input,options={}){
+      if(typeof input==='string'&&input.length>262144)throw Error('The import exceeds the plate document size limit.');
+      const value=typeof input==='string'?JSON.parse(input):input;
+      const doc=normalizeEditorDocument(value?.schema===1?value:roomEditorDocument(value,{...options,id:makeId('plate')}));
+      if(!doc)throw Error('Invalid plate document or source room binding.');
+      const cost=plateCost(doc);
+      if(JSON.stringify(doc).length>262144||cost.vertices>cost.limit||cost.polygons>cost.polygonLimit)
+        throw Error('The imported plate exceeds its document or geometry allowance.');
+      const existing=documents.find(row=>row.document.id===doc.id);
+      if(existing&&JSON.stringify(existing.document)!==JSON.stringify(doc))
+        throw Error('A different local draft already uses this plate ID. Export that draft before replacing it.');
+      const was=active;
+      if(!existing)documents.push({document:doc,revision:0});
+      active=doc.id;
+      try{persist();}catch(error){if(!existing)documents.pop();active=was;throw error;}
+      undo=null;return doc;
+    },
+    exportDocument(){return JSON.stringify(own().document,null,2);},
     rename(name){edit(d=>{d.name=name;});},
     budget(){return plateCost(own().document);},
     setBudget(n,polygons=plateCost(own().document).polygonLimit){
@@ -273,7 +292,11 @@ export function createWorkshop({storage,library,makeId=uuid}){
         if(!published.owned)continue;
         const doc=normalizeEditorDocument(published.document);
         if(!doc)continue;
-        const row=documents.find(r=>r.document.id===doc.id),signature=workshopKey(JSON.stringify(doc));
+        const row=documents.find(r=>r.document.id===doc.id);
+        // An older host may return geometry without the source extension. Keep
+        // the local complete draft until a host can confirm the whole binding.
+        if(row?.document.roomBinding&&!doc.roomBinding)continue;
+        const signature=workshopKey(JSON.stringify(doc));
         if(!row){documents.push({document:doc,revision:published.revision,committed:signature});modified=true;continue;}
         if(row.revision===published.revision)continue;
         const current=workshopKey(JSON.stringify(row.document));
@@ -288,6 +311,8 @@ export function createWorkshop({storage,library,makeId=uuid}){
       const receipt=await network.publish(sent,expectedRevision);
       if(sent.subscriptionId!==undefined&&receipt.subscriptionId!==sent.subscriptionId)
         throw Error('Plate geometry published. This host did not confirm the whole-plate subscription. The choice is saved locally.');
+      if(sent.roomBinding!==undefined&&JSON.stringify(receipt.roomBinding)!==JSON.stringify(sent.roomBinding))
+        throw Error('This host did not confirm the source room binding. The complete room remains saved on this device.');
       const committed=workshopKey(JSON.stringify(sent));
       // Edits replace the document object. The host acknowledged only the
       // snapshot sent above, even if this plate changed while waiting.

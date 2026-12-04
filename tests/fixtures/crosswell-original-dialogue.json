@@ -1,0 +1,300 @@
+{
+  "title": "Hollow Soul | Original Davi and Imperial floor dialogue",
+  "original": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "sha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "edition": "Crosswell opening, retained v47 long-route authority",
+    "files": [
+      {
+        "path": "experiments/object-local-motion/imperial-story-content.mjs",
+        "sha256": "ed9d23ed4a8f45d0ad7df5a29b6e8194675b278b1aa2887d247b1c737e4b6c04"
+      },
+      {
+        "path": "experiments/object-local-motion/imperial-story-state.mjs",
+        "sha256": "88d979d7606c7bd123368ae809fc8271b8df9ceca0200f0d46d444443ca47bc0"
+      },
+      {
+        "path": "experiments/object-local-motion/return-works-content.mjs",
+        "sha256": "cb9ec60520ec8c7d5c661565334d60f522dab6a1cc619c54d433f813170f4674"
+      },
+      {
+        "path": "experiments/object-local-motion/return-works-state.mjs",
+        "sha256": "e28dd5363f0e4fbf7218f0c8a195769f0a90a0d28dc70bb5742a8a2bb4779717"
+      },
+      {
+        "path": "experiments/object-local-motion/return-works-play-journey.test.mjs",
+        "sha256": "35f08a4e99888369d2b5caf5b8c016aeb94cfeb2ca74f0db116034c476fe317c"
+      },
+      {
+        "path": "experiments/object-local-motion/long-route-play/client.mjs",
+        "sha256": "8726712ec1224170e20e250bcd6b936683c251c8937d5a7e4508dad269150735"
+      }
+    ]
+  },
+  "comparedRelease": {
+    "repository": "phairo-enterprises/bus",
+    "commit": "ba3541e7daa65298915275823afb89a8c8066d63",
+    "titleBuild": "d5beff70b5fd",
+    "paths": [
+      "plate/hollow-soul-v47.js",
+      "plate/hollow-soul-v47-story.js",
+      "plate/plate-ui.js"
+    ]
+  },
+  "davi": {
+    "interaction": "REQUEST_RETURN_WORKS",
+    "label": "Ask Davi to inspect the return line",
+    "firstResponseWithoutClue": [
+      {
+        "speaker": "HERO",
+        "text": "What is being inspected?"
+      },
+      {
+        "speaker": "DAVI",
+        "text": "The return line. Pieces leave this floor whole and come back damaged."
+      },
+      {
+        "speaker": "HERO",
+        "text": "Let me check the line."
+      },
+      {
+        "speaker": "DAVI",
+        "text": "The marked lane. Leave through the public hall."
+      },
+      {
+        "speaker": "DAVI",
+        "text": "This piece passed the local check."
+      }
+    ],
+    "repeatResponse": [
+      {
+        "speaker": "DAVI",
+        "text": "The lane is still open."
+      }
+    ],
+    "receipt": {
+      "method": "Fresh in-memory v47 authority run using accepted movement and current cabinet client. No live journal or browser playthrough.",
+      "room": "works:P0",
+      "arrivalRevision": 3886,
+      "firstRequest": {
+        "revision": 3887,
+        "originalAndCabinetFirstLine": "What is being inspected?",
+        "journalEntries": 1
+      },
+      "secondRequest": {
+        "revision": 3888,
+        "originalResponse": [
+          {
+            "speaker": "DAVI",
+            "text": "The lane is still open."
+          }
+        ],
+        "cabinetConversation": null,
+        "journalEntries": 1
+      },
+      "reopenedJournalEntries": 1
+    },
+    "selection": "A new valid request after the actor already obtained observer access returns repeat dialogue. The original first interaction remains the only durable admission entry. A transport retry of the first request has the original request identity.",
+    "originalClient": "experiments/object-local-motion/long-route-play/client.mjs, REQUEST_RETURN_WORKS handling near line 585"
+  },
+  "imperial": {
+    "interaction": "INSPECT_IMPERIAL_CLUE",
+    "originalClues": {
+      "dispatch": {
+        "id": "frame-F17-receipt",
+        "objectId": "imperial:D1",
+        "anchor": {
+          "u": 264,
+          "v": 190
+        },
+        "frameId": "F17",
+        "fittingId": "K17",
+        "factID": "observed-F17-receipt-listing-K17",
+        "label": "Inspect F17 entry and packing receipt",
+        "lines": [
+          {
+            "speaker": "FRAME ENTRY",
+            "text": "Frame F17: removed from order. Return-floor inspection pending."
+          },
+          {
+            "speaker": "ASSOCIATED PACKING RECEIPT",
+            "text": "Frame F17. Listed contents: fitting K17."
+          },
+          {
+            "speaker": "HERO",
+            "text": "The frame and the fitting are separate entries."
+          }
+        ]
+      },
+      "recovery": {
+        "id": "fitting-K17-label",
+        "objectId": "imperial:R1",
+        "anchor": {
+          "u": 232,
+          "v": 222
+        },
+        "frameId": "F17",
+        "fittingId": "K17",
+        "factID": "observed-K17-old-intake-label",
+        "label": "Inspect K17 and its test report",
+        "lines": [
+          {
+            "speaker": "LABEL",
+            "text": "Fitting K17: old-intake test passed. Current-setting test not recorded. Refer to the return floor."
+          },
+          {
+            "speaker": "HERO",
+            "text": "This only reports the old setting."
+          }
+        ]
+      }
+    },
+    "approach": "Independent fixture setting. Packaged Crosswell defaults to dispatch.",
+    "archivedRuns": {
+      "dispatch": {
+        "reopenedRevision": 3968,
+        "finalRevision": 4107,
+        "fact": "observed-F17-receipt-listing-K17"
+      },
+      "recovery": {
+        "reopenedRevision": 3973,
+        "finalRevision": 4115,
+        "fact": "observed-K17-old-intake-label"
+      }
+    },
+    "clientComparison": {
+      "method": "Current edition client open/interact/reopen with isolated accepted-record fixtures. Original authority run receipts above are independent of this fixture comparison.",
+      "cases": [
+        {
+          "workApproach": "dispatch",
+          "type": "REQUEST_IMPERIAL_WORK",
+          "payload": {
+            "workApproach": "dispatch"
+          },
+          "offer": "Make the local work request",
+          "labelExpected": "Make the local work request",
+          "accepted": "Make the local work request",
+          "linesMatch": true,
+          "reopenPreserved": true,
+          "shared": [
+            "HERO",
+            "CLERK",
+            "HERO",
+            "CLERK"
+          ],
+          "original": [
+            "HERO",
+            "CLERK",
+            "HERO",
+            "CLERK"
+          ]
+        },
+        {
+          "workApproach": "dispatch",
+          "type": "ACCEPT_IMPERIAL_ADMISSION",
+          "payload": {
+            "workApproach": "dispatch"
+          },
+          "offer": "Have this work-floor request checked",
+          "labelExpected": "Have this work-floor request checked",
+          "accepted": "Have this work-floor request checked",
+          "linesMatch": true,
+          "reopenPreserved": true,
+          "shared": [
+            "GATE WORKER"
+          ],
+          "original": [
+            "GATE WORKER"
+          ]
+        },
+        {
+          "workApproach": "dispatch",
+          "type": "INSPECT_IMPERIAL_CLUE",
+          "payload": {
+            "clueId": "frame-F17-receipt"
+          },
+          "offer": "Inspect F17 entry and packing receipt",
+          "labelExpected": "Inspect F17 entry and packing receipt",
+          "accepted": "Inspect F17 entry and packing receipt",
+          "linesMatch": true,
+          "reopenPreserved": true,
+          "shared": [
+            "FRAME ENTRY",
+            "ASSOCIATED PACKING RECEIPT",
+            "HERO"
+          ],
+          "original": [
+            "FRAME ENTRY",
+            "ASSOCIATED PACKING RECEIPT",
+            "HERO"
+          ]
+        },
+        {
+          "workApproach": "recovery",
+          "type": "REQUEST_IMPERIAL_WORK",
+          "payload": {
+            "workApproach": "recovery"
+          },
+          "offer": "Make the local work request",
+          "labelExpected": "Make the local work request",
+          "accepted": "Make the local work request",
+          "linesMatch": true,
+          "reopenPreserved": true,
+          "shared": [
+            "HERO",
+            "CLERK",
+            "HERO",
+            "CLERK"
+          ],
+          "original": [
+            "HERO",
+            "CLERK",
+            "HERO",
+            "CLERK"
+          ]
+        },
+        {
+          "workApproach": "recovery",
+          "type": "ACCEPT_IMPERIAL_ADMISSION",
+          "payload": {
+            "workApproach": "recovery"
+          },
+          "offer": "Have this work-floor request checked",
+          "labelExpected": "Have this work-floor request checked",
+          "accepted": "Have this work-floor request checked",
+          "linesMatch": true,
+          "reopenPreserved": true,
+          "shared": [
+            "GATE WORKER"
+          ],
+          "original": [
+            "GATE WORKER"
+          ]
+        },
+        {
+          "workApproach": "recovery",
+          "type": "INSPECT_IMPERIAL_CLUE",
+          "payload": {
+            "clueId": "fitting-K17-label"
+          },
+          "offer": "Inspect F17 entry and packing receipt",
+          "labelExpected": "Inspect K17 and its test report",
+          "accepted": "Inspect F17 entry and packing receipt",
+          "linesMatch": false,
+          "reopenPreserved": true,
+          "shared": [
+            "FRAME ENTRY",
+            "ASSOCIATED PACKING RECEIPT",
+            "HERO"
+          ],
+          "original": [
+            "LABEL",
+            "HERO"
+          ]
+        }
+      ]
+    },
+    "acceptance": "For each original work approach, match the offered label, actor-owned clue ID, accepted dialogue and reopened journal to the corresponding original clue."
+  },
+  "integration": "Campaign content and comparison only. Editor reopen, physical PC acceptance and public campaign release require their own receipts."
+}

@@ -111,6 +111,8 @@ for(const file of ['/index.html','/plate/index.html','/arcade.html','/world/inde
 // The shell mounts the game via its own fetch and module import. A retried
 // import changes the query string, while the manifest verifies its bytes.
 await visit('/plate/plate-ui.js');
+// Imported on demand from the ordinary Workshop, including in offline play.
+await visit('/plate/room-packets/crosswell-workshop.json');
 // Native imports with query strings are distinct module identities. Map each
 // authored spelling to one content address, including imports inside a cached
 // parent module. The same URLs also work through the pathname-based worker.
