@@ -398,7 +398,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const [a,b,c]=[indices[i],indices[i+1],indices[i+2]];
         if(samples[a].volume && !eyeFaceVisible(points[a],points[b],points[c],eyeOcclusion.eye,camera.position,object.material.side,item.mirrored))continue;
         visiblePrimitive(samples[a],samples[b],samples[c],w,h,(p,q,r,masks)=>{
-          if(samples[a].volume || (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)<0)queue.push({d:(p.d+q.d+r.d)/3,p,q,r,tile:picture,item,masks});
+          if(samples[a].volume || (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)<0){
+            const seal=object.userData.newsroomChartBase && !masks && p===samples[a] && q===samples[b] && r===samples[c];
+            queue.push({d:(p.d+q.d+r.d)/3,p,q,r,tile:picture,item,masks,seal});
+          }
         },true);
       }
       return;
@@ -471,7 +474,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
     }
     if(f.tile) {
-      textureTriangle(context,f.tile,f.p,f.q,f.r);
+      textureTriangle(context,f.tile,f.p,f.q,f.r,f.seal);
     } else if(f.picture) {
       const bitmapLabel=locusText.isLabelCanvas(f.picture),smooth=context.imageSmoothingEnabled;
       if(bitmapLabel)context.imageSmoothingEnabled=false;
@@ -532,7 +535,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   // Hold disjoint patches until something must paint over them. Overlapping
   // pixels retain painter order across opaque surfaces and glass.
   let cutPath=null;
-  function paintFields(queue,w,h,referenceRatio,corePitch) {
+  function paintFields(queue,w,h,referenceRatio,corePitch,inspecting) {
     const budget=centerBufferSize(w*referenceRatio,h*referenceRatio);
     const gutter=centerSoftEdges()?1:0;
     const outX=surface.width/w,outY=surface.height/h;
@@ -625,7 +628,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     for(const f of queue){
       // A mixed-resolution face still has exactly one position in picking
       // and painter order. Its disjoint masks apply at destination resolution.
-      if((!f.point && f.r) || (f.picture && f.item.id))targets.push(f);
+      if((!f.point && f.r) || (f.picture && f.item.id) || (inspecting && f.point && f.r))targets.push(f);
       if(f.surfaceBands){
         for(const band of f.surfaceBands)paintAtPitch(f,band.pitch,band.clip,f.surfacePlane);
       }else paintAtPitch(f,f.surfacePitch??(f.item?.centerField ? f.item.centerPitch??corePitch : 1));
@@ -669,7 +672,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     camera.userData.levelFollowDepth=dist;
     const orbitPitch=optic?framePitch:followHeight.orbitPitch(view,zoom,framePitch,dist,15);
     const cp=Math.cos(orbitPitch), sy=Math.sin(frameYaw), cy=Math.cos(frameYaw);
-    camera.aspect=w/h;camera.fov=52;camera.updateProjectionMatrix();
+    camera.aspect=w/h;camera.fov=inspecting?(state.newsroomFov??52):52;camera.updateProjectionMatrix();
     const tracking=view==='director' && stations.length>0;
     let viewYaw=frameYaw;
     if(optic){
@@ -812,7 +815,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(item.object && !borders.admits(item.object))return;
       item.centerField=distance<centerDistance;
       if(item.centerField){
-        item.centerPitch=centerRasterPitch(corePitches[owner],distance/centerDistance);
+        item.centerPitch=item.object?.userData.newsroomDetail?1:centerRasterPitch(corePitches[owner],distance/centerDistance);
         item.surfaceOwner=null;
         if(item.object && item.centerPitch>1){
           const {min,max}=item.bounds,origin=origins[owner],radius=centerDistance*unit;
@@ -1010,7 +1013,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h);
       sample(f);
     }
-    paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0));
+    paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0),inspecting);
     cutPath=null;
     if(volume.planes[0].distanceToPoint(camera.position)<0){
       cutPath=new Path2D();
@@ -1025,7 +1028,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     lastWork=performance.now()-now;
   }
-  function pick(x,y) {
+  function pick(x,y,chartOnly=false) {
     function inPath(path,rule='nonzero'){
       ctx.save();ctx.resetTransform();const inside=ctx.isPointInPath(path,x,y,rule);ctx.restore();
       return inside;
@@ -1037,9 +1040,24 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(f.clip && !inPath(f.clip))continue;
       if(f.masks?.some(mask=>!inPath(mask,'evenodd')))continue;
       const inside=f.p?((cross(f.p,f.q)>=0&&cross(f.q,f.r)>=0&&cross(f.r,f.p)>=0)||(cross(f.p,f.q)<=0&&cross(f.q,f.r)<=0&&cross(f.r,f.p)<=0))
+        :f.r?Math.hypot(x-f.point.x,y-f.point.y)<=f.r
         :Math.abs((x-f.point.x)*Math.cos(f.rotation)-(y-f.point.y)*Math.sin(f.rotation))<=f.w/2 &&
           Math.abs((x-f.point.x)*Math.sin(f.rotation)+(y-f.point.y)*Math.cos(f.rotation))<=f.h/2;
-      if(inside){if(f.item.id)(f.item.screenActive && onScreen ? onScreen : f.item.action)?.(f.item.id);return;}
+      if(!inside)continue;
+      if(chartOnly){
+        if(f.tile && f.item.object?.userData.newsroomChartBase){
+          // Canvas maps each painted triangle affinely, including clipped
+          // vertices. Invert the same interpolation used by textureTriangle.
+          const a=cross(f.q,f.r),b=cross(f.r,f.p),c=cross(f.p,f.q),sum=a+b+c;
+          if(!sum)continue;
+          return {u:(a*f.p.u+b*f.q.u+c*f.r.u)/(sum*f.tile.width),
+            v:(a*f.p.v+b*f.q.v+c*f.r.v)/(sum*f.tile.height)};
+        }
+        if(f.item.object?.userData.newsroomChart || f.item.object?.userData.newsroomRelief)continue;
+        return;
+      }
+      if(f.item.id)(f.item.screenActive && onScreen ? onScreen : f.item.action)?.(f.item.id);
+      return;
     }
   }
   const listeners=new AbortController(), signal=listeners.signal;
@@ -1110,6 +1128,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     dirty=true;
   }
   return {draw,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom)],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
+    newsroomAt(x,y){
+      const rect=canvas.getBoundingClientRect();
+      if(x<rect.left || y<rect.top || x>=rect.right || y>=rect.bottom || surface.style.opacity==='0')return;
+      return pick((x-rect.left)*canvas.clientWidth/rect.width,(y-rect.top)*canvas.clientHeight/rect.height,true);
+    },
     setCinematic:active=>lensState.setCinematic(active),opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>eyeBasis?eyeBasis(id,sequence):id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,

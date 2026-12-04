@@ -3,9 +3,20 @@ import {NEWSROOM_TABLE as table} from './starting-district.js';
 import {cityTowers,unitsPerMetre} from './community-geometry.js';
 import {PLATE_HZ} from './plate-movement.js';
 
-const ink={glass:'#102c38',grid:'#315663',low:'#65a6ae',high:'#b1e5d5',
-  type:'#f2fff3',label:'#a2c6c9',route:'#ffc969',city:'#60ffe0'};
+const ink={paper:'#091822',glass:'#10232f',grid:'#263946',low:'#40676e',high:'#73958c',
+  type:'#f3f6e8',label:'#b0c3cb',route:'#ffd27c',city:'#79ffca',desk:'#ff9b82'};
 export const newsroomProjection=Object.freeze({width:220,height:110,centerHeight:77,zOffset:-9,tilt:-.52});
+
+export function forecastDuration(ticks){
+  const seconds=ticks/PLATE_HZ;
+  for(const [unit,length] of [['day',86400],['hour',3600],['min',60],['s',1]]){
+    if(seconds>=length || unit==='s'){
+      const value=Number((seconds/length).toFixed(2));
+      const plural=value!==1 && (unit==='hour' || unit==='day');
+      return value+' '+unit+(plural?'s':'');
+    }
+  }
+}
 
 function write(ctx,message,x,y,size,color,maxWidth){
   ctx.font=size+'px sans-serif';ctx.textBaseline='middle';ctx.fillStyle=color;
@@ -25,14 +36,15 @@ function viewport(rect,bounds){
   const scale=Math.min(width/Math.max(1,bounds.maxX-bounds.minX),height/Math.max(1,bounds.maxZ-bounds.minZ))*.90;
   const x0=left+width/2-(bounds.minX+bounds.maxX)*scale/2;
   const z0=top+height/2-(bounds.minZ+bounds.maxZ)*scale/2;
-  return {left,top,width,height,scale,x:v=>x0+v*scale,z:v=>z0+v*scale};
+  return {left,top,width,height,scale,x:v=>x0+v*scale,z:v=>z0+v*scale,
+    worldX:px=>(px-x0)/scale,worldZ:py=>(py-z0)/scale};
 }
 
 function cityBounds(place){
   // The world overview always keeps its extent. The detail window includes
   // the actual endpoint even when a selected forecast crosses several cities.
   const p=place.projected??place;
-  const radius=11*unitsPerMetre;
+  const radius=place.radius??11*unitsPerMetre;
   return {minX:Math.min(place.x,p.x)-radius,maxX:Math.max(place.x,p.x)+radius,
     minZ:Math.min(place.z,p.z)-radius,maxZ:Math.max(place.z,p.z)+radius};
 }
@@ -44,8 +56,11 @@ function clip(ctx,view,paint){
 function backdrop(ctx,v){
   ctx.fillStyle=ink.glass;ctx.fillRect(v.left,v.top,v.width,v.height);
   ctx.fillStyle=ink.grid;
-  for(let i=1;i<6;i++)ctx.fillRect(v.left+i*v.width/6,v.top,1,v.height);
-  for(let i=1;i<5;i++)ctx.fillRect(v.left,v.top+i*v.height/5,v.width,1);
+  const step=scaleMetres(v)*unitsPerMetre;
+  for(let x=Math.ceil(v.worldX(v.left)/step)*step;v.x(x)<v.left+v.width;x+=step)
+    ctx.fillRect(v.x(x),v.top,1,v.height);
+  for(let z=Math.ceil(v.worldZ(v.top)/step)*step;v.z(z)<v.top+v.height;z+=step)
+    ctx.fillRect(v.left,v.z(z),v.width,1);
 }
 
 function terrainLayer(ctx,v,terrain,raised){
@@ -55,7 +70,7 @@ function terrainLayer(ctx,v,terrain,raised){
       if((p.floor<table.y-unitsPerMetre)!==raised)continue;
       const x=v.x(p.minX),z=v.z(p.minZ),right=v.x(p.maxX),bottom=v.z(p.maxZ);
       if(right<v.left||x>v.left+v.width||bottom<v.top||z>v.top+v.height)continue;
-      ctx.fillStyle=raised?ink.high:p.floor>table.y+unitsPerMetre?'#305465':ink.low;
+      ctx.fillStyle=raised?ink.high:p.floor>table.y+unitsPerMetre?'#314d60':ink.low;
       if(p.corners?.length){
         ctx.beginPath();ctx.moveTo(v.x(p.corners[0][0]),v.z(p.corners[0][1]));
         for(let i=1;i<p.corners.length;i++)ctx.lineTo(v.x(p.corners[i][0]),v.z(p.corners[i][1]));
@@ -74,84 +89,216 @@ function dot(ctx,x,y,r,color,hollow=false){
   else{ctx.fillStyle=color;ctx.fill();}
 }
 
+const isPlatePin=p=>p.type==='city' || p.type==='community' || Boolean(p.exampleId);
+
+function routeLine(ctx,x,z,tx,tz,width,color){
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,z);ctx.lineTo(tx,tz);ctx.stroke();
+}
+
+function calloutRect(view,at,label,side){
+  const x=view.x(at.x),y=view.z(at.z);
+  const width=Math.min(150,label.length*12+8);
+  const left=Math.max(view.left+3,Math.min(view.left+view.width-width-3,x+(side>0?16:-16-width)));
+  const row=Math.max(view.top+11,Math.min(view.top+view.height-11,y-side*15));
+  return {left,top:row-9,width,height:18};
+}
+
+function callout(ctx,view,at,label,side,color){
+  const x=view.x(at.x),y=view.z(at.z);
+  const {left,top,width,height}=calloutRect(view,at,label,side),row=top+height/2;
+  routeLine(ctx,x,y,side>0?left:left+width,row,1.5,color);
+  ctx.fillStyle=ink.paper;ctx.fillRect(left,top,width,height);
+  write(ctx,label,left+4,row,18,color,width-8);
+}
+
+function spiralAnchor(terrain){
+  let outer=null;
+  for(const p of terrain)if(p.region==='spiral-boards' && (!outer || p.minX<outer.minX))outer=p;
+  return outer?{x:(outer.minX+outer.maxX)/2,z:(outer.minZ+outer.maxZ)/2}:null;
+}
+
+function pin(ctx,place,x,y){
+  if(place.id===table.id){
+    ctx.fillStyle=ink.desk;ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+5,y+4);
+    ctx.lineTo(x-5,y+4);ctx.closePath();ctx.fill();
+  }else if(isPlatePin(place)){
+    dot(ctx,x,y,4,ink.city);
+  }else{
+    ctx.fillStyle=ink.type;ctx.fillRect(x-2,y-2,4,4);
+  }
+}
+
 function markers(ctx,v,places,selectedId){
   clip(ctx,v,()=>{
-    function mark(p,selected){
-      const x=v.x(p.x),z=v.z(p.z);
-      if(p.type!=='city'&&!selected){
-        ctx.fillStyle=ink.label;ctx.fillRect(x-1,z-1,2,2);return;
-      }
-      const at=p.projected??p,tx=v.x(at.x),tz=v.z(at.z);
-      if(tx!==x||tz!==z){
-        ctx.strokeStyle=ink.route;ctx.lineWidth=selected?2.5:1.5;
-        ctx.beginPath();ctx.moveTo(x,z);ctx.lineTo(tx,tz);ctx.stroke();
-        dot(ctx,tx,tz,selected?5:3,ink.route,true);
-      }
-      dot(ctx,x,z,selected?4:2.75,ink.city);
-      if(selected)dot(ctx,x,z,8,ink.type,true);
-    }
-    let selected;
     for(const p of places){
-      if(p.id===selectedId)selected=p;
-      else mark(p,false);
+      const at=p.projected??p;
+      if(at.x===p.x && at.z===p.z)continue;
+      const x=v.x(at.x),z=v.z(at.z),selected=p.id===selectedId;
+      routeLine(ctx,v.x(p.x),v.z(p.z),x,z,selected?3:2,ink.route);
+      dot(ctx,x,z,selected?6:4,ink.route,true);
     }
-    if(selected)mark(selected,true);
-  });
-}
-
-function towers(ctx,view,places){
-  clip(ctx,view,()=>{
-    for(const city of places){
-      if(city.type!=='city')continue;
-      const anchor=city.projected??city;
-      for(const t of cityTowers){
-        const r=t.r*unitsPerMetre*view.scale;
-        if(r<1)continue;
-        const cx=view.x(anchor.x+t.x*unitsPerMetre),cz=view.z(anchor.z+t.z*unitsPerMetre);
-        ctx.beginPath();
-        for(let i=0;i<t.sides;i++){
-          const a=t.rotation+2*Math.PI*i/t.sides;
-          const x=cx+r*Math.cos(a),z=cz+r*Math.sin(a);
-          if(i===0)ctx.moveTo(x,z);else ctx.lineTo(x,z);
-        }
-        ctx.closePath();ctx.fillStyle='#183d50';ctx.fill();ctx.strokeStyle=ink.city;ctx.lineWidth=2;ctx.stroke();
-      }
+    for(const p of places)if(!isPlatePin(p))pin(ctx,p,v.x(p.x),v.z(p.z));
+    for(const p of places)if(isPlatePin(p))pin(ctx,p,v.x(p.x),v.z(p.z));
+    const selected=places.find(p=>p.id===selectedId);
+    if(selected){
+      const x=v.x(selected.x),z=v.z(selected.z);
+      pin(ctx,selected,x,z);dot(ctx,x,z,8,ink.type,true);
     }
   });
 }
 
-function paintOverview(ctx,places){
-  ctx.fillStyle=ink.glass;ctx.fillRect(0,0,384,192);
-  const cities=places.filter(p=>p.type==='city');
-  const v=viewport([10,45,364,95],around([...cities,table]));
-  backdrop(ctx,v);
-  for(const city of cities){
-    const x=v.x(city.x),z=v.z(city.z);
-    dot(ctx,x,z,10,ink.city);
-    if(city.target){
-      ctx.beginPath();ctx.moveTo(x,z);ctx.lineTo(v.x(city.target.x),v.z(city.target.z));
-      ctx.lineWidth=4;ctx.strokeStyle=ink.route;ctx.stroke();
-    }
+// The model is built once in city metres. X/Z lie on the sloping map and
+// tower height rises vertically in the room. The same seven footprints and
+// tapered roofs are used by the full-size city renderer.
+function buildCityRelief(T,own){
+  const positions=[],colors=[];
+  const {tilt}=newsroomProjection;
+  function corner(x,z,height){
+    return [x,-z+height*Math.cos(tilt),-height*Math.sin(tilt)];
   }
-  dot(ctx,v.x(table.x),v.z(table.z),8,ink.route,true);
-  ctx.fillStyle=ink.city;ctx.fillRect(0,0,5,192);
-  write(ctx,'Plates',14,22,54,ink.type,357);
-  write(ctx,'Expand map',14,166,38,ink.city,357);
+  function face(a,b,c,color){
+    positions.push(...a,...b,...c);
+    for(let i=0;i<3;i++)colors.push(color.r,color.g,color.b);
+  }
+  const roofInk=new T.Color(0xa5ffdf);
+  for(const t of cityTowers){
+    const base=[],roof=[];
+    for(let i=0;i<t.sides;i++){
+      const a=t.rotation+2*Math.PI*i/t.sides;
+      base.push(corner(t.x+t.r*Math.cos(a),t.z+t.r*Math.sin(a),0));
+      roof.push(corner(t.x+t.taper*t.r*Math.cos(a+.15),t.z+t.taper*t.r*Math.sin(a+.15),t.h));
+    }
+    for(let i=0;i<t.sides;i++){
+      const j=(i+1)%t.sides;
+      const shade=.52+.4*Math.cos(t.rotation+2*Math.PI*(i+.5)/t.sides);
+      const wall=new T.Color().setRGB(.1+.17*shade,.27+.38*shade,.29+.22*shade);
+      face(base[i],roof[i],roof[j],wall);
+      face(base[i],roof[j],base[j],wall);
+    }
+    for(let i=1;i<t.sides-1;i++)face(roof[0],roof[i+1],roof[i],roofInk);
+  }
+  const geometry=own(new T.BufferGeometry());
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  const mesh=new T.Mesh(geometry,own(new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,side:T.DoubleSide})));
+  mesh.userData.translatedActivity=true;mesh.userData.newsroomDetail=true;mesh.userData.newsroomRelief=true;
+  mesh.visible=false;
+  return mesh;
+}
+
+function paintOverview(ctx,places,terrain){
+  ctx.fillStyle=ink.paper;ctx.fillRect(0,0,384,192);
+  const plates=places.filter(isPlatePin);
+  const bounds=around([table,...plates,...plates.map(p=>p.target??p)]);
+  const margin=5*unitsPerMetre;
+  const view=viewport([6,41,372,112],{minX:bounds.minX-margin,maxX:bounds.maxX+margin,
+    minZ:bounds.minZ-margin,maxZ:bounds.maxZ+margin});
+  backdrop(ctx,view);
+  terrainLayer(ctx,view,terrain,false);terrainLayer(ctx,view,terrain,true);
+  clip(ctx,view,()=>{
+    for(const p of plates)if(p.target)
+      routeLine(ctx,view.x(p.x),view.z(p.z),view.x(p.target.x),view.z(p.target.z),3,ink.route);
+    for(const p of places)if(p.id!==table.id)pin(ctx,p,view.x(p.x),view.z(p.z));
+    pin(ctx,table,view.x(table.x),view.z(table.z));
+    const lead=plates.find(p=>p.target)??plates[0];
+    if(lead)callout(ctx,view,lead,lead.name,-1,ink.city);
+    callout(ctx,view,table,'Newsroom',1,ink.desk);
+  });
+  write(ctx,'Plate map',10,20,38,ink.type,327);
+  write(ctx,'N',350,20,26,ink.label);
+  write(ctx,'Expand map',10,172,38,ink.city,340);
 }
 
 const detailedWidth=768,detailedHeight=384;
+function chartLayout(data,selectedId,point){
+  const focus=point??data.places.find(p=>p.id===selectedId)??data.places.find(isPlatePin)??data.places[0];
+  const world=viewport([10,54,focus?444:748,276],data.bounds);
+  return {focus,world,local:focus?viewport([466,54,292,276],cityBounds(focus)):null};
+}
+
+function contains(view,x,y){
+  return x>=view.left && x<=view.left+view.width && y>=view.top && y<=view.top+view.height;
+}
+
+function surfaceAt(data,selectedId,u,v,point){
+  if(!data || !Number.isFinite(u) || !Number.isFinite(v))return null;
+  const {world,local}=chartLayout(data,selectedId,point);
+  const x=u*detailedWidth,y=v*detailedHeight;
+  const view=local && contains(local,x,y)?local:world;
+  return contains(view,x,y)?{view,x,y,world:view===world}:null;
+}
+
+// Both chart panes share their paint and pick transforms.
+export function newsroomPlaceAt(data,selectedId,u,v,point=null){
+  const surface=surfaceAt(data,selectedId,u,v,point);
+  if(!surface)return null;
+  const {view,x,y}=surface,hits=[];
+  if(surface.world && data.places.some(p=>p.id===table.id) && contains(calloutRect(view,table,'Newsroom',1),x,y))
+    return table.id;
+  for(const p of data.places){
+    let distance=Infinity;
+    for(const loc of [p,p.projected??p]){
+      const px=view.x(loc.x),py=view.z(loc.z);
+      if(contains(view,px,py))distance=Math.min(distance,Math.hypot(px-x,py-y));
+    }
+    if(distance<=12)hits.push({p,distance});
+  }
+  if(!hits.length)return null;
+  hits.sort((a,b)=>a.distance-b.distance);
+  // Cycle marks whose ink overlaps. With no prior selection, overlapping
+  // city entrances take priority over smaller landmark pins.
+  const cluster=hits.filter(h=>h.distance<=hits[0].distance+4);
+  cluster.sort((a,b)=>Number(isPlatePin(b.p))-Number(isPlatePin(a.p)) || a.distance-b.distance);
+  const i=cluster.findIndex(h=>h.p.id===selectedId);
+  return cluster[(i+1)%cluster.length].p.id;
+}
+
+export function newsroomPointAt(data,selectedId,u,v,point=null){
+  const surface=surfaceAt(data,selectedId,u,v,point);
+  if(!surface)return null;
+  const {x,y,view}=surface,b=data.bounds;
+  const spiral=surface.world && spiralAnchor(data.terrain);
+  const atLabel=spiral && contains(calloutRect(view,spiral,'Spiral boards',-1),x,y);
+  const wx=atLabel?spiral.x:view.worldX(x),wz=atLabel?spiral.z:view.worldZ(y);
+  if(wx<b.minX || wx>b.maxX || wz<b.minZ || wz>b.maxZ)return null;
+  // First resolve the neighbourhood of the world pixel. Picks inside the
+  // detail pane step inward until they reach normal city-inspection scale.
+  return {x:Math.round(wx),z:Math.round(wz),radius:Math.max(11*unitsPerMetre,12/view.scale)};
+}
+
+function scaleMetres(view){
+  const max=view.width/view.scale/unitsPerMetre/4;
+  const magnitude=10**Math.floor(Math.log10(max));
+  return [5,2,1].find(n=>n*magnitude<=max)*magnitude;
+}
+
 function legend(ctx,v){
-  const metres=v.width/v.scale/unitsPerMetre;
-  const magnitude=10**Math.floor(Math.log10(metres/3));
-  const span=[5,2,1].find(n=>n*magnitude<=metres/3)*magnitude;
-  const px=span*unitsPerMetre*v.scale;
-  const x=v.left+8,y=v.top+v.height-10;
-  ctx.fillStyle=ink.type;ctx.fillRect(x,y,px,2);ctx.fillRect(x,y-3,1,5);ctx.fillRect(x+px,y-3,1,5);
-  write(ctx,span>=1000?span/1000+' km':span+' m',x,y-12,12,ink.type);
+  const span=scaleMetres(v),px=span*unitsPerMetre*v.scale;
+  const x=v.left+4,y=v.top+v.height+17;
+  ctx.fillStyle=ink.label;ctx.fillRect(x,y,px,2);ctx.fillRect(x,y-4,1,6);ctx.fillRect(x+px,y-4,1,6);
+  write(ctx,span>=1000?span/1000+' km':span+' m',x+px+7,y-2,18,ink.label,v.width-px-18);
+}
+
+function locateDetail(ctx,world,local,focus){
+  const x=world.x(local.worldX(local.left)),z=world.z(local.worldZ(local.top));
+  const w=local.width/local.scale*world.scale,h=local.height/local.scale*world.scale;
+  const cx=world.x(focus.x),cz=world.z(focus.z);
+  clip(ctx,world,()=>{
+    ctx.fillStyle=ink.route;
+    if(w<8 || h<8){
+      for(const side of [-1,1]){
+        ctx.fillRect(cx+(side<0?-13:8),cz,5,1.5);
+        ctx.fillRect(cx,cz+(side<0?-13:8),1.5,5);
+      }
+    }else{
+      ctx.fillRect(x,z,w,1.5);ctx.fillRect(x,z+h,w,1.5);
+      ctx.fillRect(x,z,1.5,h);ctx.fillRect(x+w,z,1.5,h);
+    }
+  });
 }
 
 // Shared geometry supplies world picking, depth, clipping and fallback hit
-// testing. Only the three small chart textures change with a new forecast.
+// testing. The detailed chart and its scale model share the same forecast.
 export function buildNewsroomTable(T,stage,own,doc,map){
   const places=map.worldLayout?.places??[];
   const root=new T.Group();
@@ -165,14 +312,20 @@ export function buildNewsroomTable(T,stage,own,doc,map){
   casePart(0,5,0,table.halfWidth*1.4,10,table.halfDepth*1.15,0x1c3342);
   casePart(0,10,0,table.halfWidth*2,4,table.halfDepth*2,0x274956);
   casePart(0,10,table.halfDepth+.2,table.halfWidth*1.8,1.3,.7,0x88dfd1);
-  function screen(w,h,y,z,tilt,width,height,overlay=false){
+  const emitters=[-1,1].map(side=>{
+    const x=side*table.halfWidth*.76;
+    casePart(x,13,0,13,3,13,0x426479);
+    casePart(x,15,0,8,1.5,8,0x9effdf);
+    return x;
+  });
+  function screen(w,h,y,z,tilt,width,height,overlay=false,segments=2){
     const canvas=doc.createElement('canvas');
     canvas.width=width;canvas.height=height;
     const mapTexture=own(new T.CanvasTexture(canvas));
     mapTexture.minFilter=T.LinearFilter;mapTexture.magFilter=T.LinearFilter;mapTexture.generateMipmaps=false;
     const material=own(new T.MeshBasicMaterial({map:mapTexture,toneMapped:false,
       transparent:overlay,depthWrite:!overlay,side:T.DoubleSide}));
-    const mesh=new T.Mesh(own(new T.PlaneGeometry(w,h,2,2)),material);
+    const mesh=new T.Mesh(own(new T.PlaneGeometry(w,h,segments,segments)),material);
     mesh.rotation.x=tilt;mesh.position.set(0,y,z);
     mesh.userData.newsroomChart=true;mesh.userData.landmarkId=table.id;root.add(mesh);
     return {mesh,canvas,ctx:canvas.getContext('2d'),texture:mapTexture};
@@ -183,65 +336,106 @@ export function buildNewsroomTable(T,stage,own,doc,map){
   glass.userData.translatedActivity=true;
   glass.position.set(table.x,newsroomProjection.centerHeight-table.y,table.z+newsroomProjection.zOffset);
   stage.add(glass);
-  const layers=[0,2.2,4.4].map((lift,i)=>{
+  const layers=[0,2.2].map((lift,i)=>{
     const {width,height,tilt}=newsroomProjection;
-    const layer=screen(width,height,lift,lift*.7,tilt,1,1,i!==0);
+    // Canvas projects each triangle affinely. Subdivide the opened map so a
+    // fingertip and the perspective-correct ray address the same map pixel.
+    const layer=screen(width,height,lift,lift*.7,tilt,1,1,i!==0,8);
     glass.add(layer.mesh);
+    layer.mesh.userData.newsroomDetail=true;
     layer.mesh.userData.translatedActivity=true;
     layer.mesh.visible=false;
     return layer;
   });
+  layers[0].mesh.userData.newsroomChartBase=true;
+  const model=buildCityRelief(T,own);
+  const plot=new T.Group();plot.rotation.x=newsroomProjection.tilt;plot.add(model);glass.add(plot);
+  const beamShape=own(new T.BufferGeometry());
+  beamShape.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,1,1],3));
+  const light=own(new T.LineBasicMaterial({color:0x82d8c7,transparent:true,opacity:.5,depthWrite:false}));
+  const beams=emitters.map(x=>{
+    const beam=new T.LineSegments(beamShape,light);
+    beam.position.set(table.x+x,-table.y+16,table.z);
+    beam.userData.translatedActivity=true;beam.userData.newsroomRelief=true;beam.visible=false;stage.add(beam);
+    return beam;
+  });
   const ground=doc.createElement('canvas'),groundCtx=ground.getContext('2d');
-  paintOverview(overview.ctx,places);overview.texture.needsUpdate=true;
-  let lastForecast=null,lastDetail=false,lastSelected=null,lastTerrain=null,lastMapKey='';
+  paintOverview(overview.ctx,places,map.space?.plates??[]);overview.texture.needsUpdate=true;
+  let lastForecast=null,lastDetail=false,lastSelected=null,lastPoint=null,lastTerrain=null,lastMapKey='';
   return function update(options){
     const data=options.newsroom,expanded=Boolean(data&&options.newsroomExpanded);
-    const selected=options.newsroomSelected??null;
-    if(expanded)glass.scale.setScalar(options.newsroomScale??1);
-    if(lastDetail===expanded && lastSelected===selected && lastForecast===data)return;
-    lastForecast=data;lastDetail=expanded;lastSelected=selected;
+    const selected=options.newsroomSelected??null,point=options.newsroomPoint??null;
+    if(expanded){
+      const scale=options.newsroomScale??1,p=newsroomProjection;
+      glass.scale.setScalar(scale);
+      beams.forEach((beam,i)=>{
+        const edgeY=-p.height*scale/2;
+        beam.scale.set((i===0?-.46:.46)*p.width*scale-emitters[i],
+          p.centerHeight+edgeY*Math.cos(p.tilt)-16,p.zOffset+edgeY*Math.sin(p.tilt));
+      });
+    }
+    if(lastDetail===expanded && lastSelected===selected && lastPoint===point && lastForecast===data)return;
+    lastForecast=data;lastDetail=expanded;lastSelected=selected;lastPoint=point;
     overview.mesh.visible=!expanded;
     for(const layer of layers)layer.mesh.visible=expanded;
+    for(const beam of beams)beam.visible=expanded;
+    model.visible=false;
     if(!expanded){
-      if(data){paintOverview(overview.ctx,data.places);overview.texture.needsUpdate=true;}
+      if(data){paintOverview(overview.ctx,data.places,data.terrain);overview.texture.needsUpdate=true;}
       return;
     }
     for(const {canvas} of layers)if(canvas.width!==detailedWidth){
       canvas.width=detailedWidth;canvas.height=detailedHeight;
     }
-    const focus=data.places.find(p=>p.id===selected)??data.places.find(p=>p.type==='city')??data.places[0];
-    const globe=viewport([10,42,focus?445:748,313],data.bounds);
-    const views=[globe];
-    if(focus)views.push(viewport([466,77,292,278],cityBounds(focus)));
+    const {focus,world,local}=chartLayout(data,selected,point);
+    const views=local?[world,local]:[world];
     const mapKey=views.map(v=>[v.left,v.width,v.scale,v.x(0),v.z(0)].join(',')).join('/');
+    const [base,high]=layers;
     if(lastTerrain!==data.terrain || lastMapKey!==mapKey){
       lastTerrain=data.terrain;lastMapKey=mapKey;
-      const high=layers[1];
       ground.width=detailedWidth;ground.height=detailedHeight;
-      groundCtx.fillStyle='#071923';groundCtx.fillRect(0,0,detailedWidth,detailedHeight);
+      groundCtx.fillStyle=ink.paper;groundCtx.fillRect(0,0,detailedWidth,detailedHeight);
       high.ctx.clearRect(0,0,detailedWidth,detailedHeight);
       for(const view of views){
-        backdrop(groundCtx,view);terrainLayer(groundCtx,view,data.terrain,false);terrainLayer(high.ctx,view,data.terrain,true);
+        backdrop(groundCtx,view);terrainLayer(groundCtx,view,data.terrain,false);
+        terrainLayer(high.ctx,view,data.terrain,true);
       }
       groundCtx.drawImage(high.canvas,0,0);
+      // The outer spiral can span kilometres while the starting district
+      // fits under a single world pin. Label the geography at both scales.
+      const outer=spiralAnchor(data.terrain);
+      if(outer)callout(groundCtx,world,outer,'Spiral boards',-1,ink.label);
+      if(data.places.some(p=>p.id===table.id))callout(groundCtx,world,table,'Newsroom',1,ink.desk);
+      // Keep the opaque cartography and hit markers on one plane. The raised
+      // copy gives the ridges relief without concealing pins below its glass.
+      high.ctx.save();high.ctx.globalCompositeOperation='destination-in';
+      high.ctx.fillStyle='rgba(255,255,255,.32)';high.ctx.fillRect(0,0,detailedWidth,detailedHeight);high.ctx.restore();
       high.texture.needsUpdate=true;
     }
-    const [base,,relief]=layers,ctx=base.ctx;
+    const ctx=base.ctx;
     ctx.drawImage(ground,0,0);
-    relief.ctx.clearRect(0,0,detailedWidth,detailedHeight);
-    write(ctx,'World',12,22,46,ink.type,430);
-    if(focus)write(ctx,focus.name,466,56,36,ink.city,285);
+    write(ctx,'World map',12,24,38,ink.type,234);
+    write(ctx,data.horizonTicks?'+'+forecastDuration(data.horizonTicks):'Now',248,24,28,ink.route,143);
+    write(ctx,'N',421,24,27,ink.label);
+    if(focus)write(ctx,point?'Map detail':focus.name,local.left,24,34,ink.city,local.width);
     for(const view of views){
-      markers(ctx,view,data.places,focus?.id);
-      towers(relief.ctx,view,data.places);
-      markers(relief.ctx,view,data.places,focus?.id);
+      markers(ctx,view,data.places,point?null:focus?.id);
       legend(ctx,view);
     }
-    const seconds=data.horizonTicks/PLATE_HZ;
-    write(ctx,seconds?('+'+seconds+' s'):'Now',467,20,36,ink.route,245);
-    dot(ctx,18,370,5,ink.city);write(ctx,'City',30,370,27,ink.type);
-    dot(ctx,150,370,6,ink.route,true);write(ctx,'Forecast',164,370,27,ink.type);
-    write(ctx,'N',detailedWidth-25,20,22,ink.type);
-    base.texture.needsUpdate=true;relief.texture.needsUpdate=true;
+    if(local)locateDetail(ctx,world,local,focus);
+    if(local && focus.type==='city'){
+      // The city's bounds include its present and forecast positions and an
+      // 11 m margin. Its widest tower and 6 m summit fit inside that window.
+      const anchor=focus.projected??focus,p=newsroomProjection;
+      model.position.set((local.x(anchor.x)/detailedWidth-.5)*p.width,
+        (.5-local.z(anchor.z)/detailedHeight)*p.height,.7);
+      model.scale.setScalar(local.scale*unitsPerMetre*p.width/detailedWidth);
+      model.visible=true;
+    }
+    if(point)dot(ctx,local.x(point.x),local.z(point.z),8,ink.route,true);
+    dot(ctx,16,372,4,ink.city);write(ctx,'Plate',28,371,20,ink.label);
+    ctx.fillStyle=ink.type;ctx.fillRect(135,370,4,4);write(ctx,'Landmark',151,371,20,ink.label);
+    dot(ctx,327,372,5,ink.route,true);write(ctx,'Forecast',340,371,20,ink.label);
+    base.texture.needsUpdate=true;
   };
 }

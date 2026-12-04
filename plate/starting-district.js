@@ -30,9 +30,17 @@ export const newsroomArrival=Object.freeze({
 export const newsroomPedestal=Object.freeze({
   x:NEWSROOM_TABLE.x,z:NEWSROOM_TABLE.z,halfWidth:34,halfDepth:15,top:court.floor-12
 });
+// Each turn points along the walkable approach. A straight line between the
+// original signs crossed the open undercourt on either side of East Street.
+export const newsroomSigns=Object.freeze([
+  {name:'Newsroom',x:575,z:46,height:69,plateId:'backup-strats'},
+  {name:'Newsroom',x:1024,z:138,plateId:'east-approach'},
+  {name:'Newsroom',x:1024,z:-50,plateId:'east-street-turn'},
+  {name:'Forecast table',x:NEWSROOM_TABLE.x,z:-50,plateId:'newsroom-floor'}
+].map((sign,i,signs)=>Object.freeze({...sign,toward:signs[i+1]??newsroomArrival})));
 export const districtSigns=Object.freeze([
-  {name:'Newsroom  >  East street',x:622,z:52,plateId:'backup-strats'},
-  {name:'Newsroom  >  Axiom Gauge',x:1024,z:-73,plateId:'east-street-turn'},
+  ...newsroomSigns,
   {name:'Tectonic newsroom',x:1540,z:-281,height:81,plateId:'newsroom-canopy'},
-  {name:'Cabinet gallery  <',x:-420,z:20,plateId:'arcade-motor-hall'}
+  {name:'Axiom Gauge',x:1630,z:-118,plateId:'newsroom-floor',toward:{x:AXIOM_FLOOR.minX,z:-118}},
+  {name:'Cabinet gallery',x:-420,z:65,plateId:'arcade-motor-hall',toward:{x:-580,z:65}}
 ]);

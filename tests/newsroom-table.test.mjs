@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {buildNewsroomTable} from '../plate/newsroom-table.js';
+import {buildNewsroomTable,newsroomPlaceAt,newsroomPointAt} from '../plate/newsroom-table.js';
 import {NEWSROOM_TABLE as table,newsroomArrival} from '../plate/starting-district.js';
 import {PLATE_HZ} from '../plate/plate-movement.js';
 import {createPlateRenderer} from '../plate/plate-render.js';
@@ -80,20 +80,63 @@ test('the physical chart opens above the same desk and paints each forecast at w
   assert.ok(compact.material.map.image.getContext().text.includes('Expand map'));
   draw({newsroom:forecast,newsroomExpanded:true,newsroomSelected:'halo'});
   assert.ok(!compact.visible&&open.every(o=>o.visible));
-  assert.equal(hit(open[2]).userData.landmarkId,table.id);
-  assert.ok(open[2].position.y>open[1].position.y&&open[1].position.y>open[0].position.y);
-  const [low,high,symbols]=open.map(o=>o.material.map.image.getContext());
+  assert.equal(hit(open[1]).userData.landmarkId,table.id);
+  assert.ok(open[1].position.y>open[0].position.y);
+  const relief=[];
+  stage.traverse(o=>{if(o.isMesh && o.userData.newsroomRelief)relief.push(o);});
+  assert.equal(relief.length,1);
+  const cityModel=relief[0],geometry=cityModel.geometry;
+  geometry.computeBoundingBox();
+  assert.equal(geometry.getAttribute('position').count/3,82);
+  assert.ok(cityModel.visible && geometry.boundingBox.max.z>2);
+  const forecastPosition=cityModel.position.clone();
+  // Cast from the real inspection eye through every vertex of the miniature
+  // onto the base glass. All seven towers must stay inside the detail pane.
+  for(const [w,h] of [[390,844],[960,540],[3440,1440],[3840,2160]]){
+    const {actor,newsroomScale}=newsroomInspection({actor:newsroomArrival},w,h);
+    draw({newsroom:forecast,newsroomExpanded:true,newsroomSelected:'halo',newsroomScale});
+    stage.updateMatrixWorld(true);
+    const eye=new T.Vector3(actor.x,16-actor.y,actor.z),p=new T.Vector3(),ray=new T.Raycaster();
+    const points=geometry.getAttribute('position');
+    for(let i=0;i<points.count;i++){
+      p.fromBufferAttribute(points,i).applyMatrix4(cityModel.matrixWorld);
+      ray.set(eye,p.sub(eye).normalize());
+      const uv=ray.intersectObject(open[0])[0]?.uv;
+      assert(uv && uv.x*768>=466 && uv.x*768<=758 && (1-uv.y)*384>=54 && (1-uv.y)*384<=330);
+    }
+  }
+  const [low,high]=open.map(o=>o.material.map.image.getContext());
   assert.ok(high.footprints.length>=2);
   assert.ok(low.text.includes('Halo city')&&low.text.includes('+1 s'));
-  const selectedRings=symbols.points.filter(([,,r])=>r===8);
+  assert.equal(open.filter(o=>o.userData.newsroomChartBase).length,1);
+  const selectedRings=low.points.filter(([,,r])=>r===8);
   assert.equal(selectedRings.length,2);
   assert.ok(selectedRings[0][0]<selectedRings[1][0]);
+  for(const [x,z] of selectedRings){
+    const u=x/768,v=z/384;
+    assert.equal(newsroomPlaceAt(forecast,'halo',u,v),'gears');
+    if(x<444)assert.equal(newsroomPlaceAt(forecast,'gears',u,v),'halo');
+  }
   const versions=open.map(o=>o.material.map.version);
   draw({newsroom:forecast,newsroomExpanded:true,newsroomSelected:'halo'});
   assert.deepEqual(open.map(o=>o.material.map.version),versions);
   draw({newsroom:forecast,newsroomExpanded:true,newsroomSelected:'gears',newsroomScale:.5});
   assert.equal(open[0].parent.scale.x,.5);
   assert.ok(low.text.includes('Gears of War city'));
+  assert.notDeepEqual(cityModel.position.toArray(),forecastPosition.toArray());
+  const far=newsroomPointAt(forecast,'gears',150/768,100/384);
+  assert.ok(far && far.x<0 && far.z<0);
+  assert.equal(newsroomPlaceAt(forecast,'gears',150/768,100/384),null);
+  for(const [u,v] of [[-1,0],[.5,0],[1,1],[NaN,0],[10/768,60/384]]){
+    assert.equal(newsroomPointAt(forecast,'gears',u,v),null);
+  }
+  draw({newsroom:forecast,newsroomExpanded:true,newsroomPoint:far});
+  assert.equal(cityModel.visible,false);
+  assert.ok(low.text.includes('Map detail'));
+  const [px,py]=low.points.filter(([,,r])=>r===8).at(-1);
+  const closer=newsroomPointAt(forecast,null,px/768,py/384,far);
+  assert.deepEqual([closer.x,closer.z],[far.x,far.z]);
+  assert.ok(closer.radius<far.radius);
   draw({});
   assert.ok(compact.visible&&open.every(o=>!o.visible));
   for(const item of resources)item.dispose();

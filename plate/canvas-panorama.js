@@ -172,7 +172,25 @@ function screenPrimitive(a,b,c,width,height,emit) {
   for(let i=1;i+1<p.length;i++)draw(p[0],p[i],p[i+1]);
 }
 
-export function textureTriangle(ctx,image,a,b,c) {
+function chartClip(ctx,image,points,area){
+  // Canvas anti-aliases each clip independently. Adjacent opaque patches
+  // need one pixel of shared coverage. Keep the paper's perimeter exact.
+  const sign=Math.sign(area);
+  const edges=points.map((p,i)=>{
+    const q=points[(i+1)%3],dx=q.x-p.x,dy=q.y-p.y,length=Math.hypot(dx,dy);
+    const outside=(p.u===q.u && (p.u===0||p.u===image.width)) ||
+      (p.v===q.v && (p.v===0||p.v===image.height));
+    return {x:sign*dy/length,y:-sign*dx/length,offset:outside?0:.8};
+  });
+  for(let i=0;i<3;i++){
+    const e=edges[(i+2)%3],f=edges[i],det=e.x*f.y-e.y*f.x;
+    const x=points[i].x+(e.offset*f.y-e.y*f.offset)/det;
+    const y=points[i].y+(e.x*f.offset-e.offset*f.x)/det;
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }
+}
+
+export function textureTriangle(ctx,image,a,b,c,seal=false) {
   // Affine patches approximate perspective across a projected textured face.
   const u1=b.u-a.u,v1=b.v-a.v,u2=c.u-a.u,v2=c.v-a.v;
   const det=u1*v2-u2*v1;
@@ -181,7 +199,11 @@ export function textureTriangle(ctx,image,a,b,c) {
   const ax=(x1*v2-x2*v1)/det,ay=(y1*v2-y2*v1)/det;
   const bx=(x2*u1-x1*u2)/det,by=(y2*u1-y1*u2)/det;
   ctx.save();
-  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.closePath();ctx.clip();
+  ctx.beginPath();
+  const area=x1*y2-x2*y1;
+  if(seal && Math.abs(area)>1)chartClip(ctx,image,[a,b,c],area);
+  else {ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);}
+  ctx.closePath();ctx.clip();
   ctx.transform(ax,ay,bx,by,a.x-ax*a.u-bx*a.v,a.y-ay*a.u-by*a.v);
   ctx.drawImage(image,0,0);ctx.restore();
 }

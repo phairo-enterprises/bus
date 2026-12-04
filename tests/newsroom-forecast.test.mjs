@@ -8,10 +8,31 @@ import {createCourtyardStream} from '../plate/courtyard-stream.js';
 import {TERRAIN_OVERVIEW} from '../plate/courtyard-catalog.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {authoredCityExamples} from '../plate/gauge-city-roster.js';
 
 const mapOf=layout=>({worldLayout:layout,space:layout.space});
 const pin=(chart,id)=>chart.places.find(place=>place.id===id);
 const coords=({x,z})=>({x,z});
+
+test('a circulating compilation keeps its evidence and participation while the physical entrance and berth votes change',()=>{
+  const towns=createLocalPlates();
+  const [first,second,third]=authoredCityExamples();
+  const featured={...third,scope:'device',basis:'Device practice criterion',subscribers:0,usage:3};
+  const read=()=>newsroomForecast(mapOf(towns.layout),{support:id=>id==='halo'?7:0});
+  towns.setExamples([first,second,featured]);
+  const chart=read();
+  const entrance=chart.places.find(p=>p.exampleId===featured.id);
+  assert.deepEqual([entrance.type,entrance.support,entrance.remainingTicks],['district',null,null]);
+  assert.deepEqual([entrance.exampleScope,entrance.exampleBasis,entrance.subscribers,entrance.usage],
+    ['device',featured.basis,0,3]);
+  assert.deepEqual([pin(chart,'halo').subscribers,pin(chart,'halo').usage],[null,null]);
+
+  towns.setExamples([featured,second,first]);
+  const rotated=pin(read(),'halo');
+  assert.deepEqual([rotated.exampleId,rotated.type,rotated.support],[featured.id,'city',7]);
+  assert.deepEqual([rotated.exampleScope,rotated.exampleBasis,rotated.subscribers,rotated.usage],
+    [entrance.exampleScope,entrance.exampleBasis,0,3]);
+});
 
 test('the forecast covers unloaded terrain, fixed districts and the complete shared city catalog',()=>{
   const towns=createSharedPlates({version:1,linkPlates:[{id:'link-1',name:'West Landing',url:'https://example.org'}],

@@ -412,12 +412,12 @@ export function buildPaving(T,stage,own,space) {
   }
 }
 
-function makeLabel(T,own,place) {
+function makeLabel(T,own,place,fontSize=30) {
   const canvas=document.createElement('canvas');
   canvas.width=384; canvas.height=64;
   // Both panorama backends read these pixels to identify the baked label.
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
-  ctx.font='600 30px monospace';
+  ctx.font='600 '+fontSize+'px monospace';
   const text=place.name.toUpperCase(), ink=Math.min(384,Math.ceil(locusText.width(ctx,text))+18);
   ctx.fillStyle=tesseractLook?'#0b1033e8':'#0a1a1de0'; ctx.fillRect((384-ink)/2,8,ink,46);
   ctx.fillStyle=landmarkInk(place); ctx.textAlign='center'; ctx.textBaseline='middle';
@@ -555,12 +555,27 @@ export function buildWorldLandmarks(T,stage,own,layout) {
   for(const place of places)if(!place.museumCut && place.id!==NEWSROOM_TABLE.id)stage.add(buildLandmark(T,place,own));
   // Keep the actual route legible from the starting floor and each branch.
   if(map.space.plates.some(p=>p.id==='newsroom-floor')){
+    // The floor arrow holds a world heading even when its label turns to
+    // face a player approaching from another aisle.
+    const arrow=own(new T.BufferGeometry());
+    arrow.setAttribute('position',new T.Float32BufferAttribute([
+      -12,0,-6, -12,0,0, 0,0,10, -12,0,-6, 0,0,10, 0,0,4,
+      0,0,4, 0,0,10, 12,0,0, 0,0,4, 12,0,0, 12,0,-6
+    ],3));
+    const arrowPaint=own(new T.MeshBasicMaterial({color:0x9fe8ef,side:T.DoubleSide}));
     for(const sign of districtSigns){
-      const label=makeLabel(T,own,{name:sign.name,color:'#9fe8ef'});
+      const label=makeLabel(T,own,{name:sign.name,color:'#9fe8ef'},sign.toward?54:30);
       label.position.set(sign.x,-court.floor+(sign.height??42),sign.z);
       label.scale.multiplyScalar(unit);
       label.userData.plateId=sign.plateId;
       stage.add(label);
+      if(sign.toward){
+        const mark=new T.Mesh(arrow,arrowPaint);
+        mark.rotation.y=Math.atan2(sign.toward.x-sign.x,sign.toward.z-sign.z);
+        mark.position.set(sign.x,-court.floor+.55,sign.z);
+        mark.userData.staticGround=true;mark.userData.plateId=sign.plateId;
+        stage.add(mark);
+      }
     }
   }
   buildRestaurantSections(T,stage,own,restaurantSections(places));

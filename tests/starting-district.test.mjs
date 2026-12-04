@@ -7,7 +7,8 @@ import {plateSurfaceAt} from '../plate/tectonic-plates.js';
 import {WORLD_PLACES} from '../plate/world-landmarks.js';
 import {TUTORIAL_GATE,atTutorialGate} from '../plate/tutorial-rooms.js';
 import {axiomWorldArrival,nearbyAxiomWorld} from '../plate/axiom-world.js';
-import {NEWSROOM_TABLE,newsroomArrival} from '../plate/starting-district.js';
+import {NEWSROOM_TABLE,newsroomArrival,newsroomSigns} from '../plate/starting-district.js';
+import {atNewsroomTable} from '../plate/newsroom-controls.js';
 
 test('the original landing opens onto connected east services and a west cabinet gallery',()=>{
   const game=createPlateGame(null);
@@ -33,6 +34,7 @@ test('the original landing opens onto connected east services and a west cabinet
   walk([spawn,...east,[TUTORIAL_GATE.x,TUTORIAL_GATE.z+30]]);
   assert.ok(atTutorialGate({...TUTORIAL_GATE,z:TUTORIAL_GATE.z+30}));
   walk([east.at(-1),[1540,-48],[newsroomArrival.x,newsroomArrival.z]]);
+  walk([spawn,...newsroomSigns.map(sign=>[sign.x,sign.z]),[newsroomArrival.x,newsroomArrival.z]]);
   const desk=WORLD_PLACES.find(p=>p.id===NEWSROOM_TABLE.id);
   assert.deepEqual(desk.arrival,newsroomArrival);
   assert.ok(map.space.solids.some(s=>s.x===desk.x && s.z===desk.z));
@@ -48,31 +50,29 @@ test('the original landing opens onto connected east services and a west cabinet
   game.destroy();
 });
 
-test('Gravy can walk from spawn to the newsroom table and back without a jump or warp',()=>{
-  const game=createPlateGame(null,{cameraBasis:()=>({rightX:1024,rightZ:0})});
+test('following the newsroom floor arrows reaches the desk and walking back returns to spawn',()=>{
+  let bearing;
+  const game=createPlateGame(null,{cameraBasis:()=>bearing});
   game.start({mode:'play'});
-  function travel(legs){
-    for(const [key,goal] of legs){
-      const axis=key==='left'||key==='right'?'x':'z';
-      const direction=key==='left'||key==='forward'?-1:1;
-      game.press(key);
+  function travel(points){
+    for(const point of points){
       let ticks=0;
-      while((goal-game.getState().actor[axis])*direction>0 && ticks++<1200){
+      for(;ticks<1200;ticks++){
+        const actor=game.getState().actor;
+        const dx=point.x-actor.x,dz=point.z-actor.z,distance=Math.hypot(dx,dz);
+        if(distance<3)break;
+        bearing={rightX:Math.round(-1024*dz/distance),rightZ:Math.round(1024*dx/distance)};
         game.step();
         assert.ok(game.getState().actor.grounded);
         assert.equal(game.getState().actor.y,courtPlate.floor);
       }
-      game.press(key,false);
-      assert.ok(ticks<1200,key+' to '+goal);
+      assert.ok(ticks<1200,'walk to '+[point.x,point.z]);
     }
-    return game.getState().actor;
   }
   try{
-    const arrived=travel([['backward',146],['right',1030],['forward',-48],
-      ['right',newsroomArrival.x],['forward',newsroomArrival.z]]);
-    assert.ok(Math.hypot(arrived.x-newsroomArrival.x,arrived.z-newsroomArrival.z)<16);
-    const home=travel([['backward',-50],['left',1030],['backward',146],
-      ['left',sharedGameStart.x],['forward',sharedGameStart.z]]);
-    assert.ok(Math.hypot(home.x-sharedGameStart.x,home.z-sharedGameStart.z)<16);
+    game.press('forward');
+    travel([newsroomSigns[0],...newsroomSigns.map(sign=>sign.toward)]);
+    assert.ok(atNewsroomTable(game.getState()));
+    travel([...newsroomSigns].reverse().concat(sharedGameStart));
   }finally{game.destroy();}
 });

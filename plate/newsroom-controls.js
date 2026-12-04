@@ -1,6 +1,6 @@
 import {NEWSROOM_TABLE} from './starting-district.js';
 import {newsroomForecast} from './newsroom-forecast.js';
-import {newsroomProjection} from './newsroom-table.js';
+import {forecastDuration,newsroomProjection,newsroomPlaceAt,newsroomPointAt} from './newsroom-table.js';
 import {plateToWorld} from './world-coordinates.js';
 import {PLATE_HZ} from './plate-movement.js';
 
@@ -22,8 +22,8 @@ export function atNewsroomTable(state){
 // Only the rendered view consumes this pose. The player stays at the desk.
 export function newsroomInspection(state,width,height){
   const aspect=Math.max(.1,width/Math.max(1,height));
-  const verticalFov=(aspect<.85?58:46)*Math.PI/180;
-  const slope=Math.tan(verticalFov/2);
+  const newsroomFov=aspect<.85?58:46;
+  const slope=Math.tan(newsroomFov*Math.PI/360);
   const narrow=width<=720;
   const projection=newsroomProjection;
   const horizontalFill=narrow?.84:.55,verticalFill=narrow?.50:.76;
@@ -40,11 +40,11 @@ export function newsroomInspection(state,width,height){
     y:NEWSROOM_TABLE.y-projection.centerHeight+16,
     lookX:Math.round(1024*Math.sin(heading)),lookZ:-Math.round(1024*Math.cos(heading)),
     lookPitch:narrow?-Math.atan(.33*slope):0,lookRoll:0,eyeManeuver:null};
-  return {...state,actor,newsroomScale};
+  return {...state,actor,newsroomScale,newsroomFov};
 }
 
-const horizons=[[0,'Now'],[PLATE_HZ/4,'+0.25 s'],[PLATE_HZ,'+1 s'],
-  [5*PLATE_HZ,'+5 s'],[60*PLATE_HZ,'+1 min']];
+const hour=60*60,day=24*hour;
+const horizons=[0,.25,1,5,60,hour,day,7*day].map(seconds=>seconds*PLATE_HZ);
 
 function locationText(x,z){
   const point=plateToWorld(x,0,z);
@@ -56,17 +56,17 @@ function routeText(place,horizonTicks){
   const now=locationText(place.x,place.z);
   if(place.remainingTicks===null)return 'Fixed landmark at '+now+'.';
   if(place.remainingTicks===0)return 'Holding at '+now+'.';
-  const time=(place.remainingTicks/PLATE_HZ).toFixed(2);
   const projected=horizonTicks?' Projected at '+locationText(place.projected.x,place.projected.z)+'.':'';
   return 'Now at '+now+'.'+projected+' Target at '+locationText(place.target.x,place.target.z)+
-    ' in '+time+' s if the route holds.';
+    ' in '+forecastDuration(place.remainingTicks)+' if the route holds.';
 }
 
 // Both the readout and the projection consume this same model sample. Opening
 // the desk changes presentation only; the world continues on its own clock.
 export function createNewsroomControls({readPlaces,readSupport,readFeed,refreshExamples,doc}){
-  let element=null,horizonSelect=null,placeSelect=null,details=null,summary=null;
+  let element=null,horizonSelect=null,placeSelect=null,details=null,summary=null,evidence=null,participation=null,basis=null;
   let selected=null,horizon=0,sample=null,sampledMap=null,nextSample=0;
+  let selectedExample=null,selectedName='',point=null,rotationNotice='';
   let catalogueKey='',expanded=false,feed='local',sampledPlaces=null,housing=[];
   function field(label){
     const wrapper=doc.createElement('label'),select=doc.createElement('select');
@@ -84,12 +84,12 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,refreshE
     element=doc.createElement('section');
     element.className='newsroom-readout';
     horizonSelect=field('Forecast horizon');
-    horizonSelect.replaceChildren(...horizons.map(([ticks,label])=>option(String(ticks),label)));
+    horizonSelect.replaceChildren(...horizons.map(ticks=>option(String(ticks),ticks?'+'+forecastDuration(ticks):'Now')));
     horizonSelect.addEventListener('change',()=>{
       horizon=Number(horizonSelect.value);nextSample=0;
     });
     placeSelect=field('City or landmark');
-    placeSelect.addEventListener('change',()=>{selected=placeSelect.value;updateReadout();});
+    placeSelect.addEventListener('change',()=>selectPlace(placeSelect.value));
     details=doc.createElement('p');summary=doc.createElement('p');
     const legend=doc.createElement('div');
     legend.className='newsroom-legend';
@@ -98,35 +98,67 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,refreshE
       item.className=key;item.textContent=label;legend.append(item);
     }
     element.append(details,summary,legend);
+    evidence=doc.createElement('details');
+    const heading=doc.createElement('summary');heading.textContent='Why this game is here';
+    participation=doc.createElement('p');basis=doc.createElement('p');
+    evidence.append(heading,participation,basis);element.append(evidence);
     if(refreshExamples){
       const refresh=doc.createElement('button');refresh.type='button';refresh.textContent='Refresh game selection';
       refresh.addEventListener('click',refreshExamples);element.append(refresh);
+    }
+  }
+  function selectPlace(id){
+    if(!sample?.places.some(p=>p.id===id))return;
+    selected=id;selectedExample=null;point=null;rotationNotice='';
+    updateReadout();
+  }
+  function inspectAt({u,v}){
+    if(!expanded || !sample)return;
+    const id=newsroomPlaceAt(sample,selected,u,v,point);
+    if(id){selectPlace(id);return;}
+    const coordinate=newsroomPointAt(sample,selected,u,v,point);
+    if(coordinate){
+      point=coordinate;selected=null;selectedExample=null;rotationNotice='';
+      updateReadout();
     }
   }
   function updateReadout(){
     const rows=sample.places;
     // Host changes can rename a city while the table stays open. Preserve the
     // selection, including keyboard focus, when a route merely advances.
-    const key=JSON.stringify(rows.map(p=>[p.id,p.name]));
+    const key=JSON.stringify([!!point,rows.map(p=>[p.id,p.name])]);
     if(key!==catalogueKey){
-      catalogueKey=key;
-      placeSelect.replaceChildren(...rows.map(p=>option(p.id,p.name)));
+      catalogueKey=key;rotationNotice='';
+      const options=rows.map(p=>option(p.id,p.name));
+      if(point)options.unshift(option('','Map coordinate'));
+      placeSelect.replaceChildren(...options);
     }
     const moving=rows.filter(p=>p.remainingTicks>0);
-    const place=rows.find(p=>p.id===selected)??moving[0]??rows.find(p=>p.type==='city')??rows[0];
+    const tracked=selectedExample?rows.find(p=>p.exampleId===selectedExample):rows.find(p=>p.id===selected);
+    if(selectedExample && !tracked)rotationNotice=selectedName+' has left the displayed game selection. ';
+    const place=point?null:tracked??moving[0]??rows.find(p=>p.type==='city')??rows[0];
     selected=place?.id??null;
-    if(place)placeSelect.value=place.id;
+    selectedExample=place?.exampleId??null;selectedName=place?.name??'';
+    placeSelect.value=selected??'';
     const available=feed==='local' || feed==='shared';
     horizonSelect.disabled=!available;
-    const route=place?(place.gameTitle?place.gameTitle+' · ':'')+
+    const route=point?'Map coordinate at '+locationText(point.x,point.z)+'.':place?(place.gameTitle?place.gameTitle+' · ':'')+
       (available?routeText(place,horizon):'Displayed at '+locationText(place.x,place.z)+'.')+
-      (place.support===null?'':' · Support '+place.support+(place.exampleId?' for this berth':''))+
-      (place.exampleBasis?' · '+place.exampleBasis:''):'No locations reported.';
+      (place.support===null?'':' · Support '+place.support+(place.exampleId?' for this berth':'')):'No locations reported.';
+    evidence.hidden=!place?.exampleId;
+    if(place?.exampleId){
+      const countText=value=>value==null?'unknown':String(value);
+      const counts='Distinct subscribers: '+countText(place.subscribers)+' · Entries: '+countText(place.usage);
+      if(participation.textContent!==counts)participation.textContent=counts;
+      const reason=place.exampleBasis??'Qualification evidence unavailable.';
+      if(basis.textContent!==reason)basis.textContent=reason;
+    }
     const overview=!available?(feed==='held'?'Last shared layout. Reconnect for a forecast.':'Awaiting the shared plate catalogue.'):moving.length
       ?moving.length+(moving.length===1?' plate is':' plates are')+' moving on the current routes.'
       :'All reported plates are holding position.';
     if(details.textContent!==route)details.textContent=route;
-    if(summary.textContent!==overview)summary.textContent=overview;
+    const status=rotationNotice+overview;
+    if(summary.textContent!==status)summary.textContent=status;
   }
   function view(state,time){
     if(distanceToDesk(state)>320){
@@ -157,7 +189,8 @@ export function createNewsroomControls({readPlaces,readSupport,readFeed,refreshE
     return element;
   }
   function close(){
-    expanded=false;nextSample=0;
+    expanded=false;nextSample=0;rotationNotice='';
   }
-  return {open,close,view,get expanded(){return expanded;},get selected(){return expanded?selected:null;}};
+  return {open,close,view,inspectAt,get expanded(){return expanded;},get selected(){return expanded?selected:null;},
+    get point(){return expanded?point:null;}};
 }
