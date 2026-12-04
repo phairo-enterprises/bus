@@ -76,7 +76,7 @@ export function createStaticIdentifier(){
   };
 }
 
-export function createFarPanoramas(T, renderer, scene, layers) {
+export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,lens)=>renderer.render(scene,lens)) {
   const faces = new Map(), clearColor = new T.Color();
   const patches=new Map();
   const archive=createPanoramaArchive(), restoring=new Set();
@@ -265,7 +265,7 @@ export function createFarPanoramas(T, renderer, scene, layers) {
       renderer.setClearColor(0,0);
       renderer.setRenderTarget(target);
       for(const {object} of slot.items)object.traverse(p=>{if(p.layers.mask & (1<<field.layer))p.layers.enable(5);});
-      renderer.render(scene,lens);
+      submit(scene,lens);
     } catch(error) {
       if(!tile?.target)target.dispose();
       throw error;

@@ -27,10 +27,52 @@ globalThis.ObservationMap=(()=>{
   function setDetail(v){if(Object.hasOwn(levels,v)){detail=v;save('detail',v);}}
   function setOpacity(v){if(Number.isFinite(v))opacity=clamp(v,0,1);}
   function hide(canvas){if(canvas){canvas.hidden=true;views.delete(canvas);}}
+  // Contiguous ranges keep the authored tie order for translucent surfaces.
+  // Test the parent in the same map volume as its plates, independently of
+  // the main camera. Branches containing drifting plates remain traversable.
+  function surveyBranch(shapes,begin,end){
+    if(end-begin<=12)return {begin,end};
+    const mid=begin+Math.floor((end-begin)/2);
+    const children=[surveyBranch(shapes,begin,mid),surveyBranch(shapes,mid,end)];
+    let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,z0=Infinity,z1=-Infinity,moving=false;
+    function include(s){
+      x0=Math.min(x0,s.x-s.w/2);x1=Math.max(x1,s.x+s.w/2);
+      y0=Math.min(y0,s.y-s.h/2);y1=Math.max(y1,s.y+s.h/2);
+      z0=Math.min(z0,s.z-s.d/2);z1=Math.max(z1,s.z+s.d/2);
+      moving||=s.moving;
+    }
+    for(const child of children){
+      if(child.children)include(child);
+      else for(let i=child.begin;i<child.end;i++)include(shapes[i]);
+    }
+    // Round aggregate bounds outwards. The exact plate test still owns
+    // inclusivity at the survey edge.
+    const pad=16*Number.EPSILON*Math.max(1,Math.abs(x0),Math.abs(x1),Math.abs(y0),Math.abs(y1),Math.abs(z0),Math.abs(z1));
+    return {children,moving:moving||!Number.isFinite(pad),x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2,
+      w:x1-x0+pad,h:y1-y0+pad,d:z1-z0+pad};
+  }
+  function surveyTerrain(mesh,intersects){
+    const plates=[];
+    let plateTests=0,branchTests=0;
+    function visit(node){
+      if(node.children){
+        if(!node.moving){branchTests++;if(!intersects(node))return;}
+        for(const child of node.children)visit(child);
+      }else{
+        for(let i=node.begin;i<node.end;i++){
+          plateTests++;
+          if(intersects(mesh.shapes[i]))plates.push(mesh.shapes[i]);
+        }
+      }
+    }
+    visit(mesh.root);
+    return {plates,plateTests,branchTests};
+  }
+  const emptySurvey={shapes:[],byId:new Map(),root:{begin:0,end:0}};
   function plateauShapes(terrain,unit,projector) {
-    if (!Array.isArray(terrain)) return [];
+    if (!Array.isArray(terrain)) return emptySurvey;
     let cached=terrainMeshes.get(terrain);
-    if(cached){
+    if(cached && cached.unit===unit && cached.shapes.length===terrain.length){
       for(const {plate,shape} of cached.moving){
         const x=(plate.minX+plate.maxX)/(2*unit),z=(plate.minZ+plate.maxZ)/(2*unit);
         const dx=x-shape.x,dz=z-shape.z;
@@ -38,7 +80,7 @@ globalThis.ObservationMap=(()=>{
         for(const corner of shape.corners){corner.x+=dx;corner.z+=dz;}
         shape.x=x;shape.z=z;
       }
-      return cached.shapes;
+      return cached;
     }
     const moving=[];
     const shapes=terrain.map(p=>{
@@ -54,14 +96,17 @@ globalThis.ObservationMap=(()=>{
       const color=Number.isInteger(p.color)?projector.terrainPaint(p):projector.ink.ground;
       const channels=[color>>16 & 255,color>>8 & 255,color & 255];
       const tint=(brightness,alpha)=>'rgba('+channels.map(v=>Math.min(255,Math.round(v*brightness+26))).join(',')+','+alpha+')';
-      const shape={spiral:p.region==='spiral-boards',tint:tint(1.42,.59),edge:tint(2.05,.89),plateId:p.id,x:(p.minX+p.maxX)/(2*unit),z:(p.minZ+p.maxZ)/(2*unit),y:(lo+hi)/2,
+      const shape={moving:Boolean(p.drifting),spiral:p.region==='spiral-boards',tint:tint(1.42,.59),edge:tint(2.05,.89),plateId:p.id,x:(p.minX+p.maxX)/(2*unit),z:(p.minZ+p.maxZ)/(2*unit),y:(lo+hi)/2,
         w:(p.maxX-p.minX)/unit,d:(p.maxZ-p.minZ)/unit,h:hi-lo,ground:true,
         graded:Boolean(p.gradeX || p.gradeZ),corners:[...bottom,...top]};
       if(p.drifting)moving.push({plate:p,shape});
       return shape;
     });
-    terrainMeshes.set(terrain,{shapes,moving});
-    return shapes;
+    const byId=new Map();
+    for(const shape of shapes)if(!byId.has(shape.plateId))byId.set(shape.plateId,shape);
+    cached={shapes,moving,byId,root:surveyBranch(shapes,0,shapes.length),unit};
+    terrainMeshes.set(terrain,cached);
+    return cached;
   }
   function corners(x0,x1,y0,y1,z0,z1) {
     return [y0,y1].flatMap(y=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([x,z])=>({x,y,z})));
@@ -106,7 +151,7 @@ globalThis.ObservationMap=(()=>{
     ctx.stroke();
   }
   function drawHousing(canvas,snapshot,{anchor,viewport,actorColor,hidePortrait=false,plainTint=false,zoom=1,scale=1,magnification=1,pan=null,terrain,landmark,view,freeCamera=false,overviewProgress,visionPlacement='auto',
-      unitsPerMetre=29,time=performance.now()}={}) {
+      unitsPerMetre=29,time=performance.now(),readSolids}={}) {
     const primary=snapshot?.primary,b=snapshot?.cameraBasis,w=viewport?.width,h=viewport?.height;
     const follow=['follow','close','wide'].includes(view);
     if(!canvas||!finite(primary)||!finite(b?.right)||!finite(b?.up)||!finite(b?.forward)||!w||!h ||
@@ -336,23 +381,25 @@ globalThis.ObservationMap=(()=>{
       const horizontal=Math.abs(right.x)*ww+Math.abs(right.z)*dd,depth=Math.abs(forward.x)*ww+Math.abs(forward.z)*dd;
       return Math.abs(c.x)<=breadth+horizontal && c.y+hh>=lo && c.y-hh<=hi && c.z+depth>=surveyBack && c.z-depth<=front;
     }
-    const shapes=plateauShapes(terrain,unitsPerMetre,projector),plateIds=new Set(shapes.map(s=>s.plateId));
+    const mesh=plateauShapes(terrain,unitsPerMetre,projector);
+    const {plates,plateTests,branchTests}=surveyTerrain(mesh,inVolume);
     const distanceSq=s=>(s.x-primary.x)**2+(s.y-primary.y)**2+(s.z-primary.z)**2;
-    const nearest=items=>items.filter(s=>finite(s)&&inVolume(s)).sort((a,b)=>distanceSq(a)-distanceSq(b)).slice(0,quality.solids);
+    const nearest=items=>items.sort((a,b)=>distanceSq(a)-distanceSq(b)).slice(0,quality.solids);
     // Nearby cabinet pieces must not spend the entire terrain budget.
     // The unfolded map shows routes across its full footprint at low detail.
-    const props=(snapshot.solids??[]).filter(s=>!s.plateId || !plateIds.has(s.plateId));
+    const solids=readSolids ? readSolids() : snapshot.solids??[];
+    const props=solids.filter(s=>(!s.plateId || !mesh.byId.has(s.plateId)) && finite(s) && inVolume(s));
     let triangles=0,models=0;
     // The board ribbon is thinner than a map texel in overview. Its real
     // end-to-end path stays continuous even outside the solid-face budget.
     const overviewTerrain=range>80;
-    if(overviewTerrain)for(const s of shapes){
-      if(!s.spiral || !inVolume(s))continue;
+    if(overviewTerrain)for(const s of plates){
+      if(!s.spiral)continue;
       const top=s.corners.slice(4);
       const midpoint=(a,b)=>local({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});
       primitive([midpoint(top[0],top[3]),midpoint(top[1],top[2])],s.edge,null,null,true);
     }
-    for(const s of [...nearest(overviewTerrain?shapes.filter(s=>!s.spiral):shapes),...nearest(props)]){
+    for(const s of [...nearest(overviewTerrain?plates.filter(s=>!s.spiral):plates),...nearest(props)]){
       if(models<quality.models && s.cabinetRoot && snapshot.cabinetHologram && triangles<quality.primitives){
         const model=snapshot.cabinetHologram(s.cabinetRoot,unitsPerMetre);
         if(triangles+model.cost<=quality.primitives){
@@ -462,7 +509,7 @@ globalThis.ObservationMap=(()=>{
     // More distant ground and observers keep their full zoom range.
     let placeSymbol=null;
     if(landmark && visionPlacement==='auto' && coverage>=4){
-      const slab=shapes.find(s=>s.plateId===landmark.id);
+      const slab=mesh.byId.get(landmark.id);
       const at=locationOnMap(slab);
       if(at){
         const footprint=project(slab.corners.slice(4).map(local));
@@ -509,7 +556,7 @@ globalThis.ObservationMap=(()=>{
       pan:visiblePan,panStops:visibleStops?panStops.map(screen):null,emerging:follow && nearMap<1,
       worldScale,inverted:b.up.y<0,planeY:base.y,detail,opacity,physicalScale:gain,coverage,visionPlacement,visionOpacity:visionOpacity(view,overviewProgress,visionPlacement),pupil,rearFaces,frontFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
       lockPoint:socket&&{...socket,radius:4},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
-      rasterWidth:layerW,rasterHeight:layerH,frame:frame.map(q=>[q.x,q.y]),
+      rasterWidth:layerW,rasterHeight:layerH,plateTests,branchTests,frame:frame.map(q=>[q.x,q.y]),
       hitRegion:frame.length>=3?'polygon('+frame.map(p=>p.x.toFixed(2)+'px '+p.y.toFixed(2)+'px').join(',')+')':'inset(50%)'};
   }
   function placement(canvas){return !canvas?.hidden && views.get(canvas)?.placement || null;}

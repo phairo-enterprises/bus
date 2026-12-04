@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import test from 'node:test';
+import {createBlindSpotProjector} from '../plate/blind-spot-projector.js';
+import {cameraBasis} from '../plate/plate-camera.js';
+import {createPlateFields} from '../plate/plate-fields.js';
+import {createWorldTerrain} from '../plate/world-terrain.js';
+import {worldToPlate} from '../plate/world-coordinates.js';
+import '../plate/observation-map.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js'),unit=29;
+function recorder(){
+  const calls=[];
+  function context(layer){
+    const ctx={measureText:()=>({width:80})};
+    for(const name of ['setTransform','clearRect','beginPath','moveTo','lineTo','closePath','fill','stroke',
+      'save','restore','clip','drawImage','strokeRect','fillRect','rect','strokeText','fillText']){
+      ctx[name]=(...args)=>calls.push([layer,name,ctx.fillStyle,ctx.strokeStyle,ctx.lineWidth,ctx.globalAlpha,
+        ...(name==='drawImage'?args.slice(1):args)]);
+    }
+    return ctx;
+  }
+  const ctx=context('frame');
+  return {calls,canvas:{style:{},dataset:{},getContext:()=>ctx,ownerDocument:{
+    createElement:()=>{const paint=context('terrain');return {getContext:()=>paint};},
+    defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}
+  }}};
+}
+
+test('the map survey preserves exhaustive paint order through drift, pan and magnification',()=>{
+  const authored=createWorldTerrain(worldToPlate);
+  const plate=(id,minX,maxX,minZ,maxZ,extra={})=>({id,minX,maxX,minZ,maxZ,floor:430,thickness:15,...extra});
+  const drift=plate('drifter',80000,80290,300,400,{drifting:true,color:0xe81220});
+  const geometry=[
+    plate('long-crossing',-80000,210000,252,263,{gradeX:12}),
+    // Identical centers exercise stable translucent order across the low-detail budget.
+    ...Array.from({length:165},(_,i)=>plate('tie-'+i,554,646,250,270,{color:0x010101*i})),
+    ...authored,drift,plate('board',540,650,260,273,{region:'spiral-boards'})
+  ];
+  // Any drifting plate can leave its build-time bounds. Marking every plate
+  // as mobile forces a complete traversal through the normal draw entry.
+  const exhaustive=geometry.map(p=>({...p,drifting:true}));
+  const camera=new T.PerspectiveCamera(46,1);
+  const projector=createBlindSpotProjector(T,new T.Scene());
+  const primary={x:600/unit,y:-430/unit,z:320/unit,yaw:0};
+  const frame={primary,projector,visionRadius:240,secondary:{x:20,y:-14,z:9},solids:[
+    {plateId:'long-crossing',x:21,y:-14,z:9,w:3,h:1,d:1},
+    {x:21,y:-14,z:9,w:3,h:1,d:1,selected:true}]};
+  const accelerated=recorder(),reference=recorder();
+  const cases=[['follow',1,0,1,null],['follow',1,0,2,0],['follow',1,Math.PI*.57,.5,1],
+    ['follow',.025,Math.PI*1.2,1,null],['free',1,Math.PI,1,.5]];
+  for(const [i,[view,zoom,yaw,magnification,pan]] of cases.entries()){
+    if(i===2){
+      for(const moved of [drift,exhaustive.at(-2)]){
+        moved.minX=550;moved.maxX=840;moved.minZ=240;moved.maxZ=340;
+      }
+    }
+    primary.yaw=yaw;
+    const x=primary.x*unit,y=primary.y*unit,z=primary.z*unit,distance=zoom<1?18000:500;
+    camera.position.set(x,y+distance*.7,z+distance);camera.lookAt(x,y,z);camera.updateMatrixWorld();
+    frame.cameraBasis=cameraBasis(camera);
+    const options={view,zoom,magnification,pan,freeCamera:view==='free',time:i*200,viewport:{width:720,height:720}};
+    for(const [result,terrain] of [[reference,exhaustive],[accelerated,geometry]]){
+      result.calls.length=0;
+      globalThis.ObservationMap.draw(result.canvas,frame,{...options,terrain});
+    }
+    const stats=globalThis.ObservationMap.placement(accelerated.canvas);
+    assert.ok(stats,`map disappeared in case ${i}`);
+    assert.equal(globalThis.ObservationMap.placement(reference.canvas).plateTests,geometry.length);
+    assert.ok(accelerated.calls.length>20);
+    assert.deepEqual(accelerated.calls,reference.calls,`paint changed in case ${i}`);
+    if(view==='follow' && zoom===1)assert.ok(stats.plateTests+stats.branchTests<geometry.length/2);
+  }
+});
+
+test('skipped map paints avoid enumerating Three solids and ordinary snapshots remain immediate',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,1,1,4000);
+  const geometry=new T.BoxGeometry(4,6,8),material=new T.MeshBasicMaterial();
+  for(let i=0;i<8;i++){
+    const obj=new T.Mesh(geometry,material);
+    obj.position.set(i*3,16,35+i*2);stage.add(obj);
+  }
+  scene.add(stage);
+  camera.position.set(0,350,500);camera.lookAt(0,16,0);camera.updateMatrixWorld();
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
+  const actor={x:0,y:0,z:0,facing:1,lookX:0,lookZ:1};
+  try{
+    fields.indexStage();fields.update(actor,0,camera);
+    const frozen=fields.mapSnapshot(),firstX=frozen.solids[0].x;
+    assert.equal(frozen.solids.length,8);
+    let records=0;
+    for(const obj of stage.children)Object.defineProperty(obj.userData,'staticGround',{get(){records++;return false;}});
+    for(const [view,zoom] of [['first',5],['follow',1]]){
+      let eagerReads=0,lazyReads=0;
+      const eager=recorder(),lazy=recorder();
+      for(let frame=0;frame<12;frame++){
+        const options={view,zoom,time:frame*10,viewport:{width:720,height:720}};
+        records=0;
+        globalThis.ObservationMap.draw(eager.canvas,fields.mapSnapshot(),options);
+        eagerReads+=records;records=0;
+        globalThis.ObservationMap.draw(lazy.canvas,fields.mapFrame(),{...options,readSolids:()=>fields.mapSolids()});
+        lazyReads+=records;
+        assert.deepEqual(lazy.calls,eager.calls);
+        eager.calls.length=0;lazy.calls.length=0;
+      }
+      assert.equal(eagerReads,12*8);
+      assert.equal(lazyReads,view==='first'?0:2*8);
+    }
+    stage.children[0].position.x+=29;stage.updateMatrixWorld(true);
+    fields.update(actor,1,camera);
+    assert.equal(frozen.solids[0].x,firstX);
+    assert.equal(fields.mapSolids()[0].x,firstX+1);
+  }finally{fields.dispose();geometry.dispose();material.dispose();}
+});
