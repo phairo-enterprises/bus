@@ -4,6 +4,7 @@ import {unitsPerMetre} from './community-geometry.js';
 // The courtyard sky originally used this radius in authored world units.
 export const VISION_WALL_RADIUS=10000;
 export const VISION_WIDTH=.78,VISION_HEIGHT=.42;
+export const BLIND_SPOT_DROP=2;
 const mapRadii=new WeakMap();
 const glassRegions=new Set(['mountain-rim','undercourt-basin','basin-skin','spiral-boards']);
 // Keep the fragment plane budget bounded on mobile. Rank adjacent decks by
@@ -118,7 +119,9 @@ export function createVisionVolume(T){
   const cutGeometry=new T.BufferGeometry();
   let cutBuffer;
   const raiseLens=new T.Matrix4();
-  let radius=NaN,yaw=NaN,pitch=0,cutHeight=-Infinity;
+  const rearDeck=Array.from({length:4},()=>new T.Vector3());
+  const deckUp=new T.Vector3(),deckRight=new T.Vector3();
+  let radius=NaN,yaw=NaN,pitch=0,roll=0,cutHeight=-Infinity;
   // Unknown rooms use the same finite box as the two scene renderers.
   const roomPlate={minX:0,minZ:0,maxX:0,maxZ:0,floor:0,thickness:12};
   function roomSupport(room,actor,z){
@@ -132,7 +135,7 @@ export function createVisionVolume(T){
     return actor.x>=roomPlate.minX && actor.x<=roomPlate.maxX && z>=roomPlate.minZ &&
       z<=roomPlate.maxZ && actor.y<=roomPlate.floor?roomPlate:null;
   }
-  function update(actor,map,support=map.space?.plates?supportBelow(map,actor):null,elevation=0){
+  function update(actor,map,support=map.space?.plates?supportBelow(map,actor):null,elevation=actor.lookPitch??0,bank=actor.lookRoll??0){
     const range=visionWallRadius(map),height=16-actor.y,z=actor.z??0;
     const heading=actor.lookX||actor.lookZ?Math.atan2(actor.lookX,actor.lookZ):(actor.facing<0?-1:1)*Math.PI/2;
     const room=map.space?.plates?null:map.room;
@@ -172,10 +175,19 @@ export function createVisionVolume(T){
     // dimensions alone do not describe the walkable surface or its openings.
     const otherMesh=room?.floorMesh && !room.floorMesh.support;
     const bottom=solidSupport?-plateFloorAt(support,actor.x,z)-(support.thickness||0):otherMesh?-room.floor:-Infinity;
-    if(!changed && radius===range && yaw===heading && pitch===elevation && cutHeight===bottom && origin.x===actor.x && origin.y===height && origin.z===z)return;
-    radius=range;yaw=heading;pitch=elevation;cutHeight=bottom;origin.set(actor.x,height,z);
+    if(!changed && radius===range && yaw===heading && pitch===elevation && roll===bank && cutHeight===bottom && origin.x===actor.x && origin.y===height && origin.z===z)return;
+    radius=range;yaw=heading;pitch=elevation;roll=bank;cutHeight=bottom;origin.set(actor.x,height,z);
     transform.makeRotationY(yaw);
     if(pitch)transform.multiply(raiseLens.makeRotationX(-pitch));
+    if(roll)transform.multiply(raiseLens.makeRotationZ(roll));
+    deckUp.setFromMatrixColumn(transform,1);
+    deckRight.setFromMatrixColumn(transform,0);
+    // A single upper face extends from below the eyeball into the rear half.
+    // It travels with the body even in mid-air, outside all collision and picking layers.
+    for(let i=0;i<4;i++){
+      rearDeck[i].set(i===1 || i===2 ? radius : -radius,-BLIND_SPOT_DROP,i<2 ? 0 : -radius)
+        .applyMatrix4(transform).add(origin);
+    }
     transform.scale(uniformScale.setScalar(radius)).setPosition(origin);
     normalMatrix.getNormalMatrix(transform);
     for(let i=0;i<planes.length;i++)planes[i].copy(localPlanes[i]).applyMatrix4(transform,normalMatrix);
@@ -223,8 +235,17 @@ export function createVisionVolume(T){
   function containsField(p){return planes[0].distanceToPoint(p)>=-1e-6 &&
     (insideCore(p)||planes.every(plane=>plane.distanceToPoint(p)>=-1e-6));}
   const contains=p=>containsField(p) && !inFloorShadow(p);
+  function aboveDeck(p){return deckUp.dot(intersection.subVectors(p,rearDeck[0]))>1e-6;}
+  function deckMasks(eye,p){
+    const a=deckUp.dot(intersection.subVectors(eye,rearDeck[0])),b=deckUp.dot(intersection.subVectors(p,rearDeck[0]));
+    if(a<=0 || b>=0)return false;
+    intersection.lerpVectors(eye,p,a/(a-b)).sub(origin);
+    const depth=intersection.dot(planes[0].normal);
+    return depth<=0 && depth>=-radius && Math.abs(intersection.dot(deckRight))<=radius;
+  }
   function visibleFrom(eye,p){
     if(!contains(p))return false;
+    if(deckMasks(eye,p))return false;
     const from=planes[0].distanceToPoint(eye),to=planes[0].distanceToPoint(p);
     if(from>=0 || to-from<1e-6 || !cutPolygons.length)return true;
     intersection.lerpVectors(eye,p,-from/(to-from));
@@ -293,6 +314,6 @@ export function createVisionVolume(T){
     wallPoint.copy(origin).addScaledVector(direction,distance*.998);
     return clipFloor && inFloorShadow(wallPoint)?null:wallPoint;
   }
-  return {geometry,cutGeometry,cutPoints,cutPolygons,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
+  return {geometry,cutGeometry,cutPoints,cutPolygons,rearDeck,aboveDeck,origin,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
     radiusMetres:()=>radius/unitsPerMetre};
 }

@@ -20,6 +20,9 @@ export function screenPoint(hx,hy,d,near=1) {
 function intersection(a,b) {
   const near=a.near??1, t=(near-a.d)/(b.d-a.d);
   const p=screenPoint(a.hx+(b.hx-a.hx)*t,a.hy+(b.hy-a.hy)*t,near,near);
+  if(a.wx!==undefined){
+    p.wx=a.wx+(b.wx-a.wx)*t;p.wy=a.wy+(b.wy-a.wy)*t;p.wz=a.wz+(b.wz-a.wz)*t;
+  }
   if(a.u!==undefined){p.u=a.u+(b.u-a.u)*t;p.v=a.v+(b.v-a.v)*t;}
   return p;
 }
@@ -62,11 +65,46 @@ function splitAtPlane(poly,dist,line){
   return {positive,negative};
 }
 
-export function visiblePrimitive(a,b,c,width,height,emit){
+export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){
+  const last=c??b;
+  if((a.d<a.near && b.d<b.near && last.d<last.near) ||
+     (a.hx<0 && b.hx<0 && last.hx<0) ||
+     (a.hy<0 && b.hy<0 && last.hy<0) ||
+     (a.hx>width*a.d && b.hx>width*b.d && last.hx>width*last.d) ||
+     (a.hy>height*a.d && b.hy>height*b.d && last.hy>height*last.d))return;
   const volume=a.volume;
   if(!volume){screenPrimitive(a,b,c,width,height,emit);return;}
   const line=!c,insideField=a.inside && b.inside && (line || c.inside);
-  const shadows=volume.floorShadows;
+  const blockers=a.eyeOcclusion?.blockers(a,b,c);
+  if(blockers===null)return;
+  const maskBlockers=allowMasks && c && blockers?.length;
+  if(maskBlockers){
+    const output=emit;
+    emit=(p,q,r)=>{
+      const masks=[];
+      nextShadow: for(const shadow of blockers){
+        let polygon=[p,q,r],partial=false;
+        for(const plane of shadow){
+          const dist=polygon.map(v=>wallDistance(v,plane));
+          if(dist.every(d=>d<=0))continue nextShadow;
+          if(dist.some(d=>d<0)){
+            partial=true;
+            polygon=splitAtPlane(polygon,dist,false).positive;
+            if(polygon.length<3)continue nextShadow;
+          }
+        }
+        if(!partial)return;
+        // Intersecting one inverse path per blocker subtracts their union,
+        // including overlapping shadows, without triangulating all the gaps.
+        const mask=new Path2D();mask.rect(-1,-1,width+2,height+2);
+        mask.moveTo(polygon[0].x,polygon[0].y);
+        for(let i=1;i<polygon.length;i++)mask.lineTo(polygon[i].x,polygon[i].y);
+        mask.closePath();masks.push(mask);
+      }
+      output(p,q,r,masks.length?masks:null);
+    };
+  }
+  const shadows=!maskBlockers && blockers?.length?volume.floorShadows.concat(blockers):volume.floorShadows;
   // Most nearby triangles clear every underside. Avoid splitting live meshes
   // and panorama patches when their entire primitive is above those planes.
   if(insideField && shadows.every(([cap])=>wallDistance(a,cap)<0 &&
@@ -93,6 +131,17 @@ export function visiblePrimitive(a,b,c,width,height,emit){
     shadowsToCheck: for(let i=first;i<shadows.length;i++){
       const shadow=shadows[i];
       if(shadow.some(plane=>piece.every(p=>wallDistance(p,plane)<0)))continue;
+      // A triangle can miss the corner of a shadow while straddling each
+      // of its planes. Avoid fragmenting the entire primitive in this case.
+      if(!maskBlockers && blockers?.length){
+        let overlap=piece;
+        for(const plane of shadow){
+          const dist=overlap.map(p=>wallDistance(p,plane));
+          if(dist.every(d=>d<=0))continue shadowsToCheck;
+          if(dist.some(d=>d<0))overlap=splitAtPlane(overlap,dist,line).positive;
+          if(overlap.length<(line?2:3))continue shadowsToCheck;
+        }
+      }
       for(const plane of shadow){
         const dist=piece.map(p=>wallDistance(p,plane));
         if(dist.every(d=>d<0))continue shadowsToCheck;
@@ -163,16 +212,16 @@ export function createCanvasPanorama(T,doc,cellWidth) {
   });
   const cache=new Map(), offset=new T.Vector3(), world=new T.Vector3(), gaze=new T.Vector3();
   const frustum=new T.Frustum(), viewProjection=new T.Matrix4();
-  const archive=createPanoramaArchive(), loading=new Set(), decodeFailures=new Set(), previousFaces=new Map();
+  const archive=createPanoramaArchive(), loading=new Set(), decodeFailures=new Set();
   const stable=createStaticPanoramaArchive('canvas-raster-cube-192-v1'), checked=new Set();
   let quality=readFarResolution(),residentPixels=0;
   let groups=[], wanted=new Set(), generation=0, captures=0, restores=0, staticRestores=0, evictions=0,
     refreshes=0, lastCapture=-Infinity, cost=2;
 
-  function begin(origins) {
+  function begin(origins,camera) {
     groups=origins.map(p=>{
       const origin=p.clone().divideScalar(cellWidth).round().multiplyScalar(cellWidth);
-      return {origin,key:origin.toArray().join(','),bands:new Map()};
+      return {origin,baseline:origin.distanceTo(camera.position),key:origin.toArray().join(','),bands:new Map()};
     });
   }
 
@@ -283,7 +332,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     captures++;lastCapture=now;
   }
 
-  function draw(ctx,camera,project,w,h,radius,now,frameGap,work,enqueue,paint,observed) {
+  function draw(ctx,camera,project,w,h,focalPixels,now,frameGap,work,enqueue,paint,observed) {
     const jobs=[];
     camera.getWorldDirection(gaze);
     frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -295,7 +344,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
         const key=JSON.stringify([group.key,i,...items.map(item=>
           eligible ? [item.key,item.staticKey,item.revision] : item.key)]);
         const face=faces[i];
-        jobs.push({slot:[owner,level,i].join(','),radius:(band.min+band.max)/2,key,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
+        jobs.push({band,radius:(band.min+band.max)/2,key,items,face,stable:eligible,origin:group.origin,revision:items.map(item=>item.revision).join('|'),
           visible:items.some(item=>frustum.intersectsBox(item.bounds)),priority:face.forward.dot(gaze)});
       }
     }
@@ -339,21 +388,10 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     }
     // Composite the scope first, as in the WebGL sphere render order.
     jobs.sort((a,b)=>b.radius-a.radius);
+    const incomplete=new Set(jobs.filter(job=>!(cache.get(job.key)?.image.width>=2*focalPixels)).map(job=>job.band));
     for(const job of jobs) {
-      // Capture can evict a previously selected canvas during this very draw.
-      let entry=cache.get(job.key), origin=job.origin;
-      const {face}=job;
-      if(entry) previousFaces.set(job.slot,{key:job.key,origin});
-      else {
-        // While a new cell is loading, its preceding face can remain visible
-        // if every represented shape still belongs to the observed far field.
-        const previous=previousFaces.get(job.slot), old=previous && cache.get(previous.key);
-        if(old && previous.origin.distanceTo(origin)<=2*cellWidth) {
-          const ids=new Set(job.items.map(item=>item.key));
-          if([...old.positions.keys()].every(id=>ids.has(id))){entry=old;origin=previous.origin;}
-        }
-      }
-      if(!entry)continue;
+      if(incomplete.has(job.band))continue;
+      const entry=cache.get(job.key),{face,origin}=job;
       const size=entry.image.width;
       entry.coverage??=occupiedPatches(entry.ctx);
       let nearest=Infinity,farthest=0;
@@ -377,11 +415,11 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       }
     }
   }
-  return {begin,include,draw,activate:key=>stable.activate(key),
+  return {begin,include,draw,baseline:index=>groups[index].baseline,activate:key=>stable.activate(key),
     farResolution:()=>quality,setFarResolution(size){if(FAR_RESOLUTIONS.includes(size))quality=size;},
     inspect:()=>({faces:cache.size,residentPixels,archived:archive.size,captures,restores,staticRestores,evictions,refreshes}),
     clear(){
-      generation++;wanted.clear();loading.clear();checked.clear();decodeFailures.clear();previousFaces.clear();
+      generation++;wanted.clear();loading.clear();checked.clear();decodeFailures.clear();
       archive.clear();stable.close();
       for(const entry of cache.values())entry.image.width=0;
       cache.clear();groups=[];lastCapture=-Infinity;residentPixels=0;

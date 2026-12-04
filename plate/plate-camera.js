@@ -1,4 +1,4 @@
-export const cameraModes=[['follow','Third person'],['director','Director camera'],['close','Close follow'],
+export const cameraModes=[['follow','Third person'],['director','Cinematic camera'],['close','Close follow'],
   ['wide','Wide follow'],['first','First person'],['free','Free camera']];
 
 const initialZoom=view=>view==='first'?5:1;
@@ -7,7 +7,7 @@ const initialZoom=view=>view==='first'?5:1;
 // keeps its own zoom and restores the previous rail on return.
 export function createCameraViewState(savedMode,onChange=()=>{}){
   let view=cameraModes.some(([id])=>id===savedMode)?savedMode:'follow';
-  let zoom=initialZoom(view),returnView,returnZoom;
+  let zoom=initialZoom(view),returnView,returnZoom,cinematic=false;
   function select(mode){
     if(mode===view || !cameraModes.some(([id])=>id===mode))return;
     if(mode==='free'){returnView=view;returnZoom=zoom;}
@@ -21,7 +21,11 @@ export function createCameraViewState(savedMode,onChange=()=>{}){
     if(view==='first' && value<5)select('follow');
     zoom=Math.max(minimum(),Math.min(5,value));
   }
-  return {select,setZoom,get view(){return view;},get zoom(){return zoom;},get minZoom(){return minimum();}};
+  // A macro borrows the cinematic lens for its fixed simulation ticks. Keep
+  // the selected lens and zoom intact, including the full first-person stop.
+  const borrowed=()=>cinematic && view!=='director' && view!=='free';
+  return {select,setZoom,setCinematic(active){cinematic=Boolean(active);},
+    get view(){return borrowed()?'director':view;},get zoom(){return borrowed()?1:zoom;},get minZoom(){return minimum();}};
 }
 
 // The observer can orbit the avatar's field from either side. The optical

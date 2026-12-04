@@ -17,7 +17,7 @@ export function courtyardCadence(){
   let last,peers,markers,activeUntil=0;
   return function displayInterval(time,state,view,overlay){
     const a=state.actor;
-    const values=[state.map,state.arrival,a.x,a.y,a.z,a.lookX,a.lookZ,a.facing,a.color,state.selectedDeviceId,state.nearDeviceId,
+    const values=[state.map,state.arrival,a.x,a.y,a.z,a.lookX,a.lookZ,a.lookPitch,a.lookRoll,a.eyeManeuver,a.facing,a.color,state.selectedDeviceId,state.nearDeviceId,
       ...view,...overlay];
     // Local population walks continuously, even beside a stationary player.
     // The idle paints show that motion. Shared seats still wake the full view.

@@ -2,6 +2,7 @@ import {actorInks} from './actor-inks.js';
 import {dominantSwatch} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
 import {ZERO_CAST} from './zero-cast.js';
+import {eyeHeading} from './avatar-eye.js';
 
 // The production Gravy Guy from bf71d9a. Its orthographic portrait framed
 // 36 authored units in 64 texels. The body itself was 32 units tall.
@@ -55,6 +56,32 @@ export function createGravyAvatar(T,own,tint=surface.color){
   return root;
 }
 
+export function visibleAvatarEye(state,view,camera,eye){
+  return view!=='first' && !state.drivingBodies && !state.actor.hollowSoulTraveler &&
+    camera.position.distanceToSquared(eye)>radius*radius;
+}
+
+// The body's local +Z is its line of sight. Concentric spherical caps follow
+// the shell through profile views and disappear around its far side.
+export function createAvatarEyeMesh(T,own){
+  const mesh=makePickupMesh(T,own);
+  function cap(angle,scale,color,dx=0,dy=0){
+    const geometry=own(new T.SphereGeometry(radius*scale,32,6,0,Math.PI*2,0,angle));
+    geometry.rotateX(Math.PI/2);
+    const material=own(new T.MeshBasicMaterial({color,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1}));
+    const part=new T.Mesh(geometry,material);
+    part.rotation.set(-dy,dx,0,'YXZ');mesh.add(part);
+  }
+  cap(.274,1.003,0x337a78);
+  cap(.141,1.006,0x122d3c);
+  cap(.032,1.009,0xe1fff4,-.066,.066);
+  return {mesh,update(actor,eye){
+    mesh.position.copy(eye);
+    mesh.rotation.set(-(actor.lookPitch??0),eyeHeading(actor),actor.lookRoll??0,'YXZ');
+    mesh.material.color.setHex(actor.color??surface.color);
+  }};
+}
+
 // Both map backends use the original mesh and a CPU raster of the r128
 // flat-shaded standard material. This keeps the fixed pixel grid available
 // when the browser cannot create a WebGL context.
@@ -99,11 +126,13 @@ function createPortrait(T,document,kind,tint,size=pixels){
     right.crossVectors(basis.up,eye);
     if(right.lengthSq()<1e-10)right.copy(basis.right);
     right.normalize();up.crossVectors(eye,right).normalize();
-    const key=[x,z,right.x,right.y,right.z,up.x,up.y,up.z].join(',');
+    const oriented=Number.isFinite(pose.yaw);
+    const key=[oriented?pose.yaw:x,oriented?pose.pitch:z,pose.roll,right.x,right.y,right.z,up.x,up.y,up.z].join(',');
     if(key===lastKey)return;
     lastKey=key;
     half.copy(sun).add(eye).normalize();
-    body.rotation.set(z/radius,0,-x/radius);
+    if(oriented)body.rotation.set(-(pose.pitch??0),pose.yaw,pose.roll??0,'YXZ');
+    else body.rotation.set(z/radius,0,-x/radius);
     rotation.makeRotationFromEuler(body.rotation);
     for(let i=0;i<vertices.count;i++){
       const p=rotated[i].fromBufferAttribute(vertices,i).applyMatrix4(rotation);
@@ -128,6 +157,25 @@ function createPortrait(T,document,kind,tint,size=pixels){
       }
     }
     ctx.putImageData(raster,0,0);
+    if(oriented){
+      // Project a small iris tangent to the sphere. It turns edge-on at the
+      // silhouette and disappears on the rear, just like its physical eye.
+      normal.set(0,0,1).applyMatrix4(rotation);
+      const front=normal.dot(eye);
+      if(front>.12){
+        const r=radius*size/frame,dx=normal.dot(right),dy=-normal.dot(up);
+        const cx=size/2+dx*r*.98,cy=size/2+dy*r*.98,angle=Math.atan2(dy,dx);
+        for(const [fraction,ink] of [[.27,'#337a78'],[.14,'#122d3c']]){
+          ctx.fillStyle=ink;ctx.beginPath();
+          ctx.ellipse(cx,cy,r*fraction*front,r*fraction,angle,0,2*Math.PI);ctx.fill();
+        }
+        normal.set(-.066,.066,1).normalize().applyMatrix4(rotation);
+        if(normal.dot(eye)>0){
+          ctx.fillStyle='#e1fff4';ctx.beginPath();
+          ctx.arc(size/2+r*normal.dot(right),size/2-r*normal.dot(up),r*.032,0,2*Math.PI);ctx.fill();
+        }
+      }
+    }
   }
   return {image,update,dispose(){body.geometry.dispose();body.material.dispose();}};
 }
@@ -202,10 +250,19 @@ export function avatarMaterial(T,own,tint,ghost=false){
   return inks.get(key);
 }
 
+let eyePortrait=null;
 export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false){
   if(!(screenRadius>0))return;
   const art=avatarArt(globalThis.THREE,ctx.canvas.ownerDocument,tint,plainTint);
-  const image=coarse?art.coarse:art.detail;
+  let image=coarse?art.coarse:art.detail;
+  if(basis && Number.isFinite(pose?.yaw) && (tint===surface.color || plainTint)){
+    if(eyePortrait?.tint!==tint || eyePortrait.doc!==ctx.canvas.ownerDocument){
+      eyePortrait?.portrait.dispose();
+      eyePortrait={tint,doc:ctx.canvas.ownerDocument,portrait:createPortrait(globalThis.THREE,ctx.canvas.ownerDocument,'avatar',tint)};
+    }
+    eyePortrait.portrait.update(basis,pose);
+    image=eyePortrait.portrait.image;
+  }
   const side=screenRadius*frame/radius;
   ctx.save();ctx.imageSmoothingEnabled=side<image.width;
   ctx.drawImage(image,x-side/2,y-side/2,side,side);ctx.restore();

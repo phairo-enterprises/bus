@@ -27,8 +27,8 @@ export const gpuChoices=[['default','Browser default'],['low-power','Power savin
 export function gpuPreference() {
   try {
     const value=localStorage.getItem(preferenceKey);
-    return gpuChoices.find(([key])=>key===value)?.[0] ?? 'default';
-  } catch {return 'default';}
+    return gpuChoices.find(([key])=>key===value)?.[0] ?? 'high-performance';
+  } catch {return 'high-performance';}
 }
 export function saveGpuPreference(value) {
   if(!gpuChoices.some(([key])=>key===value))return false;

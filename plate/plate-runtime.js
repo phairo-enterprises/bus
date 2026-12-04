@@ -15,6 +15,7 @@ import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './
 import {ZERO_CAST,readZeroCast,padDestination,tangyFlight,createStoryMovement} from './zero-cast.js';
 import {createStoryEquipment} from './zero-equipment.js';
 import {stepSpyWeb,webView,catchSpySurface} from './spicy-web.js';
+import {eyeHeading,turnEye,startEyeManeuver,stepEyeManeuver} from './avatar-eye.js';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -291,6 +292,7 @@ export function createPlateGame(canvas, options={}) {
       arcadeRide:boarded?{id:boarded.id,tick:seatTicks}:null,
       actor:{...(avatarColor!==undefined?{color:avatarColor}:{}),x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
         vz:actor.vz/scale,lookX:actor.lookX,lookZ:actor.lookZ,
+        lookPitch:actor.lookPitch??0,lookRoll:actor.lookRoll??0,eyeManeuver:Boolean(actor.eyeManeuver),
         grounded:actor.grounded,groundEligible:actor.grounded || inVoid,inVoid,facing:actor.facing,
         clutch:Boolean(actor.clutchActive),clutchForced:Boolean(actor.clutchForced),name:map.tagPad?ZERO_CAST[cast.active].name:actorName},
       castMember:map.tagPad?cast.active:null, storyPad:storyPad(),
@@ -334,6 +336,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function bodyPose(body) {
     return {x:body.x,y:body.y,z:body.z,lookX:body.lookX,lookZ:body.lookZ,vy:body.vy,
+      ...(body.lookPitch?{lookPitch:body.lookPitch}:{}),...(body.lookRoll?{lookRoll:body.lookRoll}:{}),
       airJumpSpent:body.airJumpSpent,airDashSpent:body.airDashSpent,coyote:body.coyote,lipJump:Boolean(body.lipJump)};
   }
   function capturePlateBody(place) {
@@ -362,7 +365,7 @@ export function createPlateGame(canvas, options={}) {
     loadingMap=null;failedMap=null;
     actor=spawnPlateBody(...map.spawn,map);
     actor.x=pose.x;actor.y=pose.y;actor.z=pose.z;
-    faceActor(pose.lookX,pose.lookZ);
+    restoreEye(pose,true);
     actor.grounded=restsOnSurface(map,actor);
     actor.inVoid=bodyInVoid(map,actor);
     // Switching plates during a jump must preserve its vertical trajectory
@@ -531,10 +534,31 @@ export function createPlateGame(canvas, options={}) {
     notice=device.name;
     emit(); return true;
   }
-  function faceActor(x,z) {
+  function faceActor(x,z,pitch,roll) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return;
     actor.lookX=Math.round(x); actor.lookZ=Math.round(z);
+    if(Number.isFinite(pitch))actor.lookPitch=pitch%(2*Math.PI);
+    if(Number.isFinite(roll))actor.lookRoll=roll%(2*Math.PI);
     if (actor.lookX) actor.facing=Math.sign(actor.lookX);
+  }
+  function restoreEye(pose,arrival){
+    faceActor(pose.lookX,pose.lookZ);
+    for(const key of ['lookPitch','lookRoll']){
+      if(Number.isFinite(pose[key]))actor[key]=pose[key]%(2*Math.PI);
+      else if(arrival)actor[key]=0;
+    }
+    if(arrival)delete actor.eyeManeuver;
+  }
+  function eyeBasis(){
+    const heading=eyeHeading(actor);
+    return {rightX:-Math.round(Math.cos(heading)*BASIS_SCALE),rightZ:Math.round(Math.sin(heading)*BASIS_SCALE),
+      invertedPitch:Math.cos(actor.lookPitch??0)<0};
+  }
+  function turnAvatar(dx,dy,bank){
+    return controller==='play' && driving.manual && Boolean(map.space || map.room || map.depthCourse) && turnEye(actor,dx,dy,bank);
+  }
+  function eyeManeuver(id){
+    return controller==='play' && driving.manual && Boolean(map.space || map.room || map.depthCourse) && startEyeManeuver(actor,id);
   }
   // A server checkpoint, an authored destination and a demo handoff all place
   // the existing body on the current plate, using its integer position units.
@@ -572,7 +596,7 @@ export function createPlateGame(canvas, options={}) {
     actor.grounded=!flying && restsOnSurface(map,actor);
     actor.inVoid=map.space?.gravityFluid ? bodyInVoid(map,actor) :
       Boolean(map.space?.plates && !actor.grounded && pose.inVoid!==false);
-    faceActor(pose.lookX,pose.lookZ);
+    restoreEye(pose,arrived);
     return true;
   }
   // A spatial utterance runs at the destination on the existing sphere within
@@ -704,6 +728,7 @@ export function createPlateGame(canvas, options={}) {
       waitingForTerrain=false;
     }
     tick++; mapTick++;
+    if(!parkedMovement && controller==='play')stepEyeManeuver(actor);
     if (!parkedMovement && admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick)) return;
     const external=options.externalDriver?.(map) || (map.id===hubId && !driving.manual);
     const localRider=map.id===hubId && controller==='play' && !external;
@@ -743,7 +768,7 @@ export function createPlateGame(canvas, options={}) {
       (map.campaign==='Subgame Zero' || available.groundJump ? available : {...available,groundJump:true}) :
       abilities.groundDash || abilities.airDash;
     const basis=map.space && controller==='play' ?
-      options.cameraBasis?.(map.id,arrival) ?? {rightX:-actor.lookZ,rightZ:actor.lookX} : null;
+      options.cameraBasis?.(map.id,arrival) ?? eyeBasis() : null;
     // Gear transitions use exact step deadlines. Waiting for an admitted
     // step must not skip one of those deadlines or consume a pending jump.
     if (!admitLocalStep) movementTick=tick-1;
@@ -941,7 +966,7 @@ export function createPlateGame(canvas, options={}) {
     if(!driving.pose && (keepSeparate || driving.preferences().manual===true))return driving.accept(detail,{...spawn,x:spawn.x+48});
     return driving.accept(detail,spawn);
   }
-  return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
+  return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     get mapId(){return map.id;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
