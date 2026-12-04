@@ -34,7 +34,7 @@ import {createPlateMaterials,createCabinetGlassFinish,selectGlass} from './plate
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
 import {createAvatarVision} from './avatar-vision.js';
-import {readFieldRadii,validFieldRadii,worldPixelRatio,centerBufferSize,centerPixelPitch,centerRasterMode,centerRasterPitch,centerSoftEdges,farImageFits,farBoundsInsideField} from './plate-display.js';
+import {createFieldComparison,worldPixelRatio,centerBufferSize,centerPixelPitch,centerRasterMode,centerRasterPitch,centerSoftEdges,farImageFits,farBoundsInsideField} from './plate-display.js';
 import {fieldObserver,PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {createCameraAim} from './camera-aim.js';
@@ -113,7 +113,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let coverageImage,coverageContext,integratedImage,integratedContext;
   surface.style.imageRendering='auto';
   let worldStage;
-  const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
+  const regularPanorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
+  let panorama=regularPanorama,panoramaKey;
   const cabinets=new Map();
   const resources=new Set(), own=value=>{resources.add(value);return value;};
   const paints=new WeakMap();
@@ -150,7 +151,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let insetAnchor=null, cameraBasis=null;
   let yaw=0,pitch=.33,arrival=null,body=null,overviewProgress;
   let observer=createObservationCamera();
-  let {center:centerDistance,outer:middle}=readFieldRadii();
+  const comparison=createFieldComparison({
+    farResolution:()=>panorama.farResolution(),setFarResolution:size=>panorama.setFarResolution(size)
+  },(center,outer)=>{centerDistance=center;middle=outer;dirty=true;});
+  let {center:centerDistance,outer:middle}=comparison.configured;
   let saved={};
   try {saved=JSON.parse(localStorage.getItem('max.plate.camera.v1')) || {};} catch {}
   const slotsByMap=Object.assign(Object.create(null),saved.slots);
@@ -187,6 +191,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
     resources.clear();cabinets.clear();vision.clear();panorama.clear();all=[];solids=[];targets=[];
+    if(panorama!==regularPanorama)regularPanorama.clear();
   }
   function build(state,stills) {
     disposeMap();
@@ -349,7 +354,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if (mapId!==state.mapId || state.mapId!=='backup-strats')scope=null;
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
     plateLayout=state.map.space?.plates;
-    panorama.activate(JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]));
+    panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]);
+    regularPanorama.activate(panoramaKey);
+    if(panorama!==regularPanorama)panorama.activate(panoramaKey+'/comparison');
     dirty=true;
   }
 
@@ -942,7 +949,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(object.glassLod){
         const range=mapScope?Math.min(item.bounds.distanceToPoint(origins[0]),item.bounds.distanceToPoint(origins[1])):
           item.bounds.distanceToPoint(origins[0]);
-        selectGlass(object,optic?0:range,centerDistance*unit,middle*unit);
+        selectGlass(object,optic?0:range,comparison.configured.center*unit,comparison.configured.outer*unit);
       }
       const material=object.material;
       const map=material.map;
@@ -1180,10 +1187,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,release,{signal});
   window.addEventListener('blur',()=>{contacts.clear();pinch=null;},{signal});
   canvas.addEventListener('wheel',e=>{if(canControl()){e.preventDefault();setZoom(lensState.zoom*Math.exp(-e.deltaY*.0018));}},{signal,passive:false});
-  function setRadii(center,outer){
-    if(!validFieldRadii(center,outer))return false;
-    centerDistance=center;middle=outer;dirty=true;return true;
-  }
   function mapFrame(){
     const scope=mapScope&&fieldObserver(mapScope);
     return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,cabinetHologram,primary:body&&{x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
@@ -1192,10 +1195,19 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const fields={
     objectLods:()=>objectLodChoices(worldStage),
-    inspect:()=>({...counts,environment:environmentProxies.inspect(),culledBorders:borders.rejectedCount(),centerDistance,middleDistance:middle,observer:mapScope,panorama:panorama.inspect()}),
-    farResolution:panorama.farResolution,
-    setFarResolution(size){panorama.setFarResolution(size);dirty=true;},
-    setRadii,setDistance(value){return setRadii(centerDistance,value);},
+    inspect:()=>({...counts,environment:environmentProxies.inspect(),culledBorders:borders.rejectedCount(),centerDistance,middleDistance:middle,outerComparison:comparison.active(),configured:{...comparison.configured},observer:mapScope,panorama:panorama.inspect()}),
+    ...comparison.controls,
+    setOuterComparison(enabled){
+      if(typeof enabled==='boolean' && enabled!==comparison.active()){
+        if(enabled){
+          panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
+          if(panoramaKey)panorama.activate(panoramaKey+'/comparison');
+        }else{
+          panorama.clear();panorama=regularPanorama;
+        }
+      }
+      return comparison.controls.setOuterComparison(enabled);
+    },
     mapFrame,mapSolids:()=>solids,mapSnapshot:()=>({...mapFrame(),solids})
   };
   let paintTrail;
