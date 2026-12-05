@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="48" viewBox="0 0 56 48">
+  <!-- Cast base, two sloping shoulders and a dished glass keytop. -->
+  <g stroke-linejoin="round">
+    <path d="M2 37 5 11 12 4 45 4 51 9 55 36 53 43 47 47 8 47 2 42Z" fill="#052c21" fill-opacity=".23" stroke="#397957"/>
+    <path d="m2 37 7-23 5-6 29 0 6 5 6 23-8 7H10Z" fill="#134e38" fill-opacity=".20" stroke="#438761"/>
+    <path d="m2 37 7-23 5-6-2 22-5 9Z" fill="#4ca176" fill-opacity=".58"/>
+    <path d="m49 13 6 23-8 7-5-11 1-21Z" fill="#061d19" fill-opacity=".76"/>
+    <path d="M10 36 7 32 10 12 15 6 42 6 48 11 49 30 44 36Z" fill="#234f3d" fill-opacity=".24" stroke="#9adcb2"/>
+    <path d="m13 12 4-3h23l5 4-1 15-4 4H16l-4-4Z" fill="#09271f" fill-opacity=".33" stroke="#4a8b6a"/>
+    <path d="m12 28 4 4h24l4-4" fill="none" stroke="#80ba97"/>
+    <path d="m9 40 4 2h31l4-2" fill="none" stroke="#58946e"/>
+  </g>
+</svg>

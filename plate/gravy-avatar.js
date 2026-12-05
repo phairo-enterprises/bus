@@ -3,10 +3,11 @@ import {dominantSwatch} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {eyeHeading} from './avatar-eye.js';
+import {avatarRadius as radius} from './plate-camera.js';
 
 // The production Gravy Guy from bf71d9a. Its orthographic portrait framed
 // 36 authored units in 64 texels. The body itself was 32 units tall.
-const radius=16, frame=36, pixels=64, unitsPerMetre=29;
+const frame=36, pixels=64, unitsPerMetre=29;
 const surface={color:0x9bf5d8,roughness:.72,metalness:.08,emissive:0x0b2829,flatShading:true};
 const studioLight={sky:0xc8e4ff,ground:0x566078,sun:0xfff0da,sunIntensity:1.15};
 
@@ -56,44 +57,31 @@ export function createGravyAvatar(T,own,tint=surface.color){
   return root;
 }
 
-export function avatarEyeOpacity(state,view,camera,eye){
+export function avatarEyeOpacity(state,view,camera,eye,zoom=1){
   if(view==='first' || state.drivingBodies || state.actor.hollowSoulTraveler)return 0;
   const distance=camera.position.distanceTo(eye);
-  if(distance<=radius)return 0;
-  if(view==='free' || view==='director')return 1;
-  // Keep a screen-filling shell clear while the map portrait emerges.
-  // The shell reaches full opacity as the lens takes in the surrounding room.
-  const halfHeight=distance*Math.tan(camera.fov*Math.PI/360);
-  const t=Math.max(0,Math.min(1,(halfHeight-1.35*radius)/(2*radius)));
-  return .28*t*t*(3-2*t);
+  if(distance<=radius || zoom<=1)return 0;
+  const emergence=Math.min(1,(distance-radius)/radius);
+  const pullback=Math.min(1,(zoom-1)/4);
+  return .12*emergence*emergence*(3-2*emergence)*pullback*pullback*(3-2*pullback);
 }
 
-// The body's local +Z is its line of sight. Concentric spherical caps follow
-// the shell through profile views and disappear around its far side.
+// The local player's transparent shell shades each covered pixel once.
+// Posed irises and costume colors belong to the independently scaled portrait
+// inside the survey and to externally viewed actors.
 export function createAvatarEyeMesh(T,own){
-  const mesh=makePickupMesh(T,own);
-  function cap(angle,scale,color,dx=0,dy=0){
-    const geometry=own(new T.SphereGeometry(radius*scale,32,6,0,Math.PI*2,0,angle));
-    geometry.rotateX(Math.PI/2);
-    const material=own(new T.MeshBasicMaterial({color,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1}));
-    const part=new T.Mesh(geometry,material);
-    part.rotation.set(-dy,dx,0,'YXZ');mesh.add(part);
-  }
-  cap(.274,1.003,0x337a78);
-  cap(.141,1.006,0x122d3c);
-  cap(.032,1.009,0xe1fff4,-.066,.066);
-  const materials=[mesh.material,...mesh.children.map(part=>part.material)];
-  return {mesh,update(actor,eye,opacity=1){
+  const mesh=new T.Mesh(own(new T.SphereGeometry(radius,24,16)),own(new T.MeshBasicMaterial({
+    color:surface.color,transparent:true,opacity:0,depthWrite:false,toneMapped:false
+  })));
+  return {mesh,update(actor,eye,opacity){
     mesh.position.copy(eye);
     mesh.rotation.set(-(actor.lookPitch??0),eyeHeading(actor),actor.lookRoll??0,'YXZ');
-    mesh.material.color.setHex(actor.color??surface.color);
-    for(const material of materials){
-      material.opacity=opacity;
-      material.transparent=opacity<1;
-      material.depthWrite=opacity===1;
-    }
+    mesh.material.color.setHex(avatarShellTint(actor));
+    mesh.material.opacity=opacity;
   }};
 }
+
+export function avatarShellTint(actor){return actor.color??surface.color;}
 
 // Both map backends use the original mesh and a CPU raster of the r128
 // flat-shaded standard material. This keeps the fixed pixel grid available

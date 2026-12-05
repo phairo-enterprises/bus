@@ -8,6 +8,7 @@ export const followHeightOptions=[[-100,'Shoulder'],[-50,'Low'],[0,'Standard'],[
 export const hasFollowHeight=view=>view==='follow' || view==='close' || view==='wide';
 // The collision/render sphere has a 16-unit radius and its origin is at its feet.
 export const avatarCrownHeight=32;
+export const avatarRadius=avatarCrownHeight/2;
 
 export function createFollowCameraHeight(storage){
   const key='max.plate.camera-height.v1',saved=new Map();
@@ -119,7 +120,53 @@ export function avatarScreenAnchor(camera,anchor,width,height,firstPerson){
   const nx=p[0]*(m[0]*x+m[1]*y+m[2]*z)/depth-p[8];
   const ny=p[5]*(m[4]*x+m[5]*y+m[6]*z)/depth-p[9];
   return Math.abs(nx)<=1 && Math.abs(ny)<=1 ?
-    {x:(1+nx)*width/2,y:(1-ny)*height/2,radius:height*.5*p[5]*16/depth}:null;
+    {x:(1+nx)*width/2,y:(1-ny)*height/2,radius:height*.5*p[5]*avatarRadius/depth}:null;
+}
+
+const circleDirections=Array.from({length:96},(_,i)=>{
+  const a=i*2*Math.PI/96;
+  return [Math.cos(a),Math.sin(a)];
+});
+
+// A close sphere can cover the display even when its center is behind the
+// near plane or below the screen. For each direction in the image, the
+// silhouette is the tangent to the sphere's circular section in that plane,
+// or a rim of the section where the lens clips it.
+export function avatarScreenFootprint(camera,anchor,width,height){
+  const m=camera.matrixWorldInverse.elements,p=camera.projectionMatrix.elements;
+  const x=anchor.x,y=anchor.y,z=anchor.z,r=avatarRadius;
+  const cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];
+  const depth=-(m[2]*x+m[6]*y+m[10]*z+m[14]);
+  const lo=Math.max(camera.near,depth-r),hi=Math.min(camera.far,depth+r);
+  if(hi<=lo)return [];
+  const span=d=>Math.sqrt(Math.max(0,r*r-(d-depth)**2));
+  const loSpan=span(lo),hiSpan=span(hi);
+  let points=circleDirections.map(([u,v])=>{
+    const a=cx*u+cy*v,l2=a*a+depth*depth;
+    let d=(a+loSpan)/lo>=(a+hiSpan)/hi?lo:hi;
+    if(l2>r*r){
+      const tangent=depth*(1-r*r/l2)-a*r*Math.sqrt(l2-r*r)/l2;
+      if(tangent>lo && tangent<hi && (a+span(tangent))/tangent>(a+span(d))/d)d=tangent;
+    }
+    const s=span(d);
+    return [width*.5*(1-p[8]+p[0]*(cx+s*u)/d),height*.5*(1+p[9]-p[5]*(cy+s*v)/d)];
+  });
+  for(const [axis,edge,side] of [[0,0,1],[0,width,-1],[1,0,1],[1,height,-1]]){
+    const clipped=[];
+    if(!points.length)break;
+    let a=points.at(-1),da=side*(a[axis]-edge);
+    for(const b of points){
+      const db=side*(b[axis]-edge);
+      if((da<0)!==(db<0)){
+        const t=da/(da-db);
+        clipped.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);
+      }
+      if(db>=0)clipped.push(b);
+      a=b;da=db;
+    }
+    points=clipped;
+  }
+  return points;
 }
 
 // At the widest zoom the optical eye can be hundreds of millions of units

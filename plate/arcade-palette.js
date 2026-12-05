@@ -94,7 +94,17 @@ export const enclosureOpacity=.84;
 // Bake the same broad fill and directional key into live and streamed glass.
 // Both renderers can show the grade of the basin without a second light pass.
 export const enclosureFacetShade=(x,y,z)=>.58+.42*Math.max(0,.86*y+.44*z-.25*x);
-export const courtChecks=Object.freeze([0x2a3543,0x3b4b5b,0x293643,0x384959]);
+export const courtChecks=Object.freeze([0x1d4457,0x315c69,0x313e5b,0x424e68]);
+// The west market uses petrol enamel and amber trim. The warm east ward
+// reverses that pairing. Custom workshop paint keeps its authored swatch.
+const wardFinishes=new Map([
+  ['west-roof-ward',{body:0x34777b,trim:0xe6a853,glass:0x388fa5}],
+  ['east-roof-ward',{body:0x9b5948,trim:0x64c5b9,glass:0x538ca5}]
+]);
+export function wardFinish(plate){
+  if(!tesseractLook || plate.color!==terrainColors.get(plate.region)?.[0])return;
+  return wardFinishes.get(plate.region);
+}
 export const isEnclosure=({region})=>region==='mountain-rim'||region==='undercourt-basin'||region==='basin-skin';
 for(const [region,[source,accent]] of Object.entries(stoneRegions)){
   // Keep the ochre and quarry green legible against the void without lighting
@@ -110,6 +120,8 @@ export const authoredTerrainColor=region=>terrainColors.get(region)[0];
 export function terrainPaint(plate){
   const pair=terrainColors.get(plate.region);
   if(!pair || plate.color!==pair[0])return plate.color;
+  const ward=wardFinish(plate);
+  if(ward)return dominantSwatch(ward.body);
   return tesseractLook && isEnclosure(plate)?mixSwatches(enclosureColor,pair[0],.65):pair[1];
 }
 

@@ -89,7 +89,10 @@ function advance(seat,now,onTravel,workshop) {
   const next=Math.floor(now*PLATE_HZ/1000);
   for (;run.tick<next;run.tick++) {
     const held=run.tick<run.holdUntil;
-    const input={left:held&&run.x<0,right:held&&run.x>0,forward:held&&run.z<0,backward:held&&run.z>0,
+    // Several input packets can arrive before one fixed tick. Keep the
+    // direction from the dash packet, independent of a subsequent release.
+    const moveX=run.dash?.x??(held?run.x:0),moveZ=run.dash?.z??(held?run.z:0);
+    const input={left:moveX<0,right:moveX>0,forward:moveZ<0,backward:moveZ>0,
       jump:run.jump,dash:run.dash,dive:run.dive,clutch:held && run.clutch===true};
     run.jump=run.dash=run.dive=false;
     const {x,z,grounded,dashTicks}=run.body;
@@ -192,7 +195,7 @@ export function applyPlateParticipation(seat,command,now,replay,version,readCata
     run.clutch=command.clutch===true;
     run.jump=Boolean(run.jump || command.jump && !run.jumpHeld);
     run.jumpHeld=command.jump;
-    run.dash=Boolean(run.dash || command.plateMove==='dash');
+    if(command.plateMove==='dash' && (command.x || command.z))run.dash={x:command.x,z:command.z};
     run.dive=Boolean(run.dive || command.plateMove==='dive');
     run.holdUntil=run.tick+WORLD_CONTROL_HOLD_TICKS;
   }

@@ -79,7 +79,8 @@ const gravyGears = [
   {at:30, add:1, every:2, limit:62, coast:9, brake:13},
   {at:62, add:2, limit:108, coast:15, brake:18}
 ];
-export const GRAVY_PHYSICS_REVISION=13;
+export const DIRECTIONAL_DASH_REVISION=14;
+export const GRAVY_PHYSICS_REVISION=DIRECTIONAL_DASH_REVISION;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
@@ -102,16 +103,18 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
 export function gravyReplayPlan(revision) {
   if (Number.isInteger(revision) && revision>=2 && revision<=GRAVY_PHYSICS_REVISION) {
     const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
-    if(revision>=13)return plan;
+    if(revision>=DIRECTIONAL_DASH_REVISION)return plan;
+    if(revision===13)return Object.freeze({...plan,replayFacingDash:true});
     const {clutch,ledgeSpeed,...handling}=plan.handling;
     if(revision>=9)handling.ledgeSpeed=ledgeSpeed;
-    return Object.freeze({...plan,handling:Object.freeze(handling)});
+    return Object.freeze({...plan,handling:Object.freeze(handling),replayFacingDash:true});
   }
   if (revision!==1) throw new RangeError('Unknown Gravy physics revision');
-  return compileMovement({id:'gravy',name:'Gravy Guy',script:[
+  const original=compileMovement({id:'gravy',name:'Gravy Guy',script:[
     ['stride',3],['leap',108],['gravity',3],['blink',96],['gears',originalGears],
     ['retain',{maxSpeed:62,holdTicks:24}]
   ]});
+  return Object.freeze({...original,replayFacingDash:true});
 }
 
 const limits = {stride:[1,300], lift:[1,300], leap:[1,450], gravity:[1,100], blink:[16,160]};
@@ -667,9 +670,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const lookX=map.depthCourse && Math.abs(body.lookX)===1 && !body.lookZ ? body.lookX*BASIS_SCALE : body.lookX;
   const aimX = spatial ? (aimed ? moveX : lookX) : (sign || body.facing)*BASIS_SCALE;
   const aimZ = spatial ? (aimed ? moveZ : body.lookZ) : 0;
+  // A blink may use the last look direction. New dashes need a live movement
+  // direction; the old facing fallback belongs to archived evidence only.
+  const directed=spatial ? (moveX || moveZ) && (!stick || stick.strength>0) : sign;
+  const dash=input.dash && traction && (directed || plan.replayFacingDash);
   let reach = (input.teleport ? plan.blink : 0)*scale;
-  if (input.dash && traction && legacy && abilities === true) reach += 132*scale;
-  if (input.dash && traction && explicit && !body.dashTicks &&
+  if (dash && legacy && abilities === true) reach += 132*scale;
+  if (dash && explicit && !body.dashTicks &&
       (body.grounded ? abilities.groundDash === true : abilities.airDash === true && !body.airDashSpent)) {
     body.dashTicks = 12;
     body.airDashing = !body.grounded && !wasVoid;

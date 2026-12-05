@@ -37,6 +37,27 @@ function driver(){
   return {game,frame:t=>animate(t),link:value=>{link=value;}};
 }
 
+test('a stalled turn keeps the dash chord and ignores direction taps made before a neutral press',()=>{
+  for(const [chord,heading] of [['released',null],['key','forward'],['stick','left']]){
+    const sim=driver(),samples=[];
+    sim.game.onMovementSample((_tick,_actor,input)=>samples.push(input));
+    sim.frame(0);sim.frame(25);sim.link({waiting:true,interval:400,retryAt:750});sim.frame(40);
+    if(chord==='stick'){
+      sim.game.setAnalog(-1,0);sim.game.press('dash');sim.game.setAnalog(1,0);
+    }else{
+      sim.game.press('forward');
+      if(chord==='released')sim.game.press('forward',false);
+      sim.game.press('dash');sim.game.press('forward',false);sim.game.press('backward');
+    }
+    sim.link(null);sim.frame(851);
+    const input=samples[3];
+    assert.equal(input.dash,Boolean(heading));
+    if(heading==='forward')assert.ok(input.forward && !input.backward);
+    if(heading==='left')assert.ok(input.stick.x<0);
+    sim.game.destroy();
+  }
+});
+
 test('released movement and clutch survive a stalled receipt for one tick, and pause clears pending input',()=>{
   const sim=driver(),reference=driver(),samples=[];
   sim.game.onMovementSample((tick,actor,input)=>samples.push([input.right,input.clutch]));

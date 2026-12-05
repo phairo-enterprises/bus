@@ -98,6 +98,8 @@ test('Keys / Stick / Both preserve QWERTY mapping and release simultaneous direc
   const f=fixture(),w=f.cap('KeyW'),a=f.cap('KeyA');
   const placement=[w.style['--cb-x'],a.style['--cb-x']];
   assert.deepEqual(placement,[2.5,1.75]);
+  assert.equal(f.cap('KeyS').style['--cb-x']-w.style['--cb-x'],.25);
+  assert.equal(f.cap('ShiftLeft').dataset.profile,'wide');
   assert.equal(f.mode('both').getAttribute('aria-pressed'),'true');
   f.panel.emit('pointerdown',{target:w,pointerId:11});
   f.panel.emit('pointerdown',{target:a,pointerId:12});

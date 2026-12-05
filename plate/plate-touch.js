@@ -19,6 +19,13 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
       border:1px solid #476363;background:#233b3f;border-radius:4px;font:inherit;line-height:1;cursor:pointer;
       min-height:clamp(29px,5.6vh,45px);touch-action:none;user-select:none;-webkit-tap-highlight-color:transparent}
     .max-qwerty button.qk-wide{flex-grow:1.65}.max-qwerty button.qk-space{flex-grow:4}
+    .max-qwerty .qk-letters{display:grid;grid-template-columns:repeat(48,minmax(0,1fr));gap:0}
+    .max-qwerty .qk-letters button{grid-column:span 4;margin-inline:1px}
+    .max-qwerty .qk-letters[data-key-row="0"] button:first-child{grid-column:2 / span 4}
+    .max-qwerty .qk-letters[data-key-row="1"] button:first-child{grid-column:4 / span 4}
+    .max-qwerty .qk-letters button[data-qkey="Backspace"]{grid-column:span 7}
+    .max-qwerty .qk-letters button[data-qkey="Enter"]{grid-column:span 8}
+    .max-qwerty .qk-letters button[data-qkey="Shift"]{grid-column:span 6}
     .max-qwerty .qk-head button{flex:none;min-height:32px;padding:3px 10px}
     .max-qwerty button[aria-pressed=true],.max-qwerty button:active,.max-qwerty button[data-down]{background:#46675d;border-color:#9ef4d2}
     .max-qwerty button:focus-visible{outline:2px solid #b4f6e2;outline-offset:-2px}
@@ -103,9 +110,10 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
     close.textContent = 'Close keyboard';
     header.append(status,close);
     panel.replaceChildren(header);
-    for (const ids of more ? moreRows : alphaRows) {
+    for (const [index,ids] of (more ? moreRows : alphaRows).entries()) {
       const row = doc.createElement('div');
       row.className = 'qk-row';
+      if(!more && index<4){row.classList.add('qk-letters');row.dataset.keyRow=String(index);}
       for (const id of ids) {
         const b = doc.createElement('button');
         b.type = 'button';

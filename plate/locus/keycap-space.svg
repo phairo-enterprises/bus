@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="48" viewBox="0 0 112 48">
+  <!-- A long convex front lip and integral end cheeks belong to the space bar. -->
+  <g stroke-linejoin="round">
+    <path d="m1 35 4-16 10-9h81l10 6 5 18-3 9-8 4H11l-9-5Z" fill="#062b21" fill-opacity=".23" stroke="#3d795b"/>
+    <path d="M2 35 8 19l8-7h78l9 6 6 17-9 7H11Z" fill="#33694d" fill-opacity=".20" stroke="#5e9975"/>
+    <path d="m4 35 7-16 6-4-4 18-4 6Z" fill="#72ab85" fill-opacity=".67"/>
+    <path d="m96 15 7 3 6 17-9 7-4-10Z" fill="#071e17" fill-opacity=".8"/>
+    <path d="m12 29 5-11 5-5h67l8 4 4 12-7 6H18Z" fill="#214a37" fill-opacity=".24" stroke="#a6deb5"/>
+    <path d="m17 27 7-10h62l9 4 2 6-5 4H22Z" fill="#173c2c" fill-opacity=".33" stroke="#659776"/>
+    <path d="m17 36 6 3h69l6-3M14 43h85" fill="none" stroke="#609a76"/>
+  </g>
+</svg>

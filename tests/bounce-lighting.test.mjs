@@ -11,6 +11,8 @@ import {EngineLessons} from '../tutorial-catalog.js';
 import {exchangeLighting} from '../spacetimedb/src/world-lighting.mjs';
 import {createWorldTerrain} from '../plate/world-terrain.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
+import {worldSpace} from '../plate/world-landmarks.js';
+import {demoLightTiles} from '../plate/demo-light-tiles.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
 function scene(){
@@ -26,6 +28,30 @@ function scene(){
   const camera=new T.PerspectiveCamera(48,1,1,5000);camera.position.set(0,120,100);camera.lookAt(0,0,0);camera.updateMatrixWorld();
   return {floor,slab,wall,map,stage,camera};
 }
+
+test('the demo reads the local GPU bake only for its original layout, appearance and plate revision',()=>{
+  const {map,stage,camera,slab}=scene(),base=slab.material;
+  const floor=worldSpace.plates.find(p=>p.id==='backup-strats');
+  assert.equal(lightRevision(floor),demoLightTiles[floor.id][0]);
+  map.space.plates=[floor];map.worldLayout={signature:'courtyard;terrain:0,0'};
+  for(const object of stage.children)object.userData.plateId=floor.id;
+  let mode='demo';
+  const lighting=createBounceLighting(T,{settings:()=>mode,exchange:()=>assert.fail('offline demo touched shared lighting')});
+  function visit(demo){for(let t=0;t<30;t++)lighting.frame(map,stage,camera,t*210,16,demo);}
+  visit(false);assert.equal(slab.material,base);
+  visit(true);assert.ok(slab.bounceLightTile);assert.notEqual(slab.material,base);
+  const quadrants=[0,4,8,12].map(shift=>(demoLightTiles[floor.id][1]>>shift)&15);
+  assert.deepEqual(slab.bounceLightTile.texture.image.data,lightPixels(quadrants));
+  visit(false);assert.equal(slab.material,base);
+  map.worldLayout.signature='courtyard;workshop:1;terrain:0,0';
+  visit(true);assert.equal(slab.material,base);
+  map.worldLayout.signature='courtyard';
+  map.space.plates=[{...floor,color:floor.color^0xffffff}];
+  visit(true);assert.equal(slab.material,base);
+  map.space.plates=[floor];visit(true);assert.ok(slab.bounceLightTile);
+  mode='off';visit(true);assert.equal(slab.material,base);
+  lighting.clear();
+});
 
 test('only the observed plate receives a shared palette texture, and its unchanged vote reuses the material',()=>{
   const {floor,slab,wall,map,stage,camera}=scene();

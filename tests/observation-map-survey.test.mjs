@@ -8,6 +8,7 @@ import {createVisionVolume} from '../plate/vision-volume.js';
 import {createWorldTerrain} from '../plate/world-terrain.js';
 import {placeDevice} from '../plate/arcade-court.js';
 import {cabinetBodies,mountCabinetBody} from '../plate/cabinet-shell.js';
+import {buildTeleportPads} from '../plate/zero-pad-mesh.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
 import '../plate/observation-map.js';
 
@@ -29,6 +30,31 @@ function recorder(){
     defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}
   }}};
 }
+
+test('a full survey still admits individual pips at the end of its triangle budget',()=>{
+  const map={telepads:[...Array(20).fill(4),3,3,4].map(group=>({group,position:[4,-12]}))};
+  const camera=new T.PerspectiveCamera(46,720/540,1,24000);
+  camera.position.set(0,215,-350);camera.lookAt(0,16,0);camera.updateMatrixWorld();
+  const actor={x:0,y:0,z:0,facing:1};
+  const opts={view:'follow',zoom:.25,overviewProgress:0,viewport:{width:720,height:540}};
+  const detail=ObservationMap.detail;
+  try{
+    ObservationMap.setDetail('low');
+    for(const batchPips of [false,true]){
+      const scene=new T.Scene(),stage=new T.Group();
+      stage.position.z=-52;scene.add(stage);
+      buildTeleportPads(T,stage,r=>r,map,{batchPips});
+      const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
+      try{
+        fields.indexStage();fields.update(actor,0,camera);
+        const {canvas}=recorder(),result=ObservationMap.draw(canvas,fields.mapSnapshot(),opts);
+        // 20 four-pip pads and two three-pip pads leave 64 triangles. The
+        // last 32-triangle base plus two 12-triangle pips still fit.
+        assert.equal(result.modelPrimitives,1792);
+      }finally{fields.dispose();}
+    }
+  }finally{ObservationMap.setDetail(detail);}
+});
 
 test('the map survey preserves exhaustive paint order through drift, pan and magnification',()=>{
   const authored=createWorldTerrain(worldToPlate);
@@ -140,7 +166,7 @@ test('skipped map paints avoid enumerating Three solids and ordinary snapshots r
   }finally{fields.dispose();geometry.dispose();material.dispose();}
 });
 
-test('the map registers a real mesh vertex for vertex with the world at parity through pitch, bank and orbit',()=>{
+test('each authored mesh vertex follows the independent survey through pitch, bank and orbit',()=>{
   const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,720/540,1,24000);
   const vertices=new Float32Array([-15,0,0,11,8,2,-10,5,-3]);
   const geometry=new T.BufferGeometry();
@@ -178,16 +204,19 @@ test('the map registers a real mesh vertex for vertex with the world at parity t
         const shape=calls.slice(calls.findLastIndex((c,j)=>j<index && c[1]==='beginPath')+1,index)
           .filter(c=>c[1]==='moveTo'||c[1]==='lineTo').map(c=>c.slice(-2));
         assert.equal(shape.length,3,'the triangle must never become a box face');
+        const map=ObservationMap.placement(canvas),origin=new T.Vector3(0,16,0);
+        const attitude=new T.Quaternion().setFromEuler(new T.Euler(-pitch,yaw,roll,'YXZ')).invert();
         for(const [i,[x,y]] of shape.entries()){
-          const v=new T.Vector3().fromBufferAttribute(geometry.attributes.position,i).applyMatrix4(prop.matrixWorld).project(camera);
-          assert.ok(Math.hypot(x-(1+v.x)*360,y-(1-v.y)*270)<1e-6);
+          const v=new T.Vector3().fromBufferAttribute(geometry.attributes.position,i).applyMatrix4(prop.matrixWorld)
+            .sub(origin).applyQuaternion(attitude).multiplyScalar(map.pixelsPerMetre/unit);
+          assert.ok(Math.hypot(x-(map.x-v.x),y-(map.y-(v.y+v.z)*Math.SQRT1_2))<1e-6);
         }
       }
     }
   }finally{ObservationMap.setDetail('medium');fields.dispose();geometry.dispose();material.dispose();}
 });
 
-test('the folded relief shows the Subgame Zero enclosure above and across the physical front lip',()=>{
+test('the survey clips the authored Subgame Zero enclosure at the physical aperture',()=>{
   const w=960,h=540,device=placeDevice({id:'subgame-0',kind:'cabinet'});
   const scene=new T.Scene(),stage=new T.Group(),cabinet=new T.Group(),camera=new T.PerspectiveCamera(46,w/h,1,24000);
   scene.add(stage);stage.add(cabinet);cabinet.userData.cabinetId=device.id;
@@ -228,18 +257,15 @@ test('the folded relief shows the Subgame Zero enclosure above and across the ph
     }
     const pixels=calls.filter(c=>c[0]==='terrain' && (c[1]==='lineTo'||c[1]==='moveTo'))
       .map(c=>c.slice(-2)).filter(([x,y])=>inside(path,x,y));
-    assert.ok(pixels.some(([,y])=>y<lip-22),'the cabinet enclosure was cropped above the lip');
-    assert.ok(pixels.some(([,y])=>y>lip+3),'the enclosure should cross the lip in this pose');
-    assert.ok(Math.min(...path.map(p=>p[1]))<lip-22,'the relief opens above the input footprint');
-    // At unit-scale registration the cabinet crosses the same rim but now
-    // covers x=425. Its exposed neighbor is left of the wider enclosure.
-    assert.ok(trimMask.some(face=>inside(face,479.5,298.5)),'opaque cabinet enclosure covers the rear rim');
-    assert.ok(trimMask.every(face=>!inside(face,355.5,298.5)),'exposed trim beside the same cabinet stays visible');
+    assert.deepEqual(path,placement.frame);
+    assert.ok(pixels.length>20 && pixels.some(([,y])=>y>lip+3));
     trimMask.length=0;
-    // Revisit the smaller housing and survey magnification of the original capture.
-    ObservationMap.draw(canvas,fields.mapSnapshot(),{view:'follow',zoom:1,scale:.25,magnification:.25,viewport:{width:w,height:h}});
-    assert.ok(trimMask.some(face=>inside(face,479.5,298.5)),'the foot covers the rim in the original crop');
-    assert.ok(trimMask.every(face=>!inside(face,425.5,298.5)),'the original adjacent trim stays visible');
+    // Approach the cabinet and pan its roof across the front rim.
+    cabinet.position.z=actor.z-30;
+    stage.updateMatrixWorld(true);fields.indexStage();fields.update(actor,1,camera,null,10000/unit);
+    for(const pan of [0,.05,.1,.15,.2])ObservationMap.draw(canvas,fields.mapSnapshot(),{view:'follow',zoom:1,pan,viewport:{width:w,height:h}});
+    assert.ok(trimMask.length>0,'the cabinet masks intersecting rim fragments');
+    assert.ok(trimMask.every(face=>!inside(face,placement.frame[0][0]+2,lip+1)),'exposed trim stays visible');
     const solidFills=log=>log.filter(c=>c[0]==='terrain' && c[1]==='fill');
     const lone=solidFills(calls);
     assert.ok(lone.some(c=>c[5]===1),'the isolated cabinet retains its authored opaque enclosure');

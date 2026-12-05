@@ -120,25 +120,34 @@ export function buildCourt(T,stage,own,unitBox) {
   }
   // The fins retain a solid footing and center spine. One inset pane per
   // fin replaces its broad upper mass and shares the original silhouette.
-  const finFrame=tesseractLook?own(new T.BufferGeometry()):null;
-  const finGlass=new Map();
-  if(finFrame){
-    const points=[],normals=[],indices=[];
-    for(const [width,height,depth,cy] of [[1,.18,1,-.41],[.17,.82,.98,.09]]){
-      const {position,normal}=unitBox.attributes,start=points.length/3;
+  const finFrames=new Map(),finGlass=new Map();
+  const framePaint=tesseractLook?own(new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.76,metalness:.12,flatShading:true})):null;
+  function finFrame(paint){
+    if(finFrames.has(paint))return finFrames.get(paint);
+    const points=[],colors=[],indices=[],tint=new T.Color(),{position}=unitBox.attributes;
+    // A stepped socket carries the full-width glass. The narrow post leaves
+    // a view through the pane from both the crossing and the cabinet aisle.
+    for(const [width,height,depth,cy,finish] of [
+      [1,.075,1,-.4625,paint.dark],[.90,.095,.87,-.3775,paint.enamel],
+      [.98,.025,.96,-.3175,paint.shine],[.19,.79,.34,.09,paint.accent],
+      [.40,.11,.55,.31,paint.edge],[.88,.055,.88,.468,paint.enamel]
+    ]){
+      const start=points.length/3;tint.setHex(finish);
       for(let i=0;i<position.count;i++){
         points.push(position.getX(i)*width,position.getY(i)*height+cy,position.getZ(i)*depth);
-        normals.push(normal.getX(i),normal.getY(i),normal.getZ(i));
+        colors.push(tint.r,tint.g,tint.b);
       }
       for(const i of unitBox.index.array)indices.push(start+i);
     }
-    finFrame.setIndex(indices);
-    finFrame.setAttribute('position',new T.Float32BufferAttribute(points,3));
-    finFrame.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+    const geometry=own(new T.BufferGeometry());geometry.setIndex(indices);
+    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
+    finFrames.set(paint,geometry);return geometry;
   }
   function fin(paint,x,y,z,w,h,d){
-    const body=part(finFrame??unitBox,paint.enamel,x,y,z,w,h,d);
-    if(!finFrame)return;
+    const body=part(tesseractLook?finFrame(paint):unitBox,paint.enamel,x,y,z,w,h,d);
+    if(!tesseractLook)return;
+    body.material=framePaint;
     if(!finGlass.has(paint))finGlass.set(paint,distanceGlass(finish(paint.accent,false),.52,own));
     const levels=finGlass.get(paint),pane=new T.Mesh(unitBox,levels[0]);
     pane.position.y=.09;pane.scale.set(.96,.818,.96);pane.glassLod=levels;

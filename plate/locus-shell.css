@@ -226,6 +226,12 @@
       & [data-command="play.down"] { grid-area: 2 / 2; }
       & [data-command="play.right"] { grid-area: 2 / 3; }
     }
+    /* Leave the gap beside W available for the physical quarter-key offset.
+       The button itself moves, so a thumb hits exactly what the board shows. */
+    & .command-board:not(.cb-expanded) .cb-grid:has([data-code="KeyW"][data-command="play.up"]:not([data-concealed])):has([data-code="KeyS"][data-command="play.down"]) {
+      &::before { content: ""; grid-area: 1 / 1; pointer-events: none; }
+      & [data-code="KeyW"] { left: calc(-25% - .75px); }
+    }
     & .command-board:not(.cb-expanded)[data-stick] .cb-inputs { grid-template-columns: minmax(0,1fr) min(22%,var(--cb-stick-size)); }
     & .command-board:not(.cb-expanded) .cb-stick { width: 100%; height: auto; aspect-ratio: 1; }
     & .command-board:not(.cb-expanded) .cb-key kbd[data-short] { font-size: 0; }

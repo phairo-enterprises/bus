@@ -35,92 +35,139 @@
 .single-shell #plate #panel { width: min(35rem, calc(100% - 24px)); }
 .command-board.cb-expanded .cb-bindings { grid-auto-rows: max-content; }
 
-/* The hit rectangle and the pixel legend stay in screen space. The clear
-   cap, front wall and side wall share a single local 3D transform. */
+/* Projected cap profiles. Fixed slices preserve the shoulder facets and skirt
+   as the face stretches to fit a letter, modifier, space bar or HUD control. */
+:root {
+  --cap-letter: url('./keycap-letter.svg');
+  --cap-modifier: url('./keycap-modifier.svg');
+  --cap-space: url('./keycap-space.svg');
+}
+:root[data-keycap-detail="image"] {
+  --cap-letter: url('./wire-keycap.png');
+  --cap-modifier: url('./keycap-modifier.png');
+  --cap-space: url('./keycap-space.png');
+}
 :root :is(#plate #map-zoom-controls, #plate, .command-board, .max-qwerty, .max-key-layer)
     button:has(> .wire-cap) {
-  --cap-depth: 6px;
-  --cap-inset: 2px;
-  --cap-edge: #6fe9a4;
-  --cap-wall-edge: #46926b;
-  --cap-glass: rgb(9 76 44 / 28%);
-  --cap-wall: rgb(6 43 29 / 60%);
+  --cap-image: var(--cap-letter);
+  --cap-slice: 15 16 16;
+  --cap-width: 28% min(23%, 14px) 30%;
+  --cap-travel: 0px;
+  --cap-wall-height: 4px;
   isolation: isolate;
   border-color: transparent;
   border-radius: 0;
   background: transparent;
   color: #d9ffe8;
   box-shadow: none;
-  text-shadow: 0 1px 1px #00180c, 1px 0 1px #00180c, -1px 0 1px #00180c;
-  & kbd { color: #b7ffd0; }
-  & .cb-key-name { color: #dcf9e4; }
+  text-shadow: 0 1px 1px #00180c, 1px 0 1px #00180c;
+  & kbd { color: #ceffdc; }
+  & .cb-key-name { color: #e0faeb; }
   &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]:not([data-map-lock])) {
-    --cap-depth: 2px;
-    --cap-glass: rgb(32 147 79 / 60%);
-    --cap-edge: #c6ffd6;
+    --cap-travel: 2px;
+    --cap-wall-height: 1.5px;
+    color: #fff7c2;
+    & kbd { color: #fff7c2; }
   }
-  &:disabled { --cap-edge: #739583; --cap-glass: rgb(19 48 31 / 27%); }
+  &:disabled > .wire-cap { opacity: .52; }
   &:focus-visible { outline: 2px solid #c4ffd3; outline-offset: -2px; }
+  &:is([data-profile="wide"], .qk-wide, [data-wire-key]) {
+    --cap-image: var(--cap-modifier);
+    --cap-slice: 15 20 16;
+    --cap-width: 28% min(24%, 17px) 30%;
+  }
+  &:is([data-code="Space"], .qk-space) {
+    --cap-image: var(--cap-space);
+    --cap-slice: 19 23 16;
+    --cap-width: 33% min(24%, 21px) 28%;
+  }
 }
 .max-qwerty button:has(> .wire-cap), button[data-wire-key] { position: relative; }
-:root #plate #map-zoom-controls button[data-map-lock][data-at-socket] {
-  --cap-inset: 18%;
-  --cap-depth: 3px;
-  color: #c6ffd9;
-  border-color: transparent;
-  background: transparent;
-}
 .wire-cap {
   display: block;
   position: absolute;
   z-index: -1;
   pointer-events: none;
-  inset: var(--cap-inset) calc(var(--cap-inset) + 2px) calc(var(--cap-inset) + var(--cap-depth)) var(--cap-inset);
+  inset: 0;
   box-sizing: border-box;
-  border: 1px solid var(--cap-edge);
-  background: var(--cap-glass);
-  transform: perspective(580px) rotateY(-14deg) rotateX(25deg);
+  border: 1px solid transparent;
+  border-image: var(--cap-image) var(--cap-slice) fill / var(--cap-width) stretch;
+  transform: perspective(270px) translateY(var(--cap-travel)) rotateX(7deg);
   transform-style: preserve-3d;
-  transform-origin: center bottom;
+  transform-origin: center 72%;
+}
+/* The top contour meets a folded front edge and a return on the right.
+   Pressing the key shortens both walls inside its original hit rectangle. */
+:root:not([data-keycap-detail="image"]) .wire-cap {
+  inset-block-end: 2px;
   &::before, &::after {
     content: "";
     position: absolute;
     box-sizing: border-box;
-    border: 1px solid var(--cap-wall-edge);
-    background: var(--cap-wall);
     pointer-events: none;
+    background: rgb(8 42 28 / .75);
+    border: 1px solid #477959;
   }
   &::before {
-    top: 100%; left: -1px; right: -1px; height: var(--cap-depth);
-    transform-origin: center top; transform: rotateX(-90deg);
+    top: 96%; left: 12%; right: 12%; height: var(--cap-wall-height);
+    transform-origin: top; transform: rotateX(-56deg);
+    clip-path: polygon(0 0,100% 0,98% 100%,2% 100%);
   }
   &::after {
-    left: 100%; top: -1px; bottom: -1px; width: var(--cap-depth);
-    transform-origin: left center; transform: rotateY(90deg);
+    top: 34%; bottom: 18%; left: 97%; width: var(--cap-wall-height);
+    transform-origin: left; transform: rotateY(62deg);
+    clip-path: polygon(0 0,100% 7%,100% 89%,0 100%);
   }
 }
-/* One nine-slice image preserves the edges on narrow caps and on Space.
-   Low graphics uses this same texture for every key, including map controls. */
 :root[data-keycap-detail="image"] .wire-cap {
-  inset: var(--cap-inset);
-  transform: none;
-  background: transparent;
-  border: 6px solid transparent;
-  border-image: url('./wire-keycap.png') 8 fill / 6px stretch;
+  transform: translateY(var(--cap-travel));
   image-rendering: pixelated;
-  &::before, &::after { content: none; }
-}
-:root[data-keycap-detail="image"] button:is([data-held],[data-down],.max-key-held,:active,[aria-pressed="true"]:not([data-map-lock])) > .wire-cap {
-  background: var(--cap-glass);
-  background-clip: padding-box;
 }
 :root :is(.command-board.cb-expanded, .max-qwerty):has(button > .wire-cap) {
   background: rgb(4 25 16 / 85%);
   border-color: #427c5a;
 }
+/* Existing hit boxes retain ownership of focus, dragging and pointer input.
+   Utility keys share the wider casting without creating extra DOM per key. */
+:root :is(#plate #map-zoom-controls button:not(:has(> .wire-cap)),
+    .single-shell #plate .mast nav button:not(:has(> .wire-cap)), #plate #map-view,
+    .command-board .cb-head button, .command-board .cb-result, .max-qwerty .qk-head button) {
+  border: 1px solid transparent;
+  border-radius: 0;
+  border-image: var(--cap-modifier) 15 20 16 fill / 28% min(24%, 15px) 30% stretch;
+  background: transparent;
+  color: #dcffe6;
+  text-shadow: 0 1px 1px #00180c;
+  box-shadow: none;
+  &:is(:active, [data-dragging], [aria-pressed="true"]) { color: #fff7c2; }
+  &:focus-visible { outline: 2px solid #c4ffd3; outline-offset: -2px; }
+}
+:root #plate #map-zoom-controls button[data-map-lock] {
+  color: #c6ffd9;
+  border-color: transparent;
+  background: transparent;
+}
+:root #plate #map-zoom-controls [data-map-lock] .latch-icon {
+  width: 65%; height: 65%; max-width: 30px; max-height: 30px;
+  pointer-events: none;
+}
+:root #plate #map-zoom-controls [data-map-pan] {
+  font-size: 0;
+  &::after {
+    content: "";
+    width: 46%; height: 44%;
+    background:
+      linear-gradient(#ffdc8e, #ffdc8e) 50% var(--anchor-y,50%)/58% 3px no-repeat,
+      linear-gradient(#70b58c,#70b58c) 30% center/1px 93% no-repeat,
+      linear-gradient(#70b58c,#70b58c) 70% center/1px 93% no-repeat;
+  }
+  &[data-map-anchor="rear"] { --anchor-y: 88%; }
+  &[data-map-anchor="front"] { --anchor-y: 12%; }
+}
 @media (forced-colors: active) {
   :root button:has(> .wire-cap) { outline: 1px solid ButtonText; outline-offset: -1px; }
   .wire-cap { visibility: hidden; }
+  :root #plate #map-zoom-controls [data-map-pan] { font-size: 15px; }
 }
 
 /* Keep the map's selected accent. The idle surface, focus mark, and solid
@@ -178,6 +225,10 @@
   border-color: var(--game-accent);
   color: var(--game-accent);
   background: color-mix(in srgb, var(--game-accent) 10%, var(--game-paper));
+}
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .max-key-menu, .max-key-editor, #engine-lesson-panel)
+    :is(button, .panel-link):not(:has(> .wire-cap)) {
+  border-image: var(--cap-modifier) 15 20 16 fill / 22% min(20%, 10px) 24% stretch;
 }
 :root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .max-key-menu, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
     :is(button, a, input, textarea, select, summary):focus-visible {

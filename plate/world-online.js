@@ -262,16 +262,16 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       }
     }
     actionReady=false;
-    const dir = motion.x || motion.z ? motion : tap || motion;
     const jump = jumped || motion.jump;
     const action = actions.shift() || '';
+    const move=seat.plateId && !action && plateMove;
+    const dir=move?.kind==='dash'?move:(motion.x || motion.z ? motion : tap || motion);
     tap = null;
     jumped = false;
-    const move=seat.plateId && !action && plateMove;
     const clutch=seat.plateId && !action && plateClutch;
     plateMove=null;
     if (!move && !clutch && !dir.x && !dir.z && !jump && !action && acknowledgedRest && !acknowledgedRest.pose) return acknowledgedRest;
-    return {seq:seq++,x:dir.x,z:dir.z,jump,action,...(move?{plateMove:move}:{}),...(clutch?{clutch:true}:{})};
+    return {seq:seq++,x:dir.x,z:dir.z,jump,action,...(move?{plateMove:move.kind}:{}),...(clutch?{clutch:true}:{})};
   }
   async function sync() {
     const owner = seat;
@@ -452,13 +452,15 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
 
   function input(value={}) {
-    if (seat?.plateId && ['dash','dive'].includes(value.plateMove)) {plateMove=value.plateMove;schedule();}
     if (!seat) return;
     if (seat.plateId && seat.plateClutch && typeof value.clutch==='boolean' && value.clutch!==plateClutch) {
       plateClutch=value.clutch;
       schedule();
     }
     const x = Math.sign(Number(value.x) || 0), z = Math.sign(Number(value.z) || 0);
+    if(seat.plateId && (value.plateMove==='dive' || (value.plateMove==='dash' && (x || z)))){
+      plateMove={kind:value.plateMove,x,z};schedule();
+    }
     const jump = Boolean(value.jump);
     if (x === motion.x && z === motion.z && jump === motion.jump) return;
     if (jump && !motion.jump) jumped = true;

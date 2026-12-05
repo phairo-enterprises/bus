@@ -17,14 +17,16 @@ function place(game,x,y){game.placeActor({x,y,z:0,lookX:1024,lookZ:0},{arrival:t
 test('Spicy shares the earned ground dash and jump; an airborne miss cannot become a Gravy dash',()=>{
   const gravy=story('gravy'),spy=story();
   for(const game of [gravy,spy]){
-    place(game,115,468);game.press('dash');game.step(12);game.press('dash',false);
+    place(game,115,468);game.press('right');game.press('dash');game.step(12);game.press('dash',false);game.press('right',false);
     game.press('jump');game.step();game.press('jump',false);game.step();
   }
   for(const key of ['x','y','z','vx','vy','vz'])assert.equal(spy.getState().actor[key],gravy.getState().actor[key]);
   for(const game of [gravy,spy]){place(game,450,-400);game.press('dash');game.step();}
   assert.equal(spy.getState().web,null);
   assert.equal(spy.getState().actor.x,450);
-  assert.ok(gravy.getState().actor.x>450);
+  assert.equal(gravy.getState().actor.x,450);
+  for(const game of [gravy,spy]){game.press('dash',false);game.press('right');game.press('dash');game.step();}
+  assert.ok(gravy.getState().actor.x-spy.getState().actor.x>=8);
 });
 
 test('a planned swing stays inside the finite rope, releases with tangent speed and grants one rising jump',()=>{

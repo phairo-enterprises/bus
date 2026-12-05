@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
-import {createAvatarDepth} from '../plate/avatar-depth.js';
+import {createAvatarDepth,updateDisplayProgram} from '../plate/avatar-depth.js';
 import {buildCourt,court,sharedGameStart} from '../plate/arcade-court.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -52,6 +52,26 @@ test('a changed depth writer refreshes its previous and current faces, even acro
     f.eye.x=1;assert.deepEqual(f.capture(),allFaces);
     assert.deepEqual(f.capture(null,100),allFaces);
     f.events.dispatchEvent(new Event('webglcontextrestored'));assert.deepEqual(f.capture(null,100),allFaces);
+  }finally{f.dispose();}
+});
+
+test('display hook updates preserve warm eye faces across explicit material revisions',()=>{
+  const stage=new T.Group(),material=new T.MeshBasicMaterial(),mesh=new T.Mesh(new T.BoxGeometry(2,2,2),material);
+  mesh.position.x=40;stage.add(mesh);
+  const f=captureFixture(stage);
+  try{
+    assert.deepEqual(f.capture(),allFaces);
+    updateDisplayProgram(material);updateDisplayProgram(material);
+    assert.deepEqual(f.capture(),[]);
+    material.needsUpdate=true;updateDisplayProgram(material);
+    assert.deepEqual(f.capture(),[0]);
+    updateDisplayProgram(material);material.needsUpdate=true;
+    assert.deepEqual(f.capture(),[0]);
+    material.side=T.DoubleSide;updateDisplayProgram(material);
+    assert.deepEqual(f.capture(),[0]);
+    material.alphaTest=.5;updateDisplayProgram(material);
+    assert.deepEqual(f.capture(),[0]);
+    assert.deepEqual(f.capture(),[]);
   }finally{f.dispose();}
 });
 

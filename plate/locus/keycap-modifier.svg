@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="48" viewBox="0 0 80 48">
+  <!-- A bevelled left shoulder and a clipped outside end distinguish modifiers. -->
+  <g stroke-linejoin="round">
+    <path d="M1 38 5 13 14 4h55l6 4 4 25v8l-8 6H8l-7-5Z" fill="#062c21" fill-opacity=".23" stroke="#397957"/>
+    <path d="m1 38 5-23 9-9 55 0 7 9-6 26-4 2H10Z" fill="#174c39" fill-opacity=".20" stroke="#4a8864"/>
+    <path d="m1 38 5-23 9-9-3 25-5 9Z" fill="#588d69" fill-opacity=".64"/>
+    <path d="m68 7 8 8 3 18-8 10-5-10Z" fill="#071c18" fill-opacity=".76"/>
+    <path d="m9 30 2-15 8-9h46l6 4 2 15-7 10H14Z" fill="#224d3b" fill-opacity=".24" stroke="#a3dfb7"/>
+    <path d="m14 27 1-12 6-5h41l6 4 1 10-6 7H19Z" fill="#0b291f" fill-opacity=".33" stroke="#548e6c"/>
+    <path d="m14 27 5 4h44l6-7M12 41h54" fill="none" stroke="#78ac88"/>
+  </g>
+</svg>

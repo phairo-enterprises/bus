@@ -26,9 +26,9 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
   const cameraFrame={primary:{x:4,y:0,z:0,yaw:0},cameraBasis:cameraBasis(camera),projector,visionRadius:2000,
     solids:[],secondary:{x:30000,y:0,z:0}};
   let optics;
-  function sample(coverage,landmark={id:courtPlate.id,name:'Backup Strats'},visionPlacement='auto'){
+  function sample(coverage,landmark={id:courtPlate.id,name:'Backup Strats'},visionPlacement='auto',magnification=1/5000){
     rects.length=0;labels.length=0;
-    optics=draw(canvas,cameraFrame,{terrain:[courtPlate],landmark,view:'follow',visionPlacement,zoom:.001/coverage,
+    optics=draw(canvas,cameraFrame,{terrain:[courtPlate],landmark,view:'follow',visionPlacement,magnification,zoom:.001/coverage,
       viewport:{width:900,height:900},overviewProgress:coverage});
     return placement(canvas);
   }
@@ -37,8 +37,11 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
   assert.equal(labels[0],'Backup Strats');
   assert.ok(Math.abs(offset)>10);
   const second=sample(200);
-  assert.equal(second.range,first.range*2);
-  assert.ok(Math.abs(remote().x-second.x-offset/2)<1e-6);
+  assert.equal(second.range,first.range);
+  assert.ok(Math.abs(remote().x-second.x-offset)<1e-6);
+  const wider=sample(200,undefined,'auto',1/10000);
+  assert.equal(wider.range,first.range*2);
+  assert.ok(Math.abs(remote().x-wider.x-offset/2)<1e-6);
   assert.equal(sample(1e13).placeSymbol.name,'Backup Strats');
   assert.equal(labels.length,1);
   for(const x of [NaN,1e60]){

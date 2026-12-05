@@ -23,6 +23,19 @@ function participant(name) {
   return {seat,send,layout(value){layout=value;}};
 }
 
+test('a shared plate pairs a dash with its own direction across same-tick packets',()=>{
+  const parked=participant('parked'),walking=participant('walking'),burst=participant('burst');
+  for(const p of [parked,walking,burst])p.send(0,{action:'platePlay:halo'});
+  parked.send(0,{plateMove:'dash'});parked.send(0,{x:1});
+  walking.send(0,{x:1});
+  burst.send(0,{plateMove:'dash',z:-1});burst.send(0,{x:1});
+  for(const p of [parked,walking,burst])p.send(10);
+  assert.deepEqual(parked.seat.plateRun.body,walking.seat.plateRun.body);
+  assert.equal(burst.seat.plateRun.body.dashTicks,11);
+  assert.equal(burst.seat.plateRun.body.dashX,0);
+  assert.ok(burst.seat.plateRun.body.dashZ<0);
+});
+
 test('a held clutch is an expiring plate input, compatible with legacy neutral packet retries',()=>{
   const neutral={seq:1,x:0,z:0,jump:false,action:''};
   assert.deepEqual(parseWorldCommand(neutral),neutral);
