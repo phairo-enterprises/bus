@@ -136,7 +136,7 @@ function createPortrait(T,document,kind,tint,size=pixels,tangy=false){
       color[c]=255*(emission[c]+diffuse[c]*hemi+nl*direct[c]*(diffuse[c]+reflectance*visibility*distribution));
     }
   }
-  function update(basis,pose){
+  function update(basis,pose,slice){
     const x=pose.x*unitsPerMetre,z=pose.z*unitsPerMetre;
     eye.copy(basis.forward).negate();
     if(basis.eye){
@@ -148,7 +148,9 @@ function createPortrait(T,document,kind,tint,size=pixels,tangy=false){
     if(right.lengthSq()<1e-10)right.copy(basis.right);
     right.normalize();up.crossVectors(eye,right).normalize();
     const oriented=Number.isFinite(pose.yaw);
-    const key=[oriented?pose.yaw:x,oriented?pose.pitch:z,pose.roll,right.x,right.y,right.z,up.x,up.y,up.z].join(',');
+    const low=radius*(slice?.min??-1),high=radius*(slice?.max??1);
+    const sliced=low>-radius || high<radius;
+    const key=[oriented?pose.yaw:x,oriented?pose.pitch:z,pose.roll,right.x,right.y,right.z,up.x,up.y,up.z,low,high].join(',');
     if(key===lastKey)return;
     lastKey=key;
     half.copy(sun).add(eye).normalize();
@@ -161,18 +163,54 @@ function createPortrait(T,document,kind,tint,size=pixels,tangy=false){
       screenY[i]=size/2-p.dot(up)*size/frame;
     }
     const data=raster.data;data.fill(0);
+    if(sliced){
+      // Looking into a cut hemisphere reveals its section. From the side the
+      // same section is edge-on and only the admitted shell contributes.
+      normal.set(0,0,1).applyMatrix4(rotation);
+      const nx=normal.dot(right),ny=normal.dot(up),nz=normal.dot(eye);
+      const plane=nz>0?high:low;
+      if(Math.abs(nz)>1e-6 && Math.abs(plane)<radius){
+        if(nz<0)normal.negate();
+        shade();
+        for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+          const vx=(x+.5-size/2)*frame/size,vy=(size/2-y-.5)*frame/size;
+          const depth=(plane-nx*vx-ny*vy)/nz;
+          if(vx*vx+vy*vy+depth*depth>radius**2)continue;
+          const p=4*(y*size+x);
+          data[p]=color[0];data[p+1]=color[1];data[p+2]=color[2];data[p+3]=255;
+        }
+      }
+    }
     for(let i=0;i<indices.length;i+=3){
       const a=indices[i],b=indices[i+1],c=indices[i+2];
       normal.subVectors(rotated[b],rotated[a]).cross(edge.subVectors(rotated[c],rotated[a])).normalize();
       if(normal.dot(eye)<=0)continue;
       shade();
       const ax=screenX[a],ay=screenY[a],bx=screenX[b],by=screenY[b],cx=screenX[c],cy=screenY[c];
+      let crosses=false,za=0,dzdx=0,dzdy=0;
+      if(sliced){
+        za=vertices.getZ(a);
+        const zb=vertices.getZ(b),zc=vertices.getZ(c);
+        const min=Math.min(za,zb,zc),max=Math.max(za,zb,zc);
+        if(min>high || max<low)continue;
+        crosses=min<low || max>high;
+        if(crosses){
+          const det=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+          if(!det)continue;
+          dzdx=((zb-za)*(cy-ay)-(zc-za)*(by-ay))/det;
+          dzdy=((zc-za)*(bx-ax)-(zb-za)*(cx-ax))/det;
+        }
+      }
       const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-.5)),x1=Math.min(size-1,Math.floor(Math.max(ax,bx,cx)-.5));
       const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-.5)),y1=Math.min(size-1,Math.floor(Math.max(ay,by,cy)-.5));
       for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
         const sx=x+.5,sy=y+.5;
         if((bx-ax)*(sy-ay)-(by-ay)*(sx-ax)>0 || (cx-bx)*(sy-by)-(cy-by)*(sx-bx)>0 ||
            (ax-cx)*(sy-cy)-(ay-cy)*(sx-cx)>0)continue;
+        if(crosses){
+          const z=za+dzdx*(sx-ax)+dzdy*(sy-ay);
+          if(z<low || z>high)continue;
+        }
         const p=4*(y*size+x);
         data[p]=color[0];data[p+1]=color[1];data[p+2]=color[2];data[p+3]=255;
       }
@@ -183,7 +221,7 @@ function createPortrait(T,document,kind,tint,size=pixels,tangy=false){
       // silhouette and disappears on the rear, just like its physical eye.
       normal.set(0,0,1).applyMatrix4(rotation);
       const front=normal.dot(eye);
-      if(front>.12){
+      if(front>.12 && high>=radius*.98){
         const r=radius*size/frame,dx=normal.dot(right),dy=-normal.dot(up);
         const cx=size/2+dx*r*.98,cy=size/2+dy*r*.98,angle=Math.atan2(dy,dx);
         for(const [fraction,ink] of [[.27,'#337a78'],[.14,'#122d3c']]){
@@ -199,7 +237,19 @@ function createPortrait(T,document,kind,tint,size=pixels,tangy=false){
     }
     if(ornaments){
       for(const [ink,points] of ornaments){
-        const projected=points.map(point=>{
+        let contour=points;
+        if(sliced)for(const [cut,sign] of [[low,1],[high,-1]]){
+          const clipped=[];
+          let a=contour.at(-1);
+          for(const b of contour){
+            if((a.z<cut)!==(b.z<cut))clipped.push(a.clone().lerp(b,(cut-a.z)/(b.z-a.z)));
+            if((b.z-cut)*sign>=0)clipped.push(b);
+            a=b;
+          }
+          contour=clipped;
+        }
+        if(contour.length<3)continue;
+        const projected=contour.map(point=>{
           const v=edge.copy(point).applyMatrix4(rotation);
           return [size/2+v.dot(right)*size/frame,size/2-v.dot(up)*size/frame,v.dot(eye)];
         });
@@ -337,7 +387,7 @@ export function avatarMaterial(T,own,tint,ghost=false){
 }
 
 const eyePortraits=[null,null];
-export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false,opacity=1){
+export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false,opacity=1,slice){
   if(!(screenRadius>0))return;
   const doc=ctx.canvas.ownerDocument;
   let image;
@@ -351,7 +401,7 @@ export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.col
       const portrait=createPortrait(globalThis.THREE,doc,'avatar',paint,coarse?pixels:pixels*2,tangy);
       eyePortrait=eyePortraits[slot]={doc,paint,tangy,portrait};
     }
-    eyePortrait.portrait.update(basis,pose);
+    eyePortrait.portrait.update(basis,pose,slice);
     image=eyePortrait.portrait.image;
   }else{
     const art=avatarArt(globalThis.THREE,doc,tint,plainTint);

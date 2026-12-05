@@ -167,8 +167,14 @@ test('the spawn also sees individual route bodies through the donut and outside 
     assert.ok(bodies.every(p=>p.approximate && !local.some(l=>l.id===p.id)));
     assert.equal(new Set(bodies.map(p=>p.id)).size,bodies.length);
     assert.deepEqual(population.counts().nearbyBots,witnesses);
+    const walker=bodies.find(p=>p.farMotion?.status==='walking');
+    assert.ok(walker);
     population.elapsed(8);
-    assert.ok(population.distant(actor).some(p=>bodies.some(b=>b.id===p.id && (b.x!==p.x || b.z!==p.z))));
+    const later=population.distant(actor);
+    assert.ok(later.some(p=>bodies.some(b=>b.id===p.id && (b.x!==p.x || b.z!==p.z))));
+    const same=later.find(p=>p.id===walker.id);
+    assert.equal(same.farMotion,walker.farMotion);
+    assert.equal(same.farClock-walker.farClock,8);
   }finally{sandbox.housing.destroy();game.destroy();}
 });
 

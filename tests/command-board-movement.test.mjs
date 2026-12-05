@@ -84,6 +84,7 @@ function fixture(memory=new Map()) {
 test('G and the touch clutch send a held control and release on interruption',()=>{
   const f=fixture(),g=f.cap('KeyG');
   assert.equal(g.dataset.command,'play.clutch');
+  assert.equal(g.querySelector('.wire-cap').getAttribute('aria-hidden'),'true');
   f.win.emit('keydown',{code:'KeyG',target:f.canvas});
   f.win.emit('keyup',{code:'KeyG',target:f.canvas});
   f.panel.emit('pointerdown',{target:g,pointerId:4});

@@ -76,6 +76,30 @@ test('the map survey preserves exhaustive paint order through drift, pan and mag
   }
 });
 
+test('first visible survey uses the local terrain immediately and picks up a streamed replacement on the next callback',()=>{
+  const camera=new T.PerspectiveCamera(46,1),projector=createBlindSpotProjector(T,new T.Scene());
+  const primary={x:0,y:0,z:0,yaw:0};
+  camera.position.set(0,110,-310);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+  const frame={primary,projector,cameraBasis:cameraBasis(camera)};
+  const {canvas,calls}=recorder();
+  const inks=[];
+  const terrainPaint=projector.terrainPaint;
+  projector.terrainPaint=p=>{inks.push(p.id);return terrainPaint(p);};
+  const slab=(id,x)=>({id,minX:x,maxX:x+29,minZ:-80,maxZ:-50,floor:0,thickness:8,color:0xa67644});
+  const terrain=[slab('at-spawn',-14),...Array.from({length:400},(_,i)=>slab('away-'+i,90000+100*i))];
+  const opts={view:'follow',zoom:1,viewport:{width:720,height:720},time:0,terrain};
+  ObservationMap.draw(canvas,frame,opts);
+  assert.equal(canvas.hidden,false);
+  assert.deepEqual(inks,['at-spawn']);
+  assert.ok(calls.some(c=>c[0]==='terrain' && c[1]==='fill'));
+  calls.length=0;
+  ObservationMap.draw(canvas,frame,{...opts,time:8});
+  assert.equal(calls.length,0,'unchanged stationary survey reuses the raster');
+  ObservationMap.draw(canvas,frame,{...opts,time:9,terrain:[slab('new-deck',-14)]});
+  assert.deepEqual(inks,['at-spawn','new-deck']);
+  assert.ok(calls.some(c=>c[0]==='terrain' && c[1]==='fill'));
+});
+
 test('skipped map paints avoid enumerating Three solids and ordinary snapshots remain immediate',()=>{
   const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,1,1,4000);
   const geometry=new T.BoxGeometry(4,6,8),material=new T.MeshBasicMaterial();
@@ -207,9 +231,15 @@ test('the folded relief shows the Subgame Zero enclosure above and across the ph
     assert.ok(pixels.some(([,y])=>y<lip-22),'the cabinet enclosure was cropped above the lip');
     assert.ok(pixels.some(([,y])=>y>lip+3),'the enclosure should cross the lip in this pose');
     assert.ok(Math.min(...path.map(p=>p[1]))<lip-22,'the relief opens above the input footprint');
-    // Centers of the two pixels inspected on the folded 960 × 540 render.
-    assert.ok(trimMask.some(face=>inside(face,479.5,298.5)),'opaque cabinet foot covers the rear rim');
-    assert.ok(trimMask.every(face=>!inside(face,425.5,298.5)),'exposed trim beside the same foot stays visible');
+    // At unit-scale registration the cabinet crosses the same rim but now
+    // covers x=425. Its exposed neighbor is left of the wider enclosure.
+    assert.ok(trimMask.some(face=>inside(face,479.5,298.5)),'opaque cabinet enclosure covers the rear rim');
+    assert.ok(trimMask.every(face=>!inside(face,355.5,298.5)),'exposed trim beside the same cabinet stays visible');
+    trimMask.length=0;
+    // Revisit the smaller housing and survey magnification of the original capture.
+    ObservationMap.draw(canvas,fields.mapSnapshot(),{view:'follow',zoom:1,scale:.25,magnification:.25,viewport:{width:w,height:h}});
+    assert.ok(trimMask.some(face=>inside(face,479.5,298.5)),'the foot covers the rim in the original crop');
+    assert.ok(trimMask.every(face=>!inside(face,425.5,298.5)),'the original adjacent trim stays visible');
     const solidFills=log=>log.filter(c=>c[0]==='terrain' && c[1]==='fill');
     const lone=solidFills(calls);
     assert.ok(lone.some(c=>c[5]===1),'the isolated cabinet retains its authored opaque enclosure');

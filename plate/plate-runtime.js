@@ -1,6 +1,7 @@
 import {PLATE_DEVICES} from './plate-devices.js';
 export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
+import {createPlayTurnClock} from './play-turn-clock.js';
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
@@ -116,16 +117,17 @@ export function createPlateGame(canvas, options={}) {
   let beforeDeparture=noOp, attachedPlace=()=>null, departurePose=null;
   let foundationPlace=null, foundationSpace=null, foundation=null;
   let cast=readZeroCast(null,readStoryAbilities),carryingTag=false,claimableRun=false;
-  let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null, lastTime=null, accumulator=0;
+  let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null;
+  const playClock=createPlayTurnClock(PLATE_HZ);
   let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
-  let held=cleanInput(), edges=cleanInput(), stick=null, notice='', finishReported=false;
+  let held=cleanInput(), edges=cleanInput(), stick=null, turnStick=null, notice='', finishReported=false;
   let race=null;
   const bestTimes=options.raceRecords??new Map();
   let limitX=2200*scale;
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
   const cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame?.bind(globalThis);
   let revision=0, arrival=0;
-  const clearInput = () => {held=cleanInput(); edges=cleanInput(); stick=null;};
+  const clearInput = () => {held=cleanInput(); edges=cleanInput(); stick=null;turnStick=null;};
 
   function closestDevice(requestedId) {
     if (map.id !== hubId) return null;
@@ -738,6 +740,7 @@ export function createPlateGame(canvas, options={}) {
     const length=Math.hypot(x,y);
     const strength=Math.round(Math.min(1,length)*BASIS_SCALE);
     stick=strength ? {x:Math.round(x*BASIS_SCALE/length),z:Math.round(y*BASIS_SCALE/length),strength} : null;
+    if(stick && playClock.state)turnStick=stick;
   }
   function demoInput() {
     // The title actor watches the selected cabinet. Its live screen may carry
@@ -749,7 +752,7 @@ export function createPlateGame(canvas, options={}) {
       x>=left-4 && x<=left+width+4 && x+34>=left+width);
     return {...cleanInput(),right:true,jump:actor.grounded&&!!edge};
   }
-  function oneTick() {
+  function oneTick(turnInput=false) {
     if(loadingMap || (parkedMovement && !steppingBranch && !runningBranch))return;
     if(stream && map.id===hubId) {
       if(deferredPose) {
@@ -785,9 +788,13 @@ export function createPlateGame(canvas, options={}) {
       edges=cleanInput();return;
     }
     const input=controller==='demo' ? demoInput() :
-      {...held,stick,jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
+      {...held,stick:stick??(turnInput?turnStick:null),jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
        jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
        shoot:edges.shoot,shootHeld:held.shoot,switchMode:edges.switchMode};
+    if(turnInput && controller==='play'){
+      for(const action of ['left','right','forward','backward','clutch'])input[action] ||= edges[action];
+    }
+    turnStick=null;
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
     if(map.depthCourse && input.stick){
@@ -876,9 +883,9 @@ export function createPlateGame(canvas, options={}) {
   function animate(now) {
     frame=null;
     if (!active || paused) return;
-    if (lastTime!==null) accumulator+=Math.max(0,Math.min(100,now-lastTime))*PLATE_HZ;
-    lastTime=now;
-    while (accumulator>=1000) {oneTick();accumulator-=1000;}
+    const wasTurn=Boolean(playClock.state);
+    const count=playClock.advance(now,options.readNetworkPressure?.(now),controller==='play' && !parkedMovement && !loadingMap);
+    for(let i=0;i<count;i++)oneTick(wasTurn || Boolean(playClock.state));
     emit();
     if (active && !paused && getFrame) frame=getFrame(animate);
   }
@@ -894,7 +901,7 @@ export function createPlateGame(canvas, options={}) {
     cast=readZeroCast(storyFile,readStoryAbilities);
     controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); abilities=cast.members.gravy;
     warpSequence=0; warpDistance=0; lastWarpWasRecall=false;
-    active=true; paused=false; tick=0; movementTick=0; lastTime=null; accumulator=0;boarded=null;seatTicks=0;
+    active=true; paused=false; tick=0; movementTick=0; playClock.reset();boarded=null;seatTicks=0;
     if (records && typeof records==='object') {
       for (const [id,time] of Object.entries(records)) {
         if (catalog.has(id) && Number.isSafeInteger(time) && time>0)
@@ -921,7 +928,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function setPaused(value) {
     if (!active || paused===Boolean(value)) return;
-    paused=Boolean(value); clearInput(); lastTime=null; accumulator=0;
+    paused=Boolean(value); clearInput();playClock.reset();
     if (frame!==null && cancelFrame) cancelFrame(frame);
     frame=paused || !getFrame ? null : getFrame(animate);
   }
@@ -984,13 +991,13 @@ export function createPlateGame(canvas, options={}) {
   }
   function runMovementBranch(run) {
     if(!parkedMovement)return false;
-    runningBranch=Boolean(run);clearInput();lastTime=null;accumulator=0;return runningBranch;
+    runningBranch=Boolean(run);clearInput();playClock.reset();return runningBranch;
   }
   function returnMovement() {
     if(!parkedMovement)return false;
     ({actor,tick,mapTick,movementTick}=parkedMovement);
     parkedMovement=null;runningBranch=false;
-    clearInput();lastTime=null;accumulator=0;
+    clearInput();playClock.reset();
     emit();return true;
   }
   function setLocalStepAdmission(fn) {admitLocalStep=fn;}
@@ -1006,7 +1013,7 @@ export function createPlateGame(canvas, options={}) {
     return driving.accept(detail,spawn);
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    setArchiveVisit,get mapId(){return map.id;},
+    setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playClock.state;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody,

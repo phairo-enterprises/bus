@@ -160,7 +160,7 @@ export function exhibitScreenMaterial(T,own,image){
   return own(new T.MeshBasicMaterial({map:texture,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
 }
 
-function boundedMeshes(T,group,own,bounds){
+function boundedMeshes(T,group,own,bounds,courtyard=false){
   group.updateMatrixWorld(true);
   const frozen=[];
   group.traverseVisible(o=>{
@@ -177,6 +177,7 @@ function boundedMeshes(T,group,own,bounds){
     if(exact)o.matrixWorld.decompose(c.position,c.quaternion,c.scale);
     if(o.userData.cabinetScreen)c.userData.frozenCabinetScreen=true;
     c.userData.staticGround=!!o.userData.staticGround;
+    if(courtyard && o.userData.plateId)c.userData.plateId=o.userData.plateId;
     frozen.push(c);
   });
   return frozen;
@@ -190,7 +191,7 @@ export function mountCabinetExhibit(T,stage,own,box,map) {
     figure.position.set(peer.x,-peer.y,peer.z);figure.children[0].rotation.set(peer.z/16,0,-peer.x/16);
     stage.add(figure);
   }
-  const frozen=boundedMeshes(T,stage,own,bounds);
+  const frozen=boundedMeshes(T,stage,own,bounds,true);
   stage.clear();
   for(const mesh of frozen)stage.add(mesh);
   if(arrival){

@@ -3,6 +3,7 @@
 import {guestDisplayName, isGraylistedWorldJoin, writeGuestName} from './online-profile.js?v=courtyard-20261202-1';
 import {createSpacetimeWorld} from './spacetime-world.js?v=void-20261202-1';
 import {applyPackDelta, displayPack} from './online-pack.js';
+import {readSector} from './peer-sector.js';
 import {createMotionReplay} from './session-motion-replay.js';
 import {createNearbyPeers} from './nearby-peers.js';
 import {updateEditorConnection} from './editor-network.js';
@@ -25,8 +26,8 @@ function joinMessage(error) {
 const samePose = (a,b) => a?.x===b?.x && a?.y===b?.y && a?.z===b?.z;
 const legacyVisitPlaces=['spiral','rat','house','peer','halo','gears'];
 
-export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{},
-    readPose=()=>null, readSpeechPose, visitForUtterance, hearUtterance, saidUtterance, readScopeYaw=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
+export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{}, readPlayTurn=()=>null,
+    readPose=()=>null, readSpeechPose, visitForUtterance, hearUtterance, saidUtterance, readScopeYaw=()=>null, readPeerVision=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
   const transport = createSpacetimeWorld(browser);
   const replay = createMotionReplay();
   let current = {mode:'idle', name:'', message:''};
@@ -49,6 +50,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   let reconnectTimer, reconnectDelay = 2000, reconnectName = '', reconnectResume = false;
   let reconnectNotBefore = 0;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
+  let requestStarted=0,slowReceiptUntil=0,lastLatency=0,lastTurnSent=null;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
   let poseReceipts, lastPoseSeq, plateMove, plateClutch, freeDestination;
   let catalogVersion=null;
@@ -68,6 +70,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     replay.clear();
     browser.clearTimeout(timer);
     nextSync = retryUntil = 0;
+    requestStarted=slowReceiptUntil=lastLatency=0;lastTurnSent=null;
     retryMs = 200;
     busy = false;
     command = acknowledgedRest = tap = null;
@@ -163,7 +166,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     seat.portals=frame.portals;
     setWaitView(seat,frame.waitRooms);
     if((frame.waitRoomId??null)!==(seat.waitView?.currentId??null) || frame.waitRoomVersion<seat.waitView?.version){
-      frame={...frame,peers:[],nearbyPeers:undefined,peerView:null};
+      frame={...frame,peers:[],peerExits:[],nearbyPeers:undefined,peerView:null};
     }
     if(seat.waitView)frame={...frame,waitRooms:seat.waitView};
     lastPeerPose=frame.actor;
@@ -171,16 +174,18 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     frame=publicFrame;
     replay.observe(frame,acceptedCommand);
     const view = frame.peerView;
-    const sameRoster = room === frame.app.room && view?.version === 1 && !view.reset && cursor;
+    const hasCursor=view?.version===1 || view?.version===2;
+    const sameRoster = room === frame.app.room && hasCursor && !view.reset && cursor;
     if (!sameRoster) peers.clear();
     if (frame.app.room !== room || !frame.packRace) retainedPack = packView = null;
     room = frame.app.room;
-    cursor = view?.version === 1 ? view.cursor : null;
+    cursor = hasCursor ? view.cursor : null;
     for (const peer of frame.peers || []) {
       if (peer.id === seat.id || !peer.id) continue;
       // Older gateways send a player inside another room plus a parked outer
       // body. Negotiated hub views already contain the parked coordinates.
-      const pose = peer.room === room ? peer :
+      const sector=room==='world' && view?.version===2 && peer.sector;
+      const pose = sector ? readSector(peer,frame.population?.tick??frame.tick) : peer.room === room ? peer :
         room === 'world' && peer.outer ? {...peer,...peer.outer,room,parkedIn:peer.room} : null;
       if (validPose(pose)) peers.set(peer.id,pose);
     }
@@ -209,6 +214,15 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const wait = Math.ceil(Math.max(delay,nextSync-now(),retryUntil-now(),0));
     // Browser timers accept signed 32-bit delays. Keep long host cooldowns intact.
     timer = wait > maxTimerDelay ? browser.setTimeout(()=>schedule(),maxTimerDelay) : browser.setTimeout(sync,wait);
+  }
+  function networkPressure(at){
+    if(!seat || current.mode!=='live')return null;
+    // The retry timer permits resending. Only a valid receipt releases the turn.
+    if(retryUntil)return {waiting:true,interval:retryMs,retryAt:Math.max(at,retryUntil)};
+    const elapsed=busy?at-requestStarted:0;
+    if(elapsed>=350)return {waiting:true,interval:elapsed,retryAt:at};
+    if(at<slowReceiptUntil)return {waiting:false,interval:lastLatency};
+    return null;
   }
   function stopReconnect() {
     browser.clearTimeout(reconnectTimer);
@@ -262,8 +276,18 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   async function sync() {
     const owner = seat;
     if (!owner || busy) return;
+    const turn=readPlayTurn();
+    // A packet with an uncertain receipt must retry its original sequence.
+    // Only sampling a new packet consumes an available turn.
+    if(!command && turn && current.mode==='live'){
+      if(turn.serial===null || turn.serial===lastTurnSent){
+        schedule(Math.max(16,turn.nextAt-now()));return;
+      }
+      lastTurnSent=turn.serial;
+    }
     const roomBeforeSync=room;
     busy = true;
+    requestStarted=now();
     const packet = command ??= makeCommand();
     // During a direct race the participants exchange detailed movement.
     // The shared pack only receives its coarse control/roster updates.
@@ -271,7 +295,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     let delay = 0;
     try {
       const observe=packet===acknowledgedRest && Boolean(packet.pose) && room==='world';
-      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw(),observe,owner.waitView?.version);
+      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw(),observe,owner.waitView?.version,readPeerVision());
       if (seat !== owner) return;
       if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
             (packet.pose && (data.frame.app.room!=='world' || (!samePose(data.frame.actor,packet.pose) &&
@@ -287,6 +311,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         acknowledgedRest = !data.frame.portals?.cross && !packet.plateMove && !packet.clutch &&
           !packet.x && !packet.z && !packet.jump && !packet.action ? packet : null;
       acceptCatalog(data.catalog);
+      lastLatency=Math.max(0,now()-requestStarted);
+      slowReceiptUntil=lastLatency>=350?now()+Math.min(2000,lastLatency):0;
       retryMs = 200;
       retryUntil = 0;
       if (current.connection !== 'connected') publish('live',owner.name,owner.name+' · Online',
@@ -525,7 +551,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     return result;
   }
   return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet,state:()=>current,
-    portalCommand,get portalState(){return seat?.portals;},
+    networkPressure,portalCommand,get portalState(){return seat?.portals;},
     reviveVisit(){
       if(!seat || current.mode!=='live')throw new Error('Connect to Play Online to join a shared Revive room.');
       const id=seat.token;

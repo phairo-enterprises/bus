@@ -1,4 +1,5 @@
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
+import {createBounceLighting} from './bounce-lighting.js';
 import {createDrawSubmissions} from './draw-submissions.js';
 import {createSphereComparison} from './sphere-comparison.js';
 import {createSphereSourceRevision} from './sphere-source-revision.js';
@@ -6,10 +7,11 @@ import {locusText} from './locus-canvas.js';
 import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {createPlateOccupants} from './plate-occupants.js';
+import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
-import {cameraModes,createCameraViewState,createFollowCameraHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -25,7 +27,7 @@ import {createPlateMaterials,createCabinetGlassFinish} from './plate-materials.j
 import {worldPixelRatio} from './plate-display.js';
 import {gpuPreference,webglDevice} from './graphics-settings.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
-import {createNearFieldPass,depthPreservingHook, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
+import {createNearFieldPass,depthPreservingHook,surfacePassHook, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {buildCourt, court} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
@@ -223,7 +225,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
     material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face);
     material.extensions??={};
     if(face)material.extensions.derivatives=true;
-    material.onBeforeCompile=depthPreservingHook(function(shader,renderer){
+    material.onBeforeCompile=surfacePassHook(function(shader,renderer){
       compile.call(this,shader,renderer);
       const vertexHook='#include <clipping_planes_vertex>';
       if(!shader.vertexShader.includes(vertexHook))return;
@@ -244,7 +246,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
         `);
       }
       depth.patchShader(shader,'avatarWorldPoint');
-    },()=>compile);
+    },compile,key);
     material.needsUpdate=true;
   }
   return (test,paint,lens)=>{
@@ -260,7 +262,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,turnAvatar,eyeBasis}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -300,6 +302,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const own = value => { fixed.add(value); return value; };
   const perMap = value => { transient.add(value); return value; };
   const stage = new T.Group();
+  const bounceLighting=createBounceLighting(T);
   scene.add(stage);
   const volume=createVisionVolume(T);
   const submissions=createDrawSubmissions(renderer);
@@ -484,6 +487,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   const peers=new Map();
   const occupants=createPlateOccupants(T);
+  const distantActors=createDistantActorView();
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
   let drawHousing;
@@ -629,11 +633,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     camera=>{({lensState,observer,yaw,pitch}=camera);shot=null;}
   );
   const setZoom=value=>lensState.setZoom(value);
+  const inputZoom=zoomControl??{read:()=>lensState.zoom,set:setZoom};
   const followHeight=createFollowCameraHeight();
   const setCameraHeight=value=>followHeight.set(lensState.view,lensState.zoom,value);
   function viewState(){
     const {view,zoom,minZoom}=lensState;
-    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom)};
+    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom),levelFollow:followHeight.level};
   }
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
@@ -659,6 +664,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
 
   function build(state,stills) {
+    bounceLighting.clear();
     stage.clear();
     signage.clear();
     for(const resource of transient) resource.dispose();
@@ -883,7 +889,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     contacts.set(event.pointerId,{startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,dragged:false,body:event.button===2});
     if (contacts.size>=2) {
       for (const contact of contacts.values()) contact.dragged=true;
-      pinch={span:span(),zoom:lensState.zoom};
+      pinch={span:span(),zoom:inputZoom.read()};
     }
     try { canvas.setPointerCapture(event.pointerId); } catch { /* Bumper-relayed pointer. */ }
   }
@@ -893,7 +899,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     let dx=event.clientX-contact.x,dy=event.clientY-contact.y;
     contact.x=event.clientX; contact.y=event.clientY;
     if (!canControl()) {contact.dragged=true; return;}
-    if (pinch) {setZoom(pinch.zoom*span()/pinch.span);return;}
+    if (pinch) {inputZoom.set(pinch.zoom*span()/pinch.span);return;}
     if (!contact.dragged) {
       dx=contact.x-contact.startX;dy=contact.y-contact.startY;
       if (Math.hypot(dx,dy)<6) return;
@@ -909,7 +915,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const contact=contacts.get(event.pointerId);
     if (!contact) return;
     contacts.delete(event.pointerId);
-    pinch=contacts.size>=2?{span:span(),zoom:lensState.zoom}:null;
+    pinch=contacts.size>=2?{span:span(),zoom:inputZoom.read()}:null;
     if (event.type==='pointerup' && !contact.body && !contact.dragged && canControl() &&
       Math.hypot(event.clientX-contact.startX,event.clientY-contact.startY)<6) pickCabinet(event.clientX,event.clientY);
   }
@@ -917,7 +923,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (!canControl()) return;
     event.preventDefault();
     const unit=event.deltaMode===1?16:event.deltaMode===2?canvas.clientHeight:1;
-    setZoom(lensState.zoom*Math.exp(clamp(-event.deltaY*unit*.0018,-2,2)));
+    inputZoom.set(inputZoom.read()*Math.exp(clamp(-event.deltaY*unit*.0018,-2,2)));
   }
   function clearContacts() {contacts.clear();pinch=null;}
   function contextMenu(event){if(canControl())event.preventDefault();}
@@ -963,7 +969,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const peerPoses=options.peers??state.peers;
     if (peerPoses?.length || peers.size || state.drivingBodies) {
       const first=view==='first' || (['follow','close','wide'].includes(view) && zoom>=5);
-      placePeers(peerPoses??[],state,first);
+      const presented=distantActors.update(peerPoses??[],state.peerSpace??map.id,state.tick,actor,
+        fields.farStartMetres()*PLATE_UNITS_PER_METRE,null,options.program?state.observationAvatar:scopeBody,state.peerExits);
+      placePeers(presented,state,first);
     }
     const shots=state.equipment?.shots;
     if(state.mobilePlates)mobileScene(state.mobilePlates);
@@ -1011,7 +1019,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
     camera.userData.levelFollowDepth=distance-advance;
     const framePitch=inspecting?-(actor.lookPitch??0):pitch;
-    const orbitPitch=followHeight.orbitPitch(view,zoom,framePitch,distance,followHub?44:spatialStage?12:16);
+    const levelFollow=hasFollowHeight(view) && followHeight.level;
+    const orbitPitch=levelFollow?framePitch:followHeight.orbitPitch(view,zoom,framePitch,distance,followHub?44:spatialStage?12:16);
     const cp=Math.cos(orbitPitch);
     center.set(aimX,aimY,aimZ);
     let viewYaw=yaw;
@@ -1023,12 +1032,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     } else if (view==='first') {
       const look=inspecting?eyeHeading(actor):yaw+Math.PI;
       viewYaw=look+Math.PI;
-      camera.position.set(actor.x,avatarCenter,actorZ);
+      camera.position.set(actor.x,inspecting?avatarCenter:avatarCrownHeight-actor.y,actorZ);
       center.set(actor.x+Math.sin(look)*cp*60,camera.position.y-Math.sin(framePitch)*60,actorZ+Math.cos(look)*cp*60);
     } else if(view==='free') {
       viewYaw=observer.frame(camera,center,actor,w,h,zoom,visionWallRadius(map),options.overviewRatio);
     } else {
-      camera.position.set(center.x+distance*Math.sin(yaw)*cp,center.y+distance*Math.sin(orbitPitch),center.z+distance*Math.cos(yaw)*cp);
+      if(levelFollow)center.set(actor.x,avatarCrownHeight-actor.y,actorZ);
+      const arm=levelFollow?distance-advance:distance;
+      camera.position.set(center.x+arm*Math.sin(yaw)*cp,center.y+arm*Math.sin(orbitPitch),center.z+arm*Math.cos(yaw)*cp);
     }
     if(inspecting)aimNewsroom(center,viewYaw);
     else aimCamera(center,viewYaw,shot?.id);
@@ -1036,7 +1047,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
     overviewProgress=undefined;
     if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
-    else if(view!=='first' && view!=='free')overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio,distance);
+    else if(hasFollowHeight(view)){
+      if(zoom>1 || levelFollow)zoomAnchor.y=avatarCrownHeight-actor.y;
+      overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio,distance);
+      zoomAnchor.y=avatarCenter;
+    }
     volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0);
     if(hub)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
@@ -1107,8 +1122,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
+    if(!options.compareFrame)bounceLighting.frame(state.map,stage,camera,performance.now(),options.displayGap);
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
-    occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]));
+    occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),fields.outerComparison());
     screenView.update(camera);
     for(const monitor of screens){
       if((monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) && screenView.intersects(monitor.pane))updateScreen(monitor);
@@ -1165,7 +1181,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         options.compareFrame('fields',canvas);
         try{
           fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,true,true);
-          occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]));
+        occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]),true);
           if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens);
           options.compareFrame('sphere',drawOuterSphere()?canvas:null);
         }finally{
@@ -1194,6 +1210,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function destroy() {
     if(disposed) return;
+    bounceLighting.clear();
     disposed=true;
     window.removeEventListener('blur',clearContacts);
     canvas.removeEventListener('contextmenu',contextMenu);
@@ -1217,7 +1234,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom)],frameSource:()=>canvas,setView,setZoom,setCameraHeight,resetView,fields,toggleObserver,movementBasis,
+  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.level],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,resetView,fields,toggleObserver,movementBasis,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
+    sampledOccupants:distantActors.snapshot,
     graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
 }

@@ -6,6 +6,8 @@ const initialZoom=view=>view==='first'?5:1;
 export const cameraZoomPercents=[.0001,.001,.01,.1,1,3,5,10,20,40,65,85,100,125,160,200,250,350,500];
 export const followHeightOptions=[[-100,'Shoulder'],[-50,'Low'],[0,'Standard'],[25,'Elevated']];
 export const hasFollowHeight=view=>view==='follow' || view==='close' || view==='wide';
+// The collision/render sphere has a 16-unit radius and its origin is at its feet.
+export const avatarCrownHeight=32;
 
 export function createFollowCameraHeight(storage){
   const key='max.plate.camera-height.v1',saved=new Map();
@@ -15,8 +17,10 @@ export function createFollowCameraHeight(storage){
   };
   const validZoom=z=>Number.isFinite(z) && z>=Number.EPSILON && z<5;
   const validHeight=value=>followHeightOptions.some(([height])=>height===value);
+  let level=false;
   try{
     storage??=globalThis.localStorage;
+    level=storage?.getItem('max.plate.level-follow')==='true';
     const pairs=JSON.parse(storage?.getItem(key)??'[]');
     if(Array.isArray(pairs))for(const pair of pairs){
       if(Array.isArray(pair) && validZoom(pair[0]) && validHeight(pair[1]))saved.set(stop(pair[0]),pair[1]);
@@ -54,7 +58,11 @@ export function createFollowCameraHeight(storage){
     const angle=Math.asin(Math.min(1,lift/arm));
     return pitch+height/100*angle*Math.min(1,(5-zoom)/4);
   }
-  return {at,set,orbitPitch};
+  function setLevel(value){
+    level=Boolean(value);
+    try{storage?.setItem('max.plate.level-follow',String(level));}catch{}
+  }
+  return {at,set,orbitPitch,setLevel,get level(){return level;}};
 }
 
 // First person occupies the eye endpoint of the follow rail. Free camera

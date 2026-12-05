@@ -13,6 +13,7 @@ import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runti
 import {copyComparisonFrame,comparisonPanel} from './frame-comparison.js';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
+import {lightingMode,lightingModes,setLightingMode} from './bounce-lighting.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {createCardTable} from './card-table.js';
 import {courtyardTourView} from './card-tour-view.js';
@@ -30,6 +31,8 @@ import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {creatorCourses,creatorLocation,hollowDoorways} from './creator-atlas.js';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
 import {createTextWorldView} from './text-world-view.js';
+import {getLightExchange} from './light-exchange.js';
+import {unitsPerMetre as surveyUnit} from './community-geometry.js';
 import {createChatPanel,createSpeechOverlay} from './world-chat-panel.js';
 import {createWaitRoomOverlay} from './wait-room-panel.js';
 import {createTextNavigation} from './text-navigation.js';
@@ -172,6 +175,10 @@ $('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
+  zoomControl:{
+    read:()=>scopeInView()?reviveOptics.power:renderer.viewState().zoom,
+    set:value=>scopeInView()?reviveOptics.setPower(value):renderer.setZoom(value)
+  },
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
   eyeBasis:()=>game.eyeBasis(),
   turnAvatar:(dx,dy,bank)=>!program && !raceSpectator && !isHollowSoul() && !reviveActive() && game.turnAvatar(dx,dy,bank),
@@ -183,6 +190,11 @@ const rendererOptions = {
 const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
+function scopeInView(){
+  if(!reviveOptics?.enabled)return false;
+  const {view}=renderer.viewState();
+  return view!=='free' && ObservationMap.visionOpacity(view,renderer.overviewProgress(),mapControls.visionPlacement)>0;
+}
 let residentScreen=null;
 function cabinetDestination(id){
   if(id==='hollow-soul'){
@@ -211,6 +223,10 @@ if (!renderer) {
   if (!integrated) $('titlecard').replaceChildren(tex('p','3D rendering could not start on this device.'));
   throw new Error('3D rendering could not start on this device.');
 }
+function updateKeycapDetail(){
+  document.documentElement.dataset.keycapDetail=gpuRenderer && currentGraphicsTier(renderer.fields)!=='switch-1'?'wire':'image';
+}
+updateKeycapDetail();
 let world;
 const newsroom=createNewsroomControls({doc:document,readPlaces:()=>world.places,readSupport:id=>world.placeSupport(id),
   readReaders:()=>world.newsReaders(),
@@ -272,6 +288,7 @@ function openWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
+  readNetworkPressure:now=>world?.networkPressure(now),
   raceRecords,spiralPortals,drivingPreferences:preferences.driving,
   onChange(state){
     // Switch input ownership with the map, before its first rendered frame.
@@ -318,7 +335,8 @@ const game = createPlateGame(canvas, {
   }
 });
 refreshWorkshopWorld();
-world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox);
+world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox,()=>({lens:reviveOptics?.peerLens,
+  range:renderer.fields.farStartMetres()}));
 world.setCommunityParts(editorParts);
 const deviceGauge=createLocalAxiom(window);
 const deviceGaugeScope=Symbol('device gauge');
@@ -399,10 +417,24 @@ const renderSpeech=createSpeechOverlay(root);
 const renderWaitRooms=createWaitRoomOverlay(root,openChat);
 let nearbyRoom=null;
 const chatButton=button('Chat',openChat,'action');
+const scopeButton=button('Scope',toggleScope,'action');
+scopeButton.dataset.wireKey='';
+scopeButton.style.position='relative';
+const scopeCap=tex('i','','wire-cap');
+scopeCap.setAttribute('aria-hidden','true');scopeButton.prepend(scopeCap);
+scopeButton.hidden=true;
+scopeButton.setAttribute('aria-pressed','false');
+scopeButton.setAttribute('aria-keyshortcuts','Alt+S');
+scopeButton.title='Scope (Alt+S). Zoom with the wheel, pinch, or zoom keys.';
+function toggleScope(){
+  if(!reviveOptics)return;
+  scopeButton.setAttribute('aria-pressed',String(reviveOptics.toggle()));
+  canvas.focus({preventScroll:true});
+}
 chatButton.title='Open nearby chat (/)';
 const localPlayButton=button('Local play',openLocalPlay,'action');
 localPlayButton.hidden=true;
-$('menu').before(localPlayButton,chatButton);
+$('menu').before(localPlayButton,scopeButton,chatButton);
 let textView=null;
 function textViewActive(){return currentDialog==='text-world' && panel.open;}
 function leaveTextWorld(){
@@ -597,7 +629,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['frame-comparison','car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['frame-comparison','car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network','light-survey'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -1469,7 +1501,7 @@ function pickLandmark(id) {
       scheduleCityExamples();
       if(state.mode==='demo')takeControl();
       const controls=newsroom.open(world.view(game.getState()),performance.now());
-      if(controls)openDialog(newsroomId,'Plate forecast',controls);
+      if(controls)openDialog(newsroomId,'Plate forecast',controls,button('Lighting survey desk',openLightingSurvey));
     }else{
       openDialog('landmark','Tectonic newsroom',button('Visit the forecast table',()=>{closeDialog();world.go({id});}));
     }
@@ -1907,7 +1939,7 @@ window.addEventListener('max-camera-orbit',e=>{
 });
 function stepZoom(ratio) {
   if(!renderer || program || !shellActive())return;
-  renderer.setZoom(renderer.viewState().zoom*ratio);
+  rendererOptions.zoomControl.set(rendererOptions.zoomControl.read()*ratio);
 }
 function zoomAction(label,ratio){
   const timers=new Map();
@@ -1916,9 +1948,9 @@ function zoomAction(label,ratio){
     up(source);stepZoom(ratio);
     function repeat(){
       if(!shellActive() || panel.open || controlsBlocked()){up(source);return;}
-      const before=renderer.viewState().zoom;
+      const before=rendererOptions.zoomControl.read();
       stepZoom(ratio);
-      if(before===renderer.viewState().zoom){up(source);return;}
+      if(before===rendererOptions.zoomControl.read()){up(source);return;}
       timers.set(source,setTimeout(repeat,85));
     }
     timers.set(source,setTimeout(repeat,320));
@@ -1940,6 +1972,25 @@ function openMapSettings(){
   placement.onchange=()=>mapControls.setVisionPlacement(placement.value);
   openDialog('minimap','Minimap',sizeField,detailField,opacityField,visionField);
 }
+function openLightingSurvey(){
+  const exchange=getLightExchange(),reading=tex('p',''),state=()=>world.view(game.getState()).actor;
+  function describe(task){
+    if(!task)return 'All available lighting sectors are up to date or assigned.';
+    const actor=state(),dx=(task.position.x-actor.x)/surveyUnit,dz=(task.position.z-actor.z)/surveyUnit;
+    return 'Survey '+task.plateId+' in '+task.region+'. Travel '+Math.abs(dx).toFixed(1)+' m '+(dx<0?'west':'east')+
+      ' and '+Math.abs(dz).toFixed(1)+' m '+(dz<0?'north':'south')+'. Look at the surface to submit a new lighting sample.';
+  }
+  reading.textContent=exchange.assignment?describe(exchange.assignment):exchange.completed?
+    'Verified lighting at '+exchange.completed+'.':'The surveyor assigns unmeasured sectors and requests checks after changes.';
+  const take=button('Take a lighting survey',async()=>{
+    take.disabled=true;
+    try{reading.textContent=describe(await exchange.quest(state()));}
+    catch(error){reading.textContent=error.message;}
+    finally{take.disabled=false;}
+  });
+  openDialog('light-survey','Lighting survey desk',reading,take,button('Graphics settings',openGraphicsSettings),
+    button('Back to forecast',()=>pickLandmark(newsroomId)));
+}
 function openGraphicsSettings() {
   const current=currentGraphicsTier(renderer.fields);
   const choices=graphicsTiers.map(({id,label})=>[id,label]);
@@ -1948,6 +1999,8 @@ function openGraphicsSettings() {
   const [cabinetField,cabinet]=makeSelect('Cabinet detail',cabinetDetails,cabinetDetail());
   cabinet.onchange=()=>setCabinetDetail(cabinet.value);
   const [gpuField,gpu]=makeSelect('GPU preference on next load',gpuChoices,gpuPreference());
+  const [bounceField,bounce]=makeSelect('Surface bounce lighting',lightingModes,lightingMode());
+  bounce.onchange=()=>setLightingMode(bounce.value);
   const quality=tex('p','');
   function describeTier(){
     const center=CENTER_RESOLUTIONS.find(([id])=>id===centerRasterMode())[1];
@@ -1958,6 +2011,7 @@ function openGraphicsSettings() {
   describeTier();
   tier.onchange=()=>{
     if(applyGraphicsTier(tier.value,renderer.fields)){
+      updateKeycapDetail();
       tier.querySelector('option[value="custom"]')?.remove();
       describeTier();
     }
@@ -1985,7 +2039,7 @@ function openGraphicsSettings() {
       if(distance.reportValidity() && setLodDistance(object.value,distance.valueAsNumber))toast('Object swap distance applied.');
     }),button('Restore authored distance',()=>{setLodDistance(object.value,null);load();}));
   }
-  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,lodControls,gpuField);
+  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,lodControls,bounceField,gpuField);
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
     build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
@@ -2020,9 +2074,12 @@ function openCameraViews() {
   const asPercent=value=>Number((value*100).toPrecision(3));
   const [zoomField,zoomSelect]=makeSelect('Zoom',[]);
   const [heightField,heightSelect]=makeSelect('Third-person height at this zoom',[]);
+  const [railField,railSelect]=makeSelect('Third-person sightline',[['elevated','Per-zoom camera height'],
+    ['level','Level at the crown']],renderer.viewState().levelFollow?'level':'elevated');
   function refreshHeight(){
-    const {view,zoom,cameraHeight}=renderer.viewState();
-    heightField.hidden=!hasFollowHeight(view) || zoom>=5;
+    const {view,zoom,cameraHeight,levelFollow}=renderer.viewState();
+    railField.hidden=view!=='first' && !hasFollowHeight(view);
+    heightField.hidden=!hasFollowHeight(view) || zoom>=5 || levelFollow;
     if(heightField.hidden)return;
     const choices=followHeightOptions.map(([n,label])=>new Option(label,String(n)));
     if(!followHeightOptions.some(([n])=>n===cameraHeight)){
@@ -2032,6 +2089,7 @@ function openCameraViews() {
     heightSelect.value=String(cameraHeight);
   }
   heightSelect.onchange=()=>{renderer.setCameraHeight(Number(heightSelect.value));refreshHeight();};
+  railSelect.onchange=()=>{renderer.setLevelFollow(railSelect.value==='level');refreshHeight();};
   function fillZoomStops() {
     const {zoom,minZoom=.1}=renderer.viewState(),percent=asPercent(zoom),minimum=asPercent(minZoom);
     const stops=[...new Set([minimum,...cameraZoomPercents,percent])]
@@ -2093,10 +2151,7 @@ function openCameraViews() {
     const size=Number(far.value);
     if(saveFarResolution(size))renderer.fields.setFarResolution(size);
   };
-  const optic=button('Maximal Revive scope',()=>{
-    optic.setAttribute('aria-pressed',String(reviveOptics.toggle()));
-    closeDialog();
-  });
+  const optic=button('Maximal Revive scope · Alt+S',()=>{closeDialog();toggleScope();});
   optic.setAttribute('aria-pressed',String(reviveOptics.enabled));
   const [focusField,focus]=makeSelect('Scope sample distance',[['0','From current lens'],
     ...[1.25,2,4,8,16].map(n=>[String(n),Number((n*middleDistance).toFixed(1))+' m'])],String(reviveOptics.focus));
@@ -2116,7 +2171,7 @@ function openCameraViews() {
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
   const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
-  openDialog('camera','Camera',modeField,zoomField,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
+  openDialog('camera','Camera',modeField,zoomField,railField,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
     tex('p','Drag to look. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
     ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
@@ -2373,8 +2428,17 @@ function raceTime(ticks) {
   return Math.floor(centis / 6000) + ':' + String(Math.floor(centis / 100) % 60).padStart(2,'0') + '.' + String(centis % 100).padStart(2,'0');
 }
 let lastWarpSequence = 0;
+const turnNotice = $('play-turn');
 function updateHud(state) {
   if (program) return;
+  const turn=game.playTurn;
+  if(turnNotice.hidden!==!turn)turnNotice.hidden=!turn;
+  if(turn){
+    const seconds=Math.ceil(Math.max(0,turn.nextAt-performance.now())/100)/10;
+    const text=turn.phase==='recovering'?'Returning to real time · next turn in '+seconds.toFixed(1)+' s':
+      (turn.source==='network'?'Network pressure':'Rendering pressure')+' · '+(seconds?'next turn in '+seconds.toFixed(1)+' s':'waiting for next turn');
+    if(turnNotice.textContent!==text)turnNotice.textContent=text;
+  }
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
   if(hub && spiralPortals.active){
@@ -2420,6 +2484,7 @@ function updateHud(state) {
   if (fingerprint === previousHud) return;
   previousHud = fingerprint;
   localPlayButton.hidden=!localCourtyard(state,session);
+  scopeButton.hidden=demo || !renderer || raceSpectator || isHollowSoul() || reviveActive();
   touchDeck?.refresh();
   root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
   $('titlecard').hidden = !title; $('selector').hidden = !title;
@@ -2535,6 +2600,11 @@ window.addEventListener('keydown',event=>{
   if(event.code==='KeyO' && !event.shiftKey && game.getState().mode==='play'){
     event.preventDefault();event.stopImmediatePropagation();
     if(!event.repeat)toggleOuterComparison();
+    return;
+  }
+  if(event.code==='KeyS' && !event.shiftKey && !scopeButton.hidden){
+    event.preventDefault();event.stopImmediatePropagation();
+    if(!event.repeat)toggleScope();
     return;
   }
   const move=maneuverKeys[event.code];
@@ -3078,7 +3148,7 @@ function frame(time) {
     const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
     const {view}=renderer.viewState();
     return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{readSolids:bounds=>renderer.fields.mapSolids(local.selectedDeviceId,bounds),
-      hidePortrait:Boolean(state.drivingBodies) && !mapFocused,actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
+      actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
       anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
       magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});

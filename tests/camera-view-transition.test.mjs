@@ -12,10 +12,13 @@ const three=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 test('hand-set world zoom heights survive reloading and interpolate through untouched stops',()=>{
   const rows=new Map(),storage={getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,v)};
   const heights=createFollowCameraHeight(storage);
+  assert.equal(heights.level,false);
+  heights.setLevel(true);
   assert.equal(heights.at(.5),0);
   assert.ok(heights.set('follow',.5,-100) && heights.set('wide',.56,25));
   assert.ok(heights.set('close',Number.EPSILON,-50));
   const restored=createFollowCameraHeight(storage);
+  assert.equal(restored.level,true);
   assert.equal(restored.at(.5),-100);assert.equal(restored.at(.56),25);
   assert.equal(restored.at(.65),0);assert.equal(restored.at(Number.EPSILON),-50);
   assert.ok(Math.abs(restored.at(Math.sqrt(.5*.56))+37.5)<1e-8);
@@ -94,7 +97,10 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
       t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
     }
     const turns=[];
-    const renderer=createRenderer(canvas,{turnAvatar:(...angles)=>{turns.push(angles);return true;}});
+    let scopeOpen=false,scopePower=2;
+    const renderer=createRenderer(canvas,{turnAvatar:(...angles)=>{turns.push(angles);return true;},
+      zoomControl:{read:()=>scopeOpen?scopePower:renderer.viewState().zoom,
+        set:value=>{if(scopeOpen)scopePower=value;else renderer.setZoom(value);}}});
     const check=(view,zoom)=>{
       const state=renderer.viewState();
       assert.equal(state.view,view);
@@ -133,6 +139,11 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
     assert.deepEqual(renderer.viewAngles().slice(1,3),station);
 
     checkFollowHeights(renderer,canvas);
+    scopeOpen=true;
+    const worldZoom=renderer.viewState().zoom;
+    canvas.dispatchEvent(Object.assign(new Event('wheel',{cancelable:true}),{deltaMode:0,deltaY:-100}));
+    assert.ok(scopePower>2);
+    assert.equal(renderer.viewState().zoom,worldZoom);
   });
 }
 
@@ -174,7 +185,22 @@ function checkFollowHeights(renderer,canvas){
   actor.y=-50;state.tick++;
   assert.ok(pose(1,-100).pos.clone().sub(pose(1,0).pos).distanceTo(lowDelta)<1e-9);
   const body={...actor};
-  const eye=pose(5);assert.ok(eye.pos.distanceTo(new three.Vector3(actor.x,16-actor.y,actor.z))<1e-9);
+  const crown=new three.Vector3(actor.x,32-actor.y,actor.z);
+  const eye=pose(5);assert.ok(eye.pos.distanceTo(crown)<1e-9);
   assert.ok(Math.abs(eye.aim.y)<1e-12);
+  renderer.setView('first');
+  const first=pose(5);
+  assert.ok(first.pos.distanceTo(eye.pos)<1e-9 && first.aim.distanceTo(eye.aim)<1e-9);
+  assert.ok(pose(4.99999).pos.distanceTo(crown)<.001);
+  renderer.setLevelFollow(true);
+  assert.equal(renderer.viewState().levelFollow,true);
+  for(const zoom of [4.5,2,1,.5,.25]){
+    const level=pose(zoom);
+    assert.ok(Math.abs(level.pos.y-crown.y)<1e-9);
+    assert.ok(level.aim.distanceTo(new three.Vector3(0,0,1))<1e-9);
+    assert.ok(level.pos.z<actor.z);
+  }
+  renderer.setLevelFollow(false);
+  assert.ok(pose(1,0).pos.y>crown.y);
   assert.deepEqual(actor,body);
 }

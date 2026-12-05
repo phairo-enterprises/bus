@@ -85,7 +85,18 @@ function commitSeat(db, row, seat) {
 function viewOptions(peerCursor = '', packCursor = '') {
   const options = { peerProtocol: 1, packProtocol: 1, peerCursor, packCursor };
   if (peerCursor.startsWith('{')) {
-    const view = parseJSON(peerCursor, 256);
+    const view = parseJSON(peerCursor, 512);
+    if(view?.pv===2){
+      options.peerProtocol=2;
+      if(Number.isSafeInteger(view.r) && view.r>=0 && view.r<=1000000000)options.range=view.r;
+      const lens=view.s;
+      if(Array.isArray(lens) && lens.length===6 && lens.every(Number.isSafeInteger) &&
+          lens.slice(0,3).every(n=>Math.abs(n)<=1000000000) && Math.abs(lens[3])<=3142 &&
+          Math.abs(lens[4])<=1571 && lens[5]>=1 && lens[5]<=1571){
+        const [x,y,z,yaw,pitch,halfAngle]=lens,cp=Math.cos(pitch/1000);
+        options.lens={x,y,z,dx:Math.sin(yaw/1000)*cp,dy:Math.sin(pitch/1000),dz:Math.cos(yaw/1000)*cp,cos:Math.cos(halfAngle/1000)};
+      }
+    }
     options.peerCursor = typeof view?.cursor === 'string' ? view.cursor : '';
     options.observe = view?.observe===true;
     if(Number.isSafeInteger(view?.waitVersion))options.waitVersion=view.waitVersion;
@@ -107,7 +118,7 @@ function joined(db, row, seat, seats, now,worldNow=now) {
   if(db.portalPlayer)frame.portals=portalFrame(db,seat,row.profileKey.split('/')[0]);
   commitSeat(db, row, seat);
   return {
-    id: seat.id, displayName: seat.displayName, componentProtocol: 1, plateParticipation:1, plateClutch:1, accepted: seat.lastSeq, frame,
+    id: seat.id, displayName: seat.displayName, peerProtocol: 2, componentProtocol: 1, plateParticipation:1, plateClutch:1, accepted: seat.lastSeq, frame,
     plateSeq: seat.lastPlateEdit?.seq ?? 0, catalog, visitPlaces:worldVisitIds,
     ...(seat.admissionPose ? { courtyardPose: 1, admissionPose: seat.admissionPose } : {})
   };
@@ -160,7 +171,7 @@ export function joinWorld(db, sender, now, rawName, sessionId, poseJSON) {
 export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, packCursor) {
   if (!uuidV4.test(sessionId)) return invalidSession();
   const command = parseWorldCommand(parseJSON(commandJSON, 2048));
-  if (!command || peerCursor.length > 256 || packCursor.length > 128) return failure(400, 'invalid_input', 'Invalid world control input.');
+  if (!command || peerCursor.length > 512 || packCursor.length > 128) return failure(400, 'invalid_input', 'Invalid world control input.');
   const admission = db.worldAdmission.sessionKey.find(sender + '/' + sessionId.toLowerCase());
   if (!admission) return expired();
   const { rows, seats } = readRoster(db, now);
@@ -217,6 +228,11 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   }
   if(command.action||book.locations[seat.id]){delete seat.portalRace;delete seat.portalControl;}
   const realmSeats=seats.filter(other=>samePortalRealm(seat,other));
+  if(options.peerProtocol===2 && options.peerCursor && seat.app.room==='world' && !book.locations[seat.id]){
+    const source=seat.portalRealm||'world';
+    options.exits=seats.filter(other=>other.peerExit?.realm===source && !samePortalRealm(seat,other) &&
+      now>=other.peerExit.at && now-other.peerExit.at<=2000).map(other=>({id:other.id,...other.peerExit}));
+  }
   const frame = worldFrame(seat,realmSeats.filter(other=>book.locations[other.id]===book.locations[seat.id]),now,options);
   attachNewsReaders(db,frame.population,newsReaders);
   if(db.portalPlayer && !book.locations[seat.id])frame.portals=portalFrame(db,seat,sender);

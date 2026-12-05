@@ -65,6 +65,23 @@ test('promoted, off-plate, ghost, and large projected actors keep their original
   }finally{batch.dispose();}
 });
 
+test('a subpixel peer keeps two display pixels at live depth while the cache is cold',()=>{
+  const camera=new T.PerspectiveCamera(50,1,1,12000),cold=new Map();
+  const peer=player(4,-10000,0xdc6234),actors=new Map([['peer',peer]]),batch=createPlateOccupants(T);
+  try{
+    batch.update(actors,cold,camera,100);
+    assert.ok(batch.dots.visible && !peer.children[0].visible);
+    assert.equal(batch.dots.geometry.attributes.actorDiameter.getX(0),2);
+    assert.equal(batch.dots.geometry.attributes.position.getZ(0),peer.position.z);
+    assert.equal(batch.dots.material.depthTest,true);
+    batch.update(actors,cold,camera,100,true);
+    assert.ok(!batch.dots.visible && peer.children[0].visible);
+    peer.userData.plateOccupant.far=false;
+    batch.update(actors,cold,camera,100);
+    assert.ok(!batch.dots.visible && peer.children[0].visible);
+  }finally{batch.dispose();}
+});
+
 test('an untagged rider leaves and rejoins the moving upper deck without selecting a lower plate',()=>{
   const lower=plateCapture(),upper=plateCapture();
   lower.bounds.max.y=0;

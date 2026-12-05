@@ -1,14 +1,17 @@
+import {sectorMotion} from './peer-sector.js';
 import {actorInks} from './actor-inks.js';
 import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
 
 // Only acknowledged actors enter the named-seat view. A strawman is the
 // gateway's sampled representative for a player in another race band.
-export function sessionActorViews(frame,roster,mapPose) {
+export function sessionActorViews(frame,roster,mapPose,localTick=frame.tick) {
   const room=frame.app.room, actors=[];
   for (const peer of roster) {
     const pose=mapPose(room,peer);
     if (pose) actors.push({...pose,id:peer.id,name:peer.name,color:peer.color,character:peer.character,
+      ...(frame.peerView?.version===2?{liveSeat:true}:{}),
+      ...(peer.sector?{wireCoarse:true,farMotion:sectorMotion(peer,pose,mapPose,localTick,frame.population?.tick??frame.tick)}:{}),
       kind:peer.strawman?'strawman':peer.kind==='bot' || peer.bot===true?'bot':'player',rank:peer.rank,band:peer.band,parkedIn:peer.parkedIn,plateId:peer.plateId});
   }
   if (room==='world' && frame.bot && [frame.bot.x,frame.bot.y,frame.bot.z].every(Number.isFinite)) {

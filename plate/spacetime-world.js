@@ -88,6 +88,7 @@ function target(browser) {
   const host=validatedHost(selected.server,selected.database);
   return {origin:host.server, base:host.server+'/v1/database/'+encodeURIComponent(host.database)};
 }
+export {target as worldDatabaseTarget};
 
 function stored(browser, key) {
   for (const store of ['localStorage','sessionStorage']) {
@@ -220,6 +221,7 @@ export function createSpacetimeWorld(browser) {
         return call(seat,'world_join',[seat.name,seat.id,seat.pose]);
       });
       seat.policy=networkTariff(joined.networkTariff);
+      seat.sectorView=joined.peerProtocol===2;
       connections.set(seat.id,seat);
       pending.delete(admissionKey);
       return {...joined,token:seat.id,profileStatus:seat.profileStatus};
@@ -236,11 +238,11 @@ export function createSpacetimeWorld(browser) {
     if (!seat) throw Object.assign(new Error('World seat expired.'),{status:401});
     return seat;
   }
-  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw,observe=false,waitVersion) {
+  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw,observe=false,waitVersion,vision) {
+    const seat=connection(id);
     const cursor=JSON.stringify({cursor:peerCursor || '',catalogVersion,waitVersion,
       ...(typeof browser.RTCPeerConnection==='function'?{spatialWhisper:1,chatEntries:1}:{}),...(observe?{observe:true}:{}),
-      ...(Number.isFinite(scopeYaw) ? {scopeYaw} : {})});
-    const seat=connection(id);
+      ...(seat.sectorView ? {pv:2,...vision} : Number.isFinite(scopeYaw)?{scopeYaw}:{})});
     return afterCooldown(seat.base+'/call/world_sync',()=>call(seat,'world_sync',[id,JSON.stringify(command),cursor,packCursor || '']));
   }
   function editPlate(id,command) {

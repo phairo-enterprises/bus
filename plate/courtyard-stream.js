@@ -42,13 +42,14 @@ export async function readPopulationSupport(site) {
 
 export function createCourtyardStream(changed,read=readTile) {
   const resident=new Map(),pending=new Map(),failed=new Map();
-  let signature='',rows=[],preview=previewBatches,wanted=new Set(),lastBounds='';
+  let signature='',rows=[],preview=previewBatches,wanted=new Set(),installedOwners=new Set(),lastBounds='';
   let siteSignature,sites;
   function install(){
     if([...wanted].some(id=>!resident.has(id)))return;
     const key=[...wanted].sort().join('/');
     if(key===signature)return;
     signature=key;
+    installedOwners=new Set(wanted);
     rows=[...wanted].flatMap(id=>resident.get(id)).sort((a,b)=>a[0]-b[0]).map(([,p])=>p);
     preview=previewBatches.filter(batch=>!wanted.has(batch.owner));
     for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
@@ -89,7 +90,7 @@ export function createCourtyardStream(changed,read=readTile) {
       siteSignature=base.signature;
     }
     return {...base,signature:base.signature+';terrain:'+signature,
-      space:{...base.space,plates:physical,terrainPreview:preview,populationSites:sites,
+      space:{...base.space,plates:physical,terrainPreview:preview,installedTerrainOwners:installedOwners,populationSites:sites,
         residentSupport:new Map(physical.map(p=>[p.id,p]))}};
   }
   return {around,layout};

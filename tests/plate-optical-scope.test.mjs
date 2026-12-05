@@ -26,10 +26,14 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   const state={actor:body,map:{}};
   const basis={eye:{x:36,y:112,z:-90},forward:{x:0,y:-.6,z:.8},up:{x:0,y:.8,z:.6},fov:46};
   const fields={inspect:()=>({centerDistance:12,middleDistance:21.75}),farResolution:()=>256};
-  const main={viewState:()=>({view:'follow'}),opticalBasis:()=>basis,fields};
+  const sampledOccupants={map:'courtyard',tracks:new Map()};
+  const main={viewState:()=>({view:'follow'}),opticalBasis:()=>basis,fields,sampledOccupants:()=>sampledOccupants};
   const scope=createReviveOptics(scene,bitmap=>{
     const sensor={bitmap,frames:[],fields:{setRadii(){},setFarResolution(){}},
-      draw(s,options){assert.equal(s,state);this.frames.push(options.opticalEye);},
+      draw(s,options){
+        assert.equal(s,state);assert.equal(options.sampledOccupants,sampledOccupants);
+        this.frames.push(options.opticalEye);
+      },
       destroy(){this.disposed=true;}};
     sensors.push(sensor);return sensor;
   });
@@ -38,6 +42,7 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   assert.equal(scope.toggle(),true);
   scope.draw(state,main,1,true,{});
   const first=sensors[0].frames[0];
+  assert.equal(scope.peerLens,first);
   assert.deepEqual([first.x,16-first.y,first.z],Object.values(basis.eye));
   assert.deepEqual([first.lookX,first.lookY,first.lookZ],Object.values(basis.forward));
   assert.deepEqual(first.up,basis.up);
@@ -46,18 +51,27 @@ test('opening the scope preserves the displayed ray and remote sample distances 
     return size/scene.clientHeight*Math.tan(basis.fov*Math.PI/360)/Math.tan(optic.fov*Math.PI/360);
   }
   assert.ok(Math.abs(magnification(first)-2)<1e-9);
+  scope.setPower(8);
+  scope.draw(state,main,1.5,true,{});
+  assert.ok(Math.abs(magnification(sensors[0].frames.at(-1))-8)<1e-9);
+  assert.deepEqual(sensors[0].frames.at(-1).up,basis.up);
+  scope.setPower(2);
   scope.setFocus(2);
   scope.draw(state,main,2,true,{});
-  const remote=sensors[0].frames[1];
+  const remote=sensors[0].frames.at(-1);
   assert.equal(remote.fromLens,undefined);
   assert.equal(remote.fov,22);
-  assert.equal(Math.hypot(remote.x-body.x,remote.y-body.y,remote.z-body.z),2*21.75*unit);
+  assert.ok(Math.abs(Math.hypot(remote.x-body.x,remote.y-body.y,remote.z-body.z)-2*21.75*unit)<1e-9);
+  assert.ok(Math.abs(remote.lookY-basis.forward.y)<1e-9);
+  const travel=new T.Vector3(remote.x-basis.eye.x,16-remote.y-basis.eye.y,remote.z-basis.eye.z);
+  assert.ok(travel.normalize().distanceTo(new T.Vector3().copy(basis.forward))<1e-9);
   scope.hide();
+  assert.equal(scope.peerLens,null);
   assert.equal(sensors[0].bitmap.hidden,true);
   scope.setFocus(0);
   scene.clientWidth=320;scene.clientHeight=840;
   scope.draw(state,main,3,true,{});
-  assert.ok(Math.abs(magnification(sensors[0].frames[2])-2)<1e-9);
+  assert.ok(Math.abs(magnification(sensors[0].frames.at(-1))-2)<1e-9);
   assert.equal(sensors[0].bitmap.hidden,false);
   assert.equal(scope.toggle(),false);
   assert.ok(sensors[0].disposed && sensors[0].bitmap.removed);
@@ -163,4 +177,41 @@ test('the Canvas minimap paints the live authored portraits behind the player, w
     if(lastX!==undefined)assert.ok(live.x<lastX,'the portrait follows the peer behind the forward eye');
     lastX=live.x;
   }
+});
+
+test('opening the optical sensor resolves a distant portrait from its displayed world sector',t=>{
+  const doc=canvasDocument(),worldSurface=doc.createElement(),opticalSurface=doc.createElement();
+  doc.defaultView={devicePixelRatio:1,matchMedia:()=>({matches:false})};
+  for(const [key,value] of Object.entries({THREE:T,window:new EventTarget(),document:doc,
+    Path2D:class {moveTo(){}lineTo(){}closePath(){}rect(){}}})){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);
+  }
+  const world=createFallbackRenderer(worldSurface,{canControl:()=>false});
+  const sensor=createFallbackRenderer(opticalSurface,{canControl:()=>false});
+  t.after(()=>{world.destroy();sensor.destroy();});
+  world.fields.setRadii(12,21.75);
+  const actor={x:200,y:0,z:50,facing:1,lookX:0,lookZ:1};
+  const map={id:'occupied-corridor',spawn:[200,0],room:{width:400,depth:2400,floor:0,landmarks:[],barriers:[]}};
+  const peer={id:'resident',x:167,y:0,z:1056,color:0xbf263a};
+  const state={actor,map,mapId:map.id,devices:[],mode:'play',tick:0,peers:[peer]};
+  world.draw(state,{drawMap:()=>({visionOpacity:0})});
+  const samples=world.sampledOccupants();
+  assert.equal(samples.tracks.get(peer.id).pose.x,160);
+  const optics={...actor,lookY:0,fov:22,fromLens:true,up:{x:0,y:1,z:0}};
+  const ctx=opticalSurface.getContext('2d'),focal=192/Math.tan(11*Math.PI/180);
+  const centers=[];
+  for(const tick of [0,6,12,18,24]){
+    state.tick=tick;ctx.images.length=0;
+    sensor.draw(state,{opticalEye:optics,sampledOccupants:samples});
+    assert.equal(ctx.images.length,1);
+    const [,x,,width]=ctx.images[0];
+    centers.push(x+width/2);
+  }
+  const project=x=>192-(x-actor.x)*focal/(peer.z-actor.z);
+  assert.ok(Math.abs(centers[0]-project(160))<1e-6);
+  assert.ok(Math.abs(centers.at(-1)-project(167))<1e-6);
+  assert.ok(centers.slice(1).every((x,i)=>x<centers[i]));
+  assert.equal(peer.x,167);
 });

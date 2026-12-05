@@ -23,7 +23,8 @@ if (Test-Path -LiteralPath (Join-Path $module 'src')) {
     'network-tariff.js','newsroom-readers.js','pack-contact.js','plate-materials.js','plate-movement.js',
     'restaurant-sections.js','starting-district.js','tectonic-plates.js','tutorial-rooms.js',
     'revive/combat.js','revive/round-arena.js','revive/reverse-tag.js',
-    'wait-rooms.js','workshop-contacts.js','workshop-parts.js','world-coordinates.js','zero-cast.js','zero-jumps.js','zero-maps.js'
+    'wait-rooms.js','workshop-contacts.js','workshop-parts.js','world-coordinates.js','zero-cast.js','zero-jumps.js','zero-maps.js',
+    'courtyard-catalog.js','light-revision.js','light-hub-cells.js','light-votes.js','peer-sector.js'
   )) {
     $sources += Get-Item -LiteralPath (Join-Path $root "plate/$shared")
   }

@@ -1,3 +1,5 @@
+/* The game-only stylesheet activates relief after immersion. */
+.wire-cap { display:none; }
 .command-board {
   --cb-units: 18.5;
   --cb-gap: 3px;

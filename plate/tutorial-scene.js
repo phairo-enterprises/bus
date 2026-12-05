@@ -133,7 +133,7 @@ export function buildTutorialScene(T,stage,own,map,doc){
       for(const side of [-1,1])parts.push([side*86,91,-74,3,78,3,'#536a78']);
       parts.push([0,130,-74,175,3,4,r.color]);
     }
-    model(r.x,-r.y,r.z,parts);
+    model(r.x,-r.y,r.z,parts).userData.plateId='tutorial-'+r.category;
     sign(T,own,stage,doc,r.title,r.x,-r.y+(r.station?147:73),r.z-69,108,22,r.color).object.userData.landmarkId='lesson/'+r.id;
     for(const id of r.related){
       const other=byId.get(id);

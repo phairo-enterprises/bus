@@ -103,17 +103,6 @@
     padding: 0 0 6px;
   }
   & .command-board.cb-expanded .cb-title { display: inline-flex; align-items: center; gap: 9px; }
-  & .command-board .cb-title::before {
-    content: "";
-    flex: none;
-    width: 16px;
-    height: 16px;
-    background: var(--shell-accent);
-    mask: var(--locus-icon-index) center / contain no-repeat;
-    image-rendering: pixelated;
-  }
-  & .command-board[data-view=remap] .cb-title::before { mask-image: var(--locus-icon-remap); }
-  & .command-board[data-view=tasks] .cb-title::before { mask-image: var(--locus-icon-tracker); }
   & .command-board .cb-location { color: var(--locus-amber); }
   & .command-board :is(.cb-control, .cb-move) { font: 12px/1.2 ui-monospace, Consolas, monospace; }
   & .command-board .cb-key { padding: 3px; gap: 2px; justify-content: center; }
@@ -196,27 +185,6 @@
   }
   & .command-board .cb-stick-thumb { border-color: var(--shell-accent); background: var(--ts-active); }
 
-  & [data-command="play.up"] { --key-mark: var(--locus-icon-up); }
-  & [data-command="play.down"] { --key-mark: var(--locus-icon-down); }
-  & [data-command="play.left"] { --key-mark: var(--locus-icon-left); }
-  & [data-command="play.right"] { --key-mark: var(--locus-icon-right); }
-  & [data-command="board.apps"] { --key-mark: var(--locus-icon-index); }
-  & [data-command="board.remap"] { --key-mark: var(--locus-icon-remap); }
-  & [data-command="board.tasks"] { --key-mark: var(--locus-icon-tracker); }
-
-  & .command-board .cb-key:is([data-command="play.up"],[data-command="play.down"],[data-command="play.left"],[data-command="play.right"],[data-command="board.apps"],[data-command="board.remap"],[data-command="board.tasks"]) kbd::before {
-    content: "";
-    width: 9px;
-    height: 9px;
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    background: currentColor;
-    mask: var(--key-mark) center / contain no-repeat;
-    image-rendering: pixelated;
-    pointer-events: none;
-  }
-
   @container cap (min-width: 32px) {
     & .command-board.cb-expanded:not([data-view=play]) .cb-row .cb-key-name:not(:empty) {
       display: block;
@@ -231,8 +199,6 @@
     & .command-board .cb-row .cb-key kbd[data-short],
     & .command-board .cb-row .cb-key:is([data-code=PrintScreen], [data-code=ScrollLock], [data-code=Pause]) kbd[data-word] { font-size: 0; }
     & .command-board .cb-row .cb-key kbd[data-short]::after { content: attr(data-short); font: 600 10px/1 system-ui, sans-serif; }
-    & .command-board .cb-key kbd::before { top: auto; bottom: 3px; right: 2px; }
-    & .command-board .cb-key:is([data-command="play.up"],[data-command="play.down"],[data-command="play.left"],[data-command="play.right"],[data-command="board.apps"],[data-command="board.remap"],[data-command="board.tasks"]) .cb-key-name { display: none; }
   }
 
   /* A phone cannot fit eighteen thumb-sized columns. Only the closed play
@@ -265,7 +231,6 @@
     & .command-board:not(.cb-expanded) .cb-key kbd[data-short] { font-size: 0; }
     & .command-board:not(.cb-expanded) .cb-key kbd[data-short]::after { font-size: 13px; }
     & .command-board:not(.cb-expanded) .cb-key-name { display: block; font: 10px/1.1 ui-monospace, Consolas, monospace; }
-    & .command-board:not(.cb-expanded) .cb-key kbd::before { width: 12px; height: 12px; }
   }
 }
 
