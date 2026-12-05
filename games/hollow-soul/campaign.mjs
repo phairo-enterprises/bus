@@ -1,5 +1,8 @@
 import {createLoadedCampaignSession} from './experiments/object-local-motion/loaded-session.mjs';
-import {cycleLabels,cyclePage,cycleView} from './engine-game/campaign/transfer/loaded-cycle.mjs';
+import * as originalCycle from './engine-game/campaign/transfer/loaded-cycle.mjs';
+import * as recoverableCycle from './engine-game/campaign/transfer/recoverable-cycle.mjs';
+import {createRecoverableCampaignSession} from './experiments/object-local-motion/recoverable-session.mjs';
+const RECOVERABLE_REPLAY='hollow-soul-transfer-recoverable-replay.v1';
 const LOADED_REPLAY='hollow-soul-transfer-loaded-replay.v1';
 import {createHandlingCampaignSession} from './experiments/object-local-motion/handling-session.mjs';
 import {handlingText,handlingView} from './engine-game/campaign/transfer/handling.mjs';
@@ -77,10 +80,12 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   if (replay?.schema === HIGHFOLD_REPLAY) {
     return withContent(createIntegratedCampaignSession({ ...integratedCampaignInputs(profile), ...slot }), getCampaignContent);
   }
-  need(replay === null || [RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY,TRANSFER_REPLAY,SURVEY_REPLAY,DOCKET_REPLAY,HANDLING_REPLAY,LOADED_REPLAY].includes(replay.schema), 'CAMPAIGN_REPLAY_VERSION');
-  const versions = { [HANDLING_REPLAY]:createHandlingCampaignSession, [DOCKET_REPLAY]:createDocketCampaignSession, [SURVEY_REPLAY]:createSurveyCampaignSession, [TRANSFER_REPLAY]:createTransferCampaignSession, [INLET_REPLAY]:createInletCampaignSession, [FIRSTHAND_REPLAY]:createFirsthandCampaignSession, [RESERVOIR_REPLAY]:createReservoirCampaignSession, [SHELTER_REPLAY]:createShelterCampaignSession, [TEST_FLOOR_REPLAY]:createTestFloorCampaignSession };
-  const create = versions[replay?.schema] ?? createLoadedCampaignSession;
-  const loaded = create === createLoadedCampaignSession;
+  need(replay === null || [RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY,TRANSFER_REPLAY,SURVEY_REPLAY,DOCKET_REPLAY,HANDLING_REPLAY,LOADED_REPLAY,RECOVERABLE_REPLAY].includes(replay.schema), 'CAMPAIGN_REPLAY_VERSION');
+  const versions = { [LOADED_REPLAY]:createLoadedCampaignSession, [HANDLING_REPLAY]:createHandlingCampaignSession, [DOCKET_REPLAY]:createDocketCampaignSession, [SURVEY_REPLAY]:createSurveyCampaignSession, [TRANSFER_REPLAY]:createTransferCampaignSession, [INLET_REPLAY]:createInletCampaignSession, [FIRSTHAND_REPLAY]:createFirsthandCampaignSession, [RESERVOIR_REPLAY]:createReservoirCampaignSession, [SHELTER_REPLAY]:createShelterCampaignSession, [TEST_FLOOR_REPLAY]:createTestFloorCampaignSession };
+  const create = versions[replay?.schema] ?? createRecoverableCampaignSession;
+  const recoverable = create === createRecoverableCampaignSession;
+  const {cycleLabels,cyclePage,cycleView}=recoverable?recoverableCycle:originalCycle;
+  const loaded = recoverable || create === createLoadedCampaignSession;
   const handling = loaded || create === createHandlingCampaignSession;
   const docket = handling || create === createDocketCampaignSession;
   const survey = docket || create === createSurveyCampaignSession;
@@ -152,7 +157,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
       return options.map(option => {
         if (loaded && option.type === 'RESET_TRANSFER_LOADED_CYCLE') {
           const complete=cycleView(game.getAcceptedState().rules).phase==='completed';
-          return {...option,label:complete?'Reset the control and record the completed test':'Stop early (ends this test without a pass)'};
+          return {...option,label:complete?'Reset the control and record the completed test':recoverable?'Stop early and return the sled for another attempt':'Stop early (ends this test without a pass)'};
         }
         if (loaded && Object.hasOwn(cycleLabels,option.type)) return {...option,label:cycleLabels[option.type]};
         if (handling && option.type === 'PICKUP_TRANSFER_COMPONENT') {
@@ -184,11 +189,11 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
  * every accepted action into the new version. No positions or story facts are
  * injected. Keep the source journal and this receipt with the upgraded slot. */
 export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
-  need([HIGHFOLD_REPLAY,RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY,TRANSFER_REPLAY,SURVEY_REPLAY,DOCKET_REPLAY,HANDLING_REPLAY].includes(replay?.schema), 'CAMPAIGN_UPGRADE_SOURCE_VERSION');
+  need([HIGHFOLD_REPLAY,RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY,TRANSFER_REPLAY,SURVEY_REPLAY,DOCKET_REPLAY,HANDLING_REPLAY,LOADED_REPLAY].includes(replay?.schema), 'CAMPAIGN_UPGRADE_SOURCE_VERSION');
   const source = openHollowSoulCampaign({ ...profile, replay });
   const before = source.getAcceptedState();
-  need([HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'VERIFY_PRESERVE_CIRCUIT'), 'CAMPAIGN_UPGRADE_PRESERVE_ALREADY_VERIFIED');
-  need([HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'SECURE_SHELTER_RETURN'), 'CAMPAIGN_UPGRADE_SHELTER_ALREADY_SECURED');
+  need([LOADED_REPLAY,HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'VERIFY_PRESERVE_CIRCUIT'), 'CAMPAIGN_UPGRADE_PRESERVE_ALREADY_VERIFIED');
+  need([LOADED_REPLAY,HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'SECURE_SHELTER_RETURN'), 'CAMPAIGN_UPGRADE_SHELTER_ALREADY_SECURED');
   need(replay.schema !== HIGHFOLD_REPLAY || !before.rules.campaign.records.some(r => r.interactionId === 'TEST_SAFE_SAMPLE'), 'CAMPAIGN_UPGRADE_SAMPLE_ALREADY_TESTED');
   const target = openHollowSoulCampaign({ ...profile, matchId: replay.matchId });
   const ruleset = target.getAcceptedState().ruleset;
@@ -198,12 +203,13 @@ export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
   const gameplay = state => {
     const { ruleset: version, previousStateHash, rules, ...envelope } = state;
     const { bindingHash, waterlineWork, loadedCycle, ...retained } = rules;
-    if ([HANDLING_REPLAY,DOCKET_REPLAY].includes(replay.schema)) retained.waterlineWork=waterlineWork;
-    if (![HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY].includes(replay.schema)) delete retained.waterlineSurvey;
-    if (![HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY].includes(replay.schema)) delete retained.transferPreparation;
-    if (![HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,INLET_REPLAY,TRANSFER_REPLAY].includes(replay.schema)) delete retained.publicInlet;
-    if (![HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema)) delete retained.testSled;
-    if (![HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema)) delete retained.shelterBrace;
+    if (replay.schema===LOADED_REPLAY) retained.loadedCycle=loadedCycle;
+    if ([LOADED_REPLAY,HANDLING_REPLAY,DOCKET_REPLAY].includes(replay.schema)) retained.waterlineWork=waterlineWork;
+    if (![LOADED_REPLAY,HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY].includes(replay.schema)) delete retained.waterlineSurvey;
+    if (![LOADED_REPLAY,HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY].includes(replay.schema)) delete retained.transferPreparation;
+    if (![LOADED_REPLAY,HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,INLET_REPLAY,TRANSFER_REPLAY].includes(replay.schema)) delete retained.publicInlet;
+    if (![LOADED_REPLAY,HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema)) delete retained.testSled;
+    if (![LOADED_REPLAY,HANDLING_REPLAY,DOCKET_REPLAY,SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema)) delete retained.shelterBrace;
     if (replay.schema === HIGHFOLD_REPLAY) delete retained.sampleFixture;
     return { ...envelope, rules: retained };
   };
@@ -225,7 +231,7 @@ export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
       acceptedActions: replay.actions.length,
       actionSerial: replay.actionSerial,
       sourceVersion: replay.schema,
-      targetVersion: LOADED_REPLAY
+      targetVersion: RECOVERABLE_REPLAY
     })
   });
 }
