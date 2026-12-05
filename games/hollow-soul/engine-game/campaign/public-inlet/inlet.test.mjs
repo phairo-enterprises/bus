@@ -41,7 +41,7 @@ test('both previous firsthand starts can reopen and upgrade without gaining an o
     assert.deepEqual(openHollowSoulCampaign({...p,replay:journal}).exportReplay(),journal);
     const {session,receipt}=upgradeHollowSoulCampaign({...p,replay:journal});
     assert.equal(receipt.sourceReplayHash,journal.replayHash);
-    assert.equal(receipt.targetVersion,'hollow-soul-transfer-recoverable-replay.v1');
+    assert.equal(receipt.targetVersion,'hollow-soul-maintenance-replay.v1');
     assert.deepEqual(session.getAcceptedState().rules.publicInlet.records,[]);
     assert.deepEqual(old.exportReplay(),journal);
   }

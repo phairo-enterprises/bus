@@ -129,6 +129,45 @@ assert.equal(review.finalAction,null);
 assert.deepEqual(game.getCampaignContent(reset),historical);
 assert.deepEqual(rules().coreTasks,credit);
 assert.equal(view().receiver.occupiedBy,seated.id);
+if(process.argv.includes('--maintenance-bars')){
+  const lower='LOWER_MAINTENANCE_BAR';
+  const campaign=structuredClone(rules().campaign), bike=structuredClone(rules().bodies.bike);
+  const cross=(u,v,id)=>{walk(u,v);game.handoff('campaign:'+id);};
+  function closeBar(room){
+    const option=offered(lower);
+    assert.equal(option?.payload.objectId,room);
+    game.interact(lower,{payload:option.payload});
+    assert.equal(offered(lower),undefined);
+    const page=game.getCampaignContent();
+    assert.equal(page.roomId,room);
+    assert.match(page.lines[0].text,/bar is down/);
+    assert.ok(game.getMaintenanceBars().some(p=>p.objectId===room && p.state==='closed'));
+  }
+  assert.equal(offered(lower),undefined);
+  cross(320,240,'regulator');
+  walk(313,243);closeBar('campaign:intake');
+  walk(313,240);walk(310,243);
+  let blocked=false;
+  for(let i=0;i<8 && !blocked;i++){
+    const beforeBar=game.getAcceptedState();
+    try {game.navigationUpdate({heading:'north',move:true,attack:false,defend:false});}
+    catch(error){assert.match(error.message,/NATIVE_BAR_|CONTACT_OVERLAP/);assert.deepEqual(game.getAcceptedState(),beforeBar);blocked=true;}
+  }
+  assert.ok(blocked);
+  walk(310,240);cross(300,240,'intake');
+  walk(293,243);closeBar('campaign:test-gallery');
+  walk(293,240);cross(280,240,'test-gallery');
+  cross(270,232,'shelter-gallery');
+  walk(273,217);closeBar('campaign:shelter-gallery');
+  walk(273,220);cross(270,232,'shelter-gallery');
+  const ledger=rules().maintenanceBars;
+  assert.equal(ledger.records.length,3);
+  assert.ok(ledger.records.every(row=>row.actorID===actor && ledger.closed[row.roomId]));
+  assert.equal(rules().travel.avatar.objectId,'campaign:station');
+  assert.deepEqual(rules().campaign,campaign);
+  assert.deepEqual(rules().bodies.bike,bike);
+  console.log('Three maintenance bars closed; returned to Quiet Station',game.getAcceptedState().revision);
+}
 reopen();
 assert.deepEqual(game.getTransferLoadTest(),result);
 assert.equal(readFileSync(process.argv[2],'utf8'),original);
