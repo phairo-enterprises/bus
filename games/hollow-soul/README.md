@@ -59,3 +59,9 @@ On the retained Crosswell v47 source with this submission applied, run `node ver
 At Waterline, speak with Tovan and inspect the coupling on foot at (200, 30). Walk west to the support at (196, 30), check the vibration there, then return to Tovan and report the comparison. The survey records the protagonist's two observations and Tovan's response. The cause remains open.
 
 These three scenes come from the Waterline survey in Quiet Station Player v23. New slots include the survey. Older slots reopen under their recorded editions and can explicitly upgrade through the existing campaign entry. To repeat the game-side check over the retained Crosswell v47 source, run `node verify-waterline-survey.mjs PATH_TO_DISPOSABLE_R7149_JOURNAL`. The check replays the opening inputs in a fresh slot and reopens the survey after the support inspection and again after Tovan's response.
+
+### Carrying the survey to Quiet Station
+
+After reporting both pipe observations to Tovan, write a signed docket at the coupling. Take it along, or leave it at the coupling or support and pick it up there later. A placed docket can be read where it was left. Carry it to Corvin in Quiet Station, speak with him, and present the inspection request. His acknowledgment records the request and the three observations or conversations behind it. Crew assignment and relief remain open.
+
+The docket uses the original custody rules from Quiet Station Player v23. Survey-edition slots reopen under their recorded edition and can explicitly upgrade into a new slot. On the retained Crosswell v47 source with this submission applied, run `node verify-waterline-docket.mjs PATH_TO_DISPOSABLE_R7149_JOURNAL` to repeat the Waterline pickup, storage, recovery and station delivery.

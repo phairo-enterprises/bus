@@ -31,6 +31,10 @@ import {neutralTransferInputs,transferPreparationHistory} from './engine-game/ca
 import {createSurveyCampaignSession} from './experiments/object-local-motion/survey-session.mjs';
 import {surveyActions,surveyContent,surveyLabel} from './engine-game/campaign/waterline-survey.mjs';
 
+import {createDocketCampaignSession} from './experiments/object-local-motion/docket-session.mjs';
+import {DOCKET_TYPES,docketContent,docketLabel} from './engine-game/campaign/docket/chapter.mjs';
+
+const DOCKET_REPLAY='hollow-soul-waterline-docket-replay.v1';
 const SURVEY_REPLAY = 'hollow-soul-waterline-survey-replay.v1';
 const TRANSFER_REPLAY = 'hollow-soul-transfer-preparation-replay.v1';
 const transferLabels = {
@@ -64,10 +68,11 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   if (replay?.schema === HIGHFOLD_REPLAY) {
     return withContent(createIntegratedCampaignSession({ ...integratedCampaignInputs(profile), ...slot }), getCampaignContent);
   }
-  need(replay === null || [RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY,TRANSFER_REPLAY,SURVEY_REPLAY].includes(replay.schema), 'CAMPAIGN_REPLAY_VERSION');
-  const versions = { [TRANSFER_REPLAY]:createTransferCampaignSession, [INLET_REPLAY]:createInletCampaignSession, [FIRSTHAND_REPLAY]:createFirsthandCampaignSession, [RESERVOIR_REPLAY]:createReservoirCampaignSession, [SHELTER_REPLAY]:createShelterCampaignSession, [TEST_FLOOR_REPLAY]:createTestFloorCampaignSession };
-  const create = versions[replay?.schema] ?? createSurveyCampaignSession;
-  const survey = create === createSurveyCampaignSession;
+  need(replay === null || [RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY,TRANSFER_REPLAY,SURVEY_REPLAY,DOCKET_REPLAY].includes(replay.schema), 'CAMPAIGN_REPLAY_VERSION');
+  const versions = { [SURVEY_REPLAY]:createSurveyCampaignSession, [TRANSFER_REPLAY]:createTransferCampaignSession, [INLET_REPLAY]:createInletCampaignSession, [FIRSTHAND_REPLAY]:createFirsthandCampaignSession, [RESERVOIR_REPLAY]:createReservoirCampaignSession, [SHELTER_REPLAY]:createShelterCampaignSession, [TEST_FLOOR_REPLAY]:createTestFloorCampaignSession };
+  const create = versions[replay?.schema] ?? createDocketCampaignSession;
+  const docket = create === createDocketCampaignSession;
+  const survey = docket || create === createSurveyCampaignSession;
   const transfer = survey || create === createTransferCampaignSession;
   const inlet = transfer || create === createInletCampaignSession;
   const firsthand = inlet || create === createFirsthandCampaignSession;
@@ -75,6 +80,12 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   const readContent = firsthand ? getFirsthandContent : getReservoirContent;
   const inputs = transfer ? neutralTransferInputs : firsthand ? firsthandCampaignInputs : reservoirCampaignInputs;
   const content = usesSled ? (rules, id) => {
+    if (docket && (DOCKET_TYPES.includes(id) || (!id && rules.waterlineWork.records.length))) {
+      const page=docketContent(rules,id);
+      if (id || page.sequence>Math.max(rules.campaign.dialogueReceipts.at(-1)?.sequence??0,
+          rules.publicInlet.outlet?.sequence??0,rules.transferPreparation.records.at(-1)?.sequence??0,
+          rules.regionalStory.records.at(-1)?.sequence??0,rules.waterlineSurvey.at(-1)?.sequence??0)) return page;
+    }
     if (survey && (surveyActions.includes(id) || (!id && rules.waterlineSurvey.length))) {
       const page = surveyContent(rules,id);
       if (id || page.sequence > Math.max(rules.campaign.dialogueReceipts.at(-1)?.sequence ?? 0,
@@ -112,6 +123,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
     getAvailableInteractions() {
       const options = labelGaugeActions(game.getAvailableInteractions(), getSampleGauge());
       return options.map(option => {
+        if (DOCKET_TYPES.includes(option.type)) return {...option,label:docketLabel(option.type)};
         if (surveyActions.includes(option.type)) return {...option,label:surveyLabel(option.type)};
         if (Object.hasOwn(transferLabels,option.type)) return {...option,label:transferLabels[option.type]};
         if (option.type === 'TRACE_INLET_JUNCTION') return {...option,label:'Trace the gravity-fed inlet junction'};
@@ -136,11 +148,11 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
  * every accepted action into the new version. No positions or story facts are
  * injected. Keep the source journal and this receipt with the upgraded slot. */
 export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
-  need([HIGHFOLD_REPLAY,RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY,TRANSFER_REPLAY].includes(replay?.schema), 'CAMPAIGN_UPGRADE_SOURCE_VERSION');
+  need([HIGHFOLD_REPLAY,RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY,TRANSFER_REPLAY,SURVEY_REPLAY].includes(replay?.schema), 'CAMPAIGN_UPGRADE_SOURCE_VERSION');
   const source = openHollowSoulCampaign({ ...profile, replay });
   const before = source.getAcceptedState();
-  need([TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'VERIFY_PRESERVE_CIRCUIT'), 'CAMPAIGN_UPGRADE_PRESERVE_ALREADY_VERIFIED');
-  need([TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'SECURE_SHELTER_RETURN'), 'CAMPAIGN_UPGRADE_SHELTER_ALREADY_SECURED');
+  need([SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'VERIFY_PRESERVE_CIRCUIT'), 'CAMPAIGN_UPGRADE_PRESERVE_ALREADY_VERIFIED');
+  need([SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'SECURE_SHELTER_RETURN'), 'CAMPAIGN_UPGRADE_SHELTER_ALREADY_SECURED');
   need(replay.schema !== HIGHFOLD_REPLAY || !before.rules.campaign.records.some(r => r.interactionId === 'TEST_SAFE_SAMPLE'), 'CAMPAIGN_UPGRADE_SAMPLE_ALREADY_TESTED');
   const target = openHollowSoulCampaign({ ...profile, matchId: replay.matchId });
   const ruleset = target.getAcceptedState().ruleset;
@@ -149,11 +161,12 @@ export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
   }
   const gameplay = state => {
     const { ruleset: version, previousStateHash, rules, ...envelope } = state;
-    const { bindingHash, waterlineSurvey, ...retained } = rules;
-    if (replay.schema !== TRANSFER_REPLAY) delete retained.transferPreparation;
-    if (![INLET_REPLAY,TRANSFER_REPLAY].includes(replay.schema)) delete retained.publicInlet;
-    if (![TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema)) delete retained.testSled;
-    if (![TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema)) delete retained.shelterBrace;
+    const { bindingHash, waterlineWork, ...retained } = rules;
+    if (replay.schema !== SURVEY_REPLAY) delete retained.waterlineSurvey;
+    if (![SURVEY_REPLAY,TRANSFER_REPLAY].includes(replay.schema)) delete retained.transferPreparation;
+    if (![SURVEY_REPLAY,INLET_REPLAY,TRANSFER_REPLAY].includes(replay.schema)) delete retained.publicInlet;
+    if (![SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema)) delete retained.testSled;
+    if (![SURVEY_REPLAY,TRANSFER_REPLAY,INLET_REPLAY,FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema)) delete retained.shelterBrace;
     if (replay.schema === HIGHFOLD_REPLAY) delete retained.sampleFixture;
     return { ...envelope, rules: retained };
   };
@@ -175,7 +188,7 @@ export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
       acceptedActions: replay.actions.length,
       actionSerial: replay.actionSerial,
       sourceVersion: replay.schema,
-      targetVersion: SURVEY_REPLAY
+      targetVersion: DOCKET_REPLAY
     })
   });
 }
