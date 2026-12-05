@@ -177,24 +177,51 @@ test('the folded relief shows the Subgame Zero enclosure above and across the ph
   try{
     fields.indexStage();fields.update(actor,0,camera,null,10000/unit);
     const {canvas,calls}=recorder();
+    const display=canvas.getContext('2d'),fill=display.fill;
+    const trimMask=[];
+    display.fill=()=>{
+      if(display.globalCompositeOperation==='destination-out'){
+        const start=calls.findLastIndex(c=>c[0]==='frame' && c[1]==='beginPath');
+        for(const c of calls.slice(start)){
+          if(c[1]==='moveTo')trimMask.push([]);
+          if(c[1]==='moveTo' || c[1]==='lineTo')trimMask.at(-1).push(c.slice(-2));
+        }
+      }
+      fill();
+    };
     ObservationMap.draw(canvas,fields.mapSnapshot(),{view:'follow',zoom:1,viewport:{width:w,height:h}});
     const placement=ObservationMap.placement(canvas),lip=Math.min(...placement.frame.map(p=>p[1]));
     const clip=calls.findIndex(c=>c[0]==='frame' && c[1]==='clip');
     const path=calls.slice(calls.findLastIndex((c,i)=>i<clip && c[1]==='beginPath')+1,clip)
       .filter(c=>c[1]==='lineTo'||c[1]==='moveTo').map(c=>c.slice(-2));
-    function admitted(x,y){
+    function inside(points,x,y){
       let inside=false;
-      for(let i=0,j=path.length-1;i<path.length;j=i++){
-        const [ax,ay]=path[j],[bx,by]=path[i];
+      for(let i=0,j=points.length-1;i<points.length;j=i++){
+        const [ax,ay]=points[j],[bx,by]=points[i];
         if((ay>y)!==(by>y) && x<ax+(bx-ax)*(y-ay)/(by-ay))inside=!inside;
       }
       return inside;
     }
     const pixels=calls.filter(c=>c[0]==='terrain' && (c[1]==='lineTo'||c[1]==='moveTo'))
-      .map(c=>c.slice(-2)).filter(([x,y])=>admitted(x,y));
+      .map(c=>c.slice(-2)).filter(([x,y])=>inside(path,x,y));
     assert.ok(pixels.some(([,y])=>y<lip-22),'the cabinet enclosure was cropped above the lip');
     assert.ok(pixels.some(([,y])=>y>lip+3),'the enclosure should cross the lip in this pose');
     assert.ok(Math.min(...path.map(p=>p[1]))<lip-22,'the relief opens above the input footprint');
+    // Centers of the two pixels inspected on the folded 960 × 540 render.
+    assert.ok(trimMask.some(face=>inside(face,479.5,298.5)),'opaque cabinet foot covers the rear rim');
+    assert.ok(trimMask.every(face=>!inside(face,425.5,298.5)),'exposed trim beside the same foot stays visible');
+    const solidFills=log=>log.filter(c=>c[0]==='terrain' && c[1]==='fill');
+    const lone=solidFills(calls);
+    assert.ok(lone.some(c=>c[5]===1),'the isolated cabinet retains its authored opaque enclosure');
+    assert.ok(lone.every(c=>c[5]!==.82),'the enclosure has no obstruction fade on its own');
+    const nearer=cabinet.clone();
+    nearer.userData.cabinetId='second-cabinet';nearer.position.z-=12;
+    cabinet.position.z+=55;
+    stage.add(nearer);stage.updateMatrixWorld(true);fields.indexStage();fields.update(actor,1,camera,null,10000/unit);
+    const pair=recorder();
+    ObservationMap.draw(pair.canvas,fields.mapSnapshot(),{view:'follow',zoom:1,viewport:{width:w,height:h}});
+    assert.ok(solidFills(pair.calls).some(c=>c[5]===.82),'a nearer cabinet permits the landmark behind it to show through');
+    assert.equal(ObservationMap.placement(pair.canvas).angleOpacity,placement.angleOpacity);
   }finally{fields.dispose();for(const resource of resources)resource.dispose();}
 });
 

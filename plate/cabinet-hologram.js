@@ -68,11 +68,7 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
     function refresh(){
       parts.length=0;cost=0;
       root.updateWorldMatrix(true,true);
-      // A small projected cabinet can use the same authored low-LOD enclosure
-      // as the main scene. Its faceplate and live screen still belong to it.
-      const coarse=root.cabinetLod && limit<=96?root.children.find(m=>m.userData.renderLodVariant==='simple'):null;
       function read(mesh){
-        if(coarse && mesh.userData.renderLodVariant==='detailed')return;
         if(!mesh.isMesh && !mesh.isLineSegments)return;
         const geo=mesh.environmentLod?.geometry??mesh.geometry;
         const material=mesh.environmentLod?.material??mesh.material;
@@ -107,8 +103,8 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
         }
         part.material=material;parts.push(part);cost+=part.indices.length/step;
       }
-      root.traverseVisible(read);
-      if(coarse && !coarse.visible)read(coarse);
+      if(Number.isFinite(limit) && root.cabinetLod?.visitSurvey)root.cabinetLod.visitSurvey(limit,read);
+      else root.traverseVisible(read);
     }
     model={parts,get cost(){return cost;},textureTriangle,refresh};
     variants.set(key,model);

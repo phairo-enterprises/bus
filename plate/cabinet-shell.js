@@ -199,6 +199,21 @@ export function mountCabinetBody(group,device,make,shell=[]) {
   group.add(high,low);
   low.visible=false;
   high.userData.renderLodVariant='detailed';low.userData.renderLodVariant='simple';
+  group.cabinetLod.visitSurvey=(limit,read)=>{
+    if(!group.visible)return;
+    const detailed=limit>96 && detailMode!=='low';
+    for(const part of group.children){
+      // Only the two enclosures and their glazing have visibility controlled
+      // by the forward lens. Respect the ordinary visibility of every other part.
+      if(part===high || (glazed && shell.includes(part))){
+        if(!detailed)continue;
+      }else if(part===low){
+        if(detailed)continue;
+      }else if(!part.visible)continue;
+      read(part);
+      for(const child of part.children)child.traverseVisible(read);
+    }
+  };
   const close=(body,range)=>body && Math.hypot(device.x-body.x,device.y-body.y,device.z-(body.z??0))<=range;
   return (body,range,secondary,authored=false)=>{
     high.visible=authored || detailMode==='high' || (detailMode==='auto' && Boolean(close(body,range)||close(secondary,range)));

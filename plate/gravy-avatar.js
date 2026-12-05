@@ -260,7 +260,7 @@ export function peerTint(peer){
 
 // Bake one view of the original faceted model per ink. The same picture
 // supplies both Canvas and the two-triangle WebGL sprite at every distance.
-function avatarArt(T,doc,tint,plainTint=false){
+export function avatarArt(T,doc,tint,plainTint=false){
   if(plainTint && componentPortrait?.tint===tint)return componentPortrait.art;
   if(!plainTint && castPortraits.has(tint))return castPortraits.get(tint);
   const paint=!plainTint && costumeColors.has(tint)?dominantSwatch(tint,.45):tint;
@@ -279,7 +279,7 @@ function avatarArt(T,doc,tint,plainTint=false){
   const coarse=doc.createElement('canvas');
   coarse.width=coarse.height=pixels;
   coarse.getContext('2d').drawImage(image,0,0,pixels,pixels);
-  const art={detail:image,coarse};
+  const art={detail:image,coarse,frameRatio:frame/(2*radius)};
   if(plainTint)componentPortrait={tint,art};
   else castPortraits.set(tint,art);
   return art;

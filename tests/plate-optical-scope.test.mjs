@@ -3,16 +3,17 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 import {createReviveOptics} from '../plate/revive-optics.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
+import '../plate/observation-map.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const unit=29;
 function canvasDocument(){
   const doc={createElement(){
-    const canvas=Object.assign(new EventTarget(),{style:{},ownerDocument:doc,setAttribute(){},after(){},
+    const canvas=Object.assign(new EventTarget(),{style:{},dataset:{},ownerDocument:doc,setAttribute(){},after(){},
       remove(){this.removed=true;},width:384,height:384,clientWidth:960,clientHeight:540});
     const context={canvas,images:[],fills:0,drawImage(...args){this.images.push(args);},fill(){this.fills++;},
       createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)};},
-      putImageData(){},setTransform(){},save(){},restore(){},beginPath(){},closePath(){},
+      putImageData(pixels){this.pixels=pixels.data;},clearRect(){},setTransform(){},transform(){},save(){},restore(){},beginPath(){},closePath(){},
       fillRect(){},clip(){},rect(){},moveTo(){},lineTo(){},stroke(){}};
     canvas.getContext=()=>context;return canvas;
   }};
@@ -110,4 +111,56 @@ test('the optical sensor draws original distant room faces and moving colored pl
   const expected=state.peers.slice(0,2).map(p=>192-(p.x-a.x)*focal/(p.z-a.z)).sort((a,b)=>a-b);
   assert.equal(centers.length,2);
   expected.forEach((x,i)=>assert.ok(Math.abs(centers[i]-x)<1e-6,'physical world translation preserves the scoped bearing'));
+});
+
+test('the Canvas minimap paints the live authored portraits behind the player, with ghost opacity',t=>{
+  const doc=canvasDocument(),surface=doc.createElement();
+  doc.defaultView={devicePixelRatio:1,matchMedia:()=>({matches:false})};
+  for(const [key,value] of Object.entries({THREE:T,window:new EventTarget(),document:doc,
+    Path2D:class {moveTo(){}lineTo(){}closePath(){}rect(){}}})){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);
+  }
+  const renderer=createFallbackRenderer(surface,{canControl:()=>false});
+  t.after(()=>renderer.destroy());
+  renderer.setZoom(.25);
+  const actor={x:200,y:0,z:200,lookX:0,lookZ:1,facing:1},map={id:'peer-survey',spawn:[200,0],
+    room:{width:400,depth:1000,floor:0,landmarks:[],barriers:[]}};
+  const peers=[{id:'live',color:0xdb3547,x:185,y:0,z:155},{id:'ghost',ghost:true,x:225,y:0,z:155}];
+  const state={actor,map,mapId:map.id,mode:'play',devices:[],peers,
+    equipment:{item:{id:'equipment',kind:'gun',x:200,y:0,z:155}}};
+  const drawn=[];
+  let lastImage,lastX;
+  for(const delta of [0,14]){
+    peers[0].x+=delta;
+    renderer.setZoom(.25);
+    renderer.draw(state,{drawMap:()=>({visionOpacity:0})});
+    const frame=renderer.fields.mapFrame();
+    const records=renderer.fields.mapSolids().filter(s=>s.round);
+    assert.equal(records.length,3);
+    const first=records[0].portrait?.detail,ghost=records[1].portrait?.detail;
+    assert.ok(first && ghost && first!==ghost,'each remote body keeps its own detailed portrait');
+    assert.match(records[2].color,/^#[0-9a-f]{6}$/,'pickup ink remains a valid canvas fill');
+    assert.equal(first.width,128);
+    const pixels=first.getContext('2d').pixels;
+    assert.equal(pixels[3],0);
+    assert.equal(pixels[4*(first.width*64+64)+3],255);
+    if(lastImage)assert.equal(first,lastImage);
+    lastImage=first;
+    drawn.length=0;
+    const paint=frame.textureTriangle;
+    frame.textureTriangle=(ctx,image,a,b,c)=>{
+      paint(ctx,image,a,b,c);
+      drawn.push({image:ctx.images.at(-1)[0],alpha:ctx.globalAlpha,x:(a.x+b.x+c.x)/3});
+    };
+    const canvas=doc.createElement();
+    ObservationMap.draw(canvas,frame,{view:'follow',zoom:.25,viewport:{width:960,height:540},
+      hidePortrait:true,readSolids:bounds=>renderer.fields.mapSolids(null,bounds)});
+    assert.ok(drawn.some(face=>face.image===ghost && face.alpha===.45));
+    const live=drawn.find(face=>face.image===first && face.alpha===1);
+    assert.ok(live);
+    if(lastX!==undefined)assert.ok(live.x<lastX,'the portrait follows the peer behind the forward eye');
+    lastX=live.x;
+  }
 });
