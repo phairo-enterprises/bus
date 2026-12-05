@@ -156,7 +156,7 @@ const playLessons = [
   ],'At the Revive cabinet, inspect the practice controls. Identify the action that changes round state and the control that returns to the outer world.',['play-cabinets','net-replay']),
   room('play','play-hollow','The Hollow Soul district',[
     'Hollow Soul has its own starting ground on the Dark Souls side of the unnamed architect’s creator area. Its district connects the campaign environments in World’s Fastest.',
-    'Across the creator area, Grand Theft Auto AI faces the AI district, near Book Six, the Book 23 pirate area, Jet War, and the GTA V and VI areas.'
+    'Across the creator area, Grand Theft Auto AI faces the AI district, near Jet War and the GTA V and VI areas.'
   ],'Find Hollow Soul on the creator-area edge. Compare its starting ground with the shared Subgame Zero, Rat Race and Revive start.',['play-cabinets','world-dev'])
 ];
 

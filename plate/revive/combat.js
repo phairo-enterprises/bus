@@ -22,7 +22,9 @@ export function step(s,commands={},mode=null){
   const x=clamp(a.x+c.x*speed,R,W-R), y=clamp(a.y+c.y*speed,R,H-R);
   if(!Object.entries(s.players).some(([other,b])=>id!==other&&b.hp>0&&(b.x-x)**2+(b.y-y)**2<(2*R)**2)){a.x=x;a.y=y;}
   if(c.fire&&a.cool===0&&(mode?.mayFire?.(id)??true)){a.cool=FIRE;const speed=a.dx&&a.dy?PD:P;
-   s.shots.push({id:s.nextShot++,owner:id,x:a.x,y:a.y,vx:a.dx*speed,vy:a.dy*speed});}
+   const shot={id:s.nextShot++,owner:id,x:a.x,y:a.y,vx:a.dx*speed,vy:a.dy*speed};
+   if(mode?.shotDamage)shot.damage=mode.shotDamage(id);
+   s.shots.push(shot);}
  }
  const rest=[];
  const hitRadius=mode?.hitRadius??R;
@@ -36,7 +38,7 @@ export function step(s,commands={},mode=null){
   });
   if(!id){rest.push(shot);continue;}
   if(mode?.onHit){mode.onHit(s,shot,id);continue;}
-  const a=s.players[id];a.hp=Math.max(0,a.hp-25);
+  const a=s.players[id];a.hp=Math.max(0,a.hp-(shot.damage??25));
   s.events.push({tick:s.tick,type:a.hp?'hit':'down',shot:shot.id,from:shot.owner,to:id,hp:a.hp});
  }
  s.shots=rest;return s;

@@ -1,5 +1,6 @@
 import { ZERO_MAPS } from './zero-maps.js?v=courtyard-2';
 import { RAT_MAPS } from './rat-maps.js';
+import {jungleStory,jungleRace} from './shared-jungle.js';
 
 // The July 2025 "Game Design: Implementation Details" describes the Dev
 // Challenge beyond a moat after mastering Zero, and a shared portal that ends one race and starts
@@ -74,6 +75,6 @@ const spiral = [
 
 export const PLATE_MAPS = [
   ...spiral.map(map => ({ ...map, geometrySource: 'blockout' })),
-  ...ZERO_MAPS,
-  ...RAT_MAPS.map(map => ({ ...map, geometrySource: 'blockout' }))
+  ...ZERO_MAPS.map(map => map.id===jungleStory.id?jungleStory:map),
+  ...RAT_MAPS.map(map => ({ ...(map.id===jungleRace.id?jungleRace:map), geometrySource: 'blockout' }))
 ];

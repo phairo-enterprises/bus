@@ -1,13 +1,14 @@
 import {createLocationTranscript} from './location-transcript.js';
 import {atMuseumEntrance} from './museum-anchors.js';
-import {creatorCourses,hollowDoorways} from './creator-atlas.js';
+import {creatorCourses,hollowDoorways,retiredWingArrival} from './creator-atlas.js';
 import {sessionActorViews} from './session-badges.js';
 import {WORLD_PLACES,worldSpace,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {createLocalPlates,createSharedPlates,deviceMuseumRoutes,saveDeviceMuseumTarget} from './local-link-plates.js?v=void-20261202-1';
 import {createWorldOnline} from './world-online.js?v=void-20261202-1';
 import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions,houseResults} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
-import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
+import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ,restsOnSurface} from './plate-movement.js?v=void-20261202-1';
+import {TERRAIN_BOUNDS} from './courtyard-catalog.js';
 import {nativeMovementHistory} from './native-movement-history.js';
 import {createLocalCadence,localConditions,localLinks,destinationLoads,sharedRates} from './local-cadence.js?v=local-world-20261202-2';
 import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-20261202-2';
@@ -187,7 +188,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       if (seat.state().mode==='live') game.setWorldLayout(sharedPlates.layout);
       catalogChanged();
     },
-    readPose:()=>state().mapId===hub ? outerCoordinates(state().actor) : null,
+    readPose:(includeParked=false)=>{
+      const pose=currentMapId()===hub ? state().actor : includeParked && game.parkedCourtyardPose;
+      return pose ? outerCoordinates(pose) : null;
+    },
     readSpeechPose(room){
       const current=state();
       if(!room || current.mapId!==mapId(room))return null;
@@ -195,9 +199,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     },
     visitForUtterance:(anchor,speak,room)=>game.visitForUtterance(mapPose(room,anchor),speak),
     hearUtterance,saidUtterance,
-    readScopeYaw:()=>facingYaw(state()),
+    readScopeYaw:()=>currentMapId()===hub ? facingYaw(state()) : null,
     readPeerVision(){
+      if(frame?.app.room==='world' && currentMapId()!==hub)return {hubPeers:false};
       const vision=readVision();
+      if(frame?.app.room==='world' && vision?.hubPeers===false)return {hubPeers:false};
       if(!vision)return {};
       const lens=vision.lens,r=Math.round(vision.range*1000);
       if(!lens)return {r};
@@ -799,7 +805,22 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     game.setWorldLayout(localPlates.layout);
     game.takeControl();
     if (state().mapId!==hub) game.enterMap(hub);
-    game.placeActor(mapPose('world',outer),{arrival:true});
+    let resumedCut=null;
+    const journal=snapshot.app.journal;
+    const trip=Array.isArray(journal)?journal.at(-1):null;
+    if(snapshot.format==='wf-plate-scene-1' && room==='world' && !saved?.activeId &&
+        pose.grounded!==false && !pose.inVoid && !pose.vy && trip?.kind==='visit plate' && trip.tick===snapshot.session.tick){
+      const former=retiredWingArrival(trip.data?.id);
+      if(former && former.z>TERRAIN_BOUNDS.maxZ){
+        const wire=outerCoordinates(former);
+        const stoodHere=wire.x===outer.x && wire.y===outer.y && wire.z===outer.z;
+        if(stoodHere && !restsOnSurface(state().map,{x:former.x*PLATE_SCALE,y:former.y*PLATE_SCALE,z:former.z*PLATE_SCALE})){
+          resumedCut=former.cut;
+          localPlates.visit(resumedCut,trip.tick);
+        }
+      }
+    }
+    game.placeActor(resumedCut?.arrival??mapPose('world',outer),{arrival:true});
     snapshotSource=snapshot;
     snapshotStart=activeTick();
     outerPose=room==='world'?null:{...outer};
@@ -816,7 +837,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (yaw!==null) game.faceActor(Math.round(Math.sin(yaw)*BASIS_SCALE)||0,Math.round(Math.cos(yaw)*BASIS_SCALE)||0,
       snapshot.camera?.lookPitch??0,snapshot.camera?.lookRoll??0);
     if (saved?.activeId && !enterPlate(saved.activeId)) return false;
-    notify('Resumed '+state().map.name+' on this device.');
+    notify(resumedCut?'Resumed at the '+resumedCut.campaign+' supercut.':'Resumed '+state().map.name+' on this device.');
     return true;
   }
   function canCapture() {

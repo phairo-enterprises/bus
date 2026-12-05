@@ -21,8 +21,8 @@ if (Test-Path -LiteralPath (Join-Path $module 'src')) {
     'community-assembly.js','community-drift.js','community-geometry.js','community-plate-names.js','community-workshop-geometry.js','course-depth.js','digital-portals.js',
     'editor-document.js','editor-face-contact.js','editor-mesh.js','gauge-city-roster.js','gravy-run.js','museum-anchors.js',
     'network-tariff.js','newsroom-readers.js','pack-contact.js','plate-materials.js','plate-movement.js',
-    'restaurant-sections.js','starting-district.js','tectonic-plates.js','tutorial-rooms.js',
-    'revive/combat.js','revive/round-arena.js','revive/reverse-tag.js',
+    'rat-maps.js','restaurant-sections.js','shared-jungle.js','starting-district.js','tectonic-plates.js','tutorial-rooms.js',
+    'revive/arena-layout.js','revive/combat.js','revive/round-arena.js','revive/reverse-tag.js',
     'wait-rooms.js','workshop-contacts.js','workshop-parts.js','world-coordinates.js','zero-cast.js','zero-jumps.js','zero-maps.js',
     'courtyard-catalog.js','light-revision.js','light-hub-cells.js','light-votes.js','peer-sector.js'
   )) {

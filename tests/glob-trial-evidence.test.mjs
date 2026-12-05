@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {PLATE_HZ} from '../plate/plate-movement.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {PLATE_MAPS} from '../plate/plate-maps.js';
+import {ZERO_MAPS} from '../plate/zero-maps.js';
+import {runJungle} from './fixtures/jungle-run.mjs';
 import {attestGlobPlay, beginRun, collectGlobSet, globEconomy, submitRun} from '../spacetimedb/src/glob-service.mjs';
 
 const owner = 'runner';
@@ -107,4 +111,30 @@ test('old receipts retain their credited balance and expose missing timing evide
   assert.deepEqual(globEconomy(tx, session).latest, receipt);
   assert.equal(globEconomy(tx, session).balance, '9');
   assert.equal(tx.db.globTrialEvidence.completionId.find(id), undefined);
+});
+
+test('legacy and shared jungle controls earn the same nine Globs in their respective terrain classes',()=>{
+  for(const [maps,terrainRevision] of [[ZERO_MAPS,2],[PLATE_MAPS,15]]){
+    const {session,nonce,tx}=fixture();
+    const level='safeside-jungle';
+    let proof;
+    const game=createPlateGame(null,{maps,onGlobTrial:trial=>{proof=trial.proof;}});
+    game.start({mode:'play',mapId:level});
+    runJungle(game);
+    game.destroy();
+    assert.ok(proof);
+    assert.equal(beginRun(tx,session,nonce,level).accepted,0);
+    tx.timestamp.microsSinceUnixEpoch=25_000_000n;
+    let offset=0,receipt;
+    for(const run of proof.runs){
+      receipt=submitRun(tx,session,nonce,JSON.stringify({...proof,runs:[run],offset}));
+      offset+=run[2];
+      if(receipt.complete)break;
+      assert.equal(receipt.accepted,offset);
+    }
+    assert.equal(receipt.total,9);
+    assert.equal(receipt.steps,'2182');
+    assert.equal(receipt.performance.terrainRevision,terrainRevision);
+    assert.equal(receipt.minedUnits,'0');
+  }
 });

@@ -21,6 +21,7 @@ import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
 import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
 import {addCourseSlope,addDepthCourse} from './course-slope.js';
+import {addJungleTree} from './jungle-monkey.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials,createCabinetGlassFinish} from './plate-materials.js?v=a2b309878af7';
@@ -729,6 +730,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
     for(const slope of map.slopes??[])addCourseSlope(T,stage,perMap,slope,material(stagePaint.slope,'platform'));
     addDepthCourse(T,stage,perMap,map.depthCourse);
+    addJungleTree(T,stage,perMap,map);
     for(const object of stage.children.slice(beforeTerrain))authoredTerrain.add(object);
     screens=[]; gateObjects=[]; coinObjects=[];
     globObjects.clear();lastGlobs=null;

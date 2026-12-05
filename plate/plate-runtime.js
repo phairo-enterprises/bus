@@ -18,6 +18,7 @@ import {globTimeClass,startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
 import {ZERO_CAST,readZeroCast,padDestination,tangyFlight,createStoryMovement} from './zero-cast.js';
 import {createStoryEquipment} from './zero-equipment.js';
+import {createJungleMonkey} from './jungle-monkey.js';
 import {stepSpyWeb,webView,catchSpySurface} from './spicy-web.js';
 import {eyeHeading,turnEye,startEyeManeuver,stepEyeManeuver} from './avatar-eye.js';
 export { MOVEMENT_COMPONENTS };
@@ -49,6 +50,7 @@ const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const storyMovement = createStoryMovement(gravyPlan);
 const jumpOnly = Object.freeze({groundJump:true});
 const runnerPlan = compileMovement(MOVEMENT_COMPONENTS.runner);
+const monkeyBurstPlan=Object.freeze({...runnerPlan,stride:Math.round(runnerPlan.stride*1.5)});
 const worldFlightSource={id:'world-flight',name:'World flight',script:[['stride',80],['lift',80]]};
 const worldFlightPlan=compileMovement(worldFlightSource);
 const sources = new WeakMap([[gravyPlan,'gravy'],[runnerPlan,'runner'],[worldFlightPlan,worldFlightSource]]);
@@ -123,6 +125,7 @@ export function createPlateGame(canvas, options={}) {
   let held=cleanInput(), edges=cleanInput(), stick=null, turnStick=null, notice='', finishReported=false;
   let dashDirection=null;
   let race=null;
+  const monkey=createJungleMonkey(options.monkeyUnlocked===true,options.onMonkeyUnlock);
   const bestTimes=options.raceRecords??new Map();
   let limitX=2200*scale;
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
@@ -227,10 +230,14 @@ export function createPlateGame(canvas, options={}) {
     if (map.campaign!=='Dev Spiral' && map.campaign!=='Rat Race') return;
     race={start:tick,ranked:controller==='play' && (movement===gravyPlan || movement===runnerPlan),gateIndex:0,coins:0,found:new Set()};
   }
+  function currentRaceBest(){
+    if(map.raceRecordId && !race.ranked)return null;
+    return bestTimes.get(map.raceRecordId??map.id)??null;
+  }
   function raceDisplay() {
     if (!race) return null;
     const checkpoints=map.checkpoints??[], pickups=map.coins??[];
-    return {elapsedTicks:tick-race.start,bestTicks:bestTimes.get(map.id)??null,
+    return {elapsedTicks:tick-race.start,bestTicks:currentRaceBest(),
       gateIndex:race.gateIndex,gateCount:checkpoints.length,coins:race.coins,ranked:race.ranked,
       checkpoints,pickups:pickups.filter((_,index)=>!race.found.has(index))};
   }
@@ -292,7 +299,7 @@ export function createPlateGame(canvas, options={}) {
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
       pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...(map.tagPad ? abilities : skills)},
-      equipment:equipment.view(map,cast.active),
+      equipment:equipment.view(map,cast.active),monkey:monkey.view(map,actor),
       globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining,
         elapsedTicks:globRun.elapsedTicks,timeClass:globClass} : null,
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
@@ -503,6 +510,7 @@ export function createPlateGame(canvas, options={}) {
     if(boarded)leaveSeat();
     if (map.id===hubId && target.id!==hubId) parked={actor:{...actor},movement};
     map=target;
+    monkey.reset();
     worldFlight=false;
     if (map.campaign==='Subgame Zero') movement=gravyPlan;
     else if (map.campaign==='Rat Race') movement=runnerPlan;
@@ -609,6 +617,7 @@ export function createPlateGame(canvas, options={}) {
     let x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
     if (![x,y,z].every(Number.isSafeInteger)) return false;
     if(globRun)globClass=null;
+    if(map.raceRecordId && race)race.ranked=false;
     if (map.id===hubId && stream && !stream.around(pose.x,pose.z,960)) {
       if (!deferredPose) {
         beforeDeparture();
@@ -690,8 +699,8 @@ export function createPlateGame(canvas, options={}) {
     let result=null;
     if (race) {
       const elapsed=tick-race.start;
-      if (race.ranked && elapsed>0) bestTimes.set(map.id,Math.min(bestTimes.get(map.id)??Infinity,elapsed));
-      result={ticks:elapsed,bestTicks:bestTimes.get(map.id)??null,gateCount:race.gateIndex,ranked:race.ranked};
+      if (race.ranked && elapsed>0) bestTimes.set(map.raceRecordId??map.id,Math.min(currentRaceBest()??Infinity,elapsed));
+      result={ticks:elapsed,bestTicks:currentRaceBest(),gateCount:race.gateIndex,ranked:race.ranked};
     }
     if (map.next && catalog.has(map.next)) moveToMap(map.next,true);
     else {
@@ -723,6 +732,10 @@ export function createPlateGame(canvas, options={}) {
     }
     if (device) {selected=device; emit(); onDevice(device); return true;}
     if (deviceId) return false;
+    if(monkey.use(map,actor)){
+      if(monkey.equipped && race)race.ranked=false;
+      emit();return true;
+    }
     const passage=nearbyPassage();
     if (passage && moveToMap(passage.to,false,null,passage.arrival)) {emit(); return true;}
     const pad=storyPad();
@@ -842,8 +855,9 @@ export function createPlateGame(canvas, options={}) {
       const sample=stepFurnitureCarrier(actor,stepInput,movement,map,limitX,skills,basis,movementTick++,tick);
       if(sample)options.onFurnitureStep?.(sample,map);
     }else{
-      const frame=movementTick++,plan=currentMovement(),spy=map.tagPad && cast.active==='spicy';
-      if(!spy || !stepSpyWeb(actor,input,held,skills,plan,map,scale,frame)){
+      const frame=movementTick++,climbing=controller==='play' && monkey.step(map,actor,input);
+      const plan=monkey.boosted?monkeyBurstPlan:currentMovement(),spy=map.tagPad && cast.active==='spicy';
+      if(!climbing && (!spy || !stepSpyWeb(actor,input,held,skills,plan,map,scale,frame))){
         const sharedInput=spy && !actor.grounded && input.dash?{...stepInput,dash:false}:stepInput;
         stepPlateBody(actor,sharedInput,plan,map,limitX,skills,basis,frame,tick);
         if(localRider)movementSample?.(tick,actor,sharedInput);
@@ -871,6 +885,7 @@ export function createPlateGame(canvas, options={}) {
       return;
     }
     if (controller==='play') {
+      if(map.monkey)monkey.contact(map,actor);
       storyContact();
       if(map.id===hubId)options.spiralPortals?.step(actor,scale,tick,arrival,warpSequence);
       checkRace();
@@ -1032,6 +1047,9 @@ export function createPlateGame(canvas, options={}) {
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playClock.state;},
+    get parkedCourtyardPose(){
+      return parked ? {x:parked.actor.x/scale,y:parked.actor.y/scale,z:parked.actor.z/scale} : null;
+    },
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody,

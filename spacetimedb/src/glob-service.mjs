@@ -1,14 +1,17 @@
 import {validExtraJumps,collectMovePickup} from '../../plate/zero-jumps.js';
 import {ZERO_MAPS} from '../../plate/zero-maps.js';
+import {jungleStory} from '../../plate/shared-jungle.js';
 import {advanceGravyGlobs,gravyGlobs,gravyTerrainRevision,CLUTCH_REPLAY_BIT,CLUTCH_REPLAY_REVISION} from '../../plate/gravy-run.js';
 import {networkTariff} from '../../plate/network-tariff.js';
 import {recordWorldObjective} from './creator-currency.mjs';
-import {GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
+import {DIRECTIONAL_DASH_REVISION,GRAVY_PHYSICS_REVISION,PLATE_SCALE,PLATE_HZ,gravyReplayPlan,spawnPlateBody,stepPlateBody} from '../../plate/plate-movement.js';
 
 const maps=new Map(ZERO_MAPS.map(map=>[map.id,map]));
 const originalMaps=new Map(ZERO_MAPS.map(map=>[map.id,map.depthCourse?{...map,depthCourse:null}:map]));
 const motionPlans=new Map();
 for(let revision=1;revision<=GRAVY_PHYSICS_REVISION;revision++)motionPlans.set(revision,gravyReplayPlan(revision));
+// This proof revision changes Safeside collision and keeps the existing movement program.
+motionPlans.set(jungleStory.terrainRevision,gravyReplayPlan(DIRECTIONAL_DASH_REVISION));
 // The four original move flags occupy the low four bits in globPlayer.abilities.
 // Extra jumps have their own table. This bit certifies a replayed shield pickup.
 const shieldBit=16;
@@ -121,7 +124,10 @@ export function submitRun(tx,session,nonce,text){
   if(steps>960||!Number.isSafeInteger(msg.startTick+state.steps+steps))return fail(400,'proof_size','Replay packet is too large.');
   const due=row.began+BigInt(Math.ceil(clock*1000/PLATE_HZ)),now=nowOf(tx);
   if(now<due)return fail(425,'proof_clock','Replay is ahead of the server clock.',{retryAfterMs:Number(due-now)});
-  const current=maps.get(row.level);
+  // Older Safeside tapes replay against their original central strip or
+  // canopy. Only the shared-jungle revision includes Jungle Cliffside.
+  const current=row.level===jungleStory.id && revision>=jungleStory.terrainRevision
+    ? jungleStory : maps.get(row.level);
   const map=revision<gravyTerrainRevision(current)?originalMaps.get(row.level):current,globs=gravyGlobs(map);
   if(!globs.length)return fail(409,'level_unavailable','No authored collection set is available for this level.');
   if(!state.actor){

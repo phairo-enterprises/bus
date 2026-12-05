@@ -4,19 +4,9 @@ import {globPersonalBest} from '../plate/gravy-history.js';
 import {globTimeClass} from '../plate/gravy-run.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {ZERO_MAPS} from '../plate/zero-maps.js';
+import {runJungle} from './fixtures/jungle-run.mjs';
 
 const jungle='safeside-jungle';
-// The published authority fixture visits the fern bank, earns Jump and takes
-// all nine Globs. These are physical button transitions through the controller.
-function runJungle(game){
-  const tape=[[2,209],[64,90],[128,222],[0,21],[2,303],[5,1],[1,325],[5,1],[1,103],
-    [2,242],[6,1],[2,165],[6,1],[2,87],[6,1],[2,102],[6,1],[2,76],[6,1],[2,90],[6,1],[2,64],[6,1],[2,74]];
-  for(const [mask,ticks] of tape){
-    for(const [action,bit] of [['left',1],['right',2],['jump',4],['forward',64],['backward',128]])
-      game.press(action,Boolean(mask&bit));
-    game.step(ticks);
-  }
-}
 
 test('a complete set stops the timer and retry preserves the earned Jump and comparable best',async()=>{
   const trials=[];

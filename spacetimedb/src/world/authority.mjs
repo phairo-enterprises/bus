@@ -571,6 +571,9 @@ export function worldFrame(seat, others, now, options={}) {
     };
   }
   if (packRace) return {...frame,packRace:packRaceDelta(packRace,seat,options,others),peers:[]};
+  // The outer body keeps its seat while a local cabinet owns the camera.
+  // Omitting the cursor asks for a complete roster when the player comes back.
+  if(seat.app.room==='world' && options.hubPeers===false)return {...frame,peers:[]};
   others=others.map(other=>other===seat?other:projectedPlateSeat(other,now,options.readPlateCatalog));
   if ([1,2].includes(options.peerProtocol) && seat.app.room==='world') {
     return {...frame,...buildPeerView(seat,others,now,options,worldPeerHorizontal,worldPeerSample,

@@ -253,7 +253,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       return pose?{seq:seq++,...rest(),action:'',pose}:{seq:seq++,...rest(),action:'plateLeave'};
     }
     if (seat.courtyardPose && !seat.portals?.control && !seat.plateId && room==='world') {
-      const pose=seat.resumePose ?? readPose();
+      const pose=seat.resumePose ?? readPose(true);
       // Park at the last visible point before handing an activity to the server.
       if (pose && (!actions.length || (!actionReady && !samePose(pose,reportedPose)))) {
         if (actions.length) actionReady=true;
@@ -295,7 +295,9 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     let delay = 0;
     try {
       const observe=packet===acknowledgedRest && Boolean(packet.pose) && room==='world';
-      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,readScopeYaw(),observe,owner.waitView?.version,readPeerVision());
+      const vision=readPeerVision();
+      const yaw=vision?.hubPeers===false?null:readScopeYaw();
+      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,yaw,observe,owner.waitView?.version,vision);
       if (seat !== owner) return;
       if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
             (packet.pose && (data.frame.app.room!=='world' || (!samePose(data.frame.actor,packet.pose) &&
