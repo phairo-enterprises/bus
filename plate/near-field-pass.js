@@ -17,7 +17,7 @@ const transparentOrder=(a,b)=>a.groupOrder-b.groupOrder || a.object.renderOrder-
 // Both halves of a spanning surface consult the same captured depth at the
 // same destination pixel. Comparing a full-resolution fragment with a
 // reduced-depth sample independently would leave gaps or double-blend glass.
-const partitionShader=`
+const partitionShader=precision=>`
   uniform vec2 centerScreenScale,centerPitch,centerGrid;
   uniform vec4 centerRegion;
   uniform mat4 centerInverse;
@@ -34,7 +34,7 @@ const partitionShader=`
   vec2 centerSampleGrid(vec2 pixel,float pitch){
     return clamp((centerCell(pixel,centerCellSize(pitch))-centerRegion.xy)/centerRegion.zw,0.,1.);
   }
-  float centerPixelSpan(sampler2D depths,vec2 pixel){
+  float centerPixelSpan(${precision} sampler2D depths,vec2 pixel){
     vec2 location=(pixel-centerRegion.xy)/centerRegion.zw;
     if(any(lessThan(location,vec2(0.))) || any(greaterThan(location,vec2(1.))))return 1.;
     float depth=texture2D(depths,location).r;
@@ -63,6 +63,8 @@ const partitionShader=`
   }`;
 
 export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.render(scene,lens)) {
+  const precision=renderer.capabilities?.precision??'highp';
+  const partitionSource=partitionShader(precision);
   const size = new T.Vector2(), clearColor = new T.Color();
   const projected = new T.Vector3(), projection = new T.Matrix4(), frustum = new T.Frustum();
   const fieldEyes=[new T.Vector3(),new T.Vector3()],pitches=new T.Vector2();
@@ -86,7 +88,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     material.onBeforeCompile=depthPreservingHook(function(shader,gl){
       compile.call(this,shader,gl);
       Object.assign(shader.uniforms,rimUniforms);
-      const declarations=`uniform bool centerRimOnly;uniform sampler2D centerSelectionDepth;\n`+partitionShader+'\n';
+      const declarations=`uniform bool centerRimOnly;uniform ${precision} sampler2D centerSelectionDepth;\n`+partitionSource+'\n';
       shader.fragmentShader=declarations+shader.fragmentShader.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/,main=>main+`
         if(centerRimOnly){
           vec2 pixel=gl_FragCoord.xy*centerScreenScale;
@@ -119,7 +121,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       depthTest:true, depthWrite:false, toneMapped:false,
       vertexShader:`uniform vec2 sourceSize;uniform vec4 compositeRegion;
         void main(){gl_Position=vec4((compositeRegion.xy+uv*compositeRegion.zw)/sourceSize*2.-1.,0.,1.);}`,
-      fragmentShader:`uniform sampler2D colorMap,depthMap;uniform bool softEdges;\n`+partitionShader+`
+      fragmentShader:`uniform sampler2D colorMap;uniform ${precision} sampler2D depthMap;uniform bool softEdges;\n`+partitionSource+`
         vec4 matchingColor(vec4 base,vec4 neighbor,vec2 uv,float depth){
           // Preserve depth boundaries. Only coplanar samples may contribute
           // neighboring color; an empty neighbor softens alpha on this side.

@@ -44,6 +44,7 @@ import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
+import {createCanvasSphereComparison} from './canvas-sphere-comparison.js';
 import {createCanvasCenterSampler,integrateBillboardCells,sameNearestGrid} from './canvas-center-bands.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -113,8 +114,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let coverageImage,coverageContext,integratedImage,integratedContext;
   surface.style.imageRendering='auto';
   let worldStage;
-  const regularPanorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
-  let panorama=regularPanorama,panoramaKey;
+  const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
+  const sphereComparison=createCanvasSphereComparison(T);
+  let comparisonSurface;
   const cabinets=new Map();
   const resources=new Set(), own=value=>{resources.add(value);return value;};
   const paints=new WeakMap();
@@ -143,7 +145,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     });
   });
   const vision=createAvatarVision({retentionSeconds:0});
-  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, solids=[], targets=[];
+  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveyItems=[], surveySelection, targets=[];
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   const movingMeshes=new Map();
   let drawHousing;
@@ -190,8 +192,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     environmentProxies.clearStage();
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
-    resources.clear();cabinets.clear();vision.clear();panorama.clear();all=[];solids=[];targets=[];
-    if(panorama!==regularPanorama)regularPanorama.clear();
+    resources.clear();cabinets.clear();vision.clear();panorama.clear();all=[];surveyItems=[];targets=[];
+    sphereComparison.clear();comparisonSurface=null;
   }
   function build(state,stills) {
     disposeMap();
@@ -354,9 +356,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if (mapId!==state.mapId || state.mapId!=='backup-strats')scope=null;
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
     plateLayout=state.map.space?.plates;
-    panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]);
-    regularPanorama.activate(panoramaKey);
-    if(panorama!==regularPanorama)panorama.activate(panoramaKey+'/comparison');
+    const panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]);
+    panorama.activate(panoramaKey);
     dirty=true;
   }
 
@@ -705,7 +706,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const w=optic?canvas.width:canvas.clientWidth,h=optic?canvas.height:canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();
-    if(!optic && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
+    if(!optic && !options.compareFrame && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
@@ -778,7 +779,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     };
     const focal=h/2/Math.tan(camera.fov*Math.PI/360);
     const focalPixels=focal*worldPixelRatio(w,h,globalThis.devicePixelRatio);
-    const queue=[], observed=new Set(),handoffs=[];targets=[];solids=[];
+    const sphereOnly=!optic && comparison.active();
+    const capturePair=!optic && !sphereOnly && typeof options.compareFrame==='function';
+    let queue=[],usingSource=sphereOnly;
+    const observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyItems=[];surveySelection=state.selectedDeviceId;
     function enqueueTrails(){
       if(state.commaRoad)forEachCommaRoadSegment(state.commaRoad.actor,state.commaRoad.preview,(first,last,color)=>{
         const tint='#'+color.toString(16).padStart(6,'0');
@@ -808,11 +812,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const corePitches=optic?[]:observerDepths.map(depth=>centerPixelPitch(w*referenceRatio,h*referenceRatio,
       camera.projectionMatrix.elements[5],depth,centerDistance*unit));
     if(!optic)panorama.begin(origins,camera);
-    for(const [id,cabinet] of cabinets){
-      const lod=cabinet.cabinetRoot.cabinetLod;
-      cabinet.cabinetRoot.selectCabinetBody(a,optic?Infinity:lodDistance(lod.key,lod.defaultMetres)*unit,mapScope);
-      cabinet.cabinetRoot.selectCabinetGlass(id===state.selectedDeviceId);
-    }
     updateActivity?.(state.worldActivity?.completedGates||0,state.worldActivity,state.actor);
     updateArcade?.(state.arcadeRide);
     updateTutorial?.(state.tutorialFrame);
@@ -822,22 +821,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     drawHousing?.(state.housing);
     const nearest=new T.Vector3();
     counts={near:0,middle:0,far:0,hidden:0};
-    function record(item,position) {
-      if(!position || observed.has(item.key)||item.object?.userData.cityDisplayParcel)return;
+    function record(item) {
+      if(observed.has(item.key))return;
       observed.add(item.key);
       const cabinet=cabinets.get(item.id);
       if(cabinet){
-        if(!observed.has(cabinet)){observed.add(cabinet);solids.push({...cabinet,selected:item.id===state.selectedDeviceId});}
-        return;
-      }
-      if(item.object?.userData.terrainPreview)return;
-      const {min,max}=item.bounds;
-      solids.push({x:(position.x+(min.x+max.x)/2-item.center.x)/unit,
-        y:(position.y+(min.y+max.y)/2-item.center.y)/unit,
-        z:(position.z+(min.z+max.z)/2-item.center.z)/unit,
-        w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
-        cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===state.selectedDeviceId),
-        ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});
+        if(!observed.has(cabinet)){observed.add(cabinet);surveyItems.push(cabinet);}
+      }else if(!item.object?.userData.terrainPreview)surveyItems.push(item);
     }
     function classify(item) {
       if(optic){
@@ -854,15 +844,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const seen=vision.observe(item.key,nearest,[observer],now/1000);
         if(seen.current && seen.distance<distance){distance=seen.distance;owner=index;}
       }
+      if(!(capturePair && usingSource))record(item);
       if(!Number.isFinite(distance)){counts.hidden++;return;}
       if(distance>=middle){
         counts.far++;
         const visible=!item.object || borders.admits(item.object);
-        const canProjectImage=!item.sphere && !eyeOcclusion.active && !item.object?.isMesh &&
+        const canProjectImage=!usingSource && !item.sphere && !eyeOcclusion.active && !item.object?.isMesh &&
           farImageFits(focalPixels,distance*unit,panorama.baseline(owner),panorama.farResolution()||192) &&
           farBoundsInsideField(item.bounds,volume);
         if(!canProjectImage){
-          record(item,item.center);
           if(visible){
             item.centerField=false;
             enqueue(item,project,focal,w,h,queue);
@@ -875,9 +865,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       if(distance<centerDistance)counts.near++;
       else counts.middle++;
-      record(item,item.center);
       if(item.object && !borders.admits(item.object))return;
-      item.centerField=distance<centerDistance;
+      item.centerField=!usingSource && distance<centerDistance;
       if(item.centerField){
         item.centerPitch=item.object?.userData.newsroomDetail?1:centerRasterPitch(corePitches[owner],distance/centerDistance);
         item.surfaceOwner=null;
@@ -897,142 +886,147 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const mesh=movingMeshes.get(p.id);if(!mesh)continue;
       mesh.visible=p.hp>0;mesh.position.set(p.x,-p.floor-p.thickness/2,p.z);mesh.material.color.setHex(plateTint(p));
     }
-    // The scope owns an independent scene. Restore walkable city parcels and
-    // their source meshes there even if the surrounding view uses a card.
-    const switchDistance=optic?()=>Infinity:environmentDistance;
-    environmentProxies.prepare(origins,camera,focalPixels,switchDistance);
-    borders.refresh();
-    borders.view(camera,w,h,false,volume);
-    eyeOcclusion.reset(a.x,16-a.y,a.z??0);
-    const scopeAtEye=optic && camera.position.distanceToSquared(volume.origin)<1e-12;
-    const frameItems=[];
-    for(const item of all) {
-      const {object,id}=item;
-      if (!object.visible || !object.material.visible || (scopeAtEye && !borders.admits(object))) continue;
-      let shown=true;
-      for(let p=object.parent;p && shown;p=p.parent)shown=p.visible;
-      if(!shown)continue;
-      frameItems.push(item);
-      const env=object.environmentLod;
-      if(env){
-        const distance=Math.min(...origins.map(origin=>item.bounds.distanceToPoint(origin)))/unit;
-        const active=environmentProxies.select(object,distance,switchDistance(env.key,env.defaultMetres),camera,focalPixels);
-        if(active && item.proxyShape?.geometry!==env.bake.geometry){
-          const g=object.geometry,pos=g.attributes.position;
-          const points=Array.from({length:pos.count},(_,i)=>new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(object.matrixWorld));
-          const indices=g.index?.array??points.map((_,i)=>i);
-          item.proxyShape={points,indices,geometry:g,facePaint:facePaint(object,indices)};
-          item.proxyImage=env.bake.texture?canvasAtlas(env.bake.texture,object.material.color):null;
-        }
-        const shape=active?item.proxyShape:item.sourceShape;
-        if(item.points!==shape.points){Object.assign(item,shape);item.occludingFaces=null;}
-      }
-      if (item.worldPose && !item.worldPose.equals(object.matrixWorld)) {
-        item.worldPose.copy(object.matrixWorld);
-        item.mirrored=object.matrixWorld.determinant()<0;
-        if (object.isSprite) {
-          item.center.setFromMatrixPosition(object.matrixWorld);
-          item.scales.setFromMatrixScale(object.matrixWorld);
-        }else {
-          item.center.copy(object.geometry.boundingSphere.center).applyMatrix4(object.matrixWorld);
-          const updatePoints=(points,geometry)=>{
-            const attribute=geometry.getAttribute('position');
-            for(let i=0;i<points.length;i++)points[i].fromBufferAttribute(attribute,i).applyMatrix4(object.matrixWorld);
-          };
-          updatePoints(item.points,object.geometry);
-          if(env && item.sourceShape.points!==item.points)updatePoints(item.sourceShape.points,env.geometry);
-          if(env && item.proxyShape && item.proxyShape.points!==item.points)updatePoints(item.proxyShape.points,item.proxyShape.geometry);
-          if(item.renderDetail)updatePoints(item.renderDetail.points,object.workshopLod.detail);
-        }
-        if(item.lastYaw!==undefined)item.lastYaw=object.rotation.y;
-      }
-      if(object.glassLod){
-        const range=mapScope?Math.min(item.bounds.distanceToPoint(origins[0]),item.bounds.distanceToPoint(origins[1])):
-          item.bounds.distanceToPoint(origins[0]);
-        selectGlass(object,optic?0:range,comparison.configured.center*unit,comparison.configured.outer*unit);
-      }
-      const material=object.material;
-      const map=material.map;
-      item.revision=material.color.getHex()+','+(material.opacity??1)+','+(map?.version??0);
-      if(item.renderDetail){
-        const lod=object.workshopLod,range=lodDistance(lod.key,lod.defaultMetres??WORKSHOP_DETAIL_METRES)*unit;
-        item.useWorkshopDetail=Boolean(optic) || origins.every(origin=>item.bounds.distanceToPoint(origin)>=range);
-        object.userData.renderLodVariant=item.useWorkshopDetail?'detail':'base';
-        item.revision+=item.useWorkshopDetail?',detail':',base';
-      }
-      if(item.lastPosition)item.revision+=','+item.center.toArray().join(',');
-      if(item.lastYaw!==undefined)item.revision+=','+item.lastYaw;
-      if(object.userData.cabinetScreen) {
-        item.screenOptions=options;
-        const revision=options.screenFeedRevision ? options.screenFeedRevision(id) :
-          (options.screenSource?.currentTime ?? (options.screenFeed || options.screenSource ? Math.floor(now/500) : ''));
-        item.revision+=','+revision;
-      }
-      const depthMaterial=env?.active?env.material:material;
-      if(object.isMesh && !depthMaterial.transparent && depthMaterial.opacity===1 && depthMaterial.depthWrite && !depthMaterial.alphaMap && !depthMaterial.alphaTest){
-        const shape=env?.active&&env.bake.texture?item.sourceShape:item.useWorkshopDetail?item.renderDetail:item;
-        const {points,indices}=shape;
-        shape.occludingFaces??=canvasOccludingFaces(points,indices);
-        const rear=volume.planes[0];
-        for(const face of shape.occludingFaces){
-          if(face.every(index=>rear.distanceToPoint(points[index])<0))continue;
-          eyeOcclusion.add(points[face[0]],points[face[1]],points[face[2]],material.side,item.mirrored,points[face[3]]);
-        }
-      }
-    }
-    projectOccluders=true;
-    enqueueTrails();
-    for(const item of frameItems)classify(item);
-    function ball(actor,color,radius,key,sphere=false,height=radius,kind) {
-      if(!actor)return;
-      const center=new T.Vector3(actor.x,-actor.y+height,actor.z||0);
-      const bounds=new T.Box3(center.clone().addScalar(-radius),center.clone().addScalar(radius));
-      const item={ball:true,key,center,bounds,radius,color,sphere,kind,revision:center.toArray().join(',')+color+(kind??'')};
-      if(!key)enqueue(item,project,focal,w,h,queue);
-      else classify(item);
-    }
     insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
     const subject=traveler.update(state.actor,optic?'first':view,zoom);
     const eyeOpacity=optic?0:avatarEyeOpacity(state,view,camera,volume.origin);
-    if(eyeOpacity>0){
-      const center=volume.origin,actor=state.actor;
-      const eyePose={x:center.x/unit,y:center.y/unit,z:center.z/unit,yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
-      enqueue({ball:true,sphere:true,centerField:true,center,radius:16,color:actor.color,eyePose,opacity:eyeOpacity},
-        point=>projectAt(point,camera.near),focal,w,h,queue);
-    }
-    if (subject) {
-      subject.updateMatrixWorld(true);
-      const projectSubject=point=>projectAt(point,camera.near);
-      for (const part of travelerParts) {
-        if (!part.object.parent.visible) continue;
-        part.verticesMoved=true;
-        enqueue(part,projectSubject,focal,w,h,queue);
+    function collectWorld(){
+      for(const [id,cabinet] of cabinets){
+        const lod=cabinet.cabinetRoot.cabinetLod;
+        cabinet.cabinetRoot.selectCabinetBody(a,optic||usingSource?Infinity:lodDistance(lod.key,lod.defaultMetres)*unit,mapScope,usingSource);
+        cabinet.cabinetRoot.selectCabinetGlass(id===state.selectedDeviceId);
       }
+      const switchDistance=optic || usingSource?()=>Infinity:environmentDistance;
+      environmentProxies.prepare(usingSource?[]:origins,camera,focalPixels,switchDistance);
+      borders.refresh();
+      borders.view(camera,w,h,false,volume);
+      eyeOcclusion.reset(a.x,16-a.y,a.z??0);
+      const scopeAtEye=optic && camera.position.distanceToSquared(volume.origin)<1e-12;
+      const frameItems=[];
+      for(const item of all) {
+        const {object,id}=item;
+        if (!object.visible || !object.material.visible || (scopeAtEye && !borders.admits(object))) continue;
+        let shown=true;
+        for(let p=object.parent;p && shown;p=p.parent)shown=p.visible;
+        if(!shown)continue;
+        frameItems.push(item);
+        const env=object.environmentLod;
+        if(env){
+          const distance=Math.min(...origins.map(origin=>item.bounds.distanceToPoint(origin)))/unit;
+          const active=environmentProxies.select(object,distance,switchDistance(env.key,env.defaultMetres),camera,focalPixels);
+          if(active && item.proxyShape?.geometry!==env.bake.geometry){
+            const g=object.geometry,pos=g.attributes.position;
+            const points=Array.from({length:pos.count},(_,i)=>new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(object.matrixWorld));
+            const indices=g.index?.array??points.map((_,i)=>i);
+            item.proxyShape={points,indices,geometry:g,facePaint:facePaint(object,indices)};
+            item.proxyImage=env.bake.texture?canvasAtlas(env.bake.texture,object.material.color):null;
+          }
+          const shape=active?item.proxyShape:item.sourceShape;
+          if(item.points!==shape.points){Object.assign(item,shape);item.occludingFaces=null;}
+        }
+        if (item.worldPose && !item.worldPose.equals(object.matrixWorld)) {
+          item.worldPose.copy(object.matrixWorld);
+          item.mirrored=object.matrixWorld.determinant()<0;
+          if (object.isSprite) {
+            item.center.setFromMatrixPosition(object.matrixWorld);
+            item.scales.setFromMatrixScale(object.matrixWorld);
+          }else {
+            item.center.copy(object.geometry.boundingSphere.center).applyMatrix4(object.matrixWorld);
+            const updatePoints=(points,geometry)=>{
+              const attribute=geometry.getAttribute('position');
+              for(let i=0;i<points.length;i++)points[i].fromBufferAttribute(attribute,i).applyMatrix4(object.matrixWorld);
+            };
+            updatePoints(item.points,object.geometry);
+            if(env && item.sourceShape.points!==item.points)updatePoints(item.sourceShape.points,env.geometry);
+            if(env && item.proxyShape && item.proxyShape.points!==item.points)updatePoints(item.proxyShape.points,item.proxyShape.geometry);
+            if(item.renderDetail)updatePoints(item.renderDetail.points,object.workshopLod.detail);
+          }
+          if(item.lastYaw!==undefined)item.lastYaw=object.rotation.y;
+        }
+        if(object.glassLod){
+          const range=mapScope?Math.min(item.bounds.distanceToPoint(origins[0]),item.bounds.distanceToPoint(origins[1])):
+            item.bounds.distanceToPoint(origins[0]);
+          selectGlass(object,optic?0:range,comparison.configured.center*unit,comparison.configured.outer*unit);
+        }
+        const material=object.material;
+        const map=material.map;
+        item.revision=material.color.getHex()+','+(material.opacity??1)+','+(map?.version??0);
+        if(item.renderDetail){
+          const lod=object.workshopLod,range=lodDistance(lod.key,lod.defaultMetres??WORKSHOP_DETAIL_METRES)*unit;
+          item.useWorkshopDetail=!usingSource && (Boolean(optic) || origins.every(origin=>item.bounds.distanceToPoint(origin)>=range));
+          object.userData.renderLodVariant=item.useWorkshopDetail?'detail':'base';
+          item.revision+=item.useWorkshopDetail?',detail':',base';
+        }
+        if(item.lastPosition)item.revision+=','+item.center.toArray().join(',');
+        if(item.lastYaw!==undefined)item.revision+=','+item.lastYaw;
+        if(object.userData.cabinetScreen) {
+          item.screenOptions=options;
+          const revision=options.screenFeedRevision ? options.screenFeedRevision(id) :
+            (options.screenSource?.currentTime ?? (options.screenFeed || options.screenSource ? Math.floor(now/500) : ''));
+          item.revision+=','+revision;
+        }
+        const depthMaterial=env?.active?env.material:material;
+        if(object.isMesh && !depthMaterial.transparent && depthMaterial.opacity===1 && depthMaterial.depthWrite && !depthMaterial.alphaMap && !depthMaterial.alphaTest){
+          const shape=env?.active&&env.bake.texture?item.sourceShape:item.useWorkshopDetail?item.renderDetail:item;
+          const {points,indices}=shape;
+          shape.occludingFaces??=canvasOccludingFaces(points,indices);
+          const rear=volume.planes[0];
+          for(const face of shape.occludingFaces){
+            if(face.every(index=>rear.distanceToPoint(points[index])<0))continue;
+            eyeOcclusion.add(points[face[0]],points[face[1]],points[face[2]],material.side,item.mirrored,points[face[3]]);
+          }
+        }
+      }
+      projectOccluders=true;
+      enqueueTrails();
+      for(const item of frameItems)classify(item);
+      function ball(actor,color,radius,key,sphere=false,height=radius,kind) {
+        if(!actor)return;
+        const center=new T.Vector3(actor.x,-actor.y+height,actor.z||0);
+        const bounds=new T.Box3(center.clone().addScalar(-radius),center.clone().addScalar(radius));
+        const item={ball:true,key,center,bounds,radius,color,sphere,kind,revision:center.toArray().join(',')+color+(kind??'')};
+        if(!key)enqueue(item,project,focal,w,h,queue);
+        else classify(item);
+      }
+      if(eyeOpacity>0){
+        const center=volume.origin,actor=state.actor;
+        const eyePose={x:center.x/unit,y:center.y/unit,z:center.z/unit,yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
+        enqueue({ball:true,sphere:true,centerField:true,center,radius:16,color:actor.color,eyePose,opacity:eyeOpacity},
+          point=>projectAt(point,camera.near),focal,w,h,queue);
+      }
+      if (subject) {
+        subject.updateMatrixWorld(true);
+        const projectSubject=point=>projectAt(point,camera.near);
+        for (const part of travelerParts) {
+          if (!part.object.parent.visible) continue;
+          part.verticesMoved=true;
+          enqueue(part,projectSubject,focal,w,h,queue);
+        }
+      }
+      function peerBall(peer){ball(peer,peerTint(peer),16,'peer:'+peer.id,true);}
+      for(const peer of options.peers??state.peers??[])peerBall(peer);
+      const first=view==='first' || (['follow','close','wide'].includes(view) && zoom>=5);
+      forEachDrivingBody(state,first,peerBall);
+      for(const marker of state.markers||[]) {
+        if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
+        else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
+        else ball(marker,marker.kind==='drop'?actorCss.drop:actorCss.loot,7,'marker:'+marker.id);
+      }
+      for(const coin of state.race?.pickups||[])ball(coin,actorCss.coin,6,'coin:'+coin.x+','+coin.y);
+      for(const glob of state.globRun?.remaining??[])ball(glob,pickupLook.glob.color,pickupLook.glob.radius,glob.id,false,4,'glob');
+      if(state.recruit){
+        const [x,y]=state.recruit.position,tint=ZERO_CAST[state.recruit.id].color;
+        ball({x,y},tint,16,'recruit',true);
+      }
+      if(state.recruitTagPosition){
+        const [x,y,z=0]=state.recruitTagPosition;ball({x,y,z},actorCss.tag,6,'recruit-tag',false,2);
+      }
+      if(state.tagPosition)ball({x:state.tagPosition[0],y:state.tagPosition[1],z:state.tagPosition[2]??0},actorCss.tag,6,'tag-pad',false,2);
+      if(state.pickup)ball({x:state.pickup.position[0],y:state.pickup.position[1]},pickupLook.move.color,pickupLook.move.radius,'pickup',false,14,'move');
+      const item=state.equipment?.item;
+      if(item)ball(item,pickupLook[item.kind].color,pickupLook[item.kind].radius,item.id+'/equipment',false,14,item.kind);
+      for(const shot of state.equipment?.shots??[])ball(shot,actorCss.zeroShot,3,shot.id,false,0);
+      ball(state.secret,actorCss.secret,7,'secret');ball(state.sweeper,actorCss.sweeper,11,'sweeper');
     }
-    function peerBall(peer){ball(peer,peerTint(peer),16,'peer:'+peer.id,true);}
-    for(const peer of options.peers??state.peers??[])peerBall(peer);
-    const first=view==='first' || (['follow','close','wide'].includes(view) && zoom>=5);
-    forEachDrivingBody(state,first,peerBall);
-    for(const marker of state.markers||[]) {
-      if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
-      else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
-      else ball(marker,marker.kind==='drop'?actorCss.drop:actorCss.loot,7,'marker:'+marker.id);
-    }
-    for(const coin of state.race?.pickups||[])ball(coin,actorCss.coin,6,'coin:'+coin.x+','+coin.y);
-    for(const glob of state.globRun?.remaining??[])ball(glob,pickupLook.glob.color,pickupLook.glob.radius,glob.id,false,4,'glob');
-    if(state.recruit){
-      const [x,y]=state.recruit.position,tint=ZERO_CAST[state.recruit.id].color;
-      ball({x,y},tint,16,'recruit',true);
-    }
-    if(state.recruitTagPosition){
-      const [x,y,z=0]=state.recruitTagPosition;ball({x,y,z},actorCss.tag,6,'recruit-tag',false,2);
-    }
-    if(state.tagPosition)ball({x:state.tagPosition[0],y:state.tagPosition[1],z:state.tagPosition[2]??0},actorCss.tag,6,'tag-pad',false,2);
-    if(state.pickup)ball({x:state.pickup.position[0],y:state.pickup.position[1]},pickupLook.move.color,pickupLook.move.radius,'pickup',false,14,'move');
-    const item=state.equipment?.item;
-    if(item)ball(item,pickupLook[item.kind].color,pickupLook[item.kind].radius,item.id+'/equipment',false,14,item.kind);
-    for(const shot of state.equipment?.shots??[])ball(shot,actorCss.zeroShot,3,shot.id,false,0);
-    ball(state.secret,actorCss.secret,7,'secret');ball(state.sweeper,actorCss.sweeper,11,'sweeper');
     const ratio=referenceRatio;
     const bufferWidth=optic?w:Math.max(1,Math.round(w*ratio)),bufferHeight=optic?h:Math.max(1,Math.round(h*ratio));
     if(surface.width!==bufferWidth||surface.height!==bufferHeight){surface.width=bufferWidth;surface.height=bufferHeight;}
@@ -1079,19 +1073,45 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         ctx.restore();
       }
     }
-    projectOccluders=true;
-    if(!optic)panorama.draw(ctx,camera,project,w,h,focalPixels,now,frameGap,lastWork,enqueue,paintQueue,record);
-    for(const item of handoffs)if(!observed.has(item.key)){
+    // Source and field views use one snapshot of the camera and moving world.
+    // Rebuild the forward eye's occluders for each representation before
+    // clipping its primitives. Prepare the ordinary pass last to retain its
+    // object selections, picking geometry and minimap at the end of the pair.
+    let referenceContext;
+    if(capturePair){
+      comparisonSurface??=canvas.ownerDocument.createElement('canvas');
+      if(comparisonSurface.width!==bufferWidth)comparisonSurface.width=bufferWidth;
+      if(comparisonSurface.height!==bufferHeight)comparisonSurface.height=bufferHeight;
+      referenceContext=comparisonSurface.getContext('2d',{willReadFrequently:true});
+      referenceContext.resetTransform();referenceContext.drawImage(surface,0,0);
+      referenceContext.setTransform(bufferWidth/w,0,0,bufferHeight/h,0,0);
+      usingSource=true;
+      collectWorld();
+      paintQueue(referenceContext,queue);
+      queue=[];counts={near:0,middle:0,far:0,hidden:0};usingSource=false;
+    }
+    collectWorld();
+    if(!optic && !sphereOnly)panorama.draw(ctx,camera,project,w,h,focalPixels,now,frameGap,lastWork,enqueue,paintQueue,(item,position)=>{if(position)resolvedHandoffs.add(item.key);});
+    for(const item of handoffs)if(!resolvedHandoffs.has(item.key)){
       item.centerField=false;
-      record(item,item.center);
       enqueue(item,project,focal,w,h,queue);
     }
     const mapPlacement=options.drawMap?.();
     const visionOpacity=mapPlacement?.visionOpacity??1;
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(surface.style.opacity!==cssOpacity)surface.style.opacity=cssOpacity;
-    if(visionOpacity===0){targets=[];cutPath=null;lastWork=performance.now()-now;return;}
-    if(optic)paintQueue(ctx,queue);
+    if(visionOpacity===0){
+      targets=[];cutPath=null;
+      if(capturePair){
+        comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
+        options.compareFrame('fields',null);options.compareFrame('sphere',null);
+      }
+      lastWork=performance.now()-now;return;
+    }
+    if(sphereOnly){
+      paintQueue(ctx,queue);
+      targets=queue.filter(f=>(!f.point && f.r) || (f.picture && f.item.id) || (inspecting && f.point && f.r));
+    }else if(optic)paintQueue(ctx,queue);
     else{
       const surfaceSamplers=[];
       for(const f of queue){
@@ -1114,7 +1134,16 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         });
       }
       ctx.fillStyle=exterior;ctx.fill(cutPath);
+      if(referenceContext){referenceContext.fillStyle=exterior;referenceContext.fill(cutPath);}
     }
+    if(capturePair){
+      options.compareFrame('fields',surface);
+      const ready=sphereComparison.draw(referenceContext,referenceContext,camera);
+      options.compareFrame('sphere',ready?comparisonSurface:null);
+      // Paired snapshots are one-shot. Release the optional CPU atlas and its
+      // native backing store after both synchronous copies.
+      sphereComparison.clear();comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
+    }else if(sphereOnly)sphereComparison.draw(ctx,ctx,camera);
     lastWork=performance.now()-now;
   }
   function pick(x,y,chartOnly=false) {
@@ -1187,9 +1216,26 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,release,{signal});
   window.addEventListener('blur',()=>{contacts.clear();pinch=null;},{signal});
   canvas.addEventListener('wheel',e=>{if(canControl()){e.preventDefault();setZoom(lensState.zoom*Math.exp(-e.deltaY*.0018));}},{signal,passive:false});
+  function mapSolids(selectedDeviceId=surveySelection,surveyBounds){
+    const solids=[];
+    for(const item of surveyItems){
+      if(item.cabinetRoot){
+        solids.push({...item,selected:item.cabinetRoot.userData.cabinetId===selectedDeviceId});
+        continue;
+      }
+      if(surveyBounds && !item.bounds.intersectsBox(surveyBounds))continue;
+      const {min,max}=item.bounds;
+      solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
+        w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
+        cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===selectedDeviceId),
+        model:item.object,round:item.ball,color:item.color,terrainSurface:item.object?.userData.surveySurface===true,
+        ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});
+    }
+    return solids;
+  }
   function mapFrame(){
     const scope=mapScope&&fieldObserver(mapScope);
-    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,cabinetHologram,primary:body&&{x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
+    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,textureTriangle,cabinetHologram:(o,u,l)=>cabinetHologram(o,u,l,T),primary:body&&{x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
       secondary:scope&&{x:scope.x,y:scope.y,z:scope.z,yaw:scope.heading,pitch:scope.pitch,roll:scope.roll},
       cameraBasis,bearing:yaw+Math.PI};
   }
@@ -1198,17 +1244,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     inspect:()=>({...counts,environment:environmentProxies.inspect(),culledBorders:borders.rejectedCount(),centerDistance,middleDistance:middle,outerComparison:comparison.active(),configured:{...comparison.configured},observer:mapScope,panorama:panorama.inspect()}),
     ...comparison.controls,
     setOuterComparison(enabled){
-      if(typeof enabled==='boolean' && enabled!==comparison.active()){
-        if(enabled){
-          panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
-          if(panoramaKey)panorama.activate(panoramaKey+'/comparison');
-        }else{
-          panorama.clear();panorama=regularPanorama;
-        }
-      }
+      if(enabled===false)sphereComparison.clear();
       return comparison.controls.setOuterComparison(enabled);
     },
-    mapFrame,mapSolids:()=>solids,mapSnapshot:()=>({...mapFrame(),solids})
+    mapFrame,mapSolids,mapSnapshot:()=>({...mapFrame(),solids:mapSolids()})
   };
   let paintTrail;
   function drawDrivingTrail(frame) {
@@ -1223,7 +1262,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     paintTrail(frame,w,h);
     dirty=true;
   }
-  return {draw,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom)],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
+  return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom)],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
     newsroomAt(x,y){
       const rect=canvas.getBoundingClientRect();
       if(x<rect.left || y<rect.top || x>=rect.right || y>=rect.bottom || surface.style.opacity==='0')return;

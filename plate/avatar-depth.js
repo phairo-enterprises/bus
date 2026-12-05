@@ -1,7 +1,7 @@
 // The first-person observer owns visibility. A cubemap stores the distance to
 // the first solid surface along each ray, independent of the inspection lens.
-const lookupShader=`
-uniform samplerCube avatarDepthMap;
+const lookupShader=precision=>`
+uniform ${precision} samplerCube avatarDepthMap;
 uniform vec3 avatarDepthEye;
 uniform float avatarDepthFar, avatarDepthSize;
 uniform bool avatarDepthEnabled;
@@ -68,6 +68,9 @@ function cubeFaces(box,eye){
 }
 
 export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=>renderer.render(scene,lens)) {
+  // A low-precision lookup rounds the normalized bytes before depth decoding.
+  // Use the precision supported by both shader stages on this device.
+  const lookup=lookupShader(renderer.capabilities.precision??'highp');
   size=Math.min(size,renderer.capabilities.maxCubemapSize);
   const target=new T.WebGLCubeRenderTarget(size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,
     generateMipmaps:false,format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false});
@@ -308,7 +311,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   function patchShader(shader,worldPositionExpression){
     Object.assign(shader.uniforms,uniforms);
     shader.fragmentShader=shader.fragmentShader.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/,
-      `${lookupShader}\nvoid main(){\nif(avatarDepthEnabled && avatarOccluded(${worldPositionExpression}))discard;`);
+      `${lookup}\nvoid main(){\nif(avatarDepthEnabled && avatarOccluded(${worldPositionExpression}))discard;`);
   }
   function dispose(){
     renderer.domElement?.removeEventListener('webglcontextrestored',invalidate);

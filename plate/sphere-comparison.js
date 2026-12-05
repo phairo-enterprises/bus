@@ -1,3 +1,4 @@
+import {sphereFaceWindow} from './sphere-face-window.js';
 import {createPanoramaMaterial,createPanoramaPatches} from './panorama-surface.js';
 
 // A diagnostic capture uses a fresh depth buffer for each square 90-degree
@@ -6,19 +7,19 @@ import {createPanoramaMaterial,createPanoramaPatches} from './panorama-surface.j
 export function createSphereComparison(T,renderer,submit=(scene,camera)=>renderer.render(scene,camera)){
   const clear=new T.DataTexture(new Uint8Array(4),1,1,T.RGBAFormat);
   clear.needsUpdate=true;
-  const material=createPanoramaMaterial(T,clear);
+  const material=createPanoramaMaterial(T,clear,true);
   const views=new T.CubeCamera(.1,10000,new T.WebGLCubeRenderTarget(1));
   const shell=new T.Mesh(createPanoramaPatches(T,63),material),scene=new T.Scene();
   shell.frustumCulled=false;shell.userData.outerComparisonRole='sphere';scene.add(shell);
   const display=new T.PerspectiveCamera(),orientation=new T.Quaternion(),origin=new T.Vector3(),forward=new T.Vector3();
-  const viewProjection=new T.Matrix4(),rotation=new T.Matrix4(),corner=new T.Vector4();
+  const viewProjection=new T.Matrix4(),rotation=new T.Matrix4();
   const targetFaces=new Array(6).fill(null),clipPlanes=[new T.Plane(),new T.Plane()];
   const spareTargets=[];
   const spriteRight={value:new T.Vector3()},spriteUp={value:new T.Vector3()};
   const sprites=new Map();
   const faceCorners=views.children.map(face=>{
     face.updateMatrixWorld(true);
-    return [[-1,-1],[-1,1],[1,-1],[1,1]].map(([x,y])=>new T.Vector3(x,y,-1).applyQuaternion(face.quaternion));
+    return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>new T.Vector3(x,y,-1).applyQuaternion(face.quaternion));
   });
   let captures=0,draws=0,faceSize=0,visible=[],sourceWidth=0,sourceHeight=0,ready=false;
   let lastRevision,lastProjection=new T.Matrix4(),lastWorld=new T.Matrix4();
@@ -71,26 +72,13 @@ export function createSphereComparison(T,renderer,submit=(scene,camera)=>rendere
       return paint();
     }finally{for(const [object,source] of restore)object.material=source;}
   }
-  function intersects(face){
-    // A rejection plane must exclude all four cardinal face corners. Shared
-    // edges are kept to avoid a hole when a viewing ray crosses a cube seam.
-    let planes=0;
-    for(const point of faceCorners[face]){
-      corner.set(point.x,point.y,point.z,0).applyMatrix4(viewProjection);
-      const {x,y,w}=corner,epsilon=1e-7;
-      if(x>=-w-epsilon)planes|=1;
-      if(x<=w+epsilon)planes|=2;
-      if(y>=-w-epsilon)planes|=4;
-      if(y<=w+epsilon)planes|=8;
-      if(w>0)planes|=16;
-    }
-    return planes===31;
-  }
   function draw(camera,optical,width,height,paintInward,revision){
     if(!(width>0 && height>0 && optical?.isPerspectiveCamera))return false;
     const p=optical.projectionMatrix.elements;
-    const size=Math.min(renderer.capabilities.maxTextureSize||2048,2048,
-      Math.max(64,2**Math.ceil(Math.log2(Math.max(width*Math.abs(p[0]),height*Math.abs(p[5]))))));
+    // This square is only the virtual coordinate system of one 90-degree
+    // face. At its centre one unit of optical raster spans one cubeface texel.
+    const size=Math.max(1,Math.ceil(Math.max(width*Math.abs(p[0]),height*Math.abs(p[5]))));
+    const limit=renderer.capabilities.maxTextureSize||2048;
     const fresh=ready && revision!==undefined && lastRevision===revision && faceSize===size &&
       sourceWidth===width && sourceHeight===height && lastProjection.equals(optical.projectionMatrix) && lastWorld.equals(optical.matrixWorld);
     const previous=renderer.getRenderTarget(),side=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
@@ -114,23 +102,38 @@ export function createSphereComparison(T,renderer,submit=(scene,camera)=>rendere
         visible=[];
         // Reuse attachments from faces outside the new sightline. Turning
         // through six directions does not require six resident depth buffers.
+        const windows=faceCorners.map(directions=>sphereFaceWindow(T,directions,viewProjection,size,limit));
         for(let face=0;face<6;face++){
-          if(intersects(face)){visible.push(face);continue;}
+          if(windows[face]){visible.push(face);continue;}
           material.uniforms['f'+face].value=clear;
           if(targetFaces[face])spareTargets.push(targetFaces[face]);
           targetFaces[face]=null;
         }
         for(const face of visible){
           const lens=views.children[face];
-          const target=targetFaces[face]??=spareTargets.pop()??new T.WebGLRenderTarget(size,size,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,
-            generateMipmaps:false,depthBuffer:true,stencilBuffer:false});
+          const crop=windows[face];
+          // Retain attachments through small camera movements. Render into the
+          // occupied lower-left viewport, with the same UV mapping on the shell.
+          const alloc=n=>Math.min(limit,Math.ceil(n/64)*64);
+          const target=targetFaces[face]??=spareTargets.pop()??new T.WebGLRenderTarget(alloc(crop.textureWidth),alloc(crop.textureHeight),{
+            minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false,depthBuffer:true,stencilBuffer:false});
+          if(target.width<crop.textureWidth || target.height<crop.textureHeight){
+            target.setSize(Math.max(target.width,alloc(crop.textureWidth)),Math.max(target.height,alloc(crop.textureHeight)));
+          }
+          target.viewport.set(0,0,crop.textureWidth,crop.textureHeight);
+          material.uniforms['rect'+face].value.set(crop.left/size,crop.bottom/size,
+            crop.width/size*target.width/crop.textureWidth,crop.height/size*target.height/crop.textureHeight);
+          material.uniforms['limits'+face].value.set(.5/target.width,.5/target.height,
+            (crop.textureWidth-.5)/target.width,(crop.textureHeight-.5)/target.height);
           target.texture.encoding=renderer.outputEncoding;
           target.texture.name='Outer comparison face '+face;
           // The dominant cube axis has at least 1/sqrt(3) of a ray's
           // length. Retain every optical near-plane sample without forcing a
           // large detached view to use a sub-unit depth range.
           lens.near=optical.near/Math.sqrt(3)*.999999;
-          lens.far=far;lens.updateProjectionMatrix();lens.layers.mask=camera.layers.mask;
+          lens.far=far;
+          lens.setViewOffset(size,size,crop.left,size-crop.bottom-crop.height,crop.width,crop.height);
+          lens.layers.mask=camera.layers.mask;
           lens.userData.outerComparisonFace=face;lens.userData.opticalClipPlanes=clipPlanes;
           renderer.setRenderTarget(target);renderer.autoClear=true;
           paintInward(lens);
@@ -159,5 +162,5 @@ export function createSphereComparison(T,renderer,submit=(scene,camera)=>rendere
     for(const source of sprites.keys())releaseSprite(source);
     views.renderTarget.dispose();shell.geometry.dispose();material.dispose();clear.dispose();invalidate();
   }
-  return {draw,dispose,invalidate,paintSprites,inspect:()=>({ready,draws,captures,faces:visible.slice(),faceSize,sourceWidth,sourceHeight})};
+  return {draw,dispose,invalidate,paintSprites,inspect:()=>({ready,draws,captures,faces:visible.slice(),faceSize,facePixels:visible.flatMap(i=>targetFaces[i]?[[targetFaces[i].viewport.z,targetFaces[i].viewport.w]]:[]),sourceWidth,sourceHeight})};
 }

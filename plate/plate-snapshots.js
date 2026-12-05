@@ -11,7 +11,7 @@ export function snapshotPlateId(object) {
 
 // Bound texture memory independently of how many plates and viewpoints exist.
 const maxPixels=2*1024*1024,maxTiles=96;
-const powerOfTwo=n=>2**Math.ceil(Math.log2(Math.max(8,n)));
+const captureSide=span=>Math.max(8,Math.ceil((span+2)/8)*8);
 
 export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
   const groups=new Map(),active=new Map(),tiles=new Set();
@@ -71,7 +71,6 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
   function finishIndex(){
     for(const g of groups.values()){
       for(const e of g.entries)e.snapshotGroup=g;
-      configure(g);
     }
   }
   // Only a rigid translation leaves an existing texture valid. Authored
@@ -93,6 +92,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
   }
   // Use the target's real depth in the displayed camera. Empty texels never
   // erase live actors. Captured translucent color composites in the glass pass.
+  const depthPrecision=renderer.capabilities?.precision??'highp';
   function makeProxy(tile){
     const glass=tile.group.type==='glass';
     const uniforms={image:{value:tile.target.texture},depthImage:{value:tile.target.depthTexture},
@@ -103,7 +103,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
         void main(){sampleUv=uv;vec4 point=modelMatrix*vec4(position,1.);cardPoint=point.xyz;
         gl_Position=projectionMatrix*viewMatrix*point;}`,
       fragmentShader:`varying vec2 sampleUv;varying vec3 cardPoint;
-        uniform sampler2D image,depthImage;
+        uniform sampler2D image;uniform ${depthPrecision} sampler2D depthImage;
         uniform mat4 captureInverse,displayProjection;
         vec3 surfacePoint(){
           float depth=texture2D(depthImage,sampleUv).r;
@@ -122,7 +122,9 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     if(eyeDepth)material.onBeforeCompile=shader=>eyeDepth.patchShader(shader,'surfacePoint()');
     const proxy=new T.Mesh(geometry,material);
     proxy.name='Plate snapshot '+tile.group.id;
-    proxy.visible=false;proxy.frustumCulled=false;
+    // Depth comes from the captured surface, but only fragments inside the card
+    // can write it. Each main or cropped replay lens may cull its projected quad.
+    proxy.visible=false;
     proxy.onBeforeRender=(_renderer,_scene,camera)=>{
       uniforms.displayProjection.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
       material.uniformsNeedUpdate=true;
@@ -143,7 +145,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
       x0=Math.min(x0,corner.x/d);x1=Math.max(x1,corner.x/d);
       y0=Math.min(y0,corner.y/d);y1=Math.max(y1,corner.y/d);
     }
-    const width=powerOfTwo((x1-x0)*focalPixels+2),height=powerOfTwo((y1-y0)*focalPixels+2);
+    const width=captureSide((x1-x0)*focalPixels),height=captureSide((y1-y0)*focalPixels);
     if(width>limit || height>limit)return null;
     const dx=Math.max(.000001,(x1-x0)/(width-2)),dy=Math.max(.000001,(y1-y0)/(height-2));
     x0-=dx;x1+=dx;y0-=dy;y1+=dy;
@@ -199,7 +201,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     const origin=bounds.min.clone(),distance=lens.position.distanceTo(center);
     const vp=new T.Matrix4().multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse);
     const tile={group,target,width,height,captureOrigin:origin,captureEye:lens.position.clone(),used:frame,
-      radius:bounds.getSize(size).length()/2,distance,focalPixels,baseProjection:vp,
+      radius:bounds.getSize(size).length()/2,distance,focalPixels:1/Math.max(dx,dy),baseProjection:vp,
       viewProjection:vp.clone(),inverseViewProjection:vp.clone().invert(),bounds,parts,proxies:[]};
     tile.proxies.push(makeProxy(tile));
     tile.anchor=new T.Vector3((x0+x1)*distance/2,(y0+y1)*distance/2,-distance).applyMatrix4(lens.matrixWorld);
@@ -234,9 +236,11 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
       }
       if(changed){
         for(const tile of g.views)release(tile);
-        configure(g);
+        g.sources=null;
       }
-      if(g.triangles<6 || !entire || !admitted || !farBoundsInsideField(g.bounds,volume))continue;
+      if(!entire || !admitted || !farBoundsInsideField(g.bounds,volume))continue;
+      if(!g.sources)configure(g);
+      if(g.triangles<6)continue;
       g.bounds.getCenter(center);
       const radius=g.bounds.getSize(size).length()/2,distance=center.distanceTo(camera.position);
       const nearest=distance-radius;
@@ -248,7 +252,15 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
       const front=-v[2]*(v[2]>=0?b.max.x:b.min.x)-v[6]*(v[6]>=0?b.max.y:b.min.y)-
         v[10]*(v[10]>=0?b.max.z:b.min.z)-v[14];
       if(front<=0)continue;
-      const sampleFocal=focalPixels*Math.max(1,((distance+radius)/front)**2);
+      // The target looks at the plate centre. In a centred view that lens
+      // has the display's exact angular grid, whatever the plate's depth.
+      // For a rotation R between lenses, the projection derivative is
+      // (A - screenSlope * Rz.xy) / W, where ||A|| <= 1. Bound its two
+      // factors over the visible box. This avoids charging depth as tilt.
+      const axial=-(v[2]*center.x+v[6]*center.y+v[10]*center.z+v[14]);
+      const lateral=Math.sqrt(Math.max(0,distance*distance-axial*axial));
+      const stretch=(lateral+radius)/front*(lateral/distance);
+      const sampleFocal=focalPixels*Math.max(1,(axial/distance+stretch)*(1+stretch));
       // Bound live angular size and parallax in physical display pixels. Once
       // an angle no longer agrees within one pixel, draw the original until a
       // replacement exists. Translating all members together reuses the tile.
@@ -258,7 +270,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
         const baseline=shift.distanceTo(camera.position);
         const error=sampleFocal*baseline*radius/(nearest*Math.max(1,tile.distance-radius));
         const magnification=(sampleFocal/nearest)/(tile.focalPixels/(tile.distance-tile.radius));
-        if(error<=.75 && error<bestError && magnification<=1.08){bestError=error;bestTile=tile;}
+        if(error<=.75 && error<bestError && magnification<=1+1e-8){bestError=error;bestTile=tile;}
       }
       if(bestTile){
         shift.subVectors(g.bounds.min,bestTile.captureOrigin);

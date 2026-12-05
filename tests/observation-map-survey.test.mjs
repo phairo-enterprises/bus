@@ -4,7 +4,10 @@ import test from 'node:test';
 import {createBlindSpotProjector} from '../plate/blind-spot-projector.js';
 import {cameraBasis} from '../plate/plate-camera.js';
 import {createPlateFields} from '../plate/plate-fields.js';
+import {createVisionVolume} from '../plate/vision-volume.js';
 import {createWorldTerrain} from '../plate/world-terrain.js';
+import {placeDevice} from '../plate/arcade-court.js';
+import {cabinetBodies,mountCabinetBody} from '../plate/cabinet-shell.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
 import '../plate/observation-map.js';
 
@@ -111,4 +114,114 @@ test('skipped map paints avoid enumerating Three solids and ordinary snapshots r
     assert.equal(frozen.solids[0].x,firstX);
     assert.equal(fields.mapSolids()[0].x,firstX+1);
   }finally{fields.dispose();geometry.dispose();material.dispose();}
+});
+
+test('the map registers a real mesh vertex for vertex with the world at parity through pitch, bank and orbit',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,720/540,1,24000);
+  const vertices=new Float32Array([-15,0,0,11,8,2,-10,5,-3]);
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.BufferAttribute(vertices,3));
+  const material=new T.MeshBasicMaterial({color:0xff0000,side:T.DoubleSide});
+  const prop=new T.Mesh(geometry,material);
+  prop.rotation.set(.12,-.42,.19);prop.scale.set(1.3,.85,1.2);prop.position.set(4,13,-52);
+  prop.userData.plateId='floor';
+  scene.add(stage);stage.add(prop);
+  const remote=prop.clone();remote.position.x+=40000;remote.userData.plateId='remote';stage.add(remote);
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
+  const actor={x:0,y:0,z:0,facing:1};
+  const opts={view:'follow',zoom:.25,overviewProgress:0,viewport:{width:720,height:540}};
+  const floor={id:'floor',minX:-290,maxX:290,minZ:-290,maxZ:290,floor:0,thickness:10};
+  try{
+    fields.indexStage(null,new Set([remote]));
+    for(const detail of ['low','medium','full']){
+      ObservationMap.setDetail(detail);
+      for(const [yaw,pitch,roll,orbit] of [[0,0,0,0],[.2,-.45,.6,.3],[-.15,.47,-.62,-.58],[0,.3,Math.PI,.85]]){
+        Object.assign(actor,{lookX:Math.sin(yaw),lookZ:Math.cos(yaw),lookPitch:pitch,lookRoll:roll});
+        camera.position.set(200*Math.sin(orbit),215,-350*Math.cos(orbit));
+        camera.lookAt(0,16,0);camera.rotateZ(.23);camera.updateMatrixWorld();
+        fields.update(actor,0,camera);
+        const {canvas,calls}=recorder();
+        const reference=recorder();
+        ObservationMap.draw(reference.canvas,fields.mapSnapshot(),{...opts,terrain:[floor]});
+        ObservationMap.draw(canvas,fields.mapFrame(),{...opts,terrain:[floor],readSolids:bounds=>{
+          const solids=fields.mapSolids(undefined,bounds);
+          assert.deepEqual(solids.map(s=>s.model),[prop]);
+          return solids;
+        }});
+        assert.deepEqual(calls,reference.calls,'bounded survey preserves every fill, vertex and pose');
+        const index=calls.findIndex(c=>c[0]==='terrain' && c[1]==='fill' && c[2]==='#ff0000');
+        assert.ok(index>=0,detail+' '+[yaw,pitch,roll,orbit]);
+        const shape=calls.slice(calls.findLastIndex((c,j)=>j<index && c[1]==='beginPath')+1,index)
+          .filter(c=>c[1]==='moveTo'||c[1]==='lineTo').map(c=>c.slice(-2));
+        assert.equal(shape.length,3,'the triangle must never become a box face');
+        for(const [i,[x,y]] of shape.entries()){
+          const v=new T.Vector3().fromBufferAttribute(geometry.attributes.position,i).applyMatrix4(prop.matrixWorld).project(camera);
+          assert.ok(Math.hypot(x-(1+v.x)*360,y-(1-v.y)*270)<1e-6);
+        }
+      }
+    }
+  }finally{ObservationMap.setDetail('medium');fields.dispose();geometry.dispose();material.dispose();}
+});
+
+test('the folded relief shows the Subgame Zero enclosure above and across the physical front lip',()=>{
+  const w=960,h=540,device=placeDevice({id:'subgame-0',kind:'cabinet'});
+  const scene=new T.Scene(),stage=new T.Group(),cabinet=new T.Group(),camera=new T.PerspectiveCamera(46,w/h,1,24000);
+  scene.add(stage);stage.add(cabinet);cabinet.userData.cabinetId=device.id;
+  cabinet.position.set(device.x,-device.y,device.z);cabinet.rotation.y=device.yaw;
+  const resources=new Set();
+  cabinet.selectCabinetBody=mountCabinetBody(cabinet,device,cabinetBodies(T,part=>{resources.add(part);return part;}));
+  const actor={x:device.x,y:device.y,z:device.z+185,facing:1,lookX:0,lookZ:1};
+  const eye=new T.Vector3(actor.x,16-actor.y,actor.z);
+  camera.position.copy(eye).add(new T.Vector3(0,113,-325));camera.lookAt(eye);camera.updateMatrixWorld();
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:512}},scene,stage,[]);
+  try{
+    fields.indexStage();fields.update(actor,0,camera,null,10000/unit);
+    const {canvas,calls}=recorder();
+    ObservationMap.draw(canvas,fields.mapSnapshot(),{view:'follow',zoom:1,viewport:{width:w,height:h}});
+    const placement=ObservationMap.placement(canvas),lip=Math.min(...placement.frame.map(p=>p[1]));
+    const clip=calls.findIndex(c=>c[0]==='frame' && c[1]==='clip');
+    const path=calls.slice(calls.findLastIndex((c,i)=>i<clip && c[1]==='beginPath')+1,clip)
+      .filter(c=>c[1]==='lineTo'||c[1]==='moveTo').map(c=>c.slice(-2));
+    function admitted(x,y){
+      let inside=false;
+      for(let i=0,j=path.length-1;i<path.length;j=i++){
+        const [ax,ay]=path[j],[bx,by]=path[i];
+        if((ay>y)!==(by>y) && x<ax+(bx-ax)*(y-ay)/(by-ay))inside=!inside;
+      }
+      return inside;
+    }
+    const pixels=calls.filter(c=>c[0]==='terrain' && (c[1]==='lineTo'||c[1]==='moveTo'))
+      .map(c=>c.slice(-2)).filter(([x,y])=>admitted(x,y));
+    assert.ok(pixels.some(([,y])=>y<lip-22),'the cabinet enclosure was cropped above the lip');
+    assert.ok(pixels.some(([,y])=>y>lip+3),'the enclosure should cross the lip in this pose');
+    assert.ok(Math.min(...path.map(p=>p[1]))<lip-22,'the relief opens above the input footprint');
+  }finally{fields.dispose();for(const resource of resources)resource.dispose();}
+});
+
+test('a peer behind the avatar paints its live portrait through the minimap',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,720/540,1,24000);
+  const body=new T.Group(),image={width:32,height:32},map=new T.Texture(image);
+  const material=new T.SpriteMaterial({map}),sprite=new T.Sprite(material);
+  body.userData.plateOccupant={};sprite.position.y=16;sprite.scale.set(32,32,1);
+  body.add(sprite);stage.add(body);scene.add(stage);
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
+  const actor={x:0,y:0,z:0,lookX:0,lookZ:1};
+  camera.position.set(0,100,-350);camera.lookAt(0,16,0);camera.updateMatrixWorld();
+  body.position.set(0,0,-50);
+  try{
+    const volume=createVisionVolume(T);
+    fields.indexStage();volume.update(actor,{});
+    function paintAt(x){
+      body.position.x=x;fields.update(actor,0,camera,null,60,volume);
+      sprite.visible=false;
+      const frame=fields.mapFrame(),drawn=[];
+      frame.textureTriangle=(_ctx,texture,a,b,c)=>drawn.push({texture,points:[a,b,c]});
+      ObservationMap.draw(recorder().canvas,frame,{view:'follow',zoom:.25,viewport:{width:720,height:540},
+        readSolids:bounds=>fields.mapSolids(null,bounds)});
+      assert.ok(drawn.length>0 && drawn.every(face=>face.texture===image));
+      assert.equal(sprite.visible,false);
+      return drawn[0].points[0].x;
+    }
+    assert.ok(paintAt(0)>paintAt(12),'portrait moves with the peer behind the forward optical cut');
+  }finally{fields.dispose();material.dispose();map.dispose();}
 });

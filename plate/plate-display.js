@@ -94,9 +94,12 @@ export function farPixelBudget(base,maximum) {
 export function farFaceSizes(requests,base,maximum,focalPixels) {
   const ceiling=maximum || base;
   const required=Math.max(base,2*focalPixels);
-  const size=[base,...FAR_RESOLUTIONS].find(side=>side>=required && side<=ceiling);
   const sizes=new Map();
-  if(!size)return sizes;
+  if(required>ceiling || !Number.isFinite(required))return sizes;
+  // These un-mipped, clamp-to-edge targets support non-power-of-two sides.
+  // A short size interval absorbs small resize changes without assigning an
+  // entire 2048-square attachment to a face requiring just over 1024 samples.
+  const size=Math.min(ceiling,Math.ceil(required/32)*32);
   const capacity=Math.min(FAR_FACE_CAPACITY,Math.floor(farPixelBudget(base,ceiling)/(size*size)));
   const bands=new Map();
   for(const {band,key} of requests){

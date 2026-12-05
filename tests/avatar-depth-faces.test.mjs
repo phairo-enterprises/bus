@@ -20,6 +20,17 @@ function captureFixture(stage,onFace=()=>{}){
   },dispose:depth.dispose};
 }
 
+test('the packed eye distance samples each normalized byte at the available fragment precision',()=>{
+  for(const precision of ['highp','mediump']){
+    const stage=new T.Group(),depth=createAvatarDepth(T,{capabilities:{maxCubemapSize:512,precision}},stage);
+    try{
+      const shader={uniforms:{},fragmentShader:'void main(){}'};
+      depth.patchShader(shader,'point');
+      assert.ok(shader.fragmentShader.includes('uniform '+precision+' samplerCube avatarDepthMap;'));
+    }finally{depth.dispose();}
+  }
+});
+
 test('a changed depth writer refreshes its previous and current faces, even across camera turns',()=>{
   const stage=new T.Group(),mat=new T.MeshBasicMaterial(),shape=new T.BoxGeometry(2,2,2);
   const solid=()=>new T.Mesh(shape,mat),mover=solid(),west=solid();

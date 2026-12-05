@@ -91,6 +91,9 @@ const terrainColors=new Map();
 // Stronger alternating values keep the solid paving readable at phone scale.
 export const enclosureColor=tesseractLook?0x242e3b:0x576281;
 export const enclosureOpacity=.84;
+// Bake the same broad fill and directional key into live and streamed glass.
+// Both renderers can show the grade of the basin without a second light pass.
+export const enclosureFacetShade=(x,y,z)=>.58+.42*Math.max(0,.86*y+.44*z-.25*x);
 export const courtChecks=Object.freeze([0x2a3543,0x3b4b5b,0x293643,0x384959]);
 export const isEnclosure=({region})=>region==='mountain-rim'||region==='undercourt-basin'||region==='basin-skin';
 for(const [region,[source,accent]] of Object.entries(stoneRegions)){
@@ -107,7 +110,7 @@ export const authoredTerrainColor=region=>terrainColors.get(region)[0];
 export function terrainPaint(plate){
   const pair=terrainColors.get(plate.region);
   if(!pair || plate.color!==pair[0])return plate.color;
-  return tesseractLook && isEnclosure(plate)?enclosureColor:pair[1];
+  return tesseractLook && isEnclosure(plate)?mixSwatches(enclosureColor,pair[0],.65):pair[1];
 }
 
 const styleAccents={canopy:green,hollow:purple,drill:blue,terraces:orange,streets:cyan,meadow:yellow,garden:green};

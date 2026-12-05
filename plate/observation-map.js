@@ -11,12 +11,12 @@ globalThis.ObservationMap=(()=>{
   const saved=key=>{try{return localStorage.getItem('max.observation-map.'+key);}catch{return null;}};
   const save=(key,value)=>{try{localStorage.setItem('max.observation-map.'+key,value);}catch{}};
   const levels={
-    low:{cap:216,density:1,models:0,primitives:0,solids:150,refresh:100},
-    medium:{cap:512,density:1,models:2,primitives:2400,solids:300,refresh:80},
-    full:{cap:1500,density:1.35,models:Infinity,primitives:18000,solids:500,refresh:65}
+    low:{cap:216,density:1,perMesh:96,primitives:1800,solids:150,refresh:100},
+    medium:{cap:960,density:1,perMesh:192,primitives:4800,solids:300,refresh:80},
+    full:{cap:1500,density:1.35,perMesh:18000,primitives:18000,solids:500,refresh:65}
   };
   let size=saved('size'),detail=saved('detail'),opacity=.58;
-  if(!Object.hasOwn(levels,detail))detail='low';
+  if(!Object.hasOwn(levels,detail))detail='medium';
   if(!Object.hasOwn(sizes,size))size='medium';
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const overviewRatio=scale=>clamp(sizes[size]*scale,.16,3.4);
@@ -84,7 +84,9 @@ globalThis.ObservationMap=(()=>{
     }
     const moving=[];
     const all=preview?.length?terrain.concat(preview.flatMap(batch=>batch.plates)):terrain;
-    const shapes=all.map(p=>{
+    // Workshop plates can be collision supports beneath hollow or rotated meshes.
+    // Their visible geometry comes from the staged workshop model.
+    const shapes=all.filter(p=>!p.workshop).map(p=>{
       const top=p.corners?.length===4?p.corners.map(([x,z])=>({
         x:x/unit,z:z/unit,y:-(p.floor+(p.gradeX||0)*(x-p.minX)/(p.maxX-p.minX||1)
           +(p.gradeZ||0)*(z-p.minZ)/(p.maxZ-p.minZ||1))/unit
@@ -165,7 +167,6 @@ globalThis.ObservationMap=(()=>{
     const projector=snapshot.projector;
     if(!projector || !finite(b.eye)){hide(canvas);return;}
     const yaw=primary.yaw,forward={x:Math.sin(yaw),y:0,z:Math.cos(yaw)};
-    const right={x:-forward.z,y:0,z:forward.x};
     const f=h/(2*Math.tan(clamp(b.fov||48,2,175)*Math.PI/360));
     const ratio=overviewRatio(scale);
     const wall=snapshot.visionRadius??10000/unitsPerMetre;
@@ -224,14 +225,26 @@ globalThis.ObservationMap=(()=>{
       projector.socket.position.x+=(deck.rightAtMiddle*.84*Math.min(1,chosenSize)-projector.socket.position.x)*blend;
       projector.socket.position.z=(front+panBack)/2;
     }
-    function cameraPoint(local){
-      const p=projector.localPoint(local),d={x:p.x-eye.x,y:p.y-eye.y,z:p.z-eye.z};
-      return {x:dot(d,b.right),y:dot(d,b.up),z:dot(d,b.forward),u:local.u??0,v:local.v??0};
+    // The entire hologram uses the same affine transform. Compose the mount
+    // and optical basis once, before clipping thousands of source vertices.
+    const origin=projector.localPoint({x:0,y:0,z:0});
+    const relative={x:origin.x-eye.x,y:origin.y-eye.y,z:origin.z-eye.z};
+    const mount=projector.surveyAxes,opticalUnit=gain*unitsPerMetre;
+    function cameraRow(axis){
+      return [dot(mount.right,axis)*opticalUnit,dot(mount.up,axis)*opticalUnit,
+        dot(mount.forward,axis)*opticalUnit,dot(relative,axis)];
+    }
+    const mx=cameraRow(b.right),my=cameraRow(b.up),mz=cameraRow(b.forward);
+    function cameraPoint(p){
+      return {x:mx[0]*p.x+mx[1]*p.y+mx[2]*p.z+mx[3],y:my[0]*p.x+my[1]*p.y+my[2]*p.z+my[3],
+        z:mz[0]*p.x+mz[1]*p.y+mz[2]*p.z+mz[3],u:p.u??0,v:p.v??0};
     }
     const near=1;
     const screen=q=>({x:w/2+f*q.x/q.z,y:h/2-f*q.y/q.z,depth:q.z,u:q.u,v:q.v});
     function project(vertices){
-      return cut(vertices.map(cameraPoint),'z',near,1).map(screen);
+      const view=vertices.map(p=>p.camera??=cameraPoint(p));
+      const face=view.every(p=>p.z>=near)?view:cut(view,'z',near,1);
+      return face.map(p=>p.display??=screen(p));
     }
     // The housing stays on its physical mount. Move survey coordinates
     // behind its fixed glass to carry the ball from the front to the rear lip.
@@ -274,6 +287,11 @@ globalThis.ObservationMap=(()=>{
     const clampPoint=q=>({x:clamp(q.x,0,w),y:clamp(q.y,0,h)});
     const outline=frameSilhouette(projectedHull);
     const glass=project(upper);
+    // A cabinet standing above the deck can project beyond its front lip.
+    // In the closed map the glass seals the void. Its 3D relief aperture
+    // includes the volume above that glass across the same physical footprint.
+    const reliefHull=corners(-breadth,breadth,Math.min(hi,railY),hi,back,front);
+    const relief=frameSilhouette(faces.flatMap(face=>project(face.map(i=>reliefHull[i]))));
     const sides=lower.map((p,i)=>project([p,lower[(i+1)%4],upper[(i+1)%4],upper[i]]))
       .filter(edge=>edge.length>=3)
       .sort((a,b)=>b.reduce((n,p)=>n+p.depth,0)/b.length-a.reduce((n,p)=>n+p.depth,0)/a.length);
@@ -318,7 +336,7 @@ globalThis.ObservationMap=(()=>{
     const top=clamp(Math.floor(minY(points))-3,0,h-1);
     const width=Math.max(1,clamp(Math.ceil(Math.max(...points.map(p=>p.x)))+3,left+1,w)-left);
     const height=Math.max(1,clamp(Math.ceil(maxY(points))+3,top+1,h)-top);
-    const quality=levels[detail],full=detail==='full',cap=Math.min(quality.cap,Math.max(w,h));
+    const quality=levels[detail],full=detail==='full',cap=Math.min(quality.cap,phone && detail==='medium'?480:Infinity,Math.max(w,h));
     // Spend the terrain raster on its projected volume alone.
     const rasterLeft=clamp(Math.floor(Math.min(...outline.map(p=>p.x)))-2,left,left+width-1);
     const rasterTop=clamp(Math.floor(minY(outline))-2,top,top+height-1);
@@ -343,17 +361,32 @@ globalThis.ObservationMap=(()=>{
     const paint=v.layer.getContext('2d'),dx=layerW/rasterW,dy=layerH/rasterH;
     paint.setTransform(dx,0,0,dy,-rasterLeft*dx,-rasterTop*dy);paint.clearRect(rasterLeft,rasterTop,rasterW,rasterH);
     const angle=Math.abs(b.forward.y),alpha=opacity*(.82+.18*angle);
+    // The projector rotates with the avatar. Express world samples in the
+    // full inverse mount basis before the optical camera views the hologram.
+    const {right:ax,up:ay,forward:az}=mount,axes=mount;
     function local(point) {
-      const x=point.x-primary.x,z=point.z-primary.z;
-      return {x:(x*right.x+z*right.z)/range,y:(point.y-primary.y)/range,
-        z:(x*forward.x+z*forward.z)/range+ballZ,u:point.u??0,v:point.v??0};
+      const x=(point.x-primary.x)/range,y=(point.y-primary.y)/range,z=(point.z-primary.z)/range;
+      return {x:x*ax.x+y*ax.y+z*ax.z,y:x*ay.x+y*ay.y+z*ay.z,
+        z:x*az.x+y*az.y+z*az.z+ballZ,u:point.u??0,v:point.v??0};
     }
     const surveyBack=Number.isFinite(pan)?back+(panBack-back)*clamp(pan,0,1):back;
     const planes=[['x',-breadth,1],['x',breadth,-1],['y',lo,1],['y',hi,-1],['z',surveyBack,1],['z',front,-1]];
     const scene=[];let rearFaces=0,frontFaces=0;
-    function primitive(vertices,color,edge,texture,lines=false,material){
+    function clipCode(p){
+      return (p.x < -breadth?1:0)|(p.x>breadth?2:0)|(p.y<lo?4:0)|(p.y>hi?8:0)|
+        (p.z<surveyBack?16:0)|(p.z>front?32:0);
+    }
+    function primitive(vertices,color,edge,texture,lines=false,material,mirrored=false){
+      let crossed=0,common=63;
+      for(const p of vertices){
+        const code=p.clipCode??=clipCode(p);
+        crossed|=code;common&=code;
+      }
+      if(common)return;
       let cropped=vertices;
-      for(const [axis,val,side] of planes){
+      for(let i=0;crossed && i<planes.length;i++){
+        if(!(crossed & (1<<i)))continue;
+        const [axis,val,side]=planes[i];
         if(cropped.every(a=>(a[axis]-val)*side>=0))continue;
         if(cropped.every(a=>(a[axis]-val)*side<0))return;
         if(lines){
@@ -368,19 +401,39 @@ globalThis.ObservationMap=(()=>{
       if(points.length<(lines?2:3))return;
       if(material && !lines && material.side!==2){
         const [a,b,c]=points,area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-        if(material.side===0 ? area>=0 : area<=0)return;
+        if((material.side===0)!==mirrored ? area>=0 : area<=0)return;
       }
       if(cropped.some(q=>q.z<ballZ-.001))rearFaces++;
       if(cropped.some(q=>q.z>ballZ+.001))frontFaces++;
       // Equal-depth faces can sum to different floating-point values as the
       // camera moves. Keep their authored order at subpixel depth differences.
       const depth=points.reduce((sum,p)=>sum+p.depth,0)/points.length;
-      scene.push({points,color,edge,texture,lines,opacity:material?.opacity??1,depthKey:Math.round(depth*1e6)});
+      // A closer solid must leave some of a landmark visible through it on
+      // the survey itself. The outer canvas opacity only reveals the main view.
+      const opacity=Math.min(material?.opacity??1,material && !texture && !lines ? .82 : 1);
+      scene.push({points,color,edge,texture,lines,opacity,depthKey:Math.round(depth*1e6)});
     }
+    const primitiveBudget=detail==='medium'?(phone?1600:2600):quality.primitives;
+    const terrainBudget=Math.floor(primitiveBudget*.4);
+    const opticalGain=gain*unitsPerMetre/range;
+    const paintArea=progress===0 && deckHeight>=0 && relief.length?relief:outline;
+    const x0=clamp(Math.min(...paintArea.map(p=>p.x))-1,0,w),x1=clamp(Math.max(...paintArea.map(p=>p.x))+1,0,w);
+    const y0=clamp(minY(paintArea)-1,0,h),y1=clamp(maxY(paintArea)+1,0,h);
+    const clipX0=(x0-w/2)/f,clipX1=(x1-w/2)/f,clipY0=(h/2-y1)/f,clipY1=(h/2-y0)/f;
     function inVolume(s){
-      const c=local(s),ww=s.w/(2*range),hh=s.h/(2*range),dd=s.d/(2*range);
-      const horizontal=Math.abs(right.x)*ww+Math.abs(right.z)*dd,depth=Math.abs(forward.x)*ww+Math.abs(forward.z)*dd;
-      return Math.abs(c.x)<=breadth+horizontal && c.y+hh>=lo && c.y-hh<=hi && c.z+depth>=surveyBack && c.z-depth<=front;
+      const c=local(s),ww=s.w/2,hh=s.h/2,dd=s.d/2;
+      const extent=a=>Math.abs(a.x)*ww+Math.abs(a.y)*hh+Math.abs(a.z)*dd;
+      const height=extent(axes.up)/range,depth=extent(axes.forward)/range;
+      if(Math.abs(c.x)>breadth+extent(axes.right)/range || c.y+height<lo || c.y-height>hi ||
+          c.z+depth<surveyBack || c.z-depth>front)return false;
+      if(!s.model && !s.cabinetRoot && !s.round)return true;
+      // The survey can extend outside its physical glass or beyond a screen edge.
+      // With the complete inverse mount transform, world AABBs stay axis aligned
+      // in the scaled hologram. Reject off-glass meshes before opening a model.
+      const q=cameraPoint(c),ex=opticalGain*extent(b.right),ey=opticalGain*extent(b.up),ez=opticalGain*extent(b.forward);
+      const nearZ=Math.max(near,q.z-ez),farZ=q.z+ez;
+      return farZ>=near && q.x+ex>=clipX0*(clipX0<0?farZ:nearZ) && q.x-ex<=clipX1*(clipX1>0?farZ:nearZ) &&
+        q.y+ey>=clipY0*(clipY0<0?farZ:nearZ) && q.y-ey<=clipY1*(clipY1>0?farZ:nearZ);
     }
     const mesh=plateauShapes(terrain,unitsPerMetre,projector,terrainPreview);
     const {plates,plateTests,branchTests}=surveyTerrain(mesh,inVolume);
@@ -388,36 +441,107 @@ globalThis.ObservationMap=(()=>{
     const nearest=items=>items.sort((a,b)=>distanceSq(a)-distanceSq(b)).slice(0,quality.solids);
     // Nearby cabinet pieces must not spend the entire terrain budget.
     // The unfolded map shows routes across its full footprint at low detail.
-    const solids=readSolids ? readSolids() : snapshot.solids??[];
-    const props=solids.filter(s=>(!s.plateId || !mesh.byId.has(s.plateId)) && finite(s) && inVolume(s));
+    // The clip box lives in map coordinates. Enclose its eight rotated corners
+    // in world units before the renderer materializes any survey records.
+    const bounds={min:{},max:{}};
+    for(const axis of ['x','y','z']){
+      const center=primary[axis]+range*(ay[axis]*(lo+hi)/2+az[axis]*((surveyBack+front)/2-ballZ));
+      const extent=range*(Math.abs(ax[axis])*breadth+Math.abs(ay[axis])*(hi-lo)/2+Math.abs(az[axis])*(front-surveyBack)/2);
+      const pad=32*Number.EPSILON*(1+Math.abs(center)+extent);
+      bounds.min[axis]=(center-extent-pad)*unitsPerMetre;
+      bounds.max[axis]=(center+extent+pad)*unitsPerMetre;
+    }
+    const solids=readSolids ? readSolids(bounds) : snapshot.solids??[];
+    const props=[],surfaces=new Map();
+    const overviewTerrain=range>80;
+    for(const s of solids){
+      if(!finite(s) || !inVolume(s))continue;
+      if(s.terrainSurface && mesh.byId.has(s.plateId)){
+        if(!overviewTerrain){
+          if(!surfaces.has(s.plateId))surfaces.set(s.plateId,[]);
+          surfaces.get(s.plateId).push(s);
+        }
+      }else props.push(s);
+    }
     let triangles=0,models=0;
     // The board ribbon is thinner than a map texel in overview. Its real
     // end-to-end path stays continuous even outside the solid-face budget.
-    const overviewTerrain=range>80;
     if(overviewTerrain)for(const s of plates){
       if(!s.spiral)continue;
       const top=s.corners.slice(4);
       const midpoint=(a,b)=>local({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});
       primitive([midpoint(top[0],top[3]),midpoint(top[1],top[2])],s.edge,null,null,true);
     }
-    for(const s of [...nearest(overviewTerrain?plates.filter(s=>!s.spiral):plates),...nearest(props)]){
-      if(models<quality.models && s.cabinetRoot && snapshot.cabinetHologram && triangles<quality.primitives){
-        const model=snapshot.cabinetHologram(s.cabinetRoot,unitsPerMetre);
-        if(triangles+model.cost<=quality.primitives){
-          triangles+=model.cost;models++;
-          for(const part of model.parts){
-            if(!part.visible)continue;
-            const verts=part.vertices.map(local),{step,indices}=part;
-            const material=part.mesh.material;
-            const texture=part.mesh.userData.hologramSource?.()??(material.map??material.uniforms?.surfaceMap?.value)?.image;
-            for(let i=0;i<indices.length;i+=step){
-              const points=[verts[indices[i]],verts[indices[i+1]]];
-              if(step===3)points.push(verts[indices[i+2]]);
-              primitive(points,part.paint[i/step]??part.base,null,texture&&step===3?{image:texture,paint:model.textureTriangle}:null,step===2,material);
-            }
-          }
+    // At ordinary zoom use the actual paving, including clipped slab edges,
+    // checker materials and facade cutouts. Admit an entire plate together.
+    // Wide surveys keep their complete low-cost terrain footprint.
+    const samples=[];
+    let terrainCost=0;
+    for(const plate of nearest(overviewTerrain?plates.filter(s=>!s.spiral):plates)){
+      const resident=surfaces.get(plate.plateId);
+      if(resident && snapshot.cabinetHologram && terrainCost<terrainBudget){
+        const parts=resident.map(s=>({s,model:snapshot.cabinetHologram(s.model,unitsPerMetre,quality.perMesh)}));
+        const cost=parts.reduce((sum,p)=>sum+p.model.cost,0);
+        if(cost && terrainCost+cost<=terrainBudget){
+          terrainCost+=cost;
+          samples.push(...parts);
           continue;
         }
+      }
+      samples.push({s:plate});
+    }
+    for(const s of nearest(props))samples.push({s});
+    for(const {s,model:terrainModel} of samples){
+      const root=s.model??s.cabinetRoot;
+      if(root?.isSprite || s.round){
+        const sprite=root?.isSprite?root:null,material=sprite?.material;
+        const image=material?.map?.image;
+        if(sprite && (!material.visible || !image || !snapshot.textureTriangle))continue;
+        // A billboard's broad-phase bounding sphere includes every rotation.
+        // Paint the actual flat image or round marker in the optical plane.
+        const m=sprite?.matrixWorld.elements;
+        const center=sprite?{x:m[12]/unitsPerMetre,y:m[13]/unitsPerMetre,z:m[14]/unitsPerMetre}:s;
+        const spanX=sprite?Math.hypot(m[0],m[1],m[2])/unitsPerMetre:s.w;
+        const spanY=sprite?Math.hypot(m[4],m[5],m[6])/unitsPerMetre:s.h;
+        const rotation=material?.rotation??0,cos=Math.cos(rotation),sin=Math.sin(rotation);
+        function point(u,v){
+          const x=(u-(sprite?.center.x??.5))*spanX,y=(v-(sprite?.center.y??.5))*spanY;
+          const rx=x*cos-y*sin,ry=x*sin+y*cos;
+          return local({x:center.x+b.right.x*rx+b.up.x*ry,y:center.y+b.right.y*rx+b.up.y*ry,
+            z:center.z+b.right.z*rx+b.up.z*ry,u,v});
+        }
+        if(sprite){
+          const tile={image,paint:snapshot.textureTriangle};
+          primitive([point(0,0),point(1,0),point(1,1),point(0,1)],null,null,tile,false,material);
+        }else{
+          const disc=Array.from({length:12},(_,i)=>point(.5+.5*Math.cos(i*Math.PI/6),.5+.5*Math.sin(i*Math.PI/6)));
+          primitive(disc,s.color??projector.ink.body);
+        }
+        continue;
+      }
+      if(root){
+        if(triangles>=primitiveBudget || !snapshot.cabinetHologram)continue;
+        const depth=cameraPoint(local(s)).z;
+        const span=f*density*gain*unitsPerMetre*Math.max(s.w,s.h,s.d)/(range*Math.max(near,depth));
+        if(span<.65)continue;
+        const partLimit=s.cabinet && detail!=='low' && span>=(phone?48:32)?Math.max(512,quality.perMesh):
+          Math.min(quality.perMesh,span<12?48:phone && span<48?96:Infinity);
+        const model=terrainModel??snapshot.cabinetHologram(root,unitsPerMetre,partLimit);
+        models++;
+        for(const part of model.parts){
+          const {step,indices,material}=part,cost=indices.length/step;
+          if(!cost || triangles+cost>primitiveBudget)continue;
+          triangles+=cost;
+          const verts=part.vertices.map(local);
+          const texture=part.mesh.userData.hologramSource?.()??(material.map??material.uniforms?.surfaceMap?.value)?.image;
+          const tile=texture && step===3?{image:texture,paint:model.textureTriangle}:null;
+          for(let i=0;i<indices.length;i+=step){
+            const points=[verts[indices[i]],verts[indices[i+1]]];
+            if(step===3)points.push(verts[indices[i+2]]);
+            primitive(points,part.paint[i/step]??part.base,null,tile,step===2,material,part.mirrored);
+          }
+        }
+        continue;
       }
       const pts=(s.corners??corners(s.x-s.w/2,s.x+s.w/2,s.y-s.h/2,s.y+s.h/2,s.z-s.d/2,s.z+s.d/2)).map(local);
       const edge=s.cabinetRoot?.userData.enamelAccent;
@@ -497,7 +621,7 @@ globalThis.ObservationMap=(()=>{
       if(outside<1){
         ctx.beginPath();
         if(outsideGlass)ctx.rect(rasterLeft,rasterTop,rasterW,rasterH);
-        for(const [i,p] of glass.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);
+        for(const [i,p] of relief.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);
         ctx.closePath();ctx.clip('evenodd');
       }
       ctx.imageSmoothingEnabled=true;ctx.globalAlpha=alpha*(outsideGlass?outside:1);

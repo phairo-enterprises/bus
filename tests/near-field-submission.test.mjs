@@ -82,6 +82,19 @@ test('multipass glass uses one set of world transforms and releases it after eac
   assert.equal(world.autoUpdate,true);
 });
 
+test('Center depth reads preserve the same precision in the sampler argument and the composite',()=>{
+  let composite;
+  trace([['floor',160,false,solid],['pillar',100,true,solid]],(scene,camera,renderer)=>{
+    const render=renderer.render.bind(renderer);
+    renderer.render=(s,c)=>{
+      if(s!==scene)composite=s.children[0].material.fragmentShader;
+      render(s,c);
+    };
+  });
+  assert.match(composite,/centerPixelSpan\(highp sampler2D depths/);
+  assert.match(composite,/uniform highp sampler2D depthMap;/);
+});
+
 test('native glass after the last Center run never replays opaque or transparent depth',()=>{
   assert.deepEqual(trace([['floor',160,false,solid],['pillar',100,true,solid],['glass',30,false,cutout]]).records,
     ['display floor color','center pillar color','display composite','display glass color']);

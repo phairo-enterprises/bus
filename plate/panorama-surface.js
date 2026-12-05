@@ -1,7 +1,17 @@
 export const panoramaPatchSteps=12;
 
-export function createPanoramaMaterial(T,clear){
+export function createPanoramaMaterial(T,clear,cropped=false){
   const uniforms=Object.fromEntries(Array.from({length:6},(_,i)=>['f'+i,{value:clear}]));
+  const faceSamplers=Array.from({length:6},(_,i)=>{
+    if(!cropped)return 'vec4 face'+i+'(vec2 uv){return texture2D(f'+i+',uv);}';
+    uniforms['rect'+i]={value:new T.Vector4(0,0,1,1)};
+    uniforms['limits'+i]={value:new T.Vector4(0,0,1,1)};
+    return `uniform vec4 rect${i},limits${i};
+      vec4 face${i}(vec2 uv){
+        vec2 sampleUv=(uv-rect${i}.xy)/rect${i}.zw;
+        return texture2D(f${i},clamp(sampleUv,limits${i}.xy,limits${i}.zw));
+      }`;
+  }).join('\n');
   uniforms.captureOffset={value:new T.Vector3()};
   return new T.ShaderMaterial({
     uniforms,clipping:true,side:T.BackSide,depthTest:false,depthWrite:false,
@@ -21,18 +31,19 @@ export function createPanoramaMaterial(T,clear){
         gl_Position.z=gl_Position.w*0.99999;}`,
     fragmentShader:`#include <clipping_planes_pars_fragment>
       varying vec3 dir;varying float primaryClip;uniform sampler2D f0,f1,f2,f3,f4,f5;
+      ${faceSamplers}
       void main(){
         #include <clipping_planes_fragment>
         if(primaryClip<0.)discard;vec3 a=abs(dir);vec4 c;
         if(a.x>=a.y && a.x>=a.z){
-          if(dir.x>=0.)c=texture2D(f0,.5+.5*vec2(-dir.z,-dir.y)/a.x);
-          else c=texture2D(f1,.5+.5*vec2(dir.z,-dir.y)/a.x);
+          if(dir.x>=0.)c=face0(.5+.5*vec2(-dir.z,-dir.y)/a.x);
+          else c=face1(.5+.5*vec2(dir.z,-dir.y)/a.x);
         }else if(a.y>=a.z){
-          if(dir.y>=0.)c=texture2D(f2,.5+.5*vec2(dir.x,dir.z)/a.y);
-          else c=texture2D(f3,.5+.5*vec2(dir.x,-dir.z)/a.y);
+          if(dir.y>=0.)c=face2(.5+.5*vec2(dir.x,dir.z)/a.y);
+          else c=face3(.5+.5*vec2(dir.x,-dir.z)/a.y);
         }else{
-          if(dir.z>=0.)c=texture2D(f4,.5+.5*vec2(dir.x,-dir.y)/a.z);
-          else c=texture2D(f5,.5+.5*vec2(-dir.x,-dir.y)/a.z);
+          if(dir.z>=0.)c=face4(.5+.5*vec2(dir.x,-dir.y)/a.z);
+          else c=face5(.5+.5*vec2(-dir.x,-dir.y)/a.z);
         }
         if(c.a<.004)discard;gl_FragColor=c;}`
   });
