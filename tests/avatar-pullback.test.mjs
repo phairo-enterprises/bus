@@ -10,26 +10,28 @@ import '../plate/observation-map.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const state={actor:{x:0,y:0,z:0,lookX:0,lookZ:-1,lookRoll:.1}};
 
-test('one translucent local shell clears completely at ordinary follow and the widest zoom',()=>{
+test('the local shell keeps one translucent opacity throughout external follow and survey views',()=>{
   const camera=new T.PerspectiveCamera(),eye=new T.Vector3();
   const body=createAvatarEyeMesh(T,resource=>resource);
   assert.equal(body.mesh.children.length,0);
   for(const view of ['follow','close','wide','free','director']){
-    let peak=0;
+    let exterior=0;
     for(let z=500;z>=1;z--){
       const zoom=z/100;
       camera.position.set(0,16,376*(5/zoom-1)/4);
       const opacity=avatarEyeOpacity(state,view,camera,eye,zoom);
-      assert.ok(opacity>=0 && opacity<=.12);
-      if(zoom<=1 || zoom===5)assert.equal(opacity,0);
-      peak=Math.max(peak,opacity);
+      if(camera.position.distanceTo(eye)>16){
+        assert.ok(opacity>0 && opacity<1);
+        if(exterior)assert.equal(opacity,exterior);
+        exterior=opacity;
+      }else assert.equal(opacity,0);
       body.update(state.actor,eye,opacity);
       assert.equal(body.mesh.material.opacity,opacity);
       assert.equal(body.mesh.material.depthWrite,false);
       assert.equal(body.mesh.material.transparent,true);
       assert.equal(body.mesh.material.alphaTest,0);
     }
-    assert.ok(peak>.04);
+    assert.ok(exterior>0);
   }
   assert.equal(body.mesh.rotation.z,state.actor.lookRoll);
   for(const [s,v] of [[state,'first'],[{...state,drivingBodies:{}},'follow'],[{actor:{hollowSoulTraveler:true}},'follow']]){
@@ -96,7 +98,7 @@ test('pullback reveals the centered survey while only its own zoom scales object
     return {map:portrait.r,world:anchor?.radius,portraitY:portrait.y,worldY:anchor?.y,deckY,mapPaints,outlineOpacity,placement,slice:portrait.slice};
   }
   const start=sample(1);
-  assert.deepEqual(start.slice,{min:-1,max:1});
+  assert.equal(start.slice,undefined);
   assert.equal(start.placement.pan,.5);
   assert.equal(start.outlineOpacity,0);
   let previous=Infinity;
@@ -136,11 +138,8 @@ test('pullback reveals the centered survey while only its own zoom scales object
     assert.equal(v.placement.pan,i/2);
     if(i)assert.ok(v.portraitY>views[i-1].portraitY);
   }
-  assert.ok(views[0].placement.rearFaces>0 && views[0].placement.frontFaces===0);
   assert.ok(views[1].placement.rearFaces>0 && views[1].placement.frontFaces>0);
-  assert.ok(views[2].placement.rearFaces===0 && views[2].placement.frontFaces>0);
-  assert.deepEqual(views[1].slice,{min:-1,max:1});
-  assert.deepEqual(views[2].slice,{min:0,max:1});
+  for(const v of views)assert.equal(v.slice,undefined,'the aperture clips the portrait in screen space');
   sample(1,true);
   for(const size of ['small','medium','large']){
     try{

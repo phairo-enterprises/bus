@@ -57,7 +57,7 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
     assert.equal(canvas.hidden,true);
   }
   assert.ok(sample(100).frame.length>=3);
-  for(const [coverage,alpha] of [[4,0],[4/1.2,1/3],[2,1]]){
+  for(const coverage of [2,4/1.2,4,1e13]){
     for(const pose of ['above','below','inverted','away']){
       camera.position.y=pose==='below'?-120000:120000;
       camera.up.set(0,pose==='inverted'?-1:1,0);
@@ -66,7 +66,7 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
       const housing=sample(coverage);
       if(pose==='above')assert.ok(housing);
       if(pose==='away')assert.equal(housing,null);
-      assert.ok(Math.abs(optics.visionOpacity-alpha)<1e-8,pose+' at coverage '+coverage);
+      assert.equal(optics.visionOpacity,1,pose+' at coverage '+coverage);
       for(const mode of ['aligned','beside']){
         sample(coverage,undefined,mode);
         assert.equal(optics.visionOpacity,1);

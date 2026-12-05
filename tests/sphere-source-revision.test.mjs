@@ -20,6 +20,8 @@ test('stationary cubeface sources reuse until visible content or physical clippi
   mesh.geometry.attributes.position.needsUpdate=true;changed();
   mesh.material.map=new T.Texture();changed();mesh.material.map.needsUpdate=true;changed();
   plane.constant++;changed();mesh.visible=false;changed();mesh.visible=true;changed();
+  volume.environment={planes:volume.planes,floorShadows:[[plane.clone()]]};changed();
+  volume.environment.floorShadows[0][0].constant++;changed();
   mesh.onBeforeRender=()=>{};assert.notEqual(read(scene,99,volume),read(scene,99,volume));
   mesh.geometry.dispose();mesh.material.map.dispose();mesh.material.dispose();
 });

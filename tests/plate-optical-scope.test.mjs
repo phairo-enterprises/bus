@@ -13,12 +13,37 @@ function canvasDocument(){
       remove(){this.removed=true;},width:384,height:384,clientWidth:960,clientHeight:540});
     const context={canvas,images:[],fills:0,drawImage(...args){this.images.push(args);},fill(){this.fills++;},
       createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)};},
-      putImageData(pixels){this.pixels=pixels.data;},clearRect(){},setTransform(){},transform(){},save(){},restore(){},beginPath(){},closePath(){},
+      putImageData(pixels){this.pixels=pixels.data;},clearRect(){},resetTransform(){},setTransform(){},transform(){},save(){},restore(){},beginPath(){},closePath(){},
       fillRect(){},clip(){},rect(){},moveTo(){},lineTo(){},stroke(){}};
     canvas.getContext=()=>context;return canvas;
   }};
   return doc;
 }
+
+test('normal and wide Canvas follow composite the translucent player over the rear backing',t=>{
+  const doc=canvasDocument(),surface=doc.createElement();
+  const Path=class {moveTo(){}lineTo(){}closePath(){}rect(){}};
+  for(const [key,value] of Object.entries({THREE:T,document:doc,window:new EventTarget(),Path2D:Path})){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+  }
+  const renderer=createFallbackRenderer(surface,{canControl:()=>false});
+  t.after(()=>renderer.destroy());
+  const actor={x:200,y:0,z:50,facing:1,lookX:0,lookZ:1,color:0xff1144};
+  const map={id:'shell-room',spawn:[200,0],room:{width:400,depth:2400,floor:0,landmarks:[],barriers:[]}};
+  const state={actor,map,mapId:map.id,devices:[],mode:'play',tick:0,peers:[]};
+  const ctx=renderer.frameSource().getContext('2d'),fills=[],stack=[];
+  Object.assign(ctx,{globalAlpha:1,save(){stack.push(this.globalAlpha);},restore(){this.globalAlpha=stack.pop();},
+    fill(path){fills.push({ink:this.fillStyle,alpha:this.globalAlpha,backing:path instanceof Path});}});
+  for(const zoom of [1,.25,.001]){
+    renderer.setView('follow');renderer.setZoom(zoom);state.tick++;fills.length=0;
+    renderer.draw(state,{});
+    const last=fills.findLastIndex(f=>f.backing);
+    assert.ok(last>=0);
+    assert.ok(fills.slice(last+1).some(f=>f.ink==='#ff1144' && f.alpha===.32),'visible shell at '+zoom);
+  }
+});
 
 test('opening the scope preserves the displayed ray and remote sample distances remain selectable',()=>{
   const doc=canvasDocument(),scene=doc.createElement(),sensors=[];

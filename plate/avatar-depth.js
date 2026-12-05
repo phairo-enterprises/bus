@@ -1,3 +1,5 @@
+import {FOOT_CLEARANCE_RADIUS} from './vision-volume.js';
+
 // The first-person observer owns visibility. A cubemap stores the distance to
 // the first solid surface along each ray, independent of the inspection lens.
 const lookupShader=precision=>`
@@ -37,7 +39,10 @@ const depthProperties=['map','alphaMap','displacementMap','displacementScale','d
 // Each 90-degree face supplies its world clipping plane in face coordinates.
 // Multiplying by reciprocal depth keeps the test valid for displaced vertices
 // and custom shaders using their final projected fragment position.
-const writerNearGuard=`if(dot(avatarWriterNear,vec4(gl_FragCoord.xy*(2.0/avatarDepthSize)-1.0,1.0,gl_FragCoord.w))<0.0)discard;`;
+// Each cube lens looks down a world axis. Its reciprocal W is the inverse of
+// the fragment's greatest absolute axis offset from the eye.
+const writerNearGuard=`if(gl_FragCoord.w*${FOOT_CLEARANCE_RADIUS.toFixed(1)}>=1.0 &&
+  dot(avatarWriterNear,vec4(gl_FragCoord.xy*(2.0/avatarDepthSize)-1.0,1.0,gl_FragCoord.w))<0.0)discard;`;
 
 // Three increments one version for all program updates. The packed-distance
 // material has its own program; changing a display-only hook leaves its inputs
@@ -110,6 +115,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   const viewBounds=new T.Frustum(),viewProjection=new T.Matrix4(),displayOrigin=new T.Vector3();
   const capturePlanes=[],rearPlane=new T.Plane();
   const writerPlane=new T.Plane(),facePlane=new T.Plane(),writerNear={value:new T.Vector4(0,0,0,0)};
+  const clearanceBox=new T.Box3(),overlap=new T.Box3();
   let writerClipped=false,writerChanged=false;
   const invalidate=()=>{validFaces=0;};
   renderer.domElement?.addEventListener('webglcontextrestored',invalidate);
@@ -262,10 +268,22 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       }else if(eyeMoved)record.allFaces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
     }
     record.faces=record.allFaces;
-    const crossesCut=writerClipped && (!record.box || record.box.intersectsPlane(writerPlane));
-    if(writerChanged && (crossesCut || record.crossesCut))changed=true;
-    record.crossesCut=crossesCut;
-    if(writerClipped && !crossesCut && writerPlane.distanceToPoint(record.box.min)<0)record.faces=0;
+    // Classify only the portion of this writer inside the clearance box.
+    // A plane can cross all of that portion without touching the rest.
+    let cut='none';
+    if(writerClipped){
+      if(!record.box)cut='partial';
+      else if(clearanceBox.intersectsBox(record.box)){
+        overlap.copy(record.box).intersect(clearanceBox);
+        if(overlap.intersectsPlane(writerPlane))cut='partial';
+        else if(writerPlane.distanceToPoint(overlap.min)<0){
+          cut='full';
+          if(clearanceBox.containsBox(record.box))record.faces=0;
+        }
+      }
+    }
+    if(writerChanged && (cut==='partial' || cut!==record.cut))changed=true;
+    record.cut=cut;
     if(record.box && capturePlanes.length){
       // The side cube faces straddle the avatar's rear clipping plane. A
       // solid entirely behind it cannot occlude a displayed fragment. Retain
@@ -288,7 +306,11 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     frame++;
     writerChanged=Boolean(near)!==writerClipped || Boolean(near && !writerPlane.equals(near));
     writerClipped=Boolean(near);
-    if(near)writerPlane.copy(near);
+    if(near){
+      writerPlane.copy(near);
+      clearanceBox.min.copy(eye).addScalar(-FOOT_CLEARANCE_RADIUS);
+      clearanceBox.max.copy(eye).addScalar(FOOT_CLEARANCE_RADIUS);
+    }
     capturePlanes.length=0;
     if(forward)capturePlanes.push(rearPlane.set(forward,-eye.dot(forward)));
     if(displayCamera){

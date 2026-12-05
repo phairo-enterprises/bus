@@ -7,7 +7,7 @@ import '../plate/observation-map.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
-test('the oblique survey keeps depth ties stable and paints overlapping solids from far to near',()=>{
+test('the perspective survey keeps depth ties stable and paints overlapping solids from far to near',()=>{
   const inks=['#321234','#abcded'],painted=[];
   const paint={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},stroke(){},
     save(){},restore(){},clip(){},drawImage(){},fill(){if(inks.includes(this.fillStyle))painted.push(this.fillStyle);}};
@@ -31,13 +31,13 @@ test('the oblique survey keeps depth ties stable and paints overlapping solids f
   }
   const [a,b]=inks,repeat=(ink,n)=>Array(n).fill(ink);
   for(const [zoom,magnification] of [[.546399,1],[.546401,1],[.63,2]]){
-    // At 45 degrees a zero-thickness card has one far bottom edge, four
-    // coplanar middle faces and one near top edge. Ties keep admission order.
-    const tied=(first,second)=>[first,second,...repeat(first,4),...repeat(second,4),first,second];
+    // A level camera sees all six faces of a zero-depth card at one depth.
+    // Equal depths retain authored order after sorting.
+    const tied=(first,second)=>[...repeat(first,6),...repeat(second,6)];
     assert.deepEqual(sample(zoom,magnification,[solid(0,0,-.8,a),solid(0,0,-.8,b)]),tied(a,b));
     assert.deepEqual(sample(zoom,magnification,[solid(0,0,-.8,b),solid(0,0,-.8,a)]),tied(b,a));
     assert.deepEqual(sample(zoom,magnification,[solid(0,0,-.8,a),solid(.25,0,-.8+1e-11,b)]),tied(a,b));
-    // The second box moves along the survey sightline (+z, -y), so both
+    // The second box moves farther along the optical depth axis (+z), so both
     // retain overlapping projected silhouettes. Its nearest face lies
     // behind the first box's farthest. The first box is admitted first.
     assert.deepEqual(sample(zoom,magnification,[solid(0,0,-.8,a,.1),solid(.65,-.4,-.4,b,.1)]),

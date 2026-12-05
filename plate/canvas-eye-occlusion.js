@@ -1,3 +1,5 @@
+import {FOOT_CLEARANCE_RADIUS} from './vision-volume.js';
+
 // In each octant a ray through (x,y,z) maps to (|x|,|y|)/(|x|+|y|+|z|).
 // Straight edges remain straight. The grid only selects possible blockers.
 // Actual visibility uses the original triangle's four world-space planes.
@@ -98,26 +100,36 @@ export function createCanvasEyeOcclusion(){
     for(const bin of bins)bin.length=0;
   }
   const relative=p=>[p.x-eye.x,p.y-eye.y,p.z-eye.z];
+  const boxSides=['x','y','z'].flatMap(axis=>[
+    p=>p[axis]-eye[axis]-FOOT_CLEARANCE_RADIUS,
+    p=>eye[axis]-p[axis]-FOOT_CLEARANCE_RADIUS
+  ]);
   function add(a,b,c,side,mirrored,d,near){
-    if(near){
-      const da=near.distanceToPoint(a),db=near.distanceToPoint(b),dc=near.distanceToPoint(c),dd=d?near.distanceToPoint(d):dc;
-      if(Math.max(da,db,dc,dd)<0)return;
-      if(Math.min(da,db,dc,dd)<0){
-        const vertices=d?[a,b,c,d]:[a,b,c],distances=[da,db,dc,dd];
-        const polygon=[];
-        for(let i=0;i<vertices.length;i++){
-          const j=(i+1)%vertices.length,di=distances[i],dj=distances[j];
-          if(di>=0)polygon.push(vertices[i]);
-          if(di*dj<0){
-            const p=vertices[i],q=vertices[j],t=di/(di-dj);
-            polygon.push({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,z:p.z+(q.z-p.z)*t});
-          }
-        }
-        if(polygon.length>=3)register(polygon,side,mirrored);
-        return;
-      }
+    let polygon=d?[a,b,c,d]:[a,b,c];
+    if(!near || polygon.every(p=>near.distanceToPoint(p)>=0) || boxSides.some(dist=>polygon.every(p=>dist(p)>0))){
+      register(polygon,side,mirrored);
+      return;
     }
-    register(d?[a,b,c,d]:[a,b,c],side,mirrored);
+    // Subtract the intersection of the rear half-space and the eye's box.
+    // Each piece outside a boundary survives as a convex, coplanar blocker.
+    for(let k=-1;k<boxSides.length;k++){
+      const distances=k<0?polygon.map(p=>near.distanceToPoint(p)):polygon.map(boxSides[k]);
+      if(distances.every(v=>v<=0))continue;
+      if(distances.every(v=>v>=0)){register(polygon,side,mirrored);return;}
+      const inside=[],outside=[];
+      for(let i=0;i<polygon.length;i++){
+        const j=(i+1)%polygon.length,p=polygon[i],q=polygon[j],di=distances[i],dj=distances[j];
+        if(di<=0)inside.push(p);
+        if(di>=0)outside.push(p);
+        if(di*dj<0){
+          const t=di/(di-dj);
+          const hit={x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,z:p.z+(q.z-p.z)*t};
+          outside.push(hit);inside.push(hit);
+        }
+      }
+      register(outside,side,mirrored);
+      polygon=inside;
+    }
   }
   function register(vertices,side,mirrored){
     const [a,b,c]=vertices;

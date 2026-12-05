@@ -8,6 +8,7 @@ export const VISION_WIDTH=.78,VISION_HEIGHT=.42;
 // The physical eye has a 16-unit radius. Keep the housing and its opaque
 // backing together just below its lower tangent, including during a roll.
 export const BLIND_SPOT_DROP=16.5;
+export const FOOT_CLEARANCE_RADIUS=16;
 const mapRadii=new WeakMap();
 const glassRegions=new Set(['mountain-rim','undercourt-basin','basin-skin']);
 // Keep the fragment plane budget bounded on mobile. Rank adjacent decks by
@@ -76,14 +77,29 @@ export function createVisionVolume(T){
   localPlanes.unshift(rearPlane);
   const transform=new T.Matrix4(),normalMatrix=new T.Matrix3(),origin=new T.Vector3();
   const vertices=local.map(()=>new T.Vector3()),planes=localPlanes.map(p=>p.clone());
-  // World primitives reuse the existing rear field plane. At level it passes
-  // through the eye. Looking down moves it to the foot along the gaze axis.
-  // The physical field, survey and detached inspection keep their original datum.
-  const worldPlanes=[new T.Plane(),...planes.slice(1)];
+  // Keep the rear boundary on the same datum as the map lip. Only the small
+  // part of the world inside the player needs clearance down to the feet.
+  const footPlane=new T.Plane(),clearance=[new T.Plane()];
+  for(const axis of ['x','y','z'])for(const sign of [-1,1]){
+    const normal=new T.Vector3();normal[axis]=sign;
+    clearance.push(new T.Plane(normal));
+  }
+  const worldShadows=[];
   function setWorldNear(footY,enabled){
-    const rear=worldPlanes[0].copy(planes[0]);
-    if(enabled)rear.constant-=Math.max(0,-rear.normal.y*(origin.y-footY));
-    environment.near=rear.constant!==planes[0].constant?rear:null;
+    const advance=enabled?Math.max(0,-planes[0].normal.y*(origin.y-footY)):0;
+    worldShadows.length=0;
+    worldShadows.push(...floorShadows);
+    environment.near=null;
+    if(advance<=1e-6)return;
+    footPlane.copy(planes[0]);footPlane.constant-=advance;
+    clearance[0].copy(footPlane).negate();
+    clearance[0].constant-=1e-6;
+    for(let i=1;i<clearance.length;i++){
+      const boundary=clearance[i];
+      boundary.constant=FOOT_CLEARANCE_RADIUS-boundary.normal.dot(origin);
+    }
+    environment.near=footPlane;
+    worldShadows.push(clearance);
   }
   const slots=Array.from({length:1+neighborLimit},()=>({
     planes:[],corners:[],eye:new T.Vector3(),thickness:NaN
@@ -212,7 +228,6 @@ export function createVisionVolume(T){
     transform.scale(uniformScale.setScalar(radius)).setPosition(origin);
     normalMatrix.getNormalMatrix(transform);
     for(let i=0;i<planes.length;i++)planes[i].copy(localPlanes[i]).applyMatrix4(transform,normalMatrix);
-    worldPlanes[0].copy(planes[0]);
     for(let i=0;i<vertices.length;i++)vertices[i].copy(local[i]).applyMatrix4(transform);
     // Seal the exposed shadow on the rear opening. Beyond the support's real
     // silhouette, lower terrain can still be seen through a gap or past a lip.
@@ -256,7 +271,7 @@ export function createVisionVolume(T){
   const inFloorShadow=p=>floorShadows.some(shadow=>shadow.every(plane=>plane.distanceToPoint(p)>=0));
   function containsField(p){return planes[0].distanceToPoint(p)>=-1e-6 &&
     (insideCore(p)||planes.every(plane=>plane.distanceToPoint(p)>=-1e-6));}
-  const worldContains=p=>worldPlanes[0].distanceToPoint(p)>=-1e-6 && containsField(p);
+  const worldContains=p=>containsField(p) && !(environment.near && clearance.every(plane=>plane.distanceToPoint(p)>0));
   const contains=p=>containsField(p) && !inFloorShadow(p);
   function aboveDeck(p){return deckUp.dot(intersection.subVectors(p,rearDeck[0]))>1e-6;}
   function deckMasks(eye,p){
@@ -337,7 +352,7 @@ export function createVisionVolume(T){
     wallPoint.copy(origin).addScaledVector(direction,distance*.998);
     return clipFloor && starShadows.some(shadow=>shadow.every(plane=>plane.distanceToPoint(wallPoint)>=0))?null:wallPoint;
   }
-  const environment={planes:worldPlanes,near:null,floorShadows,starShadows,containsField:worldContains};
+  const environment={planes,near:null,floorShadows:worldShadows,starShadows,containsField:worldContains};
   return {geometry,cutGeometry,cutPoints,cutPolygons,rearDeck,aboveDeck,origin,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,starShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,environment,setWorldNear,
     radiusMetres:()=>radius/unitsPerMetre};
 }

@@ -128,9 +128,8 @@ export function buildCourt(T,stage,own,unitBox) {
     // A stepped socket carries the full-width glass. The narrow post leaves
     // a view through the pane from both the crossing and the cabinet aisle.
     for(const [width,height,depth,cy,finish] of [
-      [1,.075,1,-.4625,paint.dark],[.90,.095,.87,-.3775,paint.enamel],
-      [.98,.025,.96,-.3175,paint.shine],[.19,.79,.34,.09,paint.accent],
-      [.40,.11,.55,.31,paint.edge],[.88,.055,.88,.468,paint.enamel]
+      [1,.17,1,-.415,paint.dark],[.98,.025,.96,-.3175,paint.shine],
+      [.19,.79,.34,.09,paint.accent],[.88,.055,.88,.468,paint.enamel]
     ]){
       const start=points.length/3;tint.setHex(finish);
       for(let i=0;i<position.count;i++){
@@ -153,13 +152,16 @@ export function buildCourt(T,stage,own,unitBox) {
     pane.position.y=.09;pane.scale.set(.96,.818,.96);pane.glassLod=levels;
     body.add(pane);
   }
+  const finAccents=[cyan,arcadeFinish(arcadeColors.orange),arcadeFinish(arcadeColors.green),
+    arcadeFinish(arcadeColors.purple),arcadeFinish(arcadeColors.yellow),blue,arcadeFinish(arcadeColors.red)];
   for (let j=0;j<5;j++) {
     const z=-160+j*90, height=106-j*12;
-    fin(cyan,-14,height/2,z,18,height,22);
-    part(unitBox,cyan.accent,-14,height,z,19,3,24);
+    const west=tesseractLook?finAccents[j]:cyan,east=tesseractLook?finAccents[(j+3)%finAccents.length]:blue;
+    fin(west,-14,height/2,z,18,height,22);
+    part(unitBox,west.accent,-14,height,z,19,3,24);
     const x=court.width+16;
-    fin(blue,x,48,z,18,96,13);
-    const cap=part(unitBox,blue.accent,x,104,z+13,17,38,9);
+    fin(east,x,48,z,18,96,13);
+    const cap=part(unitBox,east.accent,x,104,z+13,17,38,9);
     cap.rotation.x=.72;
   }
 }
