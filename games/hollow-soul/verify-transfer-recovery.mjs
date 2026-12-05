@@ -159,14 +159,35 @@ if(process.argv.includes('--maintenance-bars')){
   walk(293,240);cross(280,240,'test-gallery');
   cross(270,232,'shelter-gallery');
   walk(273,217);closeBar('campaign:shelter-gallery');
-  walk(273,220);cross(270,232,'shelter-gallery');
+  if(process.argv.includes('--reservoir-walk')){
+    const checks=[],crossings=[];
+    for(let n=0;n<1200;n++){
+      const route=game.getCampaignContent().route;
+      assert.ok(route);
+      if(route.arrived) break;
+      if(route.contact){game.handoff(route.contact);crossings.push(route.contact);}
+      else if(route.command){game.interact(route.command);checks.push(route.command);}
+      else{
+        assert.ok(['north','south','east','west'].includes(route.heading));
+        game.navigationUpdate({heading:route.heading,move:true,attack:false,defend:false});
+      }
+    }
+    assert.equal(game.getCampaignContent().route.arrived,true);
+    assert.deepEqual(checks,['TRACE_INLET_JUNCTION','OBSERVE_PUBLIC_OUTLET']);
+    assert.deepEqual(crossings,['shelter-gallery','station-entrance','crane-station-approach','crane-gauge','gauge-reservoir','gauge-reservoir','crane-gauge'].map(id=>'campaign:'+id));
+    assert.equal(rules().publicInlet.outlet.actorID,actor);
+    assert.equal(rules().travel.avatar.objectId,'campaign:crane');
+    console.log('Verified public outlet and returned to Crane Shelf',game.getAcceptedState().revision);
+  }else{
+    walk(273,220);cross(270,232,'shelter-gallery');
+    assert.equal(rules().travel.avatar.objectId,'campaign:station');
+  }
   const ledger=rules().maintenanceBars;
   assert.equal(ledger.records.length,3);
   assert.ok(ledger.records.every(row=>row.actorID===actor && ledger.closed[row.roomId]));
-  assert.equal(rules().travel.avatar.objectId,'campaign:station');
   assert.deepEqual(rules().campaign,campaign);
   assert.deepEqual(rules().bodies.bike,bike);
-  console.log('Three maintenance bars closed; returned to Quiet Station',game.getAcceptedState().revision);
+  console.log('Three maintenance bars closed',game.getAcceptedState().revision);
 }
 reopen();
 assert.deepEqual(game.getTransferLoadTest(),result);

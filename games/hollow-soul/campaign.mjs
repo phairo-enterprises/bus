@@ -1,3 +1,4 @@
+import {reservoirWalk} from './engine-game/campaign/sever/reservoir-walk.mjs';
 import {createMaintenanceCampaignSession} from './experiments/object-local-motion/maintenance-session.mjs';
 import {nativeBarProps} from './engine-game/campaign/sever/native-bar-props.mjs';
 const MAINTENANCE_REPLAY='hollow-soul-maintenance-replay.v1';
@@ -167,7 +168,9 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
       if (!firsthand || interactionId || !page) return page;
       const rules = game.getAcceptedState().rules;
       const position=game.getAcceptedBodies().avatar.position;
-      const route = (loaded && regulatorReturn(rules,position,game.getAvailableContacts,cycleView)) || waterlineGuide(rules,position,
+      const route = (loaded && regulatorReturn(rules,position,game.getAvailableContacts,cycleView)) ||
+        (maintenance && reservoirWalk(rules,position,game.getAvailableContacts,game.getAvailableInteractions)) ||
+        waterlineGuide(rules,position,
         game.getAvailableContacts,game.getAvailableInteractions);
       if (!route) return page;
       return {...page,route,lines:[...page.lines,{speaker:'ROUTE',text:route.text}]};
