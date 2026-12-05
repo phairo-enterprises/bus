@@ -112,3 +112,42 @@ test('skipped map paints avoid enumerating Three solids and ordinary snapshots r
     assert.equal(fields.mapSolids()[0].x,firstX+1);
   }finally{fields.dispose();geometry.dispose();material.dispose();}
 });
+
+test('the map registers a real mesh vertex for vertex with the world at parity through pitch, bank and orbit',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,720/540,1,24000);
+  const vertices=new Float32Array([-15,0,0,11,8,2,-10,5,-3]);
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.BufferAttribute(vertices,3));
+  const material=new T.MeshBasicMaterial({color:0xff0000,side:T.DoubleSide});
+  const prop=new T.Mesh(geometry,material);
+  prop.rotation.set(.12,-.42,.19);prop.scale.set(1.3,.85,1.2);prop.position.set(4,13,-52);
+  prop.userData.plateId='floor';
+  scene.add(stage);stage.add(prop);
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
+  const actor={x:0,y:0,z:0,facing:1};
+  const opts={view:'follow',zoom:.25,overviewProgress:0,viewport:{width:720,height:540}};
+  const floor={id:'floor',minX:-290,maxX:290,minZ:-290,maxZ:290,floor:0,thickness:10};
+  try{
+    fields.indexStage();
+    for(const detail of ['low','medium','full']){
+      ObservationMap.setDetail(detail);
+      for(const [yaw,pitch,roll,orbit] of [[0,0,0,0],[.2,-.45,.6,.3],[-.15,.47,-.62,-.58],[0,.3,Math.PI,.85]]){
+        Object.assign(actor,{lookX:Math.sin(yaw),lookZ:Math.cos(yaw),lookPitch:pitch,lookRoll:roll});
+        camera.position.set(200*Math.sin(orbit),215,-350*Math.cos(orbit));
+        camera.lookAt(0,16,0);camera.rotateZ(.23);camera.updateMatrixWorld();
+        fields.update(actor,0,camera);
+        const {canvas,calls}=recorder();
+        ObservationMap.draw(canvas,fields.mapSnapshot(),{...opts,terrain:[floor]});
+        const index=calls.findIndex(c=>c[0]==='terrain' && c[1]==='fill' && c[2]==='#ff0000');
+        assert.ok(index>=0,detail+' '+[yaw,pitch,roll,orbit]);
+        const shape=calls.slice(calls.findLastIndex((c,j)=>j<index && c[1]==='beginPath')+1,index)
+          .filter(c=>c[1]==='moveTo'||c[1]==='lineTo').map(c=>c.slice(-2));
+        assert.equal(shape.length,3,'the triangle must never become a box face');
+        for(const [i,[x,y]] of shape.entries()){
+          const v=new T.Vector3().fromBufferAttribute(geometry.attributes.position,i).applyMatrix4(prop.matrixWorld).project(camera);
+          assert.ok(Math.hypot(x-(1+v.x)*360,y-(1-v.y)*270)<1e-6);
+        }
+      }
+    }
+  }finally{ObservationMap.setDetail('medium');fields.dispose();geometry.dispose();material.dispose();}
+});

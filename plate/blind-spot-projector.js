@@ -27,6 +27,7 @@ export function createBlindSpotProjector(T,scene){
     lens.fov=Math.max(2,Math.min(b.fov||48,175));lens.aspect=aspect;
     lens.near=.01;lens.far=24000;lens.updateProjectionMatrix();lens.updateMatrixWorld(true);
   }
+  const surveyAxes={right:new T.Vector3(),up:new T.Vector3(),forward:new T.Vector3()};
   function configure(primary,azimuth,unit,gain,breadth,front,back,offset){
     object.position.set(primary.x*unit,primary.y*unit,primary.z*unit);
     object.rotation.set(-(primary.pitch??0),azimuth,primary.roll??0,'YXZ');
@@ -34,6 +35,9 @@ export function createBlindSpotProjector(T,scene){
     surface.position.z=offset;
     socket.position.set(breadth*.84,-(BLIND_SPOT_DROP-.05)/(gain*unit),(front+back)/2);
     object.updateWorldMatrix(true,true);
+    surveyAxes.right.setFromMatrixColumn(object.matrixWorld,0).normalize();
+    surveyAxes.up.setFromMatrixColumn(object.matrixWorld,1).normalize();
+    surveyAxes.forward.setFromMatrixColumn(object.matrixWorld,2).normalize();
   }
   function localPoint(p){
     v.set(p.x,p.y,p.z).applyMatrix4(surface.matrixWorld);return {x:v.x,y:v.y,z:v.z};
@@ -90,5 +94,5 @@ export function createBlindSpotProjector(T,scene){
   }
   const casing={wall:swatchCss(cyan.dark),base:swatchCss(cyan.shadow),lip:swatchCss(cyan.edge)};
   function dispose(){scene.remove(object);}
-  return {ink:mapInk,casing,terrainPaint,object,socket,lens,configure,aim,localPoint,visibleDeck,dispose};
+  return {ink:mapInk,casing,terrainPaint,object,socket,lens,surveyAxes,configure,aim,localPoint,visibleDeck,dispose};
 }

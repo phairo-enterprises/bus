@@ -22,7 +22,7 @@ import {authoredCityExamples} from './gauge-city-roster.js';
 import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
-import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,enclosureOpacity,courtChecks,isEnclosure} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,enclosureOpacity,enclosureFacetShade,courtChecks,isEnclosure} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // Standalone deterministic simulation callers can step the full authored world synchronously.
@@ -177,13 +177,15 @@ export function buildPaving(T,stage,own,space) {
   let facadeGlass;
   const enclosureMaterials=new Map();
   let enclosureBox;
+  const shaded=new WeakSet();
   function shadeFacets(geometry){
-    if(geometry.hasAttribute('color'))return;
-    const normals=geometry.getAttribute('normal'),shades=[];
+    if(shaded.has(geometry))return;
+    shaded.add(geometry);
+    const normals=geometry.getAttribute('normal'),paint=geometry.getAttribute('color'),shades=[];
     for(let i=0;i<normals.count;i++){
-      const light=Math.max(0,.86*normals.getY(i)+.44*normals.getZ(i)-.25*normals.getX(i));
-      const shade=.58+.42*light;
-      shades.push(shade,shade,shade);
+      const shade=enclosureFacetShade(normals.getX(i),normals.getY(i),normals.getZ(i));
+      if(paint)shades.push(shade*paint.getX(i),shade*paint.getY(i),shade*paint.getZ(i));
+      else shades.push(shade,shade,shade);
     }
     geometry.setAttribute('color',new T.Float32BufferAttribute(shades,3));
   }
@@ -307,7 +309,7 @@ export function buildPaving(T,stage,own,space) {
     const mesh=enclosure?enclosureMesh(geometry,plate):new T.Mesh(geometry,material);
     if(geometry===tile)mesh.scale.set(w,plate.thickness,d);
     mesh.position.set(cx,-floor-plate.thickness/2,cz);
-    mesh.userData.plateId=plate.id;mesh.userData.staticGround=true;stage.add(mesh);
+    mesh.userData.surveySurface=true;mesh.userData.plateId=plate.id;mesh.userData.staticGround=true;stage.add(mesh);
     if(building)return;
 
     // Paired treads indicate the direction and lip on narrow runs. Each
@@ -368,7 +370,7 @@ export function buildPaving(T,stage,own,space) {
     geometry.setIndex(indices);
     if(!p.corners)geometry.computeVertexNormals();
     const mesh=p.corners?new T.Mesh(geometry,boardPaint[i%2]):enclosureMesh(geometry,p);
-    mesh.position.set(cx,-p.floor,cz);mesh.userData.plateId=p.id;mesh.userData.staticGround=true;stage.add(mesh);
+    mesh.position.set(cx,-p.floor,cz);mesh.userData.surveySurface=true;mesh.userData.plateId=p.id;mesh.userData.staticGround=true;stage.add(mesh);
   }
   for (const plate of platePatches(space.plates.filter(p=>!p.workshop && p.region!=='basin-skin' && p.region!=='spiral-boards'))) {
     const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;
@@ -401,7 +403,7 @@ export function buildPaving(T,stage,own,space) {
       const mesh=cornerPane?glassMesh(checker,courtChecks[check]):new T.Mesh(checker,colors[check]);
       mesh.position.set(plate.minX+(i+.5)*w,-plate.floor-plate.thickness/2,plate.minZ+(j+.5)*d);
       mesh.scale.set(w,plate.thickness,d);
-      mesh.userData.plateId=plate.id;
+      mesh.userData.surveySurface=true;mesh.userData.plateId=plate.id;
       mesh.userData.staticGround=true;
       stage.add(mesh);
     }

@@ -240,6 +240,26 @@ test('visible scenery stays in the frame while crossing into an uncaptured far s
   }finally{fields.dispose();mesh.geometry.dispose();mesh.material.dispose();}
 });
 
+test('far captures resolve the actual hardware-limited raster at the same density as the Donut',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(60,16/9,1,12000);
+  const mark=new T.Mesh(new T.BoxGeometry(20,20,20),new T.MeshBasicMaterial());
+  mark.position.set(0,0,-8000);stage.add(mark);scene.add(stage);camera.updateMatrixWorld();
+  const targets=[];
+  const renderer={domElement:{clientWidth:1280,clientHeight:720,width:320,height:180,addEventListener(){},removeEventListener(){}},
+    capabilities:{maxTextureSize:512},xr:{enabled:false},getRenderTarget:()=>null,
+    getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,getClearAlpha:()=>1,getClearColor(){},
+    setClearColor(){},setRenderTarget(target){if(target)targets.push(target);},render(){}};
+  const fields=createPlateFields(T,renderer,scene,stage,[]);
+  try{
+    fields.indexStage();fields.setFarResolution(512);
+    fields.update({x:0,y:16,z:0,lookX:0,lookZ:-1,facing:1},0,camera);
+    const required=180*camera.projectionMatrix.elements[5];
+    assert.equal(fields.inspect().cache.captures,1);
+    assert.ok(required<=targets[0].width && targets[0].width-required<32);
+    assert.equal(mark.layers.mask,1<<1);
+  }finally{fields.dispose();mark.geometry.dispose();mark.material.dispose();}
+});
+
 test('the expanded chart stays readable beside its coarse physical desk in the same near field',()=>{
   const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(60,1,1,5000);
   const geometry=new T.BoxGeometry(10,10,2),material=new T.MeshBasicMaterial();
@@ -279,6 +299,29 @@ test('a far solid retains its detail and projects from the inspection lens on ev
       assert.equal(fields.inspect().cache.captures,0);
     }
   }finally{fields.dispose();base.dispose();detail.dispose();mesh.material.dispose();}
+});
+
+test('the clipped world only reads archive bytes for roots eligible for a color panorama',()=>{
+  const scene=new T.Scene(),stage=new T.Group();
+  scene.add(stage);
+  function watched(object){
+    const data=new T.Float32BufferAttribute([0],1),array=data.array;
+    let reads=0;
+    Object.defineProperty(data,'array',{get(){reads++;return array;}});
+    object.geometry.setAttribute('archiveProbe',data);
+    stage.add(object);return ()=>reads;
+  }
+  const solidReads=watched(new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial()));
+  const ownedLine=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry()),new T.LineBasicMaterial());
+  ownedLine.userData.plateId='lower-deck';
+  const ownedReads=watched(ownedLine);
+  const freeReads=watched(new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry()),new T.LineBasicMaterial()));
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[],undefined,undefined,{});
+  try{
+    fields.indexStage('court',new Set(stage.children));
+    assert.deepEqual([solidReads(),ownedReads()],[0,0]);
+    assert.ok(freeReads()>0);
+  }finally{fields.dispose();}
 });
 
 test('a cached outer image must resolve the display and clear the avatar and terrain cuts',()=>{
@@ -330,4 +373,32 @@ test('one transformed scenery group can occupy the Center, Donut and Outer spher
     assert.deepEqual(parts.map(mesh=>mesh.layers.mask),[1<<NEAR_FIELD_LAYER,1<<NEAR_FIELD_LAYER,1]);
     assert.ok(parts.every(mesh=>mesh.parent===landmark));
   } finally {fields.dispose();box.dispose();paint.dispose();}
+});
+
+test('full-sphere comparison exposes source city and workshop meshes while retaining the frozen optical projection',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),city=new T.Group();
+  scene.add(stage);stage.add(city);city.userData.citySource='test-district';
+  const base=new T.BoxGeometry(10,10,10),replacement=new T.BoxGeometry(9,10,10);
+  const paint=new T.MeshStandardMaterial();
+  for(let i=0;i<8;i++){
+    const building=new T.Mesh(base,paint);building.position.set(i*20,16,2500);city.add(building);
+  }
+  const workshop=new T.Mesh(base,paint);workshop.position.set(40,16,2500);
+  workshop.workshopLod={key:'test',base,detail:replacement,defaultMetres:1};stage.add(workshop);
+  const camera=new T.PerspectiveCamera(55,16/9,1,1000),actor={x:0,y:0,z:0,facing:1,lookX:0,lookZ:1};
+  camera.position.set(20,16,0);camera.lookAt(workshop.position);camera.updateMatrixWorld();
+  const field=createPlateFields(T,{capabilities:{maxTextureSize:1024}},scene,stage,[]);
+  try{
+    field.indexStage(null,new Set([city,workshop]));field.setRadii(2,200);
+    const update=reference=>field.update(actor,0,camera,null,3000,null,reference,true);
+    const projection=camera.projectionMatrix.clone();
+    update(false);assert.equal(workshop.geometry,replacement);
+    assert.ok(field.inspect().proxies.cityParcels>0);
+    update(true);assert.equal(workshop.geometry,base);assert.equal(field.inspect().proxies.cityParcels,0);
+    assert.ok(city.children.every(child=>child.visible));
+    assert.ok(camera.projectionMatrix.equals(projection));
+    update(false);assert.equal(workshop.geometry,replacement);
+    assert.ok(field.inspect().proxies.cityParcels>0);
+    assert.ok(camera.projectionMatrix.equals(projection));
+  }finally{field.dispose();base.dispose();replacement.dispose();paint.dispose();}
 });

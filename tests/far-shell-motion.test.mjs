@@ -9,8 +9,8 @@ const vector=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 
 test('only complete bands with sufficient sampling consume the far texture budget',()=>{
   const requests=['ab','bcd','ef','a'].flatMap((keys,band)=>Array.from(keys,key=>({band,key})));
-  assert.deepEqual([...farFaceSizes(requests,256,2048,800)],['a','b','c','d'].map(key=>[key,2048]));
-  assert.deepEqual([...farFaceSizes(requests,256,2048,200).values()],Array(6).fill(512));
+  assert.deepEqual([...farFaceSizes(requests,256,2048,800)],['a','b','c','d','e','f'].map(key=>[key,1600]));
+  assert.deepEqual([...farFaceSizes(requests,256,2048,200).values()],Array(6).fill(416));
   assert.equal(farFaceSizes(requests,256,512,300).size,0);
 });
 
@@ -200,7 +200,7 @@ test('an archive lookup in flight cannot restore the old authored geometry to a 
   entry.staticKey=initialKey;cache.clearStage('geometry-edit');
   async function returnSavedFace(index){
     const request=reads[index],key=JSON.parse(request.id)[2],size=Number(key.slice(key.lastIndexOf('/')+1));
-    assert.equal(size,1024);
+    assert.equal(size,576);
     request.result={value:{blob:{arrayBuffer:async()=>new ArrayBuffer(size*size*4)},poses:[entry.position.toArray()]}};
     request.onsuccess();await turn();
   }

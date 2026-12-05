@@ -6,7 +6,7 @@ import {createPanoramaArchive,createStaticPanoramaArchive} from './panorama-arch
 // use the same right/up basis, including the two faces above and below a plate.
 const baseSize=192, divisions=8;
 const components=['x','y','z'];
-const axes=[
+export const canvasCubeAxes=[
   [[1,0,0],[0,1,0]],[[-1,0,0],[0,1,0]],[[0,1,0],[0,0,-1]],
   [[0,-1,0],[0,0,1]],[[0,0,1],[0,1,0]],[[0,0,-1],[0,1,0]]
 ];
@@ -248,7 +248,7 @@ function affineError(a,b,c,w,h){
 }
 
 export function createCanvasPanorama(T,doc,cellWidth) {
-  const faces=axes.map(([axis,up])=>{
+  const faces=canvasCubeAxes.map(([axis,up])=>{
     const forward=new T.Vector3(...axis), vertical=new T.Vector3(...up);
     const right=new T.Vector3().crossVectors(forward,vertical);
     const directions=[];
@@ -444,8 +444,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     jobs.sort((a,b)=>b.radius-a.radius);
     const lens=camera.projectionMatrix.elements;
     const slope=Math.hypot((1+Math.abs(lens[8]))/lens[0],(1+Math.abs(lens[9]))/lens[5]);
-    const displayScale=Math.max(ctx.canvas.width/w,ctx.canvas.height/h,globalThis.devicePixelRatio||1);
-    const displayFocal=Math.max(focalPixels,.5*h*lens[5]*displayScale);
+    const displayScale=Math.max(ctx.canvas.width/w,ctx.canvas.height/h);
     const states=new Map();
     for(const job of jobs) {
       let state=states.get(job.band);
@@ -463,7 +462,7 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       const radius=(state.firstCenter+state.lastCenter)/2;
       offset.subVectors(origin,group.eye);
       const offsetSq=offset.lengthSq();
-      if(!shellFitsPixel(state.near,state.far,radius,Math.sqrt(offsetSq),group.baseline,slope,2*displayFocal,divisions)){
+      if(!shellFitsPixel(state.near,state.far,radius,Math.sqrt(offsetSq),group.baseline,slope,2*focalPixels,divisions)){
         state.ready=false;continue;
       }
       entry.coverage??=occupiedPatches(entry.ctx);

@@ -44,6 +44,7 @@ import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
+import {createCanvasSphereComparison} from './canvas-sphere-comparison.js';
 import {createCanvasCenterSampler,integrateBillboardCells,sameNearestGrid} from './canvas-center-bands.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -113,8 +114,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let coverageImage,coverageContext,integratedImage,integratedContext;
   surface.style.imageRendering='auto';
   let worldStage;
-  const regularPanorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
-  let panorama=regularPanorama,panoramaKey;
+  const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
+  const sphereComparison=createCanvasSphereComparison(T);
+  let comparisonSurface;
   const cabinets=new Map();
   const resources=new Set(), own=value=>{resources.add(value);return value;};
   const paints=new WeakMap();
@@ -191,7 +193,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
     resources.clear();cabinets.clear();vision.clear();panorama.clear();all=[];solids=[];targets=[];
-    if(panorama!==regularPanorama)regularPanorama.clear();
+    sphereComparison.clear();comparisonSurface=null;
   }
   function build(state,stills) {
     disposeMap();
@@ -354,9 +356,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if (mapId!==state.mapId || state.mapId!=='backup-strats')scope=null;
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
     plateLayout=state.map.space?.plates;
-    panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]);
-    regularPanorama.activate(panoramaKey);
-    if(panorama!==regularPanorama)panorama.activate(panoramaKey+'/comparison');
+    const panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]);
+    panorama.activate(panoramaKey);
     dirty=true;
   }
 
@@ -705,7 +706,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const w=optic?canvas.width:canvas.clientWidth,h=optic?canvas.height:canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();
-    if(!optic && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
+    if(!optic && !options.compareFrame && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
@@ -778,7 +779,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     };
     const focal=h/2/Math.tan(camera.fov*Math.PI/360);
     const focalPixels=focal*worldPixelRatio(w,h,globalThis.devicePixelRatio);
-    const queue=[], observed=new Set(),handoffs=[];targets=[];solids=[];
+    const sphereOnly=!optic && comparison.active();
+    const capturePair=!optic && !sphereOnly && typeof options.compareFrame==='function';
+    const queue=[], observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];solids=[];
     function enqueueTrails(){
       if(state.commaRoad)forEachCommaRoadSegment(state.commaRoad.actor,state.commaRoad.preview,(first,last,color)=>{
         const tint='#'+color.toString(16).padStart(6,'0');
@@ -823,7 +826,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const nearest=new T.Vector3();
     counts={near:0,middle:0,far:0,hidden:0};
     function record(item,position) {
-      if(!position || observed.has(item.key)||item.object?.userData.cityDisplayParcel)return;
+      if(!position || observed.has(item.key))return;
       observed.add(item.key);
       const cabinet=cabinets.get(item.id);
       if(cabinet){
@@ -837,6 +840,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         z:(position.z+(min.z+max.z)/2-item.center.z)/unit,
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
         cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===state.selectedDeviceId),
+        model:item.object,round:item.ball,color:item.color,terrainSurface:item.object?.userData.surveySurface===true,
         ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});
     }
     function classify(item) {
@@ -854,15 +858,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const seen=vision.observe(item.key,nearest,[observer],now/1000);
         if(seen.current && seen.distance<distance){distance=seen.distance;owner=index;}
       }
+      record(item,item.center);
       if(!Number.isFinite(distance)){counts.hidden++;return;}
       if(distance>=middle){
         counts.far++;
         const visible=!item.object || borders.admits(item.object);
-        const canProjectImage=!item.sphere && !eyeOcclusion.active && !item.object?.isMesh &&
+        const canProjectImage=!sphereOnly && !item.sphere && !eyeOcclusion.active && !item.object?.isMesh &&
           farImageFits(focalPixels,distance*unit,panorama.baseline(owner),panorama.farResolution()||192) &&
           farBoundsInsideField(item.bounds,volume);
         if(!canProjectImage){
-          record(item,item.center);
           if(visible){
             item.centerField=false;
             enqueue(item,project,focal,w,h,queue);
@@ -875,7 +879,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       if(distance<centerDistance)counts.near++;
       else counts.middle++;
-      record(item,item.center);
       if(item.object && !borders.admits(item.object))return;
       item.centerField=distance<centerDistance;
       if(item.centerField){
@@ -1080,18 +1083,39 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
     }
     projectOccluders=true;
-    if(!optic)panorama.draw(ctx,camera,project,w,h,focalPixels,now,frameGap,lastWork,enqueue,paintQueue,record);
-    for(const item of handoffs)if(!observed.has(item.key)){
+    // Both pictures inherit exactly this sky, projection, simulation snapshot,
+    // optical clipping and draw order. Replace any cached normal handoff with
+    // its current source before the near raster or panorama paints the display.
+    let referenceContext;
+    if(capturePair){
+      comparisonSurface??=canvas.ownerDocument.createElement('canvas');
+      if(comparisonSurface.width!==bufferWidth)comparisonSurface.width=bufferWidth;
+      if(comparisonSurface.height!==bufferHeight)comparisonSurface.height=bufferHeight;
+      referenceContext=comparisonSurface.getContext('2d',{willReadFrequently:true});
+      referenceContext.resetTransform();referenceContext.drawImage(surface,0,0);
+      referenceContext.setTransform(bufferWidth/w,0,0,bufferHeight/h,0,0);
+      const sourceQueue=queue.slice();
+      for(const item of handoffs)enqueue(item,project,focal,w,h,sourceQueue);
+      paintQueue(referenceContext,sourceQueue);
+    }
+    if(!optic && !sphereOnly)panorama.draw(ctx,camera,project,w,h,focalPixels,now,frameGap,lastWork,enqueue,paintQueue,(item,position)=>{if(position)resolvedHandoffs.add(item.key);});
+    for(const item of handoffs)if(!resolvedHandoffs.has(item.key)){
       item.centerField=false;
-      record(item,item.center);
       enqueue(item,project,focal,w,h,queue);
     }
     const mapPlacement=options.drawMap?.();
     const visionOpacity=mapPlacement?.visionOpacity??1;
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(surface.style.opacity!==cssOpacity)surface.style.opacity=cssOpacity;
-    if(visionOpacity===0){targets=[];cutPath=null;lastWork=performance.now()-now;return;}
-    if(optic)paintQueue(ctx,queue);
+    if(visionOpacity===0){
+      targets=[];cutPath=null;
+      if(capturePair){options.compareFrame('fields',null);options.compareFrame('sphere',null);}
+      lastWork=performance.now()-now;return;
+    }
+    if(sphereOnly){
+      paintQueue(ctx,queue);
+      targets=queue.filter(f=>(!f.point && f.r) || (f.picture && f.item.id) || (inspecting && f.point && f.r));
+    }else if(optic)paintQueue(ctx,queue);
     else{
       const surfaceSamplers=[];
       for(const f of queue){
@@ -1114,7 +1138,16 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         });
       }
       ctx.fillStyle=exterior;ctx.fill(cutPath);
+      if(referenceContext){referenceContext.fillStyle=exterior;referenceContext.fill(cutPath);}
     }
+    if(capturePair){
+      options.compareFrame('fields',surface);
+      const ready=sphereComparison.draw(referenceContext,referenceContext,camera);
+      options.compareFrame('sphere',ready?comparisonSurface:null);
+      // Paired snapshots are one-shot. Release the optional CPU atlas and its
+      // native backing store after both synchronous copies.
+      sphereComparison.clear();comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
+    }else if(sphereOnly)sphereComparison.draw(ctx,ctx,camera);
     lastWork=performance.now()-now;
   }
   function pick(x,y,chartOnly=false) {
@@ -1189,7 +1222,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   canvas.addEventListener('wheel',e=>{if(canControl()){e.preventDefault();setZoom(lensState.zoom*Math.exp(-e.deltaY*.0018));}},{signal,passive:false});
   function mapFrame(){
     const scope=mapScope&&fieldObserver(mapScope);
-    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,cabinetHologram,primary:body&&{x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
+    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,textureTriangle,cabinetHologram:(o,u,l)=>cabinetHologram(o,u,l,T),primary:body&&{x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
       secondary:scope&&{x:scope.x,y:scope.y,z:scope.z,yaw:scope.heading,pitch:scope.pitch,roll:scope.roll},
       cameraBasis,bearing:yaw+Math.PI};
   }
@@ -1198,14 +1231,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     inspect:()=>({...counts,environment:environmentProxies.inspect(),culledBorders:borders.rejectedCount(),centerDistance,middleDistance:middle,outerComparison:comparison.active(),configured:{...comparison.configured},observer:mapScope,panorama:panorama.inspect()}),
     ...comparison.controls,
     setOuterComparison(enabled){
-      if(typeof enabled==='boolean' && enabled!==comparison.active()){
-        if(enabled){
-          panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
-          if(panoramaKey)panorama.activate(panoramaKey+'/comparison');
-        }else{
-          panorama.clear();panorama=regularPanorama;
-        }
-      }
+      if(enabled===false)sphereComparison.clear();
       return comparison.controls.setOuterComparison(enabled);
     },
     mapFrame,mapSolids:()=>solids,mapSnapshot:()=>({...mapFrame(),solids})
@@ -1223,7 +1249,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     paintTrail(frame,w,h);
     dirty=true;
   }
-  return {draw,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom)],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
+  return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom)],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor,
     newsroomAt(x,y){
       const rect=canvas.getBoundingClientRect();
       if(x<rect.left || y<rect.top || x>=rect.right || y>=rect.bottom || surface.style.opacity==='0')return;

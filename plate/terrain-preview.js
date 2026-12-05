@@ -1,5 +1,5 @@
 import {plateFloorAt} from './tectonic-plates.js';
-import {terrainPaint,enclosureColor,enclosureOpacity,tesseractLook} from './arcade-palette.js';
+import {terrainPaint,enclosureColor,enclosureOpacity,enclosureFacetShade,tesseractLook} from './arcade-palette.js';
 import {unitsPerMetre} from './community-geometry.js';
 
 const preparedBatches=new WeakMap();
@@ -28,6 +28,7 @@ function firstPlaneAtOrAbove(faces,eye){
 // index remains valid for raycasts and a panorama can use its own camera.
 export function addTerrainPreviews(T,stage,own,batches) {
   const materials=new Map(),viewport=new T.Vector4(),swatch=new T.Color();
+  const normal=new T.Vector3(),edge=new T.Vector3();
   function attach(spec,material){
     // A stream change replaces the stage, but most preview tiles survive.
     // Each stage owns its GPU buffers while reusing immutable vertex bytes.
@@ -79,6 +80,12 @@ export function addTerrainPreviews(T,stage,own,batches) {
       // world lights. The resident cliff mesh also bakes darker edge strata.
       const cliff=p.thickness>=unitsPerMetre&&(!enclosure||tesseractLook);
       const add=(axis,positive,plane,a,b,c,d,shade)=>{
+        if(enclosure && tesseractLook){
+          normal.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
+          edge.set(c[0]-a[0],c[1]-a[1],c[2]-a[2]);
+          normal.cross(edge).normalize();
+          shade*=enclosureFacetShade(normal.x,normal.y,normal.z);
+        }
         const family=split?axis:'solid';
         let data=families.get(family);
         if(!data){

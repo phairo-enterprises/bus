@@ -403,8 +403,6 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
     }
     const lens=camera?.projectionMatrix.elements;
     const screenSlope=lens?Math.hypot((1+Math.abs(lens[8]))/lens[0],(1+Math.abs(lens[9]))/lens[5]):0;
-    const displayFocal=lens?Math.max(focalPixels,.5*Math.abs(lens[5])*
-      (renderer.domElement?.clientHeight||0)*(globalThis.devicePixelRatio||1)):focalPixels;
     for(const field of bands){
       if(!field.orb)buildOrb(field);
       field.orb.visible=true;
@@ -511,7 +509,7 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
       const distance=(firstCenter+lastCenter)/2;
       const offset=field.owner.origin.distanceTo(field.anchor);
       const baseline=camera?camera.position.distanceTo(field.anchor):0;
-      field.orb.visible=mask!==0 && shellFitsPixel(near,far,distance,offset,baseline,screenSlope,displayFocal,patchSteps);
+      field.orb.visible=mask!==0 && shellFitsPixel(near,far,distance,offset,baseline,screenSlope,focalPixels,patchSteps);
       if(!field.orb.visible)continue;
       field.orb.geometry=spherePatches(mask);
       field.orb.scale.setScalar(distance);

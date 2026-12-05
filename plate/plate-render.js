@@ -349,7 +349,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
   sun.position.set(-.35,1,.65);
   scene.add(sun);
-  const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun],submissions.panorama,eyeDepth);
+  const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun],submissions.panorama,eyeDepth,volume);
   const selectComparison=fields.setOuterComparison;
   fields.setOuterComparison=enabled=>{
     const active=selectComparison(enabled);
@@ -1102,13 +1102,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin);
     eyeBody.mesh.visible=eyeOpacity>0;
     if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity);
-    fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume);
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
-    occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]));
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
+    fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
+    occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]));
     screenView.update(camera);
     for(const monitor of screens){
       if((monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) && screenView.intersects(monitor.pane))updateScreen(monitor);
@@ -1147,15 +1147,33 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         drawRear(faceLens);
       }finally{faceLens.layers.mask=mask;}
     }
-    if(fields.outerComparison()){
+    function drawOuterSphere(){
       sphereComparison??=createSphereComparison(T,renderer,submissions.world);
       sourceRevision??=createSphereSourceRevision(T);
       const revision=sourceRevision(scene,state.tick,volume);
-      if(!sphereComparison.draw(lens,camera,Math.round(w*ratio),Math.round(h*ratio),paintInward,revision))paintInward(lens);
+      return sphereComparison.draw(lens,camera,canvas.width,canvas.height,paintInward,revision);
+    }
+    if(fields.outerComparison()){
+      if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
       drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))),lens);
       drawRear(lens);
+      if(options.compareFrame){
+        // Read both images before returning to the game loop. The frozen eye,
+        // projection, feeds, star positions, actor poses and tick stay identical.
+        options.compareFrame('fields',canvas);
+        try{
+          fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,true,true);
+          occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]));
+          if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens);
+          options.compareFrame('sphere',drawOuterSphere()?canvas:null);
+        }finally{
+          releaseComparison();
+          fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,false,true);
+          occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]));
+        }
+      }
     }
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
     fields.endFrame();

@@ -1,67 +1,117 @@
 import {textureTriangle} from './canvas-panorama.js';
 
-const compiled=new WeakMap();
-// Cabinet geometry is shared with the courtyard. Store indexed world-space
-// vertices once per placed shell. Read the live screen material at paint time.
-export function cabinetHologram(root,units) {
-  root.userData.prepareHologram?.();
-  const cached=compiled.get(root);
-  if(cached){cached.refresh();return cached;}
-  const T=globalThis.THREE,parts=[],color=new T.Color(),point=new T.Vector3();
-  let cost=0;
-  root.updateWorldMatrix(true,true);
-  function isShown(mesh){
-    if(!mesh.material.visible)return false;
-    for(let node=mesh;node;node=node.parent){
-      if(!node.visible)return false;
-      if(node===root)break;
-    }
-    return true;
-  }
-  root.traverse(mesh=>{
-    if(!mesh.isMesh && !mesh.isLineSegments)return;
-    const geo=mesh.geometry,positions=geo.getAttribute('position'),uv=geo.getAttribute('uv');
-    const colors=geo.getAttribute('color'),material=mesh.material;
-    if(!positions || !material || Array.isArray(material))return;
-    const vertices=Array.from({length:positions.count},(_,i)=>{
-      point.fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld).divideScalar(units);
-      return {x:point.x,y:point.y,z:point.z,u:uv?.getX(i)??0,v:uv?.getY(i)??0};
-    });
-    const indices=geo.index?.array??vertices.map((_,i)=>i),step=mesh.isLineSegments?2:3;
-    const part={vertices,indices,step,colors,paint:[],mesh,visible:isShown(mesh),matrix:mesh.matrixWorld.clone(),positions};
-    updateColor(part);
-    if(part.visible)cost+=indices.length/step;
-    parts.push(part);
-  });
-  function updateColor(part){
-    const material=part.mesh.material,tint=material.color?.getHex()??0xffffff;
-    const vertexPaint=Boolean(part.colors && material.vertexColors && material.color);
-    if(part.tint===tint && part.vertexPaint===vertexPaint)return;
-    part.tint=tint;part.vertexPaint=vertexPaint;
-    part.base='#'+tint.toString(16).padStart(6,'0');
-    part.paint.length=0;
-    if(vertexPaint)for(let i=0;i<part.indices.length;i+=part.step){
-      part.paint.push('#'+color.fromBufferAttribute(part.colors,part.indices[i]).multiply(material.color).getHexString());
-    }
-  }
-  function refresh(){
-    root.updateWorldMatrix(true,true);
-    cost=0;
-    for(const part of parts){
-      part.visible=isShown(part.mesh);
-      if(!part.visible)continue;
-      cost+=part.indices.length/part.step;
-      updateColor(part);
-      const world=part.mesh.matrixWorld;
-      if(part.matrix.equals(world))continue;
-      part.matrix.copy(world);
-      for(let i=0;i<part.vertices.length;i++){
-        point.fromBufferAttribute(part.positions,i).applyMatrix4(world).divideScalar(units);
-        const v=part.vertices[i];v.x=point.x;v.y=point.y;v.z=point.z;
+// Compensate the darkest enamel for the translucent projection on black glass.
+// The curve preserves both black and white and does not recolor live textures.
+function surveyPaint(color){
+  const channel=c=>{c=Math.max(0,Math.min(1,c));return Math.round(255*(c+.15*Math.sqrt(c)*(1-c)));};
+  return '#'+((channel(color.r)<<16)|(channel(color.g)<<8)|channel(color.b)).toString(16).padStart(6,'0');
+}
+
+const topologies=new WeakMap(),models=new WeakMap();
+
+// Collapse vertices of dense meshes into a local grid. Only triangles/lines
+// connected in the original mesh can survive. Holes and gaps never become
+// the six painted faces of an enclosing measurement box.
+function topology(geometry,step,limit) {
+  let variants=topologies.get(geometry);
+  if(!variants){variants=new Map();topologies.set(geometry,variants);}
+  const key=step+'/'+limit;
+  if(variants.has(key))return variants.get(key);
+  const positions=geometry.getAttribute('position'),indexed=geometry.index?.array;
+  const count=indexed?.length??positions.count;
+  let ids=indexed??Array.from({length:count},(_,i)=>i);
+  if(count>limit*step){
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    const {min,max}=geometry.boundingBox;
+    // Reduce all dimensions together until the submitted surface fits.
+    for(let n=Math.max(2,Math.ceil(Math.sqrt(limit)));n>=1;n=Math.floor(n/2)){
+      const scale=(a,b)=>a===b?0:n/(b-a);
+      const sx=scale(min.x,max.x),sy=scale(min.y,max.y),sz=scale(min.z,max.z);
+      const cells=new Map(),remap=new Uint32Array(positions.count);
+      const k=n+1;
+      for(let i=0;i<positions.count;i++){
+        const cell=Math.round((positions.getX(i)-min.x)*sx)*k*k+
+          Math.round((positions.getY(i)-min.y)*sy)*k+Math.round((positions.getZ(i)-min.z)*sz);
+        if(!cells.has(cell))cells.set(cell,i);
+        remap[i]=cells.get(cell);
       }
+      const kept=[],seen=new Set();
+      for(let i=0;i+step<=ids.length;i+=step){
+        const a=remap[ids[i]],b=remap[ids[i+1]],c=step===3?remap[ids[i+2]]:-1;
+        if(a===b || a===c || b===c)continue;
+        const face=step===2?(a<b?a+','+b:b+','+a):a<=b&&a<=c?a+','+b+','+c:
+          b<=a&&b<=c?b+','+c+','+a:c+','+a+','+b;
+        if(seen.has(face))continue;
+        seen.add(face);kept.push(a,b);
+        if(step===3)kept.push(c);
+      }
+      if(kept.length<=limit*step || n===1){ids=kept;break;}
     }
   }
-  const model={parts,get cost(){return cost;},textureTriangle,refresh};
-  compiled.set(root,model);
-  return model;
+  const sources=[...new Set(ids)],index=new Map(sources.map((id,i)=>[id,i]));
+  const out={sources,indices:Array.from(ids,id=>index.get(id))};
+  variants.set(key,out);
+  return out;
+}
+
+// Both renderers use the source mesh at its current world pose, even when
+// the forward view uses an angle-specific texture. The map has its own lens.
+export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
+  root.userData.prepareHologram?.();
+  let variants=models.get(root);
+  if(!variants){variants=new Map();models.set(root,variants);}
+  const key=units+'/'+limit;
+  let model=variants.get(key);
+  if(!model){
+    const color=new T.Color(),point=new T.Vector3(),parts=[],byMesh=new WeakMap();
+    let cost=0;
+    function refresh(){
+      parts.length=0;cost=0;
+      root.updateWorldMatrix(true,true);
+      // A small projected cabinet can use the same authored low-LOD enclosure
+      // as the main scene. Its faceplate and live screen still belong to it.
+      const coarse=root.cabinetLod && limit<=96?root.children.find(m=>m.userData.renderLodVariant==='simple'):null;
+      function read(mesh){
+        if(coarse && mesh.userData.renderLodVariant==='detailed')return;
+        if(!mesh.isMesh && !mesh.isLineSegments)return;
+        const geo=mesh.environmentLod?.geometry??mesh.geometry;
+        const material=mesh.environmentLod?.material??mesh.material;
+        if(!geo?.attributes.position || !material || !material.visible || Array.isArray(material))return;
+        const step=mesh.isLineSegments?2:3;
+        const positions=geo.attributes.position,uv=geo.attributes.uv,colors=geo.attributes.color;
+        let part=byMesh.get(mesh);
+        if(!part || part.geometry!==geo){
+          const {sources,indices}=topology(geo,step,limit);
+          part={mesh,geometry:geo,step,sources,indices,vertices:sources.map(i=>({x:0,y:0,z:0,u:uv?.getX(i)??0,v:uv?.getY(i)??0})),
+            paint:[],matrix:null,visible:true};
+          byMesh.set(mesh,part);
+        }
+        if(!part.matrix?.equals(mesh.matrixWorld) || part.positionVersion!==positions.version){
+          if(!part.matrix)part.matrix=new T.Matrix4();
+          part.matrix.copy(mesh.matrixWorld);part.positionVersion=positions.version;
+          for(let j=0;j<part.sources.length;j++){
+            point.fromBufferAttribute(positions,part.sources[j]).applyMatrix4(part.matrix).divideScalar(units);
+            const v=part.vertices[j];v.x=point.x;v.y=point.y;v.z=point.z;
+          }
+          part.mirrored=part.matrix.determinant()<0;
+        }
+        const tint=material.color?.getHex()??0xffffff;
+        const vertexPaint=Boolean(colors && material.vertexColors && material.color);
+        if(part.tint!==tint || part.vertexPaint!==vertexPaint || part.colorVersion!==colors?.version){
+          part.tint=tint;part.vertexPaint=vertexPaint;part.colorVersion=colors?.version;
+          part.base=surveyPaint(color.setHex(tint));
+          part.paint.length=0;
+          if(vertexPaint)for(let i=0;i<part.indices.length;i+=step){
+            part.paint.push(surveyPaint(color.fromBufferAttribute(colors,part.sources[part.indices[i]]).multiply(material.color)));
+          }
+        }
+        part.material=material;parts.push(part);cost+=part.indices.length/step;
+      }
+      root.traverseVisible(read);
+      if(coarse && !coarse.visible)read(coarse);
+    }
+    model={parts,get cost(){return cost;},textureTriangle,refresh};
+    variants.set(key,model);
+  }
+  model.refresh();return model;
 }

@@ -1,10 +1,11 @@
-import {createPlateSnapshots} from './plate-snapshots.js';
+import {createPlateSnapshots,snapshotPlateId} from './plate-snapshots.js';
 import {createBlindSpotProjector} from './blind-spot-projector.js';
 import {createRenderBorders} from './render-borders.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {createEnvironmentProxies} from './environment-proxy.js';
 import {selectGlass} from './plate-materials.js';
 import {cabinetHologram} from './cabinet-hologram.js';
+import {textureTriangle} from './canvas-panorama.js';
 import {cameraBasis} from './plate-camera.js';
 import {eyeHeading} from './avatar-eye.js';
 import {createFieldComparison,farImageFits,farBoundsInsideField,worldPixelRatio} from './plate-display.js';
@@ -28,7 +29,7 @@ export function fieldObserver(avatar){
     pitch:avatar.lookPitch??0,roll:avatar.lookRoll??0,heading:eyeHeading(avatar)};
 }
 
-export function createPlateFields(T, renderer, scene, stage, lights, submitPanorama, eyeDepth) {
+export function createPlateFields(T, renderer, scene, stage, lights, submitPanorama, eyeDepth, viewVolume) {
   const bounds = new T.Box3();
   const projector=createBlindSpotProjector(T,scene);
   const borders=createRenderBorders(T);
@@ -82,7 +83,11 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       entries.push(entry);
     }
     for(const [i,root] of stage.children.entries()){
-      const sig=layout && authored?.has(root) && identify(root);
+      // Plate members use depth snapshots. A mesh in the avatar's clipped
+      // world needs live depth even when it reaches the outer field. Neither
+      // path can put this root in the persistent color panorama.
+      const liveOrPlate=snapshotPlateId(root) || (viewVolume && root.isMesh);
+      const sig=layout && authored?.has(root) && !liveOrPlate && identify(root);
       indexObject(root,sig && i+'-'+sig,authored?.has(root) || root.userData.driftingCity);
     }
     snapshots.finishIndex();
@@ -117,7 +122,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     entries.splice(i,1);
   }
 
-  function update(actor, seconds, camera, scope = null, wallRadius, volume) {
+  function update(actor, seconds, camera, scope = null, wallRadius, volume=viewVolume, reference=comparison.active(), lockProjection=false) {
     visionRadius=wallRadius;
     rearDeck=volume?.rearDeck;
     if(!timedFrame)panorama.beginFrame();
@@ -150,11 +155,14 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       liveDepth=Math.max(liveDepth,depth);
     }
     const surface=renderer.domElement;
-    const pixels=surface?.clientHeight?surface.clientHeight*worldPixelRatio(surface.clientWidth,surface.clientHeight):0;
+    // Match the common raster after the renderer applies hardware and player limits.
+    const pixels=surface?.height??(surface?.clientHeight?surface.clientHeight*worldPixelRatio(surface.clientWidth,surface.clientHeight):0);
     const focalPixels=camera?pixels*.5*Math.abs(camera.projectionMatrix.elements[5]):0;
     for(const field of fields)field.baseline=camera?camera.position.distanceTo(field.anchor):0;
     const origins=fields.slice(0,bodies.length).map(field=>field.origin);
-    proxies.prepare(origins,camera,focalPixels,lodDistance);
+    // The reference must expose errors introduced by a distant replacement.
+    // Empty parcel observers select the individual authored city meshes.
+    proxies.prepare(reference?[]:origins,camera,focalPixels,lodDistance);
     borders.refresh();
     if(camera)borders.view(camera,renderer.domElement?.clientWidth||1,renderer.domElement?.clientHeight||1,false,volume);
     visibleNear=false;
@@ -165,7 +173,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     for (const entry of entries) {
       const {object,position,min,max} = entry;
       const cabinet=object.cabinetLod;
-      if(cabinet)object.selectCabinetBody(actor,lodDistance(cabinet.key,cabinet.defaultMetres)*unit,scope);
+      if(cabinet)object.selectCabinetBody(actor,reference?Infinity:lodDistance(cabinet.key,cabinet.defaultMetres)*unit,scope);
       entry.capturedPosition=null; entry.capturedTime=-Infinity;
       bounds.copy(borders.bounds(object));
       position.setFromMatrixPosition(object.matrixWorld);
@@ -186,14 +194,14 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       const band = !Number.isFinite(metres) ? 'hidden' : metres < centerDistance ? 'near' : metres < middleDistance ? 'middle' : 'far';
       const workshop=object.workshopLod;
       if(workshop){
-        const useDetail=workshopMetres>=lodDistance(workshop.key,workshop.defaultMetres??WORKSHOP_DETAIL_METRES);
+        const useDetail=!reference && workshopMetres>=lodDistance(workshop.key,workshop.defaultMetres??WORKSHOP_DETAIL_METRES);
         object.geometry=useDetail?workshop.detail:workshop.base;
         object.userData.renderLodVariant=useDetail?'detail':'base';
       }
       const environment=object.environmentLod;
       // Preserve the component geometry/material observed by the eye-depth cache
       // when a whole-plate image takes over the main display.
-      if(environment)proxies.select(object,entry.shown?metres:Infinity,lodDistance(environment.key,environment.defaultMetres),camera,focalPixels);
+      if(environment)proxies.select(object,entry.shown && !reference?metres:Infinity,lodDistance(environment.key,environment.defaultMetres),camera,focalPixels);
       if(entry.panes)for(const pane of entry.panes){
         const box=borders.bounds(pane);
         const range=lastScope?Math.min(box.distanceToPoint(fields[0].origin),box.distanceToPoint(fields[1].origin)):
@@ -205,7 +213,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       // cuts. A color-only shell has neither the face normals nor their depth.
       const occupant=object.userData.plateOccupant;
       if(occupant)occupant.far=band==='far' && entry.shown && borders.admits(object);
-      const originalFar=band==='far' && (comparison.active() || entry.snapshotGroup || occupant || Boolean(volume && entry.hasSolid) ||
+      const originalFar=band==='far' && (reference || entry.snapshotGroup || occupant || Boolean(volume && entry.hasSolid) ||
         !farImageFits(focalPixels,metres*unit,field.baseline,panorama.farResolution()||256) ||
         !farBoundsInsideField(bounds,volume));
       // The open table is a reading surface. Its chart uses the display's
@@ -237,12 +245,12 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     panorama.display(camera,cameraForward,focalPixels);
     // The inward comparison acquires the current source on real cubefaces.
     // A cached card from the normal presentation must not enter that capture.
-    snapshots.update(comparison.active()?null:camera,focalPixels,volume,borders,panorama.capturePlate,
+    snapshots.update(reference?null:camera,focalPixels,volume,borders,panorama.capturePlate,
       Math.min(panorama.farResolution() || 256,256,renderer.capabilities.maxTextureSize??256),scope?.plateId);
     // Only resolved faces can bypass the optical far plane. Every visible
     // fallback below still submits the original geometry at its real depth.
     if(camera)for(const entry of handoffs)if(!entry.capturedPosition)includeLiveDepth(borders.bounds(entry.object));
-    if (camera && liveDepth >= camera.far) {
+    if (!lockProjection && camera && liveDepth >= camera.far) {
       // Extend by the visible depth beyond the primary plane. The long
       // optical-eye offset at deep zoom consumes none of the depth range.
       camera.far = camera.near+Math.ceil((liveDepth-camera.near)*1.1)+1;
@@ -262,19 +270,16 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     const solids=[];
     for (const e of entries) {
       const {object,min,max}=e;
-      // The map already has the underlying terrain and the dock landmark.
-      if (!e.shown || e.layer===undefined || e.layer===hiddenLayer ||
-          object.userData.terrainPreview || object.userData.cityDisplayParcel) continue;
-      const cached=e.layer===farLayer || e.layer===secondFarLayer;
-      // A cold visible face uses the live object in drawVisible until the first capture.
-      const position=cached ? e.capturedPosition??(borders.admits(object)?e.position:null) : e.position;
-      if (!position) continue;
+      // Survey the local scene independently of the forward clipping planes,
+      // panorama readiness, and any cached position on a previous cubeface.
+      if(!e.shown || object.userData.terrainPreview)continue;
+      const position=e.position;
       const {cabinetId,staticGround}=object.userData;
       solids.push({x:(position.x+(min.x+max.x)/2)/unit,
         y:(position.y+(min.y+max.y)/2)/unit,
         z:(position.z+(min.z+max.z)/2)/unit,
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
-        cabinetRoot:cabinetId && e.showLabels ? object : null,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
+        model:object,cabinetRoot:cabinetId?object:null,terrainSurface:object.userData.surveySurface===true,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
         ground:Boolean(staticGround),plateId:object.userData.plateId});
     }
     return solids;
@@ -283,7 +288,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     const unit=PLATE_UNITS_PER_METRE;
     const mapPose = body => body && {x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll};
     const primary=mapPose(mapBodies[0]);
-    return {primary,visionRadius,rearDeck,projector,cabinetHologram,secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis};
+    return {primary,visionRadius,rearDeck,projector,textureTriangle,cabinetHologram:(o,u,l)=>cabinetHologram(o,u,l,T),secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis};
   }
   function mapSnapshot(selectedDeviceId) {
     return {...mapFrame(),solids:mapSolids(selectedDeviceId)};

@@ -43,6 +43,7 @@ test('the whole warm plate substitutes only inside the display pass, with aligne
   const tile=cache.active.get('civic-hall');
   assert.ok(tile);assert.ok(tile.target.depthTexture.isDepthTexture);
   assert.equal(tile.target.texture.encoding,T.sRGBEncoding);
+  assert.match(tile.proxies[0].material.fragmentShader,/uniform highp sampler2D depthImage;/);
   assert.deepEqual(f.calls[0].objects,[body]);assert.equal(f.target,null);
   assert.equal(cache.inspect().drawTriangles,2);assert.equal(cache.inspect().sourceTriangles,12);
   cache.draw(()=>{
@@ -61,6 +62,17 @@ test('the whole warm plate substitutes only inside the display pass, with aligne
   cache.dispose();assert.equal(tile.proxies[0].parent,null);assert.equal(cache.inspect().pixels,0);
 });
 
+test('a centred plate capture matches the projected pixel footprint including its one-texel border',()=>{
+  const f=fixture(),near=900-60/2;
+  f.step({focal:900});
+  const tile=f.cache.active.get('civic-hall');
+  for(const [side,extent] of [[tile.width,80],[tile.height,90]]){
+    const demand=900*extent/near+2;
+    assert.ok(side>=demand && side-demand<8);
+  }
+  f.cache.dispose();
+});
+
 test('moving a plate rigidly reuses its angle, changing the view or material restores the source immediately',()=>{
   const f=fixture(),{cache,camera,owner,body}=f;
   f.step();const original=cache.active.get('civic-hall');
@@ -75,6 +87,20 @@ test('moving a plate rigidly reuses its angle, changing the view or material res
   cache.invalidateViews();assert.equal(cache.inspect().pixels,0);
   f.step();assert.equal(f.submissions,4);
   cache.dispose();
+});
+
+test('near plates first classify their snapshot materials on admission to the far field',()=>{
+  const f=fixture(),material=f.body.material;
+  let reads=0;
+  Object.defineProperty(material,'colorWrite',{get(){reads++;return true;}});
+  try{
+    f.entries[0].band='near';
+    f.step({admit:false});
+    assert.equal(reads,0);
+    f.entries[0].band='far';
+    f.step({admit:false});
+    assert.ok(reads>0);
+  }finally{f.cache.dispose();}
 });
 
 test('translucent plates retain blended color and capture nearest-surface depth independently',()=>{
