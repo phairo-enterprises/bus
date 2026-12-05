@@ -1,3 +1,4 @@
+import {presentCounterRoadReturn} from './engine-game/campaign/counter-road-return.mjs';
 import {presentBrinWorkFollowup} from './engine-game/campaign/brin-work-followup.mjs';
 import {previewCourseFinish} from './engine-game/campaign/course-preview.mjs';
 import {previewFood} from './engine-game/campaign/food-preview.mjs';
@@ -192,6 +193,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         const rules = game.getAcceptedState().rules;
         page = imperialWorksPage(rules,page,interactionId);
         page = presentBrinWorkFollowup(rules,page);
+        page = presentCounterRoadReturn(rules,page);
         page = worksJournalPage(rules,page,interactionId);
         page = buriedPumpPage(rules,page,interactionId);
         page = footCoursePage(rules,page,interactionId,game.getAvailableContacts);
