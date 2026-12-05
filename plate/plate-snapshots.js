@@ -122,7 +122,9 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     if(eyeDepth)material.onBeforeCompile=shader=>eyeDepth.patchShader(shader,'surfacePoint()');
     const proxy=new T.Mesh(geometry,material);
     proxy.name='Plate snapshot '+tile.group.id;
-    proxy.visible=false;proxy.frustumCulled=false;
+    // Depth comes from the captured surface, but only fragments inside the card
+    // can write it. Each main or cropped replay lens may cull its projected quad.
+    proxy.visible=false;
     proxy.onBeforeRender=(_renderer,_scene,camera)=>{
       uniforms.displayProjection.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
       material.uniformsNeedUpdate=true;

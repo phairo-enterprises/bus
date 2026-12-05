@@ -173,7 +173,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     for (const entry of entries) {
       const {object,position,min,max} = entry;
       const cabinet=object.cabinetLod;
-      if(cabinet)object.selectCabinetBody(actor,reference?Infinity:lodDistance(cabinet.key,cabinet.defaultMetres)*unit,scope);
+      if(cabinet)object.selectCabinetBody(actor,reference?Infinity:lodDistance(cabinet.key,cabinet.defaultMetres)*unit,scope,reference);
       entry.capturedPosition=null; entry.capturedTime=-Infinity;
       bounds.copy(borders.bounds(object));
       position.setFromMatrixPosition(object.matrixWorld);
@@ -265,21 +265,21 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     projector.dispose();panorama.dispose();snapshots.dispose();proxies.dispose();
   }
 
-  function mapSolids(selectedDeviceId) {
+  function mapSolids(selectedDeviceId,surveyBounds) {
     const unit=PLATE_UNITS_PER_METRE;
     const solids=[];
     for (const e of entries) {
-      const {object,min,max}=e;
-      // Survey the local scene independently of the forward clipping planes,
-      // panorama readiness, and any cached position on a previous cubeface.
-      if(!e.shown || object.userData.terrainPreview)continue;
-      const position=e.position;
-      const {cabinetId,staticGround}=object.userData;
-      solids.push({x:(position.x+(min.x+max.x)/2)/unit,
-        y:(position.y+(min.y+max.y)/2)/unit,
-        z:(position.z+(min.z+max.z)/2)/unit,
+      const {object}=e;
+      // A plate snapshot may replace a forward-view peer with a sampled dot.
+      // The survey uses the live portrait at the peer's authoritative position.
+      const portrait=object.userData.plateOccupant && object.children[0];
+      const model=portrait?.isSprite?portrait:object;
+      const box=borders.bounds(model);
+      if(!e.shown || object.userData.terrainPreview || (surveyBounds && !box.intersectsBox(surveyBounds)))continue;
+      const {min,max}=box,{cabinetId,staticGround}=object.userData;
+      solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
-        model:object,cabinetRoot:cabinetId?object:null,terrainSurface:object.userData.surveySurface===true,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
+        model,cabinetRoot:cabinetId?object:null,terrainSurface:object.userData.surveySurface===true,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
         ground:Boolean(staticGround),plateId:object.userData.plateId});
     }
     return solids;

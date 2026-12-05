@@ -43,6 +43,16 @@ test('the whole warm plate substitutes only inside the display pass, with aligne
   const tile=cache.active.get('civic-hall');
   assert.ok(tile);assert.ok(tile.target.depthTexture.isDepthTexture);
   assert.equal(tile.target.texture.encoding,T.sRGBEncoding);
+  const card=tile.proxies[0];
+  f.cache.draw(()=>{
+    const frustum=new T.Frustum(),projection=new T.Matrix4();
+    const accepts=camera=>!card.frustumCulled || frustum.setFromProjectionMatrix(
+      projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)).intersectsObject(card);
+    assert.ok(accepts(f.camera));
+    const crop=f.camera.clone();
+    crop.setViewOffset(960,540,0,0,96,54);
+    assert.equal(accepts(crop),false);
+  });
   assert.match(tile.proxies[0].material.fragmentShader,/uniform highp sampler2D depthImage;/);
   assert.deepEqual(f.calls[0].objects,[body]);assert.equal(f.target,null);
   assert.equal(cache.inspect().drawTriangles,2);assert.equal(cache.inspect().sourceTriangles,12);

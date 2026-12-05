@@ -287,6 +287,11 @@ globalThis.ObservationMap=(()=>{
     const clampPoint=q=>({x:clamp(q.x,0,w),y:clamp(q.y,0,h)});
     const outline=frameSilhouette(projectedHull);
     const glass=project(upper);
+    // A cabinet standing above the deck can project beyond its front lip.
+    // In the closed map the glass seals the void. Its 3D relief aperture
+    // includes the volume above that glass across the same physical footprint.
+    const reliefHull=corners(-breadth,breadth,Math.min(hi,railY),hi,back,front);
+    const relief=frameSilhouette(faces.flatMap(face=>project(face.map(i=>reliefHull[i]))));
     const sides=lower.map((p,i)=>project([p,lower[(i+1)%4],upper[(i+1)%4],upper[i]]))
       .filter(edge=>edge.length>=3)
       .sort((a,b)=>b.reduce((n,p)=>n+p.depth,0)/b.length-a.reduce((n,p)=>n+p.depth,0)/a.length);
@@ -411,7 +416,7 @@ globalThis.ObservationMap=(()=>{
     const primitiveBudget=detail==='medium'?(phone?1600:2600):quality.primitives;
     const terrainBudget=Math.floor(primitiveBudget*.4);
     const opticalGain=gain*unitsPerMetre/range;
-    const paintArea=progress===0 && deckHeight>=0 && glass.length?glass:outline;
+    const paintArea=progress===0 && deckHeight>=0 && relief.length?relief:outline;
     const x0=clamp(Math.min(...paintArea.map(p=>p.x))-1,0,w),x1=clamp(Math.max(...paintArea.map(p=>p.x))+1,0,w);
     const y0=clamp(minY(paintArea)-1,0,h),y1=clamp(maxY(paintArea)+1,0,h);
     const clipX0=(x0-w/2)/f,clipX1=(x1-w/2)/f,clipY0=(h/2-y1)/f,clipY1=(h/2-y0)/f;
@@ -436,7 +441,17 @@ globalThis.ObservationMap=(()=>{
     const nearest=items=>items.sort((a,b)=>distanceSq(a)-distanceSq(b)).slice(0,quality.solids);
     // Nearby cabinet pieces must not spend the entire terrain budget.
     // The unfolded map shows routes across its full footprint at low detail.
-    const solids=readSolids ? readSolids() : snapshot.solids??[];
+    // The clip box lives in map coordinates. Enclose its eight rotated corners
+    // in world units before the renderer materializes any survey records.
+    const bounds={min:{},max:{}};
+    for(const axis of ['x','y','z']){
+      const center=primary[axis]+range*(ay[axis]*(lo+hi)/2+az[axis]*((surveyBack+front)/2-ballZ));
+      const extent=range*(Math.abs(ax[axis])*breadth+Math.abs(ay[axis])*(hi-lo)/2+Math.abs(az[axis])*(front-surveyBack)/2);
+      const pad=32*Number.EPSILON*(1+Math.abs(center)+extent);
+      bounds.min[axis]=(center-extent-pad)*unitsPerMetre;
+      bounds.max[axis]=(center+extent+pad)*unitsPerMetre;
+    }
+    const solids=readSolids ? readSolids(bounds) : snapshot.solids??[];
     const props=[],surfaces=new Map();
     const overviewTerrain=range>80;
     for(const s of solids){
@@ -606,7 +621,7 @@ globalThis.ObservationMap=(()=>{
       if(outside<1){
         ctx.beginPath();
         if(outsideGlass)ctx.rect(rasterLeft,rasterTop,rasterW,rasterH);
-        for(const [i,p] of glass.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);
+        for(const [i,p] of relief.entries())i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);
         ctx.closePath();ctx.clip('evenodd');
       }
       ctx.imageSmoothingEnabled=true;ctx.globalAlpha=alpha*(outsideGlass?outside:1);

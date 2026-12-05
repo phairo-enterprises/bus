@@ -3,7 +3,7 @@ import {textureTriangle} from './canvas-panorama.js';
 // Compensate the darkest enamel for the translucent projection on black glass.
 // The curve preserves both black and white and does not recolor live textures.
 function surveyPaint(color){
-  const channel=c=>{c=Math.max(0,Math.min(1,c));return Math.round(255*(c+.15*Math.sqrt(c)*(1-c)));};
+  const channel=c=>{c=Math.max(0,Math.min(1,c));return Math.round(255*(c+.50*Math.sqrt(c)*(1-c)));};
   return '#'+((channel(color.r)<<16)|(channel(color.g)<<8)|channel(color.b)).toString(16).padStart(6,'0');
 }
 

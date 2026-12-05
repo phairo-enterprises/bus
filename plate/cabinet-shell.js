@@ -200,8 +200,8 @@ export function mountCabinetBody(group,device,make,shell=[]) {
   low.visible=false;
   high.userData.renderLodVariant='detailed';low.userData.renderLodVariant='simple';
   const close=(body,range)=>body && Math.hypot(device.x-body.x,device.y-body.y,device.z-(body.z??0))<=range;
-  return (body,range,secondary)=>{
-    high.visible=detailMode==='high' || (detailMode==='auto' && Boolean(close(body,range)||close(secondary,range)));
+  return (body,range,secondary,authored=false)=>{
+    high.visible=authored || detailMode==='high' || (detailMode==='auto' && Boolean(close(body,range)||close(secondary,range)));
     low.visible=!high.visible;
     group.userData.renderLodVariant=high.visible?'detailed':'simple';
     if(glazed)for(const part of shell)part.visible=high.visible;

@@ -21,6 +21,10 @@ test('the 4K cabinet switch keeps its frame and budgets only the selected hologr
     setCabinetDetail('low');select(device,100);
     assert.equal(cabinetHologram(root,29).cost,triples(low));
     assert.ok(triples(low)<triples(high));
+    select(device,100,null,true);
+    assert.equal(cabinetHologram(root,29).cost,triples(high));
+    select(device,100);
+    assert.equal(cabinetHologram(root,29).cost,triples(low));
     setCabinetDetail('auto');select({x:101,y:430,z:0},100);
     assert.equal(low.visible,true);
     select({x:101,y:430,z:0},100,device);
