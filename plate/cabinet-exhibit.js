@@ -231,6 +231,14 @@ export function exhibitEntrancePose(exhibit) {
   // chamber pose must cross the arch before the next sample enters the game.
   return {x:exhibit.x,y:exhibit.y+52,z:exhibit.z+gateOffset+2};
 }
+export function exhibitReturnPath(exhibit,side) {
+  const entry=exhibitEntrancePose(exhibit);
+  // Stay on the chamber floor outside the raised courtyard snapshot.
+  const clearance=pedestalRadius+24;
+  const x=exhibit.x+side*clearance;
+  return [entry,{x,y:entry.y,z:exhibit.z+clearance},{x,y:entry.y,z:exhibit.z-clearance},
+    {...entry,z:exhibit.z-gateOffset-2}];
+}
 export function exhibitWalkFloor(exhibit,z) {
   return exhibit.y+(Math.abs(z-exhibit.z)<=pedestalRadius?1:52);
 }
