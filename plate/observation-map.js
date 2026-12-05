@@ -562,13 +562,21 @@ globalThis.ObservationMap=(()=>{
         const model=terrainModel??snapshot.cabinetHologram(root,unitsPerMetre,partLimit);
         models++;
         for(const part of model.parts){
-          const {step,indices,material}=part,cost=indices.length/step;
-          if(!cost || triangles+cost>primitiveBudget)continue;
+          const {step,indices,material}=part;
+          let cost=indices.length/step;
+          if(triangles+cost>primitiveBudget){
+            // Packed meshes may contain several independent authored parts.
+            // Spend the last triangles in the same units as their source.
+            const group=part.geometry?.userData?.surveyPrimitiveGroup;
+            if(!group)continue;
+            cost=Math.floor((primitiveBudget-triangles)/group)*group;
+          }
+          if(!cost)continue;
           triangles+=cost;
           const verts=part.vertices.map(local);
           const texture=part.mesh.userData.hologramSource?.()??(material.map??material.uniforms?.surfaceMap?.value)?.image;
           const tile=texture && step===3?{image:texture,paint:model.textureTriangle}:null;
-          for(let i=0;i<indices.length;i+=step){
+          for(let i=0;i<cost*step;i+=step){
             const points=[verts[indices[i]],verts[indices[i+1]]];
             if(step===3)points.push(verts[indices[i+2]]);
             primitive(points,part.paint[i/step]??part.base,null,tile,step===2,material,part.mirrored);

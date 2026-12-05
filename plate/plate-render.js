@@ -42,7 +42,7 @@ import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseract
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
-import {createAvatarDepth} from './avatar-depth.js';
+import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -183,7 +183,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
       // r128 notices a plane count change. Two different groupings can have
       // the same total, so invalidate that material's program selection too.
       if(lastLayout.get(material)!==layout){
-        if(grouped || lastLayout.has(material))material.needsUpdate=true;
+        if(grouped || lastLayout.has(material))updateDisplayProgram(material);
         lastLayout.set(material,layout);
       }
       material.clippingPlanes=glassFloor && material.userData?.voidStars?starFloor:floor;material.clipIntersection=true;
@@ -245,7 +245,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
       }
       depth.patchShader(shader,'avatarWorldPoint');
     },()=>compile);
-    material.needsUpdate=true;
+    updateDisplayProgram(material);
   }
   return (test,paint,lens)=>{
     drawToWorld.value=lens.matrixWorld;
@@ -743,7 +743,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
     if(map.exit) gate(...map.exit,'Finish').material=material(activeColor);
-    buildTeleportPads(T,stage,perMap,map);
+    buildTeleportPads(T,stage,perMap,map,{batchPips:true});
     tag=map.tagPad?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;
     recruitTag=map.recruit?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;
     recruit=null;

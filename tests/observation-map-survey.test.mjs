@@ -8,6 +8,7 @@ import {createVisionVolume} from '../plate/vision-volume.js';
 import {createWorldTerrain} from '../plate/world-terrain.js';
 import {placeDevice} from '../plate/arcade-court.js';
 import {cabinetBodies,mountCabinetBody} from '../plate/cabinet-shell.js';
+import {buildTeleportPads} from '../plate/zero-pad-mesh.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
 import '../plate/observation-map.js';
 
@@ -29,6 +30,31 @@ function recorder(){
     defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}
   }}};
 }
+
+test('a full survey still admits individual pips at the end of its triangle budget',()=>{
+  const map={telepads:[...Array(20).fill(4),3,3,4].map(group=>({group,position:[4,-12]}))};
+  const camera=new T.PerspectiveCamera(46,720/540,1,24000);
+  camera.position.set(0,215,-350);camera.lookAt(0,16,0);camera.updateMatrixWorld();
+  const actor={x:0,y:0,z:0,facing:1};
+  const opts={view:'follow',zoom:.25,overviewProgress:0,viewport:{width:720,height:540}};
+  const detail=ObservationMap.detail;
+  try{
+    ObservationMap.setDetail('low');
+    for(const batchPips of [false,true]){
+      const scene=new T.Scene(),stage=new T.Group();
+      stage.position.z=-52;scene.add(stage);
+      buildTeleportPads(T,stage,r=>r,map,{batchPips});
+      const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
+      try{
+        fields.indexStage();fields.update(actor,0,camera);
+        const {canvas}=recorder(),result=ObservationMap.draw(canvas,fields.mapSnapshot(),opts);
+        // 20 four-pip pads and two three-pip pads leave 64 triangles. The
+        // last 32-triangle base plus two 12-triangle pips still fit.
+        assert.equal(result.modelPrimitives,1792);
+      }finally{fields.dispose();}
+    }
+  }finally{ObservationMap.setDetail(detail);}
+});
 
 test('the map survey preserves exhaustive paint order through drift, pan and magnification',()=>{
   const authored=createWorldTerrain(worldToPlate);

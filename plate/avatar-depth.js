@@ -34,6 +34,20 @@ bool avatarOccluded(vec3 world) {
 
 const depthProperties=['map','alphaMap','displacementMap','displacementScale','displacementBias','alphaTest','skinning','morphTargets'];
 
+// Three increments one version for all program updates. The packed-distance
+// material has its own program; changing a display-only hook leaves its inputs
+// intact. Keep the last ordinary revision even across several display changes.
+const displayUpdates=new WeakMap();
+function packedDepthVersion(material){
+  const updates=displayUpdates.get(material);
+  return updates && updates.display===material.version?updates.depth:material.version;
+}
+export function updateDisplayProgram(material){
+  const depth=packedDepthVersion(material);
+  material.needsUpdate=true;
+  displayUpdates.set(material,{depth,display:material.version});
+}
+
 // Custom surface shaders can discard texels and deform vertices themselves.
 // Run their original main first, then encode radial distance from the actual
 // depth and position of this fragment in a 90-degree cube face.
@@ -140,8 +154,9 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       }
     }
     const side=source.side;
-    if(depth.side!==side || record.version!==source.version){
-      depth.side=side;depth.needsUpdate=true;record.version=source.version;record.changed=frame;
+    const version=source.isShaderMaterial?source.version:packedDepthVersion(source);
+    if(depth.side!==side || record.version!==version){
+      depth.side=side;depth.needsUpdate=true;record.version=version;record.changed=frame;
     }
     return depth;
   }
