@@ -1,3 +1,4 @@
+import {worksJournal,worksJournalPage} from './engine-game/campaign/works-journal.mjs';
 import {imperialWorksPage} from './engine-game/campaign/imperial-works-page.mjs';
 import {reservoirWalk} from './engine-game/campaign/sever/reservoir-walk.mjs';
 import {createMaintenanceCampaignSession} from './experiments/object-local-motion/maintenance-session.mjs';
@@ -159,7 +160,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   return Object.freeze({
     ...game,
     getSampleGauge,
-    ...(maintenance ? {getMaintenanceBars:()=>nativeBarProps(game.getAcceptedState().rules)} : {}),
+    ...(maintenance ? {getReturnWorksJournal:()=>worksJournal(game.getAcceptedState().rules),getMaintenanceBars:()=>nativeBarProps(game.getAcceptedState().rules)} : {}),
     ...(loaded ? {getTransferLoadTest:()=>cycleView(game.getAcceptedState().rules)} : {}),
     ...(handling ? {getTransferCustody:()=>handlingView(game.getAcceptedState().rules)} : {}),
     getCampaignContent(interactionId = null) {
@@ -180,7 +181,11 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
           if (scene && (!page || scene.sequence > page.sequence)) page = {...scene, variant:scene.interactionId};
         }
       }
-      if (maintenance) page = imperialWorksPage(game.getAcceptedState().rules,page,interactionId);
+      if (maintenance) {
+        const rules = game.getAcceptedState().rules;
+        page = imperialWorksPage(rules,page,interactionId);
+        page = worksJournalPage(rules,page,interactionId);
+      }
       if (!firsthand || interactionId || !page || page.route) return page;
       const rules = game.getAcceptedState().rules;
       const position=game.getAcceptedBodies().avatar.position;

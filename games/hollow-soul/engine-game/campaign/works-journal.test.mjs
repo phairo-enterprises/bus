@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openHollowSoulCampaign} from '../../campaign.mjs';
+import {reachReturnWorksPublic,enterReturnWorksObserver,reachReturnWorksInspection,reachReturnWorksControl} from '../../experiments/object-local-motion/return-works-authority-test-fixture.mjs';
+import {reachServiceRouteHold,moveReturnWorksFixture} from '../../experiments/object-local-motion/return-repair-authority-test-fixture.mjs';
+
+test('Return Works retains the observed edge before and after each return',()=>{
+  const profile={matchId:'return-works-notebook',startProfile:'A',soulRole:'hollow',workApproach:'dispatch'};
+  const game=openHollowSoulCampaign(profile);
+  assert.deepEqual(game.getReturnWorksJournal(),[]);
+  const act=type=>game.interact(type);
+  const inspect='INSPECT_RETURN_PIECE', inspectT2='INSPECT_VERIFICATION_PIECE';
+  const status=()=>game.getCampaignContent().lines.at(-1).text;
+  const idle=()=>game.navigationUpdate({heading:null,move:false,attack:false,defend:false});
+  reachReturnWorksPublic(game); act('REQUEST_RETURN_WORKS'); enterReturnWorksObserver(game);
+  reachReturnWorksInspection(game); act(inspect);
+  const first=game.getCampaignContent(inspect);
+  assert.match(first.lines[0].text,/intact/);
+  reachReturnWorksControl(game); act('START_RETURN_CYCLE');
+  assert.match(status(),/0\/96/); idle(); assert.match(status(),/1\/96/);
+  while(game.returnWorksNeedsUpdate()) idle();
+  assert.match(status(),/Inspect its marked edge/);
+  assert.deepEqual(game.getCampaignContent(inspect),first);
+  reachReturnWorksInspection(game); act(inspect);
+  const damaged=game.getCampaignContent(inspect);
+  assert.match(damaged.lines[0].text,/crack/);
+  assert.deepEqual(damaged.lines,game.getReturnWorksContent(inspect).lines);
+  reachServiceRouteHold(game); act('HOLD_RETURN_FEED');
+  enterReturnWorksObserver(game); reachReturnWorksInspection(game);
+  act('STORE_DAMAGED_T1'); act('INSPECT_RECEIVER_STOP'); act('SEAT_RECEIVER_STOP');
+  moveReturnWorksFixture(game,2,0); act(inspectT2); act('LOAD_VERIFICATION_PIECE');
+  for(const pass of [1,2]){
+    reachReturnWorksControl(game); act('START_VERIFICATION_CYCLE');
+    while(game.returnRepairNeedsUpdate()) idle();
+    assert.match(status(),/Inspect the same T2/);
+    reachReturnWorksInspection(game); act(inspectT2);
+    assert.match(game.getCampaignContent(inspectT2).lines[0].text,pass===1?/once/:/twice/);
+  }
+  reachReturnWorksControl(game); act('RELEASE_SERVICE_ROAD');
+  assert.match(status(),/explicitly released/);
+  const entries=game.getReturnWorksJournal();
+  assert.deepEqual(entries.find(e=>e.actionID===first.actionID).lines,first.lines);
+  assert.equal(entries.filter(e=>e.type===inspectT2).length,3);
+  assert.ok(entries.every((e,i)=>!i || e.sequence>entries[i-1].sequence));
+  const reopened=openHollowSoulCampaign({...profile,replay:game.exportReplay()});
+  assert.deepEqual(reopened.getReturnWorksJournal(),entries);
+  assert.deepEqual(reopened.getCampaignContent(inspect),damaged);
+  assert.deepEqual(reopened.getCampaignContent(),game.getCampaignContent());
+  assert.deepEqual(reopened.getAcceptedState(),game.getAcceptedState());
+  console.log(entries.length,'entries reopened at action',game.getAcceptedState().revision);
+});
