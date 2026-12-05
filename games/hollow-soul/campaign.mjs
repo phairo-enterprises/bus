@@ -19,6 +19,7 @@ import {handlingText,handlingView} from './engine-game/campaign/transfer/handlin
 const HANDLING_REPLAY='hollow-soul-transfer-handling-replay.v1';
 import {regionalCampaignPage} from './engine-game/campaign/regional-page.mjs';
 import {waterlineGuide} from './engine-game/campaign/waterline-guide.mjs';
+import {nativeSledJournal} from './engine-game/campaign/test-floor/native-sled-scenes.mjs';
 import { testFloorContent } from './engine-game/campaign/test-floor/content.mjs';
 // Game entry for a caller that owns slot storage and supplies its starting profile.
 import { createIntegratedCampaignSession } from './experiments/object-local-motion/campaign-session.mjs';
@@ -145,7 +146,12 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
       const scene = nativeInletScene(rules);
       if (scene) return {...scene,actorID:rules.bodies.avatar.id,sequence:scene.causeSequence,variant:'gravity-fed-public-outlet',label:'Public outlet'};
     }
-    return testFloorContent(readContent(rules, id), current);
+    const page = testFloorContent(readContent(rules, id), current);
+    if (page && current === 'ISOLATE_TEST_FLOOR') {
+      return {...page, lines:[...page.lines,
+        {speaker:'HERO', text:'The sled still needs to be stopped and checked at its control.'}]};
+    }
+    return page;
   } : getReservoirContent;
   const game = withContent(create({ ...inputs(profile), ...slot }), content);
   const getSampleGauge = () => readSampleGauge(game.getAcceptedState().rules);
@@ -163,6 +169,14 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
           const [where,observation]=barLocations[last.roomId];
           page={...last,variant:last.type,label:'Lower the bar across the '+where,
             lines:[{speaker:'OBSERVATION',text:'The bar is down across the '+where+'. '+observation}]};
+        }
+      }
+      if (usesSled && (!interactionId || ['STOP_SLED','ADVANCE_SLED','VERIFY_SLED'].includes(interactionId))) {
+        const rules = game.getAcceptedState().rules;
+        const lastStroke = rules.testSled.records.at(-1);
+        if (lastStroke && (interactionId || !page || lastStroke.sequence > page.sequence)) {
+          const scene = nativeSledJournal(rules).findLast(row => !interactionId || row.interactionId === interactionId);
+          if (scene && (!page || scene.sequence > page.sequence)) page = {...scene, variant:scene.interactionId};
         }
       }
       if (!firsthand || interactionId || !page) return page;
