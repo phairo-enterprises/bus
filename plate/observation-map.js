@@ -242,9 +242,16 @@ globalThis.ObservationMap=(()=>{
     const near=1;
     const screen=q=>({x:w/2+f*q.x/q.z,y:h/2-f*q.y/q.z,depth:q.z,u:q.u,v:q.v});
     function project(vertices){
-      const view=vertices.map(p=>p.camera??=cameraPoint(p));
-      const face=view.every(p=>p.z>=near)?view:cut(view,'z',near,1);
-      return face.map(p=>p.display??=screen(p));
+      const projected=new Array(vertices.length);
+      for(let i=0;i<vertices.length;i++){
+        const vertex=vertices[i],q=vertex.camera??=cameraPoint(vertex);
+        if(q.z<near){
+          const view=vertices.map(p=>p.camera??=cameraPoint(p));
+          return cut(view,'z',near,1).map(p=>p.display??=screen(p));
+        }
+        projected[i]=q.display??=screen(q);
+      }
+      return projected;
     }
     // The housing stays on its physical mount. Move survey coordinates
     // behind its fixed glass to carry the ball from the front to the rear lip.
@@ -371,7 +378,26 @@ globalThis.ObservationMap=(()=>{
     }
     const surveyBack=Number.isFinite(pan)?back+(panBack-back)*clamp(pan,0,1):back;
     const planes=[['x',-breadth,1],['x',breadth,-1],['y',lo,1],['y',hi,-1],['z',surveyBack,1],['z',front,-1]];
-    const scene=[];let rearFaces=0,frontFaces=0;
+    const scene=[];let rearFaces=0,frontFaces=0,solidOpacityLimit=.82;
+    // The upper rim sits in the glass plane. Only the portion of an opaque
+    // face on the eye's side of that plane can interrupt the trim.
+    const rimCover=[],eyeSide=deckHeight>=0?1:-1;
+    const rimEdges=glass.map((a,i)=>{
+      const b=glass[(i+1)%glass.length];
+      return {left:Math.min(a.x,b.x)-2,right:Math.max(a.x,b.x)+2,
+        top:Math.min(a.y,b.y)-2,bottom:Math.max(a.y,b.y)+2};
+    });
+    function coverRim(vertices,points){
+      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+      for(const {x,y} of points){
+        x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+      }
+      if(!rimEdges.some(e=>x1>=e.left && x0<=e.right && y1>=e.top && y0<=e.bottom))return;
+      const inFront=p=>(p.y-railY)*eyeSide>0;
+      if(!vertices.some(inFront))return;
+      const face=vertices.every(inFront)?points:project(cut(vertices,'y',railY,eyeSide));
+      if(face.length>=3)rimCover.push(face);
+    }
     function clipCode(p){
       return (p.x < -breadth?1:0)|(p.x>breadth?2:0)|(p.y<lo?4:0)|(p.y>hi?8:0)|
         (p.z<surveyBack?16:0)|(p.z>front?32:0);
@@ -410,7 +436,8 @@ globalThis.ObservationMap=(()=>{
       const depth=points.reduce((sum,p)=>sum+p.depth,0)/points.length;
       // A closer solid must leave some of a landmark visible through it on
       // the survey itself. The outer canvas opacity only reveals the main view.
-      const opacity=Math.min(material?.opacity??1,material && !texture && !lines ? .82 : 1);
+      const opacity=Math.min(material?.opacity??1,material && !texture && !lines ? solidOpacityLimit : 1);
+      if(!lines && material && !material.transparent && (material.opacity??1)===1)coverRim(cropped,points);
       scene.push({points,color,edge,texture,lines,opacity,depthKey:Math.round(depth*1e6)});
     }
     const primitiveBudget=detail==='medium'?(phone?1600:2600):quality.primitives;
@@ -490,19 +517,25 @@ globalThis.ObservationMap=(()=>{
       }
       samples.push({s:plate});
     }
-    for(const s of nearest(props))samples.push({s});
+    const visibleProps=nearest(props);
+    // With a single cabinet in the survey, its own enclosure cannot obscure
+    // another prop. Structural faces in front of that cabinet still fade.
+    const singleCabinet=visibleProps.length===1 && visibleProps[0].cabinet ? visibleProps[0] : null;
+    for(const s of visibleProps)samples.push({s});
     for(const {s,model:terrainModel} of samples){
+      solidOpacityLimit=s===singleCabinet ? 1 : .82;
       const root=s.model??s.cabinetRoot;
       if(root?.isSprite || s.round){
-        const sprite=root?.isSprite?root:null,material=sprite?.material;
-        const image=material?.map?.image;
-        if(sprite && (!material.visible || !image || !snapshot.textureTriangle))continue;
+        const sprite=root?.isSprite?root:null,portrait=s.portrait;
+        const material=sprite?.material??(portrait?{side:2,opacity:s.ghost ? .45 : 1}:null);
+        const image=sprite?material.map?.image:portrait?.detail;
+        if((sprite || portrait) && (material.visible===false || !image || !snapshot.textureTriangle))continue;
         // A billboard's broad-phase bounding sphere includes every rotation.
         // Paint the actual flat image or round marker in the optical plane.
         const m=sprite?.matrixWorld.elements;
         const center=sprite?{x:m[12]/unitsPerMetre,y:m[13]/unitsPerMetre,z:m[14]/unitsPerMetre}:s;
-        const spanX=sprite?Math.hypot(m[0],m[1],m[2])/unitsPerMetre:s.w;
-        const spanY=sprite?Math.hypot(m[4],m[5],m[6])/unitsPerMetre:s.h;
+        const spanX=sprite?Math.hypot(m[0],m[1],m[2])/unitsPerMetre:s.w*(portrait?.frameRatio??1);
+        const spanY=sprite?Math.hypot(m[4],m[5],m[6])/unitsPerMetre:s.h*(portrait?.frameRatio??1);
         const rotation=material?.rotation??0,cos=Math.cos(rotation),sin=Math.sin(rotation);
         function point(u,v){
           const x=(u-(sprite?.center.x??.5))*spanX,y=(v-(sprite?.center.y??.5))*spanY;
@@ -510,7 +543,7 @@ globalThis.ObservationMap=(()=>{
           return local({x:center.x+b.right.x*rx+b.up.x*ry,y:center.y+b.right.y*rx+b.up.y*ry,
             z:center.z+b.right.z*rx+b.up.z*ry,u,v});
         }
-        if(sprite){
+        if(image){
           const tile={image,paint:snapshot.textureTriangle};
           primitive([point(0,0),point(1,0),point(1,1),point(0,1)],null,null,tile,false,material);
         }else{
@@ -550,16 +583,23 @@ globalThis.ObservationMap=(()=>{
     }
     scene.sort((a,b)=>b.depthKey-a.depthKey);
     paint.lineJoin='round';
+    let lastPaint,lastAlpha;
     for(const item of scene){
       const {points,color,edge,texture,lines}=item;
-      paint.globalAlpha=item.opacity;
+      if(lastAlpha!==item.opacity)paint.globalAlpha=lastAlpha=item.opacity;
       if(lines){line(paint,points,color,Math.max(.85,1/dx));continue;}
-      paint.beginPath();paint.moveTo(points[0].x,points[0].y);for(const p of points.slice(1))paint.lineTo(p.x,p.y);paint.closePath();
+      paint.beginPath();paint.moveTo(points[0].x,points[0].y);
+      for(let i=1;i<points.length;i++)paint.lineTo(points[i].x,points[i].y);
+      paint.closePath();
       const tw=texture && (texture.image.videoWidth || texture.image.width),th=texture && (texture.image.videoHeight || texture.image.height);
       if(tw && th){
         const tex=points.map(p=>({...p,u:p.u*tw,v:(1-p.v)*th}));
         for(let j=1;j<tex.length-1;j++)texture.paint(paint,texture.image,tex[0],tex[j],tex[j+1]);
-      }else {paint.fillStyle=color;paint.fill();}
+        lastPaint=lastAlpha=undefined;
+      }else {
+        if(lastPaint!==color)paint.fillStyle=lastPaint=color;
+        paint.fill();
+      }
       if(edge){paint.strokeStyle=edge;paint.lineWidth=full?1:Math.max(1,1/dx*.56);paint.stroke();}
     }
     function locationOnMap(point){
@@ -579,7 +619,8 @@ globalThis.ObservationMap=(()=>{
     paint.globalAlpha=1;
     const sx=outW/width,sy=outH/height;
     ctx.setTransform(sx,0,0,sy,-left*sx,-top*sy);ctx.clearRect(left,top,width,height);
-    if(showBody){
+    ctx.globalAlpha=1;
+    function drawBodyOutline(){
       ctx.globalAlpha=bodyOutline;ctx.strokeStyle=projector.ink.body;ctx.lineWidth=1.25;
       ctx.beginPath();
       for(let i=0;i<8;i++){
@@ -598,11 +639,16 @@ globalThis.ObservationMap=(()=>{
       for(const p of points.slice(1))ctx.lineTo(p.x,p.y);
       ctx.closePath();ctx.fill();ctx.globalAlpha=1;
     }
-    // Only the upper face seals the physical blind spot. From below the
-    // shallow frame and transparent survey are still visible through its glass.
-    if(deckHeight>=0)fill(glass,'#070b10',1);
-    else fill(glass,projector.casing.base,.16);
-    for(const side of sides)fill(side,projector.casing.wall,.64);
+    function drawGlass(){
+      if(deckHeight>=0)fill(glass,'#070b10',1);
+      else fill(glass,projector.casing.base,.16);
+    }
+    const maskTrim=rimCover.length>0 && opacity>0;
+    if(!maskTrim){
+      if(showBody)drawBodyOutline();
+      drawGlass();
+      for(const side of sides)fill(side,projector.casing.wall,.64);
+    }
     if(glass.length)line(ctx,[...glass,glass[0]],projector.casing.lip,1.35);
     // Short returns along both sides of each corner retain the arcade
     // housing's metal trim without enlarging the outer footprint.
@@ -611,6 +657,33 @@ globalThis.ObservationMap=(()=>{
       const inset=toward=>({x:a.x+.055*(toward.x-a.x),y:a.y,z:a.z+.055*(toward.z-a.z)});
       const cap=[inset(previous),a,inset(next)].map(cameraPoint);
       if(cap.every(p=>p.z>=near))line(ctx,cap.map(screen),projector.ink.body,1.65);
+    }
+    const nearBevel=sides.at(-1);
+    if(nearBevel?.length===4 && nearBevel.every(p=>p.depth>near)){
+      line(ctx,nearBevel.slice(0,2),projector.casing.lip,1);
+    }
+    // Remove covered trim alone. A low resting opacity still dims the
+    // hologram, without printing a bright metal stripe through a cabinet.
+    if(maskTrim){
+      ctx.save();ctx.globalCompositeOperation='destination-out';ctx.globalAlpha=1;
+      ctx.fillStyle='#000';ctx.beginPath();
+      for(let face of rimCover){
+        // Consistent winding unions overlapping faces in a single fill.
+        let winding=0;
+        for(let i=0,j=face.length-1;i<face.length;j=i++)winding+=face[j].x*face[i].y-face[i].x*face[j].y;
+        if(winding<0)face=face.slice().reverse();
+        ctx.moveTo(face[0].x,face[0].y);
+        for(let i=1;i<face.length;i++)ctx.lineTo(face[i].x,face[i].y);
+        ctx.closePath();
+      }
+      ctx.fill();
+      // Add the backing behind the surviving ink. Both passes use the
+      // same glass, bevel and optical projections as the input footprint.
+      ctx.globalCompositeOperation='destination-over';
+      for(let i=sides.length-1;i>=0;i--)fill(sides[i],projector.casing.wall,.64);
+      drawGlass();
+      if(showBody)drawBodyOutline();
+      ctx.restore();
     }
     // Fade in geometry beyond the glass as the survey opens. The normal
     // map stays at its chosen opacity on both sides of the fold.
@@ -666,9 +739,6 @@ globalThis.ObservationMap=(()=>{
     if(placeSymbol && secondary){
       ctx.fillStyle=projector.ink.observer;
       ctx.fillRect(secondary.x-2,secondary.y-2,4,4);
-    }
-    if(sides.length){
-      const lip=sides.at(-1);line(ctx,[...lip,lip[0]],projector.casing.lip,1);
     }
     // Clip the interaction polygon at the actual screen edges, including
     // when an observer flies through or alongside the projector.

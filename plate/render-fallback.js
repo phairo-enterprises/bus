@@ -13,7 +13,7 @@ import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {cameraModes,createCameraViewState,createFollowCameraHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
-import {drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarArt,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
@@ -983,7 +983,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(!actor)return;
         const center=new T.Vector3(actor.x,-actor.y+height,actor.z||0);
         const bounds=new T.Box3(center.clone().addScalar(-radius),center.clone().addScalar(radius));
-        const item={ball:true,key,center,bounds,radius,color,sphere,kind,revision:center.toArray().join(',')+color+(kind??'')};
+        const item={ball:true,key,center,bounds,radius,color,sphere,kind,ghost:Boolean(actor.ghost),revision:center.toArray().join(',')+color+(kind??'')};
         if(!key)enqueue(item,project,focal,w,h,queue);
         else classify(item);
       }
@@ -1228,7 +1228,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
         cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===selectedDeviceId),
-        model:item.object,round:item.ball,color:item.color,terrainSurface:item.object?.userData.surveySurface===true,
+        model:item.object,round:item.ball,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
+        portrait:item.sphere?avatarArt(T,canvas.ownerDocument,item.color):null,ghost:item.ghost,
+        terrainSurface:item.object?.userData.surveySurface===true,
         ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});
     }
     return solids;

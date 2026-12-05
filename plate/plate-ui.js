@@ -2935,6 +2935,7 @@ try{
   if(stored!==null && [.25,.4,.58,.75,.9,1].includes(value))restingOpacity=value;
 }catch{}
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
+let mapRequested=false;
 let settingsFrame=null;
 const staticMenus=new Set(['','camera','graphics','settings','minimap','frame-comparison','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
@@ -3084,7 +3085,10 @@ function frame(time) {
   }
   const showMap=mapAvailable && !obscured && !firstPerson;
   const showForwardVision=()=>!showMap || ObservationMap.visionOpacity(cameraView.view,renderer.overviewProgress(),mapControls.visionPlacement)>0;
-  if(showMap===observationMap.hidden)paint=true;
+  // Projection can cull a requested map. Only a change of composition
+  // wakes the world here; camera motion already wakes the courtyard cadence.
+  if(showMap!==mapRequested)paint=true;
+  mapRequested=showMap;
   if(!showMap)ObservationMap.hide(observationMap);
   // The text table polls the same running simulation. Its opaque surface only
   // needs the scene primed when changing maps. Keep published program feeds live.
