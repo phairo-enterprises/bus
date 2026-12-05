@@ -1,3 +1,4 @@
+import {previewCourseFinish} from './engine-game/campaign/course-preview.mjs';
 import {previewFood} from './engine-game/campaign/food-preview.mjs';
 import {footCoursePage} from "./engine-game/campaign/foot-course-page.mjs";
 import {buriedPumpPage} from "./engine-game/campaign/buried-pump-page.mjs";
@@ -218,6 +219,14 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
     getAvailableInteractions() {
       const options = labelGaugeActions(game.getAvailableInteractions(), getSampleGauge());
       return options.map(option => {
+        if (maintenance && option.type==='FINISH_COURSE') {
+          const preview = previewCourseFinish(game.getAcceptedState());
+          if (preview.available) {
+            const effect = preview.soulRole==='real' ? 'Hollow core stays the same' :
+              'Hollow racing '+preview.racingBefore+' → '+preview.racingAfter+' · core after finish: '+preview.coreAfter;
+            return {...option,preview,label:'Record the run · '+effect};
+          }
+        }
         if (maintenance && option.type==='USE_FOOD') {
           const preview = previewFood(game.getAcceptedState());
           const core = preview.soulRole==='real' ? 'hollow core stays the same' :

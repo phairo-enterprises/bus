@@ -24,6 +24,16 @@ for(const startProfile of ['A','B']){
         if(route.heading) game.navigationUpdate({heading:route.heading,move:true,attack:false,defend:false});
         else if(route.contact){game.handoff(route.contact);crossings.push(route.contact);}
         else {
+          if(route.command==='FINISH_COURSE'){
+            if(!outcomes.length) reopen();
+            const before=game.getAcceptedState();
+            const offer=game.getAvailableInteractions().find(option=>option.type==='FINISH_COURSE');
+            assert.match(offer.label,/Record the run/);
+            assert.equal(offer.preview.racingBefore,outcomes.length);
+            assert.equal(offer.preview.racingAfter,outcomes.length+1);
+            assert.equal(offer.preview.coreAfter,'racing');
+            assert.deepEqual(game.getAcceptedState(),before);
+          }
           game.interact(route.command);
           commands.push(route.command);
           if(route.command==='FINISH_COURSE') break;
@@ -46,3 +56,28 @@ for(const startProfile of ['A','B']){
     assert.deepEqual(game.getAcceptedState().rules.coreTasks,credit);
   });
 }
+
+test('Soul can record a run without changing the Hollow racing count',()=>{
+  const profile={startProfile:'B',soulRole:'real',matchId:'real-course-finish'};
+  const game=openHollowSoulCampaign(profile);
+  game.interact('BEGIN_COURSE');
+  for(let step=0;step<400;step++){
+    const route=game.getCampaignContent().route;
+    if(route.heading) game.navigationUpdate({heading:route.heading,move:true,attack:false,defend:false});
+    else if(route.contact) game.handoff(route.contact);
+    else if(route.command==='CHECK_COURSE_MARKER') game.interact(route.command);
+    else {
+      assert.equal(route.command,'FINISH_COURSE');
+      const offer=game.getAvailableInteractions().find(o=>o.type===route.command);
+      assert.match(offer.label,/Hollow core stays the same/);
+      assert.equal(offer.preview.racingAfter,offer.preview.racingBefore);
+      game.interact(route.command);
+      const reopened=openHollowSoulCampaign({...profile,replay:game.exportReplay()});
+      assert.deepEqual(reopened.getAcceptedState(),game.getAcceptedState());
+      assert.equal(reopened.getCampaignContent().outcome,'established');
+      assert.equal(reopened.getCoreTaskSummary().tasks.find(t=>t.taskID==='racing').count,offer.preview.racingAfter);
+      return;
+    }
+  }
+  assert.fail('Finish marker was never reached');
+});
