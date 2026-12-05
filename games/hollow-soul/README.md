@@ -53,3 +53,9 @@ node verify-transfer-preparation.mjs PATH_TO_DISPOSABLE_TEST_FLOOR_JOURNAL
 After the Preserve protagonist returns to Highfold, the current campaign page shows the next direction or crossing toward Tovan. A firsthand sighting turns the directions back toward Nell. The guide clears when Nell receives the report. The current page includes the cue in its dialogue lines and exposes the same cue as `route`. Looking up a past conversation by ID continues to show the recorded exchange.
 
 On the retained Crosswell v47 source with this submission applied, run `node verify-waterline-guide.mjs PATH_TO_DISPOSABLE_R7149_JOURNAL` to follow the route on foot using only its cues. Route names and objectives come from Quiet Station Player v23. The foot crossings use the verified campaign positions.
+
+### Surveying the Waterline pipe
+
+At Waterline, speak with Tovan and inspect the coupling on foot at (200, 30). Walk west to the support at (196, 30), check the vibration there, then return to Tovan and report the comparison. The survey records the protagonist's two observations and Tovan's response. The cause remains open.
+
+These three scenes come from the Waterline survey in Quiet Station Player v23. New slots include the survey. Older slots reopen under their recorded editions and can explicitly upgrade through the existing campaign entry. To repeat the game-side check over the retained Crosswell v47 source, run `node verify-waterline-survey.mjs PATH_TO_DISPOSABLE_R7149_JOURNAL`. The check replays the opening inputs in a fresh slot and reopens the survey after the support inspection and again after Tovan's response.
