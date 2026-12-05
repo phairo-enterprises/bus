@@ -4,7 +4,7 @@ At the test-floor control (290, 240), isolate the powered feed, apply the stop, 
 
 The Last Spill regulator accepts the Preserve circuit inspection only after the feed preparations and an earlier sled verification. From the secured shelter return, cross the station hall to the public gallery to isolate the public feed, then visit the test floor. Follow the intake bridge to the regulator, inspect and release the circuit, and take the dry exit and Crane Shelf return to Highfold. Nell's final conversation records the Preserve return. Verifying machinery supplies no evidence that a worker was relieved.
 
-New campaigns use the test-floor rules. Older journals still reopen with their recorded edition. To continue an eligible older campaign, call `upgradeHollowSoulCampaign` with its original profile and save the result in a separate slot. A journal that already verified the circuit under the earlier provisional rules continues under its original edition. Upgrade preserves the shelter brace and reservoir fixture when those were present in the earlier edition.
+The test-floor rules also apply in the subsequent firsthand-report edition. Older journals still reopen with their recorded edition. To continue an eligible older campaign, call `upgradeHollowSoulCampaign` with its original profile and save the result in a separate slot. A journal that already verified the circuit under the earlier provisional rules continues under its original edition. Upgrade preserves the shelter brace and reservoir fixture when those were present in the earlier edition.
 
 ## Verification
 

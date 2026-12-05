@@ -12,7 +12,7 @@ test('both intended starts open the versioned campaign and replay their movement
     const game = openHollowSoulCampaign({...profile,matchId:'reservoir-start-'+startProfile});
     for (let i=0;i<4;i++) game.navigationUpdate(nav);
     const replay = game.exportReplay();
-    assert.equal(replay.schema, 'hollow-soul-test-floor-replay.v1');
+    assert.equal(replay.schema, 'hollow-soul-firsthand-replay.v1');
     assert.deepEqual(openHollowSoulCampaign({...profile,replay}).exportReplay(), replay);
     assert.equal(game.getAcceptedState().rules.sampleFixture.records.length,0);
     assert.equal(game.sampleFixtureNeedsUpdate(),false);

@@ -17,3 +17,13 @@ The Hollow Soul account publishes the game under `games/hollow-soul/` on the `ho
 From Crosswell, verify both T2 returns and release the Old Service Road to reach the Flood Archive. From the archive, the player can investigate the canceled relief, open the discharge and carry that evidence to Nell in Highfold. The next revision restores the physical reservoir sample and the approach to Corvin in Quiet Station. See [Crosswell](CROSSWELL.md), [the Highfold route](HIGHFOLD.md) and [the reservoir continuation](RESERVOIR.md) for the game packages, versioned save handling and disposable-save checks. The remaining authored routes and endings follow. Recover the original scripts, dialogue and source geometry wherever they exist. Check edition, actor, inventory, story credit and save continuity against the relevant originals.
 
 The shared engine provides the host. A title supplies its own components or takes a component from its authored owner. Subgame Zero owns the character movement component that World’s Fastest is designed to clone at boot. Hollow Soul keeps its own campaign rules and identifies any component it uses from another game. A new host capability or compatibility regression goes to the engine team with the smallest reproducing game revision and player action.
+
+## Preserve epilogue at Waterline
+
+After completing the Preserve return to Highfold, retrace the towpath and Old Service Road to the Waterline rail. Approach Tovan on foot and choose **Observe Tovan at the Waterline rail**. Return to Nell at Highfold and choose **Tell Nell what you saw at Waterline**. The report records who saw Tovan still on duty and keeps the original Preserve release credit.
+
+The two scenes come from the retained Highfold Firsthand Report chapter (AF12). New campaigns use the firsthand edition. A test-floor journal can continue through the existing explicit upgrade with its original profile. To reproduce the round trip on Crosswell A with a disposable copy of the completed test-floor return, run the following in the submitted game over the retained Crosswell v47 source.
+
+```sh
+node verify-firsthand.mjs PATH_TO_DISPOSABLE_HIGHFOLD_JOURNAL
+```
