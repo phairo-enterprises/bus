@@ -1,3 +1,4 @@
+import {previewFood} from './engine-game/campaign/food-preview.mjs';
 import {footCoursePage} from "./engine-game/campaign/foot-course-page.mjs";
 import {buriedPumpPage} from "./engine-game/campaign/buried-pump-page.mjs";
 import {enrichArchiveCabinetScene} from './engine-game/campaign/archive-cabinet-scene.mjs';
@@ -164,7 +165,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   return Object.freeze({
     ...game,
     getSampleGauge,
-    ...(maintenance ? {getArchiveInvestigationLeads:()=>archiveInvestigationLeads(game.getAcceptedState().rules),getReturnWorksJournal:()=>worksJournal(game.getAcceptedState().rules),getMaintenanceBars:()=>nativeBarProps(game.getAcceptedState().rules)} : {}),
+    ...(maintenance ? {getFoodPreview:()=>previewFood(game.getAcceptedState()),getArchiveInvestigationLeads:()=>archiveInvestigationLeads(game.getAcceptedState().rules),getReturnWorksJournal:()=>worksJournal(game.getAcceptedState().rules),getMaintenanceBars:()=>nativeBarProps(game.getAcceptedState().rules)} : {}),
     ...(loaded ? {getTransferLoadTest:()=>cycleView(game.getAcceptedState().rules)} : {}),
     ...(handling ? {getTransferCustody:()=>handlingView(game.getAcceptedState().rules)} : {}),
     getCampaignContent(interactionId = null) {
@@ -217,6 +218,13 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
     getAvailableInteractions() {
       const options = labelGaugeActions(game.getAvailableInteractions(), getSampleGauge());
       return options.map(option => {
+        if (maintenance && option.type==='USE_FOOD') {
+          const preview = previewFood(game.getAcceptedState());
+          const core = preview.soulRole==='real' ? 'hollow core stays the same' :
+            'core after eating: '+preview.coreAfter;
+          return {...option,preview,label:'Eat · HP '+preview.hpBefore+' → '+preview.hpAfter+
+            ' · portions '+preview.portionsBefore+' → '+preview.portionsAfter+' · '+core};
+        }
         if (maintenance && option.type==='LOWER_MAINTENANCE_BAR') return {...option,label:'Lower the bar across the '+barLocations[option.payload.objectId][0]};
         if (loaded && option.type === 'RESET_TRANSFER_LOADED_CYCLE') {
           const complete=cycleView(game.getAcceptedState().rules).phase==='completed';
