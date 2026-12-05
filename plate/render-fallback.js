@@ -15,7 +15,7 @@ import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {cameraModes,createCameraViewState,createFollowCameraHeight,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
-import {avatarArt,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarArt,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
@@ -1034,8 +1034,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         else classify(item);
       }
       if(eyeOpacity>0){
-        const outline=physicalFootprint??avatarScreenFootprint(camera,volume.origin,w,h);
+        let outline=physicalFootprint??avatarScreenFootprint(camera,volume.origin,w,h);
         if(outline.length>=3){
+          const scale=avatarDisplayScale(insetAnchor,referenceRatio);
+          if(scale>1)outline=outline.map(([x,y])=>[insetAnchor.x+(x-insetAnchor.x)*scale,insetAnchor.y+(y-insetAnchor.y)*scale]);
           const point=projectAt(volume.origin,camera.near);
           const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
           const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);

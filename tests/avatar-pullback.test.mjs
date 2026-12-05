@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
 import {createBlindSpotProjector} from '../plate/blind-spot-projector.js';
-import {avatarEyeOpacity,createAvatarEyeMesh} from '../plate/gravy-avatar.js';
+import {avatarEyeOpacity,avatarDisplayScale,createAvatarEyeMesh} from '../plate/gravy-avatar.js';
 import {pullBackToOverview} from '../plate/observation-camera.js';
 import {avatarScreenAnchor,avatarScreenFootprint,cameraBasis} from '../plate/plate-camera.js';
 import '../plate/observation-map.js';
@@ -55,6 +55,24 @@ test('the close survey footprint follows the physical silhouette through the nea
   assert.ok(Math.max(...near.map(p=>p[1]))>h-.0001);
   anchor.set(0,0,50);assert.deepEqual(footprint(),[]);
   anchor.set(400,0,-40);assert.deepEqual(footprint(),[]);
+});
+
+test('a subpixel shell gains image-plane coverage while retaining its physical optical depth',()=>{
+  const camera=new T.PerspectiveCamera(46,16/9,1,1e7),eye=new T.Vector3(15,20,-33);
+  camera.position.set(100000,35000,-300000);camera.lookAt(eye);camera.updateMatrixWorld();
+  const anchor=avatarScreenAnchor(camera,eye,768,432,false);
+  const body=createAvatarEyeMesh(T,resource=>resource);
+  for(const ratio of [1,.5]){
+    const scale=avatarDisplayScale(anchor,ratio);
+    assert.ok(Math.abs(anchor.radius*ratio*scale-1.25)<1e-8);
+    body.update(state.actor,eye,.32,scale,camera);body.mesh.updateMatrixWorld();
+    const forward=camera.getWorldDirection(new T.Vector3());
+    const depthPoint=new T.Vector3(0,0,-16).applyMatrix4(body.mesh.matrixWorld).sub(eye).dot(forward);
+    assert.ok(Math.abs(depthPoint-16)<1e-8);
+    assert.equal(body.mesh.material.depthTest,true);assert.equal(body.mesh.material.depthWrite,false);
+  }
+  body.update(state.actor,eye,.32,avatarDisplayScale({radius:26},1),camera);
+  assert.deepEqual(body.mesh.scale.toArray(),[1,1,1]);
 });
 
 test('pullback reveals the centered survey while only its own zoom scales objects and portrait',t=>{

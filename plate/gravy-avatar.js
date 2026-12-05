@@ -64,6 +64,11 @@ export function avatarEyeOpacity(state,view,camera,eye){
   return camera.position.distanceToSquared(eye)>radius*radius ? .32 : 0;
 }
 
+export function avatarDisplayScale(anchor,pixelRatio){
+  if(!anchor || !(anchor.radius>0))return 1;
+  return Math.max(1,1.25/(anchor.radius*Math.min(1,pixelRatio)));
+}
+
 // The local player's transparent shell shades each covered pixel once.
 // Posed irises and costume colors belong to the independently scaled portrait
 // inside the survey and to externally viewed actors.
@@ -71,9 +76,13 @@ export function createAvatarEyeMesh(T,own){
   const mesh=new T.Mesh(own(new T.SphereGeometry(radius,24,16)),own(new T.MeshBasicMaterial({
     color:surface.color,transparent:true,opacity:0,depthWrite:false,toneMapped:false
   })));
-  return {mesh,update(actor,eye,opacity){
+  return {mesh,update(actor,eye,opacity,displayScale=1,camera){
     mesh.position.copy(eye);
-    mesh.rotation.set(-(actor.lookPitch??0),eyeHeading(actor),actor.lookRoll??0,'YXZ');
+    if(displayScale>1)mesh.quaternion.copy(camera.quaternion);
+    else mesh.rotation.set(-(actor.lookPitch??0),eyeHeading(actor),actor.lookRoll??0,'YXZ');
+    // Expand only the image-plane axes when the true shell is subpixel.
+    // Its center and its extent along the main optical depth stay physical.
+    mesh.scale.set(displayScale,displayScale,1);
     mesh.material.color.setHex(avatarShellTint(actor));
     mesh.material.opacity=opacity;
   }};

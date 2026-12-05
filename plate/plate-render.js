@@ -15,7 +15,7 @@ import {cameraModes,createCameraViewState,createFollowCameraHeight,stabilizeFoll
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {avatarMaterial,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,avatarEyeOpacity,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarMaterial,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,avatarEyeOpacity,avatarDisplayScale,peerTint,pickupLook} from './gravy-avatar.js';
 import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
@@ -1129,8 +1129,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const travelerVisible=Boolean(traveler.update(actor,view,zoom));
     const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin,zoom);
     eyeBody.mesh.visible=eyeOpacity>0;
-    if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity);
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
+    // Use the display projection once. Panorama sources do not own the
+    // shell, and diagnostic cube faces share the same physical transform.
+    if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;
