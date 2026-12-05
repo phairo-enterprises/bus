@@ -93,12 +93,20 @@ test('the physical deck provides the follow backing and the smaller housing rema
     const span=frame=>Math.max(...frame.map(p=>p[1]))-Math.min(...frame.map(p=>p[1]));
     assert.ok(span(small.frame)<span(medium.frame)*.8);
   }finally{map.setSize('medium');}
-  for(const [coverage,expected] of [[2,0],[3,.5],[4,1]]){
-    fills.length=0;
-    const overview=sample({overviewProgress:coverage});
-    assert.equal(overview.visionOpacity,1-expected);
-    assert.deepEqual(fills.filter(([color])=>color==='#070b10').map(([,alpha])=>alpha),expected?[expected]:[]);
-  }
+  const savedOpacity=map.opacity;
+  let time=1000;
+  try{
+    for(const opacity of [0,.58,1]){
+      map.setOpacity(opacity);
+      for(const [coverage,blend] of [[2,0],[3,.5],[4,1],[100,1]]){
+        fills.length=0;
+        const overview=sample({overviewProgress:coverage,time:time+=100});
+        assert.equal(overview.visionOpacity,1);
+        const expected=opacity*blend;
+        assert.deepEqual(fills.filter(([color])=>color==='#070b10').map(([,alpha])=>alpha),expected?[expected]:[]);
+      }
+    }
+  }finally{map.setOpacity(savedOpacity);}
   fills.length=0;
   sample({overviewProgress:4,visionPlacement:'aligned'});
   assert.ok(fills.every(([style])=>style!=='#070b10'));
@@ -110,7 +118,7 @@ test('the inverted hologram retains its transparent underside',()=>{
   const inverted=below.sample(),underside=below.sample({overviewProgress:4});
   assert.ok(inverted.frame.length>=3);
   assert.equal(inverted.inverted,true);
-  assert.equal(underside.visionOpacity,0);
+  assert.equal(underside.visionOpacity,1);
   assert.equal(inverted.range,medium.range);
   assert.ok(below.fills.every(([style,opacity])=>style!=='#070b10'||opacity!==1));
 });

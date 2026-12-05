@@ -143,7 +143,7 @@ const foundations=worldSpace.foundationCount;
 export const workshopSlabs=standalone?worldSpace.plates:
   [...worldSpace.plates.slice(0,foundations),...TERRAIN_OVERVIEW,...worldSpace.plates.slice(foundations)];
 
-// Shallow bevels keep the edges of the two checker tiles readable from a
+// Shallow bevels keep the edges of the enamel tiles readable from a
 // low camera. The walkable top keeps its authored elevation and footprint.
 function checkerTile(T,paint) {
   const position=[],indices=[],colors=[];
@@ -157,22 +157,11 @@ function checkerTile(T,paint) {
       for(let j=0;j<4;j++)colors.push(swatch.r,swatch.g,swatch.b);
     }
   }
-  if(paint===undefined)face(...top);
-  else {
-    // The center stays at walking height. A shallow well just inside the
-    // rim catches the key light. The two ends mark the cross-aisle.
-    const inner=ring(.451,.5),bead=ring(.463,.38);
-    face(...inner);
-    for(let i=0;i<4;i++){
-      const j=(i+1)%4;
-      face(top[i],top[j],bead[j],bead[i],i%2?0x718e92:0x30758b);
-      face(bead[i],bead[j],inner[j],inner[i],0x172f40);
-    }
-  }
+  face(...top);
   face(...base.slice().reverse());
   for(let i=0;i<4;i++){
     const next=(i+1)%4;
-    face(top[i],lip[i],lip[next],top[next]);
+    face(top[i],lip[i],lip[next],top[next],paint===undefined?undefined:0x718e92);
     face(lip[i],base[i],base[next],lip[next]);
   }
   const geo=new T.BufferGeometry();geo.setIndex(indices);
@@ -210,7 +199,7 @@ export function buildPaving(T,stage,own,space) {
   const enamelTiles=[];
   function enamelTile(check){
     if(!enamelTiles[check]){
-      const geometry=own(checkerTile(T,dominantSwatch(courtChecks[check])));
+      const geometry=own(checkerTile(T,courtChecks[check]));
       shadeFacets(geometry);enamelTiles[check]=geometry;
     }
     return enamelTiles[check];
@@ -434,7 +423,8 @@ export function buildPaving(T,stage,own,space) {
     const nx=Math.ceil(width/145),nz=Math.ceil(depth/125);
     const w=width/nx,d=depth/nz;
     for (let i=0;i<nx;i++) for (let j=0;j<nz;j++) {
-      const check=(plate.id===courtPlate.id?0:2)+(i+j)%2;
+      const check=courtFinish?(i+3*j+(plate.id===courtPlate.id?0:4))%courtChecks.length:
+        (plate.id===courtPlate.id?0:2)+(i+j)%2;
       // A pane at each corner offers a view into the void. The crossing and
       // every destination footing retain a solid, depth-writing surface.
       const cornerPane=courtFinish && plate.id===courtPlate.id &&

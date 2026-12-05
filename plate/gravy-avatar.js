@@ -57,13 +57,16 @@ export function createGravyAvatar(T,own,tint=surface.color){
   return root;
 }
 
-export function avatarEyeOpacity(state,view,camera,eye,zoom=1){
+export function avatarEyeOpacity(state,view,camera,eye){
   if(view==='first' || state.drivingBodies || state.actor.hollowSoulTraveler)return 0;
-  const distance=camera.position.distanceTo(eye);
-  if(distance<=radius || zoom<=1)return 0;
-  const emergence=Math.min(1,(distance-radius)/radius);
-  const pullback=Math.min(1,(zoom-1)/4);
-  return .12*emergence*emergence*(3-2*emergence)*pullback*pullback*(3-2*pullback);
+  // Looking out from inside the shell is first person. From every external
+  // lens the same translucent surface shows the ground through the player.
+  return camera.position.distanceToSquared(eye)>radius*radius ? .32 : 0;
+}
+
+export function avatarDisplayScale(anchor,pixelRatio){
+  if(!anchor || !(anchor.radius>0))return 1;
+  return Math.max(1,1.25/(anchor.radius*Math.min(1,pixelRatio)));
 }
 
 // The local player's transparent shell shades each covered pixel once.
@@ -73,9 +76,13 @@ export function createAvatarEyeMesh(T,own){
   const mesh=new T.Mesh(own(new T.SphereGeometry(radius,24,16)),own(new T.MeshBasicMaterial({
     color:surface.color,transparent:true,opacity:0,depthWrite:false,toneMapped:false
   })));
-  return {mesh,update(actor,eye,opacity){
+  return {mesh,update(actor,eye,opacity,displayScale=1,camera){
     mesh.position.copy(eye);
-    mesh.rotation.set(-(actor.lookPitch??0),eyeHeading(actor),actor.lookRoll??0,'YXZ');
+    if(displayScale>1)mesh.quaternion.copy(camera.quaternion);
+    else mesh.rotation.set(-(actor.lookPitch??0),eyeHeading(actor),actor.lookRoll??0,'YXZ');
+    // Expand only the image-plane axes when the true shell is subpixel.
+    // Its center and its extent along the main optical depth stay physical.
+    mesh.scale.set(displayScale,displayScale,1);
     mesh.material.color.setHex(avatarShellTint(actor));
     mesh.material.opacity=opacity;
   }};

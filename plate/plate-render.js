@@ -15,7 +15,7 @@ import {cameraModes,createCameraViewState,createFollowCameraHeight,stabilizeFoll
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {avatarMaterial,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,avatarEyeOpacity,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarMaterial,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,avatarEyeOpacity,avatarDisplayScale,peerTint,pickupLook} from './gravy-avatar.js';
 import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
@@ -79,9 +79,9 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
   // every shader key. Under a rotating eye, keep those capacities constant and
   // vary the active prefix/group lengths as data. Small WebGL1 implementations
   // and larger authored convex supports retain the compact variable-size path.
-  const groupSize=8,groupCount=3,stableHardware=renderer.capabilities.isWebGL2 && renderer.capabilities.maxFragmentUniforms>=224;
-  const worldSlots=volume.planes.slice(),worldCount={value:worldSlots.length},groupLengths={value:new T.Vector3()};
-  const steadyFloor=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES\n`+['x','y','z'].map((key,group)=>`
+  const groupSize=8,groupCount=4,stableHardware=renderer.capabilities.isWebGL2 && renderer.capabilities.maxFragmentUniforms>=232;
+  const worldSlots=volume.planes.slice(),worldCount={value:worldSlots.length},groupLengths={value:new T.Vector4()};
+  const steadyFloor=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES\n`+['x','y','z','w'].map((key,group)=>`
     if(avatarFloorLengths.${key}>0.0){
       bool hidden=true;
       for(int i=0;i<${groupSize};i++){
@@ -104,7 +104,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
     materials.get(this).compile.call(this,shader,renderer);
     if(stable){
       shader.uniforms.avatarWorldCount=worldCount;shader.uniforms.avatarFloorLengths=groupLengths;
-      shader.fragmentShader='uniform int avatarWorldCount;\nuniform vec3 avatarFloorLengths;\n'+shader.fragmentShader;
+      shader.fragmentShader='uniform int avatarWorldCount;\nuniform vec4 avatarFloorLengths;\n'+shader.fragmentShader;
     }
     shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',worldClip)
       .replace(skyFloorClip,floorClip);
@@ -462,9 +462,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     scene.add(group);
   }
   const eyeBody=createAvatarEyeMesh(T,own);
-  // The clear local shell has no texture to downsample. Sort it with the
-  // native glass so its visibility cannot repartition reduced-depth batches.
-  attachSubject(eyeBody.mesh,0);
+  // The opaque blind spot is composited after the main field. Blend the local
+  // shell over that backing with the existing world depth still available.
+  cutScene.add(eyeBody.mesh);
   const traveler=createHollowSoulTraveler(T,attachSubject);
   const avatarPoint=new T.Vector3();
   let insetAnchor=null,physicalFootprint=null;
@@ -1067,7 +1067,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     volume.setWorldNear(-actor.y,bodyLook && !inspecting && !options.program);
     if(hub)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
-    setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map));
+    setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map),volume.rearDeck);
     options.observeCabinet?.(state,camera,h);
     const tick=options.reducedMotion?0:state.tick;
     const phase=Math.floor(tick/4);
@@ -1129,8 +1129,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const travelerVisible=Boolean(traveler.update(actor,view,zoom));
     const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin,zoom);
     eyeBody.mesh.visible=eyeOpacity>0;
-    if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity);
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
+    // Use the display projection once. Panorama sources do not own the
+    // shell, and diagnostic cube faces share the same physical transform.
+    if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;
@@ -1159,7 +1161,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
     function drawRear(viewLens){
-      if(!deck.visible && !cut.visible)return;
+      if(!deck.visible && !cut.visible && !eyeBody.mesh.visible)return;
       if(deck.visible){
         for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
         deckPosition.needsUpdate=true;
@@ -1180,7 +1182,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     function drawOuterSphere(){
       sphereComparison??=createSphereComparison(T,renderer,submissions.world);
       sourceRevision??=createSphereSourceRevision(T);
-      const revision=sourceRevision(scene,state.tick,volume);
+      const shellInk=eyeBody.mesh.visible?eyeBody.mesh.material.color.getHex():-1;
+      const revision=sourceRevision(scene,state.tick,volume)+'/'+shellInk;
       return sphereComparison.draw(lens,camera,canvas.width,canvas.height,paintInward,revision);
     }
     if(fields.outerComparison()){

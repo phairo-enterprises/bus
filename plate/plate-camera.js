@@ -146,12 +146,19 @@ export function createCameraViewState(savedMode,onChange=()=>{}){
 
 // The observer can orbit the avatar's field from either side. The optical
 // near plane protects precision. The body owns the visibility boundary.
-export function setAvatarClip(camera,x,y,z,radius){
+export function setAvatarClip(camera,x,y,z,radius,rearDeck=[]){
   camera.updateMatrixWorld();
   const m=camera.matrixWorld.elements;
   const depth=-((x-m[12])*m[8]+(y-m[13])*m[9]+(z-m[14])*m[10]);
-  const near=Math.max(1,Math.floor(depth-radius)-1);
-  const far=Math.max(near+2,Math.ceil(depth+radius)+1);
+  // The rectangular backing's diagonal is longer than the field radius.
+  // Include the actual rotated corners at both ends of the depth interval.
+  let nearest=depth-radius,farthest=depth+radius;
+  for(const corner of rearDeck){
+    const d=depth-(corner.x-x)*m[8]-(corner.y-y)*m[9]-(corner.z-z)*m[10];
+    nearest=Math.min(nearest,d);farthest=Math.max(farthest,d);
+  }
+  const near=Math.max(1,Math.floor(nearest)-1);
+  const far=Math.max(near+2,Math.ceil(farthest)+1);
   if(camera.near!==near || camera.far!==far){
     camera.near=near;camera.far=far;camera.updateProjectionMatrix();
   }

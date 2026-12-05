@@ -166,7 +166,7 @@ test('skipped map paints avoid enumerating Three solids and ordinary snapshots r
   }finally{fields.dispose();geometry.dispose();material.dispose();}
 });
 
-test('each authored mesh vertex follows the independent survey through pitch, bank and orbit',()=>{
+test('each authored mesh vertex matches the main camera perspective through pitch, bank and orbit',()=>{
   const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,720/540,1,24000);
   const vertices=new Float32Array([-15,0,0,11,8,2,-10,5,-3]);
   const geometry=new T.BufferGeometry();
@@ -176,7 +176,7 @@ test('each authored mesh vertex follows the independent survey through pitch, ba
   prop.rotation.set(.12,-.42,.19);prop.scale.set(1.3,.85,1.2);prop.position.set(4,13,-52);
   prop.userData.plateId='floor';
   scene.add(stage);stage.add(prop);
-  const remote=prop.clone();remote.position.x+=40000;remote.userData.plateId='remote';stage.add(remote);
+  const remote=prop.clone();remote.position.x+=400000;remote.userData.plateId='remote';stage.add(remote);
   const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
   const actor={x:0,y:0,z:0,facing:1};
   const opts={view:'follow',zoom:.25,overviewProgress:0,viewport:{width:720,height:540}};
@@ -205,11 +205,15 @@ test('each authored mesh vertex follows the independent survey through pitch, ba
           .filter(c=>c[1]==='moveTo'||c[1]==='lineTo').map(c=>c.slice(-2));
         assert.equal(shape.length,3,'the triangle must never become a box face');
         const map=ObservationMap.placement(canvas),origin=new T.Vector3(0,16,0);
-        const attitude=new T.Quaternion().setFromEuler(new T.Euler(-pitch,yaw,roll,'YXZ')).invert();
+        const anchor=origin.clone().project(camera);
+        const depth=-origin.clone().applyMatrix4(camera.matrixWorldInverse).z;
+        const pixelsPerNDC=depth*map.pixelsPerMetre/unit/camera.projectionMatrix.elements[5];
         for(const [i,[x,y]] of shape.entries()){
-          const v=new T.Vector3().fromBufferAttribute(geometry.attributes.position,i).applyMatrix4(prop.matrixWorld)
-            .sub(origin).applyQuaternion(attitude).multiplyScalar(map.pixelsPerMetre/unit);
-          assert.ok(Math.hypot(x-(map.x-v.x),y-(map.y-(v.y+v.z)*Math.SQRT1_2))<1e-6);
+          const v=new T.Vector3().fromBufferAttribute(geometry.attributes.position,i)
+            .applyMatrix4(prop.matrixWorld).project(camera);
+          const expectedX=map.x+(v.x-anchor.x)*camera.aspect*pixelsPerNDC;
+          const expectedY=map.y-(v.y-anchor.y)*pixelsPerNDC;
+          assert.ok(Math.hypot(x-expectedX,y-expectedY)<1e-6);
         }
       }
     }
@@ -307,4 +311,64 @@ test('a peer behind the avatar paints its live portrait through the minimap',()=
     }
     assert.ok(paintAt(0)>paintAt(12),'portrait moves with the peer behind the forward optical cut');
   }finally{fields.dispose();material.dispose();map.dispose();}
+});
+
+
+test('a triangle straddling the survey eye retains its visible area while a triangle behind the eye is excluded',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,720/540,1,24000);
+  camera.position.set(0,125,-325);camera.lookAt(0,16,0);camera.updateMatrixWorld();
+  scene.add(stage);
+  const resources=[];
+  function triangle(depths,color){
+    const points=[[-.15,0], [.15,0], [0,.15]].map(([x,y],i)=>
+      new T.Vector3(x,y,-depths[i]).applyMatrix4(camera.matrixWorld));
+    const geometry=new T.BufferGeometry().setFromPoints(points);
+    const material=new T.MeshBasicMaterial({color,side:T.DoubleSide});
+    stage.add(new T.Mesh(geometry,material));resources.push(geometry,material);
+  }
+  triangle([.5,.5,-.3],0xff0000);triangle([-.5,-.5,-.3],0x0000ff);
+  const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
+  try{
+    fields.indexStage();fields.update({x:0,y:0,z:0,lookX:0,lookZ:1},0,camera);
+    const {canvas,calls}=recorder();
+    ObservationMap.draw(canvas,fields.mapSnapshot(),{view:'follow',zoom:1,viewport:{width:720,height:540}});
+    assert.ok(calls.some(c=>c[0]==='terrain' && c[1]==='fill' && c[2]==='#ff0000'));
+    assert.ok(!calls.some(c=>c[0]==='terrain' && c[1]==='fill' && c[2]==='#0000ff'));
+    const vertices=calls.filter(c=>c[0]==='terrain' && ['moveTo','lineTo'].includes(c[1])).map(c=>c.slice(-2));
+    assert.ok(vertices.length>=3);
+    assert.ok(vertices.every(([x,y])=>x>=-1e-6 && y>=-1e-6 && x<=720+1e-6 && y<=540+1e-6));
+  }finally{fields.dispose();for(const res of resources)res.dispose();}
+});
+
+test('the last pullback window keeps the optical angular separation through the body center',()=>{
+  const w=720,h=540,camera=new T.PerspectiveCamera(46,w/h,1,24000);
+  const primary={x:0,y:0,z:0,yaw:0},projector=createBlindSpotProjector(T,new T.Scene());
+  const solids=[-.4,.4].map((x,i)=>({x,y:0,z:2,w:.04,h:.04,d:.04,round:true,color:i?'#ef3300':'#0088ee'}));
+  const footprint=[[300,210],[420,210],[420,330],[300,330]];
+  const {canvas,calls}=recorder();
+  let previous;
+  for(const cameraZ of [-.00001,0,.00001]){
+    camera.position.set(0,0,cameraZ);camera.lookAt(0,0,50);camera.updateMatrixWorld();
+    calls.length=0;
+    const result=ObservationMap.draw(canvas,{primary,projector,solids,cameraBasis:cameraBasis(camera)},{
+      view:'follow',zoom:4.99,physicalFootprint:footprint,viewport:{width:w,height:h}});
+    assert.equal(result.aperture,'body');
+    let vertices=[];
+    const centers=[];
+    for(const [layer,action,ink,,,,x] of calls){
+      if(layer!=='terrain')continue;
+      if(action==='beginPath')vertices=[];
+      if(action==='moveTo'||action==='lineTo')vertices.push(x);
+      if(action==='fill' && solids.some(s=>s.color===ink))centers.push((Math.min(...vertices)+Math.max(...vertices))/2);
+    }
+    assert.equal(centers.length,2);
+    const separation=Math.abs(centers[1]-centers[0]);
+    const width=Math.max(...result.frame.map(p=>p[0]))-Math.min(...result.frame.map(p=>p[0]));
+    const height=Math.max(...result.frame.map(p=>p[1]))-Math.min(...result.frame.map(p=>p[1]));
+    const fitted=h/(2*Math.tan(camera.fov*Math.PI/360))*Math.min(width/w,height/h);
+    assert.ok(Math.abs(separation-fitted*.8/(2-cameraZ/unit))<1e-5);
+    assert.ok(Math.abs((centers[0]+centers[1])/2-result.x)<1e-5);
+    if(previous!==undefined)assert.ok(Math.abs(separation-previous)<1e-4);
+    previous=separation;
+  }
 });

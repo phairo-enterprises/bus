@@ -14,6 +14,18 @@ test('a sliced foreground face reveals the floor behind its removed half and kee
   assert.equal(depth.blockers(floor(1,0),floor(2,1)),null);
 });
 
+test('a blocker behind the shifted plane still masks both sides outside the eye box',()=>{
+  const depth=createCanvasEyeOcclusion(),origin={x:25,y:-3,z:180};
+  depth.reset(origin.x,origin.y,origin.z);
+  const near={distanceToPoint:p=>p.z-origin.z-8};
+  const panel=[[-24,-2],[-24,2],[24,2],[24,-2]].map(([x,y])=>({x:origin.x+x,y:origin.y+y,z:origin.z+4}));
+  depth.add(panel[0],panel[1],panel[2],0,false,panel[3],near);
+  const sample=x=>({wx:origin.x+x,wy:origin.y,wz:origin.z+8});
+  assert.deepEqual(depth.blockers(sample(-31),sample(31)),[]);
+  assert.equal(depth.blockers(sample(-44),sample(-33)),null);
+  assert.equal(depth.blockers(sample(33),sample(44)),null);
+});
+
 test('the detached display keeps exactly the eye-visible portions of a line through a doorway',()=>{
   const depth=createCanvasEyeOcclusion(),eye={x:0,y:0,z:0};
   depth.reset(eye.x,eye.y,eye.z);

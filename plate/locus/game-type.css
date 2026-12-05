@@ -35,8 +35,7 @@
 .single-shell #plate #panel { width: min(35rem, calc(100% - 24px)); }
 .command-board.cb-expanded .cb-bindings { grid-auto-rows: max-content; }
 
-/* Projected cap profiles. Fixed slices preserve the shoulder facets and skirt
-   as the face stretches to fit a letter, modifier, space bar or HUD control. */
+/* The shared nine-slice images keep the keytop and front lip together at every key width. */
 :root {
   --cap-letter: url('./keycap-letter.svg');
   --cap-modifier: url('./keycap-modifier.svg');
@@ -53,7 +52,6 @@
   --cap-slice: 15 16 16;
   --cap-width: 28% min(23%, 14px) 30%;
   --cap-travel: 0px;
-  --cap-wall-height: 4px;
   isolation: isolate;
   border-color: transparent;
   border-radius: 0;
@@ -65,7 +63,6 @@
   & .cb-key-name { color: #e0faeb; }
   &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]:not([data-map-lock])) {
     --cap-travel: 2px;
-    --cap-wall-height: 1.5px;
     color: #fff7c2;
     & kbd { color: #fff7c2; }
   }
@@ -92,35 +89,9 @@
   box-sizing: border-box;
   border: 1px solid transparent;
   border-image: var(--cap-image) var(--cap-slice) fill / var(--cap-width) stretch;
-  transform: perspective(270px) translateY(var(--cap-travel)) rotateX(7deg);
-  transform-style: preserve-3d;
-  transform-origin: center 72%;
-}
-/* The top contour meets a folded front edge and a return on the right.
-   Pressing the key shortens both walls inside its original hit rectangle. */
-:root:not([data-keycap-detail="image"]) .wire-cap {
-  inset-block-end: 2px;
-  &::before, &::after {
-    content: "";
-    position: absolute;
-    box-sizing: border-box;
-    pointer-events: none;
-    background: rgb(8 42 28 / .75);
-    border: 1px solid #477959;
-  }
-  &::before {
-    top: 96%; left: 12%; right: 12%; height: var(--cap-wall-height);
-    transform-origin: top; transform: rotateX(-56deg);
-    clip-path: polygon(0 0,100% 0,98% 100%,2% 100%);
-  }
-  &::after {
-    top: 34%; bottom: 18%; left: 97%; width: var(--cap-wall-height);
-    transform-origin: left; transform: rotateY(62deg);
-    clip-path: polygon(0 0,100% 7%,100% 89%,0 100%);
-  }
+  transform: translateY(var(--cap-travel));
 }
 :root[data-keycap-detail="image"] .wire-cap {
-  transform: translateY(var(--cap-travel));
   image-rendering: pixelated;
 }
 :root :is(.command-board.cb-expanded, .max-qwerty):has(button > .wire-cap) {

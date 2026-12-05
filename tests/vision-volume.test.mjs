@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import {BLIND_SPOT_DROP,createVisionVolume,visionWallRadius} from '../plate/vision-volume.js';
+import {setAvatarClip} from '../plate/plate-camera.js';
 import {createVoidSky} from '../plate/world-stars.js';
 import {createAvatarClipPass} from '../plate/plate-render.js';
 import {screenPoint,visiblePrimitive} from '../plate/canvas-panorama.js';
@@ -10,26 +11,44 @@ import {projectHollowSoulFloor} from '../plate/hollow-soul-floor.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const actor={x:0,y:0,z:0,lookX:0,lookZ:1};
-test('environment clipping reaches the foot in a downward gaze while the optical field keeps the sphere center',()=>{
+test('downward clearance reaches the foot inside the player and ends at the player’s sides',()=>{
   const volume=createVisionVolume(T);
   for(const pitch of [0,-Math.PI/6,-Math.PI/2,Math.PI/3]){
     const body={...actor,x:70,y:430,z:113};
     volume.update(body,{width:300},null,pitch);
     volume.setWorldNear(-body.y,true);
-    const rear=volume.planes[0],world=volume.environment.planes[0];
+    const rear=volume.planes[0],footPlane=volume.environment.near;
     const foot=new T.Vector3(body.x,-body.y,body.z),crown=foot.clone().add(new T.Vector3(0,32,0));
     assert.ok(Math.abs(rear.distanceToPoint(volume.origin))<1e-8);
     assert.equal(volume.environment.containsField(foot),pitch<=0);
     if(pitch<0){
-      assert.ok(Math.abs(world.distanceToPoint(foot))<1e-7);
-      assert.ok(Math.abs(world.distanceToPoint(crown)-32*Math.sin(pitch))<1e-7);
-      const above=foot.clone().addScaledVector(world.normal,-.2);
+      assert.ok(Math.abs(footPlane.distanceToPoint(foot))<1e-7);
+      assert.ok(Math.abs(footPlane.distanceToPoint(crown)-32*Math.sin(pitch))<1e-7);
+      const above=foot.clone().addScaledVector(footPlane.normal,-.2);
       assert.equal(volume.containsField(above),true);
       assert.equal(volume.environment.containsField(above),false);
-    }else assert.equal(world.constant,rear.constant);
-    assert.equal(volume.gpuPlanes([],[],new T.PerspectiveCamera(),null,volume.environment.planes)[0],world);
+      const side=above.clone();side.x+=16.01;
+      assert.equal(volume.environment.containsField(side),true);
+      assert.equal(volume.environment.floorShadows.at(-1).every(p=>p.distanceToPoint(side)>0),false);
+    }else assert.equal(footPlane,null);
+    assert.equal(volume.gpuPlanes([],[],new T.PerspectiveCamera(),null,volume.environment.planes)[0],rear);
     volume.setWorldNear(-body.y,false);
-    assert.equal(world.constant,rear.constant);
+    assert.equal(volume.environment.near,null);
+    assert.deepEqual(volume.environment.floorShadows,volume.floorShadows);
+  }
+});
+
+test('wide oblique lenses keep both diagonals of the rectangular rear deck in depth range',()=>{
+  const camera=new T.PerspectiveCamera(48,1.7,1,100),volume=createVisionVolume(T);
+  volume.update(actor,{});
+  for(const side of [-1,1])for(const distance of [4e4,3e8]){
+    camera.position.set(distance,80,side*distance);
+    camera.lookAt(volume.origin);
+    setAvatarClip(camera,volume.origin.x,volume.origin.y,volume.origin.z,visionWallRadius({}),volume.rearDeck);
+    for(const vertex of [...volume.vertices,...volume.rearDeck]){
+      const depth=-vertex.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      assert.ok(depth>=camera.near && depth<=camera.far);
+    }
   }
 });
 const slab={minX:-100,maxX:100,minZ:-100,maxZ:100,floor:0,thickness:12};

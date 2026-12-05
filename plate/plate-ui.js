@@ -88,6 +88,7 @@ import {activateAxiomWorld,setAxiomWorldPage,axiomWorldArrival} from './axiom-wo
 import {districtServiceAt} from './district-service.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
+import {createLookLock} from './look-lock.js';
 import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
 
 const $ = id => document.getElementById(id);
@@ -420,6 +421,14 @@ const renderSpeech=createSpeechOverlay(root);
 const renderWaitRooms=createWaitRoomOverlay(root,openChat);
 let nearbyRoom=null;
 const chatButton=button('Chat',openChat,'action');
+const lookButton=tex('button','Lock look','action');
+lookButton.type='button';
+lookButton.hidden=true;
+const lookLock=createLookLock(canvas,lookButton,{
+  canLook:()=>!lookButton.hidden && rendererOptions.canControl(),
+  look:(dx,dy,body)=>renderer.orbit(dx*rendererOptions.mouseTurn(),dy,body),
+  notice:toast
+});
 const scopeButton=button('Scope',toggleScope,'action');
 scopeButton.dataset.wireKey='';
 scopeButton.style.position='relative';
@@ -437,7 +446,7 @@ function toggleScope(){
 chatButton.title='Open nearby chat (/)';
 const localPlayButton=button('Local play',openLocalPlay,'action');
 localPlayButton.hidden=true;
-$('menu').before(localPlayButton,scopeButton,chatButton);
+$('menu').before(localPlayButton,lookButton,scopeButton,chatButton);
 let textView=null;
 function textViewActive(){return currentDialog==='text-world' && panel.open;}
 function leaveTextWorld(){
@@ -2496,6 +2505,7 @@ function updateHud(state) {
   if (controls === previousHud) return;
   previousHud = controls;
   localPlayButton.hidden=!localCourtyard(state,session);
+  lookButton.hidden=!renderer || !lookLock.supported;
   scopeButton.hidden=demo || !renderer || raceSpectator || isHollowSoul() || reviveActive();
   touchDeck?.refresh();
   root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
@@ -2598,6 +2608,7 @@ function hold(action, source, down) {
   game.press(action,downNow);
 }
 function releaseInputs() {
+  lookLock.release();
   touchDeck?.releaseInputs?.();
   if(heldSources.get('clutch')?.has('pad'))heldOnGuestExit.add('clutch');
   flightStick.x=flightStick.y=0;

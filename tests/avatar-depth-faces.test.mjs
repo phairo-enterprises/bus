@@ -39,6 +39,23 @@ test('a moving world cut refreshes crossing depth writers and restores the uncut
   }finally{f.dispose();}
 });
 
+test('foot clearance keeps distant lateral writers and refreshes a writer crossing the edge of the eye box',()=>{
+  const stage=new T.Group(),geometry=new T.BoxGeometry(4,4,4),material=new T.MeshBasicMaterial();
+  const edge=new T.Mesh(geometry,material),distant=new T.Mesh(geometry,material);
+  edge.position.set(16,0,4);distant.position.set(-40,0,4);stage.add(edge,distant);
+  const near=new T.Plane(new T.Vector3(0,0,1),0);
+  const f=captureFixture(stage);
+  try{
+    assert.deepEqual(f.capture(),allFaces);
+    const draw=()=>f.capture(null,5000,null,near);
+    assert.deepEqual(draw(),[]);
+    near.constant=-8;assert.deepEqual(draw(),[0]);
+    near.constant=-10;assert.deepEqual(draw(),[]);
+    assert.deepEqual(f.capture(),[0]);
+    distant.position.x=-42;assert.deepEqual(draw(),[0,1],'far writer still participates behind the shifted plane');
+  }finally{f.dispose();}
+});
+
 test('the packed eye distance samples each normalized byte at the available fragment precision',()=>{
   for(const precision of ['highp','mediump']){
     const stage=new T.Group(),depth=createAvatarDepth(T,{capabilities:{maxCubemapSize:512,precision}},stage);

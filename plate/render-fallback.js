@@ -15,7 +15,7 @@ import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {cameraModes,createCameraViewState,createFollowCameraHeight,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
-import {avatarArt,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarArt,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
@@ -383,7 +383,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         eye.y+forward.y*d+right.y*x+up.y*y,eye.z+forward.z*d+right.z*x+up.z*y);
       return project(direction);
     });
-    if(!point.eyeOcclusion?.active && corners.every(p=>p.inside) && volume.floorShadows.every(shadow=>
+    if(!point.eyeOcclusion?.active && corners.every(p=>p.inside) && point.volume.floorShadows.every(shadow=>
       shadow.some(plane=>corners.every(p=>
         plane.normal.x*p.wx+plane.normal.y*p.wy+plane.normal.z*p.wz+plane.constant<0)))){
       queue.push(entry);return;
@@ -795,7 +795,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(optic && !optic.fromLens)volume.update(a,state.map,null,Math.asin(optic.lookY));
     else volume.update(a,state.map,undefined,a.lookPitch??0,a.lookRoll??0);
     volume.setWorldNear(-a.y,bodyLook && !inspecting && !optic && !options.program);
-    setAvatarClip(camera,a.x,-a.y+16,a.z||0,visionWallRadius(state.map));
+    setAvatarClip(camera,a.x,-a.y+16,a.z||0,visionWallRadius(state.map),volume.rearDeck);
     if(!optic && !options.compareFrame)bounceLighting.frame(state.map,worldStage,camera,now,options.displayGap,state.mode==='demo');
     options.observeCabinet?.(state,camera,canvas.clientHeight);
     viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
@@ -932,6 +932,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       ? avatarScreenFootprint(camera,zoomAnchor,w,h):null;
     const subject=traveler.update(state.actor,optic?'first':view,zoom);
     const eyeOpacity=optic?0:avatarEyeOpacity(state,view,camera,volume.origin,zoom);
+    let eyeShell=null;
     function collectWorld(){
       for(const [id,cabinet] of cabinets){
         const lod=cabinet.cabinetRoot.cabinetLod;
@@ -1033,14 +1034,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         else classify(item);
       }
       if(eyeOpacity>0){
-        const outline=physicalFootprint??avatarScreenFootprint(camera,volume.origin,w,h);
+        let outline=physicalFootprint??avatarScreenFootprint(camera,volume.origin,w,h);
         if(outline.length>=3){
+          const scale=avatarDisplayScale(insetAnchor,referenceRatio);
+          if(scale>1)outline=outline.map(([x,y])=>[insetAnchor.x+(x-insetAnchor.x)*scale,insetAnchor.y+(y-insetAnchor.y)*scale]);
           const point=projectAt(volume.origin,camera.near);
           const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
           const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
-          queue.push({d:point.d,point:{x:(left+right)/2,y:(top+bottom)/2},
+          eyeShell={d:point.d,point:{x:(left+right)/2,y:(top+bottom)/2},
             border:{halfW:(right-left)/2,halfH:(bottom-top)/2},shell:outline,
-            color:'#'+avatarShellTint(state.actor).toString(16).padStart(6,'0'),opacity:eyeOpacity,item:{centerField:false}});
+            color:'#'+avatarShellTint(state.actor).toString(16).padStart(6,'0'),opacity:eyeOpacity,item:{centerField:false}};
+          queue.push(eyeShell);
         }
       }
       if (subject) {
@@ -1183,8 +1187,16 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           cutPath.moveTo(p.x,p.y);cutPath.lineTo(q.x,q.y);cutPath.lineTo(r.x,r.y);cutPath.closePath();
         });
       }
-      ctx.fillStyle=exterior;ctx.fill(cutPath);
-      if(referenceContext){referenceContext.fillStyle=exterior;referenceContext.fill(cutPath);}
+      function closeRear(context){
+        context.fillStyle=exterior;context.fill(cutPath);
+        if(eyeShell){
+          // The backing just replaced these pixels, including their original
+          // shell blend. Paint the shell once on the restored background.
+          context.save();context.clip(cutPath);paintPrimitive(context,eyeShell);context.restore();
+        }
+      }
+      closeRear(ctx);
+      if(referenceContext)closeRear(referenceContext);
     }
     if(capturePair){
       options.compareFrame('fields',surface);

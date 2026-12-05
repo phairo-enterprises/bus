@@ -94,7 +94,16 @@ export const enclosureOpacity=.84;
 // Bake the same broad fill and directional key into live and streamed glass.
 // Both renderers can show the grade of the basin without a second light pass.
 export const enclosureFacetShade=(x,y,z)=>.58+.42*Math.max(0,.86*y+.44*z-.25*x);
-export const courtChecks=Object.freeze([0x1d4457,0x315c69,0x313e5b,0x424e68]);
+// The tile bodies reuse the workshop's lamp enamels and the market finishes.
+// Advancing three slots each row gives every 3 × 3 neighborhood nine swatches.
+export const courtChecks=Object.freeze([
+  arcadeFinish(cyan).enamel, arcadeFinish(orange).edge, arcadeFinish(purple).enamel,
+  arcadeFinish(red).edge, arcadeFinish(blue).enamel, arcadeFinish(green).edge,
+  arcadeFinish(yellow).enamel, arcadeFinish(cyan).edge, arcadeFinish(red).enamel
+]);
+// The broad basin panes take the shadow tones of those same enamels.
+const basinChecks=[...[cyan,orange,purple,red,blue,green,yellow].map(ink=>arcadeFinish(ink).dark),
+  enclosureColor,0x414c70];
 // The west market uses petrol enamel and amber trim. The warm east ward
 // reverses that pairing. Custom workshop paint keeps its authored swatch.
 const wardFinishes=new Map([
@@ -105,6 +114,15 @@ export function wardFinish(plate){
   if(!tesseractLook || plate.color!==terrainColors.get(plate.region)?.[0])return;
   return wardFinishes.get(plate.region);
 }
+// The seven approaches meet in the same sightline. Their paint also feeds
+// the streamed terrain and the minimap through terrainPaint.
+const approachPaint=new Map([
+  ['court-link',0],['spiral-walk',1],['peer-walk',5],['house-walk',2],
+  ['city-spine',3],['halo-walk',4],['gears-walk',6],
+  ['arcade-west-bridge',7],['arcade-motor-hall',1],['arcade-gallery-ramp',2],['arcade-flight-gallery',5],
+  ['west-market-front-roof',0],['west-market-middle-roof',1],['west-market-high-roof',2],['west-market-low-roof',5],
+  ['east-market-roof',8],['east-market-upper-roof',6],['east-market-annex',4],['east-terrace-roof',3]
+]);
 export const isEnclosure=({region})=>region==='mountain-rim'||region==='undercourt-basin'||region==='basin-skin';
 for(const [region,[source,accent]] of Object.entries(stoneRegions)){
   // Keep the ochre and quarry green legible against the void without lighting
@@ -120,6 +138,12 @@ export const authoredTerrainColor=region=>terrainColors.get(region)[0];
 export function terrainPaint(plate){
   const pair=terrainColors.get(plate.region);
   if(!pair || plate.color!==pair[0])return plate.color;
+  if(tesseractLook && plate.region==='basin-skin'){
+    const cell=/^basin-panel-(\d+)-(\d+)$/.exec(plate.id);
+    if(cell)return basinChecks[(Number(cell[1])+3*Number(cell[2]))%basinChecks.length];
+  }
+  const approach=tesseractLook?approachPaint.get(plate.id):undefined;
+  if(approach!==undefined)return courtChecks[approach];
   const ward=wardFinish(plate);
   if(ward)return dominantSwatch(ward.body);
   return tesseractLook && isEnclosure(plate)?mixSwatches(enclosureColor,pair[0],.65):pair[1];

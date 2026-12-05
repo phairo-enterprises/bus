@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {arcadeColors,arcadeFinish,authoredTerrainColor,terrainPaint} from '../plate/arcade-palette.js';
-import {courtPlate} from '../plate/arcade-court.js';
+import {buildCourt,courtPlate} from '../plate/arcade-court.js';
 import {addTerrainPreviews} from '../plate/terrain-preview.js';
 import {buildPaving,worldSpace} from '../plate/world-landmarks.js';
 
@@ -24,6 +24,9 @@ test('the courtyard crossing and destination footing stay solid between the smok
   const [ridge]=materialsFor(rim.id);
   assert.equal(ridge.color.getHex(),terrainPaint(rim));
   assert.notEqual(ridge.color.getHex(),glass.color.getHex());
+  const basinPatch=worldSpace.plates.filter(p=>/^basin-panel-[1-3]-[1-3]$/.test(p.id));
+  assert.equal(basinPatch.length,9);
+  assert.equal(new Set(basinPatch.map(terrainPaint)).size,9);
   const preview=new T.Group();
   addTerrainPreviews(T,preview,resource=>resource,[{kind:'enclosure',plates:[rim]}]);
   assert(preview.children.length && preview.children.every(mesh=>mesh.material.opacity===glass.opacity));
@@ -38,13 +41,15 @@ test('the courtyard crossing and destination footing stay solid between the smok
   const opaque=tiles.filter(mesh=>solid(mesh.material));
   assert.equal(new Set(opaque.map(mesh=>mesh.material)).size,1);
   const checks=new Set(opaque.map(mesh=>mesh.geometry));
-  assert.equal(checks.size,2);
-  const channels=[...checks].map(geometry=>{
-    const attr=geometry.attributes.color;
-    return rgb(new T.Color().fromBufferAttribute(attr,0).getHex());
-  });
-  assert(Math.abs(channels[0][1]-channels[1][1])>=16);
-  for(const [red,green,blue] of channels)assert(blue>green && green>red);
+  const tone=mesh=>new T.Color().fromBufferAttribute(mesh.geometry.attributes.color,0).getHex();
+  assert.equal(checks.size,9);
+  assert.equal(new Set(opaque.map(tone)).size,9);
+  const {x:w,z:d}=opaque[0].scale;
+  for(const a of opaque)for(const b of opaque){
+    if(a!==b && Math.abs(a.position.x-b.position.x)<2.1*w && Math.abs(a.position.z-b.position.z)<2.1*d)
+      assert.notEqual(tone(a),tone(b),'nearby tiles should have distinct enamel');
+  }
+  for(const geometry of checks)assert.equal(geometry.index.count/3,20);
   for(const pane of panes){
     const {x,z}=pane.position,{x:w,z:d}=pane.scale;
     assert(x-w/2===courtPlate.minX || x+w/2===courtPlate.maxX);
@@ -92,6 +97,17 @@ test('cabinet enamel reflects the lamp family and the courtyard keeps its region
   const west=color('west-roof-ward'),east=color('east-roof-ward');
   assert(Math.min(west[1],west[2])>west[0]);
   assert(east[0]>east[1] && east[1]>east[2]);
+  const routes=['court-link','spiral-walk','peer-walk','house-walk','city-spine','halo-walk','gears-walk'];
+  assert.equal(new Set(routes.map(id=>terrainPaint({id,region:'concourse',color:authoredTerrainColor('concourse')}))).size,routes.length);
+  assert.equal(terrainPaint({id:'court-link',region:'concourse',color:0xaa389c}),0xaa389c);
+  const court=new T.Group();
+  buildCourt(T,court,resource=>resource,new T.BoxGeometry());
+  const fins=court.children.filter(mesh=>mesh.children.some(part=>part.glassLod));
+  for(const bank of [-14,796]){
+    const row=fins.filter(mesh=>mesh.position.x===bank);
+    assert.equal(row.length,5);
+    assert.equal(new Set(row.map(mesh=>mesh.children[0].material.color.getHex())).size,5);
+  }
   assert.equal(terrainPaint({region:'west-roof-ward',color:0xaa389c}),0xaa389c);
   assert.equal(terrainPaint({region:'west-quarry',color:0xaa389c}),0xaa389c);
 });
