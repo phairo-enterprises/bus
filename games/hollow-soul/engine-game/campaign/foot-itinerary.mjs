@@ -1,0 +1,28 @@
+/** Advisory source contact graph only. No path execution, teleport, permission or grant. */
+import {CAMPAIGN_GEOMETRY_CONTACTS,CAMPAIGN_GEOMETRY_OFFSETS} from './data/geometry.mjs';
+import {FINAL_RELEASE_ROUTE_CONTACTS,FINAL_RELEASE_ROUTE_AVATAR_OFFSETS,FINAL_RELEASE_ROUTE_CAPABILITY} from '../../experiments/object-local-motion/final-release-route-data.mjs';
+import {decodeLocalBody} from '../../experiments/object-local-motion/fp32-wire.mjs';
+import {isCombatActive} from '../../experiments/object-local-motion/combat-state.mjs';
+import {STARTER_ROUTE_CONTACTS,STARTER_ROUTE_AVATAR_OFFSETS} from '../../experiments/object-local-motion/starter-route-data.mjs';
+import {IMPERIAL_ROUTE_CONTACTS,IMPERIAL_ROUTE_AVATAR_OFFSETS} from '../../experiments/object-local-motion/imperial-route-data.mjs';
+import {RETURN_WORKS_ROUTE_CONTACTS,RETURN_WORKS_ROUTE_AVATAR_OFFSETS} from '../../experiments/object-local-motion/return-works-route-data.mjs';
+import {SERVICE_ROUTE_CONTACTS,SERVICE_ROUTE_AVATAR_OFFSETS,SERVICE_ROUTE_CAPABILITY} from '../../experiments/object-local-motion/service-route-data.mjs';
+import {finalReleaseTravelEvidence} from '../../experiments/object-local-motion/final-release-state.mjs';
+import {assertImperialContact} from '../../experiments/object-local-motion/imperial-story-state.mjs';
+import {assertReturnWorksContact} from '../../experiments/object-local-motion/return-works-state.mjs';
+import {assertServiceRouteContact} from '../../experiments/object-local-motion/service-route-state.mjs';
+const added=[...STARTER_ROUTE_CONTACTS.filter(c=>c.id.startsWith('starter:K10:')),...IMPERIAL_ROUTE_CONTACTS.filter(c=>['imperial:W0:from','imperial:W0:to','imperial:F0:from','imperial:F0:to'].includes(c.id)),...RETURN_WORKS_ROUTE_CONTACTS,...SERVICE_ROUTE_CONTACTS];
+const addedIds=new Set(added.map(c=>c.id));
+const contacts=[...FINAL_RELEASE_ROUTE_CONTACTS,...CAMPAIGN_GEOMETRY_CONTACTS,...added],offsets={...STARTER_ROUTE_AVATAR_OFFSETS,...IMPERIAL_ROUTE_AVATAR_OFFSETS,...RETURN_WORKS_ROUTE_AVATAR_OFFSETS,...SERVICE_ROUTE_AVATAR_OFFSETS,...FINAL_RELEASE_ROUTE_AVATAR_OFFSETS,...CAMPAIGN_GEOMETRY_OFFSETS};
+// Evaluate directional admission without moving the accepted actor. Service evidence
+// remains conservative: it must already be derived at the CURRENT accepted origin.
+function admits(r,c,from,to){if(!addedIds.has(c.id))return true;const projected={...r,travel:{...r.travel,avatar:{...r.travel.avatar,objectId:from}}};try{assertImperialContact(projected,'avatar',c.id,to);assertReturnWorksContact(projected,'avatar',c.id,to);assertServiceRouteContact(projected,'avatar',c.id,to);return true;}catch{return false;}}
+function overlapCue(contact,footprint){const boxes=contact.regions.map((region,i)=>{const offset=offsets[contact.objects[i]];return {minU:Math.min(...region.map(p=>p.u))-offset[0],maxU:Math.max(...region.map(p=>p.u))-offset[0],minV:Math.min(...region.map(p=>p.v))-offset[1],maxV:Math.max(...region.map(p=>p.v))-offset[1]};});const box={minU:Math.max(...boxes.map(b=>b.minU)),maxU:Math.min(...boxes.map(b=>b.maxU)),minV:Math.max(...boxes.map(b=>b.minV)),maxV:Math.min(...boxes.map(b=>b.maxV))},cue={u:(box.minU+box.maxU)/2,v:(box.minV+box.maxV)/2};if(boxes.some(b=>cue.u+footprint.minU<b.minU||cue.u+footprint.maxU>b.maxU||cue.v+footprint.minV<b.minV||cue.v+footprint.maxV>b.maxV))return null;return cue;}
+export function footItinerary(r,next){const base={advisory:true,scope:'Advisory room/contact itinerary only. Cues use the avatar’s own plane; travel within each room and actual contact acceptance remain authoritative.',steps:[]};if(!next)return {...base,available:false,reason:'No ready notebook action.'};if(r.mode!=='on-foot')return {...base,available:false,reason:'Foot itinerary unavailable while riding.'};if(r.pocket.phase==='inside')return {...base,available:false,reason:'Return from the pocket before using this world itinerary.'};if(r.playerResources.hp<=0||isCombatActive(r.combat)||[r.encounter,r.pocketEncounter].filter(Boolean).some(e=>e.objectId===r.travel.avatar.objectId&&['active','retreating'].includes(e.phase)))return {...base,available:false,reason:'Resolve the current combat or exhaustion first.'};
+ const known=new Set([...r.storyEvidence,...r.campaign.tokens]);if(r.finalRelease.record?.type==='RELEASE_SERVICE_ROAD'&&r.finalRelease.worldEvidence.includes(FINAL_RELEASE_ROUTE_CAPABILITY))known.add(FINAL_RELEASE_ROUTE_CAPABILITY);
+ // Never promote a bare service token or projected future admission into capability.
+ known.delete(SERVICE_ROUTE_CAPABILITY);try{if(finalReleaseTravelEvidence(r,'avatar').includes(SERVICE_ROUTE_CAPABILITY))known.add(SERVICE_ROUTE_CAPABILITY);}catch{}
+ const body=decodeLocalBody(r.bodies.avatar),edges=contacts.filter(c=>c.requires.every(x=>known.has(x))).map(c=>({contact:c,cue:overlapCue(c,body.footprint)})).filter(e=>e.cue),start=r.travel.avatar.objectId,queue=[{objectId:start,steps:[]}],seen=new Set([start]);
+ while(queue.length){const current=queue.shift();if(current.objectId===next.objectId)return {...base,available:true,target:{id:next.id,label:next.label,objectId:next.objectId,anchor:{...next.anchor}},steps:current.steps};for(const {contact:c,cue} of edges){const i=c.objects.indexOf(current.objectId);if(i<0||i===1&&!c.bidirectional)continue;const to=c.objects[1-i];if(seen.has(to)||!admits(r,c,current.objectId,to))continue;seen.add(to);queue.push({objectId:to,steps:[...current.steps,{contactId:c.id,fromObjectId:current.objectId,toObjectId:to,ownPlaneCue:{...cue},requires:[...c.requires]}]});}}
+ return {...base,available:false,reason:'No route in the existing foot-contact graph is open with your accepted capabilities.'};
+}

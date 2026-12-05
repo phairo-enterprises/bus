@@ -1,3 +1,5 @@
+import {enrichArchiveCabinetScene} from './engine-game/campaign/archive-cabinet-scene.mjs';
+import {archiveInvestigationLeads} from './engine-game/campaign/archive-investigation-leads.mjs';
 import {worksJournal,worksJournalPage} from './engine-game/campaign/works-journal.mjs';
 import {imperialWorksPage} from './engine-game/campaign/imperial-works-page.mjs';
 import {reservoirWalk} from './engine-game/campaign/sever/reservoir-walk.mjs';
@@ -160,7 +162,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   return Object.freeze({
     ...game,
     getSampleGauge,
-    ...(maintenance ? {getReturnWorksJournal:()=>worksJournal(game.getAcceptedState().rules),getMaintenanceBars:()=>nativeBarProps(game.getAcceptedState().rules)} : {}),
+    ...(maintenance ? {getArchiveInvestigationLeads:()=>archiveInvestigationLeads(game.getAcceptedState().rules),getReturnWorksJournal:()=>worksJournal(game.getAcceptedState().rules),getMaintenanceBars:()=>nativeBarProps(game.getAcceptedState().rules)} : {}),
     ...(loaded ? {getTransferLoadTest:()=>cycleView(game.getAcceptedState().rules)} : {}),
     ...(handling ? {getTransferCustody:()=>handlingView(game.getAcceptedState().rules)} : {}),
     getCampaignContent(interactionId = null) {
@@ -185,6 +187,18 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         const rules = game.getAcceptedState().rules;
         page = imperialWorksPage(rules,page,interactionId);
         page = worksJournalPage(rules,page,interactionId);
+        page = enrichArchiveCabinetScene(rules,page);
+        if (!interactionId && ['AF02','AF04','AF09'].includes(page?.sceneId)) {
+          const leads = archiveInvestigationLeads(rules);
+          if (leads.length) {
+            const notes = leads.map(lead => {
+              const place = lead.id === 'SPEAK_NELL' ? 'Highfold' : 'Quiet Station';
+              const status = lead.status === 'followed-up' ? 'Conversation recorded' : 'Optional follow-up';
+              return {speaker:'NOTEBOOK',text:status + ' · ' + place + ' · ' + lead.label};
+            });
+            page = {...page,lines:[...page.lines,...notes]};
+          }
+        }
       }
       if (!firsthand || interactionId || !page || page.route) return page;
       const rules = game.getAcceptedState().rules;
