@@ -37,3 +37,13 @@ New campaigns include both fixtures. Earlier slots open in their recorded editio
 ```sh
 node verify-public-inlet.mjs PATH_TO_DISPOSABLE_CROSSWELL_A_TEST_FLOOR_JOURNAL
 ```
+
+## Last Spill transfer preparation
+
+At the Last Spill regulator, inspect the transfer equipment at the rack (326, 240). Once all three feeds are isolated, the inner passage at (330, 240) leads to the dry room. Inspect the empty receiver at (330, 220), then isolate it. The exterior shutter keeps its existing ending requirement. The equipment stays on the rack and the final choice remains open.
+
+These operations and the inner passage come from the retained neutral-transfer chapter and its v22 geometry. New campaigns use the transfer-preparation edition. Inlet-edition journals can reopen under their original rules or explicitly upgrade in a separate slot. From the submitted game over Crosswell v47, run the following with a disposable copy of the r7149 Crosswell A Hollow/dispatch test-floor journal.
+
+```sh
+node verify-transfer-preparation.mjs PATH_TO_DISPOSABLE_TEST_FLOOR_JOURNAL
+```
