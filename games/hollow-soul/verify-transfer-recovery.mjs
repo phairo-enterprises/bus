@@ -107,6 +107,28 @@ assert.equal(result.operatorID,actor);
 assert.equal(result.positionHalfU,658);
 assert.deepEqual(rules().coreTasks,credit);
 assert.ok(!rules().campaign.tokens.includes('DRY_EXIT_OPEN'));
+const historical=game.getCampaignContent(reset);
+assert.equal(historical.route,undefined);
+let crossings=0;
+for(let n=0;n<180;n++){
+  const route=game.getCampaignContent().route;
+  assert.ok(route);
+  if(route.review) break;
+  if(route.contact){ game.handoff(route.contact); crossings++; }
+  else {
+    assert.ok(['east','west','north','south'].includes(route.heading));
+    game.navigationUpdate({heading:route.heading,move:true,attack:false,defend:false});
+  }
+}
+assert.equal(crossings,1);
+assert.deepEqual(game.getAcceptedBodies().avatar.position,{u:334,v:240});
+const review=game.getCampaignContent().route.review;
+assert.deepEqual(review.missing,['supported-service-plan']);
+assert.equal(review.met.length,5);
+assert.equal(review.finalAction,null);
+assert.deepEqual(game.getCampaignContent(reset),historical);
+assert.deepEqual(rules().coreTasks,credit);
+assert.equal(view().receiver.occupiedBy,seated.id);
 reopen();
 assert.deepEqual(game.getTransferLoadTest(),result);
 assert.equal(readFileSync(process.argv[2],'utf8'),original);

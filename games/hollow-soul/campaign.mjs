@@ -1,3 +1,4 @@
+import {regulatorReturn} from './engine-game/campaign/transfer/regulator-return.mjs';
 import {createLoadedCampaignSession} from './experiments/object-local-motion/loaded-session.mjs';
 import * as originalCycle from './engine-game/campaign/transfer/loaded-cycle.mjs';
 import * as recoverableCycle from './engine-game/campaign/transfer/recoverable-cycle.mjs';
@@ -147,7 +148,8 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
       const page = game.getCampaignContent(interactionId);
       if (!firsthand || interactionId || !page) return page;
       const rules = game.getAcceptedState().rules;
-      const route = waterlineGuide(rules,game.getAcceptedBodies().avatar.position,
+      const position=game.getAcceptedBodies().avatar.position;
+      const route = (loaded && regulatorReturn(rules,position,game.getAvailableContacts,cycleView)) || waterlineGuide(rules,position,
         game.getAvailableContacts,game.getAvailableInteractions);
       if (!route) return page;
       return {...page,route,lines:[...page.lines,{speaker:'ROUTE',text:route.text}]};
