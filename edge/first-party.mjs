@@ -1,3 +1,4 @@
+import {publicLighting} from './world-lighting.mjs';
 // The Pages hostname owns the entrance. The MAX gateway owns game state and
 // dispatches to the pack authorities behind its private service bindings.
 const publicOrigin = 'https://backupstrats.com';
@@ -21,6 +22,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (url.origin !== publicOrigin) return gameError(404, 'not_found', 'Unknown game host.');
+    if(path==='/api/world/lighting')return publicLighting(request,env);
     const spectator = path === '/world/spectate';
     const operation = worldOperation.test(path) || reviveOperation.test(path);
     if (!operation && !spectator) return fetch(request);

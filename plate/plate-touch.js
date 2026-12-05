@@ -87,7 +87,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
   function updateKeys() {
     for (const key of panel.querySelectorAll('[data-qkey]')) {
       const id = key.dataset.qkey;
-      key.textContent = id === 'More' ? (more?'ABC':'123 / #') : labels[id] || keyOf(id);
+      key.firstElementChild.textContent = id === 'More' ? (more?'ABC':'123 / #') : labels[id] || keyOf(id);
       if (['Shift','Alt','Control','CapsLock'].includes(id)) key.setAttribute('aria-pressed',String(active(id)));
       key.toggleAttribute('data-down',[...held.values()].some(h=>h.id===id));
     }
@@ -113,6 +113,8 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
         if (labels[id] || id==='More') b.setAttribute('aria-label',id==='More'?(more?'Letters':'Symbols and function keys'):id);
         if (['Shift','CapsLock','Backspace','Enter','More'].includes(id)) b.className = 'qk-wide';
         if (id==='Space') b.className = 'qk-space';
+        b.append(doc.createElement('span'));
+        if(win.MAXKeyboardLayout?.keycapFace)b.append(win.MAXKeyboardLayout.keycapFace(doc));
         row.append(b);
       }
       panel.append(row);
@@ -495,6 +497,7 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     node.classList.toggle('max-game-stick',Boolean(action.stick));
     node.setAttribute('aria-label',action.label);
     node.textContent=action.stick?'':action.short || action.label;
+    if(!action.stick && doc.defaultView.MAXKeyboardLayout?.keycapFace)node.append(doc.defaultView.MAXKeyboardLayout.keycapFace(doc));
     stage.append(node); members.set(id,node); place(id,node);
   }
   function removeKeys() {

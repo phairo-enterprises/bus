@@ -4,6 +4,8 @@
   "compatibility_date": "2026-01-01",
   "workers_dev": false,
   "preview_urls": false,
+  // Optional LIGHTING_DATABASE_URL points /api/world/lighting directly at the
+  // self-hosted HTTPS /v1/database/<name> endpoint. Otherwise MAX_GAME serves it.
   "services": [
     {
       "binding": "MAX_GAME",

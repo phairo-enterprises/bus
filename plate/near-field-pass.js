@@ -8,9 +8,22 @@ export const NEAR_RIM_LAYER = 6;
 // The field's shader hooks add clipping and visibility tests while retaining
 // the previous vertex and depth program. Unknown hooks keep the complete replay.
 const depthHookParents=new WeakMap();
+const surfaceHookParents=new WeakMap();
 export function depthPreservingHook(hook,parent){
   depthHookParents.set(hook,parent);
   return hook;
+}
+// A cloned authored material will be bound to the new object's eye and rim
+// on its next draw. Carry its original customization across without binding
+// a second copy of the old display uniforms.
+export function surfacePassHook(hook,compile,key){
+  surfaceHookParents.set(hook,{compile,key});
+  return depthPreservingHook(hook,()=>compile);
+}
+export function authoredSurfaceProgram(material){
+  let program={compile:material.onBeforeCompile,key:material.customProgramCacheKey()};
+  while(surfaceHookParents.has(program.compile))program=surfaceHookParents.get(program.compile);
+  return program;
 }
 const transparentOrder=(a,b)=>a.groupOrder-b.groupOrder || a.object.renderOrder-b.object.renderOrder || b.z-a.z || a.object.id-b.object.id;
 
@@ -85,7 +98,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     patched.add(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
     material.customProgramCacheKey=()=>key+'/center-rim';
-    material.onBeforeCompile=depthPreservingHook(function(shader,gl){
+    material.onBeforeCompile=surfacePassHook(function(shader,gl){
       compile.call(this,shader,gl);
       Object.assign(shader.uniforms,rimUniforms);
       const declarations=`uniform bool centerRimOnly;uniform ${precision} sampler2D centerSelectionDepth;\n`+partitionSource+'\n';
@@ -94,7 +107,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           vec2 pixel=gl_FragCoord.xy*centerScreenScale;
           if(centerUsesCapture(centerPixelSpan(centerSelectionDepth,pixel),pixel))discard;
         }`);
-    },()=>compile);
+    },compile,key);
     material.needsUpdate=true;
   }
 

@@ -8,6 +8,7 @@ import {HOUSING_DEMO_RULES} from './housing-demo.js';
 import {surveyPaymentReceipt} from './dire-custody.js';
 import {createResidentMarket} from './resident-market.js';
 import {unitsPerMetre} from './community-geometry.js';
+import {distantObservation,observationTicks} from './distant-actor-view.js';
 
 const prefix='max.sandbox.v1.', humans=100, bots=1000, nearbyLimit=4;
 const regionSize=1024, vicinity=880, clearance=100, arrivalInterval=240;
@@ -412,7 +413,29 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       if(local.has(e))continue;
       const p=position(e);
       if(!p || Math.hypot(p.x-actor.x,p.y-actor.y,p.z-actor.z)<distantStart)continue;
-      bodies.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,ordinal:e.ordinal});
+      const body={...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,ordinal:e.ordinal};
+      if(residents.has(e.id) || newsReaders.has(e.id)){
+        // These positions arrive from the housing or newsroom systems.
+        // Use their real successive receipts, just as for a network seat.
+        e.farMotion=null;bodies.push(body);continue;
+      }
+      // Publish a coarse section of the scheduled route. The precision pose
+      // remains available to the scope. Standing periods have no drift.
+      if(!e.farMotion || activeClock<e.farMotion.tick || activeClock>=e.farMotion.tick+e.farMotion.duration){
+        let duration=observationTicks,end=position(e,undefined,activeClock+duration),exit=null;
+        if(!end){
+          // The route crosses a known entrance during this interval. Keep
+          // its last courtyard step for the short on-screen departure.
+          let lo=0,hi=duration;
+          while(hi-lo>1){
+            const mid=Math.floor((lo+hi)/2);
+            if(position(e,undefined,activeClock+mid))lo=mid;else hi=mid;
+          }
+          duration=Math.max(1,lo);end=position(e,undefined,activeClock+lo);exit=end;
+        }
+        e.farMotion=distantObservation(p,end,activeClock,duration,exit);
+      }
+      bodies.push({...body,farMotion:e.farMotion,farClock:activeClock});
     }
     return bodies;
   }

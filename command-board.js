@@ -105,7 +105,7 @@
         if(label.length>1)legend.dataset.word='';
         if(shortGlyph[code])legend.dataset.short=shortGlyph[code];
         const name=createElement('span','cb-key-name');
-        cap.append(legend,name);
+        cap.append(legend,name,layout.keycapFace(doc));
         row.append(cap);
         caps.set(code,{cap,name});
       }

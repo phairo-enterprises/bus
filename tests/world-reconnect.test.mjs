@@ -16,7 +16,7 @@ function joined(pose,token='first-seat') {
   return json({id:token,displayName:'Indigo',courtyardPose:1,admissionPose:pose,frame:frame(pose)});
 }
 
-function setup(t,respond,identity=()=>Response.json({identity:'player',token:'player-token'})) {
+function setup(t,respond,identity=()=>Response.json({identity:'player',token:'player-token'}),readPlayTurn) {
   let clock=0, id=0, pose=start;
   const epoch=Date.UTC(2026,11,3,12);
   t.mock.method(Date,'now',()=>epoch+clock);
@@ -38,7 +38,7 @@ function setup(t,respond,identity=()=>Response.json({identity:'player',token:'pl
       return path==='world_leave' ? json({ok:true}) : respond(call);
     }
   });
-  const client=createWorldOnline({browser,readPose:()=>pose,onFrame:next=>frames.push(next)});
+  const client=createWorldOnline({browser,readPlayTurn,readPose:()=>pose,onFrame:next=>frames.push(next)});
   t.after(()=>client.leave());
   async function advance(ms) {
     const end=clock+ms;
@@ -55,6 +55,32 @@ function setup(t,respond,identity=()=>Response.json({identity:'player',token:'pl
   }
   return {client,browser,calls,frames,advance,move:point=>{pose=point;}};
 }
+
+test('slow receipts hold new input until its turn while an uncertain packet retries unchanged',async t=>{
+  let release,attempt=0,turn=null;
+  const {client,calls,advance,move}=setup(t,call=>{
+    if(call.path==='world_join')return joined(start);
+    attempt++;
+    if(attempt===2 || attempt===3)return new Promise(resolve=>{release=resolve;});
+    return json({accepted:call.body.seq,frame:frame(call.body.pose??start)});
+  },undefined,()=>turn);
+  await client.join('Indigo',start);await advance(0);
+  move(moving);await advance(600);await advance(400);
+  assert.equal(client.networkPressure(1000).waiting,true);
+  turn={serial:null,nextAt:1400};move(airborne);
+  release(new Response('Unavailable',{status:503}));await settle();
+  await advance(250);
+  const packets=()=>calls.filter(c=>c.path==='world_sync').slice(1).map(c=>c.body);
+  assert.equal(packets().length,2);assert.deepEqual(packets()[0],packets()[1]);
+  assert.equal(client.networkPressure(1250)?.waiting,true);
+  const retry=packets()[1];
+  release(json({accepted:retry.seq,frame:frame(retry.pose??start)}));await settle();
+  assert.equal(client.networkPressure(1250),null);
+  await advance(500);assert.equal(packets().length,2);
+  turn={serial:1,nextAt:1900};await advance(150);
+  assert.equal(packets().length,3);assert.deepEqual(packets()[2].pose,airborne);
+  await advance(350);assert.equal(packets().length,3);
+});
 
 for(const supported of [true,false]) {
   test(`shared plate clutch hold, release and idle packets on a ${supported?'current':'legacy'} host`,async t=>{

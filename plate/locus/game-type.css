@@ -35,6 +35,94 @@
 .single-shell #plate #panel { width: min(35rem, calc(100% - 24px)); }
 .command-board.cb-expanded .cb-bindings { grid-auto-rows: max-content; }
 
+/* The hit rectangle and the pixel legend stay in screen space. The clear
+   cap, front wall and side wall share a single local 3D transform. */
+:root :is(#plate #map-zoom-controls, #plate, .command-board, .max-qwerty, .max-key-layer)
+    button:has(> .wire-cap) {
+  --cap-depth: 6px;
+  --cap-inset: 2px;
+  --cap-edge: #6fe9a4;
+  --cap-wall-edge: #46926b;
+  --cap-glass: rgb(9 76 44 / 28%);
+  --cap-wall: rgb(6 43 29 / 60%);
+  isolation: isolate;
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #d9ffe8;
+  box-shadow: none;
+  text-shadow: 0 1px 1px #00180c, 1px 0 1px #00180c, -1px 0 1px #00180c;
+  & kbd { color: #b7ffd0; }
+  & .cb-key-name { color: #dcf9e4; }
+  &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]:not([data-map-lock])) {
+    --cap-depth: 2px;
+    --cap-glass: rgb(32 147 79 / 60%);
+    --cap-edge: #c6ffd6;
+  }
+  &:disabled { --cap-edge: #739583; --cap-glass: rgb(19 48 31 / 27%); }
+  &:focus-visible { outline: 2px solid #c4ffd3; outline-offset: -2px; }
+}
+.max-qwerty button:has(> .wire-cap), button[data-wire-key] { position: relative; }
+:root #plate #map-zoom-controls button[data-map-lock][data-at-socket] {
+  --cap-inset: 18%;
+  --cap-depth: 3px;
+  color: #c6ffd9;
+  border-color: transparent;
+  background: transparent;
+}
+.wire-cap {
+  display: block;
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: var(--cap-inset) calc(var(--cap-inset) + 2px) calc(var(--cap-inset) + var(--cap-depth)) var(--cap-inset);
+  box-sizing: border-box;
+  border: 1px solid var(--cap-edge);
+  background: var(--cap-glass);
+  transform: perspective(580px) rotateY(-14deg) rotateX(25deg);
+  transform-style: preserve-3d;
+  transform-origin: center bottom;
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    box-sizing: border-box;
+    border: 1px solid var(--cap-wall-edge);
+    background: var(--cap-wall);
+    pointer-events: none;
+  }
+  &::before {
+    top: 100%; left: -1px; right: -1px; height: var(--cap-depth);
+    transform-origin: center top; transform: rotateX(-90deg);
+  }
+  &::after {
+    left: 100%; top: -1px; bottom: -1px; width: var(--cap-depth);
+    transform-origin: left center; transform: rotateY(90deg);
+  }
+}
+/* One nine-slice image preserves the edges on narrow caps and on Space.
+   Low graphics uses this same texture for every key, including map controls. */
+:root[data-keycap-detail="image"] .wire-cap {
+  inset: var(--cap-inset);
+  transform: none;
+  background: transparent;
+  border: 6px solid transparent;
+  border-image: url('./wire-keycap.png') 8 fill / 6px stretch;
+  image-rendering: pixelated;
+  &::before, &::after { content: none; }
+}
+:root[data-keycap-detail="image"] button:is([data-held],[data-down],.max-key-held,:active,[aria-pressed="true"]:not([data-map-lock])) > .wire-cap {
+  background: var(--cap-glass);
+  background-clip: padding-box;
+}
+:root :is(.command-board.cb-expanded, .max-qwerty):has(button > .wire-cap) {
+  background: rgb(4 25 16 / 85%);
+  border-color: #427c5a;
+}
+@media (forced-colors: active) {
+  :root button:has(> .wire-cap) { outline: 1px solid ButtonText; outline-offset: -1px; }
+  .wire-cap { visibility: hidden; }
+}
+
 /* Keep the map's selected accent. The idle surface, focus mark, and solid
    single-pixel edges follow the Locus keyboard and project reader. */
 :root:not([data-arcade-look="vanilla"]) {
@@ -128,6 +216,7 @@ input[type="file"]::file-selector-button {
 .gauge-reader :is(.status, .note, label, small) { color: var(--game-note); }
 
 @media (max-width: 600px) {
+  #plate .mast nav { flex-wrap: wrap; justify-content: flex-end; min-inline-size: 0; }
   #plate #panel header h2 { font-size: 1.25rem; line-height: 1.2; }
   #plate #panel header { gap: .5rem; }
   #plate #panel .close { flex-shrink: 0; }

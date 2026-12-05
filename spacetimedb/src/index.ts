@@ -2,6 +2,7 @@ import { schema, table, t } from 'spacetimedb/server';
 import { joinWorld, syncWorld, leaveWorld, editWorldPlate, spectateWorld } from './world-service.mjs';
 import { signalWorldPeer } from './world/peer-rendezvous.mjs';
 import {localDemoCheckpoint} from './local-demo.mjs';
+import {exchangeLighting} from './world-lighting.mjs';
 import {editorLibrary} from './editor-library.mjs';
 import * as communityPlateTables from './community-plate-tables';
 import {reviveCommand,watchRevive} from './revive-room.mjs';
@@ -64,6 +65,8 @@ const worldNewsDesk=table({name:'world_news_desk'},{id:t.u8().primaryKey(),dirty
   editorVersion:t.string(),catalogVersion:t.string(),plates:t.string()});
 const worldNewsWalk=table({name:'world_news_walk'},{id:t.u8().primaryKey(),tick:t.u64(),readers:t.string(),visible:t.string()});
 const worldWaitRooms=table({name:'world_wait_rooms'},{id:t.u8().primaryKey(),book:t.string()});
+const worldLightTile=table({name:'world_light_tile'},{id:t.string().primaryKey(),revision:t.string(),
+  cycle:t.u32(),directions:t.u32(),votes:t.byteArray(),samples:t.u16(),updated:t.u64(),lease:t.string(),leaseUntil:t.u64()});
 
 const reviveRoom=table({name:'revive_room'},{mode:t.string().primaryKey(),body:t.string()});
 const reviveAdmission=table({name:'revive_admission'},{key:t.string().primaryKey(),mode:t.string()});
@@ -73,11 +76,14 @@ const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),v
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
 const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldCityMotion, worldCityWorkshop, worldNewsDesk, worldNewsWalk, worldPeerLink,
-  editorCatalog,editorReader,editorPlate,worldWaitRooms,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
+  editorCatalog,editorReader,editorPlate,worldWaitRooms,worldLightTile,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
   env:{WAIT_ROOM_PLATE_TERMS:t.option(t.string()),GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
     WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
 export default world;
+
+export const world_lighting=world.procedure({packet:t.string()},t.string(),(ctx,{packet})=>
+  ctx.withTx(tx=>JSON.stringify(exchangeLighting(tx.db.worldLightTile,packet,Number(tx.timestamp.microsSinceUnixEpoch/1000n)))));
 
 export const world_local_demo = world.procedure(
   {expectedRevision:t.string(), checkpoint:t.string()}, t.string(),

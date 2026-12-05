@@ -413,7 +413,8 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
       for(const [index,slot] of field.slots.entries()){
         const members=slot.items.map(({object})=>{
           const variant=object.userData.renderLodVariant;
-          return variant===undefined?object.id:object.id+':'+variant;
+          const id=variant===undefined?object.id:object.id+':'+variant;
+          return object.bounceSurfaceCount?id+':light'+object.bounceEdition:id;
         }).join(',');
         if(!members){slot.key=null;slot.preview=null;slot.members='';continue;}
         const key=field.cell+'|'+index+'|'+members;
@@ -442,7 +443,7 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
         slot.preview=null;
         if(prior && prior.split('|',1)[0]===field.cell)slot.preview=prior;
         slot.members=members;
-        slot.persistKey=slot.items.every(e=>e.staticKey)
+        slot.persistKey=slot.items.every(e=>e.staticKey && !e.object.bounceSurfaceCount)
           ? field.cell+'|'+index+'|'+slot.items.map(e=>e.staticKey+':'+(e.object.userData.renderLodVariant??'')).join(',')+suffix : null;
       }
       slot.key=key;

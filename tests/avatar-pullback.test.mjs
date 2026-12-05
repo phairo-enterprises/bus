@@ -40,7 +40,7 @@ test('the world shell emerges continuously without hiding the forward view on th
   }
 });
 
-test('an opaque map portrait holds its projected size on both sides of 1x until the world ball meets it',t=>{
+test('the rear survey holds its close zoom, shares the body projection at ordinary follow and clips its own portrait',t=>{
   const w=1280,h=720,viewport={width:w,height:h};
   const camera=new T.PerspectiveCamera(46,w/h,1,1e7),eye=new T.Vector3(0,16,0);
   const projector=createBlindSpotProjector(T,new T.Scene());
@@ -53,8 +53,8 @@ test('an opaque map portrait holds its projected size on both sides of 1x until 
     createElement:()=>({getContext:()=>({...paint})}),
     defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}}};
   let portrait;
-  t.mock.method(globalThis,'drawGravyAvatar',(ctx,x,y,r,b,pose)=>{
-    portrait={x,y,r,alpha:ctx.globalAlpha,pose};
+  t.mock.method(globalThis,'drawGravyAvatar',(ctx,x,y,r,b,pose,tint,coarse,plain,opacity,slice)=>{
+    portrait={x,y,r,alpha:ctx.globalAlpha*opacity,pose,slice};
   });
   function sample(zoom,hidePortrait=false,options={}){
     const target=new T.Vector3(0,60,-64);
@@ -68,7 +68,8 @@ test('an opaque map portrait holds its projected size on both sides of 1x until 
       {view:'follow',zoom,overviewProgress:progress,anchor,viewport,hidePortrait,...options});
     if(hidePortrait){assert.equal(portrait,null);return;}
     assert.ok(portrait,'portrait on pullback at '+zoom);
-    assert.equal(portrait.alpha,1);
+    assert.equal(portrait.alpha,mapPaints[0]);
+    assert.ok(portrait.alpha>0 && portrait.alpha<1);
     assert.equal(portrait.pose,primary);
     const deck=projector.localPoint({x:0,y:projector.socket.position.y,z:0});
     const deckY=h/2*(1-new T.Vector3(deck.x,deck.y,deck.z).project(camera).y);
@@ -76,38 +77,31 @@ test('an opaque map portrait holds its projected size on both sides of 1x until 
     const placement=globalThis.ObservationMap.placement(canvas);
     const top=Number(canvas.style.transform.match(/,(-?\d+)px/)[1]);
     assert.ok(placement.frame.every(([,y])=>y>=top && y<=top+placement.height),'backing contains the projected casing at '+zoom);
-    return {map:portrait.r,world:anchor.radius,portraitY:portrait.y,worldY:anchor.y,deckY,mapPaints,outlineOpacity,placement};
+    return {map:portrait.r,world:anchor.radius,portraitY:portrait.y,worldY:anchor.y,deckY,mapPaints,outlineOpacity,placement,slice:portrait.slice};
   }
   const start=sample(1);
-  assert.ok(start.world>start.map);
-  assert.ok(Math.abs(start.deckY-start.portraitY-start.map)<1);
-  assert.ok(start.portraitY>start.worldY);
+  assert.ok(Math.abs(start.world-start.map)<.001);
+  assert.ok(Math.abs(start.portraitY-start.worldY)<.001);
+  assert.deepEqual(start.slice,{min:-1,max:0});
   assert.equal(start.outlineOpacity,.66);
   assert.equal(sample(2).outlineOpacity,0);
   const emerging=sample(1.9999).outlineOpacity;
   assert.ok(emerging>0 && emerging<1/255);
   let previous=Infinity;
-  for(const zoom of [2,1.5,1,.75,.5,.35,.27,.25]){
-    const {map,world}=sample(zoom);
-    assert.ok(Math.abs(map-start.map)<.001,'map radius at '+zoom);
+  for(const zoom of [3,2,1.5,1,.75,.5,.35,.27,.25]){
+    const {map,world,portraitY,worldY}=sample(zoom);
+    assert.ok(Math.abs(map-(zoom>=1?start.map:world))<.001,'map radius at '+zoom);
+    assert.ok(Math.abs(portraitY-worldY)<.001,'registered body center at '+zoom);
     assert.ok(world<previous);
     previous=world;
   }
   for(const zoom of [4.8,4,3])sample(zoom);
-  const parityZoom=start.map/start.world;
-  assert.ok(parityZoom>=.25 && parityZoom<1);
-  const atParity=sample(parityZoom);
-  assert.ok(Math.abs(atParity.world-atParity.map)<.001);
-  assert.ok(Math.abs(atParity.worldY-atParity.portraitY)<.001);
   const magnified=sample(1,false,{magnification:2});
   assert.equal(magnified.map,start.map*2);
   assert.equal(magnified.placement.range,start.placement.range/2);
   assert.equal(magnified.world,start.world);
   assert.deepEqual(magnified.placement.frame,start.placement.frame);
   assert.deepEqual(magnified.placement.lockPoint,start.placement.lockPoint);
-  const zoomedParity=sample(parityZoom*2,false,{magnification:2});
-  assert.ok(Math.abs(zoomedParity.portraitY-zoomedParity.worldY)<.001);
-  assert.ok(Math.abs(zoomedParity.map-zoomedParity.world)<.001);
   const views=[0,.5,1].map(pan=>sample(1,false,{pan}));
   for(const [i,v] of views.entries()){
     assert.deepEqual(v.placement.frame,start.placement.frame);
@@ -118,11 +112,13 @@ test('an opaque map portrait holds its projected size on both sides of 1x until 
   assert.ok(views[0].placement.rearFaces>0 && views[0].placement.frontFaces===0);
   assert.ok(views[1].placement.rearFaces>0 && views[1].placement.frontFaces>0);
   assert.ok(views[2].placement.rearFaces===0 && views[2].placement.frontFaces>0);
+  assert.deepEqual(views[1].slice,{min:-1,max:1});
+  assert.deepEqual(views[2].slice,{min:0,max:1});
   sample(1,true);
   const folded=sample(.25),opening=sample(.2499),unfolding=sample(.22);
   assert.equal(folded.mapPaints.length,1);
   assert.equal(opening.mapPaints[0],folded.mapPaints[0]);
   assert.ok(opening.mapPaints[1]>0 && opening.mapPaints[1]<1/255);
   assert.ok(unfolding.mapPaints[1]>opening.mapPaints[1] && unfolding.mapPaints[1]<folded.mapPaints[0]);
-  t.diagnostic(`1280x720: world diameter ${(2*start.world).toFixed(2)} px at 1x; map diameter ${(2*start.map).toFixed(2)} px; parity at ${parityZoom.toFixed(4)}x`);
+  t.diagnostic(`1280×720 world and map diameters at 1×: ${(2*start.world).toFixed(2)} and ${(2*start.map).toFixed(2)} px`);
 });

@@ -101,6 +101,11 @@ export function stepPortalNetwork(db,seat,owner,before,now,verified=false){
     const direction=seat.actor.z-before.z,target=digital.to;
     if(target.returnLink)seat.portalReturn={from:target.id,to:{realm:g.realm,x:g.x,y:g.y,z:g.z,label:g.label}};
     else delete seat.portalReturn;
+    if(target.realm!==g.realm){
+      const fraction=(g.z-before.z)/direction;
+      seat.peerExit={realm:g.realm,at:now,z:g.z,x:Math.round(before.x+(seat.actor.x-before.x)*fraction),
+        y:Math.round(before.y+(seat.actor.y-before.y)*fraction)};
+    }else delete seat.peerExit;
     Object.assign(seat.actor,portalExit(target,direction),{vy:0});
     seat.portalRealm=target.realm;
     seat.warp=(seat.warp??0)+1;

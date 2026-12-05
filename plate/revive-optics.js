@@ -12,6 +12,23 @@ export function scopeEye(actor,aim,distance){
     lookX:aim.x,lookY:aim.y,lookZ:aim.z,facing:aim.x<0?-1:1,fov:fieldOfView};
 }
 
+// Intersect the displayed ray with the requested sample sphere around the
+// player. An elevated lens must keep the same landmark under the crosshair
+// when the remote field opens. Detached views can miss that sphere entirely.
+function remoteEye(actor,lens,aim,distance){
+  if(!lens)return scopeEye(actor,aim,distance);
+  const dir=lens.forward;
+  const along=lens.x*dir.x-lens.y*dir.y+lens.z*dir.z;
+  const lateralSquared=lens.x*lens.x+lens.y*lens.y+lens.z*lens.z-along*along;
+  const chordSquared=distance*distance-Math.max(0,lateralSquared);
+  if(chordSquared<0)return scopeEye(actor,dir,distance);
+  const travel=Math.sqrt(chordSquared)-along;
+  if(travel<0)return scopeEye(actor,dir,distance);
+  const optic=scopeEye(actor,dir,travel);
+  optic.x+=lens.x;optic.y+=lens.y;optic.z+=lens.z;optic.up=lens.up;
+  return optic;
+}
+
 function projectPoint(basis,point,w,h){
   const x=point.x-basis.eye.x,y=point.y-basis.eye.y,z=point.z-basis.eye.z;
   const dot=axis=>x*axis.x+y*axis.y+z*axis.z;
@@ -79,20 +96,21 @@ function inspectFields(canvas,basis,actor,range,wall,optic,bitmap){
 
 export function createReviveOptics(sceneCanvas,createSensor){
   const doc=sceneCanvas.ownerDocument;
-  let inspector,bitmap,sensor,enabled=false,focus=0,lastSample=-Infinity,lastMap;
-  let alignedLens=null;
-  let headingOffset=0,pitch=0,pitchOrigin=null;
+  let inspector,bitmap,sensor,enabled=false,focus=0,power=2,lastSample=-Infinity,lastMap;
+  let alignedLens=null,peerLens=null;
+  let headingOffset=0,pitch=0;
   function disposeSensor(){
     sensor?.destroy();sensor=null;bitmap?.remove();bitmap=null;
-    lastSample=-Infinity;alignedLens=null;lastMap=null;
+    lastSample=-Infinity;alignedLens=null;peerLens=null;lastMap=null;
   }
   function toggle(){
     enabled=!enabled;
-    if(enabled){headingOffset=0;pitch=0;pitchOrigin=null;}
+    if(enabled){headingOffset=0;pitch=0;power=2;}
     else disposeSensor();
     return enabled;
   }
   function hide(){
+    peerLens=null;
     if(inspector)inspector.hidden=true;
     if(bitmap)bitmap.hidden=true;
     lastSample=-Infinity;
@@ -118,32 +136,28 @@ export function createReviveOptics(sceneCanvas,createSensor){
         if(!inspecting){
           const dir=basis.forward;
           if(Math.hypot(dir.x,dir.z)>.001)headingOffset=Math.atan2(dir.x,dir.z)-heading(actor);
-          const elevation=Math.asin(Math.max(-1,Math.min(1,dir.y)));
-          pitchOrigin??=elevation;
-          pitch=Math.max(-1.52,Math.min(1.52,elevation-pitchOrigin));
+          pitch=Math.asin(Math.max(-1,Math.min(1,dir.y)));
+          const aperture=Math.min(w,h)*.58;
+          const fov=360/Math.PI*Math.atan(Math.tan(basis.fov*Math.PI/360)*aperture/(power*h));
+          alignedLens={map:state.map,x:basis.eye.x-actor.x,y:16-basis.eye.y-actor.y,
+            z:basis.eye.z-(actor.z??0),forward:dir,up:basis.up,fov};
         }
         const yaw=heading(actor)+headingOffset,cp=Math.cos(pitch);
         const aim={x:Math.sin(yaw)*cp,y:Math.sin(pitch),z:Math.cos(yaw)*cp};
+        const lens=alignedLens?.map===state.map?alignedLens:null;
         if(focus===0){
-          // A scope opened over a building must keep the displayed ray, even
-          // in an elevated follow view. Capture the lens for the inspector.
-          if(!inspecting){
-            const aperture=Math.min(w,h)*.58;
-            // The inset occupies only part of the display. A fixed 22-degree
-            // lens can actually shrink a target on a narrow phone screen.
-            const fov=360/Math.PI*Math.atan(Math.tan(basis.fov*Math.PI/360)*aperture/(2*h));
-            alignedLens={map:state.map,x:basis.eye.x-actor.x,y:16-basis.eye.y-actor.y,
-              z:basis.eye.z-(actor.z??0),forward:basis.forward,up:basis.up,fov};
-          }
-          const lens=alignedLens?.map===state.map?alignedLens:null;
           optic={...scopeEye(actor,lens?.forward??aim,0),fromLens:true};
           if(lens){optic.x+=lens.x;optic.y+=lens.y;optic.z+=lens.z;optic.up=lens.up;optic.fov=lens.fov;}
-        }else optic=scopeEye(actor,aim,focus*(ranges.configured?.outer??ranges.middleDistance)*unitsPerMetre);
+        }else {
+          optic=remoteEye(actor,lens,aim,focus*(ranges.configured?.outer??ranges.middleDistance)*unitsPerMetre);
+          if(power!==2)optic.fov=360/Math.PI*Math.atan(Math.tan(fieldOfView*Math.PI/360)*2/power);
+        }
+        peerLens=optic;
         const size=Math.max(1,Math.round(Math.min(w,h)*.58));
         const pixels=Math.min(1024,Math.round(size*(globalThis.devicePixelRatio||1)));
         if(bitmap.width!==pixels){bitmap.width=bitmap.height=pixels;lastSample=-Infinity;}
         if(lastMap!==state.map || time-lastSample>=1000/16){
-          sensor.draw(state,{...feeds,opticalEye:optic});lastSample=time;lastMap=state.map;
+          sensor.draw(state,{...feeds,opticalEye:optic,sampledOccupants:renderer.sampledOccupants?.()});lastSample=time;lastMap=state.map;
         }
         bitmap.style.width=bitmap.style.height=size+'px';bitmap.hidden=inspecting;
       }
@@ -158,7 +172,12 @@ export function createReviveOptics(sceneCanvas,createSensor){
     inspector.hidden=false;
     inspectFields(inspector,basis,actor,ranges,visionWallRadius(state.map),optic,bitmap);
   }
-  return {toggle,draw,hide,get enabled(){return enabled;},get focus(){return focus;},
+  return {toggle,draw,hide,get peerLens(){return peerLens;},get enabled(){return enabled;},get focus(){return focus;},get power(){return power;},
+    setPower(value){
+      if(!Number.isFinite(value))return;
+      const next=Math.max(2,Math.min(16,value));
+      if(next!==power){power=next;lastSample=-Infinity;}
+    },
     setFocus(value){if([0,1.25,2,4,8,16].includes(value)){focus=value;lastSample=-Infinity;}},
     destroy(){disposeSensor();inspector?.remove();}};
 }

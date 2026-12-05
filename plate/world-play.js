@@ -32,7 +32,7 @@ function mapId(room) { return room==='world'?hub:activityMapId(room); }
 
 // The seat and the local practice driver share the plate's actor, level catalog,
 // controls and renderer. The server retains authority for an admitted session.
-export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox=null) {
+export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox=null, readVision=()=>null) {
   const demo=createWorldDemo(browser,()=>localPlateMode() && !seat.state().holdScene,()=>sandbox?.housing?.canAdvance??true);
   const practice=createActivityPractice(), held=new Set(), keys=new Set();
   const coursePresses=new Map();
@@ -43,7 +43,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const f=Math.max(0,Math.min(1,(now-blend.start)/blend.duration));
     return Object.fromEntries(['x','y','z'].map(k=>[k,blend.from[k]+(blend.to[k]-blend.from[k])*f]));
   }
-  let frame=null, peers=[], localRoom=null, pausedAt=null, pauseTicks=0;
+  let frame=null, peers=[], peerSpace=null, peerExits=[], localRoom=null, pausedAt=null, pauseTicks=0;
   let populationReceived=0;
   const sharedNewsReaders=createSharedNewsReaders();
   const state=()=>game.getState();
@@ -102,12 +102,16 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const oldRoom=frame?.app.room, room=next.app.room, target=mapId(room);
     const local=state();
     if (room!==oldRoom || (room==='course' && !next.app.racing)) coursePresses.clear();
+    if(!peerSpace || room!==oldRoom || frame?.waitRoomId!==next.waitRoomId ||
+        frame?.portals?.realm!==next.portals?.realm)peerSpace={};
+    peerExits=(next.peerExits??[]).filter(p=>[p.x,p.y,p.z].every(Number.isFinite))
+      .map(p=>({id:p.id,...mapPose(room,p)}));
     frame=next;
     populationReceived=clock();
     sharedNewsReaders.receive(next.population,populationReceived);
     demo.receive(next);
     if (!target) return;
-    peers=sessionActorViews(next,roster,mapPose);
+    peers=sessionActorViews(next,roster,mapPose,local.tick);
     if (departingShared && room==='world') {
       if (!next.plateId) departingShared=false;
       previousWarp=next.warp;blend=null;
@@ -171,7 +175,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       if(visitingSpeakers.get(event.speaker)===event)visitingSpeakers.delete(event.speaker);
     }));
   }
-  const seat=createWorldOnline({browser,onFrame(next,roster){
+  const seat=createWorldOnline({browser,readPlayTurn:()=>game.playTurn,onFrame(next,roster){
     applyingReceipt=true;
     try {applyFrame(next,roster);} finally {applyingReceipt=false;}
   },
@@ -192,6 +196,15 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     visitForUtterance:(anchor,speak,room)=>game.visitForUtterance(mapPose(room,anchor),speak),
     hearUtterance,saidUtterance,
     readScopeYaw:()=>facingYaw(state()),
+    readPeerVision(){
+      const vision=readVision();
+      if(!vision)return {};
+      const lens=vision.lens,r=Math.round(vision.range*1000);
+      if(!lens)return {r};
+      const eye=plateToWorld(lens.x,lens.y,lens.z);
+      return {r,s:[eye.x,eye.y,eye.z,Math.atan2(lens.lookX,lens.lookZ),
+        Math.asin(Math.max(-1,Math.min(1,lens.lookY))),lens.fov*Math.PI/360].map(n=>Math.round(n*1000))};
+    },
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
     const sharedScene=status.mode==='live' || status.mode==='interrupted' || status.holdScene;
@@ -217,7 +230,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         if (frame && state().map.worldActivity) game.enterMap(hub);
         coursePresses.clear();frame=null;
       }
-      peers=[];blend=null;previousWarp=undefined;
+      peers=[];peerSpace=null;peerExits=[];blend=null;previousWarp=undefined;
     }
   }});
   const live=()=>seat.state().mode==='live';
@@ -937,7 +950,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       const localSphere=seat.courtyardPose && local.mapId===hub;
       const axes=live() && !localSphere && basis(local.mapId,local.arrival), pose=live() && smoothed(clock());
       const facing=axes ? {lookX:axes.rightZ,lookZ:-axes.rightX} : {};
-      base={...local,actor:{...local.actor,...pose,...facing},peers:displayPeers,
+      base={...local,actor:{...local.actor,...pose,...facing},peers:displayPeers,peerSpace,peerExits,
         hasJump:local.hasJump || (live() && !localSphere) || localRoom==='course',worldActivity:{completedGates:frame.app.gate??0,
           witness:frame.app.witness===true,turn:frame.app.turn??0,lastMove:frame.app.lastMove??'',
           ...(frame.app.room==='house'?{houseResults:houseResults(frame.app)}:{}),
@@ -1021,7 +1034,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       return {...activityCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
         band:'front',rank:1,gate:frame.app.gate,sampledTick:local.tick};
     },
-    status:seat.state, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
+    status:seat.state, networkPressure:seat.networkPressure, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
     beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,axiomGauge:seat.axiomGauge,collectGlobSet:seat.collectGlobSet,
     setCityExamples,setCommunityParts,playCityExample,restoreCityExample,canRestoreCityExample,cityArchive,get places(){return places();},
     get exampleCandidates(){return activePlates()?.exampleCandidates??[];},get plateScope(){return live()?sharedSession:localPlates;},

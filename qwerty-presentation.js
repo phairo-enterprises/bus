@@ -25,7 +25,13 @@ window.MAXKeyboardLayout = (() => {
       ['AltRight','Alt',1.25],['MetaRight','Win',1.25],['ContextMenu','Menu',1.25],['ControlRight','Ctrl',1.25]]),
       ...group(15.5, [['ArrowLeft','←'],['ArrowDown','↓'],['ArrowRight','→']])]
   ];
-  return {rows, width:18.5};
+  function keycapFace(doc) {
+    const face=doc.createElement('i');
+    face.className='wire-cap';
+    face.setAttribute('aria-hidden','true');
+    return face;
+  }
+  return {rows, width:18.5, keycapFace};
 })();
 
 // The standalone entrance paints and hit-tests the same key rectangles.

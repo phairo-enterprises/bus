@@ -512,7 +512,13 @@ export function applyWorldCommand(s, cmd, now, packAdvanced=false) {
   if (cmd.seq!==s.lastSeq+1) return false;
   if (cmd.pose) {
     if (!s.admissionPose || s.app.room!=='world' || cmd.action) return false;
-    if(!s.portalControl)Object.assign(s.actor,cmd.pose,{vy:0});
+    if(!s.portalControl){
+      const duration=now-(s.peerPoseAt??s.lastSeen);
+      s.peerStep=duration>0 && duration<=500 && ['x','y','z'].some(k=>s.actor[k]!==cmd.pose[k])
+        ? {from:{x:s.actor.x,y:s.actor.y,z:s.actor.z},at:now,duration}:null;
+      s.peerPoseAt=now;
+      Object.assign(s.actor,cmd.pose,{vy:0});
+    }
   }
   s.notice='';
   if (cmd.action) worldAct(s,cmd,now);
@@ -566,8 +572,9 @@ export function worldFrame(seat, others, now, options={}) {
   }
   if (packRace) return {...frame,packRace:packRaceDelta(packRace,seat,options,others),peers:[]};
   others=others.map(other=>other===seat?other:projectedPlateSeat(other,now,options.readPlateCatalog));
-  if (options.peerProtocol===1 && seat.app.room==='world') {
-    return {...frame,...buildPeerView(seat,others,now,options,worldPeerHorizontal,worldPeerSample)};
+  if ([1,2].includes(options.peerProtocol) && seat.app.room==='world') {
+    return {...frame,...buildPeerView(seat,others,now,options,worldPeerHorizontal,worldPeerSample,
+      (other,at)=>worldPeerSample(other.plateRun?projectedPlateSeat(other,at,options.readPlateCatalog):other,at))};
   }
   const peers=[];
   for (const other of others) {

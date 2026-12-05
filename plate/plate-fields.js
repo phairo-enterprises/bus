@@ -308,7 +308,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   return {indexStage, trackObject, untrackObject, update, dispose, mapFrame,mapSolids,mapSnapshot,pickRoots:borders.pickRoots,
     centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
       radius:centerDistance*PLATE_UNITS_PER_METRE};},
-    activePlateSnapshots:()=>snapshots.active,drawVisible,hasVisibleNear:()=>visibleNear,
+    activePlateSnapshots:()=>snapshots.active,farStartMetres:()=>middleDistance,drawVisible,hasVisibleNear:()=>visibleNear,
     ...comparison.controls,
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },
     endFrame(now) { timedFrame=false; panorama.endFrame(now); },
