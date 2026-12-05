@@ -1,3 +1,4 @@
+import {imperialWorksPage} from './engine-game/campaign/imperial-works-page.mjs';
 import {reservoirWalk} from './engine-game/campaign/sever/reservoir-walk.mjs';
 import {createMaintenanceCampaignSession} from './experiments/object-local-motion/maintenance-session.mjs';
 import {nativeBarProps} from './engine-game/campaign/sever/native-bar-props.mjs';
@@ -179,7 +180,8 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
           if (scene && (!page || scene.sequence > page.sequence)) page = {...scene, variant:scene.interactionId};
         }
       }
-      if (!firsthand || interactionId || !page) return page;
+      if (maintenance) page = imperialWorksPage(game.getAcceptedState().rules,page,interactionId);
+      if (!firsthand || interactionId || !page || page.route) return page;
       const rules = game.getAcceptedState().rules;
       const position=game.getAcceptedBodies().avatar.position;
       const route = (loaded && regulatorReturn(rules,position,game.getAvailableContacts,cycleView)) ||
