@@ -13,13 +13,27 @@ test('the green pill gate precedes the first accepted map input and returning re
   const home={x:300,y:430,z:40},dining={base:home,period:4800,duty:3200,offset:0};
   const visitor=createHollowVisit({id:'sandbox-B0005',ordinal:4,home:{id:'backup-strats'},dining},cabinet,[],123);
   assert.ok(visitor);
-  const phases=new Set();
+  const phases=[];
   let previous,revision=0,firstWalk,lastReceipt;
   const rooms=new Set();
   for(let tick=0;tick<=dining.duty;tick++){
     const view=visitor.sample(tick);
     if(!view){assert.equal(tick,dining.duty);break;}
-    phases.add(view.space);
+    if(previous?.space!==view.space)phases.push(view.space);
+    assert.equal(view.residentId,'sandbox-B0005');
+    if(view.space==='chamber' && view.receipt){
+      const gate=exhibitGate({cabinetExhibit:cabinet},view.position);
+      if(previous.space==='exploration')assert.equal(gate,'enter');
+      else {
+        assert.ok(Math.hypot(view.position.x-previous.position.x,view.position.z-previous.position.z)<=3);
+        assert.equal(view.position.y,previous.position.y);
+      }
+      assert.equal(view.receipt.accepted,revision);
+    }
+    if(previous?.space==='chamber' && view.space==='courtyard'){
+      assert.equal(exhibitGate({cabinetExhibit:cabinet},previous.position),'return');
+      assert.deepEqual(view.position,{x:144,y:430,z:-60});
+    }
     if(view.space==='exploration'){
       rooms.add(view.walk.room);
       if(!firstWalk){
@@ -42,7 +56,7 @@ test('the green pill gate precedes the first accepted map input and returning re
     }
     previous=view;
   }
-  assert.deepEqual([...phases],['courtyard','chamber','exploration']);
+  assert.deepEqual(phases,['courtyard','chamber','exploration','chamber','courtyard']);
   assert.deepEqual(previous.position,home);
   assert.ok(rooms.size>=2);
   assert.ok(lastReceipt.accepted>0);
@@ -66,6 +80,31 @@ test('two shared courtyard visitors yield their original slots to housing or adm
     pop.view(map,actor,seats);
     assert.deepEqual(pop.hollowVisits(),[]);
   }finally{game.destroy();}
+});
+
+test('a short duty fits a side-facing cabinet visit and the same gates in a relocated exhibit',()=>{
+  const cabinet={id:'hollow-soul',x:144,y:430,z:-120,normalX:1,normalZ:0};
+  const exhibit={...cabinet,x:-1450,y:320,z:720};
+  const home={x:300,y:430,z:40},dining={base:home,period:4800,duty:1800,offset:0};
+  const entry={id:'sandbox-B0006',ordinal:5,home:{id:'backup-strats'},dining};
+  const visitor=createHollowVisit(entry,cabinet,[],123);
+  assert.ok(visitor);
+  let previous,inputs=0,sawExit=false;
+  for(let tick=0;tick<dining.duty;tick++){
+    const visit=visitor.sample(tick,exhibit);
+    if(previous?.space==='chamber' && previous.space!==visit.space){
+      const gate=exhibitGate({cabinetExhibit:exhibit},previous.position);
+      if(visit.space==='exploration')assert.equal(gate,'enter');
+      else {assert.equal(gate,'return');sawExit=true;}
+    }
+    if(visit.receipt)inputs=visit.receipt.accepted;
+    previous=visit;
+  }
+  assert.ok(inputs>0 && inputs<48);
+  assert.ok(sawExit);
+  assert.deepEqual(previous.position,home);
+  assert.equal(visitor.sample(dining.duty),null);
+  assert.equal(createHollowVisit({...entry,dining:{...dining,duty:500}},cabinet,[],123),null);
 });
 
 test('the same moving resident is visible on the cabinet and inside its room as the parked courtyard advances',async()=>{
