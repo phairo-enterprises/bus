@@ -1,3 +1,4 @@
+import {waterlineGuide} from './engine-game/campaign/waterline-guide.mjs';
 import { testFloorContent } from './engine-game/campaign/test-floor/content.mjs';
 // Game entry for a caller that owns slot storage and supplies its starting profile.
 import { createIntegratedCampaignSession } from './experiments/object-local-motion/campaign-session.mjs';
@@ -88,6 +89,15 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   return Object.freeze({
     ...game,
     getSampleGauge,
+    getCampaignContent(interactionId = null) {
+      const page = game.getCampaignContent(interactionId);
+      if (!firsthand || interactionId || !page) return page;
+      const rules = game.getAcceptedState().rules;
+      const route = waterlineGuide(rules,game.getAcceptedBodies().avatar.position,
+        game.getAvailableContacts,game.getAvailableInteractions);
+      if (!route) return page;
+      return {...page,route,lines:[...page.lines,{speaker:'ROUTE',text:route.text}]};
+    },
     getAvailableInteractions() {
       const options = labelGaugeActions(game.getAvailableInteractions(), getSampleGauge());
       return options.map(option => {

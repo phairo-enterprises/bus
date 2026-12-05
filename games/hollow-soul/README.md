@@ -47,3 +47,9 @@ These operations and the inner passage come from the retained neutral-transfer c
 ```sh
 node verify-transfer-preparation.mjs PATH_TO_DISPOSABLE_TEST_FLOOR_JOURNAL
 ```
+
+### Following the Waterline route
+
+After the Preserve protagonist returns to Highfold, the current campaign page shows the next direction or crossing toward Tovan. A firsthand sighting turns the directions back toward Nell. The guide clears when Nell receives the report. The current page includes the cue in its dialogue lines and exposes the same cue as `route`. Looking up a past conversation by ID continues to show the recorded exchange.
+
+On the retained Crosswell v47 source with this submission applied, run `node verify-waterline-guide.mjs PATH_TO_DISPOSABLE_R7149_JOURNAL` to follow the route on foot using only its cues. Route names and objectives come from Quiet Station Player v23. The foot crossings use the verified campaign positions.
