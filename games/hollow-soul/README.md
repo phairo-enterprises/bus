@@ -22,8 +22,18 @@ The shared engine provides the host. A title supplies its own components or take
 
 After completing the Preserve return to Highfold, retrace the towpath and Old Service Road to the Waterline rail. Approach Tovan on foot and choose **Observe Tovan at the Waterline rail**. Return to Nell at Highfold and choose **Tell Nell what you saw at Waterline**. The report records who saw Tovan still on duty and keeps the original Preserve release credit.
 
-The two scenes come from the retained Highfold Firsthand Report chapter (AF12). New campaigns use the firsthand edition. A test-floor journal can continue through the existing explicit upgrade with its original profile. To reproduce the round trip on Crosswell A with a disposable copy of the completed test-floor return, run the following in the submitted game over the retained Crosswell v47 source.
+The two scenes come from the retained Highfold Firsthand Report chapter (AF12). The firsthand edition and later editions support this chapter. A test-floor journal can continue through the existing explicit upgrade with its original profile. To reproduce the round trip on Crosswell A with a disposable copy of the completed test-floor return, run the following in the submitted game over the retained Crosswell v47 source.
 
 ```sh
 node verify-firsthand.mjs PATH_TO_DISPOSABLE_HIGHFOLD_JOURNAL
+```
+
+## Reservoir public outlet
+
+After isolating the powered public feed in Quiet Station, return to the reservoir by Crane Shelf and the gauge stair. On foot, trace the inlet junction at (216, 280), then check the outlet at (224, 280). The powered return has stopped, but water still reaches the public outlet from the gravity-fed cistern. Checking the outlet records the character’s observation against the specific isolation action.
+
+New campaigns include both fixtures. Earlier slots open in their recorded editions. Use the existing explicit upgrade to continue a firsthand slot in the new edition. With the submission applied to the retained Crosswell v47 source, the following game-side check replays the accepted inputs through public-feed isolation in a separate match, walks back to the fixtures, and reopens the resulting journal.
+
+```sh
+node verify-public-inlet.mjs PATH_TO_DISPOSABLE_CROSSWELL_A_TEST_FLOOR_JOURNAL
 ```

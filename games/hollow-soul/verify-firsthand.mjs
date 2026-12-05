@@ -8,7 +8,7 @@ const [input, output] = process.argv.slice(2);
 const original = readFileSync(input, 'utf8');
 const replay = JSON.parse(original);
 const profile = {startProfile:'A', soulRole:'hollow', workApproach:'dispatch'};
-const game = replay.schema === 'hollow-soul-firsthand-replay.v1'
+const game = ['hollow-soul-firsthand-replay.v1','hollow-soul-inlet-replay.v1'].includes(replay.schema)
   ? openHollowSoulCampaign({...profile,replay})
   : upgradeHollowSoulCampaign({...profile,replay}).session;
 const state = () => game.getAcceptedState();

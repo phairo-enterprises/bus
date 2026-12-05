@@ -21,6 +21,10 @@ import { CAMPAIGN_EXTENSION as firsthandData } from './engine-game/campaign/data
 import { firsthandCampaignInputs } from './engine-game/campaign/firsthand-bindings.mjs';
 import { getCampaignContent as getFirsthandContent } from './engine-game/campaign/firsthand-progression.mjs';
 
+import { createInletCampaignSession } from './experiments/object-local-motion/inlet-session.mjs';
+import { nativeInletScene } from './engine-game/campaign/public-inlet/native-inlet.mjs';
+
+const INLET_REPLAY = 'hollow-soul-inlet-replay.v1';
 const FIRSTHAND_REPLAY = 'hollow-soul-firsthand-replay.v1';
 const TEST_FLOOR_REPLAY = 'hollow-soul-test-floor-replay.v1';
 const SHELTER_REPLAY = 'hollow-soul-shelter-replay.v1';
@@ -46,15 +50,21 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   if (replay?.schema === HIGHFOLD_REPLAY) {
     return withContent(createIntegratedCampaignSession({ ...integratedCampaignInputs(profile), ...slot }), getCampaignContent);
   }
-  need(replay === null || [RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY].includes(replay.schema), 'CAMPAIGN_REPLAY_VERSION');
-  const versions = { [RESERVOIR_REPLAY]:createReservoirCampaignSession, [SHELTER_REPLAY]:createShelterCampaignSession, [TEST_FLOOR_REPLAY]:createTestFloorCampaignSession };
-  const create = versions[replay?.schema] ?? createFirsthandCampaignSession;
-  const firsthand = create === createFirsthandCampaignSession;
+  need(replay === null || [RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY,INLET_REPLAY].includes(replay.schema), 'CAMPAIGN_REPLAY_VERSION');
+  const versions = { [FIRSTHAND_REPLAY]:createFirsthandCampaignSession, [RESERVOIR_REPLAY]:createReservoirCampaignSession, [SHELTER_REPLAY]:createShelterCampaignSession, [TEST_FLOOR_REPLAY]:createTestFloorCampaignSession };
+  const create = versions[replay?.schema] ?? createInletCampaignSession;
+  const inlet = create === createInletCampaignSession;
+  const firsthand = inlet || create === createFirsthandCampaignSession;
   const usesSled = firsthand || create === createTestFloorCampaignSession;
   const readContent = firsthand ? getFirsthandContent : getReservoirContent;
   const inputs = firsthand ? firsthandCampaignInputs : reservoirCampaignInputs;
   const content = usesSled ? (rules, id) => {
     const current = id ?? rules.campaign.dialogueReceipts.findLast(record => record.actorID === rules.bodies.avatar.id)?.interactionId;
+    if (inlet && !id && rules.publicInlet.outlet && rules.publicInlet.outlet.sequence >
+        (rules.campaign.dialogueReceipts.at(-1)?.sequence ?? 0)) {
+      const scene = nativeInletScene(rules);
+      if (scene) return {...scene,actorID:rules.bodies.avatar.id,sequence:scene.causeSequence,variant:'gravity-fed-public-outlet',label:'Public outlet'};
+    }
     return testFloorContent(readContent(rules, id), current);
   } : getReservoirContent;
   const game = withContent(create({ ...inputs(profile), ...slot }), content);
@@ -65,6 +75,8 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
     getAvailableInteractions() {
       const options = labelGaugeActions(game.getAvailableInteractions(), getSampleGauge());
       return options.map(option => {
+        if (option.type === 'TRACE_INLET_JUNCTION') return {...option,label:'Trace the gravity-fed inlet junction'};
+        if (option.type === 'OBSERVE_PUBLIC_OUTLET') return {...option,label:'Check the public outlet after isolation'};
         const id = option.payload?.interactionId;
         if (firsthand && (id === 'OBSERVE_TOVAN_ON_DUTY' || id === 'REPORT_TOVAN_ON_DUTY')) {
           return {...option, label:firsthandData.interactions.find(scene => scene.id === id).label};
@@ -85,11 +97,11 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
  * every accepted action into the new version. No positions or story facts are
  * injected. Keep the source journal and this receipt with the upgraded slot. */
 export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
-  need([HIGHFOLD_REPLAY,RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY].includes(replay?.schema), 'CAMPAIGN_UPGRADE_SOURCE_VERSION');
+  need([HIGHFOLD_REPLAY,RESERVOIR_REPLAY,SHELTER_REPLAY,TEST_FLOOR_REPLAY,FIRSTHAND_REPLAY].includes(replay?.schema), 'CAMPAIGN_UPGRADE_SOURCE_VERSION');
   const source = openHollowSoulCampaign({ ...profile, replay });
   const before = source.getAcceptedState();
-  need(replay.schema === TEST_FLOOR_REPLAY || !before.rules.campaign.records.some(r => r.interactionId === 'VERIFY_PRESERVE_CIRCUIT'), 'CAMPAIGN_UPGRADE_PRESERVE_ALREADY_VERIFIED');
-  need([TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'SECURE_SHELTER_RETURN'), 'CAMPAIGN_UPGRADE_SHELTER_ALREADY_SECURED');
+  need([FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'VERIFY_PRESERVE_CIRCUIT'), 'CAMPAIGN_UPGRADE_PRESERVE_ALREADY_VERIFIED');
+  need([FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema) || !before.rules.campaign.records.some(r => r.interactionId === 'SECURE_SHELTER_RETURN'), 'CAMPAIGN_UPGRADE_SHELTER_ALREADY_SECURED');
   need(replay.schema !== HIGHFOLD_REPLAY || !before.rules.campaign.records.some(r => r.interactionId === 'TEST_SAFE_SAMPLE'), 'CAMPAIGN_UPGRADE_SAMPLE_ALREADY_TESTED');
   const target = openHollowSoulCampaign({ ...profile, matchId: replay.matchId });
   const ruleset = target.getAcceptedState().ruleset;
@@ -98,9 +110,9 @@ export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
   }
   const gameplay = state => {
     const { ruleset: version, previousStateHash, rules, ...envelope } = state;
-    const { bindingHash, ...retained } = rules;
-    if (replay.schema !== TEST_FLOOR_REPLAY) delete retained.testSled;
-    if (![TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema)) delete retained.shelterBrace;
+    const { bindingHash, publicInlet, ...retained } = rules;
+    if (![FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY].includes(replay.schema)) delete retained.testSled;
+    if (![FIRSTHAND_REPLAY,TEST_FLOOR_REPLAY,SHELTER_REPLAY].includes(replay.schema)) delete retained.shelterBrace;
     if (replay.schema === HIGHFOLD_REPLAY) delete retained.sampleFixture;
     return { ...envelope, rules: retained };
   };
@@ -122,7 +134,7 @@ export function upgradeHollowSoulCampaign({ replay, ...profile } = {}) {
       acceptedActions: replay.actions.length,
       actionSerial: replay.actionSerial,
       sourceVersion: replay.schema,
-      targetVersion: FIRSTHAND_REPLAY
+      targetVersion: INLET_REPLAY
     })
   });
 }
