@@ -1,3 +1,4 @@
+import {presentCorvinOperation} from './engine-game/campaign/corvin-operation-scene.mjs';
 import {presentCounterRoadReturn} from './engine-game/campaign/counter-road-return.mjs';
 import {presentBrinWorkFollowup} from './engine-game/campaign/brin-work-followup.mjs';
 import {previewCourseFinish} from './engine-game/campaign/course-preview.mjs';
@@ -198,6 +199,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         page = buriedPumpPage(rules,page,interactionId);
         page = footCoursePage(rules,page,interactionId,game.getAvailableContacts);
         page = enrichArchiveCabinetScene(rules,page);
+        page = presentCorvinOperation(rules,page);
         if (!interactionId && ['AF02','AF04','AF09'].includes(page?.sceneId)) {
           const leads = archiveInvestigationLeads(rules);
           if (leads.length) {

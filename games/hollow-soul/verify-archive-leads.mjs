@@ -40,10 +40,24 @@ for(const {action} of journal.actions){
   if(id===corvin) break;
 }
 assert.deepEqual(checkpoints.map(([id])=>id),[cabinet,nell,corvin]);
+const firstConversation=game.getCampaignContent(corvin);
+assert.equal(firstConversation.variant,'records-corroborated');
+assert.match(firstConversation.lines[0].text,/later record cancels the replacement/);
+assert.match(firstConversation.lines.at(-1).text,/comes back through the shelters/);
+const beforeRepeat=game.getAcceptedState().rules;
+game.interact('CAMPAIGN_INTERACT',{payload:{interactionId:corvin}});
+const repeat=game.getCampaignContent(corvin);
+assert.ok(repeat.sequence>firstConversation.sequence);
+assert.deepEqual(repeat.lines,firstConversation.lines);
+const afterRepeat=game.getAcceptedState().rules;
+assert.deepEqual(afterRepeat.coreTasks,beforeRepeat.coreTasks);
+assert.deepEqual(afterRepeat.campaign.facts,beforeRepeat.campaign.facts);
+assert.deepEqual(afterRepeat.campaign.records,beforeRepeat.campaign.records);
 const reopened=openHollowSoulCampaign({...profile,replay:game.exportReplay()});
 assert.deepEqual(reopened.getAcceptedState(),game.getAcceptedState());
 assert.deepEqual(reopened.getCampaignContent(),game.getCampaignContent());
 assert.deepEqual(reopened.getCampaignContent(cabinet),historical);
+assert.deepEqual(reopened.getCampaignContent(corvin),repeat);
 assert.deepEqual(reopened.getArchiveInvestigationLeads(),game.getArchiveInvestigationLeads());
 assert.equal(readFileSync(process.argv[2],'utf8'),source);
 console.log('Reopened both leads and paired records',checkpoints);
