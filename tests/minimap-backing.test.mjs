@@ -71,7 +71,7 @@ test('rear housing and drag polygon coincide with optical rays into the physical
     const [rear,middle,front]=[0,.5,1].map(pan=>sample({pan}));
     assert.deepEqual(front.frame,rear.frame);
     assert.deepEqual(front.lockPoint,rear.lockPoint);
-    assert.ok(front.ballRadius>rear.ballRadius,'the survey body grows as it slides toward the optical eye');
+    assert.equal(front.ballRadius,rear.ballRadius,'panning moves the survey without zooming it');
     assert.ok(Math.abs(middle.x-(front.x+rear.x)/2)<.1);
     assert.ok(Math.abs(middle.y-(front.y+rear.y)/2)<.1);
     const magnified=sample({magnification:2,pan:.5});

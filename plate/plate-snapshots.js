@@ -200,7 +200,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     }
     const origin=bounds.min.clone(),distance=lens.position.distanceTo(center);
     const vp=new T.Matrix4().multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse);
-    const tile={group,target,width,height,captureOrigin:origin,captureEye:lens.position.clone(),used:frame,
+    const tile={group,target,width,height,captureOrigin:origin,captureEye:lens.position.clone(),appliedShift:new T.Vector3(),used:frame,
       radius:bounds.getSize(size).length()/2,distance,focalPixels:1/Math.max(dx,dy),baseProjection:vp,
       viewProjection:vp.clone(),inverseViewProjection:vp.clone().invert(),bounds,parts,proxies:[]};
     tile.proxies.push(makeProxy(tile));
@@ -214,9 +214,13 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
   }
   function activate(group,tile){
     shift.subVectors(group.bounds.min,tile.captureOrigin);
-    tile.viewProjection.multiplyMatrices(tile.baseProjection,translation.makeTranslation(-shift.x,-shift.y,-shift.z));
-    tile.inverseViewProjection.copy(tile.viewProjection).invert();
-    for(const proxy of tile.proxies){proxy.position.copy(tile.anchor).add(shift);proxy.updateMatrixWorld();}
+    // The display eye can move while the cached surface stays in the same world position.
+    if(!shift.equals(tile.appliedShift)){
+      tile.viewProjection.multiplyMatrices(tile.baseProjection,translation.makeTranslation(-shift.x,-shift.y,-shift.z));
+      tile.inverseViewProjection.copy(tile.viewProjection).invert();
+      for(const proxy of tile.proxies){proxy.position.copy(tile.anchor).add(shift);proxy.updateMatrixWorld();}
+      tile.appliedShift.copy(shift);
+    }
     tile.used=frame;active.set(group.id,tile);
     sourceTriangles+=group.triangles;drawTriangles+=2*tile.proxies.length;
   }

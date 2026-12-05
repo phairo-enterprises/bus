@@ -2757,12 +2757,13 @@ function pollPad(time) {
         }else if (edge('jump') && game.getState().hasJump) hold('jump','pad',true);
       }
     } else {
-      for (const a of ['left','right','jump','teleport','dash']) hold(a,'pad',keys[a]);
+      for (const a of ['left','right','jump','teleport']) hold(a,'pad',keys[a]);
       hold('dive','pad',state.canDive && keys.dive);
       hold('clutch','pad',Boolean(state.hasClutch && keys.clutch));
       hold('shoot','pad',Boolean(state.equipment?.gun && keys.shoot));
       hold('switchMode','pad',Boolean(state.equipment?.modeCount>1 && keys.switchMode));
       for (const a of ['forward','backward']) hold(a,'pad',(Boolean(state.map.space || state.map.depthCourse) || reviveActive()) && keys[a]);
+      hold('dash','pad',keys.dash);
       if (edge('use')) interact();
       if (edge('start')) openMenu();
     }
@@ -3020,7 +3021,7 @@ function updateMapFocus(active) {
 function mapZoom() {
   return renderer.viewState().zoom;
 }
-const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'),renderer);
+const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'));
 mapView.addEventListener('click',()=>updateMapFocus(!mapFocused));
 updateMapFocus(false);
 game.start(startup);
@@ -3149,7 +3150,7 @@ function frame(time) {
     const {view}=renderer.viewState();
     return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{readSolids:bounds=>renderer.fields.mapSolids(local.selectedDeviceId,bounds),
       actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
-      anchor,view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
+      anchor,physicalFootprint:renderer.mapFootprint?.(),view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
       magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
   }

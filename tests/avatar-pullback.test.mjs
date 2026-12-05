@@ -4,43 +4,58 @@ import {createRequire} from 'node:module';
 import {createBlindSpotProjector} from '../plate/blind-spot-projector.js';
 import {avatarEyeOpacity,createAvatarEyeMesh} from '../plate/gravy-avatar.js';
 import {pullBackToOverview} from '../plate/observation-camera.js';
-import {avatarScreenAnchor,cameraBasis} from '../plate/plate-camera.js';
+import {avatarScreenAnchor,avatarScreenFootprint,cameraBasis} from '../plate/plate-camera.js';
 import '../plate/observation-map.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const state={actor:{x:0,y:0,z:0,lookX:0,lookZ:-1,lookRoll:.1}};
 
-test('the world shell emerges continuously without hiding the forward view on the follow rail',()=>{
+test('one translucent local shell clears completely at ordinary follow and the widest zoom',()=>{
   const camera=new T.PerspectiveCamera(),eye=new T.Vector3();
   const body=createAvatarEyeMesh(T,resource=>resource);
-  let previous=0;
-  for(let distance=0;distance<=160;distance+=.25){
-    camera.position.z=distance;
-    const opacity=avatarEyeOpacity(state,'follow',camera,eye);
-    assert.ok(opacity>=previous && opacity-previous<.004);
-    if(distance<=16)assert.equal(opacity,0);
-    body.update(state.actor,eye,opacity);
-    body.mesh.traverse(part=>{
-      assert.equal(part.material.opacity,opacity);
-      assert.equal(part.material.depthWrite,false);
-      assert.equal(part.material.transparent,true);
-    });
-    previous=opacity;
+  assert.equal(body.mesh.children.length,0);
+  for(const view of ['follow','close','wide','free','director']){
+    let peak=0;
+    for(let z=500;z>=1;z--){
+      const zoom=z/100;
+      camera.position.set(0,16,376*(5/zoom-1)/4);
+      const opacity=avatarEyeOpacity(state,view,camera,eye,zoom);
+      assert.ok(opacity>=0 && opacity<=.12);
+      if(zoom<=1 || zoom===5)assert.equal(opacity,0);
+      peak=Math.max(peak,opacity);
+      body.update(state.actor,eye,opacity);
+      assert.equal(body.mesh.material.opacity,opacity);
+      assert.equal(body.mesh.material.depthWrite,false);
+      assert.equal(body.mesh.material.transparent,true);
+      assert.equal(body.mesh.material.alphaTest,0);
+    }
+    assert.ok(peak>.04);
   }
-  assert.ok(previous>0 && previous<.5);
   assert.equal(body.mesh.rotation.z,state.actor.lookRoll);
-  for(const mode of ['close','wide'])assert.equal(avatarEyeOpacity(state,mode,camera,eye),previous);
-  assert.equal(avatarEyeOpacity(state,'first',camera,eye),0);
-  assert.equal(avatarEyeOpacity({...state,drivingBodies:{}},'follow',camera,eye),0);
-  assert.equal(avatarEyeOpacity({actor:{hollowSoulTraveler:true}},'follow',camera,eye),0);
-  for(const mode of ['free','director']){
-    body.update(state.actor,eye,avatarEyeOpacity(state,mode,camera,eye));
-    assert.equal(body.mesh.material.opacity,1);
-    assert.equal(body.mesh.material.depthWrite,true);
+  for(const [s,v] of [[state,'first'],[{...state,drivingBodies:{}},'follow'],[{actor:{hollowSoulTraveler:true}},'follow']]){
+    assert.equal(avatarEyeOpacity(s,v,camera,eye,2),0);
   }
 });
 
-test('the rear survey holds its close zoom, shares the body projection at ordinary follow and clips its own portrait',t=>{
+test('the close survey footprint follows the physical silhouette through the near plane and viewport edge',()=>{
+  const w=800,h=600,camera=new T.PerspectiveCamera(90,w/h,1,1000);
+  camera.updateMatrixWorld();
+  const anchor=new T.Vector3(0,0,-40);
+  const footprint=()=>avatarScreenFootprint(camera,anchor,w,h);
+  const center=footprint(),r=300*16/Math.sqrt(40**2-16**2);
+  assert.ok(Math.abs(Math.max(...center.map(p=>p[0]))-(w/2+r))<1e-8);
+  assert.ok(Math.abs(Math.min(...center.map(p=>p[1]))-(h/2-r))<1e-8);
+  anchor.set(0,-16,-.75);
+  assert.equal(avatarScreenAnchor(camera,anchor,w,h,false),null);
+  const near=footprint();
+  assert.ok(near.length>=3);
+  for(const [x,y] of near)assert.ok(x>=-1e-8 && x<=w+1e-8 && y>=h/2-1e-8 && y<=h+1e-8);
+  assert.ok(Math.max(...near.map(p=>p[1]))>h-.0001);
+  anchor.set(0,0,50);assert.deepEqual(footprint(),[]);
+  anchor.set(400,0,-40);assert.deepEqual(footprint(),[]);
+});
+
+test('pullback reveals the centered survey while only its own zoom scales objects and portrait',t=>{
   const w=1280,h=720,viewport={width:w,height:h};
   const camera=new T.PerspectiveCamera(46,w/h,1,1e7),eye=new T.Vector3(0,16,0);
   const projector=createBlindSpotProjector(T,new T.Scene());
@@ -73,29 +88,26 @@ test('the rear survey holds its close zoom, shares the body projection at ordina
     assert.equal(portrait.pose,primary);
     const deck=projector.localPoint({x:0,y:projector.socket.position.y,z:0});
     const deckY=h/2*(1-new T.Vector3(deck.x,deck.y,deck.z).project(camera).y);
-    assert.ok(Math.abs(portrait.x-anchor.x)<.001);
     const placement=globalThis.ObservationMap.placement(canvas);
     const top=Number(canvas.style.transform.match(/,(-?\d+)px/)[1]);
     assert.ok(placement.frame.every(([,y])=>y>=top && y<=top+placement.height),'backing contains the projected casing at '+zoom);
     return {map:portrait.r,world:anchor.radius,portraitY:portrait.y,worldY:anchor.y,deckY,mapPaints,outlineOpacity,placement,slice:portrait.slice};
   }
   const start=sample(1);
-  assert.ok(Math.abs(start.world-start.map)<.001);
-  assert.ok(Math.abs(start.portraitY-start.worldY)<.001);
-  assert.deepEqual(start.slice,{min:-1,max:0});
-  assert.equal(start.outlineOpacity,.66);
-  assert.equal(sample(2).outlineOpacity,0);
-  const emerging=sample(1.9999).outlineOpacity;
-  assert.ok(emerging>0 && emerging<1/255);
+  assert.deepEqual(start.slice,{min:-1,max:1});
+  assert.equal(start.placement.pan,.5);
+  assert.equal(start.outlineOpacity,0);
   let previous=Infinity;
-  for(const zoom of [3,2,1.5,1,.75,.5,.35,.27,.25]){
-    const {map,world,portraitY,worldY}=sample(zoom);
-    assert.ok(Math.abs(map-(zoom>=1?start.map:world))<.001,'map radius at '+zoom);
-    assert.ok(Math.abs(portraitY-worldY)<.001,'registered body center at '+zoom);
+  for(const zoom of [4.8,4,3,2,1.5,1,.75,.5,.35,.27,.25,.22,.01]){
+    const {map,world,placement}=sample(zoom);
+    assert.equal(map,start.map,'survey radius at '+zoom);
+    assert.equal(placement.range,start.placement.range);
     assert.ok(world<previous);
     previous=world;
   }
-  for(const zoom of [4.8,4,3])sample(zoom);
+  const focal=sample(4.8,false,{physicalFootprint:[[280,220],[380,220],[380,300],[280,300]]}).placement;
+  assert.equal(focal.aperture,'body');
+  assert.ok(focal.frame.every(([x,y])=>x>=280 && x<=380 && y>=220 && y<=300));
   const magnified=sample(1,false,{magnification:2});
   assert.equal(magnified.map,start.map*2);
   assert.equal(magnified.placement.range,start.placement.range/2);
@@ -115,10 +127,13 @@ test('the rear survey holds its close zoom, shares the body projection at ordina
   assert.deepEqual(views[1].slice,{min:-1,max:1});
   assert.deepEqual(views[2].slice,{min:0,max:1});
   sample(1,true);
-  const folded=sample(.25),opening=sample(.2499),unfolding=sample(.22);
-  assert.equal(folded.mapPaints.length,1);
-  assert.equal(opening.mapPaints[0],folded.mapPaints[0]);
-  assert.ok(opening.mapPaints[1]>0 && opening.mapPaints[1]<1/255);
-  assert.ok(unfolding.mapPaints[1]>opening.mapPaints[1] && unfolding.mapPaints[1]<folded.mapPaints[0]);
+  for(const size of ['small','medium','large']){
+    try{
+      ObservationMap.setSize(size);
+      const initial=sample(4.8),ordinary=sample(1),wide=sample(.22);
+      assert.equal(initial.map,ordinary.map);assert.equal(ordinary.map,wide.map);
+      assert.ok(ordinary.placement.frame.length>=3 && wide.placement.frame.length>=3);
+    }finally{ObservationMap.setSize('medium');}
+  }
   t.diagnostic(`1280×720 world and map diameters at 1×: ${(2*start.world).toFixed(2)} and ${(2*start.map).toFixed(2)} px`);
 });

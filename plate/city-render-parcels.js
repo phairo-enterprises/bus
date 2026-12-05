@@ -27,15 +27,35 @@ export function cityParcels(T,objects){
 
 function merge(T,rows){
   const bounds=new T.Box3();
-  for(const row of rows)bounds.union(row.box);
+  let corners=0,maxVertices=0;
+  for(const {box,object:{geometry}} of rows){
+    bounds.union(box);
+    const count=geometry.index?.count??geometry.attributes.position.count;
+    corners+=count;
+    maxVertices+=Math.min(count,geometry.attributes.position.count);
+  }
+  // Nine floats per vertex. Keep the expanded draw if a portable index would
+  // cost more or require the 32-bit index extension on WebGL 1.
+  const indices=maxVertices<=65535 && maxVertices*36+corners*2<corners*36?new Uint16Array(corners):null;
+  let nextCorner=0;
   const origin=bounds.getCenter(new T.Vector3()),xyz=[],rgb=[],norms=[];
   const vertex=new T.Vector3(),normal=new T.Vector3(),matrix=new T.Matrix3();
   for(const {object} of rows){
     const {geometry,material}=object,attrs=geometry.attributes,index=geometry.index;
     const n=index?.count??attrs.position.count;
+    // Source indices identify complete vertices, including face normals and
+    // paint seams. An instance has its own transform and material.
+    const remap=indices && index?new Map():null;
     matrix.getNormalMatrix(object.matrixWorld);
     for(let i=0;i<n;i++){
       const id=index?index.getX(i):i;
+      if(indices){
+        const existing=remap?.get(id);
+        if(existing!==undefined){indices[nextCorner++]=existing;continue;}
+        const slot=xyz.length/3;
+        indices[nextCorner++]=slot;
+        remap?.set(id,slot);
+      }
       vertex.fromBufferAttribute(attrs.position,id).applyMatrix4(object.matrixWorld).sub(origin);
       xyz.push(vertex.x,vertex.y,vertex.z);
       normal.fromBufferAttribute(attrs.normal,id).applyNormalMatrix(matrix);norms.push(normal.x,normal.y,normal.z);
@@ -44,6 +64,7 @@ function merge(T,rows){
     }
   }
   const g=new T.BufferGeometry();
+  if(indices)g.setIndex(new T.BufferAttribute(indices,1));
   for(const [key,values] of [['position',xyz],['normal',norms],['color',rgb]])g.setAttribute(key,new T.Float32BufferAttribute(values,3));
   g.computeBoundingBox();g.computeBoundingSphere();
   const m=rows[0].object.material.clone();m.color.setHex(0xffffff);m.vertexColors=true;

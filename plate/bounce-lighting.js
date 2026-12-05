@@ -1,4 +1,6 @@
 import {arcadeColors,arcadeFinish} from './arcade-palette.js';
+import {getArcadeLook} from './arcade-look.js';
+import {demoLightTiles} from './demo-light-tiles.js';
 import {lightRevision,BOUNCE_REACH} from './light-revision.js';
 import {plateFloorAt,plateContains,supportBelow} from './tectonic-plates.js';
 import {getLightExchange} from './light-exchange.js';
@@ -7,15 +9,15 @@ import {TERRAIN_CELL_SIZE,TERRAIN_CELLS} from './courtyard-catalog.js';
 import {authoredSurfaceProgram,depthPreservingHook} from './near-field-pass.js?v=bd36c08648c5';
 
 const preference='max.world.bounce-lighting.v1';
-export const lightingModes=[['off','Off'],['receive','Use saved lighting'],['contribute','Use and improve lighting']];
-let mode='off';
+export const lightingModes=[['off','Off'],['demo','Demo lighting (local)'],['receive','Use saved lighting'],['contribute','Use and improve lighting']];
+let mode='demo';
 try{const saved=localStorage.getItem(preference);if(lightingModes.some(([id])=>id===saved))mode=saved;}catch{}
 export const lightingMode=()=>mode;
 export function setLightingMode(value){
   if(!lightingModes.some(([id])=>id===value))return;
   mode=value;
   try{localStorage.setItem(preference,value);}catch{}
-  getLightExchange().setMode(value);
+  getLightExchange().setMode(value==='demo'?'off':value);
 }
 
 // Four categorical votes fit in two bytes. Their visible ink is chosen from
@@ -45,7 +47,7 @@ export function lightPixels(quadrants){
   }
   return rgba;
 }
-function nearestInk(color){
+export function nearestBounceInk(color){
   const peak=Math.max(color.r,color.g,color.b);
   if(peak<=.003)return 0;
   const r=color.r/peak,g=color.g/peak,b=color.b/peak;
@@ -56,6 +58,13 @@ function nearestInk(color){
     if(distance<score){score=distance;choice=i;}
   }
   return choice;
+}
+
+// Live observations and the offline demo bake use the same 32 directions.
+export function bounceDirection(vector,direction){
+  const height=(direction+.5)/32,angle=direction*2.399963229728653;
+  const radial=Math.sqrt(1-height);
+  return vector.set(Math.cos(angle)*radial,Math.sqrt(height),Math.sin(angle)*radial);
 }
 
 function patchMaterial(T,base,tile,plate,height){
@@ -97,7 +106,8 @@ function patchMaterial(T,base,tile,plate,height){
 // baked result; sampling does not require driver-specific ray-tracing support.
 export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=getLightExchange,settings=lightingMode}={}){
   let mapRef=null,stageRef=null,previousMode='off',last=-Infinity,position=0,phase=Math.floor(Math.random()*32);
-  let plates=new Map(),meshes=new Map(),heights=new Map(),pending=[],wide=[],rayId=0;
+  let plates=new Map(),meshes=new Map(),heights=new Map(),pending=[],wide=[],rayId=0,demoQueue=[];
+  const measuredLook=getArcadeLook()==='tesseract';
   const cells=new Map(),worldBounds=new T.Box3(),cell=v=>Math.floor(v/512);
   const receiverOf=new WeakMap();
   const applied=new Map(),revisions=new Map();
@@ -122,14 +132,15 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
   }
   function clear(){
     for(const id of applied.keys())release(id);
-    cells.clear();worldBounds.makeEmpty();wide=[];pending=[];plates.clear();meshes.clear();heights.clear();revisions.clear();mapRef=stageRef=null;last=-Infinity;
+    cells.clear();worldBounds.makeEmpty();wide=[];pending=[];demoQueue=[];plates.clear();meshes.clear();heights.clear();revisions.clear();mapRef=stageRef=null;last=-Infinity;
   }
-  function index(source,stage){
+  function index(source,stage,local){
     clear();mapRef=source;stageRef=stage;
     plates=new Map(mapRef.map(p=>[p.id,p]));
+    if(local)demoQueue=Object.keys(demoLightTiles).filter(id=>plates.has(id) && lightRevision(plates.get(id))===demoLightTiles[id][0]);
     pending.push({children:[stage],index:0,support:null});
   }
-  function indexSlice(map){
+  function indexSlice(map,local){
     const until=performance.now()+1;
     for(let n=0;pending.length && n<96 && performance.now()<until;n++){
       const item=pending.at(-1);
@@ -144,19 +155,21 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
       if(object.children.length)pending.push({children:object.children,index:0,support});
       if(!object.isMesh || !object.geometry?.attributes.position || !object.material.color)continue;
       const p=plates.get(data.plateId)??support;
-      if(!p || p.drifting || !plates.has(p.id))continue;
+      if(!p || p.drifting || !plates.has(p.id) || (local && !demoQueue.includes(p.id)))continue;
       const geometry=object.geometry;
       object.updateWorldMatrix(true,false);
       if(!geometry.boundingBox)geometry.computeBoundingBox();
       const box=geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
-      const itemBounds={object,plate:data.surveySurface||data.staticGround?p:null,box,ray:0};
-      worldBounds.union(box);
-      const x0=cell(box.min.x),x1=cell(box.max.x),z0=cell(box.min.z),z1=cell(box.max.z);
-      if((x1-x0+1)*(z1-z0+1)>64)wide.push(itemBounds);
-      else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
-        const key=x+','+z;
-        if(!cells.has(key))cells.set(key,[]);
-        cells.get(key).push(itemBounds);
+      if(!local){
+        const itemBounds={object,plate:data.surveySurface||data.staticGround?p:null,box,ray:0};
+        worldBounds.union(box);
+        const x0=cell(box.min.x),x1=cell(box.max.x),z0=cell(box.min.z),z1=cell(box.max.z);
+        if((x1-x0+1)*(z1-z0+1)>64)wide.push(itemBounds);
+        else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
+          const key=x+','+z;
+          if(!cells.has(key))cells.set(key,[]);
+          cells.get(key).push(itemBounds);
+        }
       }
       if(p.maxX>p.minX && p.maxZ>p.minZ && !object.environmentLod && !object.glassLod &&
           !object.material.map && !object.material.isShaderMaterial && !object.terrainMarking && !data.terrainPreview){
@@ -203,9 +216,7 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     return nearest;
   }
   function sample(p,direction){
-    const height=(direction+.5)/32,angle=direction*2.399963229728653;
-    const radial=Math.sqrt(1-height);
-    caster.ray.direction.set(Math.cos(angle)*radial,Math.sqrt(height),Math.sin(angle)*radial);
+    bounceDirection(caster.ray.direction,direction);
     caster.near=.01;caster.far=BOUNCE_REACH;
     return Array.from({length:4},(_,sector)=>{
       const x=p.minX+((sector%2+.5)/2)*(p.maxX-p.minX),z=p.minZ+((Math.floor(sector/2)+.5)/2)*(p.maxZ-p.minZ);
@@ -216,7 +227,7 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
       const {material,geometry}=hit.object;
       tint.copy(material.color);
       if(material.vertexColors && geometry.attributes.color && hit.face)tint.multiply(vertexColor.fromBufferAttribute(geometry.attributes.color,hit.face.a));
-      return nearestInk(tint);
+      return nearestBounceInk(tint);
     });
   }
   function apply(p,record){
@@ -249,18 +260,32 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     }
     applied.set(p.id,entry);
   }
-  function frame(map,stage,camera,now,displayGap){
+  function frame(map,stage,camera,now,displayGap,inDemo=false){
     const mode=settings();
-    if(mode!==previousMode){exchange().setMode(mode);previousMode=mode;}
+    const local=mode==='demo';
+    if(mode!==previousMode){
+      if(local || previousMode==='demo')clear();
+      if(mode==='receive' || mode==='contribute' || previousMode==='receive' || previousMode==='contribute')exchange().setMode(local?'off':mode);
+      previousMode=mode;
+    }
     const courtyard=map?.id==='backup-strats',tutorial=map?.id==='engine-tutorial' && map.engineTutorial;
     const exhibit=map?.id==='cabinet-exhibit' && map.cabinetExhibit;
     const source=exhibit?exhibit.sourcePlates:map?.space?.plates;
-    if(mode==='off' || !(courtyard || tutorial || exhibit) || !source?.length || !stage){
+    const defaultDemo=inDemo && courtyard && measuredLook && /^(courtyard)?(;terrain:[^;]*)?$/.test(map?.worldLayout?.signature??'');
+    if(mode==='off' || (local && !defaultDemo) || !(courtyard || tutorial || exhibit) || !source?.length || !stage){
       if(stageRef)clear();
       return;
     }
-    if(source!==mapRef || stage!==stageRef)index(source,stage);
-    if(pending.length){indexSlice(map);if(pending.length)return;}
+    if(source!==mapRef || stage!==stageRef)index(source,stage,local);
+    if(pending.length){indexSlice(map,local);if(pending.length)return;}
+    if(local){
+      const id=demoQueue.shift();
+      if(meshes.has(id)){
+        const ink=demoLightTiles[id][1],quadrants=[0,4,8,12].map(shift=>(ink>>shift)&15);
+        apply(plates.get(id),{quadrants});
+      }
+      return;
+    }
     if(now-last<(displayGap>65?1000:200))return;
     last=now;
     // Visit screen sectors at a bounded rate, with the center first.

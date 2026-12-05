@@ -1,12 +1,18 @@
-const minScale=.35,maxScale=2.5;
+import {TERRAIN_BOUNDS} from './courtyard-catalog.js';
+import {unitsPerMetre} from './community-geometry.js';
+
+const minHousingScale=.35,maxHousingScale=2.5;
+const terrainDiagonal=Math.hypot(TERRAIN_BOUNDS.maxX-TERRAIN_BOUNDS.minX,TERRAIN_BOUNDS.maxZ-TERRAIN_BOUNDS.minZ)/unitsPerMetre;
+// At 1x the survey spans 48 m across the viewport's short axis. Preserve
+// the far overview out to 200 authored terrain widths from the avatar.
+const minMagnification=24/(200*terrainDiagonal),maxMagnification=2.5;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const key='max.observation-map.manual-scale';
 
-export function createMapZoomControls(map,group,camera) {
+export function createMapZoomControls(map,group) {
   const lock=group.querySelector('[data-map-lock]'),smaller=group.querySelector('[data-map-smaller]'),
     larger=group.querySelector('[data-map-larger]');
-  // The drawing canvas also contains the transparent main-body outline. Only
-  // the projected frame should intercept world input when map zoom is unlocked.
+  // Only the exposed map surface should intercept world input when unlocked.
   const input=map.ownerDocument.createElement('div');
   input.className='map-zoom-input';input.setAttribute('aria-hidden','true');input.hidden=true;
   map.after(input);
@@ -26,7 +32,7 @@ export function createMapZoomControls(map,group,camera) {
     // Older builds saved their neutral 1x even when the lock was only toggled.
     const manual=localStorage.getItem(key),legacy=localStorage.getItem('max.observation-map.scale');
     const saved=Number(manual??legacy);
-    if(saved>=minScale && saved<=maxScale && (manual!==null || saved!==1))chosenScale=saved;
+    if(saved>=minHousingScale && saved<=maxHousingScale && (manual!==null || saved!==1))chosenScale=saved;
   }catch{}
   const placementModes=['auto','aligned','beside'];
   const visionButton=map.ownerDocument.createElement('button');
@@ -44,78 +50,51 @@ export function createMapZoomControls(map,group,camera) {
   }
   visionButton.addEventListener('click',()=>setVisionPlacement(placementModes[(placementModes.indexOf(placementMode)+1)%3]));
   const panButton=map.ownerDocument.createElement('button');
-  panButton.type='button';panButton.textContent='↕';group.append(panButton);
-  const touches=new Map(),stops=new Map();
-  const stopsKey='max.observation-map.world-stops.v1';
-  let gesture,drag,lastPlacement,currentStop,magnification=1,pan=null;
+  panButton.type='button';panButton.dataset.mapPan='';panButton.textContent='↕';group.append(panButton);
+  const touches=new Map(),surveyKey='max.observation-map.survey.v1';
+  let gesture,drag,lastPlacement,magnification=1,pan=.5;
+  function saveSurvey(){
+    try{localStorage.setItem(surveyKey,JSON.stringify({mag:magnification,pan}));}catch{}
+  }
+  const valid=value=>Number.isFinite(value?.mag) && value.mag>=minMagnification && value.mag<=maxMagnification &&
+    (value.pan===null || Number.isFinite(value.pan) && value.pan>=0 && value.pan<=1);
   try{
-    const saved=JSON.parse(localStorage.getItem(stopsKey)??'[]');
-    if(Array.isArray(saved))for(const pair of saved){
-      if(!Array.isArray(pair))continue;
-      const [id,value]=pair;
-      const zoom=typeof id==='string'?Number(id.split('/')[1]):NaN;
-      if(Number.isFinite(zoom) && zoom>0 && Number.isFinite(value?.mag) && value.mag>=minScale && value.mag<=maxScale &&
-        (value.pan===null || Number.isFinite(value.pan) && value.pan>=0 && value.pan<=1)){
-        stops.set(id,{mag:value.mag,pan:value.pan,zoom});
-      }
+    let saved=JSON.parse(localStorage.getItem(surveyKey)??'null');
+    const migrate=!valid(saved);
+    if(migrate){
+      // A former per-lens preference becomes one survey setting. Prefer the
+      // normal follow stop; a player who only edited another stop keeps that one.
+      const old=JSON.parse(localStorage.getItem('max.observation-map.world-stops.v1')??'[]');
+      const stops=Array.isArray(old)?old.filter(pair=>Array.isArray(pair) && typeof pair[0]==='string' &&
+        Number.isFinite(Number(pair[0].split('/')[1])) && Number(pair[0].split('/')[1])>0 && valid(pair[1])):[];
+      saved=(stops.find(([id])=>id==='follow/1.00000000')??stops.at(-1))?.[1];
     }
+    if(valid(saved)){magnification=saved.mag;pan=saved.pan??.5;if(migrate)saveSurvey();}
   }catch{}
-  function selectStop(){
-    const {zoom,view}=camera.viewState();
-    const prefix=(view??'follow')+'/',id=prefix+zoom.toPrecision(9);
-    if(id===currentStop)return;
-    currentStop=id;
-    const exact=stops.get(id);
-    if(exact){magnification=exact.mag;pan=exact.pan;return;}
-    // A continuous rail can visit arbitrarily many lens values. Only hand-set
-    // stops carry state; the map follows those settings in either direction.
-    let lower,upper;
-    for(const [name,s] of stops){
-      if(!name.startsWith(prefix))continue;
-      if(s.zoom<zoom && (!lower || s.zoom>lower.zoom))lower=s;
-      if(s.zoom>=zoom && (!upper || s.zoom<upper.zoom))upper=s;
-    }
-    if(!lower || !upper){
-      const stop=lower??upper;magnification=stop?.mag??1;pan=stop?.pan??null;return;
-    }
-    const t=Math.log(zoom/lower.zoom)/Math.log(upper.zoom/lower.zoom);
-    magnification=lower.mag*Math.pow(upper.mag/lower.mag,t);
-    const front=clamp(camera.overviewProgress?.()??0,0,1),neutral=front/(1+front);
-    pan=lower.pan===null && upper.pan===null?null:(lower.pan??neutral)*(1-t)+(upper.pan??neutral)*t;
-  }
-  function remember(){
-    stops.set(currentStop,{mag:magnification,pan,zoom:camera.viewState().zoom});
-    invalidate();
-  }
-  function saveStops(){
-    try{localStorage.setItem(stopsKey,JSON.stringify([...stops].map(([id,s])=>[id,{mag:s.mag,pan:s.pan}])));}catch{}
-  }
   function setPan(value){
-    selectStop();
-    pan=clamp(value,0,1);remember();showState();
+    pan=clamp(value,0,1);invalidate();showState();
   }
   function setMagnification(value){
-    selectStop();
-    magnification=clamp(value,minScale,maxScale);remember();showState();
+    magnification=clamp(value,minMagnification,maxMagnification);invalidate();showState();
   }
   panButton.addEventListener('click',()=>{
-    const at=pan??lastPlacement?.pan??0;
-    setPan(at<.25?.5:at<.75?1:0);saveStops();
+    setPan(pan<.25?.5:pan<.75?1:0);saveSurvey();
   });
   function showState(){
     lock.setAttribute('aria-pressed',String(locked));
-    lock.title=locked?'Unlock minimap zoom':'Lock minimap zoom';
+    lock.title=lock.ariaLabel=locked?'Unlock minimap zoom':'Lock minimap zoom';
     smaller.hidden=larger.hidden=panButton.hidden=locked && !focused && !overview;
-    selectStop();
-    smaller.disabled=magnification<=minScale;larger.disabled=magnification>=maxScale;
-    panButton.title=panButton.ariaLabel='Cycle map view between rear, centered and forward';
+    smaller.disabled=magnification<=minMagnification;larger.disabled=magnification>=maxMagnification;
+    const anchor=pan<.25?'rear':pan>.75?'front':'center';
+    panButton.dataset.mapAnchor=anchor;
+    panButton.title=panButton.ariaLabel='Radar view: '+anchor+'. Cycle rear, centered and forward';
     input.title='Drag the map to pan. Use the wheel or two fingers to change map magnification.';
     visionButton.hidden=!overview && !focused;
     visionButton.textContent={auto:'A',aligned:'⊙',beside:'◧'}[placementMode];
     visionButton.title=visionButton.ariaLabel='Vision placement: '+placementMode+'. Cycle placement';
     input.hidden=(locked && !focused) || group.hidden;
   }
-  function buttonZoom(ratio){selectStop();setMagnification(magnification*ratio);saveStops();}
+  function buttonZoom(ratio){setMagnification(magnification*ratio);saveSurvey();}
   function resetGesture(){touches.clear();gesture=null;drag=null;}
   // Mark the exposed map surface as a tap target. Otherwise Chromium can
   // redirect one finger of a pinch to a nearby key even inside the rim.
@@ -146,13 +125,12 @@ export function createMapZoomControls(map,group,camera) {
     if(!front || !back){drag=null;return;}
     const dx=back.x-front.x,dy=back.y-front.y,length=dx*dx+dy*dy;
     if(length<1){drag=null;return;}
-    drag={...pointer,dx,dy,length,pan:pan??lastPlacement.pan};
+    drag={...pointer,dx,dy,length,pan,moved:false};
   }
   input.addEventListener('pointerdown',e=>{
     if((locked && !focused) || touches.size===2 || e.button>0)return;
     e.preventDefault();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     try{input.setPointerCapture(e.pointerId);}catch{}
-    selectStop();
     if(touches.size===2){drag=null;gesture={distance:distance(),magnification};}
     else startDrag(touches.get(e.pointerId));
   });
@@ -162,19 +140,20 @@ export function createMapZoomControls(map,group,camera) {
     if(gesture && touches.size===2)setMagnification(gesture.magnification*distance()/gesture.distance);
     else if(drag){
       const movement=((e.clientX-drag.x)*drag.dx+(e.clientY-drag.y)*drag.dy)/drag.length;
-      setPan(drag.pan+movement);
+      if(movement!==0){drag.moved=true;setPan(drag.pan+movement);}
     }
   });
   function release(e){
     if(!touches.delete(e.pointerId))return;
+    if(drag?.moved && e.type==='pointerup')setPan(Math.round(pan*2)/2);
     gesture=null;drag=null;
     if(touches.size)startDrag(touches.values().next().value);
-    saveStops();
+    saveSurvey();
   }
   for(const name of ['pointerup','pointercancel','lostpointercapture'])input.addEventListener(name,release);
   window.addEventListener('blur',resetGesture);showState();
   return {
-    get magnification(){selectStop();return magnification;},get pan(){selectStop();return pan;},
+    get magnification(){return magnification;},get pan(){return pan;},
     get scale(){return scale();},get locked(){return locked;},get visionPlacement(){return placementMode;},setVisionPlacement,
     setFocused(value){focused=Boolean(value);invalidate();showState();},
     layout(projected,canvas){
@@ -212,8 +191,7 @@ export function createMapZoomControls(map,group,camera) {
       if(nextOverview!==overview){overview=nextOverview;invalidate();showState();}
       if(group.hidden){group.hidden=false;showState();invalidate();}
       if(!smaller.hidden){
-        selectStop();
-        smaller.disabled=magnification<=minScale;larger.disabled=magnification>=maxScale;
+        smaller.disabled=magnification<=minMagnification;larger.disabled=magnification>=maxMagnification;
       }
       if(!input.hidden && lastRegion!==placement.hitRegion){
         input.style.clipPath=lastRegion=placement.hitRegion;

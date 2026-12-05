@@ -22,7 +22,7 @@ import {authoredCityExamples} from './gauge-city-roster.js';
 import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
-import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,enclosureColor,enclosureOpacity,enclosureFacetShade,courtChecks,isEnclosure} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,enclosureFacetShade,courtChecks,isEnclosure} from './arcade-palette.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // Standalone deterministic simulation callers can step the full authored world synchronously.
@@ -145,15 +145,31 @@ export const workshopSlabs=standalone?worldSpace.plates:
 
 // Shallow bevels keep the edges of the two checker tiles readable from a
 // low camera. The walkable top keeps its authored elevation and footprint.
-function checkerTile(T) {
-  const position=[],indices=[];
+function checkerTile(T,paint) {
+  const position=[],indices=[],colors=[];
   const ring=(r,y)=>[[-r,y,-r],[-r,y,r],[r,y,r],[r,y,-r]];
   const top=ring(.487,.5),lip=ring(.5,.30),base=ring(.5,-.5);
-  function face(a,b,c,d){
+  function face(a,b,c,d,tint=paint){
     const first=position.length/3;
     position.push(...a,...b,...c,...d);indices.push(first,first+1,first+2,first,first+2,first+3);
+    if(tint!==undefined){
+      const swatch=new T.Color(tint);
+      for(let j=0;j<4;j++)colors.push(swatch.r,swatch.g,swatch.b);
+    }
   }
-  face(...top);face(...base.slice().reverse());
+  if(paint===undefined)face(...top);
+  else {
+    // The center stays at walking height. A shallow well just inside the
+    // rim catches the key light. The two ends mark the cross-aisle.
+    const inner=ring(.451,.5),bead=ring(.463,.38);
+    face(...inner);
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      face(top[i],top[j],bead[j],bead[i],i%2?0x718e92:0x30758b);
+      face(bead[i],bead[j],inner[j],inner[i],0x172f40);
+    }
+  }
+  face(...base.slice().reverse());
   for(let i=0;i<4;i++){
     const next=(i+1)%4;
     face(top[i],lip[i],lip[next],top[next]);
@@ -161,6 +177,7 @@ function checkerTile(T) {
   }
   const geo=new T.BufferGeometry();geo.setIndex(indices);
   geo.setAttribute('position',new T.Float32BufferAttribute(position,3));geo.computeVertexNormals();
+  if(colors.length)geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   return geo;
 }
 
@@ -169,7 +186,7 @@ export function buildPaving(T,stage,own,space) {
   const checker=tesseractLook?own(checkerTile(T)):tile;
   // Supplied paving belongs to a workshop finish or a separately authored room.
   const courtFinish=tesseractLook && !space.paving;
-  const colors=courtFinish?courtChecks.map(color=>own(new T.MeshBasicMaterial({color,vertexColors:true}))):
+  const colors=courtFinish?[own(new T.MeshBasicMaterial({color:0xffffff,vertexColors:true}))]:
     (space.paving??courseColors.paving).map(color=>own(new T.MeshStandardMaterial({color,roughness:.88})));
   const regionMaterials=new Map();
   const markings=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
@@ -190,6 +207,14 @@ export function buildPaving(T,stage,own,space) {
     geometry.setAttribute('color',new T.Float32BufferAttribute(shades,3));
   }
   if(courtFinish)shadeFacets(checker);
+  const enamelTiles=[];
+  function enamelTile(check){
+    if(!enamelTiles[check]){
+      const geometry=own(checkerTile(T,dominantSwatch(courtChecks[check])));
+      shadeFacets(geometry);enamelTiles[check]=geometry;
+    }
+    return enamelTiles[check];
+  }
   function glassMesh(geometry,tint){
     if(!enclosureMaterials.has(tint)){
       const material=tesseractLook?
@@ -216,10 +241,14 @@ export function buildPaving(T,stage,own,space) {
     const lower=layer(building?plate.thickness-Math.min(1.5*unit,plate.thickness*.19):plate.thickness*.55);
     const base=layer(plate.thickness);
     const swatch=new T.Color(tesseractLook && isEnclosure(plate)?0xffffff:terrainPaint(plate));
-    function quad(a,b,c,d,shade,target=solid) {
+    const ward=wardFinish(plate);
+    const trim=ward?new T.Color(dominantSwatch(ward.trim)):swatch;
+    const glazing=ward?new T.Color(dominantSwatch(ward.glass)):swatch;
+    const shop=ward && !building && /-market-(front-|middle-|high-|upper-)?roof$/.test(plate.id);
+    function quad(a,b,c,d,shade,target=solid,paint=swatch) {
       const start=target.points.length/3;
       target.points.push(...a,...b,...c,...d);
-      for(let i=0;i<4;i++)target.colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
+      for(let i=0;i<4;i++)target.colors.push(paint.r*shade,paint.g*shade,paint.b*shade);
       target.indices.push(start,start+1,start+2,start,start+2,start+3);
     }
     if(building){
@@ -252,7 +281,7 @@ export function buildPaving(T,stage,own,space) {
     const outside=[x0===plate.minX,z1===plate.maxZ,x1===plate.maxX,z0===plate.minZ];
     for(let i=0;i<4;i++)if(outside[i]){
       const j=(i+1)%4;
-      quad(corners[i],cap[i],cap[j],corners[j],building?.96:.93);
+      quad(corners[i],cap[i],cap[j],corners[j],building?.96:.93,solid,trim);
       if(building){
         const width=Math.hypot(cap[j][0]-cap[i][0],cap[j][2]-cap[i][2]);
         const pier=Math.min(.15,unit/width);
@@ -261,8 +290,18 @@ export function buildPaving(T,stage,own,space) {
         const topLeft=along(cap,start),bottomLeft=along(lower,start);
         const topRight=along(cap,end),bottomRight=along(lower,end);
         if(start>0)quad(cap[i],lower[i],bottomLeft,topLeft,.83);
-        quad(topLeft,bottomLeft,bottomRight,topRight,i%2?.60:.53,tesseractLook?panes:solid);
+        quad(topLeft,bottomLeft,bottomRight,topRight,ward?(i%2?.70:.64):(i%2?.60:.53),tesseractLook?panes:solid,glazing);
         if(end<1)quad(topRight,bottomRight,lower[j],cap[j],.83);
+      }else if(shop){
+        // Recess each shop sign into the market fascia. End returns and the
+        // lower lip catch the light around the same unbroken walkable roof.
+        const dx=[1,0,-1,0][i],dz=[0,-1,0,1][i],depth=Math.min(plate.thickness*.11,unit*.40);
+        const inset=(a,b,t)=>[a[0]+(b[0]-a[0])*t+dx*depth,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t+dz*depth];
+        const a=inset(cap[i],cap[j],.055),b=inset(cap[i],cap[j],.945);
+        const c=inset(lower[i],lower[j],.945),d=inset(lower[i],lower[j],.055);
+        quad(cap[i],a,b,cap[j],.64);quad(lower[i],lower[j],c,d,.77,solid,trim);
+        quad(cap[i],lower[i],d,a,.93);quad(b,c,lower[j],cap[j],.83);
+        quad(a,d,c,b,.57,solid,glazing);
       }else quad(cap[i],lower[i],lower[j],cap[j],.78);
       quad(lower[i],base[i],base[j],lower[j],building?.74:.65);
     }
@@ -400,7 +439,8 @@ export function buildPaving(T,stage,own,space) {
       // every destination footing retain a solid, depth-writing surface.
       const cornerPane=courtFinish && plate.id===courtPlate.id &&
         (i===0||i===nx-1) && (j===0||j===nz-1);
-      const mesh=cornerPane?glassMesh(checker,courtChecks[check]):new T.Mesh(checker,colors[check]);
+      const mesh=cornerPane?glassMesh(checker,courtChecks[check]):
+        new T.Mesh(courtFinish?enamelTile(check):checker,courtFinish?colors[0]:colors[check]);
       mesh.position.set(plate.minX+(i+.5)*w,-plate.floor-plate.thickness/2,plate.minZ+(j+.5)*d);
       mesh.scale.set(w,plate.thickness,d);
       mesh.userData.surveySurface=true;mesh.userData.plateId=plate.id;

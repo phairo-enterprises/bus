@@ -26,9 +26,9 @@ function fixture({glass=false,extraGlass=false}={}){
   for(const entry of entries)cache.add(entry);
   cache.finishIndex();
   const borders={bounds:object=>new T.Box3().setFromObject(object),admits:()=>true};
-  function step({admit=true,volume,scope,focal=480}={}){
-    scene.updateMatrixWorld();camera.updateMatrixWorld();
-    cache.update(camera,focal,volume,borders,fn=>{if(admit)fn();},256,scope);
+  function step({admit=true,volume,scope,focal=480,lens=camera}={}){
+    scene.updateMatrixWorld();lens.updateMatrixWorld();
+    cache.update(lens,focal,volume,borders,fn=>{if(admit)fn();},256,scope);
   }
   return {stage,owner,body,facade,camera,cache,entries,step,renderer,calls,get target(){return target;},
     fail:()=>{fail=true;},get submissions(){return submissions;}};
@@ -97,6 +97,36 @@ test('moving a plate rigidly reuses its angle, changing the view or material res
   cache.invalidateViews();assert.equal(cache.inspect().pixels,0);
   f.step();assert.equal(f.submissions,4);
   cache.dispose();
+});
+
+test('warm plate transforms change only when the plate translates',t=>{
+  const f=fixture();
+  t.after(()=>f.cache.dispose());
+  f.step();
+  const tile=f.cache.active.get('civic-hall'),card=tile.proxies[0];
+  assert.ok(tile.viewProjection.equals(tile.baseProjection));
+  assert.ok(tile.inverseViewProjection.equals(tile.baseProjection.clone().invert()));
+  assert.ok(card.position.equals(tile.anchor));
+  const products=t.mock.method(tile.viewProjection,'multiplyMatrices');
+  const inverses=t.mock.method(tile.inverseViewProjection,'invert');
+  const placements=t.mock.method(card.position,'copy');
+  const lens=f.camera.clone();
+  lens.position.x=.25;
+  for(let i=0;i<120;i++){
+    // The second lens views the same warm tile. The plate moves once and returns.
+    const shift=i>=40 && i<80?37:0;
+    f.owner.position.x=shift;
+    lens.position.x=shift+.25;
+    f.step({lens,admit:false});
+    assert.equal(f.cache.active.get('civic-hall'),tile);
+    assert.equal(card.position.x,tile.anchor.x+shift);
+    const point=new T.Vector3(shift,0,-900);
+    const image=point.clone().applyMatrix4(tile.viewProjection);
+    assert.ok(Math.abs(image.x)<1e-8);
+    assert.ok(image.applyMatrix4(tile.inverseViewProjection).distanceTo(point)<1e-8);
+  }
+  assert.deepEqual([products,inverses,placements].map(operation=>operation.mock.callCount()),[2,2,2]);
+  assert.equal(f.submissions,1);
 });
 
 test('near plates first classify their snapshot materials on admission to the far field',()=>{

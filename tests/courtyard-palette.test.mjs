@@ -35,14 +35,16 @@ test('the courtyard crossing and destination footing stay solid between the smok
   const panes=tiles.filter(mesh=>mesh.material.transparent);
   assert.equal(panes.length,4);
   assert(tiles.length-panes.length>4*panes.length);
-  const checks=new Set(tiles.filter(mesh=>solid(mesh.material)).map(mesh=>mesh.material));
+  const opaque=tiles.filter(mesh=>solid(mesh.material));
+  assert.equal(new Set(opaque.map(mesh=>mesh.material)).size,1);
+  const checks=new Set(opaque.map(mesh=>mesh.geometry));
   assert.equal(checks.size,2);
-  const channels=[...checks].map(m=>rgb(m.color.getHex()));
+  const channels=[...checks].map(geometry=>{
+    const attr=geometry.attributes.color;
+    return rgb(new T.Color().fromBufferAttribute(attr,0).getHex());
+  });
   assert(Math.abs(channels[0][1]-channels[1][1])>=16);
-  for(const material of checks){
-    const [red,green,blue]=rgb(material.color.getHex());
-    assert(blue>green && green>red);
-  }
+  for(const [red,green,blue] of channels)assert(blue>green && green>red);
   for(const pane of panes){
     const {x,z}=pane.position,{x:w,z:d}=pane.scale;
     assert(x-w/2===courtPlate.minX || x+w/2===courtPlate.maxX);
@@ -87,5 +89,9 @@ test('cabinet enamel reflects the lamp family and the courtyard keeps its region
   const ochre=color('ochre-basin'),quarry=color('west-quarry');
   assert(ochre[0]>ochre[1] && ochre[1]>ochre[2]);
   assert(quarry[1]>Math.max(quarry[0],quarry[2]));
+  const west=color('west-roof-ward'),east=color('east-roof-ward');
+  assert(Math.min(west[1],west[2])>west[0]);
+  assert(east[0]>east[1] && east[1]>east[2]);
+  assert.equal(terrainPaint({region:'west-roof-ward',color:0xaa389c}),0xaa389c);
   assert.equal(terrainPaint({region:'west-quarry',color:0xaa389c}),0xaa389c);
 });

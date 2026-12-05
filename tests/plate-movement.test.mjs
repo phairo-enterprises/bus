@@ -5,6 +5,7 @@ import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement
 import {createPlateGame,PLATE_DEVICES} from '../plate/plate-runtime.js';
 import {cabinetExhibit,exhibitGate} from '../plate/cabinet-exhibit.js';
 import {gravyGlobs,startGravyRun} from '../plate/gravy-run.js';
+import {recordTutorialMacro} from '../plate/tutorial-macro.js';
 import {ZERO_MAPS} from '../plate/zero-maps.js';
 import {worldToPlate,plateToWorld} from '../plate/world-landmarks.js';
 import {plateFloorAtFixed} from '../plate/tectonic-plates.js';
@@ -366,21 +367,63 @@ test('ground and air dash are independent; air dash advances then curls upward o
   const a = fresh(), x = a.x;
   run(a,{dash:true},1,floor,{airDash:true});
   assert.equal(a.x,x);
-  run(a,{dash:true},1,floor,{groundDash:true});
+  run(a,{right:true,dash:true},1,floor,{groundDash:true});
   assert.ok(a.x>x);
   run(a,{},20);
   run(a,{jump:true},1,floor,{groundJump:true});
   const before = a.x;
   run(a,{dash:true},1,floor,{groundDash:true});
   assert.equal(a.x,before);
-  run(a,{dash:true},1,floor,{airDash:true});
+  run(a,{right:true,dash:true},1,floor,{airDash:true});
   assert.equal(a.vy,0);
   const y = a.y;
   run(a,{},11,floor,{airDash:true});
   assert.ok(a.x > before && a.y < y);
   assert.equal(a.airDashSpent,true);
-  run(a,{dash:true},1,floor,{airDash:true});
+  run(a,{right:true,dash:true},1,floor,{airDash:true});
   assert.equal(a.dashTicks,0);
+});
+
+test('neutral and opposed dash inputs preserve the whole body, and held movement chooses the burst',()=>{
+  const skills={groundDash:true,airDash:true};
+  for(const airborne of [false,true])for(const direction of [{},{left:true,right:true},{forward:true,backward:true},
+    {stick:{x:0,z:0,strength:0}}]){
+    const body=fresh(court);
+    body.vx=256;body.vz=-128;
+    if(airborne){body.grounded=false;body.y-=80*scale;body.vy=scale;}
+    const control=structuredClone(body);
+    run(body,{...direction,dash:true},1,court,skills);
+    run(control,direction,1,court,skills);
+    assert.deepEqual(body,control);
+  }
+  const basis={rightX:0,rightZ:BASIS_SCALE};
+  for(const [direction,dx,dz] of [[{forward:true},1,0],[{backward:true},-1,0],[{left:true},0,-1],
+    [{right:true},0,1],[{forward:true,left:true},1,-1],[{stick:{x:-724,z:724,strength:550}},-1,-1]]){
+    const body=fresh(court);run(body,{...direction,dash:true},1,court,skills,plan,basis);
+    assert.deepEqual([Math.sign(body.dashX)||0,Math.sign(body.dashZ)||0],[dx,dz]);
+    assert.deepEqual([body.lookX,body.lookZ],[BASIS_SCALE,0]);
+  }
+});
+
+test('archived facing dashes replay at their original revisions and new neutral tapes reproduce idle input',()=>{
+  const skills={groundDash:true};
+  for(const rev of [1,12,13,14]){
+    const body=fresh();run(body,{dash:true},1,floor,skills,gravyReplayPlan(rev));
+    assert.equal(body.dashTicks,rev<14?11:0);
+  }
+  const map=ZERO_MAPS.find(m=>gravyGlobs(m).length);
+  let proof;
+  const ledger=startGravyRun(map,null,(_id,_map,data)=>proof=data);
+  ledger.sample({dash:true,left:true,right:true},skills,0,1);
+  for(const glob of gravyGlobs(map))ledger.contact(glob.x,glob.y);
+  assert.equal(proof.physicsRevision,14);
+});
+
+test('tutorial dash recordings distinguish a neutral press from a movement chord',()=>{
+  const at=action=>recordTutorialMacro([{action,ticks:12}]).frames.at(-1);
+  assert.equal(at('dash').x,0);assert.equal(at('dash').z,0);
+  assert.ok(at('dash-left').x<at('left').x);
+  assert.ok(at('dash-backward').z>at('backward').z);
 });
 
 test('side routes track a joined uphill seam in either direction and launch across a real gap',()=>{
@@ -477,7 +520,7 @@ test('a held turn carries velocity across both axes and a falling dash keeps des
   assert.ok(body.vx===0 && body.vz<0);
   const drop=fresh();
   drop.grounded=false;drop.y-=80*scale;drop.vy=2*scale;
-  run(drop,{dash:true},1,floor,{airDash:true});
+  run(drop,{right:true,dash:true},1,floor,{airDash:true});
   assert.equal(drop.vy,2*scale+plan.gravity);
   const height=drop.y;
   run(drop,{},11,floor,{airDash:true});
@@ -580,7 +623,9 @@ test('legacy stride, portable gear files and teleport-only movement retain their
   assert.ok(a.vy<0);
   const from = a.x;
   run(a,{dash:true},1,floor,true,legacy);
-  assert.equal(a.x-from,132*scale);
+  assert.equal(a.x,from);
+  run(a,{left:true,dash:true},1,floor,true,legacy);
+  assert.equal(from-a.x,132*scale+44*scale/16);
   const portable = {name:'Portable',speed:4,jump:45,gravity:3,script:[
     ['gears',[{at:0,add:2,limit:12},{at:12,add:3,limit:25}]],['retain',{maxSpeed:12,holdTicks:9}]]};
   assert.equal(compileMovement(portable).gears[0].coast,4);

@@ -4,7 +4,8 @@ import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement
 const maxSteps=16,maxTicks=360;
 const options=[
   ['left','Step left'],['right','Step right'],['forward','Step forward'],['backward','Step back'],
-  ['wait','Wait'],['jump','Jump'],['dash','Dash'],
+  ['wait','Wait'],['jump','Jump'],['dash','Dash without a direction'],
+  ['dash-left','Dash left'],['dash-right','Dash right'],['dash-forward','Dash forward'],['dash-backward','Dash back'],
   ['teleport-left','Teleport left'],['teleport-right','Teleport right'],
   ['teleport-forward','Teleport forward'],['teleport-backward','Teleport back']
 ];
@@ -41,6 +42,7 @@ export function recordTutorialMacro(sequence,source='gravy'){
       const input={};
       const warp=step.action.startsWith('teleport-') && t===0;
       if(warp){input.teleport=true;input[step.action.slice(9)]=true;}
+      else if(step.action.startsWith('dash-')){input.dash=!last.startsWith('dash');input[step.action.slice(5)]=true;}
       else if(step.action==='jump' || step.action==='dash'){input[step.action]=last!==step.action;}
       else if(step.action!=='wait' && !step.action.startsWith('teleport-'))input[step.action]=true;
       stepPlateBody(body,input,plan,field,100000*PLATE_SCALE,abilities,basis,frames.length-1);

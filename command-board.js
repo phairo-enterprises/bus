@@ -98,6 +98,7 @@
         const cap=createElement('button','cb-key');
         cap.type='button';
         cap.dataset.code=code;
+        if(width>1)cap.dataset.profile='wide';
         cap.style.setProperty('--cb-x',x);
         cap.style.setProperty('--cb-width',width);
         const legend=doc.createElement('kbd');

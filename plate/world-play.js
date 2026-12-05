@@ -515,12 +515,13 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function clear() {
     practice.clearInput();coursePresses.clear();held.clear();keys.clear();stickX=stickY=0;stickKey=null;seat.clearInput();
   }
-  function wireMotion() {
+  function wireMotion(plateMove) {
     if (!live() || demo.active) return;
     const local=state(),room=frame?.app.room;
     if (local.mapId!==mapId(room) || room==='course' || (room==='world' && seat.courtyardPose)) return;
-    const side=Number(held.has('right'))-Number(held.has('left')) || stickX;
-    const depth=Number(held.has('backward'))-Number(held.has('forward')) || stickY;
+    const digitalDash=plateMove==='dash' && ['left','right','forward','backward'].some(key=>held.has(key));
+    const side=Number(held.has('right'))-Number(held.has('left')) || (digitalDash?0:stickX);
+    const depth=Number(held.has('backward'))-Number(held.has('forward')) || (digitalDash?0:stickY);
     const camera=basis(local.mapId,local.arrival);
     if (camera) game.faceActor(camera.rightZ,-camera.rightX);
     const axes=camera ?? {rightX:-local.actor.lookZ,rightZ:local.actor.lookX};
@@ -528,7 +529,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const dx=side*axes.rightX-travel*axes.rightZ, dz=side*axes.rightZ+travel*axes.rightX;
     // Quantize the camera-relative vector to the gateway's eight directions.
     const threshold=Math.max(Math.abs(dx),Math.abs(dz))*.41421356237;
-    seat.input({x:Math.abs(dx)>threshold?Math.sign(dx):0,z:Math.abs(dz)>threshold?Math.sign(dz):0,
+    const x=Math.abs(dx)>threshold?Math.sign(dx):0,z=Math.abs(dz)>threshold?Math.sign(dz):0;
+    seat.input({x,z,...(plateMove==='dive' || (plateMove==='dash' && (x || z))?{plateMove}:{}),
       jump:held.has('jump'),clutch:Boolean(frame?.plateId && (held.has('clutch') || local.actor.clutchForced))});
   }
   function liveCourseMotion(now) {
@@ -560,7 +562,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (down) held.add(key); else held.delete(key);
     if (demo.active) return;
     if (down && frame?.plateId && (key==='dash' || key==='dive')) {
-      seat.input({plateMove:key});wireMotion();return;
+      wireMotion(key);return;
     }
     if (down && frame?.plateId && key==='teleport') {seat.action('plateLeave');return;}
     const dir=cardinal[key];

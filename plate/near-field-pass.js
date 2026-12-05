@@ -1,5 +1,6 @@
 import {centerBufferSize,centerPitchAt,centerPixelPitch,centerSoftEdges,worldPixelRatio} from './plate-display.js';
 import {usesTerrainDrawRange} from './terrain-preview.js';
+import {updateDisplayProgram} from './avatar-depth.js';
 
 // Stage objects select this layer from the observing avatar's position. The
 // display camera only projects them. Far-cube captures use a separate layer.
@@ -108,7 +109,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           if(centerUsesCapture(centerPixelSpan(centerSelectionDepth,pixel),pixel))discard;
         }`);
     },compile,key);
-    material.needsUpdate=true;
+    updateDisplayProgram(material);
   }
 
   function prepare(w,h) {

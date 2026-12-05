@@ -121,13 +121,14 @@ export function createPlateGame(canvas, options={}) {
   const playClock=createPlayTurnClock(PLATE_HZ);
   let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
   let held=cleanInput(), edges=cleanInput(), stick=null, turnStick=null, notice='', finishReported=false;
+  let dashDirection=null;
   let race=null;
   const bestTimes=options.raceRecords??new Map();
   let limitX=2200*scale;
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
   const cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame?.bind(globalThis);
   let revision=0, arrival=0;
-  const clearInput = () => {held=cleanInput(); edges=cleanInput(); stick=null;turnStick=null;};
+  const clearInput = () => {held=cleanInput(); edges=cleanInput(); stick=null;turnStick=null;dashDirection=null;};
 
   function closestDevice(requestedId) {
     if (map.id !== hubId) return null;
@@ -731,7 +732,16 @@ export function createPlateGame(canvas, options={}) {
   }
   function press(action,down=true) {
     if (paused || controller!=='play' || !inputNames.has(action)) return;
-    if (down && !held[action]) edges[action]=true;
+    if (down && !held[action]){
+      edges[action]=true;
+      if(action==='dash'){
+        const {left,right,forward,backward}=held;
+        const spatial=Boolean(map.space || map.depthCourse);
+        const analog=spatial && !left && !right && !forward && !backward ? stick : null;
+        dashDirection=left!==right || (spatial && forward!==backward) || analog ?
+          {left,right,forward,backward,stick:analog} : null;
+      }
+    }
     held[action]=Boolean(down);
   }
   function setAnalog(x,y) {
@@ -794,6 +804,14 @@ export function createPlateGame(canvas, options={}) {
     if(turnInput && controller==='play'){
       for(const action of ['left','right','forward','backward','clutch'])input[action] ||= edges[action];
     }
+    // A delayed turn retains the direction held at the dash press. A later
+    // movement key cannot turn a neutral press into a burst. Spicy's airborne
+    // web is a separate action on the same button.
+    if(input.dash && controller==='play' && !(map.tagPad && cast.active==='spicy' && !actor.grounded)){
+      if(dashDirection)Object.assign(input,dashDirection);
+      else input.dash=false;
+    }
+    dashDirection=null;
     turnStick=null;
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();

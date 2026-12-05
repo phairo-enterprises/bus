@@ -11,7 +11,7 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
-import {cameraModes,createCameraViewState,createFollowCameraHeight,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -44,7 +44,7 @@ import {arcadeColors,arcadeFinish,courseColors,sceneColors,stageColors,tesseract
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
-import {createAvatarDepth} from './avatar-depth.js';
+import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -185,7 +185,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
       // r128 notices a plane count change. Two different groupings can have
       // the same total, so invalidate that material's program selection too.
       if(lastLayout.get(material)!==layout){
-        if(grouped || lastLayout.has(material))material.needsUpdate=true;
+        if(grouped || lastLayout.has(material))updateDisplayProgram(material);
         lastLayout.set(material,layout);
       }
       material.clippingPlanes=glassFloor && material.userData?.voidStars?starFloor:floor;material.clipIntersection=true;
@@ -247,7 +247,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
       }
       depth.patchShader(shader,'avatarWorldPoint');
     },compile,key);
-    material.needsUpdate=true;
+    updateDisplayProgram(material);
   }
   return (test,paint,lens)=>{
     drawToWorld.value=lens.matrixWorld;
@@ -443,7 +443,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   const avatar=createGravyAvatar(T,own);
   const subjectMaterials=new WeakSet();
-  function attachSubject(group){
+  function attachSubject(group,layer=NEAR_FIELD_LAYER){
     // The rear vision plane passes through the subject. Keep the full body
     // visible in the near pass while depth-testing its parts against the room.
     const drawSubject=shader=>{
@@ -451,20 +451,22 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     };
     depthPreservingHook(drawSubject,()=>T.Material.prototype.onBeforeCompile);
     group.traverse(part=>{
-      part.layers.set(NEAR_FIELD_LAYER);
+      part.layers.set(layer);
       if(part.isMesh && !subjectMaterials.has(part.material)){
         subjectMaterials.add(part.material);
         part.material.onBeforeCompile=drawSubject;
-        nearPass.bindRimMaterial(part.material);
+        if(layer===NEAR_FIELD_LAYER)nearPass.bindRimMaterial(part.material);
       }
     });
     scene.add(group);
   }
   const eyeBody=createAvatarEyeMesh(T,own);
-  attachSubject(eyeBody.mesh);
+  // The clear local shell has no texture to downsample. Sort it with the
+  // native glass so its visibility cannot repartition reduced-depth batches.
+  attachSubject(eyeBody.mesh,0);
   const traveler=createHollowSoulTraveler(T,attachSubject);
   const avatarPoint=new T.Vector3();
-  let insetAnchor=null;
+  let insetAnchor=null,physicalFootprint=null;
   let scopeBody = null, scopeAvatar = null;
   function toggleObserver(state) {
     if (scopeBody) { scopeBody=null; return false; }
@@ -749,7 +751,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
     if(map.exit) gate(...map.exit,'Finish').material=material(activeColor);
-    buildTeleportPads(T,stage,perMap,map);
+    buildTeleportPads(T,stage,perMap,map,{batchPips:true});
     tag=map.tagPad?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;
     recruitTag=map.recruit?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;
     recruit=null;
@@ -1062,6 +1064,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const phase=Math.floor(tick/4);
     const time=phase/30;
     insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
+    physicalFootprint=options.drawMap && hasFollowHeight(view) && zoom>1 && zoom<5
+      ? avatarScreenFootprint(camera,zoomAnchor,w,h):null;
     const availableGlobs=state.globRun?.remaining;
     if(availableGlobs!==lastGlobs) {
       for(const mesh of globObjects.values())mesh.visible=false;
@@ -1114,7 +1118,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
     const travelerVisible=Boolean(traveler.update(actor,view,zoom));
-    const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin);
+    const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin,zoom);
     eyeBody.mesh.visible=eyeOpacity>0;
     if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity);
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
@@ -1122,7 +1126,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
-    if(!options.compareFrame)bounceLighting.frame(state.map,stage,camera,performance.now(),options.displayGap);
+    if(state.mode==='demo' && options.surveyLighting)return options.surveyLighting(T,renderer,map,stage);
+    if(!options.compareFrame)bounceLighting.frame(state.map,stage,camera,performance.now(),options.displayGap,state.mode==='demo');
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
     occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),fields.outerComparison());
     screenView.update(camera);
@@ -1173,7 +1178,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
-      drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible || eyeBody.mesh.visible,selectWorldPlanes,centerProjection,camera))),lens);
+      drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera))),lens);
       drawRear(lens);
       if(options.compareFrame){
         // Read both images before returning to the game loop. The frozen eye,
@@ -1237,5 +1242,5 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.level],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,resetView,fields,toggleObserver,movementBasis,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
     sampledOccupants:distantActors.snapshot,
-    graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapAnchor:()=>insetAnchor};
+    graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor};
 }

@@ -1,3 +1,5 @@
+import {DIRECTIONAL_DASH_REVISION} from './plate-movement.js';
+
 const layouts=new WeakMap();
 export const CLUTCH_REPLAY_BIT=256;
 export const CLUTCH_REPLAY_REVISION=13;
@@ -73,6 +75,8 @@ export function startGravyRun(map,onBegin,onComplete,initialMagnet=false) {
       if(completed) return;
       if(startTick===undefined){startTick=movementTick;initialAbilities={...abilities};}
       if(input.clutch)revision=Math.max(revision,CLUTCH_REPLAY_REVISION);
+      if(input.dash && Boolean(input.left)===Boolean(input.right) &&
+          (!map.depthCourse || Boolean(input.forward)===Boolean(input.backward)))revision=Math.max(revision,DIRECTIONAL_DASH_REVISION);
       const mask=(input.left?1:0)|(input.right?2:0)|(input.jump?4:0)|(input.dash?8:0)|
         ((input.shoot || input.shootHeld)?16:0)|(input.switchMode?32:0)|(input.forward?64:0)|(input.backward?128:0)|
         (input.clutch?CLUTCH_REPLAY_BIT:0);

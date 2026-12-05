@@ -56,8 +56,10 @@ function mapControlsFixture(t,saved=[]) {
   const bounds={left:0,top:0,right:800,bottom:600};
   const ownerDocument={createElement:element,querySelector:()=>null,elementFromPoint:()=>({closest:()=>null})};
   const canvas={clientWidth:800,clientHeight:600,ownerDocument};
-  const lock=Object.assign(element(),{offsetWidth:36}),buttons=[];
-  const group=Object.assign(element(),{querySelector:selector=>selector==='[data-map-lock]'?lock:element(),
+  const lock=Object.assign(element(),{offsetWidth:36}),smaller=element(),larger=element(),buttons=[];
+  const group=Object.assign(element(),{querySelector:selector=>({
+    '[data-map-lock]':lock,'[data-map-smaller]':smaller,'[data-map-larger]':larger
+  })[selector],
     append:button=>buttons.push(button),contains:()=>false,parentElement:{getBoundingClientRect:()=>bounds}});
   let input;
   const map={ownerDocument,after:target=>{input=target;}};
@@ -75,7 +77,7 @@ function mapControlsFixture(t,saved=[]) {
     t.after(()=>{if(previous)Object.defineProperty(globalThis,name,previous);else delete globalThis[name];});
   }
   const controls=createMapZoomControls(map,group,controlsCamera);
-  return {canvas,controls,group,lock,controlsCamera,input,panButton:buttons[1],store};
+  return {canvas,controls,group,lock,smaller,larger,controlsCamera,input,panButton:buttons[1],store};
 }
 
 function keyEvent(group,type,key) {
@@ -111,26 +113,54 @@ test('changing minimap focus or lock during a movement press preserves its relea
   }
 });
 
-test('independent map magnification follows only hand-set world stops in either direction',t=>{
-  const key='max.observation-map.world-stops.v1';
-  const {controls,controlsCamera,group,store}=mapControlsFixture(t,[[key,JSON.stringify([['follow/1.00000000',{mag:'2',pan:null}]])]]);
+test('the survey recalls one magnification and anchor independently of either direction of world zoom',t=>{
+  const legacy='max.observation-map.world-stops.v1',key='max.observation-map.survey.v1';
+  const {controls,controlsCamera,group,panButton,store}=mapControlsFixture(t,[[legacy,JSON.stringify([
+    ['follow/1.00000000',{mag:1.25,pan:null}],['follow/0.500000000',{mag:.5,pan:1}]
+  ])]]);
   controls.setFocused(true);
-  assert.equal(controls.magnification,1);
+  assert.equal(controls.magnification,1.25);
+  assert.equal(controls.pan,.5);
+  assert.deepEqual(JSON.parse(store.get(key)),{mag:1.25,pan:.5});
   keyEvent(group,'keydown','+');
-  for(let i=1;i<=50;i++){
-    controlsCamera.setZoom(1-i/100);
-    assert.equal(controls.magnification,1.2);
+  panButton.dispatchEvent(new Event('click'));
+  for(const z of [5,4.95,3,1,.5,.25,.02,.25,1,3,5]){
+    controlsCamera.setZoom(z);
+    assert.equal(controls.magnification,1.5);
+    assert.equal(controls.pan,1);
   }
-  keyEvent(group,'keydown','-');
-  assert.equal(controls.magnification,1);
-  const sweep=Array.from({length:51},(_,i)=>.5+i/100);
-  function read(z){controlsCamera.setZoom(z);return controls.magnification;}
-  const forward=sweep.map(read),reverse=[...sweep].reverse().map(read).reverse();
-  assert.deepEqual(forward,reverse);
-  assert.ok(forward.every((m,i)=>i===0||m>forward[i-1]));
-  assert.equal(read(.25),1);
-  assert.equal(read(2),1.2);
-  assert.equal(JSON.parse(store.get(key)).length,2);
+  assert.deepEqual(JSON.parse(store.get(key)),{mag:1.5,pan:1});
+  const restored=mapControlsFixture(t,store).controls;
+  assert.equal(restored.magnification,1.5);
+  assert.equal(restored.pan,1);
+});
+
+test('unlocked survey zoom reaches the far overview, stops, and restores independently of housing size',t=>{
+  const surveyKey='max.observation-map.survey.v1',housingKey='max.observation-map.manual-scale';
+  const {controls,lock,smaller,larger,controlsCamera,store}=mapControlsFixture(t,[[housingKey,'.48']]);
+  lock.dispatchEvent(new Event('click'));
+  const click=button=>button.dispatchEvent(new Event('click'));
+  for(let i=0;i<100 && !smaller.disabled;i++)click(smaller);
+  const floor=controls.magnification;
+  assert.ok(floor>0 && floor<=1/10000,'both far landmark survey scales should be reachable');
+  assert.ok(smaller.disabled && !larger.disabled);
+  assert.equal(controls.scale,.48);
+  for(const z of [5,.000001,1]){
+    controlsCamera.setZoom(z);
+    assert.equal(controls.magnification,floor);
+  }
+  click(smaller);assert.equal(controls.magnification,floor);
+  assert.deepEqual(JSON.parse(store.get(surveyKey)),{mag:floor,pan:.5});
+  const restored=mapControlsFixture(t,store);
+  assert.equal(restored.controls.magnification,floor);
+  restored.lock.dispatchEvent(new Event('click'));
+  assert.ok(restored.smaller.disabled);
+  click(restored.larger);assert.ok(restored.controls.magnification>floor && !restored.smaller.disabled);
+  assert.equal(restored.controlsCamera.viewState().zoom,1);
+  const savedFarScale=mapControlsFixture(t,[[housingKey,'.0001'],[surveyKey,JSON.stringify({mag:.0001,pan:0})]]);
+  assert.equal(savedFarScale.controls.scale,1);
+  assert.equal(savedFarScale.controls.magnification,.0001);
+  assert.equal(savedFarScale.controls.pan,0);
 });
 
 test('map drag follows the projected lip, pinch changes magnification and the hidden map releases input',t=>{
@@ -144,12 +174,14 @@ test('map drag follows the projected lip, pinch changes magnification and the hi
   controls.update(placement,800,600);
   assert.equal(group.hidden,false);assert.equal(input.hidden,false);
   const pointer=(name,id,x,y)=>input.dispatchEvent(Object.assign(new Event(name,{cancelable:true}),{pointerId:id,clientX:x,clientY:y,button:0}));
-  pointer('pointerdown',1,400,300);
+  assert.equal(controls.pan,.5);
+  pointer('pointerdown',1,400,350);
   pointer('pointermove',1,400,350);
   assert.equal(controls.pan,.5);
-  pointer('pointermove',1,400,400);
+  pointer('pointermove',1,400,387);
+  assert.equal(controls.pan,.87);
+  pointer('pointerup',1,400,387);
   assert.equal(controls.pan,1);
-  pointer('pointerup',1,400,400);
   panButton.dispatchEvent(new Event('click'));assert.equal(controls.pan,0);
   panButton.dispatchEvent(new Event('click'));assert.equal(controls.pan,.5);
   pointer('pointerdown',1,400,330);pointer('pointerdown',2,440,330);
