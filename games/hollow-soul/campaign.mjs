@@ -1,3 +1,4 @@
+import {buriedPumpPage} from "./engine-game/campaign/buried-pump-page.mjs";
 import {enrichArchiveCabinetScene} from './engine-game/campaign/archive-cabinet-scene.mjs';
 import {archiveInvestigationLeads} from './engine-game/campaign/archive-investigation-leads.mjs';
 import {worksJournal,worksJournalPage} from './engine-game/campaign/works-journal.mjs';
@@ -187,6 +188,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         const rules = game.getAcceptedState().rules;
         page = imperialWorksPage(rules,page,interactionId);
         page = worksJournalPage(rules,page,interactionId);
+        page = buriedPumpPage(rules,page,interactionId);
         page = enrichArchiveCabinetScene(rules,page);
         if (!interactionId && ['AF02','AF04','AF09'].includes(page?.sceneId)) {
           const leads = archiveInvestigationLeads(rules);
