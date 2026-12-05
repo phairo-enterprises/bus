@@ -82,16 +82,30 @@ test('rear housing and drag polygon coincide with optical rays into the physical
   }
 });
 
-test('the smaller housing remains selectable and the inverted hologram retains its transparent underside',()=>{
+test('the physical deck provides the follow backing and the smaller housing remains selectable',()=>{
   const {sample,fills}=fixture(1280,720);
   const medium=sample();
-  assert.ok(fills.some(([style,opacity])=>style==='#070b10' && opacity===1));
+  assert.equal(medium.visionOpacity,1);
+  assert.ok(fills.every(([style])=>style!=='#070b10'));
   try{
     map.setSize('small');
     const small=sample();
     const span=frame=>Math.max(...frame.map(p=>p[1]))-Math.min(...frame.map(p=>p[1]));
     assert.ok(span(small.frame)<span(medium.frame)*.8);
   }finally{map.setSize('medium');}
+  for(const [coverage,expected] of [[2,0],[3,.5],[4,1]]){
+    fills.length=0;
+    const overview=sample({overviewProgress:coverage});
+    assert.equal(overview.visionOpacity,1-expected);
+    assert.deepEqual(fills.filter(([color])=>color==='#070b10').map(([,alpha])=>alpha),expected?[expected]:[]);
+  }
+  fills.length=0;
+  sample({overviewProgress:4,visionPlacement:'aligned'});
+  assert.ok(fills.every(([style])=>style!=='#070b10'));
+});
+
+test('the inverted hologram retains its transparent underside',()=>{
+  const medium=fixture(1280,720).sample();
   const below=fixture(1280,720,{rise:-32,roll:Math.PI});
   const inverted=below.sample(),underside=below.sample({overviewProgress:4});
   assert.ok(inverted.frame.length>=3);

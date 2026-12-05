@@ -67,11 +67,11 @@ test('pullback reveals the centered survey while only its own zoom scales object
   const canvas={style:{},dataset:{},getContext:()=>paint,ownerDocument:{
     createElement:()=>({getContext:()=>({...paint})}),
     defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}}};
-  let portrait;
+  let portrait,clock=0;
   t.mock.method(globalThis,'drawGravyAvatar',(ctx,x,y,r,b,pose,tint,coarse,plain,opacity,slice)=>{
     portrait={x,y,r,alpha:ctx.globalAlpha*opacity,pose,slice};
   });
-  function sample(zoom,hidePortrait=false,options={}){
+  function sample(zoom,hidePortrait=false,options={},neutralShell){
     const target=new T.Vector3(0,60,-64);
     camera.position.copy(target).add(new T.Vector3(0,0,376));camera.lookAt(target);
     const progress=pullBackToOverview(camera,eye,zoom,w/h,10000,state.actor,1,376);
@@ -79,8 +79,10 @@ test('pullback reveals the centered survey while only its own zoom scales object
     const anchor=avatarScreenAnchor(camera,eye,w,h,false);
     portrait=null;mapPaints=[];outlineOpacity=0;
     const solids=[-2,2].map(z=>({x:0,y:primary.y,z,w:.5,h:.5,d:.5}));
-    globalThis.ObservationMap.draw(canvas,{primary,projector,cameraBasis:cameraBasis(camera),solids,visionRadius:10000/29},
-      {view:'follow',zoom,overviewProgress:progress,anchor,viewport,hidePortrait,...options});
+    const basis=cameraBasis(camera);
+    if(neutralShell)basis.neutralShell=neutralShell;
+    globalThis.ObservationMap.draw(canvas,{primary,projector,cameraBasis:basis,solids,visionRadius:10000/29},
+      {view:'follow',zoom,overviewProgress:progress,anchor,viewport,hidePortrait,time:clock+=1000,...options});
     if(hidePortrait){assert.equal(portrait,null);return;}
     assert.ok(portrait,'portrait on pullback at '+zoom);
     assert.equal(portrait.alpha,mapPaints[0]);
@@ -91,7 +93,7 @@ test('pullback reveals the centered survey while only its own zoom scales object
     const placement=globalThis.ObservationMap.placement(canvas);
     const top=Number(canvas.style.transform.match(/,(-?\d+)px/)[1]);
     assert.ok(placement.frame.every(([,y])=>y>=top && y<=top+placement.height),'backing contains the projected casing at '+zoom);
-    return {map:portrait.r,world:anchor.radius,portraitY:portrait.y,worldY:anchor.y,deckY,mapPaints,outlineOpacity,placement,slice:portrait.slice};
+    return {map:portrait.r,world:anchor?.radius,portraitY:portrait.y,worldY:anchor?.y,deckY,mapPaints,outlineOpacity,placement,slice:portrait.slice};
   }
   const start=sample(1);
   assert.deepEqual(start.slice,{min:-1,max:1});
@@ -108,6 +110,19 @@ test('pullback reveals the centered survey while only its own zoom scales object
   const focal=sample(4.8,false,{physicalFootprint:[[280,220],[380,220],[380,300],[280,300]]}).placement;
   assert.equal(focal.aperture,'body');
   assert.ok(focal.frame.every(([x,y])=>x>=280 && x<=380 && y>=220 && y<=300));
+  const full=[[0,0],[w,0],[w,h],[0,h]];
+  const low=[[0,h*.4],[w,h*.4],[w,h],[0,h]];
+  const neutral=low.map(([x,y])=>[x/w,y/h]);
+  for(const zoom of [4.4,4.75,4.99]){
+    for(const pan of [0,.5,1]){
+      const rest=sample(zoom,false,{physicalFootprint:low,pan},neutral);
+      const turned=sample(zoom,false,{physicalFootprint:full,pan},neutral);
+      assert.equal(rest.placement.aperture,'body');
+      assert.equal(turned.placement.aperture,'body');
+      assert.ok(Math.abs(rest.portraitY-turned.portraitY)<1);
+      assert.deepEqual(rest.placement.frame,turned.placement.frame);
+    }
+  }
   const magnified=sample(1,false,{magnification:2});
   assert.equal(magnified.map,start.map*2);
   assert.equal(magnified.placement.range,start.placement.range/2);

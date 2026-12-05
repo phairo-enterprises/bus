@@ -98,7 +98,29 @@ export function createCanvasEyeOcclusion(){
     for(const bin of bins)bin.length=0;
   }
   const relative=p=>[p.x-eye.x,p.y-eye.y,p.z-eye.z];
-  function add(a,b,c,side,mirrored,d){
+  function add(a,b,c,side,mirrored,d,near){
+    if(near){
+      const da=near.distanceToPoint(a),db=near.distanceToPoint(b),dc=near.distanceToPoint(c),dd=d?near.distanceToPoint(d):dc;
+      if(Math.max(da,db,dc,dd)<0)return;
+      if(Math.min(da,db,dc,dd)<0){
+        const vertices=d?[a,b,c,d]:[a,b,c],distances=[da,db,dc,dd];
+        const polygon=[];
+        for(let i=0;i<vertices.length;i++){
+          const j=(i+1)%vertices.length,di=distances[i],dj=distances[j];
+          if(di>=0)polygon.push(vertices[i]);
+          if(di*dj<0){
+            const p=vertices[i],q=vertices[j],t=di/(di-dj);
+            polygon.push({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,z:p.z+(q.z-p.z)*t});
+          }
+        }
+        if(polygon.length>=3)register(polygon,side,mirrored);
+        return;
+      }
+    }
+    register(d?[a,b,c,d]:[a,b,c],side,mirrored);
+  }
+  function register(vertices,side,mirrored){
+    const [a,b,c]=vertices;
     const n=normal(a,b,c),dist=facing(n,a,eye);
     if(Math.abs(dist)<1e-7 || (side!==2 && (side===0)!==(mirrored?dist<0:dist>0)))return;
     // The base plane faces away from the eye. Its small world-space bias
@@ -106,7 +128,6 @@ export function createCanvasEyeOcclusion(){
     const behind={x:2*a.x-eye.x,y:2*a.y-eye.y,z:2*a.z-eye.z};
     const cap=plane(n,a,behind,bias);
     const ax=(a.x+b.x+c.x)/3-eye.x,ay=(a.y+b.y+c.y)/3-eye.y,az=(a.z+b.z+c.z)/3-eye.z;
-    const vertices=d?[a,b,c,d]:[a,b,c];
     const sides=vertices.map((p,i)=>plane(normal(eye,p,vertices[(i+1)%vertices.length]),eye,vertices[(i+2)%vertices.length]));
     if(sides.some(p=>!p))return;
     const blocker={vertices,cap,sides,planes:[cap,...sides],seen:0,depth:ax*ax+ay*ay+az*az};
@@ -119,7 +140,9 @@ export function createCanvasEyeOcclusion(){
       const v=blocker.vertices.map(p=>({wx:p.x,wy:p.y,wz:p.z}));
       // A wholly covered face can never be the eye's first hit, from any
       // display lens. Leave its shadows out of every subsequent query.
-      if(query(v[0],v[1],v[2],true)===null && (!v[3] || query(v[0],v[2],v[3],true)===null))continue;
+      let hidden=true;
+      for(let i=1;i+1<v.length && hidden;i++)hidden=query(v[0],v[i],v[i+1],true)===null;
+      if(hidden)continue;
       visitBins(blocker.vertices.map(relative),index=>bins[index].push(blocker));
       count++;
     }

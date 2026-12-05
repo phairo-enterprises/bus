@@ -2049,7 +2049,7 @@ function openGraphicsSettings() {
 }
 function openCameraViews() {
   if (!renderer) return;
-  const {view,modes,slots,slot}=renderer.viewState();
+  const {view,modes,slots,slot,sightline}=renderer.viewState();
   const [viewChoice,mode]=makeSelect('Camera view',modes,view);
   const modeField=document.createDocumentFragment();
   modeField.append(viewChoice);
@@ -2075,11 +2075,13 @@ function openCameraViews() {
   const [zoomField,zoomSelect]=makeSelect('Zoom',[]);
   const [heightField,heightSelect]=makeSelect('Third-person height at this zoom',[]);
   const [railField,railSelect]=makeSelect('Third-person sightline',[['elevated','Per-zoom camera height'],
-    ['level','Level at the crown']],renderer.viewState().levelFollow?'level':'elevated');
+    ['level','Level at the crown'],['shoulder','Over-the-shoulder aim']],sightline);
+  const shoulderHelp=tex('p','Zoom out from first person for an over-the-shoulder view. Drag or use the right stick to aim.');
   function refreshHeight(){
-    const {view,zoom,cameraHeight,levelFollow}=renderer.viewState();
+    const {view,zoom,cameraHeight,sightline}=renderer.viewState();
     railField.hidden=view!=='first' && !hasFollowHeight(view);
-    heightField.hidden=!hasFollowHeight(view) || zoom>=5 || levelFollow;
+    shoulderHelp.hidden=railField.hidden || sightline!=='shoulder';
+    heightField.hidden=!hasFollowHeight(view) || zoom>=5 || sightline!=='elevated';
     if(heightField.hidden)return;
     const choices=followHeightOptions.map(([n,label])=>new Option(label,String(n)));
     if(!followHeightOptions.some(([n])=>n===cameraHeight)){
@@ -2089,7 +2091,7 @@ function openCameraViews() {
     heightSelect.value=String(cameraHeight);
   }
   heightSelect.onchange=()=>{renderer.setCameraHeight(Number(heightSelect.value));refreshHeight();};
-  railSelect.onchange=()=>{renderer.setLevelFollow(railSelect.value==='level');refreshHeight();};
+  railSelect.onchange=()=>{renderer.setSightline(railSelect.value);refreshHeight();};
   function fillZoomStops() {
     const {zoom,minZoom=.1}=renderer.viewState(),percent=asPercent(zoom),minimum=asPercent(minZoom);
     const stops=[...new Set([minimum,...cameraZoomPercents,percent])]
@@ -2171,7 +2173,7 @@ function openCameraViews() {
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
   const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
-  openDialog('camera','Camera',modeField,zoomField,railField,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
+  openDialog('camera','Camera',modeField,zoomField,railField,shoulderHelp,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
     tex('p','Drag to look. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
     ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }

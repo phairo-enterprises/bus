@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {createPlateRenderer} from '../plate/plate-render.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
-import {createCameraViewState,createFollowCameraHeight} from '../plate/plate-camera.js';
+import {avatarScreenFootprint,cameraBasis,createCameraViewState,createFollowCameraHeight} from '../plate/plate-camera.js';
 import {eyeHeading,eyeManeuvers} from '../plate/avatar-eye.js';
 
 const three=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -19,6 +19,11 @@ test('hand-set world zoom heights survive reloading and interpolate through unto
   assert.ok(heights.set('close',Number.EPSILON,-50));
   const restored=createFollowCameraHeight(storage);
   assert.equal(restored.level,true);
+  assert.equal(restored.sightline,'level');
+  assert.ok(restored.setSightline('shoulder'));
+  assert.equal(restored.level,false);
+  assert.equal(createFollowCameraHeight(storage).sightline,'shoulder');
+  assert.equal(restored.setSightline('unknown'),false);
   assert.equal(restored.at(.5),-100);assert.equal(restored.at(.56),25);
   assert.equal(restored.at(.65),0);assert.equal(restored.at(Number.EPSILON),-50);
   assert.ok(Math.abs(restored.at(Math.sqrt(.5*.56))+37.5)<1e-8);
@@ -139,12 +144,91 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
     assert.deepEqual(renderer.viewAngles().slice(1,3),station);
 
     checkFollowHeights(renderer,canvas);
+    checkFollowRegistration(renderer,canvas,name,t);
     scopeOpen=true;
     const worldZoom=renderer.viewState().zoom;
     canvas.dispatchEvent(Object.assign(new Event('wheel',{cancelable:true}),{deltaMode:0,deltaY:-100}));
     assert.ok(scopePower>2);
     assert.equal(renderer.viewState().zoom,worldZoom);
   });
+}
+
+function checkFollowRegistration(renderer,canvas,name,t){
+  const actor={x:20,y:0,z:50,lookX:0,lookZ:1,lookPitch:0,lookRoll:0,facing:1};
+  const map={id:'screen-registration',space:{floor:0},spawn:[20,0],platforms:[]};
+  const state={mapId:map.id,map,actor,mode:'play',tick:0,devices:[],arrival:3};
+  const center=new three.Vector3(actor.x,16-actor.y,actor.z);
+  const crown=center.clone();crown.y+=16;
+  const observed=new Error('captured optical pose');
+  function pose(zoom,pitch=0,roll=0,yaw=0){
+    renderer.setZoom(zoom);
+    actor.lookPitch=pitch;actor.lookRoll=roll;
+    actor.lookX=Math.sin(yaw);actor.lookZ=Math.cos(yaw);
+    let lens;
+    assert.throws(()=>renderer.draw(state,{reducedMotion:true,observeCabinet(_s,c){
+      lens=c.clone();throw observed;
+    }}),error=>error===observed);
+    lens.updateMatrixWorld();
+    const at=center.clone().project(lens),forward=lens.getWorldDirection(new three.Vector3());
+    return {at,position:lens.position,forward,lens};
+  }
+  let maxDrift=0,maxAimError=0;
+  for(const width of [1440,390]){
+    canvas.clientWidth=width;
+    for(const sightline of ['elevated','level','shoulder']){
+      renderer.setView('follow');renderer.setSightline(sightline);
+      assert.equal(renderer.viewState().sightline,sightline);
+      for(const zoom of [3,2,1,.5,.25,.05,.001]){
+        if(sightline==='elevated'){renderer.setZoom(zoom);renderer.setCameraHeight(0);}
+        const neutral=pose(zoom);
+        if(sightline==='elevated' && zoom>=.25){
+          // Original neutral rig, before stabilization: dolly about the crown
+          // inside the 100% stop, and about the physical center outside it.
+          const portrait=width/canvas.clientHeight<.85;
+          const arm=name==='WebGL'?Math.max(376,255/(width/canvas.clientHeight))-(portrait?84:64):325;
+          const lift=name==='WebGL'?44:31,fov=name==='WebGL'?(portrait?58:46):52;
+          const travel=zoom>1?(5/zoom-1)/4:1/zoom;
+          const height=zoom>1?16+(lift-16)*travel:lift*travel;
+          const expected=-height/(arm*travel*Math.tan(fov*Math.PI/360));
+          assert.ok(Math.abs(neutral.at.y-expected)<1e-8,`original neutral registration at ${width}px ${zoom}×`);
+        }
+        for(const [pitch,roll,yaw] of [[.54,0,1.1],[-.9,.6,-2],[Math.PI/2,1.4,.8],[-Math.PI/2,-.4,.3],[Math.PI,.75,-.7]]){
+          const shot=pose(zoom,pitch,roll,yaw);
+          maxDrift=Math.max(maxDrift,Math.abs(shot.at.y-neutral.at.y)*canvas.clientHeight/2);
+          assert.ok(Math.abs(shot.at.y-neutral.at.y)<1e-7,
+            `${sightline} ${width}px ${zoom}× pitch ${pitch}: y ${shot.at.y} vs ${neutral.at.y}`);
+          if(sightline==='shoulder'){
+            assert.ok(Math.abs(shot.at.x+.3)<1e-7);
+            const aim=new three.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+            maxAimError=Math.max(maxAimError,shot.forward.distanceTo(aim));
+            assert.ok(shot.forward.distanceTo(aim)<1e-7);
+            const fromLens=center.clone().sub(shot.position);
+            assert.ok(fromLens.clone().cross(shot.forward).length()>16,'central sightline clears the sphere');
+          }
+        }
+      }
+      for(const pitch of [0,1,-1,Math.PI/2]){
+        assert.ok(pose(4.99999,pitch,.8,1).position.distanceTo(crown)<.002);
+        assert.ok(pose(5,pitch,.8,1).position.distanceTo(crown)<1e-8);
+      }
+      for(const zoom of [4.4,4.75,4.99,4.99999]){
+        const neutral=pose(zoom).lens;
+        const reference=avatarScreenFootprint(neutral,center,1,1);
+        for(const pitch of [0,-1.35,.75]){
+          const surveyed=cameraBasis(pose(zoom,pitch).lens).neutralShell;
+          assert.ok(surveyed?.length>=3,'first pullback reveals an aperture');
+          for(const axis of [0,1])for(const edge of [Math.min,Math.max]){
+            const expected=edge(...reference.map(point=>point[axis]));
+            const observed=edge(...surveyed.map(point=>point[axis]));
+            assert.ok(Math.abs(observed-expected)*Math.max(width,canvas.clientHeight)<.01,
+              `${sightline} ${width}px ${zoom}x pitch ${pitch}: aperture moved from its neutral registration`);
+          }
+        }
+      }
+    }
+  }
+  renderer.setSightline('elevated');
+  t.diagnostic(`${name}: maximum measured vertical drift ${maxDrift.toExponential(2)} CSS px; shoulder aiming-direction error ${maxAimError.toExponential(2)}`);
 }
 
 // Stop each real renderer at its public optical-camera observation callback.

@@ -15,10 +15,29 @@ function captureFixture(stage,onFace=()=>{}){
     getActiveCubeFace:()=>face,getActiveMipmapLevel:()=>0,setRenderTarget(t,i=0){target=t;face=i;},
     render(scene,lens){faces.push(face);onFace(scene,lens,face);}};
   const depth=createAvatarDepth(T,renderer,stage);
-  return {eye,events,capture(forward=null,far=5000,display=null){
-    faces.length=0;depth.capture(eye,far,forward,display);return [...faces];
+  return {eye,events,capture(forward=null,far=5000,display=null,near=null){
+    faces.length=0;depth.capture(eye,far,forward,display,near);return [...faces];
   },dispose:depth.dispose};
 }
+
+test('a moving world cut refreshes crossing depth writers and restores the uncut inspection capture',()=>{
+  const stage=new T.Group(),box=new T.Mesh(new T.BoxGeometry(4,4,4),new T.MeshBasicMaterial());
+  box.position.z=12;stage.add(box);
+  const near=new T.Plane(new T.Vector3(0,0,1),-8),eligible=[];
+  const f=captureFixture(stage,(scene,lens,face)=>{if(face===4)eligible.push(lens.layers.test(scene.children[0].layers));});
+  try{
+    assert.deepEqual(f.capture(),allFaces);
+    const draw=()=>f.capture(null,5000,null,near);
+    assert.deepEqual(draw(),[],'cut ahead of the eye still leaves the entire box visible');
+    near.constant=-11;assert.deepEqual(draw(),[4]);
+    near.constant=-12;assert.deepEqual(draw(),[4],'same membership, changed visible fragments');
+    assert.deepEqual(draw(),[]);
+    near.constant=-15;assert.deepEqual(draw(),[4]);
+    near.constant=-16;assert.deepEqual(draw(),[],'fully discarded box stays out of the cached face');
+    assert.deepEqual(f.capture(),[4]);
+    assert.deepEqual(eligible,[true,true,true,false,true]);
+  }finally{f.dispose();}
+});
 
 test('the packed eye distance samples each normalized byte at the available fragment precision',()=>{
   for(const precision of ['highp','mediump']){
