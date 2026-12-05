@@ -1,3 +1,4 @@
+import {regionalCampaignPage} from './engine-game/campaign/regional-page.mjs';
 import {waterlineGuide} from './engine-game/campaign/waterline-guide.mjs';
 import { testFloorContent } from './engine-game/campaign/test-floor/content.mjs';
 // Game entry for a caller that owns slot storage and supplies its starting profile.
@@ -54,7 +55,9 @@ function withContent(session, content) {
   return Object.freeze({
     ...session,
     getCampaignContent(interactionId = null) {
-      return content(session.getAcceptedState().rules, interactionId);
+      const rules = session.getAcceptedState().rules;
+      const page = content(rules, interactionId);
+      return regionalCampaignPage(rules, session, page, interactionId);
     }
   });
 }
