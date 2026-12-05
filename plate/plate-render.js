@@ -11,7 +11,7 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
-import {cameraModes,createCameraViewState,createFollowCameraHeight,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -314,7 +314,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   let submitWorld=submissions.world;
   const nearPass=createNearFieldPass(T,renderer,(pass,lens)=>submitWorld(pass,lens));
   const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
-  const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume);
+  const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume.environment);
   const cutScene=new T.Scene();
   const cut=new T.Mesh(own(volume.cutGeometry),own(new T.MeshBasicMaterial({color:sceneColors.void,side:T.BackSide,depthWrite:false,toneMapped:false})));
   cut.frustumCulled=false;cutScene.add(cut);
@@ -346,7 +346,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   })));
   sky.frustumCulled=false;sky.renderOrder=-2000; sky.matrixAutoUpdate=false; scene.add(sky);
   const starSky=createVoidSky(T,own,volume);scene.add(starSky.points);
-  const selectWorldPlanes=(opaque,transparent,lens)=>drawAvatarField.selectPlanes(volume.gpuPlanes(opaque,transparent,lens,starSky.points));
+  const selectWorldPlanes=(opaque,transparent,lens)=>drawAvatarField.selectPlanes(volume.gpuPlanes(opaque,transparent,lens,starSky.points,volume.environment.planes));
   const skyLight = new T.HemisphereLight(sceneColors.skyLight,sceneColors.groundLight,1.0);
   scene.add(skyLight);
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
@@ -640,7 +640,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const setCameraHeight=value=>followHeight.set(lensState.view,lensState.zoom,value);
   function viewState(){
     const {view,zoom,minZoom}=lensState;
-    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom),levelFollow:followHeight.level};
+    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom),levelFollow:followHeight.level,sightline:followHeight.sightline};
   }
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
@@ -1016,12 +1016,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // Preserve a usable horizontal span on tall screens; a fixed vertical
     // field of view otherwise reduces the entire court to a single cabinet.
     const fov=portrait && (followHub || (spatialStage && view==='first'))?58:46;
-    if (camera.fov!==fov) {camera.fov=fov;camera.updateProjectionMatrix();}
+    camera.fov=fov;
+    camera.setViewOffset(w,h,0,0,w,h);
     const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
     const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
     camera.userData.levelFollowDepth=distance-advance;
     const framePitch=inspecting?-(actor.lookPitch??0):pitch;
-    const levelFollow=hasFollowHeight(view) && followHeight.level;
+    const levelFollow=hasFollowHeight(view) && followHeight.sightline!=='elevated';
     const orbitPitch=levelFollow?framePitch:followHeight.orbitPitch(view,zoom,framePitch,distance,followHub?44:spatialStage?12:16);
     const cp=Math.cos(orbitPitch);
     center.set(aimX,aimY,aimZ);
@@ -1050,14 +1051,20 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     overviewProgress=undefined;
     if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
     else if(hasFollowHeight(view)){
+      const frame=!inspecting && !options.program?{zoom,arm:levelFollow?distance-advance:distance,
+        advance:levelFollow?0:advance,lift:center.y-avatarCenter,
+        neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,distance,followHub?44:spatialStage?12:16),
+        sightline:followHeight.sightline}:null;
+      if(frame && zoom<.25)stabilizeFollowFrame(camera,zoomAnchor,{...frame,zoom:1});
       if(zoom>1 || levelFollow)zoomAnchor.y=avatarCrownHeight-actor.y;
       overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio,distance);
       zoomAnchor.y=avatarCenter;
+      if(frame)stabilizeFollowFrame(camera,zoomAnchor,frame);
     }
     volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0);
+    volume.setWorldNear(-actor.y,bodyLook && !inspecting && !options.program);
     if(hub)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
-    camera.setViewOffset(w,h,0,0,w,h);
     setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map));
     options.observeCabinet?.(state,camera,h);
     const tick=options.reducedMotion?0:state.tick;
@@ -1146,7 +1153,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     const lens=drawingCamera(camera,zoomAnchor);
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
-    if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens);
+    if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,volume.environment.near);
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
     function drawRear(viewLens){
@@ -1187,7 +1194,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         try{
           fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,true,true);
         occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]),true);
-          if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens);
+          if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,volume.environment.near);
           options.compareFrame('sphere',drawOuterSphere()?canvas:null);
         }finally{
           releaseComparison();
@@ -1239,7 +1246,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.level],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,resetView,fields,toggleObserver,movementBasis,
+  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,resetView,fields,toggleObserver,movementBasis,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
     sampledOccupants:distantActors.snapshot,
     graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor};

@@ -4,6 +4,16 @@ import test from 'node:test';
 import {screenPoint,visiblePrimitive} from '../plate/canvas-panorama.js';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from '../plate/canvas-eye-occlusion.js';
 
+test('a sliced foreground face reveals the floor behind its removed half and keeps the remaining half opaque',()=>{
+  const depth=createCanvasEyeOcclusion(),near={distanceToPoint:p=>p.x+p.z-4};
+  depth.reset(0,0,0);
+  const panel=[[-2,-2],[-2,2],[2,2],[2,-2]].map(([x,y])=>({x,y,z:4}));
+  depth.add(panel[0],panel[1],panel[2],0,false,panel[3],near);
+  const floor=(x,y)=>({wx:x,wy:y,wz:8});
+  assert.deepEqual(depth.blockers(floor(-2,0),floor(-1,1)),[]);
+  assert.equal(depth.blockers(floor(1,0),floor(2,1)),null);
+});
+
 test('the detached display keeps exactly the eye-visible portions of a line through a doorway',()=>{
   const depth=createCanvasEyeOcclusion(),eye={x:0,y:0,z:0};
   depth.reset(eye.x,eye.y,eye.z);

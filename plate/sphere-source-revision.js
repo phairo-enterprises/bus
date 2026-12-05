@@ -49,7 +49,7 @@ export function createSphereSourceRevision(T){
       if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material]){values.push(m);material(m);}
     });
     values.push(volume.origin.x,volume.origin.y,volume.origin.z);
-    for(const planes of [volume.planes,...volume.floorShadows,...(volume.starShadows??[])]){
+    for(const planes of [volume.environment?.planes??volume.planes,...volume.floorShadows,...(volume.starShadows??[])]){
       values.push(planes.length);
       for(const p of planes)values.push(p.normal.x,p.normal.y,p.normal.z,p.constant);
     }

@@ -76,6 +76,15 @@ export function createVisionVolume(T){
   localPlanes.unshift(rearPlane);
   const transform=new T.Matrix4(),normalMatrix=new T.Matrix3(),origin=new T.Vector3();
   const vertices=local.map(()=>new T.Vector3()),planes=localPlanes.map(p=>p.clone());
+  // World primitives reuse the existing rear field plane. At level it passes
+  // through the eye. Looking down moves it to the foot along the gaze axis.
+  // The physical field, survey and detached inspection keep their original datum.
+  const worldPlanes=[new T.Plane(),...planes.slice(1)];
+  function setWorldNear(footY,enabled){
+    const rear=worldPlanes[0].copy(planes[0]);
+    if(enabled)rear.constant-=Math.max(0,-rear.normal.y*(origin.y-footY));
+    environment.near=rear.constant!==planes[0].constant?rear:null;
+  }
   const slots=Array.from({length:1+neighborLimit},()=>({
     planes:[],corners:[],eye:new T.Vector3(),thickness:NaN
   }));
@@ -203,6 +212,7 @@ export function createVisionVolume(T){
     transform.scale(uniformScale.setScalar(radius)).setPosition(origin);
     normalMatrix.getNormalMatrix(transform);
     for(let i=0;i<planes.length;i++)planes[i].copy(localPlanes[i]).applyMatrix4(transform,normalMatrix);
+    worldPlanes[0].copy(planes[0]);
     for(let i=0;i<vertices.length;i++)vertices[i].copy(local[i]).applyMatrix4(transform);
     // Seal the exposed shadow on the rear opening. Beyond the support's real
     // silhouette, lower terrain can still be seen through a gap or past a lip.
@@ -246,6 +256,7 @@ export function createVisionVolume(T){
   const inFloorShadow=p=>floorShadows.some(shadow=>shadow.every(plane=>plane.distanceToPoint(p)>=0));
   function containsField(p){return planes[0].distanceToPoint(p)>=-1e-6 &&
     (insideCore(p)||planes.every(plane=>plane.distanceToPoint(p)>=-1e-6));}
+  const worldContains=p=>worldPlanes[0].distanceToPoint(p)>=-1e-6 && containsField(p);
   const contains=p=>containsField(p) && !inFloorShadow(p);
   function aboveDeck(p){return deckUp.dot(intersection.subVectors(p,rearDeck[0]))>1e-6;}
   function deckMasks(eye,p){
@@ -269,13 +280,13 @@ export function createVisionVolume(T){
   // Using a few plane-count variants avoids recompilation for every facet count.
   const batchBox=new T.Box3(),meshBox=new T.Box3(),center=new T.Vector3(),scale=new T.Vector3();
   const versions=new WeakMap(),activePlanes=[];
-  function gpuPlanes(opaque,transparent,camera,wallStars){
+  function gpuPlanes(opaque,transparent,camera,wallStars,field=planes){
     batchBox.makeEmpty();
     for(const batch of [opaque,transparent])for(const {object,material} of batch){
       // The sky mesh defines the boundary. skyPoint already clips each star
       // against it, so a box around the entire sky would include empty corners.
       if(object.geometry===geometry || object===wallStars)continue;
-      if(object.isInstancedMesh || object.isSkinnedMesh || object.morphTargetInfluences?.length)return planes;
+      if(object.isInstancedMesh || object.isSkinnedMesh || object.morphTargetInfluences?.length)return field;
       if(object.isSprite){
         center.setFromMatrixPosition(object.matrixWorld);scale.setFromMatrixScale(object.matrixWorld);
         let span=Math.hypot(Math.max(object.center.x,1-object.center.x)*scale.x,
@@ -284,7 +295,7 @@ export function createVisionVolume(T){
         meshBox.set(center,center).expandByScalar(span);
       }else{
         const g=object.geometry,position=g?.attributes?.position;
-        if(!position)return planes;
+        if(!position)return field;
         // Procedural line endpoints can move while retaining the same geometry.
         if(!g.boundingBox || versions.get(g)!==position.version){
           g.computeBoundingBox();versions.set(g,position.version);
@@ -300,7 +311,7 @@ export function createVisionVolume(T){
       }
       batchBox.union(meshBox);
     }
-    activePlanes.length=0;activePlanes.push(planes[0]);
+    activePlanes.length=0;activePlanes.push(field[0]);
     for(let i=1;i<planes.length;i++){
       const p=planes[i],n=p.normal;
       const distance=p.constant+n.x*(n.x>=0?batchBox.min.x:batchBox.max.x)+
@@ -308,9 +319,9 @@ export function createVisionVolume(T){
       if(distance<=radius*1e-5)activePlanes.push(p);
     }
     const count=activePlanes.length;
-    if(count>16)return planes;
+    if(count>16)return field;
     const bucket=count<=1?1:count<=4?4:count<=8?8:16;
-    while(activePlanes.length<bucket)activePlanes.push(planes[0]);
+    while(activePlanes.length<bucket)activePlanes.push(field[0]);
     return activePlanes;
   }
   const geometry=new T.BufferGeometry().setFromPoints(local);geometry.setIndex(triangles);
@@ -326,6 +337,7 @@ export function createVisionVolume(T){
     wallPoint.copy(origin).addScaledVector(direction,distance*.998);
     return clipFloor && starShadows.some(shadow=>shadow.every(plane=>plane.distanceToPoint(wallPoint)>=0))?null:wallPoint;
   }
-  return {geometry,cutGeometry,cutPoints,cutPolygons,rearDeck,aboveDeck,origin,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,starShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,
+  const environment={planes:worldPlanes,near:null,floorShadows,starShadows,containsField:worldContains};
+  return {geometry,cutGeometry,cutPoints,cutPolygons,rearDeck,aboveDeck,origin,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,starShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,environment,setWorldNear,
     radiusMetres:()=>radius/unitsPerMetre};
 }

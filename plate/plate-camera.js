@@ -4,7 +4,7 @@ export const cameraModes=[['follow','Third person'],['director','Cinematic camer
 const initialZoom=view=>view==='first'?5:1;
 
 export const cameraZoomPercents=[.0001,.001,.01,.1,1,3,5,10,20,40,65,85,100,125,160,200,250,350,500];
-export const followHeightOptions=[[-100,'Shoulder'],[-50,'Low'],[0,'Standard'],[25,'Elevated']];
+export const followHeightOptions=[[-100,'Body height'],[-50,'Low'],[0,'Standard'],[25,'Elevated']];
 export const hasFollowHeight=view=>view==='follow' || view==='close' || view==='wide';
 // The collision/render sphere has a 16-unit radius and its origin is at its feet.
 export const avatarCrownHeight=32;
@@ -18,10 +18,12 @@ export function createFollowCameraHeight(storage){
   };
   const validZoom=z=>Number.isFinite(z) && z>=Number.EPSILON && z<5;
   const validHeight=value=>followHeightOptions.some(([height])=>height===value);
-  let level=false;
+  let sightline='elevated';
   try{
     storage??=globalThis.localStorage;
-    level=storage?.getItem('max.plate.level-follow')==='true';
+    const savedSightline=storage?.getItem('max.plate.follow-sightline');
+    if(['elevated','level','shoulder'].includes(savedSightline))sightline=savedSightline;
+    else if(storage?.getItem('max.plate.level-follow')==='true')sightline='level';
     const pairs=JSON.parse(storage?.getItem(key)??'[]');
     if(Array.isArray(pairs))for(const pair of pairs){
       if(Array.isArray(pair) && validZoom(pair[0]) && validHeight(pair[1]))saved.set(stop(pair[0]),pair[1]);
@@ -59,11 +61,62 @@ export function createFollowCameraHeight(storage){
     const angle=Math.asin(Math.min(1,lift/arm));
     return pitch+height/100*angle*Math.min(1,(5-zoom)/4);
   }
-  function setLevel(value){
-    level=Boolean(value);
-    try{storage?.setItem('max.plate.level-follow',String(level));}catch{}
+  function setSightline(value){
+    if(!['elevated','level','shoulder'].includes(value))return false;
+    sightline=value;
+    try{
+      storage?.setItem('max.plate.follow-sightline',value);
+      storage?.setItem('max.plate.level-follow',String(value==='level'));
+    }catch{}
+    return true;
   }
-  return {at,set,orbitPitch,setLevel,get level(){return level;}};
+  return {at,set,orbitPitch,setSightline,setLevel:value=>setSightline(value?'level':'elevated'),
+    get sightline(){return sightline;},get level(){return sightline==='level';}};
+}
+
+// Preserve the neutral framing of the lens in its own right/up/back basis.
+// Orbiting only its arm about a world-up offset otherwise sends the body up
+// the screen during a pitch turn and across it during a bank. The optical
+// axis stays parallel to the original aim, including the shoulder sightline.
+export function stabilizeFollowFrame(camera,body,{zoom,arm,advance,lift,neutralPitch,sightline}){
+  if(zoom>=5){camera.userData.followShell=null;return;}
+  const position=camera.position,level=sightline!=='elevated';
+  const cosine=Math.cos(neutralPitch),sine=Math.sin(neutralPitch);
+  const restUp=lift*cosine+advance*sine,restDepth=arm+lift*sine-advance*cosine;
+  const pivot=(zoom>1 || level)?avatarRadius:0;
+  const travel=zoom>1?(5/zoom-1)/4:1/zoom;
+  const refUp=pivot*cosine+(restUp-pivot*cosine)*travel;
+  const refDepth=pivot*sine+(restDepth-pivot*sine)*travel;
+  camera.updateMatrix();
+  const m=camera.matrix.elements,x=position.x-body.x,y=position.y-body.y,z=position.z-body.z;
+  const depth=x*m[8]+y*m[9]+z*m[10],up=x*m[4]+y*m[5]+z*m[6];
+  // The enclosing overview already fits the rotated vision volume. Preserve
+  // its chosen depth and adjust by the same screen slope as ordinary follow.
+  const far=zoom<.25;
+  const targetDepth=far?depth:refDepth;
+  const targetUp=far && refDepth>0?refUp/refDepth*depth:refUp;
+  // Once the center has passed below the close lens and is less than one
+  // radius deep, meet the physical crown continuously at the 500% stop.
+  // The crown is fixed in world space even when the eye looks straight down.
+  const t=Math.max(0,Math.min(1,refDepth/avatarRadius));
+  const weight=t*t*(3-2*t);
+  const dy=(targetUp-up)*weight,dz=(targetDepth-depth)*weight;
+  let dx=0;
+  let shoulderSlope=0;
+  if(sightline==='shoulder'){
+    const right=x*m[0]+y*m[1]+z*m[2];
+    // Keep the player 15% of the viewport left of the central aiming ray.
+    shoulderSlope=.3*Math.tan(camera.fov*Math.PI/360)*camera.aspect;
+    const targetRight=shoulderSlope*targetDepth;
+    dx=(targetRight-right)*weight;
+  }
+  if(zoom>1){
+    const ref=camera.userData.followShell??={};
+    ref.x=-shoulderSlope*refDepth*weight;ref.y=-refUp;ref.depth=refDepth;
+  }else camera.userData.followShell=null;
+  position.x+=dx*m[0]+dy*m[4]+dz*m[8];
+  position.y+=dx*m[1]+dy*m[5]+dz*m[9];
+  position.z+=dx*m[2]+dy*m[6]+dz*m[10];
 }
 
 // First person occupies the eye endpoint of the follow rail. Free camera
@@ -133,11 +186,16 @@ const circleDirections=Array.from({length:96},(_,i)=>{
 // silhouette is the tangent to the sphere's circular section in that plane,
 // or a rim of the section where the lens clips it.
 export function avatarScreenFootprint(camera,anchor,width,height){
-  const m=camera.matrixWorldInverse.elements,p=camera.projectionMatrix.elements;
-  const x=anchor.x,y=anchor.y,z=anchor.z,r=avatarRadius;
+  const m=camera.matrixWorldInverse.elements;
+  const x=anchor.x,y=anchor.y,z=anchor.z;
   const cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];
   const depth=-(m[2]*x+m[6]*y+m[10]*z+m[14]);
-  const lo=Math.max(camera.near,depth-r),hi=Math.min(camera.far,depth+r);
+  return projectedBall(camera,cx,cy,depth,width,height,camera.near,camera.far);
+}
+
+function projectedBall(camera,cx,cy,depth,width,height,near,far){
+  const p=camera.projectionMatrix.elements,r=avatarRadius;
+  const lo=Math.max(near,depth-r),hi=Math.min(far,depth+r);
   if(hi<=lo)return [];
   const span=d=>Math.sqrt(Math.max(0,r*r-(d-depth)**2));
   const loSpan=span(lo),hiSpan=span(hi);
@@ -202,8 +260,18 @@ export function projectSpeechPoint(T,camera,point){
 
 export function cameraBasis(camera){
   const m=camera.matrixWorld.elements;
+  const ref=camera.userData.followShell,p=camera.projectionMatrix.elements;
+  if(ref){
+    const key=[ref.x,ref.y,ref.depth,p[0],p[5],p[8],p[9]];
+    // Keep the aperture where the neutral view revealed it. Current pitch
+    // still clips it to the real shell when that shell crosses the viewport.
+    if(!ref.last || key.some((v,i)=>v!==ref.last[i])){
+      ref.last=key;ref.points=projectedBall(camera,ref.x,ref.y,ref.depth,1,1,1,Infinity);
+    }
+  }
   return {right:{x:m[0],y:m[1],z:m[2]},up:{x:m[4],y:m[5],z:m[6]},
     forward:{x:-m[8],y:-m[9],z:-m[10]},eye:{x:m[12],y:m[13],z:m[14]},
+    neutralShell:ref?.points,
     near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect,levelFollowDepth:camera.userData.levelFollowDepth};
 }
 

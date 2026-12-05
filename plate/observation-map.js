@@ -335,12 +335,22 @@ globalThis.ObservationMap=(()=>{
           y:anchor.y+anchor.radius*Math.sin(i*Math.PI/16),z:0}));
       const rim=cropToViewport(footprint);
       if(rim.length<3){hide(canvas);return;}
-      const xs=rim.map(p=>p.x),ys=rim.map(p=>p.y);
+      // Near the crown, a pitch turn can move the center of the sphere
+      // outside the lens or fill the entire screen with its clipped surface.
+      // Keep the surveyed metre and pan position on the neutral rail. The
+      // current physical silhouette still decides which pixels are visible.
+      const neutral=b.neutralShell?b.neutralShell.map(([x,y])=>({x:x*w,y:y*h,z:0})):rim;
+      if(neutral.length<3){hide(canvas);return;}
+      const xs=neutral.map(p=>p.x),ys=neutral.map(p=>p.y);
       const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
       const opening=Math.max(2,Math.min(w,h)*.045*ratio);
-      let window=rim;
-      for(const [axis,value,side] of [['x',cx-opening,1],['x',cx+opening,-1],['y',cy-opening,1],['y',cy+opening,-1]])window=cut(window,axis,value,side);
-      frame=glass=outline=window;sides=[];rail=panRail(frame);
+      function clipWindow(polygon){
+        for(const [axis,value,side] of [['x',cx-opening,1],['x',cx+opening,-1],['y',cy-opening,1],['y',cy+opening,-1]])
+          polygon=cut(polygon,axis,value,side);
+        return polygon;
+      }
+      frame=glass=outline=clipWindow(rim);sides=[];rail=panRail(clipWindow(neutral));
+      if(frame.length<3 || !rail){hide(canvas);return;}
     }
     let aperture=frame;
     if(!rail){
@@ -385,9 +395,10 @@ globalThis.ObservationMap=(()=>{
     const rasterH=Math.max(1,Math.min(top+height,Math.ceil(apertureBottom)+2)-rasterTop);
     const density=Math.min(quality.density,cap/Math.max(rasterW,rasterH));
     const layerW=Math.max(1,Math.round(rasterW*density)),layerH=Math.max(1,Math.round(rasterH*density));
+    const worldOpacity=visionOpacity(view,overviewProgress,visionPlacement);
     const state=[primary.x,primary.y,primary.z,primary.yaw,primary.pitch,primary.roll,actorColor,hidePortrait,plainTint,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
       b.forward.x,b.forward.y,b.forward.z,b.fov,w,h,deviceDensity,eye.x,eye.y,eye.z,freeCamera,view,visionPlacement,worldScale,progress,wall,bodyRadius,range,visiblePan,
-      hand?.x,hand?.y,breadth,front,surveyBack,ratio,opacity,detail,zoom,terrain,terrain?.length,terrainPreview,landmark?.id,landmark?.name,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
+      hand?.x,hand?.y,breadth,front,surveyBack,ratio,opacity,worldOpacity,detail,zoom,terrain,terrain?.length,terrainPreview,landmark?.id,landmark?.name,snapshot.secondary?.x,snapshot.secondary?.y,snapshot.secondary?.z];
     const changed=!v.state || state.some((value,i)=>value!==v.state[i]);
     // Geometry and screens can move under a stationary camera; refresh those
     // samples on a bounded cadence. Focus, look and sizing stay immediate.
@@ -670,8 +681,11 @@ globalThis.ObservationMap=(()=>{
     }
     function drawGlass(){
       if(shell)return;
-      if(deckHeight>=0)fill(glass,'#070b10',1);
-      else fill(glass,projector.casing.base,.16);
+      if(deckHeight<0){fill(glass,projector.casing.base,.16);return;}
+      // In follow the physical rear opening already backs the projection.
+      // Supply the missing backing as the forward canvas fades into map-only view.
+      const backing=follow?1-worldOpacity:1;
+      if(backing>0)fill(glass,'#070b10',backing);
     }
     const maskTrim=rimCover.length>0 && opacity>0;
     if(!maskTrim){
@@ -767,7 +781,7 @@ globalThis.ObservationMap=(()=>{
     v.placement={x:position.x,y:position.y,radius:Math.max(ballRadius+4,Math.min(rasterW,rasterH)/2),ballRadius,progress,range,width,height,placeSymbol,
       pan:visiblePan,panStops:[topStop,bottomStop],emerging:shell || follow && nearMap<1,
       aperture:shell?'body':'deck',pixelsPerMetre,
-      worldScale,inverted:b.up.y<0,planeY:base.y,detail,opacity,physicalScale:gain,coverage,visionPlacement,visionOpacity:visionOpacity(view,overviewProgress,visionPlacement),pupil,rearFaces,frontFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
+      worldScale,inverted:b.up.y<0,planeY:base.y,detail,opacity,physicalScale:gain,coverage,visionPlacement,visionOpacity:worldOpacity,pupil,rearFaces,frontFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
       lockPoint:socket&&{...socket,radius:4},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
       rasterWidth:layerW,rasterHeight:layerH,plateTests,branchTests,frame:frame.map(q=>[q.x,q.y]),
       hitRegion:frame.length>=3?'polygon('+frame.map(p=>p.x.toFixed(2)+'px '+p.y.toFixed(2)+'px').join(',')+')':'inset(50%)'};

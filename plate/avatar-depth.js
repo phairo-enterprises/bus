@@ -34,6 +34,11 @@ bool avatarOccluded(vec3 world) {
 
 const depthProperties=['map','alphaMap','displacementMap','displacementScale','displacementBias','alphaTest','skinning','morphTargets'];
 
+// Each 90-degree face supplies its world clipping plane in face coordinates.
+// Multiplying by reciprocal depth keeps the test valid for displaced vertices
+// and custom shaders using their final projected fragment position.
+const writerNearGuard=`if(dot(avatarWriterNear,vec4(gl_FragCoord.xy*(2.0/avatarDepthSize)-1.0,1.0,gl_FragCoord.w))<0.0)discard;`;
+
 // Three increments one version for all program updates. The packed-distance
 // material has its own program; changing a display-only hook leaves its inputs
 // intact. Keep the last ordinary revision even across several display changes.
@@ -55,7 +60,9 @@ function packedFragment(source) {
   const renamed=source.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)/,'void avatarSurface()');
   return renamed+`
 uniform float avatarDepthFar, avatarDepthSize;
+uniform vec4 avatarWriterNear;
 void main(){
+  ${writerNearGuard}
   avatarSurface();
   vec2 face=gl_FragCoord.xy*(2.0/avatarDepthSize)-1.0;
   float depth=clamp(length(vec3(face,1.0))/(gl_FragCoord.w*avatarDepthFar),0.0,1.0);
@@ -102,6 +109,8 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   let frame=0,eyeMoved=false,validFaces=0;
   const viewBounds=new T.Frustum(),viewProjection=new T.Matrix4(),displayOrigin=new T.Vector3();
   const capturePlanes=[],rearPlane=new T.Plane();
+  const writerPlane=new T.Plane(),facePlane=new T.Plane(),writerNear={value:new T.Vector4(0,0,0,0)};
+  let writerClipped=false,writerChanged=false;
   const invalidate=()=>{validFaces=0;};
   renderer.domElement?.addEventListener('webglcontextrestored',invalidate);
 
@@ -114,14 +123,18 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       const custom=source.isShaderMaterial;
       const depth=custom?new T.ShaderMaterial({vertexShader:source.vertexShader,
         fragmentShader:packedFragment(source.fragmentShader),defines:{...source.defines},extensions:{...source.extensions,fragDepth:true},
-        uniforms:{...source.uniforms,avatarDepthFar:uniforms.avatarDepthFar,avatarDepthSize:uniforms.avatarDepthSize}}):new T.MeshDistanceMaterial();
+        uniforms:{...source.uniforms,avatarDepthFar:uniforms.avatarDepthFar,avatarDepthSize:uniforms.avatarDepthSize,
+          avatarWriterNear:writerNear}}):new T.MeshDistanceMaterial();
       if(!custom){
         // A tiny eye near plane and city-scale far plane quantize ordinary
         // perspective depth aggressively at a distance. Select the nearest
         // writer using the same linear distance stored in the color target.
         depth.extensions={fragDepth:true};
         depth.onBeforeCompile=shader=>{
-          shader.fragmentShader=shader.fragmentShader.replace('gl_FragColor = packDepthToRGBA( dist );',
+          shader.uniforms.avatarWriterNear=writerNear;shader.uniforms.avatarDepthSize=uniforms.avatarDepthSize;
+          shader.fragmentShader=shader.fragmentShader.replace('void main () {',
+            'uniform vec4 avatarWriterNear;\nuniform float avatarDepthSize;\nvoid main () {\n'+writerNearGuard)
+            .replace('gl_FragColor = packDepthToRGBA( dist );',
             'gl_FragDepthEXT=dist; gl_FragColor = packDepthToRGBA( dist );');
         };
       }
@@ -249,6 +262,10 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       }else if(eyeMoved)record.allFaces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
     }
     record.faces=record.allFaces;
+    const crossesCut=writerClipped && (!record.box || record.box.intersectsPlane(writerPlane));
+    if(writerChanged && (crossesCut || record.crossesCut))changed=true;
+    record.crossesCut=crossesCut;
+    if(writerClipped && !crossesCut && writerPlane.distanceToPoint(record.box.min)<0)record.faces=0;
     if(record.box && capturePlanes.length){
       // The side cube faces straddle the avatar's rear clipping plane. A
       // solid entirely behind it cannot occlude a displayed fragment. Retain
@@ -267,8 +284,11 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     if(changed || previous!==record.faces)validFaces &= ~(previous|record.faces);
   }
 
-  function capture(eye,far,forward,displayCamera){
+  function capture(eye,far,forward,displayCamera,near=null){
     frame++;
+    writerChanged=Boolean(near)!==writerClipped || Boolean(near && !writerPlane.equals(near));
+    writerClipped=Boolean(near);
+    if(near)writerPlane.copy(near);
     capturePlanes.length=0;
     if(forward)capturePlanes.push(rearPlane.set(forward,-eye.dot(forward)));
     if(displayCamera){
@@ -315,6 +335,11 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       for(const [i,lens] of camera.children.entries()){
         if(!(needed & (1<<i)))continue;
         if(lens.far!==far){lens.far=far;lens.updateProjectionMatrix();}
+        if(near){
+          facePlane.copy(near).applyMatrix4(lens.matrixWorldInverse);
+          const n=facePlane.normal,p=lens.projectionMatrix.elements;
+          writerNear.value.set(n.x/p[0],n.y/p[5],-n.z,facePlane.constant);
+        }else writerNear.value.set(0,0,0,0);
         renderer.setRenderTarget(target,i);renderer.clear(true,true,false);submit(captureScene,lens);
       }
       validFaces|=needed;
