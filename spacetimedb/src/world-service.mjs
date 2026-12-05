@@ -88,6 +88,7 @@ function viewOptions(peerCursor = '', packCursor = '') {
     const view = parseJSON(peerCursor, 512);
     if(view?.pv===2){
       options.peerProtocol=2;
+      options.hubPeers=view.hubPeers!==false;
       if(Number.isSafeInteger(view.r) && view.r>=0 && view.r<=1000000000)options.range=view.r;
       const lens=view.s;
       if(Array.isArray(lens) && lens.length===6 && lens.every(Number.isSafeInteger) &&

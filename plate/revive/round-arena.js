@@ -1,18 +1,17 @@
 // Host adapter for the three-seat local fixture. The rules module owns conversion and placement.
 import {room, step, S} from './combat.js';
 import {start, apply, movementStatus} from './reverse-tag.js';
+import {reviveUfo, reviveLandingPads, reviveFlightTicks} from './arena-layout.js';
 
 export const SEATS = 3;
 const HEAD = 7 * S;
 // The body diameter plus a full chase step keeps edge contact reachable from fractional positions.
 const CONTACT = 28 * S;
 const STUN_TICKS = 30;
-const LAUNCH = {x:320*S,y:220*S};
-const FLIGHT_TICKS = 24;
+const LAUNCH = {x:reviveUfo.x*S,y:reviveUfo.z*S};
 const PICKUP = 10*S;
 const DROP_REACH = 30*S; // Local interaction radius, not a competitive rule.
 // Seat, timing, endpoints, loot and shots are local fixture values, not production rules.
-const LAND = [[130,100],[510,100],[130,165]];
 const LOOT = [['Carbine P1','weapon',2,154,100],['Carbine P2','weapon',2,486,100],['Field pack P3','gear',0,154,165]];
 
 export function roundLobby() {
@@ -34,12 +33,12 @@ export function advanceRound(state, inputs) {
   if (rules.stage === 'ufo') {
     state.tick++;
     state.events = [];
-    for (const [index,[x,y]] of LAND.entries()) {
+    for (const [index,{x,z}] of reviveLandingPads.entries()) {
       const a = state.players[index+1];
-      a.x = LAUNCH.x + Math.trunc((x*S-LAUNCH.x)*state.tick/FLIGHT_TICKS);
-      a.y = LAUNCH.y + Math.trunc((y*S-LAUNCH.y)*state.tick/FLIGHT_TICKS);
+      a.x = LAUNCH.x + Math.trunc((x*S-LAUNCH.x)*state.tick/reviveFlightTicks);
+      a.y = LAUNCH.y + Math.trunc((z*S-LAUNCH.y)*state.tick/reviveFlightTicks);
     }
-    if (state.tick === FLIGHT_TICKS) {
+    if (state.tick === reviveFlightTicks) {
       rules.stage = 'loot';
       state.events.push({type:'ufo-dispersal-complete',tick:state.tick});
     }

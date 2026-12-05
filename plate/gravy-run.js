@@ -20,6 +20,7 @@ export function gravyGlobs(map) {
 // Both the recorder and the authority select the terrain by this revision.
 export function gravyTerrainRevision(map) {
   if(!map?.depthCourse)return 1;
+  if(map.terrainRevision)return map.terrainRevision;
   if(map.id==='lost-heartway')return 12;
   if(map.id==='mark-bridge')return 11;
   if(map.id==='alrend-pass')return 10;

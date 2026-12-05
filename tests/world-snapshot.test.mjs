@@ -6,9 +6,10 @@ import {createWorldPlay} from '../plate/world-play.js';
 import {activityPose, WORLD_ACTIVITY_MAPS} from '../plate/activities-world.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {readClassicRecorder} from '../world/classic-recorder.js';
+import {worldSpace} from '../plate/world-landmarks.js';
 
-function localScene(cameraBasis=()=>null) {
-  const game = createPlateGame(null, {maps:WORLD_ACTIVITY_MAPS,cameraBasis});
+function localScene(cameraBasis=()=>null,options={}) {
+  const game = createPlateGame(null, {maps:WORLD_ACTIVITY_MAPS,cameraBasis,...options});
   game.start({mode:'play'});
   const world = createWorldPlay(game, cameraBasis, () => {});
   function advance(ticks) {
@@ -17,6 +18,44 @@ function localScene(cameraBasis=()=>null) {
   }
   return {game, world, advance};
 }
+
+test('a snapshot at a retired wing arrival only moves a proven unsupported visit',()=>{
+  // Captured by the old courtyard's World destinations menu, in wire millimetres.
+  for(const [id,pose,cut] of [
+    ['course-doomland',{x:27586,y:0,z:661379},'course-safeside-jungle'],
+    ['rat-wing',{x:13793,y:0,z:695724},'course-rat-001']
+  ]){
+    const scene=localScene(),old=scene.world.capture();
+    old.session.actor={...pose,tick:old.session.tick};
+    old.app.journal=[{kind:'visit plate',tick:old.session.tick,data:{id}}];
+    assert.ok(scene.world.restore(old));
+    assert.equal(scene.game.getState().actor.grounded,true);
+    assert.equal(scene.world.capture().app.journal.at(-1).data.id,cut);
+    assert.deepEqual(old.app.journal.map(j=>j.data.id),[id]);
+    for(const changed of [
+      {...old,session:{...old.session,actor:{...pose,y:-1}}},
+      {...old,session:{...old.session,actor:{...pose,grounded:false,inVoid:true}}},
+      {...old,session:{...old.session,tick:old.session.tick+10}},
+      {...old,app:{...old.app,journal:[]}}
+    ]){
+      assert.ok(scene.world.restore(changed));
+      assert.equal(scene.world.capture().session.actor.z,pose.z);
+    }
+    scene.game.destroy();
+  }
+  const coLocated={id:'floating-community-deck',minX:1350,maxX:1450,minZ:19450,maxZ:19550,floor:430};
+  const scene=localScene(()=>null,{composeWorldLayout:layout=>{
+    const space=layout?.space??worldSpace;
+    return {...layout,space:{...space,plates:[...space.plates,coLocated]}};
+  }});
+  const old=scene.world.capture();
+  old.session.actor={x:27586,y:0,z:661379,tick:old.session.tick};
+  old.app.journal=[{kind:'visit plate',tick:old.session.tick,data:{id:'course-doomland'}}];
+  assert.ok(scene.world.restore(old));
+  assert.equal(scene.game.getState().actor.grounded,true);
+  assert.equal(scene.world.capture().session.actor.z,661379);
+  scene.game.destroy();
+});
 
 test('the original recorder and its saved claim window survive shared-plate play', () => {
   // Written and audited by the original WFCore at 9f8557f. The fixture is

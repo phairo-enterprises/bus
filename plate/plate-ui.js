@@ -288,6 +288,8 @@ function openWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
+  monkeyUnlocked:preferences.monkeyBall===true,
+  onMonkeyUnlock(){preferences.monkeyBall=true;save();toast('Monkey Ball unlocked');},
   readNetworkPressure:now=>world?.networkPressure(now),
   raceRecords,spiralPortals,drivingPreferences:preferences.driving,
   onChange(state){
@@ -335,8 +337,9 @@ const game = createPlateGame(canvas, {
   }
 });
 refreshWorkshopWorld();
-world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox,()=>({lens:reviveOptics?.peerLens,
-  range:renderer.fields.farStartMetres()}));
+world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox,()=>
+  isHollowSoul() || reviveActive() ? {hubPeers:false} :
+    {lens:reviveOptics?.peerLens,range:renderer.fields.farStartMetres()});
 world.setCommunityParts(editorParts);
 const deviceGauge=createLocalAxiom(window);
 const deviceGaugeScope=Symbol('device gauge');
@@ -1138,11 +1141,8 @@ function openCreatorArea() {
   const districts=world.places.filter(place=>place.type==='district');
   const [area,areaSelect]=makeSelect('Creator area',districts.map(p=>[p.id,p.name]),'creator-start');
   const items=[area,button('Visit area',()=>{closeDialog();world.go({id:areaSelect.value});})];
-  for(const campaign of ['Subgame Zero','Rat Race']){
-    const courses=[...creatorCourses.values()].filter(place=>place.campaign===campaign);
-    const [field,select]=makeSelect(campaign+' courses',courses.map(p=>[p.id,p.name]),courses[0]?.id);
-    items.push(field,button('Visit '+campaign+' course',()=>{closeDialog();world.go({id:select.value});}));
-  }
+  for(const cut of creatorCourses.values())
+    items.push(button(cut.campaign+' supercut · '+cut.name,()=>{closeDialog();world.go(cut);}));
   openDialog('creator-area','Creator area',...items,button('Back to World destinations',openWorld));
 }
 function openLocalConnection(){
@@ -1493,6 +1493,9 @@ function visitJunction(junction){
 }
 function pickLandmark(id) {
   if (program || !shellActive()) return;
+  if(creatorCourses.has(id) && districtServiceAt(world.view(game.getState()),game.driving.manual)?.id===id){
+    openDevice(devices.get(creatorCourses.get(id).cabinet));return;
+  }
   if(id===newsroomId){
     if(!game.driving.manual || world.portalState?.realm && world.portalState.realm!=='world')return;
     const state=world.view(game.getState());
@@ -1704,7 +1707,7 @@ function startRevive(prepared) {
   closeDialog();
   releaseInputs();
   if(prepared?.scene)revive=prepared.scene;
-  else {revive=createReviveScene();revive.start(game.getState().actor.name);}
+  else {revive=createReviveScene(prepared==='equipment'?'equipment':'solo');revive.start(game.getState().actor.name);}
   syncShell();
   canvas.focus({preventScroll:true});
 }
@@ -1744,13 +1747,13 @@ async function prepareCabinetTransfer(current){
       restoreStatus.hidden=false;
     });
     else if(current.target==='subgame-3'){
-      if(current.destination){
+      if(current.destination && current.destination!=='equipment'){
         const {mode,watch}=current.destination;
         const send=watch?()=>world.spectate(undefined,mode):world.reviveVisit();
         const scene=current.networkScene??=createSharedReviveScene(mode,send,watch);
         ready={scene,plate:(await scene.open()).plate};
       }else{
-        const scene=createReviveScene();
+        const scene=createReviveScene(current.destination??'solo');
         ready={scene,plate:scene.start(current.departureName).plate};
       }
     }else ready={plate:{map:await game.prepareMap(current.destination)}};
@@ -1767,11 +1770,15 @@ async function prepareCabinetTransfer(current){
 }
 function loadCabinetScene(device,launch,destination=null) {
   if(!device || transfer || program)return;
-  if(game.getState().mapId!==hubId && (device.targetId??device.id)==='subgame-3' && destination){
+  if(game.getState().mapId!==hubId && (device.targetId??device.id)==='subgame-3' && destination && destination!=='equipment'){
     toast('Return to the courtyard cabinet to enter a shared Revive room.');
     return;
   }
-  if(game.getState().mapId!==hubId){launch((device.targetId??device.id)==='hollow-soul'?destination??'campaign':undefined);return;}
+  if(game.getState().mapId!==hubId){
+    const target=device.targetId??device.id;
+    launch(target==='hollow-soul'?destination??'campaign':target==='subgame-3'?destination:undefined);
+    return;
+  }
   closeDialog();takeControl();releaseInputs();
   const state=world.view(game.getState()),zone=cabinetExhibit(state,device,renderer.viewState().zoom,knownMaps.get(destination));
   zone.cabinetExhibit.selected=state.selectedDeviceId;
@@ -1842,6 +1849,7 @@ function openDevice(device) {
       const play=world.live()?[arena('Join Reverse Tag lobby','round'),arena('Join combat arena','combat')]:
         [button('Play online to join multiplayer',openOnline)];
       openDialog('revive',device.name,list(button('Solo practice',()=>loadCabinetScene(device,startRevive),'start'),
+        button('Equipment practice',()=>loadCabinetScene(device,startRevive,'equipment')),
         ...play,arena('Watch Reverse Tag','round',true),arena('Watch combat','combat',true),button('Back to the cabinet',closeDialog)));
       return;
     }
@@ -2453,6 +2461,7 @@ function updateHud(state) {
     if (race.bestTicks) lines.push('Best ' + raceTime(race.bestTicks));
     if (race.gateCount) lines.push('Gates ' + race.gateIndex + '/' + race.gateCount);
     if (race.coins) lines.push('Coins ' + race.coins);
+    if(state.monkey?.equipped)lines.push(state.monkey.boosted?'Monkey Ball boost':'Monkey Ball');
     $('race').textContent = lines.join('   ·   ');
   } else if (state.globRun) {
     const gear=state.equipment;
@@ -2483,8 +2492,9 @@ function updateHud(state) {
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
       lastNotice.startsWith('Seated.') || lastNotice.startsWith('Propeller ride')) toast(lastNotice);
   }
-  if (fingerprint === previousHud) return;
-  previousHud = fingerprint;
+  const controls=fingerprint+(state.monkey?.prompt??'');
+  if (controls === previousHud) return;
+  previousHud = controls;
   localPlayButton.hidden=!localCourtyard(state,session);
   scopeButton.hidden=demo || !renderer || raceSpectator || isHollowSoul() || reviveActive();
   touchDeck?.refresh();
@@ -2494,9 +2504,10 @@ function updateHud(state) {
   $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub; $('use').hidden = demo || !hub;
   pushMuseumButton.hidden=!museum;
   $('use').hidden = demo || (!hub && !state.passage && !state.storyPad);
-  if (nearPlace || tutorialStop || state.map.worldActivity) $('use').hidden=demo;
+  if (nearPlace || tutorialStop || state.map.worldActivity || state.monkey?.canUse) $('use').hidden=demo;
   $('use').disabled = !service && !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':state.castMember==='spicy'?'Dash / Swing':'Dash';
+  if(state.monkey?.canUse)$('use').disabled=false;
   root.querySelector('[data-hold="clutch"]').hidden=!state.hasClutch;
   const jumpPad=root.querySelector('.jump-pad');
   jumpPad.hidden = !state.hasJump;
@@ -2528,6 +2539,7 @@ function updateHud(state) {
   else if(nearby?.form)$('mapobjective').textContent='Use to board '+nearby.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
   if (state.map.campaign==='Rat Race' && state.map.depthCourse) $('mapobjective').textContent=state.map.description;
+  if(state.monkey?.prompt)$('mapobjective').textContent=state.monkey.prompt;
   if (state.map.cabinetExhibit) $('mapobjective').textContent='Cross to the green gate to enter '+state.map.cabinetExhibit.name+'. The amber gate returns to the cabinet.';
   if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:
     crossing?'Use · '+crossing.title:atExit?'Use · Return to courtyard':'Follow a gallery to the next lesson.';

@@ -99,7 +99,7 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
               destination('play:'+place.id,'Play on '+place.name,'Plate play',()=>world.live()?world.playSharedPlate(place.id):world.enterPlate(place.id));
           }
           for (const place of districtCourses)
-            destination('place:'+place.id,place.name,place.campaign+' district',()=>world.go(place),travelInfo(place));
+            destination('place:'+place.id,place.name,place.campaign+' supercut',()=>world.go(place),travelInfo(place));
           if (!world.live()) {
             for (const device of devices)
               destination('cabinet:'+device.id,device.name,'Cabinets',()=>selectDevice(device.id));

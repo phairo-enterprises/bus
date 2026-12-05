@@ -29,7 +29,7 @@ import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1
 // The browser admits movement through the verified coordinate stream.
 const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
 const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
-const terrainRevision='starting-district-newsroom-1';
+const terrainRevision='shared-opening-supercuts-1';
 const buildingBodies=new Set([
   'east-tower-shaft','east-tower-podium','east-tower-crown','east-terrace-roof',
   'west-tower-shaft','west-tower-podium','west-tower-crown','west-gallery-corner-roof',
