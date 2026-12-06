@@ -3562,7 +3562,7 @@ function frame(time) {
     paint ||= turnRendering.holding;
     turnRendering.reset();
   }
-  const inspectionView=showMap && hologramInspection?[hologramInspection.yaw,hologramInspection.pitch,mainFisheye,mapFisheye,mapControls.scale,
+  const inspectionView=showMap?[hologramInspection?.yaw,hologramInspection?.pitch,mainFisheye,mapFisheye,mapControls.scale,
     mapControls.magnification,mapControls.pan,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity].join('/'):'';
   if(hold && !paint && showMap && lastInspectionView!==inspectionView)drawMap();
   lastInspectionView=inspectionView;

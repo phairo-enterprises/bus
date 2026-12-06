@@ -641,7 +641,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     ()=>({lensState,observer,yaw,pitch}),
     camera=>{({lensState,observer,yaw,pitch}=camera);shot=null;}
   );
-  const setZoom=value=>lensState.setZoom(value);
+  let cameraInputRevision=0;
+  function setZoom(value){
+    const before=lensState.zoom;
+    lensState.setZoom(value);
+    if(before!==lensState.zoom)cameraInputRevision++;
+  }
   const inputZoom=zoomControl??{read:()=>lensState.zoom,set:setZoom};
   const followHeight=createFollowCameraHeight();
   const setCameraHeight=value=>followHeight.set(lensState.view,lensState.zoom,value);
@@ -651,11 +656,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
+    const previousMode=lensState.view,previousSlot=pins[stageId];
     if(slot==='auto' || slots.some(s=>s.id===slot)){
       pins[stageId]=slot;
       if(mode===lensState.view)saveView(mode);
     }
     lensState.select(mode);
+    if(previousMode!==lensState.view || previousSlot!==pins[stageId])cameraInputRevision++;
     shot=null;
   }
   function resetView() {
@@ -843,7 +850,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const center=new T.Vector3();
   let previousWidth=0,previousHeight=0,previousScale=0,lastX=null,aimX=0,aimY=0,aimZ=0;
   function orbit(dx,dy,body=false,bank=0) {
+    if(!dx && !dy && !bank)return;
     if(inspectHologram?.(dx,dy))return;
+    cameraInputRevision++;
     if((body || avatarCameraModes.has(lensState.view)) && turnAvatar?.(dx,dy,bank))return;
     if(lensState.view==='free'){observer.orbit(dx,dy);return;}
     if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);
@@ -921,7 +930,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       contact.dragged=true;
     }
     if (lensState.view==='free' && event.shiftKey && !contact.body) {
-      observer.pan(dx,dy);
+      if(dx || dy){observer.pan(dx,dy);cameraInputRevision++;}
     } else if(event.shiftKey && (contact.body || avatarCameraModes.has(lensState.view))){
       orbit(0,0,true,bankFromDrag(canvas,fisheye.anchor(insetAnchor),event.clientX,event.clientY,dx,dy));
     } else orbit(event.pointerType==='mouse'?dx*mouseTurn():dx,dy,contact.body);
@@ -1272,6 +1281,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     renderer.dispose();
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
+    get cameraInputRevision(){return cameraInputRevision;},
     setFisheye:fisheye.setCoverage,newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
     warmView(point,actor,deadline){fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,

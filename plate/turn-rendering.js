@@ -6,6 +6,7 @@ export function createTurnRendering(renderer,onForecast){
   still.className='play-turn-frame';
   still.setAttribute('aria-hidden','true');
   let holding=false,opacity='',pending=null,forecast=null,point=null,lastMap=null,savedMap=null;
+  let paintedCameraRevision=null;
   let serial=null,revision=null,preparationRound=null,lastYaw=null,lastPitch=null,lastTime=null;
   const preparedViews=new Map();
   let forecastDone=false,viewIndex=0;
@@ -39,6 +40,7 @@ export function createTurnRendering(renderer,onForecast){
     }
   }
   function painted(map,hold,cost,gap){
+    paintedCameraRevision=renderer.cameraInputRevision;
     savedMap=null;
     // A slow paint frequently triggers the turn on the following animation
     // callback. Keep its exact pixels now so that callback can skip the draw.
@@ -85,8 +87,11 @@ export function createTurnRendering(renderer,onForecast){
     previousX=actor.x;previousY=actor.y;previousZ=actor.z??0;
     const holdingTurn=turn?.phase==='planning' || turn?.phase==='waiting';
     const thaw=holding && !holdingTurn;
-    if(thaw || serial!==turn?.serial)release();
-    if(holdingTurn && !holding && savedMap===state.map &&
+    // Looking changes presentation immediately, even when the turn clock
+    // has suspended movement. Restore opacity before painting the new still.
+    const cameraChanged=renderer.cameraInputRevision!==paintedCameraRevision;
+    if(thaw || serial!==turn?.serial || (holdingTurn && cameraChanged))release();
+    if(holdingTurn && !holding && !cameraChanged && savedMap===state.map &&
         still.width===source.width && still.height===source.height)showStill();
     const moved=Math.hypot(actor.x-startX,actor.y-startY,(actor.z??0)-startZ)>120;
     const recoveryRound=turn?.recovery?turn.round:null;

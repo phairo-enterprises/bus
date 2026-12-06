@@ -112,6 +112,9 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
       assert.equal(state.zoom,zoom);
     };
     check('first',5);
+    const atStart=renderer.cameraInputRevision;
+    renderer.setZoom(6);renderer.orbit(0,0);
+    assert.equal(renderer.cameraInputRevision,atStart);
     renderer.setView('free');renderer.setZoom(2);renderer.setView('first');check('first',5);
     canvas.dispatchEvent(Object.assign(new Event('wheel',{cancelable:true}),{deltaMode:0,deltaY:100}));
     const backed=renderer.viewState().zoom;
@@ -132,7 +135,9 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
       pointer('pointermove',button,400,380,shiftKey);
       pointer('pointerup',button,400,380,shiftKey);
     }
+    const beforeDrag=renderer.cameraInputRevision;
     drag(0);
+    assert.equal(renderer.cameraInputRevision,beforeDrag+1);
     assert.deepEqual(turns.pop(),[-80,80,0]);
     renderer.setView('director');
     const original=renderer.viewAngles().slice(1,3);
