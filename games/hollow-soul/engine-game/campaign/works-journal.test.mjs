@@ -36,7 +36,20 @@ test('Return Works retains the observed edge before and after each return',()=>{
     reachReturnWorksInspection(game); act(inspectT2);
     assert.match(game.getCampaignContent(inspectT2).lines[0].text,pass===1?/once/:/twice/);
   }
-  reachReturnWorksControl(game); act('RELEASE_SERVICE_ROAD');
+  const checked=game.getCampaignContent(inspectT2);
+  assert.equal(checked.objective,undefined);
+  const control=game.getCampaignContent().objective;
+  assert.equal(control.id,'release-control');
+  assert.equal(control.objectId,game.getAcceptedState().rules.travel.avatar.objectId);
+  const pos=game.getAcceptedBodies().avatar.position;
+  moveReturnWorksFixture(game,control.anchor.u-pos.u,control.anchor.v-pos.v);
+  assert.ok(game.getAvailableInteractions().some(o=>o.type==='RELEASE_SERVICE_ROAD'));
+  act('RELEASE_SERVICE_ROAD');
+  const archive=game.getCampaignContent().objective;
+  assert.equal(archive.id,'archive-notice');
+  assert.ok(game.getCampaignContent().lines.some(l=>l.speaker==='OBJECTIVE' && l.text.includes('Flood Archive')));
+  assert.equal(game.getAcceptedState().rules.finalRelease.notice,null);
+  assert.deepEqual(game.getCampaignContent(inspectT2),checked);
   assert.match(status(),/explicitly released/);
   const entries=game.getReturnWorksJournal();
   assert.deepEqual(entries.find(e=>e.actionID===first.actionID).lines,first.lines);

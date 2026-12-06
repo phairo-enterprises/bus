@@ -1,3 +1,4 @@
+import {postRepairObjective} from './post-repair-objective.mjs';
 import {worksCycleReadout} from "./works-cycle-readout.mjs";
 /** Historical RW scenes from accepted own causes, never reconstructed from today's condition. */
 import {returnWorksLines,RETURN_WORKS_LABELS} from '../../experiments/object-local-motion/return-works-content.mjs';
@@ -36,6 +37,12 @@ export function worksJournalPage(r, page, interactionId) {
   const entry = worksJournal(r).findLast(row => !interactionId || row.type === interactionId);
   if (!entry || (page && page.sequence >= entry.sequence)) return page;
   const result = {...entry, interactionId:entry.type, variant:entry.type};
-  if (interactionId || !r.travel.avatar.objectId.startsWith('works:')) return result;
-  return {...result, lines:[...result.lines, {speaker:'STATUS', text:worksCycleReadout(r)}]};
+  if (interactionId) return result;
+  const objective = postRepairObjective(r);
+  const lines = [...result.lines];
+  if (objective) lines.push({speaker:'OBJECTIVE',text:objective.text});
+  if (r.travel.avatar.objectId.startsWith('works:')) {
+    lines.push({speaker:'STATUS',text:worksCycleReadout(r)});
+  }
+  return objective ? {...result,objective,lines} : {...result,lines};
 }
