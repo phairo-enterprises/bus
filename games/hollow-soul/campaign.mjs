@@ -1,3 +1,4 @@
+import {measureGateRoute} from './engine-game/campaign/measure-gate-route.mjs';
 import {kilnreachRoad} from './engine-game/campaign/kilnreach-road.mjs';
 import {pumpWalk} from './engine-game/campaign/pump-walk.mjs';
 import {outsideApproach} from './engine-game/campaign/outside-approach.mjs';
@@ -208,6 +209,11 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         if (!interactionId) {
           page = lowerSluicePage(rules,page,game.getAvailableContacts);
           page = dryIntakePage(rules,page,game.getAvailableContacts);
+          if (!page?.route) {
+            const lead = measureGateRoute(rules,game);
+            if (lead) page = {...(page ?? {label:"Measure Gate"}),route:lead,
+              lines:[...(page?.lines ?? []),{speaker:"ROUTE",text:lead.text}]};
+          }
           const local = measureGateLocalScene(rules);
           if (local) {
             const route = page?.route;

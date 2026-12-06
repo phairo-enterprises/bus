@@ -93,7 +93,7 @@ for (const startProfile of ['A','B']) {
     assert.equal(game.getAcceptedState().rules.travel.bike.objectId,'node:J1');
     assert.deepEqual(game.getAcceptedState().rules.bodies.bike,anchor);
     assert.deepEqual(game.getCoreTaskSummary(),credit);
-    assert.equal(game.getCampaignContent().route,undefined);
+    assert.equal(game.getCampaignContent().route.destination,'the Measure Gate public counter');
     assert.match(game.getCampaignContent().lines[0].text,/grants no credential/);
     reopen();
   });
