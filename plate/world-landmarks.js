@@ -14,6 +14,8 @@ import {addTerrainPreviews} from './terrain-preview.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {startingDistrictFloors,startingDistrictEntrances,NEWSROOM_TABLE,newsroomArrival,newsroomPedestal,districtSigns} from './starting-district.js';
 import {basinPlates} from './world-basin.js';
+import {nookTrackPlates} from './nook-tracks.js';
+import {addNookTrackDetails} from './nook-track-view.js';
 import {spiralPlates} from './dev-spiral-path.js';
 import {hollowSoulSupercuts} from './hollow-soul-supercuts.js';
 import {MUSEUM_PLATES,museumPlate} from './museum-anchors.js';
@@ -29,7 +31,7 @@ import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1
 // The browser admits movement through the verified coordinate stream.
 const standalone=typeof process!=='undefined' && Boolean(process.versions?.node) && typeof window==='undefined';
 const terrain=standalone?(await import('./world-terrain.js')).createWorldTerrain(worldToPlate):[];
-const terrainRevision='shared-opening-supercuts-1';
+const terrainRevision='courtyard-prism-descents-1';
 const buildingBodies=new Set([
   'east-tower-shaft','east-tower-podium','east-tower-crown','east-terrace-roof',
   'west-tower-shaft','west-tower-podium','west-tower-crown','west-gallery-corner-roof',
@@ -108,7 +110,7 @@ export function createWorldLayout(places) {
     return pieces;
   });
   const ground=[courtPlate,...foundations.filter(Boolean)];
-  const plates=[...ground,...terrain,...arcadeDistrictPlates,...startingDistrictFloors,...basinPlates,...spiralPlates,...museumDocks,...exhibits];
+  const plates=[...ground,...terrain,...arcadeDistrictPlates,...startingDistrictFloors,...basinPlates,...spiralPlates,...museumDocks,...exhibits,...nookTrackPlates];
   const space={...court,minX:courtPlate.minX,width:courtPlate.maxX,minZ:courtPlate.minZ,
     maxZ:courtPlate.maxZ,plates,foundationCount:ground.length,terrainRevision,solids:[...archFootings,...obstacles.flat(),...counters,newsroomPedestal],
     visionRadius:Math.hypot(TERRAIN_BOUNDS.maxX-TERRAIN_BOUNDS.minX,TERRAIN_BOUNDS.maxZ-TERRAIN_BOUNDS.minZ)/.72};
@@ -384,6 +386,7 @@ export function buildPaving(T,stage,own,space) {
   // under the runner. Two faces per cap suffice at either raster resolution.
   const panels=space.plates.filter(p=>!p.workshop && (p.region==='basin-skin'||p.region==='spiral-boards'));
   const boardPaint=[0x64789c,0x697c9e].map(color=>own(new T.MeshBasicMaterial({color,side:T.DoubleSide})));
+  const ascentPaint=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.84,flatShading:true}));
   for(const [i,p] of panels.entries()){
     const quad=p.corners??[[p.minX,p.minZ],[p.minX,p.maxZ],[p.maxX,p.maxZ],[p.maxX,p.minZ]];
     const cx=(p.minX+p.maxX)/2,cz=(p.minZ+p.maxZ)/2;
@@ -395,12 +398,35 @@ export function buildPaving(T,stage,own,space) {
     for(let j=0;j<4;j++)if((p.exposed??15)&(1<<j)){
       const k=(j+1)%4;indices.push(j,j+4,k+4,j,k+4,k);
     }
+    if(p.basinReturn){
+      const flight=p.basinReturn==='flight',colors=[],ink=new T.Color(p.color);
+      const tread=ink.clone().lerp(new T.Color(0xffedd2),.48),underside=ink.clone().multiplyScalar(.48);
+      for(let j=0;j<8;j++){
+        const swatch=j>=4?underside:flight?tread:ink;
+        colors.push(swatch.r,swatch.g,swatch.b);
+      }
+      if(flight){
+        // Inlay the bright outer edges in the cap, so a distant runner sees
+        // the exit road without overlapping faces or extra mesh submissions.
+        indices.splice(0,6);
+        for(const [a,b] of [[0,1],[3,2]])for(const t of [.07,.93]){
+          const at=cap[a].map((v,k)=>v+t*(cap[b][k]-v));
+          points.push(...at,...at);
+          colors.push(tread.r,tread.g,tread.b,ink.r,ink.g,ink.b);
+        }
+        indices.push(0,8,12,0,12,3,9,11,15,9,15,13,10,1,2,10,2,14);
+        geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+      }
+      geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    }
     geometry.setIndex(indices);
-    if(!p.corners)geometry.computeVertexNormals();
-    const mesh=p.corners?new T.Mesh(geometry,boardPaint[i%2]):enclosureMesh(geometry,p);
+    if(!p.corners||p.basinReturn)geometry.computeVertexNormals();
+    const mesh=p.basinReturn?new T.Mesh(geometry,ascentPaint):
+      p.corners?new T.Mesh(geometry,boardPaint[i%2]):enclosureMesh(geometry,p);
     mesh.position.set(cx,-p.floor,cz);mesh.userData.surveySurface=true;mesh.userData.plateId=p.id;mesh.userData.staticGround=true;stage.add(mesh);
   }
-  for (const plate of platePatches(space.plates.filter(p=>!p.workshop && p.region!=='basin-skin' && p.region!=='spiral-boards'))) {
+  addNookTrackDetails(T,stage,own,space.plates.filter(p=>!p.workshop && p.nookTrack));
+  for (const plate of platePatches(space.plates.filter(p=>!p.workshop && !p.nookTrack && p.region!=='basin-skin' && p.region!=='spiral-boards'))) {
     const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;
     if(plate.region){
       const artCols=Math.ceil(width/(32*unit)),artRows=Math.ceil(depth/(32*unit));

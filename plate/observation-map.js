@@ -72,9 +72,10 @@ globalThis.ObservationMap=(()=>{
   function preparePlate(shape,unit,projector){
     if(shape.corners)return;
     const p=shape.plate;
-    const top=p.corners?.length===4?p.corners.map(([x,z])=>({
-      x:x/unit,z:z/unit,y:-(p.floor+(p.gradeX||0)*(x-p.minX)/(p.maxX-p.minX||1)
-        +(p.gradeZ||0)*(z-p.minZ)/(p.maxZ-p.minZ||1))/unit
+    const track=p.nookTrack;
+    const top=p.corners?.length===4?p.corners.map(([x,z],i)=>({
+      x:x/unit,z:z/unit,y:-(track?(i===0 || i===3?track.from[1]:track.to[1]):
+        p.floor+(p.gradeX||0)*(x-p.minX)/(p.maxX-p.minX||1)+(p.gradeZ||0)*(z-p.minZ)/(p.maxZ-p.minZ||1))/unit
     })):[[0,0],[1,0],[1,1],[0,1]].map(([ix,iz])=>({
       x:(ix?p.maxX:p.minX)/unit,z:(iz?p.maxZ:p.minZ)/unit,
       y:-(p.floor+ix*(p.gradeX||0)+iz*(p.gradeZ||0))/unit
@@ -83,7 +84,8 @@ globalThis.ObservationMap=(()=>{
     const color=Number.isInteger(p.color)?projector.terrainPaint(p):projector.ink.ground;
     const channels=[color>>16 & 255,color>>8 & 255,color & 255];
     const tint=(brightness,alpha)=>'rgba('+channels.map(v=>Math.min(255,Math.round(v*brightness+26))).join(',')+','+alpha+')';
-    shape.tint=tint(1.42,.59);shape.edge=tint(2.05,.89);
+    shape.tint=tint(1.42,.59);
+    shape.edge=Number.isInteger(track?.ink)?'#'+track.ink.toString(16).padStart(6,'0'):tint(2.05,.89);
   }
   function plateauShapes(terrain,unit,projector,preview) {
     if(!Array.isArray(terrain)){
@@ -109,12 +111,12 @@ globalThis.ObservationMap=(()=>{
       const gx=p.gradeX||0,gz=p.gradeZ||0;
       let lo=-(p.floor+Math.max(0,gx)+Math.max(0,gz))/unit-p.thickness/unit;
       let hi=-(p.floor+Math.min(0,gx)+Math.min(0,gz))/unit;
-      const shape={plate:p,moving:Boolean(p.drifting),spiral:p.region==='spiral-boards',plateId:p.id,
+      const shape={plate:p,moving:Boolean(p.drifting),ribbon:p.region==='spiral-boards' || Boolean(p.nookTrack),plateId:p.id,
         x:(p.minX+p.maxX)/(2*unit),z:(p.minZ+p.maxZ)/(2*unit),
         w:(p.maxX-p.minX)/unit,d:(p.maxZ-p.minZ)/unit,ground:true};
       // Bounds suffice to index thousands of catalog plates on the first frame.
       // Rotated slopes need their true footprint, and drifting plates carry their corners.
-      if((p.corners?.length===4 && (gx || gz)) || p.drifting){
+      if((p.corners?.length===4 && (gx || gz || p.nookTrack)) || p.drifting){
         preparePlate(shape,unit,projector);
         lo=Math.min(...shape.corners.map(v=>v.y));hi=Math.max(...shape.corners.map(v=>v.y));
       }
@@ -558,13 +560,13 @@ globalThis.ObservationMap=(()=>{
           if(!surfaces.has(s.plateId))surfaces.set(s.plateId,[]);
           surfaces.get(s.plateId).push(s);
         }
-      }else props.push(s);
+      }else if(!overviewTerrain || !s.model?.userData?.nookTrackCell)props.push(s);
     }
     let triangles=0,models=0;
-    // The board ribbon is thinner than a map texel in overview. Its real
+    // The spiral and nook runs can be thinner than a map texel. Their real
     // end-to-end path stays continuous even outside the solid-face budget.
     if(overviewTerrain)for(const s of plates){
-      if(!s.spiral)continue;
+      if(!s.ribbon)continue;
       preparePlate(s,unitsPerMetre,projector);
       const top=s.corners.slice(4);
       const midpoint=(a,b)=>local({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});
@@ -575,7 +577,7 @@ globalThis.ObservationMap=(()=>{
     // Wide surveys keep their complete low-cost terrain footprint.
     const samples=[];
     let terrainCost=0;
-    for(const plate of nearest(overviewTerrain?plates.filter(s=>!s.spiral):plates)){
+    for(const plate of nearest(overviewTerrain?plates.filter(s=>!s.ribbon):plates)){
       const resident=surfaces.get(plate.plateId);
       if(resident && snapshot.cabinetHologram && terrainCost<terrainBudget){
         const parts=resident.map(s=>({s,model:snapshot.cabinetHologram(s.model,unitsPerMetre,quality.perMesh)}));

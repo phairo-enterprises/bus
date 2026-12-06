@@ -3,6 +3,7 @@ import {courseDepthSlice,courseHalfWidth} from './course-depth.js';
 import {wallProfiles,slideWalls,wallsAt} from './chamber-collision.js';
 import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds,boardEdges} from './tectonic-plates.js';
 import {workshopVerticalSpan,slideWorkshopShape,workshopWireContact} from './workshop-contacts.js';
+import {catchNookEntry,stepNookRide} from './nook-ride.js';
 
 // Each pixel contains 16 subpixels, each split twice more into sixteenths.
 // Coordinates are integer lattice positions. The simulation advances 120 times
@@ -190,6 +191,8 @@ export function teleportBody(body, x, y) {
 }
 
 export function resetPlateMotion(body) {
+  delete body.nookRide;
+  delete body.nookCatch;
   body.motion = null;
   body.freeDrift=false;
   body.clutchActive=false;
@@ -620,6 +623,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.lookX=sign;
   }
   if (body.lookX) body.facing=Math.sign(body.lookX);
+  const gravity=fluid?.acceleration??plan.gravity;
+  const canRide=plates && plan.handling?.clutch && plan.id==='gravy' && fluid!==null && gravity>0 &&
+    !input.jump && !input.teleport && !input.dash;
+  if(canRide){
+    const entry=catchNookEntry(map,body,support,input.nookEngage??input.clutch,tick,scale,bodyHeight*scale,PLATE_HZ/3);
+    if((entry || body.nookRide) && stepNookRide(body,entry,map,scale,moveX,moveZ,gravity,teleportBody))return;
+  }else if(body.nookRide || body.nookCatch){delete body.nookRide;delete body.nookCatch;}
   const entryVx=body.vx,entryVz=body.vz;
   const medium=body.grounded ? support?.contact ?? map.space?.contact : fluid;
   const traction=plan.lift ? BASIS_SCALE : wasVoid ? 0 : clamp(Math.trunc(medium?.traction??BASIS_SCALE),0,BASIS_SCALE);
@@ -655,7 +665,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   // The lower void starts on leaving a surface. Its supported quarry grades
   // still roll under world gravity, including below the courtyard entrance.
-  if(clutch && fluid!==null)applyRollGravity(body,support,slope,fluid?.acceleration??plan.gravity);
+  if(clutch && fluid!==null)applyRollGravity(body,support,slope,gravity);
   const explicit = abilities !== null && typeof abilities === 'object';
   const legacy = !explicit && !(plan.id === 'gravy' && plan.gears);
   const aimed = Boolean(stick || sign || depthSign);
@@ -849,7 +859,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       }
     }
   }
-  if (!plan.lift && (fluid!==undefined ? !belowFluid : !inVoid)) body.vy = Math.min(210*scriptUnit, body.vy + (fluid?.acceleration??plan.gravity));
+  if (!plan.lift && (fluid!==undefined ? !belowFluid : !inVoid)) body.vy = Math.min(210*scriptUnit, body.vy+gravity);
   let y = previousY + body.vy;
   let landing = !launched && courseFloor!==null ? courseFloor : Infinity;
   for (const surface of destination.slopes ?? []) {

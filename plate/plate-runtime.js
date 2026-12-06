@@ -13,6 +13,7 @@ import {createCourtyardStream} from './courtyard-stream.js';
 import {mountRestoreDeck,restoreDeck} from './city-example-restore.js';
 import {platesAtFixed,plateFloorAtFixed,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
 import {workshopVerticalSpan} from './workshop-contacts.js';
+import {nookMouthAt} from './nook-ride.js';
 import {worldSpace,WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {globTimeClass,startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
@@ -286,7 +287,8 @@ export function createPlateGame(canvas, options={}) {
         vz:actor.vz/scale,lookX:actor.lookX,lookZ:actor.lookZ,
         lookPitch:actor.lookPitch??0,lookRoll:actor.lookRoll??0,eyeManeuver:Boolean(actor.eyeManeuver),
         grounded:actor.grounded,groundEligible:actor.grounded || inVoid,inVoid,facing:actor.facing,
-        clutch:Boolean(actor.clutchActive),clutchForced:Boolean(actor.clutchForced),name:map.tagPad?ZERO_CAST[cast.active].name:actorName},
+        clutch:Boolean(actor.clutchActive),clutchForced:Boolean(actor.clutchForced),
+        ...(actor.nookRide?{nookTrack:actor.nookRide.id}:{}),name:map.tagPad?ZERO_CAST[cast.active].name:actorName},
       castMember:map.tagPad?cast.active:null, storyPad:storyPad(),
       tagPosition:map.tagPad && carryingTag!=='entry'?tagPosition():null,
       recruitTagPosition:map.recruit && carryingTag!=='recruit'?tagPosition('recruit'):null, activatedPads:map.tagPad?cast.pads[map.id]??0:0,
@@ -306,6 +308,8 @@ export function createPlateGame(canvas, options={}) {
         ? Boolean(plan.lift || movement.leap>0) : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy' || Boolean(actor.webJump || actor.web?.mode==='cling'),
       canDive:Boolean(plan.lift || inVoid && movement.leap>0 || map.tagPad && (cast.active==='tangy' || cast.active==='spicy')),
       hasClutch:hasClutch(plan),
+      atNookMouth:controller==='play' && map.id===hubId && hasClutch(plan) && gravityEnabled &&
+        !actor.nookRide && actor.grounded && Boolean(nookMouthAt(map,actor,scale)),
       canRecall:inVoid && map.space?.gravityFluid!==null, canStopDrift:inVoid && map.space?.gravityFluid===null,
       hasDash:(!inVoid && (skills.groundDash || skills.airDash)) || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')), canWarp:inVoid || map.campaign!=='Subgame Zero',
       terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
@@ -641,6 +645,7 @@ export function createPlateGame(canvas, options={}) {
       if (!completing) clearInput();
       arrival++;
     }
+    delete actor.nookRide;delete actor.nookCatch;
     actor.vx=0; actor.vy=0; actor.vz=0; actor.voidTrail=null;actor.web=null;actor.webJump=false;
     teleportBody(actor,x,y);
     actor.z=z;
@@ -826,6 +831,7 @@ export function createPlateGame(canvas, options={}) {
     }
     dashDirection=null;
     turnStick=null;
+    input.nookEngage=hasClutch() && Boolean(input.clutch || edges.clutch);
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
     if(map.depthCourse && input.stick){

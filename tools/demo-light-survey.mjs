@@ -18,7 +18,9 @@ export async function surveyStandaloneDemo(canvas,{readTerrainTile}={}){
     for(let attempt=0;attempt<240;attempt++){
       game.step(1);
       const state=game.getState(),space=state.map.space;
-      const plates=space.plates.filter(p=>p.minX<1050 && p.maxX>70 && p.minZ<800 && p.maxZ>-350 && !p.id.startsWith('tile-'));
+      // The shared track mesh can cast into several plates at once. Each
+      // existing demo receiver still owns its individually addressed light tile.
+      const plates=space.plates.filter(p=>p.minX<1050 && p.maxX>70 && p.minZ<800 && p.maxZ>-350 && !p.id.startsWith('tile-') && !p.nookTrack);
       if(plates.length && plates.every(p=>completeLightNeighborhood(p,space))){
         return view.draw(state,{surveyLighting:(T,renderer,map,stage)=>bakeDemoLighting(T,renderer,map,stage,plates.map(p=>p.id))});
       }
@@ -63,11 +65,12 @@ function staticCasters(T,map,stage){
       support=supportBelow(map,{x:point.x,y:-point.y-.1,z:point.z});
     }
     const mesh=object.environmentLod??object;
-    if(support && !support.drifting && !support.dynamic && !support.continuouslyDynamic &&
+    const fixedCaster=d.nookTrackCell || (support && !support.drifting && !support.dynamic && !support.continuouslyDynamic);
+    if(fixedCaster &&
         object.isMesh && !object.isSkinnedMesh && !object.isInstancedMesh && mesh.material?.visible && mesh.material.color){
       const g=mesh.geometry;
       if(!g.boundingBox)g.computeBoundingBox();
-      objects.push({object,geometry:g,material:mesh.material,ground:d.staticGround||d.surveySurface?support.id:null,
+      objects.push({object,geometry:g,material:mesh.material,ground:d.staticGround||d.surveySurface?support?.id:null,
         bounds:g.boundingBox.clone().applyMatrix4(object.matrixWorld)});
     }
     for(const child of object.children)visit(child,support);
