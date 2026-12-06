@@ -1,3 +1,4 @@
+import {dryIntakePage} from './engine-game/campaign/dry-intake.mjs';
 import {measureGateLocalScene} from './engine-game/campaign/measure-gate-local-scene.mjs';
 import {presentCorvinOperation} from './engine-game/campaign/corvin-operation-scene.mjs';
 import {presentRegionalScene,regionalJournal} from './engine-game/campaign/regional-journal.mjs';
@@ -201,6 +202,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         page = enrichArchiveCabinetScene(rules,page);
         page = presentCorvinOperation(rules,page);
         if (!interactionId) {
+          page = dryIntakePage(rules,page,game.getAvailableContacts);
           const local = measureGateLocalScene(rules);
           if (local) {
             const route = page?.route;

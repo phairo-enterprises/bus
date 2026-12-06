@@ -42,6 +42,8 @@ for (const {start, opening, entry, machine, result, steps} of routes) {
     stair(4); game.handoff('starter:' + start + '13:from');
     stair(start === 'A' ? 24 : 20); game.handoff('starter:' + start + '13:to');
     assert.equal(game.getCampaignContent().route, undefined);
+    const intake=()=>game.getCampaignContent().lines.filter(line=>line.speaker==='INTAKE').map(line=>line.text).join(' ');
+    if(start==='B') assert.match(intake(),/cradle is empty/);
     speak(entry);
     for (const [i, expected] of steps.entries()) {
       let used = false;
@@ -63,9 +65,30 @@ for (const {start, opening, entry, machine, result, steps} of routes) {
       assert.equal(page.sequence, game.getAcceptedState().logicalTime);
       assert.equal(page.route, undefined);
       assert.deepEqual(page.lines, game.getSceneContent().lines);
+      if(start==='B'){
+        assert.match(intake(),[/test has not run/,/needs inspection/,/working assembly stays installed/][i]);
+        assert.ok(page.lines.every(line=>line.speaker!=='INTAKE'));
+      }
       if (i === 0) reopen();
     }
     assert.equal(rules().regionalStory.mechanisms[machine], result);
+    if(start==='B'){
+      reopen();
+      const crossings=[];
+      for(let n=0;n<100 && rules().travel.avatar.objectId!=='starter:B1';n++){
+        const {route}=game.getCampaignContent();
+        assert.ok(route);
+        if(route.contact){
+          game.handoff(route.contact);
+          crossings.push(route.contact);
+          assert.equal(intake(),'');
+        }else{
+          game.navigationUpdate({heading:route.heading,move:true,attack:false,defend:false});
+        }
+      }
+      assert.deepEqual(crossings,['starter:B13:to','starter:B13:from']);
+      assert.equal(rules().travel.avatar.objectId,'starter:B1');
+    }
     assert.equal(game.getCampaignContent().route, undefined);
     if (start === 'A') assert.equal(game.getCampaignContent().variant, 'restored');
     const journal=game.getRegionalJournal();
