@@ -1,3 +1,4 @@
+import {kilnreachRoad} from './engine-game/campaign/kilnreach-road.mjs';
 import {pumpWalk} from './engine-game/campaign/pump-walk.mjs';
 import {outsideApproach} from './engine-game/campaign/outside-approach.mjs';
 import {lowerSluicePage} from './engine-game/campaign/lower-sluice.mjs';
@@ -233,7 +234,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         (maintenance && reservoirWalk(rules,position,game.getAvailableContacts,game.getAvailableInteractions)) ||
         waterlineGuide(rules,position,
         game.getAvailableContacts,game.getAvailableInteractions) ||
-        (maintenance && outsideApproach(rules,page,game));
+        (maintenance && (outsideApproach(rules,page,game) || kilnreachRoad(rules,page,game)));
       if (!route && maintenance) {
         const walk = pumpWalk(rules,page,game);
         if (walk) {
