@@ -56,7 +56,7 @@ class Element extends Events {
   hasPointerCapture(id){return this.captures.has(id);}
   releasePointerCapture(id){this.captures.delete(id);}
 }
-function fixture(memory=new Map()) {
+function fixture(memory=new Map(),onControl) {
   const win=new Events(), doc=new Events();
   Object.assign(win,{innerWidth:390,innerHeight:844,localStorage:{
     getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value)
@@ -67,8 +67,12 @@ function fixture(memory=new Map()) {
   const root=doc.createElement('main'),canvas=doc.createElement('canvas');
   const moves=[],keys=[];
   let context={id:'arcade',inputContext:'courtyard',keys:['up','down','left','right','use','clutch']},active=true;
+  function control(id,down,token){
+    keys.push([id,down,token]);
+    onControl?.(id,down);
+  }
   const actions=Object.fromEntries(context.keys.map(id=>[id,{label:id,
-    down:token=>keys.push([id,true,token]),up:token=>keys.push([id,false,token])}]));
+    down:token=>control(id,true,token),up:token=>control(id,false,token)}]));
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-board.js',import.meta.url),'utf8'),{window:win});
   const board=win.MAXCommandBoard.create({root,canvas,actions,readContext:()=>context,isActive:()=>active,
@@ -92,6 +96,19 @@ test('G and the touch clutch send a held control and release on interruption',()
   assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[
     ['clutch',true],['clutch',false],['clutch',true],['clutch',false]
   ]);
+});
+
+test('a touch clutch tapped and released between two movement ticks enters the summit nook',async()=>{
+  const {createPlateGame}=await import('../plate/plate-runtime.js');
+  const game=createPlateGame(),{map}=game.start({mode:'play'});
+  const entry=map.space.plates.find(p=>p.nookTrack?.entry);
+  const [x,y,z]=entry.nookTrack.from;
+  game.placeActor({x,y,z},{arrival:true});
+  const f=fixture(new Map(),(id,down)=>game.press(id,down));
+  f.panel.emit('pointerdown',{target:f.cap('KeyG'),pointerId:11});
+  f.win.emit('pointerup',{pointerId:11});
+  game.step(2);
+  assert.equal(game.getState().actor.nookTrack,entry.id);
 });
 
 test('Keys / Stick / Both preserve QWERTY mapping and release simultaneous direction keys',()=>{

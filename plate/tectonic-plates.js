@@ -37,7 +37,21 @@ export function boardEdges(plate,cross,axis,scale){
 
 // A plate stores its top at its minimum X/Z corner. Grades are signed total
 // height changes across its footprint, in the same downward-positive pixels.
+function nookFloorAt(plate,x,z){
+  const [a,b,c,d]=plate.corners;
+  const cross=(dx,dz,ex,ez)=>dx*ez-dz*ex;
+  const acX=c[0]-a[0],acZ=c[1]-a[1],px=x-a[0],pz=z-a[1];
+  const onB=cross(acX,acZ,b[0]-a[0],b[1]-a[1]);
+  const side=cross(acX,acZ,px,pz);
+  // A and D meet the incoming lip. B and C meet the outgoing lip.
+  const fraction=side*onB>=0 ?
+    1-cross(b[0]-x,b[1]-z,c[0]-x,c[1]-z)/(-onB) :
+    cross(px,pz,d[0]-a[0],d[1]-a[1])/cross(acX,acZ,d[0]-a[0],d[1]-a[1]);
+  const {from,to}=plate.nookTrack;
+  return from[1]+(to[1]-from[1])*Math.max(0,Math.min(1,fraction));
+}
 export function plateFloorAt(plate,x,z) {
+  if(plate.nookTrack && plate.corners)return nookFloorAt(plate,x,z);
   let floor=plate.floor;
   if(plate.gradeX) floor+=plate.gradeX*Math.max(0,Math.min(1,(x-plate.minX)/(plate.maxX-plate.minX)));
   if(plate.gradeZ) floor+=plate.gradeZ*Math.max(0,Math.min(1,(z-plate.minZ)/(plate.maxZ-plate.minZ)));
@@ -57,6 +71,7 @@ function gradeOffset(grade,position,min,max,scale){
 // The normal terrain spans keep the product exact in a Number; larger future
 // spans retain integer precision through the same quotient in BigInt.
 export function plateFloorAtFixed(plate,x,z,scale){
+  if(plate.nookTrack && plate.corners)return Math.round(nookFloorAt(plate,x/scale,z/scale)*scale);
   let floor=Math.round(plate.floor*scale);
   if(plate.gradeX)floor+=gradeOffset(plate.gradeX,x,plate.minX,plate.maxX,scale);
   if(plate.gradeZ)floor+=gradeOffset(plate.gradeZ,z,plate.minZ,plate.maxZ,scale);

@@ -1913,7 +1913,7 @@ function openHelp() {
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump in the courtyard or use an earned story jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
     ['Space / F', 'Rise or dive in the void (gamepad A / Y)'], ['T / gamepad B', 'Recall a recent void position and stop drifting'],
-    ['G / gamepad LT','Hold the clutch to release Gravy Guy’s brakes and roll downhill'],
+    ['G / gamepad LT','Hold the clutch to roll downhill. Tap it inside a summit nook to ride to the basin. Steer at forks or jump to leave the track.'],
     ['J / gamepad RT','Fire a Glob charge'],['K / gamepad LB','Cycle collected weapon modes'],
     ['Drag', 'Turn the avatar eye. In cinematic view, left-drag the camera and right-drag the eye.'],
     ['Shift + drag in a circle', 'Roll the eye around its sightline. In cinematic view use the right mouse button.'],
@@ -2495,7 +2495,7 @@ function updateHud(state) {
   const worldSummary=world.summary;
   const museum=world.nearbyMuseum(state);
   const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,service?.id,service?.prompt,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
-    areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
+    areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.atNookMouth,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
@@ -2554,6 +2554,7 @@ function updateHud(state) {
   if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:
     crossing?'Use · '+crossing.title:atExit?'Use · Return to courtyard':'Follow a gallery to the next lesson.';
   if(service)$('mapobjective').textContent='Use · '+service.prompt;
+  if(state.atNookMouth)$('mapobjective').textContent='Clutch to ride to the basin';
   if (state.canRecall) $('mapobjective').textContent='Void · Recall to stop drifting';
   if (state.canStopDrift) $('mapobjective').textContent='Void · Warp to stop here';
   if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';

@@ -126,6 +126,20 @@ test('first visible survey uses the local terrain immediately and picks up a str
   assert.ok(calls.some(c=>c[0]==='terrain' && c[1]==='fill'));
 });
 
+test('the wide survey draws a mitered nook deck along its graded centreline with the route accent',()=>{
+  const camera=new T.PerspectiveCamera(46,1),projector=createBlindSpotProjector(T,new T.Scene());
+  camera.position.set(0,12600,18000);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+  const frame={primary:{x:0,y:0,z:0,yaw:0},visionRadius:240,projector,cameraBasis:cameraBasis(camera)};
+  const {canvas,calls}=recorder();
+  // Nook end elevations own a mitered deck, including when the rectangular
+  // grade used by older terrain would place the entire model outside the lens.
+  const terrain=[{id:'twist',color:0x4c3970,region:'nook-track',floor:400000,thickness:8,
+    minX:-600,maxX:700,minZ:-80,maxZ:80,corners:[[-600,40],[650,80],[700,-70],[-570,-80]],
+    nookTrack:{from:[-585,0,-20],to:[675,110,5],ink:0xf28556}}];
+  ObservationMap.draw(canvas,frame,{view:'follow',zoom:.025,magnification:.01,viewport:{width:720,height:720},terrain,time:0});
+  assert.equal(calls.filter(c=>c[0]==='terrain' && c[1]==='stroke' && c[3]==='#f28556').length,1);
+});
+
 test('skipped map paints avoid enumerating Three solids and ordinary snapshots remain immediate',()=>{
   const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,1,1,4000);
   const geometry=new T.BoxGeometry(4,6,8),material=new T.MeshBasicMaterial();
