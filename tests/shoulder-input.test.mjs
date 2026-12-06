@@ -15,13 +15,16 @@ function section(start,end){
 test('Camera settings select the shoulder sightline, restore it on reload and preserve per-zoom heights',()=>{
   const records=new Map(),storage={getItem:k=>records.get(k),setItem:(k,v)=>records.set(k,v)};
   let rail=createFollowCameraHeight(storage);
-  const lens=createCameraViewState('follow'),controls=new Map();
+  const lens=createCameraViewState('follow'),controls=new Map(),preferences={};
+  let displayedCoverage;
   const renderer={viewState:()=>({modes:cameraModes,view:lens.view,zoom:lens.zoom,minZoom:lens.minZoom,
     slots:[],slot:'auto',cameraHeight:rail.at(lens.zoom),sightline:rail.sightline,nearEndpoint:rail.nearEndpoint}),
     setNearEndpoint:rail.setNearEndpoint,setSightline:value=>rail.setSightline(value),setZoom:lens.setZoom,setCameraHeight:value=>rail.set(lens.view,lens.zoom,value),
-    fields:{inspect:()=>({configured:{center:12,outer:22,resolution:256}})}};
+    setFisheye:value=>{displayedCoverage=value;},fields:{inspect:()=>({configured:{center:12,outer:22,resolution:256}})}};
   const element=()=>Object.assign(new EventTarget(),{dataset:{},append(){},setAttribute(){},replaceChildren(){}});
-  const open=runInNewContext(section('function openCameraViews()','let pendingFrameComparison=')+'\nopenCameraViews',{
+  const open=runInNewContext(section('const fisheyeStops =','function syncWorldPointer()')+
+    section('function openCameraViews()','let pendingFrameComparison=')+'\nopenCameraViews',{
+    preferences,save(){},syncWorldPointer(){},
     renderer,game:{getState:()=>({mapId:'course'})},hubId:'backup-strats',rendererOptions:{mouseTurn:()=>1},
     document:{createDocumentFragment:element,createElement:element},Option:class {},
     makeSelect(label,options,value){
@@ -36,6 +39,11 @@ test('Camera settings select the shoulder sightline, restore it on reload and pr
   const choose=(name,value)=>{const {select}=controls.get(name);select.value=value;select.onchange();};
   const sight='Third-person sightline',height='Third-person height at this zoom';
   open();
+  assert.equal(controls.get('Main view fisheye').select.value,'0');
+  assert.equal(controls.get('Mouse pointer over world').select.value,'show');
+  choose('Main view fisheye','0.5');choose('Mouse pointer over world','hide');
+  assert.equal(displayedCoverage,.5);assert.equal(preferences.mainFisheye,.5);
+  assert.equal(preferences.hideWorldPointer,true);
   assert.equal(controls.get(sight).select.value,'elevated');
   assert.ok(controls.get(sight).select.options.some(([id])=>id==='shoulder'));
   choose('Zoom','200');choose(height,'-50');choose(sight,'shoulder');

@@ -91,7 +91,7 @@
   // browser's native capture, focus, form control and activation semantics.
   let directId=null;
   document.addEventListener('pointerdown',event=>{
-    if (!active || event.button!==0 || directId!==null || !event.isTrusted ||
+    if (!active || document.pointerLockElement || event.button!==0 || directId!==null || !event.isTrusted ||
         event.target.closest?.('.cave-bumper,.mouse-case') || Math.hypot(event.clientX-x,event.clientY-y)>22) return;
     directId=event.pointerId;
     place(event.clientX,event.clientY);
@@ -221,6 +221,13 @@
   bindPad(pad,{tap:()=>activator(hitTarget())?.click?.()});
   window.addEventListener('blur',()=>{cancelPads();directId=null;});
   window.addEventListener('pagehide',()=>{cancelPads();directId=null;});
+  function syncLookLock() {
+    const locked=Boolean(document.pointerLockElement);
+    overlay.style.visibility=locked?'hidden':'';
+    if(locked){cancelPads();directId=null;}
+  }
+  document.addEventListener('pointerlockchange',syncLookLock);
+  syncLookLock();
   document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelPads();directId=null;}});
   document.addEventListener('shellstatechange',()=>{cancelPads();directId=null;});
   close.addEventListener('click',hide);

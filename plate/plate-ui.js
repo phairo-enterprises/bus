@@ -98,6 +98,7 @@ import {districtServiceAt} from './district-service.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {createLookLock} from './look-lock.js';
+import {fisheyePoint,unfisheyePoint} from './world-fisheye.js';
 import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
 
 const $ = id => document.getElementById(id);
@@ -126,6 +127,17 @@ try { preferences = JSON.parse(localStorage.getItem(preferenceKey)) || {}; } cat
 if (typeof preferences !== 'object' || Array.isArray(preferences)) preferences = {};
 if (!preferences.files || typeof preferences.files !== 'object') preferences.files = {};
 const save = () => { try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); } catch {} };
+const fisheyeStops = [['0','Off'],['0.22','Edges only'],['0.5','Outer half'],
+  ['0.75','Outer three quarters'],['1','Whole view']];
+function fisheyeCoverage(key,initial){
+  const stored=preferences[key];
+  return Number.isFinite(stored) && stored>=0 && stored<=1 ? stored : initial;
+}
+let mainFisheye=fisheyeCoverage('mainFisheye',0),mapFisheye=fisheyeCoverage('mapFisheye',.22);
+function syncWorldPointer(){
+  root.classList.toggle('hide-world-pointer',preferences.hideWorldPointer===true);
+}
+syncWorldPointer();
 let raceStorage;
 try {raceStorage=window.localStorage;} catch {}
 const raceRecords=createRaceRecords(raceStorage);
@@ -208,6 +220,7 @@ const rendererOptions = {
 };
 const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
+renderer?.setFisheye(mainFisheye);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
 function scopeInView(){
   if(!reviveOptics?.enabled)return false;
@@ -2084,6 +2097,7 @@ function openHelp() {
   table.className = 'help-table';
   for (const [binding, action] of [
     ['Drag the world view / right stick', 'Orbit the camera'], ['Wheel / pinch', 'Zoom'],
+    ['Lock look', 'Move the mouse to look. Click the view or press Escape to release.'],
     ['Click or tap a cabinet', 'Select it from afar or use it up close'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump in the courtyard or use an earned story jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
@@ -2149,6 +2163,8 @@ function zoomAction(label,ratio){
   },up};
 }
 function openMapSettings(){
+  const [lensField,lens]=makeSelect('Minimap fisheye',fisheyeStops,String(mapFisheye));
+  lens.onchange=()=>{preferences.mapFisheye=mapFisheye=Number(lens.value);save();};
   const [sizeField,size]=makeSelect('Minimap size',['small','medium','large'].map(n=>[n,n[0].toUpperCase()+n.slice(1)]),ObservationMap.size);
   size.onchange=()=>ObservationMap.setSize(size.value);
   const [detailField,detail]=makeSelect('Minimap geometry',[['low','Low detail'],['medium','Medium detail'],['full','Maximum detail']],ObservationMap.detail);
@@ -2162,7 +2178,7 @@ function openMapSettings(){
   };
   const [visionField,placement]=makeSelect('Vision on the minimap',[['auto','Automatic'],['aligned','Aligned'],['beside','Beside the map']],mapControls.visionPlacement);
   placement.onchange=()=>mapControls.setVisionPlacement(placement.value);
-  openDialog('minimap','Minimap',sizeField,detailField,opacityField,visionField);
+  openDialog('minimap','Minimap',sizeField,lensField,detailField,opacityField,visionField);
 }
 function openLightingSurvey(){
   const exchange=getLightExchange(),reading=tex('p',''),state=()=>world.view(game.getState()).actor;
@@ -2275,7 +2291,14 @@ function openCameraViews() {
   const [turnField,turn]=makeSelect('Mouse turn speed',[['1','Normal'],['2','Fast'],['3','Very fast']],
     String(rendererOptions.mouseTurn()));
   turn.onchange=()=>{preferences.mouseTurn=Number(turn.value);save();};
-  modeField.append(turnField);
+  const [pointerField,pointer]=makeSelect('Mouse pointer over world',[['show','Show pointer'],['hide','Hide pointer']],
+    preferences.hideWorldPointer===true?'hide':'show');
+  pointer.onchange=()=>{
+    preferences.hideWorldPointer=pointer.value==='hide';
+    syncWorldPointer();
+    save();
+  };
+  modeField.append(turnField,pointerField);
   if(game.getState().mapId===hubId && ['idle','error','local'].includes(world.status().mode)){
     const flight=game.getState().worldFlight;
     const toggle=button(flight?'End world flight':'Fly through world',()=>{
@@ -2292,6 +2315,11 @@ function openCameraViews() {
   }
   const asPercent=value=>Number((value*100).toPrecision(3));
   const [zoomField,zoomSelect]=makeSelect('Zoom',[]);
+  const [lensField,lens]=makeSelect('Main view fisheye',fisheyeStops,String(mainFisheye));
+  lens.onchange=()=>{
+    preferences.mainFisheye=mainFisheye=Number(lens.value);
+    renderer.setFisheye(mainFisheye);save();
+  };
   const [heightField,heightSelect]=makeSelect('Third-person height at this zoom',[]);
   const [nearField,nearSelect]=makeSelect('First-person endpoint',[['head','Head'],['barrel','Weapon barrel']],nearEndpoint);
   const [railField,railSelect]=makeSelect('Third-person sightline',[['elevated','Elevated follow'],
@@ -2395,8 +2423,8 @@ function openCameraViews() {
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
   raster.onchange=()=>setWorldRaster(raster.value);
   const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
-  openDialog('camera','Camera',modeField,zoomField,nearField,railField,shoulderHelp,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
-    tex('p','Drag to look. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
+  openDialog('camera','Camera',modeField,zoomField,lensField,nearField,railField,shoulderHelp,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
+    tex('p','Drag to look. For continuous look, select Lock look. Click the view or press Escape to release. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
     ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
 }
 let pendingFrameComparison=false;
@@ -3487,7 +3515,7 @@ function frame(time) {
   const regularCourt=!program && state.mapId===hubId && state.mode==='play';
   const liveFeed=regularCourt && screenFeeds.hasSources();
   const sceneInterval=state.mode==='play'?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
-    devicePixelRatio,mapControls.scale,mapControls.magnification,mapControls.pan,mapControls.locked,mapControls.visionPlacement,hologramInspection?.yaw,hologramInspection?.pitch,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
+    devicePixelRatio,mainFisheye,mapFisheye,mapControls.scale,mapControls.magnification,mapControls.pan,mapControls.locked,mapControls.visionPlacement,hologramInspection?.yaw,hologramInspection?.pitch,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
   const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:regularCourt?sceneInterval:0;
   // Keep the displayed courtyard behind a static menu. A software GPU can
@@ -3497,7 +3525,7 @@ function frame(time) {
   let paint=state.map!==paintedMap || time-lastPaint>=interval;
   if(staticMenu){
     const field=renderer.fields.inspect();
-    const optics=[canvas.clientWidth,canvas.clientHeight,devicePixelRatio,...renderer.viewAngles(),
+    const optics=[canvas.clientWidth,canvas.clientHeight,devicePixelRatio,mainFisheye,mapFisheye,...renderer.viewAngles(),
       field.centerDistance,field.middleDistance,renderer.fields.farResolution(),worldRasterMode(),centerRasterMode(),cabinetDetail()];
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
@@ -3508,6 +3536,7 @@ function frame(time) {
     return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{readSolids:bounds=>renderer.fields.mapSolids(local.selectedDeviceId,bounds),
       actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
       anchor,physicalFootprint:renderer.mapFootprint?.(),view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
+      fisheye:mapFisheye,worldFisheye:mainFisheye,projectLens:fisheyePoint,unprojectLens:unfisheyePoint,
       magnification:mapControls.magnification,pan:mapControls.pan,inspection:hologramInspection,terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
   }
@@ -3533,7 +3562,7 @@ function frame(time) {
     paint ||= turnRendering.holding;
     turnRendering.reset();
   }
-  const inspectionView=showMap && hologramInspection?[hologramInspection.yaw,hologramInspection.pitch,mapControls.scale,
+  const inspectionView=showMap && hologramInspection?[hologramInspection.yaw,hologramInspection.pitch,mainFisheye,mapFisheye,mapControls.scale,
     mapControls.magnification,mapControls.pan,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity].join('/'):'';
   if(hold && !paint && showMap && lastInspectionView!==inspectionView)drawMap();
   lastInspectionView=inspectionView;

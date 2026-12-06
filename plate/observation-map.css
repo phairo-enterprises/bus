@@ -10,6 +10,7 @@
   z-index:3;
 }
 #plate .observation-map[hidden] { display:none; }
+#plate.hide-world-pointer :is(#scene,.map-zoom-input) { cursor:none; }
 /* Keep the rolling portrait clear in the default keyboard layout. An
    explicitly moved bumper still uses its own inline position. */
 .single-shell.playing:not(.game-keyboard-visible):has(#observationMap:not([hidden])) .cave-bumper {

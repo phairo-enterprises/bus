@@ -69,7 +69,7 @@ export function cabinetArtwork(T,doc,device,own) {
 
 // Cabinet names are navigation text. Keep them legible at the native display
 // resolution while the cabinet itself obeys the world's near/middle/far passes.
-export function courtLabels(T,canvas) {
+export function courtLabels(T,canvas,project=(x,y)=>({x,y})) {
   const doc=canvas.ownerDocument, root=doc.createElement('div');
   root.setAttribute('aria-hidden','true');
   root.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden';
@@ -123,7 +123,7 @@ export function courtLabels(T,canvas) {
       if(depth<=camera.near || width*h*camera.projectionMatrix.elements[5]/(2*depth)<18)continue;
       pin.project(camera);
       if(pin.z>1)continue;
-      const size=labelSize(label,w),x=(pin.x+1)*w/2,y=(1-pin.y)*h/2;
+      const size=labelSize(label,w),{x,y}=project((pin.x+1)*w/2,(1-pin.y)*h/2,w,h);
       const left=x-size.width/2,right=x+size.width/2,top=y-size.height;
       if(right<=0 || left>=w || y<=0 || top>=h)continue;
       const start=camera.near/cosine;
