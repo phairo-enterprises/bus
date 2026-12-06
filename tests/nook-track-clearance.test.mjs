@@ -11,6 +11,25 @@ const outgoing=p=>[p.corners[1],p.corners[2]];
 const byId=new Map(tracks.map(p=>[p.id,p]));
 const pointKey=point=>point.join(',');
 
+test('switch cues match the physical alternate half-lip and merge; every basin receiver flares',()=>{
+  for(const p of tracks){
+    const {next,branchSide,width,detail}=p.nookTrack;
+    if(next.length===2){
+      const alternate=byId.get(next[1]);
+      const edge=branchSide===-1?0:1;
+      assert.ok(branchSide===-1 || branchSide===1,p.id);
+      assert.deepEqual(incoming(alternate)[edge],outgoing(p)[edge],p.id);
+      const second=byId.get(alternate.nookTrack.next[0]);
+      const merged=byId.get(second.nookTrack.next[0]);
+      assert.equal(merged.nookTrack.rejoin,true,p.id);
+    }
+    if(detail==='runout'){
+      const [[x,z],[x2,z2]]=outgoing(p);
+      assert.ok(Math.hypot(x2-x,z2-z)>width*1.15,p.id);
+    }
+  }
+});
+
 // Apart from a switch, one full-width entering lip meets one departing lip.
 // At a switch, two nonoverlapping half-lips exactly cover the full-width one.
 test('all nook decks are convex and every route joint covers the same cross-section at the same height',()=>{

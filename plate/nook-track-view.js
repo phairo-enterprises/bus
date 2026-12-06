@@ -12,7 +12,8 @@ const arches={
   switchback:[[-1.07,0],[-1.07,1.07],[.13,1.07],[.46,.88],[1.07,.88],[1.07,0]],
   ribbon:[[-1.07,0],[-1.13,.63],[-.8,.94],[.2,1.13],[.87,1],[1.12,.66],[1.07,0]]
 };
-const cellSize=1024;
+const cellSize=1536;
+const panelLength=1024;
 const lerp=(a,b,t)=>a+(b-a)*t;
 const preparedTracks=new WeakMap();
 
@@ -55,7 +56,7 @@ function buildCells(T,tracks){
       return [x,-plateFloorAt(plate,x,z)+up,z];
     }
     const depth=plate.thickness;
-    const segments=Math.max(1,Math.ceil(length/cellSize));
+    const segments=Math.max(1,Math.ceil(length/panelLength));
     function diagonal(t,up){
       const x=lerp(leftIn[0],rightOut[0],t),z=lerp(leftIn[1],rightOut[1],t);
       return [x,-plateFloorAt(plate,x,z)+up,z];
@@ -125,11 +126,32 @@ function buildCells(T,tracks){
         quad(at(.05,side,-depth),at(.48,side,-depth-drop),at(.52,side,-depth-drop),at(.13,side,-depth),finish.edge);
         quad(at(.48,side,-depth-drop),at(.88,side,-depth),at(.96,side,-depth),at(.52,side,-depth-drop),sidePaint);
       }
-    }else if(detail==='fork' || detail==='runout'){
+    }
+
+    // Route signs belong to the graph. A portal can also be a switch,
+    // and a receiving apron can begin at a merge.
+    if(plate.nookTrack.next?.length>1){
       for(const side of [-1,1]){
-        const inner=detail==='fork'?.17:.68,outer=detail==='fork'?.68:.17;
-        quad(at(.24,side*inner,.6),at(.24,side*(inner+.12),.6),
-          at(.74,side*(outer+.12),.6),at(.74,side*outer,.6),finish.shine);
+        const mark=(t,x)=>at(t,side*x,1.2);
+        const ink=side===plate.nookTrack.branchSide?finish.lamp:finish.shine;
+        quad(mark(.19,.085),mark(.20,.22),mark(.58,.49),mark(.60,.35),ink);
+        quad(mark(.56,.24),mark(.51,.63),mark(.72,.54),mark(.78,.52),ink);
+      }
+    }
+    if(plate.nookTrack.rejoin){
+      for(const side of [-1,1]){
+        quad(at(.07,side*.78,1),at(.07,side*.58,1),
+          at(.36,side*.13,1),at(.36,side*.30,1),finish.shine);
+      }
+    }
+    if(detail==='runout'){
+      // The progressively closer edge bands follow the widening braking bed.
+      // Leave the middle open for a view of the actual landing surface.
+      for(const t of [.19,.49,.69,.82]){
+        for(const side of [-1,1]){
+          quad(at(t,side*.48,.9),at(t,side*.85,.9),
+            at(t+.045,side*.85,.9),at(t+.045,side*.48,.9),finish.shine);
+        }
       }
     }
   }

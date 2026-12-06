@@ -1,4 +1,5 @@
 import {plateFloorAtFixed,platesAtFixed} from './tectonic-plates.js';
+import {nookProfiles} from './nook-profiles.js';
 
 // Resident terrain changes at a stream boundary. Keep only the current
 // segment ID on the actor and resolve it in the installed geometry.
@@ -11,7 +12,8 @@ function tracksIn(plates){
       if(!plate.nookTrack)continue;
       const {from,to}=plate.nookTrack;
       const dx=to[0]-from[0],dz=to[2]-from[2],span=Math.hypot(dx,dz);
-      if(span>0)tracks.set(plate.id,{plate,from,dx,dz,span,rise:to[1]-from[1]});
+      const profile=nookProfiles[plate.nookTrack.style]??nookProfiles.prism;
+      if(span>0)tracks.set(plate.id,{plate,from,dx,dz,span,rise:to[1]-from[1],profile});
     }
     trackIndices.set(plates,tracks);
   }
@@ -83,11 +85,24 @@ export function stepNookRide(body,entry,map,scale,moveX,moveZ,gravity,place){
     body.rollRemainderX=0;body.rollRemainderZ=0;body.airDashing=false;
     body.airJumpSpent=false;body.airJumpsUsed=0;body.airDashSpent=false;
   }
-  const {rise,span}=segment;
-  // A solid sphere gains 5/7 of tangential gravity. The gutter limits its
-  // speed at sharp bends. Carry the residual travel through each joint.
+  const {rise,span,profile}=segment;
+  // Project the rolling sphere's 5/7 tangential acceleration onto the map.
   const acceleration=5*gravity*rise*span/(7*(span*span+rise*rise));
-  ride.speed=Math.max(scale/8,Math.min(12*scale,ride.speed+Math.round(acceleration)));
+  let speedLimit=profile.topSpeed*scale;
+  if(segment.plate.nookTrack.detail==='runout'){
+    // Brake over the length of the receiving apron. An envelope linear in
+    // squared speed gives constant deceleration from the actual arrival.
+    const release=profile.releaseSpeed*scale;
+    ride.runoutSpeed??=Math.max(release,ride.speed);
+    const remaining=Math.max(0,1-ride.distance/(span*scale));
+    speedLimit=Math.sqrt(release**2+(ride.runoutSpeed**2-release**2)*remaining);
+  }
+  ride.speed=Math.max(scale/8,Math.min(Math.round(speedLimit),ride.speed+Math.round(acceleration)));
+  if(segment.plate.nookTrack.next.length>1 && (moveX || moveZ)){
+    // A steering tap sets this switch while the rider is on the approach.
+    // A later tap can change the selection until the shared lip is crossed.
+    ride.choice=forkExit(segment,tracks,moveX,moveZ)?.plate.id;
+  }
   let travel=ride.speed;
   while(travel>0){
     const length=Math.round(segment.span*scale),remaining=length-ride.distance;
@@ -100,13 +115,29 @@ export function stepNookRide(body,entry,map,scale,moveX,moveZ,gravity,place){
     ride.distance=length;
     ride.offsetX=0;ride.offsetZ=0;
     travel-=remaining;
-    const exit=forkExit(segment,tracks,moveX,moveZ);
+    const next=segment.plate.nookTrack.next;
+    const selected=next.includes(ride.choice)?tracks.get(ride.choice):null;
+    const exit=selected??forkExit(segment,tracks,moveX,moveZ);
+    delete ride.choice;
     if(!exit){delete body.nookRide;break;}
+    // The selected outgoing tangent determines the loss on the real bend.
+    // A straight-through arm preserves momentum even beside a sharp bypass.
+    const cosine=Math.min(1,Math.max(-1,(exit.dx*segment.dx+exit.dz*segment.dz)/(exit.span*segment.span)));
+    const retained=Math.sqrt(Math.max(0,1-segment.profile.turnLoss*(1-cosine)));
+    ride.speed=Math.max(Math.ceil(scale/8),Math.round(ride.speed*retained));
+    travel=Math.round(travel*retained);
     segment=exit;ride.id=exit.plate.id;ride.distance=0;
   }
   const x=Math.round(segment.from[0]*scale+segment.dx*ride.distance/segment.span)+ride.offsetX;
   const z=Math.round(segment.from[2]*scale+segment.dz*ride.distance/segment.span)+ride.offsetZ;
   body.vx=x-body.x;body.vz=z-body.z;
+  if(!body.nookRide && segment.plate.nookTrack.detail==='runout'){
+    // Hand the tangent speed back to free rolling even when the final fixed
+    // step used only a fraction of its travel to reach the lip.
+    const release=Math.min(ride.speed,segment.profile.releaseSpeed*scale);
+    body.vx=Math.round(release*segment.dx/segment.span);
+    body.vz=Math.round(release*segment.dz/segment.span);
+  }
   place(body,x,plateFloorAtFixed(segment.plate,x,z,scale));
   body.z=z;
   body.vy=0;body.grounded=true;body.coyote=5;body.inVoid=false;body.freeDrift=false;

@@ -19,6 +19,90 @@ function sameAttribute(a,b){
     a.array?.length===b.array.length && b.array.every((v,i)=>a.array[i]===v);
 }
 
+// Preserve the poles, equator and ring opening at low map detail. Use the
+// original vertex indices so material colors, transforms and UVs stay aligned.
+const surveyShapes=new WeakMap();
+export function surveyExtrema(position,indices){
+  const values=[],offsets=[];
+  for(const read of ['getX','getY','getZ']){
+    let min=Infinity,max=-Infinity,first=0,last=0;
+    for(let i=0;i<indices.length;i++){
+      const v=position[read](indices[i]);
+      if(v<min){min=v;first=i;}
+      if(v>max){max=v;last=i;}
+    }
+    values.push(min,max);offsets.push(first,last);
+  }
+  return {values,offsets};
+}
+
+function surveyGrid(T,geometry){
+  const position=geometry.attributes.position,index=geometry.index,cached=surveyShapes.get(geometry);
+  if(cached && cached.position===position && cached.index===index && cached.pv===position.version && cached.iv===index?.version)
+    return cached.grid;
+  let grid=null;
+  const shape=recipe(T,geometry);
+  if(shape && Number.isInteger(shape.width) && shape.width>=3 && Number.isInteger(shape.height) && shape.height>=2 &&
+      position.itemSize===3 && !position.isInterleavedBufferAttribute && position.array &&
+      position.count===(shape.width+1)*(shape.height+1)){
+    const original=shape.make(shape.width,shape.height);
+    if(sameAttribute(index,original.index))grid={...shape,extrema:surveyExtrema(position,index.array)};
+    original.dispose();
+  }
+  surveyShapes.set(geometry,{position,index,pv:position.version,iv:index?.version,grid});
+  return grid;
+}
+
+// Insert a missed silhouette vertex into the grid. A nearby ordinary sample
+// can be dropped if the resulting gap stays close to the original spacing.
+function supportAxis(samples,required){
+  const maximum=samples.at(-1),spacing=maximum/(samples.length-1);
+  const result=Array.from(new Set([...samples,...required])).sort((a,b)=>a-b);
+  while(result.length>samples.length){
+    let remove=-1,gap=1.5*spacing;
+    for(let i=1;i<result.length-1;i++){
+      const combined=result[i+1]-result[i-1];
+      if(!required.has(result[i]) && combined<=gap){remove=i;gap=combined;}
+    }
+    if(remove<0)break;
+    result.splice(remove,1);
+  }
+  return result;
+}
+
+export function surveyPrimitiveIndices(T,geometry,limit){
+  if(geometry.drawRange.start!==0 || geometry.drawRange.count<geometry.index?.count)return null;
+  const shape=surveyGrid(T,geometry);
+  if(!shape)return null;
+  const p=geometry.parameters,torus=geometry.type==='TorusGeometry';
+  const minRows=torus?4:2;
+  const aspect=torus?Math.max(1,p.radius/p.tube):2;
+  const rows=Math.min(shape.height,Math.max(minRows,minRows*Math.floor(Math.sqrt(limit/(2*aspect))/minRows)));
+  const poles=torus?0:Number(p.thetaStart===0)+Number(p.thetaStart+p.thetaLength===Math.PI);
+  // Four sectors around each ring retain the opening and the tube thickness.
+  const cols=Math.min(shape.width,Math.max(4,4*Math.floor(limit/((2*rows-poles)*4))));
+  const xs=Array.from({length:cols+1},(_,x)=>Math.round(x*shape.width/cols));
+  const ys=Array.from({length:rows+1},(_,y)=>Math.round(y*shape.height/rows));
+  function indices(xGrid,yGrid){
+    const coarse=shape.make(xGrid.length-1,yGrid.length-1);
+    const result=Array.from(coarse.index.array,id=>
+      yGrid[Math.floor(id/xGrid.length)]*(shape.width+1)+xGrid[id%xGrid.length]);
+    coarse.dispose();
+    return result;
+  }
+  const source=indices(xs,ys);
+  const sampled=surveyExtrema(geometry.attributes.position,source),full=shape.extrema;
+  if(full.values.every((value,i)=>value===sampled.values[i]))return source;
+  const requiredX=new Set(),requiredY=new Set();
+  for(let i=0;i<6;i++){
+    // Prefer an existing sample when several vertices attain the same bound.
+    const id=full.values[i]===sampled.values[i]?source[sampled.offsets[i]]:geometry.index.array[full.offsets[i]];
+    requiredX.add(id%(shape.width+1));
+    requiredY.add(Math.floor(id/(shape.width+1)));
+  }
+  return indices(supportAxis(xs,requiredX),supportAxis(ys,requiredY));
+}
+
 export function bakePrimitiveGeometry(T,g){
   const shape=recipe(T,g);
   if(!shape || !g.index || Object.keys(g.morphAttributes).length || g.drawRange.start!==0 ||

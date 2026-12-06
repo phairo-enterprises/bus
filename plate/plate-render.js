@@ -12,7 +12,7 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
-import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -28,6 +28,7 @@ import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials,createCabinetGlassFinish} from './plate-materials.js?v=a2b309878af7';
 import {worldPixelRatio} from './plate-display.js';
 import {gpuPreference,webglDevice} from './graphics-settings.js';
+import {graphicsEdition} from './graphics-edition.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
 import {createNearFieldPass,depthPreservingHook,surfacePassHook, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
@@ -273,7 +274,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const requireHardware=preference!=='low-power';
   let renderer;
   try {
-    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:preference,
+    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:preference,
       failIfMajorPerformanceCaveat:requireHardware});
   } catch (error) {
     if (/creating WebGL context/i.test(error.message)) return null;
@@ -679,7 +680,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return shot && dist(shot)<=dist(next)+12 ? shot : next;
   }
 
+  let builtEdition;
   function build(state,stills) {
+    builtEdition=graphicsEdition();
     bounceLighting.clear();
     stage.clear();
     signage.clear();
@@ -789,7 +792,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const equipment=equipmentSite(map);
     gearMarker=equipment?stagePickup(equipment.kind,equipment.x,equipment.y,14):null;
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,tesseractLook?actorInks.sweeper:0xb56049,tesseractLook?arcadeFinish(arcadeColors.red).shine:0xf4ad7e):null;
-    const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,
+    const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,builtEdition,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain,map.id);
     submitWorld=createTerrainMarkBatch(T,stage,perMap,submissions.world,
@@ -964,7 +967,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     commaRoad?.update(state.commaRoad?.actor,state.commaRoad?.preview);
     courseCamera.selectMap(map);
     const inspecting=Boolean(options.newsroomExpanded);
-    if(!inspecting)lensState.setCinematic(actor.eyeManeuver);
+    if(!inspecting)lensState.setCinematic(actor.eyeManeuver || options.openingCamera);
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
@@ -978,7 +981,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     submissions.begin();
     fields.beginFrame(undefined,options.displayGap);
     const reset=stageId!==map.id;
-    if(reset || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state,options.cabinetStills);
+    if(reset || builtEdition!==graphicsEdition() || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state,options.cabinetStills);
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
     const floor=map.room?.floor??map.space?.floor??court.floor;
     const support=map.space?.plates ? supportBelow(map,actor) : null;
@@ -1087,6 +1090,16 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if(!inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
+    let closeRail=null;
+    if(options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))){
+      const follow=spatialStage,arm=view==='first' && follow?Math.max(376,255/Math.max(.34,w/h)):distance;
+      const ahead=follow?(portrait?84:64):0,level=followHeight.sightline!=='elevated';
+      closeRail={arm:level?arm-ahead:arm,advance:level?0:ahead,
+        lift:level?16:follow?courtAim-avatarCenter:16,
+        neutralPitch:level?0:followHeight.orbitPitch('follow',secondViewZoom,0,arm,follow?44:16),
+        sightline:followHeight.sightline};
+    }
+    setSecondViewEye(camera,zoomAnchor,closeRail,followHeight.nearEndpoint,state.equipment?.barrel);
     volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0);
     volume.setWorldNear(-actor.y,bodyLook && !inspecting && !options.program);
     if(starSky.points.visible)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
@@ -1213,6 +1226,19 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const revision=sourceRevision(scene,state.tick,volume)+'/'+shellInk;
       return sphereComparison.draw(lens,camera,canvas.width,canvas.height,paintInward,revision);
     }
+    // With projection active, actual sky/geometry fragments cover the hologram.
+    // The ordinary field clear and rear backing write holes in the foreground.
+    // No pixel-color key or duplicate silhouette approximation is involved.
+    const background=scene.background,alpha=renderer.getClearAlpha();
+    const projection=Boolean(options.projection && !options.compareFrame);
+    if(projection){
+      scene.background=null;renderer.setClearAlpha(0);
+      for(const m of [cut.material,deck.material]){
+        m.transparent=true;m.blending=T.NoBlending;m.opacity=0;m.color.setHex(0);
+      }
+      cut.renderOrder=deck.renderOrder=-1;
+    }
+    try{
     if(fields.outerComparison()){
       if(!drawOuterSphere())paintInward(lens);
     }else{
@@ -1233,6 +1259,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,false,true);
           occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]));
         }
+      }
+    }
+    }finally{
+      if(projection){
+        scene.background=background;renderer.setClearAlpha(alpha);
+        for(const m of [cut.material,deck.material]){
+          m.transparent=false;m.blending=T.NormalBlending;m.opacity=1;m.color.copy(background);
+        }
+        cut.renderOrder=deck.renderOrder=0;
       }
     }
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);

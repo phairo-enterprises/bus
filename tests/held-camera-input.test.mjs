@@ -9,7 +9,7 @@ test('camera input refreshes a planning or waiting image once without consuming 
   const game={get playTurn(){return clock.state;}};
   const captured=[];
   const still={style:{},setAttribute(){},remove(){this.parentNode=null;},
-    getContext:()=>({drawImage:source=>captured.push([source.paint,source.style.opacity])})};
+    getContext:()=>({clearRect(){},drawImage:source=>captured.push([source.paint,source.style.opacity])})};
   const source={style:{opacity:'.6'},width:800,height:450,paint:1,after(node){node.parentNode=this;},
     ownerDocument:{createElement:()=>still,defaultView:{requestIdleCallback:()=>1,cancelIdleCallback(){}}}};
   const renderer={cameraInputRevision:0,frameSource:()=>source,viewAngles:()=>['follow',0,0]};

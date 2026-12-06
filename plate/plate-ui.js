@@ -15,6 +15,7 @@ import {copyComparisonFrame,comparisonPanel} from './frame-comparison.js';
 import {createTurnRendering} from './turn-rendering.js';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
+import {graphicsEdition,setGraphicsEdition} from './graphics-edition.js';
 import {lightingMode,lightingModes,setLightingMode,bouncePaletteSize,setBouncePaletteSize,maxBounceColors} from './bounce-lighting.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {createCardTable} from './card-table.js';
@@ -27,7 +28,6 @@ import {budgetFields,budgetLimits,setBudgetLimits,chargeFrame,budgetPressure,pla
 import {beginPlateBodyBudget,plateBodyTotals} from './plate-body-budget.js';
 import {museumRelocationPanel} from './museum-relocation-panel.js';
 import {editorNetwork} from './editor-network.js';
-import {createMapZoomControls} from './map-zoom-controls.js';
 import {createFocusedGamepadReader,sampleStandardGamepad} from './gamepad-input.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse,canPrefetchCourse} from './map-stream.js';
@@ -98,7 +98,6 @@ import {districtServiceAt} from './district-service.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {createLookLock} from './look-lock.js';
-import {fisheyePoint,unfisheyePoint} from './world-fisheye.js';
 import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
 
 const $ = id => document.getElementById(id);
@@ -133,7 +132,7 @@ function fisheyeCoverage(key,initial){
   const stored=preferences[key];
   return Number.isFinite(stored) && stored>=0 && stored<=1 ? stored : initial;
 }
-let mainFisheye=fisheyeCoverage('mainFisheye',0),mapFisheye=fisheyeCoverage('mapFisheye',.22);
+let mainFisheye=fisheyeCoverage('mainFisheye',0);
 function syncWorldPointer(){
   root.classList.toggle('hide-world-pointer',preferences.hideWorldPointer===true);
 }
@@ -196,13 +195,6 @@ pushMuseumButton.hidden=true;
 $('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let hologramInspection=null;
-function inspectHologram(dx,dy){
-  if(!hologramInspection)return false;
-  if(Number.isFinite(dx))hologramInspection.yaw=(hologramInspection.yaw-dx*.008)%(Math.PI*2);
-  if(Number.isFinite(dy))hologramInspection.pitch=(hologramInspection.pitch+dy*.006)%(Math.PI*2);
-  return true;
-}
 const rendererOptions = {
   onFrameVertices:chargeFrame,
   zoomControl:{
@@ -210,7 +202,6 @@ const rendererOptions = {
     set:value=>scopeInView()?reviveOptics.setPower(value):renderer.setZoom(value)
   },
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
-  inspectHologram,
   eyeBasis:()=>game.eyeBasis(),
   turnAvatar:(dx,dy,bank)=>!program && !raceSpectator && !isHollowSoul() && !reviveActive() && game.turnAvatar(dx,dy,bank),
   onCabinet:pickCabinet,
@@ -225,7 +216,7 @@ const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=
 function scopeInView(){
   if(!reviveOptics?.enabled)return false;
   const {view}=renderer.viewState();
-  return view!=='free' && ObservationMap.visionOpacity(view,renderer.overviewProgress(),mapControls.visionPlacement)>0;
+  return view!=='free' && (ObservationMap.mode==='cinematic' || ObservationMap.layer.normal>0);
 }
 let residentScreen=null;
 function cabinetDestination(id){
@@ -775,6 +766,7 @@ function switchToDemo() {
   if(!world.live())void demoSave?.enterDemo();
   closeDialog();
   releaseInputs();
+  ObservationMap.reset();refreshMapPresentation();
   world.beginDemo();
   updateHud(game.getState());
   canvas.focus({preventScroll:true});
@@ -2115,14 +2107,14 @@ function openHelp() {
   const pixelArtCredit = link('Pixel-art filtering · t3ssel8r', 'https://www.youtube.com/watch?v=d6tp43wZqps');
   pixelArtCredit.target = '_blank';
   pixelArtCredit.rel = 'noopener noreferrer';
-  openDialog('help','Controls', button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), table, tex('p', 'Gamepad: D-pad or left stick to move, A to jump, B to warp, X to interact, Start to take control.'),
+  openDialog('help','Controls', table, tex('p', 'Gamepad: D-pad or left stick to move, A to jump, B to warp, X to interact, Start to take control.'),
     tex('p', 'Reach a finish portal to advance. Return to plate restores the outer actor.'), pixelArtCredit);
 }
 function freeFlight(){
   return renderer?.viewState().view==='free' && game.getState().mode==='play' && !isHollowSoul() && !reviveActive();
 }
 function performEyeManeuver(id){
-  if(hologramInspection || program || raceSpectator || isHollowSoul() || reviveActive() || !game.eyeManeuver(id))return false;
+  if(program || raceSpectator || isHollowSoul() || reviveActive() || !game.eyeManeuver(id))return false;
   if(panel.open)closeDialog();
   canvas.focus({preventScroll:true});
   return true;
@@ -2163,22 +2155,11 @@ function zoomAction(label,ratio){
   },up};
 }
 function openMapSettings(){
-  const [lensField,lens]=makeSelect('Minimap fisheye',fisheyeStops,String(mapFisheye));
-  lens.onchange=()=>{preferences.mapFisheye=mapFisheye=Number(lens.value);save();};
-  const [sizeField,size]=makeSelect('Minimap size',['small','medium','large'].map(n=>[n,n[0].toUpperCase()+n.slice(1)]),ObservationMap.size);
-  size.onchange=()=>ObservationMap.setSize(size.value);
-  const [detailField,detail]=makeSelect('Minimap geometry',[['low','Low detail'],['medium','Medium detail'],['full','Maximum detail']],ObservationMap.detail);
-  detail.onchange=()=>ObservationMap.setDetail(detail.value);
-  const levels=[.25,.4,.58,.75,.9,1];
-  const [opacityField,opacity]=makeSelect('Hologram opacity',levels.map(n=>[String(n),Math.round(n*100)+'%']),String(restingOpacity));
-  opacity.onchange=()=>{
-    restingOpacity=Number(opacity.value);
-    try{localStorage.setItem('max.observation-map.resting-opacity',String(restingOpacity));}catch{}
-    ObservationMap.setOpacity(restingOpacity);
-  };
-  const [visionField,placement]=makeSelect('Vision on the minimap',[['auto','Automatic'],['aligned','Aligned'],['beside','Beside the map']],mapControls.visionPlacement);
-  placement.onchange=()=>mapControls.setVisionPlacement(placement.value);
-  openDialog('minimap','Minimap',sizeField,lensField,detailField,opacityField,visionField);
+  const [modeField,mode]=makeSelect('View',[['cinematic','Cinematic'],['second','Holographic second view'],['projection','Shadow projection']],ObservationMap.mode);
+  mode.onchange=()=>{ObservationMap.select(mode.value);refreshMapPresentation();};
+  const [layersField,layers]=makeSelect('Visible layers',ObservationMap.layers.map((layer,i)=>[String(i),layer.label]),String(ObservationMap.visibility));
+  layers.onchange=()=>{ObservationMap.setVisibility(Number(layers.value));refreshMapPresentation();};
+  openDialog('minimap','Holographic view',modeField,layersField);
 }
 function openLightingSurvey(){
   const exchange=getLightExchange(),reading=tex('p',''),state=()=>world.view(game.getState()).actor;
@@ -2198,6 +2179,25 @@ function openLightingSurvey(){
   });
   openDialog('light-survey','Lighting survey desk',reading,take,button('Graphics settings',openGraphicsSettings),
     button('Back to forecast',()=>pickLandmark(newsroomId)));
+}
+function switchGraphicsEdition(){
+  const edition=graphicsEdition()==='4.0'?'5.0':'4.0';
+  setGraphicsEdition(edition);
+  root.dataset.graphicsEdition=edition;
+  paintedMap=null;
+  settingsFrame=null;
+  turnRendering?.reset();
+  syncGraphicsClip();
+  if(currentDialog==='graphics')openGraphicsSettings();
+  toast('Graphics '+edition);
+}
+function syncGraphicsClip(){
+  root.dataset.graphicsEdition=graphicsEdition();
+  if(!program){
+    const label='Graphics '+graphicsEdition()+' · switch to '+(graphicsEdition()==='4.0'?'5.0':'4.0');
+    const clip=window.MAXInputBumper?.add({id:'graphics',label,icon:'◈',run:switchGraphicsEdition});
+    if(clip){clip.title=label;clip.setAttribute('aria-label',label);}
+  }
 }
 function openGraphicsSettings() {
   const current=currentGraphicsTier(renderer.fields);
@@ -2274,7 +2274,8 @@ function openGraphicsSettings() {
       if(distance.reportValidity() && setLodDistance(object.value,distance.valueAsNumber))toast('Object swap distance applied.');
     }),button('Restore authored distance',()=>{setLodDistance(object.value,null);load();}));
   }
-  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,budgetControls,cabinetField,lodControls,bounceField,paletteField,gpuField);
+  const editionButton=button('Graphics '+graphicsEdition()+' · switch to '+(graphicsEdition()==='4.0'?'5.0':'4.0'),switchGraphicsEdition);
+  openDialog('graphics','Graphics',editionButton,tex('p','Active renderer · '+device),build,tierField,quality,raster,budgetControls,cabinetField,lodControls,bounceField,paletteField,gpuField);
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
     build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
@@ -2414,7 +2415,7 @@ function openCameraViews() {
     observer.setAttribute('aria-pressed',String(active));
   });
   observer.setAttribute('aria-pressed',String(Boolean(renderer.fields.inspect().observer)));
-  const panHelp=tex('p','Free camera inspects the hologram. Amber outlines the near field, green the donut and blue the outer wall. With the scope open, pink traces its sample. Drag to orbit. Move, Jump and Dive fly the inspector. Shift-drag pans.');
+  const panHelp=tex('p','Drag to orbit. Shift-drag pans. Movement, Jump and Dive move the free camera.');
   panHelp.hidden=view!=='free';
   mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
   const reset=button('Reset camera',()=>{renderer.resetView();closeDialog();});
@@ -2495,18 +2496,18 @@ function openMenu() {
     [button('Course inventory',()=>openCourseInventory(state.map))]:[];
   if (commandBoard) {
     openDialog('settings','Settings',list(
-      button('Camera',openCameraViews),button('Minimap',openMapSettings),...inventory,
+      button('Camera',openCameraViews),button('Holographic view',openMapSettings),...inventory,
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
-      button('Keyboard',openInstruments),button('Full keyboard',()=>touchDeck.openFull()),
+      button('Key bindings',openInstruments),
       button('Cabinets',openCabinets),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
     ));
     return;
   }
   openDialog('menu','Game menu',list(
-    button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
+    button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Camera', openCameraViews),button('Holographic view',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),...inventory,
     button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
     button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
@@ -2541,12 +2542,10 @@ function cabinetMenuName(device){
   return device.availability==='unavailable'?name+' · Exhibit only':name;
 }
 function openInstruments() {
-  openDialog('instruments','Keyboard',list(
+  openDialog('instruments','Key bindings',list(
     button('Remap play keys',() => {touchDeck.close(); touchDeck.openRemap();}),
-    button('Keyboard size and position',() => touchDeck.openLayout(openInstruments)),
-    button('Search',() => touchDeck.openSearch()), button('Task manager',() => touchDeck.openTasks()),
-    button('Mouse',() => {closeDialog(); window.dispatchEvent(new Event('max:toggle-pointer'));}),
-    button('Move bar',() => {closeDialog(); window.dispatchEvent(new Event('max:toggle-bumper-lock'));})
+    button('Control layout',() => touchDeck.openLayout(openInstruments)),
+    button('Search',() => touchDeck.openSearch()), button('Task manager',() => touchDeck.openTasks())
   ));
 }
 function openMovement() {
@@ -2915,12 +2914,12 @@ const pressedKeys=new Map();
 const heldSources = new Map();
 const flightStick={x:0,y:0};
 function hold(action, source, down) {
+  if(down && !heldSources.get(action)?.size && ['left','right','forward','backward','jump','dive'].includes(action))enterMovementView();
   let holders = heldSources.get(action);
   if (!holders) { holders = new Set(); heldSources.set(action, holders); }
   const wasHeld = holders.size > 0;
   if (down) holders.add(source); else holders.delete(source);
   if (wasHeld === (holders.size > 0)) return;
-  if (hologramInspection) return;
   const downNow = holders.size > 0;
   if (isHollowSoul()) {
     if (downNow) {
@@ -3002,10 +3001,11 @@ function keyboard(event, down) {
     return;
   }
   const state = game.getState();
-  if (!commandBoard && ['Equal','Minus','KeyV'].includes(event.code) && !isHollowSoul() && !reviveActive()){
+  if (!commandBoard && ['Equal','Minus','KeyV','KeyX'].includes(event.code) && !isHollowSoul() && !reviveActive()){
     event.preventDefault();
     if(down && !event.repeat){
-      if(event.code==='KeyV'){if(state.mode==='play')updateMapFocus(!mapFocused);}
+      if(event.code==='KeyV'){if(state.mode==='play')cycleMapView();}
+      else if(event.code==='KeyX'){if(state.mode==='play')cycleMapVisibility();}
       else stepZoom(event.code==='Equal'?1.25:.8);
     }
     return;
@@ -3020,7 +3020,7 @@ function keyboard(event, down) {
   }
   if (commandBoard && !alternateCodes.has(event.code)) return;
   const flying=freeFlight();
-  const action = ((hologramInspection || flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
+  const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
   if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !(state.equipment?.modeCount>1)))return;
   if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
@@ -3034,7 +3034,6 @@ function keyboard(event, down) {
   if (!flying && (commandBoard || world.watching || (action==='jump' && state.hasJump)) &&
       state.mode === 'demo' && down && !event.repeat) {
     takeControl();
-    if(freeFlight()){event.preventDefault();return;}
   }
   if (flying || game.getState().mode === 'play') {
     event.preventDefault();
@@ -3104,9 +3103,7 @@ function pollPad(time) {
       const seconds=Math.min(50,time-(lastDisplayTime??time))/1000;
       renderer.orbit(keys.lookX*270*seconds,keys.lookY*200*seconds);
     }
-    if(hologramInspection){
-      if(edge('start'))openMenu();
-    }else if(freeFlight()){
+    if(freeFlight()){
       for(const action of ['left','right','forward','backward','jump','dive'])hold(action,'pad',keys[action]);
       if(edge('start'))openMenu();
     }else if (state.mode === 'demo') {
@@ -3168,7 +3165,6 @@ function movement(label,short,action) {
       takeControl();
       // The title press opened the saved observer view. Flight starts on
       // the next press, after the title's command bindings have been released.
-      if(freeFlight())return;
     }
     hold(action,source,true);
   },up:source => hold(action,source,false)};
@@ -3204,7 +3200,8 @@ const textNavigation=createTextNavigation({
 });
 const reviveStick={x:0,y:0};
 function moveWithStick(x,y) {
-  if(hologramInspection || freeFlight()){flightStick.x=x;flightStick.y=y;return;}
+  if(x || y)enterMovementView();
+  if(freeFlight()){flightStick.x=x;flightStick.y=y;return;}
   if (isHollowSoul()) {
     for(const [action,pressed] of [['forward',y<-.25],['backward',y>.25],['left',x<-.25],['right',x>.25]])
       hold(action,'hollow-stick',pressed);
@@ -3222,7 +3219,7 @@ function moveWithStick(x,y) {
   world.analog(x,y);
 }
 if (commandBoard) {
-  const courtCommands=['up','down','left','right','jump','dash','clutch','warp','recall','dive','use','mapFocus'];
+  const courtCommands=['up','down','left','right','jump','dash','clutch','warp','recall','dive','use','mapFocus','mapVisibility'];
   const courseCommands=[...courtCommands,'shoot','switchMode'];
   const actions = {
     ...directions,
@@ -3237,11 +3234,12 @@ if (commandBoard) {
     pushMuseum:{label:'Push museum plate',down:pushNearbyMuseum},
     launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera},
     zoomIn:zoomAction('Zoom in',1.25),zoomOut:zoomAction('Zoom out',.8),
-    mapFocus:{label:'Inspect or link hologram',down:()=>updateMapFocus(!mapFocused)}
+    mapFocus:{label:'Cycle holographic view',down:cycleMapView},
+    mapVisibility:{label:'Cycle visible layers',down:cycleMapVisibility}
   };
   const apps = [
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
-    {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Minimap settings',keywords:'opacity size maximum full fidelity geometry',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
+    {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Holographic view',keywords:'minimap projection cinematic visibility layers',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
     {id:'car',label:'Car mode',keywords:'vehicle input second manual avatar',run:openCarMode},
     {id:'comma',label:'Driving trails',keywords:'comma 4 vehicle telemetry delivery breadcrumbs seed runs',run:openDrivingTrails},
@@ -3275,7 +3273,7 @@ if (commandBoard) {
     readContext:() => {
       if (isHollowSoul()) return hollowControlContext();
       if (reviveActive()) return {id:'revive',inputContext:'revive',keys:['up','down','left','right','fire','grab'],blocked:!shellActive()};
-      if(freeFlight())return {id:'arcade',inputContext:'free-camera',keys:['up','down','left','right','jump','dive','camera','zoomIn','zoomOut','mapFocus'],blocked:!shellActive()};
+      if(freeFlight())return {id:'arcade',inputContext:'free-camera',keys:['up','down','left','right','jump','dive','camera','zoomIn','zoomOut','mapFocus','mapVisibility'],blocked:!shellActive()};
       const state=world.view(game.getState()), hub=state.mapId===hubId;
       const keys=['left','right'];
       if(state.hasJump) keys.push('jump');
@@ -3288,7 +3286,7 @@ if (commandBoard) {
       if(state.equipment?.modeCount>1)keys.push('switchMode');
       if(state.map.waitRoom || !hub || districtServiceAt(state,game.driving.manual) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
       keys.push('camera','zoomIn','zoomOut');
-      if(state.mode==='play')keys.push('mapFocus');
+      if(state.mode==='play')keys.push('mapFocus','mapVisibility');
       if(state.mode==='demo') keys.push('launch');
       if(world.nearbyMuseum(state))keys.push('pushMuseum');
       return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live()+(state.castMember==='spicy'?':spicy':''),keys,
@@ -3296,6 +3294,9 @@ if (commandBoard) {
     }
   });
   document.body.classList.add('command-board-ready');
+  document.addEventListener('shellcontrollayout',()=>{if(shellActive())touchDeck.openLayout();});
+  for(const [id,label,icon] of [['mapFocus','Change view','◩'],['mapVisibility','Change layer visibility','◐']])
+    window.MAXInputBumper?.add({id,label,icon,run:()=>{if(shellActive())actions[id]?.down();}});
   new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
   document.addEventListener('shellgamekeyboard',() => {if(shellActive()) touchDeck.toggleFull();});
 } else if (pDeck && !program) {
@@ -3317,7 +3318,8 @@ if (commandBoard) {
     previous:virtual('ArrowLeft','Previous game','◀'),next:virtual('ArrowRight','Next game','▶'),
     launch:virtual('Enter','Start game','Start'),camera:cameraButton,lookL:look(-1),lookR:look(1),
     zoomIn:pDeck.command('Zoom in','Zoom +',()=>stepZoom(1.25)),zoomOut:pDeck.command('Zoom out','Zoom −',()=>stepZoom(.8)),
-    mapFocus:pDeck.command('Inspect or link hologram','Map',()=>updateMapFocus(!mapFocused))
+    mapFocus:pDeck.command('Cycle holographic view','Map',cycleMapView),
+    mapVisibility:pDeck.command('Cycle visible layers','Layers',cycleMapVisibility)
   };
   touchDeck=pDeck.create({root,canvas,actions:action,presets:pDeck.positions,
     onStick:moveWithStick,
@@ -3361,50 +3363,47 @@ function hollowControlContext() {
   const keys=room.view && !room.view.atLoadedControl && !room.canRetry ? ['left','right','up','down'] : [];
   if (room.canRetry || room.actions.some(action=>action.shortcut)) keys.push('use');
   // Use the same remap scope as the courtyard for the shared movement keys.
-  return {id:'arcade',inputContext:'hollow-soul:'+room.view?.room,analog:false,keys,blocked:!shellActive()};
+  return {id:'arcade',inputContext:'hollow-soul:'+room.view?.room,hudState:room.canRetry?'retry':keys.includes('up')?'hollow':'loaded',
+    analog:false,keys,blocked:!shellActive()};
 }
 
 const observationMap = $('observationMap');
-const mapView = $('map-view');
-if(commandBoard && integrated)chatButton.after(mapView);
-let mapFocused=false,restingOpacity=.58;
-try{
-  const stored=localStorage.getItem('max.observation-map.resting-opacity');
-  const value=Number(stored);
-  if(stored!==null && [.25,.4,.58,.75,.9,1].includes(value))restingOpacity=value;
-}catch{}
+function refreshMapPresentation(){
+  root.dataset.observationView=ObservationMap.mode;
+  touchDeck?.refresh();
+  paintedMap=null;
+  turnRendering?.reset();
+}
+function enterMovementView(){
+  if(game.getState().mode==='demo')takeControl();
+  if(game.getState().mode==='play' && !isHollowSoul() && !reviveActive() && ObservationMap.moved()){
+    if(freeFlight())renderer.setView('follow');
+    refreshMapPresentation();
+  }
+}
+function cycleMapView(){
+  ObservationMap.cycle();refreshMapPresentation();
+  toast(({cinematic:'Cinematic',second:'Holographic second view',projection:'Shadow projection'})[ObservationMap.mode]);
+}
+function cycleMapVisibility(){
+  if(ObservationMap.mode==='cinematic')ObservationMap.select('second');
+  ObservationMap.cycleVisibility();refreshMapPresentation();toast(ObservationMap.layer.label);
+}
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
 const turnRendering=renderer && createTurnRendering(renderer,showTurnForecast);
+syncGraphicsClip();
 const campaignForecast={
   get playTurn(){return currentCabinetTurn();},
   get predictionRevision(){return cabinetPredictionRevision();},
   turnPredictions:()=>cabinetTurnPredictions()
 };
 let mapRequested=false;
-let lastInspectionView='';
+
 let settingsFrame=null;
 const staticMenus=new Set(['','camera','graphics','settings','minimap','frame-comparison','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
-function updateMapFocus(active) {
-  if(active!==mapFocused){
-    clearMovementInputs();
-    if(!active)for(const [action,pressed] of Object.entries(lastPad))if(pressed)heldOnGuestExit.add(action);
-  }
-  mapFocused=active;
-  hologramInspection=active?{yaw:0,pitch:0}:null;
-  mapControls.setFocused(active);
-  ObservationMap.setOpacity(restingOpacity);
-  mapView.setAttribute('aria-pressed',String(active));
-  mapView.textContent=active?'Link hologram look':'Inspect hologram';
-  mapView.title=active?'Return hologram look to the main camera':'Look around the hologram independently';
-}
-function mapZoom() {
-  return renderer.viewState().zoom;
-}
-const mapControls=createMapZoomControls(observationMap,$('map-zoom-controls'),{onInspect:inspectHologram});
-mapView.addEventListener('click',()=>updateMapFocus(!mapFocused));
-updateMapFocus(false);
+root.dataset.observationView=ObservationMap.mode;
 game.start(startup);
 const localPlayerKey='max.local-demo.player-scene.v1';
 function savedLocalPlayer(){
@@ -3449,14 +3448,13 @@ function frame(time) {
       nextWalkStep=time+(isOpeningWalk()?(hollowScene.getState().view?.mode==='riding'?250:50):65);
     }
   }
-  if(!blocked && !panel.open && (hologramInspection || freeFlight())){
+  if(!blocked && !panel.open && freeFlight()){
     const held=action=>Number(Boolean(heldSources.get(action)?.size));
     const right=held('right')-held('left') || flightStick.x;
     const forward=held('forward')-held('backward') || -flightStick.y;
     const up=held('jump')-held('dive');
     const seconds=Math.min(100,time-(lastDisplayTime??time))/1000;
-    if(hologramInspection)inspectHologram(right*270*seconds,-forward*200*seconds);
-    else if(right || forward || up)renderer.fly(right,up,forward,seconds);
+    if(right || forward || up)renderer.fly(right,up,forward,seconds);
   }
   if(courtyardTour && !tourAvailable())closeDialog();
   if (!program && !raceSpectator && !courtyardTour?.active) world.tick(time);
@@ -3504,18 +3502,15 @@ function frame(time) {
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
-  renderer.setCinematic(state.actor.eyeManeuver);
-  const cameraView=renderer.viewState();
-  const firstPerson=cameraView.view==='first' || (['follow','close','wide'].includes(cameraView.view) && cameraView.zoom>=5);
-  if ((!mapAvailable || firstPerson) && mapFocused) updateMapFocus(false);
-  mapView.hidden=!mapAvailable || firstPerson || panel.open || commandsBlocked;
+  const openingCamera=ObservationMap.automatic && state.mapId===hubId && !program && !hollow.visible;
+  renderer.setCinematic(state.actor.eyeManeuver || openingCamera);
   const displayGap=lastDisplayTime===null?undefined:time-lastDisplayTime;
   lastDisplayTime=time;
   const obscured=panel.open || commandsBlocked;
   const regularCourt=!program && state.mapId===hubId && state.mode==='play';
   const liveFeed=regularCourt && screenFeeds.hasSources();
   const sceneInterval=state.mode==='play'?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
-    devicePixelRatio,mainFisheye,mapFisheye,mapControls.scale,mapControls.magnification,mapControls.pan,mapControls.locked,mapControls.visionPlacement,hologramInspection?.yaw,hologramInspection?.pitch,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
+    devicePixelRatio,mainFisheye,ObservationMap.mode,ObservationMap.visibility,
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
   const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:regularCourt?sceneInterval:0;
   // Keep the displayed courtyard behind a static menu. A software GPU can
@@ -3525,25 +3520,27 @@ function frame(time) {
   let paint=state.map!==paintedMap || time-lastPaint>=interval;
   if(staticMenu){
     const field=renderer.fields.inspect();
-    const optics=[canvas.clientWidth,canvas.clientHeight,devicePixelRatio,mainFisheye,mapFisheye,...renderer.viewAngles(),
+    const optics=[canvas.clientWidth,canvas.clientHeight,devicePixelRatio,mainFisheye,...renderer.viewAngles(),
       field.centerDistance,field.middleDistance,renderer.fields.farResolution(),worldRasterMode(),centerRasterMode(),cabinetDetail()];
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}
-  function drawMap(){
-    const {anchor}=mapControls.layout(renderer.mapAnchor(),canvas);
-    const {view}=renderer.viewState();
-    return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{readSolids:bounds=>renderer.fields.mapSolids(local.selectedDeviceId,bounds),
-      actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
-      anchor,physicalFootprint:renderer.mapFootprint?.(),view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
-      fisheye:mapFisheye,worldFisheye:mainFisheye,projectLens:fisheyePoint,unprojectLens:unfisheyePoint,
-      magnification:mapControls.magnification,pan:mapControls.pan,inspection:hologramInspection,terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,
-      landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
+  const viewMode=mapAvailable && !obscured?ObservationMap.mode:'cinematic';
+  const {normal,hologram}=ObservationMap.layer;
+  const showMap=viewMode!=='cinematic' && hologram>0;
+  const layout=showMap && viewMode==='second' && normal>0?'second':showMap?'projection':'cinematic';
+  if(root.dataset.viewLayout!==layout){
+    root.dataset.viewLayout=layout;paint=true;
   }
-  const showMap=mapAvailable && !obscured && !firstPerson;
-  const showForwardVision=()=>!showMap || ObservationMap.visionOpacity(cameraView.view,renderer.overviewProgress(),mapControls.visionPlacement)>0;
-  // Projection can cull a requested map. Only a change of composition
-  // wakes the world here; camera motion already wakes the courtyard cadence.
+  const showForwardVision=()=>viewMode==='cinematic' || normal>0;
+  function drawMap(){
+    observationMap.style.opacity=String(hologram);
+    return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{
+      readSolids:()=>renderer.fields.mapSolids(local.selectedDeviceId),projection:viewMode==='projection',
+      terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,actorColor:state.actor.color,
+      plainTint:Number.isInteger(state.actor.color) && !state.castMember,
+      viewport:{width:canvas.clientWidth,height:canvas.clientHeight},normal,time});
+  }
   if(showMap!==mapRequested)paint=true;
   mapRequested=showMap;
   if(!showMap)ObservationMap.hide(observationMap);
@@ -3562,10 +3559,6 @@ function frame(time) {
     paint ||= turnRendering.holding;
     turnRendering.reset();
   }
-  const inspectionView=showMap?[hologramInspection?.yaw,hologramInspection?.pitch,mainFisheye,mapFisheye,mapControls.scale,
-    mapControls.magnification,mapControls.pan,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity].join('/'):'';
-  if(hold && !paint && showMap && lastInspectionView!==inspectionView)drawMap();
-  lastInspectionView=inspectionView;
   if(paint || pendingFrameComparison){
     if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
     const forecast=program?null:newsroom.view(state,time);
@@ -3581,7 +3574,7 @@ function frame(time) {
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
-        drawMap:showMap && !compare?drawMap:null,overviewRatio:ObservationMap.overviewRatio(mapControls.scale),
+        openingCamera,drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
         compareFrame:compare?(mode,source)=>{
           if(!source)return;
           if(mode==='fields')normal=copyComparisonFrame(source);
@@ -3603,7 +3596,7 @@ function frame(time) {
       screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
       reducedMotion:reducedMotion.matches});
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
-    const showSpiral=mapAvailable && state.mapId===hubId && !mapFocused && !panel.open && !world.live();
+    const showSpiral=mapAvailable && state.mapId===hubId && !panel.open && !world.live();
     renderSpiralMarker(showSpiral && spiralPortals.active,showSpiral && spiralPortals.nearbyPoint,renderer.projectSpeech);
     paintedMap=state.map;lastPaint=time;
   }
@@ -3626,14 +3619,13 @@ function frame(time) {
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
   }
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
-  const showWorldLabels=mapAvailable && showForwardVision() && !mapFocused && !panel.open && !commandsBlocked && !practice.visible;
+  const showWorldLabels=mapAvailable && showForwardVision() && !panel.open && !commandsBlocked && !practice.visible;
   const showPortals=local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
   localPortalWalk(showPortals && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
   renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels);
   const outerMetres=renderer.fields.inspect().configured.outer;
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);
-  mapControls.update(observationMap.hidden || firstPerson?null:ObservationMap.placement(observationMap),canvas.clientWidth,canvas.clientHeight);
   if (!program && broadcast?.frameDue(time)) {
     const source=courtyardTour?.active?local:state,scope=courtyardTour?.active?null:renderer.fields.inspect().observer;
     broadcast.send({...source, observationAvatar:scope && {...scope,mapId:source.mapId}});

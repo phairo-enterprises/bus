@@ -1,5 +1,4 @@
 import {createPlateSnapshots,snapshotPlateId} from './plate-snapshots.js';
-import {createBlindSpotProjector} from './blind-spot-projector.js';
 import {createRenderBorders} from './render-borders.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {createEnvironmentProxies} from './environment-proxy.js';
@@ -9,7 +8,7 @@ import {textureTriangle} from './canvas-panorama.js';
 import {cameraBasis} from './plate-camera.js';
 import {eyeHeading} from './avatar-eye.js';
 import {createFieldComparison,farImageFits,farBoundsInsideField,worldPixelRatio} from './plate-display.js';
-import {createAvatarVision} from './avatar-vision.js?v=arcade-playability-1';
+import {observedDistance} from './avatar-vision.js?v=arcade-playability-1';
 import {createFarPanoramas,createStaticIdentifier} from './far-panorama.js?v=void-20261202-1';
 import {NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 
@@ -31,7 +30,6 @@ export function fieldObserver(avatar){
 
 export function createPlateFields(T, renderer, scene, stage, lights, submitPanorama, eyeDepth, viewVolume) {
   const bounds = new T.Box3();
-  const projector=createBlindSpotProjector(T,scene);
   const borders=createRenderBorders(T);
   const proxies=createEnvironmentProxies(T);
   let entries = [], farCount = 0, middleCount = 0, hiddenCount = 0,visibleNear=false;
@@ -40,7 +38,6 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   let mapBearing, basis;
   // The map observes local geometry in all directions. Only the primary
   // projection clips that geometry against the avatar plane.
-  const vision = createAvatarVision({retentionSeconds:0});
   const panorama=createFarPanoramas(T,renderer,scene,[farLayer,secondFarLayer],submitPanorama);
   const comparison=createFieldComparison(panorama,(center,outer)=>{centerDistance=center;middleDistance=outer;});
   let {center:centerDistance,outer:middleDistance}=comparison.configured;
@@ -91,7 +88,6 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       indexObject(root,sig && i+'-'+sig,authored?.has(root) || root.userData.driftingCity);
     }
     snapshots.finishIndex();
-    vision.clear();
     mapBodies = [];
     lastScope = null;
     resetGraphics();
@@ -182,13 +178,13 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       entry.shown=object.visible;
       for(let parent=object.parent;entry.shown && parent && parent!==stage;parent=parent.parent)entry.shown=parent.visible;
       let metres = Infinity, nearest = 0, workshopMetres=Infinity;
-      for (const [i, body] of bodies.entries()) {
+      for (let i=0;i<bodies.length;i++) {
         bounds.clampPoint(fields[i].origin,point);
         if(object.workshopLod)workshopMetres=Math.min(workshopMetres,point.distanceTo(fields[i].origin)/unit);
         point.multiplyScalar(1/unit);
-        const sight = vision.observe(object,point,[body],seconds);
-        if (sight.current && sight.distance < metres) {
-          metres=sight.distance; nearest=i;
+        const distance=observedDistance(point,bodies[i]);
+        if (distance < metres) {
+          metres=distance; nearest=i;
         }
       }
       const band = !Number.isFinite(metres) ? 'hidden' : metres < centerDistance ? 'near' : metres < middleDistance ? 'middle' : 'far';
@@ -262,7 +258,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
 
   function dispose() {
     renderer.domElement?.removeEventListener('webglcontextrestored',resetGraphics);
-    projector.dispose();panorama.dispose();snapshots.dispose();proxies.dispose();
+    panorama.dispose();snapshots.dispose();proxies.dispose();
   }
 
   function mapSolids(selectedDeviceId,surveyBounds) {
@@ -288,7 +284,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     const unit=PLATE_UNITS_PER_METRE;
     const mapPose = body => body && {x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll};
     const primary=mapPose(mapBodies[0]);
-    return {primary,visionRadius,rearDeck,projector,textureTriangle,cabinetHologram:(o,u,l)=>cabinetHologram(o,u,l,T),secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis};
+    return {primary,visionRadius,rearDeck,textureTriangle,cabinetHologram:(o,u,l)=>cabinetHologram(o,u,l,T),secondary:mapPose(mapBodies[1]),bearing:mapBearing,cameraBasis:basis};
   }
   function mapSnapshot(selectedDeviceId) {
     return {...mapFrame(),solids:mapSolids(selectedDeviceId)};

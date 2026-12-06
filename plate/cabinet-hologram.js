@@ -1,4 +1,5 @@
 import {textureTriangle} from './canvas-panorama.js';
+import {surveyExtrema,surveyPrimitiveIndices} from './primitive-proxy.js';
 
 // Compensate the darkest enamel for the translucent projection on black glass.
 // The curve preserves both black and white and does not recolor live textures.
@@ -9,32 +10,58 @@ function surveyPaint(color){
 
 const topologies=new WeakMap(),models=new WeakMap();
 
+// Protect one connected face at each outer coordinate. A single pinned
+// vertex can otherwise disappear when both neighbors collapse into its cell.
+function silhouetteAnchors(positions,ids,step){
+  const anchors=new Set();
+  for(const offset of surveyExtrema(positions,ids).offsets){
+    const face=offset-offset%step;
+    for(let j=0;j<step && face+j<ids.length;j++)anchors.add(ids[face+j]);
+  }
+  return anchors;
+}
+
 // Collapse vertices of dense meshes into a local grid. Only triangles/lines
 // connected in the original mesh can survive. Holes and gaps never become
 // the six painted faces of an enclosing measurement box.
-function topology(geometry,step,limit) {
-  let variants=topologies.get(geometry);
-  if(!variants){variants=new Map();topologies.set(geometry,variants);}
+function topology(geometry,step,limit,T) {
+  const positions=geometry.getAttribute('position'),indexBuffer=geometry.index;
+  let record=topologies.get(geometry);
+  if(!record || record.positions!==positions || record.index!==indexBuffer ||
+      record.positionVersion!==positions.version || record.indexVersion!==indexBuffer?.version){
+    if(record && geometry.boundingBox)geometry.computeBoundingBox();
+    record={positions,index:indexBuffer,positionVersion:positions.version,indexVersion:indexBuffer?.version,variants:new Map()};
+    topologies.set(geometry,record);
+  }
+  const variants=record.variants;
   const key=step+'/'+limit;
   if(variants.has(key))return variants.get(key);
-  const positions=geometry.getAttribute('position'),indexed=geometry.index?.array;
+  const indexed=indexBuffer?.array;
   const count=indexed?.length??positions.count;
   let ids=indexed??Array.from({length:count},(_,i)=>i);
-  if(count>limit*step){
+  const primitive=step===3 && count>limit*step && surveyPrimitiveIndices(T,geometry,limit);
+  if(primitive)ids=primitive;
+  else if(count>limit*step){
     if(!geometry.boundingBox)geometry.computeBoundingBox();
     const {min,max}=geometry.boundingBox;
+    const key='anchors/'+step;
+    if(!variants.has(key))variants.set(key,silhouetteAnchors(positions,ids,step));
+    const anchors=variants.get(key);
     // Reduce all dimensions together until the submitted surface fits.
     for(let n=Math.max(2,Math.ceil(Math.sqrt(limit)));n>=1;n=Math.floor(n/2)){
       const scale=(a,b)=>a===b?0:n/(b-a);
       const sx=scale(min.x,max.x),sy=scale(min.y,max.y),sz=scale(min.z,max.z);
       const cells=new Map(),remap=new Uint32Array(positions.count);
       const k=n+1;
-      for(let i=0;i<positions.count;i++){
-        const cell=Math.round((positions.getX(i)-min.x)*sx)*k*k+
+      const cellOf=i=>Math.round((positions.getX(i)-min.x)*sx)*k*k+
           Math.round((positions.getY(i)-min.y)*sy)*k+Math.round((positions.getZ(i)-min.z)*sz);
+      for(const i of anchors)cells.set(cellOf(i),i);
+      for(let i=0;i<positions.count;i++){
+        const cell=cellOf(i);
         if(!cells.has(cell))cells.set(cell,i);
         remap[i]=cells.get(cell);
       }
+      for(const i of anchors)remap[i]=i;
       const kept=[],seen=new Set();
       for(let i=0;i+step<=ids.length;i+=step){
         const a=remap[ids[i]],b=remap[ids[i+1]],c=step===3?remap[ids[i+2]]:-1;
@@ -76,10 +103,11 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
         const step=mesh.isLineSegments?2:3;
         const positions=geo.attributes.position,uv=geo.attributes.uv,colors=geo.attributes.color;
         let part=byMesh.get(mesh);
-        if(!part || part.geometry!==geo){
-          const {sources,indices}=topology(geo,step,limit);
+        if(!part || part.geometry!==geo || part.positions!==positions || part.positionVersion!==positions.version ||
+            part.indexBuffer!==geo.index || part.indexVersion!==geo.index?.version){
+          const {sources,indices}=topology(geo,step,limit,T);
           part={mesh,geometry:geo,step,sources,indices,vertices:sources.map(i=>({x:0,y:0,z:0,u:uv?.getX(i)??0,v:uv?.getY(i)??0})),
-            paint:[],matrix:null,visible:true};
+            paint:[],matrix:null,visible:true,positions,indexBuffer:geo.index,indexVersion:geo.index?.version};
           byMesh.set(mesh,part);
         }
         if(!part.matrix?.equals(mesh.matrixWorld) || part.positionVersion!==positions.version){

@@ -79,8 +79,11 @@ test('W, dash, both triggers and fire keep independent holds while the shoulder 
     if(down)held.add(action);else held.delete(action);
   };
   const off=()=>false;
-  const device=runInNewContext([bindings,keyboard,padPoll,zoom,'({keyboard,pollPad})'].join('\n'),{
+  const movementPresentation=section('function enterMovementView()', 'function cycleMapView()');
+  let moved=false;
+  const device=runInNewContext([bindings,keyboard,padPoll,zoom,movementPresentation,'({keyboard,pollPad})'].join('\n'),{
     game:{mapId:state.mapId,getState:()=>state,press,driving:{manual:true}},hubId:state.mapId,
+    ObservationMap:{moved(){if(moved)return false;moved=true;return true;}},refreshMapPresentation(){},
     world:{input(){}},renderer:{viewState:()=>({view:lens.view,zoom:lens.zoom,sightline:height.sightline})},
     rendererOptions:{zoomControl:{read:()=>lens.zoom,set:lens.setZoom}},
     document:doc,navigator:{getGamepads:()=>[pad]},createFocusedGamepadReader,sampleStandardGamepad,

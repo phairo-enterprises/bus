@@ -6,6 +6,37 @@ import {cabinetHologram} from '../plate/cabinet-hologram.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
+test('distant holographic balls and rings retain their authored dimensions as detail changes',()=>{
+  for(const geometry of [new T.SphereGeometry(1,32,24),new T.TorusGeometry(1,.15,12,48),
+    new T.SphereGeometry(.5,9,6),new T.TorusGeometry(.46,.045,4,18)]){
+    const material=new T.MeshBasicMaterial(),mesh=new T.Mesh(geometry,material);
+    mesh.position.set(3,6,-4);
+    mesh.scale.set(1,2,.5);
+    const original=new T.Box3().setFromObject(mesh);
+    let previousCost=0;
+    for(const limit of [24,64,192,768]){
+      const {parts,cost}=cabinetHologram(mesh,1,limit,T);
+      const {vertices,indices}=parts[0];
+      const bounds=new T.Box3().setFromPoints(vertices);
+      for(const axis of ['x','y','z']){
+        assert.ok(Math.abs(bounds.min[axis]-original.min[axis])<1e-5,axis+' minimum at '+limit);
+        assert.ok(Math.abs(bounds.max[axis]-original.max[axis])<1e-5,axis+' maximum at '+limit);
+      }
+      if(geometry.type==='TorusGeometry'){
+        const center=new T.Vector2(mesh.position.x,mesh.position.y);
+        for(let i=0;i<indices.length;i+=3){
+          const [a,b,c]=indices.slice(i,i+3).map(j=>new T.Vector2(vertices[j].x,vertices[j].y));
+          const sides=[[a,b],[b,c],[c,a]].map(([v,w])=>w.clone().sub(v).cross(center.clone().sub(v)));
+          assert.ok(sides.some(s=>s>0) && sides.some(s=>s<0),'ring opening at '+limit);
+        }
+      }
+      assert.ok(cost>=previousCost && cost<=Math.max(32,limit));
+      previousCost=cost;
+    }
+    geometry.dispose();material.dispose();
+  }
+});
+
 test('map magnification chooses one authored cabinet enclosure independently of the forward view',()=>{
   const root=new T.Group(),resources=new Set();
   const own=resource=>{resources.add(resource);return resource;};

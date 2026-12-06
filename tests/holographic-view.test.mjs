@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import test from 'node:test';
+import {cameraBasis,stabilizeFollowFrame,setSecondViewEye,secondViewZoom} from '../plate/plate-camera.js';
+import {createVisionVolume} from '../plate/vision-volume.js';
+import {cabinetHologram} from '../plate/cabinet-hologram.js';
+import '../plate/observation-map.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js'),unit=29;
+const viewport={width:640,height:360};
+function recorder(){
+  const fills=[],images=[],strokes=[],discs=[];
+  let path=[];
+  const ctx={clearRect(){fills.length=strokes.length=images.length=discs.length=0;},beginPath(){path=[];},
+    moveTo(x,y){path.push([[x,y]]);},lineTo(x,y){path.at(-1).push([x,y]);},closePath(){},
+    ellipse(x,y,rx,ry){discs.push([x,y,rx,ry]);},drawImage(...args){images.push(args);},
+    fill(){fills.push({color:this.fillStyle,faces:path});},stroke(){strokes.push(this.strokeStyle);}};
+  return {canvas:{getContext:()=>ctx},fills,strokes,discs,images};
+}
+const body=new T.Vector3(10,16,12);
+const primary={x:body.x/unit,y:body.y/unit,z:body.z/unit,yaw:.5,pitch:.2,roll:.1};
+function camera(eye=[0,55,210]){
+  const c=new T.PerspectiveCamera(48,viewport.width/viewport.height,1,1000);
+  c.position.set(...eye);c.lookAt(body);c.updateMatrixWorld();return c;
+}
+
+test('first person and closer follow stops keep the same holographic eye until optical distance matches',()=>{
+  for(const sightline of ['elevated','level','shoulder']){
+    const c=camera(),frame={arm:312,advance:0,lift:16,neutralPitch:.14,sightline};
+    const reference=c.position.clone();
+    for(const zoom of [5,4,3,2.1,2.01,2,1.7,1,.35]){
+      c.position.copy(body);
+      stabilizeFollowFrame(c,body,{...frame,zoom});
+      setSecondViewEye(c,body,zoom>secondViewZoom?frame:null);
+      c.updateMatrixWorld();
+      const optical=cameraBasis(c),snap={cameraBasis:optical};
+      const second=ObservationMap.cameraFor(snap,false),projected=ObservationMap.cameraFor(snap,true);
+      assert.deepEqual(projected.eye,optical.eye);
+      if(zoom===5)reference.copy(second.eye);
+      if(zoom>=secondViewZoom)assert.ok(reference.distanceTo(second.eye)<1e-8,sightline+' at '+zoom);
+      else assert.equal(second,optical);
+      assert.equal(second.right,optical.right);assert.equal(second.up,optical.up);
+    }
+  }
+});
+
+test('a live authored triangle preserves size and all optical coordinates across pitch, roll and an off-center projection',()=>{
+  const geometry=new T.BufferGeometry(),xyz=[-9,0,0,15,6,2,-4,14,-3];
+  geometry.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({side:T.DoubleSide,color:0xf02448}));
+  mesh.rotation.set(.14,-.4,.22);mesh.position.copy(body);mesh.scale.set(1.3,.9,1.5);mesh.updateMatrixWorld();
+  const solid={x:primary.x,y:primary.y,z:primary.z,w:2,h:1,d:1,model:mesh};
+  for(const [yaw,pitch,roll] of [[0,0,0],[.6,.4,.9],[-.25,-.46,-.62]]){
+    const c=camera();c.position.set(170*Math.sin(yaw),body.y+120*Math.sin(pitch),170*Math.cos(yaw));
+    c.lookAt(body);c.rotateZ(roll);c.zoom=1.24;c.setViewOffset(800,450,45,28,640,360);c.updateMatrixWorld();
+    const r=recorder();
+    ObservationMap.draw(r.canvas,{primary,cameraBasis:cameraBasis(c),solids:[solid],
+      cabinetHologram:(mesh,unit,limit)=>cabinetHologram(mesh,unit,limit,T)},{viewport,hidePortrait:true});
+    assert.deepEqual([r.canvas.width,r.canvas.height],[640,360]);assert.equal(r.fills.length,1);
+    const points=r.fills[0].faces[0];assert.equal(points.length,3);
+    for(let i=0;i<3;i++){
+      const p=new T.Vector3().fromBufferAttribute(geometry.attributes.position,i).applyMatrix4(mesh.matrixWorld).project(c);
+      assert.ok(points.some(([x,y])=>Math.hypot(x-(1+p.x)*320,y-(1-p.y)*180)<1e-6));
+    }
+  }
+  assert.ok(ObservationMap.meshLimit(200)>ObservationMap.meshLimit(8));geometry.dispose();mesh.material.dispose();
+});
+
+test('rear and beyond-wall round bodies retain their world footprints in the uncropped hologram',()=>{
+  const c=camera([0,55,-240]);c.lookAt(0,16,0);c.updateMatrixWorld();
+  const volume=createVisionVolume(T);volume.update({x:0,y:0,z:0,lookX:0,lookZ:1},{});
+  const spheres=[{x:0,y:16,z:-64,size:14},{x:130,y:0,z:13000,size:60}];
+  const solids=spheres.map(s=>({x:s.x/unit,y:s.y/unit,z:s.z/unit,w:s.size/unit,h:s.size/unit,d:s.size/unit,round:true,color:0xa85a23}));
+  for(const s of spheres)assert.equal(volume.contains(new T.Vector3(s.x,s.y,s.z)),false);
+  const r=recorder(),b=cameraBasis(c);
+  ObservationMap.draw(r.canvas,{cameraBasis:b,primary,solids},{viewport,projection:true,hidePortrait:true});
+  assert.equal(r.discs.length,2);
+  for(const s of spheres){
+    const point=new T.Vector3(s.x,s.y,s.z),depth=-point.clone().applyMatrix4(c.matrixWorldInverse).z;
+    point.project(c);const radius=s.size*180*b.projection.y/(2*depth);
+    assert.ok(r.discs.some(([x,y,rx,ry])=>Math.hypot(x-320*(1+point.x),y-180*(1-point.y),rx-radius,ry-radius)<1e-7));
+  }
+});
+
+test('near-plane triangles retain visible polygons and rejection bounds hold at every viewport edge',()=>{
+  const c=camera();c.position.set(0,0,0);c.rotation.set(0,0,0);c.updateMatrixWorld();
+  const lens=ObservationMap.makeLens(cameraBasis(c),640,360,1);
+  const tri=(...points)=>points.map(([x,y,z])=>lens.camera({x,y,z}));
+  const front=lens.clip(tri([-1,0,-4],[1,0,-4],[1,.1,3]),false);
+  assert.ok(front.length>=3);
+  for(const p of front){const {x,y}=lens.screen(p);assert.ok(x>=-1e-6 && x<=640.000001 && y>=-1e-6 && y<=360.000001);}
+  assert.deepEqual(lens.clip(tri([0,0,1],[1,1,2],[1,0,4]),false),[]);
+  assert.equal(lens.clip(tri([0,0,1],[0,0,-2]),true).length,2);
+});
+
+test('depth order, drift, streaming and stationary raster reuse stay independent of normal field visibility',()=>{
+  const c=camera([0,40,200]);const b=cameraBasis(c),r=recorder();
+  const near={x:0,y:0,z:0,w:1,h:1,d:1,color:0xff0102};
+  const far={...near,z:-4,color:0x0102ff};
+  const snap={cameraBasis:b,primary};let reads=0;
+  const terrain=[],terrainPreview=[];
+  const opts={viewport,hidePortrait:true,terrain,terrainPreview,readSolids:()=>{reads++;return [near,far];}};
+  ObservationMap.draw(r.canvas,snap,{...opts,time:0});
+  assert.ok(r.fills.length>=2);
+  const colors=r.fills.map(f=>f.color);assert.notEqual(colors[0],colors.at(-1));
+  ObservationMap.draw(r.canvas,snap,{...opts,time:16});assert.equal(reads,1);
+  ObservationMap.draw(r.canvas,snap,{...opts,time:110});assert.equal(reads,2);
+  const plate={minX:-40,maxX:40,minZ:-40,maxZ:40,thickness:4,color:0xa08020,floor:0,drifting:true};
+  terrain.push(plate);
+  ObservationMap.draw(r.canvas,snap,{...opts,time:113});assert.equal(reads,3);
+  const before=JSON.stringify(r.fills);plate.minX+=20;plate.maxX+=20;
+  ObservationMap.draw(r.canvas,snap,{...opts,time:220});assert.notEqual(JSON.stringify(r.fills),before);
+  ObservationMap.draw(r.canvas,snap,{...opts,terrain:[],time:222});assert.equal(reads,5);
+});
+
+test('movement opens the default view once and explicit cinematic remains available',()=>{
+  ObservationMap.reset();assert.equal(ObservationMap.mode,'cinematic');
+  assert.equal(ObservationMap.moved(),true);assert.equal(ObservationMap.mode,'second');
+  ObservationMap.cycle();assert.equal(ObservationMap.mode,'projection');
+  ObservationMap.cycle();assert.equal(ObservationMap.mode,'cinematic');
+  assert.equal(ObservationMap.moved(),false);assert.equal(ObservationMap.mode,'cinematic');
+  for(let i=0;i<ObservationMap.layers.length;i++){
+    assert.equal(ObservationMap.visibility,i);ObservationMap.cycleVisibility();
+  }
+  assert.equal(ObservationMap.visibility,0);
+  assert.ok(ObservationMap.layers.some(v=>v.normal===0 && v.hologram===1));
+  assert.ok(ObservationMap.layers.some(v=>v.hologram===0 && v.normal===1));
+  ObservationMap.reset();
+});

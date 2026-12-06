@@ -6,6 +6,7 @@ import {platesAtFixed,plateFloorAtFixed,plateContains} from '../plate/tectonic-p
 import {createSharedPlates} from '../plate/local-link-plates.js';
 import {createCourtyardStream} from '../plate/courtyard-stream.js';
 import {sampleStandardGamepad} from '../plate/gamepad-input.js';
+import {nookProfiles} from '../plate/nook-profiles.js';
 
 const game=createPlateGame(null,{cameraBasis:()=>({rightX:BASIS_SCALE,rightZ:0})});
 const {map}=game.start({mode:'play'});
@@ -44,6 +45,7 @@ test('every summit entry and steering choice completes on the physical basin',t=
   }
   assert.equal(explored.size,tracks.size,'every track can be reached from an entry');
   const played=new Set();
+  const releases=new Map();
   let longest=0,shortest=Infinity;
   for(const {entry,choices} of runs){
     const start=mouth(entry),body=spawnPlateBody(start.x,start.y,map);
@@ -51,6 +53,7 @@ test('every summit entry and steering choice completes on the physical basin',t=
     assert.ok(body.grounded,entry.id+' has no entrance floor');
     const visited=new Set();
     let last=entry;
+    let apronArrival=0,apronSpeed=Infinity;
     let tick=0;
     for(;tick<18000;tick++){
       const previous=body.nookRide?.id??entry.id;
@@ -62,19 +65,46 @@ test('every summit entry and steering choice completes on the physical basin',t=
         if(current!==previous && next)assert.equal(current,next.id,'unreachable fork from '+previous);
         assert.ok(plateContains(last,body.x,body.z,scale),'left the walls of '+current);
         assert.equal(body.y,plateFloorAtFixed(last,body.x,body.z,scale),'missed the deck of '+current);
+        if(last.nookTrack.detail==='runout'){
+          const speed=body.nookRide.speed/scale;
+          if(!apronArrival)apronArrival=speed;
+          assert.ok(speed<=apronSpeed+1/scale,'accelerated in the catcher '+current);
+          apronSpeed=speed;
+        }
         played.add(current);visited.add(current);
       }else break;
     }
     assert.ok(visited.size && !body.nookRide,'unfinished ride from '+entry.id);
     longest=Math.max(longest,tick+1);shortest=Math.min(shortest,tick+1);
     assert.equal(last.nookTrack.next.length,0,'stopped before the terminal '+last.id);
+    const style=last.nookTrack.style,release=Math.hypot(body.vx,body.vz)/scale;
+    assert.ok(release>0 && release<apronArrival,'failed to carry reduced momentum onto basin '+last.id);
+    assert.ok(Math.abs(release-nookProfiles[style].releaseSpeed)<1/scale,'incorrect release speed '+last.id);
+    releases.set(style,Math.round(release*10)/10);
     assert.ok([...platesAtFixed(map,body.x,body.z,scale)].some(p=>p.region==='basin-skin' &&
       Math.abs(plateFloorAtFixed(p,body.x,body.z,scale)-body.y)<=1),'missed the basin floor from '+entry.id);
     step(body,{});
     assert.ok(body.grounded && !body.inVoid,'lost ground contact after '+last.id);
   }
   assert.equal(played.size,tracks.size,'every physical segment was ridden');
+  assert.equal(new Set(releases.values()).size,6,'all six families have distinct measured releases');
   t.diagnostic(entries.length+' nooks, '+runs.length+' rides, '+played.size+' segments; '+shortest+'–'+longest+' ticks to the basin');
+});
+
+test('an early steering tap sets the next switch and a later tap can reverse the choice',()=>{
+  const entry=entries.find(p=>p.nookTrack.next.length===2);
+  const [main,branch]=entry.nookTrack.next.map(id=>tracks.get(id));
+  for(const reverse of [false,true]){
+    const start=mouth(entry),body=spawnPlateBody(start.x,start.y,map);
+    body.z=Math.round(start.z*scale);body.grounded=restsOnSurface(map,body);
+    step(body,{clutch:true,...steering(branch)});
+    assert.equal(body.nookRide.id,entry.id);
+    step(body,reverse?steering(main):{});
+    assert.equal(body.nookRide.id,entry.id);
+    for(let n=0;n<900 && body.nookRide.id===entry.id;n++)step(body,{});
+    assert.equal(body.nookRide.id,(reverse?main:branch).id);
+    assert.equal(body.nookRide.choice,undefined);
+  }
 });
 
 test('a tap inside a nook catches a drop, persists through a streamed shared layout, and allows a jump out',()=>{

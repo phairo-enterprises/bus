@@ -45,6 +45,33 @@ test('normal and wide Canvas follow composite the translucent player over the re
   }
 });
 
+test('projection opens the actual rear backing and regular mode restores a solid cut on the next frame',t=>{
+  const doc=canvasDocument(),surface=doc.createElement(),ctx=surface.getContext('2d');
+  const Path=class {moveTo(){}lineTo(){}closePath(){}rect(){}};
+  for(const [key,value] of Object.entries({THREE:T,window:new EventTarget(),document:doc,Path2D:Path})){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+  }
+  const renderer=createFallbackRenderer(surface,{canControl:()=>false});
+  t.after(()=>renderer.destroy());
+  const actor={x:200,y:0,z:150,facing:1,lookX:0,lookZ:1,color:0xff1144};
+  const map={id:'projected-shadow',spawn:[200,0],room:{width:400,depth:2400,floor:0,landmarks:[],barriers:[]}};
+  const state={actor,map,mapId:map.id,devices:[],mode:'play',tick:0,peers:[]};
+  const stack=[],paths=[];
+  Object.assign(ctx,{globalCompositeOperation:'source-over',
+    save(){stack.push([this.globalCompositeOperation,this.globalAlpha]);},
+    restore(){[this.globalCompositeOperation,this.globalAlpha]=stack.pop();},
+    fill(path){if(path instanceof Path)paths.push(this.globalCompositeOperation);}});
+  for(const projection of [false,true,false]){
+    renderer.setZoom(1);paths.length=0;state.tick++;
+    renderer.draw(state,{projection,drawMap:()=>({visionOpacity:1})});
+    assert.ok(paths.length);
+    assert.equal(paths.includes('destination-out'),projection);
+    assert.equal(ctx.globalCompositeOperation,'source-over');
+  }
+});
+
 test('opening the scope preserves the displayed ray and remote sample distances remain selectable',()=>{
   const doc=canvasDocument(),scene=doc.createElement(),sensors=[];
   const body={x:120,y:64,z:38,facing:1,lookX:0,lookZ:1};
@@ -188,16 +215,14 @@ test('the Canvas minimap paints the live authored portraits behind the player, w
     if(lastImage)assert.equal(first,lastImage);
     lastImage=first;
     drawn.length=0;
-    const paint=frame.textureTriangle;
-    frame.textureTriangle=(ctx,image,a,b,c)=>{
-      paint(ctx,image,a,b,c);
-      drawn.push({image:ctx.images.at(-1)[0],alpha:ctx.globalAlpha,x:(a.x+b.x+c.x)/3});
-    };
     const canvas=doc.createElement();
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage=(image,x,y,w,h)=>drawn.push({image,alpha:ctx.globalAlpha,x:x+w/2});
+    ctx.ellipse=()=>{};
     ObservationMap.draw(canvas,frame,{view:'follow',zoom:.25,viewport:{width:960,height:540},
       hidePortrait:true,readSolids:bounds=>renderer.fields.mapSolids(null,bounds)});
-    assert.ok(drawn.some(face=>face.image===ghost && face.alpha===.45));
-    const live=drawn.find(face=>face.image===first && face.alpha===1);
+    assert.ok(drawn.some(face=>face.image===ghost && face.alpha===.72*.45));
+    const live=drawn.find(face=>face.image===first && face.alpha===.72);
     assert.ok(live);
     if(lastX!==undefined)assert.ok(live.x<lastX,'the portrait follows the peer behind the forward eye');
     lastX=live.x;

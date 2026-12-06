@@ -91,9 +91,6 @@ const terrainColors=new Map();
 // Stronger alternating values keep the solid paving readable at phone scale.
 export const enclosureColor=tesseractLook?0x242e3b:0x576281;
 export const enclosureOpacity=.84;
-// Bake the same broad fill and directional key into live and streamed glass.
-// Both renderers can show the grade of the basin without a second light pass.
-export const enclosureFacetShade=(x,y,z)=>.58+.42*Math.max(0,.86*y+.44*z-.25*x);
 // The tile bodies reuse the workshop's lamp enamels and the market finishes.
 // Advancing three slots each row gives every 3 × 3 neighborhood nine swatches.
 export const courtChecks=Object.freeze([

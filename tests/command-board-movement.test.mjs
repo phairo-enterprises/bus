@@ -32,6 +32,7 @@ class Element extends Events {
     }
   }
   replaceChildren(...nodes){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...nodes);}
+  remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(child=>child!==this);this.parentElement=null;}
   get firstElementChild(){return this.children[0]||null;}
   setAttribute(name,value){if(name.startsWith('data-'))this.dataset[dataKey(name)]=String(value);else this.attributes.set(name,String(value));}
   getAttribute(name){return name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes.get(name)??null;}
@@ -74,6 +75,7 @@ function fixture(memory=new Map(),onControl) {
   const actions=Object.fromEntries(context.keys.map(id=>[id,{label:id,
     down:token=>control(id,true,token),up:token=>control(id,false,token)}]));
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
+  runInNewContext(readFileSync(new URL('../command-layout.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-board.js',import.meta.url),'utf8'),{window:win});
   const board=win.MAXCommandBoard.create({root,canvas,actions,readContext:()=>context,isActive:()=>active,
     onStick:(x,y)=>moves.push([x,y])});
@@ -177,10 +179,15 @@ test('Hollow Soul keeps shared discrete bindings while hiding unsupported analog
   assert.equal(f.keys.at(-1)[1],false);
 });
 
-test('size changes persist by orientation and shared-owner switches release the old stick',()=>{
-  const f=fixture();f.start();f.root.querySelector('.cb-size').emit('click');
-  assert.equal(f.panel.dataset.size,'large');
-  assert.equal(JSON.parse(f.memory.get('max.command-board.v1')).board.portrait.size,'large');
+test('independent width and height persist by orientation and shared-owner switches release the old stick',()=>{
+  const f=fixture();f.start();f.board.openFull();f.root.querySelector('.cb-size').emit('click');
+  const editor=f.root.querySelector('.cb-layout-editor');
+  const [width,height]=editor.querySelectorAll('input');
+  width.value='147';width.emit('input');height.value='52';height.emit('input');
+  const saved=JSON.parse(f.memory.get('max.command-board.v1')).hud.portrait['arcade.second'].keyboard;
+  assert.deepEqual(saved,{w:1.47,h:.52});
+  editor.querySelectorAll('button').find(button=>button.textContent==='Done').emit('click');
+  f.board.close();
   f.start();
   const nextRoot=f.doc.createElement('main');
   f.win.MAXCommandBoard.create({root:nextRoot,canvas:f.canvas,mode:'cave',rawActions:[],
@@ -189,6 +196,57 @@ test('size changes persist by orientation and shared-owner switches release the 
   assert.equal(nextRoot.querySelectorAll('.command-board').length,1);
   assert.equal(f.root.querySelectorAll('.command-board').length,0);
   assert.equal(nextRoot.querySelector('.cb-stick').hidden,true);
+});
+
+test('the cinematic HUD shows forward while hidden actions still dispatch and unbound physical keys light up',()=>{
+  const f=fixture();
+  f.win.ObservationMap={mode:'cinematic'};
+  f.board.refresh(true);
+  const visible=()=>f.panel.querySelectorAll('.cb-key').filter(key=>!key.hasAttribute('data-concealed')).map(key=>key.dataset.command);
+  assert.deepEqual(visible(),['play.up']);
+  f.mode('stick').emit('click');
+  assert.deepEqual(visible(),['play.up']);
+  f.win.emit('keydown',{code:'KeyA',target:f.canvas});f.win.emit('keyup',{code:'KeyA',target:f.canvas});
+  assert.deepEqual(f.keys.slice(-2).map(([id,down])=>[id,down]),[['left',true],['left',false]]);
+  f.board.openFull();
+  f.win.emit('keydown',{code:'Insert',target:f.canvas});
+  assert.equal(f.cap('Insert').hasAttribute('data-physical'),true);
+  f.win.emit('blur');
+  assert.equal(f.cap('Insert').hasAttribute('data-physical'),false);
+});
+
+test('the contact that opens the second view stays held through the automatic input-context switch',()=>{
+  const f=fixture(new Map(),(id,down)=>{
+    if(id==='up' && down){
+      f.win.ObservationMap.mode='second';
+      f.context({inputContext:'courtyard'});
+    }
+  });
+  f.win.ObservationMap={mode:'cinematic'};f.context({inputContext:'free-camera'});
+  f.panel.emit('pointerdown',{pointerId:7,target:f.cap('KeyW')});
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true]]);
+  f.win.emit('pointerup',{pointerId:7});
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false]]);
+});
+
+test('editing an inactive equipped Spicy loadout and a Hollow Soul retry leaves live play and other layouts untouched',()=>{
+  const f=fixture();
+  f.win.ObservationMap={mode:'cinematic'};
+  f.board.openLayout();
+  const editor=f.root.querySelector('.cb-layout-editor'),[states,control]=editor.querySelectorAll('select');
+  const [width,height,visible]=editor.querySelectorAll('input');
+  assert.ok(states.querySelectorAll('option').some(o=>o.value==='loaded'));
+  states.value='course-side-spicy-multimode.projection';states.emit('change');
+  assert.ok(control.querySelectorAll('option').some(o=>o.value==='play.switchMode'));
+  assert.ok(control.querySelectorAll('option').some(o=>o.textContent==='Web zip'));
+  control.value='play.shoot';control.emit('change');
+  width.value='23';width.emit('input');height.value='17';height.emit('input');
+  states.value='retry';states.emit('change');control.value='play.use';control.emit('change');
+  visible.checked=false;visible.emit('change');
+  const data=JSON.parse(f.memory.get('max.command-board.v1')).hud.portrait;
+  assert.deepEqual(data['course-side-spicy-multimode.projection']['play.shoot'],{w:.23,h:.17});
+  assert.deepEqual(data.retry['play.use'],{visible:false});
+  assert.equal(data['arcade.cinematic'],undefined);assert.equal(f.keys.length,0);
 });
 
 test('archived key pages copy legacy bindings, switch by name and restore only the active layout',()=>{
