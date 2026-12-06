@@ -285,7 +285,7 @@
       "stopId": "return-works-receiver-stop"
     },
     {
-      "id": "INSPECT_VERIFICATION_PIECE",
+      "id": "INSPECT_VERIFICATION_PIECE:rack",
       "label": "Inspect T2 on the rack",
       "objectId": "works:O0",
       "anchor": {
@@ -295,7 +295,8 @@
       "range": 0,
       "kind": "inspection",
       "pieceId": "return-works-T2",
-      "placement": "rack"
+      "placement": "rack",
+      "command": "INSPECT_VERIFICATION_PIECE"
     },
     {
       "id": "LOAD_VERIFICATION_PIECE",
@@ -322,7 +323,7 @@
       "pieceId": "return-works-T2"
     },
     {
-      "id": "INSPECT_VERIFICATION_PIECE",
+      "id": "INSPECT_VERIFICATION_PIECE:tray",
       "label": "Inspect the returned T2 at the tray",
       "objectId": "works:O0",
       "anchor": {
@@ -332,7 +333,8 @@
       "range": 0,
       "kind": "inspection",
       "pieceId": "return-works-T2",
-      "placement": "tray"
+      "placement": "tray",
+      "command": "INSPECT_VERIFICATION_PIECE"
     },
     {
       "id": "RELEASE_SERVICE_ROAD",

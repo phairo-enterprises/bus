@@ -38,6 +38,21 @@ export function archiveRoad(r,game){
   const open=r.campaign.tokens.includes('RESERVOIR_APPROACH_OPEN');
   // The foot itinerary has no riding step. Read the sign at the shelter
   // without issuing a crossing, dismount or journal event.
+  // Both branches out of the staging area continue on foot.
+  if(r.mode==='riding' && r.travel.avatar.objectId==='campaign:crane' &&
+     r.travel.bike.objectId==='campaign:crane' && r.pocket.phase!=='inside' && r.playerResources.hp>0){
+    const [du,dv]=data.offsets['campaign:crane'];
+    const target={u:-du,v:-dv};
+    const p=game.getAcceptedBodies().avatar.position;
+    if(p.u===target.u && p.v===target.v){
+      const ready=r.campaign.tokens.includes('RESERVOIR_READY');
+      const destination=ready?'Quiet Station':'Old Reservoir';
+      const text=ready
+        ? 'Crane Shelf · Park here. Quiet Station lies east on foot. The north stair leads back to the reservoir.'
+        : 'Crane Shelf · Park here. Take the north stair to the Old Reservoir. The east passage to Quiet Station is closed.';
+      return {destination,target,text};
+    }
+  }
   const cairn=FINAL_RELEASE_ROUTE_ANCHORS.cairn;
   if(r.mode==='riding' && r.travel.avatar.objectId===cairn.objectId &&
      r.travel.bike.objectId===cairn.objectId && r.pocket.phase!=='inside' && r.playerResources.hp>0){

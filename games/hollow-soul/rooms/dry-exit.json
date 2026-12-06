@@ -1,0 +1,315 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "campaignRevision": "510f2992dde9d36204919ec8ac72ff997013f4ef",
+    "campaignFiles": [
+      "engine-game/campaign/data/geometry.mjs",
+      "engine-game/campaign/data/firsthand-binding.mjs",
+      "engine-game/campaign/data/firsthand-extension.mjs",
+      "engine-game/campaign/transfer/handling.mjs",
+      "engine-game/campaign/transfer/preparation.mjs",
+      "engine-game/campaign/transfer/recoverable-cycle.mjs",
+      "engine-game/campaign/transfer/source-transfer-geometry-v22.mjs"
+    ],
+    "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
+    "access": {
+      "foot": true,
+      "bike": false
+    },
+    "authority": "Use only current campaign offers. The contact list does not replace room admission or custody checks.",
+    "innerPassage": "Transfer geometry v22 permits inner access after isolation. The outer return walk still requires FINAL_PRESERVE_COMMITTED. No Transfer commitment is exposed.",
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -330,
+      -220
+    ]
+  },
+  "room": {
+    "id": "campaign:dry-exit",
+    "label": "Last Spill dry exit",
+    "bounds": {
+      "minX": 327,
+      "maxX": 333,
+      "minY": 200,
+      "maxY": 244
+    },
+    "polygon": [
+      [
+        327,
+        200
+      ],
+      [
+        333,
+        200
+      ],
+      [
+        333,
+        244
+      ],
+      [
+        327,
+        244
+      ]
+    ],
+    "vertices": [
+      [
+        327,
+        0,
+        200
+      ],
+      [
+        333,
+        0,
+        200
+      ],
+      [
+        333,
+        0,
+        244
+      ],
+      [
+        327,
+        0,
+        244
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "campaign:dry-exit",
+      "rooms": [
+        "campaign:regulator",
+        "campaign:dry-exit"
+      ],
+      "regions": [
+        [
+          [
+            327,
+            232
+          ],
+          [
+            333,
+            232
+          ],
+          [
+            333,
+            244
+          ],
+          [
+            327,
+            244
+          ]
+        ],
+        [
+          [
+            327,
+            232
+          ],
+          [
+            333,
+            232
+          ],
+          [
+            333,
+            244
+          ],
+          [
+            327,
+            244
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "SHELTER_FEED_ISOLATED"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "campaign:return-walk",
+      "rooms": [
+        "campaign:dry-exit",
+        "campaign:return-walk"
+      ],
+      "regions": [
+        [
+          [
+            327,
+            200
+          ],
+          [
+            333,
+            200
+          ],
+          [
+            333,
+            203
+          ],
+          [
+            327,
+            203
+          ]
+        ],
+        [
+          [
+            327,
+            200
+          ],
+          [
+            333,
+            200
+          ],
+          [
+            333,
+            203
+          ],
+          [
+            327,
+            203
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "FINAL_PRESERVE_COMMITTED"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "spill-receiver",
+      "label": "Full-size receiver",
+      "x": 330,
+      "y": 220,
+      "style": "cistern"
+    },
+    {
+      "id": "transfer-drain",
+      "label": "Interior carrying strip",
+      "x": 330,
+      "y": 234,
+      "style": "channel"
+    },
+    {
+      "id": "transfer-service-drawer",
+      "label": "Screen wash and service drawer",
+      "x": 332,
+      "y": 220,
+      "style": "bench"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "INSPECT_TRANSFER_RECEIVER",
+      "label": "Inspect the receiver",
+      "objectId": "campaign:dry-exit",
+      "anchor": {
+        "u": 330,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "inspection"
+    },
+    {
+      "id": "ISOLATE_TRANSFER_RECEIVER",
+      "label": "Isolate the receiver",
+      "objectId": "campaign:dry-exit",
+      "anchor": {
+        "u": 330,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "SEAT_TRANSFER_COMPONENT",
+      "label": "Seat the sealed assembly",
+      "objectId": "campaign:dry-exit",
+      "anchor": {
+        "u": 330,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "START_TRANSFER_LOADED_CYCLE",
+      "label": "Start the receiver load test",
+      "objectId": "campaign:dry-exit",
+      "anchor": {
+        "u": 330,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "ADVANCE_TRANSFER_LOADED_CYCLE",
+      "label": "Advance the loaded sled one half-step",
+      "objectId": "campaign:dry-exit",
+      "anchor": {
+        "u": 330,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "RESET_TRANSFER_LOADED_CYCLE",
+      "label": "Stop the test and reset the control",
+      "objectId": "campaign:dry-exit",
+      "anchor": {
+        "u": 330,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "RETURN_TRANSFER_SLED",
+      "label": "Return the sled one half-step",
+      "objectId": "campaign:dry-exit",
+      "anchor": {
+        "u": 330,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "REARM_TRANSFER_TEST",
+      "label": "Rearm the receiver for another test",
+      "objectId": "campaign:dry-exit",
+      "anchor": {
+        "u": 330,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "mechanism"
+    }
+  ]
+}

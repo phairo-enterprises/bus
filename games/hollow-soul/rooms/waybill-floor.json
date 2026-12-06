@@ -147,7 +147,7 @@
   ],
   "interactions": [
     {
-      "id": "INSPECT_IMPERIAL_CLUE",
+      "id": "INSPECT_IMPERIAL_CLUE:MG03A",
       "label": "Inspect F17 entry and packing receipt",
       "objectId": "imperial:D1",
       "anchor": {
@@ -157,7 +157,8 @@
       "range": 0,
       "kind": "inspection",
       "sceneId": "MG03A",
-      "clueId": "frame-F17-receipt"
+      "clueId": "frame-F17-receipt",
+      "command": "INSPECT_IMPERIAL_CLUE"
     }
   ]
 }

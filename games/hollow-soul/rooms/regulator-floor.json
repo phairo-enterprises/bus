@@ -1,0 +1,282 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "campaignRevision": "510f2992dde9d36204919ec8ac72ff997013f4ef",
+    "campaignFiles": [
+      "engine-game/campaign/data/geometry.mjs",
+      "engine-game/campaign/data/firsthand-binding.mjs",
+      "engine-game/campaign/data/firsthand-extension.mjs",
+      "engine-game/campaign/transfer/handling.mjs",
+      "engine-game/campaign/transfer/preparation.mjs",
+      "engine-game/campaign/transfer/source-transfer-geometry-v22.mjs"
+    ],
+    "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
+    "access": {
+      "foot": true,
+      "bike": false
+    },
+    "authority": "Use only current campaign offers. The contact list does not replace room admission or custody checks.",
+    "innerPassage": "Transfer geometry v22 permits inner access after isolation. The outer return walk still requires FINAL_PRESERVE_COMMITTED. No Transfer commitment is exposed.",
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -330,
+      -240
+    ]
+  },
+  "room": {
+    "id": "campaign:regulator",
+    "label": "Last Spill regulator floor",
+    "bounds": {
+      "minX": 318,
+      "maxX": 342,
+      "minY": 230,
+      "maxY": 250
+    },
+    "polygon": [
+      [
+        318,
+        230
+      ],
+      [
+        342,
+        230
+      ],
+      [
+        342,
+        250
+      ],
+      [
+        318,
+        250
+      ]
+    ],
+    "vertices": [
+      [
+        318,
+        0,
+        230
+      ],
+      [
+        342,
+        0,
+        230
+      ],
+      [
+        342,
+        0,
+        250
+      ],
+      [
+        318,
+        0,
+        250
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "campaign:regulator",
+      "rooms": [
+        "campaign:intake",
+        "campaign:regulator"
+      ],
+      "regions": [
+        [
+          [
+            318,
+            234
+          ],
+          [
+            322,
+            234
+          ],
+          [
+            322,
+            246
+          ],
+          [
+            318,
+            246
+          ]
+        ],
+        [
+          [
+            318,
+            234
+          ],
+          [
+            322,
+            234
+          ],
+          [
+            322,
+            246
+          ],
+          [
+            318,
+            246
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "PUBLIC_FEED_ISOLATED",
+        "TEST_FLOOR_ISOLATED",
+        "SHELTER_FEED_ISOLATED"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "campaign:dry-exit",
+      "rooms": [
+        "campaign:regulator",
+        "campaign:dry-exit"
+      ],
+      "regions": [
+        [
+          [
+            327,
+            232
+          ],
+          [
+            333,
+            232
+          ],
+          [
+            333,
+            244
+          ],
+          [
+            327,
+            244
+          ]
+        ],
+        [
+          [
+            327,
+            232
+          ],
+          [
+            333,
+            232
+          ],
+          [
+            333,
+            244
+          ],
+          [
+            327,
+            244
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "SHELTER_FEED_ISOLATED"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "spill-regulator",
+      "label": "Existing circuit and equipment rack",
+      "x": 326,
+      "y": 240,
+      "style": "rack"
+    },
+    {
+      "id": "spill-preserve-control",
+      "label": "Regulator release control",
+      "x": 334,
+      "y": 240,
+      "style": "gauge"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "VERIFY_PRESERVE_CIRCUIT",
+      "label": "Check and secure the existing circuit",
+      "objectId": "campaign:regulator",
+      "anchor": {
+        "u": 326,
+        "v": 240
+      },
+      "range": 0,
+      "kind": "inspection",
+      "sceneId": "AF10/AF11A",
+      "command": "CAMPAIGN_INTERACT",
+      "interactionId": "VERIFY_PRESERVE_CIRCUIT"
+    },
+    {
+      "id": "INSPECT_TRANSFER_EQUIPMENT",
+      "label": "Inspect the insulated harness",
+      "objectId": "campaign:regulator",
+      "anchor": {
+        "u": 326,
+        "v": 240
+      },
+      "range": 0,
+      "kind": "inspection"
+    },
+    {
+      "id": "TAKE_TRANSFER_EQUIPMENT",
+      "label": "Take the insulated harness",
+      "objectId": "campaign:regulator",
+      "anchor": {
+        "u": 326,
+        "v": 240
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "COMMIT_PRESERVE",
+      "label": "Release the verified existing circuit",
+      "objectId": "campaign:regulator",
+      "anchor": {
+        "u": 334,
+        "v": 240
+      },
+      "range": 0,
+      "kind": "mechanism",
+      "sceneId": "AF11A",
+      "command": "CAMPAIGN_INTERACT",
+      "interactionId": "COMMIT_PRESERVE"
+    },
+    {
+      "id": "PICKUP_TRANSFER_COMPONENT",
+      "label": "Lift the sealed regulator assembly",
+      "objectId": "campaign:regulator",
+      "anchor": {
+        "u": 334,
+        "v": 240
+      },
+      "range": 0,
+      "kind": "mechanism"
+    }
+  ]
+}

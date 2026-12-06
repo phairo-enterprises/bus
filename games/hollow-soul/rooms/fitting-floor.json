@@ -147,7 +147,7 @@
   ],
   "interactions": [
     {
-      "id": "INSPECT_IMPERIAL_CLUE",
+      "id": "INSPECT_IMPERIAL_CLUE:MG03B",
       "label": "Inspect K17 and its test report",
       "objectId": "imperial:R1",
       "anchor": {
@@ -157,7 +157,8 @@
       "range": 0,
       "kind": "inspection",
       "sceneId": "MG03B",
-      "clueId": "fitting-K17-label"
+      "clueId": "fitting-K17-label",
+      "command": "INSPECT_IMPERIAL_CLUE"
     }
   ]
 }

@@ -1,0 +1,208 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "campaignRevision": "510f2992dde9d36204919ec8ac72ff997013f4ef",
+    "campaignFiles": [
+      "engine-game/campaign/data/geometry.mjs",
+      "engine-game/campaign/data/firsthand-binding.mjs",
+      "engine-game/campaign/data/firsthand-extension.mjs",
+      "engine-game/campaign/shelter-brace/native-state.mjs"
+    ],
+    "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
+    "access": {
+      "foot": true,
+      "bike": false
+    },
+    "authority": "Use only current campaign offers. The contact list does not replace room admission or custody checks.",
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -270,
+      -220
+    ]
+  },
+  "room": {
+    "id": "campaign:shelter-gallery",
+    "label": "Shelter-return gallery",
+    "bounds": {
+      "minX": 260,
+      "maxX": 280,
+      "minY": 210,
+      "maxY": 234
+    },
+    "polygon": [
+      [
+        260,
+        210
+      ],
+      [
+        280,
+        210
+      ],
+      [
+        280,
+        234
+      ],
+      [
+        260,
+        234
+      ]
+    ],
+    "vertices": [
+      [
+        260,
+        0,
+        210
+      ],
+      [
+        280,
+        0,
+        210
+      ],
+      [
+        280,
+        0,
+        234
+      ],
+      [
+        260,
+        0,
+        234
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "campaign:shelter-gallery",
+      "rooms": [
+        "campaign:station",
+        "campaign:shelter-gallery"
+      ],
+      "regions": [
+        [
+          [
+            264,
+            230
+          ],
+          [
+            276,
+            230
+          ],
+          [
+            276,
+            234
+          ],
+          [
+            264,
+            234
+          ]
+        ],
+        [
+          [
+            264,
+            230
+          ],
+          [
+            276,
+            230
+          ],
+          [
+            276,
+            234
+          ],
+          [
+            264,
+            234
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "RESERVOIR_READY"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "quiet-brace-rack",
+      "label": "Shelter brace rack",
+      "x": 276,
+      "y": 217,
+      "style": "rack"
+    },
+    {
+      "id": "quiet-brace-pin",
+      "label": "Relief pin",
+      "x": 273,
+      "y": 217,
+      "style": "gauge"
+    },
+    {
+      "id": "quiet-shelter-return",
+      "label": "Shelter return control",
+      "x": 270,
+      "y": 220,
+      "style": "pipe"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "TAKE_SHELTER_BRACE",
+      "label": "Take the original shelter brace",
+      "objectId": "campaign:shelter-gallery",
+      "anchor": {
+        "u": 276,
+        "v": 217
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "PIN_SHELTER_BRACE",
+      "label": "Pin the original brace",
+      "objectId": "campaign:shelter-gallery",
+      "anchor": {
+        "u": 273,
+        "v": 217
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "SECURE_SHELTER_RETURN",
+      "label": "Secure the shelter return",
+      "objectId": "campaign:shelter-gallery",
+      "anchor": {
+        "u": 270,
+        "v": 220
+      },
+      "range": 0,
+      "kind": "mechanism",
+      "sceneId": "AF08",
+      "command": "CAMPAIGN_INTERACT",
+      "interactionId": "SECURE_SHELTER_RETURN"
+    }
+  ]
+}

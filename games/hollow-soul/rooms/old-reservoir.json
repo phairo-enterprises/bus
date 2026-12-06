@@ -1,0 +1,302 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "campaignRevision": "510f2992dde9d36204919ec8ac72ff997013f4ef",
+    "campaignFiles": [
+      "engine-game/campaign/data/geometry.mjs",
+      "engine-game/campaign/data/firsthand-binding.mjs",
+      "engine-game/campaign/data/firsthand-extension.mjs",
+      "engine-game/campaign/sample-fixture/native-state.mjs",
+      "engine-game/campaign/sample-fixture/data.mjs",
+      "engine-game/campaign/public-inlet/native-inlet.mjs",
+      "engine-game/campaign/public-inlet/preparation-fixtures.mjs"
+    ],
+    "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
+    "access": {
+      "foot": true,
+      "bike": false
+    },
+    "authority": "Use only current campaign offers. The contact list does not replace room admission or custody checks.",
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -220,
+      -280
+    ]
+  },
+  "room": {
+    "id": "campaign:reservoir",
+    "label": "Old Reservoir control house",
+    "bounds": {
+      "minX": 208,
+      "maxX": 232,
+      "minY": 260,
+      "maxY": 292
+    },
+    "polygon": [
+      [
+        208,
+        260
+      ],
+      [
+        232,
+        260
+      ],
+      [
+        232,
+        292
+      ],
+      [
+        208,
+        292
+      ]
+    ],
+    "vertices": [
+      [
+        208,
+        0,
+        260
+      ],
+      [
+        232,
+        0,
+        260
+      ],
+      [
+        232,
+        0,
+        292
+      ],
+      [
+        208,
+        0,
+        292
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "campaign:gauge-reservoir",
+      "rooms": [
+        "campaign:gauge-stair",
+        "campaign:reservoir"
+      ],
+      "regions": [
+        [
+          [
+            217,
+            260
+          ],
+          [
+            223,
+            260
+          ],
+          [
+            223,
+            264
+          ],
+          [
+            217,
+            264
+          ]
+        ],
+        [
+          [
+            217,
+            260
+          ],
+          [
+            223,
+            260
+          ],
+          [
+            223,
+            264
+          ],
+          [
+            217,
+            264
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "RESERVOIR_APPROACH_OPEN"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "reservoir-junction",
+      "label": "Gravity inlet junction",
+      "x": 216,
+      "y": 280,
+      "style": "pipe"
+    },
+    {
+      "id": "reservoir-control",
+      "label": "Sample control and cistern outlet",
+      "x": 224,
+      "y": 280,
+      "style": "cistern"
+    },
+    {
+      "id": "sample-rack",
+      "label": "Sample cartridge rack",
+      "x": 226,
+      "y": 274,
+      "style": "rack"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "INSPECT_PUBLIC_INLET",
+      "label": "Trace the separate public-water inlet",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 216,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "inspection",
+      "sceneId": "AF07",
+      "command": "CAMPAIGN_INTERACT",
+      "interactionId": "INSPECT_PUBLIC_INLET"
+    },
+    {
+      "id": "TRACE_INLET_JUNCTION",
+      "label": "Trace the gravity line at the junction",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 216,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "inspection"
+    },
+    {
+      "id": "PICKUP_SAMPLE_CARTRIDGE",
+      "label": "Take the sample cartridge",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 226,
+        "v": 274
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "ISOLATE_SAMPLE_LOOP",
+      "label": "Isolate the sample loop",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 224,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "SEAT_SAMPLE_CARTRIDGE",
+      "label": "Seat the cartridge",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 224,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "OPEN_SAMPLE_VALVE",
+      "label": "Fill the cartridge",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 224,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "CLOSE_SAMPLE_VALVE",
+      "label": "Close the sample valve",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 224,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "OBSERVE_SAMPLE_MARK",
+      "label": "Read the mark on the full cartridge",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 224,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "inspection"
+    },
+    {
+      "id": "DRAIN_SAMPLE",
+      "label": "Drain the cartridge",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 224,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "mechanism"
+    },
+    {
+      "id": "TEST_SAFE_SAMPLE",
+      "label": "Test the isolated sample fixture",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 224,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "inspection",
+      "sceneId": "AF07",
+      "command": "CAMPAIGN_INTERACT",
+      "interactionId": "TEST_SAFE_SAMPLE"
+    },
+    {
+      "id": "OBSERVE_PUBLIC_OUTLET",
+      "label": "Check for water at the public outlet",
+      "objectId": "campaign:reservoir",
+      "anchor": {
+        "u": 224,
+        "v": 280
+      },
+      "range": 0,
+      "kind": "inspection"
+    }
+  ]
+}

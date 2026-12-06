@@ -1,0 +1,316 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "campaignRevision": "510f2992dde9d36204919ec8ac72ff997013f4ef",
+    "campaignFiles": [
+      "engine-game/campaign/data/geometry.mjs",
+      "engine-game/campaign/data/firsthand-binding.mjs",
+      "engine-game/campaign/data/firsthand-extension.mjs"
+    ],
+    "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
+    "access": {
+      "foot": true,
+      "bike": false
+    },
+    "authority": "Use only current campaign offers. The contact list does not replace room admission or custody checks.",
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -270,
+      -240
+    ]
+  },
+  "room": {
+    "id": "campaign:station",
+    "label": "Quiet Station hall",
+    "bounds": {
+      "minX": 250,
+      "maxX": 282,
+      "minY": 230,
+      "maxY": 250
+    },
+    "polygon": [
+      [
+        250,
+        230
+      ],
+      [
+        282,
+        230
+      ],
+      [
+        282,
+        250
+      ],
+      [
+        250,
+        250
+      ]
+    ],
+    "vertices": [
+      [
+        250,
+        0,
+        230
+      ],
+      [
+        282,
+        0,
+        230
+      ],
+      [
+        282,
+        0,
+        250
+      ],
+      [
+        250,
+        0,
+        250
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "campaign:station-entrance",
+      "rooms": [
+        "campaign:station-approach",
+        "campaign:station"
+      ],
+      "regions": [
+        [
+          [
+            250,
+            237
+          ],
+          [
+            254,
+            237
+          ],
+          [
+            254,
+            243
+          ],
+          [
+            250,
+            243
+          ]
+        ],
+        [
+          [
+            250,
+            237
+          ],
+          [
+            254,
+            237
+          ],
+          [
+            254,
+            243
+          ],
+          [
+            250,
+            243
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "RESERVOIR_READY"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "campaign:public-gallery",
+      "rooms": [
+        "campaign:station",
+        "campaign:public-gallery"
+      ],
+      "regions": [
+        [
+          [
+            264,
+            246
+          ],
+          [
+            276,
+            246
+          ],
+          [
+            276,
+            250
+          ],
+          [
+            264,
+            250
+          ]
+        ],
+        [
+          [
+            264,
+            246
+          ],
+          [
+            276,
+            246
+          ],
+          [
+            276,
+            250
+          ],
+          [
+            264,
+            250
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "RESERVOIR_READY"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "campaign:test-gallery",
+      "rooms": [
+        "campaign:station",
+        "campaign:test-gallery"
+      ],
+      "regions": [
+        [
+          [
+            278,
+            234
+          ],
+          [
+            282,
+            234
+          ],
+          [
+            282,
+            246
+          ],
+          [
+            278,
+            246
+          ]
+        ],
+        [
+          [
+            278,
+            234
+          ],
+          [
+            282,
+            234
+          ],
+          [
+            282,
+            246
+          ],
+          [
+            278,
+            246
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "RESERVOIR_READY"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "campaign:shelter-gallery",
+      "rooms": [
+        "campaign:station",
+        "campaign:shelter-gallery"
+      ],
+      "regions": [
+        [
+          [
+            264,
+            230
+          ],
+          [
+            276,
+            230
+          ],
+          [
+            276,
+            234
+          ],
+          [
+            264,
+            234
+          ]
+        ],
+        [
+          [
+            264,
+            230
+          ],
+          [
+            276,
+            230
+          ],
+          [
+            276,
+            234
+          ],
+          [
+            264,
+            234
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED",
+        "RESERVOIR_READY"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [],
+  "interactions": [
+    {
+      "id": "SPEAK_CORVIN",
+      "label": "Ask Corvin about the canceled relief",
+      "objectId": "campaign:station",
+      "anchor": {
+        "u": 270,
+        "v": 240
+      },
+      "range": 0,
+      "kind": "dialogue",
+      "sceneId": "AF09",
+      "command": "CAMPAIGN_INTERACT",
+      "interactionId": "SPEAK_CORVIN"
+    }
+  ]
+}
