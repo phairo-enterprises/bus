@@ -90,8 +90,9 @@ function landmarkLabelKey(sprite,landmark) {
 
 // The simulation and command surfaces remain the plate's. Only the final projection
 // changes when WebGL context creation fails. Static map vertices are transformed once.
-export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl}={}) {
+export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
   const T=globalThis.THREE;
+  let frameVertices=0,opaqueFaces=0,transparentFaces=0,texturedFaces=0;
   const bounceLighting=createBounceLighting(T,{canvasOnly:true,document:canvas.ownerDocument});
   if (!T) return null;
   let surface=canvas, ctx=surface.getContext('2d');
@@ -418,6 +419,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const width=picture?.videoWidth||picture?.width,height=picture?.videoHeight||picture?.height;
       item.screenActive=Boolean(feed && !source?.destination);
       if(!width || !height)return;
+      frameVertices+=indices.length;
+      const submittedFaces=Math.floor(indices.length/3);
+      if(object.material.transparent)transparentFaces+=submittedFaces;else opaqueFaces+=submittedFaces;
+      texturedFaces+=submittedFaces;
       const aspect=feed?width/height:cabinetScreenAspect, uv=object.geometry.getAttribute('uv');
       const sx=Math.min(1,aspect/cabinetScreenAspect),sy=Math.min(1,cabinetScreenAspect/aspect);
       if(item.screenRight){
@@ -470,6 +475,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const border=billboardBorder(point.x,point.y,sw,sh,object.center,rotation);
       if(border.x+border.halfW>=0 && border.x-border.halfW<=w && border.y+border.halfH>=0 && border.y-border.halfH<=h){
         point.x=border.x;point.y=border.y;
+        frameVertices+=6;
+        if(object.material.transparent)transparentFaces+=2;else opaqueFaces+=2;
+        texturedFaces+=2;
         queueBillboard({d:point.d,point,picture,w:sw,h:sh,rotation,border,item},project,focal,w,h,queue);
       }
       return;
@@ -497,7 +505,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         verts[i].wx=points[i].x;verts[i].wy=points[i].y;verts[i].wz=points[i].z;
       }
     }
+    frameVertices+=end-start;
     const material=object.material,line=object.isLineSegments,stride=line?2:3;
+    if(!line){
+      const count=Math.floor((end-start)/3);
+      if(material.transparent)transparentFaces+=count;else opaqueFaces+=count;
+      if(material.map || object.bounceLightTile || item.proxyImage && object.environmentLod?.active)texturedFaces+=count;
+    }
     const volume=verts[indices[start]]?.volume;
     let color='#'+material.color.getHexString();
     const opacity=material.opacity??1;
@@ -731,6 +745,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!w||!h)return;
     const now=performance.now();
     if(!optic && !options.compareFrame && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
+    frameVertices=opaqueFaces=transparentFaces=texturedFaces=0;
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
     dirty=false;lastDraw=now;
@@ -1206,6 +1221,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       // native backing store after both synchronous copies.
       sphereComparison.clear();comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
     }else if(sphereOnly)sphereComparison.draw(ctx,ctx,camera);
+    onFrameVertices?.(frameVertices,opaqueFaces,transparentFaces,texturedFaces);
     lastWork=performance.now()-now;
   }
   function pick(x,y,chartOnly=false) {
@@ -1327,6 +1343,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     dirty=true;
   }
   return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
+    warmView(point,actor,deadline){environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     newsroomAt(x,y){
       const rect=canvas.getBoundingClientRect();
       if(x<rect.left || y<rect.top || x>=rect.right || y>=rect.bottom || surface.style.opacity==='0')return;

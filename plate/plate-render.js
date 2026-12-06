@@ -263,7 +263,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -306,7 +306,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const bounceLighting=createBounceLighting(T);
   scene.add(stage);
   const volume=createVisionVolume(T);
-  const submissions=createDrawSubmissions(renderer);
+  const submissions=createDrawSubmissions(renderer,onFrameVertices);
   let sphereComparison=null,sourceRevision=null;
   function releaseComparison(){
     sphereComparison?.dispose();sphereComparison=null;sourceRevision=null;
@@ -1253,6 +1253,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,resetView,fields,toggleObserver,movementBasis,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
+    warmView(point,actor,deadline){fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,
     graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor};
 }

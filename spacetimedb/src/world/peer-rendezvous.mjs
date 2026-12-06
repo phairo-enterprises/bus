@@ -1,5 +1,6 @@
 import {packParticipant} from './pack-race.mjs';
 import {worldMovementModel} from './authority.mjs';
+import {raceTurnView,advanceRaceTurn} from './race-turn.mjs';
 import {readWaitBook,speechSeats} from '../wait-rooms.mjs';
 
 const leaseMs = 30000;
@@ -56,7 +57,7 @@ function activeRecords(db,seats,now) {
       continue;
     }
     if (!eligible(seats.get(link.from),recipient,link.kind) ||
-        (link.phase!=='open' && link.until<=now) ||
+        (link.phase!=='open' && !link.turn && link.until<=now) ||
         (link.kind==='visit' && (scope(recipient)!==(link.waitScope??null) || link.room!==speechRoom(recipient) || (link.anchor && !samePlace(link.anchor,recipient.actor))))) drop(link.id);
   }
   // A hearing channel belongs to this visit and this public earshot. A player
@@ -124,8 +125,9 @@ export function peerDiscovery(db,own,roster,now) {
   for (const link of links.values()) {
     if (link.kind==='speech' || link.phase==='unavailable' || !involves(link,own.id)) continue;
     const initiator=link.from===own.id, peer=initiator?link.to:link.from;
+    if(link.turn?.disputeSeen?.[initiator?0:1])continue;
     visible.push({id:link.id,kind:link.kind,phase:link.phase,peer,name:seats.get(peer).displayName,
-      initiator,anchor:link.anchor,...(link.here?{here:true}:{}),chatEntries:seats.get(peer).chatEntries===1,
+      initiator,anchor:link.anchor,...(link.turns?{turns:true,rtcEpoch:link.rtcEpoch??0,turn:raceTurnView(link,initiator?0:1)}:{}),...(link.here?{here:true}:{}),chatEntries:seats.get(peer).chatEntries===1,
       ...(link.kind!=='race'?{room:link.room,visitId:link.visitId??link.id,
         utterances:whisperGrants.filter(g=>g.linkId===link.id).slice(-8).map(g=>g.eventId)}:{}),
       ...(!initiator && link.phase==='offer'?{description:link.offer}:{}),
@@ -212,13 +214,34 @@ export function signalWorldPeer(db,sender,now,sessionId,messageJSON) {
     if (!eligible(seats.get(id),seats.get(message.peer),message.kind)) return denied(409,'Players cannot meet here.');
     if (primaries.some(l=>involves(l,id) && (l.from===id || l.phase!=='invited')) ||
         primaries.filter(l=>l.to===message.peer).length>=4) return denied(409,'Another connection or invitation is already pending.');
-    link={id:message.id,from:id,to:message.peer,kind:message.kind,phase:'invited',until:now+leaseMs,
+    link={id:message.id,from:id,to:message.peer,kind:message.kind,phase:'invited',until:now+leaseMs,turnOffer:message.kind==='race' && message.turns===true,
       ...(message.kind==='visit'?{room:speechRoom(seats.get(id)),waitScope:scope(seats.get(id))}:{})};
     insert(db,link);
     return {ok:true};
   }
-  if (!link || !involves(link,id)) return message.op==='close'?{ok:true}:denied(404,'Peer invitation ended.');
+  if (!link || !involves(link,id)) return ['close','turnDisputeSeen'].includes(message.op)?{ok:true}:denied(404,'Peer invitation ended.');
   if (message.op==='close') { closeLink(db,active,link); return {ok:true}; }
+  if(message.op==='reconnectRace'){
+    if(link.kind!=='race' || !link.turns || !link.turn)return denied(409,'No pressure race to reconnect.');
+    if(message.rtcEpoch!==(link.rtcEpoch??0))return {ok:true};
+    if(now<(link.reconnectAt??0))return {ok:true};
+    link.rtcEpoch=(link.rtcEpoch??0)+1;link.reconnectAt=now+10000;
+    link.phase='accepted';link.until=now+leaseMs;delete link.offer;delete link.answer;
+    update(db,link);return {ok:true};
+  }
+  if(link.rtcEpoch && ['offer','answer','open'].includes(message.op) && message.rtcEpoch!==link.rtcEpoch)return {ok:true};
+  if(message.op==='turnDisputeSeen'){
+    if(!link.turn?.dispute || link.turn.id!==message.round)return denied(409,'No disputed turn.');
+    const seen=link.turn.disputeSeen??=[false,false];
+    seen[id===link.from?0:1]=true;
+    if(seen.every(Boolean))closeLink(db,active,link);else update(db,link);
+    return {ok:true};
+  }
+  if (['turnHold','turnPlan','turnDone','turnMissingBoundary'].includes(message.op)) {
+    const result=advanceRaceTurn(link,id===link.from?0:1,message);
+    if(result.ok)update(db,link);
+    return result;
+  }
   if (message.op==='utter') {
     if (!['visit','speech'].includes(link.kind) || id!==link.from) return denied(403,'Only the visiting speaker can speak on this visit.');
     if (Object.keys(message).some(k=>!['op','id','eventId'].includes(k))) return denied(400,'Unexpected utterance data.');
@@ -229,6 +252,7 @@ export function signalWorldPeer(db,sender,now,sessionId,messageJSON) {
     if (competing.some(l=>l.phase!=='invited')) return denied(409,'A participant is busy.');
     for (const l of competing) closeLink(db,active,l);
     link.phase='accepted';
+    link.turns=link.turnOffer && message.turns===true;
     if (link.kind==='race') link.anchor=[link.from,link.to].map(p=>{
       const s=seats.get(p),{x,y,z,vy}=s.actor,{speed,jump,gravity}=worldMovementModel(s);
       return {pose:{x,y,z,vy,steps:0},component:{speed,jump,gravity}};

@@ -1,6 +1,8 @@
 import {MAP_CHUNKS,MAP_CATALOG} from './map-catalog.js';
 import {readMapResource} from './map-storage.js';
+import {canPrefetchBytes} from './play-budget.js';
 export {MAP_CATALOG};
+export const canPrefetchCourse=metadata=>canPrefetchBytes(MAP_CHUNKS[metadata.chunk]?.bytes);
 
 const pending=new Map();
 export async function loadMapChunk(ref,verifyInPage=false) {

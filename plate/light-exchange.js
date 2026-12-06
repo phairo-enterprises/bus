@@ -1,5 +1,7 @@
 import {worldDatabaseTarget} from './spacetime-world.js';
 import {addLightVote,decodeLightVotes,lightInk} from './light-votes.js';
+import {recordNetworkReceipt} from './network-receipts.js';
+import {playBudget} from './play-budget.js';
 
 const batch=24,capacity=256,full=0xffffffff;
 const inkOf=colors=>colors.reduce((ink,value,i)=>ink|(value<<(4*i)),0);
@@ -11,12 +13,24 @@ function address(browser){
 }
 async function requestLighting(browser,path,packet,signal){
   const direct=path.endsWith('/call/world_lighting'),data=JSON.stringify(packet);
-  const reply=await browser.fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
-    credentials:'omit',redirect:'error',cache:'no-store',signal,body:direct?JSON.stringify([data]):data});
-  if(!reply.ok)throw Error('Lighting service returned HTTP '+reply.status+'.');
-  const encoded=await reply.json(),result=typeof encoded==='string'?JSON.parse(encoded):encoded;
-  if(!result || !Array.isArray(result.tiles) || !Array.isArray(result.missing))throw Error(result?.error||'Invalid lighting receipt.');
-  return result;
+  const body=direct?JSON.stringify([data]):data;
+  const measurement={id:browser.crypto.randomUUID(),at:Date.now(),transport:direct?'spacetimedb':'http',
+    operation:'world_lighting',requestBytes:new TextEncoder().encode(body).length,responseBytes:null,status:null};
+  const started=recordNetworkReceipt(browser,{...measurement,outcome:'pending'}).catch(()=>{});
+  let outcome='failed';
+  try{
+    const reply=await browser.fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+      credentials:'omit',redirect:'error',cache:'no-store',signal,body});
+    measurement.status=reply.status;
+    const bytes=await reply.arrayBuffer();
+    measurement.responseBytes=bytes.byteLength;
+    if(!reply.ok)throw Error('Lighting service returned HTTP '+reply.status+'.');
+    const encoded=JSON.parse(new TextDecoder().decode(bytes)),result=typeof encoded==='string'?JSON.parse(encoded):encoded;
+    if(!result || !Array.isArray(result.tiles) || !Array.isArray(result.missing))throw Error(result?.error||'Invalid lighting receipt.');
+    outcome='ok';return result;
+  }finally{
+    void started.then(()=>recordNetworkReceipt(browser,{...measurement,outcome})).catch(()=>{});
+  }
 }
 
 export function createLightExchange({browser=globalThis,now=Date.now,endpoint=()=>address(browser),
@@ -55,6 +69,7 @@ export function createLightExchange({browser=globalThis,now=Date.now,endpoint=()
     timer=defer(()=>{timer=null;void flush().catch(()=>{});},retry||400);
   }
   function lookup(id,revision){
+    switchHost();
     const cached=local.get(id);
     if(cached && cached.revision===revision)return cached;
     const row=cache.get(id);
@@ -84,6 +99,7 @@ export function createLightExchange({browser=globalThis,now=Date.now,endpoint=()
     local.set(id,tile);return tile;
   }
   function see({plateId:id,revision,dynamic=false}){
+    switchHost();
     if(mode==='off'||dynamic || typeof id!=='string')return;
     const last=checked.get(id);
     if(last?.until>now() && last.revision===revision)return;
@@ -103,6 +119,9 @@ export function createLightExchange({browser=globalThis,now=Date.now,endpoint=()
   async function flush(quest=null){
     switchHost();
     if(mode==='off')return null;
+    if(!quest && lightingTrafficHeld()){
+      schedule();return null;
+    }
     if(flight){
       await flight.promise;
       return quest?flush(quest):null;
@@ -164,3 +183,10 @@ export function createLightExchange({browser=globalThis,now=Date.now,endpoint=()
 }
 let shared;
 export function getLightExchange(){return shared??=createLightExchange();}
+let holdUntil=-Infinity;
+export function holdLightingTraffic(now){
+  holdUntil=Math.max(holdUntil,now+500);
+}
+export function lightingTrafficHeld(){
+  return performance.now()<holdUntil || playBudget().network;
+}

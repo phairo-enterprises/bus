@@ -3,21 +3,21 @@ import {getArcadeLook} from './arcade-look.js';
 import {demoLightTiles} from './demo-light-tiles.js';
 import {lightRevision,BOUNCE_REACH} from './light-revision.js';
 import {plateFloorAt,plateContains,supportBelow} from './tectonic-plates.js';
-import {getLightExchange} from './light-exchange.js';
+import {getLightExchange,lightingTrafficHeld} from './light-exchange.js';
 import {textureTriangle} from './canvas-panorama.js';
 import {TERRAIN_CELL_SIZE,TERRAIN_CELLS} from './courtyard-catalog.js';
 import {authoredSurfaceProgram,depthPreservingHook} from './near-field-pass.js?v=bd36c08648c5';
 
 const preference='max.world.bounce-lighting.v1';
-export const lightingModes=[['off','Off'],['demo','Demo lighting (local)'],['receive','Use saved lighting'],['contribute','Use and improve lighting']];
-let mode='demo';
+export const lightingModes=[['auto','Automatic · share lighting during play'],['off','Off'],['demo','Demo lighting (local)'],['receive','Use saved lighting'],['contribute','Use and improve lighting']];
+let mode='auto';
 try{const saved=localStorage.getItem(preference);if(lightingModes.some(([id])=>id===saved))mode=saved;}catch{}
 export const lightingMode=()=>mode;
 export function setLightingMode(value){
   if(!lightingModes.some(([id])=>id===value))return;
   mode=value;
   try{localStorage.setItem(preference,value);}catch{}
-  getLightExchange().setMode(value==='demo'?'off':value);
+  if(value!=='auto')getLightExchange().setMode(value==='demo'?'off':value);
 }
 
 // Four categorical votes fit in two bytes. Their visible ink is chosen from
@@ -25,6 +25,31 @@ export function setLightingMode(value){
 // original surface, including markings and transparent area.
 const colors=[0,...Object.values(arcadeColors)];
 const finishes=colors.map(c=>arcadeFinish(c).enamel);
+// Saved samples use the full shared palette. Local display settings only
+// change the swatch selected when rebuilding the texture from those samples.
+const inkOrder=['neutral','blue','red','green','wire','yellow','purple','cyan','orange','cave','ambient']
+  .map(name=>colors.indexOf(arcadeColors[name]));
+const paletteKey='max.world.bounce-palette.v1';
+export const maxBounceColors=inkOrder.length;
+let paletteSize=maxBounceColors,displayFinishes=finishes;
+export const bouncePaletteSize=()=>paletteSize;
+function selectPalette(size){
+  if(!Number.isInteger(size) || size<1 || size>maxBounceColors)return false;
+  paletteSize=size;
+  const allowed=inkOrder.slice(0,size);
+  function distance(a,b){
+    return ((a>>16)-(b>>16))**2+(((a>>8)&255)-((b>>8)&255))**2+((a&255)-(b&255))**2;
+  }
+  displayFinishes=colors.map(color=>finishes[allowed.reduce((best,id)=>
+    distance(colors[id],color)<distance(colors[best],color)?id:best)]);
+  return true;
+}
+try{selectPalette(Number(globalThis.localStorage.getItem(paletteKey)));}catch{}
+export function setBouncePaletteSize(size){
+  if(!selectPalette(size))return false;
+  try{globalThis.localStorage.setItem(paletteKey,String(size));}catch{}
+  return true;
+}
 const pattern=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
 const textureSize=8;
 export function completeLightNeighborhood(plate,space){
@@ -42,7 +67,7 @@ export function lightPixels(quadrants){
   for(let y=0;y<textureSize;y++)for(let x=0;x<textureSize;x++){
     const index=quadrants[(x>>2)+2*(y>>2)];
     if(!index || pattern[(x%4)+4*(y%4)]>=3)continue;
-    const ink=finishes[index],i=(y*textureSize+x)*4;
+    const ink=displayFinishes[index],i=(y*textureSize+x)*4;
     rgba[i]=ink>>16;rgba[i+1]=(ink>>8)&255;rgba[i+2]=ink&255;rgba[i+3]=255;
   }
   return rgba;
@@ -106,6 +131,7 @@ function patchMaterial(T,base,tile,plate,height){
 // baked result; sampling does not require driver-specific ray-tracing support.
 export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=getLightExchange,settings=lightingMode}={}){
   let mapRef=null,stageRef=null,previousMode='off',last=-Infinity,position=0,phase=Math.floor(Math.random()*32);
+  let displayedPalette=paletteSize;
   let plates=new Map(),meshes=new Map(),heights=new Map(),pending=[],wide=[],rayId=0,demoQueue=[];
   const measuredLook=getArcadeLook()==='tesseract';
   const cells=new Map(),worldBounds=new T.Box3(),cell=v=>Math.floor(v/512);
@@ -221,7 +247,9 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     return Array.from({length:4},(_,sector)=>{
       const x=p.minX+((sector%2+.5)/2)*(p.maxX-p.minX),z=p.minZ+((Math.floor(sector/2)+.5)/2)*(p.maxZ-p.minZ);
       if(!plateContains(p,x,z))return 0;
-      caster.ray.origin.set(x,-plateFloorAt(p,x,z)+.1,z);
+      const elevation=p.receiverFloors ? Math.min(...p.receiverFloors.filter(f=>plateContains(f,x,z)).map(f=>plateFloorAt(f,x,z))) : plateFloorAt(p,x,z);
+      if(!Number.isFinite(elevation))return 0;
+      caster.ray.origin.set(x,-elevation+.1,z);
       const hit=firstHit(p);
       if(!hit)return 0;
       const {material,geometry}=hit.object;
@@ -261,7 +289,9 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     applied.set(p.id,entry);
   }
   function frame(map,stage,camera,now,displayGap,inDemo=false){
-    const mode=settings();
+    if(displayedPalette!==paletteSize){clear();displayedPalette=paletteSize;}
+    const preference=settings();
+    const mode=preference==='auto'?(inDemo?'demo':'contribute'):preference;
     const local=mode==='demo';
     if(mode!==previousMode){
       if(local || previousMode==='demo')clear();
@@ -270,9 +300,10 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     }
     const courtyard=map?.id==='backup-strats',tutorial=map?.id==='engine-tutorial' && map.engineTutorial;
     const exhibit=map?.id==='cabinet-exhibit' && map.cabinetExhibit;
-    const source=exhibit?exhibit.sourcePlates:map?.space?.plates;
+    const room=map?.room?.lightPlates;
+    const source=exhibit?exhibit.sourcePlates:room??map?.space?.plates;
     const defaultDemo=inDemo && courtyard && measuredLook && /^(courtyard)?(;terrain:[^;]*)?$/.test(map?.worldLayout?.signature??'');
-    if(mode==='off' || (local && !defaultDemo) || !(courtyard || tutorial || exhibit) || !source?.length || !stage){
+    if(mode==='off' || (local && !defaultDemo) || !(courtyard || tutorial || exhibit || room) || !source?.length || !stage){
       if(stageRef)clear();
       return;
     }
@@ -286,7 +317,7 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
       }
       return;
     }
-    if(now-last<(displayGap>65?1000:200))return;
+    if(lightingTrafficHeld() || now-last<(displayGap>65?1000:200))return;
     last=now;
     // Visit screen sectors at a bounded rate, with the center first.
     const i=position++%9;
@@ -294,7 +325,7 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     caster.near=camera.near;caster.far=camera.far;
     const hit=firstHit(null),p=receiverOf.get(hit?.object);
     if(!p || !meshes.has(p.id))return;
-    const revision=lightRevision(p,tutorial?'engine-tutorial':undefined),client=exchange();
+    const revision=p.lightRevision??lightRevision(p,tutorial?'engine-tutorial':undefined),client=exchange();
     if(revisions.get(p.id)!==revision){release(p.id);revisions.set(p.id,revision);}
     const plateId=tutorial?'engine-tutorial/'+p.id:p.id;
     const target={plateId,revision,position:{x:(p.minX+p.maxX)/2,z:(p.minZ+p.maxZ)/2}};

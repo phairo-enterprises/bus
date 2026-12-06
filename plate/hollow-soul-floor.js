@@ -158,8 +158,13 @@ function addFloorMesh(T,parent,own,floor,material){
 
 export function addHollowSoulFloor(T,parent,own,room,material) {
   if(!room.floorMesh)return false;
+  if(room.editionYard || room.editionParkedBike || room.occupants?.length)addPartyProps(T,parent,own,room);
+  if(room.lightPlates){
+    const geometry=new T.Group();
+    geometry.userData.plateId=room.lightPlates[0].id;
+    parent.add(geometry);parent=geometry;
+  }
   addFloorMesh(T,parent,own,room.floorMesh,material);
-  if(room.editionYard || room.editionParkedBike)addPartyProps(T,parent,own,room);
   if(room.approaches?.vertices.length){
     addFloorMesh(T,parent,own,room.approaches,material);
     addHollowFixtures(T,parent,own,room.approaches.fixtures,room.floor,material);

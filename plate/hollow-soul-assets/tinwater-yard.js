@@ -1,8 +1,9 @@
 import {createNeutralIKRig} from './neutral-ik-rig.js';
 import {createNeutralHoverBike} from './neutral-hover-bike.js';
+import {accountPlateBody} from '../plate-body-budget.js';
 
 export function addPartyProps(T,parent,own,room) {
-  if(!room.editionYard&&!room.editionParkedBike) return;
+  if(!room.editionYard&&!room.editionParkedBike&&!room.occupants?.length) return;
   const {minX,maxY,scale}=room.editionTransform;
   const stage=new T.Group();
   stage.scale.set(scale,scale,-scale);
@@ -10,12 +11,21 @@ export function addPartyProps(T,parent,own,room) {
   if(room.editionYard) {
     const art=own(createYardArt(T));
     art.update(room.editionYard);
+    if(room.editionYardOrigin)art.group.position.set(room.editionYardOrigin.x,0,room.editionYardOrigin.y);
+    art.group.userData.plateBodyBudget=accountPlateBody(art.group,{id:'tinwater-yard',plateId:room.plateId,...room.editionYard});
     stage.add(art.group);
   }
-  if(room.editionParkedBike) {
-    const p=room.editionParkedBike,bike=own(createNeutralHoverBike(T));
-    bike.update({position:{x:p.x,y:0,z:p.y},headingRadians:p.heading,bodyId:p.id});
-    stage.add(bike.group);
+  for(const p of [room.editionParkedBike,...(room.occupants??[])].filter(Boolean)){
+    const onFoot=p.component==='walk';
+    const body=own(onFoot?createNeutralIKRig(T):createNeutralHoverBike(T));
+    if(onFoot){
+      body.update({heading:p.facing});
+      body.group.position.set(p.x,p.height??0,p.y);
+    }else{
+      body.update({position:{x:p.x,y:p.height??0,z:p.y},headingRadians:p.heading??p.facing,bodyId:p.id});
+    }
+    body.group.userData.plateBodyBudget=accountPlateBody(body.group,p.wireState??{...p,plateId:p.plateId??room.plateId});
+    stage.add(body.group);
   }
   parent.add(stage);
 }

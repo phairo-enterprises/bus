@@ -1,75 +1,73 @@
-// The display driver grants whole physics ticks. A slow client gets one input
-// turn per available slot without accumulating movement during the wait.
+// A planning window has no simulation time. Playback always consumes exactly
+// the submitted number of movement ticks, even if a later frame is delayed.
 export function createPlayTurnClock(hz) {
-  const ticksPerTurn = Math.max(1, Math.round(hz / 15));
-  const turnMs = ticksPerTurn * 1000 / hz;
-  let previousMicros = null;
-  let tickRemainder = 0;
-  let consecutiveSlowFrames = 0;
-  let healthySince = null;
-  let turn = null;
-  let serial = 0;
+  let previous = null, remainder = 0, slowFrames = 0, healthySince = null;
+  let turn = null, round = 0, serial = 0;
+  let turnSizeMs = 500, automatic = true;
 
   function reset() {
-    previousMicros = null;
-    tickRemainder = 0;
-    consecutiveSlowFrames = 0;
-    healthySince = null;
-    turn = null;
+    previous = healthySince = turn = null;
+    remainder = slowFrames = 0;
   }
-
-  function advance(now, link = null, playing = true) {
-    const micros = Math.round(now * 1000);
-    if (previousMicros === null) {
-      previousMicros = micros;
-      return 0;
-    }
-    const elapsed = Math.max(0, micros - previousMicros);
-    const frameMs = elapsed / 1000;
-    previousMicros = micros;
-    consecutiveSlowFrames = frameMs >= 50 ? consecutiveSlowFrames + 1 : 0;
-    const slowDisplay = frameMs >= 150 || consecutiveSlowFrames >= 3;
-    const pressure = playing && (slowDisplay || Boolean(link));
+  function begin(now, source, interval) {
+    const planningMs=turn?interval:Math.max(1500,interval);
+    turn = {round: ++round, serial: null, phase: 'planning', source, interval,
+      nextAt: now + planningMs, turnSizeMs, automatic, script: null, remaining: 0};
+    remainder = 0;
+  }
+  function submit(script) {
+    if (turn?.phase !== 'planning' || !script) return false;
+    turn.script = script;
+    turn.phase = 'waiting';
+    return true;
+  }
+  function configure(size, auto) {
+    if (size === 500 || size === 1000) turnSizeMs = size;
+    if (typeof auto === 'boolean') automatic = auto;
+    if (turn?.phase === 'planning') Object.assign(turn, {turnSizeMs, automatic});
+  }
+  function advance(now, link = null, playing = true, readScript = () => null, peer = null) {
+    const elapsed = previous === null ? 0 : Math.max(0, now - previous);
+    previous = now;
+    slowFrames = elapsed >= 50 ? slowFrames + 1 : 0;
+    const slow = elapsed >= 150 || slowFrames >= 3;
+    const pressure = playing && (slow || link);
+    const interval = Math.min(1500, Math.max(500, elapsed * 2, link?.interval || 0));
+    const source = link?.source ?? (link ? 'network' : 'rendering');
+    if(peer?.active && slow)peer.noteDisplayPressure();
     if (!playing) turn = null;
+    if (pressure && !turn && !peer?.active) {
+      if (!peer?.begin(source)) begin(now, source, interval);
+    }
+    if (peer?.active) turn = null;
+    if (pressure) healthySince = null;
+    else healthySince ??= now;
 
-    if (pressure) {
-      healthySince = null;
-      const requestedMs = Math.max(frameMs * 2, link?.interval ?? 0);
-      const interval = Math.max(2 * turnMs, Math.min(1000, requestedMs));
-      if (!turn) {
-        turn = { phase: 'turns', source: '', interval, nextAt: now + interval, serial: null };
-        tickRemainder = 0;
+    if (turn) {
+      if (turn.phase === 'playback' && turn.remaining === 0) {
+        if (!pressure && healthySince !== null && now - healthySince >= 750) turn = null;
+        else begin(now, source === 'rendering' && !pressure ? turn.source : source, interval);
+        return 0;
       }
-      turn.phase = 'turns';
-      turn.source = link ? 'network' : 'rendering';
-      turn.interval = interval;
-      if (link?.waiting) turn.nextAt = Math.max(turn.nextAt, link.retryAt ?? now);
-    }
-
-    if (!turn) {
-      tickRemainder += Math.min(100000, elapsed) * hz;
-      const ticks = Math.floor(tickRemainder / 1000000);
-      tickRemainder -= ticks * 1000000;
-      return ticks;
-    }
-
-    if (!pressure) {
-      healthySince ??= now;
-      if (now - healthySince >= 750) turn.phase = 'recovering';
-    }
-    if (now < turn.nextAt || link?.waiting) return 0;
-
-    turn.serial = ++serial;
-    if (turn.phase === 'recovering') {
-      turn.interval = Math.max(turnMs, turn.interval * 0.75);
-      if (turn.interval === turnMs) {
-        turn = null;
-        return ticksPerTurn;
+      if (turn.phase === 'planning' && automatic && now >= turn.nextAt) submit(readScript());
+      if (turn.phase === 'waiting' && now >= turn.nextAt && !link?.waiting) {
+        turn.phase = 'playback';
+        turn.serial = ++serial;
+        turn.remaining = Math.round(turn.turnSizeMs * hz / 1000);
+        remainder = 0;
+        return 0;
       }
+      if (turn.phase !== 'playback') return 0;
     }
-    turn.nextAt = now + turn.interval;
-    return ticksPerTurn;
+    remainder += Math.round(Math.min(100, elapsed) * 1000) * hz;
+    let ticks = Math.floor(remainder / 1000000);
+    remainder -= ticks * 1000000;
+    if (turn) {
+      ticks = Math.min(ticks, turn.remaining);
+      turn.remaining -= ticks;
+    }
+    return ticks;
   }
-
-  return { advance, reset, get state() { return turn; } };
+  return {advance,reset,submit,configure,suspend(now){previous=now;},
+    defer(count){if(turn?.phase==='playback')turn.remaining+=count;},get state(){return turn;}};
 }

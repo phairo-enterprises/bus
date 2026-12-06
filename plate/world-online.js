@@ -51,6 +51,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   let reconnectNotBefore = 0;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let requestStarted=0,slowReceiptUntil=0,lastLatency=0,lastTurnSent=null;
+  let pendingTurnWire=null;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
   let poseReceipts, lastPoseSeq, plateMove, plateClutch, freeDestination;
   let catalogVersion=null;
@@ -71,6 +72,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     browser.clearTimeout(timer);
     nextSync = retryUntil = 0;
     requestStarted=slowReceiptUntil=lastLatency=0;lastTurnSent=null;
+    pendingTurnWire=null;
     retryMs = 200;
     busy = false;
     command = acknowledgedRest = tap = null;
@@ -273,25 +275,37 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if (!move && !clutch && !dir.x && !dir.z && !jump && !action && acknowledgedRest && !acknowledgedRest.pose) return acknowledgedRest;
     return {seq:seq++,x:dir.x,z:dir.z,jump,action,...(move?{plateMove:move.kind}:{}),...(clutch?{clutch:true}:{})};
   }
+  function captureTurnWire({choice,ability}) {
+    if(!seat || nearby.turns?.active)return null;
+    const direction=motion.x || motion.z?motion:tap??motion;
+    const sign=choice==='reverse'?-1:choice==='stop'?0:1;
+    return {x:sign*direction.x,z:sign*direction.z,jump:ability==='jump' || ability==='input' && (jumped || motion.jump),action:actions[0]??'',
+      ...(seat.plateId && ability==='dash'?{plateMove:'dash'}:{}),...(plateClutch?{clutch:true}:{})};
+  }
+  function makeTurnCommand(turn) {
+    // Refresh the seat during planning without consuming a future input.
+    if(turn.phase!=='playback')return acknowledgedRest??{seq:seq++,...rest(),action:''};
+    if(seat.courtyardPose && !seat.plateId && room==='world')return makeCommand();
+    const first=turn!==lastTurnSent;
+    lastTurnSent=turn;
+    const wire=turn.script?.wire??rest();
+    if(first){jumped=false;tap=null;plateMove=null;if(wire.action && wire.action===actions[0])actions.shift();}
+    return {seq:seq++,x:wire.x,z:wire.z,jump:first && wire.jump,action:first?wire.action||'':'',
+      ...(first && wire.plateMove?{plateMove:wire.plateMove}:{}),...(wire.clutch?{clutch:true}:{})};
+  }
   async function sync() {
     const owner = seat;
     if (!owner || busy) return;
     const turn=readPlayTurn();
     // A packet with an uncertain receipt must retry its original sequence.
-    // Only sampling a new packet consumes an available turn.
-    if(!command && turn && current.mode==='live'){
-      if(turn.serial===null || turn.serial===lastTurnSent){
-        schedule(Math.max(16,turn.nextAt-now()));return;
-      }
-      lastTurnSent=turn.serial;
-    }
     const roomBeforeSync=room;
     busy = true;
     requestStarted=now();
-    const packet = command ??= makeCommand();
+    const packet = command ??= pendingTurnWire || (turn && current.mode==='live'?makeTurnCommand(turn):makeCommand());
+    if(packet===pendingTurnWire)pendingTurnWire=null;
     // During a direct race the participants exchange detailed movement.
     // The shared pack only receives its coarse control/roster updates.
-    nextSync = now() + (nearby.position() ? 1000 : room === 'world' && !owner.plateId ? 200 : 50);
+    nextSync = now() + (turn?.peer ? 200 : nearby.position() ? 1000 : room === 'world' && !owner.plateId ? 200 : 50);
     let delay = 0;
     try {
       const observe=packet===acknowledgedRest && Boolean(packet.pose) && room==='world';
@@ -555,7 +569,11 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     return result;
   }
   return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet,state:()=>current,
-    networkPressure,portalCommand,get portalState(){return seat?.portals;},
+    networkPressure,captureTurnWire,admitTurnWire(turn){
+      if(!seat || !turn.script?.wire)return;
+      if(!(seat.courtyardPose && !seat.plateId && room==='world'))pendingTurnWire=makeTurnCommand(turn);
+      nextSync=now();schedule();
+    },portalCommand,get portalState(){return seat?.portals;},
     reviveVisit(){
       if(!seat || current.mode!=='live')throw new Error('Connect to Play Online to join a shared Revive room.');
       const id=seat.token;

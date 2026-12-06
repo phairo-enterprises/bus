@@ -44,7 +44,10 @@ export function createEditionConnection({location=globalThis.location,send=globa
     const admit=()=>fetchJSON(mount+'binding',{method:'POST',body:{},headers});
     if(locks)await locks.request('hollow-soul.private.'+current.catalog.libraryId,admit);
     else await admit();
-    return (path,options)=>fetchJSON(mount+path,options);
+    const request=(path,options)=>fetchJSON(mount+path,options);
+    const scope=current.profile?mount.split('/')[1]:current.catalog.saveScope;
+    if(/^[a-f0-9]{64}$/.test(scope))request.saveScope=current.catalog.libraryId+'/'+scope;
+    return request;
   }
   return {status,bind};
 }

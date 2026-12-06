@@ -2,6 +2,11 @@ import {createLocationTranscript} from './location-transcript.js';
 import {atMuseumEntrance} from './museum-anchors.js';
 import {creatorCourses,hollowDoorways,retiredWingArrival} from './creator-atlas.js';
 import {sessionActorViews} from './session-badges.js';
+import {budgetLimits,playBudget} from './play-budget.js';
+import {worldMove as advanceWorldBody} from './world-movement.mjs';
+import {PROOF_COURSE} from './demo-proof-course.js';
+import {moveCourseCell} from './course-cell.js';
+import {turnChoices,turnVector} from './strawman-turn.js';
 import {WORLD_PLACES,worldSpace,worldToPlate,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {createLocalPlates,createSharedPlates,deviceMuseumRoutes,saveDeviceMuseumTarget} from './local-link-plates.js?v=void-20261202-1';
 import {createWorldOnline} from './world-online.js?v=void-20261202-1';
@@ -45,6 +50,36 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return Object.fromEntries(['x','y','z'].map(k=>[k,blend.from[k]+(blend.to[k]-blend.from[k])*f]));
   }
   let frame=null, peers=[], peerSpace=null, peerExits=[], localRoom=null, pausedAt=null, pauseTicks=0;
+  let forecastWindow=-1,lastHint=-Infinity;
+  let courseDirection='wait',courseTurn=null;
+  const forecastSeats=new Map();
+  function forecastPeers(point){
+    if(!live() || !peers.length || frame?.app.room!=='world' || currentMapId()!==hub ||
+      !Number.isInteger(point.seconds*2) || point.seconds<.5)return;
+    const now=clock(),window=Math.floor(now/1000);
+    if(window!==forecastWindow){forecastSeats.clear();forecastWindow=window;}
+    const predicted=outerCoordinates(point);
+    for(const peer of peers){
+      if(!peer.wireCoarse)continue;
+      const pose=outerCoordinates(peer);
+      const distance=Math.hypot(pose.x-predicted.x,pose.y-predicted.y,pose.z-predicted.z);
+      if(distance<16000 && distance<(forecastSeats.get(peer.id)??Infinity))forecastSeats.set(peer.id,distance);
+    }
+  }
+  function forecastHint(){
+    const now=clock();
+    if(!forecastSeats.size || now-lastHint<1000 || forecastWindow<Math.floor(now/1000)-1 ||
+      frame?.app.room!=='world' || !peers.length)return {};
+    // Piggyback a bounded pair of IDs on a regular roster request. Leave the
+    // bulk of the measured remaining allowance for live movement and retries.
+    const spare=budgetLimits().bytesPerSecond-playBudget(now).bytes;
+    const bytes=Math.min(768,Math.floor(spare/8)-96);
+    if(bytes<192)return {};
+    const ahead=[...forecastSeats].filter(([id])=>peers.some(p=>p.id===id && p.wireCoarse))
+      .sort((a,b)=>a[1]-b[1]).slice(0,2).map(([id])=>id);
+    if(!ahead.length)return {};
+    lastHint=now;return {ahead,bytes};
+  }
   let populationReceived=0;
   const sharedNewsReaders=createSharedNewsReaders();
   const state=()=>game.getState();
@@ -204,11 +239,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       if(frame?.app.room==='world' && currentMapId()!==hub)return {hubPeers:false};
       const vision=readVision();
       if(frame?.app.room==='world' && vision?.hubPeers===false)return {hubPeers:false};
-      if(!vision)return {};
+      const hint=forecastHint();
+      if(!vision)return hint;
       const lens=vision.lens,r=Math.round(vision.range*1000);
-      if(!lens)return {r};
+      if(!lens)return {r,...hint};
       const eye=plateToWorld(lens.x,lens.y,lens.z);
-      return {r,s:[eye.x,eye.y,eye.z,Math.atan2(lens.lookX,lens.lookZ),
+      return {r,...hint,s:[eye.x,eye.y,eye.z,Math.atan2(lens.lookX,lens.lookZ),
         Math.asin(Math.max(-1,Math.min(1,lens.lookY))),lens.fov*Math.PI/360].map(n=>Math.round(n*1000))};
     },
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
@@ -540,6 +576,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       jump:held.has('jump'),clutch:Boolean(frame?.plateId && (held.has('clutch') || local.actor.clutchForced))});
   }
   function liveCourseMotion(now) {
+    if(game.playTurn)return;
     const press=[...coursePresses.entries()].at(-1);
     const dir=press && now-press[1]>=220 ? press[0] : '';
     seat.input({x:Number(dir==='east')-Number(dir==='west'),
@@ -573,6 +610,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (down && frame?.plateId && key==='teleport') {seat.action('plateLeave');return;}
     const dir=cardinal[key];
     if (dir && state().map.worldActivity==='course') {
+      if(down)courseDirection=dir;
+      if(game.playTurn)return;
       if (localRoom==='course') practice.input(dir,down,practiceNow());
       else if (live() && frame?.app.racing) {
         const now=clock();
@@ -597,11 +636,58 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     lastNotice=next.notice;
     if (next.replay) demo.receive(next);
   }
+  function courseScript(draft) {
+    const key=[...held].reverse().find(key=>cardinal[key]);
+    const dir=cardinal[key]??courseDirection;
+    const {x,z}=turnVector(Number(dir==='east')-Number(dir==='west'),Number(dir==='south')-Number(dir==='north'),draft.choice);
+    const direction=x>0?'east':x<0?'west':z>0?'south':z<0?'north':'wait';
+    return {x,z,jump:false,action:direction==='wait'?'':'courseStep:'+direction,direction};
+  }
+  function captureTurnWire(draft) {
+    return frame?.app.room==='course'?courseScript(draft):seat.captureTurnWire(draft);
+  }
+  function admitTurnWire(turn) {
+    if(localRoom==='course'){
+      practice.clearInput();
+      const direction=turn.script?.wire?.direction;
+      if(direction && direction!=='wait')practice.input(direction,true,practiceNow());
+    }else seat.admitTurnWire(turn);
+  }
+  function* authorityPredictions(draft){
+    if(!frame || currentMapId()!==mapId(frame.app.room) || demo.active)return;
+    const room=frame.app.room,source=frame;
+    if(seat.nearby.position()){
+      for(const p of seat.nearby.predictions(draft))yield {...mapPose(room,p),choice:p.choice,seconds:p.seconds};
+      return;
+    }
+    if(room!=='course' && (!source.component || !live() || source.plateId || source.portals?.control))return;
+    for(const choice of new Set([draft.choice,...turnChoices])){
+      const wire=captureTurnWire({...draft,choice});
+      if(!wire)return;
+      let pose=structuredClone(source.actor);
+      const hz=room==='course'?PROOF_COURSE.modelHz:30;
+      for(let step=1;step<=5*hz;step++){
+        if(room==='course'){
+          // A tapped course input moves once, then the held input repeats at 220 ms.
+          if(step===1 || step*1000/hz>=220)pose=moveCourseCell(source.course??PROOF_COURSE,pose,wire.x,wire.z)??pose;
+        }else advanceWorldBody(pose,wire.x,wire.z,step===1 && wire.jump,source.component,source.tick+step*4);
+        if(step%5===0)yield {...mapPose(room,pose),choice,seconds:step/hz};
+      }
+    }
+  }
   function tick(now) {
     if(parkedHistory)return;
     const local=state();
     if(pendingCityPlay)confirmCityArrival();
     game.setChatPlate?.(local.mapId===hub && live() && !demo.active && waitRooms.available()?waitRooms.state().currentRoom:null);
+    if(localRoom==='course'){
+      const turn=game.playTurn;
+      if(turn?.phase==='planning' && courseTurn!==turn || !turn && courseTurn){
+        practice.clearInput();
+        if(!turn)for(const key of held)if(cardinal[key])practice.input(cardinal[key],true,practiceNow());
+      }
+      courseTurn=turn;
+    }
     if (localRoom && !demo.active && local.map.worldActivity===localRoom) localFrame(practice.update(practiceNow(),local.actor));
     if (live() && local.mapId===mapId(frame?.app.room) && !demo.active) {
       if (frame?.app.room==='course') liveCourseMotion(now);
@@ -1057,7 +1143,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       return {...activityCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
         band:'front',rank:1,gate:frame.app.gate,sampledTick:local.tick};
     },
-    status:seat.state, networkPressure:seat.networkPressure, audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
+    status:seat.state, networkPressure:seat.networkPressure, captureTurnWire,admitTurnWire,forecastPeers,
+    peerPredictions:authorityPredictions,
+    audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
     beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,axiomGauge:seat.axiomGauge,collectGlobSet:seat.collectGlobSet,
     setCityExamples,setCommunityParts,playCityExample,restoreCityExample,canRestoreCityExample,cityArchive,get places(){return places();},
     get exampleCandidates(){return activePlates()?.exampleCandidates??[];},get plateScope(){return live()?sharedSession:localPlates;},

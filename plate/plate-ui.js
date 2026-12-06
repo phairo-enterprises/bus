@@ -1,5 +1,6 @@
 import {EngineLessons} from '../tutorial-catalog.js';
 import {eyeManeuvers} from './avatar-eye.js';
+import {createPlayTurnClock} from './play-turn-clock.js';
 import {cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
@@ -11,9 +12,10 @@ import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {copyComparisonFrame,comparisonPanel} from './frame-comparison.js';
+import {createTurnRendering} from './turn-rendering.js';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
-import {lightingMode,lightingModes,setLightingMode} from './bounce-lighting.js';
+import {lightingMode,lightingModes,setLightingMode,bouncePaletteSize,setBouncePaletteSize,maxBounceColors} from './bounce-lighting.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {createCardTable} from './card-table.js';
 import {courtyardTourView} from './card-tour-view.js';
@@ -21,17 +23,19 @@ import {createReviveOptics} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
 import {createWorkshopPanel} from './workshop-panel.js';
+import {budgetFields,budgetLimits,setBudgetLimits,chargeFrame,budgetPressure,playBudget} from './play-budget.js';
+import {beginPlateBodyBudget,plateBodyTotals} from './plate-body-budget.js';
 import {museumRelocationPanel} from './museum-relocation-panel.js';
 import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
 import {createFocusedGamepadReader,sampleStandardGamepad} from './gamepad-input.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
-import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
+import {MAP_CATALOG as PLATE_MAPS,loadCourse,canPrefetchCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {creatorCourses,creatorLocation,hollowDoorways} from './creator-atlas.js';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
 import {createTextWorldView} from './text-world-view.js';
-import {getLightExchange} from './light-exchange.js';
+import {getLightExchange,holdLightingTraffic} from './light-exchange.js';
 import {unitsPerMetre as surveyUnit} from './community-geometry.js';
 import {createChatPanel,createSpeechOverlay} from './world-chat-panel.js';
 import {createWaitRoomOverlay} from './wait-room-panel.js';
@@ -62,7 +66,7 @@ import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-202
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
   worldRasterMode,setWorldRaster,reloadWorldRaster,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
-import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen} from './hollow-soul-scene.js?v=void-20261202-1';
+import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen,isNativeCampaign} from './hollow-soul-scene.js?v=void-20261202-1';
 import {appendHollowSoulState,appendHollowSoulJournalArt} from './hollow-soul-evidence.js';
 import {createEditionConnection,isLocalEdition,localCampaignEditions} from './hollow-soul-local.js';
 import {createCabinetPreview} from './cabinet-preview.js';
@@ -176,6 +180,7 @@ $('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
+  onFrameVertices:chargeFrame,
   zoomControl:{
     read:()=>scopeInView()?reviveOptics.power:renderer.viewState().zoom,
     set:value=>scopeInView()?reviveOptics.setPower(value):renderer.setZoom(value)
@@ -291,7 +296,16 @@ function openWorkshop(){
 const game = createPlateGame(canvas, {
   monkeyUnlocked:preferences.monkeyBall===true,
   onMonkeyUnlock(){preferences.monkeyBall=true;save();toast('Monkey Ball unlocked');},
-  readNetworkPressure:now=>world?.networkPressure(now),
+  readNetworkPressure:now=>{
+    const pressure=world?.networkPressure(now);
+    if(pressure)holdLightingTraffic(now);
+    return pressure;
+  },
+  readBudgetPressure:budgetPressure,
+  peerTurns:()=>world?.peerSession.turns,
+  peerPredictions:draft=>world?.peerPredictions(draft),
+  captureTurnWire:draft=>world?.captureTurnWire(draft),
+  onTurnPlayback:turn=>world?.admitTurnWire(turn),
   raceRecords,spiralPortals,drivingPreferences:preferences.driving,
   onChange(state){
     // Switch input ownership with the map, before its first rendered frame.
@@ -304,7 +318,7 @@ const game = createPlateGame(canvas, {
   stepSandbox:sandbox?.step,
   isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
   onFurnitureStep:sample=>sandbox.housing.haulStep(sample),
-  maps,loadMap:loadCourse,
+  maps,loadMap:loadCourse,canPrefetchCourse,
   externalDriver:map => world?.drives(map),
   onGlobBegin:(id,level)=>world?.beginGlobRun(id,level),
   onGlobTrial:result=>{void recordGlobSet(result);},
@@ -1560,7 +1574,7 @@ function interact() {
     if(!gate)return false;
     void finishCabinetTransfer(gate==='enter');return true;
   }
-  if (isHollowSoul()) return hollowScene.input('use');
+  if (isHollowSoul()) return cabinetInput('use');
   if (reviveActive()) return revive.pulse('grab');
   if(world.waitRooms.available() && world.waitRooms.state().currentId){
     openChat(nearbyRoom?.id);return true;
@@ -1612,9 +1626,75 @@ const hollowScene=createHollowSoulScene({connection:privateEditions,onChange:sho
 const hollowMovement=['forward','backward','left','right'];
 const isHollowSoul=()=>hollowScene.getState().visible;
 const isMapWalk=()=>isHollowSoul() && ['design','rooms'].includes(hollowScene.getState().mode);
+const isOpeningWalk=()=>{
+  const hollow=hollowScene.getState();
+  return isHollowSoul() && isNativeCampaign(hollow.mode,hollow.view);
+};
 let nextWalkStep=0;
+const cabinetClock=createPlayTurnClock(120);
+const cabinetDraft={choice:'continue',ability:'none',reaction:'continue',size:500,automatic:true};
+const opposite={forward:'backward',backward:'forward',left:'right',right:'left',north:'south',south:'north',east:'west',west:'east'};
+let cabinetDirection='wait',cabinetAction=null,cabinetMode=null,cabinetRevision=0,cabinetApplied=null;
+const cabinetControls={
+  get turnDraft(){return {...cabinetDraft};},
+  configureTurn(change){
+    if(cabinetClock.state?.phase!=='planning')return;
+    Object.assign(cabinetDraft,change);cabinetClock.configure(cabinetDraft.size,cabinetDraft.automatic);
+    cabinetRevision++;
+  },
+  submitTurn(){return cabinetClock.submit(cabinetScript());}
+};
+function cabinetPredictionRevision(){return cabinetRevision;}
+function currentCabinetTurn(){return cabinetClock.state;}
+function cabinetScript(choice=cabinetDraft.choice){
+  const direction=hollowMovement.find(key=>heldSources.get(key)?.size)??cabinetDirection;
+  return {direction:choice==='reverse'?opposite[direction]??'wait':choice==='stop'?'wait':direction,action:cabinetAction};
+}
+function* cabinetTurnPredictions(){
+  if(!cabinetMode)return;
+  const revision=cabinetRevision;
+  for(const choice of new Set([cabinetDraft.choice,'continue','stop','reverse'])){
+    const cadence=hollowScene.getState().view?.mode==='riding' ? 0.25 : 0.05;
+    let index=0;
+    for(const pose of hollowScene.predictTurn(cabinetScript(choice).direction,5000)){
+      if(revision!==cabinetRevision)return;
+      yield {...pose,choice,seconds:++index*cadence};
+    }
+  }
+}
+function cabinetInput(action){
+  const turn=currentCabinetTurn();
+  if(opposite[action]){
+    if(cabinetDirection!==action){cabinetDirection=action;cabinetRevision++;}
+  }else if(turn?.phase==='planning'){cabinetAction=action;cabinetRevision++;}
+  if(turn)return false;
+  const accepted=hollowScene.input(action);
+  if(cabinetMode && accepted?.then)accepted.then(ok=>{if(ok)cabinetRevision++;});
+  return accepted;
+}
+function advanceCabinetTurn(time){
+  const view=hollowScene.getState();
+  const mode=view.visible && isNativeCampaign(view.mode,view.view)?view.mode:null;
+  if(cabinetMode!==mode){cabinetClock.reset();cabinetMode=mode;cabinetDirection='wait';cabinetAction=cabinetApplied=null;cabinetRevision++;}
+  if(!mode)return;
+  if(panel.open || controlsBlocked() || view.busy || view.canRetry || !view.plate){cabinetClock.suspend(time);return;}
+  const link=world?.networkPressure(time)??budgetPressure(time);
+  cabinetClock.advance(time,link,true,()=>cabinetScript());
+  const turn=cabinetClock.state;
+  if(turn?.phase==='playback' && cabinetApplied!==turn.script){
+    cabinetApplied=turn.script;
+    cabinetAction=null;
+    const script=turn.script,modeAtSubmit=cabinetMode;
+    Promise.resolve(hollowScene.submitTurn(script.direction,turn.turnSizeMs)).then(accepted=>{
+      if(accepted && script.action && modeAtSubmit===cabinetMode)hollowScene.input(script.action);
+    });
+    cabinetRevision++;
+  }
+  if(!turn)cabinetApplied=null;
+}
 
-function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) {
+function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions,mode}) {
+  if(visible && view?.bodyStates)beginPlateBodyBudget(mode,view.bodyStates);
   hollowHud.hidden=!visible;
   root.classList.toggle('hollow-soul-playing',visible);
   hollowTitle.textContent=view?.roomLabel || 'Hollow Soul';
@@ -1632,7 +1712,7 @@ function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) 
     hollowActions.replaceChildren(...shown.map(({action,label})=>{
       const control=button(label,()=>{
         if (action==='retry') hollowScene.retry();
-        else hollowScene.input(action);
+        else cabinetInput(action);
       });
       control.dataset.hollowAction=action;
       return control;
@@ -1675,11 +1755,26 @@ function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) 
       conversation.setAttribute('aria-live','polite');
       hollowStory.append(conversation);
     }
-    if (view?.records?.length) {
+    const canExportGuest=view && mode==='guest' && location.hostname==='127.0.0.1';
+    if (view?.records?.length || canExportGuest) {
       const journal=tex('details');
       journal.open=Boolean(journalWasOpen);
       journal.append(tex('summary','Journal'));
-      for (const record of [...view.records].reverse()) {
+      if(canExportGuest){
+        const copy=button('Download guest journal',async()=>{
+          copy.disabled=true;
+          try{
+            const {fetchGuestJournal}=await import('./hollow-soul-session.js');
+            const response=await fetchGuestJournal(),url=URL.createObjectURL(await response.blob());
+            const link=document.createElement('a');
+            link.download='kilnreach-journal.json';link.href=url;link.click();
+            setTimeout(()=>URL.revokeObjectURL(url),60000);
+          }catch(error){toast(error.cabinetMessage?error.message:'Could not download the guest journal.');}
+          finally{copy.disabled=false;}
+        });
+        journal.append(copy);
+      }
+      for (const record of [...(view.records??[])].reverse()) {
         const section=entry(record);
         appendHollowSoulJournalArt(section,record);
         journal.append(section);
@@ -1772,7 +1867,8 @@ async function prepareCabinetTransfer(current){
   }catch(error){
     if(transfer!==current)return;
     retryChamberGame.hidden=false;
-    if(isLocalEdition(current.destination) && [401,403].includes(error.status))
+    if(error.cabinetMessage)toast(error.message);
+    else if(isLocalEdition(current.destination) && [401,403].includes(error.status))
       toast('This seat could not open the local journal. Use the original browser profile and save folder.');
     else toast(current.target==='subgame-3' && current.destination?error.message:'Destination unavailable. Retry here or return to the cabinet.');
   }finally{current.loading=false;if(transfer===current)restoreStatus.hidden=true;}
@@ -1826,15 +1922,41 @@ function openDevice(device) {
   switch (device.targetId??device.id) {
     case 'hollow-soul':{
       const choices=list(
-        button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'),
+        button('Play Tinwater',()=>loadCabinetScene(device,openHollowSoul),'start'),
+        button('Play Crosswell',()=>loadCabinetScene(device,openHollowSoul,'crosswell-opening')),
+        button('Quiet Station · Preserve checkpoint',()=>loadCabinetScene(device,openHollowSoul,'preserve-checkpoint')),
+        button('Open guest journal',()=>loadCabinetScene(device,openHollowSoul,'guest')),
         button('Explore campaign environments',()=>loadCabinetScene(device,openHollowSoul,'rooms')),
         button('Explore world design',()=>loadCabinetScene(device,openHollowSoul,'design')));
       openDialog('hollow-load',device.name,choices);
+      if(location.hostname==='127.0.0.1')choices.append(button('Continue Kilnreach guest journal in MAX',
+        ()=>loadCabinetScene(device,openHollowSoul,'kilnreach-journal')));
       if(location.hostname==='127.0.0.1')void privateEditions.status().then(library=>{
         if(!library || !choices.isConnected || currentDialog!=='hollow-load')return;
         const [field,edition]=makeSelect('Local campaign edition',localCampaignEditions,'crosswell');
         choices.append(field,button(library.returning?'Open edition for this seat':'Open edition with a new local seat',
           ()=>loadCabinetScene(device,openHollowSoul,edition.value)));
+        if(library.returning){
+          const carry=button('Continue a copy of this journal in MAX',()=>loadCabinetScene(device,openHollowSoul,edition.value+'-journal'));
+          const save=button('Download original two-body journal',async()=>{
+            const selected=edition.value;
+            save.disabled=true;
+            try{
+              const request=await privateEditions.bind(),packet=await request(selected==='quiet-station'?
+                'quiet-station/preserve-journal':'party/'+selected+'/opening-journal');
+              const url=URL.createObjectURL(new Blob([JSON.stringify(packet)],{type:'application/json'}));
+              const link=document.createElement('a');
+              link.download=selected+'-journal.json';link.href=url;link.click();
+              setTimeout(()=>URL.revokeObjectURL(url),60000);
+            }catch(error){toast(error.status===404?'This seat has no original journal for that edition.':'Could not download the original journal.');}
+            finally{save.disabled=false;}
+          });
+          const update=()=>{
+            carry.hidden=!['crosswell','waterline','tinwater','mill-verge','quiet-station'].includes(edition.value);
+            save.hidden=!['tinwater','mill-verge','quiet-station'].includes(edition.value);
+          };
+          edition.addEventListener('change',update);update();choices.append(carry,save);
+        }
         if(commandBoard && touchDeck.pageId==='plate-hollow-load')showDialogKeys('hollow-load',device.name);
       }).catch(()=>{});
       return;
@@ -2017,6 +2139,9 @@ function openGraphicsSettings() {
   cabinet.onchange=()=>setCabinetDetail(cabinet.value);
   const [gpuField,gpu]=makeSelect('GPU preference on next load',gpuChoices,gpuPreference());
   const [bounceField,bounce]=makeSelect('Surface bounce lighting',lightingModes,lightingMode());
+  const [paletteField,palette]=makeSelect('Reflected colors',Array.from({length:maxBounceColors},(_,i)=>
+    [String(i+1),String(i+1)]),String(bouncePaletteSize()));
+  palette.onchange=()=>setBouncePaletteSize(Number(palette.value));
   bounce.onchange=()=>setLightingMode(bounce.value);
   const quality=tex('p','');
   function describeTier(){
@@ -2042,6 +2167,26 @@ function openGraphicsSettings() {
   const build=tex('p',screen?'Game screen '+screen:'');
   const raster=tex('p','');
   raster.id='graphics-raster-size';
+  const budgetControls=document.createElement('details');
+  budgetControls.append(tex('summary','Play budgets'));
+  const limits=budgetLimits(),usage=playBudget();
+  const budgetInputs=budgetFields.map(({key,label})=>{
+    const field=tex('label',label,'field-label'),input=document.createElement('input');
+    input.type='number';input.required=true;input.min='1';input.max='2147483647';input.step='1';input.value=String(limits[key]);
+    field.append(input);budgetControls.append(field);return [key,input];
+  });
+  budgetControls.append(tex('p',usage.vertices.toLocaleString()+' vertex references · '+usage.opaque.toLocaleString()+' opaque, '+
+    usage.transparent.toLocaleString()+' transparent and '+usage.textured.toLocaleString()+' textured triangles in the last frame · '+
+    usage.bytes.toLocaleString()+' recent payload bytes'),
+    button('Apply play budgets',()=>{
+      if(budgetInputs.every(([,input])=>input.reportValidity()) &&
+          setBudgetLimits(Object.fromEntries(budgetInputs.map(([key,input])=>[key,input.valueAsNumber]))))toast('Play budgets applied.');
+    }));
+  for(const plate of plateBodyTotals()){
+    budgetControls.append(tex('p',plate.plateId+' · '+plate.bodies+' resident bodies · '+plate.wireBytes+' state bytes · '+
+      plate.vertices+' vertices · '+plate.opaqueFaces+' opaque, '+plate.transparentFaces+' transparent and '+
+      plate.texturedFaces+' textured faces'+(plate.unmeasured?' · '+plate.unmeasured+' bodies awaiting geometry':'')+'.'));
+  }
   const lodControls=document.createDocumentFragment();
   const rows=renderer.fields.objectLods?.()??[];
   if(rows.length){
@@ -2056,7 +2201,7 @@ function openGraphicsSettings() {
       if(distance.reportValidity() && setLodDistance(object.value,distance.valueAsNumber))toast('Object swap distance applied.');
     }),button('Restore authored distance',()=>{setLodDistance(object.value,null);load();}));
   }
-  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,lodControls,bounceField,gpuField);
+  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,budgetControls,cabinetField,lodControls,bounceField,paletteField,gpuField);
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
     build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
@@ -2448,16 +2593,67 @@ function raceTime(ticks) {
 }
 let lastWarpSequence = 0;
 const turnNotice = $('play-turn');
+const turnHome=turnNotice.parentElement,turnAfter=turnNotice.nextSibling;
+let turnPanelKey='';
+const turnForecast=tex('span','','turn-forecast');
+function showTurnForecast(point,turn) {
+  if(!cabinetMode && !turn?.peer)world?.forecastPeers(point);
+  if(turn?.phase!=='planning' || !turnForecast.isConnected)return;
+  const draft=cabinetMode?cabinetDraft:game.turnDraft;
+  if(point.choice!==draft.choice || Math.abs(point.seconds-draft.size/1000)>.001 ||
+      ![point.x,point.y,point.z].every(Number.isFinite))return;
+  const pose=[point.x,point.y,point.z].map(Math.round).join(', ');
+  turnForecast.textContent='Projected position after '+(draft.size/1000)+' s · '+pose;
+}
+function drawTurnControls(turn,state) {
+  const cabinet=Boolean(cabinetMode);
+  const controlsForTurn=cabinet?cabinetControls:game;
+  if(cabinet && turnNotice.parentElement!==hollowHud)hollowHud.insertBefore(turnNotice,hollowActions);
+  if(!cabinet && turnNotice.parentElement!==turnHome)turnHome.insertBefore(turnNotice,turnAfter);
+  turnNotice.hidden=!turn;
+  if(!turn){turnPanelKey='';return;}
+  const draft=controlsForTurn.turnDraft;
+  const key=JSON.stringify([cabinet,cabinetAction,turn.round,turn.source,turn.phase,turn.peer,turn.anchored,turn.turnSizeMs,draft,state.hasJump,state.hasDash]);
+  if(key===turnPanelKey)return;
+  turnPanelKey=key;
+  const planning=turn.phase==='planning';
+  const status=planning?'Plan your turn':turn.phase==='playback'?'Playing submitted turn':
+    turn.peer && !turn.anchored?'Finding shared turn boundary':turn.peer?'Waiting for the other racer':'Turn submitted';
+  turnNotice.replaceChildren(tex('span',(turn.source==='network'?'Network pressure':'Rendering pressure')+' · '+status));
+  if(!planning)return;
+  if(document.pointerLockElement)document.exitPointerLock();
+  turnForecast.textContent='';turnNotice.append(turnForecast);
+  const controls=tex('span','','turn-choices');
+  function allowEditing(){if(turn.automatic)turn.nextAt=Math.max(turn.nextAt,performance.now()+2500);}
+  controls.addEventListener('pointerdown',allowEditing);
+  controls.addEventListener('focusin',allowEditing);
+  controls.addEventListener('change',allowEditing);
+  function optionsFor(label,key,options) {
+    const select=document.createElement('select');
+    select.setAttribute('aria-label',label);
+    for(const [value,name] of options)select.add(new Option(name,value,false,String(draft[key])===String(value)));
+    select.addEventListener('change',()=>controlsForTurn.configureTurn({[key]:key==='size'?Number(select.value):select.value}));
+    controls.append(select);
+  }
+  optionsFor('Movement','choice',[['continue','Continue'],['stop','Stop'],['reverse','Reverse']]);
+  if(!cabinet)optionsFor('Ability','ability',[['input','Use held inputs'],['none','No ability'],
+    ...(turn.peer||state.hasJump?[['jump','Jump']]:[]),...(!turn.peer && state.hasDash?[['dash','Dash']]:[])]);
+  if(!cabinet && (turn.peer || !world.drives(state.map))){
+    optionsFor('After contact','reaction',[['continue','On contact · continue'],['stop','On contact · stop'],['reverse','On contact · reverse']]);
+    optionsFor('After landing','landing',[['continue','On landing · continue'],['stop','On landing · stop'],['reverse','On landing · reverse']]);
+  }
+  optionsFor('Turn length','size',[[500,'½ second'],[1000,'1 second']]);
+  if(cabinet && cabinetAction)controls.append(tex('span',hollowScene.getState().actions?.find(item=>item.action===cabinetAction)?.label??cabinetAction));
+  const auto=button(draft.automatic?'Auto on':'Auto off',()=>controlsForTurn.configureTurn({automatic:!draft.automatic}),'action');
+  auto.setAttribute('aria-pressed',String(draft.automatic));
+  controls.append(auto,button('Submit turn',()=>controlsForTurn.submitTurn(),'action'));
+  controls.addEventListener('keydown',event=>event.stopPropagation());
+  turnNotice.append(controls);
+}
 function updateHud(state) {
   if (program) return;
-  const turn=game.playTurn;
-  if(turnNotice.hidden!==!turn)turnNotice.hidden=!turn;
-  if(turn){
-    const seconds=Math.ceil(Math.max(0,turn.nextAt-performance.now())/100)/10;
-    const text=turn.phase==='recovering'?'Returning to real time · next turn in '+seconds.toFixed(1)+' s':
-      (turn.source==='network'?'Network pressure':'Rendering pressure')+' · '+(seconds?'next turn in '+seconds.toFixed(1)+' s':'waiting for next turn');
-    if(turnNotice.textContent!==text)turnNotice.textContent=text;
-  }
+  const turn=cabinetMode?currentCabinetTurn():game.playTurn;
+  drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
   if(hub && spiralPortals.active){
@@ -2592,8 +2788,8 @@ function hold(action, source, down) {
   const downNow = holders.size > 0;
   if (isHollowSoul()) {
     if (downNow) {
-      if(isMapWalk() && hollowMovement.includes(action))nextWalkStep=performance.now()+160;
-      hollowScene.input(action);
+      if((isMapWalk() || isOpeningWalk()) && hollowMovement.includes(action))nextWalkStep=performance.now()+160;
+      cabinetInput(action);
     }
     return;
   }
@@ -2758,7 +2954,7 @@ function pollPad(time) {
   }
   if (isHollowSoul()) {
     for (const action of hollowMovement) hold(action,'pad',!!keys[action]);
-    if (edge('use')) hollowScene.input('use');
+    if (edge('use')) cabinetInput('use');
     if (edge('start')) closeHollowSoul();
   } else if (panel.open) {
     if (edge('teleport')) closeDialog();
@@ -2851,7 +3047,7 @@ const textNavigation=createTextNavigation({
     if(hollow.visible){
       const actions=hollow.busy?[]:hollow.canRetry?
         [{id:'retry',label:hollow.retryLabel,run:hollowScene.retry}]:
-        hollow.actions.map(item=>({id:item.action,label:item.label,run:()=>hollowScene.input(item.action)}));
+        hollow.actions.map(item=>({id:item.action,label:item.label,run:()=>cabinetInput(item.action)}));
       return {state:hollow.plate,actions,notice:hollow.status,leave:closeHollowSoul};
     }
     const arena=revive.getState();
@@ -3031,6 +3227,12 @@ try{
   if(stored!==null && [.25,.4,.58,.75,.9,1].includes(value))restingOpacity=value;
 }catch{}
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
+const turnRendering=renderer && createTurnRendering(renderer,showTurnForecast);
+const campaignForecast={
+  get playTurn(){return currentCabinetTurn();},
+  get predictionRevision(){return cabinetPredictionRevision();},
+  turnPredictions:()=>cabinetTurnPredictions()
+};
 let mapRequested=false;
 let settingsFrame=null;
 const staticMenus=new Set(['','camera','graphics','settings','minimap','frame-comparison','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
@@ -3071,10 +3273,12 @@ if(sandbox)demoSave.start(sandbox,()=>{
 function frame(time) {
   displayFrame=null;
   if(!shellActive() || document.hidden) return;
+  advanceCabinetTurn(time);
   if(currentDialog==='comma' && panel.open){
     const watching=drivingSession.draw(time,renderer,canvas);
     root.classList.toggle('driving-trail-view',watching);
     if(watching){
+      turnRendering.reset();
       if(!raceSpectator && !courtyardTour?.active)world.tick(time);
       reviveOptics.hide();paintedMap=null;settingsFrame=null;lastDisplayTime=null;
       displayFrame=requestAnimationFrame(frame);return;
@@ -3084,11 +3288,11 @@ function frame(time) {
   if (blocked && !commandsBlocked) releaseInputs();
   commandsBlocked=blocked;
   pollPad(time);
-  if(!blocked && isMapWalk() && time>=nextWalkStep) {
+  if(!blocked && (isMapWalk() || isOpeningWalk()) && time>=nextWalkStep) {
     const action=hollowMovement.find(direction=>heldSources.get(direction)?.size);
     if(action) {
-      hollowScene.input(action);
-      nextWalkStep=time+65;
+      cabinetInput(action);
+      nextWalkStep=time+(isOpeningWalk()?(hollowScene.getState().view?.mode==='riding'?250:50):65);
     }
   }
   if(!blocked && !panel.open && freeFlight()){
@@ -3189,6 +3393,18 @@ function frame(time) {
   // The text table polls the same running simulation. Its opaque surface only
   // needs the scene primed when changing maps. Keep published program feeds live.
   if(textViewActive() && !liveFeed)paint=state.map!==paintedMap;
+  let hold=false;
+  const campaign=hollow.visible && isNativeCampaign(hollow.mode,hollow.view) && hollow.plate;
+  const renderTurns=!program && !raceSpectator && (!hollow.visible || campaign) && !practice.visible && !courtyardTour?.active &&
+      !obscured && !transfer && state.mode==='play' && !textViewActive() && !pendingFrameComparison;
+  if(renderTurns){
+    const plan=turnRendering.prepare(state,time,campaign?campaignForecast:game);
+    hold=plan.hold;
+    paint=hold?plan.paint:paint || plan.paint;
+  }else{
+    paint ||= turnRendering.holding;
+    turnRendering.reset();
+  }
   if(paint || pendingFrameComparison){
     if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
     const forecast=program?null:newsroom.view(state,time);
@@ -3198,6 +3414,7 @@ function frame(time) {
     let normal,sphere;
     const restoreReference=compare && renderer.fields.inspect().outerComparison;
     if(restoreReference)renderer.fields.setOuterComparison(false);
+    const paintStart=performance.now();
     try{
       renderer.draw(cameraState,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
@@ -3212,6 +3429,7 @@ function frame(time) {
     }finally{
       if(restoreReference)renderer.fields.setOuterComparison(true);
     }
+    if(renderTurns)turnRendering.painted(state.map,hold,performance.now()-paintStart,displayGap);
     if(compare){
       if(normal && sphere)openDialog('frame-comparison','Frame comparison',comparisonPanel(normal,sphere,button));
       else toast('Outer sphere capture unavailable for this frame.');
@@ -3238,6 +3456,7 @@ function frame(time) {
   if(game.driving.pose)updateDrivingControls();
   if (!hollow.visible) updateHud(local);
   else {
+    drawTurnControls(currentCabinetTurn(),hollow.plate??local);
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
   }
@@ -3262,6 +3481,7 @@ function syncShell() {
   const active=shellActive() && !document.hidden;
   game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
   if(!active) {
+    turnRendering?.reset();
     reviveOptics?.hide();
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;

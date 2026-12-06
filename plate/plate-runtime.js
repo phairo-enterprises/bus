@@ -2,6 +2,7 @@ import {PLATE_DEVICES} from './plate-devices.js';
 export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
+import {turnChoices,turnPlateInput,reactionChoice} from './strawman-turn.js';
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
@@ -121,6 +122,10 @@ export function createPlateGame(canvas, options={}) {
   let cast=readZeroCast(null,readStoryAbilities),carryingTag=false,claimableRun=false;
   let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null;
   const playClock=createPlayTurnClock(PLATE_HZ);
+  let draft={choice:'continue',ability:'input',reaction:'continue',landing:'continue',size:500,automatic:true};
+  let turnOutcome={contact:false,landing:false};
+  let predictionRevision=0, playbackScript=null, appliedScript=null;
+  let lastTravel={x:0,z:0,stick:null};
   let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
   let held=cleanInput(), edges=cleanInput(), stick=null, turnStick=null, notice='', finishReported=false;
   let dashDirection=null;
@@ -546,6 +551,15 @@ export function createPlateGame(canvas, options={}) {
     const course=await options.loadMap(target);
     catalog.set(id,course);return course;
   }
+  let warmCourse=null,courseRetryAt=0;
+  function warmTerrain(point){
+    if(map.id===hubId){stream?.warm(point);return;}
+    if(!map.next || !map.exit || loadingMap || warmCourse || Date.now()<courseRetryAt)return;
+    const next=catalog.get(map.next);
+    if(!next || next.platforms || !options.loadMap || options.canPrefetchCourse?.(next)===false ||
+        Math.abs(point.x-map.exit[0])>96 || Math.abs(point.y-map.exit[1])>96)return;
+    warmCourse=prepareMap(next.id).catch(()=>{courseRetryAt=Date.now()+3000;}).finally(()=>{warmCourse=null;});
+  }
   function enterExhibit(zone) {
     if(map.id!==hubId || !zone?.cabinetExhibit)return false;
     const pose=getState().actor;
@@ -745,6 +759,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function press(action,down=true) {
     if (paused || controller!=='play' || !inputNames.has(action)) return;
+    if(held[action]!==Boolean(down))predictionRevision++;
     if (down && !held[action]){
       edges[action]=true;
       if(action==='dash'){
@@ -762,6 +777,7 @@ export function createPlateGame(canvas, options={}) {
     x=Math.max(-1,Math.min(1,x)); y=Math.max(-1,Math.min(1,y));
     const length=Math.hypot(x,y);
     const strength=Math.round(Math.min(1,length)*BASIS_SCALE);
+    if(strength!==(stick?.strength??0) || (strength && (Math.round(x*BASIS_SCALE/length)!==stick.x || Math.round(y*BASIS_SCALE/length)!==stick.z)))predictionRevision++;
     stick=strength ? {x:Math.round(x*BASIS_SCALE/length),z:Math.round(y*BASIS_SCALE/length),strength} : null;
     if(stick && playClock.state)turnStick=stick;
   }
@@ -775,6 +791,68 @@ export function createPlateGame(canvas, options={}) {
       x>=left-4 && x<=left+width+4 && x+34>=left+width);
     return {...cleanInput(),right:true,jump:actor.grounded&&!!edge};
   }
+  function turnScript(choice=draft.choice, ability=draft.ability) {
+    const x=Number(held.right||edges.right)-Number(held.left||edges.left);
+    const z=Number(held.backward||edges.backward)-Number(held.forward||edges.forward);
+    const analog=stick??turnStick;
+    const travel=x || z || analog ? {x,z,stick:analog} : lastTravel;
+    const pulses={...edges},plannedHeld={...held};
+    if(ability!=='input') {
+      for(const key of ['jump','dash','dive','shoot','teleport','switchMode']){pulses[key]=key===ability;plannedHeld[key]=false;}
+    }
+    return {...travel,held:plannedHeld,pulses,choice,reaction:draft.reaction,landing:draft.landing,
+      basis:map.space?{...(options.cameraBasis?.(map.id,arrival)??eyeBasis())}:null};
+  }
+  function* turnPredictions() {
+    if(controller!=='play' || loadingMap || boarded || parkedMovement)return;
+    if(options.externalDriver?.(map)){
+      const forecasts=options.peerPredictions?.(draft);
+      if(forecasts)yield* forecasts;
+      return;
+    }
+    const sourceMap=map, generation=predictionRevision, plan=currentMovement(), skills=currentAbilities();
+    const candidates=[...new Set([draft.choice,...turnChoices])].map(choice=>({
+      choice,body:structuredClone(actor),script:turnScript(choice)
+    }));
+    if((skills.groundJump || skills.airJump) && draft.ability!=='jump')candidates.push({choice:'jump',body:structuredClone(actor),script:turnScript(draft.choice,'jump')});
+    if((skills.groundDash || skills.airDash) && draft.ability!=='dash')candidates.push({choice:'dash',body:structuredClone(actor),script:turnScript(draft.choice,'dash')});
+    const start=movementTick,worldStart=tick;
+    for(const candidate of candidates)candidate.outcome={contact:false,landing:false};
+    for(let offset=0;offset<5*PLATE_HZ;offset+=15){
+      for(const {choice,body,script,outcome} of candidates){
+        if(map!==sourceMap || predictionRevision!==generation)return;
+        for(let i=offset;i<offset+15;i++){
+          const branch=reactionChoice(script.choice,outcome.contact,outcome.landing,script),grounded=body.grounded;
+          stepPlateBody(body,turnPlateInput(script,i===0,branch),plan,sourceMap,limitX,skills,script.basis,start+i,worldStart+i+1,outcome);
+          outcome.landing ||= !grounded && body.grounded;
+          if((i-offset)%5===4 && i!==offset+14)yield null;
+        }
+        yield {x:body.x/scale,y:body.y/scale,z:body.z/scale,choice,seconds:(offset+15)/PLATE_HZ};
+      }
+    }
+  }
+  function configureTurn(change) {
+    if(!change || playTurn()?.phase!=='planning')return;
+    if(turnChoices.includes(change.choice))draft.choice=change.choice;
+    if(['input','jump','dash','none'].includes(change.ability))draft.ability=change.ability;
+    if(turnChoices.includes(change.reaction))draft.reaction=change.reaction;
+    if(turnChoices.includes(change.landing))draft.landing=change.landing;
+    if([500,1000].includes(change.size))draft.size=change.size;
+    if(typeof change.automatic==='boolean')draft.automatic=change.automatic;
+    predictionRevision++;
+    playClock.configure(draft.size,draft.automatic);
+    options.peerTurns?.()?.configure(draft);
+  }
+  function commitScript() {
+    const script=turnScript();
+    script.wire=options.captureTurnWire?.(draft);
+    return script;
+  }
+  function submitTurn() {
+    const peer=options.peerTurns?.();
+    return peer?.active ? peer.submit(draft) : playClock.submit(commitScript());
+  }
+  function playTurn(){return options.peerTurns?.()?.state??playClock.state;}
   function oneTick(turnInput=false) {
     if(loadingMap || (parkedMovement && !steppingBranch && !runningBranch))return;
     if(stream && map.id===hubId) {
@@ -810,7 +888,7 @@ export function createPlateGame(canvas, options={}) {
       else positionAtSeat();
       edges=cleanInput();return;
     }
-    const input=controller==='demo' ? demoInput() :
+    let input=controller==='demo' ? demoInput() :
       {...held,stick:stick??(turnInput?turnStick:null),jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
        jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
        shoot:edges.shoot,shootHeld:held.shoot,switchMode:edges.switchMode};
@@ -820,9 +898,19 @@ export function createPlateGame(canvas, options={}) {
     // A delayed turn retains the direction held at the dash press. A later
     // movement key cannot turn a neutral press into a burst. Spicy's airborne
     // web is a separate action on the same button.
-    if(input.dash && controller==='play' && !(map.tagPad && cast.active==='spicy' && !actor.grounded)){
+    if(playbackScript){
+      const first=appliedScript!==playbackScript;
+      if(first)turnOutcome={contact:false,landing:false};
+      input=turnPlateInput(playbackScript,first,reactionChoice(playbackScript.choice,turnOutcome.contact,turnOutcome.landing,playbackScript));
+      appliedScript=playbackScript;
+    } else if(input.dash && controller==='play' && !(map.tagPad && cast.active==='spicy' && !actor.grounded)){
       if(dashDirection)Object.assign(input,dashDirection);
       else input.dash=false;
+    }
+    if(!playbackScript && controller==='play'){
+      const x=Number(input.right)-Number(input.left),z=Number(input.backward)-Number(input.forward);
+      if(x||z||input.stick)lastTravel={x,z,stick:input.stick};
+      else if(!actor.vx && !actor.vz)lastTravel={x:0,z:0,stick:null};
     }
     dashDirection=null;
     turnStick=null;
@@ -844,22 +932,25 @@ export function createPlateGame(canvas, options={}) {
     const skills=movement===gravyPlan || available===courtyardGravy ?
       (map.campaign==='Subgame Zero' || available.groundJump ? available : {...available,groundJump:true}) :
       abilities.groundDash || abilities.airDash;
-    const basis=map.space && controller==='play' ?
-      options.cameraBasis?.(map.id,arrival) ?? eyeBasis() : null;
+    const basis=playbackScript?.basis ?? (map.space && controller==='play' ?
+      options.cameraBasis?.(map.id,arrival) ?? eyeBasis() : null);
     // Gear transitions use exact step deadlines. Waiting for an admitted
     // step must not skip one of those deadlines or consume a pending jump.
     if (!admitLocalStep) movementTick=tick-1;
     if(!parkedMovement && controller==='play') globRun?.sample(input,skills,movementTick,mapTick);
-    const stepInput=map.tagPad && cast.active==='tangy'?tangyFlight(actor,input,held,movement,scale):input;
+    const activeHeld=playbackScript?.held??held;
+    const stepInput=map.tagPad && cast.active==='tangy'?tangyFlight(actor,input,activeHeld,movement,scale):input;
     if(!parkedMovement && controller==='play' && map.id===hubId && options.isHaulingFurniture?.(map)){
       const sample=stepFurnitureCarrier(actor,stepInput,movement,map,limitX,skills,basis,movementTick++,tick);
       if(sample)options.onFurnitureStep?.(sample,map);
     }else{
       const frame=movementTick++,climbing=controller==='play' && monkey.step(map,actor,input);
       const plan=monkey.boosted?monkeyBurstPlan:currentMovement(),spy=map.tagPad && cast.active==='spicy';
-      if(!climbing && (!spy || !stepSpyWeb(actor,input,held,skills,plan,map,scale,frame))){
+      if(!climbing && (!spy || !stepSpyWeb(actor,input,activeHeld,skills,plan,map,scale,frame))){
         const sharedInput=spy && !actor.grounded && input.dash?{...stepInput,dash:false}:stepInput;
-        stepPlateBody(actor,sharedInput,plan,map,limitX,skills,basis,frame,tick);
+        const wasGrounded=actor.grounded;
+        stepPlateBody(actor,sharedInput,plan,map,limitX,skills,basis,frame,tick,playbackScript?turnOutcome:null);
+        if(playbackScript)turnOutcome.landing ||= !wasGrounded && actor.grounded;
         if(localRider)movementSample?.(tick,actor,sharedInput);
         if(spy)catchSpySurface(actor,map,scale,[x,y,z]);
       }
@@ -916,9 +1007,23 @@ export function createPlateGame(canvas, options={}) {
   function animate(now) {
     frame=null;
     if (!active || paused) return;
-    const wasTurn=Boolean(playClock.state);
-    const count=playClock.advance(now,options.readNetworkPressure?.(now),controller==='play' && !parkedMovement && !loadingMap);
-    for(let i=0;i<count;i++)oneTick(wasTurn || Boolean(playClock.state));
+    const link=options.readNetworkPressure?.(now)??options.readBudgetPressure?.(now);
+    const peer=options.peerTurns?.();
+    peer?.observePressure(now,link,draft);
+    const count=playClock.advance(now,link,controller==='play' && !parkedMovement && !loadingMap,commitScript,peer);
+    playbackScript=playClock.state?.phase==='playback'?playClock.state.script:null;
+    if(playbackScript && !playbackScript.announced){
+      playbackScript.announced=true;
+      options.onTurnPlayback?.(playClock.state);
+    }
+    const initialArrival=arrival;
+    for(let i=0;i<count;i++){
+      const priorTick=tick;
+      oneTick(Boolean(playbackScript));
+      if(playbackScript && priorTick===tick){playClock.defer(count-i);break;}
+      if(playbackScript && initialArrival!==arrival){playClock.reset();break;}
+    }
+    playbackScript=null;
     emit();
     if (active && !paused && getFrame) frame=getFrame(animate);
   }
@@ -1046,10 +1151,12 @@ export function createPlateGame(canvas, options={}) {
     return driving.accept(detail,spawn);
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playClock.state;},
+    setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},turnPredictions,
+    configureTurn,submitTurn,get turnDraft(){return {...draft};},get predictionRevision(){return predictionRevision;},
     get parkedCourtyardPose(){
       return parked ? {x:parked.actor.x/scale,y:parked.actor.y/scale,z:parked.actor.z/scale} : null;
     },
+    warmTerrain,
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody,

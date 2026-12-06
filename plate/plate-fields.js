@@ -306,6 +306,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     finally{for(const [child,mask] of restore)child.layers.mask=mask;}
   }
   return {indexStage, trackObject, untrackObject, update, dispose, mapFrame,mapSolids,mapSnapshot,pickRoots:borders.pickRoots,
+    warmView:proxies.warm,
     centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
       radius:centerDistance*PLATE_UNITS_PER_METRE};},
     activePlateSnapshots:()=>snapshots.active,farStartMetres:()=>middleDistance,drawVisible,hasVisibleNear:()=>visibleNear,
