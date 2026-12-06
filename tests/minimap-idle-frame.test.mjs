@@ -36,6 +36,7 @@ test('an offscreen minimap coasts at courtyard cadence and responds to camera an
     revive:{getState:()=>({})},hollowScene:{getState:()=>({})},lastLessonRoom:null,
     mapView:{},canvas:{clientWidth:960,clientHeight:540},devicePixelRatio:1,screenFeeds:{hasSources:off},
     heldSources:new Map(),flightStick:{x:0,y:0},inspectHologram:idle,mapZoom:()=>1,
+    mainFisheye:0,mapFisheye:.22,fisheyePoint:identity,unfisheyePoint:identity,
     mapFocused:false,mapControls:{update:idle,layout:()=>({})},reducedMotion:{matches:false},
     hologramInspection:null,ObservationMap:{draw:(_canvas,_scene,opts)=>inspectionFrames.push(opts.inspection?.yaw),
       hide:canvas=>{canvas.hidden=true;},placement:idle,visionOpacity:on,overviewRatio:()=>1},

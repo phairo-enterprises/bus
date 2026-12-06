@@ -10,6 +10,7 @@ import {placeDevice} from '../plate/arcade-court.js';
 import {cabinetBodies,mountCabinetBody} from '../plate/cabinet-shell.js';
 import {buildTeleportPads} from '../plate/zero-pad-mesh.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
+import {fisheyePoint,unfisheyePoint} from '../plate/world-fisheye.js';
 import '../plate/observation-map.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js'),unit=29;
@@ -30,6 +31,77 @@ function recorder(){
     defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}
   }}};
 }
+
+test('the survey bends a peripheral line and its marker together and flattens at both zoom limits',()=>{
+  const camera=new T.PerspectiveCamera(46,720/540,1,24000);
+  camera.position.set(0,160,-350);camera.lookAt(0,16,0);camera.updateMatrixWorld();
+  const projector=createBlindSpotProjector(T,new T.Scene());
+  function worldAt(x,y){
+    const p=new T.Vector3(x,y,.99).unproject(camera).multiplyScalar(1/unit);
+    return {x:p.x,y:p.y,z:p.z};
+  }
+  const vertices=[worldAt(.90,-.9),worldAt(.90,.9)];
+  const wire=worldAt(.90,0);
+  const snapshot={primary:{x:0,y:0,z:0,yaw:0},projector,cameraBasis:cameraBasis(camera),
+    solids:[{...wire,w:4,h:8,d:4,model:{}}],secondary:wire,
+    cabinetHologram:()=>({parts:[{vertices,indices:[0,1],step:2,material:{side:2},mesh:{userData:{}},paint:['#1a222c']}]})};
+  function survey(options,marker=wire){
+    const {canvas,calls}=recorder();
+    const placement=ObservationMap.draw(canvas,{...snapshot,secondary:marker},{view:'follow',zoom:1,
+      projectLens:fisheyePoint,viewport:{width:720,height:540},...options});
+    const end=calls.findIndex(c=>c[0]==='terrain' && c[1]==='stroke' && c[3]==='#1a222c');
+    const start=calls.findLastIndex((c,i)=>i<end && c[1]==='beginPath');
+    const line=calls.slice(start,end).filter(c=>['lineTo','moveTo'].includes(c[1])).map(c=>c.slice(-2));
+    const dot=calls.findLast(c=>c[0]==='terrain' && c[1]==='fillRect');
+    return {placement,line,marker:dot && [dot.at(-4)+dot.at(-2)/2,dot.at(-3)+dot.at(-1)/2]};
+  }
+  const flat=survey({fisheye:0}),edges=survey({});
+  assert.equal(edges.placement.fisheye,.22);
+  assert.deepEqual(flat.placement.frame,edges.placement.frame,'the grip stays registered');
+  assert.equal(flat.line.length,2);
+  assert.ok(edges.line.length>2 && Math.max(...edges.line.map(p=>p[0]))-Math.min(...edges.line.map(p=>p[0]))>.1);
+  assert.ok(edges.marker[0]>flat.marker[0]+.1);
+  const middle=worldAt(.40,.15);
+  assert.deepEqual(survey({},middle).marker,survey({fisheye:0},middle).marker);
+  assert.ok(survey({fisheye:1},middle).marker[0]>survey({},middle).marker[0]+.1);
+  const halfway=survey({zoom:.5}).placement.fisheye;
+  assert.ok(halfway>0 && halfway<.22);
+  assert.equal(survey({zoom:.001}).placement.fisheye,0);
+  assert.equal(survey({magnification:.00001}).placement.fisheye,0);
+});
+
+test('the survey resamples the finished edge pixels once and copies the center including alpha',()=>{
+  const camera=new T.PerspectiveCamera(46,720/540,1,24000);
+  camera.position.set(0,160,-350);camera.lookAt(0,16,0);camera.updateMatrixWorld();
+  const frame={primary:{x:0,y:0,z:0,yaw:0},projector:createBlindSpotProjector(T,new T.Scene()),cameraBasis:cameraBasis(camera)};
+  const {canvas}=recorder(),create=canvas.ownerDocument.createElement;
+  let reads=0,src,out;
+  canvas.ownerDocument.createElement=()=>{
+    const layer=create(),ctx=layer.getContext();
+    ctx.createImageData=(width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4)});
+    ctx.getImageData=(_x,_y,w,h)=>{
+      reads++;src=ctx.createImageData(w,h);
+      for(let i=0;i<src.data.length;i++)src.data[i]=i*17%251;
+      return src;
+    };
+    ctx.putImageData=image=>{out=image;};
+    return layer;
+  };
+  const opts={view:'follow',projectLens:fisheyePoint,unprojectLens:unfisheyePoint,viewport:{width:720,height:540}};
+  ObservationMap.draw(canvas,frame,{...opts,zoom:1});
+  assert.equal(reads,1);
+  let changed=0;
+  for(let y=0;y<src.height;y++)for(let x=0;x<src.width;x++){
+    const i=4*(y*src.width+x);
+    if(Math.abs(x/src.width-.5)<.18 && Math.abs(y/src.height-.5)<.18)
+      assert.deepEqual(out.data.subarray(i,i+4),src.data.subarray(i,i+4));
+    if(out.data[i]!==src.data[i])changed++;
+  }
+  assert.ok(changed>20);
+  ObservationMap.draw(canvas,frame,{...opts,zoom:.001});
+  ObservationMap.draw(canvas,frame,{...opts,zoom:1,fisheye:0});
+  assert.equal(reads,1,'flat views use the original unfiltered pixels');
+});
 
 test('all teleport pads, including the final four pips, survive the map detail budget',()=>{
   const map={telepads:[...Array(20).fill(4),3,3,4].map(group=>({group,position:[4,-12]}))};

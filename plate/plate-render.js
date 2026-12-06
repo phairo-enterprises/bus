@@ -1,4 +1,5 @@
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
+import {createWorldFisheye} from './world-fisheye.js';
 import {createBounceLighting} from './bounce-lighting.js';
 import {createDrawSubmissions} from './draw-submissions.js';
 import {createSphereComparison} from './sphere-comparison.js';
@@ -294,6 +295,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return null;
   }
   canvas.style.imageRendering='auto';
+  const fisheye=createWorldFisheye(canvas);
   const scene = new T.Scene();
   scene.background = new T.Color(sceneColors.void);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
@@ -488,7 +490,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
   }));
   const screenMaterials = new Map();
-  const signage=courtLabels(T,canvas);
+  const signage=courtLabels(T,canvas,fisheye.project);
   let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   let updateBonus=null;
@@ -857,7 +859,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(canvas.style.opacity==='0')return;
     const labelId=signage.pick(x,y);
     if (labelId) {if(!chartOnly)onCabinet?.(labelId); return;}
-    ndc.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height);
+    const source=fisheye.unproject(x-bounds.left,y-bounds.top,bounds.width,bounds.height);
+    ndc.set(source.x*2/bounds.width-1,1-source.y*2/bounds.height);
     raycaster.setFromCamera(ndc,camera);
     const roots=fields.pickRoots(raycaster.ray);
     if (scopeAvatar) roots.push(scopeAvatar);
@@ -920,7 +923,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (lensState.view==='free' && event.shiftKey && !contact.body) {
       observer.pan(dx,dy);
     } else if(event.shiftKey && (contact.body || avatarCameraModes.has(lensState.view))){
-      orbit(0,0,true,bankFromDrag(canvas,insetAnchor,event.clientX,event.clientY,dx,dy));
+      orbit(0,0,true,bankFromDrag(canvas,fisheye.anchor(insetAnchor),event.clientX,event.clientY,dx,dy));
     } else orbit(event.pointerType==='mouse'?dx*mouseTurn():dx,dy,contact.body);
   }
   function release(event) {
@@ -1244,6 +1247,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(disposed) return;
     bounceLighting.clear();
     disposed=true;
+    fisheye.destroy();
     window.removeEventListener('blur',clearContacts);
     canvas.removeEventListener('contextmenu',contextMenu);
     canvas.removeEventListener('wheel',wheel);
@@ -1268,8 +1272,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     renderer.dispose();
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
-    newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
+    setFisheye:fisheye.setCoverage,newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
     warmView(point,actor,deadline){fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,
-    graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor};
+    graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),
+    projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?fisheye.speech(projectSpeechPoint(T,camera,point)):null,
+    mapFootprint:()=>fisheye.footprint(physicalFootprint),mapAnchor:()=>fisheye.anchor(insetAnchor)};
 }
