@@ -1,3 +1,4 @@
+import {stationStep} from './test-floor/route.mjs';
 import {INLET_FIXTURES} from './public-inlet/preparation-fixtures.mjs';
 import {sampleStep} from './sample-fixture/route.mjs';
 import {hasEarlierSampleObservation} from './sample-fixture/integration.mjs';
@@ -16,6 +17,8 @@ const stops=new Map([
   ['INSPECT_PUBLIC_INLET','the public inlet at the Old Reservoir'],
   ['TEST_SAFE_SAMPLE','the sample control'],
   ['ISOLATE_PUBLIC_FEED','the public-feed gallery'],
+  ['ISOLATE_TEST_FLOOR','the test-floor sled control'],
+  ['SECURE_SHELTER_RETURN','the shelter return control'],
   ['SPEAK_CORVIN','Corvin at Quiet Station']
 ].map(([id,destination])=>{
   const {label,objectId,anchor}=data.interactions.find(item=>item.id===id);
@@ -33,13 +36,15 @@ export function archiveRoad(r,game){
   let next;
   if(own('SPEAK_CORVIN')){
     const has=t=>r.campaign.tokens.includes(t);
-    if(!r.publicInlet || !has('RESERVOIR_READY') ||
-       (has('PUBLIC_FEED_ISOLATED') && has('TEST_FLOOR_ISOLATED') && has('SHELTER_FEED_ISOLATED'))) return null;
-    if(!has('PUBLIC_FEED_ISOLATED')){
+    if(!r.publicInlet || !has('RESERVOIR_READY') || has('FINAL_PRESERVE_COMMITTED')) return null;
+    if(has('PUBLIC_FEED_ISOLATED') && has('TEST_FLOOR_ISOLATED') && has('SHELTER_FEED_ISOLATED') && r.testSled?.verified) return null;
+    if(r.shelterBrace?.phase==='carried' || r.publicInlet.outlet){
+      next=stationStep(r,stops);
+    }else if(!has('PUBLIC_FEED_ISOLATED')){
       next=stops.get(own('INSPECT_PUBLIC_INLET')?'ISOLATE_PUBLIC_FEED':'INSPECT_PUBLIC_INLET');
     }else{
-      const {junction,outlet}=r.publicInlet;
-      if(outlet || (junction && junction.actorID!==actor)) return null;
+      const {junction}=r.publicInlet;
+      if(junction && junction.actorID!==actor) return null;
       const {objectId,u,v}=junction?INLET_FIXTURES.outlet:INLET_FIXTURES.junction;
       next={objectId,anchor:{u,v},destination:junction?'the public outlet':'the inlet junction at the Old Reservoir',
         command:junction?'OBSERVE_PUBLIC_OUTLET':'TRACE_INLET_JUNCTION',
