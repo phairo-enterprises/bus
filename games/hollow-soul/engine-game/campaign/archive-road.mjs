@@ -1,3 +1,5 @@
+import {sampleStep} from './sample-fixture/route.mjs';
+import {hasEarlierSampleObservation} from './sample-fixture/integration.mjs';
 import {footItinerary} from './foot-itinerary.mjs';
 import {createPlacedCampaignExtension} from './data/extension-binding.mjs';
 import {FINAL_RELEASE_ARCHIVE_ANCHOR} from '../../experiments/object-local-motion/final-release-route-data.mjs';
@@ -5,16 +7,19 @@ import {FINAL_RELEASE_ARCHIVE_ANCHOR} from '../../experiments/object-local-motio
 const data=createPlacedCampaignExtension();
 const notice={id:'READ_ARCHIVE_NOTICE',label:'Read notice N1',objectId:FINAL_RELEASE_ARCHIVE_ANCHOR.objectId,
   anchor:FINAL_RELEASE_ARCHIVE_ANCHOR.avatar,destination:'the Flood Archive reading landing'};
-const stops=[
+const stops=new Map([
   ['READ_ARCHIVE_CANCELLATION','the assignment cabinet'],
   ['SECURE_ARCHIVE_RETURN','the blocked return'],
   ['RELEASE_ARCHIVE_DISCHARGE','the downstream discharge'],
-  ['SPEAK_NELL','Nell at Highfold']
+  ['SPEAK_NELL','Nell at Highfold'],
+  ['INSPECT_PUBLIC_INLET','the public inlet at the Old Reservoir'],
+  ['TEST_SAFE_SAMPLE','the sample control'],
+  ['SPEAK_CORVIN','Corvin at Quiet Station']
 ].map(([id,destination])=>{
   const {label,objectId,anchor}=data.interactions.find(item=>item.id===id);
   const [u,v]=data.offsets[objectId];
-  return {id,label,objectId,destination,anchor:{u:anchor.u-u,v:anchor.v-v}};
-});
+  return [id,{id,label,objectId,destination,anchor:{u:anchor.u-u,v:anchor.v-v}}];
+}));
 
 // A suggested reading order only. A player who opened the discharge
 // independently can continue to Highfold without doubling back for a note.
@@ -23,9 +28,18 @@ export function archiveRoad(r,game){
   if(r.finalRelease.record?.actorID!==actor || r.laneTrial.activeAttemptId) return null;
   const own=id=>r.campaign.records.some(row=>row.actorID===actor && row.interactionId===id);
   const open=r.campaign.tokens.includes('RESERVOIR_APPROACH_OPEN');
-  if(own('SPEAK_NELL') || own('SPEAK_CORVIN')) return null;
-  const next=open?stops[3]:r.finalRelease.notice?.actorID!==actor?notice:
-    stops.find(stop=>!own(stop.id));
+  if(own('SPEAK_CORVIN')) return null;
+  let next;
+  if(!open){
+    if(r.finalRelease.notice?.actorID!==actor) next=notice;
+    else if(!own('READ_ARCHIVE_CANCELLATION')) next=stops.get('READ_ARCHIVE_CANCELLATION');
+    else next=stops.get(r.campaign.tokens.includes('ARCHIVE_RETURN_SECURED')?
+      'RELEASE_ARCHIVE_DISCHARGE':'SECURE_ARCHIVE_RETURN');
+  }else if(!own('SPEAK_NELL')) next=stops.get('SPEAK_NELL');
+  else if(r.campaign.tokens.includes('RESERVOIR_READY')) next=stops.get('SPEAK_CORVIN');
+  else if(!own('INSPECT_PUBLIC_INLET')) next=stops.get('INSPECT_PUBLIC_INLET');
+  else if(hasEarlierSampleObservation(r)) next=stops.get('TEST_SAFE_SAMPLE');
+  else next=sampleStep(r);
   if(!next) return null;
   const path=footItinerary(r,next);
   if(!path.available) return null;
@@ -43,9 +57,12 @@ export function archiveRoad(r,game){
     return game.getAvailableContacts().some(c=>c.contactId===contact)
       ? {destination,target,contact,text:'Continue toward '+destination+'.'}:null;
   }
-  const command=next===notice?notice.id:'CAMPAIGN_INTERACT';
+  if(next.waitUpdates) return {destination,target,waitUpdates:next.waitUpdates,
+    text:next.label+'. '+next.waitUpdates+' updates remaining.'};
+  if(next.blocked) return {destination,target,blocked:true,text:next.label+'.'};
+  const command=next===notice?notice.id:next.command??'CAMPAIGN_INTERACT';
   const offered=game.getAvailableInteractions().some(o=>o.type===command &&
-    (next===notice || o.payload?.interactionId===next.id));
+    (command!=='CAMPAIGN_INTERACT' || o.payload?.interactionId===next.id));
   if(!offered) return null;
-  return {destination,target,command,...(next===notice?{}:{interactionId:next.id}),text:next.label+'.'};
+  return {destination,target,command,...(command==='CAMPAIGN_INTERACT'?{interactionId:next.id}:{}),text:next.label+'.'};
 }
