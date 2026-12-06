@@ -10,7 +10,7 @@ test('Return Works retains the observed edge before and after each return',()=>{
   assert.deepEqual(game.getReturnWorksJournal(),[]);
   const act=type=>game.interact(type);
   const inspect='INSPECT_RETURN_PIECE', inspectT2='INSPECT_VERIFICATION_PIECE';
-  const status=()=>game.getCampaignContent().lines.at(-1).text;
+  const status=()=>game.getCampaignContent().lines.find(l=>l.speaker==='STATUS').text;
   const idle=()=>game.navigationUpdate({heading:null,move:false,attack:false,defend:false});
   reachReturnWorksPublic(game); act('REQUEST_RETURN_WORKS'); enterReturnWorksObserver(game);
   reachReturnWorksInspection(game); act(inspect);
