@@ -463,7 +463,7 @@ globalThis.ObservationMap=(()=>{
     const planes=[[0,0,1,-surveyNear],[1,0,-xmin,0],[-1,0,xmax,0],
       [0,1,-ymin,0],[0,-1,ymax,0]];
     const planeDistance=(n,p)=>n[0]*p.x+n[1]*p.y+n[2]*p.z+n[3];
-    const projectSurvey=vertices=>vertices.map(surveyPoint);
+    const projectSurvey=vertices=>vertices.map(p=>p.screen??=surveyPoint(p));
     function intersection(a,b,da,db){
       const t=da/(da-db);
       return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,
@@ -704,9 +704,18 @@ globalThis.ObservationMap=(()=>{
     for(const sample of subpixels.values())scene.push(sample);
     scene.sort((a,b)=>b.depthKey-a.depthKey);
     paint.lineJoin='round';
+    // Tiny projected faces are often smaller than a single survey texel.
+    // Keep their authored painter order, including translucent rear faces,
+    // without issuing a native Canvas path per triangle in a dense survey.
+    const tiles=scene.length>=900 && layerW*layerH<=262144 && !full &&
+      typeof paint.createImageData==='function' && rasterPainter(v,canvas.ownerDocument,paint,layerW,layerH,rasterLeft,rasterTop,dx,dy);
     let lastPaint,lastAlpha;
     for(const item of scene){
       const {points,color,edge,texture,lines}=item;
+      if(tiles){
+        if(!texture && tiles.draw(item,full))continue;
+        tiles.flush();
+      }
       if(lastAlpha!==item.opacity)paint.globalAlpha=lastAlpha=item.opacity;
       if(item.pixel){
         if(lastPaint!==color)paint.fillStyle=lastPaint=color;
@@ -728,6 +737,7 @@ globalThis.ObservationMap=(()=>{
       }
       if(edge){paint.strokeStyle=edge;paint.lineWidth=full?1:Math.max(1,1/dx*.56);paint.stroke();}
     }
+    if(tiles)tiles.flush();
     function locationOnMap(point){
       if(!finite(point))return null;
       const p=local(point);
@@ -850,6 +860,139 @@ globalThis.ObservationMap=(()=>{
       lockPoint:socket&&{...socket,radius:4},angleOpacity:alpha,modelCount:models,modelPrimitives:triangles,
       rasterWidth:layerW,rasterHeight:layerH,plateTests,branchTests,frame:frame.map(q=>[q.x,q.y]),
       hitRegion:frame.length>=3?'polygon('+frame.map(p=>p.x.toFixed(2)+'px '+p.y.toFixed(2)+'px').join(',')+')':'inset(50%)'};
+  }
+  const surveyColors=new Map();
+  function surveyRGBA(style){
+    if(surveyColors.has(style))return surveyColors.get(style);
+    let rgba;
+    if(/^#[\da-f]{6}$/i.test(style)){
+      const rgb=parseInt(style.slice(1),16);
+      rgba=[rgb>>>16,(rgb>>>8)&255,rgb&255,1];
+    }else if(/^#[\da-f]{3}$/i.test(style)){
+      const rgb=parseInt(style.slice(1),16);
+      rgba=[(rgb>>>8)*17,((rgb>>>4)&15)*17,(rgb&15)*17,1];
+    }else{
+      const match=/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/i.exec(style);
+      if(match)rgba=[+match[1],+match[2],+match[3],match[4]===undefined?1:+match[4]];
+    }
+    if(surveyColors.size>=4096)surveyColors.clear();
+    surveyColors.set(style,rgba);
+    return rgba;
+  }
+  function rasterPainter(view,document,context,width,height,left,top,dx,dy){
+    const layer=view.flatLayer??=document.createElement('canvas');
+    if(layer.width!==width)layer.width=width;
+    if(layer.height!==height)layer.height=height;
+    const bitmap=layer.getContext('2d');
+    const image=bitmap.createImageData(width,height),data=image.data;
+    let dirty=false,dirtyLeft=width,dirtyRight=0,dirtyTop=height,dirtyBottom=0;
+    let xs=[],ys=[],minX,maxX,minY,maxY;
+    // Round joins share coverage at corners. Accumulate once per path to
+    // preserve source alpha where two edges meet.
+    const strokeMask=new Uint8Array(width*height),touched=new Int32Array(width*height);
+    const coverage=new Float32Array(width);
+    function blend(pixel,color,alpha){
+      if(alpha<=0)return;
+      const i=pixel*4,behind=(1-alpha)*data[i+3]/255,out=alpha+behind;
+      const weight=alpha/out;
+      data[i]+=weight*(color[0]-data[i]);
+      data[i+1]+=weight*(color[1]-data[i+1]);
+      data[i+2]+=weight*(color[2]-data[i+2]);
+      data[i+3]=255*out;
+    }
+    function fill(color,opacity){
+      const start=Math.max(0,Math.floor(minY)),stop=Math.min(height,Math.ceil(maxY));
+      for(let y=start;y<stop;y++){
+        const lo=Math.max(minY,y),hi=Math.min(maxY,y+1),weight=(hi-lo)/4;
+        let startX=width,endX=-1;
+        for(let sample=0;sample<4;sample++){
+          const at=lo+(sample+.5)*weight;
+          let a=Infinity,b=-Infinity;
+          for(let i=0,j=xs.length-1;i<xs.length;j=i++){
+            if((ys[i]>at)===(ys[j]>at))continue;
+            const x=xs[i]+(xs[j]-xs[i])*(at-ys[i])/(ys[j]-ys[i]);
+            a=Math.min(a,x);b=Math.max(b,x);
+          }
+          if(a>=b)continue;
+          const first=Math.max(0,Math.floor(a)),last=Math.min(width-1,Math.ceil(b)-1);
+          startX=Math.min(startX,first);endX=Math.max(endX,last);
+          for(let x=first;x<=last;x++)coverage[x]+=(Math.min(x+1,b)-Math.max(x,a))*weight;
+        }
+        for(let x=startX;x<=endX;x++){
+          blend(y*width+x,color,opacity*coverage[x]);coverage[x]=0;
+        }
+      }
+    }
+    function stroke(color,opacity,radius,closed){
+      let count=0;
+      const reach=radius+.5;
+      for(let i=closed?0:1;i<xs.length;i++){
+        const j=(i+xs.length-1)%xs.length,ax=xs[j],ay=ys[j],bx=xs[i],by=ys[i];
+        const vx=bx-ax,vy=by-ay,norm=vx*vx+vy*vy;
+        if(!norm)continue;
+        const start=Math.max(0,Math.floor(Math.min(ay,by)-reach)),end=Math.min(height,Math.ceil(Math.max(ay,by)+reach));
+        for(let y=start;y<end;y++){
+          const cy=y+.5;
+          let l=ax,r=bx;
+          if(vy){
+            l=ax+vx*clamp((cy-reach-ay)/vy,0,1);r=ax+vx*clamp((cy+reach-ay)/vy,0,1);
+          }
+          const first=Math.max(0,Math.floor(Math.min(l,r)-reach)),last=Math.min(width,Math.ceil(Math.max(l,r)+reach));
+          for(let x=first;x<last;x++){
+            const rx=x+.5-ax,ry=cy-ay,t=(rx*vx+ry*vy)/norm;
+            if(!closed && (t<0 || t>1))continue;
+            const u=clamp(t,0,1),sx=rx-u*vx,sy=ry-u*vy,sq=sx*sx+sy*sy;
+            if(sq>=reach*reach)continue;
+            const alpha=Math.min(255,Math.round(255*(reach-Math.sqrt(sq))));
+            const index=y*width+x;
+            if(alpha>strokeMask[index]){
+              if(!strokeMask[index])touched[count++]=index;
+              strokeMask[index]=alpha;
+            }
+          }
+        }
+      }
+      for(let i=0;i<count;i++){
+        const pixel=touched[i];blend(pixel,color,opacity*strokeMask[pixel]/255);strokeMask[pixel]=0;
+      }
+    }
+    function draw(item,full){
+      const color=surveyRGBA(item.color),edge=item.edge && surveyRGBA(item.edge);
+      if(!color || item.edge && !edge)return false;
+      if(item.pixel){
+        const x=(item.pixel.x-left)*dx,y=(item.pixel.y-top)*dy;
+        xs=[x,x+1,x+1,x];ys=[y,y,y+1,y+1];minX=x;maxX=x+1;minY=y;maxY=y+1;
+      }else{
+        xs.length=ys.length=item.points.length;minX=minY=Infinity;maxX=maxY=-Infinity;
+        for(let i=0;i<item.points.length;i++){
+          const x=xs[i]=(item.points[i].x-left)*dx;minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+          const y=ys[i]=(item.points[i].y-top)*dy;minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+        }
+      }
+      const radius=(item.lines?Math.max(.85,1/dx):full?1:Math.max(1,.56/dx))*(dx+dy)/4;
+      const margin=item.lines || edge?radius+.5:0;
+      dirty=true;dirtyLeft=Math.min(dirtyLeft,minX-margin);dirtyRight=Math.max(dirtyRight,maxX+margin);
+      dirtyTop=Math.min(dirtyTop,minY-margin);dirtyBottom=Math.max(dirtyBottom,maxY+margin);
+      if(item.lines){stroke(color,color[3]*item.opacity,radius,false);return true;}
+      fill(color,color[3]*item.opacity);
+      if(edge)stroke(edge,edge[3]*item.opacity,radius,true);
+      return true;
+    }
+    // Compose each consecutive run before the next live texture. Keep the
+    // native canvas write-only even when a texture comes from another origin.
+    function flush(){
+      if(!dirty)return;
+      const x=clamp(Math.floor(dirtyLeft),0,width),y=clamp(Math.floor(dirtyTop),0,height);
+      const w=clamp(Math.ceil(dirtyRight),0,width)-x,h=clamp(Math.ceil(dirtyBottom),0,height)-y;
+      if(w>0 && h>0){
+        bitmap.putImageData(image,0,0,x,y,w,h);
+        context.save();context.setTransform(1,0,0,1,0,0);context.globalAlpha=1;
+        context.drawImage(layer,x,y,w,h,x,y,w,h);context.restore();
+        for(let row=y;row<y+h;row++)data.fill(0,4*(row*width+x),4*(row*width+x+w));
+      }
+      dirty=false;dirtyLeft=width;dirtyRight=0;dirtyTop=height;dirtyBottom=0;
+    }
+    return {draw,flush};
   }
   function placement(canvas){return !canvas?.hidden && views.get(canvas)?.placement || null;}
   // Kept for lens and scope clients. World visibility is independent of the map.
