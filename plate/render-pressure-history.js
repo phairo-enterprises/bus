@@ -2,8 +2,8 @@
 // Use measured paint cost here. Network receipts and idle frame gaps supply
 // no evidence about the cost of drawing the scene.
 export function createRenderPressureHistory() {
-  let previous=null,pending=null;
-  function note(now,cost) {
+  let previous=null,pending=null,lastPaint=null;
+  function sample(now,cost) {
     if(!Number.isFinite(now) || !Number.isFinite(cost) || cost<50)return;
     if(previous && now>previous.time && now-previous.time<=10000){
       const worst=Math.max(previous.cost,cost);
@@ -12,13 +12,22 @@ export function createRenderPressureHistory() {
     }
     previous={time:now,cost};
   }
+  function note(now,cost,gap=0,overBudget=false) {
+    // WebGL can submit a costly frame before the GPU finishes. Count that
+    // frame once, only if drawing exceeded its geometry/effect budget and
+    // the very next display callback was delayed.
+    if(lastPaint?.overBudget && lastPaint.cost<50 && gap>=50 && Math.abs(now-lastPaint.time-gap)<2)
+      sample(lastPaint.time,gap);
+    sample(now,cost);
+    lastPaint={time:now,cost,overBudget};
+  }
   function take(now) {
     const total=pending && now-pending.time<=3000?pending.total:0;
     if(total)previous=null;
     pending=null;
     return total;
   }
-  return {note,take,reset(){previous=pending=null;}};
+  return {note,take,reset(){previous=pending=lastPaint=null;}};
 }
 
 export function renderRecovery(total,index=1) {

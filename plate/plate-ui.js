@@ -3536,7 +3536,7 @@ function frame(time) {
     }
     if(renderTurns){
       const paintCost=performance.now()-paintStart;
-      if(!hold)(campaign?cabinetClock:game).notePaint(time,paintCost);
+      if(!hold)(campaign?cabinetClock:game).notePaint(time,paintCost,displayGap,playBudget().rendering);
       turnRendering.painted(state.map,hold,paintCost,displayGap);
     }
     if(compare){

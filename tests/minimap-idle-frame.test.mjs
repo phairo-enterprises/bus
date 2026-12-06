@@ -31,7 +31,7 @@ test('an offscreen minimap coasts at courtyard cadence and responds to camera an
     shellActive:on,document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
     world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},
-    game:{getState:()=>scene,notePaint:idle,driving:{view:identity}},gauge:{syncScope:idle},
+    game:{getState:()=>scene,notePaint:idle,driving:{view:identity}},playBudget:()=>({rendering:false}),gauge:{syncScope:idle},
     revive:{getState:()=>({})},hollowScene:{getState:()=>({})},lastLessonRoom:null,
     mapView:{},canvas:{clientWidth:960,clientHeight:540},devicePixelRatio:1,screenFeeds:{hasSources:off},
     mapFocused:false,mapControls:{update:idle},reducedMotion:{matches:false},

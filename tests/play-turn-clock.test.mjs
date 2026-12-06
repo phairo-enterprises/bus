@@ -270,6 +270,22 @@ test('one expensive draw outside the repeat window and a late receipt do not sta
   assert.ok(clock.state.nextAt<13000);
 });
 
+test('two over-budget GPU submissions with measured delayed delivery qualify once each',()=>{
+  const clock=createPlayTurnClock(120);
+  for(const t of [0,70,140]){
+    clock.notePaint(t,2,70,true);
+    clock.advance(t,null,true,()=>({choice:'stop'}),null,false);
+    if(t<140)assert.equal(clock.state,null);
+  }
+  assert.equal(clock.state.recovery.total,5);
+  clock.reset();
+  for(const t of [0,70,140,210]){
+    clock.notePaint(t,2,70,false);
+    clock.advance(t,null,true,()=>({choice:'stop'}),null,false);
+  }
+  assert.equal(clock.state,null);
+});
+
 test('both peer seats see the rendering horizon, keep early plans sealed, and complete five agreed turns',async()=>{
   const link={kind:'race',phase:'open',turns:true};
   const anchor=[0,2000].map(x=>({component:{speed:24,gravity:5,jump:30},pose:{x,y:0,z:0,vy:0,steps:0}}));
