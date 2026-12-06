@@ -13,7 +13,7 @@ test('an offscreen minimap coasts at courtyard cadence and responds to camera an
   const scene={mapId:'backup-strats',map:{},mode:'play',actor:{}};
   const lens={view:'follow',zoom:1,pitch:0};
   const mapCanvas={hidden:true},panel={open:false};
-  const submissions=[],ticks=[],inspectionFrames=[];
+  const submissions=[],ticks=[],inspectionFrames=[],activePaints=[];
   let hold=false;
   // The renderer projects the housing out of sight at the initial pitch.
   // Exercise the real display loop, including the idle timer and input wakeup.
@@ -32,7 +32,7 @@ test('an offscreen minimap coasts at courtyard cadence and responds to camera an
     shellActive:on,document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
     world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},
-    game:{getState:()=>scene,notePaint:idle,driving:{view:identity}},playBudget:()=>({rendering:false}),gauge:{syncScope:idle},
+    game:{getState:()=>scene,notePaint:(_time,_cost,_gap,_budget,active)=>activePaints.push(active),driving:{view:identity}},playBudget:()=>({rendering:false}),gauge:{syncScope:idle},
     revive:{getState:()=>({})},hollowScene:{getState:()=>({})},lastLessonRoom:null,
     mapView:{},canvas:{clientWidth:960,clientHeight:540},devicePixelRatio:1,screenFeeds:{hasSources:off},
     heldSources:new Map(),flightStick:{x:0,y:0},inspectHologram:idle,mapZoom:()=>1,
@@ -52,12 +52,14 @@ test('an offscreen minimap coasts at courtyard cadence and responds to camera an
   // Thirty 120 Hz callbacks span 250 ms. Three full paints are due.
   for(let i=1;i<=30;i++)frame(400+i*1000/120);
   assert.equal(submissions.length-beforeIdle,3);
+  assert.ok(activePaints.slice(-3).every(active=>active===false));
   assert.equal(ticks.length,32);
   assert.equal(mapCanvas.hidden,true);
 
   lens.pitch=.4;
   frame(651);
   assert.equal(submissions.length,beforeIdle+4);
+  assert.equal(activePaints.at(-1),true);
   assert.equal(mapCanvas.hidden,false);
   panel.open=true;
   frame(652);

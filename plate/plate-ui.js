@@ -2703,7 +2703,7 @@ function drawTurnControls(turn,state) {
   if(recovery){
     const seconds=Math.max(0,Math.ceil((turn.nextAt-performance.now())/1000));
     const planning=turn.phase==='planning' || turn.phase==='waiting' && !turn.serial;
-    const timer=planning && seconds?' · '+(recovery.index===1?'Preparing views · ':'')+seconds+' s':'';
+    const timer=planning && seconds?' · '+(recovery.planningMs===30000?'Preparing views · ':'')+seconds+' s':'';
     const label='Turn '+recovery.index+' of '+recovery.total+' · '+turn.turnSizeMs/1000+' s per turn'+timer;
     if(turnTiming.textContent!==label)turnTiming.textContent=label;
   }
@@ -3486,10 +3486,10 @@ function frame(time) {
   const obscured=panel.open || commandsBlocked;
   const regularCourt=!program && state.mapId===hubId && state.mode==='play';
   const liveFeed=regularCourt && screenFeeds.hasSources();
-  const idle=regularCourt?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
+  const sceneInterval=state.mode==='play'?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
     devicePixelRatio,mapControls.scale,mapControls.magnification,mapControls.pan,mapControls.locked,mapControls.visionPlacement,hologramInspection?.yaw,hologramInspection?.pitch,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
-  const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:idle;
+  const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:regularCourt?sceneInterval:0;
   // Keep the displayed courtyard behind a static menu. A software GPU can
   // otherwise spend every available frame repainting it while a player types.
   // Camera changes preview immediately; live sources and program views run on.
@@ -3563,7 +3563,7 @@ function frame(time) {
     }
     if(renderTurns){
       const paintCost=performance.now()-paintStart;
-      if(!hold)(campaign?cabinetClock:game).notePaint(time,paintCost,displayGap,playBudget().rendering);
+      if(!hold)(campaign?cabinetClock:game).notePaint(time,paintCost,displayGap,playBudget().rendering,sceneInterval===0,state.mapId??state.map.id);
       turnRendering.painted(state.map,hold,paintCost,displayGap);
     }
     if(compare){

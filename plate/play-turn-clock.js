@@ -4,14 +4,15 @@ import {createRenderPressureHistory,renderRecovery} from './render-pressure-hist
 // the submitted number of movement ticks, even if a later frame is delayed.
 export function createPlayTurnClock(hz) {
   let previousMicros=null,remainder=0,slowFrames=0,healthySince=null;
-  let turn=null,round=0,serial=0;
+  let turn=null,round=0,serial=0,observedPeer=null;
   let turnSizeMs=500,automatic=true,renderGraceUntil=0;
   const paintHistory=createRenderPressureHistory();
 
-  function reset() {
-    previousMicros=healthySince=turn=null;
+  function reset({sameScene=false}={}) {
+    if(sameScene)paintHistory.held(Boolean(turn?.recovery || observedPeer?.state?.recovery));
+    else paintHistory.reset();
+    previousMicros=healthySince=turn=observedPeer=null;
     remainder=slowFrames=renderGraceUntil=0;
-    paintHistory.reset();
   }
   function begin(now,source,interval,recovery=null) {
     const planningMs=recovery?.planningMs??(turn?interval:Math.max(1500,interval));
@@ -39,9 +40,11 @@ export function createPlayTurnClock(hz) {
     const slow=elapsed>=150 || slowFrames>=3;
     const interval=Math.min(1500,Math.max(500,elapsed*2,link?.interval||0));
     const source=link?.source??(link?'network':'rendering');
-    const pressure=playing && allowShortTurns && (slow || link) && (source==='network' || now>=renderGraceUntil);
-    if(peer?.active && slow)peer.noteDisplayPressure();
-    if(!playing){turn=null;paintHistory.reset();}
+    observedPeer=peer;
+    const pressure=playing && allowShortTurns && (slow || link) && (source==='network' || now>=renderGraceUntil && paintHistory.allowFallback);
+    if(peer?.active && slow && !peer.state?.recovery && paintHistory.allowFallback)peer.noteDisplayPressure();
+    if(peer?.state?.recovery)paintHistory.held(true);
+    if(!playing){paintHistory.held(Boolean(turn?.recovery));turn=null;}
     if(pressure)healthySince=null;
     else healthySince??=now;
 
@@ -49,10 +52,10 @@ export function createPlayTurnClock(hz) {
     if(playing && (!turn || finished || turn.phase==='planning' && !turn.recovery && turn.source==='rendering')){
       const recovery=turn?.recovery;
       const next=recovery && recovery.index<recovery.total?renderRecovery(recovery.total,recovery.index+1):null;
-      const count=next?0:paintHistory.take(now);
-      if(next || count){
-        if(peer){if(count)peer.prepareRendering(count);}
-        else begin(now,'rendering',interval,next??renderRecovery(count));
+      const request=recovery || peer?.active?null:paintHistory.take(now);
+      if(next || request){
+        if(peer){if(request)peer.prepareRendering(request.total,request.continuation);}
+        else begin(now,'rendering',interval,next??renderRecovery(request.total,1,request.continuation));
       }else if(finished){
         if(recovery && (!link || link.source==='rendering')){
           turn=null;renderGraceUntil=now+10000;
@@ -81,6 +84,12 @@ export function createPlayTurnClock(hz) {
     if(turn){ticks=Math.min(ticks,turn.remaining);turn.remaining-=ticks;}
     return ticks;
   }
-  return {advance,reset,submit,configure,notePaint:paintHistory.note,suspend(now){previousMicros=Math.round(now*1000);},
+  function notePaint(now,cost,gap,overBudget,active,scene){
+    const owner=turn??observedPeer?.state;
+    if(owner){paintHistory.held(Boolean(owner.recovery));return;}
+    paintHistory.note(now,cost,gap,overBudget,active,scene);
+  }
+  return {advance,reset,submit,configure,notePaint,get allowRenderFallback(){return paintHistory.allowFallback;},
+    suspend(now){previousMicros=Math.round(now*1000);},
     defer(count){if(turn?.phase==='playback')turn.remaining+=count;},get state(){return turn;}};
 }
