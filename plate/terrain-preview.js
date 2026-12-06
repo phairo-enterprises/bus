@@ -1,8 +1,9 @@
 import {plateFloorAt} from './tectonic-plates.js';
-import {terrainPaint,enclosureColor,enclosureOpacity,enclosureFacetShade,tesseractLook} from './arcade-palette.js';
+import {terrainPaint,enclosureColor,enclosureOpacity,tesseractLook} from './arcade-palette.js';
+import {graphicsEdition,lightEnamelFacet} from './graphics-edition.js';
 import {unitsPerMetre} from './community-geometry.js';
 
-const preparedBatches=new WeakMap();
+const preparedEditions={'4.0':new WeakMap(),'5.0':new WeakMap()};
 const rangeCallbacks=new WeakMap();
 
 // These callbacks select a subset of the existing indices. Replacing either
@@ -27,6 +28,7 @@ function firstPlaneAtOrAbove(faces,eye){
 // for any eye position, including an eye between two decks. The canonical
 // index remains valid for raycasts and a panorama can use its own camera.
 export function addTerrainPreviews(T,stage,own,batches) {
+  const preparedBatches=preparedEditions[graphicsEdition()],facetColor=new T.Color();
   const materials=new Map(),viewport=new T.Vector4(),swatch=new T.Color();
   const normal=new T.Vector3(),edge=new T.Vector3();
   function attach(spec,material){
@@ -80,11 +82,12 @@ export function addTerrainPreviews(T,stage,own,batches) {
       // world lights. The resident cliff mesh also bakes darker edge strata.
       const cliff=p.thickness>=unitsPerMetre&&(!enclosure||tesseractLook);
       const add=(axis,positive,plane,a,b,c,d,shade)=>{
+        facetColor.copy(swatch).multiplyScalar(shade);
         if(enclosure && tesseractLook){
           normal.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
           edge.set(c[0]-a[0],c[1]-a[1],c[2]-a[2]);
           normal.cross(edge).normalize();
-          shade*=enclosureFacetShade(normal.x,normal.y,normal.z);
+          lightEnamelFacet(facetColor,normal.x,normal.y,normal.z);
         }
         const family=split?axis:'solid';
         let data=families.get(family);
@@ -93,7 +96,7 @@ export function addTerrainPreviews(T,stage,own,batches) {
         }
         const index=data.positions.length/3;
         data.positions.push(...a,...b,...c,...d);
-        for(let i=0;i<4;i++)data.colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
+        for(let i=0;i<4;i++)data.colors.push(facetColor.r,facetColor.g,facetColor.b);
         (positive?data.positive:data.negative).push({plane,index,top:-p.floor});
         data.thickness=Math.max(data.thickness,p.thickness);
       };

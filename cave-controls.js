@@ -33,6 +33,7 @@ function connectCaveKeyboard(rawActions) {
         event.preventDefault();
         caveBoard.toggleFull();
     });
+    document.addEventListener('shellcontrollayout',()=>{if(isActive())caveBoard.openLayout();});
     const sync = () => { if (isActive()) caveBoard.refresh(true); else caveBoard.suspend(); };
     document.addEventListener('shellstatechange',sync);
     document.addEventListener('visibilitychange',sync);

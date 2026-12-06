@@ -149,7 +149,7 @@
   & #plate #panel .help-table { width:100%; }
   & #plate #panel .help-table :is(th,td) { padding:.3rem; text-align:left; }
   & #plate #panel :is(.panel-option,.panel-link,.start,button,.file-input),
-  & #plate :is(.mast button,.action,.rail-step,.slot,#menu,#start,#touchpad button,#map-view),
+  & #plate :is(.mast button,.action,.rail-step,.slot,#menu,#start,#touchpad button),
   & #plate .cabinet-transfer-actions button, & .hollow-soul-hud button,
   & .max-key-menu button, & .max-key-editor :is(button,select),
   & .command-board :is(.cb-key,.cb-control,.cb-move,.cb-result), & .max-qwerty button,
@@ -186,8 +186,6 @@
   & #plate #playhud p, & #max-mouse .mouse-pad span { color:var(--ts-quiet); }
   & #plate #playhud #race, & #plate #playhud #campaign { color:var(--ts-yellow); }
   & #plate #toast { background:var(--ts-panel); color:var(--ts-ink); border:1px solid var(--ts-line); }
-  & #plate #map-zoom-controls button { color:var(--ts-cyan); background:#162139eb; border-color:var(--ts-line); }
-  & #plate #map-zoom-controls [data-map-lock][data-at-socket] { background:transparent; border-color:transparent; color:var(--ts-ink); }
 
   & .command-board .cb-key kbd, & .command-board .cb-binding kbd { color:var(--ts-cyan); }
   & .command-board :is(.cb-key-name,.cb-binding) { color:var(--ts-ink); }
@@ -215,12 +213,12 @@
   & .max-qwerty { background:var(--ts-panel); border-color:var(--ts-line); color:var(--ts-ink); }
   & #max-mouse .mouse-close { border-color:var(--ts-line); }
 
-  & #plate #panel :is(button,.panel-link):hover, & #plate :is(.slot,.action,.rail-step,#map-view):hover,
+  & #plate #panel :is(button,.panel-link):hover, & #plate :is(.slot,.action,.rail-step):hover,
   & .command-board :is(.cb-key,.cb-result,.cb-control):not(:disabled):hover {
     background-color:var(--ts-face);
     border-color:var(--ts-cyan);
   }
-  & #plate #panel button[aria-pressed=true], & #plate :is(.slot[aria-pressed=true],#map-view[aria-pressed=true],#touchpad .held),
+  & #plate #panel button[aria-pressed=true], & #plate :is(.slot[aria-pressed=true],#touchpad .held),
   & #plate .max-key-layer .max-key-held, & #plate .max-qwerty button:is([data-down],[aria-pressed=true],:active),
   & .max-key-movement-modes button[aria-pressed=true], & .max-qwerty button:is([data-down],[aria-pressed=true],:active),
   & .command-board :is(.cb-key,.cb-control):is([aria-pressed=true],[data-held],:active) {
@@ -231,7 +229,7 @@
   }
   & #plate .slot[aria-pressed=true] .slot-tag { color:#13201b; background:var(--ts-green); }
   & #plate .max-key-layer .max-key-selected, & :is(#plate #panel,.command-board,.max-key-editor,.max-key-menu,#max-mouse) :focus-visible,
-  & #plate #map-zoom-controls button:focus-visible, & .single-shell .cave-bumper button:focus-visible,
+  & .single-shell .cave-bumper button:focus-visible,
   & .single-shell :is(#immersion-prompt,#close-game):focus-visible {
     outline:2px solid var(--ts-yellow);
     outline-offset:-2px;

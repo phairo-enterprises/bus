@@ -46,7 +46,7 @@
   --cap-modifier: url('./keycap-modifier.png');
   --cap-space: url('./keycap-space.png');
 }
-:root :is(#plate #map-zoom-controls, #plate, .command-board, .max-qwerty, .max-key-layer)
+:root :is(#plate, .command-board, .max-qwerty, .max-key-layer)
     button:has(> .wire-cap) {
   --cap-image: var(--cap-letter);
   --cap-slice: 15 16 16;
@@ -61,7 +61,7 @@
   text-shadow: 0 1px 1px #00180c, 1px 0 1px #00180c;
   & kbd { color: #ceffdc; }
   & .cb-key-name { color: #e0faeb; }
-  &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]:not([data-map-lock])) {
+  &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]) {
     --cap-travel: 2px;
     color: #fff7c2;
     & kbd { color: #fff7c2; }
@@ -100,8 +100,7 @@
 }
 /* Existing hit boxes retain ownership of focus, dragging and pointer input.
    Utility keys share the wider casting without creating extra DOM per key. */
-:root :is(#plate #map-zoom-controls button:not(:has(> .wire-cap)),
-    .single-shell #plate .mast nav button:not(:has(> .wire-cap)), #plate #map-view,
+:root :is(.single-shell #plate .mast nav button:not(:has(> .wire-cap)),
     .command-board .cb-head button, .command-board .cb-result, .max-qwerty .qk-head button) {
   border: 1px solid transparent;
   border-radius: 0;
@@ -113,32 +112,9 @@
   &:is(:active, [data-dragging], [aria-pressed="true"]) { color: #fff7c2; }
   &:focus-visible { outline: 2px solid #c4ffd3; outline-offset: -2px; }
 }
-:root #plate #map-zoom-controls button[data-map-lock] {
-  color: #c6ffd9;
-  border-color: transparent;
-  background: transparent;
-}
-:root #plate #map-zoom-controls [data-map-lock] .latch-icon {
-  width: 65%; height: 65%; max-width: 30px; max-height: 30px;
-  pointer-events: none;
-}
-:root #plate #map-zoom-controls [data-map-pan] {
-  font-size: 0;
-  &::after {
-    content: "";
-    width: 46%; height: 44%;
-    background:
-      linear-gradient(#ffdc8e, #ffdc8e) 50% var(--anchor-y,50%)/58% 3px no-repeat,
-      linear-gradient(#70b58c,#70b58c) 30% center/1px 93% no-repeat,
-      linear-gradient(#70b58c,#70b58c) 70% center/1px 93% no-repeat;
-  }
-  &[data-map-anchor="rear"] { --anchor-y: 88%; }
-  &[data-map-anchor="front"] { --anchor-y: 12%; }
-}
 @media (forced-colors: active) {
   :root button:has(> .wire-cap) { outline: 1px solid ButtonText; outline-offset: -1px; }
   .wire-cap { visibility: hidden; }
-  :root #plate #map-zoom-controls [data-map-pan] { font-size: 15px; }
 }
 
 /* Keep the map's selected accent. The idle surface, focus mark, and solid

@@ -24,7 +24,8 @@ import {authoredCityExamples} from './gauge-city-roster.js';
 import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
-import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,enclosureFacetShade,courtChecks,isEnclosure} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtChecks,isEnclosure} from './arcade-palette.js';
+import {lightEnamelFacet} from './graphics-edition.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
 // Standalone deterministic simulation callers can step the full authored world synchronously.
@@ -186,14 +187,16 @@ export function buildPaving(T,stage,own,space) {
   const enclosureMaterials=new Map();
   let enclosureBox;
   const shaded=new WeakSet();
+  const facetColor=new T.Color();
   function shadeFacets(geometry){
     if(shaded.has(geometry))return;
     shaded.add(geometry);
     const normals=geometry.getAttribute('normal'),paint=geometry.getAttribute('color'),shades=[];
     for(let i=0;i<normals.count;i++){
-      const shade=enclosureFacetShade(normals.getX(i),normals.getY(i),normals.getZ(i));
-      if(paint)shades.push(shade*paint.getX(i),shade*paint.getY(i),shade*paint.getZ(i));
-      else shades.push(shade,shade,shade);
+      if(paint)facetColor.fromBufferAttribute(paint,i);
+      else facetColor.setRGB(1,1,1);
+      lightEnamelFacet(facetColor,normals.getX(i),normals.getY(i),normals.getZ(i));
+      shades.push(facetColor.r,facetColor.g,facetColor.b);
     }
     geometry.setAttribute('color',new T.Float32BufferAttribute(shades,3));
   }
@@ -215,7 +218,7 @@ export function buildPaving(T,stage,own,space) {
     }
     if(tesseractLook){
       if(geometry===tile)geometry=enclosureBox??=own(tile.clone());
-      // The same neutral facet values reach Canvas and WebGL, including the
+      // The same baked facet values reach Canvas and WebGL, including the
       // boxes seen before the full mountain mesh streams into view.
       shadeFacets(geometry);
     }

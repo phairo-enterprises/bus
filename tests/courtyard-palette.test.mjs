@@ -4,10 +4,34 @@ import {createRequire} from 'node:module';
 import {arcadeColors,arcadeFinish,authoredTerrainColor,terrainPaint} from '../plate/arcade-palette.js';
 import {buildCourt,courtPlate} from '../plate/arcade-court.js';
 import {addTerrainPreviews} from '../plate/terrain-preview.js';
+import {graphicsEdition,setGraphicsEdition,lightEnamelFacet} from '../plate/graphics-edition.js';
 import {buildPaving,worldSpace} from '../plate/world-landmarks.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const rgb=color=>[color>>16,(color>>8)&255,color&255];
+
+test('4.0 and 5.0 switch the lighting on the same streamed geometry and restore the original vertex colors',()=>{
+  const original=graphicsEdition();
+  const batch={kind:'enclosure',plates:[worldSpace.plates.find(p=>p.region==='mountain-rim')]};
+  function sample(edition){
+    setGraphicsEdition(edition);
+    const stage=new T.Group();
+    addTerrainPreviews(T,stage,resource=>resource,[batch]);
+    const geometry=stage.children[0].geometry;
+    return {positions:geometry.attributes.position.array,paint:geometry.attributes.color.array};
+  }
+  try{
+    const reference=sample('4.0');
+    const neutral=lightEnamelFacet(new T.Color(1,1,1),0,-1,0);
+    assert.deepEqual(neutral.toArray(),[.58,.58,.58]);
+    const next=sample('5.0');
+    assert.deepEqual(next.positions,reference.positions);
+    assert.notDeepEqual(next.paint,reference.paint);
+    const shade=lightEnamelFacet(new T.Color(1,1,1),0,-1,0);
+    assert.ok(shade.b>shade.r);
+    assert.equal(sample('4.0').paint,reference.paint);
+  }finally{setGraphicsEdition(original);}
+});
 
 test('the courtyard crossing and destination footing stay solid between the smoked observation panes',()=>{
   const rim=worldSpace.plates.find(p=>p.region==='mountain-rim');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {addNookTrackDetails} from '../plate/nook-track-view.js';
 import {plateFloorAt} from '../plate/tectonic-plates.js';
+import {arcadeFinish} from '../plate/arcade-palette.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 function ramp(x,detail='ramp',style='prism'){
@@ -61,6 +62,36 @@ test('streamed stages with the same tracks reuse tessellated bytes while owning 
     assert.equal(ga.attributes.position.array,gb.attributes.position.array);
     assert.equal(ga.index.array,gb.index.array);
   }
+});
+
+test('a switch at a tunnel mouth keeps the entrance and marks the alternate side on the floor',()=>{
+  const makeStage=branchSide=>{
+    const p=ramp(0,'mouth');
+    p.nookTrack.next=branchSide?['straight','alternate']:['straight'];
+    p.nookTrack.branchSide=branchSide;
+    const group=new T.Group();
+    addNookTrackDetails(T,group,r=>r,[p]);
+    let count=0;
+    const alternate=[];
+    for(const mesh of group.children){
+      const {position,color}=mesh.geometry.attributes;
+      count+=position.count;
+      for(let i=0;i<position.count;i++){
+        const swatch=new T.Color().fromBufferAttribute(color,i).getHex();
+        if(swatch===arcadeFinish(p.nookTrack.ink).lamp){
+          alternate.push(new T.Vector3().fromBufferAttribute(position,i).add(mesh.position));
+        }
+      }
+    }
+    return {count,alternate};
+  };
+  const plain=makeStage(0),left=makeStage(-1),right=makeStage(1);
+  assert.equal(plain.alternate.length,0);
+  assert.equal(left.count-plain.count,16);
+  assert.equal(right.count,left.count);
+  assert.equal(left.alternate.length,8);
+  assert.equal(right.alternate.length,8);
+  assert.ok(left.alternate.every((p,i)=>p.x<right.alternate[i].x));
 });
 
 test('a long kinked deck preserves its two simulation planes across rendering cells',()=>{

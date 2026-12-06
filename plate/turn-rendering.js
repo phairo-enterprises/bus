@@ -26,9 +26,9 @@ export function createTurnRendering(renderer,onForecast){
     if(!source.width || !source.height)return;
     if(still.width!==source.width)still.width=source.width;
     if(still.height!==source.height)still.height=source.height;
-    const ctx=still.getContext('2d',{alpha:false});
+    const ctx=still.getContext('2d');
     if(!ctx)return;
-    try{ctx.drawImage(source,0,0);}catch{return;}
+    try{ctx.clearRect(0,0,still.width,still.height);ctx.drawImage(source,0,0);}catch{return;}
     savedMap=map;still.style.opacity=source.style.opacity;
   }
   function showStill(){

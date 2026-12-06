@@ -309,6 +309,19 @@ export function projectSpeechPoint(T,camera,point){
   return {x:(spot.x+1)/2,y:(1-spot.y)/2};
 }
 
+// Solve the close stop with the same rail equations as the primary lens.
+// Freeze only optical distance. Turning, banking and actor motion remain live.
+export const secondViewZoom=2;
+export function setSecondViewEye(camera,body,frame,nearEndpoint,barrel){
+  camera.userData.secondEye=null;
+  if(!frame)return;
+  const close=camera.userData.secondCamera??=new camera.constructor();
+  close.position.copy(body);close.quaternion.copy(camera.quaternion);
+  stabilizeFollowFrame(close,body,{...frame,zoom:secondViewZoom});
+  applyNearEndpoint(close,secondViewZoom,nearEndpoint,barrel);
+  camera.userData.secondEye=close.position;
+}
+
 export function cameraBasis(camera){
   const m=camera.matrixWorld.elements;
   const ref=camera.userData.followShell,p=camera.projectionMatrix.elements;
@@ -324,7 +337,7 @@ export function cameraBasis(camera){
     forward:{x:-m[8],y:-m[9],z:-m[10]},eye:{x:m[12],y:m[13],z:m[14]},
     projection:{x:p[0],y:p[5],offsetX:p[8],offsetY:p[9]},
     neutralShell:ref?.points,
-    near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect,levelFollowDepth:camera.userData.levelFollowDepth};
+    secondEye:camera.userData.secondEye,near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect,levelFollowDepth:camera.userData.levelFollowDepth};
 }
 
 // Depth bands bound the radial error of one spherical image while allowing

@@ -7,13 +7,12 @@ import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createTrailCanvas} from './comma-trail-view.js';
-import {createBlindSpotProjector} from './blind-spot-projector.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {avatarArt,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -37,7 +36,8 @@ import {arcadeFinish,courseColors,sceneColors,swatchCss,tesseractLook} from './a
 import {createPlateMaterials,createCabinetGlassFinish,selectGlass} from './plate-materials.js';
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
-import {createAvatarVision} from './avatar-vision.js';
+import {graphicsEdition} from './graphics-edition.js';
+import {observedDistance} from './avatar-vision.js';
 import {createFieldComparison,worldPixelRatio,centerBufferSize,centerPixelPitch,centerRasterMode,centerRasterPitch,centerSoftEdges,farImageFits,farBoundsInsideField} from './plate-display.js';
 import {fieldObserver,PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
@@ -107,12 +107,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     Object.assign(surface.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'});
     ctx=surface.getContext('2d');
     if (!ctx) return null;
+    surface.classList.add('plate-world-fallback');
     canvas.after(surface);
   }
   const camera=new T.PerspectiveCamera(48,1,1,16000), viewProjection=new T.Matrix4(),opticSlice=new T.Frustum();
   const aimCamera=createCameraAim(T,camera);
   const aimNewsroom=createCameraAim(T,camera);
-  const worldScene=new T.Scene(),projector=createBlindSpotProjector(T,worldScene);
+  const worldScene=new T.Scene();
   const borders=createRenderBorders(T),volume=createVisionVolume(T);
   const environmentProxies=createEnvironmentProxies(T);
   const eyeOcclusion=createCanvasEyeOcclusion();
@@ -156,7 +157,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const traveler=createHollowSoulTraveler(T,indexTraveler);
   const bonusTraveler=createBonusTraveler(T,indexTraveler);
-  const vision=createAvatarVision({retentionSeconds:0});
   let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveyItems=[], surveySelection, targets=[];
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   let updateBonus=null;
@@ -222,10 +222,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     environmentProxies.clearStage();
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
-    resources.clear();cabinets.clear();vision.clear();panorama.clear();all=[];surveyItems=[];targets=[];
+    resources.clear();cabinets.clear();panorama.clear();all=[];surveyItems=[];targets=[];
     sphereComparison.clear();comparisonSurface=null;
   }
+  let builtEdition;
   function build(state,stills) {
+    builtEdition=graphicsEdition();
     disposeMap();
     const stage=new T.Group(), box=own(new T.BoxGeometry(1,1,1));
     worldStage=stage;worldScene.add(stage);
@@ -389,7 +391,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if (mapId!==state.mapId || state.mapId!=='backup-strats')scope=null;
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
     plateLayout=state.map.space?.plates;
-    const panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,...(exhibit?[exhibit.signature]:[])]);
+    const panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,builtEdition,...(exhibit?[exhibit.signature]:[])]);
     panorama.activate(panoramaKey);
     dirty=true;
   }
@@ -758,10 +760,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function draw(state,options={}) {
     if(!state?.map||!state.actor) return;
     courseCamera.selectMap(state.map);
-    if(mapId!==state.mapId || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature) ||
+    if(mapId!==state.mapId || builtEdition!==graphicsEdition() || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature) ||
       plateLayout!==state.map.space?.plates)build(state,options.cabinetStills);
     const inspecting=Boolean(options.newsroomExpanded);
-    if(!inspecting)lensState.setCinematic(state.actor.eyeManeuver);
+    if(!inspecting)lensState.setCinematic(state.actor.eyeManeuver || options.openingCamera);
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     const optic=options.opticalEye;
     const a=optic && !optic.fromLens?optic:state.actor;
@@ -835,6 +837,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     if(!optic && !inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
+    const closeRail=!optic && options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))?
+      {arm:dist,advance:0,lift:followHeight.sightline==='elevated'?31:16,
+        neutralPitch:followHeight.sightline==='elevated'?followHeight.orbitPitch('follow',secondViewZoom,0,dist,31):0,
+        sightline:followHeight.sightline}:null;
+    setSecondViewEye(camera,zoomAnchor,closeRail,followHeight.nearEndpoint,state.equipment?.barrel);
     if(optic && !optic.fromLens)volume.update(a,state.map,null,Math.asin(optic.lookY));
     else volume.update(a,state.map,undefined,a.lookPitch??0,a.lookRoll??0);
     volume.setWorldNear(-a.y,bodyLook && !inspecting && !optic && !options.program);
@@ -924,10 +931,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         return;
       }
       let distance=Infinity,owner=0;
-      for(const [index,observer] of observers.entries()) {
+      for(let index=0;index<observers.length;index++) {
         item.bounds.clampPoint(origins[index],nearest).multiplyScalar(1/unit);
-        const seen=vision.observe(item.key,nearest,[observer],now/1000);
-        if(seen.current && seen.distance<distance){distance=seen.distance;owner=index;}
+        const range=observedDistance(nearest,observers[index]);
+        if(range<distance){distance=range;owner=index;}
       }
       if(!(capturePair && usingSource))record(item);
       if(!Number.isFinite(distance)){counts.hidden++;return;}
@@ -1133,7 +1140,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     ctx.setTransform(bufferWidth/w,0,0,bufferHeight/h,0,0);
     const cosmic=state.map.id==='backup-strats' || Boolean(state.map.bonus);
     const exterior=cosmic?exteriorInk:stageVoidInk;
-    ctx.fillStyle=exterior;ctx.fillRect(0,0,w,h);
+    if(options.projection)ctx.clearRect(0,0,w,h);
+    else{ctx.fillStyle=exterior;ctx.fillRect(0,0,w,h);}
     projectOccluders=false;
     if(state.map.space){
       const verts=volume.vertices.map(p=>{
@@ -1234,7 +1242,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         });
       }
       function closeRear(context){
-        context.fillStyle=exterior;context.fill(cutPath);
+        if(options.projection){
+          context.save();context.globalCompositeOperation='destination-out';context.fillStyle='#000';
+          context.fill(cutPath);context.restore();
+        }else{context.fillStyle=exterior;context.fill(cutPath);}
         if(eyeShell){
           // The backing just replaced these pixels, including their original
           // shell blend. Paint the shell once on the restored background.
@@ -1350,7 +1361,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   function mapFrame(){
     const scope=mapScope&&fieldObserver(mapScope);
-    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,projector,textureTriangle,cabinetHologram:(o,u,l)=>cabinetHologram(o,u,l,T),primary:body&&{x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
+    return {visionRadius:volume.radiusMetres(),rearDeck:volume.rearDeck,textureTriangle,cabinetHologram:(o,u,l)=>cabinetHologram(o,u,l,T),primary:body&&{x:body.x,y:body.y,z:body.z,yaw:body.heading,pitch:body.pitch,roll:body.roll},
       secondary:scope&&{x:scope.x,y:scope.y,z:scope.z,yaw:scope.heading,pitch:scope.pitch,roll:scope.roll},
       cameraBasis,bearing:yaw+Math.PI};
   }
@@ -1394,6 +1405,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     sampledOccupants:distantActors.snapshot,
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
-    destroy(){fisheye.destroy();environmentProxies.dispose();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();projector.dispose();disposeMap();if(surface!==canvas)surface.remove();}
+    destroy(){fisheye.destroy();environmentProxies.dispose();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
   };
 }

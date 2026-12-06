@@ -201,39 +201,7 @@
     & .command-board .cb-row .cb-key kbd[data-short]::after { content: attr(data-short); font: 600 10px/1 system-ui, sans-serif; }
   }
 
-  /* A phone cannot fit eighteen thumb-sized columns. Only the closed play
-     face packs live commands; opening the board still shows every physical slot. */
   @media (max-width: 599px) {
-    & .command-board:not(.cb-expanded) .cb-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
-      grid-auto-rows: max(44px, var(--cb-height));
-      grid-auto-flow: row dense;
-      gap: 3px;
-    }
-    & .command-board:not(.cb-expanded) .cb-row { display: contents; }
-    & .command-board:not(.cb-expanded) .cb-row > .cb-key {
-      position: relative;
-      inset: auto;
-      width: auto;
-      height: 100%;
-      padding: 2px;
-    }
-    & .command-board:not(.cb-expanded) .cb-key[data-concealed] { display: none; }
-    & .command-board:not(.cb-expanded) .cb-grid:has([data-command="play.up"]:not([data-concealed])) {
-      & [data-command="play.up"] { grid-area: 1 / 2; }
-      & [data-command="play.left"] { grid-area: 2 / 1; }
-      & [data-command="play.down"] { grid-area: 2 / 2; }
-      & [data-command="play.right"] { grid-area: 2 / 3; }
-    }
-    /* Leave the gap beside W available for the physical quarter-key offset.
-       The button itself moves, so a thumb hits exactly what the board shows. */
-    & .command-board:not(.cb-expanded) .cb-grid:has([data-code="KeyW"][data-command="play.up"]:not([data-concealed])):has([data-code="KeyS"][data-command="play.down"]) {
-      &::before { content: ""; grid-area: 1 / 1; pointer-events: none; }
-      & [data-code="KeyW"] { left: calc(-25% - .75px); }
-    }
-    & .command-board:not(.cb-expanded)[data-stick] .cb-inputs { grid-template-columns: minmax(0,1fr) min(22%,var(--cb-stick-size)); }
-    & .command-board:not(.cb-expanded) .cb-stick { width: 100%; height: auto; aspect-ratio: 1; }
     & .command-board:not(.cb-expanded) .cb-key kbd[data-short] { font-size: 0; }
     & .command-board:not(.cb-expanded) .cb-key kbd[data-short]::after { font-size: 13px; }
     & .command-board:not(.cb-expanded) .cb-key-name { display: block; font: 10px/1.1 ui-monospace, Consolas, monospace; }

@@ -242,7 +242,16 @@
   const bar=document.querySelector('.cave-bumper');
   if(!bar)return;
   const keys=bar.querySelector('#pointer-temp'), mouse=bar.querySelector('#shell-mouse'), lock=bar.querySelector('#shell-position');
-  const hint=keys.querySelector('small');
+  window.MAXInputBumper={add({id,label,icon,run}){
+    const existing=bar.querySelector('[data-game-clip="'+id+'"]');
+    if(existing)return existing;
+    const clip=create('button',icon,bar);
+    clip.dataset.gameClip=id;
+    clip.setAttribute('aria-label',label);
+    clip.title=label;
+    clip.addEventListener('click',run);
+    return clip;
+  }};
   let fallbackKeyboard,loadingKeyboard;
   const syncKeyboard=()=>keys.setAttribute('aria-pressed',String(document.body.classList.contains('qwerty-visible') ||
     document.body.classList.contains('game-keyboard-visible') || !!fallbackKeyboard?.visible));
@@ -284,7 +293,7 @@
   document.addEventListener('shellstatechange',()=>{
     if(!document.body.classList.contains('launched') || document.body.classList.contains('playing'))fallbackKeyboard?.close();
   });
-  let unlocked=false,placement=null,barOrigin;
+  let placement=null,barOrigin;
   const positionKey='backup-strats.cave-bumper.v1';
   try{const saved=JSON.parse(localStorage.getItem(positionKey));if(saved?.length===2 && saved.every(Number.isFinite))placement=saved;}catch{}
   function moveBar(left,top) {
@@ -296,18 +305,11 @@
   function restore(){if(placement && bar.offsetWidth) moveBar(placement[0]*(innerWidth-bar.offsetWidth),placement[1]*(innerHeight-bar.offsetHeight));}
   window.addEventListener('resize',restore);document.addEventListener('shellstatechange',restore);
   mouse.addEventListener('click',()=>active?hide():show());
-  function toggleLock(){
-    cancelPads();
-    unlocked=!unlocked;lock.setAttribute('aria-pressed',String(unlocked));
-    lock.textContent=unlocked?'Lock bar':'Move bar';
-    if(hint)hint.textContent=unlocked?'drag to place':'drag for mouse';
-    keys.title=unlocked?'Drag to reposition the bumper':'Tap for keyboard, drag to point, hold to press';
-  }
-  keys.title='Tap for keyboard, drag to point, hold to press';
-  lock.addEventListener('click',toggleLock);
-  window.addEventListener('max:toggle-bumper-lock',toggleLock);
-  bindPad(keys,{
-    tap:toggleKeyboard,unlocked:()=>unlocked,
+  const edit=()=>document.dispatchEvent(new Event('shellcontrollayout'));
+  bindPad(keys,{tap:toggleKeyboard});
+  window.addEventListener('max:toggle-bumper-lock',edit);
+  bindPad(lock,{
+    tap:edit,unlocked:()=>true,
     onStart:()=>{barOrigin=bar.getBoundingClientRect();},
     moveUnlocked:(dx,dy)=>moveBar(barOrigin.left+dx,barOrigin.top+dy),
     savePosition:()=>{try{localStorage.setItem(positionKey,JSON.stringify(placement));}catch{}}
