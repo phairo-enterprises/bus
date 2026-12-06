@@ -1,3 +1,4 @@
+import {pumpWalk} from './engine-game/campaign/pump-walk.mjs';
 import {outsideApproach} from './engine-game/campaign/outside-approach.mjs';
 import {lowerSluicePage} from './engine-game/campaign/lower-sluice.mjs';
 import {dryIntakePage} from './engine-game/campaign/dry-intake.mjs';
@@ -233,6 +234,13 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         waterlineGuide(rules,position,
         game.getAvailableContacts,game.getAvailableInteractions) ||
         (maintenance && outsideApproach(rules,page,game));
+      if (!route && maintenance) {
+        const walk = pumpWalk(rules,page,game);
+        if (walk) {
+          const lines = page.lines.filter(line=>line.speaker!=='ROUTE');
+          return {...page,route:walk,lines:[...lines,{speaker:'ROUTE',text:walk.text}]};
+        }
+      }
       if (!route) return page;
       return {...page,route,lines:[...page.lines,{speaker:'ROUTE',text:route.text}]};
     },
