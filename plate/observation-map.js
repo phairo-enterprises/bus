@@ -713,7 +713,7 @@ globalThis.ObservationMap=(()=>{
     for(const item of scene){
       const {points,color,edge,texture,lines}=item;
       if(tiles){
-        if(!texture && tiles.draw(item,full))continue;
+        if(!texture && tiles.draw(item))continue;
         tiles.flush();
       }
       if(lastAlpha!==item.opacity)paint.globalAlpha=lastAlpha=item.opacity;
@@ -737,7 +737,10 @@ globalThis.ObservationMap=(()=>{
       }
       if(edge){paint.strokeStyle=edge;paint.lineWidth=full?1:Math.max(1,1/dx*.56);paint.stroke();}
     }
-    if(tiles)tiles.flush();
+    if(tiles){
+      tiles.flush();
+      paint.globalAlpha=scene[scene.length-1].opacity;
+    }
     function locationOnMap(point){
       if(!finite(point))return null;
       const p=local(point);
@@ -884,13 +887,19 @@ globalThis.ObservationMap=(()=>{
     if(layer.width!==width)layer.width=width;
     if(layer.height!==height)layer.height=height;
     const bitmap=layer.getContext('2d');
+    if(!bitmap || typeof bitmap.createImageData!=='function' || typeof bitmap.putImageData!=='function')return null;
     const image=bitmap.createImageData(width,height),data=image.data;
     let dirty=false,dirtyLeft=width,dirtyRight=0,dirtyTop=height,dirtyBottom=0;
     let xs=[],ys=[],minX,maxX,minY,maxY;
     // Round joins share coverage at corners. Accumulate once per path to
     // preserve source alpha where two edges meet.
-    const strokeMask=new Uint8Array(width*height),touched=new Int32Array(width*height);
-    const coverage=new Float32Array(width);
+    const count=width*height;
+    if(!view.coverageRows || view.coverageRows.length<width)view.coverageRows=new Float32Array(width);
+    if(!view.strokePixels || view.strokePixels.length<count){
+      const capacity=4096*Math.ceil(count/4096);
+      view.strokePixels=new Int32Array(capacity);view.strokeAlpha=new Uint8Array(capacity);
+    }
+    const coverage=view.coverageRows,touched=view.strokePixels,strokeMask=view.strokeAlpha;
     function blend(pixel,color,alpha){
       if(alpha<=0)return;
       const i=pixel*4,behind=(1-alpha)*data[i+3]/255,out=alpha+behind;
@@ -901,6 +910,16 @@ globalThis.ObservationMap=(()=>{
       data[i+3]=255*out;
     }
     function fill(color,opacity){
+      // A face wholly inside one texel has exact coverage given by its area.
+      const cellX=Math.floor(minX),cellY=Math.floor(minY);
+      if(maxX<=cellX+1 && maxY<=cellY+1){
+        if(cellX>=0 && cellX<width && cellY>=0 && cellY<height){
+          let twiceArea=0;
+          for(let i=1;i+1<xs.length;i++)twiceArea+=(xs[i]-xs[0])*(ys[i+1]-ys[0])-(xs[i+1]-xs[0])*(ys[i]-ys[0]);
+          blend(cellY*width+cellX,color,opacity*Math.min(1,Math.abs(twiceArea)*.5));
+        }
+        return;
+      }
       const start=Math.max(0,Math.floor(minY)),stop=Math.min(height,Math.ceil(maxY));
       for(let y=start;y<stop;y++){
         const lo=Math.max(minY,y),hi=Math.min(maxY,y+1),weight=(hi-lo)/4;
@@ -956,7 +975,7 @@ globalThis.ObservationMap=(()=>{
         const pixel=touched[i];blend(pixel,color,opacity*strokeMask[pixel]/255);strokeMask[pixel]=0;
       }
     }
-    function draw(item,full){
+    function draw(item){
       const color=surveyRGBA(item.color),edge=item.edge && surveyRGBA(item.edge);
       if(!color || item.edge && !edge)return false;
       if(item.pixel){
@@ -969,7 +988,10 @@ globalThis.ObservationMap=(()=>{
           const y=ys[i]=(item.points[i].y-top)*dy;minY=Math.min(minY,y);maxY=Math.max(maxY,y);
         }
       }
-      const radius=(item.lines?Math.max(.85,1/dx):full?1:Math.max(1,.56/dx))*(dx+dy)/4;
+      // Leave large surfaces on the native rasterizer. The CPU path wins
+      // on the high count of small projected faces in a distant survey.
+      if((maxX-minX)*(maxY-minY)>16384)return false;
+      const radius=(item.lines?Math.max(.85,1/dx):Math.max(1,.56/dx))*(dx+dy)/4;
       const margin=item.lines || edge?radius+.5:0;
       dirty=true;dirtyLeft=Math.min(dirtyLeft,minX-margin);dirtyRight=Math.max(dirtyRight,maxX+margin);
       dirtyTop=Math.min(dirtyTop,minY-margin);dirtyBottom=Math.max(dirtyBottom,maxY+margin);
