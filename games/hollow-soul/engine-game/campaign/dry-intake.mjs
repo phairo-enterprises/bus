@@ -1,4 +1,5 @@
-import {bitsToVector} from '../../experiments/object-local-motion/fp32-wire.mjs';
+import {workshopReturn} from './workshop-return.mjs';
+
 
 // Draft 8 FL04. Running the test and inspecting its result are separate actions.
 function intakeLines(phase, inspected) {
@@ -16,20 +17,6 @@ function intakeLines(phase, inspected) {
   ];
 }
 
-function returnStep(rules, room, contacts) {
-  const destination = 'the exchange';
-  const target = {u:296, v:room === 'starter:B3' ? 54 : 34};
-  const position = bitsToVector(rules.bodies.avatar.positionBits);
-  const contact = room === 'starter:B3' ? 'starter:B13:to' : 'starter:B13:from';
-  if (contacts().some(entry => entry.contactId === contact)) {
-    return {destination,target,contact,text:'Take the passage back toward the exchange.'};
-  }
-  if (position.u === target.u && position.v === target.v) return null;
-  const heading = position.u !== target.u ? (position.u < target.u ? 'east' : 'west')
-    : (position.v < target.v ? 'north' : 'south');
-  return {destination,target,heading,text:'Walk '+heading+' toward the exchange.'};
-}
-
 export function dryIntakePage(rules, page, contacts) {
   const room = rules.travel.avatar.objectId;
   if (room !== 'starter:B3' && room !== 'starter:B13') return page;
@@ -37,7 +24,8 @@ export function dryIntakePage(rules, page, contacts) {
   const inspected = rules.regionalStory.records.some(record =>
     record.actorID === rules.bodies.avatar.id && record.interactionId === 'INSPECT_INTAKE_RESULT');
   const route = inspected && page?.interactionId === 'INSPECT_INTAKE_RESULT' && !page.route
-    ? returnStep(rules,room,contacts) : null;
+    ? workshopReturn(rules, contacts, 'the exchange', {u:296, v:room === 'starter:B3' ? 54 : 34},
+      room === 'starter:B3' ? 'starter:B13:to' : 'starter:B13:from') : null;
   if (room !== 'starter:B3' && !route) return page;
   const current = page ?? {label:'Dry Intake',lines:[]};
   const lines = [...current.lines];

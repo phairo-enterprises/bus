@@ -44,6 +44,8 @@ for (const {start, opening, entry, machine, result, steps} of routes) {
     assert.equal(game.getCampaignContent().route, undefined);
     const intake=()=>game.getCampaignContent().lines.filter(line=>line.speaker==='INTAKE').map(line=>line.text).join(' ');
     if(start==='B') assert.match(intake(),/cradle is empty/);
+    const sluice=()=>game.getCampaignContent().lines.filter(line=>line.speaker==='SLUICE').map(line=>line.text).join(' ');
+    if(start==='A') assert.match(sluice(),/wheel is jammed/);
     speak(entry);
     for (const [i, expected] of steps.entries()) {
       let used = false;
@@ -69,25 +71,31 @@ for (const {start, opening, entry, machine, result, steps} of routes) {
         assert.match(intake(),[/test has not run/,/needs inspection/,/working assembly stays installed/][i]);
         assert.ok(page.lines.every(line=>line.speaker!=='INTAKE'));
       }
+      if(start==='A'){
+        assert.match(sluice(),[/jam is loose/,/Inspect the turning wheel/,/old fitting carries/,/old fitting carries/][i]);
+        assert.ok(page.lines.every(line=>line.speaker!=='SLUICE'));
+      }
       if (i === 0) reopen();
     }
     assert.equal(rules().regionalStory.mechanisms[machine], result);
-    if(start==='B'){
+    {
       reopen();
+      const laneId='starter:'+start+'1';
       const crossings=[];
-      for(let n=0;n<100 && rules().travel.avatar.objectId!=='starter:B1';n++){
+      for(let n=0;n<100 && rules().travel.avatar.objectId!==laneId;n++){
         const {route}=game.getCampaignContent();
         assert.ok(route);
         if(route.contact){
           game.handoff(route.contact);
           crossings.push(route.contact);
-          assert.equal(intake(),'');
+          assert.equal(intake()+sluice(),'');
+          if(crossings.length===1) reopen();
         }else{
           game.navigationUpdate({heading:route.heading,move:true,attack:false,defend:false});
         }
       }
-      assert.deepEqual(crossings,['starter:B13:to','starter:B13:from']);
-      assert.equal(rules().travel.avatar.objectId,'starter:B1');
+      assert.deepEqual(crossings,['starter:'+start+'13:to','starter:'+start+'13:from']);
+      assert.equal(rules().travel.avatar.objectId,laneId);
     }
     assert.equal(game.getCampaignContent().route, undefined);
     if (start === 'A') assert.equal(game.getCampaignContent().variant, 'restored');
