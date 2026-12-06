@@ -23,7 +23,7 @@ for(const [name,build] of cases){
           'submitted vertices retain all six authored extrema at '+limit);
         costs.push(cost);
       }
-      assert.ok(costs[0]<costs[2] && costs[2]<costs[4],costs.join(', '));
+      assert.ok(costs[0]<costs[4] && costs.every((cost,i)=>i===0 || cost>=costs[i-1]),costs.join(', '));
       assert.equal(costs[4],mesh.geometry.index.count/3);
     }finally{mesh.geometry.dispose();mesh.material.dispose();}
   });

@@ -53,13 +53,12 @@ function surveyGrid(T,geometry){
   return grid;
 }
 
-// Insert a missed silhouette vertex into the grid. A nearby ordinary sample
-// can be dropped if the resulting gap stays close to the original spacing.
+// Keep the required extrema, then remove the least widely spaced optional
+// samples until the grid fits the selected level of detail.
 function supportAxis(samples,required){
-  const maximum=samples.at(-1),spacing=maximum/(samples.length-1);
   const result=Array.from(new Set([...samples,...required])).sort((a,b)=>a-b);
   while(result.length>samples.length){
-    let remove=-1,gap=1.5*spacing;
+    let remove=-1,gap=Infinity;
     for(let i=1;i<result.length-1;i++){
       const combined=result[i+1]-result[i-1];
       if(!required.has(result[i]) && combined<=gap){remove=i;gap=combined;}
@@ -80,8 +79,9 @@ export function surveyPrimitiveIndices(T,geometry,limit){
   const rows=Math.min(shape.height,Math.max(minRows,minRows*Math.floor(Math.sqrt(limit/(2*aspect))/minRows)));
   const poles=torus?0:Number(p.thetaStart===0)+Number(p.thetaStart+p.thetaLength===Math.PI);
   // Four sectors around each ring retain the opening and the tube thickness.
-  const cols=Math.min(shape.width,Math.max(4,4*Math.floor(limit/((2*rows-poles)*4))));
-  const xs=Array.from({length:cols+1},(_,x)=>Math.round(x*shape.width/cols));
+  const columnsFor=rowCount=>Math.min(shape.width,Math.max(4,4*Math.floor(limit/((2*rowCount-poles)*4))));
+  const columnSamples=count=>Array.from({length:count+1},(_,x)=>Math.round(x*shape.width/count));
+  const xs=columnSamples(columnsFor(rows));
   const ys=Array.from({length:rows+1},(_,y)=>Math.round(y*shape.height/rows));
   function indices(xGrid,yGrid){
     const coarse=shape.make(xGrid.length-1,yGrid.length-1);
@@ -100,7 +100,8 @@ export function surveyPrimitiveIndices(T,geometry,limit){
     requiredX.add(id%(shape.width+1));
     requiredY.add(Math.floor(id/(shape.width+1)));
   }
-  return indices(supportAxis(xs,requiredX),supportAxis(ys,requiredY));
+  const rings=supportAxis(ys,requiredY);
+  return indices(supportAxis(columnSamples(columnsFor(rings.length-1)),requiredX),rings);
 }
 
 export function bakePrimitiveGeometry(T,g){
