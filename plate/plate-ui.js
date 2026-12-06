@@ -184,6 +184,13 @@ pushMuseumButton.hidden=true;
 $('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let hologramInspection=null;
+function inspectHologram(dx,dy){
+  if(!hologramInspection)return false;
+  if(Number.isFinite(dx))hologramInspection.yaw=(hologramInspection.yaw-dx*.008)%(Math.PI*2);
+  if(Number.isFinite(dy))hologramInspection.pitch=(hologramInspection.pitch+dy*.006)%(Math.PI*2);
+  return true;
+}
 const rendererOptions = {
   onFrameVertices:chargeFrame,
   zoomControl:{
@@ -191,6 +198,7 @@ const rendererOptions = {
     set:value=>scopeInView()?reviveOptics.setPower(value):renderer.setZoom(value)
   },
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
+  inspectHologram,
   eyeBasis:()=>game.eyeBasis(),
   turnAvatar:(dx,dy,bank)=>!program && !raceSpectator && !isHollowSoul() && !reviveActive() && game.turnAvatar(dx,dy,bank),
   onCabinet:pickCabinet,
@@ -3345,10 +3353,12 @@ const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
 function updateMapFocus(active) {
   mapFocused=active;
+  hologramInspection=active?{yaw:0,pitch:0}:null;
   mapControls.setFocused(active);
   ObservationMap.setOpacity(active?1:restingOpacity);
   mapView.setAttribute('aria-pressed',String(active));
-  mapView.textContent=active?'Dim minimap':'Focus minimap';
+  mapView.textContent=active?'Link hologram look':'Inspect hologram';
+  mapView.title=active?'Return hologram look to the main camera':'Look around the hologram independently';
 }
 function mapZoom() {
   return renderer.viewState().zoom;
@@ -3464,7 +3474,7 @@ function frame(time) {
   const regularCourt=!program && state.mapId===hubId && state.mode==='play';
   const liveFeed=regularCourt && screenFeeds.hasSources();
   const idle=regularCourt?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
-    devicePixelRatio,mapControls.scale,mapControls.magnification,mapControls.pan,mapControls.locked,mapControls.visionPlacement,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
+    devicePixelRatio,mapControls.scale,mapControls.magnification,mapControls.pan,mapControls.locked,mapControls.visionPlacement,hologramInspection?.yaw,hologramInspection?.pitch,ObservationMap.size,ObservationMap.detail,ObservationMap.opacity,
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
   const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:idle;
   // Keep the displayed courtyard behind a static menu. A software GPU can
@@ -3485,7 +3495,7 @@ function frame(time) {
     return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{readSolids:bounds=>renderer.fields.mapSolids(local.selectedDeviceId,bounds),
       actorColor:state.actor.color,plainTint:Number.isInteger(state.actor.color) && !state.castMember,
       anchor,physicalFootprint:renderer.mapFootprint?.(),view,freeCamera:view==='free',visionPlacement:mapControls.visionPlacement,overviewProgress:renderer.overviewProgress(),zoom:mapZoom(),scale:mapControls.scale,
-      magnification:mapControls.magnification,pan:mapControls.pan,terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,
+      magnification:mapControls.magnification,pan:mapControls.pan,inspection:hologramInspection,terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,
       landmark:state.mapId===hubId?{id:hubId,name:state.map.name}:null,viewport:{width:canvas.clientWidth,height:canvas.clientHeight},time});
   }
   const showMap=mapAvailable && !obscured && !firstPerson;

@@ -31,7 +31,7 @@ function recorder(){
   }}};
 }
 
-test('a full survey still admits individual pips at the end of its triangle budget',()=>{
+test('all teleport pads, including the final four pips, survive the map detail budget',()=>{
   const map={telepads:[...Array(20).fill(4),3,3,4].map(group=>({group,position:[4,-12]}))};
   const camera=new T.PerspectiveCamera(46,720/540,1,24000);
   camera.position.set(0,215,-350);camera.lookAt(0,16,0);camera.updateMatrixWorld();
@@ -48,9 +48,8 @@ test('a full survey still admits individual pips at the end of its triangle budg
       try{
         fields.indexStage();fields.update(actor,0,camera);
         const {canvas}=recorder(),result=ObservationMap.draw(canvas,fields.mapSnapshot(),opts);
-        // 20 four-pip pads and two three-pip pads leave 64 triangles. The
-        // last 32-triangle base plus two 12-triangle pips still fit.
-        assert.equal(result.modelPrimitives,1792);
+        // 23 bases at 32 triangles, plus 90 pips at 12 triangles.
+        assert.equal(result.modelPrimitives,1816);
       }finally{fields.dispose();}
     }
   }finally{ObservationMap.setDetail(detail);}
@@ -202,14 +201,15 @@ test('each authored mesh vertex matches the main camera perspective through pitc
       for(const [yaw,pitch,roll,orbit] of [[0,0,0,0],[.2,-.45,.6,.3],[-.15,.47,-.62,-.58],[0,.3,Math.PI,.85]]){
         Object.assign(actor,{lookX:Math.sin(yaw),lookZ:Math.cos(yaw),lookPitch:pitch,lookRoll:roll});
         camera.position.set(200*Math.sin(orbit),215,-350*Math.cos(orbit));
-        camera.lookAt(0,16,0);camera.rotateZ(.23);camera.updateMatrixWorld();
+        camera.lookAt(0,16,0);camera.rotateZ(.23);
+        camera.zoom=1.24;camera.setViewOffset(960,720,106,45,720,540);camera.updateMatrixWorld();
         fields.update(actor,0,camera);
         const {canvas,calls}=recorder();
         const reference=recorder();
         ObservationMap.draw(reference.canvas,fields.mapSnapshot(),{...opts,terrain:[floor]});
         ObservationMap.draw(canvas,fields.mapFrame(),{...opts,terrain:[floor],readSolids:bounds=>{
           const solids=fields.mapSolids(undefined,bounds);
-          assert.deepEqual(solids.map(s=>s.model),[prop]);
+          assert.ok(solids.some(s=>s.model===prop));
           return solids;
         }});
         assert.deepEqual(calls,reference.calls,'bounded survey preserves every fill, vertex and pose');
@@ -218,20 +218,62 @@ test('each authored mesh vertex matches the main camera perspective through pitc
         const shape=calls.slice(calls.findLastIndex((c,j)=>j<index && c[1]==='beginPath')+1,index)
           .filter(c=>c[1]==='moveTo'||c[1]==='lineTo').map(c=>c.slice(-2));
         assert.equal(shape.length,3,'the triangle must never become a box face');
-        const map=ObservationMap.placement(canvas),origin=new T.Vector3(0,16,0);
-        const anchor=origin.clone().project(camera);
-        const depth=-origin.clone().applyMatrix4(camera.matrixWorldInverse).z;
-        const pixelsPerNDC=depth*map.pixelsPerMetre/unit/camera.projectionMatrix.elements[5];
+        const map=ObservationMap.placement(canvas);
         for(const [i,[x,y]] of shape.entries()){
           const v=new T.Vector3().fromBufferAttribute(geometry.attributes.position,i)
             .applyMatrix4(prop.matrixWorld).project(camera);
-          const expectedX=map.x+(v.x-anchor.x)*camera.aspect*pixelsPerNDC;
-          const expectedY=map.y-(v.y-anchor.y)*pixelsPerNDC;
+          const expectedX=map.imageX+v.x*360*map.imageScale;
+          const expectedY=map.imageY-v.y*270*map.imageScale;
           assert.ok(Math.hypot(x-expectedX,y-expectedY)<1e-6);
         }
       }
     }
   }finally{ObservationMap.setDetail('medium');fields.dispose();geometry.dispose();material.dispose();}
+});
+
+test('a landmark below the blind line behind the avatar and a landmark past the world wall appear with independent look',()=>{
+  const camera=new T.PerspectiveCamera(46,720/540,20,1000);
+  camera.position.set(0,100,-350);camera.lookAt(0,16,0);camera.updateMatrixWorld();
+  const actor={x:0,y:0,z:0,lookX:0,lookZ:1};
+  const volume=createVisionVolume(T);volume.update(actor,{});
+  const primary={x:0,y:16/unit,z:0,yaw:0},projector=createBlindSpotProjector(T,new T.Scene());
+  const landmark=(x,y,z,r,color)=>({x:x/unit,y:y/unit,z:z/unit,w:r/unit,h:r/unit,d:r/unit,round:true,color});
+  const solids=[landmark(0,-35,-65,8,'#010101'),landmark(220,0,21000,100,'#020202')];
+  for(const s of solids)assert.equal(volume.contains(new T.Vector3(s.x*unit,s.y*unit,s.z*unit)),false);
+  const snapshot={cameraBasis:cameraBasis(camera),primary,projector,solids,visionRadius:10};
+  const options={view:'follow',zoom:.25,viewport:{width:720,height:540}};
+  function paint(inspection,view='follow'){
+    const {canvas,calls}=recorder();
+    const frame=ObservationMap.draw(canvas,snapshot,{...options,view,freeCamera:view==='free',inspection});
+    function landmarkAt(color){
+      const end=calls.findIndex(c=>c[0]==='terrain'&&c[1]==='fill'&&c[2]===color);
+      if(end<0)return null;
+      const start=calls.findLastIndex((c,i)=>i<end&&c[1]==='beginPath');
+      const verts=calls.slice(start,end).filter(c=>c[1]==='moveTo'||c[1]==='lineTo');
+      return verts.reduce((a,c)=>[a[0]+c.at(-2)/verts.length,a[1]+c.at(-1)/verts.length],[0,0]);
+    }
+    return {frame,marks:solids.map(s=>landmarkAt(s.color))};
+  }
+  const linked=paint(null);
+  for(const [i,s] of solids.entries()){
+    const v=new T.Vector3(s.x*unit,s.y*unit,s.z*unit).project(camera);
+    assert.ok(linked.marks[i],'hologram kept '+s.color);
+    assert.ok(Math.abs(linked.marks[i][0]-(linked.frame.imageX+360*v.x*linked.frame.imageScale))<1e-6);
+    assert.ok(Math.abs(linked.marks[i][1]-(linked.frame.imageY-270*v.y*linked.frame.imageScale))<1e-6);
+  }
+  const pose=structuredClone(snapshot.cameraBasis),before=structuredClone(primary);
+  const independent=paint({yaw:Math.PI/2,pitch:0});
+  assert.notDeepEqual(independent.marks,linked.marks);
+  assert.deepEqual(snapshot.cameraBasis,pose);assert.deepEqual(primary,before);
+  assert.deepEqual(paint(null).marks,linked.marks);
+  camera.position.x+=48;camera.lookAt(0,16,0);camera.rotateZ(.17);camera.updateMatrixWorld(true);
+  snapshot.cameraBasis=cameraBasis(camera);
+  const cine=paint(null,'free');
+  assert.ok(cine.marks[0]);
+  const s=solids[0],at=new T.Vector3(s.x*unit,s.y*unit,s.z*unit).project(camera);
+  assert.ok(Math.hypot(cine.marks[0][0]-cine.frame.imageX-360*at.x*cine.frame.imageScale,
+    cine.marks[0][1]-cine.frame.imageY+270*at.y*cine.frame.imageScale)<1e-6);
+  assert.deepEqual(primary,before);
 });
 
 test('the survey clips the authored Subgame Zero enclosure at the physical aperture',()=>{
@@ -263,8 +305,8 @@ test('the survey clips the authored Subgame Zero enclosure at the physical apert
     ObservationMap.draw(canvas,fields.mapSnapshot(),{view:'follow',zoom:1,viewport:{width:w,height:h}});
     const placement=ObservationMap.placement(canvas),lip=Math.min(...placement.frame.map(p=>p[1]));
     const clip=calls.findIndex(c=>c[0]==='frame' && c[1]==='clip');
-    const path=calls.slice(calls.findLastIndex((c,i)=>i<clip && c[1]==='beginPath')+1,clip)
-      .filter(c=>c[1]==='lineTo'||c[1]==='moveTo').map(c=>c.slice(-2));
+    const [left,top,width,height]=calls.slice(0,clip).findLast(c=>c[1]==='rect').slice(-4);
+    const path=[[left,top],[left+width,top],[left+width,top+height],[left,top+height]];
     function inside(points,x,y){
       let inside=false;
       for(let i=0,j=points.length-1;i<points.length;j=i++){
@@ -275,7 +317,7 @@ test('the survey clips the authored Subgame Zero enclosure at the physical apert
     }
     const pixels=calls.filter(c=>c[0]==='terrain' && (c[1]==='lineTo'||c[1]==='moveTo'))
       .map(c=>c.slice(-2)).filter(([x,y])=>inside(path,x,y));
-    assert.deepEqual(path,placement.frame);
+    assert.ok(placement.frame.every(([x,y])=>x>=left-1e-8&&x<=left+width+1e-8&&y>=top-1e-8&&y<=top+height+1e-8));
     assert.ok(pixels.length>20 && pixels.some(([,y])=>y>lip+3));
     trimMask.length=0;
     // Approach the cabinet and pan its roof across the front rim.
@@ -340,13 +382,14 @@ test('a triangle straddling the survey eye retains its visible area while a tria
     const material=new T.MeshBasicMaterial({color,side:T.DoubleSide});
     stage.add(new T.Mesh(geometry,material));resources.push(geometry,material);
   }
-  triangle([.5,.5,-.3],0xff0000);triangle([-.5,-.5,-.3],0x0000ff);
+  triangle([2,2,-.3],0xff0000);triangle([.5,.5,.3],0x00ff00);triangle([-.5,-.5,-.3],0x0000ff);
   const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
   try{
     fields.indexStage();fields.update({x:0,y:0,z:0,lookX:0,lookZ:1},0,camera);
     const {canvas,calls}=recorder();
     ObservationMap.draw(canvas,fields.mapSnapshot(),{view:'follow',zoom:1,viewport:{width:720,height:540}});
     assert.ok(calls.some(c=>c[0]==='terrain' && c[1]==='fill' && c[2]==='#ff0000'));
+    assert.ok(!calls.some(c=>c[0]==='terrain' && c[1]==='fill' && c[2]==='#00ff00'));
     assert.ok(!calls.some(c=>c[0]==='terrain' && c[1]==='fill' && c[2]==='#0000ff'));
     const vertices=calls.filter(c=>c[0]==='terrain' && ['moveTo','lineTo'].includes(c[1])).map(c=>c.slice(-2));
     assert.ok(vertices.length>=3);

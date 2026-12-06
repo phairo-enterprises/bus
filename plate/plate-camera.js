@@ -322,6 +322,7 @@ export function cameraBasis(camera){
   }
   return {right:{x:m[0],y:m[1],z:m[2]},up:{x:m[4],y:m[5],z:m[6]},
     forward:{x:-m[8],y:-m[9],z:-m[10]},eye:{x:m[12],y:m[13],z:m[14]},
+    projection:{x:p[0],y:p[5],offsetX:p[8],offsetY:p[9]},
     neutralShell:ref?.points,
     near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect,levelFollowDepth:camera.userData.levelFollowDepth};
 }

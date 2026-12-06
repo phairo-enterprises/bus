@@ -102,7 +102,7 @@ test('the physical deck provides the follow backing and the smaller housing rema
         fills.length=0;
         const overview=sample({overviewProgress:coverage,time:time+=100});
         assert.equal(overview.visionOpacity,1);
-        const expected=opacity*blend;
+        const expected=opacity*blend*.16;
         assert.deepEqual(fills.filter(([color])=>color==='#070b10').map(([,alpha])=>alpha),expected?[expected]:[]);
       }
     }

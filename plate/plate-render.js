@@ -265,7 +265,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -841,6 +841,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const center=new T.Vector3();
   let previousWidth=0,previousHeight=0,previousScale=0,lastX=null,aimX=0,aimY=0,aimZ=0;
   function orbit(dx,dy,body=false,bank=0) {
+    if(inspectHologram?.(dx,dy))return;
     if((body || avatarCameraModes.has(lensState.view)) && turnAvatar?.(dx,dy,bank))return;
     if(lensState.view==='free'){observer.orbit(dx,dy);return;}
     if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);

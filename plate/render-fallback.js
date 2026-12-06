@@ -92,7 +92,7 @@ function landmarkLabelKey(sprite,landmark) {
 
 // The simulation and command surfaces remain the plate's. Only the final projection
 // changes when WebGL context creation fails. Static map vertices are transformed once.
-export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
+export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
   const T=globalThis.THREE;
   let frameVertices=0,opaqueFaces=0,transparentFaces=0,texturedFaces=0;
   const bounceLighting=createBounceLighting(T,{canvasOnly:true,document:canvas.ownerDocument});
@@ -191,6 +191,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     lensState.select(mode);dirty=true;
   }
   function orbit(dx,dy,body=false,bank=0) {
+    if(inspectHologram?.(dx,dy)){dirty=true;return;}
     if((body || !['director','free'].includes(lensState.view)) && turnAvatar?.(dx,dy,bank)){dirty=true;return;}
     if(lensState.view==='free'){observer.orbit(dx,dy);dirty=true;return;}
     if(Number.isFinite(dx))yaw=(yaw-dx*.008)%(Math.PI*2);
