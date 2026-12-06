@@ -186,21 +186,31 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let lastDraw=-Infinity,lastWork=0,dirty=true,stations=[],shot=null,mapVisible=false;
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
+    const previousMode=lensState.view,previousSlot=slotsByMap[mapId];
     if(slot==='auto' || stations.some(s=>s.id===slot)){
       slotsByMap[mapId]=slot;
       if(mode===lensState.view)saveView(mode);
     }
     lensState.select(mode);dirty=true;
+    if(previousMode!==lensState.view || previousSlot!==slotsByMap[mapId])cameraInputRevision++;
   }
+  let cameraInputRevision=0;
   function orbit(dx,dy,body=false,bank=0) {
+    if(!dx && !dy && !bank)return;
     if(inspectHologram?.(dx,dy)){dirty=true;return;}
+    cameraInputRevision++;
     if((body || !['director','free'].includes(lensState.view)) && turnAvatar?.(dx,dy,bank)){dirty=true;return;}
     if(lensState.view==='free'){observer.orbit(dx,dy);dirty=true;return;}
     if(Number.isFinite(dx))yaw=(yaw-dx*.008)%(Math.PI*2);
     if(Number.isFinite(dy))pitch=(pitch+dy*.006)%(Math.PI*2);
     dirty=true;
   }
-  function setZoom(value){lensState.setZoom(value);dirty=true;}
+  function setZoom(value){
+    const before=lensState.zoom;
+    lensState.setZoom(value);
+    if(before!==lensState.zoom)cameraInputRevision++;
+    dirty=true;
+  }
   const inputZoom=zoomControl??{read:()=>lensState.zoom,set:setZoom};
   const followHeight=createFollowCameraHeight();
   function setCameraHeight(value){if(followHeight.set(lensState.view,lensState.zoom,value))dirty=true;}
@@ -1300,7 +1310,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(pinch){inputZoom.set(pinch.zoom*span()/pinch.span);return;}
     if(Math.hypot(e.clientX-dragging.ox,e.clientY-dragging.oy)>5)dragging.moved=true;
     if(dragging.moved){
-      if(e.shiftKey && lensState.view==='free' && !dragging.body){observer.pan(dx,dy);dirty=true;}
+      if(e.shiftKey && lensState.view==='free' && !dragging.body){
+        if(dx || dy){observer.pan(dx,dy);cameraInputRevision++;dirty=true;}
+      }
       else if(e.shiftKey && (dragging.body || !['director','free'].includes(lensState.view))){
         orbit(0,0,true,bankFromDrag(canvas,fisheye.anchor(insetAnchor),e.clientX,e.clientY,dx,dy));
       }else orbit(e.pointerType==='mouse'?dx*mouseTurn():dx,dy,dragging.body);
@@ -1366,6 +1378,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     dirty=true;
   }
   return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setNearEndpoint,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>surface,
+    get cameraInputRevision(){return cameraInputRevision;},
     setFisheye(value){fisheye.setCoverage(value);dirty=true;},
     projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?fisheye.speech(projectSpeechPoint(T,camera,point)):null,
     mapFootprint:()=>fisheye.footprint(physicalFootprint),mapAnchor:()=>fisheye.anchor(insetAnchor),

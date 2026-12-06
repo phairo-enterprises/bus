@@ -85,8 +85,11 @@ test('an offscreen minimap coasts at courtyard cadence and responds to camera an
   runtime.hologramInspection.yaw=.3;frame(658);frame(659);
   runtime.hologramInspection=null;frame(660);
   assert.deepEqual(inspectionFrames,[0,.3,undefined]);
+  runtime.mapControls.magnification=.7;frame(661);
+  runtime.mapControls.pan=.75;frame(662);frame(663);
+  assert.equal(inspectionFrames.length,5);
   assert.equal(submissions.length,beforeHold);
-  assert.equal(ticks.at(-1),660);
+  assert.equal(ticks.at(-1),663);
 });
 
 test('inspection releases held movement, keeps selected opacity and rearms gamepad movement and look after release',()=>{
