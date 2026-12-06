@@ -207,3 +207,125 @@ test('released movement and clutch survive a stalled receipt for one tick, and p
   assert.deepEqual(sim.game.getState().actor,reference.game.getState().actor);
   sim.game.destroy();reference.game.destroy();
 });
+
+test('two measured expensive draws select a bounded horizon, prepare for 30 seconds and play every committed tick',()=>{
+  for(const [cost,total,size] of [[75,5,500],[250,10,1000],[600,20,1000]]){
+    const clock=createPlayTurnClock(120),automatic={choice:'stop'},chosen={choice:'reverse'};
+    const frame=(t,link=null)=>clock.advance(t,link,true,()=>automatic,null,false);
+    frame(0);clock.configure(500,false);
+    clock.notePaint(100,100);frame(100);
+    assert.equal(clock.state,null);
+    clock.notePaint(220,cost);frame(240);
+    const deadline=clock.state.nextAt;
+    assert.equal(deadline,30240);
+    assert.equal(clock.state.turnSizeMs,size);
+    assert.deepEqual(clock.state.recovery,{index:1,total,size,planningMs:30000});
+    assert.equal(clock.submit(chosen),true);
+    assert.equal(frame(deadline-1),0);
+    assert.equal(clock.state.phase,'waiting');
+    let t=deadline;
+    for(let i=1;i<=total;i++){
+      frame(t);
+      assert.equal(clock.state.phase,'playback');
+      assert.equal(clock.state.recovery.index,i);
+      assert.equal(clock.state.script,i===1?chosen:automatic);
+      let ticks=0;
+      for(let j=0;j<size/25;j++){t+=25;ticks+=frame(t);}
+      assert.equal(ticks,size*120/1000);
+      t+=10;frame(t);
+      if(i<total){
+        assert.equal(clock.state.phase,'planning');
+        assert.equal(clock.state.recovery.total,total);
+        t=clock.state.nextAt;
+      }
+    }
+    assert.equal(clock.state,null);
+  }
+});
+
+test('spectator networking stays independent during measured local rendering recovery',()=>{
+  const sim=driver('backup-strats');
+  sim.frame(0);
+  sim.link({source:'network',waiting:true,interval:1000});
+  sim.game.notePaint(50,55);sim.frame(75);
+  assert.equal(sim.game.playTurn,null);
+  sim.game.notePaint(140,70);sim.frame(150);
+  assert.equal(sim.game.playTurn.source,'rendering');
+  assert.equal(sim.game.networkTurn,null);
+  const at=sim.game.playTurn.nextAt;
+  sim.frame(at);
+  assert.equal(sim.game.playTurn.phase,'playback','a late spectator receipt must not hold the local script');
+  sim.game.enterMap('world-rat');
+  assert.equal(sim.game.playTurn,null);
+  sim.game.destroy();
+});
+
+test('one expensive draw outside the repeat window and a late receipt do not start rendering analysis',()=>{
+  const clock=createPlayTurnClock(120);
+  clock.notePaint(0,500);clock.advance(0);
+  clock.notePaint(11000,600);
+  clock.advance(11001,{source:'network',waiting:true,interval:1000});
+  assert.equal(clock.state.source,'network');
+  assert.equal(clock.state.recovery,null);
+  assert.ok(clock.state.nextAt<13000);
+});
+
+test('two over-budget GPU submissions with measured delayed delivery qualify once each',()=>{
+  const clock=createPlayTurnClock(120);
+  for(const t of [0,70,140]){
+    clock.notePaint(t,2,70,true);
+    clock.advance(t,null,true,()=>({choice:'stop'}),null,false);
+    if(t<140)assert.equal(clock.state,null);
+  }
+  assert.equal(clock.state.recovery.total,5);
+  clock.reset();
+  for(const t of [0,70,140,210]){
+    clock.notePaint(t,2,70,false);
+    clock.advance(t,null,true,()=>({choice:'stop'}),null,false);
+  }
+  assert.equal(clock.state,null);
+});
+
+test('both peer seats see the rendering horizon, keep early plans sealed, and complete five agreed turns',async()=>{
+  const link={kind:'race',phase:'open',turns:true};
+  const anchor=[0,2000].map(x=>({component:{speed:24,gravity:5,jump:30},pose:{x,y:0,z:0,vy:0,steps:0}}));
+  const settings={size:1000,automatic:false,choice:'continue',ability:'input',landing:'continue',reaction:'continue'};
+  let time=0;
+  const drivers=anchor.map((a,i)=>{
+    const race=createPeerRace(anchor,i===0,()=>{},()=>{});
+    return createPeerTurns({race,now:()=>time,linkHealthy:()=>true,report:assert.fail,request:async message=>{
+      const result=advanceRaceTurn(link,i,message);
+      assert.equal(result.ok,true,JSON.stringify(result));
+      return result;
+    }});
+  });
+  const exchange=async()=>{
+    for(let k=0;k<3;k++){
+      drivers.forEach((driver,i)=>driver.observe(raceTurnView(link,i)));
+      await new Promise(setImmediate);
+    }
+  };
+  drivers.forEach(d=>d.configure(settings));
+  drivers[0].prepareRendering(5);
+  drivers[0].tick();await exchange();
+  drivers[1].tick();await exchange();
+  for(let i=1;i<=5;i++){
+    for(const d of drivers){assert.equal(d.state.recovery.total,5);assert.equal(d.state.recovery.index,i);}
+    if(i===1){
+      assert.equal(drivers[0].state.nextAt,30000);
+      drivers[1].submit(settings);
+      time=29999;
+      drivers.forEach(d=>d.tick());await exchange();
+      assert.deepEqual(link.turn.plans,[null,null]);
+    }
+    time=drivers[0].state.nextAt;
+    drivers.forEach(d=>d.tick());await exchange();
+    for(let j=0;j<15;j++){
+      time+=1000/30;drivers.forEach(d=>d.tick());
+    }
+    await exchange();
+    if(i<5){drivers.forEach(d=>d.tick());await exchange();}
+  }
+  assert.equal(link.turn.resume,true);
+  assert.ok(drivers.every(d=>!d.active));
+});

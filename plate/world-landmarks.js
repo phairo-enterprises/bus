@@ -423,6 +423,7 @@ export function buildPaving(T,stage,own,space) {
     if(!p.corners||p.basinReturn)geometry.computeVertexNormals();
     const mesh=p.basinReturn?new T.Mesh(geometry,ascentPaint):
       p.corners?new T.Mesh(geometry,boardPaint[i%2]):enclosureMesh(geometry,p);
+    if(p.region==='spiral-boards')mesh.userData.spiralBoard=true;
     mesh.position.set(cx,-p.floor,cz);mesh.userData.surveySurface=true;mesh.userData.plateId=p.id;mesh.userData.staticGround=true;stage.add(mesh);
   }
   addNookTrackDetails(T,stage,own,space.plates.filter(p=>!p.workshop && p.nookTrack));

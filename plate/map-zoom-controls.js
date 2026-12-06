@@ -9,7 +9,7 @@ const minMagnification=24/(200*terrainDiagonal),maxMagnification=2.5;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const key='max.observation-map.manual-scale';
 
-export function createMapZoomControls(map,group) {
+export function createMapZoomControls(map,group,{onInspect}={}) {
   const lock=group.querySelector('[data-map-lock]'),smaller=group.querySelector('[data-map-smaller]'),
     larger=group.querySelector('[data-map-larger]');
   // Only the exposed map surface should intercept world input when unlocked.
@@ -88,7 +88,7 @@ export function createMapZoomControls(map,group) {
     const anchor=pan<.25?'rear':pan>.75?'front':'center';
     panButton.dataset.mapAnchor=anchor;
     panButton.title=panButton.ariaLabel='Radar view: '+anchor+'. Cycle rear, centered and forward';
-    input.title='Drag the map to pan. Use the wheel or two fingers to change map magnification.';
+    input.title=(focused && onInspect?'Drag to look around the hologram.':'Drag the map to pan.')+' Use the wheel or two fingers to change map magnification.';
     visionButton.hidden=!overview && !focused;
     visionButton.textContent={auto:'A',aligned:'⊙',beside:'◧'}[placementMode];
     visionButton.title=visionButton.ariaLabel='Vision placement: '+placementMode+'. Cycle placement';
@@ -139,9 +139,11 @@ export function createMapZoomControls(map,group) {
     else startDrag(touches.get(e.pointerId));
   });
   input.addEventListener('pointermove',e=>{
-    if(!touches.has(e.pointerId))return;
+    const previous=touches.get(e.pointerId);
+    if(!previous)return;
     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(gesture && touches.size===2)setMagnification(gesture.magnification*distance()/gesture.distance);
+    else if(focused && onInspect)onInspect(e.clientX-previous.x,e.clientY-previous.y);
     else if(drag){
       const movement=((e.clientX-drag.x)*drag.dx+(e.clientY-drag.y)*drag.dy)/drag.length;
       drag.moved=movement!==0;
@@ -161,8 +163,8 @@ export function createMapZoomControls(map,group) {
     get magnification(){return magnification;},get pan(){return pan;},
     get scale(){return scale();},get locked(){return locked;},get visionPlacement(){return placementMode;},setVisionPlacement,
     setFocused(value){
+      if(focused!==Boolean(value))resetGesture();
       focused=Boolean(value);
-      if(locked && !focused)resetGesture();
       invalidate();showState();
     },
     layout(projected,canvas){

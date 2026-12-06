@@ -78,3 +78,19 @@ test('equipment and projectiles respect the occupied depth of the authored ledge
   assert.equal(clear.length,1);
   assert.equal(clear[0].z,100.5);
 });
+
+test('each virtual weapon exposes its actual launch point to the local camera',()=>{
+  const map={id:'barrel-test',campaign:'Subgame Zero',platforms:[]};
+  for(const mode of ['standard','shotgun','sniper','minigun','smg','combat']){
+    for(const facing of [-1,1]){
+      const kit=createStoryEquipment();
+      kit.restore({gravy:{gun:true,units:['dupeland'],ammo:2,modes:[mode],mode}});
+      const {barrel}=kit.view(map,'gravy',facing);
+      kit.tick(map,'gravy',100,90,facing,1,{shoot:true},0,40);
+      for(const shot of kit.view(map,'gravy',facing).shots){
+        assert.deepEqual([shot.x-shot.dx,shot.y-shot.dy,shot.z],[100+barrel.x,90-barrel.height,40+barrel.z]);
+      }
+      assert.ok(kit.view(map,'gravy',facing).shots.length>0);
+    }
+  }
+});

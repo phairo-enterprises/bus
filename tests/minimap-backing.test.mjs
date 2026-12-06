@@ -23,9 +23,10 @@ function fixture(width,height,{heading=0,pitch=0,bank=0,roll=0,rise=15}={}){
   camera.lookAt(eye.clone().add(new T.Vector3(0,rise,0).applyEuler(tilt)));
   camera.rotateZ(roll);camera.updateMatrixWorld();
   const snapshot={cameraBasis:cameraBasis(camera),projector,primary,rearDeck:volume.rearDeck,visionRadius:volume.radiusMetres()};
-  const fills=[],paint={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},
+  let rasterTransform,blit;
+  const fills=[],paint={setTransform(...args){rasterTransform=args;},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},
     stroke(){},fill(){},clip(){},save(){},restore(){},rect(){},drawImage(){}};
-  const display={...paint,fill(){fills.push([this.fillStyle,this.globalAlpha]);}};
+  const display={...paint,setTransform(){},drawImage(layer,...dest){blit={layer,dest};},fill(){fills.push([this.fillStyle,this.globalAlpha]);}};
   const canvas={style:{},dataset:{},getContext:()=>display,ownerDocument:{
     createElement:()=>({getContext:()=>({...paint})}),
     defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:width<600})}}};
@@ -40,8 +41,44 @@ function fixture(width,height,{heading=0,pitch=0,bank=0,roll=0,rise=15}={}){
     caster.setFromCamera({x:2*x/width-1,y:1-2*y/height},camera);
     return Boolean(caster.ray.intersectTriangle(a,b,c,false,point)||caster.ray.intersectTriangle(a,c,d,false,point));
   }
-  return {sample,hitsDeck,fills};
+  return {sample,hitsDeck,fills,raster:()=>({blit,rasterTransform})};
 }
+
+test('the optical raster crops empty housing area without changing sample pitch, phase, image registration or controls',t=>{
+  const previous=map.detail;
+  t.after(()=>map.setDetail(previous));
+  for(const [width,height] of [[1280,720],[390,844]]){
+    for(const [detail,qualityCap] of [['low',216],['medium',width<600?480:960]]){
+      map.setDetail(detail);
+      const {sample,raster}=fixture(width,height),ordinary=sample();
+      const frame=ordinary.frame;
+      const xs=frame.map(p=>p[0]),ys=frame.map(p=>p[1]);
+      const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+      const gridLeft=Math.max(0,Math.floor(left)-2),gridTop=Math.max(0,Math.floor(top)-2);
+      const gridW=Math.min(width,Math.ceil(right)+2)-gridLeft,gridH=Math.min(height,Math.ceil(bottom)+2)-gridTop;
+      const density=Math.min(1,qualityCap/Math.max(gridW,gridH));
+      const dx=Math.round(gridW*density)/gridW,dy=Math.round(gridH*density)/gridH;
+      for(const [pan,magnification] of [[0,.5],[.5,1],[1,2]]){
+        const view=sample({pan,magnification}),{blit:{layer,dest},rasterTransform}=raster();
+        const [x,y,w,h]=dest;
+        assert.equal(rasterTransform[0],dx);assert.equal(rasterTransform[3],dy);
+        for(const phase of [(x-gridLeft)*dx,(y-gridTop)*dy])assert.ok(Math.abs(phase-Math.round(phase))<1e-8);
+        assert.ok(Math.abs(w*dx-layer.width)<1e-8 && Math.abs(h*dy-layer.height)<1e-8);
+        const opticalW=width*view.imageScale/magnification,opticalH=height*view.imageScale/magnification;
+        const cx=(left+right)/2,cy=(top+bottom)/2;
+        assert.ok(x<=cx-opticalW/2+1e-8 && x+w>=cx+opticalW/2-1e-8);
+        assert.ok(y<=cy-opticalH/2+1e-8 && y+h>=cy+opticalH/2-1e-8);
+        assert.ok(layer.width<=opticalW*dx+8 && layer.height<=opticalH*dy+8);
+        assert.equal(view.radius,Math.max(view.ballRadius+4,Math.min(gridW,gridH)/2));
+        assert.deepEqual(view.frame,ordinary.frame);assert.deepEqual(view.lockPoint,ordinary.lockPoint);
+        if(width===1280 && detail==='medium' && pan===.5){
+          assert.ok(layer.width*layer.height<gridW*gridH*.6);
+          t.diagnostic(`housing ${gridW}×${gridH}, optical raster ${layer.width}×${layer.height}`);
+        }
+      }
+    }
+  }
+});
 
 function inside(points,x,y){
   let hit=false;
@@ -102,7 +139,7 @@ test('the physical deck provides the follow backing and the smaller housing rema
         fills.length=0;
         const overview=sample({overviewProgress:coverage,time:time+=100});
         assert.equal(overview.visionOpacity,1);
-        const expected=opacity*blend;
+        const expected=opacity*blend*.16;
         assert.deepEqual(fills.filter(([color])=>color==='#070b10').map(([,alpha])=>alpha),expected?[expected]:[]);
       }
     }

@@ -1,15 +1,30 @@
 // Field ownership, plate snapshots and visibility operate on individual treads.
 // Only combine the opaque pieces admitted to this particular world submission.
 export function createTerrainMarkBatch(T,stage,own,submit,allowUint32,maxTextureSize){
-  const sources=stage.children.filter(object=>object.terrainMarking);
+  const groups=new Map();
+  for(const object of stage.children){
+    if(!object.terrainMarking && !object.userData.spiralBoard)continue;
+    const material=object.material;
+    if(!groups.has(material))groups.set(material,[]);
+    groups.get(material).push(object);
+  }
+  for(const sources of groups.values()){
+    submit=createSurfaceBatch(T,stage,own,submit,allowUint32,maxTextureSize,sources);
+  }
+  return submit;
+}
+
+function createSurfaceBatch(T,stage,own,submit,allowUint32,maxTextureSize,sources){
   if(sources.length<2 || sources.length>maxTextureSize)return submit;
   const parts=[],material=sources[0].material,unitScale=new T.Vector3(1,1,1);
-  let count=0;
+  let count=0,indexCount=0;
   for(const object of sources){
     const {geometry}=object,position=geometry.attributes.position;
-    if(object.material!==material || geometry.index || object.children.length ||
+    if(object.material!==material || object.children.length ||
        object.quaternion.w!==1 || !object.scale.equals(unitScale))continue;
-    parts.push({object,geometry,position,version:position.version,start:count,length:position.count,slot:parts.length});
+    const index=geometry.index,length=index?.count??position.count;
+    parts.push({object,geometry,position,version:position.version,index,indexVersion:index?.version,start:count,length,slot:parts.length});
+    indexCount+=length;
     count+=position.count;
   }
   if(parts.length<2 || (count>65535 && !allowUint32))return submit;
@@ -18,9 +33,9 @@ export function createTerrainMarkBatch(T,stage,own,submit,allowUint32,maxTexture
   for(const part of parts)vertices.set(part.position.array,part.start*3);
   geometry.setAttribute('position',new T.BufferAttribute(vertices,3));
   const slots=new Float32Array(count),pixels=new Float32Array(parts.length*4);
-  for(const part of parts)slots.fill(part.slot,part.start,part.start+part.length);
+  for(const part of parts)slots.fill(part.slot,part.start,part.start+part.position.count);
   geometry.setAttribute('markSlot',new T.BufferAttribute(slots,1));
-  const indices=new T.BufferAttribute(count>65535?new Uint32Array(count):new Uint16Array(count),1).setUsage(T.DynamicDrawUsage);
+  const indices=new T.BufferAttribute(count>65535?new Uint32Array(indexCount):new Uint16Array(indexCount),1).setUsage(T.DynamicDrawUsage);
   geometry.setIndex(indices);
   const origins=own(new T.DataTexture(pixels,parts.length,1,T.RGBAFormat,T.FloatType));
   origins.needsUpdate=true;
@@ -41,7 +56,7 @@ gl_Position=projectionMatrix*mvPosition;
 `);
   };
   const batch=new T.Mesh(geometry,batchMaterial);
-  batch.name='Visible terrain markings';batch.visible=false;batch.frustumCulled=false;
+  batch.name=sources[0].userData.spiralBoard?'Visible Dev Spiral boards':'Visible terrain markings';batch.visible=false;batch.frustumCulled=false;
   // Three raycasts invisible meshes. Picking belongs to the original treads.
   batch.raycast=()=>{};
   stage.add(batch);
@@ -54,7 +69,7 @@ gl_Position=projectionMatrix*mvPosition;
       const {object,position,geometry}=part;
       if(object.visible && object.layers.mask===1 && object.material===material &&
           object.geometry===geometry && geometry.attributes.position===position && position.version===part.version &&
-          geometry.index===null && geometry.drawRange.start===0 && geometry.drawRange.count>=part.length &&
+          geometry.index===part.index && geometry.index?.version===part.indexVersion && geometry.drawRange.start===0 && geometry.drawRange.count>=part.length &&
           object.quaternion.w===1 && object.scale.equals(unitScale) && frustum.intersectsObject(object))selected.push(part);
     }
     try{
@@ -64,7 +79,8 @@ gl_Position=projectionMatrix*mvPosition;
         last.length=0;
         for(const part of selected){
           last.push(part);
-          for(let i=0;i<part.length;i++)indices.array[end++]=part.start+i;
+          const sourceIndex=part.index?.array;
+          for(let i=0;i<part.length;i++)indices.array[end++]=part.start+(sourceIndex?sourceIndex[i]:i);
         }
         indices.updateRange.count=end;indices.needsUpdate=true;geometry.setDrawRange(0,end);
       }

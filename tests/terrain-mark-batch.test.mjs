@@ -3,6 +3,8 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 import {createTerrainMarkBatch} from '../plate/terrain-mark-batch.js';
 
+import {buildPaving} from '../plate/world-landmarks.js';
+import {spiralPlates} from '../plate/dev-spiral-path.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
 test('each world pass packs only its admitted markings and restores the source meshes',()=>{
@@ -64,4 +66,53 @@ test('each world pass packs only its admitted markings and restores the source m
   sources[2].geometry.setDrawRange(0,Infinity);
   draw(new T.Scene(),camera);
   camera.layers.set(3);draw(scene,camera);
+});
+
+test('published spiral draws the admitted indexed board faces in two undistorted material batches',t=>{
+  const scene=new T.Scene(),stage=new T.Group();
+  scene.add(stage);
+  buildPaving(T,stage,value=>value,{plates:spiralPlates});
+  const sources=stage.children.filter(object=>object.userData.spiralBoard);
+  assert.equal(sources.length,spiralPlates.length);
+  const camera=new T.PerspectiveCamera(60,16/9,1,700000);
+  const bounds=new T.Box3().setFromObject(stage),center=bounds.getCenter(new T.Vector3());
+  camera.position.copy(center).add(new T.Vector3(0,170000,160000));
+  camera.lookAt(center);camera.updateMatrixWorld();scene.updateMatrixWorld();
+  const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  sources[0].visible=false;
+  sources[1].layers.set(3);
+  const expected=sources.filter(object=>object.visible && object.layers.mask===1 && frustum.intersectsObject(object));
+  assert.ok(expected.length>100);
+  const draw=createTerrainMarkBatch(T,stage,value=>value,()=>{
+    const batches=stage.children.filter(object=>object.visible && object.name==='Visible Dev Spiral boards');
+    assert.equal(batches.length,2);
+    assert.ok(expected.every(object=>!object.visible));
+    const point=new T.Vector3(),projected=new T.Vector3(),sourceView=new T.Matrix4();
+    for(const batch of batches){
+      const material=sources.find(object=>object.material.terrainMarkBatch===batch.material).material;
+      const members=expected.filter(object=>object.material===material);
+      const shader={uniforms:{},vertexShader:'#include <project_vertex>'};
+      batch.material.onBeforeCompile(shader);
+      const translations=shader.uniforms.markOrigins.value.image.data;
+      const geometry=batch.geometry;
+      let corner=0;
+      for(const object of members){
+        sourceView.multiplyMatrices(camera.matrixWorldInverse,object.matrixWorld);
+        const firstIndex=geometry.index.getX(corner);
+        const slot=geometry.attributes.markSlot.getX(firstIndex);
+        assert.deepEqual([...translations.slice(4*slot,4*slot+3)],sourceView.elements.slice(12,15).map(Math.fround));
+        for(const id of object.geometry.index.array){
+          const batchId=geometry.index.getX(corner++);
+          point.fromBufferAttribute(object.geometry.attributes.position,id);
+          projected.fromBufferAttribute(geometry.attributes.position,batchId);
+          assert.deepEqual(projected.toArray(),point.toArray());
+        }
+      }
+      assert.equal(corner,geometry.drawRange.count);
+    }
+    t.diagnostic(expected.length+' visible board draws combined into '+batches.length+' material draws');
+  },true,2048);
+  draw(scene,camera);
+  assert.equal(sources[0].visible,false);
+  assert.ok(expected.every(object=>object.visible));
 });

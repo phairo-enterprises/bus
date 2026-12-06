@@ -4,13 +4,17 @@ import {courseDepthSlice} from './course-depth.js';
 // character who reached it, independently of the verified Glob set on a map.
 const units=['lost-heartway','dupeland','open-maze','right-over'];
 const weapons=Object.freeze({
-  standard:{name:'Gun',speed:8,range:240,interval:20,spread:[0],auto:false},
-  shotgun:{name:'Shotgun Nozzle',speed:7,range:108,interval:32,spread:[-2,0,2],auto:false},
-  sniper:{name:'Sniper Scope',speed:14,range:630,interval:38,spread:[0],auto:false},
-  minigun:{name:'Minigun',speed:8,range:245,interval:7,spread:[0],auto:true},
-  smg:{name:'SMG Nozzle',speed:9,range:165,interval:10,spread:[0],auto:true},
-  combat:{name:'Combat Shotgun Nozzle',speed:8,range:150,interval:22,spread:[-2,-1,0,1,2],auto:false}
+  standard:{name:'Gun',barrel:{forward:0,height:16,side:0},speed:8,range:240,interval:20,spread:[0],auto:false},
+  shotgun:{name:'Shotgun Nozzle',barrel:{forward:5,height:18,side:0},speed:7,range:108,interval:32,spread:[-2,0,2],auto:false},
+  sniper:{name:'Sniper Scope',barrel:{forward:9,height:23,side:0},speed:14,range:630,interval:38,spread:[0],auto:false},
+  minigun:{name:'Minigun',barrel:{forward:6,height:14,side:2},speed:8,range:245,interval:7,spread:[0],auto:true},
+  smg:{name:'SMG Nozzle',barrel:{forward:4,height:17,side:1},speed:9,range:165,interval:10,spread:[0],auto:true},
+  combat:{name:'Combat Shotgun Nozzle',barrel:{forward:7,height:19,side:1},speed:8,range:150,interval:22,spread:[-2,-1,0,1,2],auto:false}
 });
+function barrelOffset(weapon,facing){
+  const {forward,height,side}=weapon.barrel,sign=facing<0?-1:1;
+  return {x:sign*forward,height,z:sign*side};
+}
 const finds=Object.freeze({
   'good-luck-empire':'standard','almond-cliff':'shotgun','carton-expeller':'sniper',
   infiltration:'minigun','admittance-center':'smg','lost-callway':'combat'
@@ -78,11 +82,11 @@ export function createStoryEquipment() {
     hasMagnet(id){return get(id).magnetShield;},
     save:()=>Object.fromEntries(Object.entries(files).map(([id,g])=>[id,{...g,units:[...g.units],modes:[...g.modes]}])),
     enter(){shots=[];nextShot=0;},
-    view(map,id){
+    view(map,id,facing=1){
       if(map.campaign!=='Subgame Zero')return null;
       const gear=get(id);
       return {gun:gear.gun,magnetShield:gear.magnetShield,ammo:gear.ammo,units:gear.units.length,mode:weapons[gear.mode].name,
-        modeCount:gear.modes.length,item:item(map,gear),shots};
+        barrel:gear.gun?barrelOffset(weapons[gear.mode],facing):null,modeCount:gear.modes.length,item:item(map,gear),shots};
     },
     tick(map,id,x,y,facing,tick,input,globCount,z=0){
       const gear=get(id);
@@ -105,8 +109,9 @@ export function createStoryEquipment() {
       const weapon=weapons[gear.mode];
       if(gear.gun && (input.shoot || weapon.auto && input.shootHeld) && tick>=nextShot && gear.ammo>0){
         gear.ammo--;changed=true;nextShot=tick+weapon.interval;
-        for(const dy of weapon.spread)shots.push({id:'zero-shot-'+(++sequence),kind:'zeroShot',x:Math.round(x),y:Math.round(y)-16,
-          z,dx:(facing<0?-1:1)*weapon.speed,dy,range:weapon.range});
+        const barrel=barrelOffset(weapon,facing);
+        for(const dy of weapon.spread)shots.push({id:'zero-shot-'+(++sequence),kind:'zeroShot',x:Math.round(x)+barrel.x,y:Math.round(y)-barrel.height,
+          z:z+barrel.z,dx:(facing<0?-1:1)*weapon.speed,dy,range:weapon.range});
       }
       if(shots.length)shots=shots.filter(s=>{
         const end=s.x+s.dx,nextY=s.y+s.dy;

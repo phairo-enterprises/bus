@@ -75,7 +75,7 @@ test('a subpixel shell gains image-plane coverage while retaining its physical o
   assert.deepEqual(body.mesh.scale.toArray(),[1,1,1]);
 });
 
-test('pullback reveals the centered survey while only its own zoom scales objects and portrait',t=>{
+test('pullback projects the portrait through the world lens at the current hologram scale',t=>{
   const w=1280,h=720,viewport={width:w,height:h};
   const camera=new T.PerspectiveCamera(46,w/h,1,1e7),eye=new T.Vector3(0,16,0);
   const projector=createBlindSpotProjector(T,new T.Scene());
@@ -104,16 +104,26 @@ test('pullback reveals the centered survey while only its own zoom scales object
     globalThis.ObservationMap.draw(canvas,{primary,projector,cameraBasis:basis,solids,visionRadius:10000/29},
       {view:'follow',zoom,overviewProgress:progress,anchor,viewport,hidePortrait,time:clock+=1000,...options});
     if(hidePortrait){assert.equal(portrait,null);return;}
-    assert.ok(portrait,'portrait on pullback at '+zoom);
-    assert.equal(portrait.alpha,mapPaints[0]);
-    assert.ok(portrait.alpha>0 && portrait.alpha<1);
-    assert.equal(portrait.pose,primary);
+    const placement=globalThis.ObservationMap.placement(canvas);
     const deck=projector.localPoint({x:0,y:projector.socket.position.y,z:0});
     const deckY=h/2*(1-new T.Vector3(deck.x,deck.y,deck.z).project(camera).y);
-    const placement=globalThis.ObservationMap.placement(canvas);
     const top=Number(canvas.style.transform.match(/,(-?\d+)px/)[1]);
     assert.ok(placement.frame.every(([,y])=>y>=top && y<=top+placement.height),'backing contains the projected casing at '+zoom);
-    return {map:portrait.r,world:anchor?.radius,portraitY:portrait.y,worldY:anchor?.y,deckY,mapPaints,outlineOpacity,placement,slice:portrait.slice};
+    const depth=-eye.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const expectedMapRadius=Math.max(.65,16*h*.5*camera.projectionMatrix.elements[5]*placement.imageScale/Math.max(16,depth));
+    const projected=eye.clone().project(camera);
+    const x=depth>=placement.nearMetres*29?placement.imageX+projected.x*w/2*placement.imageScale:placement.imageX;
+    const y=depth>=placement.nearMetres*29?placement.imageY-projected.y*h/2*placement.imageScale:placement.imageY;
+    assert.ok(Math.hypot(x-placement.x,y-placement.y)<1e-6);
+    assert.ok(Math.abs(placement.ballRadius-expectedMapRadius)<1e-6,'projected portrait radius at '+zoom);
+    if(x+expectedMapRadius>0 && x-expectedMapRadius<w && y+expectedMapRadius>0 && y-expectedMapRadius<h){
+      assert.ok(portrait,'visible portrait at '+zoom);
+      assert.equal(portrait.alpha,mapPaints[0]);
+      assert.ok(portrait.alpha>0 && portrait.alpha<1);
+      assert.equal(portrait.pose,primary);
+      assert.equal(portrait.r,placement.ballRadius);
+    }else assert.equal(portrait,null,'the panned portrait is outside the viewport');
+    return {map:placement.ballRadius,world:anchor?.radius,portraitY:y,worldY:anchor?.y,deckY,mapPaints,outlineOpacity,placement,slice:portrait?.slice};
   }
   const start=sample(1);
   assert.equal(start.slice,undefined);
@@ -121,8 +131,7 @@ test('pullback reveals the centered survey while only its own zoom scales object
   assert.equal(start.outlineOpacity,0);
   let previous=Infinity;
   for(const zoom of [4.8,4,3,2,1.5,1,.75,.5,.35,.27,.25,.22,.01]){
-    const {map,world,placement}=sample(zoom);
-    assert.equal(map,start.map,'survey radius at '+zoom);
+    const {world,placement}=sample(zoom);
     assert.equal(placement.range,start.placement.range);
     assert.ok(world<previous);
     previous=world;
@@ -163,7 +172,7 @@ test('pullback reveals the centered survey while only its own zoom scales object
     try{
       ObservationMap.setSize(size);
       const initial=sample(4.8),ordinary=sample(1),wide=sample(.22);
-      assert.equal(initial.map,ordinary.map);assert.equal(ordinary.map,wide.map);
+      assert.ok(initial.map>0 && ordinary.map>0 && wide.map>0);
       assert.ok(ordinary.placement.frame.length>=3 && wide.placement.frame.length>=3);
     }finally{ObservationMap.setSize('medium');}
   }

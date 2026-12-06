@@ -15,7 +15,7 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
   camera.position.set(0,120000,200000);camera.lookAt(0,0,0);camera.updateMatrixWorld();
   const rects=[],labels=[];
   const paint={
-    setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},stroke(){},save(){},restore(){},clip(){},
+    setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},stroke(){},save(){},restore(){},rect(){},clip(){},
     drawImage(){},strokeRect(){},strokeText(){},measureText(){return {width:80};},
     fillText(label){labels.push(label);},
     fillRect(x,y,w,h){rects.push({ink:this.fillStyle,x:x+w/2,y:y+h/2,w,h});}
@@ -35,7 +35,9 @@ test('a collapsed courtyard is locatable while distinct observations keep their 
   const first=sample(100),remote=()=>rects.find(p=>p.ink===projector.ink.observer);
   const offset=remote().x-first.x;
   assert.equal(labels[0],'Backup Strats');
-  assert.ok(Math.abs(offset)>10);
+  const expectedX=point=>new T.Vector3(point.x*29,point.y*29,point.z*29).project(camera).x*450*first.imageScale;
+  const expectedOffset=expectedX(cameraFrame.secondary)-expectedX(cameraFrame.primary);
+  assert.ok(Math.abs(expectedOffset)>0 && Math.abs(offset-expectedOffset)<1e-6);
   const second=sample(200);
   assert.equal(second.range,first.range);
   assert.ok(Math.abs(remote().x-second.x-offset)<1e-6);

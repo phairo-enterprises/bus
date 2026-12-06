@@ -316,7 +316,7 @@ export function createPlateGame(canvas, options={}) {
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
       pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...(map.tagPad ? abilities : skills)},
-      equipment:equipment.view(map,cast.active),monkey:monkey.view(map,actor),
+      equipment:equipment.view(map,cast.active,actor.facing),monkey:monkey.view(map,actor),
       globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining,
         elapsedTicks:globRun.elapsedTicks,timeClass:globClass} : null,
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
@@ -538,7 +538,7 @@ export function createPlateGame(canvas, options={}) {
     carryingTag=false;
     if(boarded)leaveSeat();
     if (map.id===hubId && target.id!==hubId) parked={actor:{...actor},movement};
-    if(bonus || target.bonus)playClock.reset();
+    if(bonus || target.bonus || map.id!==target.id)playClock.reset();
     if(target.bonus){
       const continuing=entry==='bonus-portal' && bonus;
       const next=catalog.get(target.next);
@@ -549,7 +549,6 @@ export function createPlateGame(canvas, options={}) {
       bonus=createBonusPlay(target,bonusStory,journey,continuing?bonus.handoff:singleChapter?bonusStory.title:'',nextId);
     }else bonus=null;
     map=target;
-    if (playClock.state && !usesPressureTurns(map)) playClock.reset();
     monkey.reset();
     worldFlight=false;
     if (bonus || map.campaign==='Subgame Zero') movement=gravyPlan;
@@ -936,18 +935,18 @@ export function createPlateGame(canvas, options={}) {
     if(typeof change.automatic==='boolean')draft.automatic=change.automatic;
     predictionRevision++;
     playClock.configure(draft.size,draft.automatic);
-    options.peerTurns?.()?.configure(draft);
+    if(usesPressureTurns(map))options.peerTurns?.()?.configure(draft);
   }
   function commitScript() {
     const script=turnScript();
-    script.wire=options.captureTurnWire?.(draft);
+    if(usesPressureTurns(map))script.wire=options.captureTurnWire?.(draft);
     return script;
   }
   function submitTurn() {
-    const peer=options.peerTurns?.();
+    const peer=usesPressureTurns(map)?options.peerTurns?.():null;
     return peer?.active ? peer.submit(draft) : playClock.submit(commitScript());
   }
-  function playTurn(){return usesPressureTurns(map) ? options.peerTurns?.()?.state??playClock.state : null;}
+  function playTurn(){return (usesPressureTurns(map) && options.peerTurns?.()?.state) || playClock.state;}
   function oneTick(turnInput=false) {
     if(loadingMap || (parkedMovement && !steppingBranch && !runningBranch))return;
     if(stream && map.id===hubId) {
@@ -1116,15 +1115,16 @@ export function createPlateGame(canvas, options={}) {
   function animate(now) {
     frame=null;
     if (!active || paused) return;
-    const allowTurns=controller==='play' && !parkedMovement && !loadingMap && usesPressureTurns(map);
+    const playing=controller==='play' && !parkedMovement && !loadingMap;
+    const allowTurns=playing && usesPressureTurns(map);
     const link=allowTurns ? options.readNetworkPressure?.(now)??options.readBudgetPressure?.(now) : null;
     const peer=allowTurns ? options.peerTurns?.() : null;
     peer?.observePressure(now,link,draft);
-    const count=playClock.advance(now,link,allowTurns,commitScript,peer);
+    const count=playClock.advance(now,link,playing,commitScript,peer,allowTurns);
     playbackScript=playClock.state?.phase==='playback'?playClock.state.script:null;
     if(playbackScript && !playbackScript.announced){
       playbackScript.announced=true;
-      options.onTurnPlayback?.(playClock.state);
+      if(usesPressureTurns(map))options.onTurnPlayback?.(playClock.state);
     }
     const initialArrival=arrival;
     for(let i=0;i<count;i++){
@@ -1261,8 +1261,9 @@ export function createPlateGame(canvas, options={}) {
     return driving.accept(detail,spawn);
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},turnPredictions,
-    configureTurn,submitTurn,get turnDraft(){return {...draft};},get predictionRevision(){return predictionRevision;},
+    setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
+    get networkTurn(){return usesPressureTurns(map)?playTurn():null;},turnPredictions,
+    configureTurn,submitTurn,notePaint:playClock.notePaint,get turnDraft(){return {...draft};},get predictionRevision(){return predictionRevision;},
     get parkedCourtyardPose(){
       return parked ? {x:parked.actor.x/scale,y:parked.actor.y/scale,z:parked.actor.z/scale} : null;
     },

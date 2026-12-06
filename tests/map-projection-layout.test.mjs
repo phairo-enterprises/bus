@@ -51,7 +51,7 @@ for(const diameter of [36,44]){
   });
 }
 
-function mapControlsFixture(t,saved=[]) {
+function mapControlsFixture(t,saved=[],onInspect) {
   const element=()=>Object.assign(new EventTarget(),{dataset:{},style:{},setAttribute(){},toggleAttribute(){}});
   const bounds={left:0,top:0,right:800,bottom:600};
   const ownerDocument={createElement:element,querySelector:()=>null,elementFromPoint:()=>({closest:()=>null})};
@@ -76,7 +76,7 @@ function mapControlsFixture(t,saved=[]) {
     Object.defineProperty(globalThis,name,{value,configurable:true});
     t.after(()=>{if(previous)Object.defineProperty(globalThis,name,previous);else delete globalThis[name];});
   }
-  const controls=createMapZoomControls(map,group,controlsCamera);
+  const controls=createMapZoomControls(map,group,{onInspect});
   return {canvas,controls,group,lock,smaller,larger,controlsCamera,input,panButton:buttons[1],store};
 }
 
@@ -211,6 +211,23 @@ test('minimap buttons keep native keyboard activation in the control group',t=>{
     assert.equal(event.defaultPrevented,false);
     assert.equal(event.cancelBubble,true);
   }
+});
+
+test('a drag on focused hologram glass orbits independently while pinch and pan controls keep separate inputs',t=>{
+  const turns=[];
+  const {controls,input,panButton}=mapControlsFixture(t,[],(x,y)=>turns.push([x,y]));
+  controls.setFocused(true);
+  controls.update({x:400,y:350,ballRadius:13,radius:100,progress:0,hitRegion:'inset(0)',
+    panStops:[{x:400,y:300},{x:400,y:400}]},800,600);
+  const pointer=(type,id,x,y)=>input.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{pointerId:id,clientX:x,clientY:y,button:0}));
+  pointer('pointerdown',1,400,350);pointer('pointermove',1,420,365);
+  assert.deepEqual(turns,[[20,15]]);assert.equal(controls.pan,.5);
+  pointer('pointerdown',2,440,365);pointer('pointermove',2,460,365);
+  assert.equal(controls.magnification,2);assert.equal(turns.length,1);
+  pointer('pointerup',2,460,365);pointer('pointermove',1,425,360);
+  assert.deepEqual(turns.at(-1),[5,-5]);assert.equal(controls.pan,.5);
+  panButton.dispatchEvent(new Event('click'));assert.equal(controls.pan,1);
+  controls.setFocused(false);pointer('pointermove',1,430,360);assert.equal(turns.length,2);
 });
 
 test('rotating past the avatar drops its outline anchor until the avatar re-enters',t=>{

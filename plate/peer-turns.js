@@ -2,28 +2,34 @@
 // working when the low-latency channel stalls. It carries one script per seat
 // per turn and two replay receipts, independently of the display frame rate.
 import {reactionChoice,turnVector} from './strawman-turn.js';
+import {renderRecovery} from './render-pressure-history.js';
 export function createPeerTurns({race,request,now,linkHealthy,report}) {
   let round=0, current=null, command=null, inflight=false, retryAt=0;
   let pressureAt=-Infinity, playback=null, batch=null, localPlan=null;
   let contact=false,landed=[false,false],finished=false;
   let settings={size:500,automatic:true,choice:'continue',ability:'input',reaction:'continue',landing:'continue'};
-  let firstWindow=true;
+  let firstWindow=true,pendingRecovery=0;
   function queue(value) {
     command=value;retryAt=0;
   }
-  function begin(source,id=round+1) {
+  function begin(source,id=round+1,continued=null) {
     if(current || finished)return false;
     round=id;localPlan=null;playback=batch=null;contact=false;landed=[false,false];
-    current={round,source,phase:'waiting',serial:null,peer:true,automatic:settings.automatic,
-      turnSizeMs:settings.size,nextAt:now()+500,interval:500};
-    queue({op:'turnHold',round,slot:race.hold(),source});
+    const recovery=continued??(pendingRecovery?renderRecovery(pendingRecovery):null);
+    if(recovery && !continued)pendingRecovery=0;
+    if(recovery)source='rendering';
+    current={round,source,recovery,phase:'waiting',serial:null,peer:true,automatic:settings.automatic,
+      turnSizeMs:recovery?.size??settings.size,nextAt:now()+500,interval:500};
+    queue({op:'turnHold',round,slot:race.hold(),source,...(recovery?.index===1?{recoveryTotal:recovery.total}:{})});
     return true;
   }
   function complete(resume) {
     if(batch)race.finishTurn(batch);
+    const recovery=current.recovery;
+    const next=recovery && recovery.index<recovery.total?renderRecovery(recovery.total,recovery.index+1):null;
     command=current=localPlan=playback=batch=null;
-    if(resume){race.resume();pressureAt=-Infinity;firstWindow=true;}
-    else begin('network');
+    if(resume && !pendingRecovery && !next){race.resume();pressureAt=-Infinity;firstWindow=true;}
+    else begin('network',round+1,next);
   }
   function observe(view) {
     if(!view || finished || view.round<round)return;
@@ -44,13 +50,17 @@ export function createPeerTurns({race,request,now,linkHealthy,report}) {
       return;
     }
     if(view.held && command?.op==='turnHold')command=null;
+    if(view.recovery && !current.anchored){
+      current.recovery=renderRecovery(view.recovery.total,view.recovery.index);
+      current.source='rendering';current.turnSizeMs=current.recovery.size;
+    }
     if(view.seam!==null && !current.anchored){
       if(!race.seam(view.seam,round)){
         if(command?.op!=='turnMissingBoundary')queue({op:'turnMissingBoundary',round});
         return;
       }
       current.anchored=true;current.phase='planning';
-      current.nextAt=now()+(firstWindow?1500:500);firstWindow=false;
+      current.nextAt=now()+(current.recovery?.planningMs??(firstWindow?1500:500));firstWindow=false;
     }
     if(view.submitted && command?.op==='turnPlan')command=null;
     if(view.done && command?.op==='turnDone')command=null;
@@ -81,14 +91,17 @@ export function createPeerTurns({race,request,now,linkHealthy,report}) {
   function submit(draft) {
     if(current?.phase!=='planning' || localPlan)return false;
     const {choice,ability,reaction,size}=draft;
-    localPlan=race.draft(choice,ability,reaction,size,draft.landing);
+    localPlan=race.draft(choice,ability,reaction,current.recovery?.size??size,draft.landing);
     current.phase='waiting';
-    queue({op:'turnPlan',round,plan:localPlan});exchange();
+    if(!current.recovery){queue({op:'turnPlan',round,plan:localPlan});exchange();}
     return true;
   }
   function tick() {
     if(!current || finished)return;
-    if(current.phase==='planning' && settings.automatic && now()>=current.nextAt)submit(settings);
+    if(current.phase==='planning' && (current.recovery || settings.automatic) && now()>=current.nextAt)submit(settings);
+    if(current.recovery && localPlan && current.phase==='waiting' && !current.sentPlan && now()>=current.nextAt){
+      current.sentPlan=true;queue({op:'turnPlan',round,plan:localPlan});
+    }
     exchange();
     if(current.phase!=='playback')return;
     const i=playback.step++;
@@ -102,13 +115,20 @@ export function createPeerTurns({race,request,now,linkHealthy,report}) {
     batch.commands.push(pair);
     if(playback.step===playback.length){
       current.phase='waiting';
-      queue({op:'turnDone',round,end:race.turnReceipt(),healthy:linkHealthy() && now()-pressureAt>=750});exchange();
+      const recovery=current.recovery;
+      const canResume=(!recovery || recovery.index===recovery.total) && !pendingRecovery;
+      queue({op:'turnDone',round,end:race.turnReceipt(),healthy:canResume && linkHealthy() && now()-pressureAt>=750});exchange();
     }
   }
   return {
     get active(){return current!==null;},get state(){return current;},
     begin,observe,submit,tick,stop(){finished=true;},
-    configure(draft){settings={...draft};if(current?.phase==='planning')Object.assign(current,{automatic:settings.automatic,turnSizeMs:settings.size});},
+    configure(draft){settings={...draft};if(current?.phase==='planning' && !current.recovery)Object.assign(current,{automatic:settings.automatic,turnSizeMs:settings.size});},
+    prepareRendering(total){
+      if(current?.recovery && current.recovery.index<current.recovery.total)return;
+      pendingRecovery=Math.max(pendingRecovery,total);
+      if(!current)begin('rendering');
+    },
     observePressure(time,link,draft){
       settings={...draft};
       if(link || !linkHealthy()){pressureAt=time;if(!current)begin(link?.source??'network');}

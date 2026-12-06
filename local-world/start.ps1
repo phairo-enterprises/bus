@@ -17,7 +17,7 @@ if (Test-Path -LiteralPath (Join-Path $module 'src')) {
   $sources += Get-Item -LiteralPath (Join-Path $root 'axiom-gauge/works-lexicon.js'), (Join-Path $root 'axiom-gauge/works-news.js'), (Join-Path $root 'axiom-gauge/outside-bulletins.js'), (Join-Path $root 'plate/replay-digest.js')
   foreach ($shared in @(
     'actor-inks.js','arcade-court.js','arcade-look.js','arcade-palette.js','chamber-collision.js',
-    'city-example-layout.js','city-footprint.js','city-steering.js','city-tectonic-entries.js','city-tectonics.js',
+    'dev-spiral-path.js','dev-spiral-strip.js','city-example-layout.js','city-footprint.js','city-steering.js','city-tectonic-entries.js','city-tectonics.js',
     'community-assembly.js','community-drift.js','community-geometry.js','community-plate-names.js','community-workshop-geometry.js','course-depth.js','digital-portals.js',
     'editor-document.js','editor-face-contact.js','editor-mesh.js','gauge-city-roster.js','gravy-run.js','museum-anchors.js',
     'network-tariff.js','newsroom-readers.js','pack-contact.js','plate-materials.js','plate-movement.js',
