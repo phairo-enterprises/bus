@@ -400,14 +400,14 @@ globalThis.ObservationMap=(()=>{
     const body=local(primary);
     // Clip optical depth in physical plate units. The main view's avatar
     // cutoff can cross an entire room and must never clip the hologram.
-    const surveyNear=clamp(mapZoom,1,16)/unitsPerMetre;
+    const surveyNear=clamp(mapZoom*ratio,1,16)/unitsPerMetre;
     const surveyPoint=p=>({x:cx+focalX*p.x/p.z,y:cy-focalY*p.y/p.z,depth:p.z,u:p.u,v:p.v});
     const hand=body.z>=surveyNear?surveyPoint(body):{x:imageX,y:imageY};
     const pixelsPerMetre=focalY/Math.max(body.z,16/unitsPerMetre);
     // Retain one sample when an entire place is smaller than the map marker.
     const ballRadius=Math.max(.65,16*pixelsPerMetre/unitsPerMetre);
     const bodyRadius=anchor?.radius??0;
-    const paintPortrait=body.z>=surveyNear && ballRadius>.32 && hand.x+ballRadius>0 && hand.x-ballRadius<w &&
+    const paintPortrait=body.z+16/unitsPerMetre>=surveyNear && ballRadius>.32 && hand.x+ballRadius>0 && hand.x-ballRadius<w &&
       hand.y+ballRadius>0 && hand.y-ballRadius<h && (!hidePortrait || visionPlacement==='auto' && coverage>=4);
     if(paintPortrait)points.push({x:hand.x-ballRadius,y:hand.y-ballRadius},{x:hand.x+ballRadius,y:hand.y+ballRadius});
     const rimWidth=clamp(Math.min(w,h)*.014,4,9),rimPad=Math.ceil(rimWidth/2)+1;

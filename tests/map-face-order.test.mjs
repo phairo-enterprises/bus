@@ -10,7 +10,7 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 test('the perspective survey keeps depth ties stable and paints overlapping solids from far to near',()=>{
   const inks=['#321234','#abcded'],painted=[];
   const paint={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},stroke(){},
-    save(){},restore(){},clip(){},drawImage(){},fill(){if(inks.includes(this.fillStyle))painted.push(this.fillStyle);}};
+    save(){},restore(){},rect(){},clip(){},drawImage(){},fill(){if(inks.includes(this.fillStyle))painted.push(this.fillStyle);}};
   const canvas={style:{},dataset:{},getContext:()=>paint,ownerDocument:{
     createElement:()=>({getContext:()=>({...paint})}),defaultView:{devicePixelRatio:1,matchMedia:()=>({matches:false})}}};
   const projector=createBlindSpotProjector(T,new T.Scene());

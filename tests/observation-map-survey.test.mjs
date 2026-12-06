@@ -383,6 +383,7 @@ test('a triangle straddling the survey eye retains its visible area while a tria
     stage.add(new T.Mesh(geometry,material));resources.push(geometry,material);
   }
   triangle([2,2,-.3],0xff0000);triangle([.5,.5,.3],0x00ff00);triangle([-.5,-.5,-.3],0x0000ff);
+  triangle([1.2,1.2,1.2],0xffff00);triangle([4,4,4],0xff00ff);
   const fields=createPlateFields(T,{capabilities:{maxTextureSize:256}},scene,stage,[]);
   try{
     fields.indexStage();fields.update({x:0,y:0,z:0,lookX:0,lookZ:1},0,camera);
@@ -394,6 +395,14 @@ test('a triangle straddling the survey eye retains its visible area while a tria
     const vertices=calls.filter(c=>c[0]==='terrain' && ['moveTo','lineTo'].includes(c[1])).map(c=>c.slice(-2));
     assert.ok(vertices.length>=3);
     assert.ok(vertices.every(([x,y])=>x>=-1e-6 && y>=-1e-6 && x<=720+1e-6 && y<=540+1e-6));
+    for(const [scale,magnification,near] of [[1,1,1],[1,1.5,1.5],[1.5,1,1.5],[1.5,2,3]]){
+      const drawing=recorder();
+      const frame=ObservationMap.draw(drawing.canvas,fields.mapSnapshot(),{view:'follow',zoom:1,scale,magnification,viewport:{width:720,height:540}});
+      const painted=color=>drawing.calls.some(c=>c[0]==='terrain' && c[1]==='fill' && c[2]===color);
+      assert.equal(frame.nearMetres,near/unit);
+      assert.equal(painted('#ffff00'),near<1.2);
+      assert.ok(painted('#ff00ff'));
+    }
   }finally{fields.dispose();for(const res of resources)res.dispose();}
 });
 
