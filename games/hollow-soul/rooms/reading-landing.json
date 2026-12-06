@@ -1,0 +1,221 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "sha256": {
+      "experiments/object-local-motion/final-release-route-data.mjs": "ffb16a80286f70ffb776f1c43e370d981264bef7b268ceb1ad775355a1c14ef4",
+      "experiments/object-local-motion/final-release-state.mjs": "0cf673d1668495de9467b84b36edfd9b055e305a06338a9814a9f217b609893b"
+    },
+    "campaignRevision": "20048cb659859f66c807c601da25c02d9d1d7dd2",
+    "campaignFiles": [
+      "engine-game/campaign/data/geometry.mjs",
+      "engine-game/campaign/data/firsthand-binding.mjs",
+      "engine-game/campaign/data/firsthand-extension.mjs"
+    ],
+    "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
+    "access": {
+      "foot": true,
+      "bike": false
+    },
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -128,
+      -180
+    ]
+  },
+  "room": {
+    "id": "old-service:A0",
+    "label": "Flood Archive reading landing",
+    "bounds": {
+      "minX": 118,
+      "maxX": 138,
+      "minY": 172,
+      "maxY": 188
+    },
+    "polygon": [
+      [
+        118,
+        172
+      ],
+      [
+        138,
+        172
+      ],
+      [
+        138,
+        188
+      ],
+      [
+        118,
+        188
+      ]
+    ],
+    "vertices": [
+      [
+        118,
+        0,
+        172
+      ],
+      [
+        138,
+        0,
+        172
+      ],
+      [
+        138,
+        0,
+        188
+      ],
+      [
+        118,
+        0,
+        188
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "old-service:flood-to",
+      "rooms": [
+        "old-service:F0",
+        "old-service:A0"
+      ],
+      "regions": [
+        [
+          [
+            128,
+            177
+          ],
+          [
+            138,
+            177
+          ],
+          [
+            138,
+            183
+          ],
+          [
+            128,
+            183
+          ]
+        ],
+        [
+          [
+            128,
+            177
+          ],
+          [
+            138,
+            177
+          ],
+          [
+            138,
+            183
+          ],
+          [
+            128,
+            183
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "campaign:archive-records",
+      "rooms": [
+        "old-service:A0",
+        "campaign:records"
+      ],
+      "regions": [
+        [
+          [
+            120,
+            184
+          ],
+          [
+            136,
+            184
+          ],
+          [
+            136,
+            188
+          ],
+          [
+            120,
+            188
+          ]
+        ],
+        [
+          [
+            120,
+            184
+          ],
+          [
+            136,
+            184
+          ],
+          [
+            136,
+            188
+          ],
+          [
+            120,
+            188
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "archive-notice",
+      "label": "Relief notice N1",
+      "x": 128,
+      "y": 180,
+      "style": "archive"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "READ_ARCHIVE_NOTICE",
+      "label": "Read Archive notice N1",
+      "objectId": "old-service:A0",
+      "anchor": {
+        "u": 128,
+        "v": 180
+      },
+      "range": 0,
+      "kind": "inspection",
+      "noticeId": "archive-N1"
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "sha256": {
+      "experiments/object-local-motion/final-release-route-data.mjs": "ffb16a80286f70ffb776f1c43e370d981264bef7b268ceb1ad775355a1c14ef4",
+      "experiments/object-local-motion/final-release-state.mjs": "0cf673d1668495de9467b84b36edfd9b055e305a06338a9814a9f217b609893b"
+    },
+    "campaignRevision": "20048cb659859f66c807c601da25c02d9d1d7dd2",
+    "campaignFiles": [
+      "engine-game/campaign/data/geometry.mjs",
+      "engine-game/campaign/data/firsthand-binding.mjs",
+      "engine-game/campaign/data/firsthand-extension.mjs"
+    ],
+    "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
+    "access": {
+      "foot": true,
+      "bike": true
+    },
+    "gate": "E1 admits entry only. The gate at local u=-8 remains solid until RETURN_SERVICE_ROAD_RELEASED.",
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -192,
+      -132
+    ]
+  },
+  "room": {
+    "id": "old-service:V0",
+    "label": "Old Service Road outer viaduct",
+    "bounds": {
+      "minX": 160,
+      "maxX": 192,
+      "minY": 129,
+      "maxY": 135
+    },
+    "polygon": [
+      [
+        160,
+        129
+      ],
+      [
+        192,
+        129
+      ],
+      [
+        192,
+        135
+      ],
+      [
+        160,
+        135
+      ]
+    ],
+    "vertices": [
+      [
+        160,
+        0,
+        129
+      ],
+      [
+        192,
+        0,
+        129
+      ],
+      [
+        192,
+        0,
+        135
+      ],
+      [
+        160,
+        0,
+        135
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "old-service:entry",
+      "rooms": [
+        "node:J1",
+        "old-service:V0"
+      ],
+      "regions": [
+        [
+          [
+            188,
+            129
+          ],
+          [
+            192,
+            129
+          ],
+          [
+            192,
+            135
+          ],
+          [
+            188,
+            135
+          ]
+        ],
+        [
+          [
+            188,
+            129
+          ],
+          [
+            192,
+            129
+          ],
+          [
+            192,
+            135
+          ],
+          [
+            188,
+            135
+          ]
+        ]
+      ],
+      "requires": [
+        "E1"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "old-service:landing",
+      "rooms": [
+        "old-service:V0",
+        "old-service:L0"
+      ],
+      "regions": [
+        [
+          [
+            160,
+            129
+          ],
+          [
+            168,
+            129
+          ],
+          [
+            168,
+            135
+          ],
+          [
+            160,
+            135
+          ]
+        ],
+        [
+          [
+            160,
+            129
+          ],
+          [
+            168,
+            129
+          ],
+          [
+            168,
+            135
+          ],
+          [
+            160,
+            135
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [],
+  "interactions": []
+}

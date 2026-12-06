@@ -1,0 +1,222 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "sha256": {
+      "experiments/object-local-motion/final-release-route-data.mjs": "ffb16a80286f70ffb776f1c43e370d981264bef7b268ceb1ad775355a1c14ef4",
+      "experiments/object-local-motion/final-release-state.mjs": "0cf673d1668495de9467b84b36edfd9b055e305a06338a9814a9f217b609893b"
+    },
+    "campaignRevision": "20048cb659859f66c807c601da25c02d9d1d7dd2",
+    "campaignFiles": [
+      "engine-game/campaign/data/geometry.mjs",
+      "engine-game/campaign/data/firsthand-binding.mjs",
+      "engine-game/campaign/data/firsthand-extension.mjs"
+    ],
+    "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
+    "access": {
+      "foot": true,
+      "bike": false
+    },
+    "command": "CAMPAIGN_INTERACT with the offered interactionId. Only current offers are actionable.",
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -108,
+      -200
+    ]
+  },
+  "room": {
+    "id": "campaign:valve",
+    "label": "Valve choir",
+    "bounds": {
+      "minX": 96,
+      "maxX": 120,
+      "minY": 192,
+      "maxY": 208
+    },
+    "polygon": [
+      [
+        96,
+        192
+      ],
+      [
+        120,
+        192
+      ],
+      [
+        120,
+        208
+      ],
+      [
+        96,
+        208
+      ]
+    ],
+    "vertices": [
+      [
+        96,
+        0,
+        192
+      ],
+      [
+        120,
+        0,
+        192
+      ],
+      [
+        120,
+        0,
+        208
+      ],
+      [
+        96,
+        0,
+        208
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "campaign:records-valve",
+      "rooms": [
+        "campaign:records",
+        "campaign:valve"
+      ],
+      "regions": [
+        [
+          [
+            118,
+            194
+          ],
+          [
+            120,
+            194
+          ],
+          [
+            120,
+            206
+          ],
+          [
+            118,
+            206
+          ]
+        ],
+        [
+          [
+            118,
+            194
+          ],
+          [
+            120,
+            194
+          ],
+          [
+            120,
+            206
+          ],
+          [
+            118,
+            206
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "campaign:valve-witness",
+      "rooms": [
+        "campaign:valve",
+        "campaign:witness"
+      ],
+      "regions": [
+        [
+          [
+            96,
+            194
+          ],
+          [
+            100,
+            194
+          ],
+          [
+            100,
+            206
+          ],
+          [
+            96,
+            206
+          ]
+        ],
+        [
+          [
+            96,
+            194
+          ],
+          [
+            100,
+            194
+          ],
+          [
+            100,
+            206
+          ],
+          [
+            96,
+            206
+          ]
+        ]
+      ],
+      "requires": [
+        "E1",
+        "RETURN_SERVICE_ROAD_RELEASED"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "SECURE_ARCHIVE_RETURN",
+      "label": "Archive return",
+      "x": 108,
+      "y": 200,
+      "style": "channel"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "SECURE_ARCHIVE_RETURN",
+      "label": "Secure the blocked return",
+      "objectId": "campaign:valve",
+      "anchor": {
+        "u": 108,
+        "v": 200
+      },
+      "range": 0,
+      "kind": "mechanism",
+      "sceneId": "AF01"
+    }
+  ]
+}

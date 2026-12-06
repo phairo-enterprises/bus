@@ -4,7 +4,7 @@ import {sampleStep} from './sample-fixture/route.mjs';
 import {hasEarlierSampleObservation} from './sample-fixture/integration.mjs';
 import {footItinerary} from './foot-itinerary.mjs';
 import {createPlacedCampaignExtension} from './data/extension-binding.mjs';
-import {FINAL_RELEASE_ARCHIVE_ANCHOR} from '../../experiments/object-local-motion/final-release-route-data.mjs';
+import {FINAL_RELEASE_ARCHIVE_ANCHOR,FINAL_RELEASE_ROUTE_ANCHORS} from '../../experiments/object-local-motion/final-release-route-data.mjs';
 
 const data=createPlacedCampaignExtension();
 const notice={id:'READ_ARCHIVE_NOTICE',label:'Read notice N1',objectId:FINAL_RELEASE_ARCHIVE_ANCHOR.objectId,
@@ -36,6 +36,20 @@ export function archiveRoad(r,game){
   if(r.finalRelease.record?.actorID!==actor || r.laneTrial.activeAttemptId) return null;
   const own=id=>r.campaign.records.some(row=>row.actorID===actor && row.interactionId===id);
   const open=r.campaign.tokens.includes('RESERVOIR_APPROACH_OPEN');
+  // The foot itinerary has no riding step. Read the sign at the shelter
+  // without issuing a crossing, dismount or journal event.
+  const cairn=FINAL_RELEASE_ROUTE_ANCHORS.cairn;
+  if(r.mode==='riding' && r.travel.avatar.objectId===cairn.objectId &&
+     r.travel.bike.objectId===cairn.objectId && r.pocket.phase!=='inside' && r.playerResources.hp>0){
+    const p=game.getAcceptedBodies().avatar.position;
+    if(p.u===cairn.avatar.u && p.v===cairn.avatar.v){
+      const destination=open?'Highfold':'Flood Archive';
+      const text=open
+        ? 'Threeway Cairn · Upper Towpath open north to Highfold. West to the Flood Archive on foot.'
+        : 'Threeway Cairn · Upper Towpath closed. Park here and take the west footpath to the Flood Archive.';
+      return {destination,target:{...cairn.avatar},text};
+    }
+  }
   let next;
   const has=t=>r.campaign.tokens.includes(t);
   if(has('FINAL_PRESERVE_COMMITTED')){
