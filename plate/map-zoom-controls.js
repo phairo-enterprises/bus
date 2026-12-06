@@ -95,7 +95,11 @@ export function createMapZoomControls(map,group) {
     input.hidden=(locked && !focused) || group.hidden;
   }
   function buttonZoom(ratio){setMagnification(magnification*ratio);saveSurvey();}
-  function resetGesture(){touches.clear();gesture=null;drag=null;}
+  function resetGesture(){
+    const pointers=[...touches.keys()];
+    touches.clear();gesture=null;drag=null;
+    for(const id of pointers)if(input.hasPointerCapture?.(id))input.releasePointerCapture(id);
+  }
   // Mark the exposed map surface as a tap target. Otherwise Chromium can
   // redirect one finger of a pinch to a nearby key even inside the rim.
   input.addEventListener('click',event=>event.stopPropagation());
@@ -140,7 +144,8 @@ export function createMapZoomControls(map,group) {
     if(gesture && touches.size===2)setMagnification(gesture.magnification*distance()/gesture.distance);
     else if(drag){
       const movement=((e.clientX-drag.x)*drag.dx+(e.clientY-drag.y)*drag.dy)/drag.length;
-      if(movement!==0){drag.moved=true;setPan(drag.pan+movement);}
+      drag.moved=movement!==0;
+      if(pan!==clamp(drag.pan+movement,0,1))setPan(drag.pan+movement);
     }
   });
   function release(e){
@@ -155,7 +160,11 @@ export function createMapZoomControls(map,group) {
   return {
     get magnification(){return magnification;},get pan(){return pan;},
     get scale(){return scale();},get locked(){return locked;},get visionPlacement(){return placementMode;},setVisionPlacement,
-    setFocused(value){focused=Boolean(value);invalidate();showState();},
+    setFocused(value){
+      focused=Boolean(value);
+      if(locked && !focused)resetGesture();
+      invalidate();showState();
+    },
     layout(projected,canvas){
       const width=canvas.clientWidth,height=canvas.clientHeight;
       if(!keyboard?.isConnected){

@@ -180,6 +180,9 @@ test('map drag follows the projected lip, pinch changes magnification and the hi
   assert.equal(controls.pan,.5);
   pointer('pointermove',1,400,387);
   assert.equal(controls.pan,.87);
+  pointer('pointermove',1,400,350);
+  assert.equal(controls.pan,.5,'retracing the drag restores the starting pan');
+  pointer('pointermove',1,400,387);
   pointer('pointerup',1,400,387);
   assert.equal(controls.pan,1);
   panButton.dispatchEvent(new Event('click'));assert.equal(controls.pan,0);
@@ -190,8 +193,15 @@ test('map drag follows the projected lip, pinch changes magnification and the hi
   assert.equal(controlsCamera.viewState().zoom,1);
   pointer('pointerup',2,480,330);pointer('pointermove',1,400,330);
   assert.ok(Math.abs(controls.pan-.5)<1e-6);
+  controls.setFocused(false);
+  pointer('pointermove',1,400,395);
+  assert.equal(controls.pan,.5,'a captured finger stops controlling the locked map when focus leaves');
+  controls.setFocused(true);
+  pointer('pointermove',1,400,390);
+  assert.equal(controls.pan,.5,'refocusing requires a fresh press');
+  pointer('pointerdown',3,400,330);
   controls.update(null,800,600);assert.equal(input.hidden,true);
-  pointer('pointermove',1,400,399);assert.ok(Math.abs(controls.pan-.5)<1e-6);
+  pointer('pointermove',3,400,399);assert.ok(Math.abs(controls.pan-.5)<1e-6);
 });
 
 test('minimap buttons keep native keyboard activation in the control group',t=>{
