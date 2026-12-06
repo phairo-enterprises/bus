@@ -10,7 +10,12 @@
       "experiments/object-local-motion/starter-route-render-bindings.mjs": "97216fbfb16138d53a883bc609f2b79bff050a546abc709f15161c9d39b3628b",
       "experiments/object-local-motion/regional-story-content.mjs": "2b0c1b69e4bd5bef427ccca5b7c8c447f883e53cfef0c7349b23f5d1d5cc6e0a",
       "experiments/object-local-motion/regional-story-state.mjs": "0acb395d8cb5698c5c3aeb4640333403587f07e5e8863b5b540d08cc8f33631e",
-      "experiments/object-local-motion/long-route-session.mjs": "cef4b65b6be8346a6fba630fee019950d080d4e452aa508e94a6d0d79099a775"
+      "experiments/object-local-motion/long-route-session.mjs": "cef4b65b6be8346a6fba630fee019950d080d4e452aa508e94a6d0d79099a775",
+      "engine-game/map-design/object-local-map.json": "56bec62389793e0749a98c2282f1e9be629366ed6616d46ae397fc47104b01de",
+      "experiments/object-local-motion/example-recovery-approach-bindings.mjs": "374180c8d55512c69bcd1cd712ea336e362304e2caeda1a0dbc6fd5dc38eded6",
+      "experiments/object-local-motion/example-story-release-bindings.mjs": "1431f25cd1b1e17cffd383f6c8b9f4a8200d7d186474490106ef70b14c277663",
+      "experiments/object-local-motion/story-release-state.mjs": "0b0419f8926fdbad02703e0deeeaa77b2593bec49163690b185753f86727a860",
+      "experiments/object-local-motion/bike-pocket-state.mjs": "aab296a172617994b5f63977b0717049b9c509a0474ec791e137415a6e592e14"
     },
     "presentation": {
       "repository": "phairo-enterprises/bus",
@@ -26,7 +31,23 @@
       -30
     ],
     "startProfile": "A or B",
-    "status": "Retained candidate. The campaign controls access, full-footprint crossings and interaction eligibility."
+    "status": "Retained candidate. The campaign controls access, full-footprint crossings and interaction eligibility.",
+    "avatarToRoom": {
+      "linear": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "offset": [
+        -200,
+        -30
+      ]
+    }
   },
   "room": {
     "id": "node:J0",
@@ -232,6 +253,53 @@
           [
             200,
             33
+          ]
+        ]
+      ],
+      "requires": [],
+      "bidirectional": true
+    },
+    {
+      "id": "C10:from",
+      "rooms": [
+        "node:J0",
+        "edge:C10"
+      ],
+      "regions": [
+        [
+          [
+            200,
+            27
+          ],
+          [
+            200,
+            33
+          ],
+          [
+            188,
+            33
+          ],
+          [
+            188,
+            27
+          ]
+        ],
+        [
+          [
+            200,
+            27
+          ],
+          [
+            200,
+            33
+          ],
+          [
+            188,
+            33
+          ],
+          [
+            188,
+            27
           ]
         ]
       ],
