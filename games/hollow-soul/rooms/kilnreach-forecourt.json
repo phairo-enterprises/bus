@@ -1,0 +1,268 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "status": "Candidate. Floor and contact vertices in avatar coordinates. Access and action effects belong to the campaign.",
+    "sha256": {
+      "engine-game/map-design/object-local-map.json": "56bec62389793e0749a98c2282f1e9be629366ed6616d46ae397fc47104b01de",
+      "experiments/object-local-motion/example-recovery-approach-bindings.mjs": "374180c8d55512c69bcd1cd712ea336e362304e2caeda1a0dbc6fd5dc38eded6",
+      "experiments/object-local-motion/example-story-release-bindings.mjs": "1431f25cd1b1e17cffd383f6c8b9f4a8200d7d186474490106ef70b14c277663",
+      "experiments/object-local-motion/starter-route-data.mjs": "08c6471b4202e6d9bcad972fcddc27d56fd09589b82bc4aa9beb9f116c2fda6c",
+      "experiments/object-local-motion/story-release-state.mjs": "0b0419f8926fdbad02703e0deeeaa77b2593bec49163690b185753f86727a860",
+      "experiments/object-local-motion/regional-story-content.mjs": "2b0c1b69e4bd5bef427ccca5b7c8c447f883e53cfef0c7349b23f5d1d5cc6e0a",
+      "experiments/object-local-motion/bike-pocket-state.mjs": "aab296a172617994b5f63977b0717049b9c509a0474ec791e137415a6e592e14",
+      "experiments/object-local-motion/regional-story-state.mjs": "0acb395d8cb5698c5c3aeb4640333403587f07e5e8863b5b540d08cc8f33631e"
+    },
+    "avatarToRoom": {
+      "linear": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "offset": [
+        -232,
+        -126
+      ]
+    }
+  },
+  "room": {
+    "id": "starter:K0",
+    "label": "Kilnreach Forecourt",
+    "bounds": {
+      "minX": 222,
+      "maxX": 242,
+      "minY": 116,
+      "maxY": 136
+    },
+    "polygon": [
+      [
+        222,
+        116
+      ],
+      [
+        242,
+        116
+      ],
+      [
+        242,
+        136
+      ],
+      [
+        222,
+        136
+      ]
+    ],
+    "vertices": [
+      [
+        222,
+        0,
+        116
+      ],
+      [
+        242,
+        0,
+        116
+      ],
+      [
+        242,
+        0,
+        136
+      ],
+      [
+        222,
+        0,
+        136
+      ],
+      [
+        222,
+        -0.25,
+        116
+      ],
+      [
+        242,
+        -0.25,
+        116
+      ],
+      [
+        242,
+        -0.25,
+        136
+      ],
+      [
+        222,
+        -0.25,
+        136
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2,
+      4,
+      5,
+      6,
+      4,
+      6,
+      7,
+      0,
+      1,
+      5,
+      0,
+      5,
+      4,
+      1,
+      2,
+      6,
+      1,
+      6,
+      5,
+      2,
+      3,
+      7,
+      2,
+      7,
+      6,
+      3,
+      0,
+      4,
+      3,
+      4,
+      7
+    ],
+    "landmarks": [
+      {
+        "id": "FL10-city",
+        "label": "Kilnreach city forecourt",
+        "x": 232,
+        "y": 126
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "id": "starter:K10:to",
+      "rooms": [
+        "starter:K10",
+        "starter:K0"
+      ],
+      "regions": [
+        [
+          [
+            222,
+            123
+          ],
+          [
+            232,
+            123
+          ],
+          [
+            232,
+            129
+          ],
+          [
+            222,
+            129
+          ]
+        ],
+        [
+          [
+            222,
+            123
+          ],
+          [
+            232,
+            123
+          ],
+          [
+            232,
+            129
+          ],
+          [
+            222,
+            129
+          ]
+        ]
+      ],
+      "requires": [],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "READ_KILNREACH_BOARD",
+      "label": "Work notice",
+      "x": 234,
+      "y": 128,
+      "style": "archive"
+    },
+    {
+      "id": "kiln-latch",
+      "label": "Packing-yard cupboard",
+      "x": 229,
+      "y": 130,
+      "style": "archive"
+    },
+    {
+      "id": "kiln-ticket",
+      "label": "Brin’s loading cart",
+      "x": 236,
+      "y": 123,
+      "style": "crates"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "ASK_BRIN",
+      "sceneId": "FL10",
+      "label": "Ask Brin about the return line",
+      "objectId": "starter:K0",
+      "anchor": {
+        "u": 232,
+        "v": 126
+      },
+      "range": 1,
+      "kind": "dialogue",
+      "facts": [
+        "met-brin",
+        "measure-gate-lead"
+      ],
+      "npcId": "Brin",
+      "requiresRelease": true
+    },
+    {
+      "id": "READ_KILNREACH_BOARD",
+      "sceneId": "FL10",
+      "label": "Read the local work notice",
+      "objectId": "starter:K0",
+      "anchor": {
+        "u": 234,
+        "v": 128
+      },
+      "range": 1,
+      "kind": "plate",
+      "facts": [
+        "measure-gate-lead"
+      ],
+      "requiresRelease": true
+    }
+  ]
+}

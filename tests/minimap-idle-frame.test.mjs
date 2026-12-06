@@ -25,7 +25,9 @@ test('an offscreen minimap coasts at courtyard cadence and responds to camera an
     }
   };
   const frame=runInNewContext(displayState+'\n'+frameSource+'\nframe',{
-    renderer,panel,observationMap:mapCanvas,courtyardCadence,hubId:scene.mapId,
+    renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
+    createTurnRendering:()=>({prepare:()=>({hold:false,paint:false}),painted:idle,reset:idle}),
+    observationMap:mapCanvas,courtyardCadence,hubId:scene.mapId,
     shellActive:on,document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
     world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},

@@ -6,11 +6,13 @@ import {pathToFileURL} from 'node:url';
 const base='/api/hollow-soul/';
 const routes=[
   ['POST',/^binding$/],
-  ['GET',/^v47\/(crosswell|waterline)\/api\/(state|scene)$/],
+  ['GET',/^v47\/(crosswell|waterline)\/api\/(state|scene|replay)$/],
   ['POST',/^v47\/(crosswell|waterline)\/api\/action$/],
   ['GET',/^party\/(tinwater|mill-verge)\/state$/],
+  ['GET',/^party\/(tinwater|mill-verge)\/opening-journal$/],
   ['POST',/^party\/(tinwater|mill-verge)\/command$/],
   ['GET',/^quiet-station\/state$/],
+  ['GET',/^quiet-station\/preserve-journal$/],
   // The Preserve authority validates the command and its revision.
   ['POST',/^quiet-station\/[a-z]+(?:-[a-z]+)*$/]
 ];
@@ -56,13 +58,25 @@ export function createLocalEditionLibrary({game,root,data,env=process.env}){
       location ??= locate().catch(error=>{location=null;throw error;});
       const library=await location;
       if(discovery){
-        const hasSeat=/(?:^|;\s*)__Secure-hs-cabinet=[a-f0-9]{64}(?:;|$)/.test(req.headers.cookie || '');
-        json(res,200,{libraryId:library.libraryId,hasSeat});return;
+        const token=/(?:^|;\s*)__Secure-hs-cabinet=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+        const scope=token?createHash('sha256').update('max-plate-journal/'+library.libraryId+'/'+token).digest('hex'):null;
+        json(res,200,{libraryId:library.libraryId,hasSeat:!!token,saveScope:scope});return;
+      }
+      if(route==='quiet-station/preserve-journal'){
+        const {readPreserveJournal}=await import('./preserve-journal.mjs');
+        const profile=/^profile\/([a-f0-9]{64})\//.exec(raw)?.[1];
+        json(res,200,await readPreserveJournal(req,library,profile));return;
+      }
+      const partyCopy=/^party\/(tinwater|mill-verge)\/opening-journal$/.exec(route);
+      if(partyCopy){
+        const {readPartyJournal}=await import('./tinwater-journal.mjs');
+        const profile=/^profile\/([a-f0-9]{64})\//.exec(raw)?.[1];
+        json(res,200,await readPartyJournal(req,library,profile,partyCopy[1]));return;
       }
       authority ??= import(pathToFileURL(library.module).href).then(({createCampaignApi})=>
         createCampaignApi({origin:game,dataDir:library.dataDir})).catch(error=>{authority=null;throw error;});
       await (await authority).handle(req,res);
-    }catch(error){json(res,error.code==='ENOENT'?404:503,{error:'Local campaign library unavailable.'});}
+    }catch(error){json(res,error.status??(error.code==='ENOENT'?404:503),{error:error.status?error.message:'Local campaign library unavailable.'});}
   }
   return {handle,async close(){if(authority)await (await authority).close();}};
 }

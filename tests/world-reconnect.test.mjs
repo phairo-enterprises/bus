@@ -67,7 +67,7 @@ test('slow receipts hold new input until its turn while an uncertain packet retr
   await client.join('Indigo',start);await advance(0);
   move(moving);await advance(600);await advance(400);
   assert.equal(client.networkPressure(1000).waiting,true);
-  turn={serial:null,nextAt:1400};move(airborne);
+  turn={phase:'planning',serial:null,nextAt:1400};move(airborne);
   release(new Response('Unavailable',{status:503}));await settle();
   await advance(250);
   const packets=()=>calls.filter(c=>c.path==='world_sync').slice(1).map(c=>c.body);
@@ -76,10 +76,18 @@ test('slow receipts hold new input until its turn while an uncertain packet retr
   const retry=packets()[1];
   release(json({accepted:retry.seq,frame:frame(retry.pose??start)}));await settle();
   assert.equal(client.networkPressure(1250),null);
-  await advance(500);assert.equal(packets().length,2);
-  turn={serial:1,nextAt:1900};await advance(150);
-  assert.equal(packets().length,3);assert.deepEqual(packets()[2].pose,airborne);
-  await advance(350);assert.equal(packets().length,3);
+  await advance(500);
+  const planningPackets=packets().slice(2);
+  assert.ok(planningPackets.length>0,'planning must keep the online seat alive');
+  for(const heartbeat of planningPackets)assert.deepEqual(heartbeat,retry);
+  const beforePlayback=packets().length;
+  turn={phase:'playback',serial:1,script:{wire:client.captureTurnWire({choice:'continue',ability:'input'})}};
+  client.admitTurnWire(turn);await advance(150);
+  const first=packets()[beforePlayback];
+  assert.ok(first.seq>retry.seq);
+  assert.deepEqual(first.pose,airborne);
+  await advance(350);
+  for(const heartbeat of packets().slice(beforePlayback+1))assert.deepEqual(heartbeat,first);
 });
 
 for(const supported of [true,false]) {

@@ -18,7 +18,7 @@ Get-ChildItem -LiteralPath $root -File | Where-Object {
 } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $bundle }
 Copy-Item -LiteralPath (Join-Path $root 'Play-Local-World.cmd') -Destination $bundle
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'cards') -Destination $local -Recurse
-foreach ($file in @('start.ps1','server.mjs','demo-api.mjs','guest-forward.mjs','hollow-soul-library.mjs','guest-authority.mjs')) {
+foreach ($file in @('start.ps1','server.mjs','demo-api.mjs','guest-forward.mjs','hollow-soul-library.mjs','guest-authority.mjs','guest-journal.mjs','tinwater-journal.mjs','preserve-journal.mjs')) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $local
 }
 foreach ($file in @('spacetimedb-standalone.exe','world.js')) {

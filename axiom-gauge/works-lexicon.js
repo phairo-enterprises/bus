@@ -17,10 +17,48 @@ export const functionalAxes = [
     test:'How many separate tire-to-track contact points does the physics model sample per tire per update?'},
   {id:'collision-boost', medium:'game', name:'Gain speed by bumping a rival',
     test:'Under a stated track condition, does contact with a rival trigger a speed boost?'},
+  {id:'vector-traversal', medium:'game', name:'Vector Traversal',
+    test:'Does the player steer a moving body through space to reach a destination? Record the start, allowed movement and finish condition.'},
+  {id:'finish-order', medium:'game', name:'Place by finish order',
+    test:'If two competitors swap finishing positions, does the outcome of that race change?'},
+  {id:'elapsed-time', medium:'game', name:'Compare elapsed times',
+    test:'Does completing the same course in less time improve the recorded result?'},
+  {id:'time-limit', medium:'game', name:'Meet a deadline',
+    test:'Does reaching a time limit before the objective change the outcome? Record what happens when time expires.'},
+  {id:'health-bar', medium:'game', name:'Read health from a bar',
+    test:'Does damage change the filled length of a bar that represents remaining health? Identify whose health the bar displays.'},
+  {id:'health-depletion', medium:'game', name:'Trigger an outcome at zero health',
+    test:'Does exhausting a character’s health trigger an observable change? Record who loses health and what happens next.'},
+  {id:'run-reset', medium:'game', name:'Restart a run after defeat',
+    test:'After defeat, does the player start a fresh run from its opening? Record what progress resets.'},
+  {id:'layout-generation', medium:'game', name:'Generate a route for each run',
+    test:'Does the game generate the arrangement of playable spaces for a new run? Identify how the arrangement is selected.'},
+  {id:'persistent-upgrade', medium:'game', name:'Carry an upgrade into a new run',
+    test:'After a run ends, does an upgrade earned during that run still change the character’s abilities in the next one?'},
   {id:'journeying-party', medium:'anime', name:'Follow a group on a continuing journey',
     test:'Does a recurring group travel together across locations in pursuit of a shared objective?'},
   {id:'family-rescue', medium:'anime', name:'Set out to rescue a family member',
     test:'Does a threat to a named relative set the central journey in motion?'}
+];
+
+// These prompts group independent observations. Only edition-level claims can
+// establish that a game has a mechanic or qualify it in a comparison.
+export const genreQuestions = [
+  {name:'Racing and Vector Traversal',
+    guidance:'Racing is an example of Vector Traversal. Trace one route, then check how the event determines its result.',
+    axes:['vector-traversal','finish-order','elapsed-time']},
+  {name:'Timers',
+    guidance:'Record when the clock starts and stops, what the displayed number measures, and what changes at expiry.',
+    axes:['elapsed-time','time-limit','timed-command']},
+  {name:'Health',
+    guidance:'Identify the character, observe how damage is displayed, and follow the same health value down to zero.',
+    axes:['health-bar','health-depletion']},
+  {name:'What is an RPG?',
+    guidance:'The RPG definition awaits the architect’s review. Compare two encounters in a named edition and record the effects of stats, turn order and input timing.',
+    axes:['stat-resolution','party-turns','real-time-combat','timed-command']},
+  {name:'What is a roguelike?',
+    guidance:'The roguelike definition awaits the architect’s review. Compare two runs of the same edition and record changes in layout, losses at defeat and progress carried forward.',
+    axes:['run-reset','layout-generation','persistent-upgrade']}
 ];
 
 const haloManual = {title:'Bungie and Microsoft · Halo Xbox manual, Multiplayer',
@@ -31,6 +69,8 @@ const darkSoulsManual = {title:'FromSoftware · Dark Souls PS3 manual, actions a
   url:'https://media.fromsoftware.jp/fromsoftware/jp/static/pdf/086_DARK_SOULS.pdf'};
 const marioBattle = {title:'Nintendo · Battling in Super Mario RPG',
   url:'https://www.nintendo.com/us/whatsnew/heres-all-you-need-to-know-about-battling-in-super-mario-rpg/'};
+const marioKartManual = {title:'Nintendo · Mario Kart 8 Wii U manual, Grand Prix and Time Trials',
+  url:'https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/manual-WiiU-Mario_Kart_8#page=24'};
 const forzaPhysics = {title:'Forza Support · Changes to the tire simulation',
   url:'https://support.forza.net/hc/en-us/articles/17466893801619-Forza-Motorsport-June-2023-Update'};
 const jojoSynopsis = {title:'JoJo official portal · Stardust Crusaders series introduction',
@@ -79,7 +119,10 @@ export const outsideWorks = [
     claims:[
       present('collision-boost','On an anti-gravity section, bumping another racer activates a Spin Boost.',
         {title:'Nintendo · Anti-gravity racing in Mario Kart 8',
-          url:'https://www.nintendo.com/en-gb/News/2014/April/New-items-characters-and-courses-make-for-gravity-defying-fun-in-Mario-Kart-8-launching-May-30th-on-Wii-U-870260.html'})
+          url:'https://www.nintendo.com/en-gb/News/2014/April/New-items-characters-and-courses-make-for-gravity-defying-fun-in-Mario-Kart-8-launching-May-30th-on-Wii-U-870260.html'}),
+      present('vector-traversal','The driver steers from the starting grid around the selected course to its finish.',marioKartManual),
+      present('finish-order','In Grand Prix, finishing position determines the points a driver earns for each race.',marioKartManual),
+      present('elapsed-time','In Time Trials, a faster solo finish replaces the course record and saves a new ghost.',marioKartManual)
     ]},
   {id:'forza-motorsport', title:'Forza Motorsport', series:'Forza Motorsport', medium:'game', edition:'Xbox Series X|S · 2023',
     discovery:{label:'Auto Racing Sim',url:'https://www.metacritic.com/game/forza-motorsport/?platform=xbox-series-x'},

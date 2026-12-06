@@ -1,8 +1,10 @@
 import {createNeutralIKRig} from './neutral-ik-rig.js';
 import {createNeutralHoverBike} from './neutral-hover-bike.js';
+import {accountPlateBody} from '../plate-body-budget.js';
+import {yardPlacements} from '../hollow-soul-yard.js';
 
 export function addPartyProps(T,parent,own,room) {
-  if(!room.editionYard&&!room.editionParkedBike) return;
+  if(!room.editionYard&&!room.editionParkedBike&&!room.occupants?.length) return;
   const {minX,maxY,scale}=room.editionTransform;
   const stage=new T.Group();
   stage.scale.set(scale,scale,-scale);
@@ -10,12 +12,21 @@ export function addPartyProps(T,parent,own,room) {
   if(room.editionYard) {
     const art=own(createYardArt(T));
     art.update(room.editionYard);
+    if(room.editionYardOrigin)art.group.position.set(room.editionYardOrigin.x,0,room.editionYardOrigin.y);
+    if(room.editionYardOrigin)art.measure(room.editionYard);
     stage.add(art.group);
   }
-  if(room.editionParkedBike) {
-    const p=room.editionParkedBike,bike=own(createNeutralHoverBike(T));
-    bike.update({position:{x:p.x,y:0,z:p.y},headingRadians:p.heading,bodyId:p.id});
-    stage.add(bike.group);
+  for(const p of [room.editionParkedBike,...(room.occupants??[])].filter(Boolean)){
+    const onFoot=p.component==='walk';
+    const body=own(onFoot?createNeutralIKRig(T):createNeutralHoverBike(T));
+    if(onFoot){
+      body.update({heading:p.facing});
+      body.group.position.set(p.x,p.height??0,p.y);
+    }else{
+      body.update({position:{x:p.x,y:p.height??0,z:p.y},headingRadians:p.heading??p.facing,bodyId:p.id});
+    }
+    body.group.userData.plateBodyBudget=accountPlateBody(body.group,p.wireState??{...p,plateId:p.plateId??room.plateId});
+    stage.add(body.group);
   }
   parent.add(stage);
 }
@@ -48,18 +59,18 @@ export function createYardArt(THREE) {
     for (const end of [0,.94]) bar(stand,0,end,0,1.05,.065,.08,color);
     return stand;
   }
-  const counter=part(group), fork=part(group), fixedRack=part(fork);
+  const counter=part(group), fork=part(group), forkBody=part(fork), fixedRack=part(fork);
   bar(counter,0,.65,.65,2.5,.16,.84,0);
   for(const x of [-1,1]) bar(counter,x,.32,.65,.12,.64,.62,5);
   for(const z of [-.19,.19]) {
-    bar(fork,.2,.36,z,1.45,.12,.12,4,.22);
-    bar(fork,-.33,.33,z,.72,.11,.12,4,-.55);
+    bar(forkBody,.2,.36,z,1.45,.12,.12,4,.22);
+    bar(forkBody,-.33,.33,z,.72,.11,.12,4,-.55);
   }
-  bar(fork,-.4,.49,-.2,.14,.15,.14,3); rack(fixedRack,.59);
+  bar(forkBody,-.4,.49,-.2,.14,.15,.14,3); rack(fixedRack,.59);
   const looseRack=part(group); rack(looseRack,.45);
-  const cart=part(group), cartRack=part(cart);
-  for(const x of [-.56,.56]) rim(cart,x,0);
-  bar(cart,0,.4,0,1,.13,.7,6); rack(cartRack,.55);
+  const cart=part(group), cartBody=part(cart), cartRack=part(cart);
+  for(const x of [-.56,.56]) rim(cartBody,x,0);
+  bar(cartBody,0,.4,0,1,.13,.7,6); rack(cartRack,.55);
   bar(cartRack,.74,.70,0,.91,.12,.12,0,.39);
   const frames=part(group); displayFrame(frames,0,.09,0,0);
   const stack=part(group);
@@ -89,6 +100,13 @@ export function createYardArt(THREE) {
     place(frames,data.display,.45,data.carryingFrame ? .85 : .22,-.36);
     place(lio.group,data.lio,data.carryingFrame ? .91 : .63,0,-.34);
     lio.update({heading:data.carryingFrame?Math.PI/2:-.4});
+  }, measure(data) {
+    const parts={counter,fork:forkBody,rack:data.cart?cartRack:data.rack?looseRack:fixedRack,cart:cartBody,
+      display:frames,stack,weight,line,sill,lio:lio.group};
+    for(const placement of yardPlacements(data)){
+      const part=parts[placement.id.slice('tinwater-yard/'.length)];
+      part.userData.plateBodyBudget=accountPlateBody(part,placement);
+    }
   }, dispose() {
     lio.dispose(); unit.dispose(); tire.dispose(); for (const m of material) m.dispose();
   }};

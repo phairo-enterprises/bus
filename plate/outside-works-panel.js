@@ -1,4 +1,4 @@
-import {outsideWorks,functionalAxes,rankWorks} from '../axiom-gauge/works-lexicon.js';
+import {outsideWorks,functionalAxes,genreQuestions,rankWorks} from '../axiom-gauge/works-lexicon.js';
 import {outsideNewsEdition} from '../axiom-gauge/works-news.js';
 
 const mediumNames={game:'Games',anime:'Anime'};
@@ -32,10 +32,21 @@ export function openOutsideWorks({openDialog,tex,button,link,list,back,assessmen
   }
   function browse(medium){
     page(mediumNames[medium],button('Compare by function',()=>axes(medium)),
-      ...(medium==='game'?[button('Browse Metacritic groupings',groups)]:[]),
+      ...(medium==='game'?[button('Genre questions',questionIndex),button('Browse Metacritic groupings',groups)]:[]),
       ...outsideWorks.filter(work=>work.medium===medium).map(work=>
         button(work.title,()=>detail(work,()=>browse(medium)))),
       button('All outside works',home));
+  }
+  function questionIndex(){
+    page('Genre questions',...genreQuestions.map(question=>button(question.name,()=>questionPage(question))),
+      button('Back to games',()=>browse('game')));
+  }
+  function questionPage(question){
+    const here=()=>questionPage(question);
+    const criteria=question.axes.map(id=>functionalAxes.find(axis=>axis.id===id));
+    page(question.name,paragraph(question.guidance),
+      ...criteria.map(axis=>button(axis.name,()=>ranking(axis,here))),
+      button('All genre questions',questionIndex));
   }
   function groups(){
     const games=outsideWorks.filter(work=>work.medium==='game' && work.discovery);

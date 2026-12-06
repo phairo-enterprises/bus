@@ -1,0 +1,194 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "status": "Candidate. Floor and contact vertices in avatar coordinates. Access and action effects belong to the campaign.",
+    "presentationNote": "New planar floor and labels derived from the original local polygon and action anchors. No collision or height changes.",
+    "sha256": {
+      "engine-game/map-design/object-local-map.json": "56bec62389793e0749a98c2282f1e9be629366ed6616d46ae397fc47104b01de",
+      "experiments/object-local-motion/example-recovery-approach-bindings.mjs": "374180c8d55512c69bcd1cd712ea336e362304e2caeda1a0dbc6fd5dc38eded6",
+      "experiments/object-local-motion/example-story-release-bindings.mjs": "1431f25cd1b1e17cffd383f6c8b9f4a8200d7d186474490106ef70b14c277663",
+      "experiments/object-local-motion/starter-route-data.mjs": "08c6471b4202e6d9bcad972fcddc27d56fd09589b82bc4aa9beb9f116c2fda6c",
+      "experiments/object-local-motion/story-release-state.mjs": "0b0419f8926fdbad02703e0deeeaa77b2593bec49163690b185753f86727a860",
+      "experiments/object-local-motion/regional-story-content.mjs": "2b0c1b69e4bd5bef427ccca5b7c8c447f883e53cfef0c7349b23f5d1d5cc6e0a",
+      "experiments/object-local-motion/bike-pocket-state.mjs": "aab296a172617994b5f63977b0717049b9c509a0474ec791e137415a6e592e14",
+      "experiments/object-local-motion/regional-story-state.mjs": "0acb395d8cb5698c5c3aeb4640333403587f07e5e8863b5b540d08cc8f33631e"
+    },
+    "avatarToRoom": {
+      "linear": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          -1
+        ]
+      ],
+      "offset": [
+        168,
+        30
+      ]
+    }
+  },
+  "room": {
+    "id": "edge:C11",
+    "label": "Intake passage",
+    "bounds": {
+      "minX": 136,
+      "maxX": 168,
+      "minY": 27,
+      "maxY": 33
+    },
+    "polygon": [
+      [
+        168,
+        33
+      ],
+      [
+        136,
+        33
+      ],
+      [
+        136,
+        27
+      ],
+      [
+        168,
+        27
+      ]
+    ],
+    "vertices": [
+      [
+        168,
+        0,
+        33
+      ],
+      [
+        136,
+        0,
+        33
+      ],
+      [
+        136,
+        0,
+        27
+      ],
+      [
+        168,
+        0,
+        27
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "C11:from",
+      "rooms": [
+        "node:R1E",
+        "edge:C11"
+      ],
+      "regions": [
+        [
+          [
+            168,
+            27
+          ],
+          [
+            168,
+            33
+          ],
+          [
+            160,
+            33
+          ],
+          [
+            160,
+            27
+          ]
+        ],
+        [
+          [
+            168,
+            27
+          ],
+          [
+            168,
+            33
+          ],
+          [
+            160,
+            33
+          ],
+          [
+            160,
+            27
+          ]
+        ]
+      ],
+      "requires": [],
+      "bidirectional": true
+    },
+    {
+      "id": "C11:to",
+      "rooms": [
+        "node:R1I",
+        "edge:C11"
+      ],
+      "regions": [
+        [
+          [
+            144,
+            27
+          ],
+          [
+            144,
+            33
+          ],
+          [
+            136,
+            33
+          ],
+          [
+            136,
+            27
+          ]
+        ],
+        [
+          [
+            144,
+            27
+          ],
+          [
+            144,
+            33
+          ],
+          [
+            136,
+            33
+          ],
+          [
+            136,
+            27
+          ]
+        ]
+      ],
+      "requires": [],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [],
+  "interactions": []
+}

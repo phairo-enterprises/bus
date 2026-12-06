@@ -99,7 +99,7 @@ async function handle(req,res) {
         guestAuthority = createGuestAuthority({upstreamOrigin, libraryConfigPath:path.join(data,'hollow-soul-library.json')});
         forwardGuest = createGuestForwarder({publicOrigin:game, upstreamOrigin,
           authorityOrigin:process.env.HOLLOW_GUEST_ORIGIN || 'https://backupstrats.com',
-          recoverAuthority:guestAuthority.recover});
+          recoverAuthority:guestAuthority.recover,readJournal:guestAuthority.readJournal});
       }
       await forwardGuest(req,res);
     } catch {res.writeHead(503,{'Cache-Control':'no-store'}).end();}

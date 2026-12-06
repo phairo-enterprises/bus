@@ -1,4 +1,4 @@
-export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,housing,population,tutorial,snapshot,stages,lessons,demoSave,resume}){
+export function localPlayPanel({courseName,bestTime,runCourse,campaign,bonus,proof,housing,population,tutorial,snapshot,stages,lessons,demoSave,resume}){
   const element=(tag,text='')=>{
     const node=document.createElement(tag);
     node.textContent=text;
@@ -20,6 +20,7 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,proof,hou
   const courseDetail=action(choices,courseName,'',runCourse).querySelector('small');
   if(resume)action(choices,'Resume local position','Continue your saved World activity on this device.',resume);
   action(choices,'Subgame Zero','Story files · '+stages+' mapped stages',campaign);
+  if(bonus)action(choices,'Subgame Zero Bonus','AiAi · The Finish Line Is Early',bonus);
   action(choices,'Four-Gate Proof Course','Timed run · Race the best local replay',proof);
   const stats=element('dl');
   stats.className='local-play-stats';

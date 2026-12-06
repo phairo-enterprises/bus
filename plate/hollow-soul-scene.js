@@ -1,6 +1,7 @@
 import {BASIS_SCALE, PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
 import {hollowSoulEntrance,projectHollowSoulApproaches,projectHollowSoulFloor,projectHollowSoulScenery} from './hollow-soul-floor.js';
 import {hollowSoulFixtures} from './hollow-soul-native-fixtures.js';
+import {roomLightCatalog} from './room-light-catalog.js';
 import {hollowWalkView} from './hollow-soul-walk.js';
 import {createHollowSoulSession} from './hollow-soul-session.js';
 import {createLocalEditionClient,createEditionConnection,isLocalEdition} from './hollow-soul-local.js';
@@ -14,6 +15,7 @@ const directions = [
 const mappedInput = {forward:'north', backward:'south', left:'west', right:'east', use:'interact'};
 const plateUnitsPerCampaignUnit = 8;
 const floor = 430;
+const lightRooms=new Map(roomLightCatalog.map(row=>[row[0],row]));
 
 function campaignActions(view) {
   if(view.editionActions)return view.editionActions;
@@ -74,35 +76,53 @@ function projectCampaign(view, heading,previous, session) {
   const barriers = (view.lowWalks ?? []).filter(walk=>walk.barred).map(walk => ({
     from:point(walk.bar.from), to:point(walk.bar.to)
   }));
-  const signature=JSON.stringify([room,bounds,landmarks,barriers,view.editionPolygon,view.editionYard,view.editionParkedBike]);
+  const vehicle=view.bike;
+  const parked=view.editionParkedBike ?? (vehicle?.room===room && view.mode!=='riding' &&
+    Number.isFinite(vehicle.x) && Number.isFinite(vehicle.y)?
+    {id:vehicle.id??'hover-bike',x:vehicle.x,y:vehicle.y,heading:vehicle.facing??0,plateId:room,
+      wireState:view.bodyStates?.find(body=>body.id===vehicle.id)}:null);
+  const occupants=(view.bodyStates??[]).filter(body=>body.plateId===room && body.id!==avatar.id && body.id!==vehicle?.id);
+  const signature=JSON.stringify([room,bounds,landmarks,barriers,view.editionPolygon,view.editionYard,view.packetRoom?.id,parked,occupants]);
   let map=previous;
   if(!map || map.room.signature!==signature) {
     const local=view.editionLocalGeometry;
+    const lightKey=view.lightingChart?view.lightingChart+'/'+room:room;
+    const light=lightRooms.get(lightKey);
+    const standardRoom=light && (view.lightingChart || !local && !view.exploreFloor) && (session==='rooms' || session==='guest' || view.bodyStates) &&
+      light[1]===bounds.minX && light[2]===bounds.maxX && light[3]===bounds.minY && light[4]===bounds.maxY;
     const floorMesh=local ? projectEditionFloor(view,point) : view.exploreFloor?.(view,plateUnitsPerCampaignUnit,floor)
-      ??projectHollowSoulFloor(room,bounds,plateUnitsPerCampaignUnit,floor);
-    const fixtures=(local?[]:hollowSoulFixtures[room]??[]).map(mark=>({...point(mark),style:mark.style}));
+      ??projectHollowSoulFloor(room,bounds,plateUnitsPerCampaignUnit,floor,view.packetRoom);
+    const fixtures=(local?[]:view.packetFixtures??hollowSoulFixtures[room]??[]).map(mark=>({...point(mark),style:mark.style}));
     map={id:'hollow-soul:'+room,name:roomLabel || room,campaign:'Hollow Soul',
       platforms:[[0,floor,roomWidth]],spawn:[roomWidth/2,floor],
-      room:{floor,width:roomWidth,depth:roomDepth,landmarks,barriers,fixtures,signature,
-        ...(local?{floorMesh,editionYard:view.editionYard,editionParkedBike:view.editionParkedBike,
-          editionTransform:{minX:bounds.minX,maxY:bounds.maxY,scale:plateUnitsPerCampaignUnit}}:floorMesh ? {floorMesh,approaches:projectHollowSoulApproaches(room,bounds,plateUnitsPerCampaignUnit,floor),
+      room:{floor,plateId:room,width:roomWidth,depth:roomDepth,landmarks,barriers,fixtures,signature,
+        ...(standardRoom?{lightPlates:[{id:'hollow-soul/'+lightKey,minX:0,maxX:roomWidth,minZ:0,maxZ:roomDepth,
+          floor,receiverFloors:floorMesh?.support,lightRevision:light[5]}]}:{}),
+        editionYard:view.editionYard,editionYardOrigin:view.editionYardOrigin,editionParkedBike:parked,occupants,
+        editionTransform:{minX:bounds.minX,maxY:bounds.maxY,scale:plateUnitsPerCampaignUnit},
+        ...(local?{floorMesh}:floorMesh ? {floorMesh,approaches:projectHollowSoulApproaches(room,bounds,plateUnitsPerCampaignUnit,floor),
           scenery:projectHollowSoulScenery(room,bounds,plateUnitsPerCampaignUnit)} : {})}};
   }
   // Campaign yaw zero faces +v. The plate displays +v toward -Z.
-  const campaign=session==='campaign' || isLocalEdition(session);
+  const campaign=isNativeCampaign(session,view) || session==='guest' || isLocalEdition(session);
   const yaw=campaign && Number.isFinite(avatar.facing) ? Math.PI-avatar.facing : Math.atan2(heading.lookX,heading.lookZ);
   const lookX=Math.round(Math.sin(yaw)*BASIS_SCALE) || 0,lookZ=Math.round(Math.cos(yaw)*BASIS_SCALE) || 0;
   const actor = {...point(avatar), y:floor-(view.exploreFloor ? avatar.height??0 : 0)*plateUnitsPerCampaignUnit,
     lookX,lookZ,facing:lookX<0 ? -1 : 1, grounded:true, name:avatar.name || 'Hollow Soul'};
   if(campaign) actor.hollowSoulTraveler={heading:yaw,seated:view.mode==='riding',
+    ...(view.bodyStates?{plateId:room,bodyStates:view.bodyStates,
+      travelerState:view.bodyStates.find(body=>body.id===avatar.id),
+      bikeState:view.bodyStates.find(body=>body.id===vehicle?.id)}:{}),
     seatHeading:Number.isFinite(view.bike?.facing)?Math.PI-view.bike.facing:yaw};
   return {map, mapId:map.id, actor, devices:[], mode:'play', tick:view.revision*PLATE_HZ,
     notice:view.conversation?.label || roomLabel || room};
 }
 
-// The guest authority still owns the save and decides every admitted input.
-// A cabinet visit only projects its committed view into the caller's MAX scene.
-export function createHollowSoulScene({loadClient=createHollowSoulSession,connection=createEditionConnection(),onChange=()=>{}}={}) {
+const journalEdition=new Map(['crosswell','waterline','tinwater','mill-verge','quiet-station'].map(edition=>[edition+'-journal',edition]));
+export const isNativeCampaign=(session,view)=>view?.plateCampaign===true ||
+  ['campaign','crosswell-opening','preserve-checkpoint','kilnreach-journal'].includes(session) || journalEdition.has(session);
+const validSession=session=>isNativeCampaign(session)||['guest','rooms','design'].includes(session)||isLocalEdition(session);
+export function createHollowSoulScene({loadClient,connection=createEditionConnection(),onChange=()=>{}}={}) {
   const clients=new Map(),operations=new Map();
   let mode='campaign',generation=0, visible=false, busy=false, view=null, plate=null, actions=[], heading=directions[0];
   let pending=Promise.resolve(), retry=null, retryLabel='', status='';
@@ -124,8 +144,24 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession,connec
       const withFloor=async result=>({...await result,exploreFloor:projectDesignFloor});
       client={open:()=>withFloor(explorer.open()),input:action=>withFloor(explorer.input(action)),
         retry:()=>withFloor(explorer.retry())};
+    } else if(session==='preserve-checkpoint'){
+      const {openPreserveCheckpoint}=await import('./hollow-soul-preserve-campaign.js');
+      client=openPreserveCheckpoint();
+    } else if(session==='kilnreach-journal'){
+      const {importKilnreachJournal}=await import('./hollow-soul-kilnreach-journal.js');
+      client=await importKilnreachJournal();
+    } else if(session==='quiet-station-journal'){
+      const {importPreserveJournal}=await import('./hollow-soul-preserve-journal.js');
+      client=await importPreserveJournal(connection);
+    } else if(journalEdition.has(session)){
+      const {importOpeningJournal}=await import('./hollow-soul-opening-import.js');
+      client=await importOpeningJournal(journalEdition.get(session),connection);
     } else if(isLocalEdition(session)) client=await createLocalEditionClient(session,connection);
-    else client=await loadClient();
+    else if(session==='guest' || (session==='campaign' && loadClient))client=await (loadClient??createHollowSoulSession)();
+    else{
+      const {openHollowSoulOpening}=await import('./hollow-soul-opening.js');
+      client=openHollowSoulOpening(session==='crosswell-opening'?'A':'B');
+    }
     clients.set(session,client);
     return client;
   }
@@ -177,8 +213,9 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession,connec
   }
 
   function prepareEntrance(session='campaign',onRestore) {
-    if(!['campaign','rooms','design'].includes(session) && !isLocalEdition(session))throw Error('Unknown Hollow Soul session');
+    if(!validSession(session))throw Error('Unknown Hollow Soul session');
     const opening=Promise.resolve(operations.get(session)).then(async()=>{
+      if(journalEdition.has(session) || session==='kilnreach-journal')clients.delete(session);
       const client=await clientFor(session);
       const view=await client.open(onRestore);
       return {session,view,plate:projectCampaign(view,directions[0],undefined,session)};
@@ -191,7 +228,7 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession,connec
     const prepared=typeof entrance==='object'?entrance:null;
     const session=prepared?.session ?? (typeof entrance==='string'?entrance:'campaign');
     if (visible) return pending;
-    if(!['campaign','rooms','design'].includes(session) && !isLocalEdition(session))return false;
+    if(!validSession(session))return false;
     mode=session;
     heading=directions[0];
     visible=true;
@@ -221,5 +258,19 @@ export function createHollowSoulScene({loadClient=createHollowSoulSession,connec
     return run(api=>api.input(command),command,false);
   }
 
-  return {open,prepareEntrance,close,input,getState,cabinetView:()=>cabinetView,retry:()=>retry?.() ?? false};
+  function submitTurn(action,duration){
+    const command=mappedInput[action]??action;
+    if(!visible || busy || retry || !clients.get(mode)?.submitTurn)return false;
+    return run(api=>api.submitTurn(command,duration),command,false);
+  }
+  function* predictTurn(action,duration){
+    const client=clients.get(mode);
+    if(!visible || !plate || !client?.predictTurn)return;
+    for(const pose of client.predictTurn(mappedInput[action]??action,duration)){
+      const yaw=Math.PI-pose.facing,lookX=Math.round(Math.sin(yaw)*BASIS_SCALE),lookZ=Math.round(Math.cos(yaw)*BASIS_SCALE);
+      yield {...plate.actor,...platePoint(pose,view.bounds),y:floor-(pose.height??0)*plateUnitsPerCampaignUnit,lookX,lookZ,facing:lookX<0?-1:1,
+        hollowSoulTraveler:{...plate.actor.hollowSoulTraveler,heading:yaw,seatHeading:pose.bikeFacing==null?yaw:Math.PI-pose.bikeFacing}};
+    }
+  }
+  return {open,prepareEntrance,close,input,submitTurn,predictTurn,getState,cabinetView:()=>cabinetView,retry:()=>retry?.() ?? false};
 }

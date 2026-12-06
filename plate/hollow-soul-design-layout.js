@@ -1,4 +1,5 @@
 import {hollowSoulScenery} from './hollow-soul-scenery.js';
+import {surveyChartStep} from './plate-chart-movement.js';
 
 // New full-size staging for the revision-6 candidate space names. Tile outlines,
 // dimensions and prop placement are exhibition design, not surveyed campaign assets.
@@ -115,11 +116,8 @@ export function buildDesignLayout(room){
 }
 
 export function stepDesignAvatar(layout,x,y,dx,dy){
-  for(let step=0;step<4;step++){
-    if(!layout.canStand(x+dx,y+dy))break;
-    x+=dx;y+=dy;
-  }
-  return {x,y};
+  const action=dx>0?'east':dx<0?'west':dy>0?'north':dy<0?'south':null;
+  return surveyChartStep({x,y},action,4,layout.canStand);
 }
 
 let lastProjection;

@@ -1,5 +1,4 @@
 import {editorId,normalizeEditorDocument} from '../../plate/editor-document.js';
-import {plateCost} from '../../plate/editor-mesh.js';
 import {nameCommunityPlate,chooseCommunityExcerpt,communityExcerpt,updateCommunityItems} from './community-plate.mjs';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -56,15 +55,8 @@ function publish(db,owner,expected,input){
       if(doc[key]===undefined&&prior[key]!==undefined)doc[key]=prior[key];
     }
   }
-  const cost=plateCost(doc),before=prior&&plateCost(prior);
-  // Existing primitive-only publications may predate the per-plate budgets.
-  // Keep them editable while enforcing declared allowances for new growth.
-  if((doc.vertexBudget!==undefined||doc.polygonBudget!==undefined||doc.items.some(i=>i.parts.some(p=>p.mesh)))&&
-      (cost.vertices>cost.limit&&(!before||cost.vertices>before.vertices||cost.limit<before.limit)||
-       cost.polygons>cost.polygonLimit&&(!before||cost.polygons>before.polygons||cost.polygonLimit<before.polygonLimit)))
-    return failure(413,'library_capacity','This edit exceeds the plate geometry allowances.');
   const document=JSON.stringify(doc),subscriptionId=doc.subscriptionId??doc.id;
-  if(document.length>262144)return failure(413,'library_capacity','This plate exceeds the shared geometry budget.');
+  if(document.length>262144)return failure(413,'library_capacity','The shared plate document is too large.');
   if(previous?.document===document)return {id:doc.id,revision:previous.revision,subscriptionId};
   if(expected!==(previous?.revision??0))return failure(409,'library_revision','The shared plate changed. Refresh the library before publishing.');
   const saved=db.editorCatalog.id.find(1),catalog=saved?{...saved}:initial();
@@ -95,7 +87,7 @@ function subscribe(db,owner,plateId,itemId,enabled){
 export function editorLibrary(tx,session,raw){
   const owner=seatOwner(tx,session);
   if(!owner)return failure(401,'seat_expired','Join a shared World to use its plate library.');
-  if(typeof raw!=='string'||raw.length>270000)return failure(413,'library_capacity','This plate exceeds the shared geometry budget.');
+  if(typeof raw!=='string'||raw.length>270000)return failure(413,'library_capacity','The plate library request is too large.');
   let request;try{request=JSON.parse(raw);}catch{}
   switch(request?.op){
     case 'read':return page(tx.db,owner,request.cursor,tx.sender.toHexString());

@@ -36,13 +36,14 @@ export function cityView(T,o,lens,origins,focal){
   return {axis,key:yaw+'/'+pitch};
 }
 
-export function bakeCityView(T,g,axis){
+export function* cityViewSlices(T,g,axis,incremental=true){
   const p=g.attributes.position,n=g.attributes.normal,c=g.attributes.color;
   const right=new T.Vector3().crossVectors(Math.abs(axis.y)>.98?new T.Vector3(0,0,1):new T.Vector3(0,1,0),axis).normalize();
   const up=new T.Vector3().crossVectors(axis,right).normalize(),v=new T.Vector3();
   const verts=[];
   let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
   for(let i=0;i<p.count;i++){
+    if(incremental && i && i%128===0)yield;
     v.fromBufferAttribute(p,i);
     const u=v.dot(right),w=v.dot(up),z=v.dot(axis);
     verts.push({u,v:w,z});
@@ -55,10 +56,12 @@ export function bakeCityView(T,g,axis){
   const bytes=new Uint8Array(SIDE*SIDE*4*4),norm=new Uint8Array(bytes.length);
   const depth=new Float64Array(bytes.length/4).fill(-Infinity),used=new Set();
   for(let i=0,count=g.index?.count??p.count;i<count;i+=3){
+    if(incremental && i && i%96===0)yield;
     const ids=[0,1,2].map(k=>g.index?g.index.getX(i+k):i+k);
     const [a,b,d]=ids.map(j=>verts[j]),area=cross(a,b,d.u,d.v);
     if(area<=1e-10)continue;
     for(let row=Math.max(0,Math.floor(Math.min(a.v,b.v,d.v)));row<Math.min(SIDE,Math.ceil(Math.max(a.v,b.v,d.v)));row++){
+      if(incremental && row%4===0)yield;
       for(let col=Math.max(0,Math.floor(Math.min(a.u,b.u,d.u)));col<Math.min(SIDE,Math.ceil(Math.max(a.u,b.u,d.u)));col++){
         const u=col+.5,w=row+.5,wa=cross(b,d,u,w)/area,wb=cross(d,a,u,w)/area,wc=1-wa-wb;
         if(Math.min(wa,wb,wc)<-1e-7)continue;
@@ -93,4 +96,8 @@ export function bakeCityView(T,g,axis){
   }
   return {geometry,texture:texture(bytes),normalTexture:texture(norm),card:true,error:0,
     sourceCount:(g.index?.count??p.count)/3,proxyCount:xyz.length/9};
+}
+
+export function bakeCityView(T,g,axis){
+  return cityViewSlices(T,g,axis,false).next().value;
 }

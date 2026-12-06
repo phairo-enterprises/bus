@@ -49,6 +49,8 @@ import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
+import {buildBonusScene,buildBonusEntrance,bonusCameraStations,createBonusTraveler} from './bonus-scene.js';
+import {bonusEntrance} from './bonus-gallery.js';
 import {plateFloorAt,supportBelow} from './tectonic-plates.js?v=void-20261202-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
@@ -263,7 +265,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -306,7 +308,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const bounceLighting=createBounceLighting(T);
   scene.add(stage);
   const volume=createVisionVolume(T);
-  const submissions=createDrawSubmissions(renderer);
+  const submissions=createDrawSubmissions(renderer,onFrameVertices);
   let sphereComparison=null,sourceRevision=null;
   function releaseComparison(){
     sphereComparison?.dispose();sphereComparison=null;sourceRevision=null;
@@ -466,6 +468,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   // shell over that backing with the existing world depth still available.
   cutScene.add(eyeBody.mesh);
   const traveler=createHollowSoulTraveler(T,attachSubject);
+  const bonusTraveler=createBonusTraveler(T,attachSubject);
   const avatarPoint=new T.Vector3();
   let insetAnchor=null,physicalFootprint=null;
   let scopeBody = null, scopeAvatar = null;
@@ -488,6 +491,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const signage=courtLabels(T,canvas);
   let stageId=null, roomLayout=null, plateLayout=null, spatialStage=false, updateActivity=null, coinObjects=[], gateObjects=[], screens=[];
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
+  let updateBonus=null;
   const peers=new Map();
   const occupants=createPlateOccupants(T);
   const distantActors=createDistantActorView();
@@ -676,17 +680,19 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     stagePaint=stageColors(map.depthCourse?.style);
     spatialStage=Boolean(map.space || map.room);
     sky.visible=Boolean(map.space);
-    starSky.points.visible=hub;
+    const cosmic=hub || Boolean(map.bonus);
+    starSky.points.visible=cosmic;
     const skyPaint=sky.material.uniforms;
-    skyPaint.upper.value.setHex(hub?dataVoid.sea:sceneColors.skyUpper);
-    skyPaint.mist.value.setHex(hub?dataVoid.sea:sceneColors.skyHorizon);
-    skyPaint.lower.value.setHex(hub?dataVoid.sea:sceneColors.skyLower);
-    scene.background.setHex(hub?dataVoid.exterior:sceneColors.void);
+    skyPaint.upper.value.setHex(cosmic?dataVoid.sea:sceneColors.skyUpper);
+    skyPaint.mist.value.setHex(cosmic?dataVoid.sea:sceneColors.skyHorizon);
+    skyPaint.lower.value.setHex(cosmic?dataVoid.sea:sceneColors.skyLower);
+    scene.background.setHex(cosmic?dataVoid.exterior:sceneColors.void);
     cut.material.color.copy(scene.background);
     deck.material.color.copy(scene.background);
     skyLight.color.setHex(hub || tesseractLook ? sceneColors.skyLight : 0xc8e4ff);
     sun.color.setHex(hub || tesseractLook ? sceneColors.keyLight : 0xfff0da);
     updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;updateNewsroom=null;
+    updateBonus=map.bonus?buildBonusScene(T,stage,perMap,map):null;
     if(map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,perMap,map,canvas.ownerDocument);
     else if(map.waitRoom)buildWaitRoomScene(T,stage,perMap,box,map);
     else if (hub || exhibit) {
@@ -696,10 +702,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,perMap,canvas.ownerDocument);
       if(!exhibit)updateNewsroom=buildNewsroomTable(T,stage,perMap,canvas.ownerDocument,map);
       if(!exhibit)buildTutorialGate(T,stage,perMap,canvas.ownerDocument);
+      if(!exhibit)buildBonusEntrance(T,stage,perMap,bonusEntrance);
       if(!exhibit)buildWorkshopMeshes(T,stage,perMap,map.worldLayout,state.devices,canvas.ownerDocument);
     }
     const authoredTerrain=new Set(stage.children);
-    for(const part of authoredTerrain)if(part.userData.translatedActivity||part.userData.driftingCity)authoredTerrain.delete(part);
+    for(const part of authoredTerrain)if(part.userData.translatedActivity||part.userData.driftingCity||part.userData.bonusMotion)authoredTerrain.delete(part);
     badges.clear();
     peers.clear();
     roomMarkers.clear();
@@ -707,7 +714,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     drawHousing=hub && !map.waitRoom ? createHousingScene(T,stage,perMap,fields.trackObject,fields.untrackObject) : null;
     updateActivity=map.worldActivity ? buildWorldActivity(T,stage,perMap,box,map,canvas.ownerDocument) : null;
     if (!hub || stageId!==map.id) scopeBody=null;
-    slots=hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y,z:d.z}))
+    slots=map.bonus ? bonusCameraStations(map) : hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y,z:d.z}))
       : [{id:'start',name:'Start',x:map.spawn[0],y:map.spawn[1]},
          ...(map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y})),
          ...(map.exit?[{id:'finish',name:'Finish',x:map.exit[0],y:map.exit[1]}]:[])];
@@ -1065,13 +1072,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0);
     volume.setWorldNear(-actor.y,bodyLook && !inspecting && !options.program);
-    if(hub)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
+    if(starSky.points.visible)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
     setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map),volume.rearDeck);
     options.observeCabinet?.(state,camera,h);
     const tick=options.reducedMotion?0:state.tick;
     const phase=Math.floor(tick/4);
     const time=phase/30;
+    updateBonus?.(state,time);
     insetAnchor=avatarScreenAnchor(camera,zoomAnchor,w,h,view==='first');
     physicalFootprint=options.drawMap && hasFollowHeight(view) && zoom>1 && zoom<5
       ? avatarScreenFootprint(camera,zoomAnchor,w,h):null;
@@ -1126,7 +1134,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       scopeAvatar.position.set(scope.x,-scope.y,scope.z??0);
     }
     if (scopeAvatar) scopeAvatar.visible=Boolean(scope);
-    const travelerVisible=Boolean(traveler.update(actor,view,zoom));
+    const campaignSubject=traveler.update(actor,view,zoom);
+    const bonusSubject=bonusTraveler.update(state,view,zoom);
+    const travelerVisible=Boolean(campaignSubject || bonusSubject);
     const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin,zoom);
     eyeBody.mesh.visible=eyeOpacity>0;
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
@@ -1238,6 +1248,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     releaseScreenMaterials(new Set());
     badges.clear();
     traveler.dispose();
+    bonusTraveler.dispose();
     occupants.dispose();
     signage.destroy();
     commaRoad?.dispose();
@@ -1253,6 +1264,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,resetView,fields,toggleObserver,movementBasis,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
+    warmView(point,actor,deadline){fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,
     graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor};
 }

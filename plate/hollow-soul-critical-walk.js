@@ -1,16 +1,16 @@
 import {hollowSoulCriticalContacts, hollowSoulCriticalRooms} from './hollow-soul-critical-geometry.js';
+import {surveyChartStep} from './plate-chart-movement.js';
 
 // At the original common junction the campaign avatar is (200,30) and the MAX
 // placement is (0,0). This registration also matches Mill Verge and all of G1R.
 const shiftX = 200, shiftY = 30;
 const anchors = new Set(['node:J0','edge:G1R','node:J1']);
-const moves = {north:[0,1],south:[0,-1],west:[-1,0],east:[1,0]};
 const tolerance = 1e-8;
 const byId = new Map();
 const contactsAt = new Map();
 const boundsAt = new Map();
 
-function planarPoint(room,[u,v]) {
+export function planarPoint(room,[u,v]) {
   const p=room.placement;
   if (p.kind==='authored-node') return [p.positionMeters.x+shiftX+u,p.positionMeters.z+shiftY+v];
   const [start]=p.path, lateral=p.lateralXZ;
@@ -38,7 +38,7 @@ function label(id) {
   const place = room.placement.kind==='authored-node' ? room.role : room.role+' passage';
   return place[0].toUpperCase()+place.slice(1)+' ('+id.split(':')[1]+')';
 }
-function heightAt(room,x,y) {
+export function heightAt(room,x,y) {
   const p=room.placement;
   if (p.kind==='authored-node') return p.positionMeters.y;
   const [,a,b]=p.path,dx=b.x-a.x,dz=b.z-a.z;
@@ -75,10 +75,9 @@ function step(state,action) {
     const next={...state,room:contact.to,revision:state.revision+1};
     return valid(next)?next:state;
   }
-  const move=Object.hasOwn(moves,action) && moves[action];
-  if (!move || anchors.has(state.room)) return state;
-  const next={...state,x:state.x+move[0],y:state.y+move[1],revision:state.revision+1};
-  return valid(next)?next:state;
+  if(anchors.has(state.room))return state;
+  const next=surveyChartStep(state,action,1,(x,y)=>contains(byId.get(state.room),x,y));
+  return next===state?state:{...next,revision:state.revision+1};
 }
 function view(state) {
   if (!valid(state)) return null;
