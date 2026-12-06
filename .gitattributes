@@ -6,6 +6,8 @@
 /arcade.html -text
 /arcade.webmanifest -text
 /map-stream-manifest.json -text
+/spacetimedb/src/workshop-source-shapes.mjs -text
+/spacetimedb/src/light-hub-catalog.mjs -text
 /plate/** -text
 /axiom-gauge/model.js -text
 /axiom-gauge/index.html -text

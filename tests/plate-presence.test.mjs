@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {BONUS_MAPS} from '../plate/bonus-maps.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
@@ -10,8 +11,8 @@ import {worldToPlate} from '../plate/world-coordinates.js';
 import {applyWorldCommand,createWorldSeat,parseWorldCommand,worldFrame,worldVisitIds,
   captureWorldProgress,restoreWorldProgress} from '../spacetimedb/src/world/authority.mjs';
 
-function scene(browser,sandbox=null) {
-  const game=createPlateGame(null,{stepSandbox:sandbox?.step});
+function scene(browser,sandbox=null,gameOptions={}) {
+  const game=createPlateGame(null,{stepSandbox:sandbox?.step,...gameOptions});
   game.start({mode:'play'});
   const world=createWorldPlay(game,()=>null,()=>{},browser,sandbox);
   const place=id=>world.places.find(p=>p.id===id);
@@ -181,7 +182,7 @@ function delayedRequest() {
   };
 }
 
-function onlineScene(configured=true,withSandbox=false,respondToSync=null) {
+function onlineScene(configured=true,withSandbox=false,respondToSync=null,gameOptions={}) {
   const timers=new Set(), calls=[];
   const admission=delayedRequest(), receipt=delayedRequest();
   const storage=new Map(configured?[['max.world.shared-host.v1','{"server":"https://example.org","database":"test-world"}']]:[]);
@@ -208,7 +209,7 @@ function onlineScene(configured=true,withSandbox=false,respondToSync=null) {
     return next();
   }
   const sandbox=withSandbox?createWorldSandbox(browser):null;
-  return {...scene(browser,sandbox),storage,sandbox,admission,receipt,calls,runFirstSync};
+  return {...scene(browser,sandbox,gameOptions),storage,sandbox,admission,receipt,calls,runFirstSync};
 }
 const frame=actor=>({tick:1,app:{room:'world'},actor});
 
@@ -275,6 +276,39 @@ for(const profile of ['classic','older host','courtyard']){
 function admit(request,args,pose=JSON.parse(args[2])) {
   request.reply({id:args[1],displayName:'Guest',courtyardPose:1,admissionPose:pose,frame:frame(pose)});
 }
+
+test('a delayed spectator sync cannot stall or rewind the local painting contact',async t=>{
+  let nextFrame,session;
+  const {world,game,admission,receipt,runFirstSync}=onlineScene(true,false,null,{
+    maps:BONUS_MAPS,cameraBasis:()=>({rightX:1024,rightZ:0}),
+    readNetworkPressure:()=>session?.networkPressure(),
+    externalDriver:map=>session?.drives(map),
+    requestFrame:fn=>{nextFrame=fn;return 1;},cancelFrame:()=>{}
+  });
+  session=world;
+  t.after(()=>{world.disconnect();game.destroy();});
+  const joining=world.join('Guest'),args=await admission.sent;
+  admit(admission,args);
+  await joining;
+  const pending=runFirstSync(),packet=JSON.parse((await receipt.sent)[1]);
+  game.enterMap(BONUS_MAPS[0].id);
+  game.setAnalog(0.65,0);
+  let now=0;
+  while(game.getState().bonus.progress===0 && now<20000){
+    nextFrame(now);
+    now+=16;
+  }
+  const reached=game.getState();
+  assert.equal(reached.bonus.progress,1);
+  assert.equal(game.playTurn,null);
+  receipt.reply({accepted:packet.seq,frame:frame({...packet.pose,x:packet.pose.x-15000})});
+  await pending;
+  const after=world.view(game.getState());
+  assert.equal(after.mapId,reached.mapId);
+  assert.deepEqual([after.actor.x,after.actor.y,after.actor.z],[reached.actor.x,reached.actor.y,reached.actor.z]);
+  assert.equal(after.bonus.progress,1);
+  assert.deepEqual(after.bonus.frame,reached.bonus.frame);
+});
 
 test('watching the bot in a named session preserves its parked sphere and the offline bot checkpoint',async()=>{
   const {world,game,pose,storage,admission,receipt,calls,runFirstSync}=onlineScene();

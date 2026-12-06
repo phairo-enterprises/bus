@@ -1,5 +1,6 @@
 import {EngineLessons} from '../tutorial-catalog.js';
 import {eyeManeuvers} from './avatar-eye.js';
+import {createPlayTurnClock} from './play-turn-clock.js';
 import {cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
@@ -11,9 +12,10 @@ import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
 import {copyComparisonFrame,comparisonPanel} from './frame-comparison.js';
+import {createTurnRendering} from './turn-rendering.js';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
-import {lightingMode,lightingModes,setLightingMode} from './bounce-lighting.js';
+import {lightingMode,lightingModes,setLightingMode,bouncePaletteSize,setBouncePaletteSize,maxBounceColors} from './bounce-lighting.js';
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {createCardTable} from './card-table.js';
 import {courtyardTourView} from './card-tour-view.js';
@@ -21,17 +23,24 @@ import {createReviveOptics} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
 import {createWorkshopPanel} from './workshop-panel.js';
+import {budgetFields,budgetLimits,setBudgetLimits,chargeFrame,budgetPressure,playBudget} from './play-budget.js';
+import {beginPlateBodyBudget,plateBodyTotals} from './plate-body-budget.js';
 import {museumRelocationPanel} from './museum-relocation-panel.js';
 import {editorNetwork} from './editor-network.js';
 import {createMapZoomControls} from './map-zoom-controls.js';
 import {createFocusedGamepadReader,sampleStandardGamepad} from './gamepad-input.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
-import {MAP_CATALOG as PLATE_MAPS,loadCourse} from './map-stream.js';
+import {MAP_CATALOG as PLATE_MAPS,loadCourse,canPrefetchCourse} from './map-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {creatorCourses,creatorLocation,hollowDoorways} from './creator-atlas.js';
+import {openBonusMap} from './bonus-map-panel.js';
+import {bonusRoute} from './bonus-route.js';
+import {atBonusEntrance} from './bonus-gallery.js';
+import {BONUS_MAPS} from './bonus-maps.js';
+import {courseInventory,runtimeCoursePlacements} from './course-inventory.js';
 import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
 import {createTextWorldView} from './text-world-view.js';
-import {getLightExchange} from './light-exchange.js';
+import {getLightExchange,holdLightingTraffic} from './light-exchange.js';
 import {unitsPerMetre as surveyUnit} from './community-geometry.js';
 import {createChatPanel,createSpeechOverlay} from './world-chat-panel.js';
 import {createWaitRoomOverlay} from './wait-room-panel.js';
@@ -62,7 +71,7 @@ import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-202
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
   FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
   worldRasterMode,setWorldRaster,reloadWorldRaster,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
-import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen} from './hollow-soul-scene.js?v=void-20261202-1';
+import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen,isNativeCampaign} from './hollow-soul-scene.js?v=void-20261202-1';
 import {appendHollowSoulState,appendHollowSoulJournalArt} from './hollow-soul-evidence.js';
 import {createEditionConnection,isLocalEdition,localCampaignEditions} from './hollow-soul-local.js';
 import {createCabinetPreview} from './cabinet-preview.js';
@@ -107,7 +116,7 @@ const commandBoard = !program && window.MAXCommandBoard;
 let revive = createReviveScene();
 const reviveActive = () => revive.getState().visible;
 const tutorialMap=createTutorialMap(EngineLessons);
-const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS,tutorialMap];
+const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS,tutorialMap,...BONUS_MAPS];
 const knownMaps = new Map(maps.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
 const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
@@ -176,6 +185,7 @@ $('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
+  onFrameVertices:chargeFrame,
   zoomControl:{
     read:()=>scopeInView()?reviveOptics.power:renderer.viewState().zoom,
     set:value=>scopeInView()?reviveOptics.setPower(value):renderer.setZoom(value)
@@ -291,7 +301,16 @@ function openWorkshop(){
 const game = createPlateGame(canvas, {
   monkeyUnlocked:preferences.monkeyBall===true,
   onMonkeyUnlock(){preferences.monkeyBall=true;save();toast('Monkey Ball unlocked');},
-  readNetworkPressure:now=>world?.networkPressure(now),
+  readNetworkPressure:now=>{
+    const pressure=world?.networkPressure(now);
+    if(pressure)holdLightingTraffic(now);
+    return pressure;
+  },
+  readBudgetPressure:budgetPressure,
+  peerTurns:()=>world?.peerSession.turns,
+  peerPredictions:draft=>world?.peerPredictions(draft),
+  captureTurnWire:draft=>world?.captureTurnWire(draft),
+  onTurnPlayback:turn=>world?.admitTurnWire(turn),
   raceRecords,spiralPortals,drivingPreferences:preferences.driving,
   onChange(state){
     // Switch input ownership with the map, before its first rendered frame.
@@ -304,12 +323,15 @@ const game = createPlateGame(canvas, {
   stepSandbox:sandbox?.step,
   isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
   onFurnitureStep:sample=>sandbox.housing.haulStep(sample),
-  maps,loadMap:loadCourse,
+  maps,loadMap:loadCourse,canPrefetchCourse,
   externalDriver:map => world?.drives(map),
   onGlobBegin:(id,level)=>world?.beginGlobRun(id,level),
   onGlobTrial:result=>{void recordGlobSet(result);},
   cameraBasis: (mapId,arrival) => renderer.movementBasis(mapId,arrival),
   onDevice:openDevice,
+  onBonusComplete({notice}){
+    openDialog('bonus-ending',bonusRoute.title,tex('p',notice),button('Back to the Dev Spiral',closeDialog));
+  },
   onTagPad(members,active){
     const choices=members.map(id=>button(ZERO_CAST[id].name,()=>{
       game.tagMember(id);closeDialog();
@@ -641,7 +663,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['frame-comparison','car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','world-host','gravy-globs','plate-editor','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network','light-survey'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['frame-comparison','car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','community-maps','bonus-story','bonus-ending','bonus-menu','world-host','gravy-globs','plate-editor','course-inventory','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network','light-survey'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -1077,7 +1099,7 @@ function openInactiveCompilations(){
     list(...inactive.map(place=>button(place.name,()=>openCityCompilation(place,openInactiveCompilations))),
       button('Back to World destinations',openWorld)));
 }
-function openCityCompilation(place,back=closeDialog){
+function openCityCompilation(place,back=closeDialog,backLabel){
   const scope=citySource();
   if(!scope)return;
   const currentPlace=()=>scope===citySource() && world.exampleCandidates.find(p=>p.exampleId===place.exampleId);
@@ -1142,14 +1164,48 @@ function openCityCompilation(place,back=closeDialog){
     helm.push(field,apply,status);
   }
   openDialog('landmark',place.name,...(place.exampleBasis?[tex('p',place.exampleBasis)]:[]),counts,
-    list(...buttons,toggle,...helm,button(back===closeDialog?'Back to play':'Back to inactive compilations',back)),archivePanel());
+    list(...buttons,toggle,...helm,button(backLabel??(back===closeDialog?'Back to play':'Back to inactive compilations'),back)),archivePanel());
   void cityAttention.read([place.exampleId]).then(metrics=>{if(currentPlace())showMetrics(metrics.get(place.exampleId));})
     .catch(()=>showMetrics(null));
+}
+function openCommunityMaps(){
+  openBonusMap({openDialog,tex,button,list,back:openCreatorArea,workshop,mounted:workshopCandidates,
+    editor(changed){if(changed===true)refreshWorkshopWorld();openWorkshop();},
+    async visit(id){
+      closeDialog();
+      try{if(!await world.go({id}))toast('This map is unavailable in the current world.');}
+      catch{toast('This map could not be reached.');}
+    },
+    spiral:()=>openSpiralBoards(),outside:()=>openOutsideCatalog(null,openCommunityMaps),
+    compilations:()=>world.exampleCandidates,
+    inspectCompilation:(place,back)=>openCityCompilation(place,back,'Back to city compilations'),
+    notify:toast,play:startBonus,playChapter:startSingleBonus,playable:id=>BONUS_MAPS.some(map=>map.id==='bonus-'+id)});
+}
+function startSingleBonus(chapterId){
+  if(!localCourtyard(game.getState(),world.status())){toast('Enter the local courtyard to play a bonus chapter.');return;}
+  closeDialog();takeControl();
+  if(!game.enterBonusChapter(chapterId)){toast('This chapter could not be opened.');return;}
+  if(freeFlight())switchPlateView('follow');
+}
+function startBonus(){
+  if(!localCourtyard(game.getState(),world.status())){
+    toast('Enter the local courtyard to start AiAi’s journey.');
+    return;
+  }
+  enter(BONUS_MAPS[0].id);
+  if(freeFlight())switchPlateView('follow');
+}
+function openBonus(){
+  openDialog('bonus-story',bonusRoute.title,
+    tex('p',bonusRoute.premise),
+    tex('p','Roll with the movement controls. Follow the gold marker. The return action is available throughout the journey.'),
+    button('Play as AiAi',startBonus,'start'),
+    ...BONUS_MAPS.map(map=>button('Play one chapter · '+bonusRoute.chapters[map.bonus.chapter].game,()=>startSingleBonus(map.bonus.chapterId))));
 }
 function openCreatorArea() {
   const districts=world.places.filter(place=>place.type==='district');
   const [area,areaSelect]=makeSelect('Creator area',districts.map(p=>[p.id,p.name]),'creator-start');
-  const items=[area,button('Visit area',()=>{closeDialog();world.go({id:areaSelect.value});})];
+  const items=[button('Community maps and Subgame Zero Bonus',openCommunityMaps),area,button('Visit area',()=>{closeDialog();world.go({id:areaSelect.value});})];
   for(const cut of creatorCourses.values())
     items.push(button(cut.campaign+' supercut · '+cut.name,()=>{closeDialog();world.go(cut);}));
   openDialog('creator-area','Creator area',...items,button('Back to World destinations',openWorld));
@@ -1387,6 +1443,7 @@ function openLocalPlay(){
       if(snapshot && world.restore(snapshot)){closeDialog();takeControl();rememberLocalPlayer=true;}
     }:null,
     campaign:()=>{closeDialog();openDevice(devices.get('subgame-0'));},
+    bonus:openBonus,
     proof:()=>{closeDialog();runWorldAction('enterCourse');},
     housing:openHousing,population:openLocalPopulation,tutorial:openTutorial,
     lessons:EngineLessons.lessons.length,stages:PLATE_MAPS.filter(map=>map.campaign==='Subgame Zero').length
@@ -1560,13 +1617,14 @@ function interact() {
     if(!gate)return false;
     void finishCabinetTransfer(gate==='enter');return true;
   }
-  if (isHollowSoul()) return hollowScene.input('use');
+  if (isHollowSoul()) return cabinetInput('use');
   if (reviveActive()) return revive.pulse('grab');
   if(world.waitRooms.available() && world.waitRooms.state().currentId){
     openChat(nearbyRoom?.id);return true;
   }
   const state=world.view(game.getState());
   const service=districtServiceAt(state,game.driving.manual);
+  if(localCourtyard(state,world.status()) && atBonusEntrance(state.actor)){openBonus();return true;}
   if(service?.id===newsroomId){pickLandmark(newsroomId);return true;}
   if(state.map.engineTutorial){
     const room=tutorialRoomAt(state.map,state.actor),junction=tutorialJunctionAt(state.map,state.actor);
@@ -1612,9 +1670,76 @@ const hollowScene=createHollowSoulScene({connection:privateEditions,onChange:sho
 const hollowMovement=['forward','backward','left','right'];
 const isHollowSoul=()=>hollowScene.getState().visible;
 const isMapWalk=()=>isHollowSoul() && ['design','rooms'].includes(hollowScene.getState().mode);
+const isOpeningWalk=()=>{
+  const hollow=hollowScene.getState();
+  return isHollowSoul() && isNativeCampaign(hollow.mode,hollow.view);
+};
 let nextWalkStep=0;
+const cabinetClock=createPlayTurnClock(120);
+const cabinetDraft={choice:'continue',ability:'none',reaction:'continue',size:500,automatic:true};
+const opposite={forward:'backward',backward:'forward',left:'right',right:'left',north:'south',south:'north',east:'west',west:'east'};
+let cabinetDirection='wait',cabinetAction=null,cabinetMode=null,cabinetRevision=0,cabinetApplied=null;
+const cabinetControls={
+  get turnDraft(){return {...cabinetDraft};},
+  configureTurn(change){
+    if(cabinetClock.state?.phase!=='planning')return;
+    Object.assign(cabinetDraft,change);cabinetClock.configure(cabinetDraft.size,cabinetDraft.automatic);
+    cabinetRevision++;
+  },
+  submitTurn(){return cabinetClock.submit(cabinetScript());}
+};
+function cabinetPredictionRevision(){return cabinetRevision;}
+function currentCabinetTurn(){return cabinetClock.state;}
+function cabinetScript(choice=cabinetDraft.choice){
+  const direction=hollowMovement.find(key=>heldSources.get(key)?.size)??cabinetDirection;
+  return {direction:choice==='reverse'?opposite[direction]??'wait':choice==='stop'?'wait':direction,action:cabinetAction};
+}
+function* cabinetTurnPredictions(){
+  if(!cabinetMode)return;
+  const revision=cabinetRevision;
+  for(const choice of new Set([cabinetDraft.choice,'continue','stop','reverse'])){
+    const cadence=hollowScene.getState().view?.mode==='riding' ? 0.25 : 0.05;
+    let index=0;
+    for(const pose of hollowScene.predictTurn(cabinetScript(choice).direction,5000)){
+      if(revision!==cabinetRevision)return;
+      yield {...pose,choice,seconds:++index*cadence};
+    }
+  }
+}
+function cabinetInput(action){
+  const turn=currentCabinetTurn();
+  if(opposite[action]){
+    if(cabinetDirection!==action){cabinetDirection=action;cabinetRevision++;}
+  }else if(turn?.phase==='planning'){cabinetAction=action;cabinetRevision++;}
+  if(turn)return false;
+  const accepted=hollowScene.input(action);
+  if(cabinetMode && accepted?.then)accepted.then(ok=>{if(ok)cabinetRevision++;});
+  return accepted;
+}
+function advanceCabinetTurn(time){
+  const view=hollowScene.getState();
+  const mode=view.visible && isNativeCampaign(view.mode,view.view)?view.mode:null;
+  if(cabinetMode!==mode){cabinetClock.reset();cabinetMode=mode;cabinetDirection='wait';cabinetAction=cabinetApplied=null;cabinetRevision++;}
+  if(!mode)return;
+  if(panel.open || controlsBlocked() || view.busy || view.canRetry || !view.plate){cabinetClock.suspend(time);return;}
+  const link=world?.networkPressure(time)??budgetPressure(time);
+  cabinetClock.advance(time,link,true,()=>cabinetScript());
+  const turn=cabinetClock.state;
+  if(turn?.phase==='playback' && cabinetApplied!==turn.script){
+    cabinetApplied=turn.script;
+    cabinetAction=null;
+    const script=turn.script,modeAtSubmit=cabinetMode;
+    Promise.resolve(hollowScene.submitTurn(script.direction,turn.turnSizeMs)).then(accepted=>{
+      if(accepted && script.action && modeAtSubmit===cabinetMode)hollowScene.input(script.action);
+    });
+    cabinetRevision++;
+  }
+  if(!turn)cabinetApplied=null;
+}
 
-function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) {
+function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions,mode}) {
+  if(visible && view?.bodyStates)beginPlateBodyBudget(view.budgetSlot??mode,view.bodyStates,view.mapPlacements);
+  else beginPlateBodyBudget(null,[]);
   hollowHud.hidden=!visible;
   root.classList.toggle('hollow-soul-playing',visible);
   hollowTitle.textContent=view?.roomLabel || 'Hollow Soul';
@@ -1632,7 +1757,7 @@ function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) 
     hollowActions.replaceChildren(...shown.map(({action,label})=>{
       const control=button(label,()=>{
         if (action==='retry') hollowScene.retry();
-        else hollowScene.input(action);
+        else cabinetInput(action);
       });
       control.dataset.hollowAction=action;
       return control;
@@ -1675,11 +1800,26 @@ function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions}) 
       conversation.setAttribute('aria-live','polite');
       hollowStory.append(conversation);
     }
-    if (view?.records?.length) {
+    const canExportGuest=view && mode==='guest' && location.hostname==='127.0.0.1';
+    if (view?.records?.length || canExportGuest) {
       const journal=tex('details');
       journal.open=Boolean(journalWasOpen);
       journal.append(tex('summary','Journal'));
-      for (const record of [...view.records].reverse()) {
+      if(canExportGuest){
+        const copy=button('Download guest journal',async()=>{
+          copy.disabled=true;
+          try{
+            const {fetchGuestJournal}=await import('./hollow-soul-session.js');
+            const response=await fetchGuestJournal(),url=URL.createObjectURL(await response.blob());
+            const link=document.createElement('a');
+            link.download='kilnreach-journal.json';link.href=url;link.click();
+            setTimeout(()=>URL.revokeObjectURL(url),60000);
+          }catch(error){toast(error.cabinetMessage?error.message:'Could not download the guest journal.');}
+          finally{copy.disabled=false;}
+        });
+        journal.append(copy);
+      }
+      for (const record of [...(view.records??[])].reverse()) {
         const section=entry(record);
         appendHollowSoulJournalArt(section,record);
         journal.append(section);
@@ -1772,7 +1912,8 @@ async function prepareCabinetTransfer(current){
   }catch(error){
     if(transfer!==current)return;
     retryChamberGame.hidden=false;
-    if(isLocalEdition(current.destination) && [401,403].includes(error.status))
+    if(error.cabinetMessage)toast(error.message);
+    else if(isLocalEdition(current.destination) && [401,403].includes(error.status))
       toast('This seat could not open the local journal. Use the original browser profile and save folder.');
     else toast(current.target==='subgame-3' && current.destination?error.message:'Destination unavailable. Retry here or return to the cabinet.');
   }finally{current.loading=false;if(transfer===current)restoreStatus.hidden=true;}
@@ -1826,22 +1967,48 @@ function openDevice(device) {
   switch (device.targetId??device.id) {
     case 'hollow-soul':{
       const choices=list(
-        button('Load Hollow Soul',()=>loadCabinetScene(device,openHollowSoul),'start'),
+        button('Play Tinwater',()=>loadCabinetScene(device,openHollowSoul),'start'),
+        button('Play Crosswell',()=>loadCabinetScene(device,openHollowSoul,'crosswell-opening')),
+        button('Quiet Station · Preserve checkpoint',()=>loadCabinetScene(device,openHollowSoul,'preserve-checkpoint')),
+        button('Open guest journal',()=>loadCabinetScene(device,openHollowSoul,'guest')),
         button('Explore campaign environments',()=>loadCabinetScene(device,openHollowSoul,'rooms')),
         button('Explore world design',()=>loadCabinetScene(device,openHollowSoul,'design')));
       openDialog('hollow-load',device.name,choices);
+      if(location.hostname==='127.0.0.1')choices.append(button('Continue Kilnreach guest journal in MAX',
+        ()=>loadCabinetScene(device,openHollowSoul,'kilnreach-journal')));
       if(location.hostname==='127.0.0.1')void privateEditions.status().then(library=>{
         if(!library || !choices.isConnected || currentDialog!=='hollow-load')return;
         const [field,edition]=makeSelect('Local campaign edition',localCampaignEditions,'crosswell');
         choices.append(field,button(library.returning?'Open edition for this seat':'Open edition with a new local seat',
           ()=>loadCabinetScene(device,openHollowSoul,edition.value)));
+        if(library.returning){
+          const carry=button('Continue a copy of this journal in MAX',()=>loadCabinetScene(device,openHollowSoul,edition.value+'-journal'));
+          const save=button('Download original two-body journal',async()=>{
+            const selected=edition.value;
+            save.disabled=true;
+            try{
+              const request=await privateEditions.bind(),packet=await request(selected==='quiet-station'?
+                'quiet-station/preserve-journal':'party/'+selected+'/opening-journal');
+              const url=URL.createObjectURL(new Blob([JSON.stringify(packet)],{type:'application/json'}));
+              const link=document.createElement('a');
+              link.download=selected+'-journal.json';link.href=url;link.click();
+              setTimeout(()=>URL.revokeObjectURL(url),60000);
+            }catch(error){toast(error.status===404?'This seat has no original journal for that edition.':'Could not download the original journal.');}
+            finally{save.disabled=false;}
+          });
+          const update=()=>{
+            carry.hidden=!['crosswell','waterline','tinwater','mill-verge','quiet-station'].includes(edition.value);
+            save.hidden=!['tinwater','mill-verge','quiet-station'].includes(edition.value);
+          };
+          edition.addEventListener('change',update);update();choices.append(carry,save);
+        }
         if(commandBoard && touchDeck.pageId==='plate-hollow-load')showDialogKeys('hollow-load',device.name);
       }).catch(()=>{});
       return;
     }
     case 'subgame-0': {
       const begin = button('Press Jump to Begin', () => zeroFiles(device), 'start');
-      openDialog('zero-begin', device.name, tex('div', 'Subgame Zero · Gravy Guy', 'panel-kicker'), tex('p','Heft: “One of the newbs just jiggled.”'),tex('p','Height: “The blue one?”'), begin);
+      openDialog('zero-begin', device.name, tex('div', 'Subgame Zero · Gravy Guy', 'panel-kicker'), tex('p','Heft: “One of the newbs just jiggled.”'),tex('p','Height: “The blue one?”'), begin,button('Subgame Zero Bonus',openBonus));
       panelJumpButton = begin;
       begin.focus();
       return;
@@ -2017,6 +2184,9 @@ function openGraphicsSettings() {
   cabinet.onchange=()=>setCabinetDetail(cabinet.value);
   const [gpuField,gpu]=makeSelect('GPU preference on next load',gpuChoices,gpuPreference());
   const [bounceField,bounce]=makeSelect('Surface bounce lighting',lightingModes,lightingMode());
+  const [paletteField,palette]=makeSelect('Reflected colors',Array.from({length:maxBounceColors},(_,i)=>
+    [String(i+1),String(i+1)]),String(bouncePaletteSize()));
+  palette.onchange=()=>setBouncePaletteSize(Number(palette.value));
   bounce.onchange=()=>setLightingMode(bounce.value);
   const quality=tex('p','');
   function describeTier(){
@@ -2042,6 +2212,30 @@ function openGraphicsSettings() {
   const build=tex('p',screen?'Game screen '+screen:'');
   const raster=tex('p','');
   raster.id='graphics-raster-size';
+  const budgetControls=document.createElement('details');
+  budgetControls.append(tex('summary','Play budgets'));
+  const limits=budgetLimits(),usage=playBudget();
+  const budgetInputs=budgetFields.map(({key,label})=>{
+    const field=tex('label',label,'field-label'),input=document.createElement('input');
+    input.type='number';input.required=true;input.min='1';input.max='2147483647';input.step='1';input.value=String(limits[key]);
+    field.append(input);budgetControls.append(field);return [key,input];
+  });
+  budgetControls.append(tex('p',usage.vertices.toLocaleString()+' vertex references · '+usage.opaque.toLocaleString()+' opaque, '+
+    usage.transparent.toLocaleString()+' transparent and '+usage.textured.toLocaleString()+' textured triangles in the last frame · '+
+    usage.bytes.toLocaleString()+' recent payload bytes'),
+    button('Apply play budgets',()=>{
+      if(budgetInputs.every(([,input])=>input.reportValidity()) &&
+          setBudgetLimits(Object.fromEntries(budgetInputs.map(([key,input])=>[key,input.valueAsNumber]))))toast('Play budgets applied.');
+    }));
+  for(const plate of plateBodyTotals()){
+    budgetControls.append(tex('p',plate.plateId+' · '+plate.mapObjects+' tracked map objects · '+
+      plate.mapVertices+' measured map vertices · '+plate.mapFaces+' measured map faces'+
+      (plate.unmeasuredMapObjects?' · '+plate.unmeasuredMapObjects+' map objects awaiting geometry':'')+
+      ' · '+plate.avatars+' resident avatars · '+plate.wireBytes+' recorded state bytes. '+
+      'Combined measured geometry · '+plate.vertices+' vertices · '+plate.opaqueFaces+' opaque, '+
+      plate.transparentFaces+' transparent and '+plate.texturedFaces+' textured faces'+
+      (plate.unmeasured?' · '+plate.unmeasured+' placements awaiting geometry':'')+'.'));
+  }
   const lodControls=document.createDocumentFragment();
   const rows=renderer.fields.objectLods?.()??[];
   if(rows.length){
@@ -2056,7 +2250,7 @@ function openGraphicsSettings() {
       if(distance.reportValidity() && setLodDistance(object.value,distance.valueAsNumber))toast('Object swap distance applied.');
     }),button('Restore authored distance',()=>{setLodDistance(object.value,null);load();}));
   }
-  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,cabinetField,lodControls,bounceField,gpuField);
+  openDialog('graphics','Graphics',tex('p','Active renderer · '+device),build,tierField,quality,raster,budgetControls,cabinetField,lodControls,bounceField,paletteField,gpuField);
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
     build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
@@ -2221,6 +2415,22 @@ window.addEventListener('storage',event=>{
   if(event.key===WORLD_RASTER_KEY || event.key===null)reloadWorldRaster();
   if(event.key===CENTER_RESOLUTION_KEY || event.key===null)setCenterRaster(event.newValue??'standard',false);
 });
+function openCourseInventory(map) {
+  const {terrain,pickups,fixtures,obstacles}=courseInventory(map);
+  const active=runtimeCoursePlacements(map,game.getState());
+  const groups=[['Terrain',terrain],['Pickups',pickups],['Fixtures',fixtures],['Obstacles',obstacles],['Active course objects',active]];
+  const sections=groups.filter(([,rows])=>rows.length).map(([label,rows])=>{
+    const section=tex('details',''),placements=tex('ul','');
+    for(const row of rows)placements.append(tex('li',row.label+' · ('+[row.x,row.y,row.z].join(', ')+')'+
+      (row.ownerPlateId?' · '+row.ownerPlateId:'')));
+    section.append(tex('summary',label+' ('+rows.length+')'),placements);
+    return section;
+  });
+  openDialog('course-inventory',map.name+' · Course inventory',
+    tex('p',terrain.length+' terrain pieces · '+(pickups.length+fixtures.length+obstacles.length)+' authored objects · '+active.length+' active course effects'),
+    tex('p','Course coordinates (X, Y, Z). Active effects show current positions.'),
+    ...sections,button('Back to settings',openMenu));
+}
 function openMenu() {
   const [lookField,look]=makeSelect('Color scheme (applies on reload)',arcadeLookOptions,getArcadeLook());
   look.onchange=()=>{
@@ -2235,10 +2445,18 @@ function openMenu() {
     return;
   }
   const state = game.getState();
+  if(state.bonus){
+    openDialog('bonus-menu',bonusRoute.title,tex('p',state.bonus.notice),tex('p',state.bonus.objective),
+      button('Keep playing',closeDialog),button('Leave to Dev Spiral',()=>{closeDialog();game.leaveBonus();}),
+      button('Course inventory',()=>openCourseInventory(state.map)),button('Controls',openHelp),button('Camera',openCameraViews));
+    return;
+  }
   const canChooseMovement=state.mapId===hubId || state.map.campaign==='Dev Spiral';
+  const inventory=PLATE_MAPS.some(map=>map.id===state.mapId)?
+    [button('Course inventory',()=>openCourseInventory(state.map))]:[];
   if (commandBoard) {
     openDialog('settings','Settings',list(
-      button('Camera',openCameraViews),button('Minimap',openMapSettings),
+      button('Camera',openCameraViews),button('Minimap',openMapSettings),...inventory,
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
@@ -2250,7 +2468,7 @@ function openMenu() {
   }
   openDialog('menu','Game menu',list(
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Full keyboard',()=>touchDeck?.openFull()), button('Camera', openCameraViews),button('Minimap',openMapSettings),
-    ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),
+    ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),...inventory,
     button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
     button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
@@ -2448,16 +2666,67 @@ function raceTime(ticks) {
 }
 let lastWarpSequence = 0;
 const turnNotice = $('play-turn');
+const turnHome=turnNotice.parentElement,turnAfter=turnNotice.nextSibling;
+let turnPanelKey='';
+const turnForecast=tex('span','','turn-forecast');
+function showTurnForecast(point,turn) {
+  if(!cabinetMode && !turn?.peer)world?.forecastPeers(point);
+  if(turn?.phase!=='planning' || !turnForecast.isConnected)return;
+  const draft=cabinetMode?cabinetDraft:game.turnDraft;
+  if(point.choice!==draft.choice || Math.abs(point.seconds-draft.size/1000)>.001 ||
+      ![point.x,point.y,point.z].every(Number.isFinite))return;
+  const pose=[point.x,point.y,point.z].map(Math.round).join(', ');
+  turnForecast.textContent='Projected position after '+(draft.size/1000)+' s · '+pose;
+}
+function drawTurnControls(turn,state) {
+  const cabinet=Boolean(cabinetMode);
+  const controlsForTurn=cabinet?cabinetControls:game;
+  if(cabinet && turnNotice.parentElement!==hollowHud)hollowHud.insertBefore(turnNotice,hollowActions);
+  if(!cabinet && turnNotice.parentElement!==turnHome)turnHome.insertBefore(turnNotice,turnAfter);
+  turnNotice.hidden=!turn;
+  if(!turn){turnPanelKey='';return;}
+  const draft=controlsForTurn.turnDraft;
+  const key=JSON.stringify([cabinet,cabinetAction,turn.round,turn.source,turn.phase,turn.peer,turn.anchored,turn.turnSizeMs,draft,state.hasJump,state.hasDash]);
+  if(key===turnPanelKey)return;
+  turnPanelKey=key;
+  const planning=turn.phase==='planning';
+  const status=planning?'Plan your turn':turn.phase==='playback'?'Playing submitted turn':
+    turn.peer && !turn.anchored?'Finding shared turn boundary':turn.peer?'Waiting for the other racer':'Turn submitted';
+  turnNotice.replaceChildren(tex('span',(turn.source==='network'?'Network pressure':'Rendering pressure')+' · '+status));
+  if(!planning)return;
+  if(document.pointerLockElement)document.exitPointerLock();
+  turnForecast.textContent='';turnNotice.append(turnForecast);
+  const controls=tex('span','','turn-choices');
+  function allowEditing(){if(turn.automatic)turn.nextAt=Math.max(turn.nextAt,performance.now()+2500);}
+  controls.addEventListener('pointerdown',allowEditing);
+  controls.addEventListener('focusin',allowEditing);
+  controls.addEventListener('change',allowEditing);
+  function optionsFor(label,key,options) {
+    const select=document.createElement('select');
+    select.setAttribute('aria-label',label);
+    for(const [value,name] of options)select.add(new Option(name,value,false,String(draft[key])===String(value)));
+    select.addEventListener('change',()=>controlsForTurn.configureTurn({[key]:key==='size'?Number(select.value):select.value}));
+    controls.append(select);
+  }
+  optionsFor('Movement','choice',[['continue','Continue'],['stop','Stop'],['reverse','Reverse']]);
+  if(!cabinet)optionsFor('Ability','ability',[['input','Use held inputs'],['none','No ability'],
+    ...(turn.peer||state.hasJump?[['jump','Jump']]:[]),...(!turn.peer && state.hasDash?[['dash','Dash']]:[])]);
+  if(!cabinet && (turn.peer || !world.drives(state.map))){
+    optionsFor('After contact','reaction',[['continue','On contact · continue'],['stop','On contact · stop'],['reverse','On contact · reverse']]);
+    optionsFor('After landing','landing',[['continue','On landing · continue'],['stop','On landing · stop'],['reverse','On landing · reverse']]);
+  }
+  optionsFor('Turn length','size',[[500,'½ second'],[1000,'1 second']]);
+  if(cabinet && cabinetAction)controls.append(tex('span',hollowScene.getState().actions?.find(item=>item.action===cabinetAction)?.label??cabinetAction));
+  const auto=button(draft.automatic?'Auto on':'Auto off',()=>controlsForTurn.configureTurn({automatic:!draft.automatic}),'action');
+  auto.setAttribute('aria-pressed',String(draft.automatic));
+  controls.append(auto,button('Submit turn',()=>controlsForTurn.submitTurn(),'action'));
+  controls.addEventListener('keydown',event=>event.stopPropagation());
+  turnNotice.append(controls);
+}
 function updateHud(state) {
   if (program) return;
-  const turn=game.playTurn;
-  if(turnNotice.hidden!==!turn)turnNotice.hidden=!turn;
-  if(turn){
-    const seconds=Math.ceil(Math.max(0,turn.nextAt-performance.now())/100)/10;
-    const text=turn.phase==='recovering'?'Returning to real time · next turn in '+seconds.toFixed(1)+' s':
-      (turn.source==='network'?'Network pressure':'Rendering pressure')+' · '+(seconds?'next turn in '+seconds.toFixed(1)+' s':'waiting for next turn');
-    if(turnNotice.textContent!==text)turnNotice.textContent=text;
-  }
+  const turn=cabinetMode?currentCabinetTurn():game.playTurn;
+  drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
   if(hub && spiralPortals.active){
@@ -2494,6 +2763,7 @@ function updateHud(state) {
   const session=world.status();
   const worldSummary=world.summary;
   const museum=world.nearbyMuseum(state);
+  const bonusGate=localCourtyard(state,session) && atBonusEntrance(state.actor);
   const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,service?.id,service?.prompt,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
     areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.atNookMouth,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
@@ -2501,7 +2771,7 @@ function updateHud(state) {
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
       lastNotice.startsWith('Seated.') || lastNotice.startsWith('Propeller ride')) toast(lastNotice);
   }
-  const controls=fingerprint+(state.monkey?.prompt??'');
+  const controls=fingerprint+(state.monkey?.prompt??'')+[bonusGate,state.bonus?.objective,state.bonus?.notice,state.bonus?.canUse].join('/');
   if (controls === previousHud) return;
   previousHud = controls;
   localPlayButton.hidden=!localCourtyard(state,session);
@@ -2518,6 +2788,7 @@ function updateHud(state) {
   $('use').disabled = !service && !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':state.castMember==='spicy'?'Dash / Swing':'Dash';
   if(state.monkey?.canUse)$('use').disabled=false;
+  if(bonusGate || state.bonus?.canUse){$('use').hidden=demo;$('use').disabled=false;}
   root.querySelector('[data-hold="clutch"]').hidden=!state.hasClutch;
   const jumpPad=root.querySelector('.jump-pad');
   jumpPad.hidden = !state.hasJump;
@@ -2559,6 +2830,14 @@ function updateHud(state) {
   if (state.canStopDrift) $('mapobjective').textContent='Void · Warp to stop here';
   if (world.watching) $('mapobjective').textContent=state.demoLabel || 'Demo mode';
   $('world-session').textContent=session.mode==='idle' ? '' : session.message;
+  if(bonusGate)$('mapobjective').textContent='Use · Enter AiAi’s time portal';
+  if(state.bonus){
+    const chapter=bonusRoute.chapters[state.bonus.chapter];
+    $('campaign').textContent='AiAi · '+chapter.game;
+    $('mapname').textContent=chapter.title;
+    $('mapobjective').textContent=state.bonus.objective;
+    $('world-session').textContent=state.bonus.notice;
+  }
   canvas.setAttribute('aria-label', state.map.name + ', ' + (demo ? 'attract mode' : 'playing') + ', ' + state.actor.name);
   const selected = devices.get(state.selectedDeviceId);
   if (selected) {
@@ -2593,8 +2872,8 @@ function hold(action, source, down) {
   const downNow = holders.size > 0;
   if (isHollowSoul()) {
     if (downNow) {
-      if(isMapWalk() && hollowMovement.includes(action))nextWalkStep=performance.now()+160;
-      hollowScene.input(action);
+      if((isMapWalk() || isOpeningWalk()) && hollowMovement.includes(action))nextWalkStep=performance.now()+160;
+      cabinetInput(action);
     }
     return;
   }
@@ -2759,7 +3038,7 @@ function pollPad(time) {
   }
   if (isHollowSoul()) {
     for (const action of hollowMovement) hold(action,'pad',!!keys[action]);
-    if (edge('use')) hollowScene.input('use');
+    if (edge('use')) cabinetInput('use');
     if (edge('start')) closeHollowSoul();
   } else if (panel.open) {
     if (edge('teleport')) closeDialog();
@@ -2809,6 +3088,10 @@ try {
           next.map=previous;
         }
       if(next.map.engineTutorial)next.map=tutorialMap;
+      // OBS receives a structured clone on every sample. Bonus geometry only
+      // changes within a station when the unfolded ribbon joins the collision map.
+      if(next.bonus && previous?.id===next.map.id &&
+          previous.space.plates.length===next.map.space.plates.length)next.map=previous;
       if(next.map.cabinetExhibit && previous?.id===next.map.id && next.map.cabinetExhibit.signature===previous.cabinetExhibit?.signature)next.map=previous;
       monitorState=next;receivedAt=performance.now();
     }
@@ -2852,7 +3135,7 @@ const textNavigation=createTextNavigation({
     if(hollow.visible){
       const actions=hollow.busy?[]:hollow.canRetry?
         [{id:'retry',label:hollow.retryLabel,run:hollowScene.retry}]:
-        hollow.actions.map(item=>({id:item.action,label:item.label,run:()=>hollowScene.input(item.action)}));
+        hollow.actions.map(item=>({id:item.action,label:item.label,run:()=>cabinetInput(item.action)}));
       return {state:hollow.plate,actions,notice:hollow.status,leave:closeHollowSoul};
     }
     const arena=revive.getState();
@@ -2910,6 +3193,7 @@ if (commandBoard) {
     {id:'world',label:'World destinations',run:openWorld},
     {id:'game-museum',label:'Axiom Gauge · Game museum',keywords:'rankings functional lexicon Dark Souls Halo Hollow Soul supercuts',run:openMuseum},
     {id:'spiral-boards',label:'Dev Spiral boards',keywords:'start finish point link portals challenges',run:openSpiralBoards},
+    {id:'zero-bonus',label:'Subgame Zero Bonus',keywords:'AiAi Mario Spyro time travel',run:openBonus},
     {id:'portal-network',label:'Portal network',keywords:'point link digital world hub portal permissions race',run:openPortalNetwork},
     {id:'plate-editor',label:'Tectonic plate editor',run:openWorkshop},
     {id:'demo',label:'Demo mode',run:switchToDemo},
@@ -3003,7 +3287,8 @@ if (commandBoard) {
         if(state.hasClutch)keys.push('clutch');
         if(state.equipment?.gun)keys.push('shoot');
         if(state.equipment?.modeCount>1)keys.push('switchMode');
-        if(districtServiceAt(state,game.driving.manual) || state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit)keys.push('use');
+        if(districtServiceAt(state,game.driving.manual) || state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit ||
+          state.bonus?.canUse || (isHub && !world.live() && atBonusEntrance(state.actor)))keys.push('use');
       }
       keys.push('zoomIn','zoomOut');
       if(state.mode==='play')keys.push('mapFocus');
@@ -3032,6 +3317,12 @@ try{
   if(stored!==null && [.25,.4,.58,.75,.9,1].includes(value))restingOpacity=value;
 }catch{}
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
+const turnRendering=renderer && createTurnRendering(renderer,showTurnForecast);
+const campaignForecast={
+  get playTurn(){return currentCabinetTurn();},
+  get predictionRevision(){return cabinetPredictionRevision();},
+  turnPredictions:()=>cabinetTurnPredictions()
+};
 let mapRequested=false;
 let settingsFrame=null;
 const staticMenus=new Set(['','camera','graphics','settings','minimap','frame-comparison','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
@@ -3072,10 +3363,12 @@ if(sandbox)demoSave.start(sandbox,()=>{
 function frame(time) {
   displayFrame=null;
   if(!shellActive() || document.hidden) return;
+  advanceCabinetTurn(time);
   if(currentDialog==='comma' && panel.open){
     const watching=drivingSession.draw(time,renderer,canvas);
     root.classList.toggle('driving-trail-view',watching);
     if(watching){
+      turnRendering.reset();
       if(!raceSpectator && !courtyardTour?.active)world.tick(time);
       reviveOptics.hide();paintedMap=null;settingsFrame=null;lastDisplayTime=null;
       displayFrame=requestAnimationFrame(frame);return;
@@ -3085,11 +3378,11 @@ function frame(time) {
   if (blocked && !commandsBlocked) releaseInputs();
   commandsBlocked=blocked;
   pollPad(time);
-  if(!blocked && isMapWalk() && time>=nextWalkStep) {
+  if(!blocked && (isMapWalk() || isOpeningWalk()) && time>=nextWalkStep) {
     const action=hollowMovement.find(direction=>heldSources.get(direction)?.size);
     if(action) {
-      hollowScene.input(action);
-      nextWalkStep=time+65;
+      cabinetInput(action);
+      nextWalkStep=time+(isOpeningWalk()?(hollowScene.getState().view?.mode==='riding'?250:50):65);
     }
   }
   if(!blocked && !panel.open && freeFlight()){
@@ -3190,6 +3483,18 @@ function frame(time) {
   // The text table polls the same running simulation. Its opaque surface only
   // needs the scene primed when changing maps. Keep published program feeds live.
   if(textViewActive() && !liveFeed)paint=state.map!==paintedMap;
+  let hold=false;
+  const campaign=hollow.visible && isNativeCampaign(hollow.mode,hollow.view) && hollow.plate;
+  const renderTurns=!program && !raceSpectator && (!hollow.visible || campaign) && !practice.visible && !courtyardTour?.active &&
+      !obscured && !transfer && state.mode==='play' && !textViewActive() && !pendingFrameComparison;
+  if(renderTurns){
+    const plan=turnRendering.prepare(state,time,campaign?campaignForecast:game);
+    hold=plan.hold;
+    paint=hold?plan.paint:paint || plan.paint;
+  }else{
+    paint ||= turnRendering.holding;
+    turnRendering.reset();
+  }
   if(paint || pendingFrameComparison){
     if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
     const forecast=program?null:newsroom.view(state,time);
@@ -3199,6 +3504,7 @@ function frame(time) {
     let normal,sphere;
     const restoreReference=compare && renderer.fields.inspect().outerComparison;
     if(restoreReference)renderer.fields.setOuterComparison(false);
+    const paintStart=performance.now();
     try{
       renderer.draw(cameraState,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
@@ -3213,6 +3519,7 @@ function frame(time) {
     }finally{
       if(restoreReference)renderer.fields.setOuterComparison(true);
     }
+    if(renderTurns)turnRendering.painted(state.map,hold,performance.now()-paintStart,displayGap);
     if(compare){
       if(normal && sphere)openDialog('frame-comparison','Frame comparison',comparisonPanel(normal,sphere,button));
       else toast('Outer sphere capture unavailable for this frame.');
@@ -3239,6 +3546,7 @@ function frame(time) {
   if(game.driving.pose)updateDrivingControls();
   if (!hollow.visible) updateHud(local);
   else {
+    drawTurnControls(currentCabinetTurn(),hollow.plate??local);
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
   }
@@ -3263,6 +3571,7 @@ function syncShell() {
   const active=shellActive() && !document.hidden;
   game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
   if(!active) {
+    turnRendering?.reset();
     reviveOptics?.hide();
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
@@ -3278,7 +3587,11 @@ function syncShell() {
 function openEntry() {
   if (program) return;
   const url=new URL(location.href), entry=url.searchParams;
-  if(entry.get('open')==='car'){
+  if(entry.get('open')==='zero-bonus'){
+    entry.delete('open');
+    history.replaceState(history.state,'',url);
+    takeControl();openBonus();
+  } else if(entry.get('open')==='car'){
     takeControl();openCarMode();
   } else if(isCommaLocalOrigin(location) && !entry.has('open') && !entry.has('play') && !entry.has('preview')){
     takeControl();

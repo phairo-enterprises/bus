@@ -1,4 +1,5 @@
 import {networkTariff,quoteNetworkCost} from './network-tariff.js';
+import {chargePayload} from './play-budget.js';
 
 // A request and its terminal outcome use the same ID, including when a tab closes.
 // The ledger stores measurements and route labels. Payloads and credentials never enter it.
@@ -7,7 +8,7 @@ const maxMemory=2048;
 
 function state(scope) {
   let s=states.get(scope);
-  if(!s){s={memory:new Map(),evicted:0,open:null};states.set(scope,s);}
+  if(!s){s={memory:new Map(),evicted:0,open:null,inFlight:new Set()};states.set(scope,s);}
   return s;
 }
 
@@ -52,6 +53,15 @@ function remember(s,row) {
 
 export async function recordNetworkReceipt(scope=globalThis,raw={}) {
   const s=state(scope),row=sanitize(scope,raw);
+  // Charge sent bytes when the request starts, and received bytes when it ends.
+  // One-way peer messages arrive here as a single terminal receipt.
+  if(row.outcome==='pending'){
+    if(!s.inFlight.has(row.id))chargePayload(row.requestBytes);
+    s.inFlight.add(row.id);
+  }else{
+    const started=s.inFlight.delete(row.id);
+    chargePayload((started?0:row.requestBytes??0)+(row.responseBytes??0));
+  }
   const db=await database(scope,s);
   // A quote for a database target applies only to records explicitly tied to
   // that target. An unrelated host or an unsigned P2P observation cannot bill it.

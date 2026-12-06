@@ -70,11 +70,19 @@ export function buildPeerView(viewer, others, now, options,horizontal,sample,pre
     }
   }
   const peers=[];
+  let forecastBytes=previous && version===2?options.aheadBytes??0:0;
   for (const {other,parked,field} of entries) {
     if (!due.has(field)) continue;
     const customInk=version===2 && other.app.practice?.component?.color;
     const ink=customInk?{color:customInk}:{};
     if(version===2 && field==='orb'){
+      if(forecastBytes && options.ahead.includes(other.id)){
+        const p=parked?other.app.outer:sample(other,now);
+        const early={id:other.id,name:other.displayName,x:p.x,y:p.y,z:p.z,room:'world',field,sampledAt:now,...ink,
+          ...(other.plateRun && !parked?{plateId:other.plateRun.id}:{}),...(parked?{parkedIn:other.app.room}:{})};
+        const bound=new TextEncoder().encode(JSON.stringify(early)).byteLength+1;
+        if(bound<=forecastBytes){peers.push(early);forecastBytes-=bound;continue;}
+      }
       const local=other.admissionPose && !other.portalControl && !other.plateRun;
       const step=!parked && local && other.peerStep;
       const recent=step && now>=step.at && now-step.at<step.duration;

@@ -1,4 +1,4 @@
-import {cityView,bakeCityView} from './city-view-proxy.js';
+import {cityView,bakeCityView,cityViewSlices} from './city-view-proxy.js';
 import {bakePrimitiveGeometry} from './primitive-proxy.js';
 import {createCityParcels} from './city-render-parcels.js';
 
@@ -22,7 +22,7 @@ function triangleCount(g){return (g.index?.count??g.attributes.position.count)/3
 
 // Each atlas patch lies on its original plane. Its alpha comes from the source
 // triangles, so separated buildings, arches and courtyards keep their openings.
-export function bakeEnvironmentGeometry(T,g,paint){
+function* environmentSlices(T,g,paint,incremental=true){
   const pos=g.attributes.position,colors=paint&&g.attributes.color,normal=g.attributes.normal,index=g.index;
   const sourceCount=triangleCount(g);
   if(sourceCount<8||sourceCount>12000||g.drawRange.start!==0||g.drawRange.count<sourceCount*3)return null;
@@ -33,6 +33,7 @@ export function bakeEnvironmentGeometry(T,g,paint){
   const patches=new Map(),original=[];
   const n=new T.Vector3(),e=new T.Vector3(),sourceNormal=new T.Vector3();
   for(let i=0;i<sourceCount;i++){
+    if(incremental && i && i%64===0)yield;
     const ids=[0,1,2].map(k=>index?index.getX(i*3+k):i*3+k),[a,b,c]=ids.map(id=>points[id]);
     n.subVectors(b,a).cross(e.subVectors(c,a));
     if(!n.lengthSq())continue;
@@ -55,6 +56,7 @@ export function bakeEnvironmentGeometry(T,g,paint){
   const white=[1,1,1];
   const rgb=id=>colors?[colors.getX(id),colors.getY(id),colors.getZ(id)]:white;
   for(const p of patches.values()){
+    if(incremental)yield;
     if(p.tris.length<3 || baked.length>=MAX_PATCHES){
       for(const ids of p.tris)original.push(ids);
       projectedCount+=p.tris.length;continue;
@@ -122,6 +124,7 @@ export function bakeEnvironmentGeometry(T,g,paint){
       for(const src of p.flatTris){
         const [a,b,c]=src.map(texel),den=cross(a,b,c),cols=src.map(v=>rgb(v.id));
         for(let row=Math.floor(Math.min(a.v,b.v,c.v));row<=Math.ceil(Math.max(a.v,b.v,c.v));row++){
+          if(incremental && row%8===0)yield;
           for(let col=Math.floor(Math.min(a.u,b.u,c.u));col<=Math.ceil(Math.max(a.u,b.u,c.u));col++){
             const v={u:col+.5,v:row+.5},wa=cross(b,c,v)/den,wb=cross(c,a,v)/den,wc=1-wa-wb;
             if(Math.min(wa,wb,wc)<-1e-6)continue;
@@ -149,6 +152,9 @@ export function bakeEnvironmentGeometry(T,g,paint){
   }
   return {geometry,texture,error,sourceCount,proxyCount:positions.length/9};
 }
+export function bakeEnvironmentGeometry(T,g,paint){
+  return environmentSlices(T,g,paint,false).next().value;
+}
 
 const noRaycast=Symbol('originalRaycast');
 function sourceRaycast(ray,hits){
@@ -169,7 +175,12 @@ function eligible(o){
 export function createEnvironmentProxies(T){
   let cache=new WeakMap(),objects=new Set(),bakes=new Set(),materials=new Set(),cities=null,spent=0,origins=[];
   const scale=new T.Vector3(),worldBounds=new T.Box3(),snapshots=new Map();
+  const ahead=new T.PerspectiveCamera(),eye=new T.Vector3(),up=new T.Vector3(0,1,0);
+  const frustum=new T.Frustum(),matrix=new T.Matrix4();
+  const unclaimed=new Set();
+  let surfaces=null,warming=null;
   function clearStage(){
+    surfaces=null;warming=null;unclaimed.clear();
     for(const o of objects){
       const d=o.environmentLod;o.geometry=d.geometry;o.material=d.material;
       if(o[noRaycast]){o.raycast=o[noRaycast];delete o[noRaycast];}
@@ -178,6 +189,57 @@ export function createEnvironmentProxies(T){
     for(const b of bakes){b.geometry.dispose();b.texture?.dispose();b.normalTexture?.dispose();}
     for(const m of materials)m.dispose();
     cache=new WeakMap();objects.clear();bakes.clear();materials.clear();cities?.dispose();cities=null;spent=0;
+  }
+  // Rasterize one predicted view into the same color/normal atlas used by
+  // select(). No display mesh, camera, world body or active material is changed.
+  function warm(point,actor,camera,focal,deadline){
+    if(!camera || !objects.size || !(focal>0) || unclaimed.size>=4)return;
+    if(warming && (warming.store.has(warming.key) || (warming.view && warming.store.size>=2)))warming=null;
+    if(!warming){
+      ahead.copy(camera,false);
+      ahead.position.add(eye.set(point.x-actor.x,actor.y-point.y,point.z-(actor.z??0)));
+      if(point.yawDelta)ahead.rotateOnWorldAxis(up,point.yawDelta);
+      if(point.pitchDelta)ahead.rotateX(point.pitchDelta);
+      ahead.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(ahead.projectionMatrix,ahead.matrixWorldInverse));
+      eye.set(point.x,16-point.y,point.z);
+      surfaces??=objects.values();
+      for(let i=0;i<24 && performance.now()<deadline;i++){
+        const next=surfaces.next();
+        if(next.done){surfaces=null;break;}
+        const o=next.value,d=o.environmentLod;
+        if(!frustum.intersectsObject(o))continue;
+        if((o.userData.cityParcel||o.userData.cityDisplayParcel) && !(d.views?.size>=2)){
+          const view=cityView(T,o,ahead,[eye],focal);
+          if(view && !d.views?.has(view.key)){
+            d.views??=new Map();
+            warming={store:d.views,key:view.key,view:true,slices:cityViewSlices(T,d.geometry,view.axis)};
+            break;
+          }
+        }
+        // Bounded planar geometry for an ordinary room, plate or course uses
+        // the same per-geometry cache as its first real paint. Preserve the
+        // dedicated primitive reduction used by the sphere and torus paths.
+        const g=d.geometry,key=d.material.vertexColors;
+        if(d.planar!==undefined || triangleCount(g)>128 || g.attributes.position.count>384 ||
+            g.type==='SphereGeometry' || g.type==='TorusGeometry' || cache.get(g)?.has(key))continue;
+        if(!cache.has(g))cache.set(g,new Map());
+        warming={store:cache.get(g),key,view:false,slices:environmentSlices(T,g,key)};
+        break;
+      }
+    }
+    while(warming && performance.now()<deadline){
+      const result=warming.slices.next();
+      if(result.done){
+        const card=result.value;
+        if(card){
+          if(warming.view)card.viewKey=warming.key;
+          bakes.add(card);unclaimed.add(card);
+        }
+        warming.store.set(warming.key,card);
+        warming=null;
+      }
+    }
   }
   function dispose(){clearStage();for(const s of snapshots.values())s.dispose();snapshots.clear();}
   function index(stage,authored,mapId='world'){
@@ -217,6 +279,7 @@ export function createEnvironmentProxies(T){
         spent+=performance.now()-now;
       }
       d.planar=variants.get(d.material.vertexColors);
+      unclaimed.delete(d.planar);
     }
     let b=d.planar;
     if(show && (o.userData.cityParcel||o.userData.cityDisplayParcel)){
@@ -231,13 +294,14 @@ export function createEnvironmentProxies(T){
             if(old){
               const mat=d.paints?.get(old);
               if(mat){mat.dispose();materials.delete(mat);d.paints.delete(old);}
-              old.geometry.dispose();old.texture.dispose();old.normalTexture.dispose();bakes.delete(old);
+              old.geometry.dispose();old.texture.dispose();old.normalTexture.dispose();bakes.delete(old);unclaimed.delete(old);
             }
           }
           const start=performance.now(),card=bakeCityView(T,d.geometry,view.axis);
           cards.set(view.key,card);if(card){card.viewKey=view.key;bakes.add(card);}spent+=performance.now()-start;
         }
         b=cards.get(view.key)??b;
+        unclaimed.delete(b);
       }
     }
     show=Boolean(show&&b);
@@ -267,7 +331,7 @@ export function createEnvironmentProxies(T){
     return show;
   }
   function prepare(eyes,camera,focal,resolve){origins=eyes;spent=0;cities?.prepare(eyes,camera,focal,resolve);}
-  return {index,select,dispose,clearStage,prepare,inspect(){
+  return {index,select,dispose,clearStage,prepare,warm,inspect(){
     let active=0,sourceTriangles=0,proxyTriangles=0;
     for(const o of objects)if(o.visible&&o.environmentLod.active){
       active++;sourceTriangles+=o.environmentLod.bake.sourceCount;proxyTriangles+=o.environmentLod.bake.proxyCount;

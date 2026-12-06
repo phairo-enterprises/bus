@@ -90,7 +90,7 @@ test('the same handoff resolves after local capture import through the native re
 test('Atlas mesh import admits a native local plate and keeps only editor geometry',()=>{
   const part={asset:'shape/mesh',x:0,y:0,z:0,turn:0,color:0x334455,
     mesh:{vertices:[[0,0,0],[29,0,0],[0,29,0]],faces:[[0,1,2]]}};
-  const doc={schema:1,id:'tile-1',name:'Local tile',items:[{id:'wall',name:'Wall',parts:[part]}],
+  const doc={schema:1,id:'tile-1',name:'Local tile',vertexBudget:3,polygonBudget:1,items:[{id:'wall',name:'Wall',parts:[part]}],
     placements:[{id:'surface',item:'wall',x:0,y:0,z:0,turn:0}]};
   const clean=localAtlasDocument(JSON.stringify({...doc,privateNotes:'unrelated'}));
   assert.deepEqual(clean,doc);

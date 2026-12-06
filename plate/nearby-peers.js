@@ -1,6 +1,7 @@
 import {chatEntry,entryPackets,receiveEntry} from './chat-entry.js';
 import {recordNetworkReceipt} from './network-receipts.js';
 import {createPeerJournal,createPeerRace} from './peer-race.js';
+import {createPeerTurns} from './peer-turns.js';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const samePose=(a,b)=>a && b && ['x','y','z'].every(k=>Number.isSafeInteger(a[k]) && a[k]===b[k]);
@@ -26,19 +27,40 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
   function detach(a,reason='',notify=true){
     if(!connected(a))return;
     connections.delete(a.id);
+    a.turnDriver?.stop();
     browser.clearInterval(a.clock);browser.clearTimeout(a.handshake);
     a.pc.onconnectionstatechange=null;a.channel?.close();a.pc.close();
     if(notify)signal({op:'close',id:a.id}).catch(()=>{});
     if(reason)note=reason;
   }
+  function channelFailed(a,noteText) {
+    if(!connected(a))return;
+    if(!a.turnDriver){detach(a,noteText);return;}
+    a.turnDriver.begin('network');
+    note='Using shared pressure turns while the direct link recovers.';
+  }
+  function openRaceChannel(a){
+    return a.channel?.readyState==='open' && a.pc.connectionState!=='disconnected' &&
+      a.pc.connectionState!=='failed' && a.channel.bufferedAmount<32768;
+  }
+  function probeRaceChannel(a) {
+    const now=browser.performance.now();
+    if(openRaceChannel(a)){
+      if(now-(a.probeAt??-Infinity)<600)return;
+      a.probeAt=Math.floor(now);send(a,{t:'turn-ping',time:a.probeAt});
+    }else if((!a.channel || a.channel.readyState==='closed' || a.pc.connectionState==='failed') && now>=(a.reconnectAt??0)){
+      a.reconnectAt=now+12000;
+      signal({id:a.id,op:'reconnectRace',rtcEpoch:a.rtcEpoch??0}).catch(()=>{});
+    }
+  }
   function ready(a,limit=131072){
-    if(!a || !connected(a) || a.channel?.readyState!=='open')throw Error('Waiting for a listener to connect.');
-    if(a.channel.bufferedAmount>limit)throw Error('The peer channel is congested.');
+    if(!a || !connected(a) || a.channel?.readyState!=='open')throw Object.assign(Error('Waiting for a listener to connect.'),{peerTransport:true});
+    if(a.channel.bufferedAmount>limit)throw Object.assign(Error('The peer channel is congested.'),{peerTransport:true});
   }
   function send(a,m){
     ready(a,m.t==='entry-part'?1024*1024:131072);
     const data=JSON.stringify(m),size=bytes(data);
-    try{a.channel.send(data);}catch(e){account(m.t,size,false,'failed');throw e;}
+    try{a.channel.send(data);}catch(e){account(m.t,size,false,'failed');throw Object.assign(Error(e.message),{peerTransport:true});}
     account(m.t,size,false,'sent');
   }
   function deliver(){
@@ -73,18 +95,27 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       if(!connected(a))return;
       browser.clearTimeout(a.handshake);
       if(a.kind==='race'){
-        a.race=createPeerRace(a.anchor,a.initiator,m=>send(a,m),epoch=>save(a.id,{...epoch,
+        a.race??=createPeerRace(a.anchor,a.initiator,m=>send(a,m),epoch=>save(a.id,{...epoch,
           rule:'rat-contact-v1',localIndex:a.initiator?0:1,peerSeat:a.peer}).catch(()=>{
           detach(a,'Local replay storage failed. The peer race ended.');
         }));
+        if(a.turns && !a.turnDriver)a.turnDriver=createPeerTurns({race:a.race,
+          request:message=>signal({id:a.id,...message}),now:()=>browser.performance.now(),
+          linkHealthy:()=>openRaceChannel(a) && (!a.turnDriver.active || browser.performance.now()-(a.quickAck??-Infinity)<1800),
+          report:message=>detach(a,message,false)});
         a.race.input(input);
-        a.clock=browser.setInterval(()=>{try{
-          a.race.tick();const {local,remote}=a.race.state();
+        a.clock??=browser.setInterval(()=>{try{
+          if(a.turnDriver && !a.turnDriver.active && (a.race.state().backlog>=8 || a.channel?.bufferedAmount>=32768))a.turnDriver.begin('network');
+          if(a.turnDriver?.active){
+            a.turnDriver.tick();
+            try{probeRaceChannel(a);}catch{channelFailed(a,'Direct link interrupted.');}
+          }else a.race.tick();
+          const {local,remote}=a.race.state();
           if(Math.hypot(local.x-remote.x,local.y-remote.y,local.z-remote.z)>=16000)detach(a,'Racers left the nearby field.');
-        }catch(e){detach(a,e.message);}},1000/30);
+        }catch(e){if(e.peerTransport)channelFailed(a,e.message);else detach(a,e.message);}},1000/30);
         note='Direct race connected.';
       }
-      if(a.initiator)signal({op:'open',id:a.id}).catch(e=>detach(a,e.message));
+      if(a.initiator)signal({op:'open',id:a.id,rtcEpoch:a.rtcEpoch}).catch(e=>channelFailed(a,e.message));
     };
     c.onmessage=e=>{
       if(!connected(a))return;
@@ -93,55 +124,65 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
         if(typeof data!=='string' || data.length>54000)throw Error('Invalid peer message.');
         const m=JSON.parse(data);
         account(a.kind==='race'?'race-input-or-receipt':'utterance',bytes(data),true,'received');
-        if(a.kind==='race')a.race.receive(m);
+        if(a.turnDriver && m.t==='turn-ping' && Number.isSafeInteger(m.time))send(a,{t:'turn-pong',time:m.time});
+        else if(a.turnDriver && m.t==='turn-pong'){
+          const now=browser.performance.now();
+          if(m.time===a.probeAt && now-m.time<250)a.quickAck=now;
+        }else if(a.kind==='race')a.race.receive(m);
         else receive(a,m);
-      }catch(e){detach(a,e.message);}
+      }catch(e){if(e.peerTransport)channelFailed(a,e.message);else detach(a,e.message);}
     };
-    c.onclose=()=>detach(a,'Peer connection ended.');
-    c.onerror=()=>detach(a,'Peer channel failed.');
+    c.onclose=()=>channelFailed(a,'Peer connection ended.');
+    c.onerror=()=>channelFailed(a,'Peer channel failed.');
   }
-  async function gathered(a,desc) {
-    await a.pc.setLocalDescription(desc);
-    if(a.pc.iceGatheringState!=='complete')await new Promise((resolve,reject)=>{
+  async function gathered(a,pc,desc) {
+    await pc.setLocalDescription(desc);
+    if(pc.iceGatheringState!=='complete')await new Promise((resolve,reject)=>{
       const done=()=>{
-        if(a.pc.iceGatheringState==='complete'){cleanup();resolve();}
+        if(pc.iceGatheringState==='complete'){cleanup();resolve();}
       };
       const timer=browser.setTimeout(()=>{cleanup();reject(Error('Direct connection candidate gathering timed out.'));},10000);
-      const cleanup=()=>{browser.clearTimeout(timer);a.pc.removeEventListener('icegatheringstatechange',done);};
-      a.pc.addEventListener('icegatheringstatechange',done);done();
+      const cleanup=()=>{browser.clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',done);};
+      pc.addEventListener('icegatheringstatechange',done);done();
     });
-    if(!connected(a))throw Error('Peer invitation ended.');
-    return a.pc.localDescription.sdp;
+    if(!connected(a) || pc!==a.pc)throw Error('Peer invitation changed.');
+    return pc.localDescription.sdp;
   }
   async function connect(link){
-    let a=connections.get(link.id);
+    let a=connections.get(link.id),operatingPc;
     try{
-      if(!a){
+      if(!a || (link.rtcEpoch??0)>(a.rtcEpoch??0)){
+        if(a){
+          browser.clearTimeout(a.handshake);a.pc.onconnectionstatechange=a.pc.ondatachannel=null;
+          if(a.channel){a.channel.onmessage=a.channel.onopen=a.channel.onclose=a.channel.onerror=null;a.channel.close();}
+          a.pc.close();
+        }
         const ice=browser.document?.querySelector?.('meta[name="world-ice-servers"]')?.content;
         const pc=new browser.RTCPeerConnection(ice?{iceServers:JSON.parse(ice)}:undefined);
-        a={...link,pc,phase:'',channel:null};connections.set(a.id,a);
-        a.handshake=browser.setTimeout(()=>detach(a,'Direct connection timed out.'),25000);
+        a=Object.assign(a??{},link,{pc,phase:'',channel:null,quickAck:-Infinity});connections.set(a.id,a);
+        a.handshake=browser.setTimeout(()=>channelFailed(a,'Direct connection timed out.'),25000);
         pc.ondatachannel=e=>bind(a,e.channel);
-        pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))detach(a,'Direct connection failed.');};
+        pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))channelFailed(a,'Direct connection failed.');};
       }
+      operatingPc=a.pc;
       if(a.phase===link.phase)return;
       a.phase=link.phase;
       if(link.initiator && link.phase==='accepted'){
         bind(a,a.pc.createDataChannel('world-'+a.kind,{ordered:true}));
-        const sdp=await gathered(a,await a.pc.createOffer());await signal({id:a.id,op:'offer',sdp});
+        const sdp=await gathered(a,operatingPc,await operatingPc.createOffer());await signal({id:a.id,op:'offer',sdp,rtcEpoch:link.rtcEpoch});
       }else if(!link.initiator && link.phase==='offer'){
         await a.pc.setRemoteDescription({type:'offer',sdp:link.description});
-        const sdp=await gathered(a,await a.pc.createAnswer());await signal({id:a.id,op:'answer',sdp});
+        const sdp=await gathered(a,operatingPc,await operatingPc.createAnswer());await signal({id:a.id,op:'answer',sdp,rtcEpoch:link.rtcEpoch});
       }else if(link.initiator && link.phase==='answer')await a.pc.setRemoteDescription({type:'answer',sdp:link.description});
-    }catch(e){if(a)detach(a,e.message);else {note=e.message;signal({op:'close',id:link.id}).catch(()=>{});}}
+    }catch(e){if(a && (!operatingPc || operatingPc===a.pc))channelFailed(a,e.message);else if(!a){note=e.message;signal({op:'close',id:link.id}).catch(()=>{});}}
   }
   async function action(op,id,kind){
     try {
       if(op==='invite'){
         if(kind==='whisper' && discovery.spatialWhisper!==1)return;
-        await signal({op,id:browser.crypto.randomUUID(),peer:id,kind:kind==='whisper'?'visit':kind});
+        await signal({op,id:browser.crypto.randomUUID(),peer:id,kind:kind==='whisper'?'visit':kind,...(kind==='race'?{turns:true}:{})});
       }else if(op==='close' && connections.has(id))detach(connections.get(id),'Peer connection ended.');
-      else await signal({op,id});
+      else await signal({op,id,...(op==='accept'?{turns:true}:{})});
       note='';
     }catch(e){note=e.message;}
   }
@@ -151,6 +192,10 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     discovery={...discovery,links:discovery.links.filter(allowed),peers:discovery.peers.map(p=>({...p,
       kinds:p.kinds.filter(k=>k==='race' || (k==='whisper' && discovery.spatialWhisper===1))})).filter(p=>p.kinds.length)};
     const current=discovery.links.filter(l=>l.phase!=='invited');
+    for(const l of current){
+      const a=connections.get(l.id);
+      if(a?.turnDriver)a.turnDriver.observe(l.turn);
+    }
     deliver();
     for(const a of connections.values())if(!current.some(l=>l.id===a.id))detach(a,'',false);
     if(browser.RTCPeerConnection)for(const link of current)void connect(link);
@@ -215,7 +260,8 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       return sent>0;
     }finally{if(here)hereSending=false;else a.sending=false;}
   }
-  return {observe,action,whisper:value=>speak(value),speakHere:value=>speak(value,true),input(value){input={...value};raceLink()?.race.input(input);},
+  return {observe,action,get turns(){return raceLink()?.turnDriver;},predictions:draft=>raceLink()?.race.predictions(draft)??[],
+    whisper:value=>speak(value),speakHere:value=>speak(value,true),input(value){input={...value};raceLink()?.race.input(input);},
     position(){const a=raceLink();return a?{id:a.peer,name:a.name,...a.race.state()}:null;},
     state(){
       const speaker=speakingLink(),race=raceLink(),links=discovery.links.filter(l=>l.kind!=='hearing');

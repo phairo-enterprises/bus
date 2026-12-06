@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {lstat, readFile, realpath} from 'node:fs/promises';
 import {homedir} from 'node:os';
+import {Worker} from 'node:worker_threads';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -59,6 +60,27 @@ export function createGuestAuthority(options = {}) {
   const timeout = options.startupTimeoutMs ?? 10000;
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 30000) throw new Error('Invalid campaign startup timeout.');
   let owned = null, pending = null, closing = null, closed = false;
+  let archiveJob=null;
+
+  async function readJournal(token){
+    if(!/^[a-f0-9]{64}$/.test(token))return {status:401};
+    const owner=createHash('sha256').update('hollow-soul:public-guest:v1:'+token).digest('hex');
+    if(archiveJob)return archiveJob.owner===owner?archiveJob.promise:{status:503};
+    const job={owner};
+    archiveJob=job;
+    job.promise=(async()=>{
+      const installation=await installedGuest(options,env);
+      if(!installation || closed)return {status:503};
+      return new Promise((resolve,reject)=>{
+        const worker=new Worker(new URL('./guest-journal.mjs',import.meta.url),{workerData:{...installation,owner}});
+        job.worker=worker;
+        worker.once('message',resolve);
+        worker.once('error',reject);
+        worker.once('exit',()=>resolve({status:503}));
+      });
+    })().finally(()=>{if(archiveJob===job)archiveJob=null;});
+    return job.promise;
+  }
 
   async function fullGuestHost(signal) {
     // A full guest store can resume a visitor with their existing cookie. Identify
@@ -136,6 +158,7 @@ export function createGuestAuthority(options = {}) {
   }
 
   return {
+    readJournal,
     recover(error) {
       if (closed || !connectionRefused(error, port)) return Promise.resolve(false);
       pending ??= recoverRefusal().catch(() => false).finally(() => { pending = null; });
@@ -144,6 +167,7 @@ export function createGuestAuthority(options = {}) {
     close() {
       if (closing) return closing;
       closed = true;
+      if(archiveJob?.worker)void archiveJob.worker.terminate();
       const record = owned;
       closing = (async () => {
         if (record) {

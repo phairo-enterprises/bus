@@ -1,6 +1,6 @@
 import {hollowSoulRooms,hollowSoulContacts} from './hollow-soul-native-geometry.js';
+import {chartInputs,surveyChartStep} from './plate-chart-movement.js';
 
-const directions={north:[0,1],south:[0,-1],east:[1,0],west:[-1,0]};
 const exitsByRoom=new Map();
 const roomFor=id=>Object.hasOwn(hollowSoulRooms,id) ? hollowSoulRooms[id] : null;
 const center=points=>points.reduce(([x,y],[u,v])=>[x+u/points.length,y+v/points.length],[0,0]);
@@ -42,11 +42,13 @@ export function stepHollowWalk(state,action) {
   const room=roomFor(state.room);
   if(!room)return state;
   const exits=exitsByRoom.get(state.room)??[];
-  const dxdy=Object.hasOwn(directions,action) ? directions[action] : null;
-  const x=state.x+(dxdy?.[0]??0),y=state.y+(dxdy?.[1]??0);
-  if(dxdy && contains(room.polygon,x,y)) return {...state,x,y,revision:state.revision+1};
-  const exit=exits.find(e=>(dxdy || e.action===action) && contains(e.region,state.x,state.y)
-    && contains(roomFor(e.target).polygon,x,y));
+  const moving=Object.hasOwn(chartInputs,action);
+  const reachable=exits.filter(e=>contains(e.region,state.x,state.y));
+  const {x,y}=surveyChartStep(state,action,1,(u,v)=>contains(room.polygon,u,v) ||
+    reachable.some(e=>contains(roomFor(e.target).polygon,u,v)));
+  if(moving && x===state.x && y===state.y)return state;
+  if(moving && contains(room.polygon,x,y))return {...state,x,y,revision:state.revision+1};
+  const exit=reachable.find(e=>(moving || e.action===action) && contains(roomFor(e.target).polygon,x,y));
   return exit ? {room:exit.target,x,y,revision:state.revision+1} : state;
 }
 
@@ -76,7 +78,7 @@ export async function createNativeMapClient(storage) {
     }
   } catch { /* Storage may be disabled for this browsing session. */ }
   function view() {
-    if(!roomFor(state.room))return {...critical.view(state),nativeMapWalk:true,exploreFloor:critical.projectFloor};
+    if(!roomFor(state.room))return {...critical.view(state),nativeMapWalk:true,exploreFloor:critical.projectFloor,lightingChart:'critical'};
     const result=viewOf(state);
     if(critical.handles(state.room)){
       const extra=critical.view(state);

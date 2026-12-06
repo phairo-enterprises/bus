@@ -150,11 +150,6 @@ export function createWorkshop({storage,library,makeId=uuid}){
     const row=own(),before=row.document,copy=structuredClone(before);
     const result=fn(copy),validated=normalizeEditorDocument(copy);
     if(!validated)throw Error('Plate limits exceeded or an item has invalid dimensions.');
-    const cost=plateCost(validated),previous=plateCost(before);
-    if(cost.vertices>cost.limit&&(cost.vertices>previous.vertices||cost.limit<previous.limit))
-      throw Error('This edit uses '+cost.vertices+' base vertices. The plate allowance is '+cost.limit+'.');
-    if(cost.polygons>cost.polygonLimit&&(cost.polygons>previous.polygons||cost.polygonLimit<previous.polygonLimit))
-      throw Error('This edit uses '+cost.polygons+' base polygons. The polygon allowance is '+cost.polygonLimit+'.');
     row.document=validated;
     try{persist();}catch(error){row.document=before;throw error;}
     undo={plate:active,document:before};return result;
@@ -197,8 +192,8 @@ export function createWorkshop({storage,library,makeId=uuid}){
     rename(name){edit(d=>{d.name=name;});},
     budget(){return plateCost(own().document);},
     setBudget(n,polygons=plateCost(own().document).polygonLimit){
-      if(!validPlateBudget(n))throw Error('Enter a plate allowance from 3 to 65536 vertices.');
-      if(!Number.isInteger(polygons)||polygons<1||polygons>65536)throw Error('Enter a plate allowance from 1 to 65536 polygons.');
+      if(!validPlateBudget(n))throw Error('Enter a target from 3 to 65536 vertices.');
+      if(!Number.isInteger(polygons)||polygons<1||polygons>65536)throw Error('Enter a target from 1 to 65536 polygons.');
       edit(d=>{d.vertexBudget=n;d.polygonBudget=polygons;});
     },
     placeMesh(name,source,pose,color){

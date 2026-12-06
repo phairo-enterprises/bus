@@ -57,6 +57,25 @@ test('Metacritic discovery groups link to labeled editions and functional compar
   assert.ok(ui.contains(functionalAxes.find(axis=>axis.id==='timed-command').name));
 });
 
+test('genre questions lead to edition evidence and leave unresolved definitions open for review',()=>{
+  const ui=reader();
+  ui.click('Games');ui.click('Genre questions');ui.click('Racing and Vector Traversal');
+  ui.click('Vector Traversal');ui.click('#1 · Mario Kart 8');
+  assert.ok(ui.contains('Wii U · 2014'));
+  assert.ok(ui.page.items.some(item=>item.href?.includes('manual-WiiU-Mario_Kart_8')));
+  ui.click('Back');ui.click('Back');ui.click('Compare elapsed times');ui.click('#1 · Mario Kart 8');
+  assert.ok(ui.contains('Time Trials'));
+  ui.click('Back');ui.click('Back');ui.click('All genre questions');
+  ui.click('What is an RPG?');assert.ok(ui.contains('awaits the architect’s review'));
+  ui.click('Choose party actions in turns');assert.ok(ui.contains('#1 · Super Mario RPG'));
+  ui.click('Back');ui.click('All genre questions');ui.click('What is a roguelike?');
+  assert.ok(ui.contains('awaits the architect’s review'));ui.click('Restart a run after defeat');
+  assert.ok(ui.contains('Unassessed'));assert.ok(ui.contains('No documented matches'));
+  ui.click('Dark Souls');assert.ok(ui.contains('no assessment'));ui.click('Assess this work');
+  assert.equal(ui.assessment.axis.id,'run-reset');assert.equal(ui.assessment.work.id,'dark-souls');
+  assert.deepEqual(ui.changes,[]);
+});
+
 test('the franchise headline names the reported work and resident passes, and only the explicit subscription changes points',async()=>{
   const current=outsideNewsEdition(),ui=reader('jojo');
   await Promise.resolve();

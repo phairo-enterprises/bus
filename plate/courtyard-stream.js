@@ -1,6 +1,7 @@
-import {TERRAIN_CELL_SIZE,TERRAIN_CELLS,TERRAIN_CHUNKS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
+import {TERRAIN_BOUNDS,TERRAIN_CELL_SIZE,TERRAIN_CELLS,TERRAIN_CHUNKS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {loadMapChunk} from './map-stream.js';
 import {groupCoursePreview} from './creator-district.js';
+import {canPrefetchBytes} from './play-budget.js';
 
 const previewBatches=groupCoursePreview(TERRAIN_OVERVIEW);
 const byId=new Map(TERRAIN_OVERVIEW.map((p,i)=>[p.id,{...p,order:i}]));
@@ -42,6 +43,8 @@ export async function readPopulationSupport(site) {
 
 export function createCourtyardStream(changed,read=readTile) {
   const resident=new Map(),pending=new Map(),failed=new Map();
+  const prefetched=new Map();
+  let forecastOrigin=null;
   let signature='',rows=[],preview=previewBatches,wanted=new Set(),installedOwners=new Set(),lastBounds='';
   let siteSignature,sites;
   function install(){
@@ -54,6 +57,34 @@ export function createCourtyardStream(changed,read=readTile) {
     preview=previewBatches.filter(batch=>!wanted.has(batch.owner));
     for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
     changed();
+  }
+  function requestTile(id,forecast=false){
+    if(pending.has(id) || Date.now()<(failed.get(id)??0))return;
+    const request=Promise.resolve().then(()=>read(id)).then(content=>{
+      if(wanted.has(id))resident.set(id,content);
+      else if(forecast){
+        prefetched.set(id,content);
+      }
+      failed.delete(id);
+    }).catch(()=>{failed.set(id,Date.now()+1500);}).finally(()=>{
+      pending.delete(id);
+    });
+    pending.set(id,request);
+  }
+  // A forecast may fill the read cache. Only the admitted
+  // movement apron below can install geometry or change collision.
+  function warm(point){
+    if(pending.size || prefetched.size>=4 || !Number.isFinite(point.x) || !Number.isFinite(point.z))return;
+    const apron=960;
+    if(point.x<TERRAIN_BOUNDS.minX-apron || point.x>TERRAIN_BOUNDS.maxX+apron ||
+        point.z<TERRAIN_BOUNDS.minZ-apron || point.z>TERRAIN_BOUNDS.maxZ+apron)return;
+    for(let x=Math.floor((point.x-apron)/TERRAIN_CELL_SIZE);x<=Math.floor((point.x+apron)/TERRAIN_CELL_SIZE);x++)
+      for(let z=Math.floor((point.z-apron)/TERRAIN_CELL_SIZE);z<=Math.floor((point.z+apron)/TERRAIN_CELL_SIZE);z++)
+        for(const id of TERRAIN_CELLS[x+','+z]??[]){
+          if(!wanted.has(id) && !prefetched.has(id) && Date.now()>=(failed.get(id)??0) && canPrefetchBytes(TERRAIN_CHUNKS[id]?.bytes)){
+            requestTile(id,true);return;
+          }
+        }
   }
   function around(x,z,radius,recall=null) {
     const areas=[[x,z,radius]];
@@ -70,14 +101,13 @@ export function createCourtyardStream(changed,read=readTile) {
     }
     let ready=true;
     for(const id of wanted){
+      if(prefetched.has(id)){resident.set(id,prefetched.get(id));prefetched.delete(id);}
       if(resident.has(id))continue;
       ready=false;
-      if(pending.has(id) || Date.now()<(failed.get(id)??0))continue;
-      const request=Promise.resolve().then(()=>read(id)).then(content=>{
-        if(wanted.has(id))resident.set(id,content);
-        failed.delete(id);
-      }).catch(()=>{failed.set(id,Date.now()+1500);}).finally(()=>pending.delete(id));
-      pending.set(id,request);
+      requestTile(id);
+    }
+    if(!forecastOrigin || Math.hypot(x-forecastOrigin.x,z-forecastOrigin.z)>TERRAIN_CELL_SIZE/2){
+      prefetched.clear();forecastOrigin={x,z};
     }
     if(ready)install();
     return ready;
@@ -93,5 +123,5 @@ export function createCourtyardStream(changed,read=readTile) {
       space:{...base.space,plates:physical,terrainPreview:preview,installedTerrainOwners:installedOwners,populationSites:sites,
         residentSupport:new Map(physical.map(p=>[p.id,p]))}};
   }
-  return {around,layout};
+  return {around,layout,warm};
 }

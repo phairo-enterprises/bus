@@ -89,6 +89,10 @@ function viewOptions(peerCursor = '', packCursor = '') {
     if(view?.pv===2){
       options.peerProtocol=2;
       options.hubPeers=view.hubPeers!==false;
+      if(Array.isArray(view.ahead) && view.ahead.length<=2 && view.ahead.every(id=>typeof id==='string' && /^[a-f0-9]{16}$/.test(id)) &&
+        Number.isInteger(view.bytes) && view.bytes>=192 && view.bytes<=768){
+        options.ahead=view.ahead;options.aheadBytes=view.bytes;
+      }
       if(Number.isSafeInteger(view.r) && view.r>=0 && view.r<=1000000000)options.range=view.r;
       const lens=view.s;
       if(Array.isArray(lens) && lens.length===6 && lens.every(Number.isSafeInteger) &&

@@ -23,11 +23,11 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const plate=section('Tectonic plate'),plates=field(plate,'Local plate',el('select')),name=field(plate,'Draft name',input('text'));
   name.maxLength=64;
   const pa=belt(plate);
-  const allowance=field(plate,'Base vertex allowance',input('number'));
+  const allowance=field(plate,'Base vertex target',input('number'));
   allowance.min=3;allowance.max=65536;
-  const polygonAllowance=field(plate,'Base polygon allowance',input('number'));polygonAllowance.min=1;polygonAllowance.max=65536;
+  const polygonAllowance=field(plate,'Base polygon target',input('number'));polygonAllowance.min=1;polygonAllowance.max=65536;
   const ledger=el('p');plate.append(ledger);
-  button(pa,'Set plate allowances',()=>{workshop.setBudget(allowance.valueAsNumber,polygonAllowance.valueAsNumber);repaint();return 'Plate allowances saved.';});
+  button(pa,'Set plate targets',()=>{workshop.setBudget(allowance.valueAsNumber,polygonAllowance.valueAsNumber);repaint();return 'Plate targets saved.';});
   button(pa,'Create plate',()=>{workshop.newPlate(name.value.trim());repaint();return 'Plate created.';});
   button(pa,'Rename draft',()=>{workshop.rename(name.value.trim());repaint();return 'Draft renamed.';});
   plates.onchange=()=>{workshop.select(plates.value);repaint();};
@@ -184,6 +184,8 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     name.value=workshop.document.name;
     const budget=workshop.budget();allowance.value=budget.limit;polygonAllowance.value=budget.polygonLimit;
     ledger.textContent=budget.vertices+' / '+budget.limit+' base vertices · '+budget.polygons+' / '+budget.polygonLimit+' base polygons · '+budget.detailVertices+' ReShade vertices';
+    if(budget.vertices>budget.limit || budget.polygons>budget.polygonLimit)
+      ledger.textContent+=' · Above target. You can continue editing and publishing.';
     const doc=workshop.document,rows=workshop.commitments(),sub=doc.subscriptionId??doc.id;
     const known=rows.some(r=>r.id===sub);
     options(destination,[[doc.id,'This plate'],...rows.filter(r=>r.id!==doc.id).map(r=>[r.id,r.name]),['','Named resource or cause']],known?sub:'');

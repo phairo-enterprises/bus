@@ -1,0 +1,299 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "sha256": {
+      "experiments/object-local-motion/starter-route-data.mjs": "08c6471b4202e6d9bcad972fcddc27d56fd09589b82bc4aa9beb9f116c2fda6c",
+      "experiments/object-local-motion/starter-route-render-bindings.mjs": "97216fbfb16138d53a883bc609f2b79bff050a546abc709f15161c9d39b3628b",
+      "experiments/object-local-motion/regional-story-content.mjs": "2b0c1b69e4bd5bef427ccca5b7c8c447f883e53cfef0c7349b23f5d1d5cc6e0a",
+      "experiments/object-local-motion/regional-story-state.mjs": "0acb395d8cb5698c5c3aeb4640333403587f07e5e8863b5b540d08cc8f33631e",
+      "experiments/object-local-motion/long-route-session.mjs": "cef4b65b6be8346a6fba630fee019950d080d4e452aa508e94a6d0d79099a775"
+    },
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar plane (u,v) = floor (x,z). Source room-local position = avatar position plus avatarOffset. Height is presentation only.",
+    "avatarOffset": [
+      -296,
+      -62
+    ],
+    "startProfile": "B",
+    "status": "Retained candidate. The campaign controls access, full-footprint crossings and interaction eligibility."
+  },
+  "room": {
+    "id": "starter:B3",
+    "label": "Tinwater nearby strainer room",
+    "bounds": {
+      "minX": 288,
+      "maxX": 304,
+      "minY": 50,
+      "maxY": 74
+    },
+    "polygon": [
+      [
+        288,
+        50
+      ],
+      [
+        304,
+        50
+      ],
+      [
+        304,
+        74
+      ],
+      [
+        288,
+        74
+      ]
+    ],
+    "vertices": [
+      [
+        288,
+        0,
+        50
+      ],
+      [
+        304,
+        0,
+        50
+      ],
+      [
+        304,
+        0,
+        74
+      ],
+      [
+        288,
+        0,
+        74
+      ],
+      [
+        288,
+        -0.25,
+        50
+      ],
+      [
+        304,
+        -0.25,
+        50
+      ],
+      [
+        304,
+        -0.25,
+        74
+      ],
+      [
+        288,
+        -0.25,
+        74
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2,
+      4,
+      5,
+      6,
+      4,
+      6,
+      7,
+      0,
+      1,
+      5,
+      0,
+      5,
+      4,
+      1,
+      2,
+      6,
+      1,
+      6,
+      5,
+      2,
+      3,
+      7,
+      2,
+      7,
+      6,
+      3,
+      0,
+      4,
+      3,
+      4,
+      7
+    ],
+    "landmarks": [
+      {
+        "id": "FL04-strainer",
+        "label": "Strainer room",
+        "x": 296,
+        "y": 54
+      },
+      {
+        "id": "FL04-channel",
+        "label": "Empty channel",
+        "x": 292,
+        "y": 62
+      },
+      {
+        "id": "FL04-dais",
+        "label": "Test dais",
+        "x": 300,
+        "y": 68
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "id": "starter:B13:to",
+      "rooms": [
+        "starter:B13",
+        "starter:B3"
+      ],
+      "regions": [
+        [
+          [
+            293,
+            50
+          ],
+          [
+            299,
+            50
+          ],
+          [
+            299,
+            62
+          ],
+          [
+            293,
+            62
+          ]
+        ],
+        [
+          [
+            293,
+            50
+          ],
+          [
+            299,
+            50
+          ],
+          [
+            299,
+            62
+          ],
+          [
+            293,
+            62
+          ]
+        ]
+      ],
+      "requires": [],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "FL04-strainer",
+      "label": "Strainer",
+      "x": 296,
+      "y": 54,
+      "style": "grate"
+    },
+    {
+      "id": "FL04-channel",
+      "label": "Channel",
+      "x": 292,
+      "y": 62,
+      "style": "channel"
+    },
+    {
+      "id": "FL04-dais",
+      "label": "Test dais",
+      "x": 300,
+      "y": 68,
+      "style": "dais"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "INSPECT_INTAKE_MOUNT",
+      "sceneId": "FL04",
+      "label": "Inspect the worn test mount",
+      "objectId": "starter:B3",
+      "anchor": {
+        "u": 296,
+        "v": 54
+      },
+      "range": 1,
+      "kind": "inspection",
+      "facts": [
+        "old-mount-clue"
+      ]
+    },
+    {
+      "id": "SEAT_INTAKE_TEST",
+      "sceneId": "FL04",
+      "label": "Seat the local test cradle",
+      "objectId": "starter:B3",
+      "anchor": {
+        "u": 292,
+        "v": 62
+      },
+      "range": 1,
+      "kind": "mechanism",
+      "facts": [],
+      "machine": "intake",
+      "from": "untested",
+      "to": "seated"
+    },
+    {
+      "id": "RUN_INTAKE_TEST",
+      "sceneId": "FL04",
+      "label": "Run the old-pressure test",
+      "objectId": "starter:B3",
+      "anchor": {
+        "u": 300,
+        "v": 68
+      },
+      "range": 1,
+      "kind": "mechanism",
+      "facts": [
+        "witnessed-old-line-test"
+      ],
+      "machine": "intake",
+      "from": "seated",
+      "to": "proven"
+    },
+    {
+      "id": "INSPECT_INTAKE_RESULT",
+      "sceneId": "FL04",
+      "label": "Inspect the running assembly",
+      "objectId": "starter:B3",
+      "anchor": {
+        "u": 296,
+        "v": 54
+      },
+      "range": 1,
+      "kind": "inspection",
+      "facts": [
+        "seen-proven-intake"
+      ],
+      "requiresMachine": "intake",
+      "requiresPhase": "proven"
+    }
+  ]
+}

@@ -1,5 +1,4 @@
 import {normalizeEditorDocument} from './editor-document.js';
-import {plateCost} from './editor-mesh.js';
 
 export const phoneAtlasLimit = 262144;
 
@@ -10,9 +9,6 @@ export function localAtlasDocument(source) {
   if (!doc || !doc.items.length || !doc.placements.length || doc.subscriptionId !== undefined ||
       !doc.items.every(item => item.parts.every(part => part.asset === 'shape/mesh')))
     throw Error('Choose an exported Android Atlas mesh.');
-  const cost = plateCost(doc);
-  if (cost.vertices > cost.limit || cost.polygons > cost.polygonLimit)
-    throw Error('Atlas mesh exceeds its plate geometry allowance.');
   return doc;
 }
 

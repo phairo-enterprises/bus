@@ -2,6 +2,7 @@ import {TERRAIN_OVERVIEW} from '../../plate/courtyard-catalog.js';
 import {lightRevision} from '../../plate/light-revision.js';
 import {addLightVote,encodeLightVotes,lightInk} from '../../plate/light-votes.js';
 import {LIGHT_HUB_PLATES,TUTORIAL_LIGHT_PLATES} from './light-hub-catalog.mjs';
+import {roomLightCatalog} from '../../plate/room-light-catalog.js';
 
 const day=24*3600_000,full=0xffffffff;
 const fail=error=>({status:400,error});
@@ -13,6 +14,10 @@ for(const [shortId,region,x,z,lightRevision] of TUTORIAL_LIGHT_PLATES){
   catalog.set(id,{id,region,x,z,lightRevision,mapId:'engine-tutorial'});
 }
 const revisions=new WeakMap();
+for(const [room,,,,,lightRevision] of roomLightCatalog){
+  const id='hollow-soul/'+room;
+  catalog.set(id,{id,lightRevision,mapId:'hollow-soul'});
+}
 function revision(plate){
   if(plate.lightRevision)return plate.lightRevision;
   let value=revisions.get(plate);
@@ -95,7 +100,7 @@ export function exchangeLighting(table,packet,time,plates=catalog){
     const known=new Map(Array.from(table.iter(),row=>[row.id,row]));
     let best=null,bestClass=Infinity,bestDistance=Infinity;
     for(const p of plates.values()){
-      if(!eligible(p)||p.mapId==='engine-tutorial')continue;
+      if(!eligible(p)||p.mapId)continue;
       const row=known.get(p.id),stale=row && row.revision!==revision(p);
       if(row && !stale && row.directions===full && !due(row,time))continue;
       const reserved=row && !stale && Number(row.leaseUntil)>time;

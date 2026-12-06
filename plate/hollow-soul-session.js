@@ -1,6 +1,14 @@
 const api = '/guest/api/hollow-soul/';
 const admissionLock = 'hollow-soul:' + api + 'session';
 
+export async function fetchGuestJournal(){
+  const response=await fetch(api+'journal',{method:'POST',mode:'same-origin',credentials:'same-origin',
+    cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:'{}'});
+  if(!response.ok)throw Object.assign(Error(response.status===401?'Open your existing guest journal first.':
+    'The installed guest library could not export this journal.'),{status:response.status,cabinetMessage:true});
+  return response;
+}
+
 // The guest host owns the HTTP-only save cookie. Keep the transport in the
 // arcade release so an unavailable guest host cannot strand a module import.
 export function createHollowSoulSession({send = globalThis.fetch.bind(globalThis),

@@ -4,6 +4,7 @@ import {pipeline} from 'node:stream/promises';
 
 const session = '/guest/api/hollow-soul/session';
 const input = '/guest/api/hollow-soul/input';
+const journal = '/guest/api/hollow-soul/journal';
 const artwork = new Map([
   ['/guest/plate/story-art/T1_Inspection_Plate.png','image/png'],
   ['/guest/plate/story-art/highfold-door.webp','image/webp']
@@ -48,7 +49,7 @@ async function requestBody(req) {
 }
 
 export function createGuestForwarder({publicOrigin, upstreamOrigin, authorityOrigin = 'https://backupstrats.com',
-  recoverAuthority}) {
+  recoverAuthority,readJournal}) {
   const title = loopbackOrigin(publicOrigin);
   const upstream = loopbackOrigin(upstreamOrigin);
   const authority = new URL(authorityOrigin);
@@ -66,7 +67,7 @@ export function createGuestForwarder({publicOrigin, upstreamOrigin, authorityOri
     if (path === '/guest/' && req.method === 'GET') {
       return res.writeHead(302, {Location:'/?open=hollow-soul'}).end();
     }
-    const api = path === session || path === input;
+    const api = path === session || path === input || path === journal;
     const readiness = path === '/guest/' && req.method === 'HEAD';
     if (!api && !readiness && !artwork.has(path)) return fail(res, 404, 'Unknown cabinet route.');
     if (api ? req.method !== 'POST' : !['GET','HEAD'].includes(req.method)) {
@@ -84,6 +85,17 @@ export function createGuestForwarder({publicOrigin, upstreamOrigin, authorityOri
     try {
       const body = api ? await requestBody(req) : undefined;
       if (body === null) return fail(res, 413, 'Campaign request too large.');
+      if(path===journal){
+        if(!seat)return fail(res,401,'Open your existing guest journal first.');
+        if(!readJournal)return fail(res,404,'Journal export is unavailable on this host.');
+        let arg;
+        try{arg=JSON.parse(body);}catch{return fail(res,400,'Invalid journal request.');}
+        if(!arg || typeof arg!=='object' || Array.isArray(arg) || Object.keys(arg).length)return fail(res,400,'A journal request takes no arguments.');
+        const copy=await readJournal(seat.slice(nativeCookie.length+1));
+        if(copy.status!==200)return fail(res,copy.status,'The saved guest journal could not be exported.');
+        res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':'attachment; filename="kilnreach-journal.json"'});
+        return res.end(copy.body);
+      }
       const headers = {'Accept-Encoding':'identity', Origin:authority.origin};
       if (seat && (api || readiness)) headers.Cookie = seat;
       if (api) headers['Content-Type'] = 'application/json';

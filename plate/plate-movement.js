@@ -575,7 +575,7 @@ export function wireSlopeContact(map,pose,pitch){
 
 // An ability object is the earned loadout of this particular character.
 // A boolean retains the original stride-component calling convention.
-export function stepPlateBody(body, input, plan, map, maxX, abilities = false, basis = null, tick = body.logicTick ?? 0, worldTick = tick) {
+export function stepPlateBody(body, input, plan, map, maxX, abilities = false, basis = null, tick = body.logicTick ?? 0, worldTick = tick, outcome=null) {
   // A parked avatar may return many global ticks later. Buffered directions
   // belonged to its old interval; fresh input starts at the current phase.
   if (body.logicTick !== undefined && body.logicTick !== tick) resetPlateMotion(body);
@@ -742,6 +742,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   } else if (map.depthCourse) {
     body.vx=x-body.x;body.vz=advanceZ;body.z+=advanceZ;
   } else if (plan.gears) body.vx = x-body.x;
+  if(outcome)outcome.contact ||= x-body.x!==advanceX || Boolean(map.space && body.vz!==advanceZ);
   if (body.motion) {
     const blockedX = body.vx !== advanceX, blockedZ = body.vz !== advanceZ;
     if (blockedX) body.motion.remainderX = 0;

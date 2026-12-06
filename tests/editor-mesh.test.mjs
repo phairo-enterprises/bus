@@ -31,21 +31,23 @@ test('neighboring workshop plates retain separate render owners after spatial ba
 });
 function device(){let saved;return ()=>createWorkshop({storage:{getItem:()=>saved,setItem:(_,v)=>{saved=v;}},library});}
 function layout(e){return composeWorkshop(base,e.projected(),library,[],'edit');}
-test('plate allowance applies at placement; aligned paint survives save and keeps its own budget and collision',()=>{
+test('over-target placements survive save and keep aligned paint and collision',()=>{
   const reopen=device(),w=reopen(),id=w.placeMesh('Walkway',triangle,{...zero,y:100},paint);
   w.setBudget(3);
-  assert.throws(()=>w.placeMesh('Second',triangle,zero,paint),/allowance/);
+  w.placeMesh('Second',triangle,zero,paint);
   const detail={vertices:[...triangle.vertices,[40,0,40]],faces:[[0,1,3],[0,3,2]]};
   w.attachDetail([id],detail);
   const reader=reopen();
-  assert.deepEqual(reader.budget(),{vertices:3,polygons:1,limit:3,detailVertices:4,polygonLimit:4096});
+  assert.deepEqual(reader.budget(),{vertices:6,polygons:2,limit:3,detailVertices:4,polygonLimit:4096});
   assert.deepEqual(normalizeEditorDocument(reader.document),reader.document);
-  assert.equal(layout(reader).space.roundSolids.length,1);
+  assert.equal(layout(reader).space.roundSolids.length,2);
   assert.throws(()=>reader.attachDetail([id],{...detail,vertices:[...triangle.vertices,[90,0,90]]}),/bounds/);
   const shared=device()();shared.replaceRemote({plates:[{id:w.document.id,document:w.document,revision:1}]});
   assert.deepEqual(layout(shared).space.roundSolids,layout(reader).space.roundSolids);
   assert.equal(normalizeEditorDocument({...w.document,vertexBudget:2}),null);
-  reader.setBudget(32,1);assert.throws(()=>reader.placeMesh('Other',triangle,zero,paint),/polygon allowance/);
+  reader.setBudget(3,1);
+  reader.placeMesh('Other',triangle,zero,paint);
+  assert.deepEqual(reopen().budget(),{vertices:9,polygons:3,limit:3,detailVertices:4,polygonLimit:1});
 });
 test('physical triangles catch feet, head and a horizontal sweep, leaving their open corners clear',()=>{
   const w=device()();w.placeMesh('Deck',triangle,{...zero,y:100},paint);

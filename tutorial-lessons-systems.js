@@ -177,7 +177,7 @@ export const engineSystemLessons = [
 
     editor('editor-footprint', 'Spend polygons on the footprint', 'lesson', [
       'Start with dimensions and walkable space. A doorway needs its actual width, a step needs its height, and an approach needs a clear turn. A flat wall can stay a single face even when its surface has visual detail.',
-      'The polygon allowance belongs to a plate. The architect has specified a constrained budget without fixing one universal number. A delivery floor plan can preserve a precise route within a sparse model.'
+      'Every non-avatar object, including a parked or occupied vehicle, counts toward its plate’s map budget. The workshop shows targets for placed geometry. Use the minimap and the view from a busy doorway to see how much detail each needs.'
     ], 'Sketch an entrance, a turn and a landing. Remove one decorative face, then one face that defines a doorway. Which edit changes the route?', ['editor-vertices', 'field-footprint', 'editor-shapes']),
     editor('editor-vertices', 'Place a vertex on an axis or plane', 'lesson', [
       'In the original editor design a vertex can move along one axis or within a plane. With two doorway corners on the same floor, changing width should move the chosen horizontal coordinate and preserve elevation.',
@@ -189,7 +189,7 @@ export const engineSystemLessons = [
     ], 'Trace both edges of two disconnected paths. Identify the exact pair of vertices after which the strip must restart.', ['editor-vertices', 'editor-footprint']),
     editor('editor-shapes', 'Build and reuse a named piece', 'engine', [
       'The workshop places boxes, ramps, spheres, columns and library pieces. A placement supplies a transform. Compile a selection under a name to reuse its parts as a single item. Decompile restores the constituent placements.',
-      'A repeated doorway can share its piece definition. Optimize selected geometry joins boxes that share a full face and welds matching vertices across selected meshes. The plate shows its remaining vertex and polygon allowances. Attach ReShade detail supplies an aligned middle-field mesh while collision keeps using the base.'
+      'Each copy of a shared doorway counts toward the plate’s vertex and polygon targets. You can keep building above either target. Optimize selected geometry joins boxes that share a full face and welds matching vertices across selected meshes. Attach ReShade detail supplies an aligned middle-field mesh while collision keeps using the base.'
     ], 'Make a doorway from separate pieces, compile the selection, then place a rotated copy. Inspect width, height and clear approach at both placements.', ['editor-footprint', 'editor-history', 'render-palette']),
     editor('editor-history', 'Edits, transforms and versions', 'engine', [
       'A local edit can move, tint, remove or undo a placement. Publishing a plate sends a particular revision to the shared library. Changes made afterward can still exist on the editing device.',
