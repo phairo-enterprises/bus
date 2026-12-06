@@ -14,20 +14,29 @@ export function raceTurnView(link,index) {
   const released=round.plans.every(Boolean), locked=round.holds.every(slots);
   return {round:round.id,source:round.source,previousResume:round.previousResume,held:slots(round.holds[index]),submitted:Boolean(round.plans[index]),
     seam:locked?Math.min(...round.holds):null,done:round.done[index]!==null,dispute:round.dispute??null,
-    plans:released?round.plans:null,complete:round.complete===true,resume:round.resume===true};
+    plans:released?round.plans:null,complete:round.complete===true,resume:round.resume===true,
+    ...(round.recovery?{recovery:round.recovery}:{})};
 }
 export function advanceRaceTurn(link,index,m) {
   if(link.kind!=='race' || !link.turns || (link.phase!=='open' && !link.turn))return denied('Pressure turns are unavailable.');
   let r=link.turn;
   if(!Number.isSafeInteger(m.round) || m.round<1)return denied('Invalid turn.');
+  if(m.op==='turnHold' && m.recoveryTotal!==undefined && ![5,10,20].includes(m.recoveryTotal))return denied('Invalid rendering horizon.');
   if(!r?.dispute && m.op==='turnHold' && (!r || r.complete) && m.round===(r?.id??0)+1){
     if(!slots(m.slot) || !['rendering','network'].includes(m.source))return denied('Invalid turn boundary.');
+    const prior=r?.recovery;
+    const recovery=prior && prior.index<prior.total?{index:prior.index+1,total:prior.total}:null;
     link.turn=r={id:m.round,source:m.source,previousResume:r?.resume===true,holds:[null,null],plans:[null,null],done:[null,null]};
+    if(recovery){r.recovery=recovery;r.source='rendering';}
   }
   if(!r || r.id!==m.round)return denied('Turn has changed.');
   if(r.dispute)return {ok:true,turn:raceTurnView(link,index)};
   if(m.op==='turnHold'){
     if(!slots(m.slot) || r.holds[index]!==null && r.holds[index]!==m.slot)return denied('Turn boundary already set.');
+    if(m.recoveryTotal && !r.holds.every(slots) && (!r.recovery || r.recovery.index===1)){
+      r.recovery={index:1,total:Math.max(m.recoveryTotal,r.recovery?.total??0)};
+      r.source='rendering';
+    }
     r.holds[index]=m.slot;
     if(r.holds.every(slots) && Math.abs(r.holds[0]-r.holds[1])>=peerRewindSlots)r.dispute={reason:'history'};
   } else if(m.op==='turnMissingBoundary'){
@@ -44,7 +53,7 @@ export function advanceRaceTurn(link,index,m) {
     r.done[index]??={end:m.end,healthy:m.healthy};
     if(r.done.every(Boolean)){
       if(JSON.stringify(r.done[0].end)!==JSON.stringify(r.done[1].end))r.dispute={reason:'replay',ends:r.done.map(d=>d.end)};
-      else {r.complete=true;r.resume=r.done.every(d=>d.healthy);}
+      else {r.complete=true;r.resume=(!r.recovery || r.recovery.index===r.recovery.total) && r.done.every(d=>d.healthy);}
     }
   } else return denied('Unknown turn operation.');
   return {ok:true,turn:raceTurnView(link,index)};

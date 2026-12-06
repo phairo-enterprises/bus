@@ -211,7 +211,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       if(visitingSpeakers.get(event.speaker)===event)visitingSpeakers.delete(event.speaker);
     }));
   }
-  const seat=createWorldOnline({browser,readPlayTurn:()=>game.playTurn,onFrame(next,roster){
+  const seat=createWorldOnline({browser,readPlayTurn:()=>game.networkTurn,onFrame(next,roster){
     applyingReceipt=true;
     try {applyFrame(next,roster);} finally {applyingReceipt=false;}
   },

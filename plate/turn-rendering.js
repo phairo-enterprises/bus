@@ -6,7 +6,9 @@ export function createTurnRendering(renderer,onForecast){
   still.className='play-turn-frame';
   still.setAttribute('aria-hidden','true');
   let holding=false,opacity='',pending=null,forecast=null,point=null,lastMap=null,savedMap=null;
-  let serial=null,revision=null,lastYaw=null,lastPitch=null,lastTime=null;
+  let serial=null,revision=null,preparationRound=null,lastYaw=null,lastPitch=null,lastTime=null;
+  const preparedViews=new Map();
+  let forecastDone=false,viewIndex=0;
   let startX=0,startY=0,startZ=0;
   let previousX=0,previousY=0,previousZ=0,movingUntil=0;
   let yawLead=0,pitchLead=0,lookUntil=0;
@@ -49,7 +51,7 @@ export function createTurnRendering(renderer,onForecast){
       else view.clearTimeout(pending);
       pending=null;
     }
-    forecast=null;point=null;
+    forecast=null;point=null;forecastDone=false;viewIndex=0;preparedViews.clear();
   }
   function reset(){
     release();cancel();lastMap=savedMap=null;lastTime=null;lookUntil=movingUntil=0;
@@ -87,8 +89,9 @@ export function createTurnRendering(renderer,onForecast){
     if(holdingTurn && !holding && savedMap===state.map &&
         still.width===source.width && still.height===source.height)showStill();
     const moved=Math.hypot(actor.x-startX,actor.y-startY,(actor.z??0)-startZ)>120;
-    if(changedMap || moved || revision!==game.predictionRevision || serial!==turn?.serial){
-      cancel();revision=game.predictionRevision;serial=turn?.serial;
+    const recoveryRound=turn?.recovery?turn.round:null;
+    if(changedMap || moved || revision!==game.predictionRevision || serial!==turn?.serial || preparationRound!==recoveryRound){
+      cancel();revision=game.predictionRevision;serial=turn?.serial;preparationRound=recoveryRound;
       startX=actor.x;startY=actor.y;startZ=actor.z??0;
     }
     const looking=time<lookUntil,moving=time<movingUntil || Math.hypot(actor.vx??0,actor.vy??0,actor.vz??0)>=1;
@@ -99,24 +102,33 @@ export function createTurnRendering(renderer,onForecast){
         pending=null;
         if(doc.hidden || state.map!==lastMap || game.predictionRevision!==revision ||
             game.playTurn?.serial!==serial)return;
-        const slack=idle?Math.min(holdingTurn?4:2,Math.max(holdingTurn && idle.didTimeout?1:0,idle.timeRemaining())):holdingTurn?3:1;
+        const preparing=holdingTurn && turn?.recovery?.index===1;
+        const budget=preparing?8:holdingTurn?4:2;
+        const slack=idle?Math.min(budget,Math.max(holdingTurn && idle.didTimeout?1:0,idle.timeRemaining())):holdingTurn?budget:1;
         if(slack<.5)return;
         const deadline=performance.now()+slack;
         forecast??=game.turnPredictions();
         // Advance through short batches of simulated ticks. The forecast yields
         // positions without ticking the live map or committing a player input.
-        do{
+        while(!forecastDone && performance.now()<deadline){
           const next=forecast.next();
-          if(next.done)break;
+          if(next.done){forecastDone=true;break;}
           if(next.value){
             point=next.value;
+            if(preparing)preparedViews.set(point.choice+'/'+Math.ceil(point.seconds),point);
             onForecast?.(point,game.playTurn);
             if(game.playTurn?.source!=='network')game.warmTerrain?.(point);
             break;
           }
-        }while(performance.now()<deadline);
+        }
         if(performance.now()<deadline){
-          const predicted=point??actor;
+          let predicted=point??actor;
+          if(preparing && forecastDone){
+            const poses=[actor,...preparedViews.values()];
+            const index=viewIndex++;
+            const yaw=[0,-0.35,0.35][Math.floor(index/poses.length)%3];
+            predicted={...poses[index%poses.length],yawDelta:yaw};
+          }
           renderer.warmView(looking?{...predicted,yawDelta:yawLead,pitchDelta:pitchLead}:predicted,actor,deadline);
         }
       };

@@ -2672,14 +2672,16 @@ const turnNotice = $('play-turn');
 const turnHome=turnNotice.parentElement,turnAfter=turnNotice.nextSibling;
 let turnPanelKey='';
 const turnForecast=tex('span','','turn-forecast');
+const turnTiming=tex('span','','turn-timing');
 function showTurnForecast(point,turn) {
   if(!cabinetMode && !turn?.peer)world?.forecastPeers(point);
   if(turn?.phase!=='planning' || !turnForecast.isConnected)return;
   const draft=cabinetMode?cabinetDraft:game.turnDraft;
-  if(point.choice!==draft.choice || Math.abs(point.seconds-draft.size/1000)>.001 ||
+  const seconds=turn.turnSizeMs/1000;
+  if(point.choice!==draft.choice || Math.abs(point.seconds-seconds)>.001 ||
       ![point.x,point.y,point.z].every(Number.isFinite))return;
   const pose=[point.x,point.y,point.z].map(Math.round).join(', ');
-  turnForecast.textContent='Projected position after '+(draft.size/1000)+' s · '+pose;
+  turnForecast.textContent='Projected position after '+seconds+' s · '+pose;
 }
 function drawTurnControls(turn,state) {
   const cabinet=Boolean(cabinetMode);
@@ -2689,18 +2691,27 @@ function drawTurnControls(turn,state) {
   turnNotice.hidden=!turn;
   if(!turn){turnPanelKey='';return;}
   const draft=controlsForTurn.turnDraft;
-  const key=JSON.stringify([cabinet,cabinetAction,turn.round,turn.source,turn.phase,turn.peer,turn.anchored,turn.turnSizeMs,draft,state.hasJump,state.hasDash]);
+  const recovery=turn.recovery;
+  if(recovery){
+    const seconds=Math.max(0,Math.ceil((turn.nextAt-performance.now())/1000));
+    const planning=turn.phase==='planning' || turn.phase==='waiting' && !turn.serial;
+    const timer=planning && seconds?' · '+(recovery.index===1?'Preparing views · ':'')+seconds+' s':'';
+    const label='Turn '+recovery.index+' of '+recovery.total+' · '+turn.turnSizeMs/1000+' s per turn'+timer;
+    if(turnTiming.textContent!==label)turnTiming.textContent=label;
+  }
+  const key=JSON.stringify([cabinet,cabinetAction,turn.round,turn.source,turn.phase,turn.peer,turn.anchored,turn.turnSizeMs,recovery?.total,draft,state.hasJump,state.hasDash]);
   if(key===turnPanelKey)return;
   turnPanelKey=key;
   const planning=turn.phase==='planning';
   const status=planning?'Plan your turn':turn.phase==='playback'?'Playing submitted turn':
     turn.peer && !turn.anchored?'Finding shared turn boundary':turn.peer?'Waiting for the other racer':'Turn submitted';
   turnNotice.replaceChildren(tex('span',(turn.source==='network'?'Network pressure':'Rendering pressure')+' · '+status));
+  if(recovery)turnNotice.append(turnTiming);
   if(!planning)return;
   if(document.pointerLockElement)document.exitPointerLock();
   turnForecast.textContent='';turnNotice.append(turnForecast);
   const controls=tex('span','','turn-choices');
-  function allowEditing(){if(turn.automatic)turn.nextAt=Math.max(turn.nextAt,performance.now()+2500);}
+  function allowEditing(){if(turn.automatic && !recovery)turn.nextAt=Math.max(turn.nextAt,performance.now()+2500);}
   controls.addEventListener('pointerdown',allowEditing);
   controls.addEventListener('focusin',allowEditing);
   controls.addEventListener('change',allowEditing);
@@ -2718,11 +2729,12 @@ function drawTurnControls(turn,state) {
     optionsFor('After contact','reaction',[['continue','On contact · continue'],['stop','On contact · stop'],['reverse','On contact · reverse']]);
     optionsFor('After landing','landing',[['continue','On landing · continue'],['stop','On landing · stop'],['reverse','On landing · reverse']]);
   }
-  optionsFor('Turn length','size',[[500,'½ second'],[1000,'1 second']]);
+  if(!recovery)optionsFor('Turn length','size',[[500,'½ second'],[1000,'1 second']]);
   if(cabinet && cabinetAction)controls.append(tex('span',hollowScene.getState().actions?.find(item=>item.action===cabinetAction)?.label??cabinetAction));
   const auto=button(draft.automatic?'Auto on':'Auto off',()=>controlsForTurn.configureTurn({automatic:!draft.automatic}),'action');
   auto.setAttribute('aria-pressed',String(draft.automatic));
-  controls.append(auto,button('Submit turn',()=>controlsForTurn.submitTurn(),'action'));
+  if(!recovery)controls.append(auto);
+  controls.append(button('Submit turn',()=>controlsForTurn.submitTurn(),'action'));
   controls.addEventListener('keydown',event=>event.stopPropagation());
   turnNotice.append(controls);
 }
@@ -3522,7 +3534,11 @@ function frame(time) {
     }finally{
       if(restoreReference)renderer.fields.setOuterComparison(true);
     }
-    if(renderTurns)turnRendering.painted(state.map,hold,performance.now()-paintStart,displayGap);
+    if(renderTurns){
+      const paintCost=performance.now()-paintStart;
+      if(!hold)(campaign?cabinetClock:game).notePaint(time,paintCost);
+      turnRendering.painted(state.map,hold,paintCost,displayGap);
+    }
     if(compare){
       if(normal && sphere)openDialog('frame-comparison','Frame comparison',comparisonPanel(normal,sphere,button));
       else toast('Outer sphere capture unavailable for this frame.');
