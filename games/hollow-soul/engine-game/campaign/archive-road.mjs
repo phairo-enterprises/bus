@@ -19,6 +19,9 @@ const stops=new Map([
   ['ISOLATE_PUBLIC_FEED','the public-feed gallery'],
   ['ISOLATE_TEST_FLOOR','the test-floor sled control'],
   ['SECURE_SHELTER_RETURN','the shelter return control'],
+  ['VERIFY_PRESERVE_CIRCUIT','the optional Preserve inspection at Last Spill'],
+  ['COMMIT_PRESERVE','the final Preserve choice at the regulator'],
+  ['COMPLETE_PROVISIONAL_ROUTE','Highfold'],
   ['SPEAK_CORVIN','Corvin at Quiet Station']
 ].map(([id,destination])=>{
   const {label,objectId,anchor}=data.interactions.find(item=>item.id===id);
@@ -34,10 +37,20 @@ export function archiveRoad(r,game){
   const own=id=>r.campaign.records.some(row=>row.actorID===actor && row.interactionId===id);
   const open=r.campaign.tokens.includes('RESERVOIR_APPROACH_OPEN');
   let next;
-  if(own('SPEAK_CORVIN')){
-    const has=t=>r.campaign.tokens.includes(t);
-    if(!r.publicInlet || !has('RESERVOIR_READY') || has('FINAL_PRESERVE_COMMITTED')) return null;
-    if(has('PUBLIC_FEED_ISOLATED') && has('TEST_FLOOR_ISOLATED') && has('SHELTER_FEED_ISOLATED') && r.testSled?.verified) return null;
+  const has=t=>r.campaign.tokens.includes(t);
+  if(has('FINAL_PRESERVE_COMMITTED')){
+    if(!own('COMMIT_PRESERVE') || own('COMPLETE_PROVISIONAL_ROUTE')) return null;
+    next={...stops.get('COMPLETE_PROVISIONAL_ROUTE'),label:'Finish the return to Highfold'};
+  }else if(has('PUBLIC_FEED_ISOLATED') && has('TEST_FLOOR_ISOLATED') &&
+           has('SHELTER_FEED_ISOLATED') && r.testSled?.verified){
+    // Leave active Transfer and Sever work to their own guides.
+    if(r.transferPreparation?.phase!=='regulator' || r.transferPreparation.records.length ||
+       r.maintenanceBars?.records.length) return null;
+    next=has('PRESERVE_VERIFIED')
+      ? {...stops.get('COMMIT_PRESERVE'),label:'Choose Preserve to release the existing circuit. This final choice keeps the line running without relieving the worker'}
+      : {...stops.get('VERIFY_PRESERVE_CIRCUIT'),label:'Inspect the existing circuit for Preserve. The final choice stays open'};
+  }else if(own('SPEAK_CORVIN')){
+    if(!r.publicInlet || !has('RESERVOIR_READY')) return null;
     if(r.shelterBrace?.phase==='carried' || r.publicInlet.outlet){
       next=stationStep(r,stops);
     }else if(!has('PUBLIC_FEED_ISOLATED')){
