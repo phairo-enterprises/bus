@@ -6,9 +6,35 @@ import {isCombatActive} from '../../experiments/object-local-motion/combat-state
  * witness. Existing source request/admission/inspection authority is unchanged. */
 export function measureGateLocalScene(r){
  const who=r.bodies.avatar.id,s=r.imperialStory;
- if(r.mode!=='on-foot'||r.pocket.phase==='inside'||r.playerResources.hp<=0||isCombatActive(r.combat)||r.laneTrial.activeAttemptId!==null||[r.encounter,r.pocketEncounter].filter(Boolean).some(e=>['active','retreating'].includes(e.phase))||r.storyRelease.phase!=='released')return null;
+ if(r.pocket.phase==='inside'||r.playerResources.hp<=0||isCombatActive(r.combat)||r.laneTrial.activeAttemptId!==null||[r.encounter,r.pocketEncounter].filter(Boolean).some(e=>['active','retreating'].includes(e.phase))||r.storyRelease.phase!=='released')return null;
  if(!s||s.actorID!==who||!IMPERIAL_WORK_APPROACHES[s.workApproach])return null;
  const p=decodeLocalBody(r.bodies.avatar).position,at=(objectId,point)=>r.travel.avatar.objectId===objectId&&p.u===point.u&&p.v===point.v;
+ // Gauge Cut is shared by the White Road and the public foot entrance.
+ // Only the accepted riding handoff and exact dismount can establish parking history.
+ const park=IMPERIAL_ROUTE_ANCHORS.parking;
+ if(r.travel.avatar.objectId===park.objectId && !r.finalRelease?.record && !s.request){
+  const riding=r.mode==='riding';
+  const arrived=s.arrival?.actorID===who && s.arrival.type==='HANDOFF_CONTACT' &&
+    s.arrival.contactId==='imperial:W0:to' && s.arrival.objectId===park.objectId;
+  const bikeHere=r.travel.bike.objectId===park.objectId;
+  if(riding && (!arrived || !bikeHere))return null;
+  if(!riding && (r.mode!=='on-foot' || !at(park.objectId,park.avatar)))return null;
+  const bike=bikeHere && decodeLocalBody(r.bodies.bike).position;
+  const parked=!riding && bike && bike.u===park.bike.u && bike.v===park.bike.v &&
+    s.parking?.actorID===who && s.parking.type==='DISMOUNT' && s.parking.objectId===park.objectId;
+  const lines=[];
+  if(riding){
+   lines.push({speaker:'SIGN',text:'Gauge Cut · Bike parking'});
+   lines.push({speaker:'DIRECTION',text:at(park.objectId,park.avatar)
+     ? 'Dismount here. The east passage is for foot traffic.'
+     : 'The bike stand is at the center of Gauge Cut. The public entrance lies east of the stand.'});
+  }else{
+   if(parked)lines.push({speaker:'OBSERVATION',text:'The bike is parked at Gauge Cut.'});
+   lines.push({speaker:'SIGN',text:'Measure Gate · Public entrance east · Work requests at the counter'});
+  }
+  return {source:'Gauge Cut',actorID:who,objectId:park.objectId,lines,scope:'Local parking and entrance signs only.'};
+ }
+ if(r.mode!=='on-foot')return null;
  const own=(record,type)=>!!record&&record.actorID===who&&s.records.some(x=>x.actorID===who&&x.type===type&&x.actionID===record.actionID&&x.sequence===record.sequence&&x.workApproach===s.workApproach);
  const request=own(s.request,'REQUEST_IMPERIAL_WORK'),admission=own(s.admission,'ACCEPT_IMPERIAL_ADMISSION')&&s.admission.active&&s.admission.requestActionID===s.request?.actionID;
  let lines=null,source=null;

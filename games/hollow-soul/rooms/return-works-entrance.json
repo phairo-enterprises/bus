@@ -1,0 +1,193 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "sha256": {
+      "experiments/object-local-motion/return-works-route-data.mjs": "cba4ee4d0133922c3d8f353917360901e097e6b4d82f7030b86bc795e491c437",
+      "experiments/object-local-motion/return-works-content.mjs": "cb9ec60520ec8c7d5c661565334d60f522dab6a1cc619c54d433f813170f4674",
+      "experiments/object-local-motion/return-works-state.mjs": "e28dd5363f0e4fbf7218f0c8a195769f0a90a0d28dc70bb5742a8a2bb4779717",
+      "experiments/object-local-motion/service-route-content.mjs": "919c2140de86b3579b6be500c6edb0e01befb0f4328aa7f181946b622fb9ddd9",
+      "experiments/object-local-motion/final-release-content.mjs": "7a6613f5bf5565981f034ae3fe45e2e7afe8ea241d0558e53d670a1a01bd0938",
+      "experiments/object-local-motion/final-release-state.mjs": "0cf673d1668495de9467b84b36edfd9b055e305a06338a9814a9f217b609893b"
+    },
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -232,
+      -190
+    ],
+    "status": "Candidate. Contact requirements are necessary. The actor must also have the corresponding campaign admission.",
+    "campaignRevision": "364337ed7a716f95d085a66c2d1375c2bcdc4b10"
+  },
+  "room": {
+    "id": "works:E0",
+    "label": "Return Works entrance",
+    "bounds": {
+      "minX": 229,
+      "maxX": 235,
+      "minY": 166,
+      "maxY": 190
+    },
+    "polygon": [
+      [
+        229,
+        166
+      ],
+      [
+        235,
+        166
+      ],
+      [
+        235,
+        190
+      ],
+      [
+        229,
+        190
+      ]
+    ],
+    "vertices": [
+      [
+        229,
+        0,
+        166
+      ],
+      [
+        235,
+        0,
+        166
+      ],
+      [
+        235,
+        0,
+        190
+      ],
+      [
+        229,
+        0,
+        190
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "works:E0:from",
+      "rooms": [
+        "imperial:H0",
+        "works:E0"
+      ],
+      "regions": [
+        [
+          [
+            229,
+            180
+          ],
+          [
+            235,
+            180
+          ],
+          [
+            235,
+            190
+          ],
+          [
+            229,
+            190
+          ]
+        ],
+        [
+          [
+            229,
+            180
+          ],
+          [
+            235,
+            180
+          ],
+          [
+            235,
+            190
+          ],
+          [
+            229,
+            190
+          ]
+        ]
+      ],
+      "requires": [
+        "E1"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "works:E0:to",
+      "rooms": [
+        "works:E0",
+        "works:P0"
+      ],
+      "regions": [
+        [
+          [
+            229,
+            166
+          ],
+          [
+            235,
+            166
+          ],
+          [
+            235,
+            174
+          ],
+          [
+            229,
+            174
+          ]
+        ],
+        [
+          [
+            229,
+            166
+          ],
+          [
+            235,
+            166
+          ],
+          [
+            235,
+            174
+          ],
+          [
+            229,
+            174
+          ]
+        ]
+      ],
+      "requires": [
+        "E1"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [],
+  "interactions": []
+}

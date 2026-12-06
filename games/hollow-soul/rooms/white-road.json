@@ -1,0 +1,190 @@
+{
+  "schema": "max.hollow-soul-room.v1",
+  "source": {
+    "archive": "Hollow-Soul-Crosswell-Opening.zip",
+    "archiveSha256": "5ddd03839b8be2baaec65338d452342be1f847aa19a1cd82fab3b03e2d184e68",
+    "revision": "Hollow-Soul-Reconstruction-Candidate-v381.zip, retained v47 long route",
+    "pathPrefix": "Hollow-Soul-Crosswell/",
+    "sha256": {
+      "experiments/object-local-motion/imperial-route-data.mjs": "1037d3a16b7b45675f348263701a8587d7a597b1c35998662a55965226839eb6",
+      "experiments/object-local-motion/imperial-story-content.mjs": "ed9d23ed4a8f45d0ad7df5a29b6e8194675b278b1aa2887d247b1c737e4b6c04",
+      "experiments/object-local-motion/imperial-story-state.mjs": "88d979d7606c7bd123368ae809fc8271b8df9ceca0200f0d46d444443ca47bc0"
+    },
+    "presentation": {
+      "repository": "phairo-enterprises/bus",
+      "revision": "2c6a998849e8077e4587e2a95bec0d3b6ae5b9d0",
+      "sha256": {
+        "plate/hollow-soul-native-geometry.js": "467803b36a63133b5e40f56267c8338012e68889ca51076189632adb0b7a9d6f",
+        "plate/hollow-soul-native-fixtures.js": "e6d0c3c5471614380fa78836787f715573a7733f728f7dd453ae7c6128fc33e0"
+      }
+    },
+    "coordinates": "Avatar (u,v) = floor (x,z). Add avatarOffset for room-local coordinates. Exact action positions follow campaign offers, independent of scenic props.",
+    "avatarOffset": [
+      -200,
+      -126
+    ],
+    "status": "Candidate. Contact requirements are necessary. The actor must also have the corresponding campaign admission.",
+    "campaignRevision": "364337ed7a716f95d085a66c2d1375c2bcdc4b10"
+  },
+  "room": {
+    "id": "imperial:W0",
+    "label": "White Road",
+    "bounds": {
+      "minX": 197,
+      "maxX": 203,
+      "minY": 126,
+      "maxY": 190
+    },
+    "polygon": [
+      [
+        197,
+        126
+      ],
+      [
+        203,
+        126
+      ],
+      [
+        203,
+        190
+      ],
+      [
+        197,
+        190
+      ]
+    ],
+    "vertices": [
+      [
+        197,
+        0,
+        126
+      ],
+      [
+        203,
+        0,
+        126
+      ],
+      [
+        203,
+        0,
+        190
+      ],
+      [
+        197,
+        0,
+        190
+      ]
+    ],
+    "triangles": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      2
+    ],
+    "landmarks": []
+  },
+  "contacts": [
+    {
+      "id": "imperial:W0:from",
+      "rooms": [
+        "node:J1",
+        "imperial:W0"
+      ],
+      "regions": [
+        [
+          [
+            197,
+            126
+          ],
+          [
+            203,
+            126
+          ],
+          [
+            203,
+            138
+          ],
+          [
+            197,
+            138
+          ]
+        ],
+        [
+          [
+            197,
+            126
+          ],
+          [
+            203,
+            126
+          ],
+          [
+            203,
+            138
+          ],
+          [
+            197,
+            138
+          ]
+        ]
+      ],
+      "requires": [
+        "E1"
+      ],
+      "bidirectional": true
+    },
+    {
+      "id": "imperial:W0:to",
+      "rooms": [
+        "imperial:W0",
+        "imperial:P0"
+      ],
+      "regions": [
+        [
+          [
+            197,
+            180
+          ],
+          [
+            203,
+            180
+          ],
+          [
+            203,
+            190
+          ],
+          [
+            197,
+            190
+          ]
+        ],
+        [
+          [
+            197,
+            180
+          ],
+          [
+            203,
+            180
+          ],
+          [
+            203,
+            190
+          ],
+          [
+            197,
+            190
+          ]
+        ]
+      ],
+      "requires": [
+        "E1"
+      ],
+      "bidirectional": true
+    }
+  ],
+  "fixtures": [],
+  "interactions": []
+}
