@@ -90,6 +90,6 @@ test('Old Service Road leads from the released control to the records, discharge
   assert.equal(rules().sampleFixture.level,8);
   assert.equal(game.getCampaignContent('SPEAK_CORVIN').variant,'records-corroborated');
   assert.deepEqual(rules().bodies.bike,bike);
-  assert.equal(game.getCampaignContent().route,undefined);
+  assert.match(game.getCampaignContent().route.destination,/public-feed gallery/);
   reopen();
 });

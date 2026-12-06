@@ -1,3 +1,4 @@
+import {INLET_FIXTURES} from './public-inlet/preparation-fixtures.mjs';
 import {sampleStep} from './sample-fixture/route.mjs';
 import {hasEarlierSampleObservation} from './sample-fixture/integration.mjs';
 import {footItinerary} from './foot-itinerary.mjs';
@@ -14,6 +15,7 @@ const stops=new Map([
   ['SPEAK_NELL','Nell at Highfold'],
   ['INSPECT_PUBLIC_INLET','the public inlet at the Old Reservoir'],
   ['TEST_SAFE_SAMPLE','the sample control'],
+  ['ISOLATE_PUBLIC_FEED','the public-feed gallery'],
   ['SPEAK_CORVIN','Corvin at Quiet Station']
 ].map(([id,destination])=>{
   const {label,objectId,anchor}=data.interactions.find(item=>item.id===id);
@@ -28,9 +30,22 @@ export function archiveRoad(r,game){
   if(r.finalRelease.record?.actorID!==actor || r.laneTrial.activeAttemptId) return null;
   const own=id=>r.campaign.records.some(row=>row.actorID===actor && row.interactionId===id);
   const open=r.campaign.tokens.includes('RESERVOIR_APPROACH_OPEN');
-  if(own('SPEAK_CORVIN')) return null;
   let next;
-  if(!open){
+  if(own('SPEAK_CORVIN')){
+    const has=t=>r.campaign.tokens.includes(t);
+    if(!r.publicInlet || !has('RESERVOIR_READY') ||
+       (has('PUBLIC_FEED_ISOLATED') && has('TEST_FLOOR_ISOLATED') && has('SHELTER_FEED_ISOLATED'))) return null;
+    if(!has('PUBLIC_FEED_ISOLATED')){
+      next=stops.get(own('INSPECT_PUBLIC_INLET')?'ISOLATE_PUBLIC_FEED':'INSPECT_PUBLIC_INLET');
+    }else{
+      const {junction,outlet}=r.publicInlet;
+      if(outlet || (junction && junction.actorID!==actor)) return null;
+      const {objectId,u,v}=junction?INLET_FIXTURES.outlet:INLET_FIXTURES.junction;
+      next={objectId,anchor:{u,v},destination:junction?'the public outlet':'the inlet junction at the Old Reservoir',
+        command:junction?'OBSERVE_PUBLIC_OUTLET':'TRACE_INLET_JUNCTION',
+        label:junction?'Check whether water still flows at the outlet':'Trace the gravity line from the junction'};
+    }
+  }else if(!open){
     if(r.finalRelease.notice?.actorID!==actor) next=notice;
     else if(!own('READ_ARCHIVE_CANCELLATION')) next=stops.get('READ_ARCHIVE_CANCELLATION');
     else next=stops.get(r.campaign.tokens.includes('ARCHIVE_RETURN_SECURED')?
