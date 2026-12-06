@@ -17,8 +17,8 @@ test('Camera settings select the shoulder sightline, restore it on reload and pr
   let rail=createFollowCameraHeight(storage);
   const lens=createCameraViewState('follow'),controls=new Map();
   const renderer={viewState:()=>({modes:cameraModes,view:lens.view,zoom:lens.zoom,minZoom:lens.minZoom,
-    slots:[],slot:'auto',cameraHeight:rail.at(lens.zoom),sightline:rail.sightline}),
-    setSightline:value=>rail.setSightline(value),setZoom:lens.setZoom,setCameraHeight:value=>rail.set(lens.view,lens.zoom,value),
+    slots:[],slot:'auto',cameraHeight:rail.at(lens.zoom),sightline:rail.sightline,nearEndpoint:rail.nearEndpoint}),
+    setNearEndpoint:rail.setNearEndpoint,setSightline:value=>rail.setSightline(value),setZoom:lens.setZoom,setCameraHeight:value=>rail.set(lens.view,lens.zoom,value),
     fields:{inspect:()=>({configured:{center:12,outer:22,resolution:256}})}};
   const element=()=>Object.assign(new EventTarget(),{dataset:{},append(){},setAttribute(){},replaceChildren(){}});
   const open=runInNewContext(section('function openCameraViews()','let pendingFrameComparison=')+'\nopenCameraViews',{
@@ -39,12 +39,16 @@ test('Camera settings select the shoulder sightline, restore it on reload and pr
   assert.equal(controls.get(sight).select.value,'elevated');
   assert.ok(controls.get(sight).select.options.some(([id])=>id==='shoulder'));
   choose('Zoom','200');choose(height,'-50');choose(sight,'shoulder');
+  choose('First-person endpoint','barrel');
   assert.equal(controls.get(height).field.hidden,true);assert.equal(lens.zoom,2);
   rail=createFollowCameraHeight(storage);open();
   assert.equal(controls.get(sight).select.value,'shoulder');
+  assert.equal(controls.get('First-person endpoint').select.value,'barrel');
   choose('Camera view','free');assert.equal(controls.get(sight).field.hidden,true);
+  assert.equal(controls.get('First-person endpoint').field.hidden,true);
   choose('Camera view','follow');assert.equal(controls.get(sight).field.hidden,false);
   choose(sight,'elevated');
+  assert.equal(controls.get('First-person endpoint').select.value,'barrel');
   assert.equal(controls.get(height).field.hidden,false);assert.equal(controls.get(height).select.value,'-50');
 });
 

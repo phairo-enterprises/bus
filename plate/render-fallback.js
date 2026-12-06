@@ -13,7 +13,7 @@ import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.
 import {cabinetHologram} from './cabinet-hologram.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {cameraModes,createCameraViewState,createFollowCameraHeight,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {avatarArt,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -203,6 +203,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function setCameraHeight(value){if(followHeight.set(lensState.view,lensState.zoom,value))dirty=true;}
   function setLevelFollow(value){followHeight.setLevel(value);dirty=true;}
   function setSightline(value){followHeight.setSightline(value);dirty=true;}
+  function setNearEndpoint(value){followHeight.setNearEndpoint(value);dirty=true;}
   function disposeMap() {
     bounceLighting.clear();
     environmentProxies.clearStage();
@@ -805,18 +806,22 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(bodyLook && a.lookRoll)camera.rotateZ(-a.lookRoll);
     zoomAnchor.set(a.x,-a.y+16,a.z||0);
     overviewProgress=undefined;
+    if(!hasFollowHeight(view) || inspecting || options.program || optic)camera.userData.followShell=null;
     if(!optic){
       if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
       else if(hasFollowHeight(view)){
         const frame=!inspecting && !options.program?{zoom,arm:dist,advance:0,lift:center.y-zoomAnchor.y,
           neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,dist,31),sightline:followHeight.sightline}:null;
         if(frame && zoom<.25)stabilizeFollowFrame(camera,zoomAnchor,{...frame,zoom:1});
-        if(zoom>1 || levelFollow)zoomAnchor.y=avatarCrownHeight-a.y;
+        if(frame?.sightline==='shoulder' && zoom<=1)shoulderZoomPivot(camera,zoomAnchor);
+        else if(zoom>1 || levelFollow)zoomAnchor.y=avatarCrownHeight-a.y;
         overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(state.map),a,options.overviewRatio,dist);
-        zoomAnchor.y=16-a.y;
+        zoomAnchor.set(a.x,16-a.y,a.z||0);
         if(frame)stabilizeFollowFrame(camera,zoomAnchor,frame);
       }
     }
+    if(!optic && !inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
+      applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
     if(optic && !optic.fromLens)volume.update(a,state.map,null,Math.asin(optic.lookY));
     else volume.update(a,state.map,undefined,a.lookPitch??0,a.lookRoll??0);
     volume.setWorldNear(-a.y,bodyLook && !inspecting && !optic && !options.program);
@@ -1355,7 +1360,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     paintTrail(frame,w,h);
     dirty=true;
   }
-  return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
+  return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setNearEndpoint,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>surface,projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
     warmView(point,actor,deadline){environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     newsroomAt(x,y){
       const rect=canvas.getBoundingClientRect();
@@ -1365,7 +1370,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     setCinematic:active=>lensState.setCinematic(active),opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>eyeBasis?eyeBasis(id,sequence):id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,
-    viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
+    viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     sampledOccupants:distantActors.snapshot,
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
     destroy(){environmentProxies.dispose();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();projector.dispose();disposeMap();if(surface!==canvas)surface.remove();}

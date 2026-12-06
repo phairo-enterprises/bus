@@ -316,7 +316,7 @@ export function createPlateGame(canvas, options={}) {
       selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
       devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
       pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...(map.tagPad ? abilities : skills)},
-      equipment:equipment.view(map,cast.active),monkey:monkey.view(map,actor),
+      equipment:equipment.view(map,cast.active,actor.facing),monkey:monkey.view(map,actor),
       globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining,
         elapsedTicks:globRun.elapsedTicks,timeClass:globClass} : null,
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'

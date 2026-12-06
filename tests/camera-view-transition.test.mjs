@@ -195,15 +195,18 @@ function checkFollowRegistration(renderer,canvas,name,t){
         for(const [pitch,roll,yaw] of [[.54,0,1.1],[-.9,.6,-2],[Math.PI/2,1.4,.8],[-Math.PI/2,-.4,.3],[Math.PI,.75,-.7]]){
           const shot=pose(zoom,pitch,roll,yaw);
           maxDrift=Math.max(maxDrift,Math.abs(shot.at.y-neutral.at.y)*canvas.clientHeight/2);
-          assert.ok(Math.abs(shot.at.y-neutral.at.y)<1e-7,
+          // In the overview the visible volume can require a longer dolly
+          // at a new pitch. The shoulder line stays at its physical offset.
+          const tolerance=sightline==='shoulder' && zoom<.25 ? 1/canvas.clientHeight : 1e-7;
+          assert.ok(Math.abs(shot.at.y-neutral.at.y)<tolerance,
             `${sightline} ${width}px ${zoom}× pitch ${pitch}: y ${shot.at.y} vs ${neutral.at.y}`);
           if(sightline==='shoulder'){
-            assert.ok(Math.abs(shot.at.x+.3)<1e-7);
+            const outer=zoom>1?(5/zoom-1)/4:1;
+            const shoulder=center.clone().add(new three.Vector3(18*outer,4*outer+16*(1-outer),0).applyQuaternion(shot.lens.quaternion));
             const aim=new three.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
             maxAimError=Math.max(maxAimError,shot.forward.distanceTo(aim));
             assert.ok(shot.forward.distanceTo(aim)<1e-7);
-            const fromLens=center.clone().sub(shot.position);
-            assert.ok(fromLens.clone().cross(shot.forward).length()>16,'central sightline clears the sphere');
+            assert.ok(shoulder.sub(shot.position).cross(shot.forward).length()<1e-7,'optical ray intersects the physical shoulder rail');
           }
         }
       }
@@ -226,6 +229,27 @@ function checkFollowRegistration(renderer,canvas,name,t){
         }
       }
     }
+  }
+  const barrel={x:6,height:20,z:-2};
+  state.equipment={barrel};
+  const delta=new three.Vector3(barrel.x,barrel.height-32,barrel.z);
+  for(const sightline of ['elevated','shoulder']){
+    renderer.setView('follow');renderer.setSightline(sightline);
+    for(const zoom of [.05,.9,1,1.01,2.33,4,4.999,5]){
+      renderer.setNearEndpoint('head');
+      const head=pose(zoom,.32,-.13,.72);
+      renderer.setNearEndpoint('barrel');
+      const gun=pose(zoom,.32,-.13,.72);
+      const weight=Math.max(0,1-(5/zoom-1)/4);
+      const expected=head.position.clone().addScaledVector(delta,weight);
+      assert.ok(gun.position.distanceTo(expected)<1e-7,sightline+' '+zoom);
+      assert.ok(gun.forward.distanceTo(head.forward)<1e-8,'endpoint choice preserves the eye direction');
+    }
+    const full=pose(5).position;
+    renderer.setView('first');
+    assert.ok(full.distanceTo(pose(5).position)<1e-9);
+    assert.ok(full.distanceTo(crown.clone().add(delta))<1e-9);
+    renderer.setNearEndpoint('head');
   }
   renderer.setSightline('elevated');
   t.diagnostic(`${name}: maximum measured vertical drift ${maxDrift.toExponential(2)} CSS px; shoulder aiming-direction error ${maxAimError.toExponential(2)}`);

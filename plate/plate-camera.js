@@ -9,6 +9,15 @@ export const hasFollowHeight=view=>view==='follow' || view==='close' || view==='
 // The collision/render sphere has a 16-unit radius and its origin is at its feet.
 export const avatarCrownHeight=32;
 export const avatarRadius=avatarCrownHeight/2;
+const shoulderRight=avatarRadius+2, shoulderUp=4;
+
+export function shoulderZoomPivot(camera,bodyCenter){
+  camera.updateMatrix();
+  const m=camera.matrix.elements;
+  bodyCenter.x+=shoulderRight*m[0]+shoulderUp*m[4];
+  bodyCenter.y+=shoulderRight*m[1]+shoulderUp*m[5];
+  bodyCenter.z+=shoulderRight*m[2]+shoulderUp*m[6];
+}
 
 export function createFollowCameraHeight(storage){
   const key='max.plate.camera-height.v1',saved=new Map();
@@ -18,9 +27,10 @@ export function createFollowCameraHeight(storage){
   };
   const validZoom=z=>Number.isFinite(z) && z>=Number.EPSILON && z<5;
   const validHeight=value=>followHeightOptions.some(([height])=>height===value);
-  let sightline='elevated';
+  let sightline='elevated',nearEndpoint='head';
   try{
     storage??=globalThis.localStorage;
+    if(storage?.getItem('max.plate.near-endpoint')==='barrel')nearEndpoint='barrel';
     const savedSightline=storage?.getItem('max.plate.follow-sightline');
     if(['elevated','level','shoulder'].includes(savedSightline))sightline=savedSightline;
     else if(storage?.getItem('max.plate.level-follow')==='true')sightline='level';
@@ -70,8 +80,32 @@ export function createFollowCameraHeight(storage){
     }catch{}
     return true;
   }
-  return {at,set,orbitPitch,setSightline,setLevel:value=>setSightline(value?'level':'elevated'),
-    get sightline(){return sightline;},get level(){return sightline==='level';}};
+  function setNearEndpoint(value){
+    if(value!=='head' && value!=='barrel')return false;
+    nearEndpoint=value;
+    try{storage?.setItem('max.plate.near-endpoint',value);}catch{}
+    return true;
+  }
+  return {at,set,orbitPitch,setSightline,setNearEndpoint,setLevel:value=>setSightline(value?'level':'elevated'),
+    get nearEndpoint(){return nearEndpoint;},get sightline(){return sightline;},get level(){return sightline==='level';}};
+}
+
+// The normal rail already interpolates toward the crown. Replace just that
+// endpoint's contribution, preserving the optical axis and the outer frame.
+// Equipment reports a barrel offset from the feet in world X/Z and Y-up units.
+export function applyNearEndpoint(camera,zoom,nearEndpoint,barrel) {
+  if(nearEndpoint!=='barrel' || zoom<=1)return;
+  const weight=Math.min(1,1-(5/zoom-1)/4);
+  const x=(barrel?.x??0)*weight, y=((barrel?.height??20)-avatarCrownHeight)*weight, z=(barrel?.z??0)*weight;
+  camera.position.x+=x;camera.position.y+=y;camera.position.z+=z;
+  const shell=camera.userData.followShell;
+  if(shell){
+    camera.updateMatrix();
+    const m=camera.matrix.elements;
+    shell.x-=x*m[0]+y*m[1]+z*m[2];
+    shell.y-=x*m[4]+y*m[5]+z*m[6];
+    shell.depth+=x*m[8]+y*m[9]+z*m[10];
+  }
 }
 
 // Preserve the neutral framing of the lens in its own right/up/back basis.
@@ -90,6 +124,25 @@ export function stabilizeFollowFrame(camera,body,{zoom,arm,advance,lift,neutralP
   camera.updateMatrix();
   const m=camera.matrix.elements,x=position.x-body.x,y=position.y-body.y,z=position.z-body.z;
   const depth=x*m[8]+y*m[9]+z*m[10],up=x*m[4]+y*m[5]+z*m[6];
+  if(sightline==='shoulder'){
+    // The outer lens travels on a line through the shoulder. A viewport
+    // percentage would move that line farther from the avatar at every stop.
+    const outer=Math.min(1,travel),side=shoulderRight*outer,raise=shoulderUp*outer;
+    const axial=zoom<.25?depth:arm*travel;
+    const crown=avatarRadius*(1-outer);
+    // Retain registration through pitch and bank until the camera enters
+    // the sphere. The final span connects to the crown in world space.
+    const t=Math.max(0,Math.min(1,axial/avatarRadius)),local=t*t*(3-2*t);
+    const upOffset=raise+crown*local;
+    position.set(body.x+side*m[0]+upOffset*m[4]+axial*m[8],
+      body.y+crown*(1-local)+side*m[1]+upOffset*m[5]+axial*m[9],
+      body.z+side*m[2]+upOffset*m[6]+axial*m[10]);
+    if(zoom>1){
+      const ref=camera.userData.followShell??={};
+      ref.x=-side;ref.y=-(crown+raise);ref.depth=axial;
+    }else camera.userData.followShell=null;
+    return;
+  }
   // The enclosing overview already fits the rotated vision volume. Preserve
   // its chosen depth and adjust by the same screen slope as ordinary follow.
   const far=zoom<.25;
@@ -101,22 +154,13 @@ export function stabilizeFollowFrame(camera,body,{zoom,arm,advance,lift,neutralP
   const t=Math.max(0,Math.min(1,refDepth/avatarRadius));
   const weight=t*t*(3-2*t);
   const dy=(targetUp-up)*weight,dz=(targetDepth-depth)*weight;
-  let dx=0;
-  let shoulderSlope=0;
-  if(sightline==='shoulder'){
-    const right=x*m[0]+y*m[1]+z*m[2];
-    // Keep the player 15% of the viewport left of the central aiming ray.
-    shoulderSlope=.3*Math.tan(camera.fov*Math.PI/360)*camera.aspect;
-    const targetRight=shoulderSlope*targetDepth;
-    dx=(targetRight-right)*weight;
-  }
   if(zoom>1){
     const ref=camera.userData.followShell??={};
-    ref.x=-shoulderSlope*refDepth*weight;ref.y=-refUp;ref.depth=refDepth;
+    ref.x=0;ref.y=-refUp;ref.depth=refDepth;
   }else camera.userData.followShell=null;
-  position.x+=dx*m[0]+dy*m[4]+dz*m[8];
-  position.y+=dx*m[1]+dy*m[5]+dz*m[9];
-  position.z+=dx*m[2]+dy*m[6]+dz*m[10];
+  position.x+=dy*m[4]+dz*m[8];
+  position.y+=dy*m[5]+dz*m[9];
+  position.z+=dy*m[6]+dz*m[10];
 }
 
 // First person occupies the eye endpoint of the follow rail. Free camera

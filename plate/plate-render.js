@@ -11,7 +11,7 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createTrailGpu} from './comma-trail-view.js';
-import {cameraModes,createCameraViewState,createFollowCameraHeight,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -645,7 +645,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const setCameraHeight=value=>followHeight.set(lensState.view,lensState.zoom,value);
   function viewState(){
     const {view,zoom,minZoom}=lensState;
-    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom),levelFollow:followHeight.level,sightline:followHeight.sightline};
+    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint};
   }
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
@@ -1058,6 +1058,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(bodyLook && actor.lookRoll)camera.rotateZ(-actor.lookRoll);
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
     overviewProgress=undefined;
+    if(!hasFollowHeight(view) || inspecting || options.program)camera.userData.followShell=null;
     if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
     else if(hasFollowHeight(view)){
       const frame=!inspecting && !options.program?{zoom,arm:levelFollow?distance-advance:distance,
@@ -1065,11 +1066,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,distance,followHub?44:spatialStage?12:16),
         sightline:followHeight.sightline}:null;
       if(frame && zoom<.25)stabilizeFollowFrame(camera,zoomAnchor,{...frame,zoom:1});
-      if(zoom>1 || levelFollow)zoomAnchor.y=avatarCrownHeight-actor.y;
+      if(frame?.sightline==='shoulder' && zoom<=1)shoulderZoomPivot(camera,zoomAnchor);
+      else if(zoom>1 || levelFollow)zoomAnchor.y=avatarCrownHeight-actor.y;
       overviewProgress=pullBackToOverview(camera,zoomAnchor,zoom,w/h,visionWallRadius(map),actor,options.overviewRatio,distance);
-      zoomAnchor.y=avatarCenter;
+      zoomAnchor.set(actor.x,avatarCenter,actorZ);
       if(frame)stabilizeFollowFrame(camera,zoomAnchor,frame);
     }
+    if(!inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
+      applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
     volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0);
     volume.setWorldNear(-actor.y,bodyLook && !inspecting && !options.program);
     if(starSky.points.visible)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
@@ -1262,7 +1266,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,resetView,fields,toggleObserver,movementBasis,
+  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
     warmView(point,actor,deadline){fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,
