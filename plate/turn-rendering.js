@@ -102,7 +102,7 @@ export function createTurnRendering(renderer,onForecast){
         pending=null;
         if(doc.hidden || state.map!==lastMap || game.predictionRevision!==revision ||
             game.playTurn?.serial!==serial)return;
-        const preparing=holdingTurn && turn?.recovery?.index===1;
+        const preparing=holdingTurn && turn?.recovery?.planningMs===30000;
         const budget=preparing?8:holdingTurn?4:2;
         const slack=idle?Math.min(budget,Math.max(holdingTurn && idle.didTimeout?1:0,idle.timeRemaining())):holdingTurn?budget:1;
         if(slack<.5)return;

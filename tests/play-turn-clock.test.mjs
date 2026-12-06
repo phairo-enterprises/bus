@@ -7,6 +7,7 @@ import {WORLD_ACTIVITY_MAPS} from '../plate/activities-world.js';
 import {createPeerRace} from '../plate/peer-race.js';
 import {createPeerTurns} from '../plate/peer-turns.js';
 import {advanceRaceTurn,raceTurnView} from '../spacetimedb/src/world/race-turn.mjs';
+import {courtyardCadence} from '../plate/courtyard-cadence.js';
 
 test('ordinary 30 Hz display delivers 120 Hz physics and an isolated missed frame recovers',()=>{
   const clock=createPlayTurnClock(120);
@@ -260,6 +261,57 @@ test('spectator networking stays independent during measured local rendering rec
   sim.game.destroy();
 });
 
+test('ten committed turns release into an idle courtyard despite expensive redraws throughout playback and after release',()=>{
+  const clock=createPlayTurnClock(120),cadence=courtyardCadence();
+  const state={map:{},actor:{x:1,y:2,z:3}},view=['follow',0,0,1],script={choice:'stop'};
+  let time=0,lastPaint=-1000,playTicks=0,release=null,idlePaints=0;
+  const turns=new Set(),preparations=new Set();
+  for(;time<85000;time+=16){
+    const interval=cadence(time,state,view,[]);
+    const owner=clock.state;
+    if((!owner || owner.phase==='playback') && time-lastPaint>=Math.max(interval,64)){
+      // During playback force the activity hint on as well: no render of
+      // a committed script can qualify the next thirty-second preparation.
+      clock.notePaint(time,time<200?225:90,16,false,Boolean(owner) || interval===0);
+      lastPaint=time;
+      if(release!==null)idlePaints++;
+    }
+    const dt=clock.advance(time,null,true,()=>script,null,false);
+    if(owner?.phase==='playback'){playTicks+=dt;turns.add(owner.recovery.index);}
+    if(clock.state?.recovery?.planningMs===30000)preparations.add(clock.state.round);
+    if(owner && !clock.state){assert.equal(release,null);release=time;}
+    if(release!==null)assert.equal(clock.state,null);
+  }
+  assert.deepEqual([...turns],[1,2,3,4,5,6,7,8,9,10]);
+  assert.equal(playTicks,1200);assert.equal(preparations.size,1);
+  assert.ok(release>50000 && time-release>16000);assert.ok(idlePaints>210);
+});
+
+test('same-scene demand continues with short plans until healthy active rendering or a map change rearms preparation',()=>{
+  const clock=createPlayTurnClock(120),script={choice:'stop'};
+  let time=0,scene='first';
+  function paint(cost,active=true,interval=32){
+    time+=interval;clock.notePaint(time,cost,interval,false,active,scene);
+    clock.advance(time,null,true,()=>script,null,false);
+  }
+  paint(80);paint(80);
+  assert.equal(clock.state.recovery.planningMs,30000);
+  while(clock.state){time+=32;clock.advance(time,null,true,()=>script,null,false);}
+  // A long healthy-looking frozen menu or idle view cannot re-arm analysis.
+  clock.reset({sameScene:true});
+  for(let i=0;i<100;i++)paint(2,false);
+  paint(90);paint(90);
+  assert.equal(clock.state.recovery.planningMs,1500);
+  assert.equal(clock.state.recovery.total,5);
+  while(clock.state){time+=32;clock.advance(time,null,true,()=>script,null,false);}
+  for(let i=0;i<50;i++)paint(5);
+  paint(90);paint(90);
+  assert.equal(clock.state.recovery.planningMs,30000);
+  while(clock.state){time+=32;clock.advance(time,null,true,()=>script,null,false);}
+  scene='second';paint(90);paint(90);
+  assert.equal(clock.state.recovery.planningMs,30000);
+});
+
 test('one expensive draw outside the repeat window and a late receipt do not start rendering analysis',()=>{
   const clock=createPlayTurnClock(120);
   clock.notePaint(0,500);clock.advance(0);
@@ -311,6 +363,7 @@ test('both peer seats see the rendering horizon, keep early plans sealed, and co
   drivers[1].tick();await exchange();
   for(let i=1;i<=5;i++){
     for(const d of drivers){assert.equal(d.state.recovery.total,5);assert.equal(d.state.recovery.index,i);}
+    if(i===5)drivers.forEach(d=>d.prepareRendering(10));
     if(i===1){
       assert.equal(drivers[0].state.nextAt,30000);
       drivers[1].submit(settings);
@@ -328,4 +381,7 @@ test('both peer seats see the rendering horizon, keep early plans sealed, and co
   }
   assert.equal(link.turn.resume,true);
   assert.ok(drivers.every(d=>!d.active));
+  drivers[0].prepareRendering(5,true);
+  drivers[0].tick();await exchange();drivers[1].tick();await exchange();
+  assert.ok(drivers.every(d=>d.state.recovery===null && d.state.nextAt-time<=1500));
 });

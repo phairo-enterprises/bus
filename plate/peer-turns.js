@@ -124,13 +124,17 @@ export function createPeerTurns({race,request,now,linkHealthy,report}) {
     get active(){return current!==null;},get state(){return current;},
     begin,observe,submit,tick,stop(){finished=true;},
     configure(draft){settings={...draft};if(current?.phase==='planning' && !current.recovery)Object.assign(current,{automatic:settings.automatic,turnSizeMs:settings.size});},
-    prepareRendering(total){
-      if(current?.recovery && current.recovery.index<current.recovery.total)return;
+    prepareRendering(total,continuation=false){
+      if(current?.recovery)return;
+      // After an agreed horizon both seats can use an ordinary sealed
+      // rendering turn for fresh demand, including on existing gateways.
+      if(continuation){if(!current)begin('rendering');return;}
       pendingRecovery=Math.max(pendingRecovery,total);
       if(!current)begin('rendering');
     },
-    observePressure(time,link,draft){
+    observePressure(time,link,draft,allowRendering=true){
       settings={...draft};
+      if(link?.source==='rendering' && (!allowRendering || current?.recovery))link=null;
       if(link || !linkHealthy()){pressureAt=time;if(!current)begin(link?.source??'network');}
     },
     noteDisplayPressure(){pressureAt=now();}

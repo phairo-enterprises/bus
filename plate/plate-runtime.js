@@ -1119,7 +1119,7 @@ export function createPlateGame(canvas, options={}) {
     const allowTurns=playing && usesPressureTurns(map);
     const link=allowTurns ? options.readNetworkPressure?.(now)??options.readBudgetPressure?.(now) : null;
     const peer=allowTurns ? options.peerTurns?.() : null;
-    peer?.observePressure(now,link,draft);
+    peer?.observePressure(now,link,draft,playClock.allowRenderFallback);
     const count=playClock.advance(now,link,playing,commitScript,peer,allowTurns);
     playbackScript=playClock.state?.phase==='playback'?playClock.state.script:null;
     if(playbackScript && !playbackScript.announced){
@@ -1176,7 +1176,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function setPaused(value) {
     if (!active || paused===Boolean(value)) return;
-    paused=Boolean(value); clearInput();playClock.reset();
+    paused=Boolean(value); clearInput();playClock.reset({sameScene:true});
     if (frame!==null && cancelFrame) cancelFrame(frame);
     frame=paused || !getFrame ? null : getFrame(animate);
   }
@@ -1239,13 +1239,13 @@ export function createPlateGame(canvas, options={}) {
   }
   function runMovementBranch(run) {
     if(!parkedMovement)return false;
-    runningBranch=Boolean(run);clearInput();playClock.reset();return runningBranch;
+    runningBranch=Boolean(run);clearInput();playClock.reset({sameScene:true});return runningBranch;
   }
   function returnMovement() {
     if(!parkedMovement)return false;
     ({actor,tick,mapTick,movementTick}=parkedMovement);
     parkedMovement=null;runningBranch=false;
-    clearInput();playClock.reset();
+    clearInput();playClock.reset({sameScene:true});
     emit();return true;
   }
   function setLocalStepAdmission(fn) {admitLocalStep=fn;}
