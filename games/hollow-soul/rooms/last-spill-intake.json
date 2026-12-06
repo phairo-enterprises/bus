@@ -9,7 +9,11 @@
     "campaignFiles": [
       "engine-game/campaign/data/geometry.mjs",
       "engine-game/campaign/data/firsthand-binding.mjs",
-      "engine-game/campaign/data/firsthand-extension.mjs"
+      "engine-game/campaign/data/firsthand-extension.mjs",
+      "engine-game/campaign/sever/multi-room-data.mjs",
+      "engine-game/campaign/sever/native-bars.mjs",
+      "engine-game/campaign/sever/native-bar-props.mjs",
+      "engine-game/campaign/sever/bar-guide.mjs"
     ],
     "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
     "access": {
@@ -29,7 +33,8 @@
     "avatarOffset": [
       -310,
       -240
-    ]
+    ],
+    "maintenanceBase": "db8dc320883f46ada8ee2e78dca9937972e393f2"
   },
   "room": {
     "id": "campaign:intake",
@@ -198,6 +203,30 @@
       "bidirectional": true
     }
   ],
-  "fixtures": [],
-  "interactions": []
+  "fixtures": [
+    {
+      "id": "maintenance-last-spill-intake",
+      "label": "Lower step bar control",
+      "x": 313,
+      "y": 243,
+      "style": "gauge"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "LOWER_MAINTENANCE_BAR:campaign:intake",
+      "command": "LOWER_MAINTENANCE_BAR",
+      "payload": {
+        "objectId": "campaign:intake"
+      },
+      "objectId": "campaign:intake",
+      "anchor": {
+        "u": 313,
+        "v": 243
+      },
+      "label": "Lower the bar across the lower step",
+      "range": 0,
+      "kind": "mechanism"
+    }
+  ]
 }

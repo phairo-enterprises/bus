@@ -17,6 +17,7 @@ import {enrichArchiveCabinetScene} from './engine-game/campaign/archive-cabinet-
 import {archiveInvestigationLeads} from './engine-game/campaign/archive-investigation-leads.mjs';
 import {worksJournal,worksJournalPage} from './engine-game/campaign/works-journal.mjs';
 import {imperialWorksPage} from './engine-game/campaign/imperial-works-page.mjs';
+import {barGuide} from './engine-game/campaign/sever/bar-guide.mjs';
 import {reservoirWalk} from './engine-game/campaign/sever/reservoir-walk.mjs';
 import {createMaintenanceCampaignSession} from './experiments/object-local-motion/maintenance-session.mjs';
 import {nativeBarProps} from './engine-game/campaign/sever/native-bar-props.mjs';
@@ -216,6 +217,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
             if (lead) page = {...(page ?? {label:"Measure Gate"}),route:lead,
               lines:[...(page?.lines ?? []),{speaker:"ROUTE",text:lead.text}]};
           }
+          page = barGuide(rules,game,page);
           const local = measureGateLocalScene(rules);
           if (local) {
             const route = page?.route;

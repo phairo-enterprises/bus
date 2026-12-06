@@ -10,7 +10,11 @@
       "engine-game/campaign/data/geometry.mjs",
       "engine-game/campaign/data/firsthand-binding.mjs",
       "engine-game/campaign/data/firsthand-extension.mjs",
-      "engine-game/campaign/shelter-brace/native-state.mjs"
+      "engine-game/campaign/shelter-brace/native-state.mjs",
+      "engine-game/campaign/sever/multi-room-data.mjs",
+      "engine-game/campaign/sever/native-bars.mjs",
+      "engine-game/campaign/sever/native-bar-props.mjs",
+      "engine-game/campaign/sever/bar-guide.mjs"
     ],
     "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
     "access": {
@@ -30,7 +34,8 @@
     "avatarOffset": [
       -270,
       -220
-    ]
+    ],
+    "maintenanceBase": "db8dc320883f46ada8ee2e78dca9937972e393f2"
   },
   "room": {
     "id": "campaign:shelter-gallery",
@@ -154,7 +159,7 @@
     },
     {
       "id": "quiet-brace-pin",
-      "label": "Relief pin",
+      "label": "Relief pin and south notch bar control",
       "x": 273,
       "y": 217,
       "style": "gauge"
@@ -203,6 +208,21 @@
       "sceneId": "AF08",
       "command": "CAMPAIGN_INTERACT",
       "interactionId": "SECURE_SHELTER_RETURN"
+    },
+    {
+      "id": "LOWER_MAINTENANCE_BAR:campaign:shelter-gallery",
+      "command": "LOWER_MAINTENANCE_BAR",
+      "payload": {
+        "objectId": "campaign:shelter-gallery"
+      },
+      "objectId": "campaign:shelter-gallery",
+      "anchor": {
+        "u": 273,
+        "v": 217
+      },
+      "label": "Lower the bar across the south notch",
+      "range": 0,
+      "kind": "mechanism"
     }
   ]
 }

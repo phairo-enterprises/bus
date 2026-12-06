@@ -10,7 +10,11 @@
       "engine-game/campaign/data/geometry.mjs",
       "engine-game/campaign/data/firsthand-binding.mjs",
       "engine-game/campaign/data/firsthand-extension.mjs",
-      "engine-game/campaign/test-floor/native-sled.mjs"
+      "engine-game/campaign/test-floor/native-sled.mjs",
+      "engine-game/campaign/sever/multi-room-data.mjs",
+      "engine-game/campaign/sever/native-bars.mjs",
+      "engine-game/campaign/sever/native-bar-props.mjs",
+      "engine-game/campaign/sever/bar-guide.mjs"
     ],
     "status": "Provisional route. Campaign contact, footprint, action and edition rules remain authoritative.",
     "access": {
@@ -30,7 +34,8 @@
     "avatarOffset": [
       -290,
       -240
-    ]
+    ],
+    "maintenanceBase": "db8dc320883f46ada8ee2e78dca9937972e393f2"
   },
   "room": {
     "id": "campaign:test-gallery",
@@ -204,6 +209,13 @@
       "x": 290,
       "y": 240,
       "style": "bench"
+    },
+    {
+      "id": "maintenance-test-floor-gallery",
+      "label": "Low ledge bar control",
+      "x": 293,
+      "y": 243,
+      "style": "gauge"
     }
   ],
   "interactions": [
@@ -253,6 +265,21 @@
       },
       "range": 0,
       "kind": "inspection"
+    },
+    {
+      "id": "LOWER_MAINTENANCE_BAR:campaign:test-gallery",
+      "command": "LOWER_MAINTENANCE_BAR",
+      "payload": {
+        "objectId": "campaign:test-gallery"
+      },
+      "objectId": "campaign:test-gallery",
+      "anchor": {
+        "u": 293,
+        "v": 243
+      },
+      "label": "Lower the bar across the low ledge",
+      "range": 0,
+      "kind": "mechanism"
     }
   ]
 }
