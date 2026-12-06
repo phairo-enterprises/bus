@@ -77,7 +77,7 @@ test('W, dash, both triggers and fire keep independent holds while the shoulder 
     rendererOptions:{zoomControl:{read:()=>lens.zoom,set:lens.setZoom}},
     document:doc,navigator:{getGamepads:()=>[pad]},createFocusedGamepadReader,sampleStandardGamepad,
     isHollowSoul:off,reviveActive:off,freeFlight:off,controlsBlocked:off,shellActive:()=>true,
-    program:false,commandBoard:false,integrated:false,raceSpectator:null,panel:{open:false}
+    program:false,commandBoard:false,integrated:false,raceSpectator:null,hologramInspection:null,panel:{open:false}
   });
   const key=(code,down=true)=>device.keyboard({code,preventDefault(){}},down);
   key('KeyW');key('ShiftLeft');key('KeyJ');
