@@ -1,3 +1,4 @@
+import {outsideApproach} from './engine-game/campaign/outside-approach.mjs';
 import {lowerSluicePage} from './engine-game/campaign/lower-sluice.mjs';
 import {dryIntakePage} from './engine-game/campaign/dry-intake.mjs';
 import {measureGateLocalScene} from './engine-game/campaign/measure-gate-local-scene.mjs';
@@ -230,7 +231,8 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
       const route = (loaded && regulatorReturn(rules,position,game.getAvailableContacts,cycleView)) ||
         (maintenance && reservoirWalk(rules,position,game.getAvailableContacts,game.getAvailableInteractions)) ||
         waterlineGuide(rules,position,
-        game.getAvailableContacts,game.getAvailableInteractions);
+        game.getAvailableContacts,game.getAvailableInteractions) ||
+        (maintenance && outsideApproach(rules,page,game));
       if (!route) return page;
       return {...page,route,lines:[...page.lines,{speaker:'ROUTE',text:route.text}]};
     },
