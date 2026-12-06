@@ -388,6 +388,8 @@ globalThis.ObservationMap=(()=>{
     const viewportScale=Math.min((apertureRight-apertureLeft)/w,(apertureBottom-apertureTop)/h);
     const imageScale=viewportScale*mapZoom;
     const imageX=(apertureLeft+apertureRight)/2;
+    const imageLeft=imageX-w*viewportScale/2,imageRight=imageX+w*viewportScale/2;
+    const imageTop=(apertureTop+apertureBottom-h*viewportScale)/2,imageBottom=imageTop+h*viewportScale;
     const imageY=(apertureTop+apertureBottom)/2+(bottomStop.y-topStop.y)*(visiblePan-.5);
     const focalX=w*.5*optics.x*imageScale,focalY=h*.5*optics.y*imageScale;
     const cx=imageX-w*.5*optics.offsetX*imageScale,cy=imageY+h*.5*optics.offsetY*imageScale;
@@ -416,13 +418,20 @@ globalThis.ObservationMap=(()=>{
     const width=Math.max(1,clamp(Math.ceil(Math.max(...points.map(p=>p.x)))+rimPad,left+1,w)-left);
     const height=Math.max(1,clamp(Math.ceil(maxY(points))+rimPad,top+1,h)-top);
     const quality=levels[detail],full=detail==='full',cap=Math.min(quality.cap,phone && detail==='medium'?480:Infinity,Math.max(w,h));
-    // Spend the terrain raster on its projected volume alone.
-    const rasterLeft=clamp(Math.floor(apertureLeft)-2,left,left+width-1);
-    const rasterTop=clamp(Math.floor(apertureTop)-2,top,top+height-1);
-    const rasterW=Math.max(1,Math.min(left+width,Math.ceil(apertureRight)+2)-rasterLeft);
-    const rasterH=Math.max(1,Math.min(top+height,Math.ceil(apertureBottom)+2)-rasterTop);
-    const density=Math.min(quality.density,cap/Math.max(rasterW,rasterH));
-    const layerW=Math.max(1,Math.round(rasterW*density)),layerH=Math.max(1,Math.round(rasterH*density));
+    // Preserve the housing's sample pitch and grid phase. Allocate only the
+    // optical image and three raster pixels for boundary marks and filtering.
+    const gridLeft=clamp(Math.floor(apertureLeft)-2,left,left+width-1);
+    const gridTop=clamp(Math.floor(apertureTop)-2,top,top+height-1);
+    const gridW=Math.max(1,Math.min(left+width,Math.ceil(apertureRight)+2)-gridLeft);
+    const gridH=Math.max(1,Math.min(top+height,Math.ceil(apertureBottom)+2)-gridTop);
+    const density=Math.min(quality.density,cap/Math.max(gridW,gridH));
+    const gridCols=Math.max(1,Math.round(gridW*density)),gridRows=Math.max(1,Math.round(gridH*density));
+    const dx=gridCols/gridW,dy=gridRows/gridH;
+    const col=clamp(Math.floor((imageLeft-gridLeft)*dx)-3,0,gridCols-1);
+    const row=clamp(Math.floor((imageTop-gridTop)*dy)-3,0,gridRows-1);
+    const layerW=clamp(Math.ceil((imageRight-gridLeft)*dx)+3,col+1,gridCols)-col;
+    const layerH=clamp(Math.ceil((imageBottom-gridTop)*dy)+3,row+1,gridRows)-row;
+    const rasterLeft=gridLeft+col/dx,rasterTop=gridTop+row/dy,rasterW=layerW/dx,rasterH=layerH/dy;
     const glassBacking=(follow?(visionPlacement==='auto'?clamp((coverage-2)/2,0,1):0):1)*opacity*.16;
     const state=[primary.x,primary.y,primary.z,primary.yaw,primary.pitch,primary.roll,actorColor,hidePortrait,plainTint,b.right.x,b.right.y,b.right.z,b.up.x,b.up.y,b.up.z,
       b.forward.x,b.forward.y,b.forward.z,b.fov,optics.x,optics.y,optics.offsetX,optics.offsetY,inspection?.yaw,inspection?.pitch,
@@ -440,15 +449,13 @@ globalThis.ObservationMap=(()=>{
     const outW=Math.max(1,Math.round(width*dp)),outH=Math.max(1,Math.round(height*dp));
     if(canvas.width!==outW||canvas.height!==outH){canvas.width=outW;canvas.height=outH;}
     if(v.layer.width!==layerW||v.layer.height!==layerH){v.layer.width=layerW;v.layer.height=layerH;}
-    const paint=v.layer.getContext('2d'),dx=layerW/rasterW,dy=layerH/rasterH;
-    paint.setTransform(dx,0,0,dy,-rasterLeft*dx,-rasterTop*dy);paint.clearRect(rasterLeft,rasterTop,rasterW,rasterH);
+    const paint=v.layer.getContext('2d');
+    paint.setTransform(dx,0,0,dy,-gridLeft*dx-col,-gridTop*dy-row);paint.clearRect(rasterLeft,rasterTop,rasterW,rasterH);
     const angle=Math.abs(b.forward.y),alpha=opacity*(.70+.12*angle);
     // The physical housing is viewed through the world lens. Its contents use
     // that same pinhole and optical frame. Map zoom and pan are a uniform
     // image scale and translation, so parallel lines share the world's
     // vanishing points and a turn or roll needs no special handling.
-    const imageLeft=imageX-w*viewportScale/2,imageRight=imageX+w*viewportScale/2;
-    const imageTop=(apertureTop+apertureBottom-h*viewportScale)/2,imageBottom=imageTop+h*viewportScale;
     const xmin=(imageLeft-cx)/focalX,xmax=(imageRight-cx)/focalX;
     const ymin=(cy-imageBottom)/focalY,ymax=(cy-imageTop)/focalY;
     // Signed distances are linear in camera space up to a constant factor.
@@ -656,7 +663,7 @@ globalThis.ObservationMap=(()=>{
           const point=local(s);
           if(!clipCode(point)){
             const pixel=surveyPoint(point);
-            const key=Math.floor((pixel.x-rasterLeft)*dx)+','+Math.floor((pixel.y-rasterTop)*dy);
+            const key=Math.floor((pixel.x-gridLeft)*dx)+','+Math.floor((pixel.y-gridTop)*dy);
             const old=subpixels.get(key);
             if(!old || point.z<old.depth){
               const color=root.material?.color;
@@ -836,7 +843,7 @@ globalThis.ObservationMap=(()=>{
     const socketPoint=cameraPoint(projector.socket.position);
     const socket=shell?null:socketPoint.z>=near?screen(socketPoint):null;
     const position=hand;
-    v.placement={x:position.x,y:position.y,radius:Math.max(ballRadius+4,Math.min(rasterW,rasterH)/2),ballRadius,progress,range,width,height,placeSymbol,
+    v.placement={x:position.x,y:position.y,radius:Math.max(ballRadius+4,Math.min(gridW,gridH)/2),ballRadius,progress,range,width,height,placeSymbol,
       pan:visiblePan,panStops:[topStop,bottomStop],emerging:shell || follow && nearMap<1,
       aperture:shell?'body':'deck',pixelsPerMetre,imageX,imageY,imageScale,nearMetres:surveyNear,
       worldScale,inverted:b.up.y<0,planeY:base.y,detail,opacity,physicalScale:gain,coverage,visionPlacement,visionOpacity:1,pupil,rearFaces,frontFaces,opticalPitch:Math.asin(clamp(b.forward.y,-1,1)),
