@@ -1,3 +1,4 @@
+import {measureGateLocalScene} from './engine-game/campaign/measure-gate-local-scene.mjs';
 import {presentCorvinOperation} from './engine-game/campaign/corvin-operation-scene.mjs';
 import {presentCounterRoadReturn} from './engine-game/campaign/counter-road-return.mjs';
 import {presentBrinWorkFollowup} from './engine-game/campaign/brin-work-followup.mjs';
@@ -200,6 +201,14 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
         page = footCoursePage(rules,page,interactionId,game.getAvailableContacts);
         page = enrichArchiveCabinetScene(rules,page);
         page = presentCorvinOperation(rules,page);
+        if (!interactionId) {
+          const local = measureGateLocalScene(rules);
+          if (local) {
+            const route = page?.route;
+            return { ...local, label:'Measure Gate', context:'present-location',
+              ...(route ? {route,lines:[...local.lines,{speaker:'ROUTE',text:route.text}]} : {}) };
+          }
+        }
         if (!interactionId && ['AF02','AF04','AF09'].includes(page?.sceneId)) {
           const leads = archiveInvestigationLeads(rules);
           if (leads.length) {
