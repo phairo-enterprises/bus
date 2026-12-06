@@ -20,8 +20,10 @@ for (const {start, opening, entry, machine, result, steps} of routes) {
     function reopen() {
       const saved = JSON.stringify(game.exportReplay());
       const state = game.getAcceptedState(), page = game.getCampaignContent();
+      const journal = game.getRegionalJournal();
       game = openHollowSoulCampaign({...profile, replay:JSON.parse(saved)});
       assert.deepEqual(game.getAcceptedState(), state);
+      assert.deepEqual(game.getRegionalJournal(),journal);
       assert.deepEqual(game.getCampaignContent(), page);
       assert.equal(JSON.stringify(game.exportReplay()), saved);
     }
@@ -66,6 +68,13 @@ for (const {start, opening, entry, machine, result, steps} of routes) {
     assert.equal(rules().regionalStory.mechanisms[machine], result);
     assert.equal(game.getCampaignContent().route, undefined);
     if (start === 'A') assert.equal(game.getCampaignContent().variant, 'restored');
+    const journal=game.getRegionalJournal();
+    assert.deepEqual(journal.map(row=>row.interactionId),[opening,entry,...steps]);
+    if(start==='A'){
+      const visits=journal.filter(row=>row.interactionId==='ASK_SELLA');
+      assert.match(visits[0].lines.map(line=>line.text).join(' '),/new fitting will not seat/);
+      assert.match(visits[1].lines[0].text,/old fitting holds/);
+    }
     assert.deepEqual(game.getCampaignContent(opening), openingPage);
     assert.deepEqual(rules().coreTasks, credit);
     assert.deepEqual(rules().regionalStory.facts.find(a => a.actorID === 'unplayed-counterpart').known, []);

@@ -1,7 +1,6 @@
 import {measureGateLocalScene} from './engine-game/campaign/measure-gate-local-scene.mjs';
 import {presentCorvinOperation} from './engine-game/campaign/corvin-operation-scene.mjs';
-import {presentCounterRoadReturn} from './engine-game/campaign/counter-road-return.mjs';
-import {presentBrinWorkFollowup} from './engine-game/campaign/brin-work-followup.mjs';
+import {presentRegionalScene,regionalJournal} from './engine-game/campaign/regional-journal.mjs';
 import {previewCourseFinish} from './engine-game/campaign/course-preview.mjs';
 import {previewFood} from './engine-game/campaign/food-preview.mjs';
 import {footCoursePage} from "./engine-game/campaign/foot-course-page.mjs";
@@ -170,7 +169,8 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
   return Object.freeze({
     ...game,
     getSampleGauge,
-    ...(maintenance ? {getFoodPreview:()=>previewFood(game.getAcceptedState()),getArchiveInvestigationLeads:()=>archiveInvestigationLeads(game.getAcceptedState().rules),getReturnWorksJournal:()=>worksJournal(game.getAcceptedState().rules),getMaintenanceBars:()=>nativeBarProps(game.getAcceptedState().rules)} : {}),
+    ...(maintenance ? {getRegionalJournal:()=>regionalJournal(game.getAcceptedState().rules),
+      getFoodPreview:()=>previewFood(game.getAcceptedState()),getArchiveInvestigationLeads:()=>archiveInvestigationLeads(game.getAcceptedState().rules),getReturnWorksJournal:()=>worksJournal(game.getAcceptedState().rules),getMaintenanceBars:()=>nativeBarProps(game.getAcceptedState().rules)} : {}),
     ...(loaded ? {getTransferLoadTest:()=>cycleView(game.getAcceptedState().rules)} : {}),
     ...(handling ? {getTransferCustody:()=>handlingView(game.getAcceptedState().rules)} : {}),
     getCampaignContent(interactionId = null) {
@@ -194,8 +194,7 @@ export function openHollowSoulCampaign({ replay = null, matchId = replay?.matchI
       if (maintenance) {
         const rules = game.getAcceptedState().rules;
         page = imperialWorksPage(rules,page,interactionId);
-        page = presentBrinWorkFollowup(rules,page);
-        page = presentCounterRoadReturn(rules,page);
+        page = presentRegionalScene(rules,page);
         page = worksJournalPage(rules,page,interactionId);
         page = buriedPumpPage(rules,page,interactionId);
         page = footCoursePage(rules,page,interactionId,game.getAvailableContacts);
