@@ -1,4 +1,5 @@
 import {createLocationTranscript} from './location-transcript.js';
+import {createStrawmanRoom} from './strawman-room.js';
 import {atMuseumEntrance} from './museum-anchors.js';
 import {creatorCourses,hollowDoorways,retiredWingArrival} from './creator-atlas.js';
 import {sessionActorViews} from './session-badges.js';
@@ -39,6 +40,7 @@ function mapId(room) { return room==='world'?hub:activityMapId(room); }
 // The seat and the local practice driver share the plate's actor, level catalog,
 // controls and renderer. The server retains authority for an admitted session.
 export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox=null, readVision=()=>null) {
+  const strawmanRoom=createStrawmanRoom(browser);
   const demo=createWorldDemo(browser,()=>localPlateMode() && !seat.state().holdScene,()=>sandbox?.housing?.canAdvance??true);
   const practice=createActivityPractice(), held=new Set(), keys=new Set();
   const coursePresses=new Map();
@@ -1039,7 +1041,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return poses.some(overlaps)?poses.filter(p=>!overlaps(p)):poses;
   }
   let interior=null,interiorSource=null,interiorScope=null;
-  function view(local) {
+  function sceneView(local) {
     const shared=local.mapId===mapId(frame?.app.room);
     let displayPeers=hiddenPeers.size?peers.filter(p=>!hiddenPeers.has(p.id) || (frame?.plateId && p.plateId===frame.plateId)):peers;
     if(live()&&(frame?.waitRoomId??null)!==waitRooms.state().currentId)displayPeers=[];
@@ -1119,11 +1121,18 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     return base;
   }
+  function view(local){
+    const scene=sceneView(local);
+    if(!strawmanRoom.active)return scene;
+    const interiorId=scene.map?.waitRoom?.id??activePlate?.id;
+    const scope=demo.active?null:interiorId?scene.mapId+'/'+interiorId:scene.mapId;
+    return strawmanRoom.view(scene,scope);
+  }
   return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},travelUnavailable,
     newsReaders:()=>localPlateMode()&&!seat.state().holdScene?news.readers():readSharedNews(),
     speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
     recorder,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
-    configureLocalConnection,
+    configureLocalConnection,strawmanRoom,
     get localConnection(){
       const local=state();
       return {link,rate:requestedRate,load:destinationLoad,...sceneConditions(local.map,local.actor)};

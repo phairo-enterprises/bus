@@ -24,7 +24,11 @@ export function createPlayTurnClock(hz) {
     if(turn?.phase!=='planning' || !script)return false;
     turn.script=script;
     turn.phase='waiting';
+    if(turn.recovery?.local)turn.nextAt=0;
     return true;
+  }
+  function prepared(round) {
+    if(turn?.recovery?.local && turn.round===round && turn.phase==='planning')turn.nextAt=0;
   }
   function configure(size,auto) {
     if(size===500 || size===1000)turnSizeMs=size;
@@ -41,7 +45,8 @@ export function createPlayTurnClock(hz) {
     const interval=Math.min(1500,Math.max(500,elapsed*2,link?.interval||0));
     const source=link?.source??(link?'network':'rendering');
     observedPeer=peer;
-    const pressure=playing && allowShortTurns && (slow || link) && (source==='network' || now>=renderGraceUntil && paintHistory.allowFallback);
+    const pressure=playing && allowShortTurns && (link && source==='network' ||
+      peer && (slow || link) && now>=renderGraceUntil && paintHistory.allowFallback);
     if(peer?.active && slow && !peer.state?.recovery && paintHistory.allowFallback)peer.noteDisplayPressure();
     if(peer?.state?.recovery)paintHistory.held(true);
     if(!playing){paintHistory.held(Boolean(turn?.recovery));turn=null;}
@@ -51,11 +56,14 @@ export function createPlayTurnClock(hz) {
     const finished=turn?.phase==='playback' && turn.remaining===0;
     if(playing && (!turn || finished || turn.phase==='planning' && !turn.recovery && turn.source==='rendering')){
       const recovery=turn?.recovery;
-      const next=recovery && recovery.index<recovery.total?renderRecovery(recovery.total,recovery.index+1):null;
       const request=recovery || peer?.active?null:paintHistory.take(now);
-      if(next || request){
-        if(peer){if(request)peer.prepareRendering(request.total,request.continuation);}
-        else begin(now,'rendering',interval,next??renderRecovery(request.total,1,request.continuation));
+      if(request){
+        if(peer)peer.prepareRendering(request.total,request.continuation);
+        else if(!request.continuation){
+          // Local movement needs one preparation window. Shared races retain
+          // the negotiated horizon and receipts from both participants.
+          begin(now,'rendering',interval,{...renderRecovery(request.total),total:1,local:true});
+        }
       }else if(finished){
         if(recovery && (!link || link.source==='rendering')){
           turn=null;renderGraceUntil=now+10000;
@@ -89,7 +97,8 @@ export function createPlayTurnClock(hz) {
     if(owner){paintHistory.held(Boolean(owner.recovery));return;}
     paintHistory.note(now,cost,gap,overBudget,active,scene);
   }
-  return {advance,reset,submit,configure,notePaint,get allowRenderFallback(){return paintHistory.allowFallback;},
+  return {advance,reset,submit,configure,prepared,notePaint,get allowRenderFallback(){return paintHistory.allowFallback;},
+    get preparationPending(){return paintHistory.preparationPending;},
     suspend(now){previousMicros=Math.round(now*1000);},
     defer(count){if(turn?.phase==='playback')turn.remaining+=count;},get state(){return turn;}};
 }

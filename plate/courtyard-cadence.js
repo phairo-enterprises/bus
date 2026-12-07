@@ -15,17 +15,20 @@ function sameVisibleBodies(a=empty,b=empty){
 // coast; camera tracking and the far cache get regular opportunities to paint.
 export function courtyardCadence(){
   let last,peers,markers,activeUntil=0;
-  return function displayInterval(time,state,view,overlay){
+  function displayInterval(time,state,view,overlay){
     const a=state.actor;
     const values=[state.map,state.arrival,a.x,a.y,a.z,a.lookX,a.lookZ,a.lookPitch,a.lookRoll,a.eyeManeuver,a.facing,a.color,state.selectedDeviceId,state.nearDeviceId,
       ...view,...overlay];
     // Local population walks continuously, even beside a stationary player.
     // The idle paints show that motion. Shared seats still wake the full view.
     const observed=state.peers?.filter(body=>!body.approximate);
-    if(!last || values.some((v,i)=>v!==last[i]) || !sameVisibleBodies(peers,observed) || !sameVisibleBodies(markers,state.markers)){
+    displayInterval.changed=Boolean(last) && (values.some((v,i)=>v!==last[i]) ||
+      !sameVisibleBodies(peers,observed) || !sameVisibleBodies(markers,state.markers));
+    if(!last || displayInterval.changed){
       last=values;peers=observed;markers=state.markers;
       activeUntil=time+350;
     }
     return time<activeUntil?0:1000/15;
-  };
+  }
+  return displayInterval;
 }

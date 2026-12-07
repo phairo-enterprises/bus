@@ -75,7 +75,62 @@ globalThis.ObservationMap=(()=>{
       return center.x+radius>=-cx*extent/fx && center.x-radius<=(w-cx)*extent/fx &&
         center.y+radius>=-(h-cy)*extent/fy && center.y-radius<=cy*extent/fy;
     }
-    return {camera,screen,clip,visible,fy};
+    function bounds(c,r){
+      const z0=Math.max(near,c.z-r),z1=Math.max(z0,c.z+r);
+      const projectMin=(v,f,origin)=>origin+f*v/(v<0?z0:z1);
+      const projectMax=(v,f,origin)=>origin+f*v/(v>0?z0:z1);
+      return [projectMin(c.x-r,fx,cx),projectMin(-c.y-r,fy,cy),
+        projectMax(c.x+r,fx,cx),projectMax(-c.y+r,fy,cy)];
+    }
+    return {camera,screen,clip,visible,bounds,fy};
+  }
+  // Only fully covered cells accumulate depth layers. Gaps, silhouettes,
+  // lines and portrait transparency cannot hide geometry farther down a ray.
+  // Seven 42%-opaque sheets transmit about 2% of a broad face. In the
+  // courtyard removal replay, retaining two sheets preserved fine outlines.
+  const layerLimit=7,fineLayers=2;
+  function coverageBuffer(width,height){
+    const cell=4,cols=Math.ceil(width/cell),rows=Math.ceil(height/cell);
+    const counts=new Uint8Array(cols*rows),lastDepth=new Float64Array(cols*rows),fineDepth=new Float64Array(cols*rows);
+    const source=new Int32Array(cols*rows).fill(-1);
+    let saturated=0;
+    function hidden(box,near){
+      if(!saturated)return false;
+      const fine=box[2]-box[0]<16 && box[3]-box[1]<16;
+      const limit=fine?fineLayers:layerLimit,depth=fine?fineDepth:lastDepth;
+      const left=Math.max(0,Math.floor((box[0]-1)/cell)),right=Math.min(cols-1,Math.floor((box[2]+1)/cell));
+      const top=Math.max(0,Math.floor((box[1]-1)/cell)),bottom=Math.min(rows-1,Math.floor((box[3]+1)/cell));
+      for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
+        const i=y*cols+x;
+        if(counts[i]<limit || depth[i]>=near)return false;
+      }
+      return true;
+    }
+    function cover(points,box,far,order){
+      // Prove coverage at all four corners, leaving an antialiasing margin.
+      const left=Math.max(0,Math.ceil((box[0]+.5)/cell)),right=Math.min(cols,Math.floor((box[2]-.5)/cell));
+      const top=Math.max(0,Math.ceil((box[1]+.5)/cell)),bottom=Math.min(rows,Math.floor((box[3]-.5)/cell));
+      if(left>=right || top>=bottom)return;
+      // Each edge is a half-plane. Intersect horizontal intervals once
+      // per row instead of testing every corner of every covered cell.
+      for(let y=top;y<bottom;y++){
+        let lo=left,hi=right-1;
+        for(let i=0,j=points.length-1;i<points.length;j=i++){
+          const p=points[j],q=points[i],a=p.y-q.y,b=q.x-p.x;
+          const k=b*(y*cell-p.y)-a*p.x+Math.min(a,0)*cell+Math.min(b,0)*cell-(Math.abs(a)+Math.abs(b))*.5;
+          if(a>0)lo=Math.max(lo,Math.ceil(-k/(a*cell)));
+          else if(a<0)hi=Math.min(hi,Math.floor(-k/(a*cell)));
+          else if(k<0){hi=-1;break;}
+        }
+        for(let i=y*cols+lo,end=y*cols+hi;i<=end;i++){
+          if(counts[i]>=layerLimit || source[i]===order)continue;
+          source[i]=order;
+          lastDepth[i]=Math.max(lastDepth[i],far);
+          if(++counts[i]===fineLayers){fineDepth[i]=lastDepth[i];saturated++;}
+        }
+      }
+    }
+    return {hidden,cover,get occupied(){return saturated>0;}};
   }
   const faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]];
   const empty=Object.freeze([]),terrainCache=new WeakMap();
@@ -109,37 +164,68 @@ globalThis.ObservationMap=(()=>{
       actorColor,plainTint=false,hidePortrait=false,normal=1,time}={}){
     if(!snapshot?.primary || !snapshot.cameraBasis || !viewport?.width || !viewport.height){hide(canvas);return;}
     const {width,height}=viewport;
-    const density=Math.min(1,640/Math.max(width,height));
+    const basis=cameraFor(snapshot,projection);
+    let cap=640,record;
+    if(Number.isFinite(time)){
+      const a=snapshot.primary,p=basis.projection;
+      const layout=[width,height,projection,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,
+        p.x,p.y,p.offsetX,p.offsetY];
+      const pose=[basis.eye.x,basis.eye.y,basis.eye.z,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z,
+        a.x,a.y,a.z,a.yaw,a.pitch,a.roll];
+      const prev=previousFrames.get(canvas);
+      const sameLayout=prev && !canvas.hidden && layout.every((value,i)=>value===prev.layout[i]);
+      const same=sameLayout && pose.every((value,i)=>value===prev.pose[i]);
+      if(same && time-prev.time<100)return {visionOpacity:normal};
+      // The independent panel can hold a close pose for up to three frames
+      // when its last paint ran long. The overlaid projection stays locked
+      // to the world camera on every frame.
+      if(sameLayout && !projection && prev.cost>12 && time-prev.time<50 &&
+        Math.hypot(basis.eye.x-prev.eye.x,basis.eye.y-prev.eye.y,basis.eye.z-prev.eye.z)<unit*.4 &&
+        dot(basis.forward,prev.forward)>.9994 && dot(basis.up,prev.up)>.9994 &&
+        Math.hypot(a.x-prev.actor.x,a.y-prev.actor.y,a.z-prev.actor.z)<.4){
+        return {visionOpacity:normal};
+      }
+      // Moving eyes keep a fresh, registered frame. When the preceding
+      // survey used a frame's paint budget, reduce only its raster and
+      // projected LOD. Restore the full survey as soon as the eye settles.
+      if(prev && !same && !canvas.hidden && time-prev.time<250){
+        const cost=prev.cost;
+        cap=cost>12?Math.max(320,prev.cap-160):cost<4?Math.min(640,prev.cap+80):prev.cap;
+      }
+      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},forward:{...basis.forward},up:{...basis.up},actor:{x:a.x,y:a.y,z:a.z}};
+      previousFrames.set(canvas,record);
+    }
+    const started=performance.now();
+    const density=Math.min(1,cap/Math.max(width,height));
     const w=Math.max(1,Math.round(width*density)),h=Math.max(1,Math.round(height*density));
     if(canvas.width!==w)canvas.width=w;
     if(canvas.height!==h)canvas.height=h;
-    const basis=cameraFor(snapshot,projection);
-    if(Number.isFinite(time)){
-      const a=snapshot.primary,p=basis.projection;
-      const signature=[w,h,projection,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,
-        basis.eye.x,basis.eye.y,basis.eye.z,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z,
-        p.x,p.y,p.offsetX,p.offsetY,a.x,a.y,a.z,a.yaw,a.pitch,a.roll];
-      const prev=previousFrames.get(canvas);
-      if(!canvas.hidden && prev && time-prev.time<100 && signature.every((value,i)=>value===prev.signature[i]))
-        return {visionOpacity:normal};
-      previousFrames.set(canvas,{signature,time});
-    }
     const ctx=canvas.getContext('2d');
     canvas.hidden=false;
     ctx.clearRect(0,0,w,h);
     const lens=makeLens(basis,w,h,unit);
-    const queue=[];
+    const queue=[],candidates=[],coverage=coverageBuffer(w,h);
+    let skippedModels=0,skippedFaces=0,sourceOrder=0;
     function primitive(points,color,line=false,edge=false,side=0){
       const clipped=lens.clip(points,line);
       if(clipped.length<(line?2:3))return;
       const projected=clipped.map(lens.screen);
+      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,z0=Infinity,z1=-Infinity;
+      for(let i=0;i<projected.length;i++){
+        const {x,y}=projected[i],z=clipped[i].z;
+        x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+        z0=Math.min(z0,z);z1=Math.max(z1,z);
+      }
+      const box=[x0,y0,x1,y1];
+      if(coverage.hidden(box,z0)){skippedFaces++;return;}
       if(!line){
         let area=0;
         for(let i=0,j=projected.length-1;i<projected.length;j=i++)area+=projected[j].x*projected[i].y-projected[i].x*projected[j].y;
-        if(Math.abs(area)<.6 || side && side*area<=0)return;
+        if(Math.abs(area)<(cap<640?1.5:.6) || side && side*area<=0)return;
         if(area<0)projected.reverse();
+        coverage.cover(projected,box,z1,sourceOrder);
       }
-      queue.push({z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge});
+      queue.push({z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder});
     }
     const physicalPlates=new Set();
     function plate(p){
@@ -148,8 +234,7 @@ globalThis.ObservationMap=(()=>{
       const s=slab(p,unit);
       const center=lens.camera(s.center);
       if(!lens.visible(center,s.radius) || s.radius*lens.fy<.35*(center.z-s.radius))return;
-      const verts=s.points.map(lens.camera);
-      for(const ids of faces)primitive(ids.map(i=>verts[i]),s.color,false,true,s.side);
+      candidates.push({plate:s,center,radius:s.radius,near:center.z-s.radius,order:candidates.length});
     }
     for(const p of terrain??[])plate(p);
     for(const batch of terrainPreview??[])for(const p of batch.plates)plate(p);
@@ -158,7 +243,21 @@ globalThis.ObservationMap=(()=>{
       if(solid.terrainSurface && physicalPlates.has(solid.plateId))continue;
       const center=lens.camera(solid),radius=Math.hypot(solid.w,solid.h,solid.d)*.5;
       if(!lens.visible(center,radius))continue;
-      const span=lens.fy*Math.max(solid.w,solid.h,solid.d)/Math.max(.035,center.z-radius);
+      candidates.push({solid,center,radius,near:center.z-radius,order:candidates.length});
+    }
+    candidates.sort((a,b)=>a.near-b.near);
+    for(const {solid,plate,center,radius,near,order} of candidates){
+      sourceOrder=order;
+      // A portrait may extend past its body's collision bounds.
+      if(coverage.occupied && !solid?.round && !solid?.model?.isSprite && coverage.hidden(lens.bounds(center,radius),near)){
+        skippedModels++;continue;
+      }
+      if(plate){
+        const verts=plate.points.map(lens.camera);
+        for(const ids of faces)primitive(ids.map(i=>verts[i]),plate.color,false,true,plate.side);
+        continue;
+      }
+      const span=lens.fy*Math.max(solid.w,solid.h,solid.d)/Math.max(.035,near);
       const root=solid.model??solid.cabinetRoot;
       if(root?.isSprite || solid.round){
         const m=root?.isSprite?root.matrixWorld.elements:null;
@@ -169,9 +268,9 @@ globalThis.ObservationMap=(()=>{
         const scale=solid.portrait?.frameRatio??1;
         const rx=lens.fy*(m?Math.hypot(m[0],m[1],m[2])/unit:solid.w*scale)/(at.z*2);
         const ry=lens.fy*(m?Math.hypot(m[4],m[5],m[6])/unit:solid.h*scale)/(at.z*2);
-        queue.push({z:at.z,where,rx,ry,image,color:solid.color,opacity:solid.ghost ? .45 : (root?.material?.opacity??1)});
+        queue.push({z:at.z,where,rx,ry,image,color:solid.color,sourceOrder,opacity:solid.ghost ? .45 : (root?.material?.opacity??1)});
       }else if(root && snapshot.cabinetHologram){
-        if(span<.65)continue;
+        if(span<(cap<640?1.25:.65))continue;
         const model=snapshot.cabinetHologram(root,unit,meshLimit(span));
         for(const part of model.parts){
           const verts=part.vertices.map(lens.camera);
@@ -193,9 +292,9 @@ globalThis.ObservationMap=(()=>{
     // The character uses the same physical radius and authored portrait as the world.
     const actor=lens.camera(snapshot.primary);
     if(!hidePortrait && actor.z>.035){
-      queue.push({z:actor.z,character:true,where:lens.screen(actor),radius:lens.fy*(16/unit)/actor.z});
+      queue.push({z:actor.z,character:true,where:lens.screen(actor),radius:lens.fy*(16/unit)/actor.z,sourceOrder:candidates.length});
     }
-    queue.sort((a,b)=>b.z-a.z);
+    queue.sort((a,b)=>b.z-a.z || a.sourceOrder-b.sourceOrder);
     ctx.lineWidth=.7;ctx.lineJoin='round';
     let batch=null;
     function flush(){
@@ -231,7 +330,8 @@ globalThis.ObservationMap=(()=>{
       }
     }
     flush();ctx.globalAlpha=1;
-    return {visionOpacity:normal};
+    if(record)record.cost=performance.now()-started;
+    return {visionOpacity:normal,skippedModels,skippedFaces,drawn:queue.length};
   }
   function hide(canvas){if(canvas)canvas.hidden=true;}
   return Object.freeze({draw,hide,cameraFor,makeLens,meshLimit,modes,layers,select,moved,

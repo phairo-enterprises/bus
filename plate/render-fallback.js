@@ -763,7 +763,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(mapId!==state.mapId || builtEdition!==graphicsEdition() || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature) ||
       plateLayout!==state.map.space?.plates)build(state,options.cabinetStills);
     const inspecting=Boolean(options.newsroomExpanded);
-    if(!inspecting)lensState.setCinematic(state.actor.eyeManeuver || options.openingCamera);
+    if(!inspecting)lensState.setCinematic(!options.scoped && (state.actor.eyeManeuver || options.openingCamera));
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     const optic=options.opticalEye;
     const a=optic && !optic.fromLens?optic:state.actor;
@@ -1118,7 +1118,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
         else ball(marker,marker.kind==='drop'?actorCss.drop:actorCss.loot,7,'marker:'+marker.id);
       }
-      for(const coin of state.race?.pickups||[])ball(coin,actorCss.coin,6,'coin:'+coin.x+','+coin.y);
+      for(const coin of state.race?.pickups||[]){
+        const member=ZERO_CAST[coin.component];
+        ball(coin,member?.color??actorCss.coin,member?9:6,'coin:'+coin.x+','+coin.y);
+      }
       for(const glob of state.globRun?.remaining??[])ball(glob,pickupLook.glob.color,pickupLook.glob.radius,glob.id,false,4,'glob');
       if(state.recruit){
         const [x,y]=state.recruit.position,tint=ZERO_CAST[state.recruit.id].color;
@@ -1393,7 +1396,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     setFisheye(value){fisheye.setCoverage(value);dirty=true;},
     projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?fisheye.speech(projectSpeechPoint(T,camera,point)):null,
     mapFootprint:()=>fisheye.footprint(physicalFootprint),mapAnchor:()=>fisheye.anchor(insetAnchor),
-    warmView(point,actor,deadline){environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
+    warmView(point,actor,deadline){return environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     newsroomAt(x,y){
       const rect=canvas.getBoundingClientRect();
       if(x<rect.left || y<rect.top || x>=rect.right || y>=rect.bottom || surface.style.opacity==='0')return;

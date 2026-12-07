@@ -215,6 +215,16 @@ test('the cinematic HUD shows forward while hidden actions still dispatch and un
   assert.equal(f.cap('Insert').hasAttribute('data-physical'),false);
 });
 
+test('resizing the game during a physical W hold preserves forward movement until keyup',()=>{
+  const f=fixture();
+  f.win.emit('keydown',{code:'KeyW',target:f.canvas});
+  f.win.emit('resize');
+  f.win.emit('keydown',{code:'KeyW',repeat:true,target:f.canvas});
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true]]);
+  f.win.emit('keyup',{code:'KeyW',target:f.canvas});
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false]]);
+});
+
 test('the contact that opens the second view stays held through the automatic input-context switch',()=>{
   const f=fixture(new Map(),(id,down)=>{
     if(id==='up' && down){

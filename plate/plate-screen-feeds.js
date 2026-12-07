@@ -155,11 +155,15 @@ export function createScreenFeeds(document,onEnded,preview) {
   function hasSources() {
     return [...sources.values()].some(Boolean);
   }
+  function liveCapture(id) {
+    const source=sourceFor(id);
+    return source?.track?.readyState==='live'?source.id:null;
+  }
   function clear() {
     for (const id of pending.keys()) cancel(id);
     for (const id of sources.keys()) route(id, undefined);
     resolutions.clear();
   }
-  return {attach,setRoute,info,changeResolution,resetResolution,revision,drawable,hasSources,clear,
+  return {attach,setRoute,info,changeResolution,resetResolution,revision,drawable,hasSources,liveCapture,clear,
     observe:(state,camera,height)=>preview?.observe(state,camera,height,sourceFor)};
 }

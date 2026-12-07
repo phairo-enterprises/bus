@@ -193,7 +193,7 @@ export function createEnvironmentProxies(T){
   // Rasterize one predicted view into the same color/normal atlas used by
   // select(). No display mesh, camera, world body or active material is changed.
   function warm(point,actor,camera,focal,deadline){
-    if(!camera || !objects.size || !(focal>0) || unclaimed.size>=4)return;
+    if(!camera || !objects.size || !(focal>0) || unclaimed.size>=4)return true;
     if(warming && (warming.store.has(warming.key) || (warming.view && warming.store.size>=2)))warming=null;
     if(!warming){
       ahead.copy(camera,false);
@@ -206,7 +206,7 @@ export function createEnvironmentProxies(T){
       surfaces??=objects.values();
       for(let i=0;i<24 && performance.now()<deadline;i++){
         const next=surfaces.next();
-        if(next.done){surfaces=null;break;}
+        if(next.done){surfaces=null;return true;}
         const o=next.value,d=o.environmentLod;
         if(!frustum.intersectsObject(o))continue;
         if((o.userData.cityParcel||o.userData.cityDisplayParcel) && !(d.views?.size>=2)){
@@ -240,6 +240,7 @@ export function createEnvironmentProxies(T){
         warming=null;
       }
     }
+    return unclaimed.size>=4;
   }
   function dispose(){clearStage();for(const s of snapshots.values())s.dispose();snapshots.clear();}
   function index(stage,authored,mapId='world'){

@@ -93,6 +93,46 @@ test('near-plane triangles retain visible polygons and rejection bounds hold at 
   assert.equal(lens.clip(tri([0,0,1],[0,0,-2]),true).length,2);
 });
 
+test('overlapping sheets saturate locally before resolving distant meshes and leave the open sightline intact',()=>{
+  const c=camera([0,0,0]);c.rotation.set(0,0,0);c.updateMatrixWorld();
+  const sheets=Array.from({length:10},(_,i)=>({
+    x:0,y:0,z:-3-i*.16,w:1.5,h:1.5,d:.005,color:i%2?0x35c9df:0xe93f75
+  }));
+  const visibleModel={id:'visible'},hiddenModel={id:'behind the sheets'};
+  const solid=(x,model)=>({x,y:0,z:-8,w:.12,h:.12,d:.05,model});
+  const calls=[];
+  const draw=walls=>ObservationMap.draw(recorder().canvas,{
+    cameraBasis:cameraBasis(c),primary,solids:[solid(0,hiddenModel),solid(2.6,visibleModel),...walls],
+    cabinetHologram(root){calls.push(root);return {parts:[]};}
+  },{viewport,unitsPerMetre:1,hidePortrait:true});
+  const stats=draw(sheets);
+  assert.ok(stats.skippedModels>0);
+  assert.deepEqual(calls,[visibleModel]);
+  calls.length=0;
+  draw(sheets.slice(0,1));
+  assert.deepEqual(calls,[hiddenModel,visibleModel]);
+});
+
+test('an expensive moving panel reduces its raster, keeps projection current and restores full detail at rest',t=>{
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'performance');
+  let elapsed=0,reads=0;
+  Object.defineProperty(globalThis,'performance',{configurable:true,value:{now:()=>elapsed}});
+  t.after(()=>Object.defineProperty(globalThis,'performance',previous));
+  const c=camera(),r=recorder(),snap={primary,cameraBasis:cameraBasis(c)};
+  function draw(time,x,projection=false){
+    c.position.x=x;c.updateMatrixWorld();snap.cameraBasis=cameraBasis(c);
+    return ObservationMap.draw(r.canvas,snap,{viewport,time,projection,hidePortrait:true,readSolids(){
+      reads++;elapsed+=18;return [];
+    }});
+  }
+  draw(0,0);draw(16,1);
+  assert.equal(reads,1);
+  draw(60,5);assert.equal(r.canvas.width,480);
+  draw(120,10);assert.equal(r.canvas.width,320);
+  draw(135,11,true);draw(150,12,true);assert.equal(reads,5);
+  draw(260,12,true);assert.equal(r.canvas.width,640);
+});
+
 test('depth order, drift, streaming and stationary raster reuse stay independent of normal field visibility',()=>{
   const c=camera([0,40,200]);const b=cameraBasis(c),r=recorder();
   const near={x:0,y:0,z:0,w:1,h:1,d:1,color:0xff0102};
