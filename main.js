@@ -35,7 +35,7 @@ function setShellLaunched(launched) {
     let pendingTextEntry = route.get('view') === 'text';
     const localCarStart = location.origin === 'http://192.168.66.1:12783' && !route.has('open');
     let pendingWorldEntry = localCarStart || route.get('play') === 'online' || route.get('preview') === 'local' ||
-        ['hollow-soul','revive','game-museum','comma','car','zero-bonus'].includes(route.get('open'));
+        ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
 
     function requestImmersion() {
         const root = document.documentElement;

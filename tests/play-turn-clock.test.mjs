@@ -18,26 +18,14 @@ test('ordinary 30 Hz display delivers 120 Hz physics and an isolated missed fram
   assert.equal(clock.state,null);
 });
 
-test('sustained rendering pressure admits a bounded script and returns to real time after recovery',()=>{
+test('slow display callbacks alone keep local movement live',()=>{
   const clock=createPlayTurnClock(120);
-  for(const t of [0,55,110,165])clock.advance(t);
-  assert.equal(clock.state.source,'rendering');
-  assert.equal(clock.state.phase,'planning');
-  const due=clock.state.nextAt;
-  const script={choice:'continue'};
   let ticks=0;
-  for(let now=185;now<due;now+=20){
-    assert.equal(clock.advance(now,null,true,()=>script),0);
-    assert.equal(clock.state.phase,'planning');
+  for(let time=0;time<=600;time+=60){
+    ticks+=clock.advance(time);
+    assert.equal(clock.state,null);
   }
-  assert.equal(clock.advance(due,null,true,()=>script),0);
-  assert.equal(clock.state.phase,'playback');
-  assert.equal(clock.state.script,script);
-  for(let frame=1;frame<=15;frame++)ticks+=clock.advance(due+frame*1000/30);
-  assert.equal(ticks,60);
-  assert.equal(clock.state.remaining,0);
-  clock.advance(due+520);
-  assert.equal(clock.state,null);
+  assert.equal(ticks,72);
 });
 
 test('manual one-second turns wait for submission and receipt, then play exactly 120 ticks',()=>{
@@ -209,8 +197,8 @@ test('released movement and clutch survive a stalled receipt for one tick, and p
   sim.game.destroy();reference.game.destroy();
 });
 
-test('two measured expensive draws select a bounded horizon, prepare for 30 seconds and play every committed tick',()=>{
-  for(const [cost,total,size] of [[75,5,500],[250,10,1000],[600,20,1000]]){
+test('measured local preparation releases on readiness, explicit submission, or the deadline and preserves committed ticks',()=>{
+  for(const [cost,finish,size] of [[75,'ready',500],[250,'submit',1000],[600,'deadline',1000]]){
     const clock=createPlayTurnClock(120),automatic={choice:'stop'},chosen={choice:'reverse'};
     const frame=(t,link=null)=>clock.advance(t,link,true,()=>automatic,null,false);
     frame(0);clock.configure(500,false);
@@ -220,26 +208,20 @@ test('two measured expensive draws select a bounded horizon, prepare for 30 seco
     const deadline=clock.state.nextAt;
     assert.equal(deadline,30240);
     assert.equal(clock.state.turnSizeMs,size);
-    assert.deepEqual(clock.state.recovery,{index:1,total,size,planningMs:30000});
-    assert.equal(clock.submit(chosen),true);
-    assert.equal(frame(deadline-1),0);
-    assert.equal(clock.state.phase,'waiting');
-    let t=deadline;
-    for(let i=1;i<=total;i++){
-      frame(t);
-      assert.equal(clock.state.phase,'playback');
-      assert.equal(clock.state.recovery.index,i);
-      assert.equal(clock.state.script,i===1?chosen:automatic);
-      let ticks=0;
-      for(let j=0;j<size/25;j++){t+=25;ticks+=frame(t);}
-      assert.equal(ticks,size*120/1000);
-      t+=10;frame(t);
-      if(i<total){
-        assert.equal(clock.state.phase,'planning');
-        assert.equal(clock.state.recovery.total,total);
-        t=clock.state.nextAt;
-      }
-    }
+    assert.deepEqual(clock.state.recovery,{index:1,total:1,size,planningMs:30000,local:true});
+    clock.prepared(clock.state.round-1);
+    frame(250);assert.equal(clock.state.phase,'planning');
+    if(finish==='ready')clock.prepared(clock.state.round);
+    if(finish==='submit')assert.equal(clock.submit(chosen),true);
+    let t=finish==='deadline'?deadline:300;
+    if(finish==='deadline')assert.equal(frame(t-1),0);
+    frame(t);
+    assert.equal(clock.state.phase,'playback');
+    assert.equal(clock.state.script,finish==='submit'?chosen:automatic);
+    let ticks=0;
+    for(let j=0;j<size/25;j++){t+=25;ticks+=frame(t);}
+    assert.equal(ticks,size*120/1000);
+    frame(t+10);
     assert.equal(clock.state,null);
   }
 });
@@ -261,7 +243,7 @@ test('spectator networking stays independent during measured local rendering rec
   sim.game.destroy();
 });
 
-test('ten committed turns release into an idle courtyard despite expensive redraws throughout playback and after release',()=>{
+test('one local turn releases into the courtyard despite expensive redraws throughout playback and after release',()=>{
   const clock=createPlayTurnClock(120),cadence=courtyardCadence();
   const state={map:{},actor:{x:1,y:2,z:3}},view=['follow',0,0,1],script={choice:'stop'};
   let time=0,lastPaint=-1000,playTicks=0,release=null,idlePaints=0;
@@ -282,12 +264,12 @@ test('ten committed turns release into an idle courtyard despite expensive redra
     if(owner && !clock.state){assert.equal(release,null);release=time;}
     if(release!==null)assert.equal(clock.state,null);
   }
-  assert.deepEqual([...turns],[1,2,3,4,5,6,7,8,9,10]);
-  assert.equal(playTicks,1200);assert.equal(preparations.size,1);
-  assert.ok(release>50000 && time-release>16000);assert.ok(idlePaints>210);
+  assert.deepEqual([...turns],[1]);
+  assert.equal(playTicks,120);assert.equal(preparations.size,1);
+  assert.ok(release>=31000 && release<32000);assert.ok(idlePaints>210);
 });
 
-test('same-scene demand continues with short plans until healthy active rendering or a map change rearms preparation',()=>{
+test('continued same-scene pressure leaves movement live until sustained healthy active rendering or a new scene',()=>{
   const clock=createPlayTurnClock(120),script={choice:'stop'};
   let time=0,scene='first';
   function paint(cost,active=true,interval=32){
@@ -301,10 +283,10 @@ test('same-scene demand continues with short plans until healthy active renderin
   clock.reset({sameScene:true});
   for(let i=0;i<100;i++)paint(2,false);
   paint(90);paint(90);
-  assert.equal(clock.state.recovery.planningMs,1500);
-  assert.equal(clock.state.recovery.total,5);
-  while(clock.state){time+=32;clock.advance(time,null,true,()=>script,null,false);}
-  for(let i=0;i<50;i++)paint(5);
+  assert.equal(clock.state,null);
+  for(let i=0;i<120;i++)paint(90);
+  assert.equal(clock.state,null);
+  for(let i=0;i<320;i++)paint(5);
   paint(90);paint(90);
   assert.equal(clock.state.recovery.planningMs,30000);
   while(clock.state){time+=32;clock.advance(time,null,true,()=>script,null,false);}
@@ -329,7 +311,7 @@ test('two over-budget GPU submissions with measured delayed delivery qualify onc
     clock.advance(t,null,true,()=>({choice:'stop'}),null,false);
     if(t<140)assert.equal(clock.state,null);
   }
-  assert.equal(clock.state.recovery.total,5);
+  assert.equal(clock.state.recovery.total,1);
   clock.reset();
   for(const t of [0,70,140,210]){
     clock.notePaint(t,2,70,false);

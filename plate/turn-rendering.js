@@ -39,12 +39,11 @@ export function createTurnRendering(renderer,onForecast){
       source.style.opacity='0';
     }
   }
-  function painted(map,hold,cost,gap){
+  function painted(map,hold,preparationPending){
     paintedCameraRevision=renderer.cameraInputRevision;
     savedMap=null;
-    // A slow paint frequently triggers the turn on the following animation
-    // callback. Keep its exact pixels now so that callback can skip the draw.
-    if(hold || cost>=50 || gap>=150)remember(map);
+    // Read pixels only for an actual hold or an imminent preparation.
+    if(hold || preparationPending)remember(map);
     if(hold)showStill();
   }
   function cancel(){
@@ -106,7 +105,8 @@ export function createTurnRendering(renderer,onForecast){
       const work=idle=>{
         pending=null;
         if(doc.hidden || state.map!==lastMap || game.predictionRevision!==revision ||
-            game.playTurn?.serial!==serial)return;
+            game.playTurn?.serial!==serial || game.playTurn?.round!==turn?.round)return;
+        const localPreparation=turn?.recovery?.local && turn.phase==='planning';
         const preparing=holdingTurn && turn?.recovery?.planningMs===30000;
         const budget=preparing?8:holdingTurn?4:2;
         const slack=idle?Math.min(budget,Math.max(holdingTurn && idle.didTimeout?1:0,idle.timeRemaining())):holdingTurn?budget:1;
@@ -123,18 +123,22 @@ export function createTurnRendering(renderer,onForecast){
             if(preparing)preparedViews.set(point.choice+'/'+Math.ceil(point.seconds),point);
             onForecast?.(point,game.playTurn);
             if(game.playTurn?.source!=='network')game.warmTerrain?.(point);
+            // The chosen movement is the first forecast at each time step.
+            // Resume after warming the visible path through the upcoming turn.
+            if(localPreparation && point.seconds>=turn.turnSizeMs/1000)forecastDone=true;
             break;
           }
         }
         if(performance.now()<deadline){
           let predicted=point??actor;
-          if(preparing && forecastDone){
+          if(preparing && forecastDone && !localPreparation){
             const poses=[actor,...preparedViews.values()];
             const index=viewIndex++;
             const yaw=[0,-0.35,0.35][Math.floor(index/poses.length)%3];
             predicted={...poses[index%poses.length],yawDelta:yaw};
           }
-          renderer.warmView(looking?{...predicted,yawDelta:yawLead,pitchDelta:pitchLead}:predicted,actor,deadline);
+          const ready=renderer.warmView(looking?{...predicted,yawDelta:yawLead,pitchDelta:pitchLead}:predicted,actor,deadline);
+          if(localPreparation && forecastDone && ready && !game.preparingTerrain)game.finishPreparation(turn.round);
         }
       };
       pending=view.requestIdleCallback?view.requestIdleCallback(work,holdingTurn?{timeout:120}:undefined):view.setTimeout(()=>work(null),0);

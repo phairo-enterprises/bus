@@ -532,7 +532,15 @@
       }),pressed:map.size===size}));
       openPage({id:'observation-map-size',title:'Map size',items,back:backTo});
     }
-    win.addEventListener('resize',()=>{endMove();releaseAll();refresh(true);positionBoard();});
+    win.addEventListener('resize',()=>{
+      endMove();
+      // Pointer targets can move under a pressed finger. A viewport resize
+      // does not release the hardware keyboard or change its input owner.
+      for(const token of [...held.keys(),...pending.keys()]){
+        if(!token.startsWith('key:'))finish(token,false);
+      }
+      releaseStick();refresh(true);positionBoard();
+    });
     if(win.ResizeObserver)new win.ResizeObserver(positionBoard).observe(panel);
     function refresh(force=false) {
       const context=gameContext();

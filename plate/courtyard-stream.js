@@ -123,5 +123,5 @@ export function createCourtyardStream(changed,read=readTile) {
       space:{...base.space,plates:physical,terrainPreview:preview,installedTerrainOwners:installedOwners,populationSites:sites,
         residentSupport:new Map(physical.map(p=>[p.id,p]))}};
   }
-  return {around,layout,warm};
+  return {around,layout,warm,get loading(){return pending.size>0;}};
 }

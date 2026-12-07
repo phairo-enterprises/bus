@@ -33,7 +33,8 @@ test('Camera settings select the shoulder sightline, restore it on reload and pr
     },
     cameraZoomPercents,hasFollowHeight,followHeightOptions,switchPlateView:lens.select,tex:element,button:element,
     FAR_RESOLUTIONS:[],CENTER_RESOLUTIONS:[],WORLD_RASTER_MODES:[],centerRasterMode:()=>'',worldRasterMode:()=>'',
-    reviveOptics:{enabled:false,focus:0},eyeManeuvers:[],requestFrameComparison(){},openGraphicsSettings(){},
+    reviveOptics:{enabled:false,focus:0},scopeControls:{enable(active){assert.equal(active,false);}},
+    eyeManeuvers:[],requestFrameComparison(){},openGraphicsSettings(){},
     openDialog(id,title,...children){assert.equal(id,'camera');assert.ok(children.includes(controls.get('Third-person sightline').field));}
   });
   const choose=(name,value)=>{const {select}=controls.get(name);select.value=value;select.onchange();};

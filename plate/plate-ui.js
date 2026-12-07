@@ -20,7 +20,7 @@ import {lightingMode,lightingModes,setLightingMode,bouncePaletteSize,setBouncePa
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
 import {createCardTable} from './card-table.js';
 import {courtyardTourView} from './card-tour-view.js';
-import {createReviveOptics} from './revive-optics.js';
+import {createReviveOptics,createScopeControls} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
 import {createWorkshopPanel} from './workshop-panel.js';
@@ -46,6 +46,8 @@ import {createChatPanel,createSpeechOverlay} from './world-chat-panel.js';
 import {createWaitRoomOverlay} from './wait-room-panel.js';
 import {createTextNavigation} from './text-navigation.js';
 import {createWorldSessionPanel} from './world-session-panel.js?v=courtyard-20261202-1';
+import {strawmanPanel} from './strawman-panel.js';
+import {createCompanionPanel} from './vtuber-stage.js';
 import {raceSpectatorPanel,localRaceSnapshot} from './race-spectator-panel.js';
 import {guestDisplayName,readGuestName as readWorldGuestName} from './online-profile.js?v=courtyard-20261202-1';
 import {createWorldPlay} from './world-play.js?v=void-20261202-1';
@@ -61,6 +63,9 @@ import {createLocalDemoSave} from './local-demo-save.js';
 import {housingPanel} from './housing-view.js';
 import {localPlayPanel} from './local-play-panel.js';
 import {createRaceRecords} from './race-records.js';
+import {componentTraversals,createMovementLibrary} from './component-traversal.js';
+import {createRunnerBoard,trialCategory} from './runner-board.js';
+import {createRunnerDesk,sharedRunnerPanel} from './runner-panel.js';
 import {createSpiralPortals} from './spiral-portals.js';
 import {spiralPanel,spiralMarker} from './spiral-panel.js';
 import {ARCHITECT_GATES} from './digital-portals.js';
@@ -116,7 +121,7 @@ const commandBoard = !program && window.MAXCommandBoard;
 let revive = createReviveScene();
 const reviveActive = () => revive.getState().visible;
 const tutorialMap=createTutorialMap(EngineLessons);
-const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS,tutorialMap,...BONUS_MAPS];
+const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS,tutorialMap,...BONUS_MAPS,...componentTraversals];
 const knownMaps = new Map(maps.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
 const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
@@ -140,6 +145,10 @@ syncWorldPointer();
 let raceStorage;
 try {raceStorage=window.localStorage;} catch {}
 const raceRecords=createRaceRecords(raceStorage);
+const movementLibrary=createMovementLibrary(raceStorage);
+let runnerDatabase;try{runnerDatabase=window.indexedDB;}catch{}
+const runnerBoard=createRunnerBoard(runnerDatabase);
+const runnerName=()=>guestDisplayName(preferences.runnerName) || readWorldGuestName() || 'Runner';
 const spiralPortals=createSpiralPortals(raceStorage,raceRecords,({ticks,newPortal})=>
   toast('Dev Spiral · '+raceTime(ticks)+(newPortal?' · Second point portal earned.':'')));
 const formatDevice = device => device.category ?? (device.slot === null ? 'Card game' : 'Subgame ' + device.slot);
@@ -198,8 +207,8 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
   onFrameVertices:chargeFrame,
   zoomControl:{
-    read:()=>scopeInView()?reviveOptics.power:renderer.viewState().zoom,
-    set:value=>scopeInView()?reviveOptics.setPower(value):renderer.setZoom(value)
+    read:()=>scopeControls.read(),
+    set:value=>scopeControls.set(value)
   },
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
   eyeBasis:()=>game.eyeBasis(),
@@ -213,11 +222,14 @@ const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
 renderer?.setFisheye(mainFisheye);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
-function scopeInView(){
-  if(!reviveOptics?.enabled)return false;
-  const {view}=renderer.viewState();
-  return view!=='free' && (ObservationMap.mode==='cinematic' || ObservationMap.layer.normal>0);
-}
+const scopeControls=renderer && createScopeControls(renderer,reviveOptics,()=>{
+  ObservationMap.moved();
+  renderer.setCinematic(false);
+  switchPlateView('first');
+},active=>{
+  scopeButton.setAttribute('aria-pressed',String(active));
+  refreshMapPresentation();
+},()=>!scopeButton.hidden);
 let residentScreen=null;
 function cabinetDestination(id){
   if(id==='hollow-soul'){
@@ -242,6 +254,10 @@ const screenFeeds = createScreenFeeds(document, id => {
   if (currentDialog === 'screens') refreshScreenOptions?.();
   toast(id ? deviceName(devices.get(id)) + ' capture ended.' : 'The shared capture ended.');
 },cabinetPreview);
+const runnerDesk=createRunnerDesk({board:runnerBoard,feeds:screenFeeds,readName:runnerName,
+  saveName:name=>{if(preferences.runnerName!==name){preferences.runnerName=name;save();}},
+  capture:navigator.mediaDevices?.getDisplayMedia?()=>navigator.mediaDevices.getDisplayMedia({video:true,audio:false}):null});
+function openRunnerBoard(){openDialog('runner-board','Runner profile',runnerDesk.panel());}
 if (!renderer) {
   if (!integrated) $('titlecard').replaceChildren(tex('p','3D rendering could not start on this device.'));
   throw new Error('3D rendering could not start on this device.');
@@ -324,6 +340,7 @@ const game = createPlateGame(canvas, {
   captureTurnWire:draft=>world?.captureTurnWire(draft),
   onTurnPlayback:turn=>world?.admitTurnWire(turn),
   raceRecords,spiralPortals,drivingPreferences:preferences.driving,
+  onMovementPickup(id){movementLibrary.install(id);toast(MOVEMENT_COMPONENTS[id].name+' added to the movement library.');},
   onChange(state){
     // Switch input ownership with the map, before its first rendered frame.
     if(renderer.selectCameraMap(state.map)){
@@ -362,6 +379,12 @@ const game = createPlateGame(canvas, {
   },
   onExit(mapId, result) {
     if (!result?.ticks) return;
+    if(result.component && result.ranked){
+      void runnerBoard.submit({id:crypto.randomUUID(),name:runnerName(),category:trialCategory(mapId,result.component),
+        microseconds:Math.round(result.ticks*1e6/120),source:'traversal'}).then(run=>{
+        toast(MOVEMENT_COMPONENTS[result.component].name+' · '+raceTime(result.ticks)+(run.bonus?' · New device record ★ · +1 board credit':''));
+      }).catch(error=>toast('Runner profile · '+error.message));
+    }
     const best = result.bestTicks ? ' / Best ' + raceTime(result.bestTicks) : '';
     toast((knownMaps.get(mapId)?.name || 'Course') + ' / ' + raceTime(result.ticks) + best);
   },
@@ -471,10 +494,10 @@ scopeCap.setAttribute('aria-hidden','true');scopeButton.prepend(scopeCap);
 scopeButton.hidden=true;
 scopeButton.setAttribute('aria-pressed','false');
 scopeButton.setAttribute('aria-keyshortcuts','Alt+S');
-scopeButton.title='Scope (Alt+S). Zoom with the wheel, pinch, or zoom keys.';
+scopeButton.title='First-person scope (Alt+S). Zoom out to return to the unaided eye.';
 function toggleScope(){
   if(!reviveOptics)return;
-  scopeButton.setAttribute('aria-pressed',String(reviveOptics.toggle()));
+  scopeControls.enable(!reviveOptics.enabled);
   canvas.focus({preventScroll:true});
 }
 chatButton.title='Open nearby chat (/)';
@@ -675,7 +698,7 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['frame-comparison','car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','community-maps','bonus-story','bonus-ending','bonus-menu','world-host','gravy-globs','plate-editor','course-inventory','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network','light-survey'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['strawman-room','vtuber-stage','runner-board','movement','frame-comparison','car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','community-maps','bonus-story','bonus-ending','bonus-menu','world-host','gravy-globs','plate-editor','course-inventory','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network','light-survey'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
@@ -972,7 +995,8 @@ function openOnline(fromText=false) {
   const inText=fromText===true;
   const chooseHost=()=>openHost(inText);
   const done=inText?openTextWorld:closeDialog;
-  const back=inText?[button('Back to text world',openTextWorld)]:[];
+  const back=[button('Strawman peer room',()=>openDialog('strawman-room','Strawman peer room',strawmanPanel(world.strawmanRoom))),
+    ...(inText?[button('Back to text world',openTextWorld)]:[])];
   if (isHollowSoul() || reviveActive()) return;
   if (invitedWorldHost()) {chooseHost();return;}
   const session=world.status();
@@ -2120,6 +2144,7 @@ function performEyeManeuver(id){
   return true;
 }
 function switchPlateView(mode,slot){
+  if(mode!=='first')scopeControls.enable(false);
   if((renderer.viewState().view==='free')!==(mode==='free'))releaseInputs();
   renderer.setView(mode,slot);
   touchDeck?.refresh();
@@ -2353,6 +2378,7 @@ function openCameraViews() {
   }
   fillZoomStops();
   zoomSelect.onchange=()=>{
+    scopeControls.enable(false);
     renderer.setZoom(Number(zoomSelect.value)/100);
     mode.value=renderer.viewState().view;
     refreshHeight();
@@ -2418,7 +2444,7 @@ function openCameraViews() {
   const panHelp=tex('p','Drag to orbit. Shift-drag pans. Movement, Jump and Dive move the free camera.');
   panHelp.hidden=view!=='free';
   mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
-  const reset=button('Reset camera',()=>{renderer.resetView();closeDialog();});
+  const reset=button('Reset camera',()=>{scopeControls.enable(false);renderer.resetView();closeDialog();});
   const [centerField,center]=makeSelect('Center resolution',CENTER_RESOLUTIONS,centerRasterMode());
   center.onchange=()=>setCenterRaster(center.value);
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
@@ -2491,13 +2517,13 @@ function openMenu() {
       button('Course inventory',()=>openCourseInventory(state.map)),button('Controls',openHelp),button('Camera',openCameraViews));
     return;
   }
-  const canChooseMovement=state.mapId===hubId || state.map.campaign==='Dev Spiral';
+  const canChooseMovement=state.mapId===hubId || state.map.campaign==='Dev Spiral' || state.map.componentRoute;
   const inventory=PLATE_MAPS.some(map=>map.id===state.mapId)?
     [button('Course inventory',()=>openCourseInventory(state.map))]:[];
   if (commandBoard) {
     openDialog('settings','Settings',list(
       button('Camera',openCameraViews),button('Holographic view',openMapSettings),...inventory,
-      ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),
+      ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),button('Runner profile',openRunnerBoard),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Key bindings',openInstruments),
@@ -2509,7 +2535,7 @@ function openMenu() {
   openDialog('menu','Game menu',list(
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Camera', openCameraViews),button('Holographic view',openMapSettings),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),...inventory,
-    button('Screens & OBS', openScreens),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
+    button('Screens & OBS', openScreens),button('Runner profile',openRunnerBoard),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
     button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     button(state.mapId === hubId ? 'Return to title demo' : 'Return to the Backup Strats plate',
       () => { if (state.mapId !== hubId) enter(hubId); else switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
@@ -2550,6 +2576,13 @@ function openInstruments() {
 }
 function openMovement() {
   const controls = list();
+  const state=game.getState(),route=state.map.componentRoute;
+  if(route){
+    controls.append(tex('p',state.map.description));
+    if(route.cooldownTicks)controls.append(tex('p','Switch cooldown · '+route.cooldownTicks/120+' seconds of play.'));
+  }else{
+    for(const course of componentTraversals)controls.append(button('Start '+course.name,()=>enter(course.id)));
+  }
   if (game.getState().mapId===hubId && ['idle','error','local'].includes(world.status().mode)) {
     const [field,select]=makeSelect('Local courtyard gravity fluid',[
       ['on','Present'],['off','Removed']
@@ -2557,15 +2590,22 @@ function openMovement() {
     select.onchange=()=>game.setCourtyardGravity(select.value==='on');
     controls.append(field,tex('p','With the fluid removed, jump or dive to drift. Warp stops the airborne sphere in place.'));
   }
-  for (const [id, component] of Object.entries(MOVEMENT_COMPONENTS)) {
-    const entry = button(component.name, () => {
-      game.setMovement(id);
+  const library=movementLibrary.list(),owned=new Set(library.map(item=>item.source));
+  const presets=Object.values(MOVEMENT_COMPONENTS).filter(component=>
+    route?state.race.components.includes(component.id):
+    !['janky','dicey'].includes(component.id) || owned.has(component.id));
+  const choices=presets.map(({id,name})=>({source:id,name}));
+  if(!route)choices.push(...library.filter(item=>typeof item.source==='object'));
+  for (const {source,name} of choices) {
+    const entry = button(name, () => {
+      if(!game.setMovement(source)){toast('Switch cooldown active.');return;}
       closeDialog();
-      toast('Movement component · ' + component.name);
+      toast('Movement component · ' + name);
     });
-    entry.setAttribute('aria-pressed', String(game.getState().movement === id));
+    entry.setAttribute('aria-pressed',String(JSON.stringify(game.getMovementSource())===JSON.stringify(source)));
     controls.append(entry);
   }
+  if(route){openDialog('movement','Movement component',controls);return;}
   function downloadComponent(data) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'}));
     const anchor = document.createElement('a');
@@ -2592,6 +2632,7 @@ function openMovement() {
       const source=preset && Object.keys(component).length===Object.keys(preset).length && component.name===preset.name &&
         JSON.stringify(component.script)===JSON.stringify(preset.script)?preset.id:component;
       if (!game.setMovement(source)) throw Error('The script could not be loaded.');
+      movementLibrary.install(source);
       closeDialog();
       toast('Movement component · ' + game.getState().movementName);
     } catch (error) { result.textContent = error.message; }
@@ -2599,6 +2640,7 @@ function openMovement() {
   const result = tex('p','');
   result.setAttribute('role','status');
   controls.append(document.createElement('hr'), loader, equipped, sample, input, result);
+  for(const id of ['janky','dicey'])controls.append(button('Download '+MOVEMENT_COMPONENTS[id].name+' JSON',()=>downloadComponent(MOVEMENT_COMPONENTS[id])));
   openDialog('movement', 'Movement component', controls);
 }
 function openMaps() {
@@ -2687,7 +2729,8 @@ function openScreens(displayId) {
   display.onchange = update;
   input.onchange = () => { if (input.files[0]) attach(fileTarget, input.files[0]); input.value=''; };
   const local = button('Choose a local video', () => {fileTarget=display.value;input.click();});
-  const items = [displayField, status, lower, raise, resetResolution, local, input];
+  const items = [button('VTuber companion stage',()=>openDialog('vtuber-stage','VTuber companion stage',createCompanionPanel(screenFeeds,window))),
+    button('Runner profile and stream hub timer',openRunnerBoard),displayField, status, lower, raise, resetResolution, local, input];
   if (navigator.mediaDevices?.getDisplayMedia) items.push(button('Choose a window or screen', () =>
     attach(display.value, navigator.mediaDevices.getDisplayMedia({video:true,audio:false}))));
   items.push(restore, inherit,
@@ -2704,7 +2747,6 @@ function raceTime(ticks) {
 }
 let lastWarpSequence = 0;
 const turnNotice = $('play-turn');
-const turnHome=turnNotice.parentElement,turnAfter=turnNotice.nextSibling;
 let turnPanelKey='';
 const turnForecast=tex('span','','turn-forecast');
 const turnTiming=tex('span','','turn-timing');
@@ -2721,24 +2763,27 @@ function showTurnForecast(point,turn) {
 function drawTurnControls(turn,state) {
   const cabinet=Boolean(cabinetMode);
   const controlsForTurn=cabinet?cabinetControls:game;
-  if(cabinet && turnNotice.parentElement!==hollowHud)hollowHud.insertBefore(turnNotice,hollowActions);
-  if(!cabinet && turnNotice.parentElement!==turnHome)turnHome.insertBefore(turnNotice,turnAfter);
-  turnNotice.hidden=!turn;
-  if(!turn){turnPanelKey='';return;}
+  const loading=!cabinet && state.mode==='play' && (state.terrainLoading?'Loading courtyard terrain':state.courseLoading?'Loading course':'');
+  turnNotice.hidden=!turn && !loading;
+  if(!turn){
+    if(loading && turnPanelKey!==loading)turnNotice.replaceChildren(tex('span',loading+' · Movement resumes when ready.'));
+    turnPanelKey=loading || '';return;
+  }
   const draft=controlsForTurn.turnDraft;
   const recovery=turn.recovery;
   if(recovery){
     const seconds=Math.max(0,Math.ceil((turn.nextAt-performance.now())/1000));
     const planning=turn.phase==='planning' || turn.phase==='waiting' && !turn.serial;
     const timer=planning && seconds?' · '+(recovery.planningMs===30000?'Preparing views · ':'')+seconds+' s':'';
-    const label='Turn '+recovery.index+' of '+recovery.total+' · '+turn.turnSizeMs/1000+' s per turn'+timer;
+    const label=recovery.local?(planning?' · Preparing the path'+(seconds?' · up to '+seconds+' s':''):''):
+      'Turn '+recovery.index+' of '+recovery.total+' · '+turn.turnSizeMs/1000+' s per turn'+timer;
     if(turnTiming.textContent!==label)turnTiming.textContent=label;
   }
   const key=JSON.stringify([cabinet,cabinetAction,turn.round,turn.source,turn.phase,turn.peer,turn.anchored,turn.turnSizeMs,recovery?.total,draft,state.hasJump,state.hasDash]);
   if(key===turnPanelKey)return;
   turnPanelKey=key;
   const planning=turn.phase==='planning';
-  const status=planning?'Plan your turn':turn.phase==='playback'?'Playing submitted turn':
+  const status=planning?(recovery?.local?'Movement paused':'Plan a turn'):turn.phase==='playback'?'Playing submitted turn':
     turn.peer && !turn.anchored?'Finding shared turn boundary':turn.peer?'Waiting for the other racer':'Turn submitted';
   turnNotice.replaceChildren(tex('span',(turn.source==='network'?'Network pressure':'Rendering pressure')+' · '+status));
   if(recovery)turnNotice.append(turnTiming);
@@ -2769,7 +2814,7 @@ function drawTurnControls(turn,state) {
   const auto=button(draft.automatic?'Auto on':'Auto off',()=>controlsForTurn.configureTurn({automatic:!draft.automatic}),'action');
   auto.setAttribute('aria-pressed',String(draft.automatic));
   if(!recovery)controls.append(auto);
-  controls.append(button('Submit turn',()=>controlsForTurn.submitTurn(),'action'));
+  controls.append(button(recovery?.local?'Resume now':'Submit turn',()=>controlsForTurn.submitTurn(),'action'));
   controls.addEventListener('keydown',event=>event.stopPropagation());
   turnNotice.append(controls);
 }
@@ -2827,6 +2872,7 @@ function updateHud(state) {
   localPlayButton.hidden=!localCourtyard(state,session);
   lookButton.hidden=!renderer || !lookLock.supported;
   scopeButton.hidden=demo || !renderer || raceSpectator || isHollowSoul() || reviveActive();
+  if(scopeButton.hidden && reviveOptics?.enabled)scopeControls.enable(false);
   touchDeck?.refresh();
   root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
   $('titlecard').hidden = !title; $('selector').hidden = !title;
@@ -2842,9 +2888,10 @@ function updateHud(state) {
   root.querySelector('[data-hold="clutch"]').hidden=!state.hasClutch;
   const jumpPad=root.querySelector('.jump-pad');
   jumpPad.hidden = !state.hasJump;
-  jumpPad.textContent=state.castMember==='dicey' ? (state.diving?'Diving':'Jump · '+state.puffCharges) : 'Jump';
+  jumpPad.textContent=state.puffCharges!=null ? (state.diving?'Diving':'Jump · '+state.puffCharges) : 'Jump';
   root.querySelector('[data-hold="shoot"]').hidden=!state.equipment?.gun;
-  root.querySelector('[data-hold="switchMode"]').hidden=!(state.equipment?.modeCount>1);
+  const modePad=root.querySelector('[data-hold="switchMode"]');
+  modePad.hidden=!canSwitchMode(state);modePad.textContent=state.map.componentRoute?'Switch component':'Mode';
   const warpButton=root.querySelector('[data-hold="teleport"]');
   warpButton.hidden = !state.canWarp;
   warpButton.textContent=state.canRecall ? 'Recall' : 'Warp';
@@ -2870,6 +2917,8 @@ function updateHud(state) {
   else if(nearby?.form)$('mapobjective').textContent='Use to board '+nearby.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
   if (state.map.campaign==='Rat Race' && state.map.depthCourse) $('mapobjective').textContent=state.map.description;
+  if(state.map.componentRoute)$('mapobjective').textContent=state.race.components.length===1?state.map.description:
+    state.movementName+' · Switch components with Mode (K). Land on the upper finish platform with a collected component.';
   if(state.monkey?.prompt)$('mapobjective').textContent=state.monkey.prompt;
   if (state.map.cabinetExhibit) $('mapobjective').textContent='Cross to the green gate to enter '+state.map.cabinetExhibit.name+'. The amber gate returns to the cabinet.';
   if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:
@@ -2910,6 +2959,7 @@ const bindings = new Map(Object.entries({
 }));
 const fourWayBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', ArrowDown:'backward'};
 const alternateCodes=new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftRight']);
+function canSwitchMode(state){return state.equipment?.modeCount>1 || state.race?.components?.length>1;}
 const pressedKeys=new Map();
 const heldSources = new Map();
 const flightStick={x:0,y:0};
@@ -3022,7 +3072,7 @@ function keyboard(event, down) {
   const flying=freeFlight();
   const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
   if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
-  if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !(state.equipment?.modeCount>1)))return;
+  if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !canSwitchMode(state)))return;
   if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
     if (down && !event.repeat) {
@@ -3120,7 +3170,7 @@ function pollPad(time) {
       hold('dive','pad',state.canDive && keys.dive);
       hold('clutch','pad',Boolean(state.hasClutch && keys.clutch));
       hold('shoot','pad',Boolean(state.equipment?.gun && keys.shoot));
-      hold('switchMode','pad',Boolean(state.equipment?.modeCount>1 && keys.switchMode));
+      hold('switchMode','pad',Boolean(canSwitchMode(state) && keys.switchMode));
       for (const a of ['forward','backward']) hold(a,'pad',(Boolean(state.map.space || state.map.depthCourse) || reviveActive()) && keys[a]);
       hold('dash','pad',keys.dash);
       if (edge('use')) interact();
@@ -3226,7 +3276,7 @@ if (commandBoard) {
     jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'),
     clutch:movement('Clutch','Clutch','clutch'),
     dash:{...movement('Dash','Dash','dash'),get boardLabel(){return game.getState().castMember==='spicy'?'Dash / Swing':'Dash';}},
-    shoot:movement('Fire charge','Fire','shoot'),switchMode:movement('Change weapon mode','Mode','switchMode'),
+    shoot:movement('Fire charge','Fire','shoot'),switchMode:{...movement('Change mode','Mode','switchMode'),get boardLabel(){return game.getState().map.componentRoute?'Switch component':'Mode';}},
     dive:{...movement('Dive','Dive','dive'),get boardLabel(){return game.getState().castMember==='spicy'?'Web zip':'Dive';}},
     recall:{...movement('Recall a recent position and stop drifting','Recall','teleport'),boardLabel:'Recall'},
     fire:{label:'Fire',down:()=>revive.pulse('fire')}, grab:{label:'Grab',down:()=>revive.pulse('grab')},
@@ -3283,7 +3333,7 @@ if (commandBoard) {
       if(state.hasDash) keys.push('dash');
       if(state.hasClutch) keys.push('clutch');
       if(state.equipment?.gun)keys.push('shoot');
-      if(state.equipment?.modeCount>1)keys.push('switchMode');
+      if(canSwitchMode(state))keys.push('switchMode');
       if(state.map.waitRoom || !hub || districtServiceAt(state,game.driving.manual) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
       keys.push('camera','zoomIn','zoomOut');
       if(state.mode==='play')keys.push('mapFocus','mapVisibility');
@@ -3345,7 +3395,7 @@ if (commandBoard) {
         if(state.hasDash)keys.push('dash');
         if(state.hasClutch)keys.push('clutch');
         if(state.equipment?.gun)keys.push('shoot');
-        if(state.equipment?.modeCount>1)keys.push('switchMode');
+        if(canSwitchMode(state))keys.push('switchMode');
         if(districtServiceAt(state,game.driving.manual) || state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit ||
           state.bonus?.canUse || (isHub && !world.live() && atBonusEntrance(state.actor)))keys.push('use');
       }
@@ -3394,6 +3444,7 @@ const turnRendering=renderer && createTurnRendering(renderer,showTurnForecast);
 syncGraphicsClip();
 const campaignForecast={
   get playTurn(){return currentCabinetTurn();},
+  finishPreparation:round=>cabinetClock.prepared(round),
   get predictionRevision(){return cabinetPredictionRevision();},
   turnPredictions:()=>cabinetTurnPredictions()
 };
@@ -3503,14 +3554,15 @@ function frame(time) {
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
   const openingCamera=ObservationMap.automatic && state.mapId===hubId && !program && !hollow.visible;
-  renderer.setCinematic(state.actor.eyeManeuver || openingCamera);
+  const scoped=Boolean(mapAvailable && !practice.visible && reviveOptics.enabled);
+  renderer.setCinematic(!scoped && (state.actor.eyeManeuver || openingCamera));
   const displayGap=lastDisplayTime===null?undefined:time-lastDisplayTime;
   lastDisplayTime=time;
   const obscured=panel.open || commandsBlocked;
   const regularCourt=!program && state.mapId===hubId && state.mode==='play';
   const liveFeed=regularCourt && screenFeeds.hasSources();
   const sceneInterval=state.mode==='play'?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
-    devicePixelRatio,mainFisheye,ObservationMap.mode,ObservationMap.visibility,
+    devicePixelRatio,mainFisheye,ObservationMap.mode,ObservationMap.visibility,scoped,reviveOptics.power,reviveOptics.focus,
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
   const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:regularCourt?sceneInterval:0;
   // Keep the displayed courtyard behind a static menu. A software GPU can
@@ -3525,8 +3577,8 @@ function frame(time) {
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}
-  const viewMode=mapAvailable && !obscured?ObservationMap.mode:'cinematic';
-  const {normal,hologram}=ObservationMap.layer;
+  const viewMode=mapAvailable && !obscured?(scoped?'second':ObservationMap.mode):'cinematic';
+  const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
   const showMap=viewMode!=='cinematic' && hologram>0;
   const layout=showMap && viewMode==='second' && normal>0?'second':showMap?'projection':'cinematic';
   if(root.dataset.viewLayout!==layout){
@@ -3574,7 +3626,7 @@ function frame(time) {
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
-        openingCamera,drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
+        openingCamera,scoped,drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
         compareFrame:compare?(mode,source)=>{
           if(!source)return;
           if(mode==='fields')normal=copyComparisonFrame(source);
@@ -3585,8 +3637,10 @@ function frame(time) {
     }
     if(renderTurns){
       const paintCost=performance.now()-paintStart;
-      if(!hold)(campaign?cabinetClock:game).notePaint(time,paintCost,displayGap,playBudget().rendering,sceneInterval===0,state.mapId??state.map.id);
-      turnRendering.painted(state.map,hold,paintCost,displayGap);
+      const clock=campaign?cabinetClock:game;
+      if(!hold)clock.notePaint(time,paintCost,displayGap,playBudget().rendering,
+        courtyardInterval.changed && !local.terrainLoading && !local.courseLoading,state.mapId??state.map.id);
+      turnRendering.painted(state.map,hold,clock.preparationPending);
     }
     if(compare){
       if(normal && sphere)openDialog('frame-comparison','Frame comparison',comparisonPanel(normal,sphere,button));
@@ -3654,7 +3708,10 @@ function syncShell() {
 function openEntry() {
   if (program) return;
   const url=new URL(location.href), entry=url.searchParams;
-  if(entry.get('open')==='zero-bonus'){
+  if(entry.get('open')==='runner-profile'){
+    if(url.hash.length>1)openDialog('runner-board','Signed runner profile',sharedRunnerPanel(url.hash.slice(1)));
+    else openRunnerBoard();
+  }else if(entry.get('open')==='zero-bonus'){
     entry.delete('open');
     history.replaceState(history.state,'',url);
     takeControl();openBonus();
@@ -3714,6 +3771,7 @@ document.addEventListener('shellstatechange',syncShell);
 document.addEventListener('visibilitychange',syncShell);
 syncShell();
 window.addEventListener('pagehide', event => {
+  world?.strawmanRoom.leave();
   if(cardTable || courtyardTour)closeDialog();
   if (reviveActive()) revive.pause();
   if (isHollowSoul()) hollowScene.close();

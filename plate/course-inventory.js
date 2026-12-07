@@ -33,7 +33,8 @@ export function courseInventory(map) {
     const {x,base,z}=map.jungleTree;
     record(terrain,'tree','Climbing tree',[x,base,z]);
   }
-  for(const [i,coin] of (map.coins??[]).entries())record(pickups,'coin',coin.value+'-value coin',xy(coin),i);
+  for(const [i,coin] of (map.coins??[]).entries())record(pickups,'coin',
+    coin.component?'Movement component · '+coin.component:coin.value+'-value coin',xy(coin),i);
   for(const [i,glob] of gravyGlobs(map).entries())record(pickups,'glob','Gravy Glob',xy(glob),i,glob.id);
   if(map.secret)record(pickups,'secret','Secret',map.secret);
   if(map.pickup) {

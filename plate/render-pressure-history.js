@@ -33,7 +33,7 @@ export function createRenderPressureHistory() {
       else{
         if(!lastPaint || now-lastPaint.time>100)healthySince=null;
         healthySince??=now;
-        if(now-healthySince>=1500){episode=false;previous=pending=null;}
+        if(now-healthySince>=10000){episode=false;previous=pending=null;}
       }
     }
     lastPaint={time:now,cost,overBudget};
@@ -48,7 +48,7 @@ export function createRenderPressureHistory() {
     pending=null;
     return null;
   }
-  return {note,take,get allowFallback(){return active && !episode;},
+  return {note,take,get allowFallback(){return active && !episode;},get preparationPending(){return Boolean(pending && !episode);},
     held(recovery){if(recovery)episode=true;clearSamples();},
     reset(){active=true;episode=false;scene=null;clearSamples();}};
 }

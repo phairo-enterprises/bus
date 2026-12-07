@@ -85,15 +85,18 @@ export const GRAVY_PHYSICS_REVISION=DIRECTIONAL_DASH_REVISION;
 
 // Movement programs consist of data and a small, fixed instruction vocabulary.
 // A different game can install a new validated program without modifying the body.
+const gravyScript=[
+    ['stride', 3], ['leap', 108], ['gravity', 3], ['blink', 96],
+    ['gears', gravyGears], ['retain', {maxSpeed:62, holdTicks:24}],
+    ['handling', {turnTicks:12, carryDescent:true,ledgeSpeed:3,clutch:true}]
+];
 export const MOVEMENT_COMPONENTS = Object.freeze({
   runner: {id:'runner', name:'Plate Runner', script:[
     ['stride', 44], ['leap', 106], ['gravity', 3], ['blink', 96]
   ]},
-  gravy: {id:'gravy', name:'Gravy Guy', script:[
-    ['stride', 3], ['leap', 108], ['gravity', 3], ['blink', 96],
-    ['gears', gravyGears], ['retain', {maxSpeed:62, holdTicks:24}],
-    ['handling', {turnTicks:12, carryDescent:true,ledgeSpeed:3,clutch:true}]
-  ]},
+  gravy: {id:'gravy', name:'Gravy Guy', script:gravyScript},
+  janky: {id:'janky', name:'Janky Jai', color:'#ca99dc', script:[...gravyScript,['pace',12]]},
+  dicey: {id:'dicey', name:'Dicey Dive', color:'#82bde6', script:[...gravyScript,['puffs',10]]},
   spring: {id:'spring', name:'Spring Step', script:[
     ['stride', 38], ['leap', 118], ['gravity', 3], ['blink', 80]
   ]},
@@ -164,6 +167,8 @@ export function compileMovement(component) {
     const [op, arg] = instruction;
     if (used.has(op)) throw new RangeError('Duplicate movement instruction');
     if (op === 'gears') plan.gears = compileGears(arg);
+    else if(op==='pace' && inRange(arg,1,32))plan.paceEighths=arg;
+    else if(op==='puffs' && inRange(arg,1,100))plan.puffCharges=arg;
     else if (op === 'handling') {
       if (!arg || !inRange(arg.turnTicks,1,120) || typeof arg.carryDescent!=='boolean')
         throw new RangeError('Invalid movement handling');

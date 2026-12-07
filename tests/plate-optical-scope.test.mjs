@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
-import {createReviveOptics} from '../plate/revive-optics.js';
+import {createReviveOptics,createScopeControls} from '../plate/revive-optics.js';
+import {createCameraViewState} from '../plate/plate-camera.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 import '../plate/observation-map.js';
 
@@ -79,7 +80,8 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   const basis={eye:{x:36,y:112,z:-90},forward:{x:0,y:-.6,z:.8},up:{x:0,y:.8,z:.6},fov:46};
   const fields={inspect:()=>({centerDistance:12,middleDistance:21.75}),farResolution:()=>256};
   const sampledOccupants={map:'courtyard',tracks:new Map()};
-  const main={viewState:()=>({view:'follow'}),opticalBasis:()=>basis,fields,sampledOccupants:()=>sampledOccupants};
+  const rail=createCameraViewState('follow');
+  const main={viewState:()=>rail,setZoom:rail.setZoom,opticalBasis:()=>basis,fields,sampledOccupants:()=>sampledOccupants};
   const scope=createReviveOptics(scene,bitmap=>{
     const sensor={bitmap,frames:[],fields:{setRadii(){},setFarResolution(){}},
       draw(s,options){
@@ -91,7 +93,10 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   });
   scope.draw(state,main,0,true,{});
   assert.equal(sensors.length,0);
-  assert.equal(scope.toggle(),true);
+  const changes=[];
+  const controls=createScopeControls(main,scope,()=>rail.select('first'),value=>changes.push(value),()=>true);
+  controls.enable(true);
+  assert.equal(rail.view,'first');
   scope.draw(state,main,1,true,{});
   const first=sensors[0].frames[0];
   assert.equal(scope.peerLens,first);
@@ -125,8 +130,20 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   scope.draw(state,main,3,true,{});
   assert.ok(Math.abs(magnification(sensors[0].frames.at(-1))-2)<1e-9);
   assert.equal(sensors[0].bitmap.hidden,false);
-  assert.equal(scope.toggle(),false);
+  assert.equal(sensors[0].bitmap.style.top,'420px');
+  controls.set(4);
+  assert.equal(scope.enabled,false);
+  assert.equal(rail.view,'first');
+  assert.equal(controls.read(),5);
   assert.ok(sensors[0].disposed && sensors[0].bitmap.removed);
+  controls.set(6.25);
+  assert.equal(scope.enabled,true);
+  assert.equal(scope.power,1.25);
+  rail.select('follow');
+  scope.draw(state,main,4,true,{});
+  assert.equal(sensors.length,1,'third-person cameras cannot produce optical samples');
+  assert.equal(scope.peerLens,null);
+  assert.deepEqual(changes,[true,false,true]);
   scope.destroy();
 });
 

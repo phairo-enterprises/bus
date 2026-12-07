@@ -783,7 +783,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       sign(recruit,ZERO_CAST[map.recruit.id].name,0,39,0,68,12);
     }
     for(const p of map.passages || []) gate(p.x,p.y,p.label);
-    for(const coin of map.coins||[]) coinObjects.push({x:coin.x,y:coin.y,object:marker(coinShape,activeColor,coin.x,coin.y,6)});
+    for(const coin of map.coins||[]){
+      const member=ZERO_CAST[coin.component];
+      const object=marker(coinShape,member?.color??activeColor,coin.x,coin.y,member?9:6);
+      if(member)sign(object,member.name,0,2.1,0,6,1.2);
+      coinObjects.push({x:coin.x,y:coin.y,object});
+    }
     for(const glob of gravyGlobs(map)) {
       globObjects.set(glob.id,stagePickup('glob',glob.x,glob.y,4));
     }
@@ -967,7 +972,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     commaRoad?.update(state.commaRoad?.actor,state.commaRoad?.preview);
     courseCamera.selectMap(map);
     const inspecting=Boolean(options.newsroomExpanded);
-    if(!inspecting)lensState.setCinematic(actor.eyeManeuver || options.openingCamera);
+    if(!inspecting)lensState.setCinematic(!options.scoped && (actor.eyeManeuver || options.openingCamera));
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
@@ -1318,7 +1323,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     get cameraInputRevision(){return cameraInputRevision;},
     setFisheye:fisheye.setCoverage,newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
-    warmView(point,actor,deadline){fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
+    warmView(point,actor,deadline){return fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,
     graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),
     projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?fisheye.speech(projectSpeechPoint(T,camera,point)):null,

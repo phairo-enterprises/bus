@@ -241,18 +241,24 @@ export function createPlateGame(canvas, options={}) {
   }
   function prepareRace() {
     race=null;
-    if (map.campaign!=='Dev Spiral' && map.campaign!=='Rat Race') return;
+    if (!map.componentRoute && map.campaign!=='Dev Spiral' && map.campaign!=='Rat Race') return;
     race={start:tick,ranked:controller==='play' && (movement===gravyPlan || movement===runnerPlan),gateIndex:0,coins:0,found:new Set()};
+    if(map.componentRoute){
+      race.ranked=controller==='play';
+      race.components=new Set([map.componentRoute.start]);race.switchAt=tick;
+    }
   }
+  function raceKey(){return map.componentRoute ? map.id+'/'+movement.id : map.raceRecordId??map.id;}
   function currentRaceBest(){
-    if(map.raceRecordId && !race.ranked)return null;
-    return bestTimes.get(map.raceRecordId??map.id)??null;
+    if((map.raceRecordId || map.componentRoute) && !race.ranked)return null;
+    return bestTimes.get(raceKey())??null;
   }
   function raceDisplay() {
     if (!race) return null;
     const checkpoints=map.checkpoints??[], pickups=map.coins??[];
     return {elapsedTicks:tick-race.start,bestTicks:currentRaceBest(),
       gateIndex:race.gateIndex,gateCount:checkpoints.length,coins:race.coins,ranked:race.ranked,
+      ...(race.components?{components:[...race.components],switchTicks:Math.max(0,race.switchAt-tick)}:{}),
       checkpoints,pickups:pickups.filter((_,index)=>!race.found.has(index))};
   }
   function checkRace() {
@@ -261,6 +267,12 @@ export function createPlateGame(canvas, options={}) {
       if (!race.found.has(index) && near(coin.x,coin.y,22,22)) {
         race.coins+=coin.value;
         race.found.add(index);
+        if(race.components && coin.component){
+          race.components.add(coin.component);
+          options.onMovementPickup?.(coin.component);
+          const name=MOVEMENT_COMPONENTS[coin.component].name;
+          notice=setMovement(coin.component)?name+' acquired and equipped':name+' acquired · switch on cooldown';
+        }
       }
     }
     const gate=map.checkpoints?.[race.gateIndex];
@@ -284,6 +296,7 @@ export function createPlateGame(canvas, options={}) {
     return true;
   }
   function currentAbilities() {
+    if(map.componentRoute)return movement===gravyPlan?courtyardGravy:jumpOnly;
     if(bonus)return jumpOnly;
     if(map.tagPad && (cast.active==='janky' || cast.active==='dicey'))return jumpOnly;
     return (map.id===hubId || map.engineTutorial) && movement.id==='gravy' && movement.gears ? courtyardGravy : abilities;
@@ -327,7 +340,7 @@ export function createPlateGame(canvas, options={}) {
         !actor.nookRide && actor.grounded && Boolean(nookMouthAt(map,actor,scale)),
       canRecall:!bonus && inVoid && map.space?.gravityFluid!==null, canStopDrift:!bonus && inVoid && map.space?.gravityFluid===null,
       hasDash:(!inVoid && (skills.groundDash || skills.airDash)) || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')), canWarp:!bonus && (inVoid || map.campaign!=='Subgame Zero'),
-      terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
+      courseLoading:Boolean(loadingMap),terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
     };
   }
   function emit() { revision++; onChange(getState()); }
@@ -551,7 +564,8 @@ export function createPlateGame(canvas, options={}) {
     map=target;
     monkey.reset();
     worldFlight=false;
-    if (bonus || map.campaign==='Subgame Zero') movement=gravyPlan;
+    if(map.componentRoute)movement=plateMovementPlan(map.componentRoute.start);
+    else if (bonus || map.campaign==='Subgame Zero') movement=gravyPlan;
     else if (map.campaign==='Rat Race') movement=runnerPlan;
     limitX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*scale;
     if (map.id===hubId && parked) {
@@ -677,7 +691,7 @@ export function createPlateGame(canvas, options={}) {
     let x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
     if (![x,y,z].every(Number.isSafeInteger)) return false;
     if(globRun)globClass=null;
-    if(map.raceRecordId && race)race.ranked=false;
+    if((map.raceRecordId || map.componentRoute) && race)race.ranked=false;
     if (map.id===hubId && stream && !stream.around(pose.x,pose.z,960)) {
       if (!deferredPose) {
         beforeDeparture();
@@ -725,10 +739,18 @@ export function createPlateGame(canvas, options={}) {
   function setMovement(id) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
     if (!component || bonus || map.campaign==='Subgame Zero') return false;
+    if(race?.components){
+      if(!race.components.has(id))return false;
+      if(movement.id===id)return true;
+      if(tick<race.switchAt)return false;
+      race.switchAt=tick+map.componentRoute.cooldownTicks;
+    }
     movement=plateMovementPlan(id);
     worldFlight=false;
     if(map.engineTutorial && parked)parked.movement=movement;
-    if (race) race.ranked=false;
+    if (race && !race.components) race.ranked=false;
+    actor.diceyDiving=false;
+    // Switching a portable program in midair keeps the puffs already spent.
     resetPlateMotion(actor);
     movementTick=tick;
     actor.vy=0; actor.vx=0; actor.vz=0;
@@ -751,6 +773,8 @@ export function createPlateGame(canvas, options={}) {
     if(finishReported && map.next && failedMap?.id===map.next && Date.now()>=failedMap.retry &&
       near(...map.exit,32,60))return moveToMap(map.next,true);
     if (!map.exit || finishReported || !near(...map.exit,32,60)) return false;
+    if(race?.components && (!actor.grounded || Math.abs(actor.y/scale-map.exit[1])>4 ||
+      !map.coins.some((p,i)=>p.component===movement.id && race.found.has(i))))return false;
     if (race && race.gateIndex<(map.checkpoints?.length??0)) {
       notice='Clear gate '+(race.gateIndex+1)+' before the finish';
       return false;
@@ -760,8 +784,9 @@ export function createPlateGame(canvas, options={}) {
     let result=null;
     if (race) {
       const elapsed=tick-race.start;
-      if (race.ranked && elapsed>0) bestTimes.set(map.raceRecordId??map.id,Math.min(currentRaceBest()??Infinity,elapsed));
+      if (race.ranked && elapsed>0) bestTimes.set(raceKey(),Math.min(currentRaceBest()??Infinity,elapsed));
       result={ticks:elapsed,bestTicks:currentRaceBest(),gateCount:race.gateIndex,ranked:race.ranked};
+      if(race.components)result.component=movement.id;
     }
     if (map.next && catalog.has(map.next)) moveToMap(map.next,true);
     else {
@@ -844,6 +869,11 @@ export function createPlateGame(canvas, options={}) {
     if(held[action]!==Boolean(down))predictionRevision++;
     if (down && !held[action]){
       edges[action]=true;
+      if(action==='switchMode' && race?.components?.size>1){
+        const choices=[...race.components];
+        const next=choices[(choices.indexOf(movement.id)+1)%choices.length];
+        if(!setMovement(next))notice='Component switch cooling down';
+      }
       if(action==='dash'){
         const {left,right,forward,backward}=held;
         const spatial=Boolean(map.space || map.depthCourse);
@@ -1024,7 +1054,7 @@ export function createPlateGame(canvas, options={}) {
     const place=!parkedMovement && map.id===hubId && attachedPlace();
     const priorPlatePose=place && bodyPose(actor);
     const available=currentAbilities();
-    const skills=movement===gravyPlan || available===courtyardGravy ?
+    const skills=map.componentRoute?available:movement===gravyPlan || available===courtyardGravy ?
       (map.campaign==='Subgame Zero' || available.groundJump ? available : {...available,groundJump:true}) :
       abilities.groundDash || abilities.airDash;
     const basis=playbackScript?.basis ?? (map.space && controller==='play' ?
@@ -1267,7 +1297,8 @@ export function createPlateGame(canvas, options={}) {
     get parkedCourtyardPose(){
       return parked ? {x:parked.actor.x/scale,y:parked.actor.y/scale,z:parked.actor.z/scale} : null;
     },
-    warmTerrain,
+    warmTerrain,finishPreparation:playClock.prepared,get preparingTerrain(){return Boolean(stream?.loading || warmCourse || loadingMap);},
+    get preparationPending(){return playClock.preparationPending;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
     freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody,
