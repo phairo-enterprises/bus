@@ -11,7 +11,7 @@ export const tesseractLook=look!=='vanilla';
 export const originalCourtyard=look==='tesseract';
 // These tints share a peak of 255. Scale the selected family to the value of
 // each authored face, so a shadow stays a shadow and a bevel catches the light.
-const families={red:0xff6d69,orange:0xffa052,yellow:0xffde69,green:0x73ff83,blue:0x7299ff,purple:0xbc79ff};
+const families=arcadeColors;
 const dominant=families[look];
 export function mixSwatches(a,b,t){
   let c=0;
@@ -69,9 +69,9 @@ export function courtyardFinish(accent=cyan){
   if(!originalCourtyard)return arcadeFinish(accent);
   if(typeof accent==='string')accent=parseInt(accent.slice(1),16);
   if(courtFinishes.has(accent))return courtFinishes.get(accent);
-  const ink=accent===orange?red:accent===yellow?wire:accent===neutral?cave:accent;
-  const finish=Object.freeze({shadow:cave,dark:mixSwatches(cave,ink,.16),
-    enamel:mixSwatches(cave,ink,.42),edge:mixSwatches(cave,ink,.7),
+  const ink=accent===neutral?cave:accent;
+  const finish=Object.freeze({shadow:cave,dark:mixSwatches(cave,ink,.35),
+    enamel:mixSwatches(cave,ink,.72),edge:mixSwatches(cave,ink,.9),
     shine:wire,accent:ink,lamp:ink});
   courtFinishes.set(accent,finish);
   return finish;
@@ -110,9 +110,9 @@ export const enclosureOpacity=.84;
 // The tile bodies reuse the workshop's lamp enamels and the market finishes.
 // Advancing three slots each row gives every 3 × 3 neighborhood nine swatches.
 export const courtChecks=Object.freeze(originalCourtyard?[
-  courtyardFinish(cyan).dark,courtyardFinish(purple).enamel,courtyardFinish(green).dark,
-  cave,courtyardFinish(cyan).enamel,courtyardFinish(blue).dark,
-  ambient,courtyardFinish(green).enamel,courtyardFinish(purple).dark
+  courtyardFinish(cyan).enamel,courtyardFinish(orange).enamel,courtyardFinish(purple).enamel,
+  courtyardFinish(red).enamel,courtyardFinish(blue).enamel,courtyardFinish(green).enamel,
+  courtyardFinish(yellow).enamel,cave,ambient
 ]:[
   arcadeFinish(cyan).enamel, arcadeFinish(orange).edge, arcadeFinish(purple).enamel,
   arcadeFinish(red).edge, arcadeFinish(blue).enamel, arcadeFinish(green).edge,

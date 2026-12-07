@@ -22,7 +22,7 @@ export function lightRevision(plate,source=current){
       const signature=source.hub[x+','+z];if(signature)hub.push(signature);
     }
   }
-  const descriptor=JSON.stringify([plate.id,plate.region,plate.minX,plate.maxX,plate.minZ,plate.maxZ,
+  const descriptor=JSON.stringify(['rainbow-vertex-1',plate.id,plate.region,plate.minX,plate.maxX,plate.minZ,plate.maxZ,
     plate.floor,plate.previewThickness??plate.thickness,plate.previewGradeX??plate.gradeX??0,
     plate.previewGradeZ??plate.gradeZ??0,plate.color,
     plate.lightingRevision??'',plate.corners,plate.exposed,hub,...Array.from(cells).sort().map(id=>source.chunks[id].integrity)]);

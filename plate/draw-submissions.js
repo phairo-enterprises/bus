@@ -13,7 +13,7 @@ export function createDrawSubmissions(renderer,onFrame) {
       draw.call(this,camera,scene,geometry,material,object,group);
       const faces=renderer.info.render.triangles-before;
       if(material.transparent)transparent+=faces;else opaque+=faces;
-      if(material.map || object.bounceLightTile)textured+=faces;
+      if(material.map)textured+=faces;
     };
   }
   function submit(pass) {

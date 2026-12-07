@@ -44,6 +44,7 @@ import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect as logoA
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
+import {defaultFollowLift} from './plate-camera.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
@@ -306,7 +307,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const own = value => { fixed.add(value); return value; };
   const perMap = value => { transient.add(value); return value; };
   const stage = new T.Group();
-  const bounceLighting=createBounceLighting(T);
+  const characterLighting=renderer.capabilities.isWebGL2 && gpuPreference()==='high-performance' &&
+    !/swiftshader|llvmpipe|software|basic render driver/i.test(device);
+  const localTracer=globalThis.chrome?.webview && globalThis.location?.hostname==='127.0.0.1';
+  const bounceLighting=createBounceLighting(T,{actorLighting:characterLighting,fetchNative:localTracer?globalThis.fetch.bind(globalThis):null});
+  const characterMaterials=new WeakMap();
   scene.add(stage);
   const volume=createVisionVolume(T);
   const submissions=createDrawSubmissions(renderer,onFrameVertices);
@@ -462,6 +467,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         if(layer===NEAR_FIELD_LAYER)nearPass.bindRimMaterial(part.material);
       }
     });
+    const colors=new Map();
+    group.traverse(part=>{if(part.material?.color && !colors.has(part.material))colors.set(part.material,part.material.color.clone());});
+    characterMaterials.set(group,colors);
     scene.add(group);
   }
   const eyeBody=createAvatarEyeMesh(T,own);
@@ -1029,11 +1037,16 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const followHub=spatialStage && ['follow','close','wide'].includes(view);
     const portrait=w/h<.85;
     const advance=followHub?(portrait?84:64):0;
+    // A tall viewport needs additional horizontal reach at the ordinary stop.
+    const fov=portrait && (followHub || (spatialStage && view==='first'))?58:46;
+    const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
+    const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
+    const followLift=defaultFollowLift(distance-advance,fov,zoom,followHub?44:spatialStage?12:16);
     const targetX=actor.x-Math.sin(yaw)*advance, targetZ=actorZ-Math.cos(yaw)*advance;
     const avatarCenter=-actor.y+16;
     const aboveSurface=surface===null ? 0 : Math.max(0,surface-actor.y);
-    const courtAim=avatarCenter+44-Math.min(44,aboveSurface*.28);
-    const targetY=followHub ? courtAim : -actor.y+(spatialStage?28:32);
+    const courtAim=avatarCenter+followLift-Math.min(followLift,aboveSurface*.28);
+    const targetY=followHub ? courtAim : hasFollowHeight(view)?avatarCenter+followLift:-actor.y+(spatialStage?28:32);
     // The simulation tick clock gives the same tracking delay at 30 and 120 Hz.
     const ticks=Math.max(0,state.tick-(lastTick??state.tick));
     const blend=snap ? 1 : 1-Math.exp(-ticks/(PLATE_HZ*.055));
@@ -1044,15 +1057,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     // Preserve a usable horizontal span on tall screens; a fixed vertical
     // field of view otherwise reduces the entire court to a single cabinet.
-    const fov=portrait && (followHub || (spatialStage && view==='first'))?58:46;
     camera.fov=fov;
     camera.setViewOffset(w,h,0,0,w,h);
-    const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
-    const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
     camera.userData.levelFollowDepth=distance-advance;
     const framePitch=inspecting?-(actor.lookPitch??0):pitch;
     const levelFollow=hasFollowHeight(view) && followHeight.sightline!=='elevated';
-    const orbitPitch=levelFollow?framePitch:followHeight.orbitPitch(view,zoom,framePitch,distance,followHub?44:spatialStage?12:16);
+    const orbitPitch=levelFollow?framePitch:followHeight.orbitPitch(view,zoom,framePitch,distance,followLift);
     const cp=Math.cos(orbitPitch);
     center.set(aimX,aimY,aimZ);
     let viewYaw=yaw;
@@ -1083,7 +1093,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     else if(hasFollowHeight(view)){
       const frame=!inspecting && !options.program?{zoom,arm:levelFollow?distance-advance:distance,
         advance:levelFollow?0:advance,lift:center.y-avatarCenter,
-        neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,distance,followHub?44:spatialStage?12:16),
+        neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,distance,followLift),
         sightline:followHeight.sightline}:null;
       if(frame && zoom<.25)stabilizeFollowFrame(camera,zoomAnchor,{...frame,zoom:1});
       if(frame?.sightline==='shoulder' && zoom<=1)shoulderZoomPivot(camera,zoomAnchor);
@@ -1099,7 +1109,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const follow=spatialStage,arm=view==='first' && follow?Math.max(376,255/Math.max(.34,w/h)):distance;
       const ahead=follow?(portrait?84:64):0,level=followHeight.sightline!=='elevated';
       closeRail={arm:level?arm-ahead:arm,advance:level?0:ahead,
-        lift:level?16:follow?courtAim-avatarCenter:16,
+        lift:level?16:follow?44-Math.min(44,aboveSurface*.28):16,
         neutralPitch:level?0:followHeight.orbitPitch('follow',secondViewZoom,0,arm,follow?44:16),
         sightline:followHeight.sightline};
     }
@@ -1182,7 +1192,19 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       previousWidth=w; previousHeight=h; previousScale=ratio;
     }
     if(state.mode==='demo' && options.surveyLighting)return options.surveyLighting(T,renderer,map,stage);
-    if(!options.compareFrame)bounceLighting.frame(state.map,stage,camera,performance.now(),options.displayGap,state.mode==='demo');
+    if(!options.compareFrame){
+      const now=performance.now();
+      bounceLighting.frame(state.map,stage,camera,now,options.displayGap,state.mode==='demo');
+      const light=characterLighting && (eyeBody.mesh.visible || travelerVisible) &&
+        bounceLighting.actorLight(volume.origin,now,!(options.displayGap>65));
+      if(light && eyeBody.mesh.visible)eyeBody.mesh.material.color.multiply(light);
+      for(const subject of [campaignSubject,bonusSubject]){
+        if(subject)for(const [material,base] of characterMaterials.get(subject)??[]){
+          material.color.copy(base);
+          if(light)material.color.multiply(light);
+        }
+      }
+    }
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
     occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),fields.outerComparison());
     screenView.update(camera);
@@ -1319,6 +1341,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     renderer.dispose();
   }
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
+    actorLighting:bounceLighting.inspect,
     get cameraInputRevision(){return cameraInputRevision;},
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
     warmView(point,actor,deadline){return fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},

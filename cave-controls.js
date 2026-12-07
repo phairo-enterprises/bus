@@ -15,7 +15,7 @@ function entryActions() {
     if (immersionEntry) {
         actions.push(
             {id:'cave.mouse',code:'KeyM',label:'Mouse',run:()=>window.dispatchEvent(new Event('max:toggle-pointer'))},
-            {id:'cave.bar',code:'KeyB',label:'Move bar',run:()=>window.dispatchEvent(new Event('max:toggle-bumper-lock'))}
+            {id:'cave.bar',code:'KeyB',label:'Pin or unpin bumper',run:()=>window.dispatchEvent(new Event('max:toggle-bumper-lock'))}
         );
     }
     return actions;

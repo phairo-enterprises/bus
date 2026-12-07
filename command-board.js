@@ -251,6 +251,24 @@
     function navigation() {
       return [tool('apps','Menu',openApps,'KeyQ'),tool('search','Search',openSearch,'KeyR')];
     }
+    function bumperCommands() {
+      const context=gameContext();
+      const commands=[...navigation(),tool('back','Back',back),tool('keyboard','Keyboard',openFull),
+        tool('reformat','Reformat',()=>setView('reformat')),tool('tasks','Task manager',openTasks),
+        ...movement(context),...applicationItems(true)];
+      return [...new Map(commands.map(item=>[item.id,item])).values()];
+    }
+    function bumperInput(id,token,phase) {
+      if(phase==='release'){release(token);return;}
+      const item=bumperCommands().find(action=>action.id===id);
+      if(!item || item.disabled)return;
+      if(phase==='press' && item.down) {
+        if(held.has(token))return;
+        held.set(token,item);
+        enteringSource=token;
+        try{item.down(token);}finally{enteringSource=null;}
+      }else if(phase==='click')item.run?.();
+    }
     function movement(context) {
       if(rawActions) return typeof rawActions==='function'?rawActions():rawActions;
       return context.keys.filter(id=>actions[id]).map(id=>({id:'play.'+id,code:movementSlots[id],label:actions[id].boardLabel || captions[id] || actions[id].label,
@@ -293,6 +311,7 @@
     }
     function reformatItems() {
       return [
+        ...(win.MAXBumper?[tool('bumper','Configure bumper',()=>win.MAXBumper.configure())]:[]),
         tool('menu-remap','Remap menu keys',()=>{openApps();openRemap();}),
         tool('play-remap','Remap play keys',()=>{openFull();openRemap();}),
         tool('menu-layouts','Saved menu layouts',()=>{openApps();openRemap();openKeyLayouts();}),
@@ -533,6 +552,14 @@
       const clearance=Math.max(height*.15,height*.1+36);
       const w=play?width*box.w:Math.min(width*.9,Math.max(320,width*box.w));
       const h=play?height*box.h:Math.min(height-clearance-6,Math.max(230,height*box.h));
+      const dock=win.MAXBumper?.dock(w,h);
+      if(dock){
+        const rect=mount.getBoundingClientRect();
+        Object.assign(panel.style,{left:(dock.left-rect.left)+'px',top:(dock.top-rect.top)+'px',bottom:'auto',
+          transform:dock.above?'translateY(-100%)':'none',width:dock.width+'px',
+          height:play?dock.height+'px':'auto',maxHeight:dock.height+'px'});
+        return;
+      }
       const left=play?Math.max(28-w,Math.min(width-28,width*box.x-w/2)):(width-w)/2;
       const top=play?Math.max(28-h,Math.min(height-28,height*box.y-h/2)):Math.max(6,height-clearance-h);
       Object.assign(panel.style,{width:w+'px',height:play?h+'px':'auto',maxHeight:play?'none':h+'px',
@@ -561,6 +588,7 @@
       releaseStick();refresh(true);positionBoard();
     });
     if(win.ResizeObserver)new win.ResizeObserver(positionBoard).observe(panel);
+    win.addEventListener('max:bumper-layout',positionBoard);
     function refresh(force=false) {
       const context=gameContext();
       if(!isActive()||context.blocked) {
@@ -591,6 +619,7 @@
       if(signature===sig && !force && !panel.hidden)return;
       signature=sig; panel.hidden=mode==='cave' && view==='play' && !full;
       const isExpanded=expanded();
+      win.MAXBumper?.sync(context,isExpanded);
       onKeyboardChange?.(isExpanded);
       panel.dataset.view=view;
       panel.classList.toggle('cb-expanded',isExpanded);
@@ -599,7 +628,7 @@
         const b=hud.box(profile,'stick');stick.hidden=stick.hidden||!b.visible;hud.place(stick,b);
       }
       panel.toggleAttribute('data-stick',!stick.hidden);
-      const showAll=isExpanded;
+      const showAll=isExpanded && (view==='play' || view==='remap' || typingMode());
       title.textContent=face.title;
       location.textContent=view==='remap'?remap.label+' / '+(activeCopy(remap.scope)?.name||'Page 1'):view==='layouts'?remap.label:view==='page'&&launcher
         ? (launcher.origin==='search'?'Search':'Menu')+(launcher.pageId===page.id?'':' / '+launcher.label) : '';
@@ -810,7 +839,7 @@
     win.addEventListener('pagehide',clearPhysical);
     doc.addEventListener('visibilitychange',()=>{if(doc.hidden)clearPhysical();});
     refresh();
-    return {attach,setMount,openFull,toggleFull:()=>expanded()?close():openFull(),toggleMenu:()=>expanded()?close():openApps(),openMenu:openApps,openApps,openSearch,openTasks,
+    return {attach,setMount,bumperCommands,bumperInput,back,openFull,toggleFull:()=>expanded()?close():openFull(),toggleMenu:()=>expanded()?close():openApps(),openMenu:openApps,openApps,openSearch,openTasks,
       openRemap,openPage,locateCommand,openLayout,openMapSize,close,refresh,suspend,ownsCode,releaseInputs:releaseAll,
       get visible(){return expanded()&&!panel.hidden;},
       get pageId(){return view==='page'?page.id:null;},
@@ -847,5 +876,8 @@
     handle.refresh();
     return handle;
   }
-  window.MAXCommandBoard={create};
+  window.MAXCommandBoard={create,current(doc){
+    const shared=keyboards.get(doc);
+    return shared && shared.owner.isActive?.()!==false?shared.keyboard:null;
+  }};
 })();

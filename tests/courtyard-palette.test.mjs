@@ -116,7 +116,9 @@ test('the courtyard uses entrance colors and preserves authored games and explic
   assert.equal(yellow.lamp,arcadeColors.yellow);
   const color=region=>rgb(terrainPaint({region,color:authoredTerrainColor(region)}));
   const ochre=color('ochre-basin'),quarry=color('west-quarry');
-  assert.deepEqual(ochre,rgb(courtyardFinish(arcadeColors.red).enamel));
+  assert.deepEqual(ochre,rgb(courtyardFinish(arcadeColors.orange).enamel));
+  for(const name of ['red','orange','yellow','green','cyan','blue','purple'])
+    assert.equal(courtyardFinish(arcadeColors[name]).lamp,arcadeColors[name]);
   assert(quarry[1]>Math.max(quarry[0],quarry[2]));
   const west=color('west-roof-ward'),east=color('east-roof-ward');
   assert(Math.min(west[1],west[2])>west[0]);

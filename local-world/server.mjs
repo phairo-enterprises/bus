@@ -12,6 +12,7 @@ import { createLocalDemoHandler } from './demo-api.mjs';
 import { createGuestForwarder } from './guest-forward.mjs';
 import { createLocalEditionLibrary } from './hollow-soul-library.mjs';
 import { createGuestAuthority } from './guest-authority.mjs';
+import { createActorLight } from './actor-light.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
@@ -23,6 +24,7 @@ const server = 'http://'+host+':'+dbPort;
 const homepage='https://backupstrats.com/?local-world=1';
 const base = server+'/v1/database/backup-strats-world';
 const handleLocalDemo=createLocalDemoHandler({game,server,base,readRecord,writeRecord,fetchLocal});
+const actorLight=createActorLight(game);
 let forwardGuest, guestAuthority;
 const localEditions=createLocalEditionLibrary({game,root,data});
 // Both the starting and ready title identify their save folder. A second
@@ -34,7 +36,7 @@ const siteOwner = createHash('sha256').update(process.platform==='win32' ? data.
 const types = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json',
   '.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp',
   '.svg':'image/svg+xml','.txt':'text/plain','.woff':'font/woff','.woff2':'font/woff2','.mp4':'video/mp4','.webm':'video/webm','.ico':'image/x-icon'};
-const publicDirs = new Set(['plate','world','vendor','axiom-gauge','revive']);
+const publicDirs = new Set(['plate','world','vendor','axiom-gauge','revive','update','games']);
 // The local tour reads only shipped fixtures and pure simulation modules.
 const tourAsset = /^\/local-world\/cards\/(?:nested\/(?:public\/[a-z0-9-]+\.mjs|original-(?:28|32)\.json|tour-courtyard\.json)|rules\/tour(?:\.mjs|-opening\.json)|referee\/state\/canonical-json\.js)$/;
 const publicRoot = /^(?:[\w-]+\.(?:html|m?js|css|webmanifest|png|ico)|map-stream-manifest\.json|(?:c4d?|i[123])(?:\.(?:SOURCE|NOTICES)\.txt)?|INSTALLERS\.txt|INSTALLER-VARIANTS\.json)$/;
@@ -91,6 +93,7 @@ async function ensureDatabase() {
 }
 async function handle(req,res) {
   if(req.headers.host!==host+':'+gamePort){res.writeHead(403).end();return;}
+  if(req.url==='/local-api/actor-light') return actorLight.handle(req,res);
   if(req.url?.startsWith('/api/hollow-soul/'))return localEditions.handle(req,res);
   if (req.url?.startsWith('/guest/')) {
     try {
@@ -168,6 +171,7 @@ async function stop(consoleInterrupt=false) {
   if (stopping) return;
   stopping=true;
   site?.close(); site?.closeAllConnections();
+  actorLight.close();
   await localEditions.close();
   await guestAuthority?.close();
   if(cards)await (await cards).close();

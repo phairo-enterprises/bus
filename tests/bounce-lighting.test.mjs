@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
-import {createBounceLighting,lightPixels,paintBounceTriangle} from '../plate/bounce-lighting.js';
-import {arcadeColors,courtyardFinish} from '../plate/arcade-palette.js';
+import {createBounceLighting} from '../plate/bounce-lighting.js';
 import {lightRevision} from '../plate/light-revision.js';
 import {TERRAIN_OVERVIEW,TERRAIN_CELLS} from '../plate/courtyard-catalog.js';
 import {createTutorialMap} from '../plate/tutorial-rooms.js';
@@ -29,7 +28,7 @@ function scene(){
   return {floor,slab,wall,map,stage,camera};
 }
 
-test('the demo reads the local GPU bake only for its original layout, appearance and plate revision',()=>{
+test('the demo reads the local geometry bake only for its original layout, appearance and plate revision',()=>{
   const {map,stage,camera,slab}=scene(),base=slab.material;
   const floor=worldSpace.plates.find(p=>p.id==='backup-strats');
   assert.equal(lightRevision(floor),demoLightTiles[floor.id][0]);
@@ -39,21 +38,22 @@ test('the demo reads the local GPU bake only for its original layout, appearance
   const lighting=createBounceLighting(T,{settings:()=>mode,exchange:()=>assert.fail('offline demo touched shared lighting')});
   function visit(demo){for(let t=0;t<30;t++)lighting.frame(map,stage,camera,t*210,16,demo);}
   visit(false);assert.equal(slab.material,base);
-  visit(true);assert.ok(slab.bounceLightTile);assert.notEqual(slab.material,base);
+  visit(true);assert.ok(slab.bounceLightBake);assert.notEqual(slab.material,base);
   const quadrants=[0,4,8,12].map(shift=>(demoLightTiles[floor.id][1]>>shift)&15);
-  assert.deepEqual(slab.bounceLightTile.texture.image.data,lightPixels(quadrants));
+  assert.deepEqual(slab.bounceLightBake.quadrants,quadrants);
+  assert.ok(slab.material.vertexColors && !slab.material.map);
   visit(false);assert.equal(slab.material,base);
   map.worldLayout.signature='courtyard;workshop:1;terrain:0,0';
   visit(true);assert.equal(slab.material,base);
   map.worldLayout.signature='courtyard';
   map.space.plates=[{...floor,color:floor.color^0xffffff}];
   visit(true);assert.equal(slab.material,base);
-  map.space.plates=[floor];visit(true);assert.ok(slab.bounceLightTile);
+  map.space.plates=[floor];visit(true);assert.ok(slab.bounceLightBake);
   mode='off';visit(true);assert.equal(slab.material,base);
   lighting.clear();
 });
 
-test('only the observed plate receives a shared palette texture, and its unchanged vote reuses the material',()=>{
+test('only the observed plate receives baked vertex colors, and an unchanged vote reuses the mesh',()=>{
   const {floor,slab,wall,map,stage,camera}=scene();
   const base=slab.material,geometry=slab.geometry,otherMaterial=wall.material;
   const calls=[],observations=[];
@@ -66,14 +66,16 @@ test('only the observed plate receives a shared palette texture, and its unchang
   mode='receive';
   for(let t=4;t<20;t++)frame(t);
   assert.ok(calls.some(c=>c.plateId===floor.id));assert.equal(observations.length,0);
-  const baked=slab.material,tile=slab.bounceLightTile;
-  assert.notEqual(baked,base);assert.equal(slab.geometry,geometry);assert.ok(wall.bounceLightTile);
-  const shader={uniforms:{},vertexShader:T.ShaderLib.basic.vertexShader,fragmentShader:T.ShaderLib.basic.fragmentShader};
-  baked.onBeforeCompile(shader);
-  assert.equal(shader.uniforms.bouncePatch.value,tile.texture);
-  assert.match(shader.vertexShader,/bouncePosition=/);
-  assert.match(shader.fragmentShader,/texture2D\(bouncePatch/);
-  assert.equal(tile.texture.magFilter,T.NearestFilter);assert.equal(tile.texture.image.width,8);
+  const baked=slab.material,tile=slab.bounceLightBake;
+  assert.notEqual(baked,base);assert.notEqual(slab.geometry,geometry);assert.ok(wall.bounceLightBake);
+  assert.equal(slab.material.map,null);
+  assert.deepEqual(tile.quadrants,record.quadrants);
+  assert.deepEqual(slab.geometry.attributes.position.array,geometry.attributes.position.array);
+  const bakedPaint=slab.geometry.attributes.color;
+  assert.ok(Math.max(...bakedPaint.array)>1);
+  assert.equal(bakedPaint.getY(0),1);
+  assert.equal(bakedPaint.getZ(0),1);
+  assert.equal(geometry.attributes.color,undefined);
   record={...record,samples:32};
   for(let t=20;t<25;t++)frame(t);
   assert.equal(slab.material,baked);assert.equal(slab.bounceEdition,1);
@@ -92,31 +94,23 @@ test('only the observed plate receives a shared palette texture, and its unchang
   assert.notEqual(slab.material,baked);
   mode='off';frame(54);
   assert.equal(slab.material,base);assert.equal(wall.material,otherMaterial);
-  assert.equal(slab.bounceSurfaceCount,0);assert.equal(slab.bounceLightTile,undefined);
+  assert.equal(slab.geometry,geometry);assert.equal(slab.bounceSurfaceCount,0);assert.equal(slab.bounceLightBake,undefined);
 });
 
-test('Canvas maps the same palette sectors across floors and walls, with no lighting solve in receive mode',()=>{
-  const {slab,stage,camera,map}=scene();
-  let uploaded,samples=0;
-  const doc={createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
-    putImageData:data=>{uploaded=data.data;}})})};
-  const exchange={setMode(){},see(){},lookup:()=>({quadrants:[5,0,0,5],saturated:true}),observe:()=>samples++};
-  const lighting=createBounceLighting(T,{canvasOnly:true,document:doc,settings:()=>'receive',exchange:()=>exchange});
-  for(let i=0;i<12;i++)lighting.frame(map,stage,camera,i*210,18);
-  assert.deepEqual([...uploaded],[...lightPixels([5,0,0,5])]);assert.equal(samples,0);
-  const allowed=courtyardFinish(arcadeColors.red).enamel;
-  let ink=0;
-  for(let i=0;i<uploaded.length;i+=4)if(uploaded[i+3]){
-    assert.equal(uploaded[i+3],255);assert.equal(uploaded[i]*65536+uploaded[i+1]*256+uploaded[i+2],allowed);ink++;
-  }
-  assert.equal(ink,6);
-  const images=[];
-  const context={save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},clip(){},transform(){},drawImage:i=>images.push(i)};
-  const a={x:0,y:0,wx:-80,wy:0,wz:-80},b={x:0,y:20,wx:-80,wy:0,wz:80};
-  paintBounceTriangle(context,slab.bounceLightTile,a,b,{x:20,y:0,wx:80,wy:0,wz:-80});
-  paintBounceTriangle(context,slab.bounceLightTile,a,b,{x:20,y:0,wx:-80,wy:80,wz:-80});
-  assert.deepEqual(images,[slab.bounceLightTile.image,slab.bounceLightTile.image]);
-  lighting.clear();
+test('automatic lighting bakes a changed offline world once and reuses local character ray probes',()=>{
+  const {map,stage,camera,slab}=scene(),source=slab.geometry;
+  const lighting=createBounceLighting(T,{actorLighting:true,settings:()=>'auto',exchange:()=>assert.fail('local bake used a network service')});
+  for(let t=0;t<1000;t++)lighting.frame(map,stage,camera,t*210,16);
+  assert.ok(slab.bounceLightBake);
+  assert.equal(slab.material.vertexColors,true);assert.equal(slab.material.map,null);
+  const baked=slab.geometry;
+  for(let t=1000;t<1080;t++)lighting.frame(map,stage,camera,t*210,16);
+  assert.equal(slab.geometry,baked);
+  const point=new T.Vector3(64,10,0);
+  const probe=lighting.actorLight(point,300000);
+  assert.ok(probe.r>probe.g && probe.g===probe.b);
+  assert.equal(lighting.actorLight(point.clone().addScalar(1),300001),probe);
+  lighting.clear();assert.equal(slab.geometry,source);
 });
 
 test('compact authority terrain and full streamed geometry agree on each lighting revision',()=>{
@@ -136,7 +130,7 @@ test('a partial stream displays saved light but never casts a dark vote for a mi
   let now=0;
   function visit(){for(let i=0;i<15;i++)lighting.frame(map,stage,camera,now+=210,16);}
   visit();
-  assert.ok(reads.length);assert.ok(slab.bounceLightTile);assert.equal(samples.length,0);
+  assert.ok(reads.length);assert.ok(slab.bounceLightBake);assert.equal(samples.length,0);
   map.space.installedTerrainOwners=new Set(Object.values(TERRAIN_CELLS).flat());
   map.space.installedTerrainOwners.delete('0,0');
   visit();assert.equal(samples.length,0);
@@ -153,7 +147,7 @@ test('frozen courtyard exhibits use the original footprint and receive without c
   const exchange={setMode(){},see:o=>reads.push(o),lookup:()=>({quadrants:[5,0,0,5]}),observe:o=>samples.push(o)};
   const lighting=createBounceLighting(T,{settings:()=>'contribute',exchange:()=>exchange});
   for(let i=0;i<16;i++)lighting.frame(map,stage,camera,i*210,16);
-  assert.equal(reads[0].revision,lightRevision(floor));assert.equal(slab.bounceLightTile.plate,floor);
+  assert.equal(reads[0].revision,lightRevision(floor));assert.equal(slab.bounceLightBake.plate,floor);
   assert.equal(samples.length,0);lighting.clear();
 });
 
@@ -175,4 +169,42 @@ test('an optical ray in the authored tutorial posts a namespaced sector accepted
     direction:o.direction,revision:o.revision,ink:o.quadrants.reduce((s,c,i)=>s|(c<<(4*i)),0)}]}),42);
   assert.deepEqual(returnTile.missing,[]);assert.equal(returnTile.tiles[0].samples,1);
   lighting.clear();for(const r of resources)r.dispose();
+});
+
+test('a Windows actor receives traced scene irradiance, reuses the acceleration structure and ignores an obsolete response',async()=>{
+  const {map,stage,camera}=scene(),requests=[],wait=()=>new Promise(done=>setTimeout(done,5));
+  let staleReply;
+  const lighting=createBounceLighting(T,{settings:()=>'auto',actorLighting:true,async fetchNative(path,options){
+    assert.equal(path,'/local-api/actor-light');
+    if(options.method==='HEAD')return {status:204};
+    const body=JSON.parse(options.body);requests.push(body);
+    const reply={ok:true,json:async()=>({backend:'vulkan-ray-query',adapter:'test GPU',rgb:body.probes.map(()=>[.8,.4,.2])})};
+    if(requests.length===2)return {ok:false,status:409};
+    if(requests.length===4)return new Promise(done=>{staleReply=()=>done(reply);});
+    return reply;
+  }});
+  for(let i=0;i<64;i++)lighting.frame(map,stage,camera,i*210,16);
+  let now=20000;
+  async function until(point,read){
+    for(let i=0;i<60 && !read();i++){
+      lighting.actorLight(point,now+=260);
+      await wait();
+    }
+    assert.ok(read());
+  }
+  const point=new T.Vector3(1,8,1);
+  await until(point,()=>lighting.inspect().completed===1);
+  const native=lighting.actorLight(point,now+=260);
+  assert.equal(lighting.inspect().backend,'vulkan-ray-query');
+  assert.ok(Math.abs(native.r-(.35+.65*.8))<1e-6 && native.r>native.g && native.g>native.b);
+  const [job]=requests;
+  assert.equal(job.probes.length,6);assert.match(job.revision,/^[a-f0-9]{16}$/);
+  assert.ok(job.triangles.length>0 && job.triangles.length<=512);
+  assert.ok(job.triangles.some(t=>t.vertices.includes(125) && t.color[0]===1 && t.color[1]===0));
+  await until(new T.Vector3(40,8,1),()=>lighting.inspect().completed===2);
+  assert.equal(requests[1].triangles,undefined);
+  assert.deepEqual(requests[2].triangles,job.triangles);
+  await until(new T.Vector3(76,8,1),()=>!!staleReply);
+  lighting.clear();staleReply();await wait();
+  assert.equal(lighting.inspect().completed,2);assert.equal(lighting.inspect().backend,'cpu-rays');
 });
