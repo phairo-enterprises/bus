@@ -1,0 +1,22 @@
+#plate > #play-turn {
+  position: absolute;
+  z-index: 18;
+  top: max(3rem, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(31rem, 94vw);
+  max-height: 48%;
+  overflow: auto;
+  padding: .45rem .6rem;
+  color: #fff;
+  background: #1b182bf2;
+  border: 1px solid #85c2ab;
+  border-radius: 4px;
+  pointer-events: auto;
+}
+#plate > #play-turn[hidden] { display: none; }
+#play-turn .turn-choices { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+#play-turn .turn-forecast:not(:empty) { display: block; font-size: .8rem; margin-top: .25rem; }
+#play-turn :is(select,button) { padding: .3rem .45rem; min-height: 32px; color: #fff; background: #282238; border: 1px solid #94869b; border-radius: 4px; }

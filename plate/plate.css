@@ -58,11 +58,6 @@ kbd{font:600 .72rem/1.35 "IBM Plex Mono",Consolas,monospace;border:1px solid cur
 #playhud,#touchpad{touch-action:none}
 #playhud h2{font-size:1.3rem}
 #playhud #campaign{color:var(--amber)}
-#plate>#play-turn{position:absolute;top:max(3rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:18;box-sizing:border-box;width:max-content;max-width:min(31rem,94vw);max-height:48%;overflow:auto;padding:.45rem .6rem;color:#fff;background:#1b182bf2;border:1px solid #85c2ab;border-radius:4px;pointer-events:auto}
-#plate>#play-turn[hidden]{display:none}
-#play-turn .turn-choices{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.35rem}
-#play-turn .turn-forecast:not(:empty){display:block;font-size:.8rem;margin-top:.25rem}
-#play-turn select,#play-turn button{padding:.3rem .45rem;min-height:32px;color:var(--ink);background:#282238;border:1px solid #94869b;border-radius:4px}
 #playhud p{margin-top:3px;color:#e8dce5;font-size:.9rem}
 #playhud{filter:drop-shadow(0 2px 3px #1b1424)}
 #playbar:empty{display:none}

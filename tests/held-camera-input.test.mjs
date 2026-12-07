@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFile} from 'node:fs/promises';
 import {createTurnRendering} from '../plate/turn-rendering.js';
 import {createPlayTurnClock} from '../plate/play-turn-clock.js';
+
+test('both game entry points load the foreground pressure panel styles',async()=>{
+  for(const file of ['../index.html','../plate/index.html']){
+    const page=await readFile(new URL(file,import.meta.url),'utf8');
+    assert.match(page,/<link\b[^>]*rel="stylesheet"[^>]*href="\/plate\/play-turn\.css(?:\?[^"]*)?"/,file);
+  }
+});
 
 test('local preparation waits for the selected path, compositor and tile reads, then releases held movement',()=>{
   const clock=createPlayTurnClock(120),actor={x:0,y:0,z:0},state={map:{},actor};
