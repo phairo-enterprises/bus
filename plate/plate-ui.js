@@ -2914,13 +2914,17 @@ const pressedKeys=new Map();
 const heldSources = new Map();
 const flightStick={x:0,y:0};
 function hold(action, source, down) {
-  if(down && !heldSources.get(action)?.size && ['left','right','forward','backward','jump','dive'].includes(action))enterMovementView();
   let holders = heldSources.get(action);
   if (!holders) { holders = new Set(); heldSources.set(action, holders); }
   const wasHeld = holders.size > 0;
   if (down) holders.add(source); else holders.delete(source);
   if (wasHeld === (holders.size > 0)) return;
   const downNow = holders.size > 0;
+  if(downNow && ['left','right','forward','backward','jump','dive'].includes(action)){
+    enterMovementView();
+    // The destination loadout can release a direction absent from the course.
+    if(!heldSources.get(action)?.has(source))return;
+  }
   if (isHollowSoul()) {
     if (downNow) {
       if((isMapWalk() || isOpeningWalk()) && hollowMovement.includes(action))nextWalkStep=performance.now()+160;
