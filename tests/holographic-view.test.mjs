@@ -133,6 +133,24 @@ test('an expensive moving panel reduces its raster, keeps projection current and
   draw(260,12,true);assert.equal(r.canvas.width,640);
 });
 
+test('small yaw, pitch and bank repaint the second view at the current world angle after an expensive frame',t=>{
+  let elapsed=0;
+  t.mock.method(performance,'now',()=>elapsed);
+  const c=camera(),r=recorder(),marker=body.clone().add(new T.Vector3(54,20,0));
+  const solid={x:marker.x/unit,y:marker.y/unit,z:marker.z/unit,w:1,h:1,d:1,round:true};
+  for(const [index,axis] of ['none','Y','X','Z'].entries()){
+    if(index)c['rotate'+axis](Math.PI/180);
+    c.updateMatrixWorld();
+    ObservationMap.draw(r.canvas,{primary,cameraBasis:cameraBasis(c)},{
+      viewport,time:index*12,hidePortrait:true,readSolids(){elapsed+=18;return [solid];}
+    });
+    const point=marker.clone().project(c),[x,y]=r.discs[0];
+    const error=Math.hypot(viewport.width*(x/r.canvas.width-(1+point.x)/2),
+      viewport.height*(y/r.canvas.height-(1-point.y)/2));
+    assert.ok(error<1e-6,axis+' turn missed by '+error+' display pixels');
+  }
+});
+
 test('depth order, drift, streaming and stationary raster reuse stay independent of normal field visibility',()=>{
   const c=camera([0,40,200]);const b=cameraBasis(c),r=recorder();
   const near={x:0,y:0,z:0,w:1,h:1,d:1,color:0xff0102};

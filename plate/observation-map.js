@@ -169,19 +169,17 @@ globalThis.ObservationMap=(()=>{
     if(Number.isFinite(time)){
       const a=snapshot.primary,p=basis.projection;
       const layout=[width,height,projection,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,
-        p.x,p.y,p.offsetX,p.offsetY];
-      const pose=[basis.eye.x,basis.eye.y,basis.eye.z,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z,
+        p.x,p.y,p.offsetX,p.offsetY,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z];
+      const pose=[basis.eye.x,basis.eye.y,basis.eye.z,
         a.x,a.y,a.z,a.yaw,a.pitch,a.roll];
       const prev=previousFrames.get(canvas);
       const sameLayout=prev && !canvas.hidden && layout.every((value,i)=>value===prev.layout[i]);
       const same=sameLayout && pose.every((value,i)=>value===prev.pose[i]);
       if(same && time-prev.time<100)return {visionOpacity:normal};
-      // The independent panel can hold a close pose for up to three frames
-      // when its last paint ran long. The overlaid projection stays locked
-      // to the world camera on every frame.
+      // Reuse a costly panel during a small translation only while its optical
+      // axes match. Turning either pane must update the landmark bearing.
       if(sameLayout && !projection && prev.cost>12 && time-prev.time<50 &&
         Math.hypot(basis.eye.x-prev.eye.x,basis.eye.y-prev.eye.y,basis.eye.z-prev.eye.z)<unit*.4 &&
-        dot(basis.forward,prev.forward)>.9994 && dot(basis.up,prev.up)>.9994 &&
         Math.hypot(a.x-prev.actor.x,a.y-prev.actor.y,a.z-prev.actor.z)<.4){
         return {visionOpacity:normal};
       }
@@ -192,7 +190,7 @@ globalThis.ObservationMap=(()=>{
         const cost=prev.cost;
         cap=cost>12?Math.max(320,prev.cap-160):cost<4?Math.min(640,prev.cap+80):prev.cap;
       }
-      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},forward:{...basis.forward},up:{...basis.up},actor:{x:a.x,y:a.y,z:a.z}};
+      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z}};
       previousFrames.set(canvas,record);
     }
     const started=performance.now();
