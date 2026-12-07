@@ -57,7 +57,7 @@ class Element extends Events {
   hasPointerCapture(id){return this.captures.has(id);}
   releasePointerCapture(id){this.captures.delete(id);}
 }
-function fixture(memory=new Map(),onControl) {
+function fixture(memory=new Map(),onControl,apps=[],discover) {
   const win=new Events(), doc=new Events();
   Object.assign(win,{innerWidth:390,innerHeight:844,localStorage:{
     getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value)
@@ -77,14 +77,28 @@ function fixture(memory=new Map(),onControl) {
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-layout.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-board.js',import.meta.url),'utf8'),{window:win});
-  const board=win.MAXCommandBoard.create({root,canvas,actions,readContext:()=>context,isActive:()=>active,
+  const board=win.MAXCommandBoard.create({root,canvas,actions,apps,discover,readContext:()=>context,isActive:()=>active,
     onStick:(x,y)=>moves.push([x,y])});
   const panel=root.querySelector('.command-board'),stick=root.querySelector('.cb-stick');
   const cap=code=>root.querySelector('button[data-code="'+code+'"]');
-  const mode=id=>root.querySelector('button[data-movement-mode="'+id+'"]');
+  const command=id=>root.querySelector('button[data-command="'+id+'"]');
+  const reformat=()=>{
+    board.openMenu();
+    panel.emit('click',{target:command('board.reformat')});
+  };
+  const chooseMode=id=>{
+    reformat();
+    panel.emit('click',{target:command('board.movement-'+id)});
+    board.close();
+  };
   const start=(id=1)=>stick.emit('pointerdown',{pointerId:id,clientX:80,clientY:80});
-  return {win,doc,root,canvas,board,panel,stick,cap,mode,start,moves,keys,memory,
+  return {win,doc,root,canvas,board,panel,stick,cap,command,reformat,chooseMode,start,moves,keys,memory,
     context:value=>{context={...context,...value};board.refresh();},active:value=>{active=value;board.refresh();}};
+}
+
+function customHud() {
+  const profile={stick:{visible:true},'play.up':{visible:true},'play.left':{visible:true}};
+  return new Map([['max.command-board.v1',JSON.stringify({movementMode:'both',hud:{portrait:{'arcade.second':profile,hollow:profile}}})]]);
 }
 
 test('G and the touch clutch send a held control and release on interruption',()=>{
@@ -114,24 +128,24 @@ test('a touch clutch tapped and released between two movement ticks enters the s
 });
 
 test('Keys / Stick / Both preserve QWERTY mapping and release simultaneous direction keys',()=>{
-  const f=fixture(),w=f.cap('KeyW'),a=f.cap('KeyA');
+  const f=fixture(customHud()),w=f.cap('KeyW'),a=f.cap('KeyA');
   const placement=[w.style['--cb-x'],a.style['--cb-x']];
   assert.deepEqual(placement,[2.5,1.75]);
   assert.equal(f.cap('KeyS').style['--cb-x']-w.style['--cb-x'],.25);
   assert.equal(f.cap('ShiftLeft').dataset.profile,'wide');
-  assert.equal(f.mode('both').getAttribute('aria-pressed'),'true');
+  f.reformat();assert.equal(f.command('board.movement-both').getAttribute('aria-pressed'),'true');f.board.close();
   f.panel.emit('pointerdown',{target:w,pointerId:11});
   f.panel.emit('pointerdown',{target:a,pointerId:12});
   assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['left',true]]);
   f.win.emit('pointercancel',{pointerId:11});
   assert.equal(a.hasAttribute('data-held'),true);
-  f.mode('stick').emit('click');
+  f.chooseMode('stick');
   assert.deepEqual(f.keys.slice(-2).map(([id,down])=>[id,down]),[['up',false],['left',false]]);
   assert.equal(w.hasAttribute('data-concealed'),true);
   f.board.openFull();
   assert.equal(w.hasAttribute('data-concealed'),false);
   assert.deepEqual([w.style['--cb-x'],a.style['--cb-x']],placement);
-  f.board.close();f.mode('keys').emit('click');
+  f.board.close();f.chooseMode('keys');
   assert.equal(f.stick.hidden,true);
   assert.equal(w.hasAttribute('data-concealed'),false);
   f.board.openRemap();
@@ -147,7 +161,7 @@ test('Keys / Stick / Both preserve QWERTY mapping and release simultaneous direc
 
 test('stick strength is bounded and every interruption releases it before later input',()=>{
   for(const event of ['pointerup','pointercancel','lostpointercapture','blur','pagehide','resize']) {
-    const f=fixture();f.start();
+    const f=fixture(customHud());f.start();
     const [x,y]=f.moves.at(-1);
     assert.ok(x>0&&y>0&&Math.abs(Math.hypot(x,y)-1)<1e-12,event);
     f.win.emit(event,{pointerId:1});
@@ -158,18 +172,18 @@ test('stick strength is bounded and every interruption releases it before later 
   }
   for(const interrupt of [f=>f.active(false),f=>{f.doc.hidden=true;f.doc.emit('visibilitychange');},
     f=>f.context({blocked:true}),f=>f.context({inputContext:'another-room'}),f=>f.board.suspend(),
-    f=>f.board.releaseInputs(),f=>f.board.openApps(),f=>f.mode('keys').emit('click'),
-    f=>f.root.querySelector('.cb-size').emit('click')]) {
-    const f=fixture();f.start();interrupt(f);assert.deepEqual(f.moves.at(-1),[0,0]);
+    f=>f.board.releaseInputs(),f=>f.board.openApps(),f=>f.chooseMode('keys'),
+    f=>f.board.openLayout(undefined,'keyboard')]) {
+    const f=fixture(customHud());f.start();interrupt(f);assert.deepEqual(f.moves.at(-1),[0,0]);
   }
 });
 
 test('Hollow Soul keeps shared discrete bindings while hiding unsupported analog controls',()=>{
-  const f=fixture();f.mode('stick').emit('click');f.start();
+  const f=fixture(customHud());f.chooseMode('stick');f.start();
   f.context({inputContext:'hollow-soul:forecourt',analog:false});
   assert.deepEqual(f.moves.at(-1),[0,0]);
   assert.equal(f.stick.hidden,true);
-  assert.equal(f.root.querySelector('.cb-movement-options').hidden,true);
+  f.reformat();assert.equal(f.command('board.movement-stick'),null);f.board.close();
   assert.equal(f.cap('KeyW').hasAttribute('data-concealed'),false);
   const count=f.moves.length;
   f.start();assert.equal(f.moves.length,count);
@@ -180,7 +194,7 @@ test('Hollow Soul keeps shared discrete bindings while hiding unsupported analog
 });
 
 test('independent width and height persist by orientation and shared-owner switches release the old stick',()=>{
-  const f=fixture();f.start();f.board.openFull();f.root.querySelector('.cb-size').emit('click');
+  const f=fixture(customHud());f.start();f.board.openFull();f.board.openLayout(undefined,'keyboard');
   const editor=f.root.querySelector('.cb-layout-editor');
   const [width,height]=editor.querySelectorAll('input');
   width.value='147';width.emit('input');height.value='52';height.emit('input');
@@ -198,14 +212,16 @@ test('independent width and height persist by orientation and shared-owner switc
   assert.equal(nextRoot.querySelector('.cb-stick').hidden,true);
 });
 
-test('the cinematic HUD shows forward while hidden actions still dispatch and unbound physical keys light up',()=>{
+test('the default HUD has no floating commands in any view and physical keys still work',()=>{
   const f=fixture();
-  f.win.ObservationMap={mode:'cinematic'};
-  f.board.refresh(true);
   const visible=()=>f.panel.querySelectorAll('.cb-key').filter(key=>!key.hasAttribute('data-concealed')).map(key=>key.dataset.command);
-  assert.deepEqual(visible(),['play.up']);
-  f.mode('stick').emit('click');
-  assert.deepEqual(visible(),['play.up']);
+  for(const mode of ['cinematic','second','projection']){
+    f.win.ObservationMap={mode};f.board.refresh(true);
+    assert.deepEqual(visible(),[]);
+    assert.equal(f.stick.hidden,true);
+  }
+  f.chooseMode('stick');
+  assert.deepEqual(visible(),[]);
   f.win.emit('keydown',{code:'KeyA',target:f.canvas});f.win.emit('keyup',{code:'KeyA',target:f.canvas});
   assert.deepEqual(f.keys.slice(-2).map(([id,down])=>[id,down]),[['left',true],['left',false]]);
   f.board.openFull();
@@ -323,7 +339,7 @@ test('command index rows activate menu choices and select remap slots while move
   const row=label=>f.root.querySelectorAll('.cb-binding').find(entry=>entry.children[1].textContent===label);
   f.board.openFull();
   assert.equal(row('Forward').tagName,'SPAN');
-  row('Apps').emit('click');
+  row('Menu').emit('click');
   assert.equal(f.panel.dataset.view,'apps');
   row('Search').emit('click');
   assert.equal(f.panel.dataset.view,'search');
@@ -334,4 +350,103 @@ test('command index rows activate menu choices and select remap slots while move
   assert.equal(f.cap('KeyA').dataset.command,'play.up');
   assert.equal(f.cap('KeyW').dataset.command,'play.left');
   assert.deepEqual(f.keys,[]);
+});
+
+test('menu search lists registered commands, preserves availability and reaches nested pages by keyboard',()=>{
+  let launches=0,changes=0;
+  const f=fixture(new Map(),undefined,[{id:'cabinet-one',label:'Test cabinet',searchOnly:true,run:()=>launches++}]);
+  const hit=(code,target=f.canvas)=>f.win.emit('keydown',{code,target});
+  const results=()=>f.root.querySelectorAll('.cb-result');
+  const search=needle=>{
+    const field=f.root.querySelector('.cb-search');
+    field.value=needle;field.emit('input');return field;
+  };
+  f.board.toggleMenu();
+  assert.equal(f.root.querySelector('.cb-title').textContent,'Menu');
+  assert.equal(f.panel.querySelectorAll('.cb-key[data-concealed]').length,0);
+  assert.equal(f.command('app.cabinet-one'),null);
+  hit(f.command('board.search').dataset.code);
+  assert.ok(results().some(item=>item.textContent.startsWith('Forward · W')));
+  assert.ok(results().some(item=>item.textContent==='Reformat'));
+  f.context({keys:['left','right']});
+  search('play.up');
+  assert.equal(results()[0].disabled,true);
+  assert.match(results()[0].textContent,/unavailable here/);
+  const field=search('Test cabinet');
+  assert.equal(launches,0);
+  hit('Enter',field);
+  assert.equal(launches,1);
+  assert.equal(f.panel.dataset.view,'play');
+  f.board.openPage({id:'lens',title:'Lens',items:[{id:'near',label:'Near plane',run:()=>changes++}]});
+  hit('F4');
+  const near=search('near');
+  hit('Enter',near);
+  assert.equal(f.board.pageId,'lens');
+  assert.equal(changes,0);
+  hit(f.command('near').dataset.code);
+  assert.equal(changes,1);
+});
+
+test('reformat alphabetizes the menu, persists changed keys and opens position controls',()=>{
+  const apps=[{id:'z',label:'Zebra',run(){}},{id:'a',label:'Apple',run(){}}];
+  const memory=new Map();
+  const f=fixture(memory,undefined,apps);
+  const tap=id=>f.panel.emit('click',{target:f.command(id)});
+  f.reformat();tap('board.sort-name');
+  assert.equal(f.panel.dataset.view,'apps');
+  assert.equal(f.cap('KeyQ').dataset.command,'app.a');
+  const reopened=fixture(memory,undefined,apps);
+  reopened.board.openMenu();assert.equal(reopened.cap('KeyQ').dataset.command,'app.a');
+  f.reformat();tap('board.layout');
+  assert.ok(f.root.querySelector('.cb-layout-editor'));
+  f.root.querySelector('.cb-layout-editor').querySelectorAll('button').find(button=>button.textContent==='Done').emit('click');
+  assert.equal(f.panel.dataset.view,'reformat');
+  assert.equal(f.keys.length,0);
+});
+
+test('first-visit discovery indexes option names without activating a setting and resolves saved commands on fresh play',()=>{
+  let builds=0,opens=0,changes=0;
+  const memory=new Map([['max.command-board.v1',JSON.stringify({layouts:{'play.arcade':{'app.page.camera.turn':'KeyI'}}})]]);
+  const discover=()=>{
+    builds++;
+    return [{id:'page.camera.turn',label:'Mouse turn speed · Camera',keywords:'Normal Fast Very fast',searchOnly:true,
+      run:()=>{
+        opens++;
+        f.board.openPage({id:'camera',title:'Camera',items:[{id:'turn',choices:true,label:'Mouse turn speed',run:()=>
+          f.board.openPage({id:'turn',title:'Mouse turn speed',items:[{id:'fast',label:'Very fast',run:()=>changes++}]})
+        }]});
+        f.board.locateCommand('camera','turn');
+      }}];
+  };
+  const f=fixture(memory,undefined,[],discover);
+  assert.equal(f.cap('KeyI').dataset.command,'app.page.camera.turn');
+  f.board.openSearch();
+  const field=f.root.querySelector('.cb-search');
+  field.value='Very fast';field.emit('input');
+  assert.deepEqual(f.root.querySelectorAll('.cb-result').map(item=>item.textContent),['Mouse turn speed · Camera']);
+  const reads=builds;
+  f.board.refresh();f.board.refresh();
+  assert.equal(builds,reads);assert.equal(opens,0);assert.equal(changes,0);
+  f.win.emit('keydown',{target:field,code:'Enter'});
+  assert.equal(f.board.pageId,'turn');assert.equal(changes,0);
+  f.win.emit('keydown',{target:f.canvas,code:f.command('fast').dataset.code});
+  assert.equal(changes,1);
+  f.board.close();
+  f.win.emit('keydown',{target:f.canvas,code:'KeyI'});
+  assert.equal(opens,2);assert.equal(f.board.pageId,'turn');
+});
+
+test('default board geometry leaves room for the bumper in portrait and landscape',()=>{
+  const f=fixture();
+  for(const [width,height] of [[390,844],[844,390],[1920,1080]]){
+    f.root.clientWidth=f.win.innerWidth=width;f.root.clientHeight=f.win.innerHeight=height;
+    for(const enter of [()=>f.board.openFull(),()=>f.board.openMenu(),()=>f.board.openSearch()]){
+      enter();f.win.emit('resize');
+      const play=f.panel.dataset.view==='play';
+      const boardHeight=parseFloat(play?f.panel.style.height:f.panel.style.maxHeight);
+      const bottom=parseFloat(f.panel.style.top)+boardHeight;
+      assert.ok(bottom<=height-Math.max(height*.15,height*.1+36)+.01);
+      assert.ok(parseFloat(f.panel.style.width)<=Math.min(800,width*.9)+.01);
+    }
+  }
 });

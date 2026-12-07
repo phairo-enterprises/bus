@@ -1,6 +1,6 @@
 // Each bank faces its aisle. Positions, collisions and cabinet arrivals share
 // the same placement; the side-view course maps keep their own coordinates.
-import {arcadeColors,arcadeFinish,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,tesseractLook} from './arcade-palette.js';
 import {distanceGlass} from './plate-materials.js';
 export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, radius:16});
 export const sharedGameStart = Object.freeze({x:390,y:court.floor,z:116});
@@ -64,7 +64,7 @@ export function buildCourt(T,stage,own,unitBox) {
   }
   // A warm cross-aisle joins the cool-colored branch routes. Short dashes
   // supply motion parallax while leaving the center of the floor quiet.
-  const cyan=arcadeFinish(arcadeColors.cyan),blue=arcadeFinish(arcadeColors.blue),warm=arcadeFinish(arcadeColors.orange);
+  const cyan=courtyardFinish(arcadeColors.cyan),blue=courtyardFinish(arcadeColors.blue),warm=courtyardFinish(arcadeColors.orange);
   for (const z of [-62,-57]) strip(warm.edge,390,z,566,1.5);
   for (const [x,color] of [[132,cyan.accent],[648,blue.accent]]) {
     strip(color,x,70,3,318);
@@ -97,7 +97,7 @@ export function buildCourt(T,stage,own,unitBox) {
     stripe.rotation.y=angle;
   }
   const ring=own(new T.TorusGeometry(1,.055,8,48));
-  const copper=arcadeFinish(arcadeColors.orange).accent, dark=arcadeFinish(arcadeColors.blue).dark;
+  const copper=courtyardFinish(arcadeColors.orange).accent, dark=courtyardFinish(arcadeColors.blue).dark;
   const north=archZ;
   for(const x of [302,478])part(unitBox,dark,x,23,north,66,46,18);
   for (const x of [302,478]) part(unitBox,blue.enamel,x,69,north,10,138,16);
@@ -152,8 +152,8 @@ export function buildCourt(T,stage,own,unitBox) {
     pane.position.y=.09;pane.scale.set(.96,.818,.96);pane.glassLod=levels;
     body.add(pane);
   }
-  const finAccents=[cyan,arcadeFinish(arcadeColors.orange),arcadeFinish(arcadeColors.green),
-    arcadeFinish(arcadeColors.purple),arcadeFinish(arcadeColors.yellow),blue,arcadeFinish(arcadeColors.red)];
+  const finAccents=[cyan,courtyardFinish(arcadeColors.orange),courtyardFinish(arcadeColors.green),
+    courtyardFinish(arcadeColors.purple),courtyardFinish(arcadeColors.yellow),blue,courtyardFinish(arcadeColors.red)];
   for (let j=0;j<5;j++) {
     const z=-160+j*90, height=106-j*12;
     const west=tesseractLook?finAccents[j]:cyan,east=tesseractLook?finAccents[(j+3)%finAccents.length]:blue;

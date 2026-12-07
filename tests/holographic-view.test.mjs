@@ -171,6 +171,21 @@ test('depth order, drift, streaming and stationary raster reuse stay independent
   ObservationMap.draw(r.canvas,snap,{...opts,terrain:[],time:222});assert.equal(reads,5);
 });
 
+test('a courtyard palette change repaints cached plate geometry through the holographic tint',()=>{
+  const c=camera([0,40,200]),r=recorder();
+  const snap={cameraBasis:cameraBasis(c),primary};
+  const slab={minX:-40,maxX:40,minZ:-40,maxZ:40,floor:0,thickness:4,color:0x806230};
+  const options={viewport,hidePortrait:true,terrain:[slab]};
+  ObservationMap.draw(r.canvas,snap,{...options,time:0});
+  const original=r.fills.map(face=>face.color);
+  assert.ok(original.length);
+  const terrainColor=()=>0x00ffff;
+  ObservationMap.draw(r.canvas,snap,{...options,terrainColor,time:1});
+  assert.deepEqual(new Set(r.fills.map(face=>face.color)),new Set(['rgb(25,240,236)']));
+  ObservationMap.draw(r.canvas,snap,{...options,time:2});
+  assert.deepEqual(r.fills.map(face=>face.color),original);
+});
+
 test('movement opens the default view once and explicit cinematic remains available',()=>{
   ObservationMap.reset();assert.equal(ObservationMap.mode,'cinematic');
   assert.equal(ObservationMap.moved(),true);assert.equal(ObservationMap.mode,'second');

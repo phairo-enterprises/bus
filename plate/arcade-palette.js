@@ -8,6 +8,7 @@ export const arcadeColors=Object.freeze({
 });
 const look=getArcadeLook();
 export const tesseractLook=look!=='vanilla';
+export const originalCourtyard=look==='tesseract';
 // These tints share a peak of 255. Scale the selected family to the value of
 // each authored face, so a shadow stays a shadow and a bevel catches the light.
 const families={red:0xff6d69,orange:0xffa052,yellow:0xffde69,green:0x73ff83,blue:0x7299ff,purple:0xbc79ff};
@@ -61,6 +62,21 @@ export function arcadeFinish(accent=cyan) {
   return finishes.get(accent);
 }
 
+// Only presentation uses the original entrance colors. Layout records retain
+// the serialized finishes even when a client selects a different palette.
+const courtFinishes=new Map();
+export function courtyardFinish(accent=cyan){
+  if(!originalCourtyard)return arcadeFinish(accent);
+  if(typeof accent==='string')accent=parseInt(accent.slice(1),16);
+  if(courtFinishes.has(accent))return courtFinishes.get(accent);
+  const ink=accent===orange?red:accent===yellow?wire:accent===neutral?cave:accent;
+  const finish=Object.freeze({shadow:cave,dark:mixSwatches(cave,ink,.16),
+    enamel:mixSwatches(cave,ink,.42),edge:mixSwatches(cave,ink,.7),
+    shine:wire,accent:ink,lamp:ink});
+  courtFinishes.set(accent,finish);
+  return finish;
+}
+
 // A builder's explicit paint takes precedence over the viewer's color family.
 export function paintedFinish(paint){
   if(!tesseractLook)return vanillaFinish(paint);
@@ -89,21 +105,28 @@ const stoneRegions={
 const terrainColors=new Map();
 // The enclosure and observation panes share a smoked blue-gray finish.
 // Stronger alternating values keep the solid paving readable at phone scale.
-export const enclosureColor=tesseractLook?0x242e3b:0x576281;
+export const enclosureColor=originalCourtyard?cave:tesseractLook?0x242e3b:0x576281;
 export const enclosureOpacity=.84;
 // The tile bodies reuse the workshop's lamp enamels and the market finishes.
 // Advancing three slots each row gives every 3 × 3 neighborhood nine swatches.
-export const courtChecks=Object.freeze([
+export const courtChecks=Object.freeze(originalCourtyard?[
+  courtyardFinish(cyan).dark,courtyardFinish(purple).enamel,courtyardFinish(green).dark,
+  cave,courtyardFinish(cyan).enamel,courtyardFinish(blue).dark,
+  ambient,courtyardFinish(green).enamel,courtyardFinish(purple).dark
+]:[
   arcadeFinish(cyan).enamel, arcadeFinish(orange).edge, arcadeFinish(purple).enamel,
   arcadeFinish(red).edge, arcadeFinish(blue).enamel, arcadeFinish(green).edge,
   arcadeFinish(yellow).enamel, arcadeFinish(cyan).edge, arcadeFinish(red).enamel
 ]);
 // The broad basin panes take the shadow tones of those same enamels.
-const basinChecks=[...[cyan,orange,purple,red,blue,green,yellow].map(ink=>arcadeFinish(ink).dark),
+const basinChecks=originalCourtyard?courtChecks.map(ink=>mixSwatches(cave,ink,.45)):[...[cyan,orange,purple,red,blue,green,yellow].map(ink=>arcadeFinish(ink).dark),
   enclosureColor,0x414c70];
 // The west market uses petrol enamel and amber trim. The warm east ward
 // reverses that pairing. Custom workshop paint keeps its authored swatch.
-const wardFinishes=new Map([
+const wardFinishes=new Map(originalCourtyard?[
+  ['west-roof-ward',{body:courtyardFinish(cyan).enamel,trim:cyan,glass:cave}],
+  ['east-roof-ward',{body:courtyardFinish(purple).enamel,trim:purple,glass:ambient}]
+]:[
   ['west-roof-ward',{body:0x34777b,trim:0xe6a853,glass:0x388fa5}],
   ['east-roof-ward',{body:0x9b5948,trim:0x64c5b9,glass:0x538ca5}]
 ]);
@@ -125,11 +148,12 @@ for(const [region,[source,accent]] of Object.entries(stoneRegions)){
   // Keep the ochre and quarry green legible against the void without lighting
   // the entire valley like a cabinet lamp. Serialized and custom paint stay exact.
   const serialized=vanillaStone(source,accent);
-  const display=tesseractLook?dominantSwatch(mixSwatches(source,0x0b1320,.29)):serialized;
+  const display=originalCourtyard && !region.startsWith('hollow-soul-')?courtyardFinish(accent).enamel:
+    tesseractLook?dominantSwatch(mixSwatches(source,0x0b1320,.29)):serialized;
   terrainColors.set(region,[serialized,display]);
 }
 for(const [region,accent,role] of [['undercourt-basin',cyan,'edge'],['mountain-rim',blue,'shine'],['arcade',blue,'enamel']])
-  terrainColors.set(region,[vanillaFinish(accent)[role],arcadeFinish(accent)[role]]);
+  terrainColors.set(region,[vanillaFinish(accent)[role],courtyardFinish(accent)[role]]);
 terrainColors.set('basin-skin',[0x414c70,0x414c70]);
 export const authoredTerrainColor=region=>terrainColors.get(region)[0];
 export function terrainPaint(plate){
@@ -143,6 +167,7 @@ export function terrainPaint(plate){
   if(approach!==undefined)return courtChecks[approach];
   const ward=wardFinish(plate);
   if(ward)return dominantSwatch(ward.body);
+  if(originalCourtyard && isEnclosure(plate))return plate.region==='undercourt-basin'?courtyardFinish(cyan).edge:ambient;
   return tesseractLook && isEnclosure(plate)?mixSwatches(enclosureColor,pair[0],.65):pair[1];
 }
 

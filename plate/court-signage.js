@@ -1,5 +1,5 @@
 import {locusText} from './locus-canvas.js';
-import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,mixSwatches,swatchCss} from './arcade-palette.js';
 
 import {getArcadeLook} from './arcade-look.js';
 
@@ -34,7 +34,7 @@ export function cabinetArtwork(T,doc,device,own) {
   const c=bitmap.getContext('2d');
   c.scale(bitmap.width/192,bitmap.height/128);
   const slot=device.slot??(device.kind==='handheld'?10:9);
-  const finish=arcadeFinish(device.color),ink=swatchCss(mixSwatches(finish.accent,arcadeColors.wire,.22));
+  const finish=courtyardFinish(device.color),ink=swatchCss(mixSwatches(finish.accent,arcadeColors.wire,.22));
   c.fillStyle=swatchCss(finish.shadow); c.fillRect(0,0,192,128);
   if(!vanilla)glassLattice(c,finish);
   c.fillStyle=ink;
@@ -69,7 +69,7 @@ export function cabinetArtwork(T,doc,device,own) {
 
 // Cabinet names are navigation text. Keep them legible at the native display
 // resolution while the cabinet itself obeys the world's near/middle/far passes.
-export function courtLabels(T,canvas,project=(x,y)=>({x,y})) {
+export function courtLabels(T,canvas) {
   const doc=canvas.ownerDocument, root=doc.createElement('div');
   root.setAttribute('aria-hidden','true');
   root.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden';
@@ -90,7 +90,7 @@ export function courtLabels(T,canvas,project=(x,y)=>({x,y})) {
   function build(device) {
     const label=doc.createElement('span');
     label.textContent=device.name;
-    const finish=arcadeFinish(device.color);
+    const finish=courtyardFinish(device.color);
     label.style.cssText='position:absolute;left:0;top:0;background:'+swatchCss(finish.shadow)+'ed;color:#f0f9f6;'+
       'font:600 clamp(11px,1.2vw,15px)/1.18 '+(vanilla?'system-ui,sans-serif':'monospace')+';text-align:center;padding:3px 6px;'+
       'border-radius:2px;max-width:9.8em;box-sizing:border-box;pointer-events:none;white-space:normal;';
@@ -123,7 +123,7 @@ export function courtLabels(T,canvas,project=(x,y)=>({x,y})) {
       if(depth<=camera.near || width*h*camera.projectionMatrix.elements[5]/(2*depth)<18)continue;
       pin.project(camera);
       if(pin.z>1)continue;
-      const size=labelSize(label,w),{x,y}=project((pin.x+1)*w/2,(1-pin.y)*h/2,w,h);
+      const size=labelSize(label,w),x=(pin.x+1)*w/2,y=(1-pin.y)*h/2;
       const left=x-size.width/2,right=x+size.width/2,top=y-size.height;
       if(right<=0 || left>=w || y<=0 || top>=h)continue;
       const start=camera.near/cosine;

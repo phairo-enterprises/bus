@@ -48,34 +48,32 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   };
   function defaults(p,id) {
     const {w,h}=extent();
-    const {group,view,commands}=profiles.get(p);
+    const {commands}=profiles.get(p);
     const size=clamp(w*.115,38,62),gap=size+4;
     const row=h-Math.max(59,h*.08)-size/2;
     const col=12+size/2;
     const slot=directions.indexOf(id.slice(5));
     const actions=['jump','use','dash','warp','fire','grab','recall','clutch','dive','shoot','switchMode','camera','zoomIn','zoomOut','mapFocus','mapVisibility','pushMuseum','launch'];
     const actionIndex=actions.indexOf(id.slice(5));
-    let x=w*.5,y=h*.57,width=size,height=size,visible=false;
+    let x=w*.5,y=h*.57,width=size,height=size;
     if(id==='keyboard'){
       const old=prefs.board?.[orientation()]||{};
       const scale=({small:.72,normal:1,large:1.28})[old.size]||1;
-      width=Math.min(1000,w*.97)*scale;height=clamp(h*.37,160,370)*scale;
-      x=width/2+(w-width)*(old.x??.5);y=height/2+(h-height-58)*(old.y??1);
-      visible=true;
+      const clearance=Math.max(h*.15,h*.1+36);
+      width=Math.min(800,w*.9)*scale;height=Math.min(250,h-clearance-12)*scale;
+      x=width/2+(w-width)*(old.x??.5);y=height/2+(h-height-clearance)*(old.y??1);
     }else if(id==='stick'){
-      width=height=size*1.45;x=col+gap*3.2;y=row-gap;visible=view!=='cinematic' && group!=='hollow';
+      width=height=size*1.45;x=col+gap*3.2;y=row-gap;
       if(w<540){x=col+gap*.5;y=row-gap*2.45;}
     }else if(slot>=0){
       x=col+[1,0,1,2][slot]*gap;y=row-(slot===0?gap:0);
-      visible=view!=='cinematic'||(group.startsWith('course-side')?id==='play.right':slot===0);
     }else if(actionIndex>=0){
       const i=({fire:0,grab:1,recall:3,shoot:4,switchMode:5})[id.slice(5)]??actionIndex;
       x=w-col-(i%2)*gap;y=Math.max(size/2+8,row-Math.floor(i/2)*gap);
-      visible=view!=='cinematic' && ['jump','use','dash','warp','recall','fire','grab','shoot','switchMode'].includes(id.slice(5));
     }else{
       x=w*.5+(commands.indexOf(id)%3-1)*gap;y=h*.45;
     }
-    return {x:x/w,y:y/h,w:width/w,h:height/h,visible};
+    return {x:x/w,y:y/h,w:width/w,h:height/h,visible:id==='keyboard'};
   }
   function box(p,id){return {...defaults(p,id),...controls(p)[id]};}
   function change(p,id,values,persist=true){
@@ -123,7 +121,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     }
     const label=id=>{
       if(chosenProfile.includes('-spicy')&&['play.dash','play.dive'].includes(id))return id==='play.dash'?'Dash / Swing':'Web zip';
-      return labelFor(id)||({keyboard:'Full keyboard',stick:'Movement stick','board.apps':'Apps','board.search':'Search','board.remap':'Remap keys'})[id]||id.replace(/^(play|app)\./,'').replace(/([a-z])([A-Z])/g,'$1 $2');
+      return labelFor(id)||({keyboard:'Full keyboard',stick:'Movement stick','board.apps':'Menu','board.search':'Search','board.remap':'Remap keys'})[id]||id.replace(/^(play|app)\./,'').replace(/([a-z])([A-Z])/g,'$1 $2');
     };
     function sync(){
       const b=box(chosenProfile,chosenControl),kb=chosenControl==='keyboard';

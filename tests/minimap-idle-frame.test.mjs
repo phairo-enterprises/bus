@@ -26,9 +26,9 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
     }
   };
   const runtime={
-    syncGraphicsClip:idle,root:{dataset:{}},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
+    graphicsEdition:()=>'5.0',root:{dataset:{}},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
-    observationMap:mapCanvas,courtyardCadence,hubId:scene.mapId,
+    observationMap:mapCanvas,courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
     shellActive:on,document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
     world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},
@@ -36,7 +36,6 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
     revive:{getState:()=>({})},hollowScene:{getState:()=>({})},lastLessonRoom:null,
     canvas:{clientWidth:960,clientHeight:540},devicePixelRatio:1,screenFeeds:{hasSources:off},
     heldSources:new Map(),flightStick:{x:0,y:0},
-    mainFisheye:0,
     reducedMotion:{matches:false},ObservationMap:{mode:'second',visibility:0,layer:{normal:1,hologram:.74},hide:canvas=>{canvas.hidden=true;}},
     worldRasterMode:idle,centerRasterMode:idle,cabinetDetail:idle,textViewActive:off,pendingFrameComparison:false,
     newsroom:{view:idle},reviveOptics:{draw:idle},tutorialRoomAt:idle,renderTutorialCaptions:idle,

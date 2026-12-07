@@ -77,7 +77,6 @@
   modals.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   function show() {
     active=true;overlay.hidden=false;mount();place(x,y);
-    document.getElementById('shell-mouse')?.setAttribute('aria-pressed','true');
   }
   function hide() {
     cancelPads();
@@ -85,7 +84,6 @@
     active=false;
     if(popover && overlay.matches(':popover-open')) overlay.hidePopover();
     overlay.hidden=true;
-    document.getElementById('shell-mouse')?.setAttribute('aria-pressed','false');
   }
   // The crosshair is paint only. Direct presses use the real target and the
   // browser's native capture, focus, form control and activation semantics.
@@ -241,19 +239,47 @@
 
   const bar=document.querySelector('.cave-bumper');
   if(!bar)return;
-  const keys=bar.querySelector('#pointer-temp'), mouse=bar.querySelector('#shell-mouse'), lock=bar.querySelector('#shell-position');
-  window.MAXInputBumper={add({id,label,icon,run}){
-    const existing=bar.querySelector('[data-game-clip="'+id+'"]');
-    if(existing)return existing;
-    const clip=create('button',icon,bar);
-    clip.dataset.gameClip=id;
-    clip.setAttribute('aria-label',label);
-    clip.title=label;
-    clip.addEventListener('click',run);
-    return clip;
-  }};
+  // The archived handle has a 100 × 20 face and a centered 28-unit ring.
+  // Project its prism and raised polygon onto a single small canvas.
+  const wire=bar.querySelector('canvas');
+  if(!wire)return;
+  const width=112,height=44;
+  const face=[[-50,-10],[50,-10],[50,10],[-50,10]];
+  const rim=Array.from({length:32},(_,i)=>{
+    const angle=2*Math.PI*i/32;
+    return [14*Math.cos(angle),14*Math.sin(angle)];
+  });
+  function drawBumper(){
+    const density=window.devicePixelRatio || 1;
+    wire.width=Math.ceil(width*density);
+    wire.height=Math.ceil(height*density);
+    const ink=wire.getContext('2d');
+    if(!ink)return;
+    ink.setTransform(wire.width/width,0,0,wire.height/height,wire.width/2,wire.height/2);
+    ink.strokeStyle='#00ffff';
+    ink.fillStyle='#00ffff';
+    // Oblique projection keeps the original face dimensions on screen.
+    const project=([x,y],z)=>[x+0.6*z,y-0.5*z];
+    function polygon(vertices,z,fill,stroke){
+      ink.beginPath();
+      ink.moveTo(...project(vertices[0],z));
+      for(let i=1;i<vertices.length;i++)ink.lineTo(...project(vertices[i],z));
+      ink.closePath();
+      ink.globalAlpha=fill;ink.fill();
+      ink.globalAlpha=stroke;ink.stroke();
+    }
+    polygon(face,-3,0,.35);
+    ink.beginPath();
+    for(const v of face){ink.moveTo(...project(v,-3));ink.lineTo(...project(v,0));}
+    ink.stroke();
+    polygon(face,0,.1,.70);
+    polygon(rim,0,0,.35);
+    polygon(rim,1.5,.4,1);
+  }
+  drawBumper();
+  window.addEventListener('resize',drawBumper);
   let fallbackKeyboard,loadingKeyboard;
-  const syncKeyboard=()=>keys.setAttribute('aria-pressed',String(document.body.classList.contains('qwerty-visible') ||
+  const syncKeyboard=()=>bar.setAttribute('aria-expanded',String(document.body.classList.contains('qwerty-visible') ||
     document.body.classList.contains('game-keyboard-visible') || !!fallbackKeyboard?.visible));
   function getSoftwareKeyboard(){
     if(window.MAXTouchDeck?.keyboard)return Promise.resolve();
@@ -304,12 +330,10 @@
   }
   function restore(){if(placement && bar.offsetWidth) moveBar(placement[0]*(innerWidth-bar.offsetWidth),placement[1]*(innerHeight-bar.offsetHeight));}
   window.addEventListener('resize',restore);document.addEventListener('shellstatechange',restore);
-  mouse.addEventListener('click',()=>active?hide():show());
-  const edit=()=>document.dispatchEvent(new Event('shellcontrollayout'));
-  bindPad(keys,{tap:toggleKeyboard});
-  window.addEventListener('max:toggle-bumper-lock',edit);
-  bindPad(lock,{
-    tap:edit,unlocked:()=>true,
+  restore();
+  window.addEventListener('max:toggle-bumper-lock',()=>document.dispatchEvent(new Event('shellcontrollayout')));
+  bindPad(bar,{
+    tap:toggleKeyboard,unlocked:()=>true,
     onStart:()=>{barOrigin=bar.getBoundingClientRect();},
     moveUnlocked:(dx,dy)=>moveBar(barOrigin.left+dx,barOrigin.top+dy),
     savePosition:()=>{try{localStorage.setItem(positionKey,JSON.stringify(placement));}catch{}}

@@ -7,7 +7,6 @@
   box-sizing:border-box;
   background:#0a1723;
   pointer-events:none;
-  filter:var(--world-fisheye,none);
 }
 #plate .observation-map[hidden]{display:none}
 #plate[data-view-layout="second"] .observation-map{

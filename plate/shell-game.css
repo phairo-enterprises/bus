@@ -93,46 +93,7 @@
 .single-shell #plate #toast.visible { visibility: visible; }
 
 .single-shell.command-board-ready #plate :is(#start,#menu) { display: none; }
-.single-shell.command-board-ready #plate .mast nav {
-  position:absolute;
-  top:max(8px,env(safe-area-inset-top));
-  right:max(8px,env(safe-area-inset-right));
-  display:flex;
-  gap:.35rem;
-  z-index:4;
-}
-.single-shell #plate .mast .action {
-  pointer-events:auto;
-  min-height:40px;
-  padding:.35rem .65rem;
-  font:inherit;
-  cursor:pointer;
-}
-@media (max-width:640px) {
-  .single-shell.command-board-ready #plate .mast nav {
-    gap:.2rem;
-    max-width:calc(100% - 16px);
-  }
-  .single-shell.command-board-ready #plate .mast nav button {
-    padding-inline:.45rem;
-  }
-}
-.single-shell.command-board-ready #plate #playhud {
-  display: grid;
-  position: absolute;
-  top: max(10px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
-  max-width: min(26rem, 58vw);
-  gap: 2px;
-  color: #d1eeee;
-  text-shadow: 0 1px 4px #03131b, 0 0 10px #03131b;
-}
-.single-shell.command-board-ready #playhud :is(h2,p) { margin: 0; }
-.single-shell.command-board-ready #playhud #campaign { display: none; }
-.single-shell.command-board-ready #playhud #mapname { font: 600 1rem/1.2 system-ui, sans-serif; }
-.single-shell.command-board-ready #playhud :is(#mapobjective,#race) { font: 400 .8rem/1.3 system-ui, sans-serif; }
-@media (max-width:640px) {
-  .single-shell.command-board-ready #plate #playhud {
-    top:calc(max(8px,env(safe-area-inset-top)) + 50px);
-  }
-}
+.single-shell.command-board-ready #plate .mast { display: none; }
+
+#plate #panel > .dialog-command-surface { position:fixed; inset:0; pointer-events:none; z-index:3; }
+#plate #panel .dialog-command-surface > .cave-bumper { padding:0; border:0; background:transparent; box-shadow:none; }

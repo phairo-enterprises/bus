@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {arcadeColors,arcadeFinish,authoredTerrainColor,terrainPaint} from '../plate/arcade-palette.js';
+import {arcadeColors,courtyardFinish,arcadeFinish,authoredTerrainColor,terrainPaint} from '../plate/arcade-palette.js';
 import {buildCourt,courtPlate} from '../plate/arcade-court.js';
 import {addTerrainPreviews} from '../plate/terrain-preview.js';
 import {graphicsEdition,setGraphicsEdition,lightEnamelFacet} from '../plate/graphics-edition.js';
@@ -106,7 +106,7 @@ test('the undercourt descent retains its authored grade and top-face color throu
   assert.ok(rgb(terrainPaint(slope))[1]-rgb(terrainPaint(bowl))[1]>=30);
 });
 
-test('cabinet enamel reflects the lamp family and the courtyard keeps its regional and custom paint',()=>{
+test('the courtyard uses entrance colors and preserves authored games and explicit workshop paint',()=>{
   const orange=arcadeFinish(arcadeColors.orange),yellow=arcadeFinish(arcadeColors.yellow);
   const [r,g,b]=rgb(orange.enamel);
   assert(r>g && g>b);
@@ -116,11 +116,11 @@ test('cabinet enamel reflects the lamp family and the courtyard keeps its region
   assert.equal(yellow.lamp,arcadeColors.yellow);
   const color=region=>rgb(terrainPaint({region,color:authoredTerrainColor(region)}));
   const ochre=color('ochre-basin'),quarry=color('west-quarry');
-  assert(ochre[0]>ochre[1] && ochre[1]>ochre[2]);
+  assert.deepEqual(ochre,rgb(courtyardFinish(arcadeColors.red).enamel));
   assert(quarry[1]>Math.max(quarry[0],quarry[2]));
   const west=color('west-roof-ward'),east=color('east-roof-ward');
   assert(Math.min(west[1],west[2])>west[0]);
-  assert(east[0]>east[1] && east[1]>east[2]);
+  assert(Math.min(east[0],east[2])>east[1]);
   const routes=['court-link','spiral-walk','peer-walk','house-walk','city-spine','halo-walk','gears-walk'];
   assert.equal(new Set(routes.map(id=>terrainPaint({id,region:'concourse',color:authoredTerrainColor('concourse')}))).size,routes.length);
   assert.equal(terrainPaint({id:'court-link',region:'concourse',color:0xaa389c}),0xaa389c);

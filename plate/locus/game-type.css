@@ -41,11 +41,6 @@
   --cap-modifier: url('./keycap-modifier.svg');
   --cap-space: url('./keycap-space.svg');
 }
-:root[data-keycap-detail="image"] {
-  --cap-letter: url('./wire-keycap.png');
-  --cap-modifier: url('./keycap-modifier.png');
-  --cap-space: url('./keycap-space.png');
-}
 :root :is(#plate, .command-board, .max-qwerty, .max-key-layer)
     button:has(> .wire-cap) {
   --cap-image: var(--cap-letter);
@@ -56,18 +51,18 @@
   border-color: transparent;
   border-radius: 0;
   background: transparent;
-  color: #d9ffe8;
+  color: #dfffff;
   box-shadow: none;
   text-shadow: 0 1px 1px #00180c, 1px 0 1px #00180c;
-  & kbd { color: #ceffdc; }
-  & .cb-key-name { color: #e0faeb; }
+  & kbd { color: #bfffff; }
+  & .cb-key-name { color: #fff; }
   &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]) {
     --cap-travel: 2px;
-    color: #fff7c2;
-    & kbd { color: #fff7c2; }
+    color: #00ff00;
+    & kbd { color: #00ff00; }
   }
   &:disabled > .wire-cap { opacity: .52; }
-  &:focus-visible { outline: 2px solid #c4ffd3; outline-offset: -2px; }
+  &:focus-visible { outline: 2px solid #00ff00; outline-offset: -2px; }
   &:is([data-profile="wide"], .qk-wide, [data-wire-key]) {
     --cap-image: var(--cap-modifier);
     --cap-slice: 15 20 16;
@@ -91,26 +86,9 @@
   border-image: var(--cap-image) var(--cap-slice) fill / var(--cap-width) stretch;
   transform: translateY(var(--cap-travel));
 }
-:root[data-keycap-detail="image"] .wire-cap {
-  image-rendering: pixelated;
-}
 :root :is(.command-board.cb-expanded, .max-qwerty):has(button > .wire-cap) {
-  background: rgb(4 25 16 / 85%);
-  border-color: #427c5a;
-}
-/* Existing hit boxes retain ownership of focus, dragging and pointer input.
-   Utility keys share the wider casting without creating extra DOM per key. */
-:root :is(.single-shell #plate .mast nav button:not(:has(> .wire-cap)),
-    .command-board .cb-head button, .command-board .cb-result, .max-qwerty .qk-head button) {
-  border: 1px solid transparent;
-  border-radius: 0;
-  border-image: var(--cap-modifier) 15 20 16 fill / 28% min(24%, 15px) 30% stretch;
-  background: transparent;
-  color: #dcffe6;
-  text-shadow: 0 1px 1px #00180c;
-  box-shadow: none;
-  &:is(:active, [data-dragging], [aria-pressed="true"]) { color: #fff7c2; }
-  &:focus-visible { outline: 2px solid #c4ffd3; outline-offset: -2px; }
+  background: var(--ts-panel, rgb(8 18 36 / 93%));
+  border-color: rgb(0 255 255 / 40%);
 }
 @media (forced-colors: active) {
   :root button:has(> .wire-cap) { outline: 1px solid ButtonText; outline-offset: -1px; }
@@ -120,13 +98,13 @@
 /* Keep the map's selected accent. The idle surface, focus mark, and solid
    single-pixel edges follow the Locus keyboard and project reader. */
 :root:not([data-arcade-look="vanilla"]) {
-  --game-accent: var(--ts-family, #70ffa8);
-  --game-paper: #0a1714;
-  --game-control: #10231e;
+  --game-accent: var(--ts-family, #00ffff);
+  --game-paper: rgb(8 18 36 / 93%);
+  --game-control: #0a2030;
   --game-line: color-mix(in srgb, var(--game-accent) 37%, #20362e);
   --game-ink: #e4f2e7;
   --game-note: #bad0c4;
-  --game-cursor: #ffb100;
+  --game-cursor: #00ff00;
 }
 
 :root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .command-board.cb-expanded,
@@ -134,9 +112,8 @@
   color: var(--game-ink);
   background: var(--game-paper);
   border: 1px solid var(--game-line);
-  border-top: 2px solid var(--game-accent);
   border-radius: 0;
-  box-shadow: 3px 3px 0 #000a;
+  box-shadow: none;
   text-shadow: none;
   scrollbar-color: var(--game-line) var(--game-paper);
 }
@@ -172,10 +149,6 @@
   border-color: var(--game-accent);
   color: var(--game-accent);
   background: color-mix(in srgb, var(--game-accent) 10%, var(--game-paper));
-}
-:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .max-key-menu, .max-key-editor, #engine-lesson-panel)
-    :is(button, .panel-link):not(:has(> .wire-cap)) {
-  border-image: var(--cap-modifier) 15 20 16 fill / 22% min(20%, 10px) 24% stretch;
 }
 :root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .max-key-menu, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
     :is(button, a, input, textarea, select, summary):focus-visible {

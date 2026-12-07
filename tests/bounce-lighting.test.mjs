@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
 import {createBounceLighting,lightPixels,paintBounceTriangle} from '../plate/bounce-lighting.js';
-import {arcadeColors,arcadeFinish} from '../plate/arcade-palette.js';
+import {arcadeColors,courtyardFinish} from '../plate/arcade-palette.js';
 import {lightRevision} from '../plate/light-revision.js';
 import {TERRAIN_OVERVIEW,TERRAIN_CELLS} from '../plate/courtyard-catalog.js';
 import {createTutorialMap} from '../plate/tutorial-rooms.js';
@@ -104,7 +104,7 @@ test('Canvas maps the same palette sectors across floors and walls, with no ligh
   const lighting=createBounceLighting(T,{canvasOnly:true,document:doc,settings:()=>'receive',exchange:()=>exchange});
   for(let i=0;i<12;i++)lighting.frame(map,stage,camera,i*210,18);
   assert.deepEqual([...uploaded],[...lightPixels([5,0,0,5])]);assert.equal(samples,0);
-  const allowed=arcadeFinish(arcadeColors.red).enamel;
+  const allowed=courtyardFinish(arcadeColors.red).enamel;
   let ink=0;
   for(let i=0;i<uploaded.length;i+=4)if(uploaded[i+3]){
     assert.equal(uploaded[i+3],255);assert.equal(uploaded[i]*65536+uploaded[i+1]*256+uploaded[i+2],allowed);ink++;

@@ -33,36 +33,16 @@
     try {previousMovement=JSON.parse(win.localStorage.getItem('max.touch-controls.v2'))?.movementMode;} catch {}
     const movementModes=['keys','stick','both'];
     const previousMode=previousMovement==='buttons'?'keys':previousMovement;
-    const defaultMovementMode=movementModes.includes(previousMode)?previousMode:
-      win.matchMedia?.('(any-pointer: coarse)').matches?'both':'keys';
+    const defaultMovementMode=movementModes.includes(previousMode)?previousMode:'keys';
     const movementMode=()=>movementModes.includes(prefs.movementMode)?prefs.movementMode:defaultMovementMode;
     function save() { try {win.localStorage.setItem(storageKey,JSON.stringify(prefs));} catch {} }
     const panel=createElement('section','command-board');
+    panel.tabIndex=-1;
     let mount=root;
     panel.setAttribute('aria-label','Command keyboard');
     const head=createElement('div','cb-head');
     const title=createElement('strong','cb-title');
     const location=createElement('span','cb-location');
-    const moveHandle=createElement('button','cb-move');
-    moveHandle.type='button';
-    moveHandle.textContent='Move keyboard';
-    moveHandle.title='Drag to move the keyboard, or open size and position';
-    const movementOptions=createElement('div','cb-movement-options');
-    movementOptions.setAttribute('role','group');
-    movementOptions.setAttribute('aria-label','Touch movement');
-    const modeButtons=new Map(movementModes.map(id=>{
-      const button=createElement('button','cb-control');
-      button.type='button';button.textContent=id[0].toUpperCase()+id.slice(1);
-      button.dataset.movementMode=id;
-      button.title=id==='keys'?'Direction keys; hold two for diagonals':id==='stick'?'Movement stick':'Direction keys and movement stick';
-      button.addEventListener('click',()=>setMovementMode(id));
-      movementOptions.append(button);
-      return [id,button];
-    }));
-    const sizeButton=createElement('button','cb-control cb-size');
-    sizeButton.type='button';sizeButton.textContent='Resize';sizeButton.title='Size and position';
-    sizeButton.addEventListener('click',()=>openLayout(undefined,'keyboard'));
-    movementOptions.append(sizeButton);
     const description=createElement('div','cb-description');
     const fieldSlot=createElement('div','cb-field');
     const bindings=createElement('div','cb-bindings');
@@ -80,8 +60,8 @@
     results.setAttribute('aria-label','Search results');
     const feedback=createElement('div','cb-feedback');
     feedback.setAttribute('role','status');
-    head.append(title,location,movementOptions,moveHandle);
-    panel.append(head,description,fieldSlot,results,bindings,inputs,feedback);
+    head.append(title,location);
+    panel.append(head,description,fieldSlot,results,inputs,feedback,bindings);
     root.append(panel);
     grid.style.setProperty('--cb-units',layout.width);
     const caps=new Map();
@@ -110,11 +90,11 @@
     let signature='', activeTable=new Map(), toolTable=new Map(), currentItems=[], currentScope='';
     let searchStarted=false, query='', lastContext='',lastInputContext='',shifted=false,capsLock=false;
     let stickPointer=null, analogAvailable=false,enteringSource=null;
-    let launcher=null, feedbackTimer;
+    let launcher=null, feedbackTimer, discovered=null, scopedSearch=null;
     const held=new Map(), pending=new Map(), externalTasks=()=>typeof tasks==='function'?tasks():tasks||[];
     const searchField=createElement('input','cb-search');
-    searchField.type='search';searchField.placeholder='Search apps and commands';searchField.autocomplete='off';
-    searchField.setAttribute('aria-label','Search apps and commands');
+    searchField.type='search';searchField.placeholder='Search commands';searchField.autocomplete='off';
+    searchField.setAttribute('aria-label','Search commands');
     const bindSearch=createElement('input','cb-search');
     bindSearch.type='search';bindSearch.placeholder='Find a command';bindSearch.autocomplete='off';
     bindSearch.setAttribute('aria-label','Find a command to bind');
@@ -232,8 +212,9 @@
       releaseAll();
       win.clearTimeout(feedbackTimer);
       feedback.textContent='';
-      if(view==='page' && next!=='remap' && page!==options.page)page?.onClose?.();
+      if(page && 'page' in options && page!==options.page)page.onClose?.();
       view=next;
+      panel.scrollTop=0;
       if('page' in options)page=options.page;
       if('full' in options)full=options.full;
       signature='';
@@ -246,8 +227,16 @@
       canvas.focus({preventScroll:true});
     }
     function openFull(){setView('play',{full:true,page:null});}
-    function openApps(){setView('apps');}
-    function openSearch(){searchStarted=true;setView('search');}
+    function openApps(){setView('apps',{page:null});panel.focus({preventScroll:true});}
+    function openSearch(scope){
+      if(scope?.items){
+        scopedSearch={...scope,previousQuery:query};
+        query='';
+      }else{
+        discovered=null;searchStarted=true;
+      }
+      setView('search');
+    }
     function openTasks(){closeTaskMode=false;setView('tasks');}
     function openPage(next) {
       if(!next?.id||!Array.isArray(next.items))return;
@@ -260,7 +249,7 @@
       return [...live.values()];
     }
     function navigation() {
-      return [tool('apps','Apps',openApps,'KeyQ'),tool('search','Search',openSearch,'KeyR')];
+      return [tool('apps','Menu',openApps,'KeyQ'),tool('search','Search',openSearch,'KeyR')];
     }
     function movement(context) {
       if(rawActions) return typeof rawActions==='function'?rawActions():rawActions;
@@ -277,20 +266,91 @@
         refresh(true);
       }
     }
-    function applicationItems() {
+    function applicationItems(includeSearchOnly=false,scope='apps') {
       const items=[...appList()];
-      if(win.ObservationMap?.setSize)items.push({id:'map-size',label:'Map size',keywords:'minimap mini-map radar',run:()=>openMapSize(openApps)});
-      return items.map(app=>({...app,id:'app.'+app.id,run:()=>launchApp(app)}));
+      if(options.discover && (includeSearchOnly||Object.keys(bindingsFor(scope)).some(id=>id.startsWith('app.page.')))){
+        discovered??=options.discover();
+        items.push(...discovered);
+      }
+      if(win.ObservationMap?.setSize)items.push({id:'map-size',label:'Map size',keywords:'minimap mini-map radar small medium large',run:()=>openMapSize(openApps)});
+      return items.map(app=>({...app,id:'app.'+app.id,run:()=>launchApp(app)}))
+        .filter(item=>includeSearchOnly||!item.searchOnly||bindingsFor(scope)[item.id]);
+    }
+    function menuItems(context,includeSearchOnly=false) {
+      return [
+        tool('search','Search',openSearch),tool('reformat','Reformat',()=>setView('reformat')),
+        tool('keyboard','Play keyboard',openFull),...applicationItems(includeSearchOnly),
+        ...(rawActions?movement(context).filter(item=>item.run):[]),tool('tasks','Task manager',openTasks)
+      ];
+    }
+    function sortMenu(byType) {
+      const items=menuItems(gameContext());
+      const group=item=>item.id.split('.')[0];
+      items.sort((a,b)=>(byType?group(a).localeCompare(group(b)):0)||a.label.localeCompare(b.label));
+      const layout={...bindingsFor('apps')};
+      items.slice(0,menuSlots.length).forEach((item,index)=>{layout[item.id]=menuSlots[index];});
+      storeBindings('apps',layout);save();openApps();
+    }
+    function reformatItems() {
+      return [
+        tool('menu-remap','Remap menu keys',()=>{openApps();openRemap();}),
+        tool('play-remap','Remap play keys',()=>{openFull();openRemap();}),
+        tool('menu-layouts','Saved menu layouts',()=>{openApps();openRemap();openKeyLayouts();}),
+        tool('play-layouts','Saved play layouts',()=>{openFull();openRemap();openKeyLayouts();}),
+        tool('layout','Position controls',()=>openLayout(()=>setView('reformat'),'keyboard')),
+        ...(stickAllowed(gameContext())?movementModes.map((id,index)=>({
+          ...tool('movement-'+id,['Direction keys','Movement stick','Keys and movement stick'][index],()=>setMovementMode(id)),
+          pressed:movementMode()===id
+        })):[]),
+        tool('sort-name','Sort menu by name',()=>sortMenu(false)),
+        tool('sort-type','Sort menu by type',()=>sortMenu(true))
+      ];
+    }
+    function searchCommands(context) {
+      if(scopedSearch){
+        const needle=query.trim().toLowerCase();
+        return scopedSearch.items().filter(item=>[item.label,item.keywords].join(' ').toLowerCase().includes(needle));
+      }
+      const menu=menuItems(context,true);
+      const commands=new Map([...menu,...reformatItems(),tool('apps','Menu',openApps)].map(item=>[item.id,item]));
+      for(const [scope,id] of [['apps','menu'],['play.'+context.id,'play']]){
+        const entry=commands.get('board.'+id+'-layouts');
+        entry.keywords=['Page 1',...(prefs.keyPages?.[scope]?.copies||[]).map(copy=>copy.name)].join(' ');
+      }
+      const play=playFace(context);
+      const active=keyLayout(play.items,play.scope);
+      const codeFor=new Map([...active].map(([code,item])=>[item.id,code]));
+      const available=rawActions?play.items:movement({keys:Object.keys(actions)});
+      for(const item of available){
+        if(commands.has(item.id))continue;
+        const code=codeFor.get(item.id);
+        const label=code?item.label+' · '+glyph(code):item.label+' · unavailable here';
+        commands.set(item.id,{...item,label,disabled:!code,keywords:item.title,
+          run:()=>{if(code){openFull();announce(glyph(code)+' · '+(item.title||item.label));}}});
+      }
+      if(page)for(const item of page.items){
+        const destination=page;
+        const id='page.'+page.id+'.'+item.id;
+        commands.set(id,{id,label:item.label+' · '+page.title,keywords:item.keywords,run:()=>{
+          openPage(destination);
+          const code=[...activeTable].find(([,entry])=>entry.id===item.id)?.[0];
+          if(code)announce(glyph(code)+' · '+item.label);
+        }});
+      }
+      const needle=query.trim().toLowerCase();
+      return [...commands.values()].filter(item=>[item.id,item.label,item.keywords].join(' ').toLowerCase().includes(needle));
+    }
+    function playFace(context) {
+      const scope='play.'+context.id,base=movement(context);
+      const choices=bindingsFor(scope);
+      const extras=Object.keys(choices).some(id=>id.startsWith('app.'))
+        ?applicationItems(false,scope).filter(item=>choices[item.id]):[];
+      return {scope,title:'Keyboard',items:[...(mode==='cave'?[]:navigation()),...base,...extras]};
     }
     function readFace(context) {
-      if(view==='play') {
-        const scope='play.'+context.id,base=movement(context);
-        const choices=bindingsFor(scope);
-        const extras=Object.keys(choices).some(id=>id.startsWith('app.'))
-          ?applicationItems().filter(item=>choices[item.id]):[];
-        return {scope,title:'Keyboard',items:[...(mode==='cave'?[]:navigation()),...base,...extras]};
-      }
-      if(view==='apps')return {scope:'apps',title:'Apps',items:[...applicationItems(),tool('search','Search',openSearch),tool('tasks','Task manager',openTasks)]};
+      if(view==='play')return playFace(context);
+      if(view==='apps')return {scope:'apps',title:'Menu',items:menuItems(context)};
+      if(view==='reformat')return {scope:'reformat',title:'Reformat',items:reformatItems()};
       if(view==='page')return {scope:'page.'+page.id,title:page.title,description:page.description,field:page.field,items:page.items};
       if(view==='layouts')return layoutFace();
       if(view==='tasks') {
@@ -302,20 +362,8 @@
         return {scope:closeTaskMode?'tasks.close':'tasks',title:closeTaskMode?'Close task':'Task manager',items};
       }
       if(view==='search') {
-        const all=[...applicationItems(),tool('tasks','Task manager',openTasks),tool('apps','Apps',openApps),
-          tool('play-remap','Remap game keys',()=>{close();openRemap();}),
-          tool('layout','Control layout',()=>openLayout(openSearch))];
-        const needle=query.trim().toLowerCase();
-        if(needle) {
-          const members=movement(context);
-          const bindings=keyLayout([...navigation(),...members],'play.'+context.id);
-          for(const [key,item] of bindings)if(item.down)all.push({
-            id:'find.'+item.id,label:item.label+' · '+glyph(key),keywords:item.title,
-            run:()=>{openFull();announce(glyph(key)+' · '+item.title);}
-          });
-        }
-        const items=all.filter(item=>(item.label+' '+(item.keywords||'')).toLowerCase().includes(needle));
-        return {scope:'search',title:'Search',field:searchField,description:items.length?'':'No matching commands',items};
+        const items=searchCommands(context);
+        return {scope:'search',title:scopedSearch?.title||'Search',field:searchField,description:items.length?'':'No matching commands',items};
       }
       if(remap.destination){
         const needle=bindSearch.value.trim().toLowerCase();
@@ -331,9 +379,10 @@
     }
     function openRemap() {
       if(view==='remap'||view==='layouts')return;
+      discovered=null;
       const context=gameContext();
-      const available=view==='play'&&!rawActions?movement({keys:context.commandKeys??context.keys}):[];
-      const pool=[...available,...currentItems,...(view==='play'?applicationItems():[])];
+      const available=view==='play'&&!rawActions?movement({keys:Object.keys(actions)}):[];
+      const pool=[...available,...currentItems,...(view==='play'||view==='apps'?applicationItems(true):[])];
       const commands=[...new Map(pool.map(item=>[item.id,item])).values()];
       remap={previous:view,scope:currentScope,label:title.textContent,table:new Map(activeTable),commands,selected:null,destination:null};
       setView('remap');
@@ -411,6 +460,7 @@
       announce(item.label+' → '+glyph(code)+(displaced && displaced.id!==item.id?' · '+displaced.label+' → '+glyph(oldCode):''));
     }
     function back() {
+      if(scopedSearch){scopedSearch.back();return;}
       if(view==='layouts'){setView('remap');return;}
       if(view==='remap') {
         if(remap.destination){remap.destination=null;refresh(true);}
@@ -418,10 +468,12 @@
         return;
       }
       if(view==='tasks'&&closeTaskMode){closeTaskMode=false;refresh(true);return;}
+      if(view==='search'&&page){openPage(page);return;}
+      if(['reformat','search','tasks'].includes(view)){openApps();return;}
       if(view==='page'&&launcher?.pageId===page.id) {
         const origin=launcher.origin;
         launcher=null;
-        if(origin==='search')openSearch();else openApps();
+        if(origin==='search')setView('search',{page:null});else openApps();
         return;
       }
       if(view==='page'&&page.back){page.back();return;}
@@ -455,10 +507,11 @@
     function utilities() {
       const list=[];
       if(view!=='play' || full)list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Escape'));
-      if(view!=='remap' && view!=='layouts' && activeTable.size && !(mode==='cave' && !full) && !typingMode())list.push(tool('remap','Remap keys',openRemap,'F2'));
+      if(!scopedSearch && view!=='remap' && view!=='layouts' && activeTable.size && !(mode==='cave' && !full) && !typingMode())list.push(tool('remap','Remap keys',openRemap,'F2'));
       if(view==='remap' && !remap.destination)list.push(tool('key-layouts','Key layouts',openKeyLayouts,'F3'));
       if(view==='search')list.push(tool('typing',prefs.typing!==false?'Hide typing keys':'Show typing keys',toggleTyping,'F3'));
       if(view==='play'&&full)list.push(tool('tasks','Tasks',openTasks,'F4'));
+      if(view==='page')list.push(tool('search','Search',openSearch,'F4'));
       return list;
     }
     const typingMode=()=>view==='search'&&prefs.typing!==false;
@@ -477,47 +530,14 @@
       const width=mount.clientWidth||win.innerWidth,height=mount.clientHeight||win.innerHeight;
       const box=hud.box(currentProfile(),'keyboard'),play=view==='play';
       // Menus keep enough space for text fields even with a tiny play keyboard.
-      const w=play?width*box.w:Math.min(width-12,Math.max(320,width*box.w));
-      const h=play?height*box.h:Math.min(height-16,Math.max(230,height*box.h));
+      const clearance=Math.max(height*.15,height*.1+36);
+      const w=play?width*box.w:Math.min(width*.9,Math.max(320,width*box.w));
+      const h=play?height*box.h:Math.min(height-clearance-6,Math.max(230,height*box.h));
       const left=play?Math.max(28-w,Math.min(width-28,width*box.x-w/2)):(width-w)/2;
-      const top=play?Math.max(28-h,Math.min(height-28,height*box.y-h/2)):Math.max(6,(height-h)/2);
+      const top=play?Math.max(28-h,Math.min(height-28,height*box.y-h/2)):Math.max(6,height-clearance-h);
       Object.assign(panel.style,{width:w+'px',height:play?h+'px':'auto',maxHeight:play?'none':h+'px',
         left:left+'px',top:top+'px',bottom:'auto',transform:'none'});
-      moveHandle.style.left=Math.max(1,Math.min(w-44,Math.max(0,-left)+6))+'px';
-      moveHandle.style.top=Math.max(1,Math.min(h-28,Math.max(0,-top)+3))+'px';
     }
-    let drag=null,suppressMoveClick=false;
-    moveHandle.addEventListener('pointerdown',event=>{
-      if(event.button!==0||drag)return;
-      const rect=panel.getBoundingClientRect();
-      drag={id:event.pointerId,x:event.clientX,y:event.clientY,cx:rect.left+rect.width/2,cy:rect.top+rect.height/2,
-        profile:currentProfile(),moved:false};
-      suppressMoveClick=false;moveHandle.setPointerCapture(event.pointerId);
-    });
-    moveHandle.addEventListener('pointermove',event=>{
-      if(drag?.id!==event.pointerId)return;
-      const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
-      if(!drag.moved&&Math.hypot(dx,dy)<3)return;
-      drag.moved=true;moveHandle.setAttribute('data-dragging','');
-      const bounds=mount.getBoundingClientRect(),width=mount.clientWidth||win.innerWidth,height=mount.clientHeight||win.innerHeight;
-      const w=panel.offsetWidth,h=panel.offsetHeight;
-      const x=Math.max(28-w/2,Math.min(width+w/2-28,drag.cx-bounds.left+dx))/width;
-      const y=Math.max(28-h/2,Math.min(height+h/2-28,drag.cy-bounds.top+dy))/height;
-      hud.change(drag.profile,'keyboard',{x,y},false);positionBoard();
-    });
-    function endMove(){
-      if(!drag)return;
-      const {id,moved}=drag;drag=null;moveHandle.removeAttribute('data-dragging');
-      if(moveHandle.hasPointerCapture(id))moveHandle.releasePointerCapture(id);
-      if(moved){save();suppressMoveClick=true;}
-    }
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])
-      moveHandle.addEventListener(type,event=>{if(event.pointerId===drag?.id)endMove();});
-    win.addEventListener('blur',endMove);
-    moveHandle.addEventListener('click',event=>{
-      if(suppressMoveClick&&event.detail!==0){suppressMoveClick=false;return;}
-      openLayout(undefined,'keyboard');
-    });
     function openLayout(backTo,target) {
       if(hud.editing){hud.close();return;}
       releaseAll();panel.hidden=true;onKeyboardChange?.(false);
@@ -533,7 +553,6 @@
       openPage({id:'observation-map-size',title:'Map size',items,back:backTo});
     }
     win.addEventListener('resize',()=>{
-      endMove();
       // Pointer targets can move under a pressed finger. A viewport resize
       // does not release the hardware keyboard or change its input owner.
       for(const token of [...held.keys(),...pending.keys()]){
@@ -552,6 +571,7 @@
       const profile=hud.profile(context);
       const inputContext=context.inputContext??context.id;
       const canUseStick=stickAllowed(context);
+      if(inputContext!==lastInputContext)discovered=null;
       // Movement can synchronously replace the cinematic loadout during a press.
       if(inputContext!==lastInputContext || canUseStick!==analogAvailable)releaseAll(enteringSource);
       lastInputContext=inputContext;analogAvailable=canUseStick;
@@ -559,9 +579,9 @@
       if(view==='play' && !force && signature && contextKey===lastContext)return;
       lastContext=contextKey;
       const face=readFace(context);
-      const table=view==='remap'?remap.table:keyLayout(face.items,face.scope);
+      const table=view==='remap'?remap.table:keyLayout(face.items.filter(item=>!item.disabled),face.scope);
       const sig=JSON.stringify([profile,view,full,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,
-        canUseStick,movementMode(),Array.from(table,([k,v])=>[k,v.id,v.label])]);
+        canUseStick,movementMode(),Array.from(table,([k,v])=>[k,v.id,v.label]),view==='search'&&face.items.map(item=>[item.id,item.label])]);
       // Registered pages may refresh their closures even when their visual state is identical.
       activeTable=table;currentItems=face.items;currentScope=face.scope;
       if(held.size){
@@ -574,17 +594,15 @@
       onKeyboardChange?.(isExpanded);
       panel.dataset.view=view;
       panel.classList.toggle('cb-expanded',isExpanded);
-      movementOptions.hidden=view!=='play'||!full||!canUseStick;
       stick.hidden=view!=='play'||!canUseStick||movementMode()==='keys';
       if(!isExpanded){
         const b=hud.box(profile,'stick');stick.hidden=stick.hidden||!b.visible;hud.place(stick,b);
       }
       panel.toggleAttribute('data-stick',!stick.hidden);
-      for(const [id,button] of modeButtons)button.setAttribute('aria-pressed',String(id===movementMode()));
-      const showAll=full&&view==='play'||view==='remap'||typingMode();
+      const showAll=isExpanded;
       title.textContent=face.title;
       location.textContent=view==='remap'?remap.label+' / '+(activeCopy(remap.scope)?.name||'Page 1'):view==='layouts'?remap.label:view==='page'&&launcher
-        ? (launcher.origin==='search'?'Search':'Apps')+(launcher.pageId===page.id?'':' / '+launcher.label) : '';
+        ? (launcher.origin==='search'?'Search':'Menu')+(launcher.pageId===page.id?'':' / '+launcher.label) : '';
       description.textContent=face.description||'';
       const field=face.field;
       if(field!==fieldSlot.firstElementChild){
@@ -614,11 +632,15 @@
       results.hidden=!typingMode()&&!choosing&&view!=='layouts';
       if(!results.hidden)for(const item of face.items) {
         const result=createElement('button','cb-result');
-        result.type='button';result.textContent=item.label;
+        result.type='button';result.textContent=item.label;result.disabled=Boolean(item.disabled);
         if(typeof item.pressed==='boolean')result.setAttribute('aria-pressed',String(item.pressed));
         if(choosing && item.id.startsWith('play.') && ![...remap.table.values()].some(entry=>entry.id===item.id))
           result.title='This binding becomes active when the move is available.';
-        result.addEventListener('click',()=>choosing?assignCommand(item,remap.destination):item.run?.());
+        result.addEventListener('click',()=>{
+          if(choosing){assignCommand(item,remap.destination);return;}
+          const selected=currentItems.find(entry=>entry.id===item.id);
+          if(!selected?.disabled)selected?.run?.();
+        });
         results.append(result);
       }
       bindings.replaceChildren();
@@ -754,7 +776,8 @@
     bindSearch.addEventListener('input',()=>refresh(true));
     searchField.addEventListener('input',()=>{query=searchField.value;refresh(true);});
     function suspend(){
-      hud.close(false);releaseAll();view='play';full=false;page=null;remap=null;launcher=null;signature='';panel.hidden=true;onKeyboardChange?.(false);
+      if(scopedSearch){query=scopedSearch.previousQuery;scopedSearch=null;}
+      hud.close(false);releaseAll();view='play';full=false;page=null;remap=null;launcher=null;discovered=null;signature='';panel.hidden=true;onKeyboardChange?.(false);
     }
     function setMount(container){
       const destination=container||root;
@@ -774,12 +797,21 @@
       refresh(true);
     }
     function clearPhysical(){for(const {cap} of caps.values())cap.removeAttribute('data-physical');releaseAll();}
+    function locateCommand(pageId,id){
+      if(view!=='page'||page.id!==pageId)return false;
+      const located=[...activeTable].find(([,item])=>item.id===id);
+      if(!located){announce('Command unavailable here');return false;}
+      const [code,item]=located;
+      if(item.choices)item.run();
+      else {caps.get(code)?.cap.focus({preventScroll:true});announce(glyph(code)+' · '+item.label);}
+      return true;
+    }
     win.addEventListener('blur',clearPhysical);
     win.addEventListener('pagehide',clearPhysical);
     doc.addEventListener('visibilitychange',()=>{if(doc.hidden)clearPhysical();});
     refresh();
-    return {attach,setMount,openFull,toggleFull:()=>expanded()?close():openFull(),openMenu:openApps,openApps,openSearch,openTasks,
-      openRemap,openPage,openLayout,openMapSize,close,refresh,suspend,ownsCode,releaseInputs:releaseAll,
+    return {attach,setMount,openFull,toggleFull:()=>expanded()?close():openFull(),toggleMenu:()=>expanded()?close():openApps(),openMenu:openApps,openApps,openSearch,openTasks,
+      openRemap,openPage,locateCommand,openLayout,openMapSize,close,refresh,suspend,ownsCode,releaseInputs:releaseAll,
       get visible(){return expanded()&&!panel.hidden;},
       get pageId(){return view==='page'?page.id:null;},
       get blocking(){return hud.editing||view!=='play';}};
@@ -808,7 +840,7 @@
       return shared.keyboard[action](...args);
     }
     const handle={};
-    for(const action of ['setMount','openFull','toggleFull','openMenu','openApps','openSearch','openTasks','openRemap','openPage','openLayout','openMapSize','close','refresh','suspend','ownsCode','releaseInputs'])
+    for(const action of ['setMount','openFull','toggleFull','toggleMenu','openMenu','openApps','openSearch','openTasks','openRemap','openPage','locateCommand','openLayout','openMapSize','close','refresh','suspend','ownsCode','releaseInputs'])
       handle[action]=(...args)=>invoke(action,...args);
     for(const name of ['visible','pageId','blocking'])
       Object.defineProperty(handle,name,{get:()=>connected()&&active()?shared.keyboard[name]:name==='pageId'?null:false});

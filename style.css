@@ -43,12 +43,7 @@ html, body {
 
 body.launched #immersion-prompt { opacity: 0; pointer-events: none; }
 body.paused #shell-overlay { pointer-events: none; }
-body.paused #immersion-prompt { opacity: 1; pointer-events: auto; animation: rainbow-cycle 5s infinite linear; }
-
-@keyframes rainbow-cycle {
-    0%   { border-color: #00FFFF; color: #00FFFF; } 33%  { border-color: #FF00FF; color: #FF00FF; }
-    66%  { border-color: #00FF00; color: #00FF00; } 100% { border-color: #00FFFF; color: #00FFFF; }
-}
+body.paused #immersion-prompt { opacity: 1; pointer-events: auto; }
 
 #handle, #conduit, #keyboard, #recents-bar, #favorites-bar, #pointer-temp, #trackpad-area, #close-boundary {
     position: absolute;
@@ -160,47 +155,26 @@ body:not(.launched) #consoleContainer { visibility: hidden; }
 body.qwerty-visible #consoleContainer { visibility: hidden; }
 body.qwerty-visible #keyboard { background: transparent; border-color: transparent; }
 
-/* The same bumper invokes the recovered keyboard and steers the mouse. */
-.cave-bumper { display: none; }
-body.launched .cave-bumper {
+.cave-bumper {
     position: absolute;
     z-index: 122;
     left: 50%;
-    bottom: max(8%, env(safe-area-inset-bottom));
+    bottom: max(calc(10% - 12px), env(safe-area-inset-bottom));
     transform: translateX(-50%);
-    display: flex;
-    align-items: stretch;
-    padding: 2px;
-    background: #081517f0;
-    border: 1px solid #618d8c;
-    border-radius: 7px;
-    pointer-events: auto;
-}
-.cave-bumper button, .cave-bumper #pointer-temp {
-    position: static;
-    display: grid;
-    align-content: center;
-    justify-items: center;
-    gap: 1px;
-    width: auto;
-    height: auto;
-    min-height: 44px;
-    min-width: 46px;
-    padding: 3px 8px;
-    margin: 0;
+    display: none;
+    width: 112px;
+    height: 44px;
+    padding: 0;
     border: 0;
-    border-radius: 4px;
-    transform: none;
     background: transparent;
-    color: #c9fffb;
-    font: 13px/1.2 system-ui, sans-serif;
-    cursor: pointer;
+    appearance: none;
+    pointer-events: auto;
     touch-action: none;
     user-select: none;
+    cursor: grab;
 }
-.cave-bumper #pointer-temp { cursor: grab; }
-.cave-bumper #pointer-temp small { font-size: 10px; color:#b0c9c6; }
-.cave-bumper button[aria-pressed="true"] { background: #254142; }
-.cave-bumper button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-#shell-overlay:has(.cave-bumper) #handle, #shell-overlay:has(.cave-bumper) #trackpad-area { display:none; }
+body.launched:not(.paused) .cave-bumper { display: block; }
+.cave-bumper:active { cursor: grabbing; }
+.cave-bumper:focus-visible { outline: 1px solid #00ffff; }
+.cave-bumper canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
 .cave-keyboard-fallback { position:fixed; inset:0; z-index:211; pointer-events:none; }
