@@ -1,4 +1,4 @@
-import {arcadeColors,arcadeFinish,authoredTerrainColor} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,authoredTerrainColor} from './arcade-palette.js';
 import {court} from './arcade-court.js';
 
 const courtFloor=court.floor,upper=courtFloor-48;
@@ -62,7 +62,7 @@ function assembly(T) {
     shape:add};
 }
 
-export function cockpitBody(T,own,device,f=arcadeFinish(device.color)) {
+export function cockpitBody(T,own,device,f=courtyardFinish(device.color)) {
   const a=assembly(T);
   a.box(0,4,35,47,7,74,f.dark);
   for(const s of [-1,1]) {
@@ -79,12 +79,12 @@ export function cockpitBody(T,own,device,f=arcadeFinish(device.color)) {
 }
 
 export function buildArcadeDistrict(T,stage,own) {
-  const f=arcadeFinish(arcadeColors.purple),metal=own(new T.MeshBasicMaterial({vertexColors:true}));
+  const f=courtyardFinish(arcadeColors.purple),metal=own(new T.MeshBasicMaterial({vertexColors:true}));
   function finish(a,x,y,z){const m=new T.Mesh(a.build(own),metal);m.position.set(x,y,z);stage.add(m);return m;}
   // The glass marquees sit above the driving bays, with open sides for boarding.
   const frame=assembly(T),glass=own(new T.BoxGeometry(1,1,1));
   for(const d of extraStations.slice(0,2)){
-    const p=arcadeFinish(d.color),x=d.x;
+    const p=courtyardFinish(d.color),x=d.x;
     const pane=new T.Mesh(glass,own(new T.MeshBasicMaterial({color:p.lamp,opacity:.10,transparent:true,depthWrite:false})));
     pane.position.set(x,-d.y+114,d.z-4);pane.scale.set(90,20,5);stage.add(pane);
     for(const dx of [-45,45])frame.box(x+dx,86,d.z-7,3,74,4,p.dark);

@@ -39,7 +39,8 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
   class DOMParser {
     parseFromString() { return {getElementById: id => id === 'plate' ? {} : null}; }
   }
-  const intents = [];
+  const intents = [], menus = [];
+  document.addEventListener('max-platform-menu',()=>menus.push({game:elements.get('plate'),inert:player.inert}));
   for (const type of ['max-text-world', 'max-plate-entry']) {
     document.addEventListener(type, () => intents.push({type, game: elements.get('plate'), inert: player.inert}));
   }
@@ -50,7 +51,7 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
     elements.get(id).dispatchEvent(event);
     return event;
   }
-  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, gameThemes,
+  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, menus, gameThemes,
     pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
     get playing() { return classes.has('playing'); }};
@@ -64,6 +65,7 @@ test('the public text URL opens the text view only after the courtyard has mount
   await t.waitFor(() => assert.ok(entry.playing));
   assert.equal(entry.fetches, 1);
   assert.deepEqual(entry.intents, [{type: 'max-text-world', game: entry.game, inert: false}]);
+  assert.deepEqual(entry.menus,[]);
 });
 
 test('the cave keeps its original prompt and only the active game receives its lettering and shell styles', async t => {
@@ -80,10 +82,12 @@ test('the cave keeps its original prompt and only the active game receives its l
   entry.click('immersion-prompt');
   await t.waitFor(() => assert.ok(entry.playing));
   checkMedia('all');
+  assert.deepEqual(entry.menus,[{game:entry.game,inert:false}]);
   entry.pause();
   checkMedia('not all');
   entry.click('immersion-prompt');
   checkMedia('all');
+  assert.equal(entry.menus.length,2);
   entry.click('close-game');
   checkMedia('not all');
 });

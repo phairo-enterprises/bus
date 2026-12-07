@@ -61,73 +61,40 @@
 .transaction-panel li { display:grid; gap:.25rem; padding:.65rem 0; border-bottom:1px solid #67647c; }
 .transaction-panel small { color:#c7bfce; }
 
-/* The entrance's #223366 cave, neutral keycaps and bright wires carry through
-   the HUD. Full chroma occupies narrow traces; legends sit on dark facets. */
+/* The immersion shell uses the original cyan controls and RGB wire colors. */
 :root:not([data-arcade-look="vanilla"]) {
-  &[data-arcade-look="red"]    { --ts-family:#ff6d69; }
-  &[data-arcade-look="orange"] { --ts-family:#ffa052; }
-  &[data-arcade-look="yellow"] { --ts-family:#ffde69; }
-  &[data-arcade-look="green"]  { --ts-family:#73ff83; }
-  &[data-arcade-look="blue"]   { --ts-family:#7299ff; }
-  &[data-arcade-look="purple"] { --ts-family:#bc79ff; }
-  --ts-night:#0b1020;
-  --ts-face:color-mix(in srgb,#252e42 85%,var(--ts-family,#252e42));
-  --ts-line:color-mix(in srgb,#687791 65%,var(--ts-family,#687791));
-  --ts-ink:#f1f5ff;
-  --ts-quiet:#c1cde0;
-  --ts-cyan:var(--ts-family,#75f5ff);
-  --ts-green:#9bff75;
-  --ts-yellow:#ffe975;
-  --ts-purple:#edcaff;
-  --ts-trace:linear-gradient(90deg,#ff5864 0 16.66%,#ffe14a 16.66% 33.33%,#61ff49 33.33% 50%,#45ebff 50% 66.66%,#646dff 66.66% 83.33%,#e95dff 83.33%);
-  --ts-check:repeating-conic-gradient(#a5baff08 0 25%,transparent 0 50%) 0 0 / 12px 12px;
-  --ts-panel:var(--ts-trace) top left / 78px 2px no-repeat,var(--ts-check),
-    linear-gradient(135deg,color-mix(in srgb,#293a62ee 72%,var(--ts-family,#293a62ee)),
-      color-mix(in srgb,#151d32f2 92%,var(--ts-family,#151d32f2)) 32%,#101524f0);
-  --ts-key:linear-gradient(135deg,var(--ts-line) 0 6px,transparent 6px),
-    linear-gradient(153deg,color-mix(in srgb,#3c475df5 81%,var(--ts-family,#3c475df5)),
-      color-mix(in srgb,#2c354af2 88%,var(--ts-family,#2c354af2)) 50%,var(--ts-face) 50%);
-  --ts-active:linear-gradient(135deg,#8adaac 0 6px,transparent 6px),
-    linear-gradient(155deg,#384f51 0 50%,#273d43 50%);
-  --ts-bevel:inset 0 1px #ffffff25,inset 1px 0 #ffffff12,inset 0 -2px #0005;
-  --ink:var(--ts-ink);
-  --amber:var(--ts-yellow);
-  --aqua:var(--ts-cyan);
-  --night:var(--ts-night);
-  --muted:var(--ts-quiet);
-  --border:var(--ts-line);
-  color-scheme:dark;
-  accent-color:var(--ts-green);
-
-  & .single-shell #immersion-prompt {
-    color:var(--ts-cyan);
-    background:var(--ts-panel);
-    border-color:var(--ts-cyan);
-    padding:.7em 1.15em;
-    box-shadow:var(--ts-bevel),3px 3px 0 #030712a6;
-  }
-  & .single-shell #immersion-prompt:hover { border-color:var(--ts-yellow); color:var(--ts-ink); }
-  @media (prefers-reduced-motion: reduce) {
-    & .single-shell.paused #immersion-prompt { animation:none; }
-  }
-  & .single-shell #entry-status { background:#101729ed; color:var(--ts-ink); border-left:2px solid var(--ts-cyan); }
-  & .single-shell :is(.cave-bumper,#close-game) {
-    border-color:var(--ts-line);
-    color:var(--ts-ink);
-    border-radius:3px;
-    background:var(--ts-panel);
-    box-shadow:var(--ts-bevel);
-  }
-  & .single-shell .cave-bumper button { color:var(--ts-ink); }
-  & .single-shell .cave-bumper button[aria-pressed=true] { background:var(--ts-active); color:var(--ts-green); }
-
+  &[data-arcade-look="red"] { --ts-family: #ff6d69; }
+  &[data-arcade-look="orange"] { --ts-family: #ffa052; }
+  &[data-arcade-look="yellow"] { --ts-family: #ffde69; }
+  &[data-arcade-look="green"] { --ts-family: #00ff00; }
+  &[data-arcade-look="blue"] { --ts-family: #7299ff; }
+  &[data-arcade-look="purple"] { --ts-family: #ff00ff; }
+  --ts-night: #000;
+  --ts-face: #223366;
+  --ts-cyan: var(--ts-family, #00ffff);
+  --ts-line: rgb(0 255 255 / 45%);
+  --ts-ink: white;
+  --ts-quiet: #acf3ff;
+  --ts-green: #00ff00;
+  --ts-purple: #ff00ff;
+  --ts-panel: rgb(8 18 36 / 93%);
+  --ts-key: rgb(0 255 255 / 10%);
+  --ts-active: rgb(0 255 255 / 28%);
+  --ink: var(--ts-ink);
+  --amber: var(--ts-cyan);
+  --aqua: var(--ts-cyan);
+  --night: var(--ts-night);
+  --muted: var(--ts-quiet);
+  --border: var(--ts-line);
+  color-scheme: dark;
+  accent-color: var(--ts-green);
   & :is(#plate #panel,.command-board.cb-expanded,.max-key-menu,.max-key-editor,
     #max-mouse .mouse-case,.hollow-soul-hud,#plate .cabinet-transfer-actions) {
     color:var(--ts-ink);
     border-color:var(--ts-line);
     border-radius:4px;
     background:var(--ts-panel);
-    box-shadow:var(--ts-bevel),0 8px 32px #0306108c;
+    box-shadow:none;
   }
   & :is(#plate #panel,.max-key-menu)::backdrop { background:#040918a8; }
   & #plate #panel header { padding-bottom:.5rem; border-bottom:1px solid #657d9b70; }
@@ -158,33 +125,16 @@
     color:var(--ts-ink);
     background:var(--ts-key);
     border-radius:3px;
-    box-shadow:var(--ts-bevel);
+    box-shadow:none;
   }
   & #plate #panel button.start, & #plate :is(#start,#takeover,.jump-pad) {
-    border-color:#bbaf62;
-    box-shadow:var(--ts-bevel),inset 3px 0 var(--ts-yellow);
-    color:#fff2b3;
+    border-color:var(--ts-cyan);
+    box-shadow:none;
+    color:var(--ts-cyan);
   }
   & #plate #panel .slot-files { display:flex; gap:.4rem; }
   & #plate #panel .slot-files button { flex:1; border-bottom:3px solid var(--slot-color); }
 
-  & #plate .mast { background:linear-gradient(#10182acc,transparent); }
-  & #plate .brand-icon i:nth-child(1) { background:var(--ts-cyan); }
-  & #plate .brand-icon i:nth-child(2) { background:var(--ts-purple); }
-  & #plate .brand-icon i:nth-child(3) { background:var(--ts-green); }
-  & #plate #selector { background:linear-gradient(transparent,#141c30bf 22%,#101729ee 95%); }
-  & #plate .selector-heading span { color:var(--ts-quiet); }
-  & #plate .slot-tag { color:var(--ts-quiet); background:#10182c; border-color:var(--ts-line); }
-  & #plate #playhud:not([hidden]) {
-    box-sizing:border-box;
-    padding:.35rem .55rem;
-    border-left:2px solid var(--ts-cyan);
-    background:linear-gradient(105deg,#111b30eb,#141c30c9);
-    color:var(--ts-ink);
-    text-shadow:0 1px 2px #070b1a;
-  }
-  & #plate #playhud p, & #max-mouse .mouse-pad span { color:var(--ts-quiet); }
-  & #plate #playhud #race, & #plate #playhud #campaign { color:var(--ts-yellow); }
   & #plate #toast { background:var(--ts-panel); color:var(--ts-ink); border:1px solid var(--ts-line); }
 
   & .command-board .cb-key kbd, & .command-board .cb-binding kbd { color:var(--ts-cyan); }
@@ -193,20 +143,19 @@
   & .command-board .cb-feedback { color:var(--ts-ink); }
   & .command-board:not(.cb-expanded) .cb-feedback:not(:empty) { background:#11192eea; }
   & .command-board .cb-key[data-command^="board."] kbd { color:var(--ts-purple); }
-  & .command-board .cb-key:is([data-command="play.launch"],[data-command="play.use"]) kbd { color:var(--ts-yellow); }
+  & .command-board .cb-key:is([data-command="play.launch"],[data-command="play.use"]) kbd { color:var(--ts-cyan); }
   & .command-board .cb-key:disabled { background:#182032; border-color:#374156; box-shadow:none; }
   & .command-board .cb-key:disabled kbd { color:#98a4b8; }
   & .command-board .cb-bindings { border-color:#586681; }
   & .command-board .cb-stick, & #plate .max-key-layer .max-game-stick {
     border-radius:50%;
     border-color:var(--ts-line);
-    background:linear-gradient(transparent 49%,#8294ba66 49% 51%,transparent 51%),
-      linear-gradient(90deg,transparent 49%,#8294ba66 49% 51%,transparent 51%), #17233beb;
-    box-shadow:inset 0 0 0 4px #7485a41a;
+    background:var(--ts-key);
+    box-shadow:none;
   }
   & .command-board .cb-stick-thumb, & .max-game-stick::after {
     border-color:var(--ts-cyan);
-    background:linear-gradient(135deg,#58709b 0 50%,#3e5178 50%);
+    background:var(--ts-cyan);
   }
   & .command-board .cb-stick[data-held], & #plate .max-game-stick.max-key-held { border-color:var(--ts-green); }
 
@@ -231,7 +180,7 @@
   & #plate .max-key-layer .max-key-selected, & :is(#plate #panel,.command-board,.max-key-editor,.max-key-menu,#max-mouse) :focus-visible,
   & .single-shell .cave-bumper button:focus-visible,
   & .single-shell :is(#immersion-prompt,#close-game):focus-visible {
-    outline:2px solid var(--ts-yellow);
+    outline:2px solid var(--ts-cyan);
     outline-offset:-2px;
   }
 }

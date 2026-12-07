@@ -1,6 +1,6 @@
 // The glass envelopes, screen and selection target are independent. This is
 // the solid enamel and trim inside them, shared by both world renderers.
-import {arcadeColors,arcadeFinish,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,tesseractLook} from './arcade-palette.js';
 import {CABINET_DETAIL_METRES} from './object-lod.js';
 export const cabinetScreenAspect=1408/1029;
 export function cabinetScreenFrame(device) {
@@ -157,7 +157,7 @@ function enclosure(T,small,colorset,detailed,glazed) {
         arcadeColors.green,arcadeColors.cyan,arcadeColors.blue,arcadeColors.purple];
       const cell=(width-8)/lamps.length;
       for(const [i,ink] of lamps.entries())
-        panel((i-3)*cell,top-2.8,11.19,cell-.35,.78,arcadeFinish(ink).accent);
+        panel((i-3)*cell,top-2.8,11.19,cell-.35,.78,courtyardFinish(ink).accent);
     }
     panel(0,top-4.55,11.08,width-8,.6,shadow);
     // Rear service panel has a raised cover with a shadowed return. Its three
@@ -186,7 +186,7 @@ export function cabinetBodies(T,own) {
   const shapes=new Map(), finish=own(new T.MeshBasicMaterial({vertexColors:true}));
   return (device,detailed=true,paint=null,glazed=false)=>{
     const small=device.kind==='handheld',key=[small,device.color,detailed,Boolean(paint),glazed].join(':');
-    if(!shapes.has(key)) shapes.set(key,own(enclosure(T,small,paint??arcadeFinish(device.color),detailed,glazed)));
+    if(!shapes.has(key)) shapes.set(key,own(enclosure(T,small,paint??courtyardFinish(device.color),detailed,glazed)));
     return new T.Mesh(shapes.get(key),finish);
   };
 }

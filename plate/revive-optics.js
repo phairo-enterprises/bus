@@ -156,7 +156,7 @@ export function createReviveOptics(sceneCanvas,createSensor){
     if(!inspector){
       inspector=doc.createElement('canvas');inspector.setAttribute('aria-label','Render field inspection');
       Object.assign(inspector.style,{position:'absolute',inset:'0',width:'100%',height:'100%',
-        pointerEvents:'none',filter:'var(--world-fisheye,none)'});
+        pointerEvents:'none'});
       sceneCanvas.after(inspector);
     }
     if(inspector.width!==w || inspector.height!==h){inspector.width=w;inspector.height=h;}

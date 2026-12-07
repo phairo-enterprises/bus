@@ -147,7 +147,7 @@ globalThis.ObservationMap=(()=>{
     const center=points.reduce((s,v)=>({x:s.x+v.x/8,y:s.y+v.y/8,z:s.z+v.z/8}),{x:0,y:0,z:0});
     const radius=Math.max(...points.map(v=>Math.hypot(v.x-center.x,v.y-center.y,v.z-center.z)));
     const winding=(top[1].x-top[0].x)*(top[2].z-top[0].z)-(top[1].z-top[0].z)*(top[2].x-top[0].x);
-    const sample={center,radius,points,side:Math.sign(winding),color:p.nookTrack?.ink??p.color??0x527d85};
+    const sample={center,radius,points,side:Math.sign(winding)};
     if(!p.drifting)terrainCache.set(p,sample);
     return sample;
   }
@@ -160,7 +160,7 @@ globalThis.ObservationMap=(()=>{
     const color='rgb('+r+','+g+','+b+')';swatches.set(value,color);return color;
   }
   function meshLimit(pixels){return pixels>=160?384:pixels>=64?128:pixels>=20?48:24;}
-  function draw(canvas,snapshot,{viewport,projection=false,readSolids,terrain=empty,terrainPreview=empty,unitsPerMetre:unit=29,
+  function draw(canvas,snapshot,{viewport,projection=false,readSolids,terrain=empty,terrainPreview=empty,terrainColor,unitsPerMetre:unit=29,
       actorColor,plainTint=false,hidePortrait=false,normal=1,time}={}){
     if(!snapshot?.primary || !snapshot.cameraBasis || !viewport?.width || !viewport.height){hide(canvas);return;}
     const {width,height}=viewport;
@@ -168,7 +168,7 @@ globalThis.ObservationMap=(()=>{
     let cap=640,record;
     if(Number.isFinite(time)){
       const a=snapshot.primary,p=basis.projection;
-      const layout=[width,height,projection,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,
+      const layout=[width,height,projection,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,
         p.x,p.y,p.offsetX,p.offsetY,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z];
       const pose=[basis.eye.x,basis.eye.y,basis.eye.z,
         a.x,a.y,a.z,a.yaw,a.pitch,a.roll];
@@ -232,7 +232,8 @@ globalThis.ObservationMap=(()=>{
       const s=slab(p,unit);
       const center=lens.camera(s.center);
       if(!lens.visible(center,s.radius) || s.radius*lens.fy<.35*(center.z-s.radius))return;
-      candidates.push({plate:s,center,radius:s.radius,near:center.z-s.radius,order:candidates.length});
+      const color=p.nookTrack?.ink??terrainColor?.(p)??p.color??0x527d85;
+      candidates.push({plate:s,color,center,radius:s.radius,near:center.z-s.radius,order:candidates.length});
     }
     for(const p of terrain??[])plate(p);
     for(const batch of terrainPreview??[])for(const p of batch.plates)plate(p);
@@ -244,7 +245,7 @@ globalThis.ObservationMap=(()=>{
       candidates.push({solid,center,radius,near:center.z-radius,order:candidates.length});
     }
     candidates.sort((a,b)=>a.near-b.near);
-    for(const {solid,plate,center,radius,near,order} of candidates){
+    for(const {solid,plate,color,center,radius,near,order} of candidates){
       sourceOrder=order;
       // A portrait may extend past its body's collision bounds.
       if(coverage.occupied && !solid?.round && !solid?.model?.isSprite && coverage.hidden(lens.bounds(center,radius),near)){
@@ -252,7 +253,7 @@ globalThis.ObservationMap=(()=>{
       }
       if(plate){
         const verts=plate.points.map(lens.camera);
-        for(const ids of faces)primitive(ids.map(i=>verts[i]),plate.color,false,true,plate.side);
+        for(const ids of faces)primitive(ids.map(i=>verts[i]),color,false,true,plate.side);
         continue;
       }
       const span=lens.fy*Math.max(solid.w,solid.h,solid.d)/Math.max(.035,near);

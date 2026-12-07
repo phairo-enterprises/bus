@@ -1,14 +1,8 @@
 // Relative mouse input keeps turning even after the cursor would reach an edge.
-export function createLookLock(canvas, button, {canLook, look, notice}) {
+export function createLookLock(canvas, {canLook, look, notice}) {
   const doc=canvas.ownerDocument;
   let requested=false;
   const locked=()=>doc.pointerLockElement===canvas;
-  function sync() {
-    const active=locked();
-    button.setAttribute('aria-pressed',String(active));
-    button.textContent=active?'Unlock look':'Lock look';
-    button.title=active?'Click the view or press Escape to unlock the mouse.':'Turn by moving the mouse without holding a button.';
-  }
   function release() {
     requested=false;
     if(locked())doc.exitPointerLock();
@@ -16,19 +10,18 @@ export function createLookLock(canvas, button, {canLook, look, notice}) {
   function denied() {
     if(!requested)return;
     requested=false;
-    notice('Mouse look could not lock. Click Lock look to try again.');
+    notice('Mouse look could not lock. Select Lock look to try again.');
   }
-  button.addEventListener('click',()=>{
+  function toggle(){
     if(locked() || requested){release();return;}
     if(!canLook())return;
     requested=true;
     try{canvas.requestPointerLock()?.catch(denied);}catch{denied();}
-  });
+  }
   doc.addEventListener('pointerlockchange',()=>{
     if(locked() && (!requested || !canLook())){release();return;}
     if(locked())canvas.focus({preventScroll:true});
     else requested=false;
-    sync();
   });
   doc.addEventListener('pointerlockerror',denied);
   doc.addEventListener('mousemove',event=>{
@@ -45,6 +38,5 @@ export function createLookLock(canvas, button, {canLook, look, notice}) {
       if(type==='click' && event.button===0)release();
     },true);
   }
-  sync();
-  return {release,supported:typeof canvas.requestPointerLock==='function'};
+  return {toggle,locked,release,supported:typeof canvas.requestPointerLock==='function'};
 }

@@ -24,7 +24,7 @@ import {authoredCityExamples} from './gauge-city-roster.js';
 import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
-import {arcadeColors,arcadeFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtChecks,isEnclosure} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtChecks,isEnclosure} from './arcade-palette.js';
 import {lightEnamelFacet} from './graphics-edition.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
@@ -80,7 +80,7 @@ const museumDocks=MUSEUM_PLATES.filter(p=>!p.cutId).map(({id,gameId,x,z})=>{
 // Network and saved places retain their original colors. Only the authored
 // swatch is replaced; a player-painted landmark keeps its supplied paint.
 const landmarkColors=new Map(destinations.map(([id,,,,,accent])=>
-  [id,{source:swatchCss(vanillaFinish(accent).accent),paint:swatchCss(arcadeFinish(accent).accent)}]));
+  [id,{source:swatchCss(vanillaFinish(accent).accent),paint:swatchCss(courtyardFinish(accent).accent)}]));
 function landmarkInk(place){
   const entry=landmarkColors.get(place.id);
   return entry && entry.source===place.color?entry.paint:place.color;
@@ -164,7 +164,7 @@ function checkerTile(T,paint) {
   face(...base.slice().reverse());
   for(let i=0;i<4;i++){
     const next=(i+1)%4;
-    face(top[i],lip[i],lip[next],top[next],paint===undefined?undefined:0x718e92);
+    face(top[i],lip[i],lip[next],top[next],paint===undefined?undefined:originalCourtyard?arcadeColors.ambient:0x718e92);
     face(lip[i],base[i],base[next],lip[next]);
   }
   const geo=new T.BufferGeometry();geo.setIndex(indices);
@@ -181,7 +181,7 @@ export function buildPaving(T,stage,own,space) {
   const colors=courtFinish?[own(new T.MeshBasicMaterial({color:0xffffff,vertexColors:true}))]:
     (space.paving??courseColors.paving).map(color=>own(new T.MeshStandardMaterial({color,roughness:.88})));
   const regionMaterials=new Map();
-  const markings=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
+  const markings=own(new T.MeshBasicMaterial({color:courtyardFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
   const rock=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.94,flatShading:true}));
   let facadeGlass;
   const enclosureMaterials=new Map();
@@ -649,7 +649,7 @@ export function buildWorldLandmarks(T,stage,own,layout) {
     }
   }
   buildRestaurantSections(T,stage,own,restaurantSections(places));
-  const paint=own(new T.MeshBasicMaterial({color:arcadeFinish(arcadeColors.orange).accent}));
+  const paint=own(new T.MeshBasicMaterial({color:courtyardFinish(arcadeColors.orange).accent}));
   const dash=own(new T.PlaneGeometry(.09*unit,.35*unit).rotateX(-Math.PI/2));
   for(let i=0;i<9;i++) {
     const p=worldToPlate(-.045,.045,.62+i*1.06);

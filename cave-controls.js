@@ -10,6 +10,8 @@ function entryActions() {
     const actions = [];
     const entry = immersionEntry && document.getElementById('immersion-prompt');
     if (entry) actions.push({id:'cave.play',code:'Enter',label:'Enter World’s Fastest',run:()=>entry.click()});
+    const textWorld = immersionEntry && document.getElementById('enter-text-world');
+    if (textWorld) actions.push({id:'cave.text-world',label:'Text world',run:()=>textWorld.click()});
     if (immersionEntry) {
         actions.push(
             {id:'cave.mouse',code:'KeyM',label:'Mouse',run:()=>window.dispatchEvent(new Event('max:toggle-pointer'))},
@@ -31,7 +33,7 @@ function connectCaveKeyboard(rawActions) {
     document.addEventListener('shellkeyboardtoggle',event=>{
         if (!isActive()) return;
         event.preventDefault();
-        caveBoard.toggleFull();
+        caveBoard.toggleMenu();
     });
     document.addEventListener('shellcontrollayout',()=>{if(isActive())caveBoard.openLayout();});
     const sync = () => { if (isActive()) caveBoard.refresh(true); else caveBoard.suspend(); };
@@ -426,7 +428,7 @@ const scene = new THREE.Scene();
             const currentFps = 1000 / averageDelta;
             if (currentFps < FPS_TARGET) {
                 isAdapting = true;
-                warningOverlay.style.display = 'block';
+                if (document.body.classList.contains('cave-debug')) warningOverlay.style.display = 'block';
                 logToConsole(`// PROTOCOL UNSTABLE // FPS: ${currentFps.toFixed(1)} // ADAPTING...`);
                 setTimeout(() => {
                     adaptationLevel++;
@@ -795,7 +797,7 @@ const scene = new THREE.Scene();
         connectCaveKeyboard(rawActions);
         function physicalKey(event,down) {
             if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
-            if (caveBoard?.ownsCode?.(event.code)) return;
+            if (caveBoard?.blocking || caveBoard?.ownsCode?.(event.code)) return;
             onKey(event,down);
         }
         window.addEventListener('keydown',e=>physicalKey(e,true));

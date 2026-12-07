@@ -1,4 +1,4 @@
-import {arcadeColors,arcadeFinish} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
 import {demoLightTiles} from './demo-light-tiles.js';
 import {lightRevision,BOUNCE_REACH} from './light-revision.js';
@@ -24,7 +24,7 @@ export function setLightingMode(value){
 // the same enamel finishes as cabinets. The undisturbed pixels retain their
 // original surface, including markings and transparent area.
 const colors=[0,...Object.values(arcadeColors)];
-const finishes=colors.map(c=>arcadeFinish(c).enamel);
+const finishes=colors.map(c=>courtyardFinish(c).enamel);
 // Saved samples use the full shared palette. Local display settings only
 // change the swatch selected when rebuilding the texture from those samples.
 const inkOrder=['neutral','blue','red','green','wire','yellow','purple','cyan','orange','cave','ambient']

@@ -1,4 +1,21 @@
-export function localPlayPanel({courseName,bestTime,runCourse,campaign,bonus,proof,housing,population,tutorial,snapshot,stages,lessons,demoSave,resume}){
+// The same descriptors name the searchable commands and their native controls.
+export function localPlayChoices({courseName,stages,lessons,resume,bonus,demoSave}){
+  return [
+    {id:'runCourse',label:courseName,description:'Rat Race · Seven precision jumps'},
+    {id:'resume',label:'Resume local position',description:'Continue your saved World activity on this device.',available:Boolean(resume)},
+    {id:'campaign',label:'Subgame Zero',description:'Story files · '+stages+' mapped stages'},
+    {id:'bonus',label:'Subgame Zero Bonus',description:'AiAi · The Finish Line Is Early',available:Boolean(bonus)},
+    {id:'proof',label:'Four-Gate Proof Course',description:'Timed run · Race the best local replay'},
+    {id:'population',label:'Residents & activity',description:'Inspect meals, routes and payments',link:true},
+    {id:'housing',label:'Housing & furniture',description:'Inspect households, furniture and deliveries',link:true},
+    {id:'tutorial',label:'Engine tutorial',description:lessons+' lesson rooms',link:true},
+    {id:'enable',label:'Use local SpacetimeDB',description:'Start the Windows local launcher, then connect this demo.',link:true,available:Boolean(demoSave?.canEnable)},
+    {id:'restoreFromDatabase',label:'Load database save',description:'Download this browser’s copy before loading the database.',link:true,available:Boolean(demoSave?.conflict)}
+  ];
+}
+
+export function localPlayPanel(options){
+  const {bestTime,snapshot,demoSave}=options;
   const element=(tag,text='')=>{
     const node=document.createElement(tag);
     node.textContent=text;
@@ -6,22 +23,24 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,bonus,pro
   };
   const section=element('section');
   section.className='local-play-panel';
-  const choices=element('div');
-  choices.className='menu-list';
-  function action(parent,label,description,run){
+  const choices=element('div'),links=element('div');
+  choices.className=links.className='menu-list';
+  const controls=new Map();
+  for(const entry of localPlayChoices(options)){
+    const run=options[entry.id]??demoSave?.[entry.id];
+    if(typeof run!=='function')continue;
     const item=element('button');
     item.type='button';
     item.className='panel-option';
-    item.append(element('strong',label),' ',element('small',description));
+    item.dataset.localCommand=entry.id;
+    item.hidden=entry.available===false;
+    item.append(element('strong',entry.label),' ',element('small',entry.description));
     item.addEventListener('click',run);
-    parent.append(item);
-    return item;
+    (entry.link?links:choices).append(item);
+    controls.set(entry.id,item);
   }
-  const courseDetail=action(choices,courseName,'',runCourse).querySelector('small');
-  if(resume)action(choices,'Resume local position','Continue your saved World activity on this device.',resume);
-  action(choices,'Subgame Zero','Story files · '+stages+' mapped stages',campaign);
-  if(bonus)action(choices,'Subgame Zero Bonus','AiAi · The Finish Line Is Early',bonus);
-  action(choices,'Four-Gate Proof Course','Timed run · Race the best local replay',proof);
+  const courseDetail=controls.get('runCourse').querySelector('small');
+  const courseDescription=courseDetail.textContent;
   const stats=element('dl');
   stats.className='local-play-stats';
   const fields=[
@@ -37,27 +56,17 @@ export function localPlayPanel({courseName,bestTime,runCourse,campaign,bonus,pro
     return value;
   });
   const saveStatus=element('p');
-  let connectButton,restoreButton;
   function refresh(){
     if(demoSave){
       saveStatus.textContent=demoSave.status;
-      connectButton.hidden=!demoSave.canEnable;
-      restoreButton.hidden=!demoSave.conflict;
+      controls.get('enable').hidden=!demoSave.canEnable;
+      controls.get('restoreFromDatabase').hidden=!demoSave.conflict;
     }
     const best=bestTime();
-    const description='Rat Race · Seven precision jumps'+(best?' · Local best '+best:'');
+    const description=courseDescription+(best?' · Local best '+best:'');
     if(courseDetail.textContent!==description)courseDetail.textContent=description;
     const current=snapshot();
     fields.forEach(([key],i)=>{values[i].textContent=format.format(current[key]);});
-  }
-  const links=element('div');
-  links.className='menu-list';
-  action(links,'Residents & activity','Inspect meals, routes and payments',population);
-  action(links,'Housing & furniture','Inspect households, furniture and deliveries',housing);
-  action(links,'Engine tutorial',lessons+' lesson rooms',tutorial);
-  if(demoSave){
-    connectButton=action(links,'Use local SpacetimeDB','Start the Windows local launcher, then connect this demo.',demoSave.enable);
-    restoreButton=action(links,'Load database save','Download this browser’s copy before loading the database.',demoSave.restoreFromDatabase);
   }
   section.append(choices,element('h3','Single-player world'),stats,links);
   if(demoSave)section.append(saveStatus);

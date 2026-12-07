@@ -32,7 +32,7 @@ import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2
 import {cabinetArtwork} from './court-signage.js';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect,cabinetScreenFrame} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
-import {arcadeFinish,courseColors,sceneColors,swatchCss,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,originalCourtyard,courseColors,sceneColors,swatchCss,tesseractLook} from './arcade-palette.js';
 import {createPlateMaterials,createCabinetGlassFinish,selectGlass} from './plate-materials.js';
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
@@ -47,7 +47,6 @@ import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
-import {createWorldFisheye} from './world-fisheye.js';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
 import {createCanvasSphereComparison} from './canvas-sphere-comparison.js';
 import {createCanvasCenterSampler,integrateBillboardCells,sameNearestGrid} from './canvas-center-bands.js';
@@ -56,6 +55,7 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const vanilla=getArcadeLook()==='vanilla';
 const actorCss=Object.fromEntries(Object.entries(actorInks).map(([id,color])=>[id,swatchCss(color)]));
 const skyStops=[sceneColors.skyUpper,sceneColors.skyHorizon,sceneColors.skyLower].map(swatchCss);
+const courtyardSeaInk=swatchCss(originalCourtyard?arcadeColors.cave:dataVoid.sea);
 const seaInk=swatchCss(dataVoid.sea),exteriorInk=swatchCss(dataVoid.exterior),stageVoidInk=swatchCss(sceneColors.void);
 const bearing=actor=>actor.lookX || actor.lookZ ? Math.atan2(actor.lookX,actor.lookZ) : (actor.facing<0?-1:1)*Math.PI/2;
 
@@ -121,7 +121,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const centerImage=canvas.ownerDocument.createElement('canvas'),centerContext=centerImage.getContext('2d');
   let coverageImage,coverageContext,integratedImage,integratedContext;
   surface.style.imageRendering='auto';
-  const fisheye=createWorldFisheye(surface);
   let worldStage;
   const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
   const sphereComparison=createCanvasSphereComparison(T);
@@ -259,7 +258,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const group=new T.Group();group.position.set(d.x,-d.y,d.z);group.rotation.y=d.yaw;
         group.userData.cabinetId=d.id;group.userData.enamelAccent=d.color;stage.add(group);
         const small=d.kind==='handheld';
-        const finish=arcadeFinish(d.color),shell=[];
+        const finish=courtyardFinish(d.color),shell=[];
         for(const [i,[x,y,z,w,h,depth]] of cabinetGlass(small).entries()) {
           const cage=new T.LineSegments(edges,wire);
           if(tesseractLook){
@@ -1162,7 +1161,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         return path;
       }
       const wall=skyPath(volume);
-      if(cosmic)ctx.fillStyle=seaInk;
+      if(cosmic)ctx.fillStyle=state.map.id==='backup-strats'?courtyardSeaInk:seaInk;
       else{
         const grad=ctx.createLinearGradient(0,0,0,h);
         grad.addColorStop(0,vanilla?'#466778':skyStops[0]);
@@ -1270,7 +1269,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     lastWork=performance.now()-now;
   }
   function pick(x,y,chartOnly=false) {
-    ({x,y}=fisheye.unproject(x,y,canvas.clientWidth,canvas.clientHeight));
     function inPath(path,rule='nonzero'){
       ctx.save();ctx.resetTransform();const inside=ctx.isPointInPath(path,x,y,rule);ctx.restore();
       return inside;
@@ -1328,7 +1326,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(dx || dy){observer.pan(dx,dy);cameraInputRevision++;dirty=true;}
       }
       else if(e.shiftKey && (dragging.body || !['director','free'].includes(lensState.view))){
-        orbit(0,0,true,bankFromDrag(canvas,fisheye.anchor(insetAnchor),e.clientX,e.clientY,dx,dy));
+        orbit(0,0,true,bankFromDrag(canvas,insetAnchor,e.clientX,e.clientY,dx,dy));
       }else orbit(e.pointerType==='mouse'?dx*mouseTurn():dx,dy,dragging.body);
     }
   },{signal});
@@ -1393,9 +1391,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setNearEndpoint,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>surface,
     get cameraInputRevision(){return cameraInputRevision;},
-    setFisheye(value){fisheye.setCoverage(value);dirty=true;},
-    projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?fisheye.speech(projectSpeechPoint(T,camera,point)):null,
-    mapFootprint:()=>fisheye.footprint(physicalFootprint),mapAnchor:()=>fisheye.anchor(insetAnchor),
+    projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,
+    mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
     warmView(point,actor,deadline){return environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     newsroomAt(x,y){
       const rect=canvas.getBoundingClientRect();
@@ -1408,6 +1405,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     sampledOccupants:distantActors.snapshot,
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
-    destroy(){fisheye.destroy();environmentProxies.dispose();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
+    destroy(){environmentProxies.dispose();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
   };
 }

@@ -94,7 +94,6 @@ function setShellLaunched(launched) {
         for (const theme of gameThemes) theme.media = player.inert ? 'not all' : 'all';
         const game = document.getElementById('plate');
         if (game) game.hidden = !playing;
-        closeGame.hidden = !playing || paused;
     }
 
     function openPendingEntry() {
@@ -115,7 +114,8 @@ function setShellLaunched(launched) {
         if (!player) return;
         if (document.body.classList.contains('playing')) {
             document.getElementById('scene')?.focus({preventScroll:true});
-            openPendingEntry();
+            if (pendingTextEntry || pendingWorldEntry) openPendingEntry();
+            else document.dispatchEvent(new Event('max-platform-menu'));
             return;
         }
         if (document.body.classList.contains('loading-game')) return;
@@ -129,7 +129,8 @@ function setShellLaunched(launched) {
             syncGameVisibility();
             document.dispatchEvent(new Event('shellstatechange'));
             if (!player.inert) document.getElementById('scene')?.focus({preventScroll:true});
-            openPendingEntry();
+            if (pendingTextEntry || pendingWorldEntry) openPendingEntry();
+            else document.dispatchEvent(new Event('max-platform-menu'));
         } catch (error) {
             console.error('World’s Fastest could not open.',error);
             gameModule = null;
