@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {createDialogCommandSearch} from '../plate/dialog-command-search.js';
 
 // A small event/DOM fixture exercises the shared keyboard without a renderer.
 class Events {
@@ -100,6 +101,49 @@ function customHud() {
   const profile={stick:{visible:true},'play.up':{visible:true},'play.left':{visible:true}};
   return new Map([['max.command-board.v1',JSON.stringify({movementMode:'both',hud:{portrait:{'arcade.second':profile,hollow:profile}}})]]);
 }
+
+test('F4 and the bumper search live modal controls without changing form values or submitting',t=>{
+  const f=fixture(),doc=f.doc,observers=[];
+  const OriginalObserver=globalThis.MutationObserver;
+  globalThis.MutationObserver=class {
+    constructor(callback){this.callback=callback;observers.push(this);}
+    observe(node){this.node=node;}
+    disconnect(){this.node=null;}
+  };
+  t.after(()=>{if(OriginalObserver)globalThis.MutationObserver=OriginalObserver;else delete globalThis.MutationObserver;});
+  const dialog=doc.createElement('dialog'),body=doc.createElement('section');
+  const title=doc.createElement('h2'),draft=doc.createElement('textarea'),submit=doc.createElement('button');
+  const bumper=doc.createElement('button'),details=doc.createElement('details');
+  title.textContent='Messages';draft.value='unfinished message';draft.setAttribute('aria-label','Message body');
+  submit.textContent='Send message';submit.isConnected=draft.isConnected=true;
+  let submissions=0;submit.addEventListener('click',()=>submissions++);
+  details.append(submit);body.append(draft,details);dialog.append(title,body);f.root.append(bumper,dialog);
+  body.contains=node=>node.closest('section')===body;
+  doc.querySelector=()=>bumper;doc.getElementById=()=>title;
+  const search=createDialogCommandSearch(dialog,body,f.board,()=>[{control:submit,id:'send'}],control=>control.textContent);
+  const sync=()=>observers.find(observer=>observer.node===dialog).callback();
+  dialog.open=true;sync();draft.focus();
+  assert.equal(bumper.parentElement.parentElement,dialog);
+  dialog.emit('keydown',{code:'KeyM',target:draft,stopPropagation(){}});
+  assert.equal(search.active,false);
+  dialog.emit('keydown',{code:'F4',target:draft,stopPropagation(){}});
+  assert.equal(search.active,true);
+  assert.equal(f.panel.parentElement,bumper.parentElement);
+  const field=f.panel.querySelector('.cb-search');
+  assert.equal(doc.activeElement,field);
+  field.value='send';field.emit('input');
+  const results=f.panel.querySelectorAll('.cb-result');
+  assert.deepEqual(results.map(node=>node.textContent),['Send message']);
+  results[0].emit('click');
+  assert.equal(search.active,false);assert.equal(doc.activeElement,submit);
+  assert.equal(details.open,true);assert.equal(submissions,0);
+  assert.equal(f.panel.parentElement,f.root);assert.equal(draft.value,'unfinished message');
+  draft.focus();search.toggle();
+  assert.equal(f.panel.querySelectorAll('.cb-result').length,2);
+  f.win.emit('keydown',{code:'Escape',target:field});
+  assert.equal(search.active,false);assert.equal(doc.activeElement,draft);
+  dialog.open=false;sync();assert.equal(bumper.parentElement,f.root);
+});
 
 test('G and the touch clutch send a held control and release on interruption',()=>{
   const f=fixture(),g=f.cap('KeyG');
