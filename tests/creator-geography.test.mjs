@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createRequire} from 'node:module';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {PLATE_MAPS} from '../plate/plate-maps.js';
@@ -7,6 +8,29 @@ import {creatorCourses,creatorLocation} from '../plate/creator-atlas.js';
 import {districtServiceAt} from '../plate/district-service.js';
 import {plateToWorld} from '../plate/world-coordinates.js';
 import {parseWorldPose} from '../spacetimedb/src/world/authority.mjs';
+import {buildWorldLandmarks,createWorldLayout,WORLD_PLACES} from '../plate/world-landmarks.js';
+
+test('the shared spawn remains a walkable destination without a rendered or pickable sign', t=>{
+  const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+  const ctx={fillRect(){},fillText(){},measureText:()=>({width:40})};
+  const previous=globalThis.document;
+  globalThis.document={createElement:()=>({getContext:()=>ctx})};
+  t.after(()=>{if(previous)globalThis.document=previous;else delete globalThis.document;});
+  const layout=createWorldLayout(WORLD_PLACES);
+  const spawn=layout.places.find(place=>place.id==='creator-start');
+  assert.equal(spawn.name,'Courtyard');
+  const footing=layout.space.plates.find(plate=>plate.id===spawn.id);
+  assert.ok(footing.minX<=spawn.arrival.x && footing.maxX>=spawn.arrival.x &&
+    footing.minZ<=spawn.arrival.z && footing.maxZ>=spawn.arrival.z && footing.floor===spawn.arrival.y);
+  // Both renderers and the holographic field consume the same world stage.
+  const stage=new T.Group();
+  buildWorldLandmarks(T,stage,r=>r,{places:layout.places.filter(place=>[spawn.id,'rat'].includes(place.id)),space:{plates:[footing]}});
+  const targets=[];
+  stage.traverse(node=>{if(node.userData.landmarkId)targets.push(node);});
+  assert.ok(!targets.some(node=>node.userData.landmarkId===spawn.id));
+  assert.ok(targets.find(node=>node.userData.landmarkId==='rat')?.children.some(child=>child.isSprite));
+  assert.ok(stage.children.some(node=>node.userData.plateId===spawn.id));
+});
 
 test('the courtyard offers three bounded game excerpts and keeps the full courses inside their cabinets',()=>{
   const game=createPlateGame(null,{maps:PLATE_MAPS}),state=game.start({mode:'play'});

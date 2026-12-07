@@ -167,14 +167,6 @@
   & .command-board .cb-stick { border-color: var(--shell-edge); background: var(--shell-case); box-shadow: none; }
   & .command-board .cb-stick-thumb { border-color: var(--shell-accent); background: var(--ts-active); }
 
-  @container cap (min-width: 32px) {
-    & .command-board.cb-expanded:not([data-view=play]) .cb-row .cb-key-name:not(:empty) {
-      display: block;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      overflow: hidden;
-    }
-  }
   @container cap (max-width: 36px) {
     & .command-board .cb-key kbd { font-size: 12px; }
     & .command-board .cb-row .cb-key kbd[data-word] { font: 500 clamp(8px, 42cqi, 11px)/1 system-ui, sans-serif; }
