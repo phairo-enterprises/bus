@@ -80,8 +80,9 @@ test('a saved recording larger than the wire limit reopens exactly and ordinary 
   assert.equal(db.reads,reads);
 });
 
-test('selecting Local play on the public title saves to the local installation without joining a server or reloading',async()=>{
+test('selecting Local play with a granted loopback permission saves without reloading',async()=>{
   const db=service(),browser=device('https://backupstrats.com');
+  browser.navigator={permissions:{async query({name}){assert.equal(name,'loopback-network');return {state:'granted'};}}};
   browser.localStorage.setItem('max.sandbox.v1.seed','224');
   const save=createLocalDemoSave(browser,db.call);
   await save.initialize();
@@ -90,8 +91,36 @@ test('selecting Local play on the public title saves to the local installation w
   assert.equal(db.reads,1);
   assert.equal(db.current.revision,'1');
   assert.equal(save.enabled,true);
-  const offline=createLocalDemoSave(device('https://backupstrats.com'),()=>{throw Error('No launcher');});
+  const offlineBrowser=device('https://backupstrats.com');
+  offlineBrowser.navigator=browser.navigator;
+  const offline=createLocalDemoSave(offlineBrowser,()=>{throw Error('No launcher');});
   await offline.enterDemo();
   assert.equal(offline.canEnable,true);
   assert.match(offline.status,/in this browser/);
+});
+
+test('fresh public menus stay local until the player explicitly connects a database',async()=>{
+  for(const permission of ['prompt','denied','unsupported','absent']){
+    const browser=device('https://backupstrats.com'),db=service();
+    if(permission!=='absent')browser.navigator={permissions:{async query(){
+      if(permission==='unsupported')throw new TypeError('Unknown permission');
+      return {state:permission};
+    }}};
+    const fresh=createLocalDemoSave(browser,db.call);
+    await fresh.initialize();
+    await fresh.enterDemo();
+    assert.equal(db.reads,0);
+    assert.equal(fresh.canEnable,true);
+    let reloads=0;browser.location.reload=()=>reloads++;
+    fresh.enable();
+    assert.equal(reloads,1);
+    const connected=createLocalDemoSave(browser,db.call);
+    await connected.initialize();await connected.enterDemo();
+    assert.equal(db.reads,1);
+    assert.equal(connected.enabled,true);
+  }
+  const launcher=device('https://backupstrats.com'),db=service();
+  launcher.location.search='?local-world=1';
+  await createLocalDemoSave(launcher,db.call).initialize();
+  assert.equal(db.reads,1);
 });

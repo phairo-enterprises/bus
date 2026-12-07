@@ -163,6 +163,12 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
   async function enterDemo(){
     if(enabled || !publicTitle || !storage || !attemptOnSelection)return;
     attemptOnSelection=false;
+    // Opening a menu on the public site must not raise a loopback permission prompt.
+    // Explicit launcher entry and previously connected installations initialize above.
+    try{
+      const permission=await browser.navigator?.permissions?.query({name:'loopback-network'});
+      if(permission?.state!=='granted')return;
+    }catch{return;}
     enabled=true;
     status='Looking for the engine demo on this computer.';
     await flush();

@@ -622,7 +622,10 @@ export function buildWorldLandmarks(T,stage,own,layout) {
     if(city)surface.userData.citySource=city;
   }
   const places=layout?.places ?? WORLD_PLACES;
-  for(const place of places)if(!place.museumCut && !place.districtFloor && place.id!==NEWSROOM_TABLE.id)stage.add(buildLandmark(T,place,own));
+  for(const place of places){
+    if(place.id==='creator-start' || place.museumCut || place.districtFloor || place.id===NEWSROOM_TABLE.id)continue;
+    stage.add(buildLandmark(T,place,own));
+  }
   // Keep the actual route legible from the starting floor and each branch.
   if(map.space.plates.some(p=>p.id==='newsroom-floor')){
     // The floor arrow holds a world heading even when its label turns to

@@ -53,6 +53,7 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
   }
   return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, menus, gameThemes,
     pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
+    fullscreenExitWithForm() { elements.set('panel',{open:true});document.dispatchEvent(new Event('fullscreenchange')); },
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
     get playing() { return classes.has('playing'); }};
 }
@@ -83,6 +84,8 @@ test('the cave keeps its original prompt and only the active game receives its l
   await t.waitFor(() => assert.ok(entry.playing));
   checkMedia('all');
   assert.deepEqual(entry.menus,[{game:entry.game,inert:false}]);
+  entry.fullscreenExitWithForm();
+  checkMedia('all');
   entry.pause();
   checkMedia('not all');
   entry.click('immersion-prompt');

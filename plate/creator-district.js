@@ -4,7 +4,7 @@ import {isEnclosure} from './arcade-palette.js';
 // Coordinates are in the same authored pixels as the arcade and its terrain.
 export const hollowSoulAnchor = Object.freeze({x:-4000, y:430, z:5400});
 export const districtDestinations = [
-  ['creator-start','Subgame Zero · Rat Race · Max Level Revive',sharedGameStart.x,sharedGameStart.z,'cyan'],
+  ['creator-start','Courtyard',sharedGameStart.x,sharedGameStart.z,'cyan'],
   ['creator-hollow','Hollow Soul',hollowSoulAnchor.x,hollowSoulAnchor.z,'purple'],
   ['district-crosswell','Enter Crosswell native rooms',-7280,4070,'purple'],
   ['district-tinwater','Enter Tinwater native rooms',-4000,2740,'cyan'],

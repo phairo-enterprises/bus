@@ -216,7 +216,10 @@ function setShellLaunched(launched) {
 })();
 
 function syncFullscreen() {
-    setShellLaunched(Boolean(fullscreenElement()));
+    const fullscreen=Boolean(fullscreenElement());
+    // Native permission prompts may leave fullscreen while a form is open.
+    if (!fullscreen && document.getElementById('panel')?.open) return;
+    setShellLaunched(fullscreen);
 }
 document.addEventListener('fullscreenchange', syncFullscreen);
 document.addEventListener('webkitfullscreenchange', syncFullscreen);
