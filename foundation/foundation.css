@@ -27,7 +27,12 @@
 .foundation-backing { box-sizing: border-box; background: #283639; border-top: 1px solid #627270; }
 .foundation-toolbar {
   position: absolute; top: max(10px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left));
-  display: flex; align-items: center; gap: .65rem; z-index: 3;
+  display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; z-index: 3;
+  right: max(60px, env(safe-area-inset-right)); pointer-events: none;
+}
+.foundation-toolbar button { pointer-events: auto; }
+#foundation-replay-status:not(:empty) {
+  padding: .25rem .45rem; border-radius: .2rem; color: #fff; background: #203034e8;
 }
 .foundation-toolbar .title-build {
   padding: .25rem .45rem; border-radius: .2rem; color: #fff; background: #203034c9;
