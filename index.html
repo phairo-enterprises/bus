@@ -26,11 +26,46 @@
 
     </div>
     <p id="entry-status" role="status"></p>
-    <small class="title-build">Build 94d62b2d20e0</small>
+    <small class="title-build">Build 1f96f41ff3ed</small>
     <div id="game-player" hidden></div>
     <button id="close-game" type="button" aria-label="Back to Initiate Immersion" title="Back to Initiate Immersion" hidden>‹</button>
 
-    <script src="/main.js?asset=a36d5c9ccfe040504e5c7cf9774e171933093ca403d10f47ec8c78432d7f838c" data-plate-document="/foundation/index.html?asset=019b04f5c83ae3ab6c922896d4f44d9872e86d724d8a14cb5456a7fbb5ce56cd" data-plate-module="/foundation/browser.js?asset=e40e565aedc2752dd5511ffda2782e21c6e393c7571c5ed387bd20c21f5da402"></script>
+    <script>
+        function retryTitleLauncher(failed) {
+            const retry = document.createElement('script');
+            for (const {name, value} of failed.attributes) {
+                if (name !== 'src' && name !== 'onerror') retry.setAttribute(name, value);
+            }
+            const url = new URL(failed.src);
+            url.searchParams.set('retry', crypto.randomUUID());
+            retry.src = url.href;
+            retry.async = false;
+            const prompt = document.getElementById('immersion-prompt');
+            let playRequested = false;
+            const rememberPlay = event => {
+                playRequested = true;
+                // Fullscreen requires the original trusted gesture, before the script retry completes.
+                if (!event.isTrusted || document.fullscreenElement || document.webkitFullscreenElement ||
+                    navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
+                const root = document.documentElement;
+                try {
+                    if (root.requestFullscreen) root.requestFullscreen({navigationUI:'hide'}).catch(() => {});
+                    else root.webkitRequestFullscreen?.();
+                } catch {}
+            };
+            prompt.addEventListener('click', rememberPlay, {once:true});
+            retry.onload = () => {
+                prompt.removeEventListener('click', rememberPlay);
+                if (playRequested) prompt.click();
+            };
+            retry.onerror = () => {
+                prompt.removeEventListener('click', rememberPlay);
+                document.getElementById('entry-status').textContent = 'The game could not load. Reload to retry.';
+            };
+            failed.replaceWith(retry);
+        }
+    </script>
+    <script src="/main.js?asset=5dc6070736a06c036d6362125bcf594869e6bd3a8e10e3431ca16f0d388b9a43" integrity="sha256-XcYHBzagbANtY2ISW89ZSGnmvTqOEONDHKFvDTiLmkM=" onerror="retryTitleLauncher(this)" data-plate-document="/foundation/index.html?asset=878995c1907d2a937dde90b0646e64b0e706e53bd4f1f787b6828885b4fca5e2" data-plate-module="/foundation/browser.js?asset=e40e565aedc2752dd5511ffda2782e21c6e393c7571c5ed387bd20c21f5da402"></script>
     <script src="/vendor/three-r128.min.js?asset=9274bbcec8d96168626c732b5d31c775aa8cfb7eaa0599bec0c175908a2c1ce2" onerror="reportSceneFailure()"></script>
     <script src="/qwerty-presentation.js?asset=1e25084089650cef12939d0795e042dd54cdd0e15c0ff5ca5e2edd761e001930"></script>
     <script src="/command-layout.js?asset=3e0ff8178bee6342dfff4098e633a6e2dbbafd599b19b235dd672d673fb1f759"></script>

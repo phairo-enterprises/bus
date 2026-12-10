@@ -20,7 +20,7 @@ function trimChunks(cache) {
   return trimming;
 }
 
-async function receive(url,integrity,cache,address,chunk) {
+async function receive(url,integrity,cache,address,chunk,fresh=false) {
   const id=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   const at=Date.now(), resource=new URL(url,location.origin).pathname;
   const receipt={id,at,transport:'http',operation:'map_asset',resource,requestBytes:0};
@@ -35,6 +35,7 @@ async function receive(url,integrity,cache,address,chunk) {
     // files whose browser import specifier has stayed the same across releases.
     if(!source.searchParams.has('v'))source.searchParams.set('asset',
       integrity.slice(7).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,''));
+    if(fresh)source.searchParams.set('retry',id);
     response=await fetch(source,{integrity,cache:'no-store',credentials:'same-origin',redirect:'error'});
     if(!response.ok){
       read=(await response.arrayBuffer()).byteLength;complete=true;
@@ -55,11 +56,16 @@ async function receive(url,integrity,cache,address,chunk) {
       } catch {} // Continue in memory when storage quota or policy prevents a write.
     }
     return new Response(await spare.arrayBuffer(),{headers});
+  } catch(error) {
+    // Fetch reports network and integrity failures as TypeError. A bad CDN
+    // entry can also return an HTTP error. Retry only the retrieval phase.
+    if(fresh || (response ? response.ok : error?.name!=='TypeError'))throw error;
   } finally {
     await started;
     await recordNetworkReceipt(globalThis,{...receipt,status:response?.status??null,
       outcome:response?.ok && complete?'ok':'failed',responseBytes:complete || read ? read : null});
   }
+  return receive(url,integrity,cache,address,chunk,true);
 }
 
 export async function readMapResource(url,asset,verifyCached=false) {
