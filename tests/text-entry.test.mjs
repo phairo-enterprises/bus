@@ -70,9 +70,11 @@ function createTitle(search = '', origin = 'https://backupstrats.com', recovery 
     elements.get(id).dispatchEvent(event);
     return event;
   }
-  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, menus, gameThemes, modules, redirects,
-    pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
-    fullscreenExitWithForm() { elements.set('panel',{open:true});document.dispatchEvent(new Event('fullscreenchange')); },
+  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, menus, player, gameThemes, modules, redirects,
+    fullscreenExit(formOpen = false) {
+      elements.set('panel', {open: formOpen});
+      document.dispatchEvent(new Event('fullscreenchange'));
+    },
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
     get playing() { return classes.has('playing'); }};
 }
@@ -95,21 +97,27 @@ test('the original prompt opens the foundation with its active stylesheet', asyn
 
   const entry = createTitle();
   const checkMedia = media => assert.deepEqual(entry.gameThemes.map(theme => theme.media), [media]);
+  function checkMountedState({hidden, inert, media}) {
+    assert.equal(entry.player.hidden, hidden);
+    assert.equal(entry.game.hidden, hidden);
+    assert.equal(entry.player.inert, inert);
+    checkMedia(media);
+  }
   entry.ready();
   checkMedia('not all');
   entry.click('immersion-prompt');
   await t.waitFor(() => assert.ok(entry.playing));
-  checkMedia('all');
+  checkMountedState({hidden: false, inert: false, media: 'all'});
   assert.deepEqual(entry.menus,[{game:entry.game,inert:false}]);
-  entry.fullscreenExitWithForm();
-  checkMedia('all');
-  entry.pause();
-  checkMedia('not all');
+  entry.fullscreenExit(true);
+  checkMountedState({hidden: false, inert: false, media: 'all'});
+  entry.fullscreenExit();
+  checkMountedState({hidden: false, inert: true, media: 'all'});
   entry.click('immersion-prompt');
-  checkMedia('all');
+  checkMountedState({hidden: false, inert: false, media: 'all'});
   assert.equal(entry.menus.length,2);
   entry.click('close-game');
-  checkMedia('not all');
+  checkMountedState({hidden: true, inert: true, media: 'not all'});
 });
 
 test('returning to the title and re-entering reuses the mounted game', async t => {
