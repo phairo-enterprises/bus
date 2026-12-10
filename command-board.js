@@ -259,7 +259,7 @@
       fieldEditor?.destroy();
       fieldEditor=null;fieldBack=null;fieldContent=null;
     }
-    function openField(field,onBack){
+    function openField(field,onBack,onSubmit){
       if(hud.entries(currentProfile()).keyboard?.removed || !win.MAXTouchDeck?.keyboard)return false;
       const previous=view,content=fieldSlot.firstElementChild;
       endField();
@@ -269,7 +269,7 @@
         setView(previous);
         if(field.isConnected)field.focus({preventScroll:true});
       });
-      fieldEditor=win.MAXTouchDeck.keyboard(grid,{keyGrid:grid,onClose:fieldBack});
+      fieldEditor=win.MAXTouchDeck.keyboard(grid,{keyGrid:grid,onClose:fieldBack,onSubmit});
       fieldEditor.open(field);
       return true;
     }
@@ -891,6 +891,7 @@
     bindSearch.addEventListener('input',()=>{pageIndex=0;refresh(true);});
     searchField.addEventListener('input',()=>{query=searchField.value;pageIndex=0;refresh(true);});
     function suspend(){
+      page?.onClose?.();
       endField();
       if(scopedSearch){query=scopedSearch.previousQuery;scopedSearch=null;}
       if(expanded() && !panel.hidden)win.MAXBumper?.sync(gameContext(),false);

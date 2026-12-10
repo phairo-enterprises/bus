@@ -20,6 +20,7 @@
 /axiom-gauge/works-news.js -text
 /axiom-gauge/outside-bulletins.js -text
 /vendor/three-r128.min.js -text
+/vendor/qrcode-generator.mjs -text
 /world/*.js -text
 /world/index.html -text
 /world/classic.html -text

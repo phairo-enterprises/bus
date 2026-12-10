@@ -1,4 +1,5 @@
 import {extendReplayPage, fitReplayPage, measureReplayAlignment, prefixReplayPage, replayPage, verifyReplayContinuation} from './character-path-replay.js';
+import {retainDriveObservations} from './pass-app-observations.js';
 import {replayDigest} from './replay-digest.js';
 import {replayChainStart, replayChainNext} from './replay-archive.js';
 
@@ -239,13 +240,31 @@ function extendAlignment(prior, artifact, observed, start, pageOffset) {
 async function migrate(db, key, through) {
   let done = false;
   while (!done) {
+    // Retain the source before replacing a legacy page. Another tab can
+    // migrate concurrently, so only convert through this saved batch.
+    const originals=await transaction(db,'readonly',(segments,pages,read,result)=>{
+      read(segments.get(key),row=>{
+        const offset=row?.replayNext??0,end=Math.min(through,row?.next??0);
+        if(offset>=end){result([]);return;}
+        const first=pageNumber(offset),last=Math.min(first+15,pageNumber(end-1));
+        read(range(pages,key,first,last),rows=>{
+          if(rows.length!==last-first+1)throw Error('Legacy driving trail is missing a page.');
+          result(rows.map((samples,i)=>parseTrailChunk({schema:chunkSchema,trip:key[0],segment:key[1],
+            start:(first+i)*pageSamples,samples})));
+        });
+      });
+    });
+    if(!originals.length)return;
+    await retainDriveObservations(originals,'Legacy Comma capture');
+    const savedThrough=originals.at(-1).start+originals.at(-1).samples.length;
     done = await transaction(db, 'readwrite', (segments, pages, read, result) => {
       read(segments.get(key), row => {
         const offset = row?.replayNext ?? 0;
         if (!row || offset >= Math.min(through, row.next)) { result(true); return; }
         if (offset % pageSamples) throw Error('Invalid legacy driving trail boundary.');
         const first = pageNumber(offset);
-        const last = Math.min(first + 15, pageNumber(Math.min(through, row.next) - 1));
+        if(offset>=savedThrough){result(false);return;}
+        const last = pageNumber(Math.min(through,row.next,savedThrough)-1);
         const from = Math.max(0, first - 1);
         read(range(pages, key, from, last), records => {
           if (records.length !== last - from + 1) throw Error('Legacy driving trail is missing a page.');
@@ -359,8 +378,9 @@ async function saveChunks(chunks) {
   });
 }
 
-export async function appendTrailChunk(chunk) {
+export async function appendTrailChunk(chunk,source='Comma capture') {
   if (chunk?.schema !== chunkSchema) throw Error('Choose a driving capture chunk.');
+  await retainDriveObservations([parseTrailChunk(chunk)],source);
   return saveChunks([chunk]);
 }
 
@@ -370,10 +390,11 @@ export async function appendReplayPage(raw) {
 }
 
 export async function importTrailArchive(raw) {
-  if (raw?.schema === chunkSchema) return appendTrailChunk(raw);
+  if (raw?.schema === chunkSchema) return appendTrailChunk(raw,'Imported Comma capture');
   if (raw?.schema !== archiveSchema || !Array.isArray(raw.chunks) ||
       !raw.chunks.length || raw.chunks.length > 65536) throw Error('Choose a driving capture or MAX replay archive.');
   if (raw.chunks.some(chunk => chunk?.schema !== chunkSchema)) throw Error('Invalid driving capture archive.');
+  await retainDriveObservations(raw.chunks.map(parseTrailChunk),'Imported Comma archive');
   return saveChunks(raw.chunks);
 }
 

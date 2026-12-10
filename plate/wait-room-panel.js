@@ -217,9 +217,10 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
 
 // Labels share the camera projection and physical coordinates of spatial
 // speech. A room can anchor new rooms at any position in its own interior.
-export function createWaitRoomOverlay(root,openChat){
+export function createWaitRoomOverlay(root,openChat,{keyboardOnly=false}={}){
   const layer=element('div');layer.className='wait-room-markers';
-  const current=button('',()=>openChat(null));current.className='wait-room-progress';
+  const markerFor=id=>keyboardOnly?element('span'):button('',()=>openChat(id));
+  const current=markerFor(null);current.className='wait-room-progress';
   layer.append(current);root.append(layer);
   const nodes=new Map();
   return (world,project,actor,outerMetres,visible)=>{
@@ -245,7 +246,7 @@ export function createWaitRoomOverlay(root,openChat){
     for(const spot of spots){
       const room=spot.rooms[0];seen.add(room.id);
       let marker=nodes.get(room.id);
-      if(!marker){marker=button('',()=>openChat(room.id));nodes.set(room.id,marker);layer.append(marker);}
+      if(!marker){marker=markerFor(room.id);nodes.set(room.id,marker);layer.append(marker);}
       const label=spot.rooms.length===1?room.name:room.name+' +'+(spot.rooms.length-1);
       if(marker.textContent!==label)marker.textContent=label;
       marker.style.left=spot.x*100+'%';marker.style.top=spot.y*100+'%';

@@ -135,7 +135,7 @@ export function audioEntryView(entry){
   }
   root.append(player);return root;
 }
-async function readPcm(blob,context){
+export async function readPcm(blob,context){
   const decoded=await context.decodeAudioData(await blob.arrayBuffer()),input=decoded.getChannelData(0);
   const ratio=decoded.sampleRate/rate,length=Math.min(rate*durationMs/1000,Math.floor(input.length/ratio));
   const samples=new Float32Array(length);
@@ -145,6 +145,13 @@ async function readPcm(blob,context){
     samples[i]=sum/(end-start);
   }
   return samples;
+}
+export async function audioFileEntry(file){
+  const type=file.type.toLowerCase().split(';')[0];
+  const mime=formats.has(type)?type:extensions[file.name.split('.').at(-1).toLowerCase()];
+  if(!mime)throw Error('Choose a WAV, MP3, M4A, AAC, FLAC, Ogg or WebM audio file.');
+  if(!file.size||file.size>limit)throw Error('Audio files must be between 1 byte and 512 KiB.');
+  return {kind:'audio',text:label(file.name.slice(0,500),500)||'Audio',mime,data:asBase64(new Uint8Array(await file.arrayBuffer()))};
 }
 export function createAudioComposer(sendEntry){
   const root=element('details'),summary=element('summary','Audio'),fileLabel=element('label','Audio file (up to 512 KiB) '),file=element('input');
@@ -239,13 +246,7 @@ export function createAudioComposer(sendEntry){
     try{
       let entry;
       if(samples){entry=spokenAudioEntry(samples,transcript.value,language);}
-      else{
-        const f=file.files[0],type=f.type.toLowerCase().split(';')[0];
-        const mime=formats.has(type)?type:extensions[f.name.split('.').at(-1).toLowerCase()];
-        if(!mime)throw Error('Choose a WAV, MP3, M4A, AAC, FLAC, Ogg or WebM audio file.');
-        if(!f.size||f.size>limit)throw Error('Audio files must be between 1 byte and 512 KiB.');
-        entry={kind:'audio',text:label(f.name.slice(0,500),500)||'Audio',mime,data:asBase64(new Uint8Array(await f.arrayBuffer()))};
-      }
+      else entry=await audioFileEntry(file.files[0]);
       if(!await sendEntry(entry))throw Error('Audio was not sent. The recording or file is still selected.');
       recordingId++;samples=null;file.value='';transcript.value='';transcriptLabel.hidden=true;status.textContent='Audio sent.';
     }catch(e){status.textContent=e.message;}

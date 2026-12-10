@@ -7,6 +7,7 @@ import {editorLibrary} from './editor-library.mjs';
 import * as communityPlateTables from './community-plate-tables';
 import {reviveCommand,watchRevive} from './revive-room.mjs';
 import {roomCommand} from './wait-rooms.mjs';
+import {workRecord} from './work-records.mjs';
 import * as globTables from './glob-tables';
 import * as portalTables from './portal-tables';
 import {portalCommand} from './portal-service.mjs';
@@ -65,6 +66,7 @@ const worldNewsDesk=table({name:'world_news_desk'},{id:t.u8().primaryKey(),dirty
   editorVersion:t.string(),catalogVersion:t.string(),plates:t.string()});
 const worldNewsWalk=table({name:'world_news_walk'},{id:t.u8().primaryKey(),tick:t.u64(),readers:t.string(),visible:t.string()});
 const worldWaitRooms=table({name:'world_wait_rooms'},{id:t.u8().primaryKey(),book:t.string()});
+const worldWorkRecord=table({name:'world_work_record'},{id:t.string().primaryKey(),category:t.string().index(),data:t.string()});
 const worldLightTile=table({name:'world_light_tile'},{id:t.string().primaryKey(),revision:t.string(),
   cycle:t.u32(),directions:t.u32(),votes:t.byteArray(),samples:t.u16(),updated:t.u64(),lease:t.string(),leaseUntil:t.u64()});
 
@@ -76,7 +78,7 @@ const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),v
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
 const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldCityMotion, worldCityWorkshop, worldNewsDesk, worldNewsWalk, worldPeerLink,
-  editorCatalog,editorReader,editorPlate,worldWaitRooms,worldLightTile,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
+  editorCatalog,editorReader,editorPlate,worldWaitRooms,worldWorkRecord,worldLightTile,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
   env:{WAIT_ROOM_PLATE_TERMS:t.option(t.string()),GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
     WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
@@ -122,6 +124,11 @@ export const world_revive_watch=world.procedure(
 export const world_wait_room=world.procedure(
   {sessionId:t.string(),packet:t.string()},t.string(),
   (ctx,{sessionId,packet})=>ctx.withTx(tx=>JSON.stringify(roomCommand(tx,sessionId,packet)))
+);
+
+export const world_work_record=world.procedure(
+  {sessionId:t.string(),packet:t.string()},t.string(),
+  (ctx,{sessionId,packet})=>ctx.withTx(tx=>JSON.stringify(workRecord(tx,sessionId,packet)))
 );
 
 export const world_spectate=world.procedure({},t.string(),ctx=>ctx.withTx(tx=>JSON.stringify({

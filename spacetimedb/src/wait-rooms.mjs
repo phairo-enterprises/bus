@@ -24,7 +24,16 @@ export function readWaitBook(db,seats,now){
 function actorFor(db,seat){
   return {id:seat.id,name:seat.displayName,owner:db.worldSeat.id.find(seat.id)?.profileKey,anchor:seat.actor};
 }
-export function waitFrame(db,book,seat){return waitRoomView(book,actorFor(db,seat));}
+export function waitFrame(db,book,seat,seats){
+  const view=waitRoomView(book,actorFor(db,seat));
+  // A visible parent may contain private children. Only name direct occupants.
+  const visible=new Map(view.rooms.filter(room=>room.canView).map(room=>[room.id,room]));
+  for(const room of visible.values())room.members=[];
+  for(const member of seats){
+    visible.get(book.locations[member.id])?.members.push({id:member.id,name:member.displayName});
+  }
+  return view;
+}
 export function speechSeats(db,book,seats){
   if(!Object.keys(book.locations).length)return seats;
   return seats.map(s=>book.locations[s.id]?{...s,waitAccess:roomAccess(book,actorFor(db,s))}:s);
@@ -37,9 +46,8 @@ function plateTerms(tx,room,now){
   return {units:terms.units,periodMs:terms.periodMs,previousPaidThrough:room.plateSubscription?.paidThrough??0};
 }
 
-function paidPlate(tx,book,actor,request,now){
+function paidPlate(tx,book,request,now,view){
   const room=book.rooms.find(r=>r.id===request.roomId);
-  const view=waitRoomView(book,actor);
   if(!room||!view.rooms.some(r=>r.id===room.id && r.canView)){
     return {status:403,error:'This chat is unavailable for a plate subscription.'};
   }
@@ -73,15 +81,15 @@ export function roomCommand(tx,sessionId,packet){
   try{request=JSON.parse(packet);}catch{return {status:400,error:'Invalid room request.'};}
   if(!request || typeof request!=='object')return {status:400,error:'Invalid room request.'};
   if(!Number.isSafeInteger(request.version)||request.version!==book.version){
-    return {stale:true,view:waitRoomView(book,actor)};
+    return {stale:true,view:waitFrame(tx.db,book,seat,seats)};
   }
   if(request.op==='plateQuote'||request.op==='subscribePlate'){
     // Wallet, immutable fee receipt and room entitlement commit in the same host transaction.
-    const response=paidPlate(tx,book,actor,request,now);
+    const response=paidPlate(tx,book,request,now,waitFrame(tx.db,book,seat,seats));
     if(response)return response;
   }else{
     try{changeWaitRoom(book,actor,request);}catch(error){return {status:400,error:error.message};}
   }
   save(tx.db,book);
-  return {view:waitRoomView(book,actor)};
+  return {view:waitFrame(tx.db,book,seat,seats)};
 }

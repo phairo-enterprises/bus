@@ -545,6 +545,13 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if(!seat||current.mode!=='live')throw Error('Connect to the shared World to open the currency exchange.');
     return transport.creatorCurrency(seat.token,packet);
   }
+  async function workRecord(packet){
+    const owner=seat;
+    if(!owner||current.mode!=='live')throw Error('Connect to a shared World to open work records.');
+    const result=await transport.workRecord(owner.token,packet);
+    if(seat!==owner)throw Error('The shared World session ended.');
+    return result;
+  }
   function collectGlobSet(completionId){
     if(!seat||current.mode!=='live')throw new Error('Connect to the shared World to mine Gravy Globs.');
     return transport.collectGlobSet(seat.token,completionId);
@@ -573,7 +580,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       if(!seat || !turn.script?.wire)return;
       if(!(seat.courtyardPose && !seat.plateId && room==='world'))pendingTurnWire=makeTurnCommand(turn);
       nextSync=now();schedule();
-    },portalCommand,get portalState(){return seat?.portals;},
+    },portalCommand,workRecord,get portalState(){return seat?.portals;},
     reviveVisit(){
       if(!seat || current.mode!=='live')throw new Error('Connect to Play Online to join a shared Revive room.');
       const id=seat.token;

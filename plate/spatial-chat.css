@@ -14,9 +14,10 @@
 .wait-rooms input{display:block;width:100%;padding:.45rem;color:inherit;background:#181426;border:1px solid #847f98}
 .wait-rooms button{padding:.4rem .65rem;margin:.15rem .3rem .15rem 0;border:1px solid #847f98;border-radius:.3rem}
 .wait-room-markers{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
-.wait-room-markers button{position:absolute;pointer-events:auto;transform:translate(-50%,-100%);color:#fff;
+.wait-room-markers :is(button,span){position:absolute;transform:translate(-50%,-100%);color:#fff;
   background:#211c30df;border:1px solid #92ebe0;border-radius:.35rem;padding:.35rem .6rem;max-width:40vw;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wait-room-markers button{pointer-events:auto}
 .wait-room-markers .wait-room-progress{left:max(7px,env(safe-area-inset-left));top:max(7px,env(safe-area-inset-top));
   transform:none;max-width:58vw}
 

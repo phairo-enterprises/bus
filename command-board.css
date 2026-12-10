@@ -1,4 +1,21 @@
 @import url('./plate/locus/keycaps.css');
+.plate-feature-content {
+  position: absolute;
+  z-index: 10;
+  inset: 1rem auto auto 1rem;
+  max-width: min(40rem, calc(100% - 2rem));
+  max-height: 48%;
+  overflow: auto;
+  padding: .65rem 1rem;
+  background: #101714ed;
+  color: #e3eeea;
+  overflow-wrap: anywhere;
+}
+.plate-feature-content h2, .plate-feature-content p { margin: .25rem 0; }
+.plate-feature-content p { white-space: pre-line; }
+#plate:has(.command-board:not([data-view="page"],[data-view="field"])) .plate-feature-content { display:none; }
+.plate-feature-content pre { white-space: pre-wrap; }
+.plate-feature-content img { max-width: 100%; max-height: 32vh; object-fit: contain; }
 /* A keyboard always occupies the full layout rectangle. Unbound keys may
    disappear, but row tracks and the space between keys stay fixed. */
 .command-board {

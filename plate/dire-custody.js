@@ -3,7 +3,7 @@
 function named(value){return typeof value==='string' && value.trim().length>0;}
 
 export function openCustody({id,kind,space,payloadId,sender,recipient,carrier,amount,unit,owner=sender,holder=sender}){
-  if(!['physical-food','digital-money','digital-asset'].includes(kind))throw new TypeError('Unknown custody payload kind.');
+  if(!['physical-food','physical-payload','digital-money','digital-asset'].includes(kind))throw new TypeError('Unknown custody payload kind.');
   if(space!=='physical' && space!=='simulated')throw new TypeError('Choose a physical or simulated record.');
   if(kind==='digital-asset'){
     if(![id,payloadId,sender,owner,holder].every(named))throw new TypeError('Identify the asset, its owner and its holder.');

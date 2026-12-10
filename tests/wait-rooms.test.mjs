@@ -69,6 +69,12 @@ test('authenticated host projects room speech and active membership, revokes cro
   const [host,guest,outside]=ids;
   const room=command(host,{op:'create',name:'Green Room',speech:'owner'}).view.rooms[0].id;
   command(host,{op:'enter',roomId:room});command(guest,{op:'enter',roomId:room});
+  const publicView=command(outside,{op:'enter',roomId:room,version:0}).view;
+  assert.equal(publicView.currentId,null);
+  assert.deepEqual(publicView.rooms[0].members.map(member=>member.id),[host,guest]);
+  command(host,{op:'configure',roomId:room,visibility:'members'});
+  const restricted=command(outside,{op:'enter',roomId:room,version:0}).view.rooms[0];
+  assert.equal(restricted.canView,false);assert.equal(restricted.members,undefined);
   assert.equal(command(outside,{op:'enter',roomId:room,version:0}).stale,true);
   const view=who=>{
     const seats=Array.from(db.worldSeat.iter(),r=>JSON.parse(r.body));
