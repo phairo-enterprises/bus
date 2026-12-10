@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
-const [title, shell] = await Promise.all(['index.html', 'main.js'].map(name =>
+const [title, shell, gameDocument] = await Promise.all(['index.html', 'main.js', 'foundation/index.html'].map(name =>
   readFile(new URL('../' + name, import.meta.url), 'utf8')));
 
 // Run the public entry script. Substitute the document, the fetched plate,
 // and the graphics module so this check needs neither a server nor a browser.
-function createTitle(search = '', origin = 'https://backupstrats.com') {
+function createTitle(search = '', origin = 'https://backupstrats.com', recovery = '') {
   const document = new EventTarget();
   const classes = new Set();
   document.body = {classList: {
@@ -26,58 +26,75 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
     assert.equal(selector, 'link[data-game-theme]');
     return gameThemes;
   };
-  document.currentScript = {dataset: {plateDocument: '/plate/index.html', plateModule: 'data:text/javascript,export{}'}};
+  document.currentScript = {dataset: recovery === 'old-attrs' ? {
+    plateDocument:'/plate/index.html', plateModule:'/plate/plate-ui.js'
+  } : recovery ? {} : {
+    plateDocument: title.match(/data-plate-document="([^"]+)"/)[1],
+    plateModule: title.match(/data-plate-module="([^"]+)"/)[1]
+  }};
+  document.createElement = () => ({});
+  document.head = {append: element => elements.set(element.id, element)};
   document.importNode = node => ({...node});
   const player = elements.get('game-player');
   player.replaceChildren = game => elements.set('plate', game);
   let fetches = 0;
   async function fetch(url) {
-    assert.equal(url, '/plate/index.html');
+    assert.equal(new URL(url, origin).pathname, '/foundation/index.html');
     fetches++;
-    return {ok: true, text: async () => '<div id="plate"></div>'};
+    return {ok: true, text: async () => gameDocument};
   }
   class DOMParser {
-    parseFromString() { return {getElementById: id => id === 'plate' ? {} : null}; }
+    parseFromString(html) {
+      const imports = html.match(/<script type="importmap" id="release-imports">(.*?)<\/script>/s)[1];
+      const map = recovery === 'no-map' ? null : {textContent: imports};
+      return {getElementById: id => id === 'plate' ? {} : id === 'release-imports' ? map : null};
+    }
   }
   const intents = [], menus = [];
   document.addEventListener('max-platform-menu',()=>menus.push({game:elements.get('plate'),inert:player.inert}));
   for (const type of ['max-text-world', 'max-plate-entry']) {
     document.addEventListener(type, () => intents.push({type, game: elements.get('plate'), inert: player.inert}));
   }
-  new Function('document', 'window', 'location', 'fetch', 'DOMParser', shell)(
-    document, {}, new URL('/' + search, origin), fetch, DOMParser);
+  const modules = [], redirects = [];
+  const address = new URL('/' + search, origin);
+  address.replace = path => redirects.push(path);
+  const loadModule = href => {
+    assert.equal(new URL(href).pathname, '/foundation/browser.js');
+    modules.push(href);
+  };
+  new Function('document', 'window', 'location', 'fetch', 'DOMParser', 'loadModule',
+    shell.replace('await import(moduleURL.href)', 'await loadModule(moduleURL.href)'))(
+    document, {}, address, fetch, DOMParser, loadModule);
   function click(id, options = {}) {
     const event = Object.assign(new Event('click', {cancelable: true}), {button: 0, ...options});
     elements.get(id).dispatchEvent(event);
     return event;
   }
-  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, menus, gameThemes,
+  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, menus, gameThemes, modules, redirects,
     pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
     fullscreenExitWithForm() { elements.set('panel',{open:true});document.dispatchEvent(new Event('fullscreenchange')); },
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
     get playing() { return classes.has('playing'); }};
 }
 
-test('the public text URL opens the text view only after the courtyard has mounted', async t => {
-  const href = title.match(/<a\b[^>]*\bid="enter-text-world"[^>]*\bhref="([^"]+)"/)?.[1];
-  assert.equal(href, '?view=text');
-  const entry = createTitle(href);
+test('a saved text-mode URL enters the current foundation after mount', async t => {
+  const entry = createTitle('?view=text');
   entry.ready();
   await t.waitFor(() => assert.ok(entry.playing));
   assert.equal(entry.fetches, 1);
-  assert.deepEqual(entry.intents, [{type: 'max-text-world', game: entry.game, inert: false}]);
+  assert.deepEqual(entry.intents, [{type: 'max-plate-entry', game: entry.game, inert: false}]);
   assert.deepEqual(entry.menus,[]);
 });
 
-test('the cave keeps its original prompt and only the active game receives its lettering and shell styles', async t => {
+test('the original prompt opens the foundation with its active stylesheet', async t => {
   assert.match(title, /<div id="shell-overlay">\s*<button id="immersion-prompt" type="button">\/\/ INITIATE IMMERSION \/\/<\/button>/);
   assert.doesNotMatch(title, /id="open-game"|class="locus-entry"|src="\/plate\/plate-logo\.png"/);
-  const themeLinks = [...title.matchAll(/<link\b[^>]*href="([^"]*locus[^"]*)"[^>]*>/g)];
-  assert.equal(themeLinks.length, 3);
+  const themeLinks = [...title.matchAll(/<link\b[^>]*href="(\/foundation\/foundation\.css[^"]*)"[^>]*>/g)];
+  assert.equal(themeLinks.length, 1);
   assert.ok(themeLinks.every(([link]) => link.includes('data-game-theme media="not all"')));
 
   const entry = createTitle();
-  const checkMedia = media => assert.deepEqual(entry.gameThemes.map(theme => theme.media), [media,media,media]);
+  const checkMedia = media => assert.deepEqual(entry.gameThemes.map(theme => theme.media), [media]);
   entry.ready();
   checkMedia('not all');
   entry.click('immersion-prompt');
@@ -95,7 +112,7 @@ test('the cave keeps its original prompt and only the active game receives its l
   checkMedia('not all');
 });
 
-test('returning to the title and selecting Text world reuses the mounted game', async t => {
+test('returning to the title and re-entering reuses the mounted game', async t => {
   const entry = createTitle();
   entry.ready();
   assert.equal(entry.fetches, 0);
@@ -105,12 +122,21 @@ test('returning to the title and selecting Text world reuses the mounted game', 
   const game = entry.game;
   entry.click('close-game');
   assert.equal(entry.playing, false);
-  assert.equal(entry.click('enter-text-world', {ctrlKey: true}).defaultPrevented, false);
-  assert.equal(entry.click('enter-text-world').defaultPrevented, true);
+  entry.click('immersion-prompt');
   await t.waitFor(() => assert.ok(entry.playing));
-  assert.deepEqual(entry.intents, [{type: 'max-text-world', game, inert: false}]);
+  assert.deepEqual(entry.intents, []);
   assert.equal(entry.game, game);
   assert.equal(entry.fetches, 1);
+});
+
+test('cached launch attributes can recover from the mounted map or the foundation module path', async t => {
+  for (const mode of ['missing-attrs', 'no-map']) {
+    const entry = createTitle('', 'https://backupstrats.com', mode);
+    entry.click('immersion-prompt');
+    await t.waitFor(() => assert.ok(entry.playing));
+    assert.equal(entry.modules.length, 1);
+    assert.equal(new URL(entry.modules[0]).searchParams.has('asset'), mode === 'missing-attrs');
+  }
 });
 
 test('the existing online deep link retains its own entry action', async t => {
@@ -118,6 +144,14 @@ test('the existing online deep link retains its own entry action', async t => {
   entry.ready();
   await t.waitFor(() => assert.ok(entry.playing));
   assert.deepEqual(entry.intents, [{type: 'max-plate-entry', game: entry.game, inert: false}]);
+});
+
+test('a mixed-version title uses the update route before fetching the archived runtime', async t => {
+  const entry = createTitle('', 'https://backupstrats.com', 'old-attrs');
+  entry.click('immersion-prompt');
+  await t.waitFor(() => assert.deepEqual(entry.redirects, ['/update/']));
+  assert.equal(entry.fetches, 0);
+  assert.deepEqual(entry.modules, []);
 });
 
 test('the comma phone handoff enters the mounted engine without an extra tap', async t => {

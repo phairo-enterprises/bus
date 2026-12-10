@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MAX Engine</title>
+  <script type="importmap" id="release-imports">{"imports":{"/foundation/browser.js":"/foundation/browser.js?asset=e84d8fb8f3afcd1c46c87e15b125cc6964dd2f56a3d42333f7f28c7f77f457ee","/foundation/follow-zoom.js":"/foundation/follow-zoom.js?asset=c32ceeec5cd8ea1e1e61d473c185d4151601bab53edf6d4af098d6228f9e4b62","/foundation/gravy-core.js":"/foundation/gravy-core.js?asset=fd672111cd0965067822e1b894679a0088d50b3a46152729414252b380e250c4","/foundation/gravy-rules.js":"/foundation/gravy-rules.js?asset=d205eb8906abde6343a76e94a917c9714cb56929b85c36ac371ca47c90174975","/foundation/input.js":"/foundation/input.js?asset=5aebbf4e7f56b4feee6a79e864c71d123786b879075fea599843d1cd1db2bba1","/foundation/records.js":"/foundation/records.js?asset=11dc4484327ac49f86413abffe6bfc79b4e994038b697c477c68acd9e0c450ae","/foundation/scene.js":"/foundation/scene.js?asset=ebb85779c1486f13059a17b72ea5975b27ffc36a517879c305e5f34f92ecd735","/local-world/cards/referee/state/canonical-json.js":"/local-world/cards/referee/state/canonical-json.js?asset=2e7d03de3d82b8c62fb2eaf3d27fadc2986fd741661133c31525e32185b7d9c8","/plate/avatar-eye.js":"/plate/avatar-eye.js?asset=983ff00fa24ca4a9158e4061c59d77fd71e1918b31592d87734dfd5881cf4a33","/plate/camera-aim.js":"/plate/camera-aim.js?asset=cc4fc427ca41e7c3a4324d34db2da7e24262afe309c94549ec745e8a39d5e1c3","/plate/network-receipts.js":"/plate/network-receipts.js?asset=57b85fc17c21df7aa48033d10d9d8a6da26070c433139a818638665223befe8d","/plate/network-tariff.js":"/plate/network-tariff.js?asset=921d2b5174bce92e59cf7629e8ee9cce61988c34f7b2cca2e96b5f09c0b499c1","/plate/plate-camera.js":"/plate/plate-camera.js?asset=8a774f605613437ca82562238231e6205e3f91306376fc9a1ff85be7b91137b5","/plate/play-budget.js":"/plate/play-budget.js?asset=70dea5e47ed90e983616c43f1c6b5e71c7287870e6630f15e1e150d589bbfebd"}}</script>
+</head>
+<body>
+  <main id="plate" data-screen-id="890c3eabdd0f" class="foundation">
+    <section id="foundation-view" aria-label="Forward view">
+      <canvas id="scene" tabindex="-1" aria-label="Open ground and Gravy avatar"></canvas>
+      <div class="foundation-toolbar">
+        <small class="title-build">Build ac9b87edf3bf</small>
+        <button id="foundation-menu" type="button" aria-haspopup="dialog">Menu</button>
+      </div>
+      <button id="start" type="button">Start <kbd>Enter</kbd></button>
+    </section>
+    <div class="foundation-backing" aria-hidden="true"></div>
+    <dialog id="foundation-panel" aria-labelledby="foundation-panel-title">
+      <header><h2 id="foundation-panel-title">Session</h2><button id="foundation-resume" type="button" autofocus>Resume</button></header>
+      <fieldset>
+        <legend>Checkpoint</legend>
+        <div class="foundation-actions">
+          <button data-action="save">Save</button><button data-action="load">Load</button>
+          <button data-action="export">Export file</button><button data-action="import">Import file</button>
+        </div>
+        <input type="file" accept=".json,application/json" id="foundation-file" hidden>
+      </fieldset>
+      <fieldset>
+        <legend>Input recording</legend>
+        <div class="foundation-actions"><button data-action="record">Start recording</button><button data-action="replay" disabled>Replay</button></div>
+        <small id="foundation-recording"></small>
+      </fieldset>
+      <details>
+        <summary>Controls and camera</summary>
+        <p>Move with WASD or the arrow keys. Press Space to jump. Drag to look, Shift-drag to bank, and scroll or pinch to zoom.</p>
+        <label>Mouse turn <select name="mouse-turn"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+        <label>World pointer <select name="world-pointer"><option value="show">Show</option><option value="hide">Hide</option></select></label>
+        <label>Camera <select name="camera"><option value="follow">Follow</option><option value="close">Close</option><option value="wide">Wide</option><option value="first">First person</option></select></label>
+        <label>Sightline <select name="sightline"><option value="elevated">Elevated</option><option value="level">Level</option><option value="shoulder">Shoulder</option></select></label>
+        <label>Camera height <select name="camera-height"><option value="-100">Body height</option><option value="-50">Low</option><option value="0">Standard</option><option value="25">Elevated</option></select></label>
+        <div class="foundation-actions"><button data-action="layout">HUD layout</button><button data-action="remap">Remap keys</button></div>
+      </details>
+      <p role="status" id="foundation-status"></p>
+    </dialog>
+  </main>
+</body>
+</html>

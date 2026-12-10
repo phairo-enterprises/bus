@@ -4,11 +4,12 @@ import {readFile} from 'node:fs/promises';
 import {createTurnRendering} from '../plate/turn-rendering.js';
 import {createPlayTurnClock} from '../plate/play-turn-clock.js';
 
-test('both game entry points load the foreground pressure panel styles',async()=>{
-  for(const file of ['../index.html','../plate/index.html']){
-    const page=await readFile(new URL(file,import.meta.url),'utf8');
-    assert.match(page,/<link\b[^>]*rel="stylesheet"[^>]*href="\/plate\/play-turn\.css(?:\?[^"]*)?"/,file);
-  }
+test('foreground pressure panel styles belong to the archived plate',async()=>{
+  const [plate,foundation]=await Promise.all(['../plate/index.html','../index.html'].map(file=>
+    readFile(new URL(file,import.meta.url),'utf8')));
+  const pressureSheet=/<link\b[^>]*rel="stylesheet"[^>]*href="\/plate\/play-turn\.css(?:\?[^"]*)?"/;
+  assert.match(plate,pressureSheet);
+  assert.doesNotMatch(foundation,pressureSheet);
 });
 
 test('local preparation waits for the selected path, compositor and tile reads, then releases held movement',()=>{

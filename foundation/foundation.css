@@ -1,0 +1,65 @@
+.single-shell {
+  /* Provisional viewport tuning. The lower backing stays smaller than the world view. */
+  --foundation-backing-height: min(7rem, 30%);
+}
+.single-shell.playing:not(.paused) #shell-overlay { height: calc(100% - var(--foundation-backing-height)); }
+.single-shell.playing #close-game {
+  position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+  z-index: 108; width: 38px; height: 36px; border: 1px solid #61716e; border-radius: 4px;
+  color: #f2f5ef; background: #243436; font: 24px/1 system-ui, sans-serif; cursor: pointer;
+}
+#plate.foundation {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) var(--foundation-backing-height);
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background: #283639;
+  color: #eef4ed;
+  font: 500 14px/1.4 system-ui, sans-serif;
+}
+#plate.foundation[hidden], #plate.foundation [hidden] { display: none !important; }
+#foundation-view { position: relative; min-height: 0; overflow: hidden; }
+#plate.foundation #scene { display: block; width: 100%; height: 100%; touch-action: none; outline: 0; }
+#plate.foundation.hide-world-pointer #scene { cursor: none; }
+.foundation-backing { box-sizing: border-box; background: #283639; border-top: 1px solid #627270; }
+.foundation-toolbar {
+  position: absolute; top: max(10px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left));
+  display: flex; align-items: center; gap: .65rem; z-index: 3;
+}
+.foundation-toolbar .title-build {
+  padding: .25rem .45rem; border-radius: .2rem; color: #fff; background: #203034c9;
+  font: 11px/1.2 ui-monospace, monospace;
+}
+.foundation-toolbar button, .foundation #start, #foundation-panel :is(button, select) {
+  box-sizing: border-box; min-height: 34px; padding: .35rem .7rem; margin: 0; color: #f2f5ef;
+  border: 1px solid #61716e; border-radius: 4px; background: #243436; font: inherit; cursor: pointer;
+}
+.foundation-toolbar button:hover, .foundation #start:hover, #foundation-panel button:hover { background: #354849; }
+.foundation #start {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: .65rem 1.2rem; min-height: 44px; font-size: 18px; z-index: 3;
+}
+.foundation #start kbd { margin-left: .45rem; font-size: 11px; color: #c4d2cd; }
+#foundation-panel {
+  box-sizing: border-box; width: min(26rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem);
+  padding: 1.1rem; overflow: auto; color: #eaf0e9; background: #162326;
+  border: 1px solid #647976; border-radius: 7px; font: 14px/1.4 system-ui, sans-serif;
+}
+#foundation-panel::backdrop { background: #12232780; }
+#foundation-panel header, #foundation-panel label {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+}
+#foundation-panel h2 { font-size: 1.3rem; margin: 0; }
+#foundation-panel fieldset { margin: 1rem 0; padding: .65rem; border: 1px solid #4b5e5b; }
+#foundation-panel legend, #foundation-panel summary { font-weight: 650; }
+#foundation-panel summary { cursor: pointer; }
+#foundation-panel label { margin: .45rem 0; }
+#foundation-panel select { min-width: 8rem; }
+#foundation-panel button:disabled { opacity: .5; cursor: default; }
+.foundation-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+#foundation-recording { display: block; margin-top: .5rem; }
+#foundation-status { margin: .75rem 0 0; color: #d2e3d4; }
+#foundation-status:empty { display: none; }

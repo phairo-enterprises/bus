@@ -322,14 +322,25 @@
   let placement=null,barOrigin;
   const positionKey='backup-strats.cave-bumper.v1';
   try{const saved=JSON.parse(localStorage.getItem(positionKey));if(saved?.length===2 && saved.every(Number.isFinite))placement=saved;}catch{}
-  function moveBar(left,top) {
-    const maxX=Math.max(0,innerWidth-bar.offsetWidth),maxY=Math.max(0,innerHeight-bar.offsetHeight);
+  function barBounds() {
+    const host=bar.offsetParent;
+    return {maxX:Math.max(0,(host?.clientWidth || innerWidth)-bar.offsetWidth),
+      maxY:Math.max(0,(host?.clientHeight || innerHeight)-bar.offsetHeight)};
+  }
+  function moveBar(left,top,remember=true) {
+    const {maxX,maxY}=barBounds();
     left=clamp(left,0,maxX);top=clamp(top,0,maxY);
     Object.assign(bar.style,{left:left+'px',top:top+'px',bottom:'auto',transform:'none'});
-    placement=[left/Math.max(1,maxX),top/Math.max(1,maxY)];
+    if(remember)placement=[left/Math.max(1,maxX),top/Math.max(1,maxY)];
   }
-  function restore(){if(placement && bar.offsetWidth) moveBar(placement[0]*(innerWidth-bar.offsetWidth),placement[1]*(innerHeight-bar.offsetHeight));}
+  function restore(){
+    if(!placement || !bar.offsetWidth)return;
+    const {maxX,maxY}=barBounds();
+    moveBar(placement[0]*maxX,placement[1]*maxY,false);
+  }
   window.addEventListener('resize',restore);document.addEventListener('shellstatechange',restore);
+  const shell=bar.closest('#shell-overlay');
+  if(shell && typeof ResizeObserver!=='undefined')new ResizeObserver(restore).observe(shell);
   restore();
   window.addEventListener('max:toggle-bumper-lock',()=>document.dispatchEvent(new Event('shellcontrollayout')));
   bindPad(bar,{
