@@ -32,9 +32,11 @@
         <button id="immersion-prompt" type="button">// INITIATE IMMERSION //</button>
         <a id="enter-text-world" href="?view=text" hidden>Text world</a>
 
-        <button type="button" class="cave-bumper" aria-label="Command menu" aria-expanded="false" title="Command menu · Drag to move">
+        <div class="cave-bumper" role="group" aria-label="Keyboard controls" title="Drag to move">
             <canvas width="112" height="44" aria-hidden="true"></canvas>
-        </button>
+            <button type="button" data-bumper-action="keys" aria-label="Show or hide keyboard">⌨</button>
+            <button type="button" data-bumper-action="back" aria-label="Back one level">↶</button>
+        </div>
 
     </div>
     <p id="entry-status" role="status"></p>

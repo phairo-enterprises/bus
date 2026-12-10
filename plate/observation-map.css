@@ -9,7 +9,7 @@
   pointer-events:none;
 }
 #plate .observation-map[hidden]{display:none}
-#plate[data-view-layout="second"]{
+:root #plate[data-view-layout="second"]{
   --map-band-height:25%;
   background:#000;
 }
