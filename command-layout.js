@@ -57,10 +57,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     let x=w*.5,y=h*.57,width=size,height=size;
     if(id==='keyboard'){
       const old=prefs.board?.[orientation()]||{};
-      const scale=({small:.72,normal:1,large:1.28})[old.size]||1;
-      const clearance=Math.max(h*.15,h*.1+36);
-      width=Math.min(800,w*.9)*scale;height=Math.min(250,h-clearance-12)*scale;
-      x=width/2+(w-width)*(old.x??.5);y=height/2+(h-height-clearance)*(old.y??1);
+      const box=win.MAXKeyboardLayout.defaultBox(w,h,old);
+      width=box.width;height=box.height;
+      x=box.left+width/2;y=box.top+height/2;
     }else if(id==='stick'){
       width=height=size*1.45;x=col+gap*3.2;y=row-gap;
       if(w<540){x=col+gap*.5;y=row-gap*2.45;}

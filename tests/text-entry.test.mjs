@@ -53,7 +53,7 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
   }
   return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, menus, gameThemes,
     pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
-    fullscreenExitWithForm() { elements.set('panel',{open:true});document.dispatchEvent(new Event('fullscreenchange')); },
+    exitFullscreen: () => document.dispatchEvent(new Event('fullscreenchange')),
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
     get playing() { return classes.has('playing'); }};
 }
@@ -84,7 +84,7 @@ test('the cave keeps its original prompt and only the active game receives its l
   await t.waitFor(() => assert.ok(entry.playing));
   checkMedia('all');
   assert.deepEqual(entry.menus,[{game:entry.game,inert:false}]);
-  entry.fullscreenExitWithForm();
+  entry.exitFullscreen();
   checkMedia('all');
   entry.pause();
   checkMedia('not all');
@@ -93,6 +93,14 @@ test('the cave keeps its original prompt and only the active game receives its l
   assert.equal(entry.menus.length,2);
   entry.click('close-game');
   checkMedia('not all');
+});
+
+test('normal entry, launcher retries and installed launches leave fullscreen optional', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../arcade.webmanifest', import.meta.url), 'utf8'));
+  assert.equal(manifest.display, 'standalone');
+  for (const source of [shell, title]) {
+    assert.equal(/\b(?:webkitRequestFullscreen|requestFullscreen)\b/i.test(source), false);
+  }
 });
 
 test('returning to the title and selecting Text world reuses the mounted game', async t => {

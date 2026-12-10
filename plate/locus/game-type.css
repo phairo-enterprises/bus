@@ -21,7 +21,7 @@
   }
   :where(h1, h2, h3, h4, h5, h6, legend, button, kbd, summary, th, .brand,
          .world-name, .cb-title, .mode-tag, .panel-kicker, .selector-heading,
-         .slot-tag, .max-game-key, .max-qwerty, #campaign) {
+         .slot-tag, .max-game-key, #campaign) {
     --game-face: var(--locus-display);
     font-synthesis: none;
   }
@@ -33,7 +33,7 @@
   .command-board kbd::after { font-family: var(--locus-display) !important; }
 }
 .single-shell #plate #panel { width: min(35rem, calc(100% - 24px)); }
-.command-board.cb-expanded .cb-bindings { grid-auto-rows: max-content; }
+
 
 /* The shared nine-slice images keep the keytop and front lip together at every key width. */
 :root {
@@ -41,7 +41,7 @@
   --cap-modifier: url('./keycap-modifier.svg');
   --cap-space: url('./keycap-space.svg');
 }
-:root :is(#plate, .command-board, .max-qwerty, .max-key-layer)
+:root :is(#plate, .command-board, .max-key-layer)
     button:has(> .wire-cap) {
   --cap-image: var(--cap-letter);
   --cap-slice: 15 16 16;
@@ -63,18 +63,18 @@
   }
   &:disabled > .wire-cap { opacity: .52; }
   &:focus-visible { outline: 2px solid #00ff00; outline-offset: -2px; }
-  &:is([data-profile="wide"], .qk-wide, [data-wire-key]) {
+  &:is([data-profile="wide"], [data-wire-key]) {
     --cap-image: var(--cap-modifier);
     --cap-slice: 15 20 16;
     --cap-width: 28% min(24%, 17px) 30%;
   }
-  &:is([data-code="Space"], .qk-space) {
+  &[data-code="Space"] {
     --cap-image: var(--cap-space);
     --cap-slice: 19 23 16;
     --cap-width: 33% min(24%, 21px) 28%;
   }
 }
-.max-qwerty button:has(> .wire-cap), button[data-wire-key] { position: relative; }
+button[data-wire-key] { position: relative; }
 .wire-cap {
   display: block;
   position: absolute;
@@ -85,10 +85,6 @@
   border: 1px solid transparent;
   border-image: var(--cap-image) var(--cap-slice) fill / var(--cap-width) stretch;
   transform: translateY(var(--cap-travel));
-}
-:root :is(.command-board.cb-expanded, .max-qwerty):has(button > .wire-cap) {
-  background: var(--ts-panel, rgb(8 18 36 / 93%));
-  border-color: rgb(0 255 255 / 40%);
 }
 @media (forced-colors: active) {
   :root button:has(> .wire-cap) { outline: 1px solid ButtonText; outline-offset: -1px; }
@@ -107,7 +103,7 @@
   --game-cursor: #00ff00;
 }
 
-:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .command-board.cb-expanded,
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel,
     .max-key-menu, .max-key-editor, #engine-lesson-panel, .hollow-soul-hud) {
   color: var(--game-ink);
   background: var(--game-paper);
@@ -124,34 +120,34 @@
 :root:not([data-arcade-look="vanilla"]) #plate #panel :is(p, td, label, small) {
   color: var(--game-note);
 }
-#plate #panel :where(p, label, button, summary, li, dd, td) {
+#plate #panel :where(p, label, button, summary, li, dd, td):not(:where(.dialog-command-surface *)) {
   overflow-wrap: anywhere;
 }
 #plate #panel :is(p, li, dd) { line-height: 1.5; }
-#plate #panel :is(input, select, textarea) { box-sizing: border-box; max-width: 100%; min-width: 0; }
-#plate #panel :is(button, .panel-link, kbd), .command-board .cb-control { letter-spacing: 0; }
+#plate #panel :is(input, select, textarea):not(:where(.dialog-command-surface *)) { box-sizing: border-box; max-width: 100%; min-width: 0; }
+#plate #panel :is(button, .panel-link, kbd):not(:where(.dialog-command-surface *)), .command-board .cb-control { letter-spacing: 0; }
 
 :root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .command-board, .max-key-menu,
     .max-key-editor, #engine-lesson-panel, .hollow-soul-hud, .spatial-file-page, .gauge-reader)
     :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-         textarea, .panel-link, .file-input, fieldset) {
+         textarea, .panel-link, .file-input, fieldset):not(:where(.dialog-command-surface *)) {
   border-radius: 0;
 }
 :root:not([data-arcade-look="vanilla"]) :is(#plate #panel, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
-    :is(button, .panel-link, select, textarea, input:not([type="radio"]):not([type="checkbox"]):not([type="range"])) {
+    :is(button, .panel-link, select, textarea, input:not([type="radio"]):not([type="checkbox"]):not([type="range"])):not(:where(.dialog-command-surface *)) {
   background: var(--game-control);
   border: 1px solid var(--game-line);
   color: var(--game-ink);
   box-shadow: none;
 }
 :root:not([data-arcade-look="vanilla"]) :is(#plate #panel, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
-    :is(button, .panel-link):is(:hover:not(:disabled), [aria-pressed="true"], [aria-selected="true"]) {
+    :is(button, .panel-link):is(:hover:not(:disabled), [aria-pressed="true"], [aria-selected="true"]):not(:where(.dialog-command-surface *)) {
   border-color: var(--game-accent);
   color: var(--game-accent);
   background: color-mix(in srgb, var(--game-accent) 10%, var(--game-paper));
 }
 :root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .max-key-menu, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
-    :is(button, a, input, textarea, select, summary):focus-visible {
+    :is(button, a, input, textarea, select, summary):focus-visible:not(:where(.dialog-command-surface *)) {
   outline: 2px solid var(--game-cursor);
   outline-offset: 2px;
 }

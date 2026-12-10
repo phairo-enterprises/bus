@@ -73,24 +73,12 @@
   }
   function dock(width,height){
     if(bar.hidden||bar.inert)return null;
-    const bounds=bar.getBoundingClientRect(),margin=4;
-    const above=Math.max(0,bounds.top-margin),below=Math.max(0,innerHeight-bounds.bottom-margin);
-    let onTop=prefs.side?prefs.side==='above':above>=below;
-    if((onTop?above:below)<Math.min(height,96) && (onTop?below:above)>(onTop?above:below))onTop=!onTop;
-    width=Math.min(Math.max(140,width),innerWidth-2*margin);
-    return {above:onTop,width,height:Math.max(1,Math.min(height,onTop?above:below)),
-      left:clamp(bounds.left+(bounds.width-width)/2,margin,innerWidth-width-margin),
-      top:onTop?bounds.top:bounds.bottom};
+    const bounds=bar.getBoundingClientRect();
+    return {left:bounds.left+(bounds.width-width)/2,
+      top:prefs.side==='below'?bounds.bottom:bounds.top-height};
   }
   function placeKeyboard(above){
     prefs.side=above?'above':'below';save();
-    // An explicit side change at an edge also makes room for the requested keyboard.
-    const b=bar.getBoundingClientRect(),space=above?b.top:innerHeight-b.bottom;
-    const room=Math.min(248,Math.max(1,innerHeight-bar.offsetHeight-8),innerHeight*.44);
-    if(space<room+4){
-      move(b.left,above?room+4:innerHeight-bar.offsetHeight-room-4);
-      if(prefs.locked)persistPosition();
-    }
     changed();updateButtons();
   }
   const icons={'board.apps':'☰','board.search':'⚲','board.back':'↶','board.keyboard':'⌨','board.tasks':'▤',
@@ -146,7 +134,7 @@
     pin.title=prefs.locked?'Unpin bumper':'Pin bumper';
     pin.setAttribute('aria-label',pin.title);pin.setAttribute('aria-pressed',String(Boolean(prefs.locked)));
     pin.hidden=settings.hidden=!expanded || !!doc.querySelector('dialog[open]');
-    const onTop=dock(200,90)?.above??true;
+    const onTop=prefs.side!=='below';
     up.dataset.current=String(onTop);down.dataset.current=String(!onTop);
   }
   const heldSlots=new Map();
@@ -208,50 +196,49 @@
   function configure(){
     const current=board();if(!current)return;
     const conf=setup(),commands=current.bumperCommands().filter(item=>!item.disabled);
-    const field=make('div','bumper-editor');
-    function choice(label){
-      const name=make('label','',field);name.textContent=label;
-      const select=make('select','',name);return select;
-    }
-    function option(select,value,label){
-      const entry=make('option','',select);entry.value=value;entry.textContent=label;
-    }
-    const slot=choice('Bumper slot'),action=choice('Command'),edge=choice('Edge');
-    option(slot,'handle','Handle');option(slot,'keyboard','Keyboard');
-    for(const entry of conf.slots)option(slot,entry.id,entry.id==='back'?'Back / hold to close':entry.label);
-    option(slot,'new','Add shortcut');
-    for(const side of edges)option(edge,side,side[0].toUpperCase()+side.slice(1));
-    function selectSlot(){
-      const id=slot.value,stored=conf.slots.find(entry=>entry.id===id);
-      const selected=id==='handle'?conf.handle:id==='keyboard'?'board.keyboard':stored?.command||'board.search';
-      action.replaceChildren();
-      for(const cmd of commands)if(id!=='handle' || (cmd.run && cmd.id.startsWith('board.') && cmd.id!=='board.back'))
-        option(action,cmd.id,cmd.label);
-      action.value=selected;
-      if(!action.value && stored){option(action,selected,stored.label);action.value=selected;}
-      action.disabled=id==='keyboard';edge.disabled=id==='handle';
-      edge.value=id==='keyboard'?conf.keyboardEdge:stored?.edge||'bottom';
-      remove.disabled=id==='handle'||id==='keyboard'||id==='new'||id==='back';
-    }
-    const remove=make('button','',field);remove.textContent='Remove shortcut';
-    remove.addEventListener('click',()=>{
-      rememberLayout({...conf,slots:conf.slots.filter(entry=>entry.id!==slot.value)});configure();
-    });
-    slot.addEventListener('change',selectSlot);
-    selectSlot();
-    current.openPage({id:'bumper-setup',title:'Configure bumper',field,back:()=>current.openApps(),items:[
-      {id:'bumper.save',label:'Save',code:'Enter',run:()=>{
-        const cmd=commands.find(entry=>entry.id===action.value);
-        if(slot.value==='keyboard')rememberLayout({...conf,keyboardEdge:edge.value});
-        else if(slot.value==='handle' && cmd)rememberLayout({...conf,handle:cmd.id,handleLabel:cmd.label});
-        else if(cmd){
-          const nextId=1+Math.max(0,...conf.slots.map(entry=>Number(entry.id.replace('slot-',''))||0));
-          const entry={id:slot.value==='new'?'slot-'+nextId:slot.value,command:cmd.id,label:cmd.label,
-            glyph:cmd.code?.replace(/^(Key|Digit)/,''),edge:edge.value};
-          rememberLayout({...conf,slots:slot.value==='new'?[...conf.slots,entry]:conf.slots.map(old=>old.id===entry.id?entry:old)});
+    function edit(id,title){
+      const stored=conf.slots.find(slot=>slot.id===id);
+      const selected=id==='handle'?conf.handle:stored?.command||'board.search';
+      let command=commands.find(item=>item.id===selected) || (stored && {id:stored.command,label:stored.label,glyph:stored.glyph});
+      let edge=id==='keyboard'?conf.keyboardEdge:stored?.edge||'bottom';
+      function saveSlot(){
+        if(id==='keyboard')rememberLayout({...conf,keyboardEdge:edge});
+        else if(id==='handle')rememberLayout({...conf,handle:command.id,handleLabel:command.label});
+        else {
+          const nextId=1+Math.max(0,...conf.slots.map(slot=>Number(slot.id.replace('slot-',''))||0));
+          const slot={id:id==='new'?'slot-'+nextId:id,command:command.id,label:command.label,
+            glyph:command.code?.replace(/^(Key|Digit)/,'')||command.glyph,edge};
+          rememberLayout({...conf,slots:stored?conf.slots.map(old=>old.id===id?slot:old):[...conf.slots,slot]});
         }
         current.openApps();
-      }},{id:'bumper.pin',label:prefs.locked?'Unpin bumper':'Pin bumper',run:()=>{setPinned();configure();}},
+      }
+      function chooseCommand(){
+        const choices=commands.filter(cmd=>id!=='handle'||(cmd.run && cmd.id.startsWith('board.') && cmd.id!=='board.back'));
+        current.openPage({id:'bumper-command',title:'Command',back:showSlot,items:choices.map(cmd=>({
+          id:cmd.id,label:cmd.label,pressed:cmd.id===command?.id,run:()=>{command=cmd;showSlot();}
+        }))});
+      }
+      function chooseEdge(){
+        current.openPage({id:'bumper-edge',title:'Edge',back:showSlot,items:edges.map(side=>({
+          id:side,label:side[0].toUpperCase()+side.slice(1),pressed:edge===side,run:()=>{edge=side;showSlot();}
+        }))});
+      }
+      function showSlot(){
+        const items=[];
+        if(id!=='keyboard')items.push({id:'bumper.command',label:'Command · '+(command?.label||'Choose'),run:chooseCommand});
+        if(id!=='handle')items.push({id:'bumper.edge',label:'Edge · '+edge,run:chooseEdge});
+        if(stored && id!=='back')items.push({id:'bumper.remove',label:'Remove shortcut',run:()=>{
+          rememberLayout({...conf,slots:conf.slots.filter(slot=>slot.id!==id)});configure();
+        }});
+        items.push({id:'bumper.save',label:'Save',code:'Enter',disabled:id!=='keyboard'&&!command,run:saveSlot});
+        current.openPage({id:'bumper-slot-'+id,title,back:configure,items});
+      }
+      showSlot();
+    }
+    const slots=[['handle','Handle'],['keyboard','Keyboard'],...conf.slots.map(slot=>[slot.id,slot.label]),['new','Add shortcut']];
+    current.openPage({id:'bumper-setup',title:'Configure bumper',back:()=>current.openApps(),items:[
+      ...slots.map(([id,label])=>({id:'bumper.slot.'+id,label,run:()=>edit(id,label)})),
+      {id:'bumper.pin',label:prefs.locked?'Unpin bumper':'Pin bumper',run:()=>{setPinned();configure();}},
       {id:'bumper.close',label:'Close bumper',run:close}
     ]});
   }

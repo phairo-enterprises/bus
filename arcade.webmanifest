@@ -3,7 +3,7 @@
     "short_name": "Backup Strats",
     "start_url": "/",
     "scope": "/",
-    "display": "fullscreen",
+    "display": "standalone",
     "background_color": "#000000",
     "theme_color": "#000000"
 }

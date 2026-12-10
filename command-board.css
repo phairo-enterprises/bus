@@ -1,60 +1,32 @@
 /* The game-only stylesheet activates relief after immersion. */
 .wire-cap { display:none; }
+/* A keyboard always occupies the full layout rectangle. Unbound keys may
+   disappear, but row tracks and the space between keys stay fixed. */
 .command-board {
   --cb-units: 18.5;
   --cb-gap: 3px;
-  --cb-height: clamp(40px, 5.4dvh, 55px);
-  --cb-panel-width: 940px;
   --cb-stick-size: 100px;
   position: absolute;
   z-index: 20;
   box-sizing: border-box;
-  width: min(var(--cb-panel-width), calc(100% - 14px));
-  max-height: calc(100dvh - 62px);
-  left: 50%;
-  bottom: max(8px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  padding: 7px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
   color: #e3eeea;
-  background: #0c1519f7;
-  border: 1px solid #4b6265;
-  border-radius: 7px;
-  box-shadow: 0 3px 13px #0009;
   font: 500 14px/1.25 system-ui, sans-serif;
   text-align: left;
   user-select: none;
   -webkit-user-select: none;
-  pointer-events: auto;
 }
+:root .command-board[data-view] {
+  display: block;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+}
+.command-board .cb-inputs, .command-board .cb-grid { height: 100%; }
+.command-board .cb-key, .command-board .cb-field { pointer-events: auto; }
 .command-board[hidden], .command-board [hidden] { display: none !important; }
-.command-board .cb-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 10px;
-  padding: 0 3px;
-}
-.command-board .cb-title { font-size: 15px; font-weight: 650; }
-.command-board .cb-control {
-  min-height: 34px;
-  padding: 4px 7px;
-  border: 1px solid #587274;
-  border-radius: 4px;
-  background: #1b2c31;
-  color: #e2efeb;
-  font: 600 12px/1.2 system-ui, sans-serif;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.command-board .cb-control[aria-pressed=true] { background: #39625d; border-color: #b3f5e0; }
-.command-board .cb-inputs { display: grid; gap: 6px; min-width: 0; }
 .command-board .cb-stick {
   position: relative;
   justify-self: end;
@@ -85,81 +57,37 @@
   pointer-events: none;
 }
 .command-board .cb-stick[data-held] { border-color: #e2ffbb; }
-@media (min-width: 600px) {
-  .command-board[data-stick] .cb-inputs { grid-template-columns: minmax(0,1fr) var(--cb-stick-size); }
-}
-.command-board :is(.cb-location, .cb-description) { color: #b4c8c8; font-size: 13px; }
-.command-board .cb-description { padding: 0 3px; }
-.command-board .cb-field { user-select: text; -webkit-user-select: text; }
-.command-board .cb-field :is(input, select, textarea) {
-  box-sizing: border-box;
-  max-width: 100%;
-  padding: 5px 8px;
-  border: 1px solid #778f92;
-  border-radius: 4px;
-  background: #101c22;
-  color: #eff8f6;
-  font: inherit;
-}
-.command-board .cb-search { width: 100%; }
-.command-board :is(.cb-description, .cb-field, .cb-feedback, .cb-results):empty { display: none; }
-.command-board .cb-results {
+/* The optional editor occupies the right-hand portion of the spacebar.
+   The exposed end remains a working space key in typing mode. */
+.command-board .cb-field:not(:empty) {
+  position: absolute;
+  z-index: 1;
+  left: calc(100% * var(--cb-x) / var(--cb-units));
+  width: calc(100% * var(--cb-width) / var(--cb-units) - var(--cb-gap));
+  top: 0;
+  height: 100%;
   display: flex;
-  flex-wrap: wrap;
-  align-content: start;
-  gap: 4px;
-  max-height: min(16dvh, 100px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 1px;
+  align-items: center;
+  pointer-events: none;
+  user-select: text;
 }
-.command-board .cb-result {
+.command-board .cb-field :is(input,textarea,select) {
   box-sizing: border-box;
-  min-height: 32px;
-  padding: 4px 9px;
-  border: 1px solid #50686b;
-  border-radius: 3px;
-  background: #1d3034;
-  color: #e2efeb;
+  width: 68%;
+  min-width: 0;
+  height: 60%;
+  margin: 0 0 0 25%;
+  padding: 0 3px;
   font: inherit;
-  cursor: pointer;
-  touch-action: manipulation;
+  pointer-events: auto;
 }
-.command-board .cb-feedback { color: #d5eee5; font-size: 13px; padding: 1px 3px; }
-.command-board .cb-bindings { display: none; }
-.command-board.cb-expanded:not([data-view=play]) .cb-bindings {
-  display: flex;
+.command-board .cb-feedback {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
 }
-.command-board .cb-bindings {
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 4px 12px;
-  max-height: min(20dvh, 100px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 3px 3px 5px;
-  border-bottom: 1px solid #374b4c;
-}
-.command-board .cb-binding {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  max-width: 100%;
-  color: #eaf2ed;
-  font: 500 12px/1.3 system-ui, sans-serif;
-}
-.command-board .cb-binding kbd {
-  flex: none;
-  padding: 1px 3px;
-  border: 1px solid #577174;
-  border-radius: 2px;
-  color: #b8f0df;
-  font: 600 11px/1 ui-monospace, monospace;
-}
-
 /* Both faces use the same coordinate system, even when only a few keys are visible. */
-.command-board .cb-grid { display: grid; gap: var(--cb-gap); min-width: 0; }
-.command-board .cb-row { position: relative; height: var(--cb-height); }
+.command-board .cb-grid { display: grid; grid-template-rows: repeat(6,minmax(0,1fr)); gap: var(--cb-gap); min-width: 0; }
+.command-board .cb-row { position: relative; min-height: 0; }
 .command-board .cb-row:first-child { margin-bottom: calc(1.5 * var(--cb-gap)); }
 .command-board .cb-row > .cb-key {
   container: cap / inline-size;
@@ -219,57 +147,40 @@
 @media (hover: hover) {
   .command-board .cb-key:not(:disabled):hover { background: #34514f; border-color: #8cb5a9; }
 }
-.command-board:not(.cb-expanded) {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  pointer-events: none;
-}
-.command-board:not(.cb-expanded) .cb-head :is(.cb-title,.cb-location) { display: none; }
-.command-board:not(.cb-expanded) .cb-key:not([data-concealed]) { pointer-events: auto; }
-.command-board:not(.cb-expanded) .cb-feedback:not(:empty) { background: #132329; }
-
 @media (max-width: 680px) {
   .command-board {
     --cb-gap: 1px;
-    --cb-height: 46px;
-    width: calc(100% - 8px);
-    padding: 4px 2px;
-    gap: 3px;
   }
   .command-board .cb-key { padding: 2px 1px; border-radius: 3px; }
   .command-board .cb-key kbd { font-size: clamp(9px, 2.5vw, 12px); }
-  .command-board.cb-expanded .cb-bindings:not(:empty) { display: flex; }
   .command-board .cb-row kbd[data-short] { font-size: 0; }
   .command-board .cb-row kbd[data-short]::after { content: attr(data-short); font: 600 12px/1 ui-monospace, monospace; }
 }
-/* A single portrait key has little space for a word. Give its action an icon
-   when available. The expanded key guide spells out every assigned action. */
+/* Narrow keys use short legends and clip long captions within the same face. */
 @container cap (max-width: 36px) {
-  .cb-row .cb-key-name { display: none; }
-  .cb-key[data-command="board.apps"] .cb-key-name { --cb-icon: "▦"; }
-  .cb-key[data-command="board.search"] .cb-key-name { --cb-icon: "⚲"; }
-  .cb-key[data-command="board.remap"] .cb-key-name { --cb-icon: "⇄"; }
-  .cb-key[data-command="board.tasks"] .cb-key-name { --cb-icon: "☰"; }
-  .cb-key[data-command="board.back"] .cb-key-name { --cb-icon: "↶"; }
-  .cb-key[data-command="play.warp"] .cb-key-name { --cb-icon: "↗"; }
-  .cb-key[data-command="play.up"] .cb-key-name { --cb-icon: "↑"; }
-  .cb-key[data-command="play.down"] .cb-key-name { --cb-icon: "↓"; }
-  .cb-key[data-command="play.left"] .cb-key-name { --cb-icon: "←"; }
-  .cb-key[data-command="play.right"] .cb-key-name { --cb-icon: "→"; }
-  .cb-key[data-command="play.zoomIn"] .cb-key-name { --cb-icon: "Zoom+"; }
-  .cb-key[data-command="play.zoomOut"] .cb-key-name { --cb-icon: "Zoom−"; }
-  .cb-key[data-command="play.mapFocus"] .cb-key-name { --cb-icon: "Map"; }
-  .cb-key[data-command="play.use"] .cb-key-name { --cb-icon: "Use"; }
-  .command-board[data-view=play] .cb-key:is([data-command^="board."],[data-command^="play."]) .cb-key-name {
-    display: block;
-    font-size: 0;
+  .cb-row .cb-key-name {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--cb-caption-size,10px); line-height: 1;
   }
-  .command-board[data-view=play] .cb-key .cb-key-name::after {
+  .cb-key[data-command="board.apps"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "▦"; }
+  .cb-key[data-command="board.search"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "⚲"; }
+  .cb-key[data-command="board.remap"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "⇄"; }
+  .cb-key[data-command="board.tasks"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "☰"; }
+  .cb-key[data-command="board.back"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "↶"; }
+  .cb-key[data-command="play.warp"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "↗"; }
+  .cb-key[data-command="play.up"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "↑"; }
+  .cb-key[data-command="play.down"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "↓"; }
+  .cb-key[data-command="play.left"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "←"; }
+  .cb-key[data-command="play.right"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "→"; }
+  .cb-key[data-command="play.zoomIn"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Zoom+"; }
+  .cb-key[data-command="play.zoomOut"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Zoom−"; }
+  .cb-key[data-command="play.mapFocus"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Map"; }
+  .cb-key[data-command="play.use"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Use"; }
+  .command-board .cb-key .cb-key-name::after {
     content: var(--cb-icon, none);
     font: 600 11px/1 system-ui, sans-serif;
   }
-  .command-board[data-view=play] .cb-key[data-command="board.search"] .cb-key-name::after {
+  .command-board .cb-key[data-command="board.search"] .cb-key-name::after {
     display: block;
     transform: rotate(-45deg);
   }
@@ -288,20 +199,12 @@
   }
 }
 @media (max-height: 480px) {
-  .command-board { --cb-height: clamp(26px, 8dvh, 35px); --cb-gap: 2px; padding-block: 3px; }
+  .command-board { --cb-gap: 2px; }
   .command-board .cb-row .cb-key { gap: 1px; padding-block: 1px; }
   .command-board .cb-row .cb-key-name { font-size: 10px; }
 }
 
-/* Compact play and the layout editor keep the original six staggered rows. */
-:root .command-board:is([data-hud],[data-layout-edit]) {
-  display:block; padding:0; border:0; overflow:visible; background:none;
-}
-:root .command-board:is([data-hud],[data-layout-edit]) > :not(.cb-inputs) { display:none; }
-:root .command-board:is([data-hud],[data-layout-edit]) .cb-inputs { display:block; height:100%; }
-:root .command-board:is([data-hud],[data-layout-edit]) .cb-grid { height:100%; min-width:0; grid-template-rows:repeat(6,minmax(0,1fr)); }
-:root .command-board:is([data-hud],[data-layout-edit]) .cb-row { height:auto; min-height:0; }
-:root .command-board[data-view=play] .cb-row > [data-loadout-key],:root .command-board[data-layout-edit] .cb-row > .cb-key {
+:root .command-board .cb-row > [data-loadout-key],:root .command-board[data-layout-edit] .cb-row > .cb-key {
   left:calc(100% * var(--cb-x) / var(--cb-units) + var(--cb-dx,0px));
   top:var(--cb-dy,0px);
   width:var(--cb-edited-w,calc(100% * var(--cb-width) / var(--cb-units) - var(--cb-gap)));
@@ -312,7 +215,7 @@
   left: var(--hud-x); top: var(--hud-y); width: var(--hud-w); height: var(--hud-h);
   transform: translate(-50%,-50%); touch-action: none;
 }
-:root .command-board[data-hud] .cb-stick {
+:root .command-board .cb-stick {
   position:fixed; left:var(--hud-x); top:var(--hud-y); width:var(--hud-w); height:var(--hud-h); transform:translate(-50%,-50%);
 }
 :root [data-loadout-element][data-loadout-placed] {
@@ -322,26 +225,6 @@
 :root [data-loadout-element][data-loadout-width] {width:var(--hud-w) !important;}
 :root [data-loadout-element][data-loadout-height] {height:var(--hud-h) !important;}
 :root [data-loadout-element][data-loadout-off] {display:none !important;pointer-events:none !important;}
-:root .command-board[data-hud] .cb-key[data-concealed] { display: none; }
-:root .command-board[data-hud] .cb-key { align-items: center; }
-:root .command-board.cb-expanded[data-view=play] {
-  display: flex; flex-direction: column; gap: 2px; padding: 3px; overflow: hidden;
-}
-:root .command-board.cb-expanded[data-view=play] .cb-head {
-  display:none;
-}
-:root .command-board.cb-expanded[data-view=play] .cb-head .cb-title,
-:root .command-board.cb-expanded[data-view=play] .cb-bindings { display:none; }
-:root .command-board.cb-expanded[data-view=play] .cb-inputs { flex: 1 1 auto; min-height: 0; }
-:root .command-board.cb-expanded[data-view=play] {padding:0;border:0;}
-.command-board[data-view=field] {display:block;overflow:hidden;}
-.command-board[data-view=field] > :not(.cb-inputs) {display:none;}
-.command-board[data-view=field] > .cb-field:not(:empty) {display:block;}
-.command-board[data-view=field] :is(.cb-inputs,.cb-grid) {height:100%;}
-.command-board[data-view=field] .cb-grid {grid-template-rows:repeat(6,minmax(0,1fr));min-width:0;}
-.command-board[data-view=field] .cb-row {height:auto;min-height:0;}
-:root .command-board.cb-expanded[data-view=play] .cb-grid { grid-template-rows:repeat(6,minmax(0,1fr)); }
-:root .command-board.cb-expanded[data-view=play] .cb-row { height:auto; min-height:0; }
 :root .command-board .cb-row > .cb-key[data-physical] {
   translate: 0 2px; background: #497865; border-color: #bdffdb;
   box-shadow: inset 0 2px 3px #06150f; filter: brightness(1.27);
@@ -374,57 +257,6 @@
   .command-board[data-layout-edit] .cb-key[data-bound] .cb-key-name {display:block;font:9px/1 monospace;}
 }
 .cb-layout-editor [hidden] { display:none !important; }
-
-/* Keep the six keyboard rows above the full-name guide on the Menu. */
-.command-board.cb-expanded:is([data-view=apps], [data-view=reformat]) {
-  --cb-height: clamp(27px, 5dvh, 30px);
-  --cb-gap: 2px;
-}
-
-/* A menu key carries the hardware legend above the command. Keep both inside
-   the wireframe top, with the full command also available in the guide. */
-.command-board.cb-expanded:not([data-view=play]) .cb-row > .cb-key[data-bound] {
-  display: grid;
-  grid-template: 9px minmax(0, 1fr) / minmax(0, 1fr);
-  align-content: start;
-  justify-items: start;
-  align-items: center;
-  gap: 0;
-  padding: 1px 1px 2px;
-}
-.command-board.cb-expanded:not([data-view=play]) .cb-row > .cb-key[data-bound] kbd {
-  font-size: 9px;
-  line-height: 9px;
-}
-.command-board.cb-expanded:not([data-view=play]) .cb-row > .cb-key[data-bound] .cb-key-name:not(:empty) {
-  --caption-scale: .8;
-  display: block;
-  box-sizing: border-box;
-  width: calc(100% / var(--caption-scale));
-  max-width: none;
-  transform: scaleX(var(--caption-scale));
-  transform-origin: left center;
-  font: 600 11px/12px ui-monospace, monospace;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.command-board.cb-expanded:not([data-view=play]) .cb-row > .cb-key[data-command="board.reformat"] .cb-key-name:not(:empty) {
-  --caption-scale: .65;
-}
-.command-board.cb-expanded:not([data-view=play]):not([data-view=search]) .cb-inputs {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  grid-template-columns: minmax(0, 1fr);
-}
-.command-board.cb-expanded:not([data-view=play]):not([data-view=search]) .cb-grid {
-  min-width: 0;
-}
-
-/* Preserve the relative QWERTY positions even when a command menu only uses a few keys. */
-.command-board.cb-expanded .cb-row:has(> .cb-key[data-concealed]):not(:has(> .cb-key:not([data-concealed]))) {
-  display:none;
-}
 
 .cave-bumper {
   position:fixed; z-index:122; display:grid;
