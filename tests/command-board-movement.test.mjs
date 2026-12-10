@@ -97,6 +97,10 @@ function fixture(memory=new Map(),onControl,apps=[],discover) {
     context:value=>{context={...context,...value};board.refresh();},active:value=>{active=value;board.refresh();}};
 }
 
+const choices=f=>f.panel.querySelectorAll('.cb-key').filter(cap=>cap.dataset.kind==='key'&&cap.dataset.command);
+const caption=cap=>cap.querySelector('.cb-key-name').textContent;
+const tapKey=(f,cap)=>f.panel.emit('click',{target:cap});
+
 function customHud() {
   const profile={stick:{visible:true},'play.up':{visible:true},'play.left':{visible:true}};
   return new Map([['max.command-board.v1',JSON.stringify({movementMode:'both',hud:{portrait:{'arcade.second':profile,hollow:profile}}})]]);
@@ -139,8 +143,8 @@ test('touch and mouse summon the same movable bumper; keyboard docks on either s
   assert.equal(f.board.visible,true);
   assert.equal(f.find('keyboard').getAttribute('aria-expanded'),'true');
   const [up,down]=f.bar.querySelectorAll('.bumper-arrow');
-  up.emit('click');assert.equal(f.panel.style.transform,'translateY(-100%)');
-  down.emit('click');assert.equal(f.panel.style.transform,'none');
+  up.emit('click');assert.equal(parseFloat(f.panel.style.top)+parseFloat(f.panel.style.height),parseFloat(f.bar.style.top));
+  down.emit('click');
   assert.equal(f.panel.style.top,Number.parseFloat(f.bar.style.top)+70+'px');
   f.find('pin').emit('click');
   assert.equal(f.find('pin').getAttribute('aria-pressed'),'true');
@@ -150,6 +154,65 @@ test('touch and mouse summon the same movable bumper; keyboard docks on either s
   second.wake(380,810,'mouse');
   assert.deepEqual([second.bar.style.left,second.bar.style.top],[f.bar.style.left,f.bar.style.top]);
   assert.equal(second.find('pin').getAttribute('aria-pressed'),'true');
+});
+
+test('dragging the bumper carries the whole keyboard past the screen edge on the selected side',()=>{
+  const f=bumperFixture();
+  f.root.clientWidth=f.win.innerWidth;f.root.clientHeight=f.win.innerHeight;
+  f.wake(16,135,'mouse');
+  f.board.openFull();
+  f.win.MAXCommandBoard.changeLoadout('keyboard',{x:.3,y:.8});
+  const handle=f.find('handle'),[up,down]=f.bar.querySelectorAll('.bumper-arrow');
+  const size=()=>[parseFloat(f.panel.style.width),parseFloat(f.panel.style.height)];
+  const [width,height]=size();
+  const initial=f.bar.getBoundingClientRect();
+  up.emit('click');
+  assert.deepEqual(f.bar.getBoundingClientRect(),initial);
+  assert.equal(parseFloat(f.panel.style.top),initial.top-height);
+  assert.ok(parseFloat(f.panel.style.left)<0);
+  handle.emit('pointerdown',{pointerId:7,clientX:initial.left,clientY:initial.top});
+  for(const y of [60,30,0]){
+    handle.emit('pointermove',{pointerId:7,clientX:0,clientY:y});
+    assert.equal(parseFloat(f.panel.style.top),y-height);
+    assert.equal(parseFloat(f.panel.style.left),(f.bar.offsetWidth-width)/2);
+    assert.deepEqual(size(),[width,height]);
+    assert.equal(up.dataset.current,'true');
+  }
+  handle.emit('pointerup',{pointerId:7});
+  f.board.openMenu();
+  assert.deepEqual(size(),[width,height]);
+  assert.equal(parseFloat(f.panel.style.top),-height);
+  down.emit('click');
+  assert.equal(f.bar.getBoundingClientRect().top,0);
+  handle.emit('pointerdown',{pointerId:8,clientX:0,clientY:0});
+  handle.emit('pointermove',{pointerId:8,clientX:390,clientY:844});
+  handle.emit('pointerup',{pointerId:8});
+  assert.equal(parseFloat(f.panel.style.top),844);
+  assert.ok(parseFloat(f.panel.style.left)+width>390);
+  assert.equal(down.dataset.current,'true');
+  assert.deepEqual(size(),[width,height]);
+});
+
+test('bumper configuration uses key pages to choose, save and remove a shortcut',()=>{
+  const f=bumperFixture();
+  f.wake(140,420,'mouse');
+  const hit=id=>{
+    const key=f.command(id);
+    assert.ok(key,'Missing keyboard command '+id);
+    assert.equal(key.className,'cb-key');
+    f.panel.emit('click',{target:key});
+  };
+  f.win.MAXBumper.configure();
+  hit('bumper.slot.new');hit('bumper.command');hit('play.up');
+  hit('bumper.edge');hit('right');hit('bumper.save');
+  const slot=f.bar.querySelector('button[data-command="play.up"]');
+  assert.ok(slot);
+  assert.ok(slot.parentElement.className.includes('bumper-right'));
+  const saved=JSON.parse(f.memory.get('backup-strats.desktop-bumper.v1')).layouts.arcade.slots;
+  assert.ok(saved.some(entry=>entry.id==='slot-1'&&entry.command==='play.up'&&entry.edge==='right'));
+  f.win.MAXBumper.configure();hit('bumper.slot.slot-1');hit('bumper.remove');
+  assert.equal(f.bar.querySelector('button[data-command="play.up"]'),null);
+  assert.equal(f.panel.querySelector('.bumper-editor'),null);
 });
 
 test('per-game bumper attachments preserve simultaneous action holds and release on interruption',()=>{
@@ -200,14 +263,15 @@ test('F4 and the bumper search live modal controls without changing form values 
   const field=f.panel.querySelector('.cb-search');
   assert.equal(doc.activeElement,field);
   field.value='send';field.emit('input');
-  const results=f.panel.querySelectorAll('.cb-result');
-  assert.deepEqual(results.map(node=>node.textContent),['Send message']);
-  results[0].emit('click');
+  f.win.emit('keydown',{code:'F3',target:field});
+  const results=choices(f);
+  assert.deepEqual(results.map(caption),['Send message']);
+  tapKey(f,results[0]);
   assert.equal(search.active,false);assert.equal(doc.activeElement,submit);
   assert.equal(details.open,true);assert.equal(submissions,0);
   assert.equal(f.panel.parentElement,f.root);assert.equal(draft.value,'unfinished message');
   draft.focus();search.toggle();
-  assert.equal(f.panel.querySelectorAll('.cb-result').length,2);
+  assert.equal(choices(f).length,2);
   f.win.emit('keydown',{code:'Escape',target:field});
   assert.equal(search.active,false);assert.equal(doc.activeElement,draft);
   const grid=f.panel.querySelector('.cb-grid'),letter=f.cap('KeyW');
@@ -384,6 +448,14 @@ test('compact keys follow the staggered board and retain only saved loadout offs
   f.board.openFull();assert.equal(w.style['--cb-dx'],'80px');
   const saved=JSON.parse(f.memory.get('max.command-board.v1')).hud.portrait['arcade.second']['play.up'];
   assert.deepEqual(saved,{visible:true,dx:.1,dy:-.05});
+  registry.changeLoadout('play.up',{w:.056,h:.073});
+  const geometry=()=>['--cb-dx','--cb-dy','--cb-edited-w','--cb-edited-h'].map(property=>w.style[property]);
+  const fullGeometry=geometry();
+  for(const open of [f.board.openMenu,f.board.openSearch,f.board.openFull]){
+    open();
+    assert.ok(w.hasAttribute('data-loadout-key'));
+    assert.deepEqual(geometry(),fullGeometry);
+  }
 });
 
 test('removing a held key ends the action, disallows hardware and pointer input, and restores on the same grid',()=>{
@@ -404,6 +476,29 @@ test('removing a held key ends the action, disallows hardware and pointer input,
   g.changeLoadout('play.up',{removed:false});assert.equal(f.cap('KeyW'),w);
   f.win.emit('keydown',{code:'KeyW',target:f.canvas});f.win.emit('keyup',{code:'KeyW',target:f.canvas});
   assert.equal(f.keys.length,4);
+});
+
+test('standalone touch fallback uses the full keyboard geometry and releases physical game keys',()=>{
+  const f=fixture(),host=f.doc.createElement('main'),events=[];
+  runInNewContext(readFileSync(new URL('../plate/plate-touch.js',import.meta.url),'utf8'),{window:f.win,AbortController});
+  f.win.KeyboardEvent=class {constructor(type,options){this.type=type;Object.assign(this,options);}};
+  f.canvas.dispatchEvent=event=>events.push([event.type,event.code,event.key]);
+  const keyboard=f.win.MAXTouchDeck.keyboard(host,{getGameTarget:()=>f.canvas});
+  keyboard.open();
+  const panel=host.querySelector('.command-board');
+  const profiles=root=>root.querySelectorAll('.cb-key').map(key=>[
+    key.dataset.code,key.style['--cb-x'],key.style['--cb-width'],key.querySelector('kbd').textContent,
+    key.querySelector('.wire-cap')?.className,key.dataset.profile
+  ]);
+  assert.deepEqual(profiles(panel),profiles(f.panel));
+  assert.equal(panel.querySelectorAll('button').length,panel.querySelectorAll('.cb-key').length);
+  const enter=panel.querySelector('button[data-code="Enter"]');
+  panel.emit('pointerdown',{target:enter,pointerId:2});
+  panel.emit('pointerup',{target:enter,pointerId:2});
+  assert.deepEqual(events,[['keydown','Enter','Enter'],['keyup','Enter','Enter']]);
+  panel.emit('click',{target:panel.querySelector('button[data-code="Escape"]')});
+  assert.equal(keyboard.visible,false);
+  keyboard.destroy();
 });
 
 test('typing into a field reuses the play grid, emits one edit, and restores the prior input owner',()=>{
@@ -470,8 +565,8 @@ test('archived key pages copy legacy bindings, switch by name and restore only t
   const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
   const list=()=>{f.board.openRemap();hit('F3');};
   const pick=label=>{
-    const button=f.root.querySelectorAll('.cb-result').find(button=>button.textContent===label);
-    assert.ok(button,label);button.emit('click');
+    const button=choices(f).find(cap=>caption(cap)===label);
+    assert.ok(button,label);tapKey(f,button);
   };
   assert.equal(f.cap('KeyI').dataset.command,'play.up');
   hit('KeyI');
@@ -493,8 +588,8 @@ test('archived key pages copy legacy bindings, switch by name and restore only t
   f.context({id:'course'});
   assert.equal(f.cap('KeyO').dataset.command,'play.up');
   list();
-  assert.deepEqual(f.root.querySelectorAll('.cb-result').map(button=>button.textContent),[
-    'Save a copy','Restore defaults','Page 1'
+  assert.deepEqual(choices(f).map(caption).sort(),[
+    'Page 1','Restore defaults','Save a copy'
   ]);
   pick('Restore defaults');assert.equal(f.cap('KeyW').dataset.command,'play.up');
   const prefs=JSON.parse(memory.get('max.command-board.v1'));
@@ -508,10 +603,10 @@ test('layout copies can be named automatically and backing out or reusing a name
   const list=()=>{f.board.openRemap();hit('F3');};
   list();hit('KeyC');
   list();
-  assert.deepEqual(f.root.querySelectorAll('.cb-result').map(button=>button.textContent),[
-    'Save a copy','Page 1','Page 2'
+  assert.deepEqual(choices(f).map(caption).sort(),[
+    'Page 1','Page 2','Save a copy'
   ]);
-  const current=f.root.querySelectorAll('.cb-result').find(button=>button.textContent==='Page 2');
+  const current=choices(f).find(cap=>caption(cap)==='Page 2');
   assert.equal(current.getAttribute('aria-pressed'),'true');
   f.root.querySelector('input').value='page 2';
   hit('KeyC');
@@ -521,46 +616,75 @@ test('layout copies can be named automatically and backing out or reusing a name
   assert.equal(JSON.parse(f.memory.get('max.command-board.v1')).keyPages['play.arcade'].copies.length,1);
 });
 
-test('command index rows activate menu choices and select remap slots while movement keeps its hold path',()=>{
+test('menu and remap use the full keyboard caps without auxiliary buttons',()=>{
   const f=fixture();
-  const row=label=>f.root.querySelectorAll('.cb-binding').find(entry=>entry.children[1].textContent===label);
+  const grid=f.panel.querySelector('.cb-grid'),w=f.cap('KeyW');
   f.board.openFull();
-  assert.equal(row('Forward').tagName,'SPAN');
-  row('Menu').emit('click');
+  tapKey(f,f.command('board.apps'));
   assert.equal(f.panel.dataset.view,'apps');
-  row('Search').emit('click');
+  assert.equal(f.panel.querySelector('.cb-head'),null);
+  assert.equal(f.panel.querySelector('.cb-bindings'),null);
+  assert.equal(f.panel.querySelector('.cb-results'),null);
+  assert.equal(f.panel.querySelectorAll('button').filter(button=>!button.hidden && !button.closest('.cb-grid')).length,0);
+  tapKey(f,f.command('board.search'));
   assert.equal(f.panel.dataset.view,'search');
+  assert.equal(f.panel.querySelector('.cb-grid'),grid);
   f.board.close();f.board.openRemap();
-  row('Forward').emit('click');
-  assert.equal(row('Forward').getAttribute('aria-pressed'),'true');
-  row('Left').emit('click');
+  tapKey(f,w);
+  assert.equal(w.getAttribute('aria-pressed'),'true');
+  tapKey(f,f.cap('KeyA'));
   assert.equal(f.cap('KeyA').dataset.command,'play.up');
-  assert.equal(f.cap('KeyW').dataset.command,'play.left');
+  assert.equal(f.cap('KeyW'),w);
+  assert.equal(w.dataset.command,'play.left');
   assert.deepEqual(f.keys,[]);
+});
+
+test('long command pages and empty remap slots select actions on the same keyboard',()=>{
+  const f=fixture(),selected=[];
+  const items=Array.from({length:130},(_,index)=>({id:'item-'+index,label:'Item '+index,run:()=>selected.push(index)}));
+  f.board.openPage({id:'many-commands',title:'Commands',items});
+  const w=f.cap('KeyW'),seen=new Set(choices(f).map(key=>key.dataset.command));
+  tapKey(f,f.command('board.next-page'));
+  for(const key of choices(f))seen.add(key.dataset.command);
+  assert.equal(seen.size,items.length);
+  assert.equal(f.cap('KeyW'),w);
+  tapKey(f,f.command('item-129'));
+  assert.deepEqual(selected,[129]);
+  tapKey(f,f.command('board.prev-page'));
+  assert.ok(f.command('item-0'));
+  assert.equal(f.board.locateCommand('many-commands','item-129'),true);
+  assert.equal(f.doc.activeElement,f.command('item-129'));
+  f.board.openFull();f.board.openRemap();
+  tapKey(f,f.cap('KeyZ'));
+  assert.equal(f.panel.getAttribute('aria-label'),'Assign Z');
+  const target=f.command('play.up');
+  assert.ok(target);tapKey(f,target);
+  assert.equal(f.cap('KeyZ').dataset.command,'play.up');
 });
 
 test('menu search lists registered commands, preserves availability and reaches nested pages by keyboard',()=>{
   let launches=0,changes=0;
   const f=fixture(new Map(),undefined,[{id:'cabinet-one',label:'Test cabinet',searchOnly:true,run:()=>launches++}]);
   const hit=(code,target=f.canvas)=>f.win.emit('keydown',{code,target});
-  const results=()=>f.root.querySelectorAll('.cb-result');
+  const results=()=>choices(f);
   const search=needle=>{
     const field=f.root.querySelector('.cb-search');
     field.value=needle;field.emit('input');return field;
   };
   f.board.toggleMenu();
-  assert.equal(f.root.querySelector('.cb-title').textContent,'Menu');
+  assert.equal(f.panel.getAttribute('aria-label'),'Menu');
   const empty=f.panel.querySelectorAll('.cb-key').filter(key=>key.hasAttribute('data-concealed'));
   assert.ok(empty.length>0);
   assert.ok(empty.every(key=>key.disabled));
   assert.equal(f.command('app.cabinet-one'),null);
   hit(f.command('board.search').dataset.code);
-  assert.ok(results().some(item=>item.textContent.startsWith('Forward · W')));
-  assert.ok(results().some(item=>item.textContent==='Reformat'));
+  hit('F3');
+  assert.ok(results().some(item=>caption(item).startsWith('Forward · W')));
+  assert.ok(results().some(item=>caption(item)==='Reformat'));
   f.context({keys:['left','right']});
   search('play.up');
   assert.equal(results()[0].disabled,true);
-  assert.match(results()[0].textContent,/unavailable here/);
+  assert.match(caption(results()[0]),/unavailable here/);
   const field=search('Test cabinet');
   assert.equal(launches,0);
   hit('Enter',field);
@@ -612,7 +736,7 @@ test('first-visit discovery indexes option names without activating a setting an
   f.board.openSearch();
   const field=f.root.querySelector('.cb-search');
   field.value='Very fast';field.emit('input');
-  assert.deepEqual(f.root.querySelectorAll('.cb-result').map(item=>item.textContent),['Mouse turn speed · Camera']);
+  assert.equal(caption(f.cap('Enter')),'Mouse turn speed · Camera');
   const reads=builds;
   f.board.refresh();f.board.refresh();
   assert.equal(builds,reads);assert.equal(opens,0);assert.equal(changes,0);
@@ -631,8 +755,7 @@ test('default board geometry leaves room for the bumper in portrait and landscap
     f.root.clientWidth=f.win.innerWidth=width;f.root.clientHeight=f.win.innerHeight=height;
     for(const enter of [()=>f.board.openFull(),()=>f.board.openMenu(),()=>f.board.openSearch()]){
       enter();f.win.emit('resize');
-      const play=f.panel.dataset.view==='play';
-      const boardHeight=parseFloat(play?f.panel.style.height:f.panel.style.maxHeight);
+      const boardHeight=parseFloat(f.panel.style.height);
       const bottom=parseFloat(f.panel.style.top)+boardHeight;
       assert.ok(bottom<=height-Math.max(height*.15,height*.1+36)+.01);
       assert.ok(parseFloat(f.panel.style.width)<=Math.min(800,width*.9)+.01);

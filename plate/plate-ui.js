@@ -583,7 +583,40 @@ function showDialogKeys(id, title) {
   const entries=dialogEntries(panelBody);
   const controls=entries.map(entry=>entry.control);
   const notes = [...panelBody.querySelectorAll('p,.panel-kicker')];
-  const field = panelBody.querySelector('[data-number-fields]') ?? panelBody.querySelector('input[type="number"]')?.parentElement;
+  const numbers = [...panelBody.querySelectorAll('input[type="number"]')];
+  function editNumber(input, keyId, label) {
+    const draft=document.createElement('input');
+    draft.type='text';draft.inputMode='none';draft.value=input.value;
+    draft.setAttribute('aria-label',label);
+    function insert(value){
+      let start=draft.selectionStart, end=draft.selectionEnd;
+      if(!value && start===end)start=Math.max(0,start-1);
+      draft.setRangeText(value,start,end,'end');
+      draft.setCustomValidity('');
+      draft.focus({preventScroll:true});
+    }
+    function accept(){
+      const check=input.cloneNode();
+      check.value=draft.value;
+      draft.setCustomValidity(check.validity.valid?'':check.validationMessage);
+      if(!draft.reportValidity())return;
+      input.value=check.value;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+      render();
+    }
+    draft.addEventListener('input',()=>draft.setCustomValidity(''));
+    draft.addEventListener('keydown',event=>{
+      if(event.key==='Enter' && !event.isComposing){event.preventDefault();accept();}
+    });
+    const items=Array.from('1234567890',digit=>({id:'digit-'+digit,code:'Digit'+digit,label:digit,run:()=>insert(digit)}));
+    items.push({id:'point',code:'Period',label:'.',run:()=>insert('.')},
+      {id:'minus',code:'Minus',label:'−',run:()=>insert('-')},
+      {id:'erase',code:'Backspace',label:'Erase',run:()=>insert('')},
+      {id:'accept',code:'Enter',label:'Set value',run:accept});
+    touchDeck.openPage({id:pageId+'-'+keyId,title:label,field:draft,items,back:render});
+    draft.focus({preventScroll:true});draft.select();
+  }
   function render() {
     const items = entries.filter(({control}) => !control.closest('[hidden]') && !control.disabled).map(entry => {
       const {control, id: keyId} = entry, label = labelOf(control);
@@ -604,6 +637,12 @@ function showDialogKeys(id, title) {
         if (touchDeck.pageId === pageId && currentDialog === id && panelBody.contains(control)) render();
       }};
     });
+    for(const [i,input] of numbers.entries()){
+      if(input.disabled || input.closest('[hidden]'))continue;
+      const label=input.getAttribute('aria-label')||input.labels?.[0]?.textContent.trim()||input.name;
+      const keyId='number-'+i;
+      items.push({id:keyId,label:label+' · '+input.value,run:()=>editNumber(input,keyId,label)});
+    }
     const descriptions = notes.filter(n => !n.hidden).map(n => n.textContent.trim()).filter(Boolean);
     if (id === 'zero-file') {
       const selected = controls.find(control => control.getAttribute('aria-pressed') === 'true');
@@ -614,7 +653,7 @@ function showDialogKeys(id, title) {
       descriptions.unshift(active.map(control => control.selectedOptions[0]?.text).filter(Boolean).join(' / '));
     }
     const description = descriptions.join(' ');
-    touchDeck.openPage({id:pageId, title, items, field, description,
+    touchDeck.openPage({id:pageId, title, items, description,
         back:id==='graphics'?openCameraViews:['camera','minimap','screens','cabinet','instruments'].includes(id) ? openMenu : closeDialog});
   }
   render();

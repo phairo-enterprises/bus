@@ -31,95 +31,53 @@ window.MAXKeyboardLayout = (() => {
     face.setAttribute('aria-hidden','true');
     return face;
   }
-  return {rows, width:18.5, keycapFace};
-})();
-
-// The standalone entrance paints and hit-tests the same key rectangles.
-function createRecoveredQwerty({THREE, document, window, camera, mount}) {
-  const layout = window.MAXKeyboardLayout;
-  const legacyNames = {Escape:'ESC', Backspace:'BACK', Enter:'ENTER', Space:'SPACE',
-    ArrowUp:'ArrowUp', ArrowDown:'ArrowDown', ArrowLeft:'ArrowLeft', ArrowRight:'ArrowRight'};
-  const sheet = document.createElement('canvas');
-  const ink = sheet.getContext('2d');
-  if (!ink) throw new Error('Keyboard drawing surface unavailable');
-  const texture = new THREE.CanvasTexture(sheet);
-  texture.encoding = THREE.sRGBEncoding;
-  texture.generateMipmaps = false;
-  texture.minFilter = texture.magFilter = THREE.LinearFilter;
-  const geometry = new THREE.PlaneGeometry(1,1);
-  const material = new THREE.MeshBasicMaterial({map:texture, depthTest:false, depthWrite:false, transparent:true, toneMapped:false});
-  const board = new THREE.Mesh(geometry,material);
-  board.renderOrder = 999;
-  board.frustumCulled = false;
-  board.visible = false;
-  camera.add(board);
-  let bounds = null, disposed = false;
-  const keys = [];
-  function fit() {
-    if (disposed) return;
-    const r = mount.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const width = Math.min(800, r.width);
-    const height = Math.min(r.height, Math.max(155,width*.29), window.innerHeight*.53);
-    const left = r.left + (r.width-width)/2, top = r.top + (r.height-height)/2;
-    bounds = {left, top, right:left+width, bottom:top+height};
-    const depth = 3;
-    const units = 2 * depth * Math.tan(camera.fov * Math.PI/360) / (window.innerHeight * camera.zoom);
-    board.scale.set(width*units,height*units,1);
-    board.position.set((left+width/2-window.innerWidth/2)*units, (window.innerHeight/2-top-height/2)*units, -depth);
-    const density = Math.min(3,Math.max(1,window.devicePixelRatio || 1));
-    sheet.width = Math.ceil(width*density);
-    sheet.height = Math.ceil(height*density);
-    ink.setTransform(density,0,0,density,0,0);
-    ink.fillStyle = '#0a161d';
-    ink.fillRect(0,0,width,height);
-    ink.strokeStyle = '#518080';
-    ink.strokeRect(.5,.5,width-1,height-1);
-    const pad = width < 420 ? 3 : 6, gap = width < 420 ? 1 : 3;
-    const cellHeight = (height-2*pad-(layout.rows.length-1)*gap)/layout.rows.length;
-    const unit = (width-2*pad)/layout.width;
-    keys.length = 0;
-    layout.rows.forEach((row, index)=>{
-      const y = pad+index*(cellHeight+gap);
-      row.forEach(cap=>{
-        const x = pad+cap.x*unit;
-        const w = cap.width*unit-gap;
-        const key = legacyNames[cap.code] || cap.label;
-        keys.push({key,x,y,w,h:cellHeight});
-        const accent = ['W','A','S','D','/'].includes(key);
-        ink.fillStyle = accent ? '#19383b' : '#11242b';
-        ink.fillRect(x,y,w,cellHeight);
-        ink.strokeStyle = accent ? '#689b97' : '#36535a';
-        ink.strokeRect(x+.5,y+.5,w-1,cellHeight-1);
-        ink.fillStyle = accent ? '#c3fff0' : '#e1eeeb';
-        ink.font = '600 '+Math.round(Math.min(19,cellHeight*.46,w*.48))+'px ui-monospace, monospace';
-        ink.textAlign = 'center';
-        ink.textBaseline = 'middle';
-        const hint = document.body.classList.contains('immersive-entry') && ({'/':'Debug',M:'Mouse',B:'Move bar'})[key];
-        ink.fillText(cap.label,x+w/2,y+cellHeight*(hint ? .32 : .50),w-2);
-        if (hint) {
-          ink.font = Math.min(11,cellHeight*.29)+'px system-ui, sans-serif';
-          ink.fillText(hint,x+w/2,y+cellHeight*.75,w-2);
-        }
-      });
-    });
-    texture.needsUpdate = true;
+  const shortGlyph = {Escape:'⎋',Space:'␣',ShiftLeft:'⇧',ShiftRight:'⇧',Enter:'↵',Backspace:'⌫',Tab:'⇥',
+    CapsLock:'⇪',MetaLeft:'◆',MetaRight:'◆',ContextMenu:'☰',ControlLeft:'Ctl',ControlRight:'Ctl',
+    PageUp:'⇞',PageDown:'⇟',Home:'↖',End:'↘',Delete:'Del',Insert:'Ins'};
+  const punctuation={Backquote:['`','~'],Minus:['-','_'],Equal:['=','+'],BracketLeft:['[','{'],BracketRight:[']','}'],Backslash:['\\','|'],Semicolon:[';',':'],Quote:["'",'"'],Comma:[',','<'],Period:['.','>'],Slash:['/','?']};
+  function fieldKey(code){
+    if(code.startsWith('Key'))return code.slice(3).toLowerCase();
+    if(code.startsWith('Digit'))return code.slice(5);
+    if(punctuation[code])return punctuation[code][0];
+    if(/^(Shift|Control|Alt)(Left|Right)$/.test(code))return code.replace(/(Left|Right)$/,'');
+    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Delete','Space','Backspace','Enter','Tab','CapsLock'].includes(code))return code;
   }
-  document.body.classList.add('has-billboard');
-  return {
-    group:board, keys, fit,
-    projectedBounds:()=>bounds,
-    hit(x,y) {
-      if (!board.visible || !bounds) return null;
-      const px=x-bounds.left, py=y-bounds.top;
-      return keys.find(k=>px>=k.x && px<k.x+k.w && py>=k.y && py<k.y+k.h)?.key || null;
-    },
-    dispose() {
-      if (disposed) return;
-      disposed=true; document.body.classList.remove('has-billboard'); board.visible=false; camera.remove(board);
-      geometry.dispose(); material.dispose(); texture.dispose();
-    },
-    get visible(){return board.visible;},
-    setVisible(value){if(!disposed){board.visible=Boolean(value);if(board.visible)fit();}}
-  };
-}
+
+  const width = 18.5;
+  function buildGrid(grid) {
+    const doc=grid.ownerDocument;
+    const createElement=(tag,cls)=>Object.assign(doc.createElement(tag),{className:cls});
+    grid.style.setProperty('--cb-units',width);
+    const caps=new Map();
+    for(const keys of rows) {
+      const row=createElement('div','cb-row');
+      for(const physicalKey of keys) {
+        const {code,label,x,width}=physicalKey;
+        const cap=createElement('button','cb-key');
+        cap.type='button';
+        cap.dataset.code=code;
+        if(width>1)cap.dataset.profile='wide';
+        cap.style.setProperty('--cb-x',x);
+        cap.style.setProperty('--cb-width',width);
+        const legend=doc.createElement('kbd');
+        legend.textContent=label;
+        if(label.length>1)legend.dataset.word='';
+        if(shortGlyph[code])legend.dataset.short=shortGlyph[code];
+        const name=createElement('span','cb-key-name');
+        cap.append(legend,name,keycapFace(doc));
+        row.append(cap);
+        caps.set(code,{cap,name});
+      }
+      grid.append(row);
+    }
+    return caps;
+  }
+
+  function defaultBox(w,h,old={}) {
+    const scale=({small:.72,normal:1,large:1.28})[old.size]||1;
+    const clearance=Math.max(h*.15,h*.1+36);
+    const width=Math.min(800,w*.9)*scale, height=Math.min(250,h-clearance-12)*scale;
+    return {width,height,left:(w-width)*(old.x??.5),top:(h-height-clearance)*(old.y??1)};
+  }
+  return {rows, width, keycapFace, buildGrid, punctuation, fieldKey, defaultBox};
+})();

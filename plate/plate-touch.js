@@ -6,58 +6,35 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
   const win = doc.defaultView;
   const listeners = new AbortController();
   const signal = listeners.signal;
-  const style = keyGrid ? null : doc.createElement('style');
-  if(style)style.textContent = `
-    .max-qwerty[hidden]{display:none!important}
-    .max-qwerty{position:fixed;inset:auto 0 0;z-index:75;display:grid;gap:3px;pointer-events:auto;
-      box-sizing:border-box;max-height:66vh;max-height:66dvh;overflow-y:auto;overscroll-behavior:contain;
-      border-top:1px solid #70908e;background:#102226;color:#eff8f4;font:14px/1.2 system-ui,sans-serif;
-      padding:5px max(4px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left))}
-    .max-qwerty .qk-row{display:flex;gap:3px;max-width:850px;width:100%;margin:auto}
-    .max-qwerty .qk-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-    .max-qwerty button{box-sizing:border-box;flex:1 1 0;min-width:0;padding:2px 0;color:inherit;
-      border:1px solid #476363;background:#233b3f;border-radius:4px;font:inherit;line-height:1;cursor:pointer;
-      min-height:clamp(29px,5.6vh,45px);touch-action:none;user-select:none;-webkit-tap-highlight-color:transparent}
-    .max-qwerty button.qk-wide{flex-grow:1.65}.max-qwerty button.qk-space{flex-grow:4}
-    .max-qwerty .qk-letters{display:grid;grid-template-columns:repeat(48,minmax(0,1fr));gap:0}
-    .max-qwerty .qk-letters button{grid-column:span 4;margin-inline:1px}
-    .max-qwerty .qk-letters[data-key-row="0"] button:first-child{grid-column:2 / span 4}
-    .max-qwerty .qk-letters[data-key-row="1"] button:first-child{grid-column:4 / span 4}
-    .max-qwerty .qk-letters button[data-qkey="Backspace"]{grid-column:span 7}
-    .max-qwerty .qk-letters button[data-qkey="Enter"]{grid-column:span 8}
-    .max-qwerty .qk-letters button[data-qkey="Shift"]{grid-column:span 6}
-    .max-qwerty .qk-head button{flex:none;min-height:32px;padding:3px 10px}
-    .max-qwerty button[aria-pressed=true],.max-qwerty button:active,.max-qwerty button[data-down]{background:#46675d;border-color:#9ef4d2}
-    .max-qwerty button:focus-visible{outline:2px solid #b4f6e2;outline-offset:-2px}
-    @media(max-height:430px){.max-qwerty{gap:2px;padding-top:2px}.max-qwerty button,.max-qwerty .qk-head button{min-height:28px}}
-  `;
+  const layout = win.MAXKeyboardLayout;
   const panel = keyGrid || doc.createElement('section');
-  if(!keyGrid){
-    panel.className = 'max-qwerty';
-    panel.setAttribute('role','group');
+  if (!keyGrid) {
+    panel.className = 'command-board cb-expanded';
+    panel.dataset.view = 'field';
     panel.setAttribute('aria-label','Full keyboard');
     panel.hidden = true;
-    host.append(style, panel);
+    const inputs = doc.createElement('div'), grid = doc.createElement('div');
+    inputs.className = 'cb-inputs';
+    grid.className = 'cb-grid';
+    inputs.append(grid);
+    panel.append(inputs);
+    for (const [code,{cap}] of layout.buildGrid(grid)) {
+      if (code === 'Escape') {
+        cap.dataset.dismiss = '';
+        cap.setAttribute('aria-label','Escape · Close keyboard');
+      } else {
+        cap.dataset.qkey = layout.fieldKey(code) || (/^Meta(Left|Right)$/.test(code) ? 'Meta' : code);
+      }
+    }
+    host.append(panel);
   }
-
-  const shifts = new Map(Array.from("1234567890-=[]\\;',./`", (c,i) => [c, Array.from('!@#$%^&*()_+{}|:"<>?~')[i]]));
-  const symbolCodes = {'-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight','\\':'Backslash',
-    ';':'Semicolon',"'":'Quote',',':'Comma','.':'Period','/':'Slash','`':'Backquote'};
-  const labels = {Backspace:'⌫',Enter:'Enter',Shift:'Shift',CapsLock:'Caps',Control:'Ctrl',Alt:'Alt',
-    ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',PageUp:'PgUp',PageDown:'PgDn',Delete:'Del',Space:'Space'};
-  const alphaRows = [
-    [...'1234567890','Backspace'], [...'qwertyuiop'], ['CapsLock',...'asdfghjkl','Enter'],
-    ['Shift',...'zxcvbnm',',','.'], ['More','Tab','Control','Alt','Space','ArrowLeft','ArrowDown','ArrowUp','ArrowRight']
-  ];
-  const moreRows = [
-    Array.from({length:12},(_,i)=>'F'+(i+1)), [..."`-=[]\\;',./",'Backspace'], ['Shift','Home','End','PageUp','PageDown','Delete','Enter'],
-    ['More','Tab','Control','Alt','Space','ArrowLeft','ArrowDown','ArrowUp','ArrowRight']
-  ];
+  const shifts = new Map(Object.values(layout.punctuation));
+  for (const [i,digit] of Array.from('1234567890').entries()) shifts.set(digit,'!@#$%^&*()'[i]);
   const textSelector = 'textarea,input:not([type]),input[type=text],input[type=search],input[type=tel],input[type=url],input[type=email],input[type=password]';
   const held = new Map();
   const toggles = new Set();
   const segmenter = typeof win.Intl?.Segmenter === 'function' ? new win.Intl.Segmenter(undefined,{granularity:'grapheme'}) : null;
-  let field = null, previousMode = null, more = false, status;
+  let field = null, previousMode = null;
 
   function editable(el) {
     return el?.matches?.(textSelector) && !el.readOnly && !el.disabled && !!el.getClientRects().length;
@@ -78,12 +55,15 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
       field.setAttribute('inputmode','none');
       win.navigator.virtualKeyboard?.hide?.();
     }
-    if (status) status.textContent = field ? (field.labels?.[0]?.textContent.trim() || field.getAttribute('aria-label') || 'Text entry') : 'Full keyboard';
   }
-  function codeOf(id) {
-    if (/^[a-z]$/.test(id)) return 'Key'+id.toUpperCase();
-    if (/^\d$/.test(id)) return 'Digit'+id;
-    return symbolCodes[id] || ({Control:'ControlLeft',Shift:'ShiftLeft',Alt:'AltLeft'})[id] || id;
+  function placeStandalone() {
+    if (panel.hidden) return;
+    const width=host.clientWidth || win.innerWidth, height=host.clientHeight || win.innerHeight;
+    const box=layout.defaultBox(width,height);
+    const dock=win.MAXBumper?.dock(box.width,box.height);
+    const hostRect=dock && host.getBoundingClientRect();
+    Object.assign(panel.style,{width:box.width+'px',height:box.height+'px',bottom:'auto',transform:'none',
+      left:(dock?dock.left-hostRect.left:box.left)+'px',top:(dock?dock.top-hostRect.top:box.top)+'px'});
   }
   function active(id) {
     return toggles.has(id) || [...held.values()].some(h=>h.id===id);
@@ -96,41 +76,9 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
   function updateKeys() {
     for (const key of panel.querySelectorAll('[data-qkey]')) {
       const id = key.dataset.qkey;
-      if(!keyGrid)key.firstElementChild.textContent = id === 'More' ? (more?'ABC':'123 / #') : labels[id] || keyOf(id);
       if (['Shift','Alt','Control','CapsLock'].includes(id)) key.setAttribute('aria-pressed',String(active(id)));
       key.toggleAttribute('data-down',[...held.values()].some(h=>h.id===id));
     }
-  }
-  function build() {
-    const header = doc.createElement('div');
-    header.className = 'qk-row qk-head';
-    status = doc.createElement('span');
-    status.textContent = 'Full keyboard';
-    const close = doc.createElement('button');
-    close.type = 'button';
-    close.dataset.dismiss = '';
-    close.textContent = 'Close keyboard';
-    header.append(status,close);
-    panel.replaceChildren(header);
-    for (const [index,ids] of (more ? moreRows : alphaRows).entries()) {
-      const row = doc.createElement('div');
-      row.className = 'qk-row';
-      if(!more && index<4){row.classList.add('qk-letters');row.dataset.keyRow=String(index);}
-      for (const id of ids) {
-        const b = doc.createElement('button');
-        b.type = 'button';
-        b.dataset.qkey = id;
-        if (labels[id] || id==='More') b.setAttribute('aria-label',id==='More'?(more?'Letters':'Symbols and function keys'):id);
-        if (['Shift','CapsLock','Backspace','Enter','More'].includes(id)) b.className = 'qk-wide';
-        if (id==='Space') b.className = 'qk-space';
-        b.append(doc.createElement('span'));
-        if(win.MAXKeyboardLayout?.keycapFace)b.append(win.MAXKeyboardLayout.keycapFace(doc));
-        row.append(b);
-      }
-      panel.append(row);
-    }
-    if (field) status.textContent = field.labels?.[0]?.textContent.trim() || 'Text entry';
-    updateKeys();
   }
   function boundary(value, pos, forward) {
     const segment = segmenter?.segment(value).containing(forward?pos:pos-1);
@@ -194,23 +142,22 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
     if (Array.from(key).length===1) edit('insertText',key);
   }
   function gameEvent(type, h) {
-    h.target?.dispatchEvent(new win.KeyboardEvent(type,{key:h.key,code:codeOf(h.id),bubbles:true,cancelable:true,
+    h.target?.dispatchEvent(new win.KeyboardEvent(type,{key:h.key,code:h.code,bubbles:true,cancelable:true,
       shiftKey:active('Shift'),ctrlKey:active('Control'),altKey:active('Alt')}));
   }
-  function press(id,token) {
+  function press(id,code,token) {
     if (held.has(token) || panel.hidden) return;
-    if (id==='More') {releaseAll();more=!more;build();return;}
     if (id==='CapsLock') {if(toggles.has(id))toggles.delete(id);else toggles.add(id);updateKeys();return;}
     if (keyGrid && !editable(field)) {dismiss();return;}
     if (field && !editable(field)) setField(null);
     const mod=['Shift','Control','Alt'].includes(id);
     const target=field?null:(getGameTarget?.()||doc.querySelector('canvas')||doc.body);
-    const h={id,key:keyOf(id),target,mod,used:false,timer:0};
+    const h={id,code,key:keyOf(id),target,mod,used:false,timer:0};
     if (!mod) for (const prior of held.values()) if(prior.mod) prior.used=true;
     held.set(token,h);
     if (target) {
       target.focus?.({preventScroll:true});
-      if (![...held.values()].some(prior=>prior!==h && prior.target===target && prior.id===id)) gameEvent('keydown',h);
+      if (![...held.values()].some(prior=>prior!==h && prior.target===target && prior.code===code)) gameEvent('keydown',h);
     } else if (!mod) {
       textKey(id);
       if (field && ['Backspace','Delete','ArrowLeft','ArrowRight'].includes(id)) {
@@ -226,7 +173,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
     if (!h) return;
     held.delete(token);
     win.clearTimeout(h.timer);
-    if (h.target && ![...held.values()].some(other=>other.id===h.id && other.target===h.target)) gameEvent('keyup',h);
+    if (h.target && ![...held.values()].some(other=>other.code===h.code && other.target===h.target)) gameEvent('keyup',h);
     if (h.mod && completed && !h.used) {
       if(toggles.has(h.id)) toggles.delete(h.id); else toggles.add(h.id);
     }
@@ -242,7 +189,6 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
     releaseAll();
     if(!keyGrid)panel.hidden=true;
     restoreField();
-    more=false;
   }
   function dismiss() {const target=field;hide();onClose?.(target);}
   panel.addEventListener('pointerdown',event=>{
@@ -250,14 +196,14 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
     if (!key || event.button!==0) return;
     event.preventDefault();
     key.setPointerCapture(event.pointerId);
-    press(key.dataset.qkey,event.pointerId);
+    press(key.dataset.qkey,key.dataset.code,event.pointerId);
   },{signal});
   for (const type of ['pointerup','pointercancel','lostpointercapture']) panel.addEventListener(type,e=>release(e.pointerId,type==='pointerup'),{signal});
   panel.addEventListener('click',event=>{
     if (event.target.closest('[data-dismiss]')) {dismiss();return;}
     const key=event.target.closest('[data-qkey]');
     if (key && event.detail===0 && !event.pointerType) {
-      press(key.dataset.qkey,'keyboard');release('keyboard',true);
+      press(key.dataset.qkey,key.dataset.code,'keyboard');release('keyboard',true);
     }
   },{signal});
   panel.addEventListener('keydown',e=>{if(e.isTrusted)e.stopPropagation();},{signal});
@@ -267,19 +213,23 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
     if(editable(e.target))setField(e.target);
     else if(e.target===getGameTarget?.())setField(null);
   },{signal});
+  if (!keyGrid) {
+    win.addEventListener('resize',placeStandalone,{signal});
+    win.addEventListener('max:bumper-layout',placeStandalone,{signal});
+  }
   win.addEventListener('blur',releaseAll,{signal});
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden)releaseAll();},{signal});
   return {
     open(target) {
       const desired=target===undefined?(getField?.()||doc.activeElement):target;
-      if(!keyGrid && panel.hidden){panel.hidden=false;build();}
+      if(!keyGrid && panel.hidden){panel.hidden=false;placeStandalone();}
       setField(editable(desired)?desired:null);
       (field||getGameTarget?.())?.focus({preventScroll:true});
     },
     close:hide,
     destroy(){
       hide();listeners.abort();
-      if(!keyGrid){panel.remove();style.remove();}
+      if(!keyGrid)panel.remove();
     },
     get field(){return field;},
     get visible(){return !panel.hidden;}
@@ -295,7 +245,7 @@ const movementModes = [['buttons','Direction keys'],['stick','Stick'],['both','B
 
 function createTouchDeck({root, canvas, readContext, actions, presets, prepare, getField,
   defaultShown, onKeyboardChange, isActive=()=>true, sharedPointer=false,
-  onStick, onMovementChange, movementOnly=false, allowKeyboard=true}) {
+  onStick, onMovementChange, movementOnly=false, allowKeyboard=Boolean(root.ownerDocument.defaultView.MAXKeyboardLayout)}) {
   const doc = root.ownerDocument;
   const coarse = matchMedia('(any-pointer: coarse)');
   const storageKey = movementOnly ? 'max.plate-movement-controls.v1' : 'max.touch-controls.v2';
@@ -552,7 +502,7 @@ function createTouchDeck({root, canvas, readContext, actions, presets, prepare, 
     refresh(true);
   }
   function openFull() {
-    if (!isActive()) return;
+    if (!allowKeyboard || !isActive()) return;
     const target=relevantField();
     closeMenu(); prepare?.();
     clear();

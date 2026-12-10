@@ -64,7 +64,7 @@
   --border: var(--ts-line);
   color-scheme: dark;
   accent-color: var(--ts-green);
-  & :is(#plate #panel,.command-board.cb-expanded,.max-key-menu,.max-key-editor,
+  & :is(#plate #panel,.max-key-menu,.max-key-editor,
     #max-mouse .mouse-case,.hollow-soul-hud,#plate .cabinet-transfer-actions) {
     color:var(--ts-ink);
     border-color:var(--ts-line);
@@ -80,7 +80,7 @@
   & #plate #panel .plate-workshop fieldset { background:#151d2ebf; border-color:#50607a; border-radius:3px; }
   & #plate #panel .plate-workshop legend { color:var(--ts-cyan); }
   & #plate #panel .plate-workshop :is(select,input):not([type=checkbox]) { width:100%; }
-  & #plate #panel :is(input:not([type=checkbox]),textarea,select), & .command-board .cb-field :is(input,textarea,select) {
+  & #plate #panel :is(input:not([type=checkbox]),textarea,select):not(:where(.dialog-command-surface *)), & .command-board .cb-field :is(input,textarea,select) {
     border:1px solid var(--ts-line);
     background:#141b2d;
     color:var(--ts-ink);
@@ -91,12 +91,12 @@
   & #plate #panel :is(.menu-list hr,th,td,.transaction-panel li) { border-color:#6877916b; }
   & #plate #panel .help-table { width:100%; }
   & #plate #panel .help-table :is(th,td) { padding:.3rem; text-align:left; }
-  & #plate #panel :is(.panel-option,.panel-link,.start,button,.file-input),
+  & #plate #panel :is(.panel-option,.panel-link,.start,button,.file-input):not(:where(.dialog-command-surface *)),
   & #plate :is(.mast button,.action,.rail-step,.slot,#menu,#start,#touchpad button),
   & #plate .cabinet-transfer-actions button, & .hollow-soul-hud button,
   & .max-key-menu button, & .max-key-editor :is(button,select),
-  & .command-board :is(.cb-key,.cb-control,.cb-move,.cb-result), & .max-qwerty button,
-  & #plate :is(.max-key-layer .max-game-key,.max-qwerty button) {
+  & .command-board :is(.cb-key,.cb-control,.cb-move,.cb-result),
+  & #plate .max-key-layer .max-game-key {
     border-color:var(--ts-line);
     color:var(--ts-ink);
     background:var(--ts-key);
@@ -135,17 +135,16 @@
   }
   & .command-board .cb-stick[data-held], & #plate .max-game-stick.max-key-held { border-color:var(--ts-green); }
 
-  & .max-qwerty { background:var(--ts-panel); border-color:var(--ts-line); color:var(--ts-ink); }
   & #max-mouse .mouse-close { border-color:var(--ts-line); }
 
-  & #plate #panel :is(button,.panel-link):hover, & #plate :is(.slot,.action,.rail-step):hover,
+  & #plate #panel :is(button,.panel-link):not(:where(.dialog-command-surface *)):hover, & #plate :is(.slot,.action,.rail-step):hover,
   & .command-board :is(.cb-key,.cb-result,.cb-control):not(:disabled):hover {
     background-color:var(--ts-face);
     border-color:var(--ts-cyan);
   }
-  & #plate #panel button[aria-pressed=true], & #plate :is(.slot[aria-pressed=true],#touchpad .held),
-  & #plate .max-key-layer .max-key-held, & #plate .max-qwerty button:is([data-down],[aria-pressed=true],:active),
-  & .max-key-movement-modes button[aria-pressed=true], & .max-qwerty button:is([data-down],[aria-pressed=true],:active),
+  & #plate #panel button[aria-pressed=true]:not(:where(.dialog-command-surface *)), & #plate :is(.slot[aria-pressed=true],#touchpad .held),
+  & #plate .max-key-layer .max-key-held,
+  & .max-key-movement-modes button[aria-pressed=true],
   & .command-board :is(.cb-key,.cb-control):is([aria-pressed=true],[data-held],:active) {
     background:var(--ts-active);
     border-color:var(--ts-green);

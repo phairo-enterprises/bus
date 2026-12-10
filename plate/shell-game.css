@@ -39,7 +39,7 @@
 .single-shell #plate #start kbd,
 .single-shell #plate:has(.max-key-layer [aria-label="Start game"]) #start,
 .single-shell.game-keyboard-visible #plate #start { display: none; }
-.single-shell #plate :is(.max-key-layer .max-game-key,.max-qwerty button) {
+.single-shell #plate .max-key-layer .max-game-key {
   border-color: #46858d;
   border-radius: 3px;
   background: #08151cdd;
@@ -64,7 +64,7 @@
 .single-shell #plate #panel h2 { margin: 0; font-family: inherit; font-size: 1.1rem; font-weight: 600; }
 .single-shell #plate #panel :is(.menu-list,.field-label,#panel-body) { display: grid; gap: .45rem; }
 .single-shell #plate #panel-body { margin-block-start: .75rem; }
-.single-shell #plate #panel :is(button,.panel-link,input,select) {
+.single-shell #plate #panel :is(button,.panel-link,input,select):not(:where(.dialog-command-surface *)) {
   box-sizing: border-box;
   min-height: 40px;
   padding: .45rem .65rem;
@@ -74,8 +74,8 @@
   font: inherit;
   text-align: start;
 }
-.single-shell #plate #panel :is(button,.panel-link) { cursor: pointer; }
-.single-shell #plate #panel :is(button,.panel-link):hover { background: #16313a; }
+.single-shell #plate #panel :is(button,.panel-link):not(:where(.dialog-command-surface *)) { cursor: pointer; }
+.single-shell #plate #panel :is(button,.panel-link):not(:where(.dialog-command-surface *)):hover { background: #16313a; }
 .single-shell #plate #panel a { color: #a7e6ed; }
 .single-shell #plate #panel .field-label :is(select,input) { width: 100%; }
 .single-shell #plate #panel p { margin: .35rem 0; }

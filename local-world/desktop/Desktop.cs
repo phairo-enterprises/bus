@@ -58,7 +58,7 @@ internal sealed class Desktop : Form {
             StartPosition = FormStartPosition.Manual;
             Location = new Point(SystemInformation.VirtualScreen.Right + 100, 0);
             ShowInTaskbar = false;
-        } else if (!benchmark) WindowState = FormWindowState.Maximized;
+        }
         view.Dock = DockStyle.Fill;
         view.DefaultBackgroundColor = Color.Black;
         status.Dock = DockStyle.Fill;

@@ -1,9 +1,5 @@
 // main.js - v0.10
 
-function fullscreenElement() {
-    return document.fullscreenElement || document.webkitFullscreenElement;
-}
-
 function setShellLaunched(launched) {
     document.body.classList.toggle('launched', launched);
     document.body.classList.toggle('paused', !launched);
@@ -39,20 +35,6 @@ function setShellLaunched(launched) {
     const localCarStart = location.origin === 'http://192.168.66.1:12783' && !route.has('open');
     let pendingWorldEntry = localCarStart || route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
-
-    function requestImmersion() {
-        const root = document.documentElement;
-        if (fullscreenElement() || navigator.standalone ||
-            matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
-        try {
-            if (root.requestFullscreen) {
-                // Some browsers run the experience windowed.
-                root.requestFullscreen({navigationUI:'hide'}).catch(() => {});
-            } else if (root.webkitRequestFullscreen) {
-                root.webkitRequestFullscreen();
-            }
-        } catch {}
-    }
 
     async function mountGame() {
         await globalThis.mapStreamReady;
@@ -113,9 +95,8 @@ function setShellLaunched(launched) {
         }
     }
 
-    async function enter(event) {
+    async function enter() {
         if (!player && window.backupStratsRendererUnavailable) return;
-        if (event?.isTrusted && !pendingTextEntry) requestImmersion();
         setShellLaunched(true);
         if (!player) return;
         if (document.body.classList.contains('playing')) {
@@ -165,7 +146,7 @@ function setShellLaunched(launched) {
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         event.preventDefault();
         pendingTextEntry = true;
-        enter(event);
+        enter();
     });
     if (player && (pendingWorldEntry || pendingTextEntry)) {
         if (document.readyState === 'loading') {
@@ -224,15 +205,6 @@ function setShellLaunched(launched) {
         window.addEventListener('resize', () => { stopDrag(); place(xOffset, yOffset); });
     }
 })();
-
-function syncFullscreen() {
-    const fullscreen=Boolean(fullscreenElement());
-    // Native permission prompts may leave fullscreen while a form is open.
-    if (!fullscreen && document.getElementById('panel')?.open) return;
-    setShellLaunched(fullscreen);
-}
-document.addEventListener('fullscreenchange', syncFullscreen);
-document.addEventListener('webkitfullscreenchange', syncFullscreen);
 
 function reportSceneFailure(error) {
     window.backupStratsRendererUnavailable = true;
