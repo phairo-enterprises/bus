@@ -31,7 +31,8 @@
     }catch{}
   }
   let scope='',expanded=false,placement,drag=null,suppressedClick=false;
-  let textKeyboard,textHost,fieldAtPress;
+  let profile=null,bumperEntry={};
+  let fieldAtPress;
   const defaults=()=>({handle:'board.apps',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}],
     keyboardEdge:'right'});
   const setup=()=>prefs.layouts?.[scope] || defaults();
@@ -52,6 +53,7 @@
     move(x*(innerWidth-bar.offsetWidth),y*(innerHeight-bar.offsetHeight));
   }
   function show(x,y){
+    if(bar.inert)return;
     bar.hidden=false;
     doc.body.classList.add('bumper-awake');
     if(!prefs.locked && Number.isFinite(x)){
@@ -60,7 +62,6 @@
     }else restore();
   }
   function close(){
-    closeTextKeyboard();
     if(doc.querySelector('dialog[open]') && board()?.visible)board().back();
     else board()?.close();
     bar.hidden=true;changed();
@@ -71,7 +72,7 @@
     save();updateButtons();
   }
   function dock(width,height){
-    if(bar.hidden)return null;
+    if(bar.hidden||bar.inert)return null;
     const bounds=bar.getBoundingClientRect(),margin=4;
     const above=Math.max(0,bounds.top-margin),below=Math.max(0,innerHeight-bounds.bottom-margin);
     let onTop=prefs.side?prefs.side==='above':above>=below;
@@ -106,37 +107,25 @@
     if(!doc.querySelector('dialog[open]'))return false;
     doc.dispatchEvent(new Event('shellgamekeyboard'));return true;
   }
-  function positionTextKeyboard(){
-    if(!textHost)return;
-    const panel=textHost.querySelector('.max-qwerty'),box=dock(Math.min(800,innerWidth*.96),innerHeight*.55);
-    if(!panel || !box)return;
-    Object.assign(panel.style,{inset:'auto',left:box.left+'px',top:box.top+'px',width:box.width+'px',
-      maxHeight:box.height+'px',transform:box.above?'translateY(-100%)':'none'});
-  }
-  function closeTextKeyboard(){
-    if(!textKeyboard)return;
-    textKeyboard.destroy();textHost.remove();textHost=null;textKeyboard=null;fieldAtPress=null;
-    expanded=Boolean(board()?.visible);updateButtons();
-  }
   function toggleKeyboard(){
-    if(textKeyboard){closeTextKeyboard();return;}
+    if(bar.inert)return;
     const field=fieldAtPress || doc.activeElement;
     fieldAtPress=null;
-    if(window.MAXTouchDeck?.keyboard && !field?.closest?.('.command-board') &&
+    const current=board();
+    if(window.MAXCommandBoard?.editing || window.MAXCommandBoard?.loadoutBox('keyboard')?.removed){current?.toggleKeys();return;}
+    if(current?.editingField){current.back();return;}
+    if(window.MAXTouchDeck?.keyboard && !field?.matches?.('[aria-label="Search commands"]') &&
         field?.matches?.('textarea,input:not([type]),input[type=text],input[type=search],input[type=tel],input[type=url],input[type=email],input[type=password]') &&
         !field.disabled && !field.readOnly && field.isConnected && field.getClientRects().length){
-      textHost=make('div','bumper-text-keyboard',bar.parentElement);
-      textKeyboard=window.MAXTouchDeck.keyboard(textHost,{onClose:closeTextKeyboard});
-      textKeyboard.open(field);expanded=true;updateButtons();positionTextKeyboard();
-      return;
+      if(!field.dispatchEvent(new Event('shellfieldkeyboard',{bubbles:true,cancelable:true})))return;
+      if(current?.openField(field))return;
     }
     if(modalKeyboard())return;
-    const current=board();
-    if(current)current.toggleFull();
+    if(current)current.toggleKeys();
     else doc.dispatchEvent(new Event('shellkeyboardtoggle',{cancelable:true}));
   }
   function run(command){
-    if(textKeyboard){closeTextKeyboard();if(command==='board.back')return;}
+    if(bar.inert)return;
     if(command==='board.back' && !board() && doc.querySelector('dialog[open]')){
       doc.getElementById('close-panel')?.click();return;
     }
@@ -175,7 +164,7 @@
     el.dataset.command=slot.command;
     if(slot.id==='back')el.title=slot.label+' · Hold to close bumper';
     el.addEventListener('pointerdown',event=>{
-      if(event.button!==0 || heldSlots.has(event.pointerId))return;
+      if(bar.inert || event.button!==0 || heldSlots.has(event.pointerId))return;
       delete el.dataset.cancelClick;
       const owner=board(),token='bumper:'+event.pointerId;
       const contact={owner,token,command:slot.command,button:el};
@@ -270,13 +259,13 @@
     const id=context.id==='course'?context.inputContext?.split(':')[0]||context.id:
       context.inputContext?.startsWith('hollow-soul:')?'hollow-soul':context.id;
     const newProfile=id!==scope;
-    scope=id;expanded=open || Boolean(textKeyboard);
+    scope=id;expanded=open;
     if(newProfile)render();else updateButtons();
     if(open && bar.hidden)show();
     else if(newProfile)restore();
   }
   handle.addEventListener('pointerdown',event=>{
-    if(event.button!==0 || drag)return;
+    if(bar.inert || event.button!==0 || drag)return;
     suppressedClick=false;
     const bounds=bar.getBoundingClientRect();
     drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:bounds.left,top:bounds.top};
@@ -290,7 +279,12 @@
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(event,e=>{
     if(drag?.id!==e.pointerId)return;
-    drag=null;if(suppressedClick)persistPosition();
+    drag=null;
+    if(suppressedClick){
+      persistPosition();
+      const {x,y}=box();
+      window.MAXCommandBoard?.changeLoadout('bumper',{x,y});
+    }
     if(event!=='pointerup')suppressedClick=true;
   });
   handle.addEventListener('click',event=>{
@@ -300,7 +294,7 @@
   let wakePointer=null;
   doc.addEventListener('pointerdown',event=>{
     wakePointer=null;
-    if(!bar.hidden || event.button!==0 || doc.pointerLockElement || doc.body.classList.contains('paused'))return;
+    if(bar.inert || !bar.hidden || event.button!==0 || doc.pointerLockElement || doc.body.classList.contains('paused'))return;
     show(event.clientX,event.clientY);
     if(event.target.closest('button,a,input,textarea,select,label,dialog,.command-board,[contenteditable=true]'))return;
     wakePointer=event.pointerId;
@@ -320,13 +314,31 @@
     }
   },true);
   window.addEventListener('max:toggle-bumper-lock',()=>{if(bar.hidden)show();setPinned();});
-  window.addEventListener('max:bumper-layout',positionTextKeyboard);
   window.addEventListener('resize',()=>{placement=savedPosition()||placement;restore();updateButtons();});
   window.addEventListener('blur',()=>{endSlots();drag=null;wakePointer=null;});
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden){endSlots();drag=null;wakePointer=null;}});
-  doc.addEventListener('shellstatechange',()=>{closeTextKeyboard();endSlots();drag=null;updateButtons();});
-  doc.addEventListener('close',event=>{if(textHost && event.target.contains(textHost))closeTextKeyboard();},true);
-  window.MAXBumper={dock,sync,configure};
+  doc.addEventListener('shellstatechange',()=>{endSlots();drag=null;updateButtons();});
+  function box(){
+    const width=bar.offsetWidth||172,height=bar.offsetHeight||70;
+    const [x,y]=placement||savedPosition()||[.035,.84];
+    return {x:(width/2+x*(innerWidth-width))/innerWidth,y:(height/2+y*(innerHeight-height))/innerHeight,
+      w:width/innerWidth,h:height/innerHeight};
+  }
+  function applyLoadout(next,entry){
+    const switched=profile!==next;
+    if(!switched && ['x','y','w','h','removed','visible'].every(key=>bumperEntry[key]===entry[key]))return;
+    profile=next;bumperEntry={...entry};
+    if(bar.inert){endSlots();drag=null;}
+    bar.style.width=Number.isFinite(entry.w)?entry.w*innerWidth+'px':'';
+    bar.style.height=Number.isFinite(entry.h)?entry.h*innerHeight+'px':'';
+    if(Number.isFinite(entry.x)||Number.isFinite(entry.y)){
+      const position=box();
+      move((entry.x??position.x)*innerWidth-bar.offsetWidth/2,(entry.y??position.y)*innerHeight-bar.offsetHeight/2);
+    }else if(switched){
+      placement=savedPosition();restore();
+    }
+  }
+  window.MAXBumper={dock,sync,configure,applyLoadout,box};
   render();
   board()?.refresh(true);
   doc.body.classList.add('bumper-shell-ready');
