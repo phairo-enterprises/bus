@@ -1,5 +1,7 @@
 import { PLATE_HZ } from './gravy-core.js';
 import { createFoundationInput } from './input.js';
+import { createReplayPlayback } from './replay-playback.js';
+import { loadRecording, MAX_RECORDING_CHARS, parseRecording, saveRecording, serializeRecording } from './recording-store.js';
 import { createFoundationSession, MAX_CHECKPOINT_CHARS, MAX_RECORDING_TICKS } from './records.js';
 import { createFoundationScene, readPreferences, updatePreference } from './scene.js';
 
@@ -9,7 +11,10 @@ const canvas = root.querySelector('#scene');
 const start = root.querySelector('#start');
 const panel = root.querySelector('#foundation-panel');
 const status = panel.querySelector('[role=status]');
-const fileInput = panel.querySelector('[type=file]');
+let fileInput = panel.querySelector('[type=file]');
+const pauseReplay = root.querySelector('#foundation-replay-pause');
+const endReplay = root.querySelector('#foundation-replay-cancel');
+const replayStatus = root.querySelector('#foundation-replay-status');
 const field = name => panel.querySelector('[name="' + name + '"]');
 const button = action => panel.querySelector('[data-action="' + action + '"]');
 const preferenceKey = 'max-level-madness.plate.v1';
@@ -20,15 +25,20 @@ const scene = createFoundationScene(canvas);
 root.classList.toggle('hide-world-pointer', prefs.hideWorldPointer === true);
 
 let started = false, blurred = false, board, lastTime = null, fraction = 0;
+let playback = null, manuallyPaused = false;
 let running = false, importRequest = 0;
+let selectedRecording = null;
 function shellActive() {
   return !root.hidden && document.body.classList.contains('playing') &&
     !document.body.classList.contains('paused') && !document.hidden && !blurred;
 }
-function canPlay() { return started && shellActive() && !panel.open && !board?.blocking; }
-const input = createFoundationInput(canvas, scene, canPlay, mouseTurn);
+function canPresent() { return started && shellActive() && !panel.open && !board?.blocking; }
+function canPlay() { return !playback && canPresent(); }
+// The canvas adapter handles camera look and zoom. Movement enters only via live controls.
+const input = createFoundationInput(canvas, scene, canPresent, mouseTurn);
 
 function release() {
+  playback?.pause();
   board?.releaseInputs();
   input.clear();
   session.resume();
@@ -69,11 +79,32 @@ function refreshForm() {
   height.value = value;
   height.disabled = scene.lens.zoom >= 5 || scene.height.sightline !== 'elevated';
   button('record').textContent = session.recording ? 'Stop recording' : 'Start recording';
-  button('replay').disabled = !session.hasRecording;
-  const seconds = (session.recordedTicks / PLATE_HZ).toFixed(1);
+  button('record').disabled = Boolean(playback);
+  const busy = Boolean(playback) || session.recording;
+  for (const action of ['replay', 'save-recording', 'export-recording']) {
+    button(action).disabled = busy || !selectedRecording;
+  }
+  button('load-recording').disabled = button('import-recording').disabled = busy;
+  button('load').disabled = button('import').disabled = Boolean(playback);
+  button('end-replay').hidden = !playback;
+  pauseReplay.hidden = endReplay.hidden = !playback;
+  pauseReplay.textContent = manuallyPaused ? 'Resume replay' : 'Pause replay';
+  const ticks = session.recording ? session.recordedTicks : selectedRecording?.commands.length ?? 0;
+  const seconds = (ticks / PLATE_HZ).toFixed(1);
   root.querySelector('#foundation-recording').textContent = session.recording ?
-    'Recording · ' + seconds + ' s' : session.hasRecording ?
-    'Retained run · ' + seconds + ' s' : 'Limit ' + (MAX_RECORDING_TICKS / PLATE_HZ) + ' seconds.';
+    'Recording · ' + seconds + ' s' : selectedRecording ?
+    'Selected recording · ' + seconds + ' s' : 'Limit ' + (MAX_RECORDING_TICKS / PLATE_HZ) + ' seconds.';
+}
+function showReplayStatus(message) {
+  replayStatus.textContent = message;
+  if (panel.open) status.textContent = message;
+}
+function captureCompletedRecording() {
+  const recording = session.stopRecording();
+  if (!recording.commands.length) return false;
+  selectedRecording = recording;
+  importRequest++;
+  return true;
 }
 function openPanel() {
   if (!shellActive() || panel.open) return;
@@ -90,6 +121,8 @@ panel.addEventListener('close', () => {
   if (shellActive()) canvas.focus({preventScroll:true});
 });
 root.querySelector('#foundation-menu').addEventListener('click', openPanel);
+pauseReplay.addEventListener('click', togglePlaybackPause);
+endReplay.addEventListener('click', cancelPlayback);
 root.querySelector('#foundation-resume').addEventListener('click', () => { panel.close(); startPlay(); });
 start.addEventListener('click', startPlay);
 
@@ -119,7 +152,7 @@ board = globalThis.MAXCommandBoard.create({
   },
   onKeyboardChange:visible => {
     document.body.classList.toggle('game-keyboard-visible', visible);
-    if (board?.blocking && running) release();
+    if (board?.blocking) release();
   }
 });
 document.body.classList.add('command-board-ready');
@@ -140,6 +173,7 @@ document.addEventListener('visibilitychange', syncShell);
 window.addEventListener('blur', () => { blurred = true; syncShell(); });
 window.addEventListener('focus', () => { blurred = false; syncShell(); });
 window.addEventListener('pagehide', () => { blurred = true; syncShell(); });
+window.addEventListener('pagehide', () => { importRequest++; });
 window.addEventListener('pageshow', () => { blurred = false; syncShell(); });
 
 // Command-board remaps get first refusal. Unassigned arrow keys also move.
@@ -155,7 +189,7 @@ window.addEventListener('keydown', event => {
   event.preventDefault();
   if (event.repeat) return;
   if (!started) startPlay();
-  input.hold(action, event.code, true);
+  if (canPlay()) input.hold(action, event.code, true);
 });
 window.addEventListener('keyup', event => {
   if (arrows[event.code]) input.hold(arrows[event.code], event.code, false);
@@ -174,43 +208,56 @@ panel.addEventListener('change', event => {
   if (name) refreshForm();
 });
 panel.addEventListener('click', event => {
-  const action = event.target.closest('[data-action]')?.dataset.action;
-  if (!action) return;
+  const control = event.target.closest('[data-action]');
+  if (!control || control.disabled || !panel.open) return;
+  const action = control.dataset.action;
+  const request = ++importRequest;
   try {
     switch (action) {
       case 'save':
         status.textContent = 'Saved tick ' + session.save(localStorage) + '.';
         break;
       case 'load':
-        status.textContent = 'Loaded tick ' + session.load(localStorage) + '.';
-        release();
+        restoreLive(() => session.load(localStorage), 'Loaded');
         break;
-      case 'export': {
-        const blob = new Blob([session.exportCheckpoint()], {type:'application/json'});
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = 'max-gravy-tick-' + session.state.tick + '.json';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      case 'export':
+        downloadJSON(session.exportCheckpoint(), 'max-gravy-tick-' + session.state.tick + '.json');
         status.textContent = 'Exported tick ' + session.state.tick + '.';
         break;
-      }
       case 'import':
-        fileInput.value = '';
-        fileInput.click();
+      case 'import-recording':
+        pickFile(action === 'import' ? 'checkpoint' : 'recording', request);
         return;
       case 'record':
         if (session.recording) {
-          session.stopRecording();
-          status.textContent = 'Recording stopped at tick ' + session.state.tick + '.';
+          status.textContent = captureCompletedRecording()
+            ? 'Recording stopped at tick ' + session.state.tick + '.'
+            : 'Recording stopped before the first tick.';
         } else {
           session.startRecording();
+          showReplayStatus('');
           status.textContent = 'Recording starts on resume.';
         }
         break;
       case 'replay':
-        status.textContent = 'Replayed ' + session.replay() + ' ticks. End state verified.';
-        release();
+        startPlayback(selectedRecording);
+        return;
+      case 'end-replay':
+        cancelPlayback();
+        return;
+      case 'save-recording':
+        saveRecording(localStorage, selectedRecording);
+        status.textContent = 'Recording saved.';
+        break;
+      case 'load-recording': {
+        const candidate = loadRecording(localStorage);
+        if (candidate) selectedRecording = candidate;
+        status.textContent = candidate ? 'Saved recording selected.' : 'No saved recording.';
+        break;
+      }
+      case 'export-recording':
+        downloadJSON(serializeRecording(selectedRecording), 'max-gravy-recording-' + selectedRecording.end.state.tick + '.json');
+        status.textContent = 'Recording exported.';
         break;
       case 'layout':
       case 'remap':
@@ -223,29 +270,111 @@ panel.addEventListener('click', event => {
     refreshForm();
   } catch (error) { status.textContent = error.message; }
 });
-fileInput.addEventListener('change', async () => {
-  const file = fileInput.files[0];
-  if (!file) return;
-  const request = ++importRequest;
-  try {
-    if (file.size > MAX_CHECKPOINT_CHARS) throw new RangeError('Checkpoint exceeds 64 KiB.');
-    const json = await file.text();
-    if (request !== importRequest || !panel.open) return;
-    status.textContent = 'Imported tick ' + session.importCheckpoint(json) + '.';
-    release();
-    refreshForm();
-  } catch (error) { if (request === importRequest) status.textContent = error.message; }
-});
+function downloadJSON(text, filename) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+  link.download = filename;
+  try { link.click(); }
+  finally { setTimeout(() => URL.revokeObjectURL(link.href), 10000); }
+}
+
+function restoreLive(restore, verb) {
+  const wasRecording = session.recording;
+  const tick = restore();
+  if (wasRecording) captureCompletedRecording();
+  release();
+  status.textContent = verb + ' tick ' + tick + '.';
+}
+
+function pickFile(kind, request) {
+  // Bind the operation and generation to the picker itself, including a late change event.
+  const picker = fileInput.cloneNode(false);
+  fileInput.replaceWith(picker);
+  fileInput = picker;
+  const recording = kind === 'recording';
+  const current = () => request === importRequest && panel.open && !playback &&
+    (!recording || !session.recording) && document.body.classList.contains('playing') &&
+    !document.body.classList.contains('paused');
+  picker.addEventListener('change', async () => {
+    const file = picker.files[0];
+    if (!file || !current()) return;
+    try {
+      if (file.size > (recording ? MAX_RECORDING_CHARS : MAX_CHECKPOINT_CHARS)) {
+        throw new RangeError(recording ? 'Recording exceeds 4 MiB.' : 'Checkpoint exceeds 64 KiB.');
+      }
+      const json = await file.text();
+      if (!current()) return;
+      if (recording) {
+        selectedRecording = parseRecording(json);
+        status.textContent = 'Imported recording selected.';
+      } else {
+        restoreLive(() => session.importCheckpoint(json), 'Imported');
+      }
+      refreshForm();
+    } catch (error) { if (current()) status.textContent = error.message; }
+  }, {once:true});
+  picker.click();
+}
+
+function startPlayback(tape) {
+  if (playback || session.recording) throw new Error('Finish the current recording or replay first.');
+  const next = createReplayPlayback(tape);
+  release();
+  playback = next;
+  manuallyPaused = false;
+  panel.close();
+  startPlay();
+  showReplayStatus('Replaying recording.');
+  refreshForm();
+}
+
+function togglePlaybackPause() {
+  if (!playback) return;
+  manuallyPaused = !manuallyPaused;
+  if (manuallyPaused) playback.pause();
+  else if (canPresent()) playback.resume();
+  showReplayStatus(manuallyPaused ? 'Replay paused.' : 'Replaying recording.');
+  refreshForm();
+}
+
+function returnToLive(outcome) {
+  playback = null;
+  manuallyPaused = false;
+  release();
+  const messages = {
+    completed:'Replay complete. End state verified.',
+    mismatch:'Replay ended with a different state.',
+    cancelled:'Replay cancelled.'
+  };
+  showReplayStatus(messages[outcome]);
+  refreshForm();
+}
+
+function cancelPlayback() {
+  if (playback) returnToLive(playback.cancel());
+}
 
 function draw(now) {
+  if (playback) {
+    if (canPresent() && !manuallyPaused) playback.resume();
+    else playback.pause();
+    const outcome = playback.frame(now);
+    if (shellActive()) scene.draw(playback.state);
+    // The terminal pose owns this frame. The next live frame takes a fresh clock anchor.
+    if (outcome === 'completed' || outcome === 'mismatch') returnToLive(outcome);
+    requestAnimationFrame(draw);
+    return;
+  }
   if (canPlay()) {
     if (lastTime !== null) fraction += Math.max(0, Math.min(100, now - lastTime)) * PLATE_HZ / 1000;
     lastTime = now;
     running = true;
+    const wasRecording = session.recording;
     while (fraction >= 1) {
       session.step(input.packet(session.state.tick));
       fraction--;
     }
+    if (wasRecording && !session.recording) captureCompletedRecording();
   } else if (running) release();
   if (shellActive()) scene.draw(session.state);
   requestAnimationFrame(draw);
