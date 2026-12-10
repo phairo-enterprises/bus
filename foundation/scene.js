@@ -70,12 +70,50 @@ export function createPrimaryLens(T, camera, lens, height) {
   };
 }
 
+function createAvatar(T) {
+  const size = 128;
+  const pixels = new Uint8Array(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x + .5 - size / 2, dy = y + .5 - size / 2;
+      pixels[4 * (y * size + x) + 3] = dx * dx + dy * dy <= size * size / 4 ? 255 : 0;
+    }
+  }
+  const mask = new T.DataTexture(pixels, size, size, T.RGBAFormat);
+  mask.magFilter = T.LinearFilter;
+  mask.minFilter = T.LinearMipmapLinearFilter;
+  mask.generateMipmaps = true;
+  mask.needsUpdate = true;
+  const diameter = avatarRadius * 2;
+  // The opaque pass writes depth only for texels inside the circle.
+  const avatar = new T.Mesh(new T.PlaneGeometry(diameter, diameter),
+    new T.MeshBasicMaterial({map:mask, color:0xf3a354, alphaTest:.5}));
+  avatar.name = 'foundation-avatar';
+  return avatar;
+}
+
+function createGroundReference(T) {
+  const marks = new T.Group();
+  marks.name = 'ground-reference';
+  const material = new T.MeshBasicMaterial({color:0x87927c});
+  // Three ground strokes around the starting position give distance and direction.
+  const geometry = new T.PlaneGeometry(1, 1);
+  for (const [x, z, length, angle] of [[-62, -84, 44, .22], [92, -180, 30, -.54], [24, 110, 22, .8]]) {
+    const mark = new T.Mesh(geometry, material);
+    mark.rotation.x = -Math.PI / 2;
+    mark.rotation.z = angle;
+    mark.scale.set(length, 5, 1);
+    mark.position.set(x, 0, z);
+    marks.add(mark);
+  }
+  return marks;
+}
+
 export function createFoundationScene(canvas) {
   const T = globalThis.THREE;
   const renderer = new T.WebGLRenderer({canvas, antialias:true});
   const scene = new T.Scene();
-  scene.background = new T.Color(0xb3c6cb);
-  scene.fog = new T.FogExp2(0xb3c6cb, .00019);
+  scene.background = new T.Color(0x26374a);
   const camera = new T.PerspectiveCamera(46, 1, 1, 1000000);
   const savedMode = readPreferences(cameraKey).mode;
   const lens = createCameraViewState(bodyViews.includes(savedMode) ? savedMode : 'follow',
@@ -83,21 +121,12 @@ export function createFoundationScene(canvas) {
   const height = createFollowCameraHeight();
   const frame = createPrimaryLens(T, camera, lens, height);
   const eye = {lookX:0, lookZ:-1024, lookRoll:0, lookPitch:0, facing:1};
-  const sphere = new T.Mesh(new T.SphereGeometry(avatarRadius, 32, 24),
-    new T.MeshStandardMaterial({color:0xc75b37, roughness:.56}));
-  scene.add(sphere, new T.HemisphereLight(0xffffff, 0x999783, 1.15));
-  const sun = new T.DirectionalLight(0xffeed1, 1.12);
-  sun.position.set(-3, 6, 4);
-  scene.add(sun);
+  const avatar = createAvatar(T);
+  const reference = createGroundReference(T);
   const ground = new T.Mesh(new T.PlaneGeometry(1000000, 1000000),
-    new T.MeshBasicMaterial({color:0x859991, side:T.DoubleSide}));
+    new T.MeshBasicMaterial({color:0x536958, side:T.DoubleSide}));
   ground.rotation.x = -Math.PI / 2;
-  scene.add(ground);
-  const gridStep = 128;
-  const grid = new T.GridHelper(8192, 8192 / gridStep, 0x667b72, 0x667b72);
-  grid.material.transparent = true;
-  grid.material.opacity = .45;
-  scene.add(grid);
+  scene.add(ground, reference, avatar);
   const contact = new T.Mesh(new T.CircleGeometry(avatarRadius * .9, 32),
     new T.MeshBasicMaterial({color:0x263c3b, transparent:true, opacity:.22, depthWrite:false}));
   contact.rotation.x = -Math.PI / 2;
@@ -113,15 +142,15 @@ export function createFoundationScene(canvas) {
       lastWidth = width; lastHeight = viewportHeight; ratio = dpr;
     }
     const x = state.x / PLATE_SCALE, y = state.y / PLATE_SCALE, z = state.z / PLATE_SCALE;
-    // Use a moving X/Z origin for GPU precision. Only the ground grid's phase
-    // depends on the absolute coordinates; the eye and body share one pose.
-    sphere.position.set(0, avatarRadius - y, 0);
-    grid.position.set(-(x % gridStep), .08, -(z % gridStep));
+    // Convert world-fixed ground marks into the body's moving X/Z origin.
+    avatar.position.set(0, avatarRadius - y, 0);
+    reference.position.set(-x, .08, -z);
     contact.position.set(0, .16, 0);
     contact.material.opacity = .23 / (1 + Math.max(0, -y) / 100);
-    sphere.visible = lens.view !== 'first' && lens.zoom < 5;
-    frame(sphere.position, eye, width, viewportHeight);
-    screenAnchor = avatarScreenAnchor(camera, sphere.position, width, viewportHeight, !sphere.visible);
+    avatar.visible = lens.view !== 'first' && lens.zoom < 5;
+    frame(avatar.position, eye, width, viewportHeight);
+    avatar.quaternion.copy(camera.quaternion);
+    screenAnchor = avatarScreenAnchor(camera, avatar.position, width, viewportHeight, !avatar.visible);
     renderer.render(scene, camera);
   }
   return {draw, eye, lens, height, anchor:() => screenAnchor,
