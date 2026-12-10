@@ -26,7 +26,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
     }
   };
   const runtime={
-    graphicsEdition:()=>'5.0',root:{dataset:{}},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
+    graphicsEdition:()=>'5.0',commandBoard:null,minimapPins:{revision:0},root:{dataset:{}},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
     observationMap:mapCanvas,courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
     shellActive:on,document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,

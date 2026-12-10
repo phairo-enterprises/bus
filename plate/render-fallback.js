@@ -156,7 +156,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const traveler=createHollowSoulTraveler(T,indexTraveler);
   const bonusTraveler=createBonusTraveler(T,indexTraveler);
-  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveyItems=[], surveySelection, targets=[];
+  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveyExtras=[], surveyLookup=new WeakMap(), surveySelection, targets=[];
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   let updateBonus=null;
   const movingMeshes=new Map();
@@ -221,7 +221,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     environmentProxies.clearStage();
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
-    resources.clear();cabinets.clear();panorama.clear();all=[];surveyItems=[];targets=[];
+    resources.clear();cabinets.clear();panorama.clear();all=[];surveyExtras=[];surveyLookup=new WeakMap();targets=[];
     sphereComparison.clear();comparisonSurface=null;
   }
   let builtEdition;
@@ -321,7 +321,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(!group.userData.cabinetId)continue;
       const bounds=new T.Box3().setFromObject(group);
       const center=bounds.getCenter(new T.Vector3()).divideScalar(unit),span=bounds.getSize(new T.Vector3()).divideScalar(unit);
-      cabinets.set(group.userData.cabinetId,{cabinet:true,cabinetRoot:group,x:center.x,y:center.y,z:center.z,w:span.x,h:span.y,d:span.z});
+      const cabinet={cabinet:true,cabinetRoot:group,bounds:borders.bounds(group),x:center.x,y:center.y,z:center.z,w:span.x,h:span.y,d:span.z};
+      cabinets.set(group.userData.cabinetId,cabinet);
+      surveyLookup.set(group,cabinet);
     }
     const v=new T.Vector3();
     function indexObject(object){
@@ -371,12 +373,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         }
       }
       item.bounds=borders.bounds(object);
+      surveyLookup.set(object,item);
       all.push(item);
     }
     stage.traverse(indexObject);
     drawHousing=state.mapId==='backup-strats' && !state.map.waitRoom ? createHousingScene(T,stage,own,mesh=>{
       borders.add(mesh);indexObject(mesh);
     },mesh=>{
+      surveyLookup.delete(mesh);
       borders.remove(mesh);
       const i=all.findIndex(item=>item.object===mesh);
       if(i>=0)all.splice(i,1);
@@ -769,7 +773,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const w=optic?canvas.width:canvas.clientWidth,h=optic?canvas.height:canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();
-    if(!optic && !options.compareFrame && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
+    if(!optic && !options.compareFrame && !options.wakeMap && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
     frameVertices=opaqueFaces=transparentFaces=texturedFaces=0;
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
@@ -870,7 +874,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const sphereOnly=!optic && comparison.active();
     const capturePair=!optic && !sphereOnly && typeof options.compareFrame==='function';
     let queue=[],usingSource=sphereOnly;
-    const observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyItems=[];surveySelection=state.selectedDeviceId;
+    const resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyExtras=[];surveySelection=state.selectedDeviceId;
     function enqueueTrails(){
       if(state.commaRoad)forEachCommaRoadSegment(state.commaRoad.actor,state.commaRoad.preview,(first,last,color)=>{
         const tint='#'+color.toString(16).padStart(6,'0');
@@ -912,14 +916,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     drawHousing?.(state.housing);
     const nearest=new T.Vector3();
     counts={near:0,middle:0,far:0,hidden:0};
-    function record(item) {
-      if(observed.has(item.key))return;
-      observed.add(item.key);
-      const cabinet=cabinets.get(item.id);
-      if(cabinet){
-        if(!observed.has(cabinet)){observed.add(cabinet);surveyItems.push(cabinet);}
-      }else if(!item.object?.userData.terrainPreview)surveyItems.push(item);
-    }
     function classify(item) {
       if(optic){
         if(!opticSlice.intersectsBox(item.bounds) || (item.object && !borders.admits(item.object)))return;
@@ -935,7 +931,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const range=observedDistance(nearest,observers[index]);
         if(range<distance){distance=range;owner=index;}
       }
-      if(!(capturePair && usingSource))record(item);
+      if(!item.object && !(capturePair && usingSource))surveyExtras.push(item);
       if(!Number.isFinite(distance)){counts.hidden++;return;}
       if(distance>=middle){
         counts.far++;
@@ -1268,6 +1264,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     onFrameVertices?.(frameVertices,opaqueFaces,transparentFaces,texturedFaces);
     lastWork=performance.now()-now;
   }
+  function pickClient(x,y,chartOnly=false){
+    const rect=canvas.getBoundingClientRect();
+    if(x<rect.left || y<rect.top || x>=rect.right || y>=rect.bottom || !rect.width || !rect.height || surface.style.opacity==='0')return;
+    return pick((x-rect.left)*canvas.clientWidth/rect.width,(y-rect.top)*canvas.clientHeight/rect.height,chartOnly);
+  }
   function pick(x,y,chartOnly=false) {
     function inPath(path,rule='nonzero'){
       ctx.save();ctx.resetTransform();const inside=ctx.isPointInPath(path,x,y,rule);ctx.restore();
@@ -1333,27 +1334,36 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const release=e=>{
     const touch=contacts.get(e.pointerId);
     if(!touch)return;
-    const rect=canvas.getBoundingClientRect();
-    if(e.type==='pointerup'&&!touch.body&&!touch.moved&&canControl())
-      pick((e.clientX-rect.left)*canvas.clientWidth/rect.width,(e.clientY-rect.top)*canvas.clientHeight/rect.height);
+    if(e.type==='pointerup'&&!touch.body&&!touch.moved&&canControl())pickClient(e.clientX,e.clientY);
     contacts.delete(e.pointerId);pinch=null;
   };
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,release,{signal});
   window.addEventListener('blur',()=>{contacts.clear();pinch=null;},{signal});
   canvas.addEventListener('wheel',e=>{if(canControl()){e.preventDefault();inputZoom.set(inputZoom.read()*Math.exp(-e.deltaY*.0018));}},{signal,passive:false});
-  function mapSolids(selectedDeviceId=surveySelection,surveyBounds){
+  function mapSolids(selectedDeviceId=surveySelection,surveyBounds,metrics){
+    // The forward view already owns the static and moving world-bounds tree.
+    // Query that tree from each pin, independently of forward-camera culling.
+    const records=surveyBounds?borders.inBox(surveyBounds,surveyLookup,metrics):new Set(all.map(item=>cabinets.get(item.id)??item));
+    const candidates=surveyBounds?records:[...records,...surveyExtras];
     const solids=[];
-    for(const item of surveyItems){
+    for(const item of candidates){
+      const root=item.cabinetRoot??item.object;
+      if(!surveyBounds && root?.userData.terrainPreview)continue;
+      if(root){
+        let shown=true;
+        for(let node=root;node && shown;node=node.parent)shown=node.visible;
+        if(!shown || root.material?.visible===false)continue;
+      }
+      if(surveyBounds && !item.bounds.intersectsBox(surveyBounds))continue;
       if(item.cabinetRoot){
         solids.push({...item,selected:item.cabinetRoot.userData.cabinetId===selectedDeviceId});
         continue;
       }
-      if(surveyBounds && !item.bounds.intersectsBox(surveyBounds))continue;
       const {min,max}=item.bounds;
       solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
         cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===selectedDeviceId),
-        model:item.object,round:item.ball,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
+        bounds:item.bounds,model:item.object,round:item.ball,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
         portrait:item.sphere?avatarArt(T,canvas.ownerDocument,item.color):null,ghost:item.ghost,
         terrainSurface:item.object?.userData.surveySurface===true,
         ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});
@@ -1394,11 +1404,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,
     mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
     warmView(point,actor,deadline){return environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
-    newsroomAt(x,y){
-      const rect=canvas.getBoundingClientRect();
-      if(x<rect.left || y<rect.top || x>=rect.right || y>=rect.bottom || surface.style.opacity==='0')return;
-      return pick((x-rect.left)*canvas.clientWidth/rect.width,(y-rect.top)*canvas.clientHeight/rect.height,true);
-    },
+    newsroomAt:(x,y)=>pickClient(x,y,true),
     setCinematic:active=>lensState.setCinematic(active),opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>eyeBasis?eyeBasis(id,sequence):id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,

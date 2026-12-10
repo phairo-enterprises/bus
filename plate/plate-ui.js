@@ -1,12 +1,15 @@
 import {EngineLessons} from '../tutorial-catalog.js';
-import {eyeManeuvers} from './avatar-eye.js';
+import {createPinMapFrame} from './pin-map-frame.js';
+import {minimapPins} from './minimap-pins.js';
+import {openMinimapPinControls} from './minimap-pin-controls.js';
+import {plateFloorAt} from './tectonic-plates.js';
+import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
-import {cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
+import {avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
 import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialExit} from './tutorial-rooms.js';
 import {arcadeLookOptions,getArcadeLook,setArcadeLook} from './arcade-look.js';
-import {originalCourtyard,terrainPaint} from './arcade-palette.js';
 import {cabinetDetails,cabinetDetail,setCabinetDetail} from './cabinet-shell.js';
 import {OBJECT_LOD_KEY,lodDistance,reloadLodDistances,setLodDistance} from './object-lod.js';
 import {syncCityGeometry} from './community-drift.js';
@@ -311,6 +314,7 @@ function openWorkshop(){
   editorPanel=createWorkshopPanel(workshop,{actor:()=>game.getState().actor,changed:refreshWorkshopWorld,
     network:editorNetwork,refresh:readWorkshopNetwork});
   editorPanel.prepend(museumRelocationPanel(world));
+  editorPanel.append(button('Minimap pins',()=>openPinControls(openWorkshop)));
   openDialog('plate-editor','Tectonic plate editor',editorPanel);
   backgroundWorkshopRead();
 }
@@ -509,7 +513,7 @@ function saveStory(map, abilities,cast=game.storyCast()) {
 root.classList.toggle('program', program);
 
 function toast(message) {
-  if (program || !message) return;
+  if (program || !message || commandBoard?.loadoutVisible?.('status')===false) return;
   $('toast').textContent = message;
   $('toast').classList.add('visible');
   clearTimeout(toastTimer);
@@ -2226,12 +2230,35 @@ function zoomAction(label,ratio){
   },up};
 }
 function openMapSettings(){return buildMapSettingsPage(openDialog);}
+function openPinControls(back=openMapSettings){
+  if(commandBoard?.loadoutVisible?.('extraView')===false)return;
+  if(panel.open)closeDialog();
+  const pose=()=>{
+    const {actor,map,mapId}=world.view(game.getState());
+    return {map,mapId,position:{x:actor.x,y:avatarRadius-actor.y,z:actor.z??0},
+      yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
+  };
+  const show=page=>{
+    if(commandBoard){touchDeck.openPage(page);return;}
+    const buttons=page.items.map(item=>{
+      const control=button(item.label,item.run);
+      control.disabled=Boolean(item.disabled);
+      return control;
+    });
+    openDialog(page.id,page.title,...buttons,button('Back',page.back));
+  };
+  openMinimapPinControls({store:minimapPins,pose,show,back,onError:toast});
+}
 function buildMapSettingsPage(present){
   const [modeField,mode]=makeSelect('View',[['cinematic','Cinematic'],['second','Holographic second view'],['projection','Shadow projection']],ObservationMap.mode);
   mode.onchange=()=>{ObservationMap.select(mode.value);refreshMapPresentation();};
   const [layersField,layers]=makeSelect('Visible layers',ObservationMap.layers.map((layer,i)=>[String(i),layer.label]),String(ObservationMap.visibility));
   layers.onchange=()=>{ObservationMap.setVisibility(Number(layers.value));refreshMapPresentation();};
-  present('minimap','Holographic view',modeField,layersField);
+  const [sizeField,size]=makeSelect('Hologram size',ObservationMap.sizes.map(value=>[value,value]),ObservationMap.size);
+  size.onchange=()=>{ObservationMap.setSize(size.value);refreshMapPresentation();};
+  const pins=button('Minimap pins',()=>openPinControls());
+  pins.disabled=commandBoard?.loadoutVisible?.('extraView')===false;
+  present('minimap','Holographic view',pins,modeField,layersField,sizeField);
 }
 function openLightingSurvey(){
   const exchange=getLightExchange(),reading=tex('p',''),state=()=>world.view(game.getState()).actor;
@@ -2243,13 +2270,25 @@ function openLightingSurvey(){
   }
   reading.textContent=exchange.assignment?describe(exchange.assignment):exchange.completed?
     'Verified lighting at '+exchange.completed+'.':'The surveyor assigns unmeasured sectors and requests checks after changes.';
+  function surveySource(){
+    const task=exchange.assignment,state=world.view(game.getState());
+    const plate=task && state.mapId===hubId && state.map.space?.plates?.find(p=>p.id===task.plateId);
+    if(!plate)return null;
+    const {x,z}=task.position;
+    return {type:'point',name:'Survey '+task.plateId,position:{x,y:avatarRadius-plateFloorAt(plate,x,z),z}};
+  }
+  const pinSurvey=button('Place survey pin',()=>{
+    const source=surveySource();if(!source)return;
+    try{minimapPins.create(hubId,source);openPinControls(openLightingSurvey);}catch(error){reading.textContent=error.message;}
+  });
+  pinSurvey.disabled=!surveySource();
   const take=button('Take a lighting survey',async()=>{
     take.disabled=true;
     try{reading.textContent=describe(await exchange.quest(state()));}
     catch(error){reading.textContent=error.message;}
-    finally{take.disabled=false;}
+    finally{take.disabled=false;pinSurvey.disabled=!surveySource();}
   });
-  openDialog('light-survey','Lighting survey desk',reading,take,button('Graphics settings',openGraphicsSettings),
+  openDialog('light-survey','Lighting survey desk',reading,take,pinSurvey,button('Graphics settings',openGraphicsSettings),
     button('Back to forecast',()=>pickLandmark(newsroomId)));
 }
 function switchGraphicsEdition(){
@@ -2803,6 +2842,12 @@ function showTurnForecast(point,turn) {
   turnForecast.textContent='Projected position after '+seconds+' s · '+pose;
 }
 function drawTurnControls(turn,state) {
+  if(commandBoard?.loadoutVisible?.('status')===false){
+    turnNotice.hidden=true;
+    if(turnNotice.childElementCount)turnNotice.replaceChildren();
+    turnPanelKey='';
+    return;
+  }
   const cabinet=Boolean(cabinetMode);
   const controlsForTurn=cabinet?cabinetControls:game;
   const loading=!cabinet && state.mode==='play' && (state.terrainLoading?'Loading courtyard terrain':state.courseLoading?'Loading course':'');
@@ -3403,6 +3448,16 @@ if (commandBoard) {
   new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
   document.addEventListener('max-platform-menu',()=>{if(shellActive() && game.getState().mode==='demo')touchDeck.openMenu();});
   document.addEventListener('shellgamekeyboard',()=>{if(shellActive()){if(panel.open)dialogSearch.toggle();else touchDeck.toggleMenu();}});
+  document.addEventListener('shellbumperkeys',()=>{
+    if(!shellActive())return;
+    if(panel.open)dialogSearch.toggleKeys();else touchDeck.toggleKeys();
+  });
+  document.addEventListener('shellbumperback',()=>{
+    if(!shellActive())return;
+    if(!panel.open)touchDeck.back();
+    else if(dialogSearch.active)dialogSearch.dismiss();
+    else closeDialog();
+  });
 } else if (pDeck && !program) {
   const virtual=(code,label,short,selector)=>pDeck.gameKey(canvas,code,label,short,selector && root.querySelector(selector));
   const cameraButton=pDeck.command('Change camera','Camera',()=>window.dispatchEvent(new Event('max-camera-next')));
@@ -3472,6 +3527,20 @@ function hollowControlContext() {
 }
 
 const observationMap = $('observationMap');
+let preparePinMap;
+document.addEventListener('maxloadoutchange',()=>{
+  if(commandBoard?.loadoutVisible?.('extraView')===false){
+    ObservationMap.hide(observationMap);
+    if(touchDeck?.pageId?.startsWith('minimap-pin'))touchDeck.close();
+    if(currentDialog?.startsWith('minimap-pin'))closeDialog();
+  }
+  if(commandBoard?.loadoutVisible?.('status')===false){
+    clearTimeout(toastTimer);
+    $('toast').classList.remove('visible');
+    drawTurnControls(null,{});
+  }
+  paintedMap=null;
+});
 function refreshMapPresentation(){
   root.dataset.observationView=ObservationMap.mode;
   touchDeck?.refresh();
@@ -3502,7 +3571,7 @@ const campaignForecast={
   get predictionRevision(){return cabinetPredictionRevision();},
   turnPredictions:()=>cabinetTurnPredictions()
 };
-let mapRequested=false;
+let mapRequested=false,paintedPinRevision=-1;
 
 let settingsFrame=null;
 const staticMenus=new Set(['','camera','graphics','settings','minimap','frame-comparison','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
@@ -3633,20 +3702,29 @@ function frame(time) {
   }else if(settingsFrame){settingsFrame=null;paint=true;}
   const viewMode=mapAvailable && !obscured?(scoped?'second':ObservationMap.mode):'cinematic';
   const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
-  const showMap=viewMode!=='cinematic' && hologram>0;
+  const showMap=viewMode!=='cinematic' && hologram>0 && commandBoard?.loadoutVisible?.('extraView')!==false;
   const layout=showMap && viewMode==='second' && normal>0?'second':showMap?'projection':'cinematic';
   if(root.dataset.viewLayout!==layout){
     root.dataset.viewLayout=layout;paint=true;
   }
   const showForwardVision=()=>viewMode==='cinematic' || normal>0;
+  let mapWork=null;
   function drawMap(){
+    const started=performance.now(),snapshot=renderer.fields.mapFrame();
+    if(!snapshot?.primary || !snapshot.cameraBasis){ObservationMap.hide(observationMap);return {visionOpacity:normal};}
+    preparePinMap??=createPinMapFrame(globalThis.THREE);
+    const selection=preparePinMap(state.map,snapshot.primary,minimapPins.forMap(state.mapId),
+      (bounds,metrics)=>renderer.fields.mapSolids(local.selectedDeviceId,bounds,metrics));
+    observationMap.hidden=false;
     observationMap.style.opacity=String(hologram);
-    return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{
-      readSolids:()=>renderer.fields.mapSolids(local.selectedDeviceId),projection:viewMode==='projection',
-      terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,actorColor:state.actor.color,
-      terrainColor:state.mapId===hubId && originalCourtyard?terrainPaint:undefined,
-      plainTint:Number.isInteger(state.actor.color) && !state.castMember,
-      viewport:{width:canvas.clientWidth,height:canvas.clientHeight},normal,time});
+    observationMap.dataset.size=ObservationMap.size;
+    const viewport=observationMap.getBoundingClientRect();
+    const result=ObservationMap.draw(observationMap,snapshot,{selection,projection:viewMode==='projection',angle:minimapPins.angle(state.mapId),
+      viewport,normal,time});
+    mapWork={boundsTested:selection.boundsTested,admitted:selection.admitted,candidates:selection.candidates,
+      prepared:selection.prepared,selected:selection.selected,drawn:result?.drawn??0,coverageSkipped:result?.skippedFaces??0,
+      cpuMs:performance.now()-started};
+    return result;
   }
   if(showMap!==mapRequested)paint=true;
   mapRequested=showMap;
@@ -3666,6 +3744,7 @@ function frame(time) {
     paint ||= turnRendering.holding;
     turnRendering.reset();
   }
+  if(showMap && paintedPinRevision!==minimapPins.revision)paint=true;
   if(paint || pendingFrameComparison){
     if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
     const forecast=program?null:newsroom.view(state,time);
@@ -3681,7 +3760,7 @@ function frame(time) {
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
-        openingCamera,scoped,drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
+        openingCamera,scoped,wakeMap:showMap && paintedPinRevision!==minimapPins.revision,drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
         compareFrame:compare?(mode,source)=>{
           if(!source)return;
           if(mode==='fields')normal=copyComparisonFrame(source);
@@ -3707,6 +3786,9 @@ function frame(time) {
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
     const showSpiral=mapAvailable && state.mapId===hubId && !panel.open && !world.live();
     renderSpiralMarker(showSpiral && spiralPortals.active,showSpiral && spiralPortals.nearbyPoint,renderer.projectSpeech);
+    globalThis.maxDesktopBenchmarkFrame?.({time,cost:performance.now()-paintStart,mode:state.mode,mapId:state.mapId,
+      mapWork:showMap?mapWork:null,x:state.actor.x,z:state.actor.z,adapter:renderer.graphicsDevice?.()??'Canvas 2D'});
+    if(showMap)paintedPinRevision=minimapPins.revision;
     paintedMap=state.map;lastPaint=time;
   }
   if(currentDialog==='graphics'){

@@ -55,6 +55,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     light.layers.enable(NEAR_RIM_LAYER);
   }
 
+  let surveyEntries=new WeakMap();
   function indexStage(layout=null,authored=null,mapId='stage') {
     for (const entry of entries) {
       entry.object.traverse(child => child.layers.set(0));
@@ -62,7 +63,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     stage.updateWorldMatrix(true, true);
     proxies.index(stage,authored??new Set(),mapId);
     borders.index(stage,authored??new Set());
-    entries=[];snapshots.clear();
+    entries=[];surveyEntries=new WeakMap();snapshots.clear();
     layoutKey=layout;
     const identify=createStaticIdentifier({snapshot:true});
     function indexObject(object,staticKey,plateGeometry){
@@ -101,7 +102,9 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       if(part.isMesh)hasSolid=true;
       if(part.glassLod)(panes??=[]).push(part);
     });
-    return {object,position,hasSolid,panes,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
+    const entry={object,position,hasSolid,panes,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
+    surveyEntries.set(object,entry);
+    return entry;
   }
 
   // A newly admitted or departing sphere only changes its own observation.
@@ -114,6 +117,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   function untrackObject(object) {
     const i=entries.findIndex(entry=>entry.object===object);
     if (i<0) return;
+    surveyEntries.delete(object);
     borders.remove(object);
     entries.splice(i,1);
   }
@@ -261,21 +265,21 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     panorama.dispose();snapshots.dispose();proxies.dispose();
   }
 
-  function mapSolids(selectedDeviceId,surveyBounds) {
+  function mapSolids(selectedDeviceId,surveyBounds,metrics) {
     const unit=PLATE_UNITS_PER_METRE;
     const solids=[];
-    for (const e of entries) {
+    for (const e of surveyBounds?borders.inBox(surveyBounds,surveyEntries,metrics):entries) {
       const {object}=e;
       // A plate snapshot may replace a forward-view peer with a sampled dot.
       // The survey uses the live portrait at the peer's authoritative position.
       const portrait=object.userData.plateOccupant && object.children[0];
       const model=portrait?.isSprite?portrait:object;
       const box=borders.bounds(model);
-      if(!e.shown || object.userData.terrainPreview || (surveyBounds && !box.intersectsBox(surveyBounds)))continue;
+      if(!e.shown || (!surveyBounds && object.userData.terrainPreview) || (surveyBounds && !box.intersectsBox(surveyBounds)))continue;
       const {min,max}=box,{cabinetId,staticGround}=object.userData;
       solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
-        model,cabinetRoot:cabinetId?object:null,terrainSurface:object.userData.surveySurface===true,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
+        bounds:box,model,cabinetRoot:cabinetId?object:null,terrainSurface:object.userData.surveySurface===true,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
         ground:Boolean(staticGround),plateId:object.userData.plateId});
     }
     return solids;
