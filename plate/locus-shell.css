@@ -82,28 +82,9 @@
 
   & .command-board { font: 14px/1.3 ui-monospace, Consolas, monospace; }
   & .command-board :is(.cb-control, .cb-move) { font: 12px/1.2 ui-monospace, Consolas, monospace; }
-  & .command-board .cb-key { padding: 3px; gap: 2px; justify-content: center; }
-  & .command-board .cb-key kbd {
-    font: 400 16px/1 var(--locus-font);
-    color: var(--shell-accent);
-  }
-  & .command-board .cb-key kbd[data-word] { font: 600 12px/1 ui-monospace, Consolas, monospace; }
-  @media (max-width: 680px) {
-    & .command-board .cb-row .cb-key kbd[data-short] { font-size: 0; }
-  }
   & .command-board .cb-key[data-command^="board."] kbd { color: var(--shell-accent); }
   & .command-board .cb-key:disabled { background: var(--shell-case); border-color: #2a3934; }
   & .command-board .cb-key:disabled kbd { color: #839a8d; }
-  & .command-board .cb-key:is([data-code=KeyF], [data-code=KeyJ])::after {
-    content: "";
-    position: absolute;
-    bottom: 1px;
-    left: 42%;
-    width: 16%;
-    height: 1px;
-    background: var(--shell-muted);
-    pointer-events: none;
-  }
   & .command-board .cb-key[data-assignable] { border-style: dashed; }
   & .command-board .cb-key-name { font-family: ui-monospace, Consolas, monospace; }
   & .command-board .cb-feedback:not(:empty) { color: #00ff00; }
@@ -117,15 +98,4 @@
   & .command-board .cb-key:focus-visible { outline: 2px solid #00ff00; outline-offset: -2px; }
   & .command-board .cb-stick { border-color: var(--shell-edge); background: var(--shell-case); box-shadow: none; }
   & .command-board .cb-stick-thumb { border-color: var(--shell-accent); background: var(--ts-active); }
-
-  @container cap (max-width: 36px) {
-    & .command-board .cb-key kbd { font-size: 12px; }
-    & .command-board .cb-row .cb-key kbd[data-word] { font: 500 clamp(8px, 42cqi, 11px)/1 system-ui, sans-serif; }
-    & .command-board .cb-row .cb-key kbd[data-short],
-    & .command-board .cb-row .cb-key:is([data-code=PrintScreen], [data-code=ScrollLock], [data-code=Pause]) kbd[data-word] { font-size: 0; }
-    & .command-board .cb-row .cb-key kbd[data-short]::after { content: attr(data-short); font: 600 10px/1 system-ui, sans-serif; }
-  }
-
-
-
 }

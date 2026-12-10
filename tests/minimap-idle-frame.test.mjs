@@ -3,11 +3,51 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {courtyardCadence} from '../plate/courtyard-cadence.js';
+import '../plate/observation-map.js';
 
 const ui=await readFile(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
 const displayState=ui.slice(ui.indexOf('let displayFrame ='),ui.indexOf('let commandsBlocked'));
 const loadoutSync=ui.slice(ui.indexOf('function syncDisplayLoadout(){'),ui.indexOf("document.addEventListener('maxloadoutchange',syncDisplayLoadout)"));
 const frameSource=ui.slice(ui.indexOf('function frame(time)'),ui.indexOf('function syncShell()'));
+
+test('initial and restored minimaps measure the visible pane rectangles before painting',()=>{
+  const source=ui.slice(ui.indexOf('function paintObservationPanes('),ui.indexOf('function refreshMapPresentation()'));
+  const canvases=[],paints=[],copies=[],scales=[1];
+  let height=40;
+  function createCanvas(){
+    const attributes=new Map();
+    return {
+      hidden:false,style:{},
+      get clientWidth(){return this.hidden?0:120/canvases.filter(pane=>!pane.hidden).length;},
+      get clientHeight(){return this.hidden?0:height;},
+      setAttribute:(key,value)=>attributes.set(key,value),getAttribute:key=>attributes.get(key),
+      getContext:()=>({clearRect:(x,y,w,h)=>paints.push([w,h]),drawImage:()=>copies.push(true)})
+    };
+  }
+  const primary=createCanvas();
+  primary.hidden=true;
+  primary.parentElement={children:canvases,append:pane=>canvases.push(pane)};
+  canvases.push(primary);
+  const paint=runInNewContext(source+'\npaintObservationPanes',{
+    observationMap:primary,document:{createElement:createCanvas},arcadeColors:{},
+    ObservationMap:{...globalThis.ObservationMap,panes:scales}
+  });
+  const snapshot={primary:{x:0,y:0,z:0},cameraBasis:{
+    eye:{x:0,y:0,z:0},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1},
+    projection:{x:1,y:1,offsetX:0,offsetY:0}
+  }};
+  const selection={geometry:[],revision:1};
+  paint(snapshot,{time:0,normal:1,selection},true,1);
+  assert.deepEqual(paints,[[120,40]]);
+  globalThis.ObservationMap.hide(primary);
+  scales.push(1);
+  height=36;
+  paints.length=0;
+  paint(snapshot,{time:200,normal:1,selection},true,1);
+  assert.deepEqual(paints,[[60,36],[60,36]]);
+  assert.equal(copies.length,1);
+  assert.ok(canvases.every(pane=>!pane.hidden));
+});
 
 test('holographic view coasts at courtyard cadence, survives first person and pauses behind menus',()=>{
   const idle=()=>{},off=()=>false,on=()=>true,identity=value=>value;

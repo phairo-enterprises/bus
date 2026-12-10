@@ -40,9 +40,11 @@
   const savedPosition=()=>prefs.positions?.[orientation()];
   const persistPosition=()=>{if(placement){(prefs.positions ||= {})[orientation()]=placement;save();}};
   const changed=()=>window.dispatchEvent(new Event('max:bumper-layout'));
-  function move(left,top){
-    const maxX=Math.max(0,innerWidth-bar.offsetWidth),maxY=Math.max(0,innerHeight-bar.offsetHeight);
-    left=clamp(left,0,maxX);top=clamp(top,0,maxY);
+  const barWidth=()=>bar.offsetWidth || parseFloat(bar.style.width) || Math.min(172,innerWidth);
+  const barHeight=()=>bar.offsetHeight || parseFloat(bar.style.height) || Math.min(70,innerHeight);
+  function move(left,top,free=false){
+    const maxX=Math.max(0,innerWidth-barWidth()),maxY=Math.max(0,innerHeight-barHeight());
+    if(!free){left=clamp(left,0,maxX);top=clamp(top,0,maxY);}
     bar.style.left=left+'px';bar.style.top=top+'px';
     placement=[left/Math.max(1,maxX),top/Math.max(1,maxY)];
     changed();
@@ -50,7 +52,7 @@
   function restore(){
     if(bar.hidden)return;
     const [x,y]=placement || savedPosition() || [.035,.84];
-    move(x*(innerWidth-bar.offsetWidth),y*(innerHeight-bar.offsetHeight));
+    move(x*Math.max(1,innerWidth-barWidth()),y*Math.max(1,innerHeight-barHeight()),true);
   }
   function show(x,y){
     if(bar.inert)return;
@@ -251,29 +253,84 @@
     if(open && bar.hidden)show();
     else if(newProfile)restore();
   }
+  function saveBumperPosition(){
+    persistPosition();
+    const {x,y}=box();
+    window.MAXCommandBoard?.changeLoadout('bumper',{x,y});
+  }
+  function beginDrag(event,panel){
+    const detached=panel && (bar.hidden || bar.inert);
+    if(event.button!==0 || drag || (!detached && prefs.locked))return;
+    const bounds=(detached?panel:bar).getBoundingClientRect();
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:bounds.left,top:bounds.top,
+      panel,detached,moved:false,virtual:event.isTrusted===false};
+    // The trackpad forwards events with the same pointer ID as its physical contact.
+    if(!drag.virtual)(panel || handle).setPointerCapture(event.pointerId);
+  }
   handle.addEventListener('pointerdown',event=>{
-    if(bar.inert || event.button!==0 || drag)return;
-    suppressedClick=false;
-    const bounds=bar.getBoundingClientRect();
-    drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:bounds.left,top:bounds.top};
-    handle.setPointerCapture(event.pointerId);
+    if(bar.inert || drag || event.button!==0)return;
+    suppressedClick=false;beginDrag(event,null);
   });
-  handle.addEventListener('pointermove',event=>{
-    if(drag?.id!==event.pointerId || prefs.locked)return;
+  function moveDrag(event){
+    if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false) || (!drag.detached && prefs.locked))return;
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
-    if(!suppressedClick && Math.hypot(dx,dy)<4)return;
-    suppressedClick=true;move(drag.left+dx,drag.top+dy);
-  });
-  for(const event of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(event,e=>{
-    if(drag?.id!==e.pointerId)return;
+    if(!drag.moved && Math.hypot(dx,dy)<4)return;
+    drag.moved=true;
+    if(drag.detached){
+      const panel=drag.panel,mount=panel.parentElement.getBoundingClientRect();
+      panel.style.left=(drag.left+dx-mount.left)+'px';
+      panel.style.top=(drag.top+dy-mount.top)+'px';
+    }else move(drag.left+dx,drag.top+dy,Boolean(drag.panel));
+  }
+  function finishDrag(event){
+    if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false))return;
+    const {panel,detached,moved}=drag;
     drag=null;
-    if(suppressedClick){
-      persistPosition();
-      const {x,y}=box();
-      window.MAXCommandBoard?.changeLoadout('bumper',{x,y});
+    if(!panel)suppressedClick=moved || event.type!=='pointerup';
+    if(!moved)return;
+    if(detached){
+      const mount=panel.parentElement,bounds=panel.getBoundingClientRect(),origin=mount.getBoundingClientRect();
+      window.MAXCommandBoard.changeLoadout('keyboard',{x:(bounds.left+bounds.width/2-origin.left)/mount.clientWidth,
+        y:(bounds.top+bounds.height/2-origin.top)/mount.clientHeight});
+    }else saveBumperPosition();
+  }
+  handle.addEventListener('pointermove',moveDrag);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(type,finishDrag);
+  doc.addEventListener('pointermove',event=>{if(drag?.panel)moveDrag(event);},true);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])
+    doc.addEventListener(type,event=>{
+      if(drag?.panel && (type!=='lostpointercapture' || event.target===drag.panel))finishDrag(event);
+    },true);
+  function visibleKeys(panel){
+    return Array.from(panel.querySelectorAll('.cb-key')).filter(cap=>!cap.hidden && !cap.hasAttribute('data-concealed'));
+  }
+  function keyOverlaps(keys,left,top,right,bottom){
+    for(const cap of keys){
+      const r=cap.getBoundingClientRect();
+      if(r.width>0 && r.height>0 && r.right>left && r.left<right && r.bottom>top && r.top<bottom)return true;
     }
-    if(event!=='pointerup')suppressedClick=true;
-  });
+    return false;
+  }
+  function recoverAt(x,y){
+    const outside=el=>{
+      const r=el.getBoundingClientRect();
+      return r.right<=0 || r.left>=innerWidth || r.bottom<=0 || r.top>=innerHeight;
+    };
+    if(!bar.hidden && !bar.inert && !outside(bar))return false;
+    const panel=doc.querySelector('.command-board');
+    const keys=panel && !panel.hidden?visibleKeys(panel):[];
+    if(keyOverlaps(keys,0,0,innerWidth,innerHeight))return false;
+    if(bar.inert){
+      if(!keys.length)return false;
+      const mount=panel.parentElement,origin=mount.getBoundingClientRect();
+      window.MAXCommandBoard.changeLoadout('keyboard',{x:(x-origin.left)/mount.clientWidth,y:(y-origin.top)/mount.clientHeight});
+    }else{
+      if(bar.hidden)return false;
+      move(x-bar.offsetWidth/2,y-bar.offsetHeight/2);
+      saveBumperPosition();
+    }
+    return true;
+  }
   handle.addEventListener('click',event=>{
     if(suppressedClick && event.detail){suppressedClick=false;return;}
     run(setup().handle);
@@ -281,9 +338,26 @@
   let wakePointer=null;
   doc.addEventListener('pointerdown',event=>{
     wakePointer=null;
-    if(bar.inert || !bar.hidden || event.button!==0 || doc.pointerLockElement || doc.body.classList.contains('paused'))return;
-    show(event.clientX,event.clientY);
-    if(event.target.closest('button,a,input,textarea,select,label,dialog,.command-board,[contenteditable=true]'))return;
+    if(event.button!==0 || doc.pointerLockElement || event.target.closest('.cb-layout-editor'))return;
+    let panel=event.target.closest('.command-board');
+    const control=event.target.closest('button,a,input,textarea,select,label,[contenteditable=true]');
+    if(!panel && !control && !event.target.closest('dialog')){
+      const hud=doc.querySelector('.command-board'),{clientX:x,clientY:y}=event;
+      // Keep empty gameplay space interactive. Only the rim around a painted key can start a drag.
+      if(hud && !hud.hidden && hud.hasAttribute('data-hud') && keyOverlaps(visibleKeys(hud),x-5,y-5,x+5,y+5))panel=hud;
+    }
+    if(panel && !panel.hidden && !window.MAXCommandBoard?.editing){
+      if(!control || (control.disabled && control.matches('.cb-key'))){
+        beginDrag(event,panel);
+        if(drag?.id===event.pointerId){event.preventDefault();event.stopImmediatePropagation();}
+      }
+      return;
+    }
+    if(doc.body.classList.contains('paused'))return;
+    if(!(bar.hidden && !bar.inert)){
+      if(control || event.target.closest('dialog') || !recoverAt(event.clientX,event.clientY))return;
+    }else show(event.clientX,event.clientY);
+    if(control || event.target.closest('dialog'))return;
     wakePointer=event.pointerId;
     event.preventDefault();event.stopImmediatePropagation();
   },true);
@@ -297,7 +371,9 @@
   },true);
   doc.addEventListener('keydown',event=>{
     if(event.code==='KeyB' && event.altKey && !event.repeat && !event.ctrlKey && !event.metaKey){
-      event.preventDefault();if(bar.hidden){show();handle.focus();}else close();
+      event.preventDefault();
+      if(recoverAt(innerWidth/2,innerHeight/2))return;
+      if(bar.hidden){show();handle.focus({preventScroll:true});}else close();
     }
   },true);
   window.addEventListener('max:toggle-bumper-lock',()=>{if(bar.hidden)show();setPinned();});
@@ -305,27 +381,32 @@
   window.addEventListener('blur',()=>{endSlots();drag=null;wakePointer=null;});
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden){endSlots();drag=null;wakePointer=null;}});
   doc.addEventListener('shellstatechange',()=>{endSlots();drag=null;updateButtons();});
-  function box(){
-    const width=bar.offsetWidth||172,height=bar.offsetHeight||70;
-    const [x,y]=placement||savedPosition()||[.035,.84];
-    return {x:(width/2+x*(innerWidth-width))/innerWidth,y:(height/2+y*(innerHeight-height))/innerHeight,
+  function box(forProfile=profile){
+    const current=forProfile===profile;
+    const width=current?barWidth():Math.min(172,innerWidth);
+    const height=current?barHeight():Math.min(70,innerHeight);
+    const [x,y]=current && placement || savedPosition() || [.035,.84];
+    return {x:(width/2+x*Math.max(1,innerWidth-width))/innerWidth,y:(height/2+y*Math.max(1,innerHeight-height))/innerHeight,
       w:width/innerWidth,h:height/innerHeight};
   }
   function applyLoadout(next,entry){
     const switched=profile!==next;
     if(!switched && ['x','y','w','h','removed','visible'].every(key=>bumperEntry[key]===entry[key]))return;
     profile=next;bumperEntry={...entry};
-    if(bar.inert){endSlots();drag=null;}
+    if(switched)drag=null;
+    if(bar.inert){endSlots();if(!drag?.detached)drag=null;}
     bar.style.width=Number.isFinite(entry.w)?entry.w*innerWidth+'px':'';
     bar.style.height=Number.isFinite(entry.h)?entry.h*innerHeight+'px':'';
     if(Number.isFinite(entry.x)||Number.isFinite(entry.y)){
-      const position=box();
-      move((entry.x??position.x)*innerWidth-bar.offsetWidth/2,(entry.y??position.y)*innerHeight-bar.offsetHeight/2);
+      const [x,y]=(!switched && placement) || savedPosition() || [.035,.84];
+      const width=barWidth(),height=barHeight();
+      move(Number.isFinite(entry.x)?entry.x*innerWidth-width/2:x*Math.max(1,innerWidth-width),
+        Number.isFinite(entry.y)?entry.y*innerHeight-height/2:y*Math.max(1,innerHeight-height),true);
     }else if(switched){
       placement=savedPosition();restore();
     }
   }
-  window.MAXBumper={dock,sync,configure,applyLoadout,box};
+  window.MAXBumper={dock,sync,configure,applyLoadout,box,get keyboardBelow(){return prefs.side==='below';}};
   render();
   board()?.refresh(true);
   doc.body.classList.add('bumper-shell-ready');

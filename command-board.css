@@ -1,5 +1,4 @@
-/* The game-only stylesheet activates relief after immersion. */
-.wire-cap { display:none; }
+@import url('./plate/locus/keycaps.css');
 /* A keyboard always occupies the full layout rectangle. Unbound keys may
    disappear, but row tracks and the space between keys stay fixed. */
 .command-board {
@@ -318,6 +317,8 @@
 .bumper-editor {display:flex;flex-wrap:wrap;align-items:end;gap:4px 8px;}
 .bumper-editor label {display:grid;gap:2px;font-size:12px;}
 .bumper-editor select {width:auto;max-width:min(100%,240px);}
+.command-board.cb-expanded:not([data-layout-edit]) .cb-grid {pointer-events:auto;touch-action:none;}
+.command-board:not([data-layout-edit]) .cb-key:disabled {pointer-events:none;}
 @media (pointer:coarse) {
   .cave-bumper .bumper-button {width:38px;min-height:30px;}
   .cave-bumper .bumper-arrow {min-height:24px;}

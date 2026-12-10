@@ -658,7 +658,7 @@
     function refresh(force=false) {
       const context=gameContext();
       if(!isActive()||context.blocked) {
-        if(!panel.hidden){releaseAll();panel.hidden=true;onKeyboardChange?.(false);}
+        if(signature || !panel.hidden){releaseAll();panel.hidden=true;onKeyboardChange?.(false);}
         hud.close(false);signature='';return;
       }
       if(hud.editing)return;
@@ -853,7 +853,8 @@
       if(!down&&(held.has(token)||pending.has(token))){
         e.preventDefault();e.stopImmediatePropagation();finish(token,true);return;
       }
-      if(!down||(!isActive())||(panel.hidden&&mode!=='cave')||e.metaKey||e.ctrlKey||e.isComposing)return;
+      // A hidden loadout still has physical bindings. A suspended board has no active face.
+      if(!down || !signature || e.metaKey || e.ctrlKey || e.isComposing)return;
       if((view!=='remap'||remap.destination) && (code==='Space'||code==='Enter') && e.target.closest?.('button,a[href]'))return;
       const editing=e.target.matches?.('input,textarea,select,[contenteditable=true]');
       const tool=toolTable.get(code);

@@ -3573,6 +3573,8 @@ function paintObservationPanes(snapshot,options,compact,opacity){
     canvas.className='observation-map';canvas.setAttribute('role','img');
     dock.append(canvas);
   }
+  // Hidden canvases have no layout box. Restore the entire flex row before measuring a pane.
+  for(const pane of dock.children)if(pane.hidden)pane.hidden=false;
   const rendered=new Map();
   let drawn=0,coverageSkipped=0;
   for(const [index,scale] of scales.entries()){
@@ -3582,12 +3584,12 @@ function paintObservationPanes(snapshot,options,compact,opacity){
     if(pane.getAttribute('aria-label')!==label)pane.setAttribute('aria-label',label);
     const width=pane.clientWidth,height=pane.clientHeight;
     const key=scale+'/'+width+'/'+height;
-    if(rendered.has(key)){pane.hidden=false;ObservationMap.copyFrame(pane,rendered.get(key));}
+    if(rendered.has(key))ObservationMap.copyFrame(pane,rendered.get(key));
     else{
       const paint=ObservationMap.draw(pane,snapshot,{...options,compact,scale,palette:arcadeColors,viewport:{width,height}});
       drawn+=paint?.drawn??0;
       coverageSkipped+=paint?.skippedFaces??0;
-      rendered.set(key,pane);
+      if(!pane.hidden)rendered.set(key,pane);
     }
   }
   return {visionOpacity:options.normal,drawn,coverageSkipped};

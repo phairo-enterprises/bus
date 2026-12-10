@@ -435,6 +435,23 @@ test('resizing the game during a physical W hold preserves forward movement unti
   assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false]]);
 });
 
+test('a hidden keyboard loadout keeps physical movement until release or a blocked game context',()=>{
+  const f=fixture(customHud());
+  f.win.MAXCommandBoard.changeLoadout('keyboard',{visible:false});
+  assert.equal(f.panel.hidden,true);
+  const press=()=>f.win.emit('keydown',{code:'KeyW',target:f.canvas});
+  const release=()=>f.win.emit('keyup',{code:'KeyW',target:f.canvas});
+  press();release();press();
+  f.context({blocked:true});
+  press();release();
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),
+    [['up',true],['up',false],['up',true],['up',false]]);
+  f.context({blocked:false});
+  press();release();
+  assert.equal(f.keys.length,6);
+  assert.equal(f.panel.hidden,true);
+});
+
 test('compact keys follow the staggered board and retain only saved loadout offsets',()=>{
   const f=fixture(customHud()),registry=f.win.MAXCommandBoard;
   const w=f.cap('KeyW'),a=f.cap('KeyA'),original=registry.loadoutBox('play.up');
@@ -555,6 +572,55 @@ test('editing an inactive equipped Spicy loadout and a Hollow Soul retry leaves 
   assert.ok(shot.w>0 && shot.h>0);
   assert.deepEqual(data.retry['play.use'],{visible:true});
   assert.equal(data['arcade.cinematic'],undefined);assert.equal(f.keys.length,0);
+});
+
+test('editor moves the attached pair offscreen per loadout and keeps detached keyboard positions',()=>{
+  const memory=new Map(),f=fixture(memory),g=f.win.MAXCommandBoard;
+  const active='arcade.second',inactive='arcade.projection';
+  f.root.clientWidth=f.win.innerWidth;f.root.clientHeight=f.win.innerHeight;
+  f.win.MAXBumper={
+    keyboardBelow:false,box:()=>({x:.4,y:.6,w:.2,h:.1}),dock:()=>null,sync(){}
+  };
+  g.changeLoadout('keyboard',{x:.2,y:.3,w:.8,h:.4});
+  g.changeLoadout('play.up',{dx:.17});
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  const read=()=>JSON.parse(memory.get('max.command-board.v1')).hud.portrait;
+  const keyboard=()=>f.root.querySelector('.cb-layout-keyboard');
+  const y=()=>Number.parseFloat(keyboard().style['--hud-y'])/100;
+  const move=(dx,dy)=>{
+    const node=keyboard();
+    node.emit('pointerdown',{pointerId:8,clientX:10,clientY:10});
+    node.emit('pointermove',{pointerId:8,clientX:10+dx*f.win.innerWidth,clientY:10+dy*f.win.innerHeight});
+    node.emit('pointerup',{pointerId:8});
+  };
+  f.board.openLayout(undefined,'keyboard');
+  assert.ok(Math.abs(y()-.35)<1e-9);
+  move(-2,-2);
+  assert.deepEqual(read()[active].bumper,{x:-1.6,y:-1.4});
+  assert.deepEqual(read()[active].keyboard,{x:.2,y:.3,w:.8,h:.4});
+  assert.deepEqual(read()[active]['play.up'],{dx:.17});
+  hit('F2');
+  assert.equal(f.root.querySelector('.cb-layout-editor').dataset.loadout,inactive);
+  f.win.MAXBumper.keyboardBelow=true;
+  hit('ArrowDown');
+  assert.deepEqual(read()[inactive].bumper,{y:.605});
+  const boardHeight=Number.parseFloat(keyboard().style['--hud-h'])/100;
+  assert.ok(Math.abs(y()-(.605+(.1+boardHeight)/2))<1e-9);
+  move(2,2);
+  const stage=f.root.querySelector('.cb-layout-stage');
+  stage.emit('pointerdown',{clientX:.5*f.win.innerWidth,clientY:.5*f.win.innerHeight});
+  assert.ok(Math.abs(y()-.5)<1e-9);
+  assert.deepEqual(read()[active].bumper,{x:-1.6,y:-1.4});
+  hit('Escape');
+  f.board.openLayout(undefined,'keyboard');
+  assert.ok(Math.abs(y()-(-1.4+(.1+.4)/2))<1e-9);
+  hit('Escape');
+  g.changeLoadout('bumper',{removed:true});
+  f.board.openLayout(undefined,'keyboard');
+  assert.equal(y(),.3);
+  move(2,2);
+  assert.deepEqual(read()[active].keyboard,{x:2.2,y:2.3,w:.8,h:.4});
+  assert.deepEqual(read()[active].bumper,{x:-1.6,y:-1.4,removed:true});
 });
 
 test('archived key pages copy legacy bindings, switch by name and restore only the active layout',()=>{
@@ -747,6 +813,107 @@ test('first-visit discovery indexes option names without activating a setting an
   f.board.close();
   f.win.emit('keydown',{target:f.canvas,code:'KeyI'});
   assert.equal(opens,2);assert.equal(f.board.pageId,'turn');
+});
+
+test('a keyboard gap or unused key moves the assembly freely and a blank tap recovers a fully parked board',()=>{
+  const f=bumperFixture();f.wake(18,122,'touch');f.board.openFull();
+  const initial=f.bar.getBoundingClientRect(),gap=f.panel.querySelector('.cb-row'),blank=f.cap('Insert');
+  assert.equal(blank.disabled,true);
+  const pointer=(type,target,id,x,y)=>f.doc.emit(type,{target,pointerId:id,clientX:x,clientY:y,pointerType:'touch'});
+  const start=(target,id)=>pointer('pointerdown',target,id,300,420);
+  const move=(id,x,y)=>pointer('pointermove',f.panel,id,x,y);
+  const finish=(type,id)=>pointer(type,f.panel,id,0,0);
+  start(blank,2);
+  assert.ok(f.panel.hasPointerCapture(2));
+  move(2,298,420);
+  assert.deepEqual(f.bar.getBoundingClientRect(),initial);
+  move(2,230,400);
+  assert.equal(f.bar.getBoundingClientRect().left,initial.left-70);
+  finish('pointercancel',2);
+  const partial=f.bar.getBoundingClientRect();
+  move(2,0,0);f.wake(40,500,'mouse');
+  assert.deepEqual(f.bar.getBoundingClientRect(),partial);
+  start(gap,3);move(3,0,0);finish('pointerup',3);
+  assert.ok(f.bar.getBoundingClientRect().right<0 && f.bar.getBoundingClientRect().bottom<0);
+  assert.ok(f.win.MAXCommandBoard.loadoutBox('bumper').x<0);
+  // The rightmost edge of an empty row still intersects the viewport; all painted keys are outside.
+  f.panel.rect={left:-390,top:-180,right:10,bottom:120,width:400,height:300};
+  for(const cap of f.panel.querySelectorAll('.cb-key'))cap.rect={left:-50,top:-30,right:-10,bottom:10,width:40,height:40};
+  f.wake(140,530,'touch');
+  assert.equal(f.bar.getBoundingClientRect().left,140-86);
+  assert.equal(f.bar.getBoundingClientRect().top,530-35);
+  assert.equal(f.board.visible,true);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('assigned keys, fields, and a pinned keyboard retain their input while keyboard gaps drag',()=>{
+  const f=bumperFixture();f.wake(18,360,'mouse');f.board.openFull();
+  const initial=f.bar.getBoundingClientRect(),key=f.cap('KeyW'),input=f.doc.createElement('input');
+  f.panel.append(input);
+  let id=2;
+  function begin(target){
+    const event={target,pointerId:id,clientX:125,clientY:250,pointerType:'mouse'};
+    f.doc.emit('pointerdown',event);f.panel.emit('pointerdown',event);
+  }
+  function sweep(){
+    f.doc.emit('pointermove',{target:f.panel,pointerId:id,clientX:180,clientY:210});
+    f.doc.emit('pointerup',{target:f.panel,pointerId:id});
+    f.win.emit('pointerup',{pointerId:id++});
+  }
+  begin(key);sweep();
+  assert.deepEqual(f.keys.map(([action,down])=>[action,down]),[['up',true],['up',false]]);
+  begin(input);sweep();
+  f.find('pin').emit('click');begin(f.cap('Insert'));sweep();
+  assert.deepEqual(f.bar.getBoundingClientRect(),initial);
+  f.find('pin').emit('click');begin(f.panel.querySelector('.cb-grid'));sweep();
+  assert.equal(f.bar.getBoundingClientRect().left,initial.left+55);
+  assert.equal(f.bar.getBoundingClientRect().top,initial.top-40);
+});
+
+test('with the bumper hidden by the loadout a drag saves the keyboard center independently',()=>{
+  const f=bumperFixture();f.wake(18,360,'mouse');f.board.openFull();
+  f.bar.inert=true;
+  f.win.MAXCommandBoard.changeLoadout('bumper',{visible:false});
+  f.panel.getBoundingClientRect=()=>{
+    const left=parseFloat(f.panel.style.left),top=parseFloat(f.panel.style.top);
+    const width=parseFloat(f.panel.style.width),height=parseFloat(f.panel.style.height);
+    return {left,top,width,height,right:left+width,bottom:top+height};
+  };
+  f.board.refresh(true);
+  const initial=f.panel.getBoundingClientRect(),bumper=f.bar.getBoundingClientRect();
+  const event={target:f.panel.querySelector('.cb-grid'),pointerId:4,clientX:110,clientY:100};
+  f.doc.emit('pointerdown',event);
+  f.doc.emit('pointermove',{...event,clientX:70,clientY:120});
+  f.doc.emit('pointerup',event);
+  const saved=f.win.MAXCommandBoard.loadoutBox('keyboard');
+  assert.ok(Math.abs(saved.x-(initial.left-40+initial.width/2)/f.root.clientWidth)<1e-8);
+  assert.ok(Math.abs(saved.y-(initial.top+20+initial.height/2)/f.root.clientHeight)<1e-8);
+  assert.deepEqual(f.bar.getBoundingClientRect(),bumper);
+});
+
+test('a compact loadout exposes a small grab margin around painted keys and leaves empty game space alone',()=>{
+  const f=bumperFixture(customHud());f.wake(240,450,'touch');f.board.close();
+  const pos=f.bar.getBoundingClientRect(),key=f.cap('KeyW');
+  key.rect={left:120,top:150,right:170,bottom:190,width:50,height:40};
+  const pointer=(type,id,x,y)=>f.doc.emit(type,{target:f.canvas,pointerId:id,clientX:x,clientY:y});
+  pointer('pointerdown',3,185,179);pointer('pointermove',3,230,189);pointer('pointerup',3,230,189);
+  assert.deepEqual(f.bar.getBoundingClientRect(),pos);
+  pointer('pointerdown',4,173,179);pointer('pointermove',4,153,189);pointer('pointerup',4,153,189);
+  assert.equal(f.bar.getBoundingClientRect().left,pos.left-20);
+  assert.equal(f.bar.getBoundingClientRect().top,pos.top+10);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('a blank world tap passes through a compact loadout with no visible controls',()=>{
+  const f=bumperFixture();
+  f.wake(120,300,'touch');f.board.close();
+  f.bar.inert=true;
+  const before=f.win.MAXCommandBoard.loadoutBox('keyboard');
+  let consumed=false;
+  f.doc.emit('pointerdown',{target:f.canvas,pointerId:9,clientX:30,clientY:50,
+    preventDefault(){consumed=true;}});
+  assert.equal(consumed,false);
+  assert.deepEqual(f.win.MAXCommandBoard.loadoutBox('keyboard'),before);
 });
 
 test('default board geometry leaves room for the bumper in portrait and landscape',()=>{
