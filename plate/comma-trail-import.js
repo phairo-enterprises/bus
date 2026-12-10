@@ -76,7 +76,7 @@ async function readRecords(blocks, schema, append, reportSaved) {
   }
 }
 
-export function importTrailStream(blocks, append = appendTrailChunk) {
+export function importTrailStream(blocks, append = chunk=>appendTrailChunk(chunk,'Imported Comma archive')) {
   return readRecords(blocks, 'wf.comma.archive.v1', append, true);
 }
 
@@ -126,7 +126,7 @@ export async function importTrailFile(file) {
   }
   if (/^[ \t\r\n]*\{\s*"schema"\s*:\s*"wf\.comma\.trail\.v1"/.test(prefix)) {
     if (file.size > maxRecordChars) throw Error('A driving trail chunk exceeds the record size limit.');
-    return appendTrailChunk(JSON.parse(await file.text()));
+    return appendTrailChunk(JSON.parse(await file.text()),'Imported Comma capture');
   }
   return importTrailStream(readFileBlocks(file));
 }

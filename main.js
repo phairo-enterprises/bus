@@ -33,7 +33,7 @@ function setShellLaunched(launched) {
     const route = new URLSearchParams(location.search);
     let pendingTextEntry = route.get('view') === 'text';
     const localCarStart = location.origin === 'http://192.168.66.1:12783' && !route.has('open');
-    let pendingWorldEntry = localCarStart || route.get('play') === 'online' || route.get('preview') === 'local' ||
+    let pendingWorldEntry = localCarStart || route.has('store') || route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
 
     async function mountGame() {

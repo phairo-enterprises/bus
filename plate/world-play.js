@@ -1155,7 +1155,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     status:seat.state, networkPressure:seat.networkPressure, captureTurnWire,admitTurnWire,forecastPeers,
     peerPredictions:authorityPredictions,
     audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
-    beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,axiomGauge:seat.axiomGauge,collectGlobSet:seat.collectGlobSet,
+    beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,axiomGauge:seat.axiomGauge,collectGlobSet:seat.collectGlobSet,workRecord:seat.workRecord,
     setCityExamples,setCommunityParts,playCityExample,restoreCityExample,canRestoreCityExample,cityArchive,get places(){return places();},
     get exampleCandidates(){return activePlates()?.exampleCandidates??[];},get plateScope(){return live()?sharedSession:localPlates;},
     canEditPlaces,addPlace,supportPlace,reachableCity,steerCity,moveMuseumPlate,nearbyMuseum,pushFacingMuseum,placeSupport:id=>activePlates()?.votes(id),

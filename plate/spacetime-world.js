@@ -312,5 +312,6 @@ export function createSpacetimeWorld(browser) {
     connections.delete(id);
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
-  return {join,sync,leave,spectate,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
+  function workRecord(id,packet){return call(connection(id),'world_work_record',[id,JSON.stringify(packet)]);}
+  return {join,sync,leave,spectate,workRecord,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
 }

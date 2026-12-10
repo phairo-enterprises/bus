@@ -243,7 +243,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   if(db.portalPlayer && !book.locations[seat.id])frame.portals=portalFrame(db,seat,sender);
   frame.waitRoomId=book.locations[seat.id]??null;
   frame.waitRoomVersion=book.version;
-  if(db.worldWaitRooms&&options.waitVersion!==book.version)frame.waitRooms=waitFrame(db,book,seat);
+  if(db.worldWaitRooms&&options.waitVersion!==book.version)frame.waitRooms=waitFrame(db,book,seat,seats);
   const speakers=speechSeats(db,book,seats);
   frame.nearbyPeers = peerDiscovery(db,speakers.find(s=>s.id===seat.id),speakers,now);
   if(!observing || recordedTravel || capabilityChanged || priorRoster!==seat.peerRoster){

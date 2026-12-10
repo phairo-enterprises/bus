@@ -276,6 +276,18 @@ export function verifyReplayContinuation(page,previousPage=null) {
 }
 export function replayPage(page) { return verify(page).samples; }
 
+// A trip-local behavior provider can propose new controls only after the last
+// recorded input. The car still uses its verified movement component.
+export function forecastReplayPage(page,driver,horizonMs){
+  integer(horizonMs,1,maxGapMs,'forecast horizon');
+  const {end}=verify(page);
+  const proposed=driver.propose(page.inputs,horizonMs);
+  if(!proposed)return null;
+  validateInput(proposed);
+  return {provider:driver.id,component:page.component.kind,sourcePage:page.hash,fromMs:end.time,
+    input:proposed.slice(),predicted:pose(simulate(end,proposed,page.component))};
+}
+
 // Seek from the last complete input. A partial control follows the identical
 // governor and turning program used for the full command. Copy commands once
 // so later mutation of a caller's page cannot alter an already verified run.

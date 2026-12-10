@@ -22,6 +22,30 @@ export function parseSceneSnapshot(text) {
 // The selected file belongs to the page, so closing the dialog to play does not discard it.
 let selectedFile = null;
 
+export function selectedScene(){return selectedFile;}
+export function selectSceneFile(text,filename,branch=null){
+  if(new Blob([text]).size>36e6)throw Error('The snapshot exceeds 36 MB.');
+  const scene=branch??parseSceneSnapshot(text);
+  selectedFile={text,filename,branch};
+  return scene;
+}
+export function readDeviceScene(storage){
+  const text=storage.getItem(storageKey);
+  if(!text)throw Error('No scene has been saved on this device.');
+  return selectSceneFile(text,'worlds-fastest-snapshot.json');
+}
+export function writeDeviceScene(storage,text){
+  if(new Blob([text]).size>36e6)throw Error('The snapshot exceeds 36 MB.');
+  storage.setItem(storageKey,text);
+}
+export function downloadScene(text,filename){
+  const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  const anchor=document.createElement('a');
+  anchor.href=url;anchor.download=filename;
+  document.body.append(anchor);anchor.click();anchor.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 export function createSnapshotPanel(onResume, capture, canCapture, recorderControls) {
   const section = document.createElement('section');
   const status = document.createElement('p');
@@ -137,8 +161,7 @@ export function createSnapshotPanel(onResume, capture, canCapture, recorderContr
   }));
   let name = 'worlds-fastest-snapshot.json';
   function select(text, filename, working = null) {
-    const next = working ?? parseSceneSnapshot(text);
-    selectedFile = {text,filename,branch:working};
+    const next = selectSceneFile(text,filename,working);
     original = text;
     snapshot = next;
     recorder=null;
@@ -184,14 +207,7 @@ export function createSnapshotPanel(onResume, capture, canCapture, recorderContr
     if (snapshot) onResume(structuredClone(snapshot));
   });
   function downloadText(text, filename) {
-    const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    section.append(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadScene(text,filename);
   }
   download.addEventListener('click', () => { if (original) downloadText(original, name); });
   function writeCurrent(toDevice) {
@@ -201,7 +217,7 @@ export function createSnapshotPanel(onResume, capture, canCapture, recorderContr
       const text = JSON.stringify(scene);
       if (new Blob([text]).size > 36e6) throw new Error('The current scene exceeds the 36 MB snapshot limit.');
       if (toDevice) {
-        localStorage.setItem(storageKey, text);
+        writeDeviceScene(localStorage,text);
         status.textContent = 'Saved current scene on this device at tick ' + scene.session.tick + '.';
       } else downloadText(text, 'worlds-fastest-' + scene.app.room + '-' + scene.session.tick + '.json');
     } catch (error) { report(error); }

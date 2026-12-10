@@ -1,7 +1,7 @@
 (() => {
 // The full keyboard is optional. Text editing and game key holds use different
 // browser paths, just as they do with a physical keyboard.
-function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = {}) {
+function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, keyGrid} = {}) {
   const doc = host.ownerDocument;
   const win = doc.defaultView;
   const listeners = new AbortController();
@@ -108,6 +108,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = 
       return;
     }
     if (id==='Enter') {
+      if(onSubmit){onSubmit(el);return;}
       if (el.tagName==='TEXTAREA') {edit('insertLineBreak','\n');return;}
       const form=el.form;
       if (form && !form.reportValidity()) return;

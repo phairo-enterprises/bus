@@ -5,6 +5,12 @@ import {createPlayTurnClock} from './play-turn-clock.js';
 import {avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {minimapPins} from './minimap-pins.js';
 import {openMinimapPinControls} from './minimap-pin-controls.js';
+import {createFeatureKeyboard} from './feature-keyboard.js';
+import {openCarStoreCommands} from './car-store-commands.js';
+import {openWaitRoomCommands,openWaitTextCommands} from './wait-room-commands.js';
+import {workRecordApps} from './work-record-commands.js';
+import {openDevelopmentCommands} from './development-commands.js';
+import {openPassAppCommands} from './pass-app-commands.js';
 import {plateFloorAt} from './tectonic-plates.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
@@ -113,6 +119,7 @@ import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
 
 const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
+let touchDeck=null;
 const hubId = 'backup-strats';
 const integrated = document.body.classList.contains('single-shell');
 const shellActive = () => !integrated || (!root.hidden && document.body.classList.contains('playing') &&
@@ -469,7 +476,7 @@ const renderTutorialCaptions=createTutorialCaptions(root);
 const renderSpiralMarker=spiralMarker(root,openSpiralBoards);
 const renderPortalNetwork=createPortalOverlay(root),localPortalWalk=createLocalPortalWalk(game,toast);
 const renderSpeech=createSpeechOverlay(root);
-const renderWaitRooms=createWaitRoomOverlay(root,openChat);
+const renderWaitRooms=createWaitRoomOverlay(root,openChat,{keyboardOnly:Boolean(commandBoard)});
 let nearbyRoom=null;
 const lookLock=createLookLock(canvas,{
   canLook:()=>Boolean(renderer) && rendererOptions.canControl(),
@@ -485,7 +492,9 @@ function toggleScope(){
   canvas.focus({preventScroll:true});
 }
 let textView=null;
-function textViewActive(){return currentDialog==='text-world' && panel.open;}
+function textViewActive(){
+  return (currentDialog==='text-world' && panel.open) || ['wait-text','wait-text-places'].includes(touchDeck?.pageId);
+}
 function leaveTextWorld(){
   if(!textView)return;
   textView.close();textView=null;
@@ -494,6 +503,11 @@ function leaveTextWorld(){
 function openTextWorld(){
   if(program || textViewActive())return;
   if(game.getState().mode==='demo' && !isHollowSoul() && !reviveActive())takeControl();
+  if(commandBoard && !isHollowSoul() && !reviveActive()){
+    if(panel.open)closeDialog();
+    openWaitTextCommands(startFeature('Text world'));
+    return;
+  }
   textView=createTextWorldView({world,navigation:textNavigation,onReturn:closeDialog,openWallet:()=>openGlobs(),openConnection:()=>openOnline(true)});
   panel.classList.add('text-world-dialog');
   openDialog('text-world','World’s Fastest · Text world',textView.node);
@@ -503,6 +517,11 @@ function openChat(roomId=null){
   if(isHollowSoul() || reviveActive()){openTextWorld();return;}
   if(game.getState().mode==='demo')takeControl();
   const room=typeof roomId==='string'?roomId:null;
+  if(commandBoard){
+    if(panel.open)closeDialog();
+    openWaitRoomCommands(startFeature('Wait 4 Me'),room);
+    return;
+  }
   openDialog('spatial-chat','Wait 4 Me · Nearby chat',button('Text world',openTextWorld),createChatPanel(world,room));
   if(!room)panelBody.querySelector('form:not([hidden]) textarea')?.focus({preventScroll:true});
 }
@@ -661,6 +680,11 @@ function showDialogKeys(id, title) {
 let drivingSession=null;
 function openDrivingTrails(){
   if(program)return;
+  if(commandBoard){
+    if(panel.open)closeDialog();
+    openPassAppCommands(startFeature('PassApp'));
+    return;
+  }
   drivingSession??=createDrivingSession();
   openDialog('comma','Driving trails',drivingSession.element);
 }
@@ -892,7 +916,13 @@ function enter(id, storyFile, keepTextView=false) {
   }
   return false;
 }
-function openTextMe(){openDialog('textme','TextMe',textMePanel());}
+function openTextMe(){
+  if(commandBoard){
+    if(panel.open)closeDialog();
+    return launchRecordApp('textme','TextMe');
+  }
+  openDialog('textme','TextMe',textMePanel());
+}
 function openReceipts(){openDialog('receipts','Network receipts',transactionPanel());}
 function stopSpectating(){
   if(!raceSpectator)return;
@@ -1064,6 +1094,38 @@ function openHost(fromText=false,present=openDialog) {
     catch(error){status.textContent=error.message;}
   };
   present('world-host',invited?'Host invitation':'Shared host',form);
+}
+function openSharedConnection(ctx,done=ctx.back){
+  const {show,edit}=ctx;
+  const host=invitedWorldHost()??currentWorldHost();
+  let server=host?.server??'',database=host?.database??'';
+  const status=world.status();
+  const reconnect=async name=>{
+    const player=guestDisplayName(name);
+    if(!player)throw Error('Enter a player name of 1–20 letters, numbers, spaces, underscores, or hyphens.');
+    const result=await world.join(player,{resume:status.canResume && status.name===player,manual:true});
+    if(result.mode!=='live')throw Error(result.message||'The shared host did not admit the player.');
+    done();
+  };
+  const open=()=>openSharedConnection(ctx,done);
+  function configure(){
+    show({id:'feature-shared-host',title:'Shared host',back:open,
+      description:[server,database].filter(Boolean).join(' · ')||'Choose a shared host.',
+      items:[
+        {id:'server',label:'Server address',run:()=>edit('SpacetimeDB server',server,value=>{server=value;configure();},configure)},
+        {id:'database',label:'Database',run:()=>edit('Database name or identity',database,value=>{database=value;configure();},configure)},
+        {id:'local',label:'Use host on this computer',run:()=>{server='http://127.0.0.1:3180';database='backup-strats-world';configure();}},
+        {id:'save',label:'Save connection',disabled:!server.trim()||!database.trim(),run:()=>{
+          saveWorldHost(window,server,database);world.disconnect();open();
+        }}
+      ]});
+  }
+  const items=[{id:'host',label:'Choose shared host',run:configure}];
+  if(world.live())items.push({id:'return',label:'Return to activity',run:done});
+  else if(currentWorldHost() && !invitedWorldHost())items.unshift({id:'join',label:'Join shared world',
+    run:()=>edit('Player name',status.name||readWorldGuestName()||'',reconnect,open)});
+  show({id:'feature-connection',title:'Shared connection',back:world.live()?done:ctx.back,items,
+    description:[status.message,host?.server,host?.database].filter(Boolean).join(' · ')||'Choose the host for the shared world.'});
 }
 function openOnline(fromText=false,present=openDialog) {
   const inText=fromText===true;
@@ -1515,6 +1577,11 @@ function openLinkPlates(selectedId) {
   openDialog('link-plates','Community plates',field,detail,visit,...(characterControls?[characterControls]:[]),vote,form);
 }
 function openSnapshots() {
+  if(commandBoard){
+    if(panel.open)closeDialog();
+    openDevelopmentCommands(startFeature('Saved work'));
+    return;
+  }
   openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
     if (world.restore(snapshot)) { closeDialog(); takeControl(); }
   },world.capture,world.canCapture(),world.recorder));
@@ -2271,7 +2338,7 @@ function zoomAction(label,ratio){
   },up};
 }
 function openMapSettings(){return buildMapSettingsPage(openDialog);}
-function openPinControls(back=openMapSettings){
+function openPinControls(back=openMapSettings,present){
   if(!extraViewVisible)return;
   if(panel.open)closeDialog();
   const pose=()=>{
@@ -2280,6 +2347,7 @@ function openPinControls(back=openMapSettings){
       yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
   };
   const show=page=>{
+    if(present){present(page);return;}
     if(commandBoard){touchDeck.openPage(page);return;}
     const buttons=page.items.map(item=>{
       const control=button(item.label,item.run);
@@ -3338,7 +3406,6 @@ try {
 const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.has(preferences.device) ? preferences.device : integrated ? undefined : 'subgame-0',
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
 const pDeck=window.MAXTouchDeck;
-let touchDeck=null;
 const controlsBlocked=()=>lessonOpen || Boolean(touchDeck?.blocking);
 function movement(label,short,action) {
   return {label,short,down:source => {
@@ -3380,6 +3447,26 @@ const textNavigation=createTextNavigation({
   }
 });
 const reviveStick={x:0,y:0};
+const featureKeyboard=createFeatureKeyboard(root,()=>touchDeck,toast);
+function startFeature(title){
+  const ctx=featureKeyboard.begin(title);
+  return Object.assign(ctx,{game,world,toast,navigation:textNavigation,
+    returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
+    openPins:back=>openPinControls(back,ctx.show),openConnection:back=>openSharedConnection(ctx,back),
+    resumeSnapshot(snapshot){
+      if(!world.restore(snapshot))throw Error('The saved scene could not be restored.');
+      closeDialog();
+      takeControl();
+    }
+  });
+}
+async function launchRecordApp(id,title){
+  const ctx=startFeature(title);
+  try{await workRecordApps(ctx).find(app=>app.id===id).run();}
+  catch(error){ctx.show({id:id+'-unavailable',title,description:error.message,items:[
+    {id:'retry',label:'Retry',run:()=>launchRecordApp(id,title)}
+  ]});}
+}
 function moveWithStick(x,y) {
   if(x || y)enterMovementView();
   if(freeFlight()){flightStick.x=x;flightStick.y=y;return;}
@@ -3421,9 +3508,9 @@ if (commandBoard) {
     {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Holographic view',keywords:'minimap projection cinematic visibility layers',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
     {id:'car',label:'Car mode',keywords:'vehicle input second manual avatar',run:openCarMode},
-    {id:'comma',label:'Driving trails',keywords:'comma 4 vehicle telemetry delivery breadcrumbs seed runs',run:openDrivingTrails},
+    {id:'comma',label:'PassApp · Driving trails',keywords:'comma 4 vehicle telemetry replay driving plans delivery breadcrumbs seed runs',run:openDrivingTrails},
     {id:'text-world',label:'Text world',keywords:'2D chat tables world places move avatar',run:openTextWorld},
-    {id:'spatial-chat',label:'Nearby chat',keywords:'Wait 4 Me speak text audio script whisper',run:openChat},
+    {id:'spatial-chat',label:'Wait 4 Me',keywords:'nearby chat speak text rooms shared waiting admission',run:openChat},
     {id:'world',label:'World destinations',run:openWorld},
     {id:'game-museum',label:'Axiom Gauge · Game museum',keywords:'rankings functional lexicon Dark Souls Halo Hollow Soul supercuts',run:openMuseum},
     {id:'spiral-boards',label:'Dev Spiral boards',keywords:'start finish point link portals challenges',run:openSpiralBoards},
@@ -3442,6 +3529,7 @@ if (commandBoard) {
   const cabinetCommands=PLATE_DEVICES.map(device=>({id:'cabinet-'+device.id,label:cabinetMenuName(device),
     keywords:'cabinet game '+device.id,searchOnly:true,run:()=>visitCabinet(device.id)}));
   const localApp={id:'local-play',label:'Local play',keywords:'jump courses challenges games stats rooms bots credits',run:openLocalPlay};
+  const recordApps=workRecordApps({world,game}).map(({id,label,keywords})=>({id,label,keywords,run:()=>launchRecordApp(id,label)}));
   touchDeck=commandBoard.create({root,canvas,actions,discover:discoverPlatformPages,apps:()=>[...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
       {id:'resume',label:game.getState().mode==='demo'?'Start':'Resume',code:'Enter',keywords:'play world take control',
         run:()=>{if(game.getState().mode==='demo')takeControl();else canvas.focus({preventScroll:true});}},
@@ -3459,7 +3547,10 @@ if (commandBoard) {
       {id:'globs',label:'Gravy Globs',searchOnly:true,run:openGlobs},
       ...(!isHollowSoul() && !reviveActive()?cabinetCommands:[]),
       ...(localCourtyard(world.view(game.getState()),world.status())?[localApp]:[]),
-      ...(tourAvailable()?[{id:'courtyard-tour',label:'Two-bot courtyard tour',keywords:'demo replay Cards World 1-1',run:openCourtyardTour}]:[])],onStick:moveWithStick,
+      ...(tourAvailable()?[{id:'courtyard-tour',label:'Two-bot courtyard tour',keywords:'demo replay Cards World 1-1',run:openCourtyardTour}]:[]),
+      {id:'car-store',label:'Car Store',keywords:'phone photo storefront inventory orders pickup QR',run:()=>openCarStoreCommands(startFeature('Car Store'))},
+      {id:'snapshots',label:'Saved work',keywords:'development editor save reopen import export replay pins',run:openSnapshots},
+      ...recordApps.filter(app=>app.id!=='textme')],onStick:moveWithStick,
     isActive:()=>shellActive() && (!panel.open || dialogSearch?.active) && !lessonOpen,openSettings:openMenu,
     tasks:() => {
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];
@@ -3932,6 +4023,10 @@ function syncShell() {
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
     displayFrame=null;
     releaseInputs();lastPad={};
+    if(featureKeyboard.active && shellActive()){
+      touchDeck.releaseInputs();
+      return;
+    }
     if(currentDialog==='comma' && shellActive())drivingSession?.suspend();
     else if(courtyardTour || (integrated && (!raceSpectator || !shellActive()))) closeDialog();
     touchDeck?.suspend();
@@ -3943,7 +4038,9 @@ function syncShell() {
 function openEntry() {
   if (program) return;
   const url=new URL(location.href), entry=url.searchParams;
-  if(entry.get('open')==='runner-profile'){
+  if(entry.has('store') && commandBoard){
+    openCarStoreCommands(startFeature('Car Store'),entry.get('store'));
+  }else if(entry.get('open')==='runner-profile'){
     if(url.hash.length>1)openDialog('runner-board','Signed runner profile',sharedRunnerPanel(url.hash.slice(1)));
     else openRunnerBoard();
   }else if(entry.get('open')==='zero-bonus'){

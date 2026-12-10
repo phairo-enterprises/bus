@@ -1,0 +1,12 @@
+{
+  "name": "backupstrats-car-store",
+  "main": "car-store.mjs",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {"pattern": "https://backupstrats.com/api/car-store/*", "zone_name": "backupstrats.com"}
+  ],
+  "durable_objects": {"bindings": [{"name": "CAR_STORES", "class_name": "CarStore"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["CarStore"]}]
+}

@@ -109,6 +109,23 @@ async function* responseText(response) {
   }
 }
 
+export async function importCommaDeviceDrive(trip){
+  if(!isCommaLocalOrigin(location)||!/^[a-f0-9]{32}$/.test(trip))throw Error('Open a recorded drive on the nearby Comma.');
+  const result=await fetch('/wf-trails/archive?trip='+encodeURIComponent(trip),{mode:'same-origin',cache:'no-store'});
+  if(!result.ok)throw Error('The drive could not be read from the comma.');
+  return importTrailStream(responseText(result),appendDrivingChunk);
+}
+
+export async function receivePairedDrive(data){
+  const chunk=parseTrailChunk(data.chunk);
+  const age=Date.now()-data.observedAtMs;
+  const fresh=data.live===true && Number.isSafeInteger(data.observedAtMs) && age>=0 && age<=1500;
+  if(fresh)document.dispatchEvent(new CustomEvent('wf-comma-input',{detail:{
+    trip:chunk.trip,segment:chunk.segment,sample:chunk.samples.at(-1),preview:cleanPreview(data.preview)
+  }}));
+  return {chunk,fresh,result:await appendDrivingChunk(chunk)};
+}
+
 function deviceArchives(imported, status) {
   const details = element('details'), list = element('select'), download = element('a');
   list.setAttribute('aria-label','Drive on the comma');
@@ -120,9 +137,7 @@ function deviceArchives(imported, status) {
     if (!list.value) return;
     load.disabled = true;
     try {
-      const result = await fetch('/wf-trails/archive?trip=' + encodeURIComponent(list.value),{mode:'same-origin',cache:'no-store'});
-      if (!result.ok) throw Error('The drive could not be read from the comma.');
-      const saved = await importTrailStream(responseText(result), appendDrivingChunk);
+      const saved = await importCommaDeviceDrive(list.value);
       await imported(key(saved.trip,saved.segment));
       status.textContent = saved.added.toLocaleString() + ' observations fitted. Select a segment to replay.';
     } catch (error) {
@@ -332,16 +347,7 @@ export function createCommaTrailPanel() {
     busy = true;
     let receipt;
     try {
-      const chunk = parseTrailChunk(event.data.chunk);
-      // Archive handoff can replay old trips. Only a currently measured sample
-      // expressly marked fresh by the device may move the car-controlled ball.
-      const age = Date.now() - event.data.observedAtMs;
-      const fresh = event.data.live === true && Number.isSafeInteger(event.data.observedAtMs) && age >= 0 && age <= 1500;
-      if (fresh)
-        document.dispatchEvent(new CustomEvent('wf-comma-input', {detail:{
-        trip:chunk.trip, segment:chunk.segment, sample:chunk.samples.at(-1), preview:cleanPreview(event.data.preview)
-      }}));
-      const result = await appendDrivingChunk(chunk);
+      const {chunk,fresh,result}=await receivePairedDrive(event.data);
       if (!connected) return;
       receipt = {trip:chunk.trip,segment:chunk.segment,next:result.next};
       const id = key(chunk.trip,chunk.segment);
