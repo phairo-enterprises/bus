@@ -11,6 +11,13 @@ export const avatarCrownHeight=32;
 export const avatarRadius=avatarCrownHeight/2;
 const shoulderRight=avatarRadius+2, shoulderUp=4;
 
+// At the ordinary follow stop the avatar center sits 72% down the viewport.
+// Blend back to the established close rail before its shared second-eye stop.
+export function defaultFollowLift(depth,fov,zoom,closeLift){
+  const framed=.44*depth*Math.tan(fov*Math.PI/360);
+  return closeLift+(framed-closeLift)*Math.max(0,Math.min(1,2-zoom));
+}
+
 export function shoulderZoomPivot(camera,bodyCenter){
   camera.updateMatrix();
   const m=camera.matrix.elements;

@@ -9,7 +9,26 @@ globalThis.ObservationMap=(()=>{
     {label:'Hologram only',normal:0,hologram:1},
     {label:'Regular view only',normal:1,hologram:0}
   ];
-  let mode='cinematic',automatic=true,visibility=0;
+  let mode='second',automatic=true,visibility=0;
+  const scales=[1,.55,1.75],maxPanes=8;
+  let panes=[1];
+  try{
+    const saved=JSON.parse(globalThis.localStorage?.getItem('max.plate.minimaps.v1')??'null');
+    if(Array.isArray(saved) && saved.length && saved.length<=maxPanes && saved.every(scale=>scales.includes(scale)))panes=saved;
+  }catch{}
+  function storePanes(){try{globalThis.localStorage?.setItem('max.plate.minimaps.v1',JSON.stringify(panes));}catch{}}
+  function addPane(){
+    if(panes.length>=maxPanes)return false;
+    panes.push(scales[panes.length%scales.length]);select('second');storePanes();return true;
+  }
+  function removePane(index){
+    if(!Number.isInteger(index) || index<0 || index>=panes.length || panes.length===1)return false;
+    panes.splice(index,1);storePanes();return true;
+  }
+  function setPaneScale(index,scale){
+    if(!Number.isInteger(index) || index<0 || index>=panes.length || !scales.includes(scale))return false;
+    panes[index]=scale;storePanes();return true;
+  }
   function select(value){
     if(!modes.includes(value))return;
     mode=value;automatic=false;
@@ -89,15 +108,15 @@ globalThis.ObservationMap=(()=>{
   // Seven 42%-opaque sheets transmit about 2% of a broad face. In the
   // courtyard removal replay, retaining two sheets preserved fine outlines.
   const layerLimit=7,fineLayers=2;
-  function coverageBuffer(width,height){
-    const cell=4,cols=Math.ceil(width/cell),rows=Math.ceil(height/cell);
+  function coverageBuffer(width,height,opaque=false){
+    const cell=opaque?2:4,cols=Math.ceil(width/cell),rows=Math.ceil(height/cell);
     const counts=new Uint8Array(cols*rows),lastDepth=new Float64Array(cols*rows),fineDepth=new Float64Array(cols*rows);
     const source=new Int32Array(cols*rows).fill(-1);
     let saturated=0;
     function hidden(box,near){
       if(!saturated)return false;
       const fine=box[2]-box[0]<16 && box[3]-box[1]<16;
-      const limit=fine?fineLayers:layerLimit,depth=fine?fineDepth:lastDepth;
+      const limit=opaque?1:fine?fineLayers:layerLimit,depth=fine && !opaque?fineDepth:lastDepth;
       const left=Math.max(0,Math.floor((box[0]-1)/cell)),right=Math.min(cols-1,Math.floor((box[2]+1)/cell));
       const top=Math.max(0,Math.floor((box[1]-1)/cell)),bottom=Math.min(rows-1,Math.floor((box[3]+1)/cell));
       for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
@@ -123,10 +142,10 @@ globalThis.ObservationMap=(()=>{
           else if(k<0){hi=-1;break;}
         }
         for(let i=y*cols+lo,end=y*cols+hi;i<=end;i++){
-          if(counts[i]>=layerLimit || source[i]===order)continue;
+          if(counts[i]>=(opaque?1:layerLimit) || source[i]===order)continue;
           source[i]=order;
           lastDepth[i]=Math.max(lastDepth[i],far);
-          if(++counts[i]===fineLayers){fineDepth[i]=lastDepth[i];saturated++;}
+          if(++counts[i]===(opaque?1:fineLayers)){fineDepth[i]=lastDepth[i];saturated++;}
         }
       }
     }
@@ -134,7 +153,7 @@ globalThis.ObservationMap=(()=>{
   }
   const faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]];
   const empty=Object.freeze([]),terrainCache=new WeakMap();
-  const previousFrames=new WeakMap();
+  const previousFrames=new WeakMap(),copiedFrames=new WeakMap(),terrainSurveys=new WeakMap();
   function slab(p,unit){
     if(!p.drifting && terrainCache.has(p))return terrainCache.get(p);
     const corners=p.corners??[[p.minX,p.minZ],[p.maxX,p.minZ],[p.maxX,p.maxZ],[p.minX,p.maxZ]];
@@ -151,6 +170,37 @@ globalThis.ObservationMap=(()=>{
     if(!p.drifting)terrainCache.set(p,sample);
     return sample;
   }
+  // One spatial index serves every lens. Streaming may append to a live
+  // array or replace a plate without changing its length.
+  function compactTerrain(terrain,preview,unit){
+    let saved=terrainSurveys.get(terrain);
+    function unchanged(plates,references){
+      if(plates.length!==references.length)return false;
+      for(let i=0;i<plates.length;i++)if(plates[i]!==references[i])return false;
+      return true;
+    }
+    if(saved && saved.unit===unit && unchanged(terrain,saved.terrain) && preview.length===saved.preview.length &&
+      preview.every((batch,i)=>unchanged(batch.plates,saved.preview[i])))return saved;
+    const cells=new Map(),moving=[],ids=new Set();
+    let hasTrack=false;
+    function add(p){
+      if(p.workshop)return;
+      ids.add(p.id);hasTrack||=Boolean(p.nookTrack);
+      if(p.drifting){moving.push(p);return;}
+      const shape=slab(p,unit),c=shape.center;
+      const x=Math.floor(c.x/64),z=Math.floor(c.z/64),key=x+','+z;
+      let cell=cells.get(key);
+      if(!cell){
+        cell={center:{x:64*x+32,y:c.y,z:64*z+32},radius:0,records:[]};cells.set(key,cell);
+      }
+      cell.radius=Math.max(cell.radius,shape.radius+Math.hypot(c.x-cell.center.x,c.y-cell.center.y,c.z-cell.center.z));
+      cell.records.push({p,shape});
+    }
+    for(const p of terrain)add(p);
+    for(const batch of preview)for(const p of batch.plates)add(p);
+    saved={terrain:terrain.slice(),preview:preview.map(batch=>batch.plates.slice()),unit,cells:[...cells.values()],moving,ids,hasTrack};
+    terrainSurveys.set(terrain,saved);return saved;
+  }
   const swatches=new Map();
   function swatch(value){
     if(swatches.has(value))return swatches.get(value);
@@ -160,19 +210,48 @@ globalThis.ObservationMap=(()=>{
     const color='rgb('+r+','+g+','+b+')';swatches.set(value,color);return color;
   }
   function meshLimit(pixels){return pixels>=160?384:pixels>=64?128:pixels>=20?48:24;}
+  const retroSwatches=new WeakMap();
+  function retroSwatch(value,palette){
+    let cache=retroSwatches.get(palette);
+    if(!cache){cache=new Map();retroSwatches.set(palette,cache);}
+    if(cache.has(value))return cache.get(value);
+    const rgb=typeof value==='number'?value:parseInt(String(value).replace('#',''),16);
+    const r=(rgb>>16)&255,g=(rgb>>8)&255,b=rgb&255;
+    const hi=Math.max(r,g,b),lo=Math.min(r,g,b),chroma=hi-lo;
+    let ink;
+    if(chroma<Math.max(18,hi*.17))ink=hi>175?palette.wire:hi>48?palette.neutral:palette.cave;
+    else{
+      const hue=hi===r?(g-b)/chroma:hi===g?2+(b-r)/chroma:4+(r-g)/chroma;
+      const h=(hue+6)%6;
+      ink=h<.26 || h>=5.5?palette.red:h<.76?palette.orange:h<1.5?palette.yellow:h<2.5?palette.green:
+        h<3.5?palette.cyan:h<4.55?palette.blue:palette.purple;
+    }
+    const color='#'+ink.toString(16).padStart(6,'0');
+    cache.set(value,color);return color;
+  }
   function draw(canvas,snapshot,{viewport,projection=false,readSolids,terrain=empty,terrainPreview=empty,terrainColor,unitsPerMetre:unit=29,
-      actorColor,plainTint=false,hidePortrait=false,normal=1,time}={}){
+      actorColor,plainTint=false,hidePortrait=false,normal=1,time,compact=false,scale=1,palette}={}){
     if(!snapshot?.primary || !snapshot.cameraBasis || !viewport?.width || !viewport.height){hide(canvas);return;}
+    copiedFrames.delete(canvas);
     const {width,height}=viewport;
-    const basis=cameraFor(snapshot,projection);
-    let cap=640,record;
+    let basis=cameraFor(snapshot,projection);
+    // Preserve the eye and vertical field on the shallow pane. Recompute the
+    // horizontal field for its aspect so a circular marker stays circular.
+    if(compact){
+      const p=basis.projection;
+      basis={...basis,projection:{...p,x:p.y*height/width*scale,y:p.y*scale,
+        offsetX:p.offsetX*(p.y/p.x)*height/width,offsetY:p.offsetY}};
+    }
+    let cap=compact?128:640,record;
     if(Number.isFinite(time)){
       const a=snapshot.primary,p=basis.projection;
-      const layout=[width,height,projection,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,
+      const layout=[width,height,projection,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,compact,scale,palette,
         p.x,p.y,p.offsetX,p.offsetY,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z];
       const pose=[basis.eye.x,basis.eye.y,basis.eye.z,
         a.x,a.y,a.z,a.yaw,a.pitch,a.roll];
       const prev=previousFrames.get(canvas);
+      if(compact && prev && !canvas.hidden && time-prev.time<100 &&
+          prev.width===width && prev.height===height && prev.scale===scale && prev.terrain===terrain && prev.compact)return {visionOpacity:normal};
       const sameLayout=prev && !canvas.hidden && layout.every((value,i)=>value===prev.layout[i]);
       const same=sameLayout && pose.every((value,i)=>value===prev.pose[i]);
       if(same && time-prev.time<100)return {visionOpacity:normal};
@@ -186,11 +265,11 @@ globalThis.ObservationMap=(()=>{
       // Moving eyes keep a fresh, registered frame. When the preceding
       // survey used a frame's paint budget, reduce only its raster and
       // projected LOD. Restore the full survey as soon as the eye settles.
-      if(prev && !same && !canvas.hidden && time-prev.time<250){
+      if(!compact && prev && !prev.compact && !same && !canvas.hidden && time-prev.time<250){
         const cost=prev.cost;
         cap=cost>12?Math.max(320,prev.cap-160):cost<4?Math.min(640,prev.cap+80):prev.cap;
       }
-      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z}};
+      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},width,height,scale,terrain,compact};
       previousFrames.set(canvas,record);
     }
     const started=performance.now();
@@ -199,10 +278,12 @@ globalThis.ObservationMap=(()=>{
     if(canvas.width!==w)canvas.width=w;
     if(canvas.height!==h)canvas.height=h;
     const ctx=canvas.getContext('2d');
+    ctx.imageSmoothingEnabled=!compact;
     canvas.hidden=false;
     ctx.clearRect(0,0,w,h);
     const lens=makeLens(basis,w,h,unit);
-    const queue=[],candidates=[],coverage=coverageBuffer(w,h);
+    const queue=[],candidates=[],coverage=coverageBuffer(w,h,compact);
+    const ink=compact && palette?value=>retroSwatch(value,palette):swatch;
     let skippedModels=0,skippedFaces=0,sourceOrder=0;
     function primitive(points,color,line=false,edge=false,side=0){
       const clipped=lens.clip(points,line);
@@ -225,21 +306,36 @@ globalThis.ObservationMap=(()=>{
       }
       queue.push({z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder});
     }
-    const physicalPlates=new Set();
-    function plate(p){
-      if(p.workshop)return;
-      physicalPlates.add(p.id);
-      const s=slab(p,unit);
+    const survey=compact?compactTerrain(terrain??empty,terrainPreview??empty,unit):null;
+    const physicalPlates=survey?.ids??new Set();
+    function plate(p,s){
+      if(!survey){
+        if(p.workshop)return;
+        physicalPlates.add(p.id);
+      }
+      s??=slab(p,unit);
       const center=lens.camera(s.center);
-      if(!lens.visible(center,s.radius) || s.radius*lens.fy<.35*(center.z-s.radius))return;
+      if(!lens.visible(center,s.radius) || s.radius*lens.fy<(compact?1.2:.35)*(center.z-s.radius))return;
       const color=p.nookTrack?.ink??terrainColor?.(p)??p.color??0x527d85;
       candidates.push({plate:s,color,center,radius:s.radius,near:center.z-s.radius,order:candidates.length});
     }
-    for(const p of terrain??[])plate(p);
-    for(const batch of terrainPreview??[])for(const p of batch.plates)plate(p);
-    const solids=readSolids?.()??snapshot.solids??[];
+    if(survey){
+      for(const cell of survey.cells){
+        if(!lens.visible(lens.camera(cell.center),cell.radius))continue;
+        for(const {p,shape} of cell.records)plate(p,shape);
+      }
+      for(const p of survey.moving)plate(p);
+    }else{
+      for(const p of terrain??[])plate(p);
+      for(const batch of terrainPreview??[])for(const p of batch.plates)plate(p);
+    }
+    const filter=compact?{physicalPlates,hasTrack:survey.hasTrack}:undefined;
+    const solids=readSolids?.(undefined,filter)??snapshot.solids??[];
     for(const solid of solids){
       if(solid.terrainSurface && physicalPlates.has(solid.plateId))continue;
+      // Track cells batch many disconnected rails. The authored track slabs
+      // above carry the route; filling a cell's box makes a wall across empty air.
+      if(survey?.hasTrack && solid.model?.userData?.nookTrackCell)continue;
       const center=lens.camera(solid),radius=Math.hypot(solid.w,solid.h,solid.d)*.5;
       if(!lens.visible(center,radius))continue;
       candidates.push({solid,center,radius,near:center.z-radius,order:candidates.length});
@@ -258,19 +354,23 @@ globalThis.ObservationMap=(()=>{
       }
       const span=lens.fy*Math.max(solid.w,solid.h,solid.d)/Math.max(.035,near);
       const root=solid.model??solid.cabinetRoot;
-      if(root?.isSprite || solid.round){
+      const geometry=root?.geometry;
+      const sphere=compact && /^(Sphere|SphereBuffer)Geometry$/.test(geometry?.type) &&
+        geometry.parameters.thetaLength===Math.PI && geometry.parameters.phiLength===Math.PI*2;
+      if(root?.isSprite || solid.round || sphere){
         const m=root?.isSprite?root.matrixWorld.elements:null;
         const at=m?lens.camera({x:m[12]/unit,y:m[13]/unit,z:m[14]/unit}):center;
         if(at.z<=.035)continue;
         const where=lens.screen(at);
-        const image=m?root.material.map?.image:solid.portrait?.detail;
-        const scale=solid.portrait?.frameRatio??1;
+        const image=compact?null:m?root.material.map?.image:solid.portrait?.detail;
+        const scale=compact?1:solid.portrait?.frameRatio??1;
         const rx=lens.fy*(m?Math.hypot(m[0],m[1],m[2])/unit:solid.w*scale)/(at.z*2);
         const ry=lens.fy*(m?Math.hypot(m[4],m[5],m[6])/unit:solid.h*scale)/(at.z*2);
-        queue.push({z:at.z,where,rx,ry,image,color:solid.color,sourceOrder,opacity:solid.ghost ? .45 : (root?.material?.opacity??1)});
-      }else if(root && snapshot.cabinetHologram){
+        queue.push({z:at.z,where,rx,ry,image,color:solid.color??root?.material?.color?.getHex?.()??0xffffff,sourceOrder,opacity:solid.ghost ? .45 : (root?.material?.opacity??1)});
+      }else if(root && snapshot.cabinetHologram && (!compact || root.isMesh && !root.children?.length &&
+          (geometry?.index?.count??geometry?.attributes.position?.count)<=72)){
         if(span<(cap<640?1.25:.65))continue;
-        const model=snapshot.cabinetHologram(root,unit,meshLimit(span));
+        const model=snapshot.cabinetHologram(root,unit,compact?24:meshLimit(span));
         for(const part of model.parts){
           const verts=part.vertices.map(lens.camera);
           const {indices,step}=part;
@@ -282,13 +382,15 @@ globalThis.ObservationMap=(()=>{
           }
         }
       }else{
+        if(compact && span<1.25)continue;
         const hw=solid.w/2,hh=solid.h/2,hd=solid.d/2;
         const verts=[hh,-hh].flatMap(dy=>[[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd]].map(([dx,dz])=>
           lens.camera({x:solid.x+dx,y:solid.y+dy,z:solid.z+dz})));
-        for(const ids of faces)primitive(ids.map(i=>verts[i]),solid.color??0x55979c,false,true);
+        const tint=solid.color??root?.userData?.enamelAccent??root?.material?.color?.getHex?.()??0x555555;
+        for(const ids of faces)primitive(ids.map(i=>verts[i]),tint,false,true,compact?1:0);
       }
     }
-    // The character uses the same physical radius and authored portrait as the world.
+    // Use the physical radius in both views; the compact map needs one disk.
     const actor=lens.camera(snapshot.primary);
     if(!hidePortrait && actor.z>.035){
       queue.push({z:actor.z,character:true,where:lens.screen(actor),radius:lens.fy*(16/unit)/actor.z,sourceOrder:candidates.length});
@@ -298,16 +400,22 @@ globalThis.ObservationMap=(()=>{
     let batch=null;
     function flush(){
       if(!batch)return;
-      const color=swatch(batch.color);
-      if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=.42;ctx.fill();}
+      const color=ink(batch.color);
+      if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=compact?1:.42;ctx.fill();}
       if(batch.line || batch.edge){ctx.strokeStyle=color;ctx.globalAlpha=.78;ctx.stroke();}
       batch=null;
     }
     for(const item of queue){
       if(item.character){
         flush();
-        ctx.globalAlpha=.8;
-        globalThis.drawGravyAvatar?.(ctx,item.where.x,item.where.y,item.radius,basis,snapshot.primary,actorColor,item.radius<16,plainTint);
+        if(compact){
+          const r=Math.max(1.25,item.radius);
+          ctx.globalAlpha=.48;ctx.fillStyle=ink(actorColor??0xffffff);
+          ctx.beginPath();ctx.ellipse(item.where.x,item.where.y,r,r,0,0,Math.PI*2);ctx.fill();
+        }else{
+          ctx.globalAlpha=.8;
+          globalThis.drawGravyAvatar?.(ctx,item.where.x,item.where.y,item.radius,basis,snapshot.primary,actorColor,item.radius<16,plainTint);
+        }
       }else if(item.where){
         flush();
         ctx.globalAlpha=.72*item.opacity;
@@ -315,7 +423,7 @@ globalThis.ObservationMap=(()=>{
         if(item.image)ctx.drawImage(item.image,x-item.rx,y-item.ry,item.rx*2,item.ry*2);
         else{
           ctx.beginPath();ctx.ellipse(x,y,item.rx,item.ry,0,0,Math.PI*2);
-          ctx.fillStyle=swatch(item.color);ctx.fill();
+          ctx.fillStyle=ink(item.color);ctx.fill();
         }
       }else{
         // Adjacent same-ink faces share a native path. Equal winding keeps
@@ -333,10 +441,19 @@ globalThis.ObservationMap=(()=>{
     return {visionOpacity:normal,skippedModels,skippedFaces,drawn:queue.length};
   }
   function hide(canvas){if(canvas)canvas.hidden=true;}
-  return Object.freeze({draw,hide,cameraFor,makeLens,meshLimit,modes,layers,select,moved,
+  function copyFrame(canvas,source){
+    const frame=previousFrames.get(source);
+    if(!frame || frame===copiedFrames.get(canvas))return;
+    if(canvas.width!==source.width)canvas.width=source.width;
+    if(canvas.height!==source.height)canvas.height=source.height;
+    const ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(source,0,0);
+    previousFrames.delete(canvas);copiedFrames.set(canvas,frame);
+  }
+  return Object.freeze({draw,hide,copyFrame,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},
     cycleVisibility(){visibility=(visibility+1)%layers.length;},
-    reset(){mode='cinematic';automatic=true;},
+    reset(){mode='second';automatic=true;},
     get mode(){return mode;},get automatic(){return automatic;},get visibility(){return visibility;},get layer(){return layers[visibility];}});
 })();

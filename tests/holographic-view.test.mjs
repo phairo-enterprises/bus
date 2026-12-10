@@ -4,6 +4,7 @@ import test from 'node:test';
 import {cameraBasis,stabilizeFollowFrame,setSecondViewEye,secondViewZoom} from '../plate/plate-camera.js';
 import {createVisionVolume} from '../plate/vision-volume.js';
 import {cabinetHologram} from '../plate/cabinet-hologram.js';
+import {arcadeColors} from '../plate/arcade-palette.js';
 import '../plate/observation-map.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js'),unit=29;
@@ -186,8 +187,8 @@ test('a courtyard palette change repaints cached plate geometry through the holo
   assert.deepEqual(r.fills.map(face=>face.color),original);
 });
 
-test('movement opens the default view once and explicit cinematic remains available',()=>{
-  ObservationMap.reset();assert.equal(ObservationMap.mode,'cinematic');
+test('the compact view opens on entering play and respects an explicit world-only selection',()=>{
+  ObservationMap.reset();assert.equal(ObservationMap.mode,'second');
   assert.equal(ObservationMap.moved(),true);assert.equal(ObservationMap.mode,'second');
   ObservationMap.cycle();assert.equal(ObservationMap.mode,'projection');
   ObservationMap.cycle();assert.equal(ObservationMap.mode,'cinematic');
@@ -199,4 +200,57 @@ test('movement opens the default view once and explicit cinematic remains availa
   assert.ok(ObservationMap.layers.some(v=>v.normal===0 && v.hologram===1));
   assert.ok(ObservationMap.layers.some(v=>v.hologram===0 && v.normal===1));
   ObservationMap.reset();
+});
+
+test('the compact camera uses flat discs, a 128-pixel raster and at most ten scene samples per second',()=>{
+  const c=camera(),r=recorder(),sphere=new T.Mesh(new T.SphereGeometry(12,24,16),new T.MeshBasicMaterial());
+  const solid={...primary,w:1,h:1,d:1,model:sphere,color:arcadeColors.orange};
+  let samples=0;
+  const snap={primary,cameraBasis:cameraBasis(c),cabinetHologram(){assert.fail('sphere submitted as polygons');}};
+  const options={viewport:{width:200,height:72},compact:true,palette:arcadeColors,actorColor:arcadeColors.cyan,
+    readSolids(){samples++;return [solid];}};
+  ObservationMap.draw(r.canvas,snap,{...options,time:0});
+  assert.deepEqual([r.canvas.width,r.canvas.height],[128,46]);
+  assert.equal(r.discs.length,2);assert.equal(r.images.length,0);
+  assert.deepEqual(new Set(r.fills.map(f=>f.color)),new Set(['#ff8000','#00ffff']));
+  c.rotateY(.02);c.updateMatrixWorld();snap.cameraBasis=cameraBasis(c);
+  for(let t=10;t<100;t+=10)ObservationMap.draw(r.canvas,snap,{...options,time:t});
+  assert.equal(samples,1);
+  ObservationMap.draw(r.canvas,snap,{...options,time:100});
+  assert.equal(samples,2);
+  const original=r.discs[0].slice();
+  ObservationMap.draw(r.canvas,snap,{...options,time:101,scale:.55});
+  assert.ok(Math.abs(r.discs[0][2]/original[2]-.55)<1e-8,'independent pane magnification');
+  sphere.geometry.dispose();sphere.material.dispose();
+});
+
+test('minimaps can be added, independently configured and removed',()=>{
+  assert.deepEqual(ObservationMap.panes,[1]);
+  assert.equal(ObservationMap.addPane(),true);
+  assert.deepEqual(ObservationMap.panes,[1,.55]);
+  assert.equal(ObservationMap.setPaneScale(1,1.75),true);
+  assert.deepEqual(ObservationMap.panes,[1,1.75]);
+  assert.equal(ObservationMap.removePane(1),true);
+  assert.deepEqual(ObservationMap.panes,[1]);
+  assert.equal(ObservationMap.removePane(0),false);
+});
+
+test('compact maps use the track deck across batched rail bounds and keep streamed replacements current',()=>{
+  const r=recorder(),copy=recorder(),snap={primary,cameraBasis:cameraBasis(camera())};
+  const p={id:'track',corners:[[-20,-30],[20,-30],[20,30],[-20,30]],minX:-20,maxX:20,minZ:-30,maxZ:30,
+    nookTrack:{from:[0,0,0],to:[0,0,60],ink:arcadeColors.blue},thickness:4};
+  const terrain=[p],batch={...primary,w:400,h:400,d:400,model:{userData:{nookTrackCell:true}}};
+  const options={compact:true,palette:arcadeColors,viewport:{width:128,height:64},hidePortrait:true,terrain,
+    readSolids(bounds,filter){assert.equal(bounds,undefined);assert.equal(filter.hasTrack,true);
+      assert.ok(filter.physicalPlates.has(terrain[0].id));return [batch];}};
+  ObservationMap.draw(r.canvas,snap,{...options,time:0});
+  assert.deepEqual(new Set(r.fills.map(f=>f.color)),new Set(['#0000ff']));
+  ObservationMap.copyFrame(copy.canvas,r.canvas);ObservationMap.copyFrame(copy.canvas,r.canvas);
+  assert.equal(copy.images.length,1);
+  terrain[0]={...p,id:'replacement',nookTrack:{...p.nookTrack,ink:arcadeColors.red}};
+  ObservationMap.draw(r.canvas,snap,{...options,time:100});
+  assert.deepEqual(new Set(r.fills.map(f=>f.color)),new Set(['#ff0000']));
+  ObservationMap.copyFrame(copy.canvas,r.canvas);
+  assert.equal(copy.images.length,1); // The old pixels were cleared before the new sample.
+  assert.equal(copy.images[0][0],r.canvas);
 });

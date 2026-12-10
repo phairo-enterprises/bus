@@ -187,15 +187,17 @@ function checkFollowRegistration(renderer,canvas,name,t){
         if(sightline==='elevated'){renderer.setZoom(zoom);renderer.setCameraHeight(0);}
         const neutral=pose(zoom);
         if(sightline==='elevated' && zoom>=.25){
-          // Original neutral rig, before stabilization: dolly about the crown
-          // inside the 100% stop, and about the physical center outside it.
+          // The ordinary follow rig frames the body at 72% of the full
+          // viewport. Inside the close stop the lens dollies about the crown.
           const portrait=width/canvas.clientHeight<.85;
           const arm=name==='WebGL'?Math.max(376,255/(width/canvas.clientHeight))-(portrait?84:64):325;
-          const lift=name==='WebGL'?44:31,fov=name==='WebGL'?(portrait?58:46):52;
+          const fov=name==='WebGL'?(portrait?58:46):52;
+          const lift=zoom<=1?.44*arm*Math.tan(fov*Math.PI/360):name==='WebGL'?44:31;
           const travel=zoom>1?(5/zoom-1)/4:1/zoom;
           const height=zoom>1?16+(lift-16)*travel:lift*travel;
           const expected=-height/(arm*travel*Math.tan(fov*Math.PI/360));
-          assert.ok(Math.abs(neutral.at.y-expected)<1e-8,`original neutral registration at ${width}px ${zoom}×`);
+          assert.ok(Math.abs(neutral.at.y-expected)<1e-8,`neutral registration at ${width}px ${zoom}×`);
+          if(zoom===1)assert.ok(Math.abs((1-neutral.at.y)/2-.72)<1e-8);
         }
         for(const [pitch,roll,yaw] of [[.54,0,1.1],[-.9,.6,-2],[Math.PI/2,1.4,.8],[-Math.PI/2,-.4,.3],[Math.PI,.75,-.7]]){
           const shot=pose(zoom,pitch,roll,yaw);

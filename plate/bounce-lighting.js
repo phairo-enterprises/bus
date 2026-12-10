@@ -1,15 +1,16 @@
-import {arcadeColors,courtyardFinish} from './arcade-palette.js';
+import {actorSceneTriangles,createNativeActorLight} from './actor-light-probes.js';
+import {arcadeColors} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
 import {demoLightTiles} from './demo-light-tiles.js';
+import {authoredSurfaceProgram} from './near-field-pass.js?v=bd36c08648c5';
 import {lightRevision,BOUNCE_REACH} from './light-revision.js';
 import {plateFloorAt,plateContains,supportBelow} from './tectonic-plates.js';
 import {getLightExchange,lightingTrafficHeld} from './light-exchange.js';
-import {textureTriangle} from './canvas-panorama.js';
+import {addLightVote,lightInk} from './light-votes.js';
 import {TERRAIN_CELL_SIZE,TERRAIN_CELLS} from './courtyard-catalog.js';
-import {authoredSurfaceProgram,depthPreservingHook} from './near-field-pass.js?v=bd36c08648c5';
 
 const preference='max.world.bounce-lighting.v1';
-export const lightingModes=[['auto','Automatic · share lighting during play'],['off','Off'],['demo','Demo lighting (local)'],['receive','Use saved lighting'],['contribute','Use and improve lighting']];
+export const lightingModes=[['auto','Automatic · baked scene lighting'],['off','Off'],['demo','Demo lighting (local)'],['receive','Use saved lighting'],['contribute','Use and improve lighting']];
 let mode='auto';
 try{const saved=localStorage.getItem(preference);if(lightingModes.some(([id])=>id===saved))mode=saved;}catch{}
 export const lightingMode=()=>mode;
@@ -20,18 +21,16 @@ export function setLightingMode(value){
   if(value!=='auto')getLightExchange().setMode(value==='demo'?'off':value);
 }
 
-// Four categorical votes fit in two bytes. Their visible ink is chosen from
-// the same enamel finishes as cabinets. The undisturbed pixels retain their
-// original surface, including markings and transparent area.
+// Each stored nibble names the measured incoming hue at a receiver.
 const colors=[0,...Object.values(arcadeColors)];
-const finishes=colors.map(c=>courtyardFinish(c).enamel);
+
 // Saved samples use the full shared palette. Local display settings only
-// change the swatch selected when rebuilding the texture from those samples.
+// change the swatch selected when baking the measured light onto vertices.
 const inkOrder=['neutral','blue','red','green','wire','yellow','purple','cyan','orange','cave','ambient']
   .map(name=>colors.indexOf(arcadeColors[name]));
 const paletteKey='max.world.bounce-palette.v1';
 export const maxBounceColors=inkOrder.length;
-let paletteSize=maxBounceColors,displayFinishes=finishes;
+let paletteSize=maxBounceColors,displayFinishes=colors;
 export const bouncePaletteSize=()=>paletteSize;
 function selectPalette(size){
   if(!Number.isInteger(size) || size<1 || size>maxBounceColors)return false;
@@ -40,7 +39,7 @@ function selectPalette(size){
   function distance(a,b){
     return ((a>>16)-(b>>16))**2+(((a>>8)&255)-((b>>8)&255))**2+((a&255)-(b&255))**2;
   }
-  displayFinishes=colors.map(color=>finishes[allowed.reduce((best,id)=>
+  displayFinishes=colors.map(color=>colors[allowed.reduce((best,id)=>
     distance(colors[id],color)<distance(colors[best],color)?id:best)]);
   return true;
 }
@@ -50,8 +49,6 @@ export function setBouncePaletteSize(size){
   try{globalThis.localStorage.setItem(paletteKey,String(size));}catch{}
   return true;
 }
-const pattern=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
-const textureSize=8;
 export function completeLightNeighborhood(plate,space){
   if(!space.terrainPreview)return true;
   const owners=space.installedTerrainOwners;
@@ -61,16 +58,6 @@ export function completeLightNeighborhood(plate,space){
     for(let z=cell(plate.minZ-BOUNCE_REACH);z<=cell(plate.maxZ+BOUNCE_REACH);z++)
       for(const owner of TERRAIN_CELLS[x+','+z]??[])if(!owners.has(owner))return false;
   return true;
-}
-export function lightPixels(quadrants){
-  const rgba=new Uint8Array(textureSize*textureSize*4);
-  for(let y=0;y<textureSize;y++)for(let x=0;x<textureSize;x++){
-    const index=quadrants[(x>>2)+2*(y>>2)];
-    if(!index || pattern[(x%4)+4*(y%4)]>=3)continue;
-    const ink=displayFinishes[index],i=(y*textureSize+x)*4;
-    rgba[i]=ink>>16;rgba[i+1]=(ink>>8)&255;rgba[i+2]=ink&255;rgba[i+3]=255;
-  }
-  return rgba;
 }
 export function nearestBounceInk(color){
   const peak=Math.max(color.r,color.g,color.b);
@@ -92,51 +79,42 @@ export function bounceDirection(vector,direction){
   return vector.set(Math.cos(angle)*radial,Math.sqrt(height),Math.sin(angle)*radial);
 }
 
-function patchMaterial(T,base,tile,plate,height){
-  const material=base.clone();
-  material.extensions={...material.extensions,derivatives:true};
-  const {compile:previous,key}=authoredSurfaceProgram(base);
-  const bounds=new T.Vector4(plate.minX,plate.minZ,1/(plate.maxX-plate.minX),1/(plate.maxZ-plate.minZ));
-  material.onBeforeCompile=depthPreservingHook(function(shader,renderer){
-    previous.call(this,shader,renderer);
-    shader.uniforms.bouncePatch={value:tile};
-    shader.uniforms.bounceArea={value:bounds};
-    shader.uniforms.bounceHeight={value:new T.Vector2(height.min,height.scale)};
-    shader.vertexShader='uniform vec4 bounceArea; uniform vec2 bounceHeight; varying vec3 bounceUVW; varying vec3 bounceNormal; varying vec3 bounceWorld;\n'+
-      shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
-        vec3 bouncePosition=(modelMatrix*vec4(transformed,1.0)).xyz;
-        bounceWorld=bouncePosition;
-        bounceUVW=vec3((bouncePosition.xz-bounceArea.xy)*bounceArea.zw,(bouncePosition.y-bounceHeight.x)*bounceHeight.y);
-        bounceNormal=inverseTransformDirection(normalMatrix*normal,viewMatrix);`);
-    shader.fragmentShader='uniform sampler2D bouncePatch; varying vec3 bounceUVW; varying vec3 bounceNormal; varying vec3 bounceWorld;\n'+
-      shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-        vec3 uvw=clamp(bounceUVW,0.0,0.99999);
-        vec2 uvBounce=uvw.xy;
-        vec3 faceNormal=bounceNormal;
-        #if defined(GL_OES_standard_derivatives) || __VERSION__ >= 300
-          faceNormal=cross(dFdx(bounceWorld),dFdy(bounceWorld));
-        #endif
-        if(abs(faceNormal.y)<0.2*length(faceNormal)){
-          if(abs(faceNormal.x)>abs(faceNormal.z))uvBounce.x=(floor(2.0*uvw.x)+uvw.z)*0.5;
-          else uvBounce.y=(floor(2.0*uvw.y)+uvw.z)*0.5;
-        }
-        vec4 bounce=texture2D(bouncePatch,uvBounce);
-        diffuseColor.rgb=mix(diffuseColor.rgb,bounce.rgb,bounce.a);`);
-  },()=>previous);
-  material.customProgramCacheKey=()=>key+'/palette-bounce-1';
-  return material;
+// Store incident light on the mesh vertices. Positions, normals, authored paint
+// and triangle boundaries stay intact. WebGL interpolates these colors directly.
+function bakeGeometry(T,geometry,base,worldMatrix,plate,quadrants){
+  const result=geometry.clone(),position=geometry.attributes.position;
+  const baseColors=base.vertexColors && geometry.attributes.color;
+  const paint=new Float32Array(3*position.count),point=new T.Vector3();
+  const hues=quadrants.map(index=>new T.Color(index?displayFinishes[index]:0));
+  const lo=new T.Color(),hi=new T.Color(),reflectance=new T.Color();
+  for(let i=0;i<position.count;i++){
+    point.fromBufferAttribute(position,i).applyMatrix4(worldMatrix);
+    // Receiver samples are centered in the four quadrants. Extend the closest
+    // sample to the plate edge and blend the measured irradiance between centers.
+    const u=Math.min(1,Math.max(0,2*(point.x-plate.minX)/(plate.maxX-plate.minX)-.5));
+    const v=Math.min(1,Math.max(0,2*(point.z-plate.minZ)/(plate.maxZ-plate.minZ)-.5));
+    lo.copy(hues[0]).lerp(hues[1],u).lerp(hi.copy(hues[2]).lerp(hues[3],u),v);
+    if(baseColors)reflectance.fromBufferAttribute(baseColors,i);else reflectance.setRGB(1,1,1);
+    paint[3*i]=reflectance.r*(1+.55*lo.r);
+    paint[3*i+1]=reflectance.g*(1+.55*lo.g);
+    paint[3*i+2]=reflectance.b*(1+.55*lo.b);
+  }
+  result.setAttribute('color',new T.BufferAttribute(paint,3));
+  return result;
 }
 
-// CPU ray intersections work on WebGL and Canvas. The shader displays the
-// baked result; sampling does not require driver-specific ray-tracing support.
-export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=getLightExchange,settings=lightingMode}={}){
+// Sample static geometry with the same signed ray tests on either backend.
+// The draw loop only reads the baked vertex colors after a survey completes.
+export function createBounceLighting(T,{exchange=getLightExchange,settings=lightingMode,actorLighting=false,fetchNative=null}={}){
   let mapRef=null,stageRef=null,previousMode='off',last=-Infinity,position=0,phase=Math.floor(Math.random()*32);
   let displayedPalette=paletteSize;
-  let plates=new Map(),meshes=new Map(),heights=new Map(),pending=[],wide=[],rayId=0,demoQueue=[];
+  let plates=new Map(),meshes=new Map(),pending=[],wide=[],rayId=0,demoQueue=[];
   const measuredLook=getArcadeLook()==='tesseract';
   const cells=new Map(),worldBounds=new T.Box3(),cell=v=>Math.floor(v/512);
   const receiverOf=new WeakMap();
-  const applied=new Map(),revisions=new Map();
+  const applied=new Map(),revisions=new Map(),localSurveys=new Map(),actorProbes=new Map();
+  let lastProbe=-Infinity,heldProbe=null;
+  const native=actorLighting && fetchNative && createNativeActorLight(T,fetchNative,point=>actorSceneTriangles(T,point,neighbors));
   const caster=new T.Raycaster(),at=new T.Vector3(),tint=new T.Color(),vertexColor=new T.Color();
   caster.layers.enableAll();
   function markCaptureRoots(object,delta){
@@ -148,17 +126,20 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
   function release(id){
     const entry=applied.get(id);
     if(!entry)return;
-    for(const [object,base] of entry.originals){
-      if(entry.materials.get(base)===object.material)object.material=base;
-      delete object.bounceLightTile;
+    for(const [object,source] of entry.originals){
+      if(object.geometry===source.lit)object.geometry=source.geometry;
+      if(object.material===entry.materials.get(source.material))object.material=source.material;
+      delete object.bounceLightBake;
+      source.lit.dispose();
       markCaptureRoots(object,-1);
     }
-    for(const value of entry.materials.values())value.dispose();
-    entry.texture?.dispose();applied.delete(id);
+    for(const material of entry.materials.values())material.dispose();
+    applied.delete(id);
   }
   function clear(){
+    native?.clear?.();
     for(const id of applied.keys())release(id);
-    cells.clear();worldBounds.makeEmpty();wide=[];pending=[];demoQueue=[];plates.clear();meshes.clear();heights.clear();revisions.clear();mapRef=stageRef=null;last=-Infinity;
+    cells.clear();worldBounds.makeEmpty();wide=[];pending=[];demoQueue=[];plates.clear();meshes.clear();revisions.clear();localSurveys.clear();actorProbes.clear();lastProbe=-Infinity;heldProbe=null;mapRef=stageRef=null;last=-Infinity;
   }
   function index(source,stage,local){
     clear();mapRef=source;stageRef=stage;
@@ -166,7 +147,7 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     if(local)demoQueue=Object.keys(demoLightTiles).filter(id=>plates.has(id) && lightRevision(plates.get(id))===demoLightTiles[id][0]);
     pending.push({children:[stage],index:0,support:null});
   }
-  function indexSlice(map,local){
+  function indexSlice(map){
     const until=performance.now()+1;
     for(let n=0;pending.length && n<96 && performance.now()<until;n++){
       const item=pending.at(-1);
@@ -181,12 +162,12 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
       if(object.children.length)pending.push({children:object.children,index:0,support});
       if(!object.isMesh || !object.geometry?.attributes.position || !object.material.color)continue;
       const p=plates.get(data.plateId)??support;
-      if(!p || p.drifting || !plates.has(p.id) || (local && !demoQueue.includes(p.id)))continue;
+      if(!p || p.drifting || p.dynamic || p.continuouslyDynamic || !plates.has(p.id))continue;
       const geometry=object.geometry;
       object.updateWorldMatrix(true,false);
       if(!geometry.boundingBox)geometry.computeBoundingBox();
       const box=geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
-      if(!local){
+      {
         const itemBounds={object,plate:data.surveySurface||data.staticGround?p:null,box,ray:0};
         worldBounds.union(box);
         const x0=cell(box.min.x),x1=cell(box.max.x),z0=cell(box.min.z),z1=cell(box.max.z);
@@ -197,15 +178,22 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
           cells.get(key).push(itemBounds);
         }
       }
-      if(p.maxX>p.minX && p.maxZ>p.minZ && !object.environmentLod && !object.glassLod &&
+      if(p.maxX>p.minX && p.maxZ>p.minZ && !object.workshopLod && !object.glassLod &&
           !object.material.map && !object.material.isShaderMaterial && !object.terrainMarking && !data.terrainPreview){
         receiverOf.set(object,p);
         if(!meshes.has(p.id))meshes.set(p.id,[]);
         meshes.get(p.id).push(object);
-        const h=heights.get(p.id)??{min:Infinity,max:-Infinity};
-        h.min=Math.min(h.min,box.min.y);h.max=Math.max(h.max,box.max.y);heights.set(p.id,h);
       }
     }
+  }
+  function neighbors(center,radius){
+    const items=new Set(wide);
+    for(let x=cell(center.x-radius);x<=cell(center.x+radius);x++){
+      for(let z=cell(center.z-radius);z<=cell(center.z+radius);z++){
+        for(const item of cells.get(x+','+z)??[])items.add(item);
+      }
+    }
+    return [...items];
   }
   function firstHit(omit){
     const {origin,direction}=caster.ray;
@@ -241,6 +229,14 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     }
     return nearest;
   }
+  function hitColor(hit){
+    const object=hit.object;
+    const {material,geometry}=object.bounceLightBake?.originals.get(object)??object.environmentLod??object;
+    tint.copy(material.color);
+    if(material.vertexColors && geometry.attributes.color && hit.face)
+      tint.multiply(vertexColor.fromBufferAttribute(geometry.attributes.color,hit.face.a));
+    return tint;
+  }
   function sample(p,direction){
     bounceDirection(caster.ray.direction,direction);
     caster.near=.01;caster.far=BOUNCE_REACH;
@@ -252,10 +248,7 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
       caster.ray.origin.set(x,-elevation+.1,z);
       const hit=firstHit(p);
       if(!hit)return 0;
-      const {material,geometry}=hit.object;
-      tint.copy(material.color);
-      if(material.vertexColors && geometry.attributes.color && hit.face)tint.multiply(vertexColor.fromBufferAttribute(geometry.attributes.color,hit.face.a));
-      return nearestBounceInk(tint);
+      return nearestBounceInk(hitColor(hit));
     });
   }
   function apply(p,record){
@@ -264,37 +257,33 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     release(p.id);
     if(!record.quadrants.some(Boolean))return;
     if(applied.size>=64)release(applied.keys().next().value);
-    const rgba=lightPixels(record.quadrants);
-    const {min,max}=heights.get(p.id),height={min,scale:1/Math.max(1,max-min)};
-    const entry={key,materials:new Map(),originals:new Map(),plate:p,height};
-    if(canvasOnly){
-      const image=doc.createElement('canvas');image.width=image.height=textureSize;
-      const ctx=image.getContext('2d'),data=ctx.createImageData(textureSize,textureSize);
-      data.data.set(rgba);ctx.putImageData(data,0,0);entry.image=image;
-    }else{
-      entry.texture=new T.DataTexture(rgba,textureSize,textureSize,T.RGBAFormat);
-      entry.texture.minFilter=entry.texture.magFilter=T.NearestFilter;
-      entry.texture.generateMipmaps=false;entry.texture.needsUpdate=true;
-    }
+    const entry={key,quadrants:[...record.quadrants],materials:new Map(),originals:new Map(),plate:p};
     for(const object of meshes.get(p.id)){
-      const base=object.material;
-      entry.originals.set(object,base);
-      if(!canvasOnly){
-        if(!entry.materials.has(base))entry.materials.set(base,patchMaterial(T,base,entry.texture,p,height));
-        object.material=entry.materials.get(base);
+      const source=object.environmentLod??object;
+      const {material,geometry}=source;
+      if(!entry.materials.has(material)){
+        const lit=material.clone();
+        lit.vertexColors=true;
+        const program=authoredSurfaceProgram(material);
+        lit.onBeforeCompile=program.compile;
+        lit.customProgramCacheKey=()=>program.key;
+        entry.materials.set(material,lit);
       }
-      object.bounceLightTile=entry;
+      const lit=bakeGeometry(T,geometry,material,object.matrixWorld,p,record.quadrants);
+      entry.originals.set(object,{geometry,material,lit});
+      if(object.environmentLod)object.environmentLod.active=false;
+      object.geometry=lit;object.material=entry.materials.get(material);
+      object.bounceLightBake=entry;
       markCaptureRoots(object,1);
     }
     applied.set(p.id,entry);
   }
   function frame(map,stage,camera,now,displayGap,inDemo=false){
     if(displayedPalette!==paletteSize){clear();displayedPalette=paletteSize;}
-    const preference=settings();
-    const mode=preference==='auto'?(inDemo?'demo':'contribute'):preference;
-    const local=mode==='demo';
+    const mode=settings();
+    const local=mode==='demo' || mode==='auto';
     if(mode!==previousMode){
-      if(local || previousMode==='demo')clear();
+      if(local || previousMode==='demo' || previousMode==='auto')clear();
       if(mode==='receive' || mode==='contribute' || previousMode==='receive' || previousMode==='contribute')exchange().setMode(local?'off':mode);
       previousMode=mode;
     }
@@ -302,14 +291,14 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     const exhibit=map?.id==='cabinet-exhibit' && map.cabinetExhibit;
     const room=map?.room?.lightPlates;
     const source=exhibit?exhibit.sourcePlates:room??map?.space?.plates;
-    const defaultDemo=inDemo && courtyard && measuredLook && /^(courtyard)?(;terrain:[^;]*)?$/.test(map?.worldLayout?.signature??'');
-    if(mode==='off' || (local && !defaultDemo) || !(courtyard || tutorial || exhibit || room) || !source?.length || !stage){
+    const defaultDemo=courtyard && measuredLook && /^(courtyard)?(;terrain:[^;]*)?$/.test(map?.worldLayout?.signature??'');
+    if(mode==='off' || (mode==='demo' && !inDemo) || !(courtyard || tutorial || exhibit || room) || !source?.length || !stage){
       if(stageRef)clear();
       return;
     }
-    if(source!==mapRef || stage!==stageRef)index(source,stage,local);
-    if(pending.length){indexSlice(map,local);if(pending.length)return;}
-    if(local){
+    if(source!==mapRef || stage!==stageRef)index(source,stage,local && defaultDemo);
+    if(pending.length){indexSlice(map);if(pending.length)return;}
+    if(local && demoQueue.length){
       const id=demoQueue.shift();
       if(meshes.has(id)){
         const ink=demoLightTiles[id][1],quadrants=[0,4,8,12].map(shift=>(ink>>shift)&15);
@@ -317,7 +306,7 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
       }
       return;
     }
-    if(lightingTrafficHeld() || now-last<(displayGap>65?1000:200))return;
+    if((!local && lightingTrafficHeld()) || now-last<(displayGap>65?1000:200))return;
     last=now;
     // Visit screen sectors at a bounded rate, with the center first.
     const i=position++%9;
@@ -325,7 +314,29 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     caster.near=camera.near;caster.far=camera.far;
     const hit=firstHit(null),p=receiverOf.get(hit?.object);
     if(!p || !meshes.has(p.id))return;
-    const revision=p.lightRevision??lightRevision(p,tutorial?'engine-tutorial':undefined),client=exchange();
+    const revision=p.lightRevision??lightRevision(p,tutorial?'engine-tutorial':undefined);
+    if(local){
+      if(defaultDemo && demoLightTiles[p.id]?.[0]===revision){
+        if(!applied.has(p.id)){
+          const ink=demoLightTiles[p.id][1];
+          if(ink)apply(p,{quadrants:[0,4,8,12].map(shift=>(ink>>shift)&15)});
+        }
+        return;
+      }
+      if(courtyard && !completeLightNeighborhood(p,map.space))return;
+      let survey=localSurveys.get(p.id);
+      if(survey?.revision!==revision){
+        release(p.id);survey={revision,direction:0,votes:new Uint8Array(48)};localSurveys.set(p.id,survey);
+      }
+      if(survey.direction<32){
+        const bins=sample(p,survey.direction++);
+        addLightVote(survey.votes,bins.reduce((v,ink,i)=>v|(ink<<(4*i)),0));
+        if(survey.direction===32)survey.ink=lightInk(survey.votes);
+      }
+      if(survey.ink!==undefined)apply(p,{quadrants:[0,4,8,12].map(shift=>(survey.ink>>shift)&15)});
+      return;
+    }
+    const client=exchange();
     if(revisions.get(p.id)!==revision){release(p.id);revisions.set(p.id,revision);}
     const plateId=tutorial?'engine-tutorial/'+p.id:p.id;
     const target={plateId,revision,position:{x:(p.minX+p.maxX)/2,z:(p.minZ+p.maxZ)/2}};
@@ -338,27 +349,32 @@ export function createBounceLighting(T,{canvasOnly=false,document:doc,exchange=g
     if((record?.directions??0)>>>direction&1)return;
     client.observe({...target,direction,quadrants:sample(p,direction)});
   }
-  return {frame,clear};
-}
-
-// A vertical face occupies a line in the overhead survey. Unroll that line
-// inside its existing sector using the surface height, as the shader does.
-export function paintBounceTriangle(ctx,entry,a,b,c){
-  const p=entry.plate;
-  if(!Number.isFinite(a.wx+b.wx+c.wx+a.wz+b.wz+c.wz))return;
-  const ax=b.wx-a.wx,ay=b.wy-a.wy,az=b.wz-a.wz,bx=c.wx-a.wx,by=c.wy-a.wy,bz=c.wz-a.wz;
-  const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
-  const wall=Math.abs(ny)<.2*Math.hypot(nx,ny,nz);
-  const clamp=value=>Math.max(0,Math.min(.99999,value));
-  function sample(point){
-    let u=clamp((point.wx-p.minX)/(p.maxX-p.minX)),v=clamp((point.wz-p.minZ)/(p.maxZ-p.minZ));
-    if(wall){
-      const h=clamp((point.wy-entry.height.min)*entry.height.scale);
-      if(Math.abs(nx)>Math.abs(nz))u=(Math.floor(2*u)+h)/2;
-      else v=(Math.floor(2*v)+h)/2;
+  // A moving character can reuse a local irradiance probe until crossing a cell.
+  // Bound new probes independently of character count and frame rate.
+  function actorLight(point,now,allowCpu=true){
+    if(!actorLighting || !stageRef || pending.length || previousMode==='off')return null;
+    const key=[point.x,point.y,point.z].map(value=>Math.floor(value/32)).join(',');
+    if(native){
+      const traced=native.sample(point,key,now);
+      if(traced)return traced;
     }
-    return {...point,u:textureSize*u,v:textureSize*v};
+    if(!allowCpu)return heldProbe;
+    if(actorProbes.has(key)){heldProbe=actorProbes.get(key);return heldProbe;}
+    if(now-lastProbe<120)return heldProbe;
+    lastProbe=now;
+    const light=new T.Color(1,1,1);
+    caster.ray.origin.copy(point);caster.near=.05;caster.far=BOUNCE_REACH;
+    for(const [x,y,z] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){
+      caster.ray.direction.set(x,y,z);
+      const hit=firstHit(null);
+      if(hit){
+        const power=(1-hit.distance/BOUNCE_REACH)*.55/6,source=hitColor(hit);
+        light.r+=power*source.r;light.g+=power*source.g;light.b+=power*source.b;
+      }
+    }
+    if(actorProbes.size>=128)actorProbes.delete(actorProbes.keys().next().value);
+    actorProbes.set(key,light);heldProbe=light;
+    return light;
   }
-  ctx.save();ctx.imageSmoothingEnabled=false;
-  textureTriangle(ctx,entry.image,sample(a),sample(b),sample(c));ctx.restore();
+  return {frame,clear,actorLight,inspect:()=>native?native.inspect():{backend:actorLighting?'cpu-rays':'off'}};
 }

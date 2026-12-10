@@ -24,7 +24,7 @@ test('a moving world cut refreshes crossing depth writers and restores the uncut
   const stage=new T.Group(),box=new T.Mesh(new T.BoxGeometry(4,4,4),new T.MeshBasicMaterial());
   box.position.z=12;stage.add(box);
   const near=new T.Plane(new T.Vector3(0,0,1),-8),eligible=[];
-  const f=captureFixture(stage,(scene,lens,face)=>{if(face===4)eligible.push(lens.layers.test(scene.children[0].layers));});
+  const f=captureFixture(stage,(scene,lens,face)=>{if(face===4)eligible.push(scene.children.some(mesh=>lens.layers.test(mesh.layers)));});
   try{
     assert.deepEqual(f.capture(),allFaces);
     const draw=()=>f.capture(null,5000,null,near);
@@ -211,15 +211,18 @@ test('courtyard face selection covers an exhaustive Three frustum and box refere
   const f=captureFixture(stage,(scene,lens,face)=>{
     visited++;
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse));
-    for(const proxy of scene.children){
-      const geometry=proxy.geometry;
+    const identity=mesh=>mesh.geometry.uuid+'/'+mesh.matrixWorld.elements.join(',');
+    const submitted=new Set(scene.children.map(identity));
+    stage.traverseVisible(mesh=>{
+      if(!mesh.isMesh || !mesh.material.depthWrite || mesh.material.transparent)return;
+      const geometry=mesh.geometry;
       if(!geometry.boundingBox)geometry.computeBoundingBox();
-      bounds.copy(geometry.boundingBox).applyMatrix4(proxy.matrixWorld);
-      const selected=lens.layers.test(proxy.layers);
+      bounds.copy(geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+      const selected=submitted.has(identity(mesh));
       if(frustum.intersectsBox(bounds))assert.ok(selected,'intersects face '+face);
       referenceCandidates++;faceCandidates+=Number(selected);
-      if(frustum.intersectsObject(proxy)){referenceDraws++;selectedDraws+=Number(selected);}
-    }
+      if(frustum.intersectsObject(mesh)){referenceDraws++;selectedDraws+=Number(selected);}
+    });
   });
   try{
     for(let step=0;step<=20;step++){
