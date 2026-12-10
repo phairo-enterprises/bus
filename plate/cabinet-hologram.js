@@ -83,15 +83,29 @@ function topology(geometry,step,limit,T) {
 
 // Both renderers use the source mesh at its current world pose, even when
 // the forward view uses an angle-specific texture. The map has its own lens.
-export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
+export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE,onlyRoot=false){
   root.userData.prepareHologram?.();
   let variants=models.get(root);
   if(!variants){variants=new Map();models.set(root,variants);}
-  const key=units+'/'+limit;
+  const key=units+'/'+limit+(onlyRoot?'/mesh':'');
   let model=variants.get(key);
   if(!model){
     const color=new T.Color(),point=new T.Vector3(),parts=[],byMesh=new WeakMap();
     let cost=0;
+    function appendPart(part,material,colors){
+      const tint=material.color?.getHex()??0xffffff;
+      const vertexPaint=Boolean(colors && material.vertexColors && material.color);
+      if(part.tint!==tint || part.vertexPaint!==vertexPaint || part.colorVersion!==colors?.version){
+        part.tint=tint;part.vertexPaint=vertexPaint;part.colorVersion=colors?.version;
+        part.base=surveyPaint(color.setHex(tint));
+        part.paint.length=0;
+        if(vertexPaint)for(let i=0;i<part.indices.length;i+=part.step){
+          part.paint.push(surveyPaint(color.fromBufferAttribute(colors,part.sources[part.indices[i]]).multiply(material.color)));
+        }
+      }
+      part.material=material;parts.push(part);
+      cost+=(part.group?Math.min(part.group.count,part.indices.length-part.group.start):part.indices.length)/part.step;
+    }
     function refresh(){
       parts.length=0;cost=0;
       root.updateWorldMatrix(true,true);
@@ -99,7 +113,9 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
         if(!mesh.isMesh && !mesh.isLineSegments)return;
         const geo=mesh.environmentLod?.geometry??mesh.geometry;
         const material=mesh.environmentLod?.material??mesh.material;
-        if(!geo?.attributes.position || !material || !material.visible || Array.isArray(material))return;
+        if(!geo?.attributes.position || !material)return;
+        const grouped=Array.isArray(material);
+        if(grouped ? !onlyRoot || limit!==Infinity : !material.visible)return;
         const step=mesh.isLineSegments?2:3;
         const positions=geo.attributes.position,uv=geo.attributes.uv,colors=geo.attributes.color;
         let part=byMesh.get(mesh);
@@ -119,19 +135,23 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
           }
           part.mirrored=part.matrix.determinant()<0;
         }
-        const tint=material.color?.getHex()??0xffffff;
-        const vertexPaint=Boolean(colors && material.vertexColors && material.color);
-        if(part.tint!==tint || part.vertexPaint!==vertexPaint || part.colorVersion!==colors?.version){
-          part.tint=tint;part.vertexPaint=vertexPaint;part.colorVersion=colors?.version;
-          part.base=surveyPaint(color.setHex(tint));
-          part.paint.length=0;
-          if(vertexPaint)for(let i=0;i<part.indices.length;i+=step){
-            part.paint.push(surveyPaint(color.fromBufferAttribute(colors,part.sources[part.indices[i]]).multiply(material.color)));
+        if(!grouped){appendPart(part,material,colors);return;}
+        // Exact pin geometry retains the original indices. Material groups can
+        // share transforms and vertices while casting different shadow shapes.
+        part.groups??=new WeakMap();
+        for(const group of geo.groups){
+          const faceMaterial=material[group.materialIndex];
+          if(!faceMaterial?.visible || group.count<=0 || group.start>=part.indices.length)continue;
+          let face=part.groups.get(group);
+          if(!face){
+            face=Object.assign(Object.create(part),{group,paint:[],tint:NaN});
+            part.groups.set(group,face);
           }
+          appendPart(face,faceMaterial,colors);
         }
-        part.material=material;parts.push(part);cost+=part.indices.length/step;
       }
-      if(Number.isFinite(limit) && root.cabinetLod?.visitSurvey)root.cabinetLod.visitSurvey(limit,read);
+      if(onlyRoot)read(root);
+      else if(Number.isFinite(limit) && root.cabinetLod?.visitSurvey)root.cabinetLod.visitSurvey(limit,read);
       else root.traverseVisible(read);
     }
     model={parts,get cost(){return cost;},textureTriangle,refresh};
