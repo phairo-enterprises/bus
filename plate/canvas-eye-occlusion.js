@@ -51,7 +51,7 @@ function facing(n,a,eye){return n.x*(eye.x-a.x)+n.y*(eye.y-a.y)+n.z*(eye.z-a.z);
 // coplanar pair as one occluder so an internal diagonal never splits a mask.
 export function canvasOccludingFaces(points,indices){
   const faces=[];
-  const equal=(i,j)=>i===j || points[i].equals(points[j]);
+  const equal=(i,j)=>i===j || (points[i].x===points[j].x && points[i].y===points[j].y && points[i].z===points[j].z);
   for(let i=0;i<indices.length;i+=3){
     const tri=[indices[i],indices[i+1],indices[i+2]];
     let quad=null;

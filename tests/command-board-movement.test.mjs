@@ -102,6 +102,74 @@ function customHud() {
   return new Map([['max.command-board.v1',JSON.stringify({movementMode:'both',hud:{portrait:{'arcade.second':profile,hollow:profile}}})]]);
 }
 
+function bumperFixture(memory=new Map()){
+  const f=fixture(memory),{doc,win,root}=f;
+  const classes=new Set(),timers=new Map();
+  doc.body=root;root.classList.add=name=>classes.add(name);root.classList.contains=name=>classes.has(name);
+  doc.getElementById=()=>null;doc.querySelector=selector=>root.querySelector(selector);
+  win.dispatchEvent=event=>win.emit(event.type);
+  runInNewContext(readFileSync(new URL('../plate/desktop-bumper.js',import.meta.url),'utf8'),{
+    window:win,document:doc,localStorage:win.localStorage,innerWidth:390,innerHeight:844,
+    URLSearchParams,location:{search:''},Event,
+    setTimeout:fn=>{const id=Symbol();timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)
+  });
+  const bar=root.querySelector('.cave-bumper');
+  bar.offsetWidth=172;bar.offsetHeight=70;
+  bar.getBoundingClientRect=()=>{
+    const left=Number.parseFloat(bar.style.left)||0,top=Number.parseFloat(bar.style.top)||0;
+    return {left,top,right:left+172,bottom:top+70,width:172,height:70};
+  };
+  const wake=(x,y,type)=>doc.emit('pointerdown',{target:f.canvas,pointerId:1,clientX:x,clientY:y,pointerType:type});
+  const find=cls=>bar.querySelector('.bumper-'+cls);
+  return {...f,bar,wake,find,hold:()=>{for(const fn of timers.values())fn();}};
+}
+
+test('touch and mouse summon the same movable bumper; keyboard docks on either side and pin survives reload',()=>{
+  const memory=new Map(),f=bumperFixture(memory);
+  assert.ok(f.bar.hidden);
+  f.wake(18,122,'touch');
+  assert.ok(!f.bar.hidden);
+  assert.deepEqual([f.bar.style.left,f.bar.style.top],['25px','87px']);
+  const handle=f.find('handle');
+  handle.emit('pointerdown',{pointerId:2,clientX:46,clientY:100});
+  handle.emit('pointermove',{pointerId:2,clientX:116,clientY:380});
+  handle.emit('pointerup',{pointerId:2});handle.emit('click',{detail:1});
+  assert.equal(f.board.visible,false);
+  f.find('keyboard').emit('click');
+  assert.equal(f.board.visible,true);
+  assert.equal(f.find('keyboard').getAttribute('aria-expanded'),'true');
+  const [up,down]=f.bar.querySelectorAll('.bumper-arrow');
+  up.emit('click');assert.equal(f.panel.style.transform,'translateY(-100%)');
+  down.emit('click');assert.equal(f.panel.style.transform,'none');
+  assert.equal(f.panel.style.top,Number.parseFloat(f.bar.style.top)+70+'px');
+  f.find('pin').emit('click');
+  assert.equal(f.find('pin').getAttribute('aria-pressed'),'true');
+  f.find('shortcut').emit('pointerdown',{pointerId:3});
+  f.hold();assert.ok(f.bar.hidden);assert.equal(f.board.visible,false);
+  const second=bumperFixture(memory);
+  second.wake(380,810,'mouse');
+  assert.deepEqual([second.bar.style.left,second.bar.style.top],[f.bar.style.left,f.bar.style.top]);
+  assert.equal(second.find('pin').getAttribute('aria-pressed'),'true');
+});
+
+test('per-game bumper attachments preserve simultaneous action holds and release on interruption',()=>{
+  const config={layouts:{arcade:{handle:'board.apps',keyboardEdge:'top',slots:[
+    {id:'back',command:'board.back',edge:'left',label:'Back'},
+    {id:'slot-1',command:'play.up',edge:'right',label:'Forward'},
+    {id:'slot-2',command:'play.left',edge:'bottom',label:'Left'}]}}};
+  const f=bumperFixture(new Map([['backup-strats.desktop-bumper.v1',JSON.stringify(config)]]));
+  f.wake(120,500,'touch');
+  const [back,forward,left]=['board.back','play.up','play.left'].map(id=>f.bar.querySelector('button[data-command="'+id+'"]'));
+  assert.ok(back&&forward&&left);
+  forward.emit('pointerdown',{pointerId:11});left.emit('pointerdown',{pointerId:12});
+  f.win.emit('blur');
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['left',true],['up',false],['left',false]]);
+  f.context({id:'course',inputContext:'new-course:local'});
+  assert.equal(f.bar.querySelectorAll('.bumper-shortcut').length,1);
+  f.context({id:'arcade',inputContext:'courtyard'});
+  assert.equal(f.bar.querySelectorAll('.bumper-shortcut').length,3);
+});
+
 test('F4 and the bumper search live modal controls without changing form values or submitting',t=>{
   const f=fixture(),doc=f.doc,observers=[];
   const OriginalObserver=globalThis.MutationObserver;
@@ -407,7 +475,9 @@ test('menu search lists registered commands, preserves availability and reaches 
   };
   f.board.toggleMenu();
   assert.equal(f.root.querySelector('.cb-title').textContent,'Menu');
-  assert.equal(f.panel.querySelectorAll('.cb-key[data-concealed]').length,0);
+  const empty=f.panel.querySelectorAll('.cb-key').filter(key=>key.hasAttribute('data-concealed'));
+  assert.ok(empty.length>0);
+  assert.ok(empty.every(key=>key.disabled));
   assert.equal(f.command('app.cabinet-one'),null);
   hit(f.command('board.search').dataset.code);
   assert.ok(results().some(item=>item.textContent.startsWith('Forward · W')));

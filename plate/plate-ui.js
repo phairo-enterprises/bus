@@ -1,12 +1,16 @@
 import {EngineLessons} from '../tutorial-catalog.js';
-import {eyeManeuvers} from './avatar-eye.js';
+import {createPinMapFrame} from './pin-map-frame.js';
+import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
-import {cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
+import {avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
+import {minimapPins} from './minimap-pins.js';
+import {openMinimapPinControls} from './minimap-pin-controls.js';
+import {plateFloorAt} from './tectonic-plates.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
 import {TUTORIAL_ID,TUTORIAL_GATE,createTutorialMap,tutorialRoomAt,tutorialJunctionAt,atTutorialExit} from './tutorial-rooms.js';
 import {arcadeLookOptions,getArcadeLook,setArcadeLook} from './arcade-look.js';
-import {originalCourtyard,terrainPaint} from './arcade-palette.js';
+import {arcadeColors} from './arcade-palette.js';
 import {cabinetDetails,cabinetDetail,setCabinetDetail} from './cabinet-shell.js';
 import {OBJECT_LOD_KEY,lodDistance,reloadLodDistances,setLodDistance} from './object-lod.js';
 import {syncCityGeometry} from './community-drift.js';
@@ -311,6 +315,7 @@ function openWorkshop(){
   editorPanel=createWorkshopPanel(workshop,{actor:()=>game.getState().actor,changed:refreshWorkshopWorld,
     network:editorNetwork,refresh:readWorkshopNetwork});
   editorPanel.prepend(museumRelocationPanel(world));
+  editorPanel.append(button('Minimap pins',()=>openPinControls(openWorkshop)));
   openDialog('plate-editor','Tectonic plate editor',editorPanel);
   backgroundWorkshopRead();
 }
@@ -595,7 +600,7 @@ function showDialogKeys(id, title) {
       }
       return {id:keyId, label, run:() => {
         control.click();
-        if (touchDeck.pageId === pageId && currentDialog === id) render();
+        if (touchDeck.pageId === pageId && currentDialog === id && panelBody.contains(control)) render();
       }};
     });
     const descriptions = notes.filter(n => !n.hidden).map(n => n.textContent.trim()).filter(Boolean);
@@ -2226,12 +2231,43 @@ function zoomAction(label,ratio){
   },up};
 }
 function openMapSettings(){return buildMapSettingsPage(openDialog);}
+function openPinControls(back=openMapSettings){
+  if(panel.open)closeDialog();
+  const pose=()=>{
+    const {actor,map,mapId}=world.view(game.getState());
+    return {map,mapId,position:{x:actor.x,y:avatarRadius-actor.y,z:actor.z??0},
+      yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
+  };
+  const show=page=>{
+    if(commandBoard){touchDeck.openPage(page);return;}
+    const buttons=page.items.map(item=>{
+      const control=button(item.label,item.run);
+      control.disabled=Boolean(item.disabled);
+      return control;
+    });
+    openDialog(page.id,page.title,...buttons,button('Back',page.back));
+  };
+  openMinimapPinControls({store:minimapPins,pose,show,back,onError:toast});
+}
 function buildMapSettingsPage(present){
-  const [modeField,mode]=makeSelect('View',[['cinematic','Cinematic'],['second','Holographic second view'],['projection','Shadow projection']],ObservationMap.mode);
+  const [modeField,mode]=makeSelect('View',[['cinematic','World only'],['second','Minimap dock'],['projection','Shadow projection']],ObservationMap.mode);
   mode.onchange=()=>{ObservationMap.select(mode.value);refreshMapPresentation();};
   const [layersField,layers]=makeSelect('Visible layers',ObservationMap.layers.map((layer,i)=>[String(i),layer.label]),String(ObservationMap.visibility));
   layers.onchange=()=>{ObservationMap.setVisibility(Number(layers.value));refreshMapPresentation();};
-  present('minimap','Holographic view',modeField,layersField);
+  const panes=ObservationMap.panes;
+  const [sizeField,size]=makeSelect('Hologram size',ObservationMap.sizes.map(value=>[value,value]),ObservationMap.size);
+  size.onchange=()=>{ObservationMap.setSize(size.value);refreshMapPresentation();};
+  const controls=panes.flatMap((scale,index)=>{
+    const name='Minimap '+(index+1);
+    const [field,select]=makeSelect(name,[['1','Camera'],['0.55','Wide'],['1.75','Close']],String(scale));
+    select.onchange=()=>{ObservationMap.setPaneScale(index,Number(select.value));refreshMapPresentation();};
+    return panes.length===1?[field]:[field,button('Remove '+name.toLowerCase(),()=>{
+      ObservationMap.removePane(index);refreshMapPresentation();openMapSettings();
+    })];
+  });
+  const add=button('Add minimap',()=>{ObservationMap.addPane();refreshMapPresentation();openMapSettings();});
+  add.disabled=panes.length>=ObservationMap.maxPanes;
+  present('minimap','Holographic view',button('Minimap pins',()=>openPinControls()),modeField,layersField,sizeField,...controls,add);
 }
 function openLightingSurvey(){
   const exchange=getLightExchange(),reading=tex('p',''),state=()=>world.view(game.getState()).actor;
@@ -2243,13 +2279,25 @@ function openLightingSurvey(){
   }
   reading.textContent=exchange.assignment?describe(exchange.assignment):exchange.completed?
     'Verified lighting at '+exchange.completed+'.':'The surveyor assigns unmeasured sectors and requests checks after changes.';
+  function surveySource(){
+    const task=exchange.assignment,state=world.view(game.getState());
+    const plate=task && state.mapId===hubId && state.map.space?.plates?.find(p=>p.id===task.plateId);
+    if(!plate)return null;
+    const {x,z}=task.position;
+    return {type:'point',name:'Survey '+task.plateId,position:{x,y:avatarRadius-plateFloorAt(plate,x,z),z}};
+  }
+  const pinSurvey=button('Place survey pin',()=>{
+    const source=surveySource();if(!source)return;
+    try{minimapPins.create(hubId,source);openPinControls(openLightingSurvey);}catch(error){reading.textContent=error.message;}
+  });
+  pinSurvey.disabled=!surveySource();
   const take=button('Take a lighting survey',async()=>{
     take.disabled=true;
     try{reading.textContent=describe(await exchange.quest(state()));}
     catch(error){reading.textContent=error.message;}
-    finally{take.disabled=false;}
+    finally{take.disabled=false;pinSurvey.disabled=!surveySource();}
   });
-  openDialog('light-survey','Lighting survey desk',reading,take,button('Graphics settings',openGraphicsSettings),
+  openDialog('light-survey','Lighting survey desk',reading,take,pinSurvey,button('Graphics settings',openGraphicsSettings),
     button('Back to forecast',()=>pickLandmark(newsroomId)));
 }
 function switchGraphicsEdition(){
@@ -3472,8 +3520,37 @@ function hollowControlContext() {
 }
 
 const observationMap = $('observationMap');
+let preparePinMap,lastPinSample;
+function paintObservationPanes(snapshot,options,compact,opacity){
+  const dock=observationMap.parentElement,scales=compact?ObservationMap.panes:[1];
+  while(dock.children.length>scales.length)dock.lastElementChild.remove();
+  while(dock.children.length<scales.length){
+    const canvas=document.createElement('canvas');
+    canvas.className='observation-map';canvas.setAttribute('role','img');
+    dock.append(canvas);
+  }
+  const rendered=new Map();
+  let drawn=0,coverageSkipped=0;
+  for(const [index,scale] of scales.entries()){
+    const pane=dock.children[index];
+    pane.hidden=false;pane.style.opacity=String(opacity);
+    const label='Minimap '+(index+1)+' · '+(scale===1?'Camera':scale<1?'Wide':'Close');
+    if(pane.getAttribute('aria-label')!==label)pane.setAttribute('aria-label',label);
+    const width=pane.clientWidth,height=pane.clientHeight;
+    const key=scale+'/'+width+'/'+height;
+    if(rendered.has(key))ObservationMap.copyFrame(pane,rendered.get(key));
+    else{
+      const paint=ObservationMap.draw(pane,snapshot,{...options,compact,scale,palette:arcadeColors,viewport:{width,height}});
+      drawn+=paint?.drawn??0;
+      coverageSkipped+=paint?.skippedFaces??0;
+      rendered.set(key,pane);
+    }
+  }
+  return {visionOpacity:options.normal,drawn,coverageSkipped};
+}
 function refreshMapPresentation(){
   root.dataset.observationView=ObservationMap.mode;
+  observationMap.parentElement.dataset.size=ObservationMap.size;
   touchDeck?.refresh();
   paintedMap=null;
   turnRendering?.reset();
@@ -3494,6 +3571,7 @@ function cycleMapVisibility(){
   ObservationMap.cycleVisibility();refreshMapPresentation();toast(ObservationMap.layer.label);
 }
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
+let paintedPinRevision=-1;
 const turnRendering=renderer && createTurnRendering(renderer,showTurnForecast);
 root.dataset.graphicsEdition=graphicsEdition();
 const campaignForecast={
@@ -3607,7 +3685,7 @@ function frame(time) {
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
-  const openingCamera=ObservationMap.automatic && state.mapId===hubId && !program && !hollow.visible;
+  const openingCamera=state.mode==='demo' && ObservationMap.automatic && state.mapId===hubId && !program && !hollow.visible;
   const scoped=Boolean(mapAvailable && !practice.visible && reviveOptics.enabled);
   renderer.setCinematic(!scoped && (state.actor.eyeManeuver || openingCamera));
   const displayGap=lastDisplayTime===null?undefined:time-lastDisplayTime;
@@ -3639,14 +3717,34 @@ function frame(time) {
     root.dataset.viewLayout=layout;paint=true;
   }
   const showForwardVision=()=>viewMode==='cinematic' || normal>0;
+  let mapWork=null;
   function drawMap(){
-    observationMap.style.opacity=String(hologram);
-    return ObservationMap.draw(observationMap,renderer.fields.mapFrame(),{
-      readSolids:()=>renderer.fields.mapSolids(local.selectedDeviceId),projection:viewMode==='projection',
-      terrain:state.map.space?.plates,terrainPreview:state.map.space?.terrainPreview,actorColor:state.actor.color,
-      terrainColor:state.mapId===hubId && originalCourtyard?terrainPaint:undefined,
-      plainTint:Number.isInteger(state.actor.color) && !state.castMember,
-      viewport:{width:canvas.clientWidth,height:canvas.clientHeight},normal,time});
+    const started=performance.now(),compact=layout==='second';
+    observationMap.parentElement.dataset.size=ObservationMap.size;
+    if(compact){
+      const version=minimapPins.revision,dock=observationMap.parentElement;
+      const panes=ObservationMap.panes.join(','),width=dock.clientWidth,height=dock.clientHeight;
+      const last=lastPinSample;
+      if(last && time-last.time<100 && last.map===state.map && last.version===version &&
+          last.panes===panes && last.width===width && last.height===height && last.opacity===hologram && !observationMap.hidden){
+        mapWork={candidates:0,prepared:0,selected:0,drawn:0,cpuMs:performance.now()-started,reused:true};
+        return {visionOpacity:normal};
+      }
+      lastPinSample={time,map:state.map,version,panes,width,height,opacity:hologram};
+    }else lastPinSample=null;
+    const snapshot=renderer.fields.mapFrame();
+    if(!snapshot.primary || !snapshot.cameraBasis)return {visionOpacity:normal};
+    preparePinMap??=createPinMapFrame(globalThis.THREE);
+    const angle=minimapPins.angle(state.mapId),projection=viewMode==='projection',actorColor=state.actor.color;
+    const basis=ObservationMap.cameraFor(snapshot,projection,angle);
+    const selection=preparePinMap(state.map,snapshot.primary,minimapPins.forMap(state.mapId),
+      (bounds,metrics)=>renderer.fields.mapSolids(local.selectedDeviceId,bounds,undefined,metrics),{basis,compact,actorColor});
+    const result=paintObservationPanes(snapshot,{
+      selection,angle,projection,actorColor,plainTint:Number.isInteger(actorColor) && !state.castMember,
+      normal,time},compact,hologram);
+    mapWork={boundsTested:selection.boundsTested,admitted:selection.admitted,candidates:selection.candidates,prepared:selection.prepared,selected:selection.selected,
+      drawn:result.drawn,coverageSkipped:result.coverageSkipped,cpuMs:performance.now()-started};
+    return result;
   }
   if(showMap!==mapRequested)paint=true;
   mapRequested=showMap;
@@ -3666,6 +3764,7 @@ function frame(time) {
     paint ||= turnRendering.holding;
     turnRendering.reset();
   }
+  if(showMap && paintedPinRevision!==minimapPins.revision)paint=true;
   if(paint || pendingFrameComparison){
     if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
     const forecast=program?null:newsroom.view(state,time);
@@ -3681,7 +3780,8 @@ function frame(time) {
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
-        openingCamera,scoped,drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
+        openingCamera,scoped,wakeMap:showMap && paintedPinRevision!==minimapPins.revision,
+        drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
         compareFrame:compare?(mode,source)=>{
           if(!source)return;
           if(mode==='fields')normal=copyComparisonFrame(source);
@@ -3707,6 +3807,9 @@ function frame(time) {
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
     const showSpiral=mapAvailable && state.mapId===hubId && !panel.open && !world.live();
     renderSpiralMarker(showSpiral && spiralPortals.active,showSpiral && spiralPortals.nearbyPoint,renderer.projectSpeech);
+    globalThis.maxDesktopBenchmarkFrame?.({time,cost:performance.now()-paintStart,mode:state.mode,mapId:state.mapId,mapWork:showMap?mapWork:null,
+      x:state.actor.x,z:state.actor.z,adapter:renderer.graphicsDevice?.()??'Canvas 2D',actorLight:renderer.actorLighting?.(),draw:renderer.drawSubmissions?.()});
+    if(showMap)paintedPinRevision=minimapPins.revision;
     paintedMap=state.map;lastPaint=time;
   }
   if(currentDialog==='graphics'){

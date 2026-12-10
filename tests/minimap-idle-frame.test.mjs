@@ -28,7 +28,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   const runtime={
     graphicsEdition:()=>'5.0',root:{dataset:{}},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
-    observationMap:mapCanvas,courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
+    observationMap:mapCanvas,minimapPins:{revision:0},courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
     shellActive:on,document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
     world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},
@@ -81,4 +81,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   frame(657);frame(658);
   assert.equal(submissions.length,beforeHold);
   assert.equal(ticks.at(-1),658);
+  runtime.minimapPins.revision++;
+  frame(659);
+  assert.equal(submissions.length,beforeHold+1);
 });

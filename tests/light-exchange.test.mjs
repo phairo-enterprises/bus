@@ -17,7 +17,7 @@ function store(){
     insert:r=>rows.set(r.id,structuredClone(r)),iter:()=>rows.values()};
 }
 const packed=0x1543;
-test('partial saved lighting and offline observations agree on a minority wall, isolated hits, open sky and the dither threshold',async()=>{
+test('partial saved lighting and offline observations agree on a minority wall, isolated hits, open sky and the directional coverage threshold',async()=>{
   const p=plate('wall'),id=p.id,revision=lightRevision(p),catalog=new Map([[id,p]]),table=store(),saved=new Map();
   const send=(_url,packet)=>exchangeLighting(table,JSON.stringify(packet),10,catalog);
   const target={plateId:id,revision},red=5;
@@ -105,7 +105,7 @@ test('direction votes survive retries and revisions and the quest giver directs 
   assert.equal(run({observations:[{...o,ink:0xffff}]}).status,400);
 });
 
-test('a lost acknowledgement is retried on restart, and a receive-only client fetches the same two-byte texture',async()=>{
+test('a lost acknowledgement is retried on restart, and a receive-only client fetches the same two-byte lighting record',async()=>{
   const a=plate('floor'),tiles=store(),catalog=new Map([[a.id,a]]),saved=new Map(),sent=[];
   const storage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
   const contribution={plateId:a.id,revision:lightRevision(a),direction:0,quadrants:[3,4,5,1]};

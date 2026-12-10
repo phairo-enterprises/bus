@@ -89,8 +89,47 @@ test('a deferred controller refreshes the idle title and preserves a game that o
 });
 
 test('a first install that fails verification cannot start the protected game',async()=>{
-  const service={getRegistration:async()=>null,register:async()=>({installing:{state:'redundant'}})};
+  const attempts=[];
+  const service={getRegistration:async()=>null,register:async url=>{
+    attempts.push(new URL(url));
+    return {installing:{state:'redundant'}};
+  }};
   await assert.rejects(boot(service).ready,/could not be verified/);
+  assert.deepEqual(attempts.map(url=>url.searchParams.get('release')),[marker,marker]);
+  assert.deepEqual(attempts.map(url=>url.searchParams.get('retry')),[null,'marker-probe']);
+});
+
+test('a stale release worker retries once at a fresh URL and remains installed on return',async()=>{
+  for(const failure of ['script evaluation','install rejection']){
+    const attempts=[],sent=[];
+    const service={controller:null,getRegistration:async()=>null,async register(url,options){
+      attempts.push(new URL(url));
+      assert.equal(options.scope,'/');
+      assert.equal(options.type,'module');
+      assert.equal(options.updateViaCache,'none');
+      if(attempts.length===1){
+        if(failure==='script evaluation')throw new TypeError('ServiceWorker script evaluation failed');
+        const worker=Object.assign(new EventTarget(),{state:'installing'});
+        setTimeout(()=>{worker.state='redundant';worker.dispatchEvent(new Event('statechange'));},0);
+        return {installing:worker};
+      }
+      const worker={state:'activated',scriptURL:url,postMessage:op=>sent.push(op)};
+      this.controller=worker;
+      this.getRegistration=async()=>({active:worker});
+      return {active:worker};
+    }};
+    await boot(service).ready;
+    await boot(service).ready;
+    const controller=service.controller;
+    service.controller=null;
+    service.addEventListener=(_,callback)=>setTimeout(()=>{service.controller=controller;callback();},0);
+    service.removeEventListener=()=>{};
+    await boot(service).ready;
+    assert.deepEqual(attempts.map(url=>url.pathname),Array(2).fill('/map-stream-worker.js'));
+    assert.deepEqual(attempts.map(url=>url.searchParams.get('release')),[marker,marker]);
+    assert.deepEqual(attempts.map(url=>url.searchParams.get('retry')),[null,'marker-probe']);
+    assert.deepEqual(sent,Array(3).fill('map-stream:prepare-offline'));
+  }
 });
 
 test('a fresh install claims the existing title and preserves its first Play click',async()=>{

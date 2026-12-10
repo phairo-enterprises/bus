@@ -14,8 +14,8 @@ export function lightInk(votes){
       total+=votes[start+color];
       if(votes[start+color]>votes[start+winner])winner=color;
     }
-    // The material deposits three marks per sixteen texels. Give that color
-    // a quadrant when it covers at least that fraction of the measured rays.
+    // Accept a bounce hue once at least three in sixteen measured rays reach
+    // surfaces of that color. Isolated hits do not own the receiver.
     if(total && votes[start+winner]*16>=total*3)ink|=winner<<(4*q);
   }
   return ink;

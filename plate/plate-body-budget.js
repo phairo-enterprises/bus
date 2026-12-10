@@ -36,7 +36,7 @@ export function plateBodyBudget(root,wireState){
       const first=Math.max(range.start,start),last=Math.min(count,range.start+range.count,end);
       const triangles=instances*Math.floor(Math.max(0,last-first)/3);
       cost[finish.transparent?'transparentFaces':'opaqueFaces']+=triangles;
-      if(finish.map || object.bounceLightTile)cost.texturedFaces+=triangles;
+      if(finish.map)cost.texturedFaces+=triangles;
     }
     if(Array.isArray(material)){
       for(const group of geometry.groups)faces(material[group.materialIndex],group.start,group.start+group.count);

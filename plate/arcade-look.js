@@ -1,9 +1,9 @@
 // Material and canvas palettes are selected together when the scene is built.
 const preference='backup-strats.arcade-look';
 export const arcadeLookOptions=[
-  ['tesseract','Backup Strats Tesseract'],
+  ['tesseract','Backup Strats Tesseract · Rainbow'],
   ['red','Tesseract · Red'],['orange','Tesseract · Orange'],['yellow','Tesseract · Yellow'],
-  ['green','Tesseract · Green'],['blue','Tesseract · Blue'],['purple','Tesseract · Purple'],
+  ['green','Tesseract · Green'],['cyan','Tesseract · Cyan'],['blue','Tesseract · Blue'],['purple','Tesseract · Purple'],
   ['vanilla','Vanilla']
 ];
 const supported=new Set(arcadeLookOptions.map(([id])=>id));

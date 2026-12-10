@@ -101,6 +101,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   const target=new T.WebGLCubeRenderTarget(size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,
     generateMipmaps:false,format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false});
   const captureScene=new T.Scene(),camera=new T.CubeCamera(.05,10000,target);
+  const faceWriters=Array.from({length:6},()=>[]);
   captureScene.autoUpdate=false;
   // Three r128 shares one Layers object between its six cube cameras.
   for(const [face,lens] of camera.children.entries()){
@@ -347,6 +348,17 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     }
     needed &= ~validFaces;
     if(!needed || !actors.size)return;
+    // The cube faces already have exact conservative writer masks. Submit each
+    // face's list directly so WebGL does not walk the entire city six times.
+    const allWriters=captureScene.children;
+    for(const writer of allWriters){
+      let faces=writer.layers.mask & needed;
+      while(faces){
+        const bit=faces & -faces;
+        faceWriters[31-Math.clz32(bit)].push(writer);
+        faces^=bit;
+      }
+    }
     camera.position.copy(eye);camera.updateMatrixWorld();
     const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),level=renderer.getActiveMipmapLevel();
     const alpha=renderer.getClearAlpha(),auto=renderer.autoClear,xr=renderer.xr.enabled,planes=renderer.clippingPlanes,local=renderer.localClippingEnabled;
@@ -362,10 +374,13 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
           const n=facePlane.normal,p=lens.projectionMatrix.elements;
           writerNear.value.set(n.x/p[0],n.y/p[5],-n.z,facePlane.constant);
         }else writerNear.value.set(0,0,0,0);
+        captureScene.children=faceWriters[i];
         renderer.setRenderTarget(target,i);renderer.clear(true,true,false);submit(captureScene,lens);
       }
       validFaces|=needed;
     }finally{
+      captureScene.children=allWriters;
+      for(const writers of faceWriters)writers.length=0;
       renderer.setRenderTarget(previous,face,level);renderer.setClearColor(previousColor,alpha);
       renderer.xr.enabled=xr;renderer.autoClear=auto;renderer.clippingPlanes=planes;renderer.localClippingEnabled=local;
     }

@@ -155,26 +155,4 @@ body:not(.launched) #consoleContainer { visibility: hidden; }
 body.qwerty-visible #consoleContainer { visibility: hidden; }
 body.qwerty-visible #keyboard { background: transparent; border-color: transparent; }
 
-.cave-bumper {
-    position: absolute;
-    z-index: 122;
-    left: 50%;
-    bottom: max(calc(10% - 12px), env(safe-area-inset-bottom));
-    transform: translateX(-50%);
-    display: none;
-    width: 112px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    appearance: none;
-    pointer-events: auto;
-    touch-action: none;
-    user-select: none;
-    cursor: grab;
-}
-body.launched:not(.paused) .cave-bumper { display: block; }
-.cave-bumper:active { cursor: grabbing; }
-.cave-bumper:focus-visible { outline: 1px solid #00ffff; }
-.cave-bumper canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
 .cave-keyboard-fallback { position:fixed; inset:0; z-index:211; pointer-events:none; }

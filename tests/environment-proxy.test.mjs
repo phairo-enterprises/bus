@@ -19,28 +19,32 @@ function courtyard(){
   return geometry;
 }
 
-test('a textured two-triangle courtyard retains its open center and source paint',()=>{
+test('geometric courtyard LOD preserves the open center and authored face colors',()=>{
   const source=courtyard(),b=bakeEnvironmentGeometry(T,source,true);
-  assert.equal(b.sourceCount,16);assert.equal(b.proxyCount,2);
-  const tex=b.texture.image;
-  const pixel=(x,y)=>Array.from(tex.data.subarray((y*tex.width+x)*4,(y*tex.width+x)*4+4));
-  assert.deepEqual(pixel(48,16),[0,0,0,0]);
-  assert.deepEqual(pixel(59,6),[255,128,255,255]);
+  const geometry=b?.geometry??source;
+  const paint=geometry.attributes.color;
+  assert.ok(paint && !b?.texture);
+  const diagnostic=new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true}));
+  const ray=new T.Raycaster(new T.Vector3(1.5,1.5,5),new T.Vector3(0,0,-1));
+  assert.equal(ray.intersectObject(diagnostic).length,0);
+  ray.ray.origin.set(2.5,.5,5);
+  const hit=ray.intersectObject(diagnostic)[0];assert.ok(hit);
+  assert.deepEqual(new T.Color().fromBufferAttribute(paint,hit.face.a).toArray(),[1,.5,1]);
   const mesh=new T.Mesh(source,new T.MeshBasicMaterial({vertexColors:true}));
   const stage=new T.Group(),p=createEnvironmentProxies(T);stage.add(mesh);
   const camera=new T.PerspectiveCamera(55,1,1,10000);camera.position.z=1000;camera.updateMatrixWorld(true);
   try{
     p.index(stage,new Set([mesh]),'courtyard');
     assert.equal(p.select(mesh,8,9,camera,800),false);
-    assert.equal(p.select(mesh,10,9,camera,800),true);
+    assert.equal(p.select(mesh,10,9,camera,800),Boolean(b));
     const ray=new T.Raycaster(new T.Vector3(1.5,1.5,5),new T.Vector3(0,0,-1));
     assert.equal(ray.intersectObject(mesh).length,0);
     const uid=mesh.geometry.uuid;
     ray.ray.origin.x=2.5;assert.ok(ray.intersectObject(mesh).length);
     assert.equal(mesh.geometry.uuid,uid);
     camera.position.z=1;camera.updateMatrixWorld(true);
-    assert.equal(p.select(mesh,10,9,camera,800),false);
-    assert.equal(mesh.geometry,source);
+    assert.equal(p.select(mesh,10,9,camera,800),Boolean(b));
+    p.select(mesh,0,9,camera,800);assert.equal(mesh.geometry,source);
   }finally{p.dispose();}
 });
 
@@ -71,13 +75,10 @@ test('circulating docks show the actual destination and entire city parcels swap
       p.prepare([lens.position],lens,720,(_k,d)=>d);
       for(const mesh of parcels)p.select(mesh,500,32,lens,720);
     }
-    assert.deepEqual(parcels.map(mesh=>mesh.geometry.attributes.position.count/3),[6,6]);
     for(const mesh of parcels){
-      const b=mesh.environmentLod.bake;
-      assert.ok(b.card);assert.equal(b.texture.image.width,512);
-      assert.equal(mesh.material.normalMap,b.normalTexture);
-      assert.ok(b.texture.image.data.some((v,i)=>i%4===3 && v===255));
-      assert.ok(b.texture.image.data.some((v,i)=>i%4===3 && v===0));
+      assert.ok(mesh.geometry.attributes.position.count>=3);
+      assert.ok(mesh.geometry.attributes.color?.count);
+      assert.ok(!mesh.material.map && !mesh.material.normalMap);
     }
     const sourceEye=new T.Vector3(0,300,-17000);
     p.prepare([sourceEye],lens,720,(_k,d)=>d);

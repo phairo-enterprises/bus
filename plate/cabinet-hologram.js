@@ -26,11 +26,12 @@ function silhouetteAnchors(positions,ids,step){
 // the six painted faces of an enclosing measurement box.
 function topology(geometry,step,limit,T) {
   const positions=geometry.getAttribute('position'),indexBuffer=geometry.index;
+  const positionVersion=positions.data?.version??positions.version;
   let record=topologies.get(geometry);
   if(!record || record.positions!==positions || record.index!==indexBuffer ||
-      record.positionVersion!==positions.version || record.indexVersion!==indexBuffer?.version){
+      record.positionVersion!==positionVersion || record.indexVersion!==indexBuffer?.version){
     if(record && geometry.boundingBox)geometry.computeBoundingBox();
-    record={positions,index:indexBuffer,positionVersion:positions.version,indexVersion:indexBuffer?.version,variants:new Map()};
+    record={positions,index:indexBuffer,positionVersion,indexVersion:indexBuffer?.version,variants:new Map()};
     topologies.set(geometry,record);
   }
   const variants=record.variants;
@@ -83,15 +84,29 @@ function topology(geometry,step,limit,T) {
 
 // Both renderers use the source mesh at its current world pose, even when
 // the forward view uses an angle-specific texture. The map has its own lens.
-export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
+export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE,onlyRoot=false){
   root.userData.prepareHologram?.();
   let variants=models.get(root);
   if(!variants){variants=new Map();models.set(root,variants);}
-  const key=units+'/'+limit;
+  const key=units+'/'+limit+(onlyRoot?'/mesh':'');
   let model=variants.get(key);
   if(!model){
     const color=new T.Color(),point=new T.Vector3(),parts=[],byMesh=new WeakMap();
     let cost=0;
+    function appendPart(part,material,colors){
+      const tint=material.color?.getHex()??0xffffff;
+      const vertexPaint=Boolean(colors && material.vertexColors && material.color);
+      if(part.tint!==tint || part.vertexPaint!==vertexPaint || part.colorVersion!==colors?.version){
+        part.tint=tint;part.vertexPaint=vertexPaint;part.colorVersion=colors?.version;
+        part.base=surveyPaint(color.setHex(tint));
+        part.paint.length=0;
+        if(vertexPaint)for(let i=0;i<part.indices.length;i+=part.step){
+          part.paint.push(surveyPaint(color.fromBufferAttribute(colors,part.sources[part.indices[i]]).multiply(material.color)));
+        }
+      }
+      part.material=material;parts.push(part);
+      cost+=(part.group?Math.min(part.group.count,part.indices.length-part.group.start):part.indices.length)/part.step;
+    }
     function refresh(){
       parts.length=0;cost=0;
       root.updateWorldMatrix(true,true);
@@ -99,39 +114,46 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE){
         if(!mesh.isMesh && !mesh.isLineSegments)return;
         const geo=mesh.environmentLod?.geometry??mesh.geometry;
         const material=mesh.environmentLod?.material??mesh.material;
-        if(!geo?.attributes.position || !material || !material.visible || Array.isArray(material))return;
+        if(!geo?.attributes.position || !material)return;
+        const grouped=Array.isArray(material);
+        if(grouped ? !onlyRoot || limit!==Infinity : !material.visible)return;
         const step=mesh.isLineSegments?2:3;
         const positions=geo.attributes.position,uv=geo.attributes.uv,colors=geo.attributes.color;
+        const positionVersion=positions.data?.version??positions.version;
         let part=byMesh.get(mesh);
-        if(!part || part.geometry!==geo || part.positions!==positions || part.positionVersion!==positions.version ||
+        if(!part || part.geometry!==geo || part.positions!==positions || part.positionVersion!==positionVersion ||
             part.indexBuffer!==geo.index || part.indexVersion!==geo.index?.version){
           const {sources,indices}=topology(geo,step,limit,T);
           part={mesh,geometry:geo,step,sources,indices,vertices:sources.map(i=>({x:0,y:0,z:0,u:uv?.getX(i)??0,v:uv?.getY(i)??0})),
             paint:[],matrix:null,visible:true,positions,indexBuffer:geo.index,indexVersion:geo.index?.version};
           byMesh.set(mesh,part);
         }
-        if(!part.matrix?.equals(mesh.matrixWorld) || part.positionVersion!==positions.version){
+        if(!part.matrix?.equals(mesh.matrixWorld) || part.positionVersion!==positionVersion){
           if(!part.matrix)part.matrix=new T.Matrix4();
-          part.matrix.copy(mesh.matrixWorld);part.positionVersion=positions.version;
+          part.matrix.copy(mesh.matrixWorld);part.positionVersion=positionVersion;
           for(let j=0;j<part.sources.length;j++){
             point.fromBufferAttribute(positions,part.sources[j]).applyMatrix4(part.matrix).divideScalar(units);
             const v=part.vertices[j];v.x=point.x;v.y=point.y;v.z=point.z;
           }
           part.mirrored=part.matrix.determinant()<0;
         }
-        const tint=material.color?.getHex()??0xffffff;
-        const vertexPaint=Boolean(colors && material.vertexColors && material.color);
-        if(part.tint!==tint || part.vertexPaint!==vertexPaint || part.colorVersion!==colors?.version){
-          part.tint=tint;part.vertexPaint=vertexPaint;part.colorVersion=colors?.version;
-          part.base=surveyPaint(color.setHex(tint));
-          part.paint.length=0;
-          if(vertexPaint)for(let i=0;i<part.indices.length;i+=step){
-            part.paint.push(surveyPaint(color.fromBufferAttribute(colors,part.sources[part.indices[i]]).multiply(material.color)));
+        if(!grouped){appendPart(part,material,colors);return;}
+        // Exact pin geometry retains the original indices. Material groups can
+        // share transforms and vertices while casting different shadow shapes.
+        part.groups??=new WeakMap();
+        for(const group of geo.groups){
+          const faceMaterial=material[group.materialIndex];
+          if(!faceMaterial?.visible || group.count<=0 || group.start>=part.indices.length)continue;
+          let face=part.groups.get(group);
+          if(!face){
+            face=Object.assign(Object.create(part),{group,paint:[],tint:NaN});
+            part.groups.set(group,face);
           }
+          appendPart(face,faceMaterial,colors);
         }
-        part.material=material;parts.push(part);cost+=part.indices.length/step;
       }
-      if(Number.isFinite(limit) && root.cabinetLod?.visitSurvey)root.cabinetLod.visitSurvey(limit,read);
+      if(onlyRoot)read(root);
+      else if(Number.isFinite(limit) && root.cabinetLod?.visitSurvey)root.cabinetLod.visitSurvey(limit,read);
       else root.traverseVisible(read);
     }
     model={parts,get cost(){return cost;},textureTriangle,refresh};

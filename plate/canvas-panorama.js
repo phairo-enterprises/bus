@@ -41,7 +41,7 @@ function clipTriangle(a,b,c) {
 // positions and texture coordinates cross each boundary by the same fraction.
 function sliceEdge(a,b,da,db){
   const t=da/(da-db),mix=(p,q)=>p+(q-p)*t;
-  const p=screenPoint(mix(a.hx,b.hx),mix(a.hy,b.hy),mix(a.d,b.d),a.near);
+  const p=a.d===undefined?{}:screenPoint(mix(a.hx,b.hx),mix(a.hy,b.hy),mix(a.d,b.d),a.near);
   p.wx=mix(a.wx,b.wx);p.wy=mix(a.wy,b.wy);p.wz=mix(a.wz,b.wz);
   if(a.u!==undefined){p.u=mix(a.u,b.u);p.v=mix(a.v,b.v);}
   return p;
@@ -65,6 +65,13 @@ function splitAtPlane(poly,dist,line){
   return {positive,negative};
 }
 
+// Emit surviving world-space triangles or lines before applying a display lens.
+// Intersections retain world coordinates and any supplied texture coordinates.
+export function visibleWorldPrimitive(a,b,c,emit){
+  if(!a.volume){emit(a,b,c);return;}
+  clipWorldPrimitive(a,b,c,a.eyeOcclusion?.blockers(a,b,c),emit);
+}
+
 export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){
   const last=c??b;
   if((a.d<a.near && b.d<b.near && last.d<last.near) ||
@@ -72,11 +79,8 @@ export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){
      (a.hy<0 && b.hy<0 && last.hy<0) ||
      (a.hx>width*a.d && b.hx>width*b.d && last.hx>width*last.d) ||
      (a.hy>height*a.d && b.hy>height*b.d && last.hy>height*last.d))return;
-  const volume=a.volume;
-  if(!volume){screenPrimitive(a,b,c,width,height,emit);return;}
-  const line=!c,insideField=a.inside && b.inside && (line || c.inside);
+  if(!a.volume){screenPrimitive(a,b,c,width,height,emit);return;}
   const blockers=a.eyeOcclusion?.blockers(a,b,c);
-  if(blockers===null)return;
   const maskBlockers=allowMasks && c && blockers?.length;
   if(maskBlockers){
     const output=emit;
@@ -104,17 +108,23 @@ export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){
       output(p,q,r,masks.length?masks:null);
     };
   }
-  const shadows=!maskBlockers && blockers?.length?volume.floorShadows.concat(blockers):volume.floorShadows;
+  clipWorldPrimitive(a,b,c,maskBlockers?undefined:blockers,(p,q,r)=>screenPrimitive(p,q,r,width,height,emit));
+}
+
+function clipWorldPrimitive(a,b,c,blockers,emit){
+  if(blockers===null)return;
+  const volume=a.volume,line=!c,insideField=a.inside && b.inside && (line || c.inside);
+  const shadows=blockers?.length?volume.floorShadows.concat(blockers):volume.floorShadows;
   // Most nearby triangles clear every underside. Avoid splitting live meshes
   // and panorama patches when their entire primitive is above those planes.
   if(insideField && shadows.every(([cap])=>wallDistance(a,cap)<0 &&
     wallDistance(b,cap)<0 && (line || wallDistance(c,cap)<0))){
-    screenPrimitive(a,b,c,width,height,emit);return;
+    emit(a,b,c);return;
   }
   let poly=line?[a,b]:[a,b,c];
   function draw(points){
-    if(line){if(points.length>=2)screenPrimitive(points[0],points[1],null,width,height,emit);return;}
-    for(let i=1;i+1<points.length;i++)screenPrimitive(points[0],points[i],points[i+1],width,height,emit);
+    if(line){if(points.length>=2)emit(points[0],points[1],null);return;}
+    for(let i=1;i+1<points.length;i++)emit(points[0],points[i],points[i+1]);
   }
   if(!insideField){
     const count=a.core && b.core && (line || c.core)?1:volume.planes.length;
@@ -133,7 +143,7 @@ export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){
       if(shadow.some(plane=>piece.every(p=>wallDistance(p,plane)<0)))continue;
       // A triangle can miss the corner of a shadow while straddling each
       // of its planes. Avoid fragmenting the entire primitive in this case.
-      if(!maskBlockers && blockers?.length){
+      if(blockers?.length){
         let overlap=piece;
         for(const plane of shadow){
           const dist=overlap.map(p=>wallDistance(p,plane));
