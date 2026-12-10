@@ -1,3 +1,4 @@
+import {gather} from './rtc-gather.js';
 import {encodeSignal,verifySignal,validIdentity,validNonce,checkSignature} from './strawman-identity.js';
 import {createPinStore} from './strawman-pins.js';
 import {guestDisplayName} from './online-profile.js?v=courtyard-20261202-1';
@@ -27,26 +28,6 @@ export async function verifiedPost(browser,room,author,packet){
   if(!await checkSignature(browser,packet.publicKey,author.id,eventFields(room,author,event),packet.proof))return null;
   return {...event,publicKey:packet.publicKey,proof:packet.proof};
 }
-async function gather(pc,description,browser){
-  await pc.setLocalDescription(description);
-  if(pc.iceGatheringState!=='complete')await new Promise((resolve,reject)=>{
-    function finish(){
-      if(pc.iceGatheringState==='complete' || pc.signalingState==='closed'){
-        cleanup();resolve();
-      }
-    }
-    function cleanup(){
-      pc.removeEventListener('icegatheringstatechange',finish);
-      pc.removeEventListener('signalingstatechange',finish);browser.clearTimeout(timer);
-    }
-    const timer=browser.setTimeout(()=>{cleanup();reject(Error('Direct network discovery timed out. Create a fresh invitation.'));},12000);
-    pc.addEventListener('icegatheringstatechange',finish);pc.addEventListener('signalingstatechange',finish);
-    finish();
-  });
-  if(!pc.localDescription || pc.signalingState==='closed')throw Error('Connection invitation closed.');
-  return pc.localDescription;
-}
-
 // A player-operated star. The host attributes every guest packet to the signed
 // offer/answer's encrypted data channel before forwarding to the other seats.
 export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(browser)){

@@ -1,5 +1,6 @@
 import {textMeApp} from './textme-commands.js';
 import {traversalApp} from './traversal-commands.js';
+import {openQStarGroups} from './qstar-group-commands.js';
 const item = (id, label, run) => ({id, label, run});
 const titleFor = {pickup:'Q-Star', patrol:'Download Patrol', custody:'Dire Custody'};
 const keywordsFor = {pickup:['pickup','q-star','task'], patrol:['patrol','observation','request'], custody:['custody','delivery','handoff']};
@@ -100,5 +101,6 @@ function workApp(ctx, category) {
 }
 
 export function workRecordApps(ctx) {
-  return [workApp(ctx, 'pickup'), workApp(ctx, 'patrol'),workApp(ctx, 'custody'),traversalApp(ctx),textMeApp(ctx)];
+  const pickup=workApp(ctx,'pickup');
+  return [{...pickup,run:()=>openQStarGroups(ctx,pickup.run)},workApp(ctx,'patrol'),workApp(ctx,'custody'),traversalApp(ctx),textMeApp(ctx)];
 }
