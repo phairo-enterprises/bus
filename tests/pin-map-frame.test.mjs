@@ -71,6 +71,8 @@ test('the local marker stays faint and distant portraits are clipped by source, 
     forward:{x:0,y:0,z:1},projection:{x:1,y:1,offsetX:0,offsetY:0}};
   const image={},remote=new T.Sprite(new T.SpriteMaterial({map:new T.Texture(image)}));
   remote.position.set(400,16,40);remote.scale.set(12,12,1);
+  const distantPeer=new T.Group();distantPeer.userData.plateOccupant={};distantPeer.add(remote);
+  remote.visible=false; // main view substitutes a dot at this distance
   const wall=surface(400,20);wall.scale.set(5,5,1);
   const peer={surveyId:'peer:2',round:true,x:400/unitsPerMetre,y:16/unitsPerMetre,z:36/unitsPerMetre,
     w:6/unitsPerMetre,h:6/unitsPerMetre,ghost:true,portrait:{detail:image}};
@@ -96,9 +98,10 @@ test('the local marker stays faint and distant portraits are clipped by source, 
   assert.ok(visible.every(f=>f.layer==='pin'));
   const both=sample([farPin,farPin]);
   assert.equal(both.geometry.length,partial.geometry.length);
+  const previous=sample(pins);
   remote.position.x+=160;peer.x+=160/unitsPerMetre;
   const moved=sample(pins);
-  assert.notEqual(moved.revision,both.revision);
+  assert.notEqual(moved.revision,previous.revision);
   assert.ok(!moved.geometry.some(f=>f.mesh.portrait?.image));
   const paint=[],ctx={clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},save(){},restore(){},clip(){},
     ellipse(){paint.push(['ellipse',this.globalAlpha]);},fill(){},drawImage(img){paint.push([img,this.globalAlpha]);}};
@@ -108,4 +111,67 @@ test('the local marker stays faint and distant portraits are clipped by source, 
   paint.length=0;
   ObservationMap.draw(canvas,{primary,cameraBasis:{...basis,eye:{x:400,y:16,z:-45}}},{viewport,selection:partial});
   assert.deepEqual(paint,[[image,.72],[image,.72*.45]]);
+});
+
+test('a moving portrait under a fixed pin reuses its static surfaces and opaque depth',()=>{
+  const basis={right:{x:1,y:0,z:0},up:{x:0,y:1,z:0}},display={basis,compact:true};
+  const wall=surface(400,20),stones=Array.from({length:18},(_,i)=>surface(360+i*3,45));
+  const peer=new T.Sprite(new T.SpriteMaterial());peer.scale.set(4,4,1);
+  peer.position.set(391,16,39);
+  const solids=[wall,...stones,peer],pins=[farPin],prepare=createPinMapFrame(T);
+  const read=box=>solids.filter(root=>box.distanceToPoint(root.position)<6).map(model=>({model}));
+  const sample=()=>prepare(map,primary,pins,read,display);
+  const first=sample();
+  assert.ok(first.geometry.some(f=>f.mesh.portrait && !f.mesh.portrait.character));
+  peer.position.x=400;
+  const blocked=sample();
+  assert.ok(!blocked.geometry.some(f=>f.mesh.portrait && !f.mesh.portrait.character));
+  assert.ok(blocked.prepared<=2,`Moving one portrait prepared ${blocked.prepared} source primitives`);
+  assert.ok(first.prepared>blocked.prepared+15);
+  wall.position.x+=12;
+  const open=sample();
+  assert.ok(open.geometry.some(f=>f.mesh.portrait && !f.mesh.portrait.character));
+  assert.ok(open.prepared>blocked.prepared+15);
+});
+
+test('partially illuminated player artwork covers one complete avatar across the two opacity layers',()=>{
+  const display={basis:{right:{x:1,y:0,z:0},up:{x:0,y:1,z:0}},compact:true};
+  const pin={type:'directional',position:{x:70,y:16,z:-32},yaw:0,reach:96};
+  const result=createPinMapFrame(T)(map,primary,[pin,pin],()=>[],display);
+  const area={local:0,pin:0};
+  for(const f of result.geometry){
+    const [a,b,c]=f.points;
+    area[f.layer]+=Math.abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))/2;
+  }
+  assert.ok(area.pin>0 && area.local>0);
+  assert.ok(Math.abs(area.pin+area.local-32*32)<1e-6);
+});
+
+test('outside cabinets and the space between separated pins never expand model topology',()=>{
+  const cabinet=new T.Group(),denied=new T.Box3(new T.Vector3(190,0,-5),new T.Vector3(200,24,5));
+  cabinet.userData.prepareHologram=()=>assert.fail('outside cabinet expanded');
+  const neighbor=surface(400,24);
+  neighbor.updateMatrixWorld();
+  const granted=new T.Box3().setFromObject(neighbor),prepare=createPinMapFrame(T),queries=[];
+  const read=box=>{queries.push(box.clone());return [{cabinetRoot:cabinet,bounds:denied},{model:neighbor,bounds:granted}];};
+  const result=prepare(map,primary,[farPin],read);
+  assert.ok(result.geometry.some(f=>f.mesh===neighbor));
+  assert.equal(result.candidates,1);
+  assert.ok(queries.every(box=>!box.intersectsBox(denied)));
+});
+
+test('normal pin faces consume display coverage, faint and transparent faces keep background detail',()=>{
+  const ctx={clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){}};
+  const snapshot={primary,cameraBasis:{eye:{x:0,y:16,z:0},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},
+    forward:{x:0,y:0,z:1},projection:{x:1,y:1,offsetX:0,offsetY:0}}};
+  function drawLayers(opacityScale,transparent=false){
+    const geometry=Array.from({length:8},(_,i)=>({mesh:{},opacityScale,material:{opacity:1,transparent},color:'#abcd12',
+      points:[{x:-70,y:-48,z:40+i},{x:70,y:-48,z:40+i},{x:70,y:80,z:40+i},{x:-70,y:80,z:40+i}]}));
+    geometry.push({mesh:{},opacityScale:1,material:{opacity:1},color:'#ffffff',
+      points:[{x:-1,y:15,z:80},{x:1,y:15,z:80},{x:1,y:17,z:80},{x:-1,y:17,z:80}]});
+    return ObservationMap.draw({getContext:()=>ctx},snapshot,{viewport:{width:160,height:160},selection:{geometry}});
+  }
+  assert.ok(drawLayers(1).skippedFaces>0);
+  assert.equal(drawLayers(.05).skippedFaces,0);
+  assert.equal(drawLayers(1,true).skippedFaces,0);
 });

@@ -9,6 +9,14 @@ globalThis.ObservationMap=(()=>{
     {label:'Regular view only',normal:1,hologram:0}
   ];
   let mode='second',automatic=true,visibility=0;
+  const sizes=['small','medium','large'];
+  let size='large';
+  try{const saved=globalThis.localStorage?.getItem('max.minimap-display-size');if(sizes.includes(saved))size=saved;}catch{}
+  function setSize(value){
+    if(!sizes.includes(value))return;
+    size=value;
+    try{globalThis.localStorage?.setItem('max.minimap-display-size',value);}catch{}
+  }
   const scales=[1,.55,1.75],maxPanes=8;
   let panes=[1];
   try{
@@ -292,7 +300,7 @@ globalThis.ObservationMap=(()=>{
     const portraitMasks=new Map();
     const ink=compact && palette?value=>retroSwatch(value,palette):swatch;
     let skippedModels=0,skippedFaces=0,sourceOrder=0;
-    function primitive(points,color,line=false,edge=false,side=0,opacity=1,portrait){
+    function primitive(points,color,line=false,edge=false,side=0,opacity=1,portrait,occludes=true){
       const clipped=lens.clip(points,line);
       if(clipped.length<(line?2:3))return;
       const projected=clipped.map(lens.screen);
@@ -303,14 +311,14 @@ globalThis.ObservationMap=(()=>{
         z0=Math.min(z0,z);z1=Math.max(z1,z);
       }
       const box=[x0,y0,x1,y1];
-      if(!selection && coverage.hidden(box,z0)){skippedFaces++;return;}
+      if(coverage.hidden(box,z0)){skippedFaces++;return;}
       if(!line){
         let area=0;
         for(let i=0,j=projected.length-1;i<projected.length;j=i++)area+=projected[j].x*projected[i].y-projected[i].x*projected[j].y;
         const minArea=selection ? .01 : cap<640 ? 1.5 : .6;
         if(Math.abs(area)<minArea || side && side*area<=0)return;
         if(area<0)projected.reverse();
-        if(!selection)coverage.cover(projected,box,z1,sourceOrder);
+        if(occludes)coverage.cover(projected,box,z1,sourceOrder);
       }
       if(portrait){
         let layers=portraitMasks.get(portrait);
@@ -328,12 +336,21 @@ globalThis.ObservationMap=(()=>{
       }else queue.push({z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity});
     }
     if(selection){
-      for(const fragment of selection.geometry){
+      const visible=selection.geometry.map(fragment=>{
+        const vertices=fragment.points.map(p=>lens.camera({x:p.x/unit,y:p.y/unit,z:p.z/unit}));
+        return {fragment,vertices,near:Math.min(...vertices.map(p=>p.z))};
+      });
+      visible.sort((a,b)=>a.near-b.near);
+      const orders=new Map();
+      for(const {fragment,vertices} of visible){
         const portrait=fragment.mesh?.portrait;
         if(portrait?.character && hidePortrait)continue;
-        const vertices=fragment.points.map(p=>lens.camera({x:p.x/unit,y:p.y/unit,z:p.z/unit}));
-        primitive(vertices,fragment.color,vertices.length===2,false,0,fragment.opacityScale*fragment.material.opacity,portrait);
-        sourceOrder++;
+        if(!orders.has(fragment.mesh))orders.set(fragment.mesh,orders.size);
+        sourceOrder=orders.get(fragment.mesh);
+        const {material,opacityScale}=fragment;
+        const occludes=!portrait && opacityScale===1 && material.opacity===1 && !material.transparent &&
+          material.depthWrite!==false && !material.alphaMap && !material.alphaTest;
+        primitive(vertices,fragment.color,vertices.length===2,false,0,opacityScale*material.opacity,portrait,occludes);
       }
     }
     const survey=!selection && compact?compactTerrain(terrain??empty,terrainPreview??empty,unit):null;
@@ -491,6 +508,7 @@ globalThis.ObservationMap=(()=>{
     previousFrames.delete(canvas);copiedFrames.set(canvas,frame);
   }
   return Object.freeze({draw,hide,copyFrame,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
+    sizes,setSize,get size(){return size;},
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},
     cycleVisibility(){visibility=(visibility+1)%layers.length;},

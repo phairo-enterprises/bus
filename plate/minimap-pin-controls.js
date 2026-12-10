@@ -26,6 +26,18 @@ export function openMinimapPinControls({store,pose,show,back,onError}){
       items.push(
         item('toggle',pin.enabled?'Disable pin':'Enable pin',()=>change({enabled:!pin.enabled})),
         item('move','Move to player',()=>change({position:location().position})),
+        item('position','Adjust position',()=>{
+          const step=PIN_REACH_MIN;
+          const directions=[['x',-1,'West'],['x',1,'East'],['y',1,'Raise'],['y',-1,'Lower'],['z',-1,'North'],['z',1,'South']];
+          const adjust=()=>show({id:'minimap-pin-position-'+pin.id,title:'Position · '+pin.name,back:()=>open(pin.id),
+            items:directions.map(([axis,sign,label])=>item(label.toLowerCase(),label,()=>{
+              const current=store.forMap(mapId).find(p=>p.id===pin.id);
+              if(!current)throw new Error('Pin no longer exists.');
+              store.update(mapId,pin.id,{position:{...current.position,[axis]:current.position[axis]+step*sign}});
+              adjust();
+            }))});
+          adjust();
+        }),
         item('replace','Replace with current viewpoint',()=>change(location())),
         item('type',directional?'Use 360° view':'Use directional view',()=>change({type:directional?'point':'directional'})),
         item('smaller','Shorter reach',()=>change({reach:Math.max(PIN_REACH_MIN,pin.reach/2)}),{disabled:pin.reach<=PIN_REACH_MIN}),

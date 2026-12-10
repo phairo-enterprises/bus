@@ -1,6 +1,3 @@
-/* The markup retains the release stamp for diagnostics. */
-.title-build { display: none; }
-
 /* The same panel is mounted into either document. Both need its responsive layout. */
 .local-play-panel .panel-option { display:grid; gap:.15rem; text-align:start; }
 .local-play-panel .panel-option small { color:inherit; font-size:.8rem; font-weight:400; line-height:1.35; }

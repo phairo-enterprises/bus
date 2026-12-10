@@ -751,7 +751,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const w=optic?canvas.width:canvas.clientWidth,h=optic?canvas.height:canvas.clientHeight;
     if(!w||!h)return;
     const now=performance.now();
-    if(!optic && !options.compareFrame && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
+    if(!optic && !options.compareFrame && !options.wakeMap && !dirty && mapVisible===Boolean(options.drawMap) && now-lastDraw<1000/24)return;
     frameVertices=opaqueFaces=transparentFaces=texturedFaces=0;
     mapVisible=Boolean(options.drawMap);
     const frameGap=options.displayGap??(now-lastDraw);
@@ -1339,8 +1339,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(!surveyBounds && data?.terrainPreview)continue;
       if(compact && (data?.surveySurface && compact.physicalPlates.has(data.plateId) || data?.nookTrackCell && compact.hasTrack))continue;
       if(item.cabinetRoot){
-        if(surveyBounds && !borders.bounds(item.cabinetRoot).intersectsBox(surveyBounds))continue;
-        solids.push({...item,selected:item.cabinetRoot.userData.cabinetId===selectedDeviceId});
+        const bounds=borders.bounds(item.cabinetRoot);
+        if(surveyBounds && !bounds.intersectsBox(surveyBounds))continue;
+        solids.push({...item,bounds,selected:item.cabinetRoot.userData.cabinetId===selectedDeviceId});
         continue;
       }
       if(surveyBounds && !item.bounds.intersectsBox(surveyBounds))continue;
@@ -1348,7 +1349,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
         cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===selectedDeviceId),
-        model:item.object,round:item.ball,surveyId:item.key,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
+        model:item.object,bounds:item.bounds,round:item.ball,surveyId:item.key,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
         get portrait(){return item.sphere?avatarArt(T,canvas.ownerDocument,item.color):null;},ghost:item.ghost,
         terrainSurface:item.object?.userData.surveySurface===true,
         ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});

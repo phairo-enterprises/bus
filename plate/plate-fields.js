@@ -282,7 +282,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       const {min,max}=box,{cabinetId,staticGround}=object.userData;
       solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
-        model,color:object.userData.plateOccupant?.tint??object.userData.enamelAccent??model.material?.color?.getHex?.(),
+        model,bounds:box,color:object.userData.plateOccupant?.tint??object.userData.enamelAccent??model.material?.color?.getHex?.(),
         cabinetRoot:cabinetId?object:null,terrainSurface:object.userData.surveySurface===true,cabinet:Boolean(cabinetId),selected:Boolean(cabinetId && cabinetId===selectedDeviceId),
         ground:Boolean(staticGround),plateId:object.userData.plateId});
     }

@@ -19,8 +19,8 @@ function portraitPart(previous,art,basis){
       x:x+right.x*u+up.x*v,y:y+right.y*u+up.y*v,z:z+right.z*u+up.z*v}))};
 }
 
-// Check only objects and source meshes inside each eye's volume. Display-camera
-// movement does not affect the selected world-space surfaces.
+// Check only objects inside each eye's volume. Billboard orientation and moving
+// portraits have separate revisions from the surfaces that can cast a shadow.
 export function createPinMapFrame(T){
   const select=createPinVisibilitySelector(T);
   const meshBounds=new T.Box3(), partVersions=new WeakMap();
@@ -45,13 +45,16 @@ export function createPinMapFrame(T){
     function read(box){
       const key=keyOf(box);
       if(queries.has(key))return queries.get(key);
-      const parts=[],stamps=[...support],seen=new Set();
-      if(own && ownBounds.intersectsBox(box)){parts.push(own);stamps.push(own);candidateMeshes.add(own.mesh);}
+      const parts=[],surfaceStamps=[...support],portraitStamps=[],seen=new Set();
+      if(own && ownBounds.intersectsBox(box)){parts.push(own);portraitStamps.push(own);candidateMeshes.add(own.mesh);}
       for(const solid of readSolids(box)){
+        if(solid.bounds && !solid.bounds.intersectsBox(box))continue;
         const root=solid.model??solid.cabinetRoot;
         if(display && (root?.isSprite || solid.round)){
           const id=root??solid.surveyId;
-          if(seen.has(id) || root && (!root.visible || root.material?.visible===false))continue;
+          // plate-occupants may hide a distant peer's sprite in the main view
+          // while drawing a sampled dot. The source eye still sees that peer.
+          if(seen.has(id) || root && ((!root.visible && !root.parent?.userData.plateOccupant) || root.material?.visible===false))continue;
           seen.add(id);
           let part=portraits.get(id);
           if(!part){
@@ -63,9 +66,9 @@ export function createPinMapFrame(T){
               hh:(m?Math.hypot(m[4],m[5],m[6]):solid.h*scale*unitsPerMetre)/2,
               color:solid.color??root?.material?.color?.getHex?.()??0xffffff,
               image:display.compact?null:m?root.material.map?.image:art?.detail,
-              opacity:solid.ghost?.45:(root?.material?.opacity??1)});
+              opacity:solid.ghost ? .45 : (root?.material?.opacity??1)});
           }
-          parts.push(part);stamps.push(part);candidateMeshes.add(part.mesh);
+          parts.push(part);portraitStamps.push(part);candidateMeshes.add(part.mesh);
           continue;
         }
         if(!root)continue;
@@ -97,13 +100,14 @@ export function createPinMapFrame(T){
               saved={state,version:++version};
               partVersions.set(part,saved);
             }
-            stamps.push(saved.version);
+            surfaceStamps.push(saved.version);
           }
         });
       }
       const old=previousQueries.get(key);
-      const revision=old && same(old.stamps,stamps)?old.revision:++version;
-      const query={box,parts,stamps,revision};
+      const staticRevision=old && same(old.surfaceStamps,surfaceStamps)?old.staticRevision:++version;
+      const revision=old && old.staticRevision===staticRevision && same(old.portraitStamps,portraitStamps)?old.revision:++version;
+      const query={box,parts,surfaceStamps,portraitStamps,revision,staticRevision};
       queries.set(key,query);
       return query;
     }
@@ -111,7 +115,7 @@ export function createPinMapFrame(T){
       [...previousQueries.values()].every(query=>read(query.box).revision===query.revision);
     if(!unchanged){
       const geometry=select({map,local,localPortrait:own,pins,metrics,queryGeometry:box=>read(box).parts,
-        revisionFor:box=>read(box).revision});
+        revisionFor:box=>read(box).revision,staticRevisionFor:box=>read(box).staticRevision});
       previous={source,geometry,revision:++version};
     }
     previousQueries=queries;

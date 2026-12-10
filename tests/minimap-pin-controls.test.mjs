@@ -63,6 +63,10 @@ test('the same keyboard places, edits, toggles and removes multiple viewpoints',
   position={x:-8,y:15,z:19};press('move');
   [first]=store.forMap(mapId);
   assert.deepEqual(first.position,position);assert.equal(first.reach,PIN_REACH_DEFAULT*2);assert.equal(first.enabled,false);
+  press('position');press('raise');press('east');
+  assert.ok(store.forMap(mapId)[0].position.y>position.y);
+  assert.deepEqual(store.forMap(mapId)[1].position,second.position);
+  page.back();
   press('replace');assert.ok(Math.abs(store.forMap(mapId)[0].yaw-pose.yaw)<1e-10);
   press('delete');assert.deepEqual(store.forMap(mapId),[second]);
 });

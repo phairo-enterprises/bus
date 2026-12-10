@@ -22,7 +22,7 @@ if (window === window.top && location.origin === 'http://127.0.0.1:3181') {
       if (collecting && frame.mode === 'play') frames.push(frame);
     };
     try {
-      const title = document.querySelector('.title-build')?.textContent;
+      const title = document.body.dataset.titleBuild;
       document.querySelector('#immersion-prompt').click();
       await until(() => document.body.classList.contains('playing'), 80, 'world entry');
       if (document.body.classList.contains('game-keyboard-visible')) {
@@ -51,8 +51,9 @@ if (window === window.top && location.origin === 'http://127.0.0.1:3181') {
       const costs = frames.map(f=>f.cost).sort((a,b)=>a-b);
       const percentile = (ordered,p) => +ordered[Math.max(0,Math.ceil(ordered.length*p)-1)].toFixed(2);
       const mapBounds = document.querySelector('#observationMap')?.getBoundingClientRect();
-      send({success:distance>0 && title===document.querySelector('#plate .title-build')?.textContent,
-        title, startScreen:document.querySelector('#plate .title-build')?.textContent,
+      const startScreen = document.querySelector('#plate')?.dataset.titleBuild;
+      send({success:distance>0 && Boolean(title) && title===startScreen,
+        title, startScreen,
         map:last.mapId, adapter:last.adapter, viewport:[innerWidth,innerHeight], pixelRatio:devicePixelRatio,
         sceneBuffer:[canvas.width,canvas.height], minimapCss:mapBounds && [mapBounds.width,mapBounds.height],
         route:'Courtyard spawn, W for seven seconds, coast for five seconds after four seconds of warmup',

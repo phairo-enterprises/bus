@@ -2255,6 +2255,8 @@ function buildMapSettingsPage(present){
   const [layersField,layers]=makeSelect('Visible layers',ObservationMap.layers.map((layer,i)=>[String(i),layer.label]),String(ObservationMap.visibility));
   layers.onchange=()=>{ObservationMap.setVisibility(Number(layers.value));refreshMapPresentation();};
   const panes=ObservationMap.panes;
+  const [sizeField,size]=makeSelect('Hologram size',ObservationMap.sizes.map(value=>[value,value]),ObservationMap.size);
+  size.onchange=()=>{ObservationMap.setSize(size.value);refreshMapPresentation();};
   const controls=panes.flatMap((scale,index)=>{
     const name='Minimap '+(index+1);
     const [field,select]=makeSelect(name,[['1','Camera'],['0.55','Wide'],['1.75','Close']],String(scale));
@@ -2265,7 +2267,7 @@ function buildMapSettingsPage(present){
   });
   const add=button('Add minimap',()=>{ObservationMap.addPane();refreshMapPresentation();openMapSettings();});
   add.disabled=panes.length>=ObservationMap.maxPanes;
-  present('minimap','Holographic view',button('Minimap pins',()=>openPinControls()),modeField,layersField,...controls,add);
+  present('minimap','Holographic view',button('Minimap pins',()=>openPinControls()),modeField,layersField,sizeField,...controls,add);
 }
 function openLightingSurvey(){
   const exchange=getLightExchange(),reading=tex('p',''),state=()=>world.view(game.getState()).actor;
@@ -3528,7 +3530,7 @@ function paintObservationPanes(snapshot,options,compact,opacity){
     dock.append(canvas);
   }
   const rendered=new Map();
-  let drawn=0;
+  let drawn=0,coverageSkipped=0;
   for(const [index,scale] of scales.entries()){
     const pane=dock.children[index];
     pane.hidden=false;pane.style.opacity=String(opacity);
@@ -3540,13 +3542,15 @@ function paintObservationPanes(snapshot,options,compact,opacity){
     else{
       const paint=ObservationMap.draw(pane,snapshot,{...options,compact,scale,palette:arcadeColors,viewport:{width,height}});
       drawn+=paint?.drawn??0;
+      coverageSkipped+=paint?.skippedFaces??0;
       rendered.set(key,pane);
     }
   }
-  return {visionOpacity:options.normal,drawn};
+  return {visionOpacity:options.normal,drawn,coverageSkipped};
 }
 function refreshMapPresentation(){
   root.dataset.observationView=ObservationMap.mode;
+  observationMap.parentElement.dataset.size=ObservationMap.size;
   touchDeck?.refresh();
   paintedMap=null;
   turnRendering?.reset();
@@ -3716,6 +3720,7 @@ function frame(time) {
   let mapWork=null;
   function drawMap(){
     const started=performance.now(),compact=layout==='second';
+    observationMap.parentElement.dataset.size=ObservationMap.size;
     if(compact){
       const version=minimapPins.revision,dock=observationMap.parentElement;
       const panes=ObservationMap.panes.join(','),width=dock.clientWidth,height=dock.clientHeight;
@@ -3738,7 +3743,7 @@ function frame(time) {
       selection,angle,projection,actorColor,plainTint:Number.isInteger(actorColor) && !state.castMember,
       normal,time},compact,hologram);
     mapWork={candidates:selection.candidates,prepared:selection.prepared,selected:selection.selected,
-      drawn:result.drawn,cpuMs:performance.now()-started};
+      drawn:result.drawn,coverageSkipped:result.coverageSkipped,cpuMs:performance.now()-started};
     return result;
   }
   if(showMap!==mapRequested)paint=true;
@@ -3775,7 +3780,8 @@ function frame(time) {
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
-        openingCamera,scoped,drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
+        openingCamera,scoped,wakeMap:showMap && paintedPinRevision!==minimapPins.revision,
+        drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
         compareFrame:compare?(mode,source)=>{
           if(!source)return;
           if(mode==='fields')normal=copyComparisonFrame(source);
