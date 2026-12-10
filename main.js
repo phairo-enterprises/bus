@@ -158,7 +158,11 @@ function setShellLaunched(launched) {
     });
     document.addEventListener('shellstatechange', syncGameVisibility);
     if (player && pendingWorldEntry) {
-        document.addEventListener('DOMContentLoaded', () => enter(), {once:true});
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => enter(), {once:true});
+        } else {
+            enter();
+        }
     }
 
     if (pointerTemp && trackpadArea && !pointerTemp.closest('.cave-bumper')) {
