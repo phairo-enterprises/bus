@@ -1,6 +1,6 @@
 .single-shell {
-  /* Provisional viewport tuning. The lower backing stays smaller than the world view. */
-  --foundation-backing-height: min(7rem, 30%);
+  /* Director's provisional lower backing for the first visual test. */
+  --foundation-backing-height: 25%;
 }
 .single-shell.playing:not(.paused) #shell-overlay { height: calc(100% - var(--foundation-backing-height)); }
 .single-shell.playing #close-game {
