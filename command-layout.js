@@ -64,7 +64,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       width=height=size*1.45;x=col+gap*3.2;y=row-gap;
       if(w<540){x=col+gap*.5;y=row-gap*2.45;}
     }else if(id==='bumper'){
-      const measured=win.MAXBumper?.box();
+      const measured=win.MAXBumper?.box(p);
       if(measured)return {...measured,visible:true};
       width=Math.min(172,w);height=Math.min(70,h);
       x=width/2+(w-width)*.035;y=height/2+(h-height)*.84;
@@ -138,6 +138,37 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     };
     const choose=id=>{chosenControl=id;sync();};
     function update(values){change(chosenProfile,chosenControl,values);sync();}
+    function moveTarget(id){
+      if(id==='keyboard' && win.MAXBumper){
+        const bumper=box(chosenProfile,'bumper');
+        if(bumper.visible && !bumper.removed)return 'bumper';
+      }
+      return id;
+    }
+    function previewBox(id){
+      const b=box(chosenProfile,id);
+      if(!win.MAXBumper || moveTarget(id)!=='bumper')return b;
+      const bumper=id==='bumper'?b:box(chosenProfile,'bumper');
+      const {w,h}=extent(),origin=mount().getBoundingClientRect();
+      const x=(bumper.x*win.innerWidth-origin.left)/w,y=(bumper.y*win.innerHeight-origin.top)/h;
+      const bumperHeight=bumper.h*win.innerHeight/h;
+      if(id==='bumper')return {...b,x,y,w:bumper.w*win.innerWidth/w,h:bumperHeight};
+      const side=win.MAXBumper.keyboardBelow?1:-1;
+      return {...b,x,y:y+side*(bumperHeight+b.h)/2};
+    }
+    function moveExtent(id){
+      return id==='bumper'?{w:win.innerWidth,h:win.innerHeight}:extent();
+    }
+    stage.addEventListener('pointerdown',e=>{
+      if(e.target!==stage || e.button!==0 || drag)return;
+      const b=previewBox('keyboard');
+      if(b.x+b.w/2>0 && b.x-b.w/2<1 && b.y+b.h/2>0 && b.y-b.h/2<1)return;
+      const id=moveTarget('keyboard'),target=box(chosenProfile,id),size=moveExtent(id);
+      const {w,h}=extent(),origin=mount().getBoundingClientRect();
+      change(chosenProfile,id,{x:target.x+(e.clientX-origin.left-b.x*w)/size.w,
+        y:target.y+(e.clientY-origin.top-b.y*h)/size.h});
+      e.preventDefault();sync();
+    });
     function next(list,id,delta){return list[(list.indexOf(id)+delta+list.length)%list.length];}
     function load(delta){chosenProfile=next(profileIds,chosenProfile,delta);draw();}
     function resize(axis,delta){
@@ -146,9 +177,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       update({[axis]:clamp(Math.round((b[axis]+delta)*1000)/1000,min,kb&&axis==='w'?2.25:1)});
     }
     function nudge(axis,delta){
-      const b=box(chosenProfile,chosenControl),size=axis==='x'?b.w:b.h;
-      const shift=clamp(b[axis]+delta,-size/2+.025,1+size/2-.025)-b[axis];
-      update(isKey(chosenControl)?{['d'+axis]:b['d'+axis]+shift}:{[axis]:b[axis]+shift});
+      const id=moveTarget(chosenControl),b=box(chosenProfile,id),size=axis==='x'?b.w:b.h;
+      const pos=id==='keyboard'||id==='bumper'?b[axis]+delta:clamp(b[axis]+delta,-size/2+.025,1+size/2-.025);
+      change(chosenProfile,id,isKey(id)?{['d'+axis]:b['d'+axis]+pos-b[axis]}:{[axis]:pos});sync();
     }
     editCommands=new Map([
       ['F1',['◀ Loadout',()=>load(-1)]],['F2',['Loadout ▶',()=>load(1)]],
@@ -170,7 +201,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       editor.dataset.loadout=chosenProfile;editor.dataset.selected=chosenControl;
       editor.setAttribute('aria-label',profiles.get(chosenProfile).label+' · '+label(chosenControl));
       for(const el of stage.children){
-        const data=box(chosenProfile,el.dataset.id),selected=el.dataset.id===chosenControl;
+        const data=previewBox(el.dataset.id),selected=el.dataset.id===chosenControl;
         place(el,data);el.hidden=el.dataset.id!=='keyboard'&&(!data.visible||data.removed)&&!selected;
         el.setAttribute('aria-pressed',String(selected));el.toggleAttribute('data-off',!data.visible||data.removed);
         if(el.dataset.id==='keyboard')editBoard(el,editCommands,chosenProfile,ids,chosenControl,label,hideBlank);
@@ -192,13 +223,15 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
           if(cap && editCommands.has(cap.dataset.code))return;
           const target=cap?.dataset.layoutId||id;
           e.preventDefault();choose(target);el.setPointerCapture(e.pointerId);
-          drag={id:e.pointerId,control:target,box:box(chosenProfile,target),x:e.clientX,y:e.clientY};
+          const control=moveTarget(target);
+          drag={id:e.pointerId,control,box:box(chosenProfile,control),x:e.clientX,y:e.clientY};
         });
         el.addEventListener('pointermove',e=>{
           if(drag?.id!==e.pointerId)return;
-          const {w,h}=extent(),b=drag.box;
+          const {w,h}=moveExtent(drag.control),b=drag.box;
           const dx=(e.clientX-drag.x)/w,dy=(e.clientY-drag.y)/h;
-          change(chosenProfile,drag.control,isKey(drag.control)?{dx:b.dx+dx,dy:b.dy+dy}:
+          const free=drag.control==='keyboard'||drag.control==='bumper';
+          change(chosenProfile,drag.control,isKey(drag.control)?{dx:b.dx+dx,dy:b.dy+dy}:free?{x:b.x+dx,y:b.y+dy}:
             {x:clamp(b.x+dx,-b.w/2+.025,1+b.w/2-.025),y:clamp(b.y+dy,-b.h/2+.025,1+b.h/2-.025)},false);
           sync();
         });
@@ -213,7 +246,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       }
       sync();
     }
-    draw();editor.querySelector('[data-code=F1]')?.focus();
+    draw();editor.querySelector('[data-code=F1]')?.focus({preventScroll:true});
   }
   function keyEvent(e){
     const command=editCommands?.get(e.code);

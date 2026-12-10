@@ -1,12 +1,6 @@
 /* Locus supplies the arcade display lettering. The original entrance monospace
    carries reading, player input, and numerical feedback. */
-@font-face {
-  font-family: "Locus Text";
-  src: url("./locus-text.woff") format("woff");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
+@import url('./text-font.css');
 
 :root {
   --immersion-reading: monospace;
@@ -34,62 +28,6 @@
 }
 .single-shell #plate #panel { width: min(35rem, calc(100% - 24px)); }
 
-
-/* The shared nine-slice images keep the keytop and front lip together at every key width. */
-:root {
-  --cap-letter: url('./keycap-letter.svg');
-  --cap-modifier: url('./keycap-modifier.svg');
-  --cap-space: url('./keycap-space.svg');
-}
-:root :is(#plate, .command-board, .max-key-layer)
-    button:has(> .wire-cap) {
-  --cap-image: var(--cap-letter);
-  --cap-slice: 15 16 16;
-  --cap-width: 28% min(23%, 14px) 30%;
-  --cap-travel: 0px;
-  isolation: isolate;
-  border-color: transparent;
-  border-radius: 0;
-  background: transparent;
-  color: #dfffff;
-  box-shadow: none;
-  text-shadow: 0 1px 1px #00180c, 1px 0 1px #00180c;
-  & kbd { color: #bfffff; }
-  & .cb-key-name { color: #fff; }
-  &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]) {
-    --cap-travel: 2px;
-    color: #00ff00;
-    & kbd { color: #00ff00; }
-  }
-  &:disabled > .wire-cap { opacity: .52; }
-  &:focus-visible { outline: 2px solid #00ff00; outline-offset: -2px; }
-  &:is([data-profile="wide"], [data-wire-key]) {
-    --cap-image: var(--cap-modifier);
-    --cap-slice: 15 20 16;
-    --cap-width: 28% min(24%, 17px) 30%;
-  }
-  &[data-code="Space"] {
-    --cap-image: var(--cap-space);
-    --cap-slice: 19 23 16;
-    --cap-width: 33% min(24%, 21px) 28%;
-  }
-}
-button[data-wire-key] { position: relative; }
-.wire-cap {
-  display: block;
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  inset: 0;
-  box-sizing: border-box;
-  border: 1px solid transparent;
-  border-image: var(--cap-image) var(--cap-slice) fill / var(--cap-width) stretch;
-  transform: translateY(var(--cap-travel));
-}
-@media (forced-colors: active) {
-  :root button:has(> .wire-cap) { outline: 1px solid ButtonText; outline-offset: -1px; }
-  .wire-cap { visibility: hidden; }
-}
 
 /* Keep the map's selected accent. The idle surface, focus mark, and solid
    single-pixel edges follow the Locus keyboard and project reader. */

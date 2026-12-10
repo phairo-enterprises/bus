@@ -1,0 +1,91 @@
+@import url('./display-fonts.css');
+@import url('./text-font.css');
+
+/* The shared nine-slice images keep the keytop and front lip together at every key width. */
+:root {
+  --cap-letter: url('./keycap-letter.svg');
+  --cap-modifier: url('./keycap-modifier.svg');
+  --cap-space: url('./keycap-space.svg');
+}
+:root :is(#plate, .command-board, .max-key-layer)
+    button:has(> .wire-cap) {
+  --cap-image: var(--cap-letter);
+  --cap-slice: 15 16 16;
+  --cap-width: 28% min(23%, 14px) 30%;
+  --cap-travel: 0px;
+  isolation: isolate;
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #dfffff;
+  box-shadow: none;
+  text-shadow: 0 1px 1px #00180c, 1px 0 1px #00180c;
+  & kbd { color: #bfffff; }
+  & .cb-key-name { color: #fff; }
+  &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]) {
+    --cap-travel: 2px;
+    color: #00ff00;
+    & kbd { color: #00ff00; }
+  }
+  &:disabled > .wire-cap { opacity: .52; }
+  &:focus-visible { outline: 2px solid #00ff00; outline-offset: -2px; }
+  &:is([data-profile="wide"], [data-wire-key]) {
+    --cap-image: var(--cap-modifier);
+    --cap-slice: 15 20 16;
+    --cap-width: 28% min(24%, 17px) 30%;
+  }
+  &[data-code="Space"] {
+    --cap-image: var(--cap-space);
+    --cap-slice: 19 23 16;
+    --cap-width: 33% min(24%, 21px) 28%;
+  }
+}
+button[data-wire-key] { position: relative; }
+.wire-cap {
+  display: block;
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-image: var(--cap-image) var(--cap-slice) fill / var(--cap-width) stretch;
+  transform: translateY(var(--cap-travel));
+}
+@media (forced-colors: active) {
+  :root button:has(> .wire-cap) { outline: 1px solid ButtonText; outline-offset: -1px; }
+  .wire-cap { visibility: hidden; }
+}
+
+.command-board { --key-legend: "Locus Bitmap", "Locus Text", ui-monospace, monospace; }
+.command-board .cb-key kbd, .command-board .cb-key kbd::after { font-family: var(--key-legend); }
+.command-board .cb-key .cb-key-name { font-family: monospace; }
+
+:root:not([data-arcade-look="vanilla"]) {
+  & .command-board .cb-key { padding: 3px; gap: 2px; justify-content: center; }
+  & .command-board .cb-key kbd {
+    font: 400 16px/1 var(--key-legend);
+    color: var(--shell-accent, #00ffff);
+  }
+  & .command-board .cb-key kbd[data-word] { font: 600 12px/1 var(--key-legend); }
+  @media (max-width: 680px) {
+    & .command-board .cb-row .cb-key kbd[data-short] { font-size: 0; }
+  }
+  & .command-board .cb-key:is([data-code=KeyF], [data-code=KeyJ])::after {
+    content: "";
+    position: absolute;
+    bottom: 1px;
+    left: 42%;
+    width: 16%;
+    height: 1px;
+    background: var(--shell-muted, color-mix(in srgb, var(--ts-family, #00ffff) 25%, #fff));
+    pointer-events: none;
+  }
+  @container cap (max-width: 36px) {
+    & .command-board .cb-key kbd { font-size: 12px; }
+    & .command-board .cb-row .cb-key kbd[data-word] { font: 500 clamp(8px, 42cqi, 11px)/1 var(--key-legend); }
+    & .command-board .cb-row .cb-key kbd[data-short],
+    & .command-board .cb-row .cb-key:is([data-code=PrintScreen], [data-code=ScrollLock], [data-code=Pause]) kbd[data-word] { font-size: 0; }
+    & .command-board .cb-row .cb-key kbd[data-short]::after { content: attr(data-short); font: 600 10px/1 var(--key-legend); }
+  }
+}
