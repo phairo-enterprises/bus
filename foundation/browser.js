@@ -31,6 +31,7 @@ let started = false, blurred = false, board, lastTime = null, fraction = 0;
 let playback = null, manuallyPaused = false;
 let running = false, importRequest = 0;
 let sessionReadRequest = null;
+let viewRevision = 0;
 let selectedRecording = null;
 function shellPlaying() {
   return !root.hidden && document.body.classList.contains('playing') &&
@@ -206,14 +207,22 @@ window.addEventListener('keyup', event => {
 
 panel.addEventListener('change', event => {
   const {name, value} = event.target;
+  let viewEdited = false;
   if (name === 'mouse-turn' || name === 'world-pointer') {
     const key = name === 'mouse-turn' ? 'mouseTurn' : 'hideWorldPointer';
     prefs[key] = name === 'mouse-turn' ? Number(value) : value === 'hide';
     updatePreference(preferenceKey, key, prefs[key]);
     root.classList.toggle('hide-world-pointer', prefs.hideWorldPointer === true);
-  } else if (name === 'camera') scene.lens.select(value);
-  else if (name === 'sightline') scene.height.setSightline(value);
-  else if (name === 'camera-height') scene.height.set(scene.lens.view, scene.lens.zoom, Number(value));
+  } else if (name === 'camera') {
+    const previous = scene.lens.view;
+    scene.lens.select(value);
+    viewEdited = scene.lens.view !== previous;
+  } else if (name === 'sightline') {
+    viewEdited = scene.height.setSightline(value);
+  } else if (name === 'camera-height') {
+    viewEdited = scene.height.set(scene.lens.view, scene.lens.zoom, Number(value));
+  }
+  if (viewEdited) viewRevision++;
   if (name) refreshForm();
 });
 panel.addEventListener('click', event => {
@@ -323,8 +332,9 @@ function pickFile(kind, request) {
   fileInput.replaceWith(picker);
   fileInput = picker;
   const recording = kind === 'recording';
+  const viewAtPick = viewRevision;
   const current = () => request === importRequest && panel.open && !playback &&
-    (!recording || !session.recording) && shellPlaying();
+    (recording ? !session.recording : viewAtPick === viewRevision) && shellPlaying();
   picker.addEventListener('change', async () => {
     const file = picker.files[0];
     if (!file || !current()) return;
