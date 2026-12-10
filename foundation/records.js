@@ -7,7 +7,7 @@ import {
 const CHECKPOINT_FORMAT = 'max.foundation.checkpoint.v1';
 const RECORDING_FORMAT = 'max.foundation.recording.v1';
 const COMMAND_FORMAT = 'max.gravy.input-tick.v1';
-const STORAGE_KEY = 'max.foundation.checkpoint.v1';
+export const CHECKPOINT_STORAGE_KEY = CHECKPOINT_FORMAT;
 export const MAX_CHECKPOINT_CHARS = 65536;
 export const MAX_RECORDING_TICKS = 3600;
 export const MAX_RECORDING_EVENTS = 16384;
@@ -97,6 +97,22 @@ export function createFoundationSession() {
     return state.tick;
   }
 
+  function prepareCheckpointRestore(text) {
+    const restored = parseCheckpoint(text);
+    const active = recording();
+    // Close the old timeline at the current tick and detach the selection before a view change.
+    const finishedTape = active ? {...tape, end: checkpoint(state)} : tape;
+    const completedRecording = active && finishedTape.commands.length ? structuredClone(finishedTape) : null;
+    return {
+      completedRecording,
+      commit() {
+        tape = finishedTape;
+        state = restored;
+        releaseOnNextTick = false;
+      }
+    };
+  }
+
   function exportCheckpoint() {
     return canonicalJson(checkpoint(state));
   }
@@ -130,12 +146,13 @@ export function createFoundationSession() {
 
     exportCheckpoint,
     importCheckpoint,
+    prepareCheckpointRestore,
     save(storage) {
-      storage.setItem(STORAGE_KEY, exportCheckpoint());
+      storage.setItem(CHECKPOINT_STORAGE_KEY, exportCheckpoint());
       return state.tick;
     },
     load(storage) {
-      const text = storage.getItem(STORAGE_KEY);
+      const text = storage.getItem(CHECKPOINT_STORAGE_KEY);
       if (text === null) throw new Error('No foundation checkpoint has been saved.');
       return importCheckpoint(text);
     },

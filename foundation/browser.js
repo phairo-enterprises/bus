@@ -2,8 +2,10 @@ import { PLATE_HZ } from './gravy-core.js';
 import { createFoundationInput } from './input.js';
 import { createReplayPlayback } from './replay-playback.js';
 import { loadRecording, MAX_RECORDING_CHARS, parseRecording, saveRecording, serializeRecording } from './recording-store.js';
-import { createFoundationSession, MAX_CHECKPOINT_CHARS, MAX_RECORDING_TICKS } from './records.js';
+import { CHECKPOINT_STORAGE_KEY, createFoundationSession, MAX_RECORDING_TICKS } from './records.js';
 import { createFoundationScene, readPreferences, updatePreference } from './scene.js';
+import { captureSession, loadSession, MAX_SESSION_CHARS, parseSession, saveSession, serializeSession } from './session-record.js';
+import { captureViewState, prepareViewRestore } from './view-state.js';
 
 const root = document.getElementById('plate');
 const view = root.querySelector('#foundation-view');
@@ -17,6 +19,7 @@ const endReplay = root.querySelector('#foundation-replay-cancel');
 const replayStatus = root.querySelector('#foundation-replay-status');
 const field = name => panel.querySelector('[name="' + name + '"]');
 const button = action => panel.querySelector('[data-action="' + action + '"]');
+const sessionActions = ['save', 'load', 'export', 'import'];
 const preferenceKey = 'max-level-madness.plate.v1';
 const prefs = readPreferences(preferenceKey);
 const mouseTurn = () => [2, 3].includes(prefs.mouseTurn) ? prefs.mouseTurn : 1;
@@ -27,11 +30,13 @@ root.classList.toggle('hide-world-pointer', prefs.hideWorldPointer === true);
 let started = false, blurred = false, board, lastTime = null, fraction = 0;
 let playback = null, manuallyPaused = false;
 let running = false, importRequest = 0;
+let sessionReadRequest = null;
 let selectedRecording = null;
-function shellActive() {
+function shellPlaying() {
   return !root.hidden && document.body.classList.contains('playing') &&
-    !document.body.classList.contains('paused') && !document.hidden && !blurred;
+    !document.body.classList.contains('paused');
 }
+function shellActive() { return shellPlaying() && !document.hidden && !blurred; }
 function canPresent() { return started && shellActive() && !panel.open && !board?.blocking; }
 function canPlay() { return !playback && canPresent(); }
 // The canvas adapter handles camera look and zoom. Movement enters only via live controls.
@@ -49,7 +54,7 @@ function release() {
 function syncShell() {
   if (!shellActive()) {
     release();
-    if (panel.open && (!document.body.classList.contains('playing') || document.body.classList.contains('paused'))) panel.close();
+    if (panel.open && !shellPlaying()) panel.close();
   }
   board?.refresh();
 }
@@ -85,7 +90,7 @@ function refreshForm() {
     button(action).disabled = busy || !selectedRecording;
   }
   button('load-recording').disabled = button('import-recording').disabled = busy;
-  button('load').disabled = button('import').disabled = Boolean(playback);
+  for (const action of sessionActions) button(action).disabled = Boolean(playback);
   button('end-replay').hidden = !playback;
   pauseReplay.hidden = endReplay.hidden = !playback;
   pauseReplay.textContent = manuallyPaused ? 'Resume replay' : 'Pause replay';
@@ -169,7 +174,11 @@ document.addEventListener('shellcontrollayout', () => {
   if (shellActive() && !panel.open) { release(); board.openLayout(); }
 });
 document.addEventListener('shellstatechange', syncShell);
-document.addEventListener('visibilitychange', syncShell);
+document.addEventListener('visibilitychange', () => {
+  // A native picker can hide the page before selection. Cancel only an in-flight session read.
+  if (document.hidden && sessionReadRequest === importRequest) importRequest++;
+  syncShell();
+});
 window.addEventListener('blur', () => { blurred = true; syncShell(); });
 window.addEventListener('focus', () => { blurred = false; syncShell(); });
 window.addEventListener('pagehide', () => { blurred = true; syncShell(); });
@@ -211,22 +220,25 @@ panel.addEventListener('click', event => {
   const control = event.target.closest('[data-action]');
   if (!control || control.disabled || !panel.open) return;
   const action = control.dataset.action;
+  if (sessionActions.includes(action) && (playback || !shellActive())) return;
   const request = ++importRequest;
   try {
     switch (action) {
       case 'save':
-        status.textContent = 'Saved tick ' + session.save(localStorage) + '.';
+        saveSession(localStorage, captureLive());
+        status.textContent = 'Saved tick ' + session.state.tick + '.';
         break;
       case 'load':
-        restoreLive(() => session.load(localStorage), 'Loaded');
+        loadSavedSession();
+        status.textContent = 'Loaded tick ' + session.state.tick + '.';
         break;
       case 'export':
-        downloadJSON(session.exportCheckpoint(), 'max-gravy-tick-' + session.state.tick + '.json');
+        downloadJSON(serializeSession(captureLive()), 'max-session-tick-' + session.state.tick + '.json');
         status.textContent = 'Exported tick ' + session.state.tick + '.';
         break;
       case 'import':
       case 'import-recording':
-        pickFile(action === 'import' ? 'checkpoint' : 'recording', request);
+        pickFile(action === 'import' ? 'session' : 'recording', request);
         return;
       case 'record':
         if (session.recording) {
@@ -278,12 +290,31 @@ function downloadJSON(text, filename) {
   finally { setTimeout(() => URL.revokeObjectURL(link.href), 10000); }
 }
 
-function restoreLive(restore, verb) {
-  const wasRecording = session.recording;
-  const tick = restore();
-  if (wasRecording) captureCompletedRecording();
+function captureLive() {
+  return captureSession(session.exportCheckpoint(), captureViewState(scene));
+}
+
+function loadSavedSession() {
+  const saved = loadSession(localStorage);
+  if (saved) return restoreSession(saved);
+  const legacy = localStorage.getItem(CHECKPOINT_STORAGE_KEY);
+  if (legacy === null) throw new Error('No saved session or checkpoint.');
+  restoreLive(legacy);
+}
+
+function restoreSession({checkpoint, view}) {
+  restoreLive(JSON.stringify(checkpoint), view);
+}
+
+function restoreLive(checkpointText, view) {
+  const body = session.prepareCheckpointRestore(checkpointText);
+  const applyView = view && prepareViewRestore(scene, view);
+  // The height helper copies its stop map before the first live assignment.
+  applyView?.();
+  body.commit();
+  if (body.completedRecording) selectedRecording = body.completedRecording;
+  importRequest++;
   release();
-  status.textContent = verb + ' tick ' + tick + '.';
 }
 
 function pickFile(kind, request) {
@@ -293,25 +324,27 @@ function pickFile(kind, request) {
   fileInput = picker;
   const recording = kind === 'recording';
   const current = () => request === importRequest && panel.open && !playback &&
-    (!recording || !session.recording) && document.body.classList.contains('playing') &&
-    !document.body.classList.contains('paused');
+    (!recording || !session.recording) && shellPlaying();
   picker.addEventListener('change', async () => {
     const file = picker.files[0];
     if (!file || !current()) return;
     try {
-      if (file.size > (recording ? MAX_RECORDING_CHARS : MAX_CHECKPOINT_CHARS)) {
-        throw new RangeError(recording ? 'Recording exceeds 4 MiB.' : 'Checkpoint exceeds 64 KiB.');
+      if (file.size > (recording ? MAX_RECORDING_CHARS : MAX_SESSION_CHARS)) {
+        throw new RangeError(recording ? 'Recording exceeds 4 MiB.' : 'Session file exceeds 8 MiB.');
       }
+      if (!recording) sessionReadRequest = request;
       const json = await file.text();
       if (!current()) return;
       if (recording) {
         selectedRecording = parseRecording(json);
         status.textContent = 'Imported recording selected.';
       } else {
-        restoreLive(() => session.importCheckpoint(json), 'Imported');
+        restoreSession(parseSession(json));
+        status.textContent = 'Imported tick ' + session.state.tick + '.';
       }
       refreshForm();
     } catch (error) { if (current()) status.textContent = error.message; }
+    finally { if (sessionReadRequest === request) sessionReadRequest = null; }
   }, {once:true});
   picker.click();
 }

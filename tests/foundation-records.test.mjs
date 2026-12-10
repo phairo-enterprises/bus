@@ -70,6 +70,36 @@ test('invalid JSON, unsupported versions and damaged canonical state preserve ac
   assert.equal(live.exportCheckpoint(), exact);
 });
 
+test('prepared restore stages a detached recording and leaves capture running until commit', t => {
+  const live = createFoundationSession();
+  const target = live.exportCheckpoint();
+  live.startRecording();
+  tick(live, [button('forward', true)]);
+  const endpoint = live.exportCheckpoint();
+
+  const clone = structuredClone;
+  const failure = t.mock.method(globalThis, 'structuredClone', value => {
+    if (value?.commands) throw Error('Cannot copy completed recording');
+    return clone(value);
+  });
+  assert.throws(() => live.prepareCheckpointRestore(target), /Cannot copy completed recording/);
+  failure.mock.restore();
+  assert.equal(live.exportCheckpoint(), endpoint);
+  assert.equal(live.recording, true);
+  assert.equal(live.recordedTicks, 1);
+
+  const prepared = live.prepareCheckpointRestore(target);
+  assert.equal(live.recording, true);
+  assert.equal(canonicalJson(prepared.completedRecording.end), endpoint);
+  prepared.commit();
+  assert.equal(live.exportCheckpoint(), target);
+  assert.equal(live.recording, false);
+  prepared.completedRecording.commands.length = 0;
+  assert.equal(live.prepareCheckpointRestore(target).completedRecording, null);
+  assert.equal(live.replay(), 1);
+  assert.equal(live.exportCheckpoint(), endpoint);
+});
+
 test('recorded commands reproduce the full end checkpoint with exact tick order and resume edge', () => {
   const live = createFoundationSession();
   tick(live, [button('forward',true), button('right',true)]);
