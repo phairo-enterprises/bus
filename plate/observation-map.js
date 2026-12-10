@@ -28,13 +28,19 @@ globalThis.ObservationMap=(()=>{
   }
   const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
   const difference=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
-  function cameraFor(snapshot,projection){
-    const basis=snapshot.cameraBasis;
+  function cameraFor(snapshot,projection,angle=0,unit=29){
+    let basis=snapshot.cameraBasis;
     if(!basis)return null;
     // Follow and first person share a close camera stop. Past the stop both
     // images use the same complete optical frame, including pitch and bank.
-    if(projection || !basis.secondEye)return basis;
-    return {...basis,eye:basis.secondEye};
+    if(!projection && basis.secondEye)basis={...basis,eye:basis.secondEye};
+    if(!angle)return basis;
+    const cos=Math.cos(angle),sin=Math.sin(angle);
+    const rotate=({x,y,z})=>({x:x*cos+z*sin,y,z:z*cos-x*sin});
+    const pivot={x:snapshot.primary.x*unit,y:snapshot.primary.y*unit,z:snapshot.primary.z*unit};
+    const offset=rotate(difference(basis.eye,pivot));
+    return {...basis,eye:{x:pivot.x+offset.x,y:pivot.y+offset.y,z:pivot.z+offset.z},
+      right:rotate(basis.right),up:rotate(basis.up),forward:rotate(basis.forward)};
   }
   function makeLens(b,w,h,unit){
     const {eye,right,up,forward,projection:p}=b;
@@ -172,17 +178,10 @@ globalThis.ObservationMap=(()=>{
       actorColor,plainTint=false,hidePortrait=false,normal=1,time,selection,angle=0}={}){
     if(!snapshot?.primary || !snapshot.cameraBasis || !viewport?.width || !viewport.height){hide(canvas);return;}
     const {width,height}=viewport;
-    let basis=cameraFor(snapshot,projection);
-    if(angle){
-      const cos=Math.cos(angle),sin=Math.sin(angle);
-      const rotate=({x,y,z})=>({x:x*cos+z*sin,y,z:z*cos-x*sin});
-      const pivot={x:snapshot.primary.x*unit,y:snapshot.primary.y*unit,z:snapshot.primary.z*unit};
-      const offset=rotate(difference(basis.eye,pivot));
-      basis={...basis,eye:{x:pivot.x+offset.x,y:pivot.y+offset.y,z:pivot.z+offset.z},
-        right:rotate(basis.right),up:rotate(basis.up),forward:rotate(basis.forward)};
-    }
+    let basis=cameraFor(snapshot,projection,angle,unit);
     if(selection && !projection){
-      basis={...basis,projection:{...basis.projection,x:basis.projection.y*height/width}};
+      const p=basis.projection,x=p.y*height/width;
+      basis={...basis,projection:{...p,x,offsetX:p.offsetX*(x/p.x)}};
     }
     let cap=640,record;
     if(Number.isFinite(time)){
@@ -222,8 +221,9 @@ globalThis.ObservationMap=(()=>{
     ctx.clearRect(0,0,w,h);
     const lens=makeLens(basis,w,h,unit);
     const queue=[],candidates=[],coverage=coverageBuffer(w,h);
+    const portraitMasks=new Map();
     let skippedModels=0,skippedFaces=0,sourceOrder=0;
-    function primitive(points,color,line=false,edge=false,side=0,opacity=1,occludes=true){
+    function primitive(points,color,line=false,edge=false,side=0,opacity=1,occludes=true,portrait){
       const clipped=lens.clip(points,line);
       if(clipped.length<(line?2:3))return;
       const projected=clipped.map(lens.screen);
@@ -242,7 +242,20 @@ globalThis.ObservationMap=(()=>{
         if(area<0)projected.reverse();
         if(occludes)coverage.cover(projected,box,z1,sourceOrder);
       }
-      queue.push({z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity});
+      if(portrait){
+        let layers=portraitMasks.get(portrait);
+        if(!layers)portraitMasks.set(portrait,layers=new Map());
+        let item=layers.get(opacity);
+        if(!item){
+          const at=lens.camera({x:portrait.x/unit,y:portrait.y/unit,z:portrait.z/unit});
+          if(at.z<=.035)return;
+          const scale=lens.fy/(at.z*unit);
+          item={where:lens.screen(at),z:at.z,rx:portrait.hw*scale,ry:portrait.hh*scale,radius:16*scale,
+            character:portrait.character,image:portrait.image,color,sourceOrder,opacity,clips:[]};
+          layers.set(opacity,item);queue.push(item);
+        }
+        item.clips.push(projected);
+      }else queue.push({z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity});
     }
     if(selection){
       // Only normal pin surfaces accumulate opaque screen-cell coverage.
@@ -256,9 +269,11 @@ globalThis.ObservationMap=(()=>{
       for(const {fragment,vertices} of visible){
         if(!orders.has(fragment.mesh))orders.set(fragment.mesh,orders.size);
         sourceOrder=orders.get(fragment.mesh);
+        const portrait=fragment.mesh?.portrait;
+        if(portrait?.character && hidePortrait)continue;
         const {material,opacityScale}=fragment;
         primitive(vertices,fragment.color,vertices.length===2,false,0,opacityScale*material.opacity,
-          opacityScale===1 && !material.transparent && material.opacity===1 && !material.alphaMap && !material.alphaTest);
+          opacityScale===1 && !material.transparent && material.opacity===1 && !material.alphaMap && !material.alphaTest,portrait);
       }
     }
     const physicalPlates=new Set();
@@ -342,9 +357,18 @@ globalThis.ObservationMap=(()=>{
       batch=null;
     }
     for(const item of queue){
+      if(item.clips){
+        flush();ctx.save();ctx.beginPath();
+        for(const polygon of item.clips){
+          ctx.moveTo(polygon[0].x,polygon[0].y);
+          for(let i=1;i<polygon.length;i++)ctx.lineTo(polygon[i].x,polygon[i].y);
+          ctx.closePath();
+        }
+        ctx.clip();
+      }
       if(item.character){
         flush();
-        ctx.globalAlpha=.8;
+        ctx.globalAlpha=.8*(item.opacity??1);
         globalThis.drawGravyAvatar?.(ctx,item.where.x,item.where.y,item.radius,basis,snapshot.primary,actorColor,item.radius<16,plainTint);
       }else if(item.where){
         flush();
@@ -365,6 +389,7 @@ globalThis.ObservationMap=(()=>{
         for(let i=1;i<item.points.length;i++)ctx.lineTo(item.points[i].x,item.points[i].y);
         if(!item.line)ctx.closePath();
       }
+      if(item.clips)ctx.restore();
     }
     flush();ctx.globalAlpha=1;
     if(record)record.cost=performance.now()-started;

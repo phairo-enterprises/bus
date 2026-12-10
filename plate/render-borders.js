@@ -10,6 +10,22 @@ export function billboardBorder(x,y,width,height,center,rotation,out={}) {
 // World geometry carries an enclosing 3D border. Linked children share their
 // parent's plane tests. A billboard can face any direction, so its world
 // border encloses every orientation; its final border is a screen rectangle.
+const measuredGeometry=new WeakMap();
+
+// Three updates position versions on CPU edits, but does not invalidate a precomputed local box.
+export function geometryBounds(geometry){
+  const positions=geometry.attributes.position;
+  const version=positions?.data?.version??positions?.version;
+  const previous=measuredGeometry.get(geometry);
+  if(!geometry.boundingBox || (previous?previous.positions!==positions || previous.version!==version:version>0)){
+    geometry.computeBoundingBox();
+  }
+  if(!previous || previous.positions!==positions || previous.version!==version){
+    measuredGeometry.set(geometry,{positions,version});
+  }
+  return geometry.boundingBox;
+}
+
 export function createRenderBorders(T) {
   const position=new T.Vector3(),scale=new T.Vector3(),span=new T.Vector3();
   const viewMatrix=new T.Matrix4(),paneMatrix=new T.Matrix4(),frustum=new T.Frustum();
@@ -37,8 +53,7 @@ export function createRenderBorders(T) {
       const radius=Math.hypot(Math.max(c.x,1-c.x)*scale.x,Math.max(c.y,1-c.y)*scale.y);
       box.set(position,position).expandByScalar(radius);
     } else if(object.geometry) {
-      if(!object.geometry.boundingBox)object.geometry.computeBoundingBox();
-      box.copy(object.geometry.boundingBox);
+      box.copy(geometryBounds(object.geometry));
       const pane=object.userData.cabinetPane;
       if(pane){
         // A newly decoded feed can change aspect after the field assignment.
@@ -85,8 +100,13 @@ export function createRenderBorders(T) {
     pickOrder=new Array(stage.children.length);
     pickMatches=new Uint8Array(stage.children.length);
     for(const [i,object] of stage.children.entries()){
-      add(object,!stable.has(object));
-      if(stable.has(object)){
+      let fixedRoot=stable.has(object);
+      if(fixedRoot)object.traverse(part=>{
+        const positions=part.geometry?.attributes.position;
+        if(positions && (positions.data?.usage??positions.usage)!==T.StaticDrawUsage)fixedRoot=false;
+      });
+      add(object,!fixedRoot);
+      if(fixedRoot){
         const n=records.get(object);
         fixed.push(n);
         if(object.isMesh && object.raycast===meshRaycast && object.frustumCulled && !object.children.length &&

@@ -14,7 +14,7 @@ import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
-import {avatarArt,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarArt,avatarFrameRatio,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {buildBonusScene,buildBonusEntrance,bonusCameraStations,createBonusTraveler} from './bonus-scene.js';
 import {bonusEntrance} from './bonus-gallery.js';
@@ -156,7 +156,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const traveler=createHollowSoulTraveler(T,indexTraveler);
   const bonusTraveler=createBonusTraveler(T,indexTraveler);
-  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveyExtras=[], surveyLookup=new WeakMap(), surveySelection, targets=[];
+  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveyExtras=[], surveyByX=null, surveyMaxRadius=0, surveyLookup=new WeakMap(), surveySelection, targets=[];
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   let updateBonus=null;
   const movingMeshes=new Map();
@@ -221,7 +221,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     environmentProxies.clearStage();
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
-    resources.clear();cabinets.clear();panorama.clear();all=[];surveyExtras=[];surveyLookup=new WeakMap();targets=[];
+    resources.clear();cabinets.clear();panorama.clear();all=[];surveyExtras=[];surveyByX=null;surveyLookup=new WeakMap();targets=[];
     sphereComparison.clear();comparisonSurface=null;
   }
   let builtEdition;
@@ -874,7 +874,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const sphereOnly=!optic && comparison.active();
     const capturePair=!optic && !sphereOnly && typeof options.compareFrame==='function';
     let queue=[],usingSource=sphereOnly;
-    const resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyExtras=[];surveySelection=state.selectedDeviceId;
+    const resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyExtras=[];surveyByX=null;surveyMaxRadius=0;surveySelection=state.selectedDeviceId;
     function enqueueTrails(){
       if(state.commaRoad)forEachCommaRoadSegment(state.commaRoad.actor,state.commaRoad.preview,(first,last,color)=>{
         const tint='#'+color.toString(16).padStart(6,'0');
@@ -1340,11 +1340,36 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,release,{signal});
   window.addEventListener('blur',()=>{contacts.clear();pinch=null;},{signal});
   canvas.addEventListener('wheel',e=>{if(canControl()){e.preventDefault();inputZoom.set(inputZoom.read()*Math.exp(-e.deltaY*.0018));}},{signal,passive:false});
+  function boundedBodies(box,metrics){
+    // Temporary bodies are created by the forward simulation at fresh positions each frame.
+    // Sort once on the first pin query, then reject distant X spans before testing full bounds.
+    if(!surveyByX){
+      surveyByX=surveyExtras.slice().sort((a,b)=>a.center.x-b.center.x);
+      for(const item of surveyByX){
+        // A camera-facing portrait can cross the box while its body center is outside.
+        const radius=item.radius*(item.sphere?avatarFrameRatio:1)*Math.SQRT2;
+        item.surveyBounds=new T.Box3(item.center.clone().addScalar(-radius),item.center.clone().addScalar(radius));
+        surveyMaxRadius=Math.max(surveyMaxRadius,radius);
+      }
+    }
+    const left=box.min.x-surveyMaxRadius,right=box.max.x+surveyMaxRadius;
+    let low=0,high=surveyByX.length;
+    while(low<high){
+      const middle=Math.floor((low+high)/2);
+      if(surveyByX[middle].center.x<left)low=middle+1;else high=middle;
+    }
+    const found=[];
+    for(let i=low;i<surveyByX.length && surveyByX[i].center.x<=right;i++){
+      if(metrics)metrics.boundsTested=(metrics.boundsTested??0)+1;
+      if(surveyByX[i].surveyBounds.intersectsBox(box))found.push(surveyByX[i]);
+    }
+    return found;
+  }
   function mapSolids(selectedDeviceId=surveySelection,surveyBounds,metrics){
     // The forward view already owns the static and moving world-bounds tree.
     // Query that tree from each pin, independently of forward-camera culling.
     const records=surveyBounds?borders.inBox(surveyBounds,surveyLookup,metrics):new Set(all.map(item=>cabinets.get(item.id)??item));
-    const candidates=surveyBounds?records:[...records,...surveyExtras];
+    const candidates=[...records,...(surveyBounds?boundedBodies(surveyBounds,metrics):surveyExtras)];
     const solids=[];
     for(const item of candidates){
       const root=item.cabinetRoot??item.object;
@@ -1354,7 +1379,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         for(let node=root;node && shown;node=node.parent)shown=node.visible;
         if(!shown || root.material?.visible===false)continue;
       }
-      if(surveyBounds && !item.bounds.intersectsBox(surveyBounds))continue;
+      if(surveyBounds && !(item.surveyBounds??item.bounds).intersectsBox(surveyBounds))continue;
       if(item.cabinetRoot){
         solids.push({...item,selected:item.cabinetRoot.userData.cabinetId===selectedDeviceId});
         continue;
@@ -1363,8 +1388,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
         cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===selectedDeviceId),
-        bounds:item.bounds,model:item.object,round:item.ball,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
-        portrait:item.sphere?avatarArt(T,canvas.ownerDocument,item.color):null,ghost:item.ghost,
+        bounds:item.surveyBounds??item.bounds,model:item.object,round:item.ball,surveyId:item.key,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
+        get portrait(){return item.sphere?avatarArt(T,canvas.ownerDocument,item.color):null;},ghost:item.ghost,
         terrainSurface:item.object?.userData.surveySurface===true,
         ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});
     }

@@ -3713,13 +3713,15 @@ function frame(time) {
     const started=performance.now(),snapshot=renderer.fields.mapFrame();
     if(!snapshot?.primary || !snapshot.cameraBasis){ObservationMap.hide(observationMap);return {visionOpacity:normal};}
     preparePinMap??=createPinMapFrame(globalThis.THREE);
+    const angle=minimapPins.angle(state.mapId),projection=viewMode==='projection',actorColor=state.actor.color;
+    const basis=ObservationMap.cameraFor(snapshot,projection,angle);
     const selection=preparePinMap(state.map,snapshot.primary,minimapPins.forMap(state.mapId),
-      (bounds,metrics)=>renderer.fields.mapSolids(local.selectedDeviceId,bounds,metrics));
+      (bounds,metrics)=>renderer.fields.mapSolids(local.selectedDeviceId,bounds,metrics),{basis,actorColor});
     observationMap.hidden=false;
     observationMap.style.opacity=String(hologram);
     observationMap.dataset.size=ObservationMap.size;
     const viewport=observationMap.getBoundingClientRect();
-    const result=ObservationMap.draw(observationMap,snapshot,{selection,projection:viewMode==='projection',angle:minimapPins.angle(state.mapId),
+    const result=ObservationMap.draw(observationMap,snapshot,{selection,projection,angle,actorColor,plainTint:Number.isInteger(actorColor) && !state.castMember,
       viewport,normal,time});
     mapWork={boundsTested:selection.boundsTested,admitted:selection.admitted,candidates:selection.candidates,
       prepared:selection.prepared,selected:selection.selected,drawn:result?.drawn??0,coverageSkipped:result?.skippedFaces??0,
