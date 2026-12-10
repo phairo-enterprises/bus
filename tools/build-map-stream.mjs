@@ -193,9 +193,9 @@ function stampTitles(build){
   const documents=new Map();
   // Hash the mounted screen first so the outer shell points at those exact bytes.
   for(const [file,source] of titles){
-    const label=/<small class="title-build">Build [0-9a-f]{12}<\/small>/g;
-    if([...source.matchAll(label)].length!==1)throw Error('Expected one title build label in '+file);
-    let stamped=source.replace(label,'<small class="title-build">Build '+build+'</small>')
+    const metadata=/\bdata-title-build="[0-9a-f]{12}"/g;
+    if([...source.matchAll(metadata)].length!==1)throw Error('Expected one title build identifier in '+file);
+    let stamped=source.replace(metadata,'data-title-build="'+build+'"')
       .replace(/(<script type="importmap" id="release-imports">)[\s\S]*?(<\/script>)/,
         (_,open,close)=>open+JSON.stringify({imports})+close)
       .replace(/\b(src|href|data-plate-module|data-plate-document)="([^"]+)"/g,(attribute,name,spec)=>{
@@ -228,7 +228,7 @@ function serializeManifest(){
   return JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
     startup:[...startup].sort()})+'\n';
 }
-// Fingerprint the full release with blank labels, then hash the actual published bytes.
+// Fingerprint the full release with blank identifiers, then hash the actual published bytes.
 stampTitles('000000000000');
 const titleBuild=hex(serializeManifest()).slice(0,12);
 for(const [file,document] of stampTitles(titleBuild))await output(file,document);

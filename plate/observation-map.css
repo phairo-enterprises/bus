@@ -9,10 +9,27 @@
   pointer-events:none;
 }
 #plate .observation-map[hidden]{display:none}
-#plate[data-view-layout="second"] .observation-map{
-  top:50%;height:50%;border-top:1px solid #73bcc5;
+#plate[data-view-layout="second"]{
+  --map-band-height:25%;
+  background:#000;
 }
-#plate[data-view-layout="second"] :is(#scene,.play-turn-frame,.plate-world-fallback){
-  height:50% !important;
+#plate[data-view-layout="second"] .observation-map{
+  inset:auto auto 0 50%;
+  transform:translateX(-50%);
+  width:clamp(1px,var(--map-display-width,100%),100%);
+  height:clamp(1px,var(--map-display-height,var(--map-band-height)),var(--map-band-height));
+  background:transparent;
+}
+#plate[data-view-layout="second"] .observation-map[data-size="small"]{
+  --map-display-width:50%;
+  --map-display-height:calc(var(--map-band-height) / 2);
+}
+#plate[data-view-layout="second"] .observation-map[data-size="medium"]{
+  --map-display-width:75%;
+  --map-display-height:calc(var(--map-band-height) * .75);
+}
+#plate[data-view-layout="second"] :is(#scene,.play-turn-frame,.plate-world-fallback,.cabinet-departure-frame){
+  bottom:auto;
+  height:calc(100% - var(--map-band-height)) !important;
 }
 #plate.hide-world-pointer #scene{cursor:none}
