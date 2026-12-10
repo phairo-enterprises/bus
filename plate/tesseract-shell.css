@@ -1,26 +1,5 @@
-/* Each title carries the build of the document currently on screen. */
-.title-build {
-  display: block;
-  width: max-content;
-  margin-top: 4px;
-  padding: 2px 6px;
-  border-radius: 3px;
-  color: #d1eeee;
-  background: #08151be8;
-  font: 13px/1.4 ui-monospace, Consolas, monospace;
-  pointer-events: none;
-}
-.single-shell > .title-build,
-.single-shell #titlecard .title-build {
-  position: fixed;
-  top: max(8px, env(safe-area-inset-top));
-  left: max(8px, env(safe-area-inset-left));
-  z-index: 110;
-  margin: 0;
-}
-.single-shell #titlecard .title-build { top: max(60px, calc(env(safe-area-inset-top) + 52px)); }
-.single-shell.playing > .title-build { display: none; }
-.single-shell:not(.playing) #entry-status { top: max(36px, calc(env(safe-area-inset-top) + 28px)); }
+/* The markup retains the release stamp for diagnostics. */
+.title-build { display: none; }
 
 /* The same panel is mounted into either document. Both need its responsive layout. */
 .local-play-panel .panel-option { display:grid; gap:.15rem; text-align:start; }

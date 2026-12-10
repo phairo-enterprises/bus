@@ -134,6 +134,23 @@ export function createRenderBorders(T) {
     }
     return roots;
   }
+  // Survey sources use the same world bounds as rendering and picking.
+  // Stop descending once the adapter identifies a complete display object.
+  function inBox(box,lookup,includeNested=false) {
+    const matches=[];
+    function visit(node){
+      if(!box.intersectsBox(node.box))return;
+      const record=node.object && lookup.get(node.object);
+      if(record){
+        matches.push(record);
+        if(!includeNested)return;
+      }
+      for(const child of node.children)visit(child);
+    }
+    if(staticTree)visit(staticTree);
+    for(const node of moving)visit(node);
+    return matches;
+  }
   function refresh() {
     movingSprites.clear();
     for(const n of moving){
@@ -239,7 +256,7 @@ export function createRenderBorders(T) {
       for(const s of unculledSprites)s.frustumCulled=true;unculledSprites.length=0;
     }
   }
-  return {index,add,refresh,view,admits,draw,pickRoots,bounds:object=>nodeByObject.get(object).box,
+  return {index,add,refresh,view,admits,draw,pickRoots,inBox,bounds:object=>nodeByObject.get(object).box,
     remove(object){
       const n=records.get(object);
       if(n?.pickIndex!==undefined)pickOrder[n.pickIndex]=null;

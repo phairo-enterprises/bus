@@ -165,7 +165,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const traveler=createHollowSoulTraveler(T,indexTraveler);
   const bonusTraveler=createBonusTraveler(T,indexTraveler);
-  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveyItems=[], surveySelection, targets=[];
+  let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveySelection, targets=[];
+  const surveyEntries=new WeakMap();
+  let surveyPass=0, surveyBodies=[];
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   let updateBonus=null;
   const movingMeshes=new Map();
@@ -230,7 +232,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     environmentProxies.clearStage();
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
-    resources.clear();cabinets.clear();panorama.clear();all=[];surveyItems=[];targets=[];
+    resources.clear();cabinets.clear();panorama.clear();all=[];surveyBodies=[];targets=[];
     sphereComparison.clear();comparisonSurface=null;
   }
   let builtEdition;
@@ -851,7 +853,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const sphereOnly=!optic && comparison.active();
     const capturePair=!optic && !sphereOnly && typeof options.compareFrame==='function';
     let queue=[],usingSource=sphereOnly;
-    const observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyItems=[];surveySelection=state.selectedDeviceId;
+    const observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyBodies=[];surveyPass++;surveySelection=state.selectedDeviceId;
     function enqueueTrails(){
       if(state.commaRoad)forEachCommaRoadSegment(state.commaRoad.actor,state.commaRoad.preview,(first,last,color)=>{
         const tint='#'+color.toString(16).padStart(6,'0');
@@ -896,10 +898,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     function record(item) {
       if(observed.has(item.key))return;
       observed.add(item.key);
-      const cabinet=cabinets.get(item.id);
-      if(cabinet){
-        if(!observed.has(cabinet)){observed.add(cabinet);surveyItems.push(cabinet);}
-      }else if(!item.object?.userData.terrainPreview)surveyItems.push(item);
+      const entry=cabinets.get(item.id)??item;
+      if(entry.surveyPass===surveyPass)return;
+      entry.surveyPass=surveyPass;
+      const root=entry.cabinetRoot??entry.object;
+      if(root)surveyEntries.set(root,entry);
+      else surveyBodies.push(entry);
     }
     function classify(item) {
       if(optic){
@@ -1327,10 +1331,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   canvas.addEventListener('wheel',e=>{if(canControl()){e.preventDefault();inputZoom.set(inputZoom.read()*Math.exp(-e.deltaY*.0018));}},{signal,passive:false});
   function mapSolids(selectedDeviceId=surveySelection,surveyBounds,compact){
     const solids=[];
-    for(const item of surveyItems){
+    const objects=surveyBounds?borders.inBox(surveyBounds,surveyEntries,true):
+      new Set(all.map(item=>cabinets.get(item.id)??item));
+    for(const item of [...objects,...surveyBodies]){
+      if(item.surveyPass!==surveyPass)continue;
       const data=item.object?.userData;
+      if(!surveyBounds && data?.terrainPreview)continue;
       if(compact && (data?.surveySurface && compact.physicalPlates.has(data.plateId) || data?.nookTrackCell && compact.hasTrack))continue;
       if(item.cabinetRoot){
+        if(surveyBounds && !borders.bounds(item.cabinetRoot).intersectsBox(surveyBounds))continue;
         solids.push({...item,selected:item.cabinetRoot.userData.cabinetId===selectedDeviceId});
         continue;
       }
@@ -1339,7 +1348,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       solids.push({x:(min.x+max.x)/(2*unit),y:(min.y+max.y)/(2*unit),z:(min.z+max.z)/(2*unit),
         w:(max.x-min.x)/unit,h:(max.y-min.y)/unit,d:(max.z-min.z)/unit,
         cabinet:!!(item.id && item.action===onCabinet),selected:!!(item.id&&item.id===selectedDeviceId),
-        model:item.object,round:item.ball,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
+        model:item.object,round:item.ball,surveyId:item.key,color:Number.isInteger(item.color)?swatchCss(item.color):item.color,
         get portrait(){return item.sphere?avatarArt(T,canvas.ownerDocument,item.color):null;},ghost:item.ghost,
         terrainSurface:item.object?.userData.surveySurface===true,
         ground:!!item.object?.userData.staticGround,plateId:item.object?.userData.plateId});

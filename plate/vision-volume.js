@@ -163,8 +163,10 @@ export function createVisionVolume(T){
     return actor.x>=roomPlate.minX && actor.x<=roomPlate.maxX && z>=roomPlate.minZ &&
       z<=roomPlate.maxZ && actor.y<=roomPlate.floor?roomPlate:null;
   }
-  function update(actor,map,support=map.space?.plates?supportBelow(map,actor):null,elevation=actor.lookPitch??0,bank=actor.lookRoll??0){
-    const range=visionWallRadius(map),height=16-actor.y,z=actor.z??0;
+  // Body poses measure from the feet. A detached pin supplies the eye itself.
+  function update(actor,map,support=map.space?.plates?supportBelow(map,actor):null,elevation=actor.lookPitch??0,bank=actor.lookRoll??0,
+      range=visionWallRadius(map),eyeOffset=16){
+    const height=eyeOffset-actor.y,z=actor.z??0;
     const heading=actor.lookX||actor.lookZ?Math.atan2(actor.lookX,actor.lookZ):(actor.facing<0?-1:1)*Math.PI/2;
     const room=map.space?.plates?null:map.room;
     if(!support && room)support=roomSupport(room,actor,z);

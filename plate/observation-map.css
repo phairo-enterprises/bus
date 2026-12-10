@@ -12,6 +12,14 @@
   image-rendering:pixelated;
 }
 #plate .observation-map[hidden]{display:none}
+.single-shell #plate[data-view-layout="second"]{
+  --map-band-height:25%;
+  background:#000;
+}
+.single-shell #plate[data-view-layout="second"] #scene{
+  bottom:auto;
+  height:calc(100% - var(--map-band-height));
+}
 #plate[data-view-layout="second"] #map-dock{
   --map-height:min(10dvh,72px);
   inset:auto max(4px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));
@@ -26,8 +34,8 @@
   flex:0 1 calc(2 * var(--map-height));
   min-width:0;
   width:calc(2 * var(--map-height));
-  border:1px solid #555;
-  background:#101325;
+  border:0;
+  background:transparent;
 }
 #plate:not([data-view-layout="second"]) #map-dock .observation-map ~ .observation-map{
   display:none;

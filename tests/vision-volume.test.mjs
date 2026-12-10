@@ -266,6 +266,21 @@ test('wall-projected stars stay within every facet without widening clipping for
   }
 });
 
+test('bounded minimap queries preserve nested mesh records and track moving bodies',()=>{
+  const borders=createRenderBorders(T),stage=new T.Group();
+  const geometry=new T.BoxGeometry(2,2,2),material=new T.MeshBasicMaterial();
+  const parent=new T.Mesh(geometry,material),child=new T.Mesh(geometry,material);
+  const moving=new T.Mesh(geometry,material),distant=new T.Mesh(geometry,material);
+  parent.add(child);stage.add(parent,moving,distant);distant.position.x=500;
+  borders.index(stage,new Set([parent,distant]));
+  const records=new Map([[parent,'parent'],[child,'child'],[moving,'moving'],[distant,'distant']]);
+  const box=new T.Box3(new T.Vector3(-3,-3,-3),new T.Vector3(3,3,3));
+  assert.deepEqual(borders.inBox(box,records).sort(),['moving','parent']);
+  assert.deepEqual(borders.inBox(box,records,true).sort(),['child','moving','parent']);
+  moving.position.x=60;borders.refresh();
+  assert.deepEqual(borders.inBox(box,records,true).sort(),['child','parent']);
+});
+
 test('the world draw skips fully rear and underfloor meshes and restores them for the map after a render failure',()=>{
   const volume=createVisionVolume(T),borders=createRenderBorders(T),stage=new T.Group();
   const camera=new T.PerspectiveCamera(65,1,.1,2000);

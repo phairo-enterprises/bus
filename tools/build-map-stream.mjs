@@ -202,7 +202,9 @@ function stampTitles(build){
         const target=local(spec,file);
         if(!files[target] || !(/\.(?:js|css)$/.test(target) || name==='data-plate-document'))return attribute;
         return name+'="'+assetURL(target)+'"';
-      });
+      })
+      .replace(/(<script src="\/main\.js[^"]*" integrity=")[^"]*"/,(_,prefix)=>
+        prefix+files['/main.js'].integrity+'"');
     if(file==='/plate/index.html'){
       const screen=stamped.replace(/(<main id="plate")(?: data-screen-id="[0-9a-f]+")?/, '$1');
       stamped=screen.replace('<main id="plate"', '<main id="plate" data-screen-id="'+hex(screen).slice(0,12)+'"');

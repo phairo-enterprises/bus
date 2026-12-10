@@ -55,6 +55,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     light.layers.enable(NEAR_RIM_LAYER);
   }
 
+  let surveyEntries=new WeakMap();
   function indexStage(layout=null,authored=null,mapId='stage') {
     for (const entry of entries) {
       entry.object.traverse(child => child.layers.set(0));
@@ -62,7 +63,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     stage.updateWorldMatrix(true, true);
     proxies.index(stage,authored??new Set(),mapId);
     borders.index(stage,authored??new Set());
-    entries=[];snapshots.clear();
+    entries=[];surveyEntries=new WeakMap();snapshots.clear();
     layoutKey=layout;
     const identify=createStaticIdentifier({snapshot:true});
     function indexObject(object,staticKey,plateGeometry){
@@ -101,7 +102,9 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       if(part.isMesh)hasSolid=true;
       if(part.glassLod)(panes??=[]).push(part);
     });
-    return {object,position,hasSolid,panes,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
+    const entry={object,position,hasSolid,panes,min:bounds.min.clone().sub(position),max:bounds.max.clone().sub(position)};
+    surveyEntries.set(object,entry);
+    return entry;
   }
 
   // A newly admitted or departing sphere only changes its own observation.
@@ -115,6 +118,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     const i=entries.findIndex(entry=>entry.object===object);
     if (i<0) return;
     borders.remove(object);
+    surveyEntries.delete(object);
     entries.splice(i,1);
   }
 
@@ -264,10 +268,10 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   function mapSolids(selectedDeviceId,surveyBounds,compact) {
     const unit=PLATE_UNITS_PER_METRE;
     const solids=[];
-    for (const e of entries) {
+    for (const e of surveyBounds?borders.inBox(surveyBounds,surveyEntries):entries) {
       const {object}=e;
       const data=object.userData;
-      if(!e.shown || data.terrainPreview || compact &&
+      if(!e.shown || (!surveyBounds && data.terrainPreview) || compact &&
           (data.surveySurface && compact.physicalPlates.has(data.plateId) || data.nookTrackCell && compact.hasTrack))continue;
       // A plate snapshot may replace a forward-view peer with a sampled dot.
       // The survey uses the live portrait at the peer's authoritative position.
