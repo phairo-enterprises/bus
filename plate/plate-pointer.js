@@ -108,6 +108,7 @@
   const padStops=new Set();
   const cancelPads=()=>{for (const cancel of padStops) cancel();};
   function bindPad(surface,{tap,unlocked=()=>false,moveUnlocked,savePosition,onStart}) {
+    const listeners=new AbortController(),signal=listeners.signal;
     let contact=null,ignoreClick=false;
     function send(type,c=contact) {
       const {target,id,pointerType,shiftKey,ctrlKey,altKey,metaKey}=c;
@@ -123,7 +124,7 @@
       if (!c || c.target || c.placing) return;
       if (!active) show();
       const target=hitTarget(),control=activator(target);
-      if (!target || surface.contains(target) || control?.disabled || control?.closest('[inert],[aria-disabled="true"]')) return;
+      if (!target || surface.contains(target) || control?.disabled || control?.closest('[inert],[data-loadout-off],[aria-disabled="true"]')) return;
       c.target=target;
       const focus=send('pointerdown');
       if (contact!==c) return;
@@ -139,7 +140,7 @@
       contact=null;
       if (c.target) {
         const target=c.target;
-        const click=!cancelled && !c.draggedTarget && target.isConnected && activator(hitTarget())===activator(target);
+        const click=!cancelled && !c.draggedTarget && target.isConnected && !target.closest?.('[inert],[data-loadout-off]') && activator(hitTarget())===activator(target);
         // Clear ownership before a click opens another context or hides the pad.
         send(cancelled?'pointercancel':'pointerup',c);
         if (click) {
@@ -153,21 +154,22 @@
       } else {
         if (cancelled) return;
         if (c.moved && c.placing) savePosition?.();
-        else if (!c.moved) tap();
+        else if (!c.moved) tap(c.origin);
       }
     }
-    padStops.add(()=>finish(true));
+    const cancel=()=>finish(true);
+    padStops.add(cancel);
     surface.addEventListener('pointerdown',event=>{
       if (event.button!==0 || contact) return;
       event.preventDefault();event.stopPropagation();
       ignoreClick=true;
       surface.setPointerCapture(event.pointerId);
-      contact={id:event.pointerId,pointerType:event.pointerType,x:event.clientX,y:event.clientY,
+      contact={id:event.pointerId,pointerType:event.pointerType,origin:event.target,x:event.clientX,y:event.clientY,
         lastX:event.clientX,lastY:event.clientY,placing:unlocked(),moved:false,draggedTarget:false,target:null,
         shiftKey:event.shiftKey,ctrlKey:event.ctrlKey,altKey:event.altKey,metaKey:event.metaKey};
       onStart?.();
       if (!contact.placing) contact.timer=setTimeout(startTarget,300);
-    });
+    },{signal});
     function moveContact(event) {
       const c=contact;
       if(c?.id!==event.pointerId) return;
@@ -187,7 +189,7 @@
       }
       c.lastX=event.clientX;c.lastY=event.clientY;
     }
-    surface.addEventListener('pointermove',moveContact);
+    surface.addEventListener('pointermove',moveContact,{signal});
     function upContact(event) {
       if (contact?.id!==event.pointerId) return;
       event.preventDefault();event.stopPropagation();
@@ -196,10 +198,10 @@
       if (surface===pad && !contact.moved && !contact.target) startTarget();
       finish(false);
     }
-    surface.addEventListener('pointerup',upContact);
+    surface.addEventListener('pointerup',upContact,{signal});
     for (const type of ['pointercancel','lostpointercapture']) surface.addEventListener(type,event=>{
       if(contact?.id===event.pointerId) finish(true);
-    });
+    },{signal});
     // Fullscreen layout changes can retarget the next hardware event even
     // after capture was accepted. Finish the same gesture at its owner.
     for (const [type,handle] of [['pointermove',moveContact],['pointerup',upContact],['pointercancel',()=>finish(true)]]) {
@@ -207,13 +209,14 @@
         if (!event.isTrusted || event.pointerId!==contact?.id || surface.contains(event.target)) return;
         event.stopPropagation();
         handle(event);
-      },true);
+      },{capture:true,signal});
     }
     surface.addEventListener('click',event=>{
       event.preventDefault();event.stopPropagation();
-      if (event.detail===0 || !ignoreClick) tap();
+      if (event.detail===0 || !ignoreClick) tap(event.target);
       ignoreClick=false;
-    });
+    },{signal});
+    return ()=>{cancel();listeners.abort();padStops.delete(cancel);};
   }
   // Remote quick taps and long presses end at the displayed cursor.
   bindPad(pad,{tap:()=>activator(hitTarget())?.click?.()});
@@ -276,10 +279,9 @@
     polygon(rim,0,0,.35);
     polygon(rim,1.5,.4,1);
   }
-  drawBumper();
-  window.addEventListener('resize',drawBumper);
   let fallbackKeyboard,loadingKeyboard;
-  const syncKeyboard=()=>bar.setAttribute('aria-expanded',String(document.body.classList.contains('qwerty-visible') ||
+  const keySwitch=bar.querySelector('[data-bumper-action=keys]')||bar;
+  const syncKeyboard=()=>keySwitch.setAttribute('aria-expanded',String(document.body.classList.contains('qwerty-visible') ||
     document.body.classList.contains('game-keyboard-visible') || !!fallbackKeyboard?.visible));
   function getSoftwareKeyboard(){
     if(window.MAXTouchDeck?.keyboard)return Promise.resolve();
@@ -292,13 +294,19 @@
     });
     return loadingKeyboard;
   }
-  async function toggleKeyboard(){
+  async function toggleKeyboard(target){
+    const action=target?.closest?.('[data-bumper-action]')?.dataset.bumperAction;
+    if(window.MAXCommandBoard && action){
+      document.dispatchEvent(new Event(action==='back'?'shellbumperback':'shellbumperkeys'));
+      return;
+    }
     if(document.body.classList.contains('single-shell') && document.body.classList.contains('playing')){
       if(!document.body.classList.contains('paused'))document.dispatchEvent(new Event('shellgamekeyboard'));
       return;
     }
     // A renderer failure still leaves the shared entrance keyboard operational.
     if(!document.dispatchEvent(new Event('shellkeyboardtoggle',{cancelable:true})))return;
+    if(window.MAXCommandBoard)return;
     if(fallbackKeyboard?.visible){fallbackKeyboard.close();syncKeyboard();return;}
     // Older shells without the command board can still open their software keyboard.
     try{await getSoftwareKeyboard();}
@@ -319,24 +327,30 @@
   document.addEventListener('shellstatechange',()=>{
     if(!document.body.classList.contains('launched') || document.body.classList.contains('playing'))fallbackKeyboard?.close();
   });
-  let placement=null,barOrigin;
-  const positionKey='backup-strats.cave-bumper.v1';
-  try{const saved=JSON.parse(localStorage.getItem(positionKey));if(saved?.length===2 && saved.every(Number.isFinite))placement=saved;}catch{}
-  function moveBar(left,top) {
-    const maxX=Math.max(0,innerWidth-bar.offsetWidth),maxY=Math.max(0,innerHeight-bar.offsetHeight);
-    left=clamp(left,0,maxX);top=clamp(top,0,maxY);
-    Object.assign(bar.style,{left:left+'px',top:top+'px',bottom:'auto',transform:'none'});
-    placement=[left/Math.max(1,maxX),top/Math.max(1,maxY)];
+  let releaseBar,barOrigin,owner;
+  function syncBumper(){
+    const registry=window.MAXCommandBoard;
+    const enabled=registry?.loadoutVisible('bumper')!==false;
+    const nextOwner=bar.dataset.loadout;
+    if(releaseBar && (!enabled||owner!==nextOwner)){
+      releaseBar();releaseBar=null;
+      window.removeEventListener('resize',drawBumper);
+    }
+    owner=nextOwner;
+    if(!enabled||releaseBar)return;
+    drawBumper();window.addEventListener('resize',drawBumper);
+    releaseBar=bindPad(bar,{
+      tap:toggleKeyboard,unlocked:()=>true,onStart:()=>{barOrigin=bar.getBoundingClientRect();},
+      moveUnlocked:(dx,dy)=>{
+        const x=clamp(barOrigin.left+dx,0,Math.max(0,innerWidth-barOrigin.width))+barOrigin.width/2;
+        const y=clamp(barOrigin.top+dy,0,Math.max(0,innerHeight-barOrigin.height))+barOrigin.height/2;
+        registry?.changeLoadout('bumper',{x:x/innerWidth,y:y/innerHeight},false);
+      },
+      savePosition:()=>registry?.changeLoadout('bumper',{})
+    });
   }
-  function restore(){if(placement && bar.offsetWidth) moveBar(placement[0]*(innerWidth-bar.offsetWidth),placement[1]*(innerHeight-bar.offsetHeight));}
-  window.addEventListener('resize',restore);document.addEventListener('shellstatechange',restore);
-  restore();
   window.addEventListener('max:toggle-bumper-lock',()=>document.dispatchEvent(new Event('shellcontrollayout')));
-  bindPad(bar,{
-    tap:toggleKeyboard,unlocked:()=>true,
-    onStart:()=>{barOrigin=bar.getBoundingClientRect();},
-    moveUnlocked:(dx,dy)=>moveBar(barOrigin.left+dx,barOrigin.top+dy),
-    savePosition:()=>{try{localStorage.setItem(positionKey,JSON.stringify(placement));}catch{}}
-  });
+  document.addEventListener('maxloadoutchange',syncBumper);
+  syncBumper();syncKeyboard();
   new MutationObserver(syncKeyboard).observe(document.body,{attributes:true,attributeFilter:['class']});
 })();

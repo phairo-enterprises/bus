@@ -1,13 +1,13 @@
 (() => {
 // The full keyboard is optional. Text editing and game key holds use different
 // browser paths, just as they do with a physical keyboard.
-function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
+function createFullKeyboard(host, {getField, getGameTarget, onClose, keyGrid} = {}) {
   const doc = host.ownerDocument;
   const win = doc.defaultView;
   const listeners = new AbortController();
   const signal = listeners.signal;
-  const style = doc.createElement('style');
-  style.textContent = `
+  const style = keyGrid ? null : doc.createElement('style');
+  if(style)style.textContent = `
     .max-qwerty[hidden]{display:none!important}
     .max-qwerty{position:fixed;inset:auto 0 0;z-index:75;display:grid;gap:3px;pointer-events:auto;
       box-sizing:border-box;max-height:66vh;max-height:66dvh;overflow-y:auto;overscroll-behavior:contain;
@@ -31,12 +31,14 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
     .max-qwerty button:focus-visible{outline:2px solid #b4f6e2;outline-offset:-2px}
     @media(max-height:430px){.max-qwerty{gap:2px;padding-top:2px}.max-qwerty button,.max-qwerty .qk-head button{min-height:28px}}
   `;
-  const panel = doc.createElement('section');
-  panel.className = 'max-qwerty';
-  panel.setAttribute('role','group');
-  panel.setAttribute('aria-label','Full keyboard');
-  panel.hidden = true;
-  host.append(style, panel);
+  const panel = keyGrid || doc.createElement('section');
+  if(!keyGrid){
+    panel.className = 'max-qwerty';
+    panel.setAttribute('role','group');
+    panel.setAttribute('aria-label','Full keyboard');
+    panel.hidden = true;
+    host.append(style, panel);
+  }
 
   const shifts = new Map(Array.from("1234567890-=[]\\;',./`", (c,i) => [c, Array.from('!@#$%^&*()_+{}|:"<>?~')[i]]));
   const symbolCodes = {'-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight','\\':'Backslash',
@@ -94,7 +96,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
   function updateKeys() {
     for (const key of panel.querySelectorAll('[data-qkey]')) {
       const id = key.dataset.qkey;
-      key.firstElementChild.textContent = id === 'More' ? (more?'ABC':'123 / #') : labels[id] || keyOf(id);
+      if(!keyGrid)key.firstElementChild.textContent = id === 'More' ? (more?'ABC':'123 / #') : labels[id] || keyOf(id);
       if (['Shift','Alt','Control','CapsLock'].includes(id)) key.setAttribute('aria-pressed',String(active(id)));
       key.toggleAttribute('data-down',[...held.values()].some(h=>h.id===id));
     }
@@ -197,6 +199,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
   }
   function press(id,token) {
     if (held.has(token) || panel.hidden) return;
+    if(keyGrid&&!editable(field)){onClose?.();return;}
     if (id==='More') {releaseAll();more=!more;build();return;}
     if (id==='CapsLock') {if(toggles.has(id))toggles.delete(id);else toggles.add(id);updateKeys();return;}
     if (field && !editable(field)) setField(null);
@@ -242,6 +245,17 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose} = {}) {
     more=false;
   }
   function dismiss() {hide();onClose?.();}
+  // The command board owns the physical keycaps and pointer dispatch. Share
+  // text editing and repeat timing without installing a second input owner.
+  if(keyGrid){
+    const ids=new Map(Object.entries(symbolCodes).map(([id,code])=>[code,id]));
+    const idFor=code=>ids.get(code) || (/^Key[A-Z]$/.test(code)?code.slice(3).toLowerCase():
+      /^Digit\d$/.test(code)?code.slice(5):code.replace(/^(Control|Shift|Alt)(Left|Right)$/,'$1'));
+    for(const cap of panel.querySelectorAll('[data-code]'))cap.dataset.qkey=idFor(cap.dataset.code);
+    return {open:target=>{setField(target);field?.focus({preventScroll:true});return Boolean(field);},
+      press:(code,token)=>press(idFor(code),token),release,releaseAll,
+      close(){releaseAll();restoreField();}};
+  }
   panel.addEventListener('pointerdown',event=>{
     const key=event.target.closest('[data-qkey]');
     if (!key || event.button!==0) return;

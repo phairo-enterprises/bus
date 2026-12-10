@@ -5,7 +5,8 @@ export function createDialogCommandSearch(panel,body,deck,entries,labelOf){
   const host=doc.createElement('div');
   host.className='dialog-command-surface';
   const bumper=doc.querySelector('.cave-bumper'),home=bumper?.parentElement;
-  let active=false,returnFocus=null;
+  let active=false,returnFocus=null,lastField=null;
+  body.addEventListener('focusin',event=>{lastField=event.target.matches?.('input,textarea')?event.target:null;});
   const updates=new MutationObserver(()=>{if(active)deck.refresh(true);});
   function dismiss(target=returnFocus){
     if(!active)return;
@@ -19,7 +20,7 @@ export function createDialogCommandSearch(panel,body,deck,entries,labelOf){
       if(!host.isConnected)panel.append(host);
       if(bumper && bumper.parentElement!==host)host.append(bumper);
     }else{
-      dismiss();
+      dismiss();lastField=null;
       if(bumper && bumper.parentElement===host)home.append(bumper);
       host.remove();
     }
@@ -53,11 +54,19 @@ export function createDialogCommandSearch(panel,body,deck,entries,labelOf){
     deck.setMount(host);
     deck.openSearch({title:doc.getElementById('panel-title').textContent,items:commands,back:dismiss});
   }
+  function toggleKeys(){
+    if(!panel.open)return;
+    if(active){dismiss();return;}
+    const target=doc.activeElement?.matches?.('input,textarea')?doc.activeElement:lastField;
+    if(!target?.isConnected){toggle();return;}
+    sync();active=true;returnFocus=target;deck.setMount(host);
+    if(!deck.openText(target,dismiss)){dismiss();toggle();}
+  }
   panel.setAttribute('aria-keyshortcuts','F4');
   panel.addEventListener('keydown',event=>{
     if(event.code!=='F4' || event.repeat || event.altKey || event.ctrlKey || event.metaKey)return;
     event.preventDefault();event.stopPropagation();toggle();
   });
   new MutationObserver(sync).observe(panel,{attributes:true,attributeFilter:['open']});
-  return {get active(){return active;},dismiss,toggle};
+  return {get active(){return active;},dismiss,toggle,toggleKeys};
 }

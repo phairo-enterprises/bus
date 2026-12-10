@@ -36,6 +36,8 @@ function connectCaveKeyboard(rawActions) {
         caveBoard.toggleMenu();
     });
     document.addEventListener('shellcontrollayout',()=>{if(isActive())caveBoard.openLayout();});
+    document.addEventListener('shellbumperkeys',()=>{if(isActive())caveBoard.toggleKeys();});
+    document.addEventListener('shellbumperback',()=>{if(isActive())caveBoard.back();});
     const sync = () => { if (isActive()) caveBoard.refresh(true); else caveBoard.suspend(); };
     document.addEventListener('shellstatechange',sync);
     document.addEventListener('visibilitychange',sync);

@@ -24,6 +24,9 @@ function setShellLaunched(launched) {
     const trackpadArea = document.getElementById('trackpad-area');
 
     const status = document.getElementById('entry-status');
+    function setEntryStatus(text) {
+        if(window.MAXCommandBoard?.loadoutVisible('status')!==false)status.textContent=text;
+    }
     const player = document.getElementById('game-player');
     const closeGame = document.getElementById('close-game');
     const gameThemes = document.querySelectorAll('link[data-game-theme]');
@@ -74,6 +77,9 @@ function setShellLaunched(launched) {
         // Reuse the same game markup as the standalone OBS program. The
         // document, bumper and input focus continue to belong to this shell.
         const game = document.importNode(plate, true);
+        // The shell's Menu command lives on the shared keyboard.
+        const cornerMenu=game.querySelector?.('#menu');
+        if(cornerMenu && window.MAXCommandBoard){cornerMenu.hidden=true;cornerMenu.disabled=true;}
         player.replaceChildren(game);
         game.hidden = true;
         loadAttempt++;
@@ -120,12 +126,12 @@ function setShellLaunched(launched) {
         }
         if (document.body.classList.contains('loading-game')) return;
         document.body.classList.add('loading-game');
-        status.textContent = 'Loading World’s Fastest…';
+        setEntryStatus('Loading World’s Fastest…');
         try {
             gameModule ??= mountGame();
             await gameModule;
             document.body.classList.add('playing');
-            status.textContent = '';
+            setEntryStatus('');
             syncGameVisibility();
             document.dispatchEvent(new Event('shellstatechange'));
             if (!player.inert) document.getElementById('scene')?.focus({preventScroll:true});
@@ -135,8 +141,8 @@ function setShellLaunched(launched) {
             console.error('World’s Fastest could not open.',error);
             gameModule = null;
             player.replaceChildren();
-            status.textContent = (/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +
-                'World’s Fastest could not open. Select Initiate to retry.';
+            setEntryStatus((/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +
+                'World’s Fastest could not open. Select Initiate to retry.');
         } finally {
             document.body.classList.remove('loading-game');
         }
