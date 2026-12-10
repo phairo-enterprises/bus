@@ -9,7 +9,6 @@
 /spacetimedb/src/workshop-source-shapes.mjs -text
 /spacetimedb/src/light-hub-catalog.mjs -text
 /plate/** -text
-/foundation/** -text
 /axiom-gauge/model.js -text
 /axiom-gauge/index.html -text
 /axiom-gauge/replica.mjs -text
