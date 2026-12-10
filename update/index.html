@@ -19,15 +19,8 @@ async function update(){
     {cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
   const release=marker.ok && /export const version="([0-9a-f]{64})";/.exec(await marker.text())?.[1];
   if(!release)throw Error('The published game version is unavailable.');
-  const workerURL=new URL('/map-stream-worker.js',location.origin);
-  const installed=new URL(previous.scriptURL);
-  if(installed.pathname===workerURL.pathname && installed.searchParams.get('release')===release){
-    location.replace('/');return;
-  }
-  workerURL.searchParams.set('release',release);
-  // Recovery can encounter a stale CDN response under the canonical registration URL.
-  workerURL.searchParams.set('retry',crypto.randomUUID());
-  const script=workerURL.href;
+  const script=new URL('/map-stream-worker.js?release='+release,location.origin).href;
+  if(previous.scriptURL===script){location.replace('/');return;}
   const registration=await service.register(script,{type:'module',scope:'/',updateViaCache:'none'});
   const next=[registration.installing,registration.waiting,registration.active].find(worker=>worker?.scriptURL===script);
   if(!next)throw Error('The new game has not been downloaded.');

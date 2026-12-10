@@ -6,10 +6,6 @@ const initialZoom=view=>view==='first'?5:1;
 export const cameraZoomPercents=[.0001,.001,.01,.1,1,3,5,10,20,40,65,85,100,125,160,200,250,350,500];
 export const followHeightOptions=[[-100,'Body height'],[-50,'Low'],[0,'Standard'],[25,'Elevated']];
 export const hasFollowHeight=view=>view==='follow' || view==='close' || view==='wide';
-export function isBodyCameraView(mode,zoom){
-  if(mode==='first')return zoom===5;
-  return hasFollowHeight(mode) && Number.isFinite(zoom) && zoom>=Number.EPSILON && zoom<=5;
-}
 // The collision/render sphere has a 16-unit radius and its origin is at its feet.
 export const avatarCrownHeight=32;
 export const avatarRadius=avatarCrownHeight/2;
@@ -24,58 +20,34 @@ export function shoulderZoomPivot(camera,bodyCenter){
 }
 
 export function createFollowCameraHeight(storage){
-  const key='max.plate.camera-height.v1';
-  let saved=new Map();
+  const key='max.plate.camera-height.v1',saved=new Map();
   const stop=zoom=>{
     const rounded=Number(zoom.toPrecision(9));
     return rounded===5 && zoom<5?zoom:Math.max(Number.EPSILON,rounded);
   };
   const validZoom=z=>Number.isFinite(z) && z>=Number.EPSILON && z<5;
   const validHeight=value=>followHeightOptions.some(([height])=>height===value);
-  const validSightline=value=>['elevated','level','shoulder'].includes(value);
   let sightline='elevated',nearEndpoint='head';
   try{
     storage??=globalThis.localStorage;
     if(storage?.getItem('max.plate.near-endpoint')==='barrel')nearEndpoint='barrel';
     const savedSightline=storage?.getItem('max.plate.follow-sightline');
-    if(validSightline(savedSightline))sightline=savedSightline;
+    if(['elevated','level','shoulder'].includes(savedSightline))sightline=savedSightline;
     else if(storage?.getItem('max.plate.level-follow')==='true')sightline='level';
     const pairs=JSON.parse(storage?.getItem(key)??'[]');
     if(Array.isArray(pairs))for(const pair of pairs){
       if(Array.isArray(pair) && validZoom(pair[0]) && validHeight(pair[1]))saved.set(stop(pair[0]),pair[1]);
     }
   }catch{}
-  function sortedStops(authored){
+  let sorted=[],lastZoom,lastHeight;
+  function rebuild(){
     // Untouched menu stops keep their factory height. A hand-set wheel or
     // pinch position also becomes a stop, so revisiting it works both ways.
     const stops=new Map([Number.EPSILON,...cameraZoomPercents.map(n=>n/100)].map(z=>[stop(z),0]));
-    for(const [z,value] of authored)stops.set(z,value);
-    return [...stops].sort(([a],[b])=>a-b);
+    for(const [z,value] of saved)stops.set(z,value);
+    sorted=[...stops].sort(([a],[b])=>a-b);lastZoom=undefined;
   }
-  let sorted=sortedStops(saved),lastZoom,lastHeight;
-  function prepareRestore(nextSightline,pairs){
-    if(!validSightline(nextSightline) || !Array.isArray(pairs)){
-      throw new TypeError('Invalid follow camera height configuration.');
-    }
-    const authored=new Map();
-    for(const pair of pairs){
-      if(!Array.isArray(pair) || pair.length!==2)throw new TypeError('Invalid camera height stop.');
-      const [zoom,height]=pair;
-      // A snapshot contains actual Map keys, including distinct keys just below 5.
-      if(!validZoom(zoom) || stop(zoom)!==zoom || !validHeight(height) || authored.has(zoom)){
-        throw new RangeError('Invalid or duplicate authored camera height stop.');
-      }
-      authored.set(zoom,height);
-    }
-    const nextSorted=sortedStops(authored);
-    return ()=>{
-      // Ordinary setters can edit the live Map after any application of the snapshot.
-      saved=new Map(authored);
-      sorted=nextSorted;
-      lastZoom=undefined;
-      sightline=nextSightline;
-    };
-  }
+  rebuild();
   function at(zoom){
     if(!saved.size || !validZoom(zoom))return 0;
     if(zoom===lastZoom)return lastHeight;
@@ -87,9 +59,7 @@ export function createFollowCameraHeight(storage){
   }
   function set(view,zoom,value){
     if(!hasFollowHeight(view) || !validZoom(zoom) || !validHeight(value))return false;
-    saved.set(stop(zoom),value);
-    sorted=sortedStops(saved);
-    lastZoom=undefined;
+    saved.set(stop(zoom),value);rebuild();
     try{storage?.setItem(key,JSON.stringify([...saved]));}catch{}
     return true;
   }
@@ -102,7 +72,7 @@ export function createFollowCameraHeight(storage){
     return pitch+height/100*angle*Math.min(1,(5-zoom)/4);
   }
   function setSightline(value){
-    if(!validSightline(value))return false;
+    if(!['elevated','level','shoulder'].includes(value))return false;
     sightline=value;
     try{
       storage?.setItem('max.plate.follow-sightline',value);
@@ -116,8 +86,7 @@ export function createFollowCameraHeight(storage){
     try{storage?.setItem('max.plate.near-endpoint',value);}catch{}
     return true;
   }
-  return {at,set,orbitPitch,setSightline,setNearEndpoint,captureStops:()=>[...saved],prepareRestore,
-    setLevel:value=>setSightline(value?'level':'elevated'),
+  return {at,set,orbitPitch,setSightline,setNearEndpoint,setLevel:value=>setSightline(value?'level':'elevated'),
     get nearEndpoint(){return nearEndpoint;},get sightline(){return sightline;},get level(){return sightline==='level';}};
 }
 
@@ -215,11 +184,7 @@ export function createCameraViewState(savedMode,onChange=()=>{}){
   // A macro borrows the cinematic lens for its fixed simulation ticks. Keep
   // the selected lens and zoom intact, including the full first-person stop.
   const borrowed=()=>cinematic && view!=='director' && view!=='free';
-  function prepareBodyView(mode,value){
-    if(!isBodyCameraView(mode,value))throw new RangeError('Invalid body camera mode or zoom.');
-    return ()=>{view=mode;zoom=value;cinematic=false;};
-  }
-  return {select,setZoom,prepareBodyView,setCinematic(active){cinematic=Boolean(active);},
+  return {select,setZoom,setCinematic(active){cinematic=Boolean(active);},
     get view(){return borrowed()?'director':view;},get zoom(){return borrowed()?1:zoom;},get minZoom(){return minimum();}};
 }
 

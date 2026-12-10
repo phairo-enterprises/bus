@@ -164,25 +164,29 @@ async function visit(file){
       const resolved=new URL(spec,'https://map.invalid'+file);
       modulePaths.set(dest+resolved.search,dest);
     }
+    if(file.endsWith('.html') && !dest.endsWith('plate-ui.js'))startup.add(dest);
     await visit(dest);
   }
 }
-const gameDocument='/foundation/index.html', gameModule='/foundation/browser.js';
-for(const file of ['/index.html',gameDocument,'/plate/map-storage.js'])await visit(file);
+for(const file of ['/index.html','/plate/index.html','/arcade.html','/world/index.html','/world/classic.html','/arcade.webmanifest',
+  '/axiom-gauge/index.html',
+  '/plate/hollow-soul-assets/T1_Inspection_Plate.png','/plate/hollow-soul-assets/highfold-door.webp']){
+  startup.add(file);await visit(file);
+}
 // The shell mounts the game via its own fetch and module import. A retried
 // import changes the query string, while the manifest verifies its bytes.
-await visit(gameModule);
+await visit('/plate/plate-ui.js');
 // Native imports with query strings are distinct module identities. Map each
 // authored spelling to one content address, including imports inside a cached
 // parent module. The same URLs also work through the pathname-based worker.
-modulePaths.set(gameModule,gameModule);
+modulePaths.set('/plate/plate-ui.js','/plate/plate-ui.js');
 function assetURL(file){
   const digest=Buffer.from(files[file].integrity.slice(7),'base64').toString('hex');
   return file+(file==='/map-bootstrap.js'?'?boot=':'?asset=')+digest;
 }
 const imports=Object.fromEntries([...modulePaths.keys()].sort().map(key=>[key,assetURL(modulePaths.get(key))]));
 const titles=new Map();
-for(const file of [gameDocument,'/index.html']){
+for(const file of ['/plate/index.html','/index.html']){
   titles.set(file,await readFile(filename(file),'utf8'));
 }
 function stampTitles(build){
@@ -198,10 +202,8 @@ function stampTitles(build){
         const target=local(spec,file);
         if(!files[target] || !(/\.(?:js|css)$/.test(target) || name==='data-plate-document'))return attribute;
         return name+'="'+assetURL(target)+'"';
-      })
-      .replace(/(<script src="\/main\.js[^"]*" integrity=")[^"]*"/,(_,prefix)=>
-        prefix+files['/main.js'].integrity+'"');
-    if(file===gameDocument){
+      });
+    if(file==='/plate/index.html'){
       const screen=stamped.replace(/(<main id="plate")(?: data-screen-id="[0-9a-f]+")?/, '$1');
       stamped=screen.replace('<main id="plate"', '<main id="plate" data-screen-id="'+hex(screen).slice(0,12)+'"');
     }
@@ -210,9 +212,10 @@ function stampTitles(build){
   }
   return documents;
 }
-// Only the active foundation and the cache adapter enter the offline release.
-// Historical authored chunks remain available at their original paths.
+// These are immutable application dependencies. Install them independently
+// of course data so a panel opened for the first time offline can still load.
 for(const url of Object.keys(files))startup.add(url);
+for(const chunk of chunks)files[chunk.url]={integrity:chunk.integrity,bytes:chunk.bytes,chunk:true};
 // Ignore only the generated stamps when identifying the worker implementation.
 // A worker-only edit must produce a new release URL without a self-hash cycle.
 const workerFile='/map-stream-worker.js';

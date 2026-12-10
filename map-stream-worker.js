@@ -1,7 +1,7 @@
-import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js?asset=kHQgP_FTDoRLJcn5RRYCBGY5e1VVj5-DZUict2xqLlk';
+import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js?asset=e3TDGfhXxCaPs9A-pj4VWzBk6vFk6KAb3a7copG5nY8';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="6518f1aba4044c4898f372b6afb37b2fd923cb446570dd690a64b07bdaed4408";
+const version="4b1494ac630649698c2934144042bd628db32f0792596d15de55776039c04077";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -185,7 +185,7 @@ self.addEventListener('message',event=>{
     if(!occupied)await self.skipWaiting();
   })());
 });
-const aliases={'/':'/index.html','/foundation':'/foundation/index.html','/foundation/':'/foundation/index.html','/plate':'/plate/index.html','/plate/':'/plate/index.html',
+const aliases={'/':'/index.html','/plate':'/plate/index.html','/plate/':'/plate/index.html',
   '/world':'/world/index.html','/world/':'/world/index.html'};
 self.addEventListener('fetch',event=>{
   const {request}=event,url=new URL(request.url);

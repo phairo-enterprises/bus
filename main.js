@@ -32,10 +32,9 @@ function setShellLaunched(launched) {
     let gameModule;
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
+    let pendingTextEntry = route.get('view') === 'text';
     const localCarStart = location.origin === 'http://192.168.66.1:12783' && !route.has('open');
-    // Previously bookmarked activity URLs can still enter the current browser build.
-    let pendingWorldEntry = localCarStart || route.get('view') === 'text' ||
-        route.get('play') === 'online' || route.get('preview') === 'local' ||
+    let pendingWorldEntry = localCarStart || route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
 
     function requestImmersion() {
@@ -54,15 +53,9 @@ function setShellLaunched(launched) {
 
     async function mountGame() {
         await globalThis.mapStreamReady;
-        const gamePath = '/foundation/index.html', modulePath = '/foundation/browser.js';
-        const matchesAsset = (url, path) => !url || new URL(url, location.href).pathname === path;
-        // A mixed-version title can still carry release attributes for the archived game.
-        // Return through the existing updater so its shell styles and module map agree.
-        if (!matchesAsset(plateDocument, gamePath) || !matchesAsset(plateModule, modulePath)) {
-            location.replace('/update/');
-            return new Promise(() => {});
-        }
-        const documentURL = plateDocument || gamePath + '?entry=' + Date.now();
+        // An earlier cached title can load this entry without either release
+        // attribute. Ask for the current plate document on the same Play click.
+        const documentURL = plateDocument || '/plate/index.html?entry=' + Date.now();
         const response = await fetch(documentURL);
         if (!response.ok) throw new Error('The game could not load.');
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
@@ -78,14 +71,15 @@ function setShellLaunched(launched) {
             imports.textContent = releaseImports.textContent;
             document.head.append(imports);
         }
-        // The shell retains fullscreen, the bumper and input focus.
+        // Reuse the same game markup as the standalone OBS program. The
+        // document, bumper and input focus continue to belong to this shell.
         const game = document.importNode(plate, true);
         player.replaceChildren(game);
         game.hidden = true;
         loadAttempt++;
         const embeddedModule = plateModule || (releaseImports &&
-            JSON.parse(releaseImports.textContent).imports[modulePath]);
-        const moduleURL = new URL(embeddedModule || modulePath, location.href);
+            JSON.parse(releaseImports.textContent).imports['/plate/plate-ui.js']);
+        const moduleURL = new URL(embeddedModule || '/plate/plate-ui.js', location.href);
         if (loadAttempt > 1) moduleURL.searchParams.set('retry', String(loadAttempt));
         await import(moduleURL.href);
         return game;
@@ -97,13 +91,17 @@ function setShellLaunched(launched) {
         const paused = document.body.classList.contains('paused');
         player.hidden = !playing;
         player.inert = !playing || paused;
-        for (const theme of gameThemes) theme.media = playing ? 'all' : 'not all';
+        for (const theme of gameThemes) theme.media = player.inert ? 'not all' : 'all';
         const game = document.getElementById('plate');
         if (game) game.hidden = !playing;
     }
 
     function openPendingEntry() {
-        if (pendingWorldEntry) {
+        if (pendingTextEntry) {
+            pendingTextEntry = false;
+            pendingWorldEntry = false;
+            document.dispatchEvent(new Event('max-text-world'));
+        } else if (pendingWorldEntry) {
             pendingWorldEntry = false;
             document.dispatchEvent(new Event('max-plate-entry'));
         }
@@ -111,12 +109,12 @@ function setShellLaunched(launched) {
 
     async function enter(event) {
         if (!player && window.backupStratsRendererUnavailable) return;
-        if (event?.isTrusted) requestImmersion();
+        if (event?.isTrusted && !pendingTextEntry) requestImmersion();
         setShellLaunched(true);
         if (!player) return;
         if (document.body.classList.contains('playing')) {
             document.getElementById('scene')?.focus({preventScroll:true});
-            if (pendingWorldEntry) openPendingEntry();
+            if (pendingTextEntry || pendingWorldEntry) openPendingEntry();
             else document.dispatchEvent(new Event('max-platform-menu'));
             return;
         }
@@ -131,7 +129,7 @@ function setShellLaunched(launched) {
             syncGameVisibility();
             document.dispatchEvent(new Event('shellstatechange'));
             if (!player.inert) document.getElementById('scene')?.focus({preventScroll:true});
-            if (pendingWorldEntry) openPendingEntry();
+            if (pendingTextEntry || pendingWorldEntry) openPendingEntry();
             else document.dispatchEvent(new Event('max-platform-menu'));
         } catch (error) {
             console.error('World’s Fastest could not open.',error);
@@ -157,12 +155,14 @@ function setShellLaunched(launched) {
         immersionPrompt?.focus({preventScroll:true});
     });
     document.addEventListener('shellstatechange', syncGameVisibility);
-    if (player && pendingWorldEntry) {
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', () => enter(), {once:true});
-        } else {
-            enter();
-        }
+    document.getElementById('enter-text-world')?.addEventListener('click', event => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        pendingTextEntry = true;
+        enter(event);
+    });
+    if (player && (pendingWorldEntry || pendingTextEntry)) {
+        document.addEventListener('DOMContentLoaded', () => enter(), {once:true});
     }
 
     if (pointerTemp && trackpadArea && !pointerTemp.closest('.cave-bumper')) {
@@ -218,7 +218,7 @@ function setShellLaunched(launched) {
 function syncFullscreen() {
     const fullscreen=Boolean(fullscreenElement());
     // Native permission prompts may leave fullscreen while a form is open.
-    if (!fullscreen && (document.getElementById('foundation-panel')?.open || document.getElementById('panel')?.open)) return;
+    if (!fullscreen && document.getElementById('panel')?.open) return;
     setShellLaunched(fullscreen);
 }
 document.addEventListener('fullscreenchange', syncFullscreen);
