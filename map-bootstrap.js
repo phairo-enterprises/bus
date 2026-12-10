@@ -58,6 +58,25 @@ globalThis.mapStreamReady=(async()=>{
       worker.addEventListener('statechange',check);check();
     });
   }
+  async function registerRelease(release){
+    const script=new URL('/map-stream-worker.js',location.origin);
+    const register=()=>service.register(script.href,{scope:'/',type:'module',updateViaCache:'none'});
+    if(!release)return register();
+    script.searchParams.set('release',release);
+    try{
+      const next=await register();
+      if(previous || next.active)return next;
+      const first=next.installing || next.waiting;
+      if(first?.state==='installing')await settled(first);
+      if((first && first.state!=='redundant') || next.active)return next;
+    }catch(error){
+      if(denied(error))throw error;
+    }
+    // A CDN can return an older worker even at the release-specific URL.
+    // Change only the cache key; the worker must still verify the same release.
+    script.searchParams.set('retry',crypto.randomUUID());
+    return register();
+  }
   async function askWorker(worker,message,timeout){
     const channel=new MessageChannel();
     try{
@@ -130,11 +149,15 @@ globalThis.mapStreamReady=(async()=>{
       if(url.pathname==='/map-stream-worker.js' && (url.searchParams.get('release')===release ||
         (!url.search && await askWorker(previous,'map-stream:release',500)===release)))return;
     }
-    if(release || !registration){
-      const script=new URL('/map-stream-worker.js',location.origin);
-      if(release)script.searchParams.set('release',release);
+    // A hard refresh may have no controller but still have the recovered active registration.
+    // Let registerRelease observe pending first installs so a rejection can take the fresh path.
+    const registered=registration?.active;
+    const registeredURL=registered?.scriptURL && new URL(registered.scriptURL);
+    const hasRelease=release && registeredURL?.pathname==='/map-stream-worker.js' &&
+      registeredURL.searchParams.get('release')===release && registered.state!=='redundant';
+    if((release && !hasRelease) || !registration){
       try {
-        const pending=service.register(script.href,{scope:'/',type:'module',updateViaCache:'none'});
+        const pending=registerRelease(release);
         const next=await duringBoot(pending);
         if(next===timedOut){void followDeferredInstallation(pending).catch(()=>{});return;}
         registration=next;
