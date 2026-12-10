@@ -97,7 +97,7 @@ function setShellLaunched(launched) {
         const paused = document.body.classList.contains('paused');
         player.hidden = !playing;
         player.inert = !playing || paused;
-        for (const theme of gameThemes) theme.media = player.inert ? 'not all' : 'all';
+        for (const theme of gameThemes) theme.media = playing ? 'all' : 'not all';
         const game = document.getElementById('plate');
         if (game) game.hidden = !playing;
     }
