@@ -92,28 +92,95 @@ function createAvatar(T) {
   return avatar;
 }
 
+// The cave sky and concourse stone come from the original courtyard palette.
+const groundColor = 0x485d60;
+
+function cellSeed(x, z) {
+  let bits = Math.imul(x, 0x9e3779b1) ^ Math.imul(z, 0x85ebca77) ^ 0x41c64e6d;
+  bits = Math.imul(bits ^ (bits >>> 16), 0x21f0aaad);
+  return (bits ^ (bits >>> 15)) >>> 0;
+}
+
+function groundInlays(T, group, geometry, spacing, palette) {
+  // One jittered inlay per cell. Every outer slot is ground-colored before
+  // recycling, even when crossing a corner of the active neighborhood.
+  const count = 49;
+  const material = new T.MeshBasicMaterial({
+    side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1
+  });
+  const field = new T.InstancedMesh(geometry, material, count);
+  field.frustumCulled = false;
+  group.add(field);
+  const ground = new T.Color(groundColor), color = new T.Color();
+  const colors = palette.map(value => new T.Color(value));
+  const transform = new T.Object3D();
+  const slots = Array.from({length:count}, () => ({x:0, z:0, ink:0, fade:-1}));
+  let centerX, centerZ, lastX, lastZ;
+  return (x, z) => {
+    if (x === lastX && z === lastZ) return;
+    lastX = x;
+    lastZ = z;
+    const cellX = Math.floor(x / spacing), cellZ = Math.floor(z / spacing);
+    if (centerX !== cellX || centerZ !== cellZ) {
+      centerX = cellX;
+      centerZ = cellZ;
+      field.position.set(cellX * spacing, 0, cellZ * spacing);
+      let index = 0;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        const seed = cellSeed(cellX + dx, cellZ + dz);
+        const slot = slots[index];
+        slot.x = (dx + .08 + .84 * (seed & 255) / 255) * spacing;
+        slot.z = (dz + .08 + .84 * ((seed >>> 8) & 255) / 255) * spacing;
+        slot.ink = (seed >>> 28) % colors.length;
+        slot.fade = -1;
+        const length = spacing * (.22 + .27 * ((seed >>> 23) & 31) / 31);
+        transform.position.set(slot.x, 0, slot.z);
+        transform.rotation.y = Math.PI * 2 * ((seed >>> 16) & 127) / 128;
+        transform.scale.set(length, 1, length * (.14 + .12 * (seed >>> 30) / 3));
+        transform.updateMatrix();
+        field.setMatrixAt(index++, transform.matrix);
+      }
+      field.instanceMatrix.needsUpdate = true;
+    }
+    // Work entirely in cell-local coordinates, including after a distant load.
+    const localX = x - field.position.x, localZ = z - field.position.z;
+    let changed = false;
+    for (let i = 0; i < count; i++) {
+      const slot = slots[i];
+      const distance = Math.hypot(slot.x - localX, slot.z - localZ) / spacing;
+      const fade = Math.max(0, Math.min(1, 3 - distance));
+      if (fade === slot.fade) continue;
+      slot.fade = fade;
+      field.setColorAt(i, color.copy(ground).lerp(colors[slot.ink], fade * fade * (3 - 2 * fade)));
+      changed = true;
+    }
+    if (changed) field.instanceColor.needsUpdate = true;
+  };
+}
+
 function createGroundReference(T) {
   const marks = new T.Group();
   marks.name = 'ground-reference';
-  const material = new T.MeshBasicMaterial({color:0x87927c});
-  // Three ground strokes around the starting position give distance and direction.
-  const geometry = new T.PlaneGeometry(1, 1);
-  for (const [x, z, length, angle] of [[-62, -84, 44, .22], [92, -180, 30, -.54], [24, 110, 22, .8]]) {
-    const mark = new T.Mesh(geometry, material);
-    mark.rotation.x = -Math.PI / 2;
-    mark.rotation.z = angle;
-    mark.scale.set(length, 5, 1);
-    mark.position.set(x, 0, z);
-    marks.add(mark);
-  }
-  return marks;
+  // Flat, tapered angular inlays echo the original polygon silhouettes.
+  const shape = new T.BufferGeometry();
+  shape.setAttribute('position', new T.Float32BufferAttribute([
+    -.54,0,-.18, -.12,0,-.42, .19,0,-.13, .53,0,.07, .14,0,.22, -.15,0,.05
+  ], 3));
+  shape.setIndex([0,1,5, 1,2,5, 2,4,5, 2,3,4]);
+  const distant = groundInlays(T, marks, shape, 920, [0x3f5269, 0x466775, 0x575f76]);
+  const near = groundInlays(T, marks, shape, 182, [0x62a9ae, 0x8e84b1, 0x86a697, 0x87a7ba]);
+  return {marks, update(x, z) {
+    marks.position.set(-x, .08, -z);
+    distant(x, z);
+    near(x, z);
+  }};
 }
 
 export function createFoundationScene(canvas) {
   const T = globalThis.THREE;
   const renderer = new T.WebGLRenderer({canvas, antialias:true});
   const scene = new T.Scene();
-  scene.background = new T.Color(0x26374a);
+  scene.background = new T.Color(0x223366);
   const camera = new T.PerspectiveCamera(46, 1, 1, 1000000);
   const savedMode = readPreferences(cameraKey).mode;
   const lens = createCameraViewState(bodyViews.includes(savedMode) ? savedMode : 'follow',
@@ -124,9 +191,9 @@ export function createFoundationScene(canvas) {
   const avatar = createAvatar(T);
   const reference = createGroundReference(T);
   const ground = new T.Mesh(new T.PlaneGeometry(1000000, 1000000),
-    new T.MeshBasicMaterial({color:0x536958, side:T.DoubleSide}));
+    new T.MeshBasicMaterial({color:groundColor, side:T.DoubleSide}));
   ground.rotation.x = -Math.PI / 2;
-  scene.add(ground, reference, avatar);
+  scene.add(ground, reference.marks, avatar);
   const contact = new T.Mesh(new T.CircleGeometry(avatarRadius * .9, 32),
     new T.MeshBasicMaterial({color:0x263c3b, transparent:true, opacity:.22, depthWrite:false}));
   contact.rotation.x = -Math.PI / 2;
@@ -144,7 +211,7 @@ export function createFoundationScene(canvas) {
     const x = state.x / PLATE_SCALE, y = state.y / PLATE_SCALE, z = state.z / PLATE_SCALE;
     // Convert world-fixed ground marks into the body's moving X/Z origin.
     avatar.position.set(0, avatarRadius - y, 0);
-    reference.position.set(-x, .08, -z);
+    reference.update(x, z);
     contact.position.set(0, .16, 0);
     contact.material.opacity = .23 / (1 + Math.max(0, -y) / 100);
     avatar.visible = lens.view !== 'first' && lens.zoom < 5;
