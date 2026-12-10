@@ -2,7 +2,7 @@ import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
-import {avatarCrownHeight,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
+import {avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {minimapPins} from './minimap-pins.js';
 import {openMinimapPinControls} from './minimap-pin-controls.js';
 import {plateFloorAt} from './tectonic-plates.js';
@@ -2235,7 +2235,7 @@ function openPinControls(back=openMapSettings){
   if(panel.open)closeDialog();
   const pose=()=>{
     const {actor,map,mapId}=world.view(game.getState());
-    return {map,mapId,position:{x:actor.x,y:avatarCrownHeight-actor.y,z:actor.z??0},
+    return {map,mapId,position:{x:actor.x,y:avatarRadius-actor.y,z:actor.z??0},
       yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
   };
   const show=page=>{
@@ -2284,7 +2284,7 @@ function openLightingSurvey(){
     const plate=task && state.mapId===hubId && state.map.space?.plates?.find(p=>p.id===task.plateId);
     if(!plate)return null;
     const {x,z}=task.position;
-    return {type:'point',name:'Survey '+task.plateId,position:{x,y:avatarCrownHeight-plateFloorAt(plate,x,z),z}};
+    return {type:'point',name:'Survey '+task.plateId,position:{x,y:avatarRadius-plateFloorAt(plate,x,z),z}};
   }
   const pinSurvey=button('Place survey pin',()=>{
     const source=surveySource();if(!source)return;
@@ -3738,11 +3738,11 @@ function frame(time) {
     const angle=minimapPins.angle(state.mapId),projection=viewMode==='projection',actorColor=state.actor.color;
     const basis=ObservationMap.cameraFor(snapshot,projection,angle);
     const selection=preparePinMap(state.map,snapshot.primary,minimapPins.forMap(state.mapId),
-      bounds=>renderer.fields.mapSolids(local.selectedDeviceId,bounds),{basis,compact,actorColor});
+      (bounds,metrics)=>renderer.fields.mapSolids(local.selectedDeviceId,bounds,undefined,metrics),{basis,compact,actorColor});
     const result=paintObservationPanes(snapshot,{
       selection,angle,projection,actorColor,plainTint:Number.isInteger(actorColor) && !state.castMember,
       normal,time},compact,hologram);
-    mapWork={candidates:selection.candidates,prepared:selection.prepared,selected:selection.selected,
+    mapWork={boundsTested:selection.boundsTested,admitted:selection.admitted,candidates:selection.candidates,prepared:selection.prepared,selected:selection.selected,
       drawn:result.drawn,coverageSkipped:result.coverageSkipped,cpuMs:performance.now()-started};
     return result;
   }

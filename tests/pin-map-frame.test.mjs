@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import {createPinMapFrame} from '../plate/pin-map-frame.js';
+import {createRenderBorders} from '../plate/render-borders.js';
 import {unitsPerMetre} from '../plate/community-geometry.js';
 import {LOCAL_PIN_OPACITY} from '../plate/pin-range.js';
 import '../plate/observation-map.js';
@@ -174,4 +175,42 @@ test('normal pin faces consume display coverage, faint and transparent faces kee
   assert.ok(drawLayers(1).skippedFaces>0);
   assert.equal(drawLayers(.05).skippedFaces,0);
   assert.equal(drawLayers(1,true).skippedFaces,0);
+});
+
+test('a deformed dynamic buffer refreshes a formerly outside border before pin extraction',()=>{
+  const stage=new T.Group(),mesh=surface(400,32);
+  const positions=mesh.geometry.getAttribute('position');
+  positions.setUsage(T.DynamicDrawUsage);
+  for(let i=0;i<positions.count;i++)positions.setX(i,positions.getX(i)+240);
+  mesh.geometry.computeBoundingBox();
+  const group=new T.Group();group.add(mesh);stage.add(group);
+  const borders=createRenderBorders(T),lookup=new WeakMap([[group,{model:group}]]);
+  borders.index(stage,new Set([group]));borders.refresh();
+  const prepare=createPinMapFrame(T),read=(box,metrics)=>borders.inBox(box,lookup,false,metrics);
+  assert.equal(prepare(map,primary,[farPin],read).candidates,0);
+  for(let i=0;i<positions.count;i++)positions.setX(i,positions.getX(i)-240);
+  positions.needsUpdate=true;borders.refresh();
+  const joined=prepare(map,primary,[farPin],read);
+  assert.equal(joined.candidates,1);
+  assert.ok(joined.geometry.some(f=>f.mesh===mesh));
+  assert.ok(joined.boundsTested>0);
+  for(let i=0;i<positions.count;i++)positions.setX(i,positions.getX(i)+240);
+  positions.needsUpdate=true;borders.refresh();
+  assert.equal(prepare(map,primary,[farPin],read).candidates,0);
+});
+
+test('a sprite nested inside an indexed cabinet uses the same clipped source path once',()=>{
+  const group=new T.Group(),image={};
+  const sprite=new T.Sprite(new T.SpriteMaterial({map:new T.Texture(image)}));
+  sprite.position.set(400,16,34);sprite.scale.set(10,10,1);group.add(sprite);
+  const stage=new T.Group();stage.add(group);
+  const borders=createRenderBorders(T),record={cabinetRoot:group},lookup=new WeakMap([[group,record]]);
+  borders.index(stage,new Set());borders.refresh();
+  const read=(box,stats)=>borders.inBox(box,lookup,false,stats);
+  const basis={right:{x:1,y:0,z:0},up:{x:0,y:1,z:0}},prepare=createPinMapFrame(T);
+  const active=prepare(map,primary,[farPin],read,{basis});
+  assert.ok(active.geometry.some(f=>f.mesh.portrait?.image===image));
+  sprite.position.x+=240;borders.refresh();
+  const shifted=prepare(map,primary,[farPin],read,{basis});
+  assert.ok(!shifted.geometry.some(f=>f.mesh.portrait?.image===image));
 });

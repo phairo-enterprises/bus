@@ -26,11 +26,12 @@ function silhouetteAnchors(positions,ids,step){
 // the six painted faces of an enclosing measurement box.
 function topology(geometry,step,limit,T) {
   const positions=geometry.getAttribute('position'),indexBuffer=geometry.index;
+  const positionVersion=positions.data?.version??positions.version;
   let record=topologies.get(geometry);
   if(!record || record.positions!==positions || record.index!==indexBuffer ||
-      record.positionVersion!==positions.version || record.indexVersion!==indexBuffer?.version){
+      record.positionVersion!==positionVersion || record.indexVersion!==indexBuffer?.version){
     if(record && geometry.boundingBox)geometry.computeBoundingBox();
-    record={positions,index:indexBuffer,positionVersion:positions.version,indexVersion:indexBuffer?.version,variants:new Map()};
+    record={positions,index:indexBuffer,positionVersion,indexVersion:indexBuffer?.version,variants:new Map()};
     topologies.set(geometry,record);
   }
   const variants=record.variants;
@@ -118,17 +119,18 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE,onl
         if(grouped ? !onlyRoot || limit!==Infinity : !material.visible)return;
         const step=mesh.isLineSegments?2:3;
         const positions=geo.attributes.position,uv=geo.attributes.uv,colors=geo.attributes.color;
+        const positionVersion=positions.data?.version??positions.version;
         let part=byMesh.get(mesh);
-        if(!part || part.geometry!==geo || part.positions!==positions || part.positionVersion!==positions.version ||
+        if(!part || part.geometry!==geo || part.positions!==positions || part.positionVersion!==positionVersion ||
             part.indexBuffer!==geo.index || part.indexVersion!==geo.index?.version){
           const {sources,indices}=topology(geo,step,limit,T);
           part={mesh,geometry:geo,step,sources,indices,vertices:sources.map(i=>({x:0,y:0,z:0,u:uv?.getX(i)??0,v:uv?.getY(i)??0})),
             paint:[],matrix:null,visible:true,positions,indexBuffer:geo.index,indexVersion:geo.index?.version};
           byMesh.set(mesh,part);
         }
-        if(!part.matrix?.equals(mesh.matrixWorld) || part.positionVersion!==positions.version){
+        if(!part.matrix?.equals(mesh.matrixWorld) || part.positionVersion!==positionVersion){
           if(!part.matrix)part.matrix=new T.Matrix4();
-          part.matrix.copy(mesh.matrixWorld);part.positionVersion=positions.version;
+          part.matrix.copy(mesh.matrixWorld);part.positionVersion=positionVersion;
           for(let j=0;j<part.sources.length;j++){
             point.fromBufferAttribute(positions,part.sources[j]).applyMatrix4(part.matrix).divideScalar(units);
             const v=part.vertices[j];v.x=point.x;v.y=point.y;v.z=point.z;

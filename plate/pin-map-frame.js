@@ -1,9 +1,17 @@
 import {cabinetHologram} from './cabinet-hologram.js';
 import {createPinVisibilitySelector} from './pin-visibility.js';
+import {geometryBounds} from './render-borders.js';
 import {unitsPerMetre} from './community-geometry.js';
 
 const same=(left,right)=>left.length===right.length && left.every((value,i)=>value===right[i]);
-const keyOf=box=>[box.min.x,box.min.y,box.min.z,box.max.x,box.max.y,box.max.z].join('/');
+const keyOf=(box,planes)=>[box.min.x,box.min.y,box.min.z,box.max.x,box.max.y,box.max.z,
+  ...planes.flatMap(({normal,constant})=>[normal.x,normal.y,normal.z,constant])].join('/');
+function intersectsField(bounds,box,planes){
+  if(!bounds.intersectsBox(box))return false;
+  return planes.every(({normal:n,constant})=>
+    n.x*(n.x>=0?bounds.max.x:bounds.min.x)+n.y*(n.y>=0?bounds.max.y:bounds.min.y)+
+    n.z*(n.z>=0?bounds.max.z:bounds.min.z)+constant>=-1e-6);
+}
 const localPortraitId=Symbol('local portrait');
 const portraitIndices=[0,1,2,0,2,3];
 
@@ -33,7 +41,7 @@ export function createPinMapFrame(T){
       portraits.set(id,part);
       return part;
     }
-    const metrics={};
+    const metrics={boundsTested:0},admittedRoots=new Set(),queryByBox=new WeakMap();
     const local={type:'point',position:{x:primary.x*unitsPerMetre,y:primary.y*unitsPerMetre,z:primary.z*unitsPerMetre}};
     const extent=display?.compact?16:18;
     const own=display && portrait(localPortraitId,{...local.position,hw:extent,hh:extent,character:true,color:display.actorColor,opacity:1});
@@ -42,46 +50,49 @@ export function createPinMapFrame(T){
       map.room?.signature,map.room?.floorMesh,map.room?.floor,map.room?.width,map.room?.depth];
     const source=[map,...support,
       local.position.x,local.position.y,local.position.z,pins,own];
-    function read(box){
-      const key=keyOf(box);
+    function read(box,planes){
+      if(queryByBox.has(box))return queryByBox.get(box);
+      const key=keyOf(box,planes);
       if(queries.has(key))return queries.get(key);
       const parts=[],surfaceStamps=[...support],portraitStamps=[],seen=new Set();
-      if(own && ownBounds.intersectsBox(box)){parts.push(own);portraitStamps.push(own);candidateMeshes.add(own.mesh);}
-      for(const solid of readSolids(box)){
-        if(solid.bounds && !solid.bounds.intersectsBox(box))continue;
-        const root=solid.model??solid.cabinetRoot;
-        if(display && (root?.isSprite || solid.round)){
-          const id=root??solid.surveyId;
-          // plate-occupants may hide a distant peer's sprite in the main view
-          // while drawing a sampled dot. The source eye still sees that peer.
-          if(seen.has(id) || root && ((!root.visible && !root.parent?.userData.plateOccupant) || root.material?.visible===false))continue;
-          seen.add(id);
-          let part=portraits.get(id);
-          if(!part){
-            root?.updateWorldMatrix(true,false);
-            const m=root?.isSprite && root.matrixWorld.elements;
-            const art=display.compact?null:solid.portrait,scale=art?.frameRatio??1;
-            part=portrait(id,{x:m?m[12]:solid.x*unitsPerMetre,y:m?m[13]:solid.y*unitsPerMetre,z:m?m[14]:solid.z*unitsPerMetre,
-              hw:(m?Math.hypot(m[0],m[1],m[2]):solid.w*scale*unitsPerMetre)/2,
-              hh:(m?Math.hypot(m[4],m[5],m[6]):solid.h*scale*unitsPerMetre)/2,
-              color:solid.color??root?.material?.color?.getHex?.()??0xffffff,
-              image:display.compact?null:m?root.material.map?.image:art?.detail,
-              opacity:solid.ghost ? .45 : (root?.material?.opacity??1)});
-          }
-          parts.push(part);portraitStamps.push(part);candidateMeshes.add(part.mesh);
-          continue;
+      if(own && intersectsField(ownBounds,box,planes)){parts.push(own);portraitStamps.push(own);candidateMeshes.add(own.mesh);}
+      function addPortrait(solid,root){
+        const id=root??solid.surveyId;
+        // plate-occupants may hide a distant peer's sprite in the main view
+        // while drawing a sampled dot. The source eye still sees that peer.
+        if(seen.has(id) || root && ((!root.visible && !root.parent?.userData.plateOccupant) || root.material?.visible===false))return;
+        seen.add(id);
+        let part=portraits.get(id);
+        if(!part){
+          root?.updateWorldMatrix(true,false);
+          const m=root?.isSprite && root.matrixWorld.elements;
+          const art=display.compact?null:solid.portrait,scale=art?.frameRatio??1;
+          part=portrait(id,{x:m?m[12]:solid.x*unitsPerMetre,y:m?m[13]:solid.y*unitsPerMetre,z:m?m[14]:solid.z*unitsPerMetre,
+            hw:(m?Math.hypot(m[0],m[1],m[2]):solid.w*scale*unitsPerMetre)/2,
+            hh:(m?Math.hypot(m[4],m[5],m[6]):solid.h*scale*unitsPerMetre)/2,
+            color:solid.color??root?.material?.color?.getHex?.()??0xffffff,
+            image:display.compact?null:m?root.material.map?.image:art?.detail,
+            opacity:solid.ghost ? .45 : (root?.material?.opacity??1)});
         }
+        if(!intersectsField(meshBounds.setFromPoints(part.vertices),box,planes))return;
+        admittedRoots.add(id);parts.push(part);portraitStamps.push(part);candidateMeshes.add(part.mesh);
+      }
+      for(const solid of readSolids(box,metrics)){
+        if(solid.bounds && !intersectsField(solid.bounds,box,planes))continue;
+        const root=solid.model??solid.cabinetRoot;
+        if(display && (root?.isSprite || solid.round)){addPortrait(solid,root);continue;}
         if(!root)continue;
+        admittedRoots.add(root);
         root.userData.prepareHologram?.();
         root.updateWorldMatrix(true,true);
         root.traverseVisible(mesh=>{
+          if(display && mesh.isSprite){addPortrait({},mesh);return;}
           if(seen.has(mesh) || (!mesh.isMesh && !mesh.isLineSegments))return;
           seen.add(mesh);
           const geometry=mesh.environmentLod?.geometry??mesh.geometry;
           if(!geometry?.attributes.position)return;
-          if(!geometry.boundingBox)geometry.computeBoundingBox();
-          meshBounds.copy(geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
-          if(!meshBounds.intersectsBox(box))return;
+          meshBounds.copy(geometryBounds(geometry)).applyMatrix4(mesh.matrixWorld);
+          if(!intersectsField(meshBounds,box,planes))return;
           candidateMeshes.add(mesh);
           let model=models.get(mesh);
           if(!model){
@@ -107,20 +118,21 @@ export function createPinMapFrame(T){
       const old=previousQueries.get(key);
       const staticRevision=old && same(old.surfaceStamps,surfaceStamps)?old.staticRevision:++version;
       const revision=old && old.staticRevision===staticRevision && same(old.portraitStamps,portraitStamps)?old.revision:++version;
-      const query={box,parts,surfaceStamps,portraitStamps,revision,staticRevision};
+      const query={box,planes:old?.planes??planes.map(plane=>plane.clone()),parts,surfaceStamps,portraitStamps,revision,staticRevision};
       queries.set(key,query);
+      queryByBox.set(box,query);
       return query;
     }
     const unchanged=previous && same(previous.source,source) &&
-      [...previousQueries.values()].every(query=>read(query.box).revision===query.revision);
+      [...previousQueries.values()].every(query=>read(query.box,query.planes).revision===query.revision);
     if(!unchanged){
-      const geometry=select({map,local,localPortrait:own,pins,metrics,queryGeometry:box=>read(box).parts,
-        revisionFor:box=>read(box).revision,staticRevisionFor:box=>read(box).staticRevision});
+      const geometry=select({map,local,localPortrait:own,pins,metrics,queryGeometry:(box,planes)=>read(box,planes).parts,
+        revisionFor:(box,planes)=>read(box,planes).revision,staticRevisionFor:(box,planes)=>read(box,planes).staticRevision});
       previous={source,geometry,revision:++version};
     }
     previousQueries=queries;
     previousPortraits=portraits;
-    return {geometry:previous.geometry,revision:previous.revision,candidates:candidateMeshes.size,
+    return {geometry:previous.geometry,revision:previous.revision,candidates:candidateMeshes.size,boundsTested:metrics.boundsTested,admitted:admittedRoots.size,
       prepared:metrics.preparedPrimitives??0,selected:previous.geometry.length,selectionMs:performance.now()-started};
   };
 }

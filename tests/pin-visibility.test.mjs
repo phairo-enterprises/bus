@@ -11,6 +11,30 @@ const paint = new T.MeshBasicMaterial({side: T.DoubleSide});
 const eye = {type: 'directional', position: {x: 0, y: 16, z: 0}, yaw: 0, reach:256};
 const remoteLocal = {...eye, position: {x: 30000, y: 16, z: 0}};
 
+test('a point supplies each half-volume to model and visibility revision queries', () => {
+  const select = createPinVisibilitySelector(T), headings = [];
+  let field;
+  select({map:{}, pins:[{...eye,type:'point'}],
+    queryGeometry(bounds, planes) {
+      assert.ok(planes.length > 1);
+      field = {bounds,planes};
+      headings.push(Math.sign(planes[0].normal.z));
+      return [];
+    },
+    revisionFor(bounds, planes, parts) {
+      assert.equal(bounds,field.bounds);
+      assert.equal(planes,field.planes);
+      assert.deepEqual(parts,[]);
+      return 1;
+    },
+    staticRevisionFor(bounds, planes) {
+      assert.equal(bounds,field.bounds);
+      assert.equal(planes,field.planes);
+      return 1;
+    }});
+  assert.deepEqual(headings,[1,-1]);
+});
+
 test('pin reach limits the broad-phase query and clips the admitted primitive', () => {
   const line = new T.LineSegments(new T.BufferGeometry().setFromPoints([
     new T.Vector3(0, 16, 1), new T.Vector3(0, 16, 9000)

@@ -66,8 +66,9 @@ function combine(bearings, layer, pins, portraits) {
 
 /**
  * Select world-space triangles and segments without a display camera.
- * queryGeometry(Box3) supplies intersecting, visible source parts from
+ * queryGeometry(Box3, planes) supplies intersecting, visible source parts from
  * cabinetHologram(root, 1, Infinity, T).parts, in absolute Y-up plate units.
+ * The inward-facing planes are live for the current bearing.
  * Use the same source mesh and topology for the duration of one selection.
  * map carries the original room/plates used for support and ledge shadows.
  *
@@ -75,9 +76,9 @@ function combine(bearings, layer, pins, portraits) {
  * Position is the eye. Angles are radians, yaw zero faces +Z, yaw π/2 faces
  * +X. A point samples both halves of the native sight volume at that eye.
  * localExtent is the local sight volume's maximum forward reach.
- * Optional revisionFor(bounds, parts) identifies current candidates, transforms,
+ * Optional revisionFor(bounds, planes, parts) identifies current candidates, transforms,
  * materials and occluders in those bounds. Omission disables cross-frame reuse.
- * staticRevisionFor(bounds) excludes noncasting actor portraits so their motion
+ * staticRevisionFor(bounds, planes) excludes noncasting actor portraits so their motion
  * can use a stationary pin's existing depth mask and world fragments.
  *
  * Each result retains its source mesh, source primitive index, material,
@@ -160,14 +161,14 @@ export function createPinVisibilitySelector(T) {
       const depth = separatePortraits ? cached?.depth ?? createCanvasEyeOcclusion() : localDepth;
       sight.update({x:eye.x, y:-eye.y, z:eye.z, lookX, lookZ}, map, undefined, pitch, roll, extent, 0);
       const bounds = new T.Box3().setFromPoints(sight.vertices).expandByPoint(sight.origin);
-      const parts = Array.from(queryGeometry(bounds)).filter(p => p.material.visible && p.material.opacity > 0);
-      const revision = revisionFor?.(bounds, parts);
+      const parts = Array.from(queryGeometry(bounds, sight.planes)).filter(p => p.material.visible && p.material.opacity > 0);
+      const revision = revisionFor?.(bounds, sight.planes, parts);
       if (metrics) { metrics.bearings++; metrics.candidateParts += parts.length; }
       let result = cached;
       if (revision != null && cached?.map === map && cached.revision === revision) {
         if (metrics) metrics.reusedBearings++;
       } else {
-        const staticRevision = separatePortraits ? staticRevisionFor(bounds) : undefined;
+        const staticRevision = separatePortraits ? staticRevisionFor(bounds, sight.planes) : undefined;
         let world = cached?.world;
         if (staticRevision == null || cached?.map !== map || cached.staticRevision !== staticRevision) {
           const worldParts = separatePortraits ? parts.filter(p => !p.mesh.portrait) : parts;

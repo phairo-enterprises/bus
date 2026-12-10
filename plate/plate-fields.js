@@ -265,10 +265,10 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     panorama.dispose();snapshots.dispose();proxies.dispose();
   }
 
-  function mapSolids(selectedDeviceId,surveyBounds,compact) {
+  function mapSolids(selectedDeviceId,surveyBounds,compact,metrics) {
     const unit=PLATE_UNITS_PER_METRE;
     const solids=[];
-    for (const e of surveyBounds?borders.inBox(surveyBounds,surveyEntries):entries) {
+    for (const e of surveyBounds?borders.inBox(surveyBounds,surveyEntries,false,metrics):entries) {
       const {object}=e;
       const data=object.userData;
       if(!e.shown || (!surveyBounds && data.terrainPreview) || compact &&

@@ -8,6 +8,7 @@ import {avatarRadius as radius} from './plate-camera.js';
 // The production Gravy Guy from bf71d9a. Its orthographic portrait framed
 // 36 authored units in 64 texels. The body itself was 32 units tall.
 const frame=36, pixels=64, unitsPerMetre=29;
+export const avatarFrameRatio=frame/(2*radius);
 const surface={color:0x9bf5d8,roughness:.72,metalness:.08,emissive:0x0b2829,flatShading:true};
 const studioLight={sky:0xc8e4ff,ground:0x566078,sun:0xfff0da,sunIntensity:1.15};
 
@@ -324,7 +325,7 @@ export function avatarArt(T,doc,tint,plainTint=false){
   const coarse=doc.createElement('canvas');
   coarse.width=coarse.height=pixels;
   coarse.getContext('2d').drawImage(image,0,0,pixels,pixels);
-  const art={detail:image,coarse,frameRatio:frame/(2*radius)};
+  const art={detail:image,coarse,frameRatio:avatarFrameRatio};
   if(plainTint)componentPortrait={tint,art};
   else castPortraits.set(tint,art);
   return art;
