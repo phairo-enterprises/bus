@@ -5,11 +5,11 @@ export function createDialogCommandSearch(panel,body,deck,entries,labelOf){
   const host=doc.createElement('div');
   host.className='dialog-command-surface';
   const bumper=doc.querySelector('.cave-bumper'),home=bumper?.parentElement;
-  let active=false,returnFocus=null;
+  let active=false,returnFocus=null,resumeField=null;
   const updates=new MutationObserver(()=>{if(active)deck.refresh(true);});
   function dismiss(target=returnFocus){
     if(!active)return;
-    active=false;returnFocus=null;updates.disconnect();
+    active=false;returnFocus=null;resumeField=null;updates.disconnect();
     deck.suspend();
     deck.setMount(null);
     if(panel.open && target?.isConnected)target.focus();
@@ -43,16 +43,33 @@ export function createDialogCommandSearch(panel,body,deck,entries,labelOf){
       }
     }));
   }
+  function editField(field){
+    if(active)dismiss(field);
+    sync();
+    active=true;returnFocus=field;
+    deck.setMount(host);
+    deck.openField(field,target=>dismiss(target || deck.editingField || field));
+  }
+  function backFromSearch(){
+    const field=resumeField;
+    dismiss();
+    if(panel.open && field?.isConnected && !field.disabled && !field.readOnly)editField(field);
+  }
   function toggle(){
     if(!panel.open)return;
-    if(active){dismiss();return;}
+    if(active && !deck.editingField){backFromSearch();return;}
+    resumeField=deck.editingField || null;
     sync();
-    returnFocus=doc.activeElement;
+    returnFocus=resumeField || doc.activeElement;
     active=true;
     updates.observe(body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','hidden','aria-label']});
     deck.setMount(host);
-    deck.openSearch({title:doc.getElementById('panel-title').textContent,items:commands,back:dismiss});
+    deck.openSearch({title:doc.getElementById('panel-title').textContent,items:commands,back:backFromSearch});
   }
+  panel.addEventListener('shellfieldkeyboard',event=>{
+    if(!panel.open || !body.contains(event.target))return;
+    event.preventDefault();editField(event.target);
+  });
   panel.setAttribute('aria-keyshortcuts','F4');
   panel.addEventListener('keydown',event=>{
     if(event.code!=='F4' || event.repeat || event.altKey || event.ctrlKey || event.metaKey)return;

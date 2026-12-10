@@ -6,13 +6,19 @@ import {courtyardCadence} from '../plate/courtyard-cadence.js';
 
 const ui=await readFile(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
 const displayState=ui.slice(ui.indexOf('let displayFrame ='),ui.indexOf('let commandsBlocked'));
+const loadoutSync=ui.slice(ui.indexOf('function syncDisplayLoadout(){'),ui.indexOf("document.addEventListener('maxloadoutchange',syncDisplayLoadout)"));
 const frameSource=ui.slice(ui.indexOf('function frame(time)'),ui.indexOf('function syncShell()'));
 
 test('holographic view coasts at courtyard cadence, survives first person and pauses behind menus',()=>{
   const idle=()=>{},off=()=>false,on=()=>true,identity=value=>value;
   const scene={mapId:'backup-strats',map:{},mode:'play',actor:{}};
   const lens={view:'follow',zoom:1,pitch:0};
-  const mapCanvas={hidden:true},panel={open:false};
+  const panes=[];
+  const dock={children:panes,get lastElementChild(){return {remove:()=>panes.pop()};}};
+  const mapCanvas={hidden:true,parentElement:dock},panel={open:false};
+  panes.push(mapCanvas);
+  const allowed={extraView:true,status:true},toast={textContent:'ready',classList:{remove(){}}};
+  let releases=0,closed=0,cleared=0;
   const submissions=[],ticks=[],activePaints=[];
   let hold=false;
   // A stationary hologram and regular view share the display cadence.
@@ -28,7 +34,10 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   const runtime={
     graphicsEdition:()=>'5.0',root:{dataset:{}},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
-    observationMap:mapCanvas,minimapPins:{revision:0},courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
+    extraViewVisible:true,statusVisible:true,commandBoard:{loadoutVisible:id=>allowed[id]},
+    turnPanelKey:'old',turnNotice:{hidden:false,replaceChildren:()=>cleared++},$:()=>toast,toastTimer:null,clearTimeout,
+    touchDeck:{pageId:'minimap-pin-position-1'},releaseInputs:()=>releases++,closeDialog:()=>closed++,
+    preparePinMap:()=>{},lastPinSample:{},observationMap:mapCanvas,minimapPins:{revision:0},courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
     shellActive:on,document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
     world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},
@@ -43,7 +52,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
     localPortalWalk:idle,renderPortalNetwork:idle,ARCHITECT_GATES:[],renderSpeech:idle,nearbyRoom:null,
     renderWaitRooms:idle,broadcast:null,requestAnimationFrame:idle
   };
-  const frame=runInNewContext(displayState+'\n'+frameSource+'\nframe',runtime);
+  const [frame,sync]=runInNewContext(displayState+'\n'+frameSource+'\n'+loadoutSync+'\n[frame,syncDisplayLoadout]',runtime);
   frame(0);
   frame(400);
   const beforeIdle=submissions.length;
@@ -84,4 +93,24 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   runtime.minimapPins.revision++;
   frame(659);
   assert.equal(submissions.length,beforeHold+1);
+
+  // A projection-only loadout must restore the ordinary picture when removed,
+  // even during a held render turn. Re-enabling recovers the saved projection.
+  Object.assign(runtime.ObservationMap,{mode:'projection',layer:{normal:0,hologram:1}});
+  panes.push({},{});
+  allowed.extraView=false;allowed.status=false;
+  sync();sync();
+  assert.equal(panes.length,1);assert.equal(mapCanvas.hidden,true);
+  assert.equal(runtime.preparePinMap,null);assert.equal(runtime.lastPinSample,null);
+  assert.equal(releases,1);assert.equal(closed,1);assert.equal(cleared,1);
+  assert.equal(toast.textContent,'');assert.equal(runtime.turnNotice.hidden,true);
+  frame(660);
+  assert.equal(submissions.at(-1),false);
+  assert.equal(runtime.root.dataset.viewLayout,'cinematic');
+  const parked=submissions.length;
+  frame(661);assert.equal(submissions.length,parked);
+  allowed.extraView=true;allowed.status=true;sync();frame(662);
+  assert.equal(submissions.length,parked+1);assert.equal(submissions.at(-1),true);
+  assert.equal(runtime.root.dataset.viewLayout,'projection');assert.equal(runtime.statusVisible,true);
+  assert.equal(releases,1);
 });

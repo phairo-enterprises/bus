@@ -1,5 +1,5 @@
 /* The HUD edits presentation only. Every physical binding stays on the shared command board. */
-window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys}) {
+window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys,keyFor,editBoard,changed}) {
   const win=doc.defaultView;
   const directions=['up','left','down','right'];
   const common=[...directions,'jump','dash','use','warp','recall','dive','clutch','camera','zoomIn','zoomOut','mapFocus','mapVisibility','pushMuseum','launch'];
@@ -21,7 +21,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   for(const [group,[name,keys]] of Object.entries(groups)) {
     const views=group.startsWith('course')||['arcade','flight'].includes(group)?['cinematic','second','projection']:[''];
     for(const view of views){
-      const commands=['keyboard',...keys.map(key=>'play.'+key)];
+      const commands=['keyboard','bumper','status',...keys.map(key=>'play.'+key)];
+      if(view)commands.push('extraView');
+      if(group==='entrance')commands.push('cave.play','cave.text-world','cave.mouse','cave.bar');
       if(group!=='entrance')commands.push('board.apps','board.search','board.remap');
       if(!['entrance','hollow','loaded','retry'].includes(group))commands.push('stick');
       profiles.set([group,view].filter(Boolean).join('.'),{commands,group,view,
@@ -46,15 +48,12 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     if(!create)return prefs.hud?.[orientation()]?.[p]||{};
     return (((prefs.hud ||= {})[orientation()] ||= {})[p] ||= {});
   };
-  function defaults(p,id) {
+  const geometry=new Map(win.MAXKeyboardLayout.rows.flatMap((row,index)=>row.map(key=>[key.code,{...key,row:index}])));
+  function defaults(p,id,code) {
     const {w,h}=extent();
-    const {commands}=profiles.get(p);
     const size=clamp(w*.115,38,62),gap=size+4;
     const row=h-Math.max(59,h*.08)-size/2;
     const col=12+size/2;
-    const slot=directions.indexOf(id.slice(5));
-    const actions=['jump','use','dash','warp','fire','grab','recall','clutch','dive','shoot','switchMode','camera','zoomIn','zoomOut','mapFocus','mapVisibility','pushMuseum','launch'];
-    const actionIndex=actions.indexOf(id.slice(5));
     let x=w*.5,y=h*.57,width=size,height=size;
     if(id==='keyboard'){
       const old=prefs.board?.[orientation()]||{};
@@ -65,34 +64,62 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     }else if(id==='stick'){
       width=height=size*1.45;x=col+gap*3.2;y=row-gap;
       if(w<540){x=col+gap*.5;y=row-gap*2.45;}
-    }else if(slot>=0){
-      x=col+[1,0,1,2][slot]*gap;y=row-(slot===0?gap:0);
-    }else if(actionIndex>=0){
-      const i=({fire:0,grab:1,recall:3,shoot:4,switchMode:5})[id.slice(5)]??actionIndex;
-      x=w-col-(i%2)*gap;y=Math.max(size/2+8,row-Math.floor(i/2)*gap);
+    }else if(id==='bumper'){
+      const measured=win.MAXBumper?.box();
+      if(measured)return {...measured,visible:true};
+      width=Math.min(172,w);height=Math.min(70,h);
+      x=width/2+(w-width)*.035;y=height/2+(h-height)*.84;
+    }else if(id==='status'){
+      width=Math.min(320,w*.72);height=36;x=p==='entrance'?width/2+8:w-width/2-8;y=height/2+(p==='entrance'?8:64);
+    }else if(id==='extraView'){
+      if(p.endsWith('.projection'))return {x:.5,y:.5,w:1,h:1,visible:true};
+      const fraction=({small:.5,medium:.75,large:1})[win.ObservationMap?.size]??1;
+      return {x:.5,y:1-fraction*.125,w:fraction,h:fraction*.25,visible:true};
     }else{
-      x=w*.5+(commands.indexOf(id)%3-1)*gap;y=h*.45;
+      const keyboard=box(p,'keyboard'),key=geometry.get(code||keyFor(p,id));
+      if(key){
+        return {x:keyboard.x+keyboard.w*((key.x+key.width/2)/win.MAXKeyboardLayout.width-.5),
+          y:keyboard.y+keyboard.h*((key.row+.5)/win.MAXKeyboardLayout.rows.length-.5),
+          w:keyboard.w*key.width/win.MAXKeyboardLayout.width,h:keyboard.h/win.MAXKeyboardLayout.rows.length,visible:false};
+      }
     }
-    return {x:x/w,y:y/h,w:width/w,h:height/h,visible:id==='keyboard'};
+    return {x:x/w,y:y/h,w:width/w,h:height/h,visible:['keyboard','bumper','status'].includes(id)};
   }
-  function box(p,id){return {...defaults(p,id),...controls(p)[id]};}
+  const isKey=id=>!['keyboard','bumper','status','extraView','stick'].includes(id);
+  function box(p,id,code){
+    const base=defaults(p,id,code),saved=controls(p)[id]||{};
+    const b={...base,...saved};
+    if(isKey(id)){
+      // Legacy control edits saved viewport centers. Adopt the same position as
+      // an explicit offset once, allowing subsequent keyboard moves to carry it.
+      for(const axis of ['x','y']){
+        const delta='d'+axis;
+        if(Number.isFinite(saved[axis])&&!Number.isFinite(saved[delta])){
+          saved[delta]=saved[axis]-base[axis];delete saved[axis];save();
+        }
+        b[delta]=saved[delta]||0;b[axis]=base[axis]+b[delta];
+      }
+    }
+    return b;
+  }
   function change(p,id,values,persist=true){
     const entries=controls(p,true);
     entries[id]={...entries[id],...values};
     if(persist)save();
+    changed?.(p);
   }
   function place(el,b) {
     el.style.setProperty('--hud-x',100*b.x+'%');el.style.setProperty('--hud-y',100*b.y+'%');
     el.style.setProperty('--hud-w',100*b.w+'%');el.style.setProperty('--hud-h',100*b.h+'%');
   }
-  let editor=null,chosenProfile,chosenControl,returnTo,drag;
+  let editor=null,chosenProfile,chosenControl,returnTo,drag,editCommands,toggleBlank;
   const make=(tag,cls,label)=>{
     const el=doc.createElement(tag);el.className=cls||'';if(label)el.textContent=label;
     if(tag==='button')el.type='button';return el;
   };
   function close(returnFocus=true){
     if(!editor)return;
-    editor.remove();editor=null;drag=null;
+    editBoard(null);editor.remove();editor=null;drag=null;editCommands=null;toggleBlank=null;
     if(returnFocus){finish();returnTo?.();}
   }
   function open(p,target,backTo){
@@ -100,90 +127,100 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     chosenProfile=p;chosenControl=target|| (p==='entrance'?'keyboard':'play.up');returnTo=backTo;
     editor=make('section','cb-layout-editor');editor.setAttribute('aria-label','Edit on-screen controls');
     mount().append(editor);
-    const toolbar=make('div','cb-layout-tools');
-    const field=(title,el)=>{const label=make('label','',title);label.append(el);toolbar.append(label);return el;};
-    const states=field('Loadout',make('select')),buttons=field('Control',make('select'));
-    const range=title=>{const slider=make('input');slider.type='range';slider.step='0.5';return field(title,slider);};
-    const width=range('Width'),height=range('Height');
-    const visible=make('input');visible.type='checkbox';field('Show',visible);
-    const reset=make('button','','Reset control'),done=make('button','','Done');
-    toolbar.append(reset,done);
+    const readout=make('output','cb-layout-readout');readout.setAttribute('aria-live','polite');
     const stage=make('div','cb-layout-stage');
-    editor.append(stage,toolbar);
-    function option(parent,value,label){
-      const el=make('option','',label);el.value=value;parent.append(el);
-    }
-    const families=new Map();
-    for(const [id,state] of profiles){
-      let list=families.get(state.group);
-      if(!list){list=make('optgroup');list.label=groups[state.group][0];states.append(list);families.set(state.group,list);}
-      option(list,id,state.view?state.label.slice(list.label.length+3):state.label);
-    }
+    editor.append(stage,readout);
+    const profileIds=[...profiles.keys()];
+    let ids=[],hideBlank=false;
+    toggleBlank=()=>{hideBlank=!hideBlank;sync();};
     const label=id=>{
       if(chosenProfile.includes('-spicy')&&['play.dash','play.dive'].includes(id))return id==='play.dash'?'Dash / Swing':'Web zip';
-      return labelFor(id)||({keyboard:'Full keyboard',stick:'Movement stick','board.apps':'Menu','board.search':'Search','board.remap':'Remap keys'})[id]||id.replace(/^(play|app)\./,'').replace(/([a-z])([A-Z])/g,'$1 $2');
+      return labelFor(id)||({keyboard:'Keyboard grid',bumper:'Command bumper',status:'Status',extraView:'Holographic view',stick:'Movement stick','board.apps':'Menu','board.search':'Search','board.remap':'Remap keys'})[id]||id.replace(/^(play|app)\./,'').replace(/([a-z])([A-Z])/g,'$1 $2');
     };
+    const choose=id=>{chosenControl=id;sync();};
+    function update(values){change(chosenProfile,chosenControl,values);sync();}
+    function next(list,id,delta){return list[(list.indexOf(id)+delta+list.length)%list.length];}
+    function load(delta){chosenProfile=next(profileIds,chosenProfile,delta);draw();}
+    function resize(axis,delta){
+      const b=box(chosenProfile,chosenControl),{w,h}=extent(),kb=chosenControl==='keyboard';
+      const min=kb?(axis==='w'?.24:.12):22/(axis==='w'?w:h);
+      update({[axis]:clamp(Math.round((b[axis]+delta)*1000)/1000,min,kb&&axis==='w'?2.25:1)});
+    }
+    function nudge(axis,delta){
+      const b=box(chosenProfile,chosenControl),size=axis==='x'?b.w:b.h;
+      const shift=clamp(b[axis]+delta,-size/2+.025,1+size/2-.025)-b[axis];
+      update(isKey(chosenControl)?{['d'+axis]:b['d'+axis]+shift}:{[axis]:b[axis]+shift});
+    }
+    editCommands=new Map([
+      ['F1',['◀ Loadout',()=>load(-1)]],['F2',['Loadout ▶',()=>load(1)]],
+      ['F3',['◀ Control',()=>choose(next(ids,chosenControl,-1))]],['F4',['Control ▶',()=>choose(next(ids,chosenControl,1))]],
+      ['F5',['Width −',()=>resize('w',-.005)]],['F6',['Width +',()=>resize('w',.005)]],
+      ['F7',['Height −',()=>resize('h',-.005)]],['F8',['Height +',()=>resize('h',.005)]],
+      ['F9',['Show',()=>update({visible:!box(chosenProfile,chosenControl).visible})]],
+      ['F10',['Remove',()=>update({removed:!box(chosenProfile,chosenControl).removed})]],
+      ['F11',['Reset',()=>{delete controls(chosenProfile,true)[chosenControl];save();changed?.(chosenProfile);sync();}]],
+      ['ArrowLeft',['Move left',()=>nudge('x',-.005)]],['ArrowRight',['Move right',()=>nudge('x',.005)]],
+      ['ArrowUp',['Move up',()=>nudge('y',-.005)]],['ArrowDown',['Move down',()=>nudge('y',.005)]],
+      ['Escape',['Done',()=>close()]]
+    ]);
     function sync(){
-      const b=box(chosenProfile,chosenControl),kb=chosenControl==='keyboard';
-      const {w,h}=extent();
-      width.min=kb?'24':String(Math.ceil(2200/w));width.max=kb?'225':'100';width.value=b.w*100;
-      height.min=kb?'12':String(Math.ceil(2200/h));height.max='100';height.value=b.h*100;
-      visible.disabled=kb;visible.checked=b.visible;buttons.value=chosenControl;
+      const b=box(chosenProfile,chosenControl);
+      editCommands.get('F9')[0]=b.visible?'Hide':'Show';editCommands.get('F10')[0]=b.removed?'Restore':'Remove';
+      const state=b.removed?'removed':b.visible?'shown':'hidden';
+      readout.textContent=profiles.get(chosenProfile).label+' · '+label(chosenControl)+' · '+(100*b.w).toFixed(1)+'% × '+(100*b.h).toFixed(1)+'% · '+state;
+      editor.dataset.loadout=chosenProfile;editor.dataset.selected=chosenControl;
+      editor.setAttribute('aria-label',profiles.get(chosenProfile).label+' · '+label(chosenControl));
       for(const el of stage.children){
         const data=box(chosenProfile,el.dataset.id),selected=el.dataset.id===chosenControl;
-        place(el,data);el.hidden=chosenControl==='keyboard'? !selected : el.dataset.id==='keyboard'||(!data.visible&&!selected);
-        el.setAttribute('aria-pressed',String(selected));el.toggleAttribute('data-off',!data.visible);
+        place(el,data);el.hidden=el.dataset.id!=='keyboard'&&(!data.visible||data.removed)&&!selected;
+        el.setAttribute('aria-pressed',String(selected));el.toggleAttribute('data-off',!data.visible||data.removed);
+        if(el.dataset.id==='keyboard')editBoard(el,editCommands,chosenProfile,ids,chosenControl,label,hideBlank);
       }
     }
     function draw(){
-      buttons.replaceChildren();stage.replaceChildren();states.value=chosenProfile;
+      stage.replaceChildren();
       const state=profiles.get(chosenProfile);
       const scope=state.group.startsWith('course')?'course':state.group==='entrance'?'cave':state.group==='revive'?'revive':'arcade';
-      const ids=[...state.commands,...extraKeys('play.'+scope)];
+      ids=[...state.commands,...extraKeys('play.'+scope)];
       if(!ids.includes(chosenControl))chosenControl=ids[0];
       for(const id of ids){
-        option(buttons,id,label(id));
-        const el=make('button','cb-layout-control',label(id));el.dataset.id=id;
-        if(id==='keyboard'){
-          el.textContent='';el.className+=' cb-layout-keyboard';
-          for(const row of win.MAXKeyboardLayout.rows){
-            const line=make('span','cb-layout-row');
-            for(const key of row){
-              const cell=make('kbd','',key.label);
-              cell.style.left=100*key.x/win.MAXKeyboardLayout.width+'%';
-              cell.style.width=100*key.width/win.MAXKeyboardLayout.width+'%';line.append(cell);
-            }
-            el.append(line);
-          }
-        }
+        if(isKey(id))continue;
+        const el=make(id==='keyboard'?'div':'button','cb-layout-control',id==='keyboard'?'':label(id));el.dataset.id=id;
+        if(id==='keyboard')el.className+=' cb-layout-keyboard';
         el.addEventListener('pointerdown',e=>{
           if(e.button!==0||drag)return;
-          e.preventDefault();chosenControl=id;sync();el.setPointerCapture(e.pointerId);
-          drag={id:e.pointerId,box:box(chosenProfile,id),x:e.clientX,y:e.clientY};
+          const cap=e.target.closest?.('[data-code]');
+          if(cap && editCommands.has(cap.dataset.code))return;
+          const target=cap?.dataset.layoutId||id;
+          e.preventDefault();choose(target);el.setPointerCapture(e.pointerId);
+          drag={id:e.pointerId,control:target,box:box(chosenProfile,target),x:e.clientX,y:e.clientY};
         });
         el.addEventListener('pointermove',e=>{
           if(drag?.id!==e.pointerId)return;
           const {w,h}=extent(),b=drag.box;
-          change(chosenProfile,id,{x:clamp(b.x+(e.clientX-drag.x)/w,-b.w/2+.025,1+b.w/2-.025),
-            y:clamp(b.y+(e.clientY-drag.y)/h,-b.h/2+.025,1+b.h/2-.025)},false);
+          const dx=(e.clientX-drag.x)/w,dy=(e.clientY-drag.y)/h;
+          change(chosenProfile,drag.control,isKey(drag.control)?{dx:b.dx+dx,dy:b.dy+dy}:
+            {x:clamp(b.x+dx,-b.w/2+.025,1+b.w/2-.025),y:clamp(b.y+dy,-b.h/2+.025,1+b.h/2-.025)},false);
           sync();
         });
         const release=e=>{if(drag?.id===e.pointerId){drag=null;save();}};
         for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,release);
-        el.addEventListener('click',()=>{chosenControl=id;sync();});
+        el.addEventListener('click',e=>{
+          const cap=e.target.closest?.('[data-code]'),cmd=editCommands?.get(cap?.dataset.code);
+          if(cmd){cmd[1]();return;}
+          if(e.detail===0)choose(cap?.dataset.layoutId||id);
+        });
         stage.append(el);
       }
       sync();
     }
-    states.addEventListener('change',()=>{chosenProfile=states.value;draw();});
-    buttons.addEventListener('change',()=>{chosenControl=buttons.value;sync();});
-    for(const [slider,axis] of [[width,'w'],[height,'h']])slider.addEventListener('input',()=>{
-      change(chosenProfile,chosenControl,{[axis]:Number(slider.value)/100});sync();
-    });
-    visible.addEventListener('change',()=>{change(chosenProfile,chosenControl,{visible:visible.checked});sync();});
-    reset.addEventListener('click',()=>{delete controls(chosenProfile,true)[chosenControl];save();sync();});
-    done.addEventListener('click',()=>close());
-    draw();states.focus();
+    draw();editor.querySelector('[data-code=F1]')?.focus();
   }
-  return {profile,box,place,change,open,close,get editing(){return Boolean(editor);}};
+  function keyEvent(e){
+    const command=editCommands?.get(e.code);
+    if(!command||e.ctrlKey||e.metaKey||e.altKey)return false;
+    if(!e.repeat)command[1]();
+    return true;
+  }
+  return {profile,box,entries:controls,place,change,open,close,keyEvent,toggleKeys:()=>toggleBlank?.(),get editing(){return Boolean(editor);}};
 };
