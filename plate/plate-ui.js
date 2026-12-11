@@ -423,7 +423,8 @@ function rememberExample(place,map){
 function archivePanel(){
   return createCityArchivePanel(world.cityArchive,(record,visitId)=>world.restoreCityExample(record,visitId),()=>world.canRestoreCityExample());
 }
-let cityRequest=0,cityTimer;
+const savedSceneHolds=new Set();
+let cityRequest=0,cityTimer,cityRefreshPending=false;
 function citySource(){
   const status=world.status();
   return program || status.holdScene || ['interrupted','joining'].includes(status.mode)?null:world.plateScope;
@@ -436,16 +437,17 @@ function workshopCandidates(){
 function scheduleCityExamples(){
   const request=++cityRequest;
   clearTimeout(cityTimer);
-  if(!citySource())return;
+  cityRefreshPending=Boolean(citySource());
+  if(!cityRefreshPending || savedSceneHolds.size)return;
   cityTimer=setTimeout(async()=>{
-    const scope=citySource(),origin=gaugeScope();
-    if(!scope || game.getState().mapId!==hubId)return;
-    const valid=()=>request===cityRequest && citySource()===scope && gaugeScope()===origin;
-    const call=packet=>{
-      if(!valid())throw Error('City catalogue changed.');
-      return callGauge(packet);
-    };
     try{
+      const scope=citySource(),origin=gaugeScope();
+      if(request!==cityRequest || !scope || game.getState().mapId!==hubId)return;
+      const valid=()=>request===cityRequest && citySource()===scope && gaugeScope()===origin;
+      const call=packet=>{
+        if(!valid())throw Error('City catalogue changed.');
+        return callGauge(packet);
+      };
       const rows=await readCityExamples({call,getScope:gaugeScope,communityGames:workshopCandidates(),
         outsideEdition:outsideNewsEdition(),readAttention:ids=>cityAttention.read(ids)});
       if(!valid())return;
@@ -455,6 +457,7 @@ function scheduleCityExamples(){
         if(currentDialog==='outside-works')panelBody.firstElementChild?.refreshPlacement?.();
       }
     }catch{ /* Keep the last complete selection in this world until the next catalogue change. */ }
+    finally{if(request===cityRequest)cityRefreshPending=false;}
   },75);
 }
 globalThis.addEventListener('max-city-catalog-change',scheduleCityExamples);
@@ -3453,16 +3456,23 @@ const textNavigation=createTextNavigation({
 });
 const reviveStick={x:0,y:0};
 const featureKeyboard=createFeatureKeyboard(root,()=>touchDeck,toast);
-const savedSceneHolds=new Set();
 function parkSavedScenePlayback(){
   const hold=Symbol();
   savedSceneHolds.add(hold);
   if(savedSceneHolds.size===1){
+    if(cityRefreshPending){
+      // Invalidate a running read as well as a scheduled one. Resume from the current scope.
+      cityRequest++;
+      clearTimeout(cityTimer);
+    }
     releaseInputs();
     syncShell();
   }
   return ()=>{
-    if(savedSceneHolds.delete(hold) && !savedSceneHolds.size)syncShell();
+    if(savedSceneHolds.delete(hold) && !savedSceneHolds.size){
+      if(cityRefreshPending)scheduleCityExamples();
+      syncShell();
+    }
   };
 }
 function openCopyEvidence(gameId, retryEntry) {

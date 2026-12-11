@@ -94,7 +94,7 @@ function landmarkLabelKey(sprite,landmark) {
 
 // The simulation and command surfaces remain the plate's. Only the final projection
 // changes when WebGL context creation fails. Static map vertices are transformed once.
-export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
+export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView}={}) {
   const T=globalThis.THREE;
   let frameVertices=0,opaqueFaces=0,transparentFaces=0,texturedFaces=0;
   const bounceLighting=createBounceLighting(T);
@@ -181,11 +181,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     farResolution:()=>panorama.farResolution(),setFarResolution:size=>panorama.setFarResolution(size)
   },(center,outer)=>{centerDistance=center;middle=outer;dirty=true;});
   let {center:centerDistance,outer:middle}=comparison.configured;
-  let saved={};
-  try {saved=JSON.parse(localStorage.getItem('max.plate.camera.v1')) || {};} catch {}
+  let saved={mode:transientView};
+  if(!transientView)try {saved=JSON.parse(localStorage.getItem('max.plate.camera.v1')) || {};} catch {}
   const slotsByMap=Object.assign(Object.create(null),saved.slots);
   function saveView(mode){
-    if(courseCamera.active)return;
+    if(transientView || courseCamera.active)return;
     try {localStorage.setItem('max.plate.camera.v1',JSON.stringify({mode,slots:slotsByMap}));} catch {}
   }
   let lensState=createCameraViewState(saved.mode,mode=>{observer.reset();saveView(mode);});
@@ -222,7 +222,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     dirty=true;
   }
   const inputZoom=zoomControl??{read:()=>lensState.zoom,set:setZoom};
-  const followHeight=createFollowCameraHeight();
+  const followHeight=createFollowCameraHeight(transientView?{getItem:()=>null,setItem(){}}:undefined);
   function setCameraHeight(value){if(followHeight.set(lensState.view,lensState.zoom,value))dirty=true;}
   function setLevelFollow(value){followHeight.setLevel(value);dirty=true;}
   function setSightline(value){followHeight.setSightline(value);dirty=true;}

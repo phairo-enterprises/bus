@@ -104,16 +104,66 @@ function validPoint(p) {
 
 // A continuation replaces session.actor, tick and sometimes phase/boost. Only an
 // untouched classic capture still has the original terminal state to preserve.
-export function classicRecorderEnd(scene) {
+function terminalPoint(scene) {
   if (scene?.format !== 'wf-local-scene-1' || scene.session?.format !== 'worlds-fastest-session-v1') return null;
   const session = scene.session;
   if (scene.sharedPlate && Object.hasOwn(scene.sharedPlate,'recorderThroughTick')) {
     const end = scene.sharedPlate.recorderEnd;
-    return validPoint(end) && end.tick === scene.sharedPlate.recorderThroughTick ? end : null;
+    return end && end.tick === scene.sharedPlate.recorderThroughTick ? end : null;
   }
-  const point = {kind:'current', tick:session.tick, actor:session.actor, phase:session.phase,
+  return {kind:'current', tick:session.tick, actor:session.actor, phase:session.phase,
     component:session.component, hz:session.rate, boostUntil:session.boostUntil, source:session.started ? 'player' : 'title bot'};
+}
+
+const validPosition=actor=>[actor?.x,actor?.y,actor?.z].every(integer);
+const classicRooms=new Set(['world','rat','house','cloud']);
+const classicComponentFields=new Set(['name','speed','jump','gravity','color']);
+
+export function classicRecorderEnd(scene,{allowPosition=false}={}) {
+  const point = terminalPoint(scene);
+  if (allowPosition && isTick(point?.tick) && validPosition(point.actor)) return point;
   return validPoint(point) ? point : null;
+}
+
+export function classicRecorderRoom(scene) {
+  if (scene?.format!=='wf-local-scene-1') return null;
+  const continued=scene.sharedPlate && Object.hasOwn(scene.sharedPlate,'recorderThroughTick');
+  const room=continued ? scene.sharedPlate.recorderRoom : scene.app.room;
+  return classicRooms.has(room) ? room : null;
+}
+
+// WFCore journals room changes before the same-tick teleport. A later native
+// continuation can replace app.room while retaining the original journal.
+export function classicRecordingRooms(scene,through) {
+  const endRoom=classicRecorderRoom(scene), journal=scene.app.journal;
+  if (journal===undefined) return ()=>endRoom;
+  const unknown=tick=>tick===through ? endRoom : null;
+  if (!Array.isArray(journal) || journal.length>100_000) return unknown;
+  const changes=[];
+  let initialRoom=null;
+  for (const entry of journal) {
+    if (entry?.kind!=='world entry' && entry?.kind!=='return to body') continue;
+    if (!isTick(entry.tick)) return unknown;
+    if (entry.tick>through) continue;
+    const entering=entry.kind==='world entry';
+    const from=entering?'world':entry.data?.from, to=entering?entry.data?.room:'world';
+    if (!classicRooms.has(from) || !classicRooms.has(to) || from===to) return unknown;
+    const previous=changes.at(-1);
+    if (previous && (previous.tick>entry.tick || previous.room!==from)) return unknown;
+    initialRoom??=from;
+    changes.push({tick:entry.tick,room:to});
+  }
+  if (!changes.length) return ()=>endRoom;
+  if (endRoom && changes.at(-1).room!==endRoom) return unknown;
+  return tick=>{
+    let lo=0, hi=changes.length;
+    while (lo<hi) {
+      const mid=Math.floor((lo+hi)/2);
+      if (changes[mid].tick<=tick) lo=mid+1;
+      else hi=mid;
+    }
+    return lo ? changes[lo-1].room : initialRoom;
+  };
 }
 
 function workBudget() {
@@ -129,7 +179,7 @@ function evidenceList(items, limit) {
   return items;
 }
 
-export function readClassicRecorder(scene) {
+export function readClassicRecorder(scene, {playback=false}={}) {
   if (scene?.format !== 'wf-local-scene-1' || scene.session?.format !== 'worlds-fastest-session-v1') {
     throw Error('This scene has no historical recorder.');
   }
@@ -137,22 +187,32 @@ export function readClassicRecorder(scene) {
   const through = scene.sharedPlate?.recorderThroughTick ?? session.tick;
   if (!isTick(through) || through > session.tick) throw Error('Invalid recorded end tick.');
   const points = evidenceList(session.checkpoints,100_000).slice();
-  if (!points.length || points[0]?.tick !== 0) throw Error('The recorder has no origin.');
+  if (!points.length || (!playback && points[0]?.tick!==0)) throw Error('The recorder has no origin.');
   let previous = 0;
   for (const p of points) {
-    if (!validPoint(p) || p.tick < previous || p.tick > through) throw Error('The recorded checkpoint history is incomplete or out of order.');
+    if (!(playback ? isTick(p?.tick) : validPoint(p)) || p.tick < previous || p.tick > through) throw Error('The recorded checkpoint history is incomplete or out of order.');
     previous = p.tick;
   }
-  const end = classicRecorderEnd(scene);
+  const end = classicRecorderEnd(scene,{allowPosition:playback});
   if (end) points.push(end);
   const lastTick = points.at(-1).tick;
   const raw = new Map();
-  for (const row of evidenceList(session.rawInputs,72_000)) {
-    if (!Array.isArray(row) || !isTick(row[0]) || row[0] > through || !validInput(row[1]) || raw.has(row[0])) {
-      throw Error('The retained control history contains an invalid entry.');
+  let inputError=null;
+  try {
+    for (const row of evidenceList(playback && session.rawInputs===undefined ? [] : session.rawInputs,72_000)) {
+      if (!Array.isArray(row) || !isTick(row[0]) || row[0] > through || !validInput(row[1]) || raw.has(row[0])) {
+        throw Error('The retained control history contains an invalid entry.');
+      }
+      raw.set(row[0],row[1]);
     }
-    raw.set(row[0],row[1]);
+  } catch(error) {
+    if (!playback) throw error;
+    inputError=error.message;
   }
+  // Playback solves at most one bounded interval at a time, including across
+  // repeated seeks. Claim editing and audits retain their stricter validation.
+  let cachedIndex=-1, cachedSpan;
+  if (playback) return {firstTick:points.find(point=>validPosition(point.actor))?.tick,lastTick,through,inspect};
   const teleports = new Map();
   for (const event of evidenceList(session.events,100_000)) {
     if (event?.type !== 'teleport') continue;
@@ -195,10 +255,30 @@ export function readClassicRecorder(scene) {
       if (points[mid].tick <= tick) lo=mid+1;
       else hi=mid;
     }
+    if (!lo) throw Error('No classic checkpoint retained before tick '+points[0].tick+'.');
     const anchor=points[lo-1], actor={...anchor.actor,tick};
     let mode='checkpoint';
+    if (playback && !validPosition(actor)) throw Error('Classic checkpoint position missing at tick '+anchor.tick+'.');
     if (anchor.tick !== tick) {
-      const span=inspectSpan(anchor,points[lo],raw,workBudget());
+      if (inputError) throw Error(inputError);
+      const next=points[lo];
+      if (playback && (!validPoint(anchor) || !validActor(next.actor) || !bounded(next.phase,0,PHASE-1))) {
+        throw Error('Classic movement component, actor seed or cadence missing for ticks '+anchor.tick+'–'+next.tick+'.');
+      }
+      if (playback) {
+        const extra=Object.keys(anchor.component).find(key=>!classicComponentFields.has(key));
+        if (extra) {
+          const value=anchor.component[extra];
+          const detail=['string','number'].includes(typeof value)?'='+String(value).slice(0,64):'';
+          throw Error('Unsupported classic component field '+extra.slice(0,64)+detail+' at tick '+anchor.tick+'.');
+        }
+      }
+      if (cachedIndex!==lo) {
+        try { cachedSpan=inspectSpan(anchor,next,raw,workBudget()); }
+        catch(error) { cachedSpan={ok:false,reason:error.message}; }
+        cachedIndex=lo;
+      }
+      const span=cachedSpan;
       if (!span.ok) throw Error(span.reason);
       mode='exact';
       for (const cmd of span.witness) {

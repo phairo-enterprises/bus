@@ -54,6 +54,7 @@ function courtyard(layout, gravityEnabled) {
     worldLayout:layout, devices:layout?.workshopDevices?.length ? [...PLATE_DEVICES,...layout.workshopDevices] : PLATE_DEVICES, space:{...space,gravityFluid:gravityEnabled ? {bottom:court.floor,traction:BASIS_SCALE} : null,spawnZ:sharedGameStart.z,solids:[...cabinetSolids,...space.solids]}
   };
 }
+export {courtyard as createCourtyardMap};
 const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash','clutch','shoot','switchMode']);
 const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false,clutch:false});
 const noOp = () => {};
