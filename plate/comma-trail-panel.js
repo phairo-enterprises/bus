@@ -1,6 +1,6 @@
 import {COMMA_DIRECT_ORIGIN, isCommaLocalOrigin} from './comma-input.js';
 import {importTrailStream} from './comma-trail-import.js';
-import {cleanPreview, parseTrailChunk} from './comma-trail-store.js';
+import {cleanPreview, parseTrailChunk, trailObservationContext} from './comma-trail-store.js';
 import {appendDrivingChunk, exportDrivingReplay, importDrivingFile, listDrivingSegments, readDrivingPages, readDrivingSamples} from './comma-replay-client.js';
 import {createReplaySampler} from './character-path-replay.js';
 
@@ -123,7 +123,9 @@ export async function receivePairedDrive(data){
   if(fresh)document.dispatchEvent(new CustomEvent('wf-comma-input',{detail:{
     trip:chunk.trip,segment:chunk.segment,sample:chunk.samples.at(-1),preview:cleanPreview(data.preview)
   }}));
-  return {chunk,fresh,result:await appendDrivingChunk(chunk)};
+  const handoff = trailObservationContext(data);
+  if (typeof data.live === 'boolean') handoff.live = data.live;
+  return {chunk,fresh,result:await appendDrivingChunk(data.chunk, {handoff})};
 }
 
 function deviceArchives(imported, status) {
@@ -187,10 +189,10 @@ export function createCommaTrailPanel() {
   part.hidden = true;
   file.type = 'file';
   file.accept = '.json,application/json';
-  const fileLabel = element('label', 'Import a Comma capture or MAX replay');
+  const fileLabel = element('label', 'Import a capture, observation archive or fitted replay');
   fileLabel.className = 'field-label';
   fileLabel.append(file);
-  const notice = element('p', 'The car starts at a local origin after each signal break. Saved replays use fitted movement controls. The original capture stays on the Comma.');
+  const notice = element('p', 'The car starts at a local origin after each signal break. Saved replays use fitted movement controls. PassApp keeps original observations separately.');
   const embedded = new URLSearchParams(location.hash.slice(1)).get('mode') === 'embedded' && window.parent !== window;
   const link = localPair(location.hash, embedded ? window.parent : window.opener);
   let connected = false, busy = false, follow = true, showing = '', shownNext = 0, revision = 0, listRevision = 0;
@@ -202,7 +204,7 @@ export function createCommaTrailPanel() {
     fit.hidden = !row;
     if (!row) return;
     if (!alignment) {
-      fitText.textContent = row.replayHash ? 'The original observations are unavailable for this replay.'
+      fitText.textContent = row.replayHash ? 'No saved comparison against original observations.'
         : 'Open the captured segment to fit its movement.';
       return;
     }
@@ -314,6 +316,11 @@ export function createCommaTrailPanel() {
     file.disabled = true;
     try {
       const result = await importDrivingFile(chosen);
+      if (result.observations !== undefined) {
+        status.textContent = 'Imported raw observations · ' + result.observations + ' offsets · ' + result.added +
+          ' newly saved. Open Saved drives in PassApp to inspect the capture.';
+        return;
+      }
       await refreshList(key(result.trip,result.segment));
       status.textContent = result.driveHash ? 'Verified MAX replay · SHA-256 ' + result.driveHash
         : result.added.toLocaleString() + ' observations fitted. Select a segment to replay.';

@@ -95,6 +95,49 @@ export function parseTrailChunk(raw) {
   return {schema:chunkSchema, trip, segment, start, samples};
 }
 
+// Native captures deliberately exclude unrelated device fields. Keep explicit
+// evidence context off the fit input, including names used by older producers.
+const segmentContextFields = ['segmentMetadata', 'units', 'frame', 'coordinateFrame',
+  'referenceFrame', 'timeBase', 'timeOrigin', 'clock', 'source', 'sources', 'sourceId',
+  'sourceLineage', 'lineage'];
+const contextFields = [...segmentContextFields, 'metadata', 'timestamp', 'timestampMs', 'observedAtMs'];
+
+export function trailObservationContext(raw, names = contextFields) {
+  const context = {};
+  for (const name of names) {
+    if (Object.hasOwn(raw, name)) context[name] = raw[name];
+  }
+  return context;
+}
+
+const captureUnits = {
+  tMs:'ms', xMm:'mm', yMm:'mm', zMm:'mm', yawMrad:'mrad',
+  telemetry:{speedMmps:'mm/s', pitchMrad:'mrad', steeringMdeg:'mdeg',
+    accelMmps2:'mm/s²', commandAccelMmps2:'mm/s²', preview:'mm'}
+};
+const captureFrame = {scope:'segment', axes:['forward','right','up']};
+
+function observedChunk(raw, transportContext = {}) {
+  const chunk = parseTrailChunk(raw);
+  // These units and axes are declared by wf.comma.trail.v1. No clock epoch,
+  // world origin or vertical datum is supplied by the native format.
+  chunk.metadata = {captureSchema:chunkSchema, units:captureUnits, frame:captureFrame,
+    ...trailObservationContext(raw), ...transportContext};
+  // Handoff timestamps can change every packet. Preserve packet context on
+  // its evidence rows and keep segment declarations independent of packet count.
+  chunk.segmentContext = {captureSchema:chunkSchema, ...trailObservationContext(chunk.metadata, segmentContextFields)};
+  if (transportContext.archive) {
+    const archive = trailObservationContext(transportContext.archive, segmentContextFields);
+    if (Object.keys(archive).length) chunk.segmentContext.archive = archive;
+  }
+  for (const [index, point] of chunk.samples.entries()) {
+    const original = raw.samples[index];
+    Object.assign(point, trailObservationContext(original));
+    if (point.telemetry) Object.assign(point.telemetry, trailObservationContext(original.telemetry));
+  }
+  return chunk;
+}
+
 function pageNumber(offset) { return Math.floor(offset / pageSamples); }
 
 // Keep the validated prefix immutable, even on retries with different chunk boundaries.
@@ -249,7 +292,7 @@ async function migrate(db, key, through) {
         const first=pageNumber(offset),last=Math.min(first+15,pageNumber(end-1));
         read(range(pages,key,first,last),rows=>{
           if(rows.length!==last-first+1)throw Error('Legacy driving trail is missing a page.');
-          result(rows.map((samples,i)=>parseTrailChunk({schema:chunkSchema,trip:key[0],segment:key[1],
+          result(rows.map((samples,i)=>observedChunk({...trailObservationContext(row),schema:chunkSchema,trip:key[0],segment:key[1],
             start:(first+i)*pageSamples,samples})));
         });
       });
@@ -378,9 +421,9 @@ async function saveChunks(chunks) {
   });
 }
 
-export async function appendTrailChunk(chunk,source='Comma capture') {
+export async function appendTrailChunk(chunk,source='Comma capture',transportContext) {
   if (chunk?.schema !== chunkSchema) throw Error('Choose a driving capture chunk.');
-  await retainDriveObservations([parseTrailChunk(chunk)],source);
+  await retainDriveObservations([observedChunk(chunk,transportContext)],source);
   return saveChunks([chunk]);
 }
 
@@ -394,7 +437,9 @@ export async function importTrailArchive(raw) {
   if (raw?.schema !== archiveSchema || !Array.isArray(raw.chunks) ||
       !raw.chunks.length || raw.chunks.length > 65536) throw Error('Choose a driving capture or MAX replay archive.');
   if (raw.chunks.some(chunk => chunk?.schema !== chunkSchema)) throw Error('Invalid driving capture archive.');
-  await retainDriveObservations(raw.chunks.map(parseTrailChunk),'Imported Comma archive');
+  const archiveContext = trailObservationContext(raw);
+  const transportContext = Object.keys(archiveContext).length ? {archive:archiveContext} : undefined;
+  await retainDriveObservations(raw.chunks.map(chunk => observedChunk(chunk, transportContext)),'Imported Comma archive');
   return saveChunks(raw.chunks);
 }
 

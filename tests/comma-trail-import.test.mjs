@@ -30,6 +30,17 @@ test('handles every token split, escaped quotes, nested fields and archived retr
   assert.equal((await importTrailStream(chars, append)).added, 0);
 });
 
+test('streamed capture metadata stays attached to the archive that declared the context', async () => {
+  const sourceLineage = ['fixture recorder', 'fixture relay'];
+  const frame = {axes:['forward', 'right', 'up'], datum:null};
+  const file = JSON.stringify({schema:'wf.comma.archive.v1', sourceLineage, frame, chunks:[chunk(0)]});
+  await importTrailStream([file], (record, context) => {
+    assert.deepEqual(record, chunk(0));
+    assert.deepEqual(context, {archive:{sourceLineage, frame}});
+    return {added:0};
+  });
+});
+
 test('commits the validated prefix on truncated, malformed and conflicting records', async () => {
   const first = JSON.stringify(chunk(0)), second = JSON.stringify(chunk(1));
   const conflict = chunk(0);

@@ -31,11 +31,12 @@ function run(operation, ...args) {
   });
 }
 
-export const appendDrivingChunk = chunk => run('appendTrailChunk', chunk);
+export const appendDrivingChunk = (chunk, transportContext) => run('appendTrailChunk', chunk, 'Comma capture', transportContext);
 export const appendDrivingPage = page => run('appendReplayPage', page);
 export const importDrivingArchive = archive => run('importTrailArchive', archive);
 export const listDrivingSegments = () => run('listTrailSegments');
 export const importDrivingFile = file => run('importTrailFile', file);
+export const exportDrivingObservations = trip => run('exportDriveObservations', trip);
 export const exportDrivingReplay = rows => run('exportDrive', rows);
 export const readDrivingPages = (...args) => run('readReplayPages', ...args);
 export const readDrivingSamples = (...args) => run('readTrailSamples', ...args);
