@@ -17,7 +17,7 @@ import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ,restsOnSurface} from './plate-movement.
 import {TERRAIN_BOUNDS} from './courtyard-catalog.js';
 import {nativeMovementHistory} from './native-movement-history.js';
 import {createLocalCadence,localConditions,localLinks,destinationLoads,sharedRates} from './local-cadence.js?v=local-world-20261202-2';
-import {classicRecorderEnd} from '../world/classic-recorder.js?v=local-world-20261202-2';
+import {classicRecorderEnd,classicRecorderRoom} from '../world/classic-recorder.js?v=local-world-20261202-2';
 import {emptyWaitRooms,waitRoomView,createDeviceWaitRooms,WAIT_ROOM_REACH_MM} from './wait-rooms.js';
 import {createCityArchive,verifyCityExample} from './city-example-archive.js';
 import {cityReceiptId} from './city-attention.js';
@@ -963,12 +963,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (cadence.remainingBoost) app.breakUntil=app.clock+cadence.remainingBoost/120;
     else app.breakUntil=0;
     // Classic receipts describe the imported prefix only; a local continuation supplies no new receipts.
-    const recorderEnd=classicRecorderEnd(prior);
+    const recorderEnd=classicRecorderEnd(prior,{allowPosition:true}), recorderRoom=classicRecorderRoom(prior);
     movementHistory.expire(tick);
     return {...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
       camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits,lookPitch:local.actor.lookPitch??0,lookRoll:local.actor.lookRoll??0},cameraYaw:yaw,
       sharedPlate:{...prior?.sharedPlate,nativeRecording:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
-        ...(recorderEnd ? {recorderEnd} : {})}};
+        ...(recorderEnd ? {recorderEnd} : {}),...(recorderRoom ? {recorderRoom} : {})}};
   }
   function nearby(actor) {
     let closest=null, best=3*29;

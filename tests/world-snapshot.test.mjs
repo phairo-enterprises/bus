@@ -119,6 +119,7 @@ test('continue a classic Rat Race file, save gate two, then reopen it and finish
   assert.equal(saved.app.gate,2);
   assert.equal(saved.session.tick,72);
   assert.equal(saved.sharedPlate.recorderThroughTick,60);
+  assert.equal(saved.sharedPlate.recorderRoom,'rat');
   assert.equal(saved.session.actor.z,8000);
   assert.equal(saved.camera.yawUnits,256);
   assert.deepEqual(saved.app.outer,original.app.outer);

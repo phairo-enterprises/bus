@@ -1,53 +1,4 @@
 import {selectedScene,selectSceneFile,readDeviceScene,writeDeviceScene,downloadScene,parseSceneSnapshot} from '../world/scene-snapshots.js';
-import {readClassicRecorder} from '../world/classic-recorder.js';
-import {nativeInputNames,nativeMovementHistory} from './native-movement-history.js';
-
-// Replay the retained observations at their original 120 Hz timestamps, including gaps.
-function openRecording(ctx,scene,back){
-  const source=scene.sharedPlate?.nativeRecording;
-  const saved=source && nativeMovementHistory(source).save();
-  const samples=new Map();
-  for(const row of [...(saved?.checkpoints??[]),...(saved?.details??[])])samples.set(row[0],row);
-  const ticks=[...samples.keys()].sort((a,b)=>a-b);
-  const classic=scene.format==='wf-local-scene-1'?readClassicRecorder(scene):null;
-  if(!ticks.length && !classic)throw Error('No retained recorder data in the selected scene.');
-  const first=ticks[0]??0,last=ticks.at(-1)??classic.lastTick;
-  let tick=first, timer=null;
-  const output=document.createElement('p');
-  function paint(){
-    if(!ticks.length){
-      const {actor,mode}=classic.inspect(tick);
-      output.textContent='Tick '+tick+' · '+mode+' · '+[actor.x,actor.y,actor.z].join(', ')+' mm';
-      return;
-    }
-    const row=samples.get(tick);
-    output.textContent='Tick '+tick+' · '+(row?'Position '+row.slice(1,4).join(', ')+' · '+
-      (row.length===9?'checkpoint':nativeInputNames(row).join(', ')||'no input'):'No sample retained.');
-  }
-  function stop(){clearInterval(timer);timer=null;}
-  function draw(){
-    paint();
-    ctx.show({id:'dev-scene-replay',title:'Scene replay',content:output,back,onClose:stop,items:[
-      {id:'play',label:'Play recording',run:()=>{
-        if(timer!==null)return;
-        if(tick>=last)tick=first;
-        const start=performance.now(),from=tick;
-        timer=setInterval(()=>{
-          try{
-            tick=Math.min(last,from+Math.floor((performance.now()-start)*.12));paint();
-            if(tick===last)stop();
-          }catch(error){stop();ctx.toast(error.message);}
-        },32);
-      }},
-      {id:'pause',label:'Pause recording',run:stop},
-      {id:'seek',label:'Inspect tick',run:()=>ctx.edit('Recorded tick',String(tick),value=>{
-        if(!/^\d+$/.test(value) || Number(value)<first || Number(value)>last)throw Error('Choose a tick from '+first+' to '+last+'.');
-        tick=Number(value);draw();
-      },draw)}
-    ]});
-  }
-  draw();
-}
 
 export function openDevelopmentCommands(ctx,note=''){
   const refresh=message=>openDevelopmentCommands(ctx,message);
@@ -89,7 +40,11 @@ export function openDevelopmentCommands(ctx,note=''){
       {id:'resume',label:'Resume selected scene',disabled:!scene,run:()=>ctx.resumeSnapshot(structuredClone(scene))},
       {id:'export',label:'Export original snapshot',disabled:!file,run:()=>downloadScene(file.text,file.filename)},
       {id:'export-current',label:'Export current scene',disabled:!ctx.world.canCapture(),run:()=>{const data=capture();downloadScene(data.text,data.name);}},
-      {id:'replay',label:'Replay selected recording',disabled:!scene,run:()=>openRecording(ctx,scene,()=>refresh())},
+      {id:'replay',label:'Replay selected recording',disabled:!scene,run:async()=>{
+        const current=ctx.currentVisit();
+        const {openRecording}=await import('./saved-scene-playback.js');
+        if(current() && selectedScene()===file)openRecording(ctx,scene,refresh);
+      }},
       {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())}
     ]});
 }
