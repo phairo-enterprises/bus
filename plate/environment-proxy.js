@@ -132,7 +132,7 @@ function eligible(o){
     m.onBeforeCompile===Object.getPrototypeOf(m).onBeforeCompile;
 }
 
-export function createEnvironmentProxies(T,budget={spent:0}){
+export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
   const terrain=new Map();
   let warmTurn=0;
   let cache=new WeakMap(),objects=new Set(),bakes=new Set(),materials=new Set(),cities=null;
@@ -143,7 +143,7 @@ export function createEnvironmentProxies(T,budget={spent:0}){
   let surfaces=null,warming=null;
   function clearStage(){
     for(const lod of terrain.values())lod.dispose();terrain.clear();
-    surfaces=null;warming=null;unclaimed.clear();
+    surfaces=null;warming=null;budget.unclaimed-=unclaimed.size;unclaimed.clear();
     for(const o of objects){
       const d=o.environmentLod;o.geometry=d.geometry;o.material=d.material;
       if(o[noRaycast]){o.raycast=o[noRaycast];delete o[noRaycast];}
@@ -155,7 +155,7 @@ export function createEnvironmentProxies(T,budget={spent:0}){
   }
   // Prepare exact geometry reductions ahead of a predicted camera pose.
   function warm(point,actor,camera,focal,deadline){
-    if(!camera || !objects.size || !(focal>0) || unclaimed.size>=4)return true;
+    if(!camera || !objects.size || !(focal>0) || budget.unclaimed>=4)return true;
     if(warming && warming.store.has(warming.key))warming=null;
     if(!warming){
       ahead.copy(camera,false);
@@ -186,13 +186,13 @@ export function createEnvironmentProxies(T,budget={spent:0}){
       if(result.done){
         const card=result.value;
         if(card){
-          bakes.add(card);unclaimed.add(card);
+          bakes.add(card);unclaimed.add(card);budget.unclaimed++;
         }
         warming.store.set(warming.key,card);
         warming=null;
       }
     }
-    return unclaimed.size>=4;
+    return budget.unclaimed>=4;
   }
   function dispose(){clearStage();for(const s of snapshots.values())s.dispose();snapshots.clear();}
   function index(stage,authored,mapId='world'){
@@ -235,7 +235,7 @@ export function createEnvironmentProxies(T,budget={spent:0}){
         budget.spent+=performance.now()-now;
       }
       d.planar=variants.get(d.material.vertexColors);
-      unclaimed.delete(d.planar);
+      if(unclaimed.delete(d.planar))budget.unclaimed--;
     }
     const b=d.planar;
     show=Boolean(show&&b);

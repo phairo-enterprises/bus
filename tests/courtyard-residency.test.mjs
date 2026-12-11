@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {createCourtyardStream} from '../plate/courtyard-stream.js';
 import {TERRAIN_CHUNKS} from '../plate/courtyard-catalog.js';
+import {createCourtyardStage} from '../plate/courtyard-stage.js';
 import {createPlateRenderer} from '../plate/plate-render.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 import {worldSpace,WORLD_PLACES} from '../plate/world-landmarks.js';
@@ -34,6 +35,22 @@ test('a reversal retains installed support until the latest wanted set can commi
   assert.ok(stream.around(west,z,960));assert.equal(installs.length,3);
   assert.deepEqual(installs[2].space.terrainPreview,first.space.terrainPreview);
   assert.deepEqual([...installs[2].space.residentSupport.keys()],[...first.space.residentSupport.keys()]);
+});
+
+test('an entering neighbor recuts only the overlapping slab of a retained tile',()=>{
+  const rows=[...tiles.values()].flat().sort(([a],[b])=>a-b).map(([,p])=>p);
+  const retainedId='viaduct-bypass-ridge',clippedId='creator-hollow-walk',neighborId='creator-edge-promenade';
+  const before={plates:rows.filter(p=>[retainedId,clippedId].includes(p.id)),terrainPreview:[]};
+  const after={...before,plates:rows.filter(p=>[retainedId,clippedId,neighborId].includes(p.id))};
+  const stage=new T.Group(),terrain=createCourtyardStage(T,stage,before,{addTerrain(){},removeTerrain(){}},{removeTerrain(){},updateTerrain(){}});
+  const roots=id=>stage.children.filter(o=>o.userData.plateId===id);
+  terrain.sync(terrain.plan(before),before);
+  const steady=roots(retainedId),original=roots(clippedId);
+  assert.ok(steady.length && original.length);
+  terrain.sync(terrain.plan(after),after);
+  assert.deepEqual(roots(retainedId),steady);
+  assert.ok(roots(clippedId).length && roots(clippedId).every(o=>!original.includes(o)));
+  assert.ok(roots(neighborId).length);terrain.clear();assert.equal(stage.children.length,0);
 });
 
 for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
