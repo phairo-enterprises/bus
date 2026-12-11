@@ -78,7 +78,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
     turnPanelKey:'old',turnNotice:{hidden:false,replaceChildren:()=>cleared++},$:()=>toast,toastTimer:null,clearTimeout,
     touchDeck:{pageId:'minimap-pin-position-1'},releaseInputs:()=>releases++,closeDialog:()=>closed++,
     preparePinMap:()=>{},lastPinSample:{},observationMap:mapCanvas,minimapPins:{revision:0},courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
-    shellActive:on,document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
+    shellActive:on,savedSceneHolds:new Set(),document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
     world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},
     game:{getState:()=>scene,notePaint:(_time,_cost,_gap,_budget,active)=>activePaints.push(active),driving:{view:identity}},playBudget:()=>({rendering:false}),gauge:{syncScope:idle},
@@ -102,6 +102,13 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   assert.ok(activePaints.slice(-3).every(active=>active===false));
   assert.equal(ticks.length,32);
   assert.equal(mapCanvas.hidden,false);
+
+  runtime.savedSceneHolds.add('replay');
+  const beforeReplay=submissions.length;
+  frame(650);
+  assert.equal(submissions.length,beforeReplay);
+  assert.equal(ticks.length,32);
+  runtime.savedSceneHolds.clear();
 
   lens.pitch=.4;
   frame(651);

@@ -11,15 +11,20 @@ const position=point=>[point.xMm,point.yMm,point.zMm].map(metres).join(' / ');
 const stamp=ms=>(ms/1000).toFixed(3)+' s';
 
 function importCapture(ctx,done){
+  const stillHere=ctx.currentVisit();
   const input=document.createElement('input');
   input.type='file';input.accept='.json,application/json';
   input.onchange=async()=>{
-    const file=input.files[0];if(!file)return;
+    const file=input.files[0];if(!file || !stillHere())return;
     try{
       const result=await importDrivingFile(file);
+      if(!stillHere())return;
       ctx.toast(result.driveHash?'Verified fitted replay · '+result.driveHash.slice(0,12):'Imported capture · '+result.trip);
-    }catch(error){ctx.toast(error.message);}
-    if(ctx.isPage('passapp'))done();
+    }catch(error){if(stillHere())ctx.toast(error.message);}
+    // Fitting may fail after original observations have committed.
+    if(stillHere()){
+      try{await done();}catch(error){if(stillHere())ctx.toast(error.message);}
+    }
   };
   input.click();
 }
@@ -82,7 +87,9 @@ function planDirectory(ctx,back){
 export function openPassAppCommands(ctx){
   const home=()=>openPassAppCommands(ctx);
   async function drives(){
+    const stillHere=ctx.currentVisit();
     const [observed,replayed]=await Promise.all([listDriveObservations(),listDrivingSegments()]);
+    if(!stillHere())return;
     const groups=new Map(observed.map(row=>[row.trip+'/'+row.segment,{observed:row}]));
     for(const row of replayed){
       const id=row.trip+'/'+row.segment;
@@ -93,11 +100,13 @@ export function openPassAppCommands(ctx){
       items,back:home});
   }
   async function inspect(group,start){
+    const stillHere=ctx.currentVisit();
     const info=group.observed??group.replay,{trip,segment}=info;
     const end=Math.max(group.replay?.next??0,(group.observed?.lastIndex??-1)+1);
     const [observed,pages]=await Promise.all([
       readDriveObservations(trip,segment,start,windowSize),
       start<(group.replay?.next??0)?readDrivingPages(trip,segment,start,Math.min(windowSize,group.replay.next-start)):[]]);
+    if(!stillHere())return;
     const fits=pages.map(p=>({page:p.artifact,sampler:createReplaySampler(p.artifact)}));
     const samples=fits.flatMap(f=>f.sampler.samples),raw=observed.map(r=>r.point);
     const times=[...new Set([...samples,...raw].map(p=>p.tMs))].sort((a,b)=>a-b);

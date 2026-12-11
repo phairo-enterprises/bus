@@ -1,11 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {appendTrailChunk,readReplayPages} from '../plate/comma-trail-store.js';
-import {listDriveObservations,readDriveObservations} from '../plate/pass-app-observations.js';
+import {listDriveObservations,readDriveObservations,retainDriveObservations} from '../plate/pass-app-observations.js';
+import {openPassAppCommands} from '../plate/pass-app-commands.js';
 import {forecastReplayPage,replayPage} from '../plate/character-path-replay.js';
 import {recentDriver} from '../plate/pass-app-driver.js';
 import {openWaitRoomCommands,openWaitTextCommands} from '../plate/wait-room-commands.js';
 if(!globalThis.indexedDB)await import('fake-indexeddb/auto');
+
+test('Back from Saved drives wins over a pending read of the selected drive',async()=>{
+  const trip='ab'.repeat(16);
+  await retainDriveObservations([{trip,segment:0,start:0,samples:[
+    {tMs:10,xMm:0,yMm:0,zMm:0,yawMrad:0}
+  ]}],'navigation fixture');
+  let page;
+  const ctx={
+    show(next){page=next;},
+    currentVisit(){const origin=page;return ()=>page===origin;},
+    back(){page=null;}
+  };
+  openPassAppCommands(ctx);
+  await page.items.find(item=>item.id==='drives').run();
+  assert.equal(page.id,'passapp-drives');
+  const pending=page.items.find(item=>item.id===trip+'/0').run();
+  page.back();
+  await pending;
+  assert.equal(page.id,'passapp');
+});
 
 test('a failed fit preserves the original observation and allows a correction and forecast without altering history',async()=>{
   const trip='b7'.repeat(16),point=(tMs,xMm)=>({tMs,xMm,yMm:0,zMm:0,yawMrad:0});

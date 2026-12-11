@@ -3448,9 +3448,21 @@ const textNavigation=createTextNavigation({
 });
 const reviveStick={x:0,y:0};
 const featureKeyboard=createFeatureKeyboard(root,()=>touchDeck,toast);
+const savedSceneHolds=new Set();
+function parkSavedScenePlayback(){
+  const hold=Symbol();
+  savedSceneHolds.add(hold);
+  if(savedSceneHolds.size===1){
+    releaseInputs();
+    syncShell();
+  }
+  return ()=>{
+    if(savedSceneHolds.delete(hold) && !savedSceneHolds.size)syncShell();
+  };
+}
 function startFeature(title){
   const ctx=featureKeyboard.begin(title);
-  return Object.assign(ctx,{game,world,toast,navigation:textNavigation,
+  return Object.assign(ctx,{game,world,toast,navigation:textNavigation,parkSavedScenePlayback,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
     openPins:back=>openPinControls(back,ctx.show),openConnection:back=>openSharedConnection(ctx,back),
     resumeSnapshot(snapshot){
@@ -3772,10 +3784,10 @@ if(sandbox)demoSave.start(sandbox,()=>{
   rememberLocalPlayer=true;
   const snapshot=world.capture();
   if(snapshot)try{window.localStorage.setItem(localPlayerKey,JSON.stringify(snapshot));}catch{}
-});
+},()=>savedSceneHolds.size===0);
 function frame(time) {
   displayFrame=null;
-  if(!shellActive() || document.hidden) return;
+  if(savedSceneHolds.size || !shellActive() || document.hidden) return;
   advanceCabinetTurn(time);
   if(currentDialog==='comma' && panel.open){
     const watching=drivingSession.draw(time,renderer,canvas);
@@ -4016,7 +4028,7 @@ function syncShell() {
   if (!shellActive() && lessonOpen)EngineLessonPanel.close();
   if (!shellActive() && isHollowSoul()) hollowScene.close();
   const active=shellActive() && !document.hidden;
-  game.setPaused(!active || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
+  game.setPaused(!active || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
   if(!active) {
     turnRendering?.reset();
     reviveOptics?.hide();
@@ -4033,6 +4045,12 @@ function syncShell() {
     return;
   }
   touchDeck?.refresh();
+  if(savedSceneHolds.size){
+    if(displayFrame!==null)cancelAnimationFrame(displayFrame);
+    displayFrame=null;
+    lastDisplayTime=null;
+    return;
+  }
   if(renderer && displayFrame===null) displayFrame=requestAnimationFrame(frame);
 }
 function openEntry() {

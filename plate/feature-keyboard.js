@@ -1,7 +1,7 @@
 // Content belongs to the plate. Commands and editable fields belong to the mounted keyboard.
 export function createFeatureKeyboard(root, keyboard, report) {
   const doc=root.ownerDocument;
-  let active=null;
+  let activeContent=null;
   let generation=0, replacing=false;
   function guarded(run){
     let pending=false;
@@ -34,19 +34,25 @@ export function createFeatureKeyboard(root, keyboard, report) {
       if(page.content)content.append(page.content);
     }
     const items=page.items.map(item=>item.run?{...item,run:guarded(item.run)}:item);
-    replacing=true;
-    try{deck.openPage({...page,items,back:page.back??back,onClose(){
+    let closed=false;
+    function closeContent(invalidate){
+      if(closed)return;
+      closed=true;
       content.remove();
-      if(active===page)active=null;
-      if(!replacing)generation++;
+      if(activeContent===content)activeContent=null;
+      if(invalidate)generation++;
       page.onClose?.();
-    }});}finally{replacing=false;}
-    if(deck.pageId!==page.id){page.onClose?.();return;}
-    active=page;
+    }
+    replacing=true;
+    try{deck.openPage({...page,items,back:page.back??back,onClose:()=>closeContent(!replacing)});}
+    finally{replacing=false;}
+    if(closed || deck.pageId!==page.id){closeContent(false);return false;}
+    activeContent=content;
     if(content.childElementCount)root.append(content);
+    return true;
   }
   function back(){keyboard().openApps();}
-  function edit(label,initialValue,submit,cancel=back){
+  function edit(label,initialValue,submit,cancel=back,onClose){
     const field=doc.createElement('input');
     field.type='text';
     field.className='cb-search';
@@ -62,7 +68,7 @@ export function createFeatureKeyboard(root, keyboard, report) {
         if(!event.repeat)accept();
       }
     });
-    show({id:'feature-text-entry',title:label,description:label,field,items:[],back:cancel});
+    if(!show({id:'feature-text-entry',title:label,description:label,field,items:[],back:cancel,onClose}))return;
     keyboard().openField(field,cancel,accept);
     field.select();
   }
@@ -72,9 +78,16 @@ export function createFeatureKeyboard(root, keyboard, report) {
       if(owner===generation)show(page);
       else page.onClose?.();
     }
+    // A page id can be reopened while an earlier storage read or picker is pending.
+    function currentVisit(){
+      const visit=activeContent,deck=keyboard();
+      const pageId=deck.pageId,field=deck.editingField;
+      return ()=>Boolean(visit && activeContent===visit && owner===generation &&
+        (pageId ? deck.pageId===pageId : field && deck.editingField===field));
+    }
     present({id:'feature-opening',title,items:[],description:'Opening '+title+'…'});
-    return {show:present,back,edit(...args){if(owner===generation)edit(...args);},
+    return {show:present,back,currentVisit,edit(...args){if(owner===generation)edit(...args);},
       isPage:id=>owner===generation && keyboard().pageId===id};
   }
-  return {begin,get active(){return Boolean(active);}};
+  return {begin,get active(){return Boolean(activeContent);}};
 }
