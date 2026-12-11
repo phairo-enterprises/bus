@@ -36,7 +36,19 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     const id=snapshotPlateId(entry.object);
     if(!id)return;
     if(!groups.has(id))groups.set(id,{id,entries:[],bounds:new T.Box3(),views:new Set()});
-    groups.get(id).entries.push(entry);
+    const group=groups.get(id);
+    entry.snapshotGroup=group;
+    group.entries.push(entry);
+  }
+  function remove(entry){
+    const group=entry.snapshotGroup;
+    if(!group)return;
+    for(const view of group.views)release(view);
+    active.delete(group.id);
+    group.entries.splice(group.entries.indexOf(entry),1);
+    if(!group.entries.length)groups.delete(group.id);
+    else group.sources=null;
+    entry.snapshotGroup=null;
   }
   // Snapshot the authored surfaces when a component already has its own LOD.
   const sourceMaterial=o=>o.environmentLod?.material??o.material;
@@ -307,6 +319,6 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
       for(const tile of active.values())for(const proxy of tile.proxies)proxy.visible=false;
     }
   }
-  return {add,finishIndex,update,draw,active,clear,invalidateViews,dispose(){clear();geometry.dispose();},
+  return {add,remove,finishIndex,update,draw,active,clear,invalidateViews,dispose(){clear();geometry.dispose();},
     inspect:()=>({captures,hits,plates:active.size,views:tiles.size,pixels,sourceTriangles,drawTriangles})};
 }

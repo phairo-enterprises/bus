@@ -46,12 +46,12 @@ export function createCourtyardStream(changed,read=readTile) {
   const prefetched=new Map();
   let forecastOrigin=null;
   let signature='',rows=[],preview=previewBatches,wanted=new Set(),installedOwners=new Set(),lastBounds='';
-  let siteSignature,sites;
+  let siteSignature,siteBase,sites,revision=0;
   function install(){
     if([...wanted].some(id=>!resident.has(id)))return;
     const key=[...wanted].sort().join('/');
     if(key===signature)return;
-    signature=key;
+    signature=key;revision++;
     installedOwners=new Set(wanted);
     rows=[...wanted].flatMap(id=>resident.get(id)).sort((a,b)=>a[0]-b[0]).map(([,p])=>p);
     preview=previewBatches.filter(batch=>!wanted.has(batch.owner));
@@ -96,7 +96,7 @@ export function createCourtyardStream(changed,read=readTile) {
       for(const [loX,hiX,loZ,hiZ] of bounds)
         for(let ix=loX;ix<=hiX;ix++)for(let iz=loZ;iz<=hiZ;iz++)
           for(const owner of TERRAIN_CELLS[ix+','+iz]??[])wanted.add(owner);
-      for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
+      for(const id of resident.keys())if(!wanted.has(id) && !installedOwners.has(id))resident.delete(id);
       lastBounds=key;
     }
     let ready=true;
@@ -112,15 +112,15 @@ export function createCourtyardStream(changed,read=readTile) {
     if(ready)install();
     return ready;
   }
-  function layout(base) {
+  function layout(base,baseRevision=0) {
     const plates=base.space.plates.filter(p=>!byId.has(p.id)), at=base.space.foundationCount??base.places.length+1;
     const physical=[...plates.slice(0,at),...rows,...plates.slice(at)];
-    if(siteSignature!==base.signature) {
+    if(!sites || siteSignature!==base.signature || siteBase!==baseRevision) {
       sites=[...plates.slice(0,at),...TERRAIN_OVERVIEW,...plates.slice(at)];
-      siteSignature=base.signature;
+      siteSignature=base.signature;siteBase=baseRevision;
     }
     return {...base,signature:base.signature+';terrain:'+signature,
-      space:{...base.space,plates:physical,terrainPreview:preview,installedTerrainOwners:installedOwners,populationSites:sites,
+      space:{...base.space,plates:physical,courtyardResidency:{base:baseRevision,layout:base.signature,revision},terrainPreview:preview,installedTerrainOwners:installedOwners,populationSites:sites,
         residentSupport:new Map(physical.map(p=>[p.id,p]))}};
   }
   return {around,layout,warm,get loading(){return pending.size>0;}};

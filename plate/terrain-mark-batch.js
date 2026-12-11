@@ -1,8 +1,8 @@
 // Field ownership, plate snapshots and visibility operate on individual treads.
 // Only combine the opaque pieces admitted to this particular world submission.
-export function createTerrainMarkBatch(T,stage,own,submit,allowUint32,maxTextureSize){
+export function createTerrainMarkBatch(T,stage,own,submit,allowUint32,maxTextureSize,roots=stage.children){
   const groups=new Map();
-  for(const object of stage.children){
+  for(const object of roots){
     if(!object.terrainMarking && !object.userData.spiralBoard)continue;
     const material=object.material;
     if(!groups.has(material))groups.set(material,[]);

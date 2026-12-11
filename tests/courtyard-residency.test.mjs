@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {createCourtyardStream} from '../plate/courtyard-stream.js';
+import {TERRAIN_CHUNKS} from '../plate/courtyard-catalog.js';
+import {createPlateRenderer} from '../plate/plate-render.js';
+import {createFallbackRenderer} from '../plate/render-fallback.js';
+import {worldSpace,WORLD_PLACES} from '../plate/world-landmarks.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+const base={places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
+const tiles=new Map(await Promise.all(Object.entries(TERRAIN_CHUNKS).map(async ([id,chunk])=>
+  [id,JSON.parse(await readFile(new URL('..'+chunk.url,import.meta.url)))])));
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const z=6730,west=-5057,east=-5055;
+
+test('a reversal retains installed support until the latest wanted set can commit',async()=>{
+  const deferred=new Map(),installs=[];
+  const stream=createCourtyardStream(()=>installs.push(stream.layout(base)),id=>new Promise(resolve=>deferred.set(id,resolve)));
+  function finish(){for(const [id,resolve] of deferred)resolve(tiles.get(id));deferred.clear();}
+  stream.around(west,z,960);await flush();finish();await flush();
+  assert.ok(stream.around(west,z,960));const first=installs[0];
+  assert.equal(first.space.installedTerrainOwners.size,5);
+  assert.equal(stream.around(east,z,960),false);await flush();
+  assert.ok(deferred.size);
+  assert.ok(stream.around(west,z,960));finish();await flush();
+  assert.ok(stream.around(west,z,960));assert.equal(installs.length,1);
+  assert.equal(first.space.installedTerrainOwners,stream.layout(base).space.installedTerrainOwners);
+  assert.equal(stream.around(east,z,960),false);await flush();finish();await flush();
+  assert.ok(stream.around(east,z,960));assert.equal(installs.length,2);
+  assert.equal(installs[1].space.installedTerrainOwners.size,8);
+  assert.ok(stream.around(west,z,960));assert.equal(installs.length,3);
+  assert.deepEqual(installs[2].space.terrainPreview,first.space.terrainPreview);
+  assert.deepEqual([...installs[2].space.residentSupport.keys()],[...first.space.residentSupport.keys()]);
+});
+
+for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
+  test(name+' retains cabinet, terrain and geometry identities across the Hollow Soul road boundary',async t=>{
+    const groups=[];
+    const context=new Proxy({measureText:()=>({width:32}),createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+      getImageData:()=>({data:new Uint8ClampedArray(4)}),createLinearGradient:()=>({addColorStop(){}})},
+      {get:(target,key)=>target[key]??(()=>{})});
+    const doc={createElement(){return Object.assign(new EventTarget(),{style:{},dataset:{},append(){},remove(){},setAttribute(){},replaceChildren(){},getContext:()=>context});}};
+    const canvas=Object.assign(doc.createElement(),{ownerDocument:doc,clientWidth:960,clientHeight:540,after(){}});
+    const gl={MAX_VIEWPORT_DIMS:1,MAX_RENDERBUFFER_SIZE:2,getParameter:key=>key===1?[8192,8192]:8192};
+    const engine={...T,Group:class extends T.Group {constructor(){super();groups.push(this);}},
+      TextureLoader:class{load(){return new T.Texture();}},WebGLRenderer:class{capabilities={isWebGL2:true};getContext(){return gl;}}};
+    const game=createPlateGame(null),baseline=game.getState();
+    for(const [key,value] of Object.entries({THREE:engine,document:doc,window:new EventTarget(),localStorage:{getItem:()=>null,setItem(){}}})){
+      const old=Object.getOwnPropertyDescriptor(globalThis,key);Object.defineProperty(globalThis,key,{value,configurable:true});
+      t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);
+    }
+    const renderer=create(canvas),stream=createCourtyardStream(()=>{},async id=>tiles.get(id)),stop=new Error('camera reached');
+    const saved=new Map(),times=[],churn=[];
+    const disposed=new Set();
+    let stage,currentLayout,lastKey,previous=new Set(),previousDisposals=0;
+    async function frame(x,baseRevision=0){
+      if(!stream.around(x,z,960)){await flush();assert.ok(stream.around(x,z,960));}
+      const layout=stream.layout(base,baseRevision),key=layout.signature+'/'+baseRevision;
+      if(lastKey!==key){currentLayout=layout;lastKey=key;}
+      const map={...baseline.map,worldLayout:currentLayout,space:{...baseline.map.space,...currentLayout.space}};
+      const state={...baseline,map,mapId:map.id,actor:{...baseline.actor,x,z}};
+      const time=performance.now();
+      assert.throws(()=>renderer.draw(state,{wakeMap:true,observeCabinet(){throw stop;}}),error=>error===stop);
+      times.push(Math.round((performance.now()-time)*10)/10);
+      stage=groups.findLast(g=>g.parent?.isScene && g.children.some(c=>c.userData.cabinetId));
+      assert.ok(stage);
+      const parts=new Set(stage.children);
+      churn.push({roots:parts.size,removed:[...previous].filter(o=>!parts.has(o)).length,disposed:disposed.size-previousDisposals});
+      previous=parts;previousDisposals=disposed.size;
+      for(const o of parts)if(!saved.has(o)){
+        saved.set(o,o.geometry);
+        o.geometry?.addEventListener('dispose',()=>disposed.add(o.geometry));
+      }
+      return {parts,owners:new Set(layout.space.installedTerrainOwners)};
+    }
+    const first=await frame(west);
+    const cabinet=[...first.parts].find(o=>o.userData.cabinetId),road=[...first.parts].find(o=>o.userData.plateId==='hollow-R3-W3-x-0');
+    assert.ok(cabinet && road);
+    const stable=await frame(west+0.2),crossed=await frame(east),back=await frame(west);
+    assert.deepEqual([first.owners.size,crossed.owners.size,back.owners.size],[5,8,5]);
+    assert.equal(stable.parts.size,first.parts.size);
+    for(const frame of [stable,crossed,back]){
+      assert.ok(frame.parts.has(cabinet));
+      assert.ok(frame.parts.has(road));
+      assert.equal(saved.get(road),road.geometry);assert.ok(!disposed.has(road.geometry));
+    }
+    const entered=[...crossed.parts].filter(o=>o.userData.plateId && !first.parts.has(o));
+    assert.ok(entered.length>0 && entered.some(o=>!back.parts.has(o)));
+    assert.ok([...first.parts].some(o=>o.userData.terrainPreview && !crossed.parts.has(o)));
+    assert.ok([...back.parts].some(o=>o.userData.terrainPreview));
+    await frame(west,1);
+    assert.ok(!stage.children.includes(cabinet),'an authored layout revision still rebuilds the stage');
+    t.diagnostic('structural fixture CPU milliseconds through camera positioning '+JSON.stringify(times)+'; stage roots, removals and watched geometry disposals '+JSON.stringify(churn));
+  });
+}

@@ -97,6 +97,21 @@ test('only the observed plate receives baked vertex colors, and an unchanged vot
   assert.equal(slab.geometry,geometry);assert.equal(slab.bounceSurfaceCount,0);assert.equal(slab.bounceLightBake,undefined);
 });
 
+test('tile arrival and departure retain the light mesh on an unchanged receiver',()=>{
+  const {floor,slab,map,stage,camera}=scene();
+  const exchange={setMode(){},see(){},lookup:()=>({quadrants:[5,0,0,5],directions:0xffffffff})};
+  const lighting=createBounceLighting(T,{settings:()=>'receive',exchange:()=>exchange});
+  const advance=from=>{for(let t=from;t<from+20;t++)lighting.frame(map,stage,camera,t*210,16);};
+  advance(0);
+  const baked=slab.geometry;assert.ok(slab.bounceLightBake);
+  const other={...floor,id:'neighbor',minX:400,maxX:720},neighbor=slab.clone();
+  neighbor.geometry=new T.BoxGeometry(320,12,360);neighbor.position.x=560;neighbor.userData.plateId=other.id;
+  stage.add(neighbor);map.space.plates=[floor,other];lighting.updateTerrain(map.space,[neighbor]);advance(20);
+  assert.equal(slab.geometry,baked);
+  lighting.removeTerrain([neighbor]);stage.remove(neighbor);map.space.plates=[floor];lighting.updateTerrain(map.space,[]);advance(40);
+  assert.equal(slab.geometry,baked);assert.equal(slab.bounceEdition,1);lighting.clear();
+});
+
 test('automatic lighting bakes a changed offline world once and reuses local character ray probes',()=>{
   const {map,stage,camera,slab}=scene(),source=slab.geometry;
   const lighting=createBounceLighting(T,{actorLighting:true,settings:()=>'auto',exchange:()=>assert.fail('local bake used a network service')});

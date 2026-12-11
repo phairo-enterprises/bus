@@ -132,14 +132,17 @@ function eligible(o){
     m.onBeforeCompile===Object.getPrototypeOf(m).onBeforeCompile;
 }
 
-export function createEnvironmentProxies(T){
-  let cache=new WeakMap(),objects=new Set(),bakes=new Set(),materials=new Set(),cities=null,spent=0;
+export function createEnvironmentProxies(T,budget={spent:0}){
+  const terrain=new Map();
+  let warmTurn=0;
+  let cache=new WeakMap(),objects=new Set(),bakes=new Set(),materials=new Set(),cities=null;
   const scale=new T.Vector3(),worldBounds=new T.Box3(),snapshots=new Map();
   const ahead=new T.PerspectiveCamera(),eye=new T.Vector3(),up=new T.Vector3(0,1,0);
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   const unclaimed=new Set();
   let surfaces=null,warming=null;
   function clearStage(){
+    for(const lod of terrain.values())lod.dispose();terrain.clear();
     surfaces=null;warming=null;unclaimed.clear();
     for(const o of objects){
       const d=o.environmentLod;o.geometry=d.geometry;o.material=d.material;
@@ -148,7 +151,7 @@ export function createEnvironmentProxies(T){
     }
     for(const b of bakes)b.geometry.dispose();
     for(const m of materials)m.dispose();
-    cache=new WeakMap();objects.clear();bakes.clear();materials.clear();cities?.dispose();cities=null;spent=0;
+    cache=new WeakMap();objects.clear();bakes.clear();materials.clear();cities?.dispose();cities=null;
   }
   // Prepare exact geometry reductions ahead of a predicted camera pose.
   function warm(point,actor,camera,focal,deadline){
@@ -195,9 +198,12 @@ export function createEnvironmentProxies(T){
   function index(stage,authored,mapId='world'){
     clearStage();
     cities=createCityParcels(T,stage,snapshots,mapId);
+    indexRoots(stage.children,mapId,root=>authored?.has(root)||root.userData.cityParcel||root.userData.driftingCity);
+  }
+  function indexRoots(roots,mapId,include){
     const ordinals=new Map();
-    for(const [i,root] of stage.children.entries()){
-      if(!authored?.has(root)&&!root.userData.cityParcel&&!root.userData.driftingCity)continue;
+    for(const [i,root] of roots.entries()){
+      if(include && !include(root))continue;
       root.traverse(o=>{
         if(!eligible(o)||triangleCount(o.geometry)<8||o.userData.terrainPreview)return;
         const tag=o.userData,key=tag.cityParcel??tag.plateId??root.userData.landmarkId??('scenery-'+i);
@@ -222,11 +228,11 @@ export function createEnvironmentProxies(T){
       let variants=cache.get(g);
       if(!variants){variants=new Map();cache.set(g,variants);}
       if(!variants.has(d.material.vertexColors)){
-        if(spent>=2)return false;
+        if(budget.spent>=2)return false;
         const b=(!d.material.vertexColors && bakePrimitiveGeometry(T,g))||bakeEnvironmentGeometry(T,g,d.material.vertexColors);
         variants.set(d.material.vertexColors,b);
         if(b)bakes.add(b);
-        spent+=performance.now()-now;
+        budget.spent+=performance.now()-now;
       }
       d.planar=variants.get(d.material.vertexColors);
       unclaimed.delete(d.planar);
@@ -256,14 +262,33 @@ export function createEnvironmentProxies(T){
     o.userData.renderLodVariant=show?'proxy':'source';
     return show;
   }
-  function prepare(eyes,camera,focal,resolve){spent=0;cities?.prepare(eyes,camera,focal,resolve);}
-  return {index,select,dispose,clearStage,prepare,warm,inspect(){
+  function prepare(eyes,camera,focal,resolve){budget.spent=0;cities?.prepare(eyes,camera,focal,resolve);}
+  function addTerrain(key,roots,mapId){
+    const lod=createEnvironmentProxies(T,budget);
+    lod.indexRoots(roots,mapId);terrain.set(key,lod);return lod;
+  }
+  function removeTerrain(key){terrain.get(key)?.dispose();terrain.delete(key);}
+  function warmView(...args){
+    if(!terrain.size)return warm(...args);
+    // Share the speculative work deadline across the persistent scenery and tiles.
+    const candidates=[warm,...Array.from(terrain.values(),lod=>lod.warm)];
+    const start=warmTurn++%candidates.length;
+    for(let i=0;i<candidates.length;i++){
+      if(performance.now()>=args[4] || !candidates[(start+i)%candidates.length](...args))return false;
+    }
+    return true;
+  }
+  return {index,indexRoots,addTerrain,removeTerrain,select,dispose,clearStage,prepare,warm:warmView,inspect(){
     let active=0,sourceTriangles=0,proxyTriangles=0;
     for(const o of objects)if(o.visible&&o.environmentLod.active){
       active++;sourceTriangles+=o.environmentLod.bake.sourceCount;proxyTriangles+=o.environmentLod.bake.proxyCount;
     }
     const activeParcels=cities?.parcels.filter(p=>p.active)??[];
-    return {eligible:objects.size,active,sourceTriangles,proxyTriangles,cityParcels:activeParcels.length,
+    const stats={eligible:objects.size,active,sourceTriangles,proxyTriangles,cityParcels:activeParcels.length,
       citySourceDraws:activeParcels.reduce((sum,p)=>sum+p.rows.length,0)};
+    for(const lod of terrain.values()){
+      const child=lod.inspect();for(const key of Object.keys(stats))stats[key]+=child[key];
+    }
+    return stats;
   }};
 }
