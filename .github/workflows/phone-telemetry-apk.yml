@@ -6,6 +6,7 @@ on:
     branches: [gh-pages]
     paths:
       - "android/phone-telemetry/**"
+      - ".github/workflows/phone-telemetry-apk.yml"
   pull_request:
     branches: [gh-pages]
     paths:
@@ -19,6 +20,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      update_ready: ${{ steps.verify.outputs.update_ready }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,8 +33,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Restore retained Android signing identity
+        id: signing
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/gh-pages'
+        shell: bash
+        env:
+          MAX_ANDROID_KEYSTORE_BASE64: ${{ secrets.MAX_ANDROID_KEYSTORE_BASE64 }}
+          MAX_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MAX_ANDROID_KEYSTORE_PASSWORD }}
+          MAX_ANDROID_KEY_ALIAS: ${{ secrets.MAX_ANDROID_KEY_ALIAS }}
+          MAX_ANDROID_KEY_PASSWORD: ${{ secrets.MAX_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo 'restored=false' >> "$GITHUB_OUTPUT"
+          for name in MAX_ANDROID_KEYSTORE_BASE64 MAX_ANDROID_KEYSTORE_PASSWORD MAX_ANDROID_KEY_ALIAS MAX_ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo '::notice::Retained signing is not configured. This run will produce a review artifact only.'
+              exit 0
+            fi
+          done
+          umask 077
+          keystore="$RUNNER_TEMP/phone-signing.keystore"
+          printf '%s' "$MAX_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          test -s "$keystore"
+          printf 'keystore_path=%s\n' "$keystore" >> "$GITHUB_OUTPUT"
+          echo 'restored=true' >> "$GITHUB_OUTPUT"
       - name: Build and check Android recorder
         working-directory: android/phone-telemetry
+        env:
+          MAX_ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          MAX_ANDROID_KEYSTORE_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEYSTORE_PASSWORD || '' }}
+          MAX_ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_ALIAS || '' }}
+          MAX_ANDROID_KEY_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_PASSWORD || '' }}
         run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Run standalone model checks
         working-directory: android/phone-telemetry
@@ -49,12 +81,22 @@ jobs:
             java -ea -cp "$classes" "${name//\//.}"
           done
       - name: Verify the installable package
+        id: verify
         working-directory: android/phone-telemetry
         shell: bash
+        env:
+          SIGNING_RESTORED: ${{ steps.signing.outputs.restored }}
+          MAX_ANDROID_SIGNING_CERT_SHA256: ${{ vars.MAX_ANDROID_SIGNING_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          echo 'update_ready=false' >> "$GITHUB_OUTPUT"
           apk=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          signing_report="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk")"
+          printf '%s\n' "$signing_report"
+          mapfile -t fingerprints < <(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / { print tolower($NF) }' <<< "$signing_report")
+          test "${#fingerprints[@]}" -eq 1
+          actual="${fingerprints[0]}"
+          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           test "$("$analyzer" manifest application-id "$apk")" = "com.backupstrats.telemetry"
           perms="$("$analyzer" manifest permissions "$apk")"
@@ -63,7 +105,31 @@ jobs:
             exit 1
           fi
           install -m 0644 "$apk" "$RUNNER_TEMP/phone-telemetry.apk"
-      - name: Publish debug APK
+          expected="${MAX_ANDROID_SIGNING_CERT_SHA256,,}"
+          if [[ -f signing-certificate.sha256 ]]; then
+            pinned="$(tr -d '[:space:]' < signing-certificate.sha256)"
+            if [[ -n "$expected" && "$expected" != "$pinned" ]]; then
+              echo '::error::Configured and committed Android certificate pins disagree.'
+              exit 1
+            fi
+            expected="$pinned"
+          fi
+          {
+            echo '### Android APK signing'
+            printf 'Signer certificate SHA-256: `%s`\n\n' "$actual"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SIGNING_RESTORED" == true && "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            if [[ "$actual" != "$expected" ]]; then
+              echo 'Publication blocked: the retained key does not match the expected certificate.' >> "$GITHUB_STEP_SUMMARY"
+              echo '::error::Retained Android signing certificate mismatch.'
+              exit 1
+            fi
+            echo 'update_ready=true' >> "$GITHUB_OUTPUT"
+            echo 'Retained signing identity verified. This APK is eligible for preview publication.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Review artifact only. A retained signing key and matching public certificate pin are required for publication; no new public APK will be released.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Preserve review APK
         uses: actions/upload-artifact@v4
         with:
           name: phone-telemetry-debug
@@ -87,10 +153,14 @@ jobs:
           name: phone-interface-android-35
           path: ${{ runner.temp }}/phone-interface
           if-no-files-found: warn
+      - name: Remove temporary signing material
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/phone-signing.keystore"
 
   publish-preview:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages' && needs.build.outputs.update_ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -115,7 +185,7 @@ jobs:
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --draft --prerelease --title "MAX Traversal for Android · preview ${GITHUB_SHA:0:8}" \
-              --notes "Android 10 or later. Download MAX-Traversal.apk to install this debug-signed preview."
+              --notes "Android 10 or later. Download MAX-Traversal.apk to install this preview signed with the retained MAX Traversal identity."
           fi
           release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
           if ! jq -e --arg name "$asset" 'any(.assets[]; .name == $name and .size > 0)' <<< "$release" >/dev/null; then

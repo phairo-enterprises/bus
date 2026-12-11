@@ -47,7 +47,7 @@ def dump():
 
 
 def bounds(node):
-    numbers = [int(n) for n in re.findall(r"\d+", node.get("bounds", ""))]
+    numbers = [int(n) for n in re.findall(r"-?\d+", node.get("bounds", ""))]
     return numbers if len(numbers) == 4 else [0, 0, 0, 0]
 
 
@@ -58,6 +58,11 @@ def matches(node, label):
 def locate(label, field=False):
     for _ in range(16):
         _, root = dump()
+        scroll = next((n for n in root.iter() if n.get("scrollable") == "true"
+                       and n.get("package") == PACKAGE), None)
+        viewport = bounds(scroll) if scroll is not None else None
+        guard = max(2, (viewport[3] - viewport[1]) // 40) if viewport else 0
+        direction = 1
         for parent in root.iter():
             children = list(parent)
             for index, node in enumerate(children):
@@ -69,14 +74,17 @@ def locate(label, field=False):
                         continue
                 left, top, right, bottom = bounds(node)
                 if right > left and bottom > top:
+                    if viewport and not (viewport[0] <= left < right <= viewport[2]
+                                         and viewport[1] + guard < top < bottom < viewport[3] - guard):
+                        direction = -1 if top <= viewport[1] + guard else 1
+                        continue
                     return node
-        scroll = next((n for n in root.iter() if n.get("scrollable") == "true"
-                       and n.get("package") == PACKAGE), None)
         if scroll is None:
             break
         left, top, right, bottom = bounds(scroll)
         x, margin = (left + right) // 2, max(1, (bottom - top) // 5)
-        shell("input", "swipe", x, bottom - margin, x, top + margin, 350)
+        start, end = (bottom - margin, top + margin) if direction == 1 else (top + margin, bottom - margin)
+        shell("input", "swipe", x, start, x, end, 350)
     raise AssertionError("Visible control not found: " + label)
 
 
@@ -87,9 +95,15 @@ def tap(node):
 
 
 def capture(name, *labels):
-    raw, root = dump()
-    (args.output / (name + ".xml")).write_text(raw, encoding="utf-8")
-    (args.output / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    for _ in range(8):
+        raw, root = dump()
+        ready = all(any(matches(n, label) for n in root.iter()) for label in labels)
+        if ready:
+            break
+        time.sleep(.3)
+    observed = name if ready else name + "-unexpected-screen"
+    (args.output / (observed + ".xml")).write_text(raw, encoding="utf-8")
+    (args.output / (observed + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
     for label in labels:
         assert any(matches(n, label) for n in root.iter()), name + ": missing " + label
     captures.append({"name": name, "font_scale": shell("settings", "get", "system", "font_scale"),
