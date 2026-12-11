@@ -5,7 +5,7 @@
   "channel": "preview",
   "minSdk": 29,
   "targetSdk": 35,
-  "apk": "https://backupstrats.com/downloads/MAX-Traversal-0.2.apk",
+  "apk": "https://backupstrats.com/downloads/MAX-Traversal-0.2.apk?v=0.2-a9c63f5a",
   "bytes": 185042,
   "sha256": "a9c63f5a7581b5b872e551b285c1c7f3fd836ee9da830c9bdbdaaa8244d784a5",
   "signingCertificateSha256": "7431ce99aebc72ca35391c75ecb25053c7feb2538a32b9428cf965e8d5dd9e2d",
