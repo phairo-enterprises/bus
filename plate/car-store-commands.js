@@ -1,4 +1,5 @@
 import qrcode from '../vendor/qrcode-generator.mjs';
+import {chooseLocalPhoto, decodeLocalPhoto} from './local-photo.js';
 
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const prefix = 'max.car-store.v1.';
@@ -64,25 +65,20 @@ async function savedPhotoMatches(id, photo) {
 
 async function cameraPhoto(file) {
   if (!file || file.size > 32 * 1024 * 1024) throw new Error('Choose a photo under 32 MB.');
-  const src = URL.createObjectURL(file);
-  const image = new Image();
-  try {
-    image.src = src;
-    await image.decode();
-    const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext('2d');
-    context.fillStyle = 'white';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    for (const quality of [.84, .65, .45, .3]) {
-      const data = canvas.toDataURL('image/jpeg', quality).split(',')[1];
-      if (data && data.length <= Math.ceil(320 * 1024 / 3) * 4) return data;
-    }
-    throw new Error('Choose a smaller photo.');
-  } finally { URL.revokeObjectURL(src); }
+  const image = await decodeLocalPhoto(file);
+  const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d');
+  context.fillStyle = 'white';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  for (const quality of [.84, .65, .45, .3]) {
+    const data = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+    if (data && data.length <= Math.ceil(320 * 1024 / 3) * 4) return data;
+  }
+  throw new Error('Choose a smaller photo.');
 }
 
 function preview(src, alt, width) {
@@ -151,15 +147,9 @@ export function openCarStoreCommands(ctx, storeId = null) {
   }
 
   function selectPhoto(camera, ready) {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    if (camera) input.setAttribute('capture', 'environment');
-    input.onchange = async () => {
-      if (!input.files[0]) return;
-      try { ready(await cameraPhoto(input.files[0])); } catch (error) { ctx.toast(error.message); }
-    };
-    input.click();
+    chooseLocalPhoto({camera: camera ? 'environment' : undefined, onPhoto: async file => {
+      try { ready(await cameraPhoto(file)); } catch (error) { ctx.toast(error.message); }
+    }});
   }
 
   function compose(draft, existingId = null) {
