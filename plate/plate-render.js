@@ -267,7 +267,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -633,14 +633,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   const avatarCameraModes=new Set(['follow','close','wide','first']);
   const cameraStore='max.plate.camera.v1';
-  let stored={};
-  try {stored=JSON.parse(localStorage.getItem(cameraStore)) || {};} catch {}
+  let stored={mode:transientView};
+  if(!transientView)try {stored=JSON.parse(localStorage.getItem(cameraStore)) || {};} catch {}
   let resetFraming=false,overviewProgress;
   const pins=Object.assign(Object.create(null),stored.slots);
   let slots=[],shot=null;
   let observer=createObservationCamera();
   function saveView(mode){
-    if(courseCamera.active)return;
+    if(transientView || courseCamera.active)return;
     try {localStorage.setItem(cameraStore,JSON.stringify({mode,slots:pins}));} catch {}
   }
   let lensState=createCameraViewState(stored.mode,mode=>{observer.reset();shot=null;saveView(mode);});
@@ -655,7 +655,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(before!==lensState.zoom)cameraInputRevision++;
   }
   const inputZoom=zoomControl??{read:()=>lensState.zoom,set:setZoom};
-  const followHeight=createFollowCameraHeight();
+  const followHeight=createFollowCameraHeight(transientView?{getItem:()=>null,setItem(){}}:undefined);
   const setCameraHeight=value=>followHeight.set(lensState.view,lensState.zoom,value);
   function viewState(){
     const {view,zoom,minZoom}=lensState;

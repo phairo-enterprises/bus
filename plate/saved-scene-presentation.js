@@ -66,7 +66,7 @@ export function createSavedScenePresentation(scene,canvas,onChange){
       // Older renderer builds can retain a first-person or free working lens.
       if(gpu && gpu.viewState().view!=='follow')releaseGPU();
     }
-    renderer=gpu??createFallbackRenderer(canvas,{canControl:()=>false});
+    renderer=gpu??createFallbackRenderer(canvas,{canControl:()=>false,transientView:'follow'});
   }
   function showSurface(visible){
     canvas.hidden=!visible;
