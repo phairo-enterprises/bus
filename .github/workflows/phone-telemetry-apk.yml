@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           test "$("$analyzer" manifest application-id "$apk")" = "com.backupstrats.telemetry"
           perms="$("$analyzer" manifest permissions "$apk")"
@@ -69,6 +69,24 @@ jobs:
           name: phone-telemetry-debug
           path: ${{ runner.temp }}/phone-telemetry.apk
           if-no-files-found: error
+      - name: Enable Android emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Render the phone interface on Android 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7_pro
+          disable-animations: true
+          script: python3 android/phone-telemetry/tools/capture-interface.py "$RUNNER_TEMP/phone-telemetry.apk" "$RUNNER_TEMP/phone-interface"
+      - name: Preserve phone interface observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-interface-android-35
+          path: ${{ runner.temp }}/phone-interface
+          if-no-files-found: warn
 
   publish-preview:
     needs: build

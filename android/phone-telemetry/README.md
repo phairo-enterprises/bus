@@ -2,6 +2,12 @@
 
 MAX Traversal records a walk locally on Android 10 or later. Open the app and tap **Start recording**. The Android foreground service owns the sensors while another app uses the camera or the screen is off. The notification has a Stop action. A stopped or interrupted recording remains available for export.
 
+## Phone interface
+
+The recorder and local atlas use the dark Backup Strats palette, including launch surfaces, dialogs, fields and system-bar icons. Recording is the primary action. Optional GPS/Wi-Fi sources and path corrections expand beneath it; capture and export remain directly available. Local data removal remains behind its own section and confirmation. Both screens account for system bars, display cutouts and the keyboard. Android supplies the single input method, with numeric entry for numeric coordinates and camera fields.
+
+This interface update retains the same recorder, private storage, `wf.phone.traversal.v1` export and parked-Comma handoff. The native app is the local on-foot recorder; the Comma's live network viewer continues to run in the browser.
+
 ## Movement and corrections
 
 Steps alone move the strawman. Without a travel bearing the first direction is provisional. **Set walking direction**, a qualified GPS course, or a later observation can correct the path. The estimated speed and walk/run classification use step timing. GPS speed is a separate observation when available. GPS and Wi-Fi are independent, optional choices at session start. The recorder learns local Wi-Fi fingerprints near reference observations. A later unambiguous match can reposition the estimate. The GPS quality display summarizes reported fix radii in the current 25 m cell.

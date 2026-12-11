@@ -10,6 +10,7 @@ import android.graphics.RectF;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.*;
@@ -41,12 +42,8 @@ public final class AtlasActivity extends Activity {
     private int exportPage;
     private boolean busy;
 
-    private void label(LinearLayout l,String text){TextView v=new TextView(this);v.setText(text);l.addView(v);}
     private void action(LinearLayout l,String text,Runnable run) {
-        Button b=new Button(this);b.setText(text);l.addView(b);b.setOnClickListener(v->{if(!busy)run.run();});
-    }
-    private EditText field(LinearLayout l,String name,String initial){
-        label(l,name);EditText e=new EditText(this);e.setSingleLine();e.setText(initial);l.addView(e);return e;
+        AppUi.button(l,text,v->{if(!busy)run.run();});
     }
     private interface Job {void run() throws Exception;}
     private void task(Job job) {
@@ -57,16 +54,20 @@ public final class AtlasActivity extends Activity {
     private static String message(Exception e){return e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);setTitle("Local Earth atlas");
-        ScrollView scroll=new ScrollView(this);layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);
-        int pad=(int)(16*getResources().getDisplayMetrics().density);layout.setPadding(pad,pad,pad,pad);
-        scroll.addView(layout);setContentView(scroll);
-        label(layout,"A single view creates a colored panel at an assumed depth of 3 m. For a surface with depth, mark the same three corners in order on two level views. Repeat in groups of three.");
+        layout=AppUi.screen(this);
+        AppUi.heading(layout,"MAX TRAVERSAL","Local Earth atlas","Photos, video and local maps.");
+        AppUi.button(layout,"Back to recorder",v->finish());
+        AppUi.text(layout,"One view creates a colored panel at an assumed depth of 3 m.",14,AppUi.MUTED);
+        AppUi.text(layout,"For surface depth, mark the same three corners in the same order on two level views. Repeat in groups of three.",14,AppUi.MUTED);
         slots.add(new Slot(0));slots.add(new Slot(1));
-        action(layout,"Save view A as provisional panel",()->save(false));
-        action(layout,"Suggest corners from both views",this::suggest);
-        action(layout,"Build surface from matching corners",()->save(true));
-        action(layout,"Export saved Workshop map",this::chooseExport);
-        status=new TextView(this);layout.addView(status);
+        LinearLayout build=AppUi.section(layout,"BUILD A SURFACE");
+        action(build,"Save view A as provisional panel",()->save(false));
+        action(build,"Suggest corners from both views",this::suggest);
+        action(build,"Build surface from matching corners",()->save(true));
+        LinearLayout export=AppUi.section(layout,"SAVED MAPS");
+        action(export,"Export saved Workshop map",this::chooseExport);
+        status=AppUi.text(layout,"Choose a photo or video for view A to begin.",14,AppUi.MUTED);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if(state!=null){
             target=state.getInt("target");isVideo=state.getBoolean("video");launch=state.getLong("launch");
             String cap=state.getString("capture");if(cap!=null)captureUri=Uri.parse(cap);
@@ -219,20 +220,25 @@ public final class AtlasActivity extends Activity {
         final List<double[]> marks=new ArrayList<>();
         AtlasMedia media;JSONObject matched;
         Slot(int index) {
-            action(layout,"Load view "+(index==0?"A":"B"),()->source(index));
-            details=new TextView(AtlasActivity.this);layout.addView(details);
-            preview=new MarkView(this);layout.addView(preview,new LinearLayout.LayoutParams(-1,(int)(220*getResources().getDisplayMetrics().density)));
-            action(layout,"Undo last corner",()->{if(!marks.isEmpty())marks.remove(marks.size()-1);preview.invalidate();});
-            LinearLayout fields=new LinearLayout(AtlasActivity.this);fields.setOrientation(LinearLayout.VERTICAL);
-            ToggleButton toggle=new ToggleButton(AtlasActivity.this);toggle.setTextOff("Review camera and local frame");toggle.setTextOn("Hide camera settings");
-            toggle.setChecked(false);layout.addView(toggle);layout.addView(fields);fields.setVisibility(View.GONE);
-            toggle.setOnCheckedChangeListener((btn,on)->fields.setVisibility(on?View.VISIBLE:View.GONE));
-            frame=field(fields,"Local frame or recorder session","");east=field(fields,"Camera east (m)","");
-            north=field(fields,"Camera north (m)","");radius=field(fields,"Horizontal uncertainty radius (m)","");
-            bearing=field(fields,"Camera bearing clockwise from true north (degrees)","");
-            height=field(fields,"Lens height in shared vertical frame (m)","1.55");
-            fov=field(fields,"Horizontal field of view (degrees, approximate default 65)","65");
-            reviewed=new CheckBox(AtlasActivity.this);reviewed.setText("Use this reviewed local position, level camera, bearing and lens geometry");fields.addView(reviewed);
+            String name=index==0?"A":"B";
+            LinearLayout card=AppUi.section(layout,"VIEW "+name);
+            action(card,"Load view "+name,()->source(index));
+            details=AppUi.text(card,"No photo or video selected.",13,AppUi.MUTED);
+            preview=new MarkView(this);
+            LinearLayout.LayoutParams previewSize=new LinearLayout.LayoutParams(-1,AppUi.dp(AtlasActivity.this,220));
+            previewSize.topMargin=AppUi.dp(AtlasActivity.this,4);
+            previewSize.bottomMargin=AppUi.dp(AtlasActivity.this,4);
+            card.addView(preview,previewSize);
+            action(card,"Undo last corner",()->{if(!marks.isEmpty())marks.remove(marks.size()-1);preview.invalidate();});
+            LinearLayout fields=AppUi.disclosure(card,"Camera and local frame");
+            frame=AppUi.field(fields,"Local frame or recorder session","",false);
+            east=AppUi.field(fields,"Camera east (m)","",true);
+            north=AppUi.field(fields,"Camera north (m)","",true);
+            radius=AppUi.field(fields,"Horizontal uncertainty radius (m)","",true);
+            bearing=AppUi.field(fields,"Camera bearing clockwise from true north (degrees)","",true);
+            height=AppUi.field(fields,"Lens height in shared vertical frame (m)","1.55",true);
+            fov=AppUi.field(fields,"Horizontal field of view (degrees, approximate default 65)","65",true);
+            reviewed=AppUi.option(fields,"Use this reviewed local position, level camera, bearing and lens geometry");
         }
         void accept(AtlasMedia m,JSONObject candidate){
             media=m;matched=candidate;marks.clear();reviewed.setChecked(false);bearing.setText("");
@@ -296,17 +302,34 @@ public final class AtlasActivity extends Activity {
     }
     private final class MarkView extends View {
         final Slot slot;final RectF bounds=new RectF();final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        MarkView(Slot s){super(AtlasActivity.this);slot=s;setBackgroundColor(0xff222222);}
+        MarkView(Slot s){
+            super(AtlasActivity.this);slot=s;setBackgroundColor(AppUi.BACKGROUND);
+            setContentDescription("Photo or video preview. Tap matching corners in order.");
+        }
         @Override protected void onDraw(Canvas canvas){
-            if(slot.media==null)return;int w=slot.media.image.getWidth(),h=slot.media.image.getHeight();
+            super.onDraw(canvas);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,14,getResources().getDisplayMetrics()));
+            if(slot.media==null){
+                paint.setColor(AppUi.MUTED);paint.setTextAlign(Paint.Align.CENTER);
+                Paint.FontMetrics metrics=paint.getFontMetrics();
+                canvas.drawText("No view loaded",getWidth()/2f,(getHeight()-metrics.ascent-metrics.descent)/2f,paint);
+                return;
+            }
+            int w=slot.media.image.getWidth(),h=slot.media.image.getHeight();
             float scale=Math.min(getWidth()/(float)w,getHeight()/(float)h);
             float dx=(getWidth()-w*scale)/2,dy=(getHeight()-h*scale)/2;bounds.set(dx,dy,dx+w*scale,dy+h*scale);
             paint.setColor(0xffffffff);canvas.drawBitmap(slot.media.image,null,bounds,paint);
-            paint.setTextSize(19);int n=0;
+            paint.setTextAlign(Paint.Align.LEFT);int n=0;
             for(double[] p:slot.marks){
                 float x=dx+(float)p[0]*bounds.width(),y=dy+(float)p[1]*bounds.height();
-                paint.setColor(0xff161616);canvas.drawCircle(x,y,7,paint);
-                paint.setColor(0xffffe05a);canvas.drawCircle(x,y,4,paint);canvas.drawText(""+(++n),x+7,y-4,paint);
+                paint.setColor(AppUi.BACKGROUND);canvas.drawCircle(x,y,AppUi.dp(getContext(),7),paint);
+                paint.setColor(AppUi.ACCENT);canvas.drawCircle(x,y,AppUi.dp(getContext(),4),paint);
+                String number=String.valueOf(++n);
+                float labelX=x+AppUi.dp(getContext(),8),labelY=y-AppUi.dp(getContext(),5);
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(AppUi.dp(getContext(),3));paint.setColor(AppUi.BACKGROUND);
+                canvas.drawText(number,labelX,labelY,paint);
+                paint.setStyle(Paint.Style.FILL);paint.setColor(AppUi.ACCENT);canvas.drawText(number,labelX,labelY,paint);
             }
         }
         @Override public boolean onTouchEvent(MotionEvent e){
