@@ -1,26 +1,52 @@
 import {createCommaRoadLines, forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createGravyAvatar, drawGravyAvatar} from './gravy-avatar.js';
+import {savedTrailGpu, savedTrailCanvas} from './saved-trail-scene.js';
 
 // Session coordinates are local millimetres: forward, right, up. Convert to
 // the engine's right-handed presentation frame (right, up, backward) only for drawing.
 export function createTrailPlayback() {
   let samples = [], trip, segment, live = false, preview = null;
   let playing = false, time = 0, previousFrame = null, firstTime = 0, updatedAt = 0, poseAt;
-  let more = false, bounds = null;
+  let more = false, bounds = null, record = null, selectedIndex = null;
+  const length = () => record ? record.sampleTimes.length : samples.length;
+  const sampleTime = index => record ? record.sampleTimes.at(index) : samples.at(index).tMs;
+  const endTime = () => record?.endTime ?? sampleTime(-1);
   function seek(value) {
-    if (!samples.length) return;
-    time = Math.max(samples[0].tMs, Math.min(samples.at(-1).tMs, value));
-    if (time >= samples.at(-1).tMs) playing = false;
+    if (!length()) return;
+    selectedIndex = null;
+    time = Math.max(sampleTime(0), Math.min(endTime(), value));
+    if (time >= endTime()) playing = false;
     previousFrame = null;
+  }
+  function step(direction) {
+    if (live || !length()) return;
+    let index;
+    if (selectedIndex !== null && sampleTime(selectedIndex) === time) {
+      index = selectedIndex + direction;
+    } else {
+      let lo = 0, hi = length();
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (direction > 0 ? sampleTime(mid) <= time : sampleTime(mid) < time) lo = mid + 1;
+        else hi = mid;
+      }
+      index = direction > 0 ? lo : lo-1;
+    }
+    index = Math.max(0, Math.min(length()-1,index));
+    playing = false;
+    seek(sampleTime(index));
+    selectedIndex = index;
   }
   function receive(data, now = performance.now()) {
     updatedAt = now;
-    const continuation = data?.append && trip === data.trip && segment === data.segment;
+    const continuation = !record && !data?.record && data?.append && trip === data.trip && segment === data.segment;
+    record = data?.record ?? null;
     if (!continuation) {
       samples = [];
       bounds = null;
       previousFrame = null;
       playing = false;
+      selectedIndex = null;
     }
     more = Boolean(data?.more);
     live = Boolean(data?.live);
@@ -28,6 +54,11 @@ export function createTrailPlayback() {
     preview = data?.preview ?? null;
     trip = data?.trip;
     segment = data?.segment;
+    if (record) {
+      firstTime = time = record.sampleTimes[0] ?? 0;
+      selectedIndex = record.sampleTimes.length ? 0 : null;
+      return;
+    }
     const incoming = data?.samples ?? [];
     if (!continuation && incoming.length) firstTime = incoming[0].tMs;
     for (const p of live && incoming.length > 2048 ? incoming.slice(-2048) : incoming) {
@@ -49,12 +80,14 @@ export function createTrailPlayback() {
     }
   }
   function frame(now) {
-    if (!samples.length) return null;
+    if (!length()) return null;
     if (playing && previousFrame !== null) time += Math.max(0, now - previousFrame);
     previousFrame = now;
-    const start = firstTime, end = samples.at(-1).tMs;
+    const start = firstTime, end = endTime();
     const nextPart = more && playing && time >= end;
     if (time >= end) { time = end; playing = false; more = false; }
+    // The saved view shares this clock, but its three sources keep their own poses.
+    if (record) return {record, start, end, time, playing, state:record.at(Math.floor(time),selectedIndex)};
     let lo = 0, hi = samples.length;
     while (lo + 1 < hi) {
       const mid = Math.floor((lo + hi) / 2);
@@ -87,10 +120,13 @@ export function createTrailPlayback() {
       telemetry:a.telemetry, preview:plan, planOrigin,
       car};
   }
-  return {receive, frame, seek, suspend(){ previousFrame = null; },
+  return {receive, frame, seek, step, suspend(){ previousFrame = null; },
     toggle() {
-      if (live || samples.length < 2) return;
-      if (time >= samples.at(-1).tMs) seek(samples[0].tMs);
+      if (live || length() < 2) return;
+      if (time >= endTime()) {
+        seek(sampleTime(0));
+        selectedIndex = 0;
+      }
       playing = !playing;
       previousFrame = null;
     }};
@@ -135,6 +171,21 @@ function cameraFor(T) {
 }
 
 export function createTrailGpu(T, renderer) {
+  // Legacy live geometry needs the portrait texture. A saved-data scene only
+  // allocates telemetry strokes and sample markers, even on first open.
+  let live, saved;
+  return {draw(frame,w,h) {
+    if (frame.record) {
+      saved ??= savedTrailGpu(T,renderer,cameraFor(T));
+      saved.draw(frame,w,h);
+    } else {
+      live ??= createLegacyTrailGpu(T,renderer);
+      live.draw(frame,w,h);
+    }
+  },dispose() { saved?.dispose(); live?.dispose(); saved=live=null; }};
+}
+
+function createLegacyTrailGpu(T, renderer) {
   const scene = new T.Scene(), camera = cameraFor(T);
   scene.background = new T.Color(0x0c1422);
   const roads=createCommaRoadLines(T,scene,1);
@@ -152,7 +203,13 @@ export function createTrailGpu(T, renderer) {
 
 export function createTrailCanvas(T, ctx) {
   const camera=cameraFor(T), a=new T.Vector3(), b=new T.Vector3(), center=new T.Vector3();
+  let saved;
   return (frame,w,h)=>{
+    if (frame.record) {
+      saved ??= savedTrailCanvas(T,ctx,cameraFor(T));
+      saved(frame,w,h);
+      return;
+    }
     camera.aspect=w/h;camera.updateProjectionMatrix();
     ctx.fillStyle='#0c1422';ctx.fillRect(0,0,w,h);
     trailStrokes(frame,(first,last,color)=>{
