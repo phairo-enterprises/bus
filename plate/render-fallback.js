@@ -7,6 +7,7 @@ import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
+import {createCourtyardStage} from './courtyard-stage.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {cabinetHologram} from './cabinet-hologram.js';
@@ -122,7 +123,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const centerImage=canvas.ownerDocument.createElement('canvas'),centerContext=centerImage.getContext('2d');
   let coverageImage,coverageContext,integratedImage,integratedContext;
   surface.style.imageRendering='auto';
-  let worldStage;
+  let worldStage,courtyardStage,priorResidency;
   const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
   const sphereComparison=createCanvasSphereComparison(T);
   let comparisonSurface;
@@ -229,6 +230,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function setNearEndpoint(value){followHeight.setNearEndpoint(value);dirty=true;}
   function disposeMap() {
     bounceLighting.clear();
+    courtyardStage?.clear();courtyardStage=null;
     environmentProxies.clearStage();
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
@@ -249,12 +251,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const exhibit=state.map.cabinetExhibit;
     updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;updateNewsroom=null;
     updateBonus=state.map.bonus?buildBonusScene(T,stage,own,state.map):null;
+    priorResidency=state.mapId==='backup-strats' && !state.map.waitRoom ? state.map.space?.courtyardResidency : null;
+    if(priorResidency)courtyardStage=createCourtyardStage(T,stage,state.map.space,{addTerrain,removeTerrain},bounceLighting);
+    const paving=courtyardStage?.plan(state.map.space);
     if(state.map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,own,state.map,canvas.ownerDocument);
     else if(state.map.waitRoom)buildWaitRoomScene(T,stage,own,box,state.map);
     else if (state.mapId==='backup-strats' || exhibit) {
       buildCourt(T,stage,own,box,state.map.space);
       updateArcade=buildArcadeDistrict(T,stage,own);
-      updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout);
+      updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout,paving?.fixed);
       if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,own,canvas.ownerDocument);
       if(!exhibit)updateNewsroom=buildNewsroomTable(T,stage,own,canvas.ownerDocument,state.map);
       if(!exhibit)buildTutorialGate(T,stage,own,canvas.ownerDocument);
@@ -335,7 +340,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       cabinets.set(group.userData.cabinetId,{cabinet:true,cabinetRoot:group,x:center.x,y:center.y,z:center.z,w:span.x,h:span.y,d:span.z});
     }
     const v=new T.Vector3();
-    function indexObject(object){
+    let nextKey=0;
+    function indexObject(object,terrainLod){
       if (!object.isMesh && !object.isLineSegments && !object.isSprite) return;
       let id=null,action=null,landmark=null,stable=!object.userData.translatedActivity && !object.userData.cabinetScreen && !object.userData.axiomDisplay;
       let cityRoot=null;
@@ -347,7 +353,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(activityRoots.has(p))stable=false;
       }
       const center=object.getWorldPosition(new T.Vector3());
-      const item={key:object.userData.housingKey??all.length,object,center,id,action,points:[],indices:[],scales:null};
+      const item={key:object.userData.housingKey??nextKey++,object,terrainLod,center,id,action,points:[],indices:[],scales:null};
       item.mirrored=object.matrixWorld.determinant()<0;
       if(!stable)item.worldPose=object.matrixWorld.clone();
       if(cityRoot)item.cityRoot=cityRoot;
@@ -384,7 +390,20 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       item.bounds=borders.bounds(object);
       all.push(item);
     }
+    function addTerrain(key,objects){
+      borders.addTerrain(key,objects);
+      const lod=environmentProxies.addTerrain(key,objects,state.mapId);
+      for(const object of objects)indexObject(object,lod);
+    }
+    function removeTerrain(key,objects){
+      const removed=new Set(objects);
+      all=all.filter(item=>!removed.has(item.object));
+      for(const object of objects)surveyEntries.delete(object);
+      borders.removeTerrain(key,objects);
+      environmentProxies.removeTerrain(key);
+    }
     stage.traverse(indexObject);
+    courtyardStage?.sync(paving,state.map.space);
     drawHousing=state.mapId==='backup-strats' && !state.map.waitRoom ? createHousingScene(T,stage,own,mesh=>{
       borders.add(mesh);indexObject(mesh);
     },mesh=>{
@@ -741,8 +760,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function draw(state,options={}) {
     if(!state?.map||!state.actor) return;
     courseCamera.selectMap(state.map);
-    if(mapId!==state.mapId || builtEdition!==graphicsEdition() || roomSignature!==(state.map.room?.signature ?? state.map.worldLayout?.signature) ||
-      plateLayout!==state.map.space?.plates)build(state,options.cabinetStills);
+    const residency=state.map.space?.courtyardResidency;
+    const layout=state.map.room?.signature ?? state.map.worldLayout?.signature;
+    if(mapId!==state.mapId || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
+    else if(roomSignature!==layout || plateLayout!==state.map.space?.plates){
+      if(courtyardStage?.accepts(priorResidency,residency)){
+        courtyardStage.sync(courtyardStage.plan(state.map.space),state.map.space);
+        priorResidency=residency;roomSignature=layout;plateLayout=state.map.space.plates;dirty=true;
+      }else build(state,options.cabinetStills);
+    }
     const inspecting=Boolean(options.newsroomExpanded);
     if(!inspecting)lensState.setCinematic(!options.scoped && (state.actor.eyeManeuver || options.openingCamera));
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
@@ -993,7 +1019,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const env=object.environmentLod;
         if(env){
           const distance=Math.min(...origins.map(origin=>item.bounds.distanceToPoint(origin)))/unit;
-          const active=environmentProxies.select(object,distance,switchDistance(env.key,env.defaultMetres),camera,focalPixels);
+          const active=(item.terrainLod??environmentProxies).select(object,distance,switchDistance(env.key,env.defaultMetres),camera,focalPixels);
           if(active && item.proxyShape?.geometry!==env.bake.geometry){
             const g=object.geometry,pos=g.attributes.position;
             const points=Array.from({length:pos.count},(_,i)=>new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(object.matrixWorld));

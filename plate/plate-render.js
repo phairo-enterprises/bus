@@ -1,3 +1,4 @@
+import {createCourtyardStage} from './courtyard-stage.js';
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
 import {createBounceLighting} from './bounce-lighting.js';
 import {createDrawSubmissions} from './draw-submissions.js';
@@ -320,7 +321,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     sphereComparison?.dispose();sphereComparison=null;sourceRevision=null;
   }
   const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye);
-  let submitWorld=submissions.world;
+  let submitWorld=submissions.world,submitBase=submitWorld;
+  const terrainPasses=new Map();
+  function linkTerrainPasses(){
+    submitWorld=submitBase;
+    for(const pass of terrainPasses.values()){pass.next=submitWorld;submitWorld=pass.draw;}
+  }
+  function batchMarks(own,submit,objects){
+    return createTerrainMarkBatch(T,stage,own,submit,
+      renderer.capabilities.isWebGL2 || renderer.extensions.has('OES_element_index_uint'),
+      renderer.capabilities.floatVertexTextures?renderer.capabilities.maxTextureSize:0,objects);
+  }
   const nearPass=createNearFieldPass(T,renderer,(pass,lens)=>submitWorld(pass,lens));
   const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume.environment);
@@ -686,10 +697,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return shot && dist(shot)<=dist(next)+12 ? shot : next;
   }
 
-  let builtEdition;
+  let builtEdition,courtyardStage,priorResidency;
   function build(state,stills) {
     builtEdition=graphicsEdition();
     bounceLighting.clear();
+    courtyardStage?.clear();courtyardStage=null;
     stage.clear();
     signage.clear();
     for(const resource of transient) resource.dispose();
@@ -713,12 +725,27 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     sun.color.setHex(hub && originalCourtyard?arcadeColors.wire:hub || tesseractLook?sceneColors.keyLight:0xfff0da);
     updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;updateNewsroom=null;
     updateBonus=map.bonus?buildBonusScene(T,stage,perMap,map):null;
+    priorResidency=hub && !map.waitRoom ? map.space?.courtyardResidency : null;
+    if(priorResidency)courtyardStage=createCourtyardStage(T,stage,map.space,{
+      addTerrain(key,objects,own){
+        fields.addTerrain(key,objects);
+        const pass={};
+        const forward=(scene,camera)=>pass.next(scene,camera);
+        pass.draw=batchMarks(own,forward,objects);
+        if(pass.draw!==forward){terrainPasses.set(key,pass);linkTerrainPasses();}
+      },
+      removeTerrain(key,objects){
+        fields.removeTerrain(key,objects);
+        if(terrainPasses.delete(key))linkTerrainPasses();
+      }
+    },bounceLighting);
+    const paving=courtyardStage?.plan(map.space);
     if(map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,perMap,map,canvas.ownerDocument);
     else if(map.waitRoom)buildWaitRoomScene(T,stage,perMap,box,map);
     else if (hub || exhibit) {
       buildCourt(T,stage,perMap,box,map.space);
       updateArcade=buildArcadeDistrict(T,stage,perMap);
-      updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout);
+      updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout,paving?.fixed);
       if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,perMap,canvas.ownerDocument);
       if(!exhibit)updateNewsroom=buildNewsroomTable(T,stage,perMap,canvas.ownerDocument,map);
       if(!exhibit)buildTutorialGate(T,stage,perMap,canvas.ownerDocument);
@@ -808,9 +835,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,builtEdition,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain,map.id);
-    submitWorld=createTerrainMarkBatch(T,stage,perMap,submissions.world,
-      renderer.capabilities.isWebGL2 || renderer.extensions.has('OES_element_index_uint'),
-      renderer.capabilities.floatVertexTextures?renderer.capabilities.maxTextureSize:0);
+    submitBase=batchMarks(perMap,submissions.world);submitWorld=submitBase;
+    courtyardStage?.sync(paving,map.space);
     stage.add(occupants.dots);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
@@ -993,7 +1019,16 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     submissions.begin();
     fields.beginFrame(undefined,options.displayGap);
     const reset=stageId!==map.id;
-    if(reset || builtEdition!==graphicsEdition() || roomLayout!==(map.room?.signature ?? map.worldLayout?.signature) || plateLayout!==map.space?.plates) build(state,options.cabinetStills);
+    const residency=map.space?.courtyardResidency;
+    const layout=map.room?.signature ?? map.worldLayout?.signature;
+    const changedLayout=roomLayout!==layout || plateLayout!==map.space?.plates;
+    if(reset || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
+    else if(changedLayout){
+      if(courtyardStage?.accepts(priorResidency,residency)){
+        courtyardStage.sync(courtyardStage.plan(map.space),map.space);
+        priorResidency=residency;roomLayout=layout;plateLayout=map.space.plates;
+      }else build(state,options.cabinetStills);
+    }
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
     const floor=map.room?.floor??map.space?.floor??court.floor;
     const support=map.space?.plates ? supportBelow(map,actor) : null;
@@ -1330,7 +1365,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     canvas.removeEventListener('webglcontextrestored',releaseComparison);
     releaseComparison();
     eyeDepth.dispose();
-    fields.dispose();
+    courtyardStage?.clear();fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();
     renderer.dispose();

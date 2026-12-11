@@ -122,6 +122,27 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     entries.splice(i,1);
   }
 
+  function addTerrain(key,objects){
+    borders.addTerrain(key,objects);
+    const lod=proxies.addTerrain(key,objects,'backup-strats');
+    for(const object of objects){
+      const entry=measureObject(object);
+      entry.terrainLod=lod;
+      snapshots.add(entry);entries.push(entry);
+    }
+  }
+  function removeTerrain(key,objects){
+    const removed=new Set(objects);
+    for(const object of objects){
+      const entry=surveyEntries.get(object);
+      if(entry)snapshots.remove(entry);
+      surveyEntries.delete(object);
+    }
+    entries=entries.filter(entry=>!removed.has(entry.object));
+    borders.removeTerrain(key,objects);
+    proxies.removeTerrain(key);
+  }
+
   function update(actor, seconds, camera, scope = null, wallRadius, volume=viewVolume, reference=comparison.active(), lockProjection=false) {
     visionRadius=wallRadius;
     rearDeck=volume?.rearDeck;
@@ -201,7 +222,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       const environment=object.environmentLod;
       // Preserve the component geometry/material observed by the eye-depth cache
       // when a whole-plate image takes over the main display.
-      if(environment)proxies.select(object,entry.shown && !reference?metres:Infinity,lodDistance(environment.key,environment.defaultMetres),camera,focalPixels);
+      if(environment)(entry.terrainLod??proxies).select(object,entry.shown && !reference?metres:Infinity,lodDistance(environment.key,environment.defaultMetres),camera,focalPixels);
       if(entry.panes)for(const pane of entry.panes){
         const box=borders.bounds(pane);
         const range=lastScope?Math.min(box.distanceToPoint(fields[0].origin),box.distanceToPoint(fields[1].origin)):
@@ -309,7 +330,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     try{return snapshots.draw(()=>borders.draw(paint));}
     finally{for(const [child,mask] of restore)child.layers.mask=mask;}
   }
-  return {indexStage, trackObject, untrackObject, update, dispose, mapFrame,mapSolids,mapSnapshot,pickRoots:borders.pickRoots,
+  return {indexStage, addTerrain, removeTerrain, trackObject, untrackObject, update, dispose, mapFrame,mapSolids,mapSnapshot,pickRoots:borders.pickRoots,
     warmView:proxies.warm,
     centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
       radius:centerDistance*PLATE_UNITS_PER_METRE};},

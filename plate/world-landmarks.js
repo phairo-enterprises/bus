@@ -173,7 +173,11 @@ function checkerTile(T,paint) {
   return geo;
 }
 
-export function buildPaving(T,stage,own,space) {
+export function pavingPlates(space){
+  return space.plates.filter(p=>!p.workshop && !p.nookTrack && p.region!=='basin-skin' && p.region!=='spiral-boards');
+}
+
+export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(space))) {
   const tile=own(new T.BoxGeometry(1,1,1));
   const checker=tesseractLook?own(checkerTile(T)):tile;
   // Supplied paving belongs to a workshop finish or a separately authored room.
@@ -430,7 +434,7 @@ export function buildPaving(T,stage,own,space) {
     mesh.position.set(cx,-p.floor,cz);mesh.userData.surveySurface=true;mesh.userData.plateId=p.id;mesh.userData.staticGround=true;stage.add(mesh);
   }
   addNookTrackDetails(T,stage,own,space.plates.filter(p=>!p.workshop && p.nookTrack));
-  for (const plate of platePatches(space.plates.filter(p=>!p.workshop && !p.nookTrack && p.region!=='basin-skin' && p.region!=='spiral-boards'))) {
+  for (const plate of patches) {
     const width=plate.maxX-plate.minX,depth=plate.maxZ-plate.minZ;
     if(plate.region){
       const artCols=Math.ceil(width/(32*unit)),artRows=Math.ceil(depth/(32*unit));
@@ -611,10 +615,10 @@ export function buildHollowCutDetails(T,stage,own,cuts) {
   }
 }
 
-export function buildWorldLandmarks(T,stage,own,layout) {
+export function buildWorldLandmarks(T,stage,own,layout,retainedPatches) {
   const map={space:layout?.space ?? worldSpace};
   const firstSurface=stage.children.length;
-  buildPaving(T,stage,own,map.space);
+  buildPaving(T,stage,own,retainedPatches?{...map.space,terrainPreview:null}:map.space,retainedPatches);
   buildHollowCutDetails(T,stage,own,map.space.plates.filter(p=>p.supercutId && !p.workshop));
   const cityBySlab=new Map(map.space.plates.filter(p=>p.museumId||p.dockId||p.supercutId).map(p=>[p.id,p.dockId??p.museumId??p.supercutId]));
   for(const surface of stage.children.slice(firstSurface)){

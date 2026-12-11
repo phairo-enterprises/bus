@@ -91,13 +91,14 @@ export function readStoryAbilities(file) {
 export function createPlateGame(canvas, options={}) {
   const {maps=[], onChange=noOp, onDevice=noOp, onExit=noOp, onSecret=noOp} = options;
   let baseWorldLayout=null,deferredPose=null,waitingForTerrain=false,gravityEnabled=true;
+  let courtyardRevision=0;
   const stream=options.readTerrainTile || (typeof window!=='undefined' && typeof fetch==='function')
-    ? createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true),options.readTerrainTile) : null;
+    ? createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true,true),options.readTerrainTile) : null;
   let chatSlab=null,archiveDeck=null;
   function courtyardMap(layout) {
     const prepared=options.composeWorldLayout?.(layout)??layout;
     const composed=archiveDeck?mountRestoreDeck(prepared??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'},archiveDeck):prepared;
-    const loaded=stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'}):composed;
+    const loaded=stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'},courtyardRevision):composed;
     if(!chatSlab)return courtyard(loaded,gravityEnabled);
     const space=loaded?.space??worldSpace;
     return courtyard({...loaded,space:{...space,plates:[chatSlab,...space.plates]}},gravityEnabled);
@@ -463,8 +464,9 @@ export function createPlateGame(canvas, options={}) {
     const travel=part.travel;
     return {x:part.x+(travel?travel.city.x-travel.x:0),y:-part.y,z:part.z+(travel?travel.city.z-travel.z:0)};
   }
-  function setWorldLayout(layout=null,force=false,attached=null,terrainUpdate=false) {
+  function setWorldLayout(layout=null,force=false,attached=null,terrainUpdate=false,residencyOnly=false) {
     if (!force && baseWorldLayout===layout) return;
+    if(!residencyOnly)courtyardRevision++;
     const priorDock=map.id===hubId && !terrainUpdate && supportingWorkshop();
     baseWorldLayout=layout;
     hub=courtyardMap(layout);

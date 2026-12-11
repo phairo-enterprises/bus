@@ -31,6 +31,7 @@ export function createRenderBorders(T) {
   const viewMatrix=new T.Matrix4(),paneMatrix=new T.Matrix4(),frustum=new T.Frustum();
   const records=new Map(),nodeByObject=new WeakMap(),moving=new Set(),rejected=new Set(),muted=[];
   let staticTree=null,stage=null;
+  const terrainTrees=new Map();
   const fixedSprites=new Set(),movingSprites=new Set(),unculledSprites=[];
   const imageBorder={};
   const meshRaycast=T.Mesh.prototype.raycast;
@@ -95,7 +96,7 @@ export function createRenderBorders(T) {
     if(dynamic)moving.add(n);
   }
   function index(root,stable) {
-    stage=root;records.clear();moving.clear();rejected.clear();fixedSprites.clear();movingSprites.clear();
+    stage=root;terrainTrees.clear();records.clear();moving.clear();rejected.clear();fixedSprites.clear();movingSprites.clear();
     const fixed=[];
     pickOrder=new Array(stage.children.length);
     pickMatches=new Uint8Array(stage.children.length);
@@ -169,6 +170,7 @@ export function createRenderBorders(T) {
       for(const child of node.children)visit(child);
     }
     if(staticTree)visit(staticTree);
+    for(const tree of terrainTrees.values())visit(tree);
     for(const node of moving)visit(node);
     return matches;
   }
@@ -255,6 +257,7 @@ export function createRenderBorders(T) {
     const mask=includeFar?63:47;
     const checkRear=Boolean(volume),shadowMask=(1<<shadows.length)-1;
     if(staticTree)visit(staticTree,mask,checkRear,shadowMask);
+    for(const tree of terrainTrees.values())visit(tree,mask,checkRear,shadowMask);
     for(const n of moving)visit(n,mask,checkRear,shadowMask);
   }
   function admits(object) {
@@ -277,7 +280,15 @@ export function createRenderBorders(T) {
       for(const s of unculledSprites)s.frustumCulled=true;unculledSprites.length=0;
     }
   }
-  return {index,add,refresh,view,admits,draw,pickRoots,inBox,bounds:object=>nodeByObject.get(object).box,
+  function addTerrain(key,objects){
+    for(const object of objects)add(object,false);
+    if(objects.length)terrainTrees.set(key,cluster(objects.map(o=>records.get(o))));
+  }
+  function removeTerrain(key,objects){
+    terrainTrees.delete(key);
+    for(const object of objects){records.delete(object);rejected.delete(object);}
+  }
+  return {index,add,addTerrain,removeTerrain,refresh,view,admits,draw,pickRoots,inBox,bounds:object=>nodeByObject.get(object).box,
     remove(object){
       const n=records.get(object);
       if(n?.pickIndex!==undefined)pickOrder[n.pickIndex]=null;

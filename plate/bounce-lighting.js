@@ -107,11 +107,11 @@ function bakeGeometry(T,geometry,base,worldMatrix,plate,quadrants){
 // The draw loop only reads the baked vertex colors after a survey completes.
 export function createBounceLighting(T,{exchange=getLightExchange,settings=lightingMode,actorLighting=false,fetchNative=null}={}){
   let mapRef=null,stageRef=null,previousMode='off',last=-Infinity,position=0,phase=Math.floor(Math.random()*32);
-  let displayedPalette=paletteSize;
+  let displayedPalette=paletteSize,bakedDemo=false;
   let plates=new Map(),meshes=new Map(),pending=[],wide=[],rayId=0,demoQueue=[];
   const measuredLook=getArcadeLook()==='tesseract';
   const cells=new Map(),worldBounds=new T.Box3(),cell=v=>Math.floor(v/512);
-  const receiverOf=new WeakMap();
+  const receiverOf=new WeakMap(),indexedCells=new WeakMap();
   const applied=new Map(),revisions=new Map(),localSurveys=new Map(),actorProbes=new Map();
   let lastProbe=-Infinity,heldProbe=null;
   const native=actorLighting && fetchNative && createNativeActorLight(T,fetchNative,point=>actorSceneTriangles(T,point,neighbors));
@@ -142,10 +142,10 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
     cells.clear();worldBounds.makeEmpty();wide=[];pending=[];demoQueue=[];plates.clear();meshes.clear();revisions.clear();localSurveys.clear();actorProbes.clear();lastProbe=-Infinity;heldProbe=null;mapRef=stageRef=null;last=-Infinity;
   }
   function index(source,stage,local){
-    clear();mapRef=source;stageRef=stage;
+    clear();mapRef=source;stageRef=stage;bakedDemo=local;
     plates=new Map(mapRef.map(p=>[p.id,p]));
     if(local)demoQueue=Object.keys(demoLightTiles).filter(id=>plates.has(id) && lightRevision(plates.get(id))===demoLightTiles[id][0]);
-    pending.push({children:[stage],index:0,support:null});
+    pending.push({children:stage.children.slice(),index:0,support:null});
   }
   function indexSlice(map){
     const until=performance.now()+1;
@@ -153,7 +153,7 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
       const item=pending.at(-1);
       if(item.index>=item.children.length){pending.pop();continue;}
       const object=item.children[item.index++],data=object.userData;
-      if(data.driftingCity || data.translatedActivity || data.plateOccupant || data.terrainPreview)continue;
+      if(!object.parent || data.driftingCity || data.translatedActivity || data.plateOccupant || data.terrainPreview)continue;
       let support=plates.get(data.plateId)??item.support;
       if(data.cabinetId || data.landmarkId){
         object.getWorldPosition(at);
@@ -171,11 +171,12 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
         const itemBounds={object,plate:data.surveySurface||data.staticGround?p:null,box,ray:0};
         worldBounds.union(box);
         const x0=cell(box.min.x),x1=cell(box.max.x),z0=cell(box.min.z),z1=cell(box.max.z);
-        if((x1-x0+1)*(z1-z0+1)>64)wide.push(itemBounds);
+        const bins=[];indexedCells.set(object,{bins,itemBounds});
+        if((x1-x0+1)*(z1-z0+1)>64){wide.push(itemBounds);bins.push(wide);}
         else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
           const key=x+','+z;
           if(!cells.has(key))cells.set(key,[]);
-          cells.get(key).push(itemBounds);
+          const bin=cells.get(key);bin.push(itemBounds);bins.push(bin);
         }
       }
       if(p.maxX>p.minX && p.maxZ>p.minZ && !object.workshopLod && !object.glassLod &&
@@ -185,6 +186,34 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
         meshes.get(p.id).push(object);
       }
     }
+  }
+  function removeTerrain(objects){
+    if(!stageRef)return;
+    for(const object of objects){
+      const p=receiverOf.get(object),index=indexedCells.get(object);
+      if(p){
+        release(p.id);receiverOf.delete(object);
+        const surfaces=meshes.get(p.id);
+        if(surfaces){const i=surfaces.indexOf(object);if(i>=0)surfaces.splice(i,1);if(!surfaces.length)meshes.delete(p.id);}
+        localSurveys.delete(p.id);revisions.delete(p.id);
+      }
+      if(index){
+        for(const bin of index.bins){const i=bin.indexOf(index.itemBounds);if(i>=0)bin.splice(i,1);}
+        indexedCells.delete(object);
+      }
+    }
+  }
+  function updateTerrain(space,objects){
+    if(!stageRef)return;
+    mapRef=space.plates;plates=new Map(mapRef.map(p=>[p.id,p]));
+    if(objects.length){
+      pending.push({children:objects,index:0,support:null});
+      if(bakedDemo){
+        const addedIds=new Set(objects.map(object=>object.userData.plateId));
+        for(const id of addedIds)if(demoLightTiles[id] && plates.has(id) && lightRevision(plates.get(id))===demoLightTiles[id][0] && !demoQueue.includes(id))demoQueue.push(id);
+      }
+    }
+    native?.clear?.();actorProbes.clear();heldProbe=null;lastProbe=-Infinity;
   }
   function neighbors(center,radius){
     const items=new Set(wide);
@@ -376,5 +405,5 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
     actorProbes.set(key,light);heldProbe=light;
     return light;
   }
-  return {frame,clear,actorLight,inspect:()=>native?native.inspect():{backend:actorLighting?'cpu-rays':'off'}};
+  return {frame,clear,removeTerrain,updateTerrain,actorLight,inspect:()=>native?native.inspect():{backend:actorLighting?'cpu-rays':'off'}};
 }
