@@ -1,4 +1,4 @@
-import {importDrivingFile,listDrivingSegments,readDrivingPages,exportDrivingReplay} from './comma-replay-client.js';
+import {importDrivingFile,listDrivingSegments,readDrivingPages,exportDrivingReplay,exportDrivingObservations} from './comma-replay-client.js';
 import {openPassConnection} from './pass-app-connection.js';
 import {listDriveObservations,readDriveObservations} from './pass-app-observations.js';
 import {createReplaySampler,forecastReplayPage} from './character-path-replay.js';
@@ -19,7 +19,8 @@ function importCapture(ctx,done){
     try{
       const result=await importDrivingFile(file);
       if(!stillHere())return;
-      ctx.toast(result.driveHash?'Verified fitted replay · '+result.driveHash.slice(0,12):'Imported capture · '+result.trip);
+      if(result.observations!==undefined)ctx.toast('Imported raw observations · '+result.observations+' offsets · '+result.added+' newly saved');
+      else ctx.toast(result.driveHash?'Verified fitted replay · '+result.driveHash.slice(0,12):'Imported capture · '+result.trip);
     }catch(error){if(stillHere())ctx.toast(error.message);}
     // Fitting may fail after original observations have committed.
     if(stillHere()){
@@ -167,6 +168,12 @@ export function openPassAppCommands(ctx){
       key('next','Next sample',()=>{stop();time=times.find(v=>v>time)??last;paint();})];
     if(start)items.push(key('earlier','Earlier samples',()=>inspect(group,start-windowSize)));
     if(nextWindow)items.push(key('later','Later samples',()=>inspect(group,start+windowSize)));
+    if(group.observed)items.push(key('export-observations','Export original observations',async()=>{
+      const {blob}=await exportDrivingObservations(trip),url=URL.createObjectURL(blob);
+      const link=document.createElement('a');link.href=url;link.download='max-observations-'+trip+'.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+      ctx.toast('Exported original observations · '+trip);
+    }));
     if(group.replay)items.push(key('export','Export fitted drive',async()=>{
       const rows=(await listDrivingSegments()).filter(r=>r.trip===trip);
       const {blob,hash}=await exportDrivingReplay(rows),url=URL.createObjectURL(blob);
