@@ -6,7 +6,7 @@ import {createBounceLighting} from './bounce-lighting.js';
 import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
-import {createTrailCanvas} from './comma-trail-view.js';
+import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {cabinetHologram} from './cabinet-hologram.js';
@@ -1401,18 +1401,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     },
     mapFrame,mapSolids,mapSnapshot:()=>({...mapFrame(),solids:mapSolids()})
   };
-  let paintTrail;
+  const trailPass=createDrivingTrailPass(T,canvas,{surface,ctx});
   function drawDrivingTrail(frame) {
-    const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w || !h)return;
-    const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio);
-    const width=Math.max(1,Math.round(w*ratio)),height=Math.max(1,Math.round(h*ratio));
-    if(surface.width!==width || surface.height!==height){surface.width=width;surface.height=height;}
-    surface.style.opacity='';
-    ctx.setTransform(width/w,0,0,height/h,0,0);
-    paintTrail??=createTrailCanvas(T,ctx);
-    paintTrail(frame,w,h);
-    dirty=true;
+    if(trailPass.drawDrivingTrail(frame))dirty=true;
   }
   return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setNearEndpoint,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>surface,
     get cameraInputRevision(){return cameraInputRevision;},
@@ -1426,6 +1417,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     sampledOccupants:distantActors.snapshot,
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
-    destroy(){environmentProxies.dispose();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
+    destroy(){trailPass.dispose();environmentProxies.dispose();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
   };
 }
