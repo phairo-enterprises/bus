@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Max.Base" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/max_background</item>
+        <item name="android:colorBackground">@color/max_background</item>
+        <item name="android:colorBackgroundFloating">@color/max_surface</item>
+        <item name="android:colorAccent">@color/max_accent</item>
+        <item name="android:colorButtonNormal">@color/max_control</item>
+        <item name="android:colorControlNormal">@color/max_muted</item>
+        <item name="android:colorControlActivated">@color/max_accent</item>
+        <item name="android:textColorPrimary">@color/max_text</item>
+        <item name="android:textColorSecondary">@color/max_muted</item>
+        <item name="android:textColorHint">@color/max_muted</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:alertDialogTheme">@style/Theme.Max.Dialog</item>
+        <item name="android:statusBarColor">@color/max_background</item>
+        <item name="android:navigationBarColor">@color/max_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="Theme.Max" parent="Theme.Max.Base" />
+    <style name="Theme.Max.Dialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">@color/max_surface</item>
+        <item name="android:colorBackgroundFloating">@color/max_surface</item>
+        <item name="android:colorAccent">@color/max_accent</item>
+        <item name="android:textColorPrimary">@color/max_text</item>
+        <item name="android:textColorSecondary">@color/max_muted</item>
+        <item name="android:textColorHint">@color/max_muted</item>
+        <item name="android:colorControlNormal">@color/max_muted</item>
+        <item name="android:colorControlActivated">@color/max_accent</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

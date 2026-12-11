@@ -8,6 +8,7 @@ import android.graphics.*;
 import android.net.Uri;
 import android.os.*;
 import android.text.InputType;
+import android.util.TypedValue;
 import android.view.*;
 import android.widget.*;
 import org.json.JSONObject;
@@ -38,32 +39,42 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        ScrollView scroll = new ScrollView(this);
-        panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(18);
-        panel.setPadding(pad,pad,pad,pad);
-        scroll.setFitsSystemWindows(true);
-        scroll.addView(panel);
-        setContentView(scroll);
-        text("MAX Traversal",28);
-        status = text("Recorder stopped",17);
-        metrics = text("",17);
+        panel = AppUi.screen(this);
+        AppUi.heading(panel,"BACKUP STRATS","MAX Traversal","Record a path. Keep it on this phone. Bring it into MAX.");
+        LinearLayout recording = AppUi.section(panel,"ON FOOT");
+        status = AppUi.text(recording,"Recorder stopped",18,AppUi.TEXT);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        metrics = AppUi.text(recording,"",16,AppUi.TEXT);
         plot = new TrailView(this);
-        panel.addView(plot, new LinearLayout.LayoutParams(-1,dp(148)));
-        reason = text("",14);
-        gps = option("Use GPS fixes and record their local quality");
-        wifi = option("Remember Wi-Fi landmarks and their location on this phone");
-        toggle = button("Start recording", v -> toggle());
-        parked = button("Attach parked Comma endpoint", v -> attachParked());
-        button("Set walking direction",v -> direction());
-        button("Confirm position",v -> position());
-        button("Apply a Patrol report",v -> pickReport());
-        button("Copy recording reference",v -> copyFrame());
-        button("Photos, video and local map",v -> startActivity(new Intent(this,AtlasActivity.class)));
-        button("Export movement for MAX",v -> chooseExport());
-        button("Erase all local recordings and maps",v -> erase());
-        feedback = text("Steps work without GPS or Wi-Fi. Other apps can use the camera during recording.",14);
+        recording.addView(plot, new LinearLayout.LayoutParams(-1,dp(208)));
+        reason = AppUi.text(recording,"",13,AppUi.MUTED);
+        toggle = AppUi.button(recording,"Start recording",v -> toggle());
+        AppUi.styleButton(toggle,true);
+        feedback = AppUi.text(recording,"Steps work without GPS or Wi-Fi. Recording can continue while another app uses the camera.",14,AppUi.MUTED);
+        feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        parked = AppUi.button(recording,"Attach parked Comma endpoint",v -> attachParked());
+        LinearLayout options = AppUi.disclosure(recording,"Recording options");
+        gps = AppUi.option(options,"GPS fixes and local accuracy");
+        wifi = AppUi.option(options,"Remember Wi-Fi landmarks on this phone");
+        AppUi.text(options,"Choose these before starting a recording. Both are optional.",13,AppUi.MUTED);
+        LinearLayout corrections = AppUi.disclosure(recording,"Correct the path");
+        AppUi.button(corrections,"Set walking direction",v -> direction());
+        AppUi.button(corrections,"Confirm position",v -> position());
+        AppUi.button(corrections,"Apply a Patrol report",v -> pickReport());
+        AppUi.button(corrections,"Copy recording reference",v -> copyFrame());
+        LinearLayout capture = AppUi.section(panel,"CAPTURE & EXPORT");
+        AppUi.button(capture,"Photos, video and local map",v -> startActivity(new Intent(this,AtlasActivity.class)));
+        AppUi.button(capture,"Export movement for MAX",v -> chooseExport());
+        AppUi.text(capture,"Exports stay under the selected file location's control.",13,AppUi.MUTED);
+        LinearLayout local = AppUi.disclosure(panel,"Local data");
+        AppUi.text(local,"Recordings, learned places and maps stay in this app until explicitly exported or erased.",14,AppUi.MUTED);
+        Button erase = AppUi.button(local,"Erase all local recordings and maps",v -> erase());
+        erase.setTextColor(AppUi.DANGER);
+        String version = "";
+        try { version = getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
+        catch (PackageManager.NameNotFoundException ignored) { }
+        TextView build = AppUi.text(panel,"MAX Traversal "+version+" · Android preview",11,AppUi.MUTED);
+        build.setTypeface(Typeface.MONOSPACE);
         if (saved != null) {
             gps.setChecked(saved.getBoolean("gps"));
             wifi.setChecked(saved.getBoolean("wifi"));
@@ -76,11 +87,6 @@ public final class MainActivity extends Activity {
         receive(getIntent());
     }
     private int dp(float n) { return (int)(getResources().getDisplayMetrics().density*n + .5f); }
-    private TextView text(String s,int size) {
-        TextView v = new TextView(this); v.setText(s); v.setTextSize(size); v.setPadding(0,dp(3),0,dp(4)); panel.addView(v); return v;
-    }
-    private CheckBox option(String s) { CheckBox b = new CheckBox(this); b.setText(s); panel.addView(b); return b; }
-    private Button button(String s,View.OnClickListener l) { Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setOnClickListener(l); panel.addView(b); return b; }
     private void say(String s) { if (!isDestroyed()) feedback.setText(s); }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); receive(i); }
     private void receive(Intent i) {
@@ -184,7 +190,8 @@ public final class MainActivity extends Activity {
     }
     private EditText number(String hint) {
         EditText e = new EditText(this); e.setHint(hint); e.setSingleLine();
-        e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED); return e;
+        e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED);
+        AppUi.styleField(e); return e;
     }
     private void direction() {
         TrackService s=active(); if (s==null) return; String frame=s.id;
@@ -288,7 +295,7 @@ public final class MainActivity extends Activity {
                     byte[] buffer=new byte[32768]; int n;
                     while((n=src.read(buffer))!=-1) stream.write(buffer,0,n);
                 }
-                runOnUiThread(()->say("Movement exported. Open Vector Traversal in MAX to replay it."));
+                runOnUiThread(()->say("Movement exported. Open Android walking and running in MAX to replay it."));
             } catch(Exception ex) { runOnUiThread(()->say("Export failed: "+ex.getMessage())); }
             finally { if(copy!=null) copy.delete(); }
         });
@@ -306,24 +313,40 @@ public final class MainActivity extends Activity {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         TrailView(Context c) { super(c); setContentDescription("Recent local path. North is up."); }
         @Override protected void onDraw(Canvas c) {
-            c.drawColor(Color.rgb(17,29,40));
+            c.drawColor(AppUi.BACKGROUND);
             int w=getWidth(),h=getHeight(); if(w<1||h<1) return;
-            p.setTextSize(30); p.setColor(Color.LTGRAY); c.drawText("N ↑",14,37,p);
-            if(points.isEmpty()) return;
+            float density=getResources().getDisplayMetrics().density;
+            float pad=18*density;
+            p.setStrokeWidth(density);p.setColor(0xff172927);
+            float grid=36*density;
+            for(float x=w/2f%grid;x<w;x+=grid)c.drawLine(x,0,x,h,p);
+            for(float y=h/2f%grid;y<h;y+=grid)c.drawLine(0,y,w,y,p);
+            p.setTypeface(Typeface.MONOSPACE);p.setTextSize(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP,12,getResources().getDisplayMetrics()));
+            p.setColor(AppUi.ACCENT);c.drawText("N ↑",pad,pad+12*density,p);
+            if(points.isEmpty()) {
+                p.setTypeface(Typeface.DEFAULT);p.setColor(AppUi.MUTED);
+                float baseline=h/2f-p.getTextSize()*.4f;
+                for(String label:new String[]{"Start recording","to trace a path"}) {
+                    c.drawText(label,Math.max(pad,(w-p.measureText(label))/2f),baseline,p);
+                    baseline+=p.getTextSize()*1.4f;
+                }
+                return;
+            }
             double xmin=Double.POSITIVE_INFINITY,xmax=-xmin,zmin=xmin,zmax=-xmin;
             for(Map<String,Object> pt:points) {
                 double x=num(pt,"xMetres"),z=num(pt,"zMetres"); xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);zmin=Math.min(zmin,z);zmax=Math.max(zmax,z);
             }
-            double scale=Math.min((w-54)/Math.max(5,xmax-xmin),(h-54)/Math.max(5,zmax-zmin));
+            double scale=Math.min((w-2*pad)/Math.max(5,xmax-xmin),(h-3*pad)/Math.max(5,zmax-zmin));
             float px=0,py=0; boolean prev=false;
-            p.setStrokeWidth(4);p.setColor(Color.rgb(73,213,186));
+            p.setStrokeWidth(2*density);p.setColor(AppUi.ACCENT);
             for(Map<String,Object> pt:points) {
                 float x=(float)(w/2.0+(num(pt,"xMetres")-(xmin+xmax)/2)*scale);
                 float y=(float)(h/2.0-(num(pt,"zMetres")-(zmin+zmax)/2)*scale);
                 if(prev && !Boolean.TRUE.equals(pt.get("segmentStart"))) c.drawLine(px,py,x,y,p);
                 px=x;py=y;prev=true;
             }
-            p.setColor(Color.WHITE);c.drawCircle(px,py,6,p);
+            p.setColor(AppUi.TEXT);c.drawCircle(px,py,4*density,p);
         }
     }
 }

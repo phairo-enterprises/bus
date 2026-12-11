@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="max_background">#000000</color>
+    <color name="max_surface">#101714</color>
+    <color name="max_control">#23393C</color>
+    <color name="max_text">#E3EEEA</color>
+    <color name="max_muted">#A8BBB5</color>
+    <color name="max_accent">#B8F0DF</color>
+</resources>
