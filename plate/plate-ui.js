@@ -6,6 +6,7 @@ import {avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} fro
 import {minimapPins} from './minimap-pins.js';
 import {openMinimapPinControls} from './minimap-pin-controls.js';
 import {createFeatureKeyboard} from './feature-keyboard.js';
+import {openCopyEvidenceCommands} from './copy-evidence-commands.js';
 import {openCarStoreCommands} from './car-store-commands.js';
 import {openWaitRoomCommands,openWaitTextCommands} from './wait-room-commands.js';
 import {workRecordApps} from './work-record-commands.js';
@@ -328,6 +329,10 @@ function openWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
+  onCopyEvidenceRequired(gameId, message, retryEntry) {
+    if (touchDeck && shellActive()) openCopyEvidence(gameId, retryEntry);
+    toast(message);
+  },
   monkeyUnlocked:preferences.monkeyBall===true,
   onMonkeyUnlock(){preferences.monkeyBall=true;save();toast('Monkey Ball unlocked');},
   readNetworkPressure:now=>{
@@ -3448,6 +3453,11 @@ const textNavigation=createTextNavigation({
 });
 const reviveStick={x:0,y:0};
 const featureKeyboard=createFeatureKeyboard(root,()=>touchDeck,toast);
+function openCopyEvidence(gameId, retryEntry) {
+  if (panel.open) closeDialog();
+  const sourceGames = maps.map(map => map.sourceScenario?.sourceGameId).filter(id => typeof id === 'string' && id.trim());
+  return openCopyEvidenceCommands(startFeature('Game copy evidence'), {gameId, retryEntry, sourceGames});
+}
 function startFeature(title){
   const ctx=featureKeyboard.begin(title);
   return Object.assign(ctx,{game,world,toast,navigation:textNavigation,
@@ -3549,6 +3559,7 @@ if (commandBoard) {
       ...(localCourtyard(world.view(game.getState()),world.status())?[localApp]:[]),
       ...(tourAvailable()?[{id:'courtyard-tour',label:'Two-bot courtyard tour',keywords:'demo replay Cards World 1-1',run:openCourtyardTour}]:[]),
       {id:'car-store',label:'Car Store',keywords:'phone photo storefront inventory orders pickup QR',run:()=>openCarStoreCommands(startFeature('Car Store'))},
+      {id:'copy-evidence',label:'Game copy evidence',keywords:'private photo camera import saved game copy',run:()=>openCopyEvidence()},
       {id:'snapshots',label:'Saved work',keywords:'development editor save reopen import export replay pins',run:openSnapshots},
       ...recordApps.filter(app=>app.id!=='textme')],onStick:moveWithStick,
     isActive:()=>shellActive() && (!panel.open || dialogSearch?.active) && !lessonOpen,openSettings:openMenu,

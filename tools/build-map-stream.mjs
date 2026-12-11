@@ -38,7 +38,7 @@ for(const campaign of new Set(PLATE_MAPS.map(map=>map.campaign))){
     const ref={url,integrity:'sha256-'+digest(payload),bytes:Buffer.byteLength(payload)};
     const chunk=chunks.push(ref)-1;
     await output(url,payload);
-    for(const {id,name,description,campaign} of batch)catalog.push({id,name,description,campaign,chunk});
+    for(const {id,name,description,campaign,sourceScenario} of batch)catalog.push({id,name,description,campaign,chunk,sourceScenario});
   }
 }
 await output('/plate/map-catalog.js','// Generated from the authored course definitions by tools/build-map-stream.mjs.\n'+
