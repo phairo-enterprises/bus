@@ -34,8 +34,8 @@ function reading(frame) {
   return lines.join('\n');
 }
 
-export async function openSavedDriveViewer(group, signal) {
-  const {observationRows,replayPages,replayError} = await readSavedDrive(group,signal);
+export async function openSavedDriveViewer(group, signal, visit) {
+  const {observationRows,replayPages,replayError} = await readSavedDrive(group,signal,visit);
   signal?.throwIfAborted();
   const record = createSavedTrailRecord(observationRows,replayPages);
   const element = document.createElement('div');
