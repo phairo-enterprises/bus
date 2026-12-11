@@ -38,6 +38,7 @@ serial = adb("get-serialno")
 target = ["-s", serial]
 remote_xml = "/data/local/tmp/max-interface-" + str(os.getpid()) + ".xml"
 captures = []
+recoveries = []
 
 
 def dump():
@@ -94,9 +95,29 @@ def tap(node):
     time.sleep(.3)
 
 
+def launcher_anr_close(root):
+    title = any(n.get("package") == "android" and n.get("resource-id") == "android:id/alertTitle"
+                and n.get("text") == "Pixel Launcher isn't responding" for n in root.iter())
+    return next((n for n in root.iter() if title and n.get("package") == "android"
+                 and n.get("resource-id") == "android:id/aerr_close" and n.get("text") == "Close app"
+                 and n.get("clickable") == "true"), None)
+
+
 def capture(name, *labels):
     for _ in range(8):
         raw, root = dump()
+        close = launcher_anr_close(root) if name.endswith("-recorder") and len(recoveries) < 2 else None
+        if close is not None:
+            evidence = "emulator-launcher-anr-" + str(len(recoveries) + 1)
+            (args.output / (evidence + ".xml")).write_text(raw, encoding="utf-8")
+            (args.output / (evidence + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+            recoveries.append({"kind": "Pixel Launcher ANR", "during": name, "evidence": evidence,
+                               "action": "Close app; relaunch MainActivity"})
+            tap(close)
+            launch = shell("am", "start", "-W", "-S", "-n", PACKAGE + "/.MainActivity")
+            assert "Status: ok" in launch and shell("pidof", PACKAGE), "Recovery launch failed: " + launch
+            print("Closed observed Pixel Launcher ANR; relaunched MAX Traversal", flush=True)
+            continue
         ready = all(any(matches(n, label) for n in root.iter()) for label in labels)
         if ready:
             break
@@ -140,7 +161,12 @@ try:
         field = locate("Camera east (m)", field=True)
         capture(prefix + "-camera-expanded", "Camera east (m)")
         tap(field)
-        keyboard = shell("dumpsys", "input_method")
+        for _ in range(10):
+            keyboard = shell("dumpsys", "input_method")
+            if (re.search(r"(?:mInputShown|isInputViewShown|mIsInputViewShown)=true", keyboard)
+                    and any(int(n, 16) & 15 == 2 for n in re.findall(r"inputType=0x([0-9a-fA-F]+)", keyboard))):
+                break
+            time.sleep(.3)
         (args.output / (prefix + "-input-method.txt")).write_text(keyboard, encoding="utf-8")
         assert re.search(r"(?:mInputShown|isInputViewShown|mIsInputViewShown)=true", keyboard), "Keyboard is hidden"
         assert any(int(n, 16) & 15 == 2 for n in re.findall(r"inputType=0x([0-9a-fA-F]+)", keyboard)), "Numeric input not selected"
@@ -152,7 +178,8 @@ finally:
     try:
         log = shell("logcat", "-d", "-v", "threadtime", "-T", started, "AndroidRuntime:E", "*:S")
         (args.output / "android-runtime.log").write_text(log, encoding="utf-8")
-        (args.output / "capture-index.json").write_text(json.dumps({"serial": serial, "captures": captures}, indent=2) + "\n")
+        (args.output / "capture-index.json").write_text(json.dumps({"serial": serial, "captures": captures,
+                                                                  "emulator_recoveries": recoveries}, indent=2) + "\n")
     finally:
         for namespace, key, value in (("system", "font_scale", old_font), ("secure", "show_ime_with_hard_keyboard", old_keyboard)):
             shell("settings", "delete", namespace, key) if value == "null" else shell("settings", "put", namespace, key, value)
