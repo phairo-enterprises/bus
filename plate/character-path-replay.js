@@ -11,6 +11,7 @@ const gears = [1024,4096,16384,32768,65536,131072,204800]; // mm/s at full throt
 const turns = [64,256,1024,4096]; // calibrated steering authority in mrad/s
 const thrust = 20; // mm/s of velocity change per millisecond
 const maxGapMs = 1250, maxPage = 512, maxTrimMrad = 175, maxGrade = 1000;
+export {maxGapMs as maximumReplayIntervalMs};
 export const replayFitLimits = Object.freeze({horizontalMm:75, verticalMm:50, headingMrad:4});
 
 // Q15 quarter sine at 64 equal intervals. Fixed table and integer interpolation
@@ -279,13 +280,27 @@ export function replayPage(page) { return verify(page).samples; }
 // A trip-local behavior provider can propose new controls only after the last
 // recorded input. The car still uses its verified movement component.
 export function forecastReplayPage(page,driver,horizonMs){
+  return createForecastSampler(page,driver,horizonMs)?.forecast ?? null;
+}
+
+export function createForecastSampler(page,driver,horizonMs){
   integer(horizonMs,1,maxGapMs,'forecast horizon');
   const {end}=verify(page);
   const proposed=driver.propose(page.inputs,horizonMs);
   if(!proposed)return null;
   validateInput(proposed);
-  return {provider:driver.id,component:page.component.kind,sourcePage:page.hash,fromMs:end.time,
-    input:proposed.slice(),predicted:pose(simulate(end,proposed,page.component))};
+  const input=proposed.slice(), component={...page.component,gearLimitsMmps:page.component.gearLimitsMmps.slice()};
+  const forecast={provider:driver.id,component:component.kind,sourcePage:page.hash,fromMs:end.time,
+    input:input.slice(),predicted:pose(simulate(end,input,component))};
+  return {forecast,at(tMs){
+    if(!Number.isFinite(tMs) || tMs<end.time || tMs>forecast.predicted.tMs)return null;
+    const elapsed=Math.floor(tMs)-end.time;
+    if(!elapsed)return pose(end);
+    if(elapsed===input[0])return forecast.predicted;
+    const partial=input.slice();
+    partial[0]=elapsed;
+    return pose(simulate(end,partial,component));
+  }};
 }
 
 // Seek from the last complete input. A partial control follows the identical
