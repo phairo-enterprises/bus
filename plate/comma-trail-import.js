@@ -1,97 +1,24 @@
-import {appendTrailChunk, appendReplayPage, importTrailArchive} from './comma-trail-store.js';
+import {appendTrailChunk, appendReplayPage, importTrailArchive, trailObservationContext} from './comma-trail-store.js';
 import {driveVerifier, replayArchiveSchema} from './comma-replay-archive.js';
+import {maxRecordChars, readFileBlocks, readRecords} from './comma-archive-reader.js';
+import {importObservationFile, observationArchiveSchema} from './pass-app-observation-archive.js';
 
-const readBytes = 64 * 1024;
 const smallFileBytes = 1024 * 1024;
-const maxRecordChars = 16 * 1024 * 1024;
-const whitespace = c => c === ' ' || c === '\t' || c === '\n' || c === '\r';
 
-// The device and browser exporters both emit the schema before the chunks array.
-// Only the current record is retained. Each validated chunk is committed before
-// reading the next one, including when a long download ends prematurely.
-async function readRecords(blocks, schema, append, reportSaved) {
-  let state = 'header', prefix = '', depth = 0, quoted = false, escaped = false;
-  let fragments = [], length = 0, added = 0, chunks = 0, receipt;
-  function retain(value) {
-    length += value.length;
-    if (length > maxRecordChars) throw Error('A driving trail chunk exceeds the record size limit.');
-    if (value) fragments.push(value);
-  }
-
-  try {
-    for await (const block of blocks) {
-      let start = state === 'object' ? 0 : -1;
-      for (let i = 0; i < block.length; i++) {
-        const c = block[i];
-        if (state === 'object') {
-          if (quoted) {
-            if (escaped) escaped = false;
-            else if (c === '\\') escaped = true;
-            else if (c === '"') quoted = false;
-          } else if (c === '"') quoted = true;
-          else if (c === '{') depth++;
-          else if (c === '}' && --depth === 0) {
-            retain(block.slice(start, i + 1));
-            const record = JSON.parse(fragments.join(''));
-            fragments = [];
-            length = 0;
-            receipt = await append(record);
-            added += receipt.added;
-            chunks++;
-            state = 'separator';
-            start = -1;
-          }
-          continue;
-        }
-        if (state === 'header') {
-          prefix += c;
-          if (prefix.length > 4096) throw Error('Driving trail archive header is too long.');
-          if (c === '[') {
-            // Close the empty envelope and let the JSON parser check names,
-            // escaping and whitespace before committing the first record.
-            const envelope = JSON.parse(prefix + ']}');
-            if (envelope?.schema !== schema || !Array.isArray(envelope.chunks))
-              throw Error('Invalid driving trail archive header.');
-            state = 'chunk';
-          }
-        } else if (!whitespace(c)) {
-          if (state === 'chunk' && c === '{') {
-            start = i;
-            depth = 1;
-            state = 'object';
-          } else if (state === 'separator' && c === ',') state = 'chunk';
-          else if (state === 'separator' && c === ']') state = 'close';
-          else if (state === 'close' && c === '}') state = 'done';
-          else throw Error('Unexpected data in the driving trail archive.');
-        }
-      }
-      if (state === 'object') retain(block.slice(start));
-    }
-    if (state !== 'done') throw Error('Driving trail archive is truncated.');
-    return {...receipt, added, chunks};
-  } catch (error) {
-    const progress = reportSaved && chunks ? ' ' + chunks.toLocaleString() + (chunks === 1 ? ' complete chunk is saved.' : ' complete chunks are saved.') +
-      ' Reimporting resumes from the saved data.' : '';
-    throw Error((error?.message || 'Driving trail import failed.') + progress, {cause:error});
-  }
-}
-
-export function importTrailStream(blocks, append = chunk=>appendTrailChunk(chunk,'Imported Comma archive')) {
-  return readRecords(blocks, 'wf.comma.archive.v1', append, true);
-}
-
-async function* readFileBlocks(file) {
-  const decoder = new TextDecoder('utf-8', {fatal:true});
-  for (let offset = 0; offset < file.size; offset += readBytes) {
-    const bytes = await file.slice(offset, offset + readBytes).arrayBuffer();
-    yield decoder.decode(bytes, {stream:true});
-  }
-  yield decoder.decode();
+export function importTrailStream(blocks, append = (chunk,context)=>appendTrailChunk(chunk,'Imported Comma archive',context)) {
+  return readRecords(blocks, 'wf.comma.archive.v1', (chunk,envelope) => {
+    const archive = trailObservationContext(envelope);
+    return append(chunk, Object.keys(archive).length ? {archive} : undefined);
+  }, true);
 }
 
 export async function importTrailFile(file) {
+  const prefix = await file.slice(0, 4096).text();
+  const headerSchema = /^[ \t\r\n]*\{\s*"schema"\s*:\s*"([^"]*)"/.exec(prefix)?.[1];
+  if (headerSchema === observationArchiveSchema) return importObservationFile(file);
   if (file.size <= smallFileBytes) {
     const raw = JSON.parse(await file.text());
+    if (raw?.schema === observationArchiveSchema) return importObservationFile(file);
     if (raw?.schema !== replayArchiveSchema) return importTrailArchive(raw);
     if (!Array.isArray(raw.chunks)) throw Error('Invalid MAX replay archive.');
     const verifier = driveVerifier();
@@ -106,7 +33,6 @@ export async function importTrailFile(file) {
   }
   // An individual rich telemetry chunk can itself exceed the ordinary small-file
   // threshold. It remains a bounded single record; the multi-hour archive is streamed.
-  const prefix = await file.slice(0, 4096).text();
   if (prefix.includes(replayArchiveSchema)) {
     // A File is immutable. Check the complete native drive, including its end
     // seal, before the second bounded-memory pass admits any of its pages.
