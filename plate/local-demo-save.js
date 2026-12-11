@@ -140,13 +140,13 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
       status=error.message.includes('request size')?error.message:'Saved in this browser. Start the local SpacetimeDB launcher to sync.';
     }finally{busy=false;}
   }
-  function start(sandbox,savePlayer=()=>{}){
-    if(!enabled){launchWriter=()=>start(sandbox,savePlayer);return;}
+  function start(sandbox,savePlayer=()=>{},canSave=()=>true){
+    if(!enabled){launchWriter=()=>start(sandbox,savePlayer,canSave);return;}
     if(started)return;
     started=true;
-    sandbox.onSavePlayer(savePlayer);
+    sandbox.onSavePlayer(()=>{if(canSave())savePlayer();});
     const save=()=>{
-      if(!sandbox.online && sandbox.housing.canAdvance){
+      if(canSave() && !sandbox.online && sandbox.housing.canAdvance){
         sandbox.population.checkpoint();sandbox.mobile.checkpoint();sandbox.housing.checkpoint();savePlayer();
         void flush();
       }
