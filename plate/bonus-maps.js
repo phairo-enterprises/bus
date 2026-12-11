@@ -45,6 +45,7 @@ function buildChapter(chapter,index,author,nextId) {
   // the sleeping ribbon in the static geometry budget before it unfurls.
   const terrainBudget=plateCost({items:[{id:'course',parts}],placements:[{item:'course'}]});
   const map={id,name:chapter.title,campaign:'Subgame Zero Bonus',description:chapter.beats[0].action,
+    ...(chapter.sourceScenario?{sourceScenario:chapter.sourceScenario}:{}),
     next:nextId?'bonus-'+nextId:null,
     exit:null,spawn:[spawn.x,spawn.y],platforms:[[minX,anchor.y,maxX-minX]],
     space:{floor:anchor.y,width:maxX,minX,minZ,maxZ,spawnZ:spawn.z,radius:12,plates,solids,

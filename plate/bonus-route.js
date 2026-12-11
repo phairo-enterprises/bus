@@ -47,5 +47,10 @@ export const bonusRoute = {
   parentCampaign: 'Subgame Zero',
   movement: 'gravy',
   premise: 'AiAi rolls through a finish tape that prints the winner too soon. He chases its stamp through Super Mario 64 and Spyro, then rewinds the spool to a wireframe arcade in 1980. Each crossing leaves a different impression. Seventy games later, AiAi has to paint the final mark himself.',
-  chapters
+  // The mounted Finish Line stories have their own objectives and scripts.
+  // Keep the selected edition in the identity used by the evidence keyboard.
+  chapters:chapters.map(chapter=>({...chapter,sourceScenario:{
+    sourceGameId:chapter.game+' · '+chapter.edition,destinationScenarioId:'bonus-'+chapter.id,
+    relationship:'different-scenario'
+  }}))
 };

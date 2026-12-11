@@ -26,6 +26,7 @@ import {eyeHeading,turnEye,startEyeManeuver,stepEyeManeuver} from './avatar-eye.
 import {createBonusPlay,playableBonusChapter} from './bonus-play.js';
 import {bonusRoute} from './bonus-route.js';
 import {bonusEntrance} from './bonus-gallery.js';
+import {copyScenarioRequirement,checkScenarioCopy} from './copy-scenario-admission.js';
 export { MOVEMENT_COMPONENTS };
 
 const hubId = 'backup-strats';
@@ -510,7 +511,7 @@ export function createPlateGame(canvas, options={}) {
     setWorldLayout(baseWorldLayout,true);
     return archiveDeck?.arrival??null;
   }
-  function moveToMap(id, keepInput=false, storyFile=null,entry=null) {
+  function moveToMap(id, keepInput=false, storyFile=null,entry=null,admittedTarget=null) {
     const target=catalog.get(id);
     if (!target) return false;
     const bonusStory=playableBonusChapter(target);
@@ -518,29 +519,59 @@ export function createPlateGame(canvas, options={}) {
     const singleChapter=entry==='bonus-chapter' && map.id===hubId;
     if(bonusStory && !singleChapter && bonusStory!==bonusRoute.chapters[0] && (!bonus || entry!=='bonus-portal' ||
       bonus.nextId!==id || bonus.journey.carry!==bonus.story.carryOut))return false;
-    const returningToBoard=Boolean(bonus && id===hubId);
-    deferredPose=null;waitingForTerrain=false;
     if(Number.isInteger(target.chunk) && !target.platforms && options.loadMap){
       if(loadingMap?.id===id){if(storyFile)loadingMap.storyFile=storyFile;return true;}
       if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
       const request={id,storyFile};
       loadingMap=request;
       notice='Loading '+target.name;
-      options.loadMap(target).then(course=>{
-        catalog.set(id,course);
+      prepareMap(id).then(()=>{
         if(loadingMap!==request || !active)return;
+        loadingMap=null;
         if(!moveToMap(id,keepInput,request.storyFile,entry) && bonus && entry==='bonus-portal'){
           loadingMap=null;bonus.missingSuccessor();
         }
         emit();
-      }).catch(()=>{
+      }).catch(error=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;failedMap={id,retry:Date.now()+3000};
         if(bonus && entry==='bonus-portal')bonus.missingSuccessor();
-        notice='Connect to download '+target.name+'.';emit();
+        notice=error?.code==='source-scenario-mismatch'?error.message:'Connect to download '+target.name+'.';emit();
       });
       return true;
     }
+    const requirement=copyScenarioRequirement(target.sourceScenario);
+    if(admittedTarget!==target && (requirement.kind==='required' || requirement.kind==='incomplete')){
+      if(loadingMap?.id===id){if(storyFile)loadingMap.storyFile=storyFile;return true;}
+      if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
+      const request={id,storyFile};
+      loadingMap=request;
+      notice='Checking local copy evidence for '+target.name;
+      checkScenarioCopy(requirement,options.copyEvidenceStore).then(result=>{
+        if(loadingMap!==request || !active)return;
+        loadingMap=null;
+        if(result.allowed){
+          moveToMap(id,keepInput,request.storyFile,entry,target);
+        }else{
+          // Holding an exit open must not interrupt a camera, picker or preview.
+          // A fresh launch or explicit portal interaction retries immediately.
+          const refusal={id,retry:Infinity,copyEvidence:true},origin=map.id;
+          failedMap=refusal;
+          notice=result.message;
+          if(result.gameId)options.onCopyEvidenceRequired?.(result.gameId,result.message,()=>{
+            if(!active || loadingMap || failedMap!==refusal || map.id!==origin)return false;
+            failedMap=null;
+            const queued=moveToMap(id,keepInput,request.storyFile,entry);
+            if(queued)emit();
+            return queued;
+          });
+        }
+        emit();
+      });
+      return true; // The same pending-entry convention as a streamed course.
+    }
+    const returningToBoard=Boolean(bonus && id===hubId);
+    deferredPose=null;waitingForTerrain=false;
     loadingMap=null;failedMap=null;
     if (map.id===hubId) beforeDeparture();
     if(storyFile && target.campaign==='Subgame Zero')equipment.restore(storyFile.equipment);
@@ -601,7 +632,16 @@ export function createPlateGame(canvas, options={}) {
     const target=catalog.get(id);
     if(!target)throw new Error('Unknown destination');
     if(target.platforms || !options.loadMap)return target;
-    const course=await options.loadMap(target);
+    const loaded=await options.loadMap(target);
+    if(target.sourceScenario && loaded.sourceScenario && ['relationship','sourceGameId','sourceScenarioId']
+      .some(key=>target.sourceScenario[key]!==loaded.sourceScenario[key])){
+      throw Object.assign(new Error('The catalog and course disagree about the source scenario for '+target.name+'.'),
+        {code:'source-scenario-mismatch'});
+    }
+    // A catalog declaration also applies to compact chunks without repeated
+    // metadata. Loading or prefetching course bytes grants no admission.
+    const course=target.sourceScenario && !loaded.sourceScenario
+      ? {...loaded,sourceScenario:target.sourceScenario} : loaded;
     catalog.set(id,course);return course;
   }
   let warmCourse=null,courseRetryAt=0;
@@ -631,6 +671,7 @@ export function createPlateGame(canvas, options={}) {
   function enterBonusChapter(id){
     const target=catalog.get('bonus-'+id);
     if(map.id!==hubId || target?.campaign!==bonusRoute.campaign)return false;
+    if(failedMap?.copyEvidence && failedMap.id===target.id)failedMap=null;
     if(!moveToMap(target.id,false,null,'bonus-chapter'))return false;
     emit();
     return true;
@@ -826,6 +867,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function interact(deviceId) {
     if (!active || controller!=='play') return false;
+    if(failedMap?.copyEvidence)failedMap.retry=0;
     if(bonus){
       if(deviceId)return false;
       const body=bonusPosition();
@@ -1187,7 +1229,10 @@ export function createPlateGame(canvas, options={}) {
       }
     }
     movement=gravyPlan;
-    moveToMap(catalog.has(mapId)?mapId:hubId);
+    // A streamed or evidence-checked resume may leave the courtyard active.
+    // Finish initializing that map's run, pose and counters before dispatch.
+    moveToMap(hubId);
+    if(mapId!==hubId && catalog.has(mapId))moveToMap(mapId);
     if (deviceId && map.id===hubId && !loadingMap) selectDevice(selected.id);
     else emit();
     if (getFrame) frame=getFrame(animate);
