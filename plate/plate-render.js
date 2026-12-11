@@ -10,7 +10,7 @@ import {createPlateOccupants} from './plate-occupants.js';
 import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
-import {createTrailGpu} from './comma-trail-view.js';
+import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
@@ -1300,19 +1300,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     fields.endFrame();
     submissions.finish();
   }
-  let trailScene,commaRoad;
-  function drawDrivingTrail(frame) {
-    const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w || !h)return;
-    const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
+  let commaRoad;
+  const trailPass=createDrivingTrailPass(T,canvas,{renderer,maxDisplaySide,resizeGpu(w,h,ratio){
     if(w!==previousWidth || h!==previousHeight || ratio!==previousScale){
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w;previousHeight=h;previousScale=ratio;
     }
-    canvas.style.opacity='';
-    trailScene??=createTrailGpu(T,renderer);
-    trailScene.draw(frame,w,h);
-  }
+  }});
+  const {drawDrivingTrail}=trailPass;
   function destroy() {
     if(disposed) return;
     bounceLighting.clear();
@@ -1330,7 +1325,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     occupants.dispose();
     signage.destroy();
     commaRoad?.dispose();
-    trailScene?.dispose();
+    trailPass.dispose();
     nearPass.dispose();
     canvas.removeEventListener('webglcontextrestored',releaseComparison);
     releaseComparison();
