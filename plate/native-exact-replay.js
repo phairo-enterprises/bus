@@ -1,7 +1,7 @@
 import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody} from './plate-movement.js';
 import {sceneEnvironment} from './scene-environment.js';
 import {replayDigest} from './replay-digest.js';
-import {captureNativeWindow,nativeGeometry,requireNativeWindow} from './native-replay-geometry.js';
+import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow} from './native-replay-geometry.js';
 
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const abilities={groundJump:true,airJump:true,groundDash:true,airDash:true};
@@ -107,7 +107,8 @@ export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=p
 
 export function nativeExactReplay(saved,details,inputFromRow) {
   const steps=new Map(),collisions=new Map(),verified=new Map();
-  let previous=null, lastSweep=null, lastGeometry=null;
+  const layouts=new Map(), encoder=new TextEncoder();
+  let previous=null, lastSweep=null, lastGeometry=null, lastLayout=null;
   let geometryBytes=0,foreign=null;
   const budget=16*1024*1024;
   function prepare(actor,component,map,maxX,skills,basis,frame,worldTick){
@@ -122,15 +123,22 @@ export function nativeExactReplay(saved,details,inputFromRow) {
           component:{id:component.id,definition:replayDigest(JSON.stringify(component)),abilities:structuredClone(skills)}};
       if(!supportedBody(actor) || !map.space?.plates || map.depthCourse || map.slopes?.length)
         return {...clocks,boundary:'Unsupported native interaction, rail, lip transfer or void history.'};
-      const sweep=captureNativeWindow(map,maxX,actor);
-      if(sweep!==lastSweep){
-        const size=new TextEncoder().encode(sweep).length;
-        if(size>65536)return {boundary:'Native collision window exceeds the recording limit.'};
-        const digest=replayDigest(sweep);
-        lastSweep=sweep;lastGeometry={digest,data:JSON.parse(sweep),size};
+      const {layout,positions}=captureNativeWindow(map,maxX,actor);
+      if(layout!==lastSweep){
+        const size=encoder.encode(layout).length;
+        if(size>65536)return {...clocks,boundary:'Native collision window exceeds the recording limit.'};
+        lastLayout={digest:replayDigest(layout),data:JSON.parse(layout),size};
+        lastSweep=layout;
       }
-      if(!collisions.has(lastGeometry.digest) && geometryBytes+lastGeometry.size>budget)
-        return {boundary:'Native collision history exceeds the retention limit.'};
+      let bytes=lastLayout.size;
+      if(positions.length){
+        const data={layout:lastLayout.digest,positions},raw=JSON.stringify(data);
+        if(raw.length+bytes>65536)return {...clocks,boundary:'Native collision window exceeds the recording limit.'};
+        if(raw!==lastGeometry?.raw)lastGeometry={digest:replayDigest(raw),data,size:raw.length,raw,layout:lastLayout};
+        bytes=raw.length+(layouts.has(data.layout)?0:lastLayout.size);
+      }else lastGeometry=lastLayout;
+      if(!collisions.has(lastGeometry.digest) && geometryBytes+bytes>budget)
+        return {...clocks,boundary:'Native collision history exceeds the retention limit.'};
       return {...clocks,pre:JSON.stringify(actor),geometry:lastGeometry};
     }catch(error){return {boundary:'Native capture unavailable · '+error.message};}
   }
@@ -139,7 +147,17 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       let item=collisions.get(geometry.digest);
       if(!item){
         const size=geometry.size??new TextEncoder().encode(JSON.stringify(geometry.data)).length;
-        collisions.set(geometry.digest,item={...geometry,size,count:0});
+        const base=geometry.layout;
+        if(base){
+          let retained=layouts.get(base.digest);
+          if(!retained){
+            const bytes=base.size??encoder.encode(JSON.stringify(base.data)).length;
+            layouts.set(base.digest,retained={...base,size:bytes,count:0});
+            geometryBytes+=bytes;
+          }
+          retained.count++;
+        }
+        collisions.set(geometry.digest,item={digest:geometry.digest,data:geometry.data,conflicts:geometry.conflicts,size,count:0});
         geometryBytes+=size;
       }
       item.count++;
@@ -176,7 +194,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     if(entry.conflicts)throw Error('Ambiguous collision dependency '+entry.digest+'.');
     if(!entry.resolved){
       if(replayDigest(JSON.stringify(entry.data))!==entry.digest)throw Error('Changed collision dependency '+entry.digest+'.');
-      entry.resolved=nativeGeometry(entry.data,identity.environment.mapId);
+      entry.resolved=readNativeGeometry(entry.data,identity.environment.mapId,layouts);
     }
     return entry.resolved;
   }
@@ -221,20 +239,24 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     for(const [tick,step] of steps){
       if(tick>=cutoff)break;
       const entry=collisions.get(step.collision);
-      if(entry && !--entry.count){collisions.delete(step.collision);geometryBytes-=entry.size;}
+      if(entry && !--entry.count){
+        const base=layouts.get(entry.data?.layout);
+        if(base && !--base.count){layouts.delete(base.digest);geometryBytes-=base.size;}
+        collisions.delete(step.collision);geometryBytes-=entry.size;
+      }
       steps.delete(tick);verified.delete(tick);
     }
-    if(!steps.size){previous=lastSweep=lastGeometry=null;}
+    if(!steps.size){previous=lastSweep=lastGeometry=lastLayout=null;}
   }
   if(saved?.format==='wf-courtyard-movement-2'){
     const exact=saved.exact,problem=incompatible(exact?.identity);
     if(problem && details.size)foreign={identity:structuredClone(exact?.identity),reason:problem,through:[...details.keys()].at(-1)};
-    const available=new Map();
+    const available=new Map(),sources=nativeLayouts(structuredClone({layouts:exact?.layouts}));
     if(Array.isArray(exact?.collisions) && exact.collisions.length<=PLATE_HZ*30){
       for(const item of exact.collisions)if(typeof item?.digest==='string'){
         const prior=available.get(item.digest),data=structuredClone(item.data);
         if(prior)(prior.conflicts??=[]).push(data);
-        else available.set(item.digest,{digest:item.digest,data});
+        else available.set(item.digest,{digest:item.digest,data,layout:sources.get(data?.layout)});
       }
     }
     if(Array.isArray(exact?.steps)){
@@ -251,8 +273,9 @@ export function nativeExactReplay(saved,details,inputFromRow) {
   }
   function save(){
     if(!steps.size)return {format:'wf-courtyard-movement-1'};
+    const rows=table=>[...table.values()].flatMap(({digest,data,conflicts=[]})=>[data,...conflicts].map(value=>({digest,data:value})));
     return {format:'wf-courtyard-movement-2',exact:structuredClone({identity:foreign?foreign.identity:identity,steps:[...steps.values()],
-      collisions:[...collisions.values()].flatMap(({digest,data,conflicts=[]})=>[data,...conflicts].map(value=>({digest,data:value})))})};
+      collisions:rows(collisions),...(layouts.size?{layouts:rows(layouts)}:{})})};
   }
   return {prepare,record,expire,save,inspect,
     starts:()=>Array.from(steps.values()).filter(step=>step.seed && !step.boundary && inspect(step.tick)?.body).map(step=>step.tick)};

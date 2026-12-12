@@ -1,6 +1,6 @@
 import {compileMovement,MOVEMENT_COMPONENTS,PLATE_HZ} from './plate-movement.js';
 import {poseKeys,stepNativeReplay} from './native-exact-replay.js';
-import {nativeGeometry} from './native-replay-geometry.js';
+import {nativeLayouts,readNativeGeometry} from './native-replay-geometry.js';
 import {acceptedInput} from './native-movement-history.js';
 import {inspectNativeReplay} from './native-replay-analysis.js';
 import {replayDigest} from './replay-digest.js';
@@ -85,6 +85,7 @@ export function compareNativeVariants(scene,variants,range={}){
   const rows=new Map(record.details.map(row=>[row[0],row]));
   const steps=new Map(record.exact.steps.map(step=>[step.tick,step]));
   const windows=new Map(record.exact.collisions.map(item=>[item.digest,item.data])),geometry=new Map();
+  const layouts=nativeLayouts(record.exact);
   const seed=structuredClone(steps.get(first).seed),actions=[];
   const original={kind:'historical',trajectory:[],events:[]};
   const trials=programs.map(({component})=>({kind:'counterfactual',component,trajectory:[],events:[]}));
@@ -95,7 +96,7 @@ export function compareNativeVariants(scene,variants,range={}){
     const {basis,nookEngage,view,collision,worldTick}=step;
     actions.push({tick,...frame.admitted,frame:step.frame,worldTick,basis,nookEngage,view,collision,proof:step.proof});
     append(original,[...row.slice(0,9),frame.events.grounded],frame.events);
-    if(!geometry.has(collision))geometry.set(collision,nativeGeometry(windows.get(collision),report.identity.environment.mapId));
+    if(!geometry.has(collision))geometry.set(collision,readNativeGeometry(windows.get(collision),report.identity.environment.mapId,layouts));
     for(const [i,{component,plan}] of programs.entries()){
       const body=bodies[i];
       try{

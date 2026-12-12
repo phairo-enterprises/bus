@@ -1,4 +1,5 @@
 import {PLATE_SCALE} from './plate-movement.js';
+import {replayDigest} from './replay-digest.js';
 import {platesInBounds,solidsInBounds} from './tectonic-plates.js';
 
 // A diverging body can meet a different cabinet or housing slab. Retain a
@@ -32,9 +33,18 @@ export function captureNativeWindow(map,maxX,body){
   if([plates,housingPlates,movingPlates,solids,roundSolids].some(list=>list.length>256))
     throw Error('Native collision window exceeds the recording limit.');
   const fluid=space.gravityFluid;
-  return JSON.stringify({maxX,bounds,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
+  const positions=[];
+  // Stationary geometry is usually the bulk of a window. Keep a content-
+  // addressed layout and the exact five moving coordinates of each slab.
+  // Never quantize, extrapolate, or consult a later resident map.
+  for(const list of [housingPlates,movingPlates])for(const p of list){
+    positions.push(p.minX,p.maxX,p.minZ,p.maxZ,p.floor);
+    p.minX=p.maxX=p.minZ=p.maxZ=p.floor=0;
+  }
+  const layout=JSON.stringify({maxX,bounds,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
     gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
     plates,housingPlates,movingPlates,solids,roundSolids}});
+  return {layout,positions};
 }
 
 const finite=n=>Number.isFinite(n) && Math.abs(n)<1e8;
@@ -80,6 +90,49 @@ export function nativeGeometry(data,mapId){
     gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
     plates:terrain,housingPlates,movingPlates,solids:space.solids.map(box),roundSolids:(space.roundSolids??[]).map(shape)
   }}};
+}
+
+
+// Old windows contain all geometry inline. New moving windows share a
+// validated immutable terrain index but receive private dynamic surfaces.
+export function nativeLayouts(exact){
+  const layouts=new Map();
+  if(!Array.isArray(exact?.layouts)||exact.layouts.length>3600)return layouts;
+  for(const entry of exact.layouts)if(typeof entry?.digest==='string'){
+    const prior=layouts.get(entry.digest);
+    if(prior)(prior.conflicts??=[]).push(entry.data);
+    else layouts.set(entry.digest,{digest:entry.digest,data:entry.data});
+  }
+  return layouts;
+}
+
+export function readNativeGeometry(data,mapId,layouts){
+  if(data?.layout===undefined)return nativeGeometry(data,mapId);
+  const entry=layouts.get(data.layout);
+  if(!entry)throw Error('Missing collision layout '+data.layout+'.');
+  if(entry.conflicts)throw Error('Ambiguous collision layout '+entry.digest+'.');
+  if(!entry.resolved){
+    const text=JSON.stringify(entry.data);
+    if(!text || text.length>65536 || new TextEncoder().encode(text).length>65536 || replayDigest(text)!==entry.digest)
+      throw Error('Changed collision layout '+entry.digest+'.');
+    entry.resolved=nativeGeometry(entry.data,mapId);
+  }
+  const source=entry.resolved,space=source.map.space,positions=data.positions;
+  if(!vector(positions,5*(space.housingPlates.length+space.movingPlates.length)))
+    throw Error('Invalid native slab positions.');
+  let i=0;
+  const surface=p=>{
+    const row={...p,minX:positions[i++],maxX:positions[i++],minZ:positions[i++],maxZ:positions[i++],floor:positions[i++]};
+    if(!validSlab(row))throw Error('Invalid native moving slab.');
+    return row;
+  };
+  const housingPlates=space.housingPlates.map(surface),movingPlates=space.movingPlates.map(surface);
+  const local={...space,housingPlates,movingPlates};
+  const entrances=source.entrances.map(p=>{
+    const h=space.housingPlates.indexOf(p),m=space.movingPlates.indexOf(p);
+    return h>=0?housingPlates[h]:m>=0?movingPlates[m]:p;
+  });
+  return {...source,entrances,map:{...source.map,space:local}};
 }
 
 export function requireNativeWindow(geometry,body,input,component,trial){

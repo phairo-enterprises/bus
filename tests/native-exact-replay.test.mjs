@@ -49,9 +49,10 @@ test('full native states agree through motion, jump, clutch, camera, analog and 
   assert.equal(record.exact.steps.filter(step=>step.seed).length,1);
   assert.ok(record.exact.steps.some(step=>step.basis.invertedPitch));
   assert.ok(record.exact.steps.some(step=>step.view));
-  assert.ok(record.exact.collisions.some(item=>item.data.space.gravityFluid===null));
-  assert.ok(record.exact.collisions.some(item=>item.data.space.gravityFluid?.bottom===430));
-  assert.ok(record.exact.collisions.some(item=>item.data.space.housingPlates.length));
+  const windows=[...record.exact.collisions.filter(item=>item.data.space),...(record.exact.layouts??[])];
+  assert.ok(windows.some(item=>item.data.space.gravityFluid===null));
+  assert.ok(windows.some(item=>item.data.space.gravityFluid?.bottom===430));
+  assert.ok(windows.some(item=>item.data.space.housingPlates.length));
   assert.ok(outputs.get(35).vy<0);
   assert.equal(outputs.get(60).clutchActive,true);
   const replay=createSavedSceneRecording(scene);
@@ -162,4 +163,51 @@ test('a detached branch replays without replacing the original body or retained 
   assert.equal(replay.inspect(35).state.clutchActive,true);
   assert.deepEqual(game.getState().actor,original);
   assert.deepEqual(world.recorder.history.save(),history);
+});
+test('the full courtyard keeps changing slabs for thirty seconds without overflowing the player checkpoint',t=>{
+  const {game,world,outputs}=run(t,true);
+  game.press('forward');game.step(58);game.press('forward',false);
+  game.step(3580);
+  const text=JSON.stringify(world.capture()),scene=parseSceneSnapshot(text),record=scene.sharedPlate.nativeRecording;
+  assert.equal(record.exact.steps.length,3600);
+  assert.equal(record.exact.steps.filter(step=>step.boundary).length,0,'No retention-budget loss');
+  assert.ok(text.length<4*1024*1024,'A player checkpoint requires '+text.length+' characters');
+  const replay=createSavedSceneRecording(scene);
+  for(const tick of [39,88,3638]){
+    const frame=replay.inspect(tick);
+    assert.equal(frame.mode,'exact',frame.dependency);
+    assert.deepEqual(JSON.parse(JSON.stringify(frame.state)),outputs.get(tick));
+  }
+  const loaded=nativeMovementHistory(record);
+  assert.deepEqual(loaded.save(),record);
+  loaded.retention(5);
+  assert.equal(loaded.save().details.length,600);
+  assert.deepEqual(JSON.parse(JSON.stringify(loaded.replay(3638).body)),outputs.get(3638));
+  loaded.retention(0);assert.equal(loaded.save().exact,undefined);
+});
+test('shared layouts reject missing, changed or ambiguous terrain and preserve a valid prefix on a bad position',t=>{
+  const {game,save}=run(t,true);
+  game.step(26);
+  const scene=save(),exact=scene.sharedPlate.nativeRecording.exact;
+  assert.ok(exact.layouts.length<exact.collisions.length);
+  const first=exact.steps[0].collision;
+  const layout=exact.collisions.find(c=>c.digest===first).data.layout;
+  assert.ok(layout);
+  for(const [edit,message] of [
+    [(table,row)=>table.splice(table.indexOf(row),1),/Missing collision layout/],
+    [(table,row)=>row.data.space.plates[0].floor++,/Changed collision layout/],
+    [(table,row)=>table.push(structuredClone(row)),/Ambiguous collision layout/]
+  ]){
+    const copy=structuredClone(scene),record=copy.sharedPlate.nativeRecording;
+    const table=record.exact.layouts;
+    edit(table,table.find(row=>row.digest===layout));
+    assert.match(createSavedSceneRecording(copy).inspect(1).dependency,message);
+    assert.match(nativeMovementHistory(nativeMovementHistory(record).save()).replay(1).dependency,message);
+  }
+  const tail=exact.steps.findLast(s=>s.collision!==first);
+  const at=exact.steps.find(s=>s.collision===tail.collision).tick;
+  exact.collisions.find(c=>c.digest===tail.collision).data.positions[0]+=1;
+  const replay=createSavedSceneRecording(scene);
+  assert.equal(replay.inspect(at-1).mode,'exact');
+  assert.match(replay.inspect(at).dependency,/Changed collision dependency/);
 });

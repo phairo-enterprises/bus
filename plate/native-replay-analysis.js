@@ -1,5 +1,6 @@
 import {nativeMovementHistory,nativeInputNames} from './native-movement-history.js';
 import {poseKeys} from './native-exact-replay.js';
+import {nativeLayouts} from './native-replay-geometry.js';
 import {PLATE_HZ} from './plate-movement.js';
 
 // Limit the search to retained detailed ticks. Earlier sparse checkpoints
@@ -15,7 +16,7 @@ export function inspectNativeReplay(scene) {
   const steps=new Map();
   if(Array.isArray(exact?.steps) && exact.steps.length<=PLATE_HZ*30)
     for(const step of exact.steps)if(Number.isSafeInteger(step?.tick))steps.set(step.tick,step);
-  const collisions=new Map();
+  const collisions=new Map(),layouts=nativeLayouts(exact);
   if(Array.isArray(exact?.collisions) && exact.collisions.length<=PLATE_HZ*30)
     for(const value of exact.collisions)if(typeof value?.digest==='string')
       collisions.set(value.digest,collisions.has(value.digest)?null:value.data);
@@ -34,7 +35,8 @@ export function inspectNativeReplay(scene) {
       !exact?'Missing v2 native seed, component, basis and collision history.':
       result?.dependency??(!result?'Missing admission step at tick '+tick+'.':null);
     const status=result?.body?'agrees':divergence?'diverged':'unavailable';
-    const data=collisions.get(step?.collision),space=data?.space;
+    const source=collisions.get(step?.collision),layout=layouts.get(source?.layout);
+    const data=source?.layout===undefined?source:layout?.conflicts?null:layout?.data,space=data?.space;
     const previous=steps.get(tick-1);
     return {tick,status,dependency,differences,fields,
       component:structuredClone(step?.boundary && step.component?step.component:exact?.identity?.component),
