@@ -97,7 +97,7 @@ export function finishCoursePlatform(T,tile,own,profiles,ends=3,ink=stageFinish(
   const levels=profile.panes.get(ink);
   if(span===1){
     profile.glass??=deckPane(T,own,profile.lip);
-    glazeDeck(T,tile,profile.glass,levels);return;
+    return glazeDeck(T,tile,profile.glass,levels);
   }
   // Split the opaque cells for the normal sight tests. The continuous window
   // has no internal cuts. Give the window its own bounds, material and layer.

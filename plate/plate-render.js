@@ -611,7 +611,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
       tile.geometry=floorFaces.get(ends);
       const pane=finishCoursePlatform(T,tile,own,platformProfiles,ends,stagePaint.slope,i?0:cells);
-      if(pane)windows.push(pane);
+      if(pane && !pane.parent)windows.push(pane);
       tile.add(new T.LineSegments(floorEdges.get(ends),material(stagePaint.wire,'line')));
     }
   }

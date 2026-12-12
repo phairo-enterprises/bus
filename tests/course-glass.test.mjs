@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {addDepthCourse,finishCoursePlatform} from '../plate/course-slope.js';
+import {buildCourseTerrain} from '../plate/course-terrain.js';
 import {stageColors} from '../plate/arcade-palette.js';
 import {PLATE_MAPS} from '../plate/plate-maps.js';
 import {selectGlass} from '../plate/plate-materials.js';
@@ -107,4 +108,33 @@ test('shared canopy panes follow every authored incline and leave other terrace 
     const stage=new T.Group();addDepthCourse(T,stage,keep,course);
     stage.traverse(o=>assert.ok(!o.glassLod));
   }
+});
+
+test('a top-level pick reaches each cabinet landing on its physical plane',()=>{
+  const box=new T.BoxGeometry(),paint=new T.MeshBasicMaterial();
+  let count=0;
+  for(const map of PLATE_MAPS){
+    const stage=new T.Group(),tiles=[];
+    function block(parent,x,y,z,w,h,d){
+      const mesh=new T.Mesh(box,paint);
+      mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
+      tiles.push(mesh);return mesh;
+    }
+    buildCourseTerrain(T,stage,keep,{platforms:map.platforms},block,()=>paint);
+    stage.updateMatrixWorld(true);
+    const panes=stage.children.filter(o=>o.glassLod);
+    assert.equal(panes.length,map.platforms.length);
+    for(const [i,[x,y,w]] of map.platforms.entries()){
+      const tile=tiles[i],pane=panes[i];
+      assert.ok(tile.matrixWorld.equals(pane.matrixWorld));
+      for(const [u,z] of [[.19,-14],[.71,11]]){
+        const pick=new T.Raycaster(new T.Vector3(x+w*u,8-y,z),rain);
+        const [hit]=pick.intersectObjects([tile,pane],false);
+        assert.equal(hit?.object,pane,map.id+' landing '+i);
+        close(hit.point.y,-y);
+      }
+      count++;
+    }
+  }
+  assert.ok(count);
 });
