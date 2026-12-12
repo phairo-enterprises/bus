@@ -727,6 +727,35 @@ for(const source of ['physical','touch','assistive'])test(source+' keyboard cont
   assert.deepEqual(f.keys,[]);
 });
 
+test('Insert follows the highlighted widget after switching back to a loadout with multiple widgets',()=>{
+  const f=fixture();
+  const hit=(code,altKey=false)=>{
+    for(const type of ['keydown','keyup'])f.win.emit(type,{code,altKey,target:f.canvas});
+  };
+  const select=code=>{
+    const cap=f.cap(code);
+    cap.closest('.cb-layout-keyboard').emit('click',{target:cap,detail:0});
+  };
+  hit('F2',true);
+  const editor=f.root.querySelector('.cb-layout-editor');
+  hit('F12');select('KeyD');hit('F12');
+  assert.equal(editor.dataset.selected,'widget-2');
+  hit('F1');select('KeyW');hit('F12');
+  hit('F2');
+  assert.equal(editor.dataset.loadout,'arcade.second');
+  assert.equal(editor.dataset.selected,'widget-1');
+  select('KeyS');
+  assert.equal(caption(f.cap('Insert')),'Add key to Widget 1');
+  hit('Insert');hit('Escape');
+  for(const board of [f,fixture(f.memory)]){
+    const groups=board.root.querySelectorAll('.cb-widget');
+    assert.deepEqual(groups.map(group=>group.children.map(key=>key.dataset.code)),[['KeyW','KeyS'],['KeyD']]);
+  }
+  const saved=JSON.parse(f.memory.get('max.command-board.v1')).hud.portrait;
+  assert.deepEqual(saved['arcade.cinematic']['widget-1'].keys,['play.up']);
+  assert.deepEqual(f.keys,[]);
+});
+
 test('rotation during editing ends the old drag and resolves widget membership in the new orientation',()=>{
   const f=fixture();
   f.board.openLayout(undefined,'play.up');
