@@ -9,6 +9,7 @@ import {createPlateRenderer} from '../plate/plate-render.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 import {worldSpace,WORLD_PLACES} from '../plate/world-landmarks.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {createLocalPlates} from '../plate/local-link-plates.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const base={places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
@@ -132,6 +133,32 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     assert.ok([...back.parts].some(o=>o.userData.terrainPreview));
     await frame(west,1);
     assert.ok(!stage.children.includes(cabinet),'an authored layout revision still rebuilds the stage');
+
+    const live=createPlateGame(null,{readTerrainTile:async id=>tiles.get(id)});
+    await live.prepareCourt();
+    const cities=createLocalPlates(),destination=cities.places.find(p=>p.exampleId);
+    function redraw(){
+      const state=live.getState();
+      assert.throws(()=>renderer.draw(state,{wakeMap:true,observeCabinet(){throw stop;}}),error=>error===stop);
+      return groups.findLast(g=>g.parent?.isScene && g.children.some(c=>c.userData.cabinetId));
+    }
+    const resident=redraw();
+    const machine=resident.children.find(o=>o.userData.cabinetId);
+    const footing=resident.children.find(o=>o.userData.plateId===destination.id && o.userData.surveySurface);
+    assert.ok(footing && machine);
+    for(let arrivalTick=1;arrivalTick<=6;arrivalTick++){
+      assert.equal(cities.recordNewsArrival({readerId:'reader-'+arrivalTick,readTick:0,arrivalTick,
+        compilationId:destination.exampleId,plateId:destination.id}),true);
+      live.setWorldLayout(cities.layout,false,null,false,false,true);
+      const slab=live.getState().map.space.plates.find(p=>p.id===destination.id);
+      const current=redraw();
+      assert.ok(current.children.includes(machine),'an arrival must retain cabinet programs');
+      assert.ok(current.children.includes(footing),'a growing city should reuse the mounted foundation');
+      assert.deepEqual([footing.scale.x,footing.scale.z],[slab.maxX-slab.minX,slab.maxZ-slab.minZ]);
+      assert.deepEqual([footing.position.x,footing.position.z],[(slab.minX+slab.maxX)/2,(slab.minZ+slab.maxZ)/2]);
+    }
+    cities.vote('halo',7);live.setWorldLayout(cities.layout);
+    assert.ok(!redraw().children.includes(machine),'a separate authored edit must invalidate the stage');
     t.diagnostic('structural fixture CPU milliseconds through camera positioning '+JSON.stringify(times)+'; stage roots, removals and watched geometry disposals '+JSON.stringify(churn));
   });
 }

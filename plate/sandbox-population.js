@@ -1,8 +1,9 @@
 import {readPopulationSupport} from './courtyard-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
-import {clearanceIndex,createResidentDining,residentPosition,residentVehicle,diningStatus} from './bot-dining.js';
-import {createResidentNavigation} from './resident-navigation.js';
+import {clearanceIndex,createResidentDining,residentPosition,residentVehicle,diningStatus,residentCounter} from './bot-dining.js';
+import {court as arcadeCourt} from './arcade-court.js';
+import {createResidentNavigation,crosses} from './resident-navigation.js';
 import {createHollowVisit} from './hollow-soul-visitors.js';
 import {HOUSING_DEMO_RULES} from './housing-demo.js';
 import {surveyPaymentReceipt} from './dire-custody.js';
@@ -208,7 +209,9 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       settlement=Promise.resolve(support?.then?support.then(settle):settle(support)).catch(()=>{}).finally(()=>{settlement=null;});
     }
   }
+  let lastSeries,lastCounters;
   function arrange(map){
+    const previous=entries;
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
     visitors=[];
     visibleEntries=[];lastArrival=-Infinity;
@@ -228,7 +231,46 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     if(!grounds.length){nearest=[];market.routes(entries,activeClock);return;}
     const restaurants=restaurantSections(map.worldLayout?.places??WORLD_PLACES);
     const obstacles=[...(map.space.solids??[]),...restaurants.map(restaurantCounter)];
-    const navigate=createResidentNavigation(surfaces,obstacles),clearance=clearanceIndex(source);
+    let graph;
+    const navigate=(...args)=>(graph??=createResidentNavigation(surfaces,obstacles))(...args);
+    const clearance=clearanceIndex(source);
+    // A visit grows only the drifting city foundations. Keep the other
+    // households' routes if the same departure, counter and flight path
+    // remain valid. Record counter positions by value before the next drift.
+    const series=map.space.courtyardResidency?.citySeries;
+    const drifts=map.worldLayout?.drifts;
+    const cities=places.filter(p=>p.exampleId);
+    const counters=restaurants.filter(s=>cities.some(p=>p.id===s.placeId)).map(section=>{
+      const {x,z,halfWidth,halfDepth}=restaurantCounter(section);
+      const w=halfWidth+arcadeCourt.radius,d=halfDepth+arcadeCourt.radius;
+      return {left:x-w,right:x+w,near:z-d,far:z+d};
+    });
+    const retain=series && series===lastSeries && lastCounters && counters.length===lastCounters.length;
+    const priorCounters=lastCounters;
+    lastSeries=series;
+    lastCounters=series && drifts?.size===cities.length && cities.every(p=>drifts.get(p.id)?.place.cityTectonics && p.y===arcadeCourt.floor)
+      ?counters:null;
+    const swept=retain?[...priorCounters,...counters]:[];
+    function retained(entry,old){
+      const d=old?.dining,h=entry.home;
+      if(!retain || !lastCounters || !d || d.trips[0].surface || h.drifting || old.home.drifting ||
+         h.id!==old.home.id || entry.x!==old.x || entry.z!==old.z || entry.spanX!==old.spanX || entry.spanZ!==old.spanZ)return;
+      const a=d.base,b=d.target;
+      // A moving foundation cannot lower the vehicle's ceiling when the
+      // destination is at or above the courtyard floor.
+      if(b.y>arcadeCourt.floor)return;
+      for(const s of swept){
+        if(s.right>=h.minX && s.left<=h.maxX && s.far>=h.minZ && s.near<=h.maxZ)return;
+      }
+      const section=residentCounter(restaurants,h,a);
+      if(section.id!==d.section.id || Math.round(section.x)!==b.x || Math.round(section.z)!==b.z || section.y!==b.y)return;
+      if(d.mode==='vehicle'){
+        const over=s=>crosses(a,b,s.left,s.right,s.near,s.far);
+        if(counters.some((s,i)=>over(s)!==over(priorCounters[i])))return;
+        if(!drifts.has(section.placeId) && navigate(h,a,section.placeId,b))return;
+      }
+      return {...d,section};
+    }
     const schedule=(entry,hash)=>createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt,flightPaceSince,navigate,walkSince,clearance);
     const hollowCabinet=map.devices?.find(d=>d.id==='hollow-soul');
     for(let i=0;i<humans-1+bots;i++){
@@ -240,7 +282,8 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       const z=home.minZ+14+mix(hash)%Math.max(1,Math.floor(home.maxZ-home.minZ-28-spanZ));
       const entry={id:'sandbox-'+(isHuman?humanName(ordinal):botName(ordinal)),ordinal,isHuman,home,x,z,spanX,spanZ,phase:hash%65536};
       entries.push(entry);
-      entry.dining=schedule(entry,hash);
+      const cached=retained(entry,previous[i]);
+      entry.dining=cached??schedule(entry,hash);
       if(!entry.dining){
         // A completely occupied slab has no departure lane. This resident
         // starts from the public arcade aisle instead of passing through walls.
@@ -259,8 +302,8 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       }
       // Include every bend, even when a bridge doubles back outside the
       // direct corridor. Index each household once per occupied grid cell.
-      const occupied=new Set();
-      for(const leg of entry.dining?.trips??[]){
+      const occupied=entry.cells=cached?previous[i].cells:new Set();
+      if(!cached)for(const leg of entry.dining?.trips??[]){
         const [a,b]=leg.route.points;
         const steps=Math.max(1,Math.ceil(Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))/(regionSize/2)));
         for(let k=0;k<=steps;k++)occupied.add(cell(a.x+(b.x-a.x)*k/steps,a.z+(b.z-a.z)*k/steps));

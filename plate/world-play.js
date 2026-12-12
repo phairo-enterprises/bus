@@ -399,7 +399,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       const now=(snapshotSource?.session.tick??0)+Math.max(0,tick-pauseTicks-snapshotStart);
       newsClock=now+newsOffset;
       news.advance(newsClock,localPlates.places,receipt=>{
-        editLocalLayout(()=>localPlates.recordNewsArrival(receipt));
+        editLocalLayout(()=>localPlates.recordNewsArrival(receipt),true);
       },sandbox.population.newsReaderAvailable);
     }
     if (demo.active || live()) return true;
@@ -538,12 +538,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     parkedView=null;
     return plateBodies.delete(key);
   }
-  function editLocalLayout(edit) {
+  function editLocalLayout(edit,newsArrival=false) {
     const result=edit();
     const next=activePlate && localPlates.places.find(p=>presenceKey(p)===presenceKey(activePlate));
     const previous=activePlate;
     activePlate=next;
-    game.setWorldLayout(localPlates.layout,false,next && {previous,next});
+    game.setWorldLayout(localPlates.layout,false,next && {previous,next},false,false,newsArrival && result===true);
     return result;
   }
   function addPlace(name,url) {

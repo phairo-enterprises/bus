@@ -862,8 +862,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const layout=state.map.room?.signature ?? state.map.worldLayout?.signature;
     if(mapId!==state.mapId || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
     else if(roomSignature!==layout || plateLayout!==state.map.space?.plates){
-      if(courtyardStage?.accepts(priorResidency,residency)){
-        courtyardStage.sync(courtyardStage.plan(state.map.space),state.map.space);
+      if(courtyardStage?.refresh(priorResidency,state.map.worldLayout,state.map.space,updateCities)){
         priorResidency=residency;roomSignature=layout;plateLayout=state.map.space.plates;dirty=true;
       }else build(state,options.cabinetStills);
     }

@@ -775,10 +775,14 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches) {
     mesh.userData.staticGround=true;
     stage.add(mesh);
   }
+  // A reader arriving at a city changes its support footprint. Register the
+  // movable roots before the first visit, while every other root stays cached.
+  const growable=tesseractLook && retainedPatches && map.space.courtyardResidency?.citySeries;
+  const cities=new Set(growable?places.filter(p=>p.exampleId).map(p=>p.id):[]);
   const moving=[];
-  if(layout?.drifts?.size){
-    const owners=new Map();
-    for(const {place,movingSlabs} of layout.drifts.values()){
+  if(layout?.drifts?.size || cities.size){
+    const owners=new Map(places.filter(p=>cities.has(p.id)).map(p=>[p.id,p]));
+    for(const {place,movingSlabs} of layout.drifts?.values()??[]){
       owners.set(place.id,place);
       for(const part of movingSlabs??[])owners.set(part.id,place);
     }
@@ -791,7 +795,47 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches) {
       }
     }
   }
-  return moving.length?()=>{for(const {object,place,dx,dz} of moving){
-    object.position.x=place.x+dx;object.position.z=place.z+dz;
-  }}:null;
+  if(!moving.length)return null;
+  function update(){
+    for(const {object,place,dx,dz} of moving){
+      object.position.x=place.x+dx;object.position.z=place.z+dz;
+    }
+  }
+  if(cities.size && moving.every(m=>cities.has(m.place.id))){
+    // Only the single, untiled foundation can change scale in place. A
+    // different arrangement of cut surfaces still requires a fresh stage.
+    let fixed=retainedPatches;
+    update.rebind=(next,patches)=>{
+      if(!next?.places || next.places.length!==places.length || patches.length!==fixed.length)return false;
+      const byId=new Map(),slabs=new Map();
+      for(const [i,place] of next.places.entries()){
+        const old=places[i];
+        if(place.id!==old.id || place.exampleId!==old.exampleId || place.y!==old.y ||
+            place.name!==old.name || place.color!==old.color || place.type!==old.type)return false;
+        if(cities.has(place.id))byId.set(place.id,place);
+        else if(place.x!==old.x || place.z!==old.z || place.driftTarget)return false;
+      }
+      for(const [i,p] of patches.entries()){
+        const old=fixed[i];
+        if(old.id!==p.id || old.floor!==p.floor || old.thickness!==p.thickness)return false;
+        if(cities.has(p.id)){
+          if(p.region || slabs.has(p.id) || !p.drifting)return false;
+          slabs.set(p.id,p);
+        }else if(old.minX!==p.minX || old.maxX!==p.maxX || old.minZ!==p.minZ || old.maxZ!==p.maxZ)return false;
+      }
+      if(slabs.size!==cities.size)return false;
+      for(const m of moving){
+        const id=m.place.id,slab=slabs.get(id);
+        m.place=byId.get(id);
+        if(m.object.userData.plateId===id){
+          m.dx=(slab.minX+slab.maxX)/2-m.place.x;
+          m.dz=(slab.minZ+slab.maxZ)/2-m.place.z;
+          m.object.scale.set(slab.maxX-slab.minX,slab.thickness,slab.maxZ-slab.minZ);
+        }
+      }
+      fixed=patches;update();
+      return true;
+    };
+  }
+  return update;
 }
