@@ -159,11 +159,41 @@ const knownMaps = new Map(maps.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
 const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
 const preferenceKey = 'max-level-madness.plate.v1';
+function readPreferences(){
+  const raw=localStorage.getItem(preferenceKey);
+  let saved;
+  try { saved=JSON.parse(raw); } catch {}
+  if(!saved || typeof saved!=='object' || Array.isArray(saved))return {files:{}};
+  if(!saved.files || typeof saved.files!=='object' || Array.isArray(saved.files))saved.files={};
+  return saved;
+}
 let preferences;
-try { preferences = JSON.parse(localStorage.getItem(preferenceKey)) || {}; } catch { preferences = {}; }
-if (typeof preferences !== 'object' || Array.isArray(preferences)) preferences = {};
-if (!preferences.files || typeof preferences.files !== 'object') preferences.files = {};
-const save = () => { try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); } catch {} };
+try { preferences=readPreferences(); } catch { preferences={files:{}}; }
+
+// Other open windows share the key. Overlay only unsaved local changes,
+// leaving unrelated files, preferences and unknown fields in storage intact.
+const pendingFields=new Set(),pendingFiles=new Set();
+function mergedPreferences(){
+  const latest=readPreferences();
+  for(const key of pendingFields)latest[key]=preferences[key];
+  for(const file of pendingFiles)latest.files[file]=preferences.files[file];
+  return latest;
+}
+function save(key,file){
+  if(key==='files')pendingFiles.add(file);
+  else pendingFields.add(key);
+  let latest;
+  try {
+    latest=mergedPreferences();
+    const raw=JSON.stringify(latest);
+    localStorage.setItem(preferenceKey,raw);
+    if(localStorage.getItem(preferenceKey)===raw){
+      pendingFields.clear();
+      pendingFiles.clear();
+    }
+  } catch {} // Keep playing locally and retry unconfirmed changes on the next save.
+  return latest;
+}
 function syncWorldPointer(){
   root.classList.toggle('hide-world-pointer',preferences.hideWorldPointer===true);
 }
@@ -282,7 +312,7 @@ const screenFeeds = createScreenFeeds(document, id => {
   toast(id ? deviceName(devices.get(id)) + ' capture ended.' : 'The shared capture ended.');
 },cabinetPreview);
 const runnerDesk=createRunnerDesk({board:runnerBoard,feeds:screenFeeds,readName:runnerName,
-  saveName:name=>{if(preferences.runnerName!==name){preferences.runnerName=name;save();}},
+  saveName:name=>{if(preferences.runnerName!==name){preferences.runnerName=name;save('runnerName');}},
   capture:navigator.mediaDevices?.getDisplayMedia?()=>navigator.mediaDevices.getDisplayMedia({video:true,audio:false}):null});
 function openRunnerBoard(){openDialog('runner-board','Runner profile',runnerDesk.panel());}
 if (!renderer) {
@@ -400,7 +430,7 @@ const game = createPlateGame(canvas, {
     toast(message);
   },
   monkeyUnlocked:preferences.monkeyBall===true,
-  onMonkeyUnlock(){preferences.monkeyBall=true;save();toast('Monkey Ball unlocked');},
+  onMonkeyUnlock(){preferences.monkeyBall=true;save('monkeyBall');toast('Monkey Ball unlocked');},
   readNetworkPressure:now=>{
     const pressure=world?.networkPressure(now);
     if(pressure)holdLightingTraffic(now);
@@ -447,7 +477,7 @@ const game = createPlateGame(canvas, {
   onEquipment(equipment){
     if(!activeFile)return;
     preferences.files[activeFile]={...preferences.files[activeFile],equipment};
-    save();
+    save('files',activeFile);
   },
   onAbility(map, abilities) {
     if (activeFile) saveStory(map, abilities);
@@ -465,7 +495,7 @@ const game = createPlateGame(canvas, {
   },
   onSecret() {
     preferences.unlocked = true;
-    save();
+    save('unlocked');
     toast('Secret found. World’s Fastest is open on the plate.');
   }
 });
@@ -612,7 +642,7 @@ backgroundWorkshopRead();
 function saveStory(map, abilities,cast=game.storyCast()) {
   const slot = preferences.files[activeFile] || {};
   preferences.files[activeFile] = {...slot, map, abilities, cast, hasDash:abilities.groundDash};
-  save();
+  save('files',activeFile);
 }
 root.classList.toggle('program', program);
 
@@ -827,7 +857,7 @@ function changeDriving(change) {
       game.placeActor({...car,x:car.x+48},{arrival:true});
     }
   }
-  preferences.driving=driving.preferences();save();
+  preferences.driving=driving.preferences();save('driving');
   document.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled:driving.enabled,details:driving.details}}));
   updateDrivingControls();
 }
@@ -975,7 +1005,7 @@ function selectDevice(id, travel=true) {
   if (!devices.has(id) || program || isHollowSoul()) return;
   game.selectDevice(id,travel);
   preferences.device = id;
-  save();
+  save('device');
   updateHud(game.getState());
 }
 function pickCabinet(id) {
@@ -2400,13 +2430,16 @@ function openDevice(device,present=openDialog) {
 }
 function zeroFiles(device,initial=preferences.file,present=openDialog) {
   let file = Object.hasOwn(slotColors, initial) ? initial : 'Blue';
+  let displayed=preferences.files;
+  // Command discovery builds hidden pages. Read storage only for the actual picker.
+  if(present===openDialog)try { displayed=mergedPreferences().files; } catch {}
   const files = document.createElement('div');
   files.className = 'slot-files';
   const location = tex('p', '');
   const challenge=tex('p','');
   const update = () => {
     for (const element of files.children) element.setAttribute('aria-pressed', String(element.textContent === file));
-    const savedMap = knownMaps.get(preferences.files[file]?.map);
+    const savedMap = knownMaps.get(displayed[file]?.map);
     location.textContent = savedMap?.campaign === 'Subgame Zero' ? 'Resume at ' + savedMap.name + '.' : 'Begin at Safeside Jungle.';
     challenge.textContent=file==='Teal'?'Teal challenge · Finish without passing Test #1.':file==='Magenta'?'Magenta challenge · Finish without passing any tests.':'Height: “There! It was the blue one!”';
   };
@@ -2420,19 +2453,21 @@ function zeroFiles(device,initial=preferences.file,present=openDialog) {
     // Remember the preference now. Only an actual arrival can retarget saves.
     const selected=file;
     preferences.file=selected;
-    save();
-    const slot=preferences.files[selected] || {};
+    const latest=save('file')?.files ?? preferences.files;
+    const slot=latest[selected] || {};
     const savedMap = knownMaps.get(slot.map);
     previousHud = '';
     const destination=resume && savedMap?.campaign==='Subgame Zero' ? savedMap.id : 'safeside-jungle';
     loadCabinetScene(device,()=>enter(destination,slot,false,()=>{
       activeFile=selected;
       globPracticeFile=null;
+      if(latest[selected])preferences.files[selected]=slot;
+      else delete preferences.files[selected];
     }),destination);
   };
   const confirm = button('Play selected file', () => loadFile(true), 'start');
   const visitEntrance = button('Return to Safeside Jungle', () => loadFile(false));
-  const refreshFile = () => { visitEntrance.hidden = !preferences.files[file]?.map || preferences.files[file].map === 'safeside-jungle'; };
+  const refreshFile = () => { visitEntrance.hidden = !displayed[file]?.map || displayed[file].map === 'safeside-jungle'; };
   files.addEventListener('click', refreshFile);
   refreshFile();
   update();
@@ -2723,17 +2758,17 @@ function buildCameraViewsPage(present) {
   modeField.append(viewChoice);
   const [turnField,turn]=makeSelect('Mouse turn speed',[['1','Normal'],['2','Fast'],['3','Very fast']],
     String(rendererOptions.mouseTurn()));
-  turn.onchange=()=>{preferences.mouseTurn=Number(turn.value);save();};
+  turn.onchange=()=>{preferences.mouseTurn=Number(turn.value);save('mouseTurn');};
   const [pointerField,pointer]=makeSelect('Mouse pointer over world',[['show','Show pointer'],['hide','Hide pointer']],
     preferences.hideWorldPointer===true?'hide':'show');
   pointer.onchange=()=>{
     preferences.hideWorldPointer=pointer.value==='hide';
     syncWorldPointer();
-    save();
+    save('hideWorldPointer');
   };
   const [motionField,motion]=makeSelect('Camera smoothing',[['off','Off · whole pixels'],['on','On · subpixel']],
     preferences.cameraSmoothing===true?'on':'off');
-  motion.onchange=()=>{preferences.cameraSmoothing=motion.value==='on';save();};
+  motion.onchange=()=>{preferences.cameraSmoothing=motion.value==='on';save('cameraSmoothing');};
   modeField.append(motionField,turnField,pointerField);
   if(game.getState().mapId===hubId && ['idle','error','local'].includes(world.status().mode)){
     const flight=game.getState().worldFlight;

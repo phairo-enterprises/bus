@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {runInNewContext} from 'node:vm';
+
+const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+const section=(start,end)=>{
+  const from=ui.indexOf(start),to=ui.indexOf(end,from+1);
+  assert.ok(from>=0 && to>from,start);
+  return ui.slice(from,to);
+};
+const seed={
+  file:'Blue',device:'subgame-0',extra:{future:42},
+  files:{
+    Blue:{map:'doomland',cast:{pads:{doomland:1}},equipment:{saved:12}},
+    Teal:{map:'dupeland',legacy:82},Other:{extra:44}
+  }
+};
+function store(){
+  let json=JSON.stringify(seed);
+  return {
+    getItem(){if(this.blockRead)throw Error('read unavailable');return json;},
+    setItem(key,value){
+      assert.equal(key,'max-level-madness.plate.v1');
+      if(this.full)throw Error('quota');
+      if(!this.dropped)json=value;
+    },
+    read:()=>JSON.parse(json)
+  };
+}
+function mount(localStorage){
+  const knownMaps=new Map(['doomland','dupeland','safeside-jungle'].map(id=>[id,{id,campaign:'Subgame Zero'}]));
+  const context={localStorage,knownMaps,device:{},activeFile:null,globPracticeFile:null,
+    previousHud:'',loadCabinetScene:(_,go)=>go(),enter:(id,slot,keep,done)=>{context.arrived={id,slot};done();}};
+  return runInNewContext([
+    section('const slotColors =','function syncWorldPointer('),
+    section('function saveStory(',"root.classList.toggle('program'"),
+    'function pick(file){',
+    section('  const loadFile = (resume) => {',"  const confirm = button('Play selected file'"),
+    'loadFile(true);}',
+    '({preferences,pick, story(file,map,pad){activeFile=file;saveStory(map,{groundDash:true},{pads:{[map]:pad}});},',
+    'device(id){preferences.device=id;save("device");},arrival:()=>globalThis.arrived})'
+  ].join('\n'),context);
+}
+
+for(const file of ['Teal','Magenta'])for(const first of ['Blue',file]){
+  test(first+' advances before '+(first==='Blue'?file:'Blue')+' in separate windows',()=>{
+    const data=store(),a=mount(data),b=mount(data);
+    const blue=()=>a.story('Blue','doomland',3);
+    const other=()=>{b.pick(file); b.story(file,'safeside-jungle',1);};
+    if(first==='Blue'){blue();other();}else{other();blue();}
+    const saved=data.read();
+    assert.equal(saved.files.Blue.cast.pads.doomland,3);
+    assert.deepEqual(saved.files.Blue.equipment,seed.files.Blue.equipment);
+    assert.equal(saved.files[file].map,'safeside-jungle');
+    assert.equal(saved.files.Teal.legacy,82);
+    assert.equal(saved.file,file);
+    assert.deepEqual(saved.extra,seed.extra);
+    assert.deepEqual(saved.files.Other,seed.files.Other);
+  });
+}
+
+test('a stale menu loads the new checkpoint on Play selected file',()=>{
+  const data=store(),a=mount(data),b=mount(data);
+  a.story('Teal','safeside-jungle',3);
+  b.pick('Teal');
+  const {id,slot}=b.arrival();
+  assert.equal(id,'safeside-jungle');
+  assert.equal(slot.cast.pads[id],3);
+  assert.equal(b.preferences.files.Teal,slot);
+  assert.equal(data.read().files.Teal.cast.pads[id],3);
+});
+
+for(const outage of ['blockRead','full','dropped'])test(outage+' keeps unsaved progress for a later write alongside a newer independent slot',()=>{
+  const data=store(),a=mount(data),b=mount(data);
+  data[outage]=true;
+  a.story('Blue','doomland',3);
+  assert.deepEqual(data.read(),seed);
+  assert.equal(a.preferences.files.Blue.cast.pads.doomland,3);
+  data[outage]=false;
+  b.story('Teal','safeside-jungle',3);
+  a.device('subgame-2');
+  const saved=data.read();
+  assert.equal(saved.files.Blue.cast.pads.doomland,3);
+  assert.equal(saved.files.Teal.map,'safeside-jungle');
+  assert.equal(saved.device,'subgame-2');
+});
+
+test('a later setting cannot restore a previously flushed checkpoint',()=>{
+  const data=store(),a=mount(data),b=mount(data);
+  a.story('Blue','doomland',3);
+  b.story('Blue','dupeland',1);
+  const before=data.read();
+  a.device('subgame-2');
+  assert.deepEqual(data.read(),{...before,device:'subgame-2'});
+});
