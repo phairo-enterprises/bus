@@ -11,11 +11,39 @@ export function acceptAndroidPort(browser,event){
      !['/','/index.html'].includes(browser.location.pathname) || browser.maxAndroid ||
      !event.isTrusted || event.source!==null || event.data!=='max.android.v1' || event.ports?.length!==1)return false;
   const [port]=event.ports;
-  let current={recorder:{},atlas:{}};
+  const doc=browser.document;
+  let current={},wanted='',active='',visit=0,owner;
+  // Keep sensitive snapshots out of the title and unrelated gameplay. Scope
+  // every response to one visit, including a return to the same native view.
+  function sync(){
+    const body=doc.body?.classList;
+    const next=!doc.hidden && body?.contains('playing') && !body.contains('paused') ? wanted : '';
+    if(next===active)return;
+    active=next;
+    current={};
+    port.postMessage(JSON.stringify({action:'native.view',args:{panel:active},visit:++visit}));
+  }
+  doc.addEventListener('shellstatechange',sync);
+  doc.addEventListener('visibilitychange',sync);
   const bridge=Object.freeze({
     directCar:true,
     get state(){return current;},
-    send(action,args={}){port.postMessage(JSON.stringify({action,args}));}
+    observe(panel){
+      if(panel!=='recorder' && panel!=='atlas')return;
+      const token=owner=Symbol();
+      wanted=panel;sync();
+      // The keyboard closes a page just before mounting a replacement.
+      // Keep one subscription across synchronous redraws and text editors.
+      return ()=>queueMicrotask(()=>{
+        if(owner!==token)return;
+        owner=null;wanted='';sync();
+      });
+    },
+    send(action,args={}){
+      if(action==='car.watch' || action==='car.permission')port.postMessage(JSON.stringify({action,args}));
+      else if(active && action!=='native.view' && action.startsWith('atlas.')===(active==='atlas'))
+        port.postMessage(JSON.stringify({action,args,visit}));
+    }
   });
   port.onmessage=({data})=>{
     const next=JSON.parse(data);
@@ -23,7 +51,8 @@ export function acceptAndroidPort(browser,event){
       browser.dispatchEvent(new CustomEvent('max-android-car',{detail:next.car}));
       return;
     }
-    current={...current,...next};
+    if(!active || next.visit!==visit || !next[active])return;
+    current={[active]:next[active]};
     browser.dispatchEvent(new CustomEvent('max-android-state',{detail:current}));
   };
   Object.defineProperty(browser,'maxAndroid',{value:bridge});

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {openAndroidRecorder} from '../plate/android-recorder.js';
 import {createFeatureKeyboard} from '../plate/feature-keyboard.js';
+import {acceptAndroidPort} from '../plate/live-car.js';
 
-function fixture(t,recording={}){
+function fixture(t,recording={},native=false){
   const previous=['window','document'].map(name=>[name,globalThis[name]]);
   const win=globalThis.window=new EventTarget();
   const observed=new Set(),messages=[],sent=[];
@@ -24,11 +25,18 @@ function fixture(t,recording={}){
   };
   const appended=[];
   const keyboard=createFeatureKeyboard({ownerDocument:doc,append(node){appended.push(node);}},()=>deck,msg=>messages.push(msg));
-  const android={
+  let android={
     send(action,args){sent.push([action,args]);},
     state:{recorder:{frame:'',active:false,endpoint:'',gps:false,wifi:false,sessions:[],...recording},
       atlas:{revision:1,views:[{},{}],status:'Camera ready'}}
   };
+  const port={postMessage:data=>{if(data!=='ready')sent.push(JSON.parse(data));}};
+  if(native){
+    Object.assign(win,{top:win,location:new URL('https://backupstrats.com/'),
+      document:Object.assign(new EventTarget(),{body:{classList:{contains:name=>name==='playing'}}})});
+    assert.ok(acceptAndroidPort(win,{isTrusted:true,source:null,data:'max.android.v1',ports:[port]}));
+    android=win.maxAndroid;
+  }
   const ctx={...keyboard.begin('Android'),toast:msg=>messages.push(msg)};
   appended.length=0;
   function display(view){
@@ -47,6 +55,7 @@ function fixture(t,recording={}){
   });
   return {
     sent,messages,observed,get view(){return [...observed][0];},get page(){return page;},get field(){return field;},
+    receive:data=>port.onmessage({data:JSON.stringify(data)}),exit:deck.openApps,
     available:id=>page?.items.some(item=>item.id===id && !item.disabled),
     press(id){const item=page.items.find(item=>item.id===id && !item.disabled);assert.ok(item,id);item.run();},
     submit(value){field.input.value=value;field.submit();},
@@ -59,6 +68,30 @@ function fixture(t,recording={}){
 }
 
 const active={active:true,frame:'record-a',status:'Step detector'};
+
+test('the mounted keyboard subscribes only to the displayed Android view and retires native data on exit',async t=>{
+  const f=fixture(t,{},true);
+  assert.equal(f.page.id,'android-recorder');
+  assert.equal(f.available('start'),false);
+  f.receive({visit:1,recorder:active});
+  assert.equal(f.available('stop'),true);
+  f.press('corrections');f.press('heading');f.back();f.back();
+  await Promise.resolve();
+  assert.deepEqual(f.sent,[{action:'native.view',args:{panel:'recorder'},visit:1}]);
+  f.press('atlas');
+  assert.equal(f.available('view-0'),false);
+  f.receive({visit:2,atlas:{revision:22,busy:false,views:[{},{}]}});
+  assert.equal(f.available('view-0'),true);
+  f.back();
+  f.receive({visit:1,recorder:active});
+  assert.equal(f.available('stop'),false);
+  f.receive({visit:3,recorder:{active:false}});
+  assert.equal(f.available('start'),true);
+  f.exit();
+  await Promise.resolve();
+  assert.deepEqual(f.sent.map(m=>m.args.panel),['recorder','atlas','recorder','']);
+  assert.deepEqual(window.maxAndroid.state,{});
+});
 
 test('options remain independent and the mounted page updates without replacing the path on every sample',t=>{
   const f=fixture(t);
