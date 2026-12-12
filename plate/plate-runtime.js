@@ -1423,6 +1423,7 @@ export function createPlateGame(canvas, options={}) {
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     setSceneComposer(compose){sceneComposer=compose;},get courtyardGravity(){return gravityEnabled;},
+    get courtyardMap(){return hub;},
     get archiveDependency(){return archiveDeck?.key;},
     playerSavePositionKey,setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
     get networkTurn(){return usesPressureTurns(map)?playTurn():null;},turnPredictions,
