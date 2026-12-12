@@ -3,12 +3,22 @@ package com.backupstrats.telemetry;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.webkit.*;
 import java.io.ByteArrayInputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 /** Runs only in the Android test companion on a disposable CI emulator. */
 public final class StorageUpgradeCheck extends Instrumentation {
@@ -26,6 +36,12 @@ public final class StorageUpgradeCheck extends Instrumentation {
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            if ("network".equals(mode)) {
+                boolean ready = ready(result);
+                result.putString("network_check", ready ? "passed" : "failed");
+                finish(ready ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+                return;
+            }
             if (!"seed".equals(mode) && !"verify".equals(mode)) throw new AssertionError("Missing mode");
             boolean seed = "seed".equals(mode);
             check(PREVIOUS, seed ? """
@@ -52,6 +68,53 @@ public final class StorageUpgradeCheck extends Instrumentation {
             result.putString("storage_check", mode + "_failed_" + problem.getClass().getSimpleName());
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    // Emulator boot can finish before the default route or DNS. Verify TLS
+    // from the app's network without sending HTTP requests, cookies or data.
+    private boolean ready(Bundle report) throws InterruptedException {
+        ConnectivityManager cm = getTargetContext().getSystemService(ConnectivityManager.class);
+        final String site = "backupstrats.com";
+        final long until = SystemClock.elapsedRealtime() + 35000;
+        for (int attempt = 1; SystemClock.elapsedRealtime() < until; attempt++) {
+            report.putInt("network_attempt", attempt);
+            report.putString("network_stage", "route");
+            Network route = cm.getActiveNetwork();
+            NetworkCapabilities caps = route == null ? null : cm.getNetworkCapabilities(route);
+            report.putString("network_transport", caps == null ? "none" :
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "wifi" :
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "cellular" : "other");
+            report.putBoolean("network_validated", caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED));
+            if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                try {
+                    report.putString("network_stage", "dns");
+                    for (InetAddress ip : route.getAllByName(site)) {
+                        if (SystemClock.elapsedRealtime() >= until) break;
+                        report.putString("network_stage", "connect");
+                        try (Socket tcp = route.getSocketFactory().createSocket()) {
+                            tcp.connect(new InetSocketAddress(ip, 443), 3000);
+                            report.putString("network_stage", "tls");
+                            SSLSocketFactory sockets = (SSLSocketFactory) SSLSocketFactory.getDefault();
+                            try (SSLSocket tls = (SSLSocket) sockets.createSocket(tcp, site, 443, true)) {
+                                SSLParameters params = tls.getSSLParameters();
+                                params.setEndpointIdentificationAlgorithm("HTTPS");
+                                tls.setSSLParameters(params);
+                                tls.setSoTimeout(4000);
+                                tls.startHandshake();
+                            }
+                            report.putString("network_stage", "ready");
+                            return true;
+                        } catch (java.io.IOException problem) {
+                            report.putString("network_last_issue", problem.getClass().getSimpleName());
+                        }
+                    }
+                } catch (java.io.IOException problem) {
+                    report.putString("network_last_issue", problem.getClass().getSimpleName());
+                }
+            }
+            Thread.sleep(750);
+        }
+        return false;
     }
 
     @SuppressLint("SetJavaScriptEnabled")

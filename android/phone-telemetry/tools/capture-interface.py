@@ -93,7 +93,11 @@ def app_target():
     try:
         client.request("GET", "/json/list")
         pages = json.loads(client.getresponse().read())
-        return next((p for p in pages if p.get("url") == URL and p.get("webSocketDebuggerUrl")), None)
+        # The detached storage view briefly has the same base URL. Prefer an
+        # attached target and prove the title DOM before binding the session.
+        candidates = [p for p in pages if p.get("url") in (URL, "chrome-error://chromewebdata/")
+                      and p.get("webSocketDebuggerUrl")]
+        return next((p for p in candidates if not re.search(r'"attached"\s*:\s*false', p.get("description", ""))), None)
     except (OSError, http.client.HTTPException, json.JSONDecodeError):
         return None  # WebView may not have started the debug socket yet.
     finally:
@@ -111,7 +115,9 @@ class Page:
         self.sock.sendall((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
                            "Upgrade: websocket\r\nConnection: Upgrade\r\n"
                            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
-        assert b" 101 " in self.reader.readline(), "WebView debugging unavailable"
+        if b" 101 " not in self.reader.readline():
+            self.close()
+            raise ConnectionError("WebView target closed during handshake")
         while self.reader.readline() not in (b"\r\n", b""):
             pass
 
@@ -123,17 +129,25 @@ class Page:
         self.sock.sendall(header + (n.to_bytes(2, "big") if n >= 126 else b"") + mask +
                           bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
 
+    def receive(self, length):
+        data = self.reader.read(length)
+        if len(data) != length:
+            raise ConnectionError("WebView target disconnected")
+        return data
+
     def call(self, method, **params):
         self.counter += 1
         self.send(json.dumps(dict(id=self.counter, method=method, params=params)).encode())
         data = bytearray()
         while True:
-            tag, n = self.reader.read(2)
-            assert not n & 128 and tag & 15 != 8, "WebView disconnected"
+            tag, n = self.receive(2)
+            if tag & 15 == 8:
+                raise ConnectionError("WebView target closed")
+            assert not n & 128, "Unexpected masked server frame"
             if n >= 126:
-                n = int.from_bytes(self.reader.read(2 if n == 126 else 8), "big")
+                n = int.from_bytes(self.receive(2 if n == 126 else 8), "big")
             assert n <= 8 * 1024 * 1024
-            part = self.reader.read(n)
+            part = self.receive(n)
             if tag & 15 == 9:
                 self.send(part, 10)
                 continue
@@ -165,6 +179,8 @@ def state():
     return page.read("""(() => {
         const board=document.querySelector('.command-board');
         return {url:location.href, title:document.body?.dataset.titleBuild,
+          networkError:location.protocol==='chrome-error:' ?
+            document.body?.innerText.match(/(?:net::)?ERR_[A-Z_]+/)?.[0] ?? 'chrome-error' : undefined,
           build:document.querySelector('#plate')?.dataset.titleBuild,
           loading:document.querySelector('#entry-status')?.textContent,
           playing:document.body?.classList.contains('playing') && document.querySelector('#plate')?.hidden === false,
@@ -334,13 +350,39 @@ def verify_release(label, snapshot):
     print(f"Verified {label} title and Start at {build[1]}", flush=True)
 
 
+def mounted_title():
+    # Discovery is read-only. Never reconnect or replay an action after the
+    # title has been acquired, including the first unacknowledged activation.
+    endpoint = app_target()
+    if not endpoint:
+        return None
+    candidate = None
+    try:
+        candidate = Page(endpoint["webSocketDebuggerUrl"])
+        status = candidate.read("""(() => ({
+            url:location.href,
+            title:document.body?.dataset.titleBuild,
+            prompt:!!document.querySelector('#immersion-prompt'),
+            error:location.protocol === 'chrome-error:' ?
+              document.body?.innerText.match(/(?:net::)?ERR_[A-Z_]+/)?.[0] ?? 'chrome-error' : undefined
+        }))()""")
+        if status.get("error"):
+            evidence["load_error"] = status["error"]
+        if status.get("url") == URL and status.get("title") and status.get("prompt"):
+            return candidate
+    except OSError:
+        evidence["closed_before_title"] = evidence.get("closed_before_title", 0) + 1
+    if candidate:
+        candidate.close()
+    return None
+
+
 def open_page():
     global port, page
     launch()
     pid = shell("pidof", PACKAGE).split()[0]
     port = int(adb("forward", "tcp:0", "localabstract:webview_devtools_remote_" + pid))
-    endpoint = eventually(app_target, "No hosted MAX debug WebView")
-    page = Page(endpoint["webSocketDebuggerUrl"])
+    page = eventually(mounted_title, "No mounted hosted MAX debug WebView", timeout=90)
 
 
 def close_page():
@@ -360,6 +402,18 @@ def check_storage(mode):
     evidence["storage_" + mode] = "passed"
 
 
+def network_ready(label):
+    if not args.storage_fixture:
+        return
+    result = shell("am", "instrument", "-w", "-e", "mode", "network",
+                   PACKAGE + ".test/" + PACKAGE + ".StorageUpgradeCheck")
+    summary = dict(re.findall(r"INSTRUMENTATION_RESULT: network_(\w+)=([\w-]+)", result))
+    print(f"Android network before {label}: {summary}", flush=True)
+    evidence[label + "_network"] = summary
+    assert summary.get("check") == "passed" and "INSTRUMENTATION_CODE: -1" in result, \
+        "Android default network, DNS and verified title TLS handshake required"
+
+
 if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
     raise SystemExit("An emulator is required.")
 target = ["-s", adb("get-serialno")]
@@ -376,11 +430,13 @@ try:
     assert "DEBUGGABLE" in shell("dumpsys", "package", PACKAGE), "Debug APK required"
     for permission in ("ACTIVITY_RECOGNITION", "POST_NOTIFICATIONS"):
         shell("pm", "grant", PACKAGE, "android.permission." + permission)
+    network_ready("cold")
     open_page()
     exercise()
     close_page()
     # Force-stop and relaunch the same emulator package with the existing
     # WebView cache and the recorder stopped. A fresh port must reconnect.
+    network_ready("warm")
     open_page()
     page.sock.settimeout(120)
     wait_for("reconnected Android port", lambda s: s.get("title") and s.get("native") and s.get("privateViews") == [])
