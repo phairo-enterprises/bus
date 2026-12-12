@@ -45,6 +45,7 @@ import {createReviveOptics,createScopeControls} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {court} from './arcade-court.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
+import {createWorkshopBuilds} from './workshop-build.js';
 import {openWorkshopCommands} from './workshop-commands.js';
 import {createWorkshopPanel} from './workshop-panel.js';
 import {withWorkshopLock} from './workshop-revisions.js';
@@ -309,22 +310,27 @@ function atRestaurant(){
     ? nearestRestaurant(sections(),state.actor) : null;
 }
 const workshop=createWorkshop({storage:localStorage,library:createPieceLibrary(PLATE_DEVICES,globalThis.THREE)});
-let editorPanel=null,editorRequest=0,editorParts=[],editorGeneration=0;
-let editorFingerprint=JSON.stringify(editorParts),editorSerial=workshopKey(editorFingerprint);
+let editorPanel=null,editorRequest=0,editorParts=[],editorSerial=workshopKey('[]');
+const editorBuilds=createWorkshopBuilds({
+  T:globalThis.THREE,devices:PLATE_DEVICES,doc:document,
+  views:()=>1+Number(dockViews.hasSensor)+Number(Boolean(reviveOptics?.hasSensor)),
+  hasTerrain:hasTerrainTemplate,loadTerrain:loadTerrainTemplates,error:message=>toast(message),
+  install(parts,serial){
+    const previous=editorParts,previousSerial=editorSerial;
+    editorParts=parts;editorSerial=serial;
+    try{
+      if(!world?.setCommunityParts(parts))game.refreshWorldLayout();
+    }catch(error){
+      editorParts=previous;editorSerial=previousSerial;
+      if(!world?.setCommunityParts(previous))game.refreshWorldLayout();
+      throw error;
+    }
+  },
+  // A rename can change a candidate's display title without changing geometry.
+  settled(){if(world)scheduleCityExamples();}
+});
 function refreshWorkshopWorld(){
-  const parts=workshop.projected(),fingerprint=JSON.stringify(parts);
-  const generation=++editorGeneration;
-  // A rename can change a candidate's display title without changing any geometry.
-  if(world)scheduleCityExamples();
-  const terrain=parts.filter(p=>p.asset.startsWith('terrain/')).map(p=>p.asset.slice(8));
-  const apply=()=>{
-    if(generation!==editorGeneration || fingerprint===editorFingerprint)return;
-    editorParts=parts;editorFingerprint=fingerprint;editorSerial=workshopKey(fingerprint);
-    if(!world?.setCommunityParts(editorParts))game.refreshWorldLayout();
-    if(world)scheduleCityExamples();
-  };
-  if(terrain.every(hasTerrainTemplate))apply();
-  void loadTerrainTemplates(terrain).then(apply).catch(()=>{if(generation===editorGeneration)toast('Connect to load the workshop terrain.');});
+  editorBuilds.replace(workshop.projected());
 }
 async function readWorkshopNetwork(){
   const serial=++editorRequest;
@@ -4382,6 +4388,7 @@ window.addEventListener('pagehide', event => {
   if (reviveActive()) revive.pause();
   if (isHollowSoul()) hollowScene.close();
   if (event.persisted) return;
+  editorBuilds.cancel();
   stopRevive(transfer?.networkScene);
   if(revive.shared)stopRevive(revive);
   screenFeeds.clear(); broadcast?.close(); game.destroy(); dockViews.clear();reviveOptics?.destroy();renderer?.destroy();

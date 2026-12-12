@@ -1,12 +1,20 @@
 import {normalizeEditorDocument} from './editor-document.js';
 
 export const workshopHistoryLimit=32;
+export function workshopKeyWriter(){
+  let a=0x811c9dc5,b=5381,length=0;
+  return {
+    append(text){
+      length+=text.length;
+      for(let i=0;i<text.length;i++){
+        const c=text.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;
+      }
+    },
+    value:()=>length+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36)
+  };
+}
 export function workshopKey(text){
-  let a=0x811c9dc5,b=5381;
-  for(let i=0;i<text.length;i++){
-    const c=text.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;
-  }
-  return text.length+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36);
+  const key=workshopKeyWriter();key.append(text);return key.value();
 }
 const signature=doc=>workshopKey(JSON.stringify(doc));
 

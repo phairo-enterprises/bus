@@ -66,5 +66,5 @@ export function createDockViews(createSensor){
     }
     if(!first)clear();
   }
-  return {draw,clear};
+  return {draw,clear,get hasSensor(){return Boolean(sensor);}};
 }

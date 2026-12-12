@@ -495,13 +495,25 @@ export function createWorkshop({storage,library,makeId=uuid}){
   workshop.vertexDraft=createVertexDraft(workshop,own,(row,vertexDraft)=>commit(row,{...row,vertexDraft}));
   return workshop;
 }
-export function composeWorkshop(base,parts,library,devices,signature){
-  if(!parts.length)return base;
-  const layout=base??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
-  const source=new Map(worldSpace.plates.map(p=>[p.id,p])),placed=[],solids=[],roundSolids=[],cabinets=[];
+// Only immutable local parts can be prepared before the current city layout
+// is known. Keep all derived data off saved documents and network payloads.
+const preparedContacts=new WeakMap();
+
+function* collectContacts(parts,devices,layout,local){
+  const source=new Map(worldSpace.plates.map(p=>[p.id,p]));
+  const placed=local?.placed.slice()??[],solids=local?.solids.slice()??[];
+  const roundSolids=local?.roundSolids.slice()??[],cabinets=local?.cabinets.slice()??[];
   const sources=workshopSources(devices);
-  if(parts.some(p=>p.community))parts=assembleCommunity(parts,layout.places,part=>workshopPartBounds(part,sources));
+  let minX=local?.minX??Infinity,width=local?.width??-Infinity;
+  let minZ=local?.minZ??Infinity,maxZ=local?.maxZ??-Infinity;
+  function include(body,dx=0,dz=0){
+    minX=Math.min(minX,dx+(body.minX??body.x-body.halfWidth));
+    width=Math.max(width,dx+(body.maxX??body.x+body.halfWidth));
+    minZ=Math.min(minZ,dz+(body.minZ??body.z-body.halfDepth));
+    maxZ=Math.max(maxZ,dz+(body.maxZ??body.z+body.halfDepth));
+  }
   for(const part of parts){
+    if(local && !part.community)continue;
     const collections=part.travel||part.plateId?[placed,solids,roundSolids,cabinets]:null;
     const offsets=collections?.map(rows=>rows.length);
     const [type,id,layer]=part.asset.split('/');
@@ -528,24 +540,43 @@ export function composeWorkshop(base,parts,library,devices,signature){
         attachToCity(rows[i],part.travel);
       }
     });
+    for(const row of geometry.plates)include(row);
+    for(const row of geometry.roundSolids)include(row);
+    if(part.travel)for(const rows of [geometry.plates,geometry.solids,geometry.roundSolids])for(const row of rows){
+      const city=layout.drifts?.get(row.cityId)?.place;
+      if(city?.driftTarget)include(row,city.driftTarget.x-city.x,city.driftTarget.z-city.z);
+    }
+    yield;
   }
-  const space={...layout.space,plates:[...layout.space.plates,...placed],solids:[...layout.space.solids,...solids]};
-  if(roundSolids.length)space.roundSolids=[...(space.roundSolids??[]),...roundSolids];
-  for(const s of roundSolids){
-    space.minX=Math.min(space.minX,s.x-s.halfWidth);space.width=Math.max(space.width,s.x+s.halfWidth);
-    space.minZ=Math.min(space.minZ,s.z-s.halfDepth);space.maxZ=Math.max(space.maxZ,s.z+s.halfDepth);
+  return {placed,solids,roundSolids,cabinets,minX,width,minZ,maxZ};
+}
+
+export function* prepareWorkshopContacts(parts,devices){
+  if(parts.some(part=>part.travel))return;
+  const local=parts.filter(part=>!part.community);
+  if(local.length)preparedContacts.set(parts,yield* collectContacts(local,devices,null,null));
+}
+
+export function composeWorkshop(base,parts,library,devices,signature){
+  if(!parts.length)return base;
+  const layout=base??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
+  const local=preparedContacts.get(parts),attached=parts.some(p=>p.community);
+  if(attached){
+    const sources=workshopSources(devices);
+    parts=assembleCommunity(parts,layout.places,part=>workshopPartBounds(part,sources));
   }
-  for(const p of placed){
-    space.minX=Math.min(space.minX,p.minX);space.width=Math.max(space.width,p.maxX);
-    space.minZ=Math.min(space.minZ,p.minZ);space.maxZ=Math.max(space.maxZ,p.maxZ);
+  let contacts=local;
+  if(!local || attached){
+    const job=collectContacts(parts,devices,layout,local);
+    let step;do{step=job.next();}while(!step.done);
+    contacts=step.value;
   }
-  for(const body of [...placed,...solids,...roundSolids]){
-    if(!body.cityId)continue;
-    const city=layout.drifts?.get(body.cityId)?.place;
-    if(!city?.driftTarget)continue;
-    const dx=city.driftTarget.x-city.x,dz=city.driftTarget.z-city.z;
-    space.minX=Math.min(space.minX,dx+(body.minX??body.x-body.halfWidth));space.width=Math.max(space.width,dx+(body.maxX??body.x+body.halfWidth));
-    space.minZ=Math.min(space.minZ,dz+(body.minZ??body.z-body.halfDepth));space.maxZ=Math.max(space.maxZ,dz+(body.maxZ??body.z+body.halfDepth));
+  const {placed,solids,roundSolids,cabinets,minX,width,minZ,maxZ}=contacts;
+  const space={...layout.space,plates:layout.space.plates.concat(placed),solids:layout.space.solids.concat(solids)};
+  if(roundSolids.length)space.roundSolids=(space.roundSolids??[]).concat(roundSolids);
+  if(placed.length || roundSolids.length || minX!==Infinity){
+    space.minX=Math.min(space.minX,minX);space.width=Math.max(space.width,width);
+    space.minZ=Math.min(space.minZ,minZ);space.maxZ=Math.max(space.maxZ,maxZ);
   }
   return {...layout,space,signature:layout.signature+';workshop:'+signature,workshopParts:parts,workshopDevices:cabinets,
     workshopDrifting:parts.some(p=>p.travel)};

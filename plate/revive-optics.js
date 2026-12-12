@@ -164,7 +164,7 @@ export function createReviveOptics(sceneCanvas,createSensor){
     inspector.hidden=false;
     inspectFields(inspector,basis,actor,ranges,visionWallRadius(state.map));
   }
-  return {toggle,draw,hide,get peerLens(){return peerLens;},get enabled(){return enabled;},get focus(){return focus;},get power(){return power;},
+  return {toggle,draw,hide,get hasSensor(){return Boolean(sensor && peerLens);},get peerLens(){return peerLens;},get enabled(){return enabled;},get focus(){return focus;},get power(){return power;},
     setPower(value){
       if(!Number.isFinite(value))return;
       const next=Math.max(1,Math.min(16,value));
