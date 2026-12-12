@@ -97,7 +97,7 @@ export function courtLabels(T,canvas) {
     label.style.borderBottom='2px solid '+swatchCss(finish.accent);
     label.hidden=true;root.append(label);labels.set(device.id,label);
   }
-  function draw(camera,state,screens,w,h,enabled,contains) {
+  function draw(camera,state,screens,w,h,enabled,contains,opaqueBounds) {
     root.hidden=!enabled;
     if (!enabled) return;
     const candidates=[];
@@ -126,6 +126,7 @@ export function courtLabels(T,canvas) {
       const size=labelSize(label,w),x=(pin.x+1)*w/2,y=(1-pin.y)*h/2;
       const left=x-size.width/2,right=x+size.width/2,top=y-size.height;
       if(right<=0 || left>=w || y<=0 || top>=h)continue;
+      if(opaqueBounds?.some(b=>depth>b.depth && left<b.right && right>b.left && top<b.bottom && y>b.top))continue;
       const start=camera.near/cosine;
       ray.origin.addScaledVector(ray.direction,start);
       if (state.map.space.solids.some(s=>{

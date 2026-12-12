@@ -21,6 +21,11 @@ import java.util.function.Consumer;
 public final class TrackService extends Service implements SensorEventListener, LocationListener {
     static final String START = "record", STOP = "stop";
     static volatile TrackService current;
+    // Read and updated on the main thread. An old queue can still finish a
+    // write after current becomes null, including during an immediate restart.
+    private static int draining;
+    static boolean starting;
+    static boolean busy() { return starting || current != null || draining != 0; }
     volatile String id, status = "Starting";
     volatile Map<String,Object> display = Collections.emptyMap();
     volatile List<Map<String,Object>> trail = Collections.emptyList();
@@ -54,6 +59,7 @@ public final class TrackService extends Service implements SensorEventListener, 
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || !START.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        starting = false;
         if (current == this) return START_NOT_STICKY;
         boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         boolean locationReady = fine && locations != null && locations.isLocationEnabled();
@@ -97,7 +103,7 @@ public final class TrackService extends Service implements SensorEventListener, 
         PendingIntent view = PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this,1,new Intent(this,TrackService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("MAX Traversal is recording").setContentText("Movement is stored on this phone")
+            .setContentTitle("MAX is recording").setContentText("Movement stays on the phone")
             .setOngoing(true).setContentIntent(view).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).build();
     }
 
@@ -323,6 +329,7 @@ public final class TrackService extends Service implements SensorEventListener, 
 
     @Override public void onDestroy() {
         closing = true;
+        draining++;
         if (current == this) current = null;
         queue.post(() -> {
             sensors.unregisterListener(this);
@@ -331,6 +338,7 @@ public final class TrackService extends Service implements SensorEventListener, 
                 catch (SecurityException ignored) { /* The location grant can be revoked mid-session. */ }
             }
             if (wifiRegistered) unregisterReceiver(scans);
+            main.post(() -> draining--);
         });
         thread.quitSafely();
         stopForeground(STOP_FOREGROUND_REMOVE);

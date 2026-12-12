@@ -116,6 +116,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const aimCamera=createCameraAim(T,camera);
   const aimNewsroom=createCameraAim(T,camera);
   const worldScene=new T.Scene();
+  let androidView=null;
+  function mountAndroidWorld(view){
+    androidView?.close();
+    androidView=view;dirty=true;
+    return ()=>{
+      if(androidView===view)androidView=null;
+      dirty=true;
+    };
+  }
   const borders=createRenderBorders(T),volume=createVisionVolume(T);
   const environmentProxies=createEnvironmentProxies(T);
   const eyeOcclusion=createCanvasEyeOcclusion();
@@ -456,7 +465,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   function enqueue(item,project,focal,w,h,queue,panoramaFace=false) {
     const {object}=item,{points,indices}=item.useWorkshopDetail?item.renderDetail:item;
-    if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart ||
+    if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart || object?.userData.androidBillboard ||
        (object?.userData.cityDisplayParcel && object.material.map?.image && !object.material.map.image.data && object.geometry.attributes.uv)) {
       const source=item.screenRight && item.screenOptions?.screenFeed?.(item.id);
       const feed=item.screenRight && (source?.image || item.screenOptions?.screenSource);
@@ -867,6 +876,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     if(optic)opticSlice.setFromProjectionMatrix(viewProjection);
     cameraBasis=opticalBasis(camera);
+    androidView?.frame(camera,volume.origin,canvas,state.mapId,(ray,object,hit,x,y)=>{
+      const location=pickClient(x,y,'android');
+      if(!location || location.object!==object)return false;
+      hit.uv.set(location.u,1-location.v);
+      return true;
+    });
     const m=viewProjection.elements;
     const projectAt=(p,near)=>{
       const x=p.x,y=p.y,z=p.z,d=m[3]*x+m[7]*y+m[11]*z+m[15];
@@ -889,6 +904,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     let queue=[],usingSource=sphereOnly;
     const observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyBodies=[];surveyByX=null;surveyMaxRadius=0;surveyPass++;surveySelection=state.selectedDeviceId;
     function enqueueTrails(){
+      if(androidView?.root.visible){
+        for(const item of androidView.softwareItems(facePaint))enqueue(item,project,focal,w,h,queue);
+      }
       if(state.commaRoad)forEachCommaRoadSegment(state.commaRoad.actor,state.commaRoad.preview,(first,last,color)=>{
         const tint='#'+color.toString(16).padStart(6,'0');
         visiblePrimitive(project(first),project(last),null,w,h,(p,q)=>queue.push({p,q,d:(p.d+q.d)/2,
@@ -1322,12 +1340,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           Math.abs((x-f.point.x)*Math.sin(f.rotation)+(y-f.point.y)*Math.cos(f.rotation))<=f.h/2;
       if(!inside)continue;
       if(chartOnly){
-        if(f.tile && f.item.object?.userData.newsroomChartBase){
+        const android=chartOnly==='android';
+        if(f.tile && (android?f.item.object?.userData.androidBillboard:f.item.object?.userData.newsroomChartBase)){
           // Canvas maps each painted triangle affinely, including clipped
           // vertices. Invert the same interpolation used by textureTriangle.
           const a=cross(f.q,f.r),b=cross(f.r,f.p),c=cross(f.p,f.q),sum=a+b+c;
           if(!sum)continue;
-          return {u:(a*f.p.u+b*f.q.u+c*f.r.u)/(sum*f.tile.width),
+          return {...(android?{object:f.item.object}:{}),u:(a*f.p.u+b*f.q.u+c*f.r.u)/(sum*f.tile.width),
             v:(a*f.p.v+b*f.q.v+c*f.r.v)/(sum*f.tile.height)};
         }
         if(f.item.object?.userData.newsroomChart || f.item.object?.userData.newsroomRelief)continue;
@@ -1453,6 +1472,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   return {draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setNearEndpoint,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>surface,
     get cameraInputRevision(){return cameraInputRevision;},
+    mountAndroidWorld,
     projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,
     mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
     warmView(point,actor,deadline){return environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
@@ -1463,6 +1483,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     sampledOccupants:distantActors.snapshot,
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
-    destroy(){borders.restore();trailPass.dispose();environmentProxies.dispose();unbindLook();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
+    destroy(){androidView?.close();borders.restore();trailPass.dispose();environmentProxies.dispose();unbindLook();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
   };
 }

@@ -1,12 +1,10 @@
-# MAX Traversal for Android
+# MAX for Android
 
-MAX Traversal records a walk locally on Android 10 or later. Open the app and tap **Start recording**. The Android foreground service owns the sensors while another app uses the camera or the screen is off. The notification has a Stop action. A stopped or interrupted recording remains available for export.
+## In-game controls
 
-## Phone interface
+On Android 10 or later, install the signed MAX APK over MAX Traversal 0.2. Preserve the installed app and private recordings during the update. Open MAX and select **Menu → Vector Traversal → Android walking and running**.
 
-The recorder and local atlas use the dark Backup Strats palette, including launch surfaces, dialogs, fields and system-bar icons. Recording is the primary action. Optional GPS/Wi-Fi sources and path corrections expand beneath it; capture and export remain directly available. Local data removal remains behind its own section and confirmation. Both screens account for system bars, display cutouts and the keyboard. Android supplies the single input method, with numeric entry for numeric coordinates and camera fields.
-
-This interface update retains the same recorder, private storage, `wf.phone.traversal.v1` export and parked-Comma handoff. The native app is the local on-foot recorder; the Comma's live network viewer continues to run in the browser.
+The nested QWERTY keyboard controls recording, corrections, media, map construction, export and confirmed local erasure. The MAX scene displays the walking trail and captured triangles as geometry. Text and camera images use world-space billboards. Android supplies permission requests, document pickers, the camera and the foreground recording service. Recording can continue during camera use or with the screen off. The notification includes **Stop**.
 
 ## Movement and corrections
 
@@ -42,7 +40,7 @@ A barrier report records an observed occupied rectangle and the side on which th
 
 On a compatible MAX driving screen, a fresh stationary Comma observation enables **Continue on foot with Android recorder**. Confirm **Attach parked Comma endpoint** in the active recording. The join records the trip, segment, car sample time and phone observation time. Each source retains its own axes and clock.
 
-**Export movement for MAX** saves a selected derived recording page through Android's file picker. In MAX open **World destinations → Restaurants & routing → Android walking and running**. The browser fits Plate Runner inputs, displays the path on a level surface, and reports the endpoint error. Vehicle motion and recording gaps stay separate. Live tracking takes place in the standalone Android app.
+**Export movement for MAX** saves a selected derived recording page through Android's file picker. In MAX open **World destinations → Restaurants & routing → Android walking and running**. The browser fits Plate Runner inputs, displays the path on a level surface, and reports the endpoint error. Vehicle motion and recording gaps stay separate. Live walking capture runs inside MAX for Android.
 
 ## Building a local Earth map
 
@@ -50,14 +48,14 @@ Open **Photos, video and local map**. Choose or capture an observation. Review i
 
 ## Data and build
 
-The app has no Internet permission. Its private recordings, learned places and maps use storage excluded from Android backup. Learned Wi-Fi places can retain a local keyed fingerprint associated with geographic coordinates for recognition across sessions. Movement exports carry relative path data and, when attached, a Comma join. Map exports carry Workshop geometry. Android's file picker controls the destination for each explicit export.
+Private recordings, learned places and maps use storage excluded from Android backup. Learned Wi-Fi places can retain a local keyed fingerprint associated with geographic coordinates for recognition across sessions. Movement exports carry relative path data and, when attached, a Comma join. Map exports carry Workshop geometry. Android's file picker controls the destination for each explicit export.
 
-For a debug APK, build with JDK 17, Android SDK 35 and Gradle 8.9 from this directory using `gradle :app:assembleDebug`. The Android build workflow also runs lint and model checks, verifies the package signature and permissions, and publishes the APK.
+## Game refreshes
 
-### Retained signing identity
+The APK includes the browser release from `map-stream-manifest.json`. A validated internet connection during app use triggers a check for newer MAX releases on GitHub. The release check sends no recordings or media. The loader checks the published digest, package, signing certificate, native version, release number and game asset hashes before an atomic replacement. The next cold launch reads the verified game assets. Open sessions retain the same archive until exit. Failed downloads leave the active archive untouched. New native functionality requires an Android package installation. A game refresh never installs downloaded Android code or changes the Comma.
 
-Version 0.2 starts the retained signing identity authorized for a clean install of the December 4 preview. Later updates must retain `com.backupstrats.telemetry`, use that same key, and increase `versionCode`. The public certificate SHA-256 is recorded in `signing-certificate.sha256`; the private key stays outside the repository.
+## Build and signing
 
-For a local signed build, set `MAX_ANDROID_KEYSTORE_PATH`, `MAX_ANDROID_KEYSTORE_PASSWORD`, `MAX_ANDROID_KEY_ALIAS`, and `MAX_ANDROID_KEY_PASSWORD` in the build environment. CI can restore the key from the protected `MAX_ANDROID_KEYSTORE_BASE64` secret with the same password and alias secrets. A missing identity produces a review artifact only. Public preview publication requires the actual signer to match the pinned certificate; a fresh disposable debug signature is never a replacement release.
+Use JDK 17, Android SDK and build tools 35, and Gradle 8.9. Run `node tools/build-map-stream.mjs --check` from the repository root and `gradle :app:assembleDebug :app:lintDebug` from `android/phone-telemetry`. The emulator check uses a debug build with WebView inspection enabled. Public artifacts use the release build with WebView inspection disabled.
 
-The focused Android 15 interface check captures both screens, dialogs and numeric entry with Android set to light mode, at normal and enlarged text sizes. The resulting screenshots are attached to the workflow run for visual review.
+Keep package ID `com.backupstrats.telemetry` and the certificate pinned in `signing-certificate.sha256`. Increase versionCode for changes to native behavior. Game-only publication retains the native code number. The existing release workflow restores the signing identity on the trusted production branch. Release filenames include the native code and GitHub workflow run number. Local release signing uses `MAX_ANDROID_KEYSTORE_PATH`, `MAX_ANDROID_KEYSTORE_PASSWORD`, `MAX_ANDROID_KEY_ALIAS` and `MAX_ANDROID_KEY_PASSWORD`. Keep private keys outside the repository.

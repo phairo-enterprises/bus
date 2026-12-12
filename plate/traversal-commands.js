@@ -106,6 +106,7 @@ export function traversalApp(ctx) {
   async function home() {
     const rows=await read('routes');
     const items=[item('capture','Record route',capture),item('import','Import GPX',importTrack)];
+    if(ctx.openAndroidRecorder)items.push(item('android','Android walking and running',()=>ctx.openAndroidRecorder(home)));
     rows.sort((a,b)=>b.savedAt-a.savedAt);
     for(const row of rows)items.push(item(row.id,row.filename+' · '+row.points+' points',()=>reopen(row)));
     ctx.show({id,title,items,back:ctx.back,description:rows.length ? '' : 'No saved routes on this device.'});
