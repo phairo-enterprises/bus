@@ -59,6 +59,10 @@
   outline:1px solid #38e8ff;
   outline-offset:-1px;
 }
+#plate[data-view-layout="second"] .observation-map[data-local-glass="true"]{
+  background:#16377559;
+  outline-color:#38e8ff70;
+}
 #plate:not([data-view-layout="second"]) #map-dock .observation-map ~ .observation-map{
   display:none;
 }

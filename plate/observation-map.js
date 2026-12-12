@@ -251,21 +251,22 @@ globalThis.ObservationMap=(()=>{
     let basis=cameraFor(snapshot,projection,angle,unit);
     // Preserve the eye and vertical field on the shallow pane. Recompute the
     // horizontal field for its aspect so a circular marker stays circular.
-    if(compact){
+    if(compact && !selection?.localReach){
       const p=basis.projection;
       basis={...basis,projection:{...p,x:p.y*height/width*scale,y:p.y*scale,
         offsetX:p.offsetX*(p.y/p.x)*height/width,offsetY:p.offsetY}};
     }
     if(compact && selection?.localReach){
-      // Keep the map's heading, pitch and roll. Frame the *whole* point light
-      // about the player on a separate lens, even at the first-person stop.
-      // The shorter pane dimension controls magnification in both axes.
+      // One and a half times the old horizontal span, with an independent
+      // light radius. Preserve the elevated eye, live axes and uniform scale.
+      // Keep the local avatar centred even at the first-person stop.
       const reach=selection.localReach,at=snapshot.primary,forward=basis.forward;
       const pivot={x:at.x*unit,y:at.y*unit,z:at.z*unit};
-      const depth=Math.max(2*reach,dot(difference(pivot,basis.eye),forward));
-      const eye={x:pivot.x-forward.x*depth,y:pivot.y-forward.y*depth,z:pivot.z-forward.z*depth};
-      const span=scale*Math.min(width,height)*depth/reach;
-      basis={...basis,eye,projection:{x:span/width,y:span/height,offsetX:0,offsetY:0}};
+      const offset=difference(pivot,basis.eye),distance=dot(offset,forward);
+      const span=.75*reach,depth=Math.max(span,distance),back=depth-distance;
+      const eye=back?{x:basis.eye.x-forward.x*back,y:basis.eye.y-forward.y*back,z:basis.eye.z-forward.z*back}:basis.eye;
+      const x=2*scale*depth/span,y=x*width/height;
+      basis={...basis,eye,projection:{x,y,offsetX:dot(offset,basis.right)*x/depth,offsetY:dot(offset,basis.up)*y/depth}};
     }
     let cap=compact?Math.min(320,Math.max(128,height*1.75)):640,record;
     if(Number.isFinite(time)){
@@ -277,9 +278,6 @@ globalThis.ObservationMap=(()=>{
       // Its pose changes the sight cut, never the underlay's projection.
       if(!cinematic || !hidePortrait || selection)pose.push(a.x,a.y,a.z,a.yaw,a.pitch,a.roll);
       const prev=previousFrames.get(canvas);
-      if(compact && prev && !canvas.hidden && time-prev.time<100 &&
-          prev.width===width && prev.height===height && prev.scale===scale && prev.terrain===terrain && prev.compact &&
-          prev.selection===selection?.revision && prev.angle===angle)return {visionOpacity:normal,drawn:0};
       const sameLayout=prev && !canvas.hidden && layout.every((value,i)=>value===prev.layout[i]);
       const same=sameLayout && pose.every((value,i)=>value===prev.pose[i]);
       if(same && (selection || time-prev.time<100))return {visionOpacity:normal,drawn:0};
@@ -317,6 +315,7 @@ globalThis.ObservationMap=(()=>{
     ctx.clearRect(0,0,w,h);
     const lens=makeLens(basis,w,h,unit);
     const localGlass=compact && Boolean(selection?.localReach);
+    if(canvas.dataset && canvas.dataset.localGlass!==String(localGlass))canvas.dataset.localGlass=String(localGlass);
     const queue=[],candidates=[],coverage=coverageBuffer(w,h,compact && !localGlass);
     const portraitMasks=new Map();
     const ink=compact && palette?value=>retroSwatch(value,palette):swatch;
@@ -386,7 +385,7 @@ globalThis.ObservationMap=(()=>{
     if(selection){
       const visible=selection.geometry.map(fragment=>{
         const vertices=fragment.points.map(p=>lens.camera({x:p.x/unit,y:p.y/unit,z:p.z/unit}));
-        return {fragment,vertices,near:Math.min(...vertices.map(p=>p.z))};
+        return {fragment,vertices,near:Math.min(vertices[0].z,vertices[1].z,vertices[2]?.z??Infinity)};
       });
       visible.sort((a,b)=>a.near-b.near);
       const orders=new Map();
@@ -504,7 +503,7 @@ globalThis.ObservationMap=(()=>{
     function flush(){
       if(!batch)return;
       const color=ink(batch.color);
-      if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=(compact && !localGlass?1:.42)*batch.opacity;ctx.fill();}
+      if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=(localGlass ? .26 : compact?1:.42)*batch.opacity;ctx.fill();}
       if(batch.line || batch.edge){ctx.strokeStyle=color;ctx.globalAlpha=.78*batch.opacity;ctx.stroke();}
       batch=null;
     }

@@ -47,9 +47,9 @@ export function createPinMapFrame(T){
     // Without a placed source the local eye supplies the actual dock image.
     // Keep a pin's dim surroundings and the projection blend independent.
     const unpinned=display?.compact && !pins.some(pin=>pin.enabled!==false);
-    // Use the next wider point-light stop only for the ordinary local map.
+    // The ordinary local point light covers the courtyard and the next aisle.
     // Placed pins retain their chosen reach, direction and sight blockers.
-    const localReach=unpinned?Math.min(pinReachLimit(map),2*PIN_REACH_DEFAULT):undefined;
+    const localReach=unpinned?Math.min(pinReachLimit(map),4*PIN_REACH_DEFAULT):undefined;
     const extent=display?.compact?16:18;
     const own=display && portrait(localPortraitId,{...local.position,hw:extent,hh:extent,character:true,color:display.actorColor,opacity:1});
     const ownBounds=own && new T.Box3().setFromPoints(own.vertices);
