@@ -1018,7 +1018,7 @@ function switchToDemo() {
   updateHud(game.getState());
   canvas.focus({preventScroll:true});
 }
-function enter(id, storyFile, keepTextView=false) {
+function enter(id, storyFile, keepTextView=false, onEntered) {
   if (isHollowSoul()) return;
   if (reviveActive()) {
     if (id === hubId) closeRevive();
@@ -1035,7 +1035,7 @@ function enter(id, storyFile, keepTextView=false) {
   }
   if (!keepTextView) closeDialog();
   if (keepTextView) world.takeOver(); else takeControl();
-  if (game.enterMap(id, storyFile)) {
+  if (game.enterMap(id, storyFile, onEntered)) {
     if(id===hubId)scheduleCityExamples();
     if(transfer){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     updateHud(game.getState());
@@ -3654,9 +3654,11 @@ const textNavigation=createTextNavigation({
   hold,use:interact,setManualDriving:manual=>changeDriving({manual}),isOpen:textViewActive,
   prepareMovement(){if(freeFlight())switchPlateView('follow');},
   enterMap(id){
-    // Map blockouts use the independent play slot; never advance an open story save.
-    activeFile=null;globPracticeFile=null;
-    return enter(id,undefined,true);
+    // Independent play owns the slot only after the chosen map opens.
+    const file=activeFile,practice=globPracticeFile;
+    return enter(id,undefined,true,()=>{
+      if(activeFile===file && globPracticeFile===practice){activeFile=null;globPracticeFile=null;}
+    });
   },
   selectDevice(id){selectDevice(id);return game.getState().selectedDeviceId===id;},
   guestScene(){
