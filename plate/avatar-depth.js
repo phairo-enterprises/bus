@@ -186,9 +186,12 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       }
     }else{
       depth.referencePosition=uniforms.avatarDepthEye.value;depth.nearDistance=0;depth.farDistance=uniforms.avatarDepthFar.value;
+      // r128 replaces diffuseColor with packed distance after alpha testing.
+      // A color map can still select the UV transform for displacement.
+      const skipMaps=!source.alphaTest && !source.displacementMap;
       for(const key of depthProperties){
         if(!(key in source))continue;
-        const value=source[key];
+        const value=skipMaps && (key==='map' || key==='alphaMap')?null:source[key];
         if(value!==depth[key]){depth[key]=value;depth.needsUpdate=true;record.changed=frame;}
       }
       for(const [key,texture] of [['alpha',depth.alphaMap??(depth.alphaTest?depth.map:null)],['height',depth.displacementMap]]){

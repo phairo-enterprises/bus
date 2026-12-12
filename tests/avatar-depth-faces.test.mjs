@@ -111,6 +111,66 @@ test('display hook updates preserve warm eye faces across explicit material revi
   }finally{f.dispose();}
 });
 
+test('distance writers skip unused color samples and restore live UV cutouts without changing the source',t=>{
+  const stage=new T.Group(),map=new T.Texture(),alphaMap=new T.Texture(),geometry=new T.BoxGeometry(2,2,2);
+  const source=new T.MeshBasicMaterial({map,alphaMap,side:T.DoubleSide}),mesh=new T.Mesh(geometry,source);
+  mesh.position.x=40;stage.add(mesh);
+  let writer;
+  const f=captureFixture(stage,(scene,lens,face)=>{if(face===0)writer=scene.children[0];});
+  t.after(()=>{f.dispose();geometry.dispose();source.dispose();map.dispose();alphaMap.dispose();});
+  assert.deepEqual(f.capture(),allFaces);
+  assert.equal(writer.material.map,null);
+  assert.equal(writer.material.alphaMap,null);
+  assert.equal(writer.material.side,T.DoubleSide);
+  map.repeat.x=2;alphaMap.offset.y=.3;alphaMap.needsUpdate=true;
+  assert.deepEqual(f.capture(),[]);
+  geometry.attributes.uv.setXY(0,.3,.5);geometry.attributes.uv.needsUpdate=true;
+  source.side=T.BackSide;
+  assert.deepEqual(f.capture(),[0]);
+  assert.equal(writer.material.side,T.BackSide);
+  assert.equal(writer.geometry.attributes.uv,geometry.attributes.uv);
+  assert.equal(source.map,map);assert.equal(source.alphaMap,alphaMap);
+  source.alphaTest=.6;
+  assert.deepEqual(f.capture(),[0]);
+  assert.equal(writer.material.map,map);assert.equal(writer.material.alphaMap,alphaMap);
+  assert.equal(writer.material.alphaTest,.6);
+  alphaMap.offset.x=.4;
+  assert.deepEqual(f.capture(),[0]);
+  assert.deepEqual(f.capture(),[]);
+  source.alphaMap=null;source.transparent=true;
+  assert.deepEqual(f.capture(),[0]);
+  map.rotation=.2;
+  assert.deepEqual(f.capture(),[0]);
+  source.transparent=false;source.alphaTest=0;
+  assert.deepEqual(f.capture(),[0]);
+  assert.equal(writer.material.map,null);
+});
+
+test('displacement retains the color UV transform and custom depth shaders retain their sampled discards',t=>{
+  const stage=new T.Group(),map=new T.Texture(),alphaMap=new T.Texture(),height=new T.Texture();
+  map.offset.set(.2,.7);alphaMap.rotation=.4;height.repeat.set(3,2);
+  const source=new T.MeshStandardMaterial({map,alphaMap,displacementMap:height,displacementScale:3});
+  const custom=new T.ShaderMaterial({uniforms:{ink:{value:map},alphaCutoff:{value:.2}},
+    vertexShader:'varying vec2 tex;void main(){tex=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:'uniform sampler2D ink;uniform float alphaCutoff;varying vec2 tex;void main(){if(texture2D(ink,tex).a<alphaCutoff)discard;gl_FragColor=vec4(1.);}'});
+  const geometry=new T.BoxGeometry(2,2,2),mesh=new T.Mesh(geometry,[source,custom]);
+  mesh.position.x=40;stage.add(mesh);
+  let writer;
+  const f=captureFixture(stage,(scene,lens,face)=>{if(face===0)writer=scene.children[0];});
+  t.after(()=>{f.dispose();for(const resource of [map,alphaMap,height,source,custom,geometry])resource.dispose();});
+  assert.deepEqual(f.capture(),allFaces);
+  const [surface,shader]=writer.material;
+  assert.equal(surface.map,map);assert.equal(surface.alphaMap,alphaMap);assert.equal(surface.displacementMap,height);
+  assert.equal(surface.displacementScale,3);
+  assert.equal(shader.vertexShader,custom.vertexShader);
+  assert.match(shader.fragmentShader,/texture2D\(ink,tex\).a<alphaCutoff\)discard/);
+  assert.equal(shader.uniforms.ink,custom.uniforms.ink);
+  source.displacementMap=null;custom.uniforms.alphaCutoff.value=.7;
+  assert.deepEqual(f.capture(),allFaces);
+  assert.equal(surface.map,null);assert.equal(surface.alphaMap,null);assert.equal(surface.displacementMap,null);
+  assert.equal(shader.uniforms.alphaCutoff.value,.7);
+});
+
 test('depth membership tracks edited vertices, group ranges, shared geometry and uncertain vertex positions',()=>{
   const stage=new T.Group(),geo=new T.BoxGeometry(2,2,2),mat=new T.MeshBasicMaterial();
   const mesh=new T.Mesh(geo,[mat]);mesh.position.x=50;stage.add(mesh);
