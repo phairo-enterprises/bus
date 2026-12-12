@@ -85,6 +85,9 @@ export function resolveWorkshopReference(ref,row,templates=new Set()){
   }
   return placed;
 }
+// Resume reuses the resolved packet. A device export is a new packet even
+// when its pins match, so it must not inherit a saved replacement's history.
+const restoredPinSources=new WeakMap();
 export function captureSceneDependencies(app,{packages,parts,movement,gravity,pins}){
   const mapId=sceneMap(app);
   if(!mapId)throw Error('Unavailable scene map for room '+app.room+'.');
@@ -93,7 +96,11 @@ export function captureSceneDependencies(app,{packages,parts,movement,gravity,pi
     layout:layoutKey(app),movement:component(movement),gravity,
     workshop:plates.map(row=>({id:keyOf(row),revision:fingerprint(row)})),plates,
     ...(pins?{pins:resolvePinSet(pins,mapId)}:{})};
-  if(manifest.pins)manifest.pinReferences=pinReferences(manifest.pins,manifest);
+  if(manifest.pins){
+    const refs=pinReferences(manifest.pins,manifest),source=restoredPinSources.get(pins);
+    if(source?.revision===refs.revision)refs.sourceGeometry=source.geometry;
+    manifest.pinReferences=refs;
+  }
   const scene={app,dependencyVersion:1,dependencies:manifest};
   manifest.content=dependencyContent(manifest);
   const resolved=resolveSceneDependencies(scene);
@@ -132,6 +139,9 @@ export function resolveSceneDependencies(scene,{preparing=false}={}){
   const pins=resolveScenePins(m,mapId);
   if(m.pinReferences && m.pinReferences.geometry!==sceneGeometryRevision(m))
     throw Error('Pin layout does not match the recorded map, city or workshop revisions.');
+  if(m.pinReferences?.sourceGeometry)restoredPinSources.set(pins,{
+    revision:m.pinReferences.revision,geometry:m.pinReferences.sourceGeometry
+  });
   const serial=fingerprint(parts);
   return {parts,pins,templates:[...templates],gravity:m.gravity,packages:m.plates,
     compose:base=>composeWorkshop(base,parts,null,PLATE_DEVICES,serial),
