@@ -26,8 +26,11 @@ export function createJungleMonkey(owned,onUnlock) {
     reset(){phase='meet';equipped=false;clinging=false;burst=0;},
     use(map,body){
       if(!map.monkey || !touched(map.monkey,body,23))return false;
-      if(owned)equipped=!equipped;
-      else if(phase==='return'){owned=true;onUnlock?.();}
+      if(owned){
+        equipped=!equipped;
+        // Unequipped steps skip the burst countdown.
+        if(!equipped)burst=0;
+      }else if(phase==='return'){owned=true;onUnlock?.();}
       else phase='climb';
       return true;
     },
