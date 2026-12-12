@@ -345,3 +345,32 @@ test('one partial file crosses all ten owners and reopens the chosen trial with 
   assert.equal(received,text);assert.deepEqual(readNativeTrials(selectedScene().branch,received),JSON.parse(text));
   assert.deepEqual(k.errors,[]);
 });
+
+for(const accepted of ['keep','replace'])test('the reviewed '+accepted+' decision survives a delayed workspace lock and a later unconfirmed edit',async t=>{
+  const source=cabinet(t),dest=cabinet(t),map='backup-strats';
+  source.pins.setAngle(map,.5);dest.pins.setAngle(map,1.25);
+  const text=await source.workspace.exportText(['pins/'+map]);
+  const keys=keyboard(t,dest);
+  keys.open();await keys.press('workspace');await keys.review(text);
+  await keys.press('resolve',accepted);
+  const before=dest.pins.exportSet(map);
+  const descriptor=Object.getOwnPropertyDescriptor(navigator,'locks');
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  let waiting=false;
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async(name,action)=>{
+    assert.equal(name,'max-development-restore-v1');
+    waiting=true;await gate;return action();
+  }}});
+  t.after(()=>{release();if(descriptor)Object.defineProperty(navigator,'locks',descriptor);else delete navigator.locks;});
+  const confirmed=keys.press('restore');
+  assert.equal(waiting,true);
+  // A live row can be opened again before storage becomes available. No
+  // second Restore command has been pressed on the updated review page.
+  await keys.press('row-0',accepted==='keep'?'replace':'keep');
+  assert.deepEqual(dest.pins.exportSet(map),before);
+  release();await confirmed;
+  assert.deepEqual(dest.pins.exportSet(map),accepted==='keep'?before:source.pins.exportSet(map));
+  assert.equal(await dest.workspace.pending(),null);
+  assert.deepEqual(keys.errors,[]);
+});

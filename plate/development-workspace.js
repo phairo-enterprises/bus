@@ -125,6 +125,9 @@ export function createWorkspace({owners,reviewLabel,storage=globalThis.localStor
     return status;
   }
   function restore(review,decisions={}){
+    // Capture the confirmed choices before another tab can delay the writer.
+    // Further edits to the review page need a separate Restore command.
+    const confirmed={...decisions};
     return withWorkspaceLock(async()=>{
       const rows=reviews.get(review);
       if(!rows)throw Error('Preview the workspace before restoring.');
@@ -132,7 +135,7 @@ export function createWorkspace({owners,reviewLabel,storage=globalThis.localStor
       const keys=new Set(rows.map(row=>row.key)),plan=[];
       for(const row of rows){
         const owner=catalog.get(row.kind);
-        const choice=row.status==='conflict'?decisions[row.key]:row.status;
+        const choice=row.status==='conflict'?confirmed[row.key]:row.status;
         if(row.status==='conflict' && !row.choices.includes(choice))
           throw Error('Choose a conflict resolution for '+row.label+'.');
         if(!equal(await owner.read(row.id)??null,row.prior))throw changed(row);
