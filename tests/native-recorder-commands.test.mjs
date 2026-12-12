@@ -179,3 +179,80 @@ test('a delayed animation frame pauses on the first unsupported native tick',asy
   assert.match(f.page.content.children[1].textContent,/Tick 4 .*Exact native input replay/);
   assert.deepEqual(f.errors,[]);
 });
+
+test('a retired trial field cannot cancel a later visit to the same recording',async t=>{
+  const f=fixture(t),{game,world,press}=f;
+  game.step(12);
+  selectSceneFile(JSON.stringify(world.capture()),'trial.json');
+  press('recorder');press('return');await press('native-trials');
+  press('end');
+  const old=f.page.back;
+  f.enter('9');press('end');
+  const active=f.deck.editingField;
+  assert.equal(active.value,'9');
+  old();
+  assert.equal(f.deck.editingField,active);
+  f.cancel();press('choose');
+  const choices=f.page;
+  old();assert.equal(f.page,choices);
+  press('back');press('back');
+  assert.equal(f.page.id,'dev-saved-work');
+  assert.deepEqual(f.errors,[]);
+});
+
+test('a retired branch replay cannot leave the next inspection or release another playback',async t=>{
+  const f=fixture(t),{game,world,press}=f;
+  game.step(8);
+  const before=game.getState().actor,history=world.recorder.history.save();
+  press('recorder');press('freeze');press('step');await press('replay-branch');
+  const exit=f.item('exit').run,back=f.page.back;
+  press('exit');press('inspect');
+  const inspection=f.deck.editingField;
+  back();assert.equal(f.deck.editingField,inspection);
+  f.cancel();await press('replay-branch');press('seek');
+  const seeking=f.deck.editingField;
+  exit();assert.equal(f.holds,1);
+  assert.equal(f.deck.editingField,seeking);
+  f.enter('15');press('exit');assert.equal(f.holds,0);
+  assert.equal(world.recorder.frozen,true);
+  press('return');
+  assert.deepEqual(game.getState().actor,before);
+  assert.deepEqual(world.recorder.history.save(),history);
+  assert.deepEqual(f.errors,[]);
+});
+
+test('a retired branch Seek cannot reopen playback and unfreeze a new inspection',async t=>{
+  const f=fixture(t),{game,world,press}=f;
+  game.step(8);
+  press('recorder');press('freeze');press('step');await press('replay-branch');
+  const seek=f.item('seek').run;
+  press('exit');press('inspect');
+  const active=f.deck.editingField;
+  seek();
+  assert.equal(world.recorder.frozen,true);
+  assert.equal(f.deck.editingField,active);
+  f.enter('14');press('return');
+  assert.equal(game.getState().tick,8);
+  assert.deepEqual(f.errors,[]);
+});
+
+test('a retired branch tick page and field cannot displace a newer seek in the same playback',async t=>{
+  const f=fixture(t),{game,press}=f;
+  game.step(8);
+  press('recorder');press('freeze');press('step');await press('replay-branch');
+  const exit=f.item('exit').run;
+  press('seek');
+  const submit=f.submit,cancel=f.page.back;
+  f.enter('12');press('seek');
+  const active=f.deck.editingField;
+  submit();cancel();exit();
+  assert.equal(f.deck.editingField,active);
+  assert.equal(f.holds,1);
+  f.enter('200');
+  assert.match(f.errors.shift(),/Choose a tick/);
+  assert.equal(f.deck.editingField,active);
+  f.enter('17');assert.match(f.page.content.children[1].textContent,/Tick 17 /);
+  press('exit');press('return');
+  assert.equal(f.holds,0);
+  assert.deepEqual(f.errors,[]);
+});

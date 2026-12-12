@@ -111,24 +111,29 @@ export function openRecording(ctx, scene, back, onDismiss) {
   }
   // Replay and the keyboard tick editor share one parked session and one canvas.
   // Any other page replacement or dismissal releases both immediately.
-  function pageCloseHandler() {
+  function visit() {
     const owner = ++pageVersion;
-    return () => { if (owner === pageVersion) close(); };
+    const guard = run => (...args) => {
+      if (!disposed && owner === pageVersion) return run(...args);
+    };
+    return {guard, onClose:guard(close)};
   }
   function editTick() {
     stop();
-    ctx.edit('Recorded tick', String(tick), value => {
+    const {guard, onClose} = visit();
+    ctx.edit('Recorded tick', String(tick), guard(value => {
       const next = Number(value);
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(next) || next < firstTick || next > lastTick) {
         throw Error('Choose a tick from ' + firstTick + ' to ' + lastTick + '.');
       }
       tick = next;
       show();
-    }, show, pageCloseHandler());
+    }), guard(show), onClose);
   }
   function show() {
     if (disposed) return;
-    ctx.show({id:'dev-scene-replay', title:'Scene replay', content, back, onClose:pageCloseHandler(), items:[
+    const {guard, onClose} = visit();
+    ctx.show({id:'dev-scene-replay', title:'Scene replay', content, back:guard(back), onClose, items:[
       {id:'play', label:'Play recording', run:play},
       {id:'pause', label:'Pause recording', run:pause},
       {id:'seek', label:'Inspect tick', run:editTick},
@@ -140,7 +145,7 @@ export function openRecording(ctx, scene, back, onDismiss) {
         {id:'classic-witness', label:'Toggle inferred classic path', run:() => { showWitness = !showWitness; paint(); }}
       ] : []),
       {id:'exit', label:'Exit playback', run:back}
-    ]});
+    ].map(item => ({...item, run:guard(item.run)}))});
     if (!disposed) {
       presentation ??= createSavedScenePresentation(scene, canvas, describe);
       paint();
