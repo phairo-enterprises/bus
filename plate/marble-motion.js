@@ -29,6 +29,13 @@ export function peerFinish(peer){
   return finishForSlot((hash>>>0)%1000);
 }
 
+// Keep the local ball's existing finish through the cabinet and the linked
+// courses. Dedicated travelers and optical sources keep their own artwork.
+export function hasMarbleShell(map){
+  return map.id==='backup-strats' || Boolean(map.cabinetExhibit) ||
+    map.campaign==='Rat Race' || map.campaign==='Subgame Zero';
+}
+
 // Spin is already carried by the projected body. Keep the same finish across views.
 export function createMarbleMotion(finish=localFinish()??'spiral'){
   return (_source,body)=>finish?{...body,marbleFinish:finish}:body;

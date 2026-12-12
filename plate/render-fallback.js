@@ -8,7 +8,7 @@ import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
-import {createMarbleMotion,peerFinish} from './marble-motion.js';
+import {createMarbleMotion,hasMarbleShell,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {inspectGeometry} from './geometry-inspection.js';
@@ -897,7 +897,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const dock=optic?.dock===true;
     const source=optic && !optic.fromLens?optic:state.actor;
     const a=optic || inspecting || comparison.active()?source:pixelPose(source);
-    const shell=state.mapId==='backup-strats' && !optic && !comparison.active() && !inspecting?
+    const shell=hasMarbleShell(state.map) && !optic && !comparison.active() && !inspecting?
       marbleMotion(source,a,state.arrival):a;
     const smooth=cameraSmoothing();
     if(a!==source)state={...state,actor:a};

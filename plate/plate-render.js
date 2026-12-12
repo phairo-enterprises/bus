@@ -2,7 +2,7 @@ import {renderingResources} from './rendering-resources.js';
 import {createCourtBatches} from './court-batches.js';
 import {dockEye} from './dock-views.js';
 import {createAvatarHud} from './avatar-hud.js';
-import {createMarbleMotion,peerFinish} from './marble-motion.js';
+import {createMarbleMotion,hasMarbleShell,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
 import {createBounceLighting} from './bounce-lighting.js';
@@ -1457,7 +1457,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // Use the display projection once. Panorama sources do not own the
     // shell, and diagnostic cube faces share the same physical transform.
     // Follow the last travel axis even while first person hides the shell.
-    const shell=hub && !fields.outerComparison() && !inspecting?marbleMotion(source,actor,state.arrival):actor;
+    const shell=hasMarbleShell(map) && !fields.outerComparison() && !inspecting?marbleMotion(source,actor,state.arrival):actor;
     if(eyeBody.mesh.visible){
       eyeBody.update(shell,zoomAnchor,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
     }
