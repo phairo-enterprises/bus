@@ -8,8 +8,10 @@ import {selectSceneFile,selectedScene} from '../world/scene-snapshots.js';
 import {createMovementLibrary} from '../plate/component-traversal.js';
 import {MOVEMENT_COMPONENTS} from '../plate/plate-movement.js';
 import {replayDigest} from '../plate/replay-digest.js';
+import {IDBFactory} from 'fake-indexeddb';
+import {privateWorkStore} from '../plate/private-work-store.js';
 
-function setup(t){
+function setup(t,nativeTrialArchive){
   let page,field,accept;
   const errors=[],values=new Map(),writes=[];
   const store={
@@ -37,7 +39,7 @@ function setup(t){
   const show=(data=text)=>{
     selectSceneFile(data,'private-scene.json');
     openDevelopmentCommands(Object.assign(keyboard.begin('Saved work'),{
-      world,game,pinsAvailable:()=>true,nativeTrialStorage:store,movementLibrary:createMovementLibrary(store),
+      world,game,pinsAvailable:()=>true,nativeTrialStorage:store,nativeTrialArchive,movementLibrary:createMovementLibrary(store),
       parkSavedScenePlayback:()=>assert.fail('An inspection cannot park the independently controlled actor.')
     }));
   };
@@ -176,4 +178,34 @@ test('the proof panel follows component changes and rejects callbacks from an ea
   press('next');assert.match(f.page.title,/tick 106 · agrees/);
   old();assert.match(f.page.title,/tick 106 · agrees/);
   assert.deepEqual(errors,[]);
+});
+test('large retained trials use the private archive beside player checkpoints, including a fresh visit',async t=>{
+  const browser={indexedDB:new IDBFactory()},archive=privateWorkStore(browser);
+  const f=setup(t,archive),{press,store,errors}=f;
+  store.setItem=()=>{throw Error('player checkpoint owns the remaining space');};
+  await press('native-trials');press('choose');press('variant-0');press('variant-1');press('run');
+  await press('retain');
+  assert.deepEqual(errors,[]);
+  assert.match(f.page.description,/Retained on this device/);
+  await press('retain');
+  const rows=await archive.list('native-movement-trials');
+  assert.equal(rows.length,1);
+  assert.ok((await privateWorkStore(browser).get(rows[0].key)).includes('wf-native-movement-trials-1'));
+  assert.equal(f.writes.length,0);
+  f.show();await press('native-trials');await press('kept');await press('kept-0');
+  assert.match(f.page.title,/Plate Runner/);press('variant');assert.match(f.page.title,/Spring/);
+  assert.deepEqual(errors,[]);
+});
+
+test('delayed archive callbacks cannot reopen a comparison after departure or write under a different recording',async t=>{
+  const archive=privateWorkStore({indexedDB:new IDBFactory()});
+  let finish;
+  const delayed={...archive,get:()=>new Promise(done=>{finish=done;})};
+  const f=setup(t,delayed),{press,deck}=f;
+  await press('native-trials');press('choose');press('variant-0');press('run');
+  const pending=press('retain');
+  assert.ok(finish);
+  deck.openApps();finish(undefined);await pending;
+  assert.equal(deck.pageId,null);assert.deepEqual(await archive.list('native-movement-trials'),[]);
+  assert.deepEqual(f.errors,[]);
 });

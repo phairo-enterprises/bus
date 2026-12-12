@@ -2,6 +2,7 @@ import {selectedScene} from '../world/scene-snapshots.js';
 import {inspectNativeReplay} from './native-replay-analysis.js';
 import {compareNativeVariants,nativeTrialReference,nativeVariant,readNativeTrials} from './native-movement-trials.js';
 import {replayDigest} from './replay-digest.js';
+import {privateWorkStore} from './private-work-store.js';
 
 const button=(id,label,run,disabled=false)=>({id,label,run,disabled});
 const variantPrefix='wf.movement-variant.v1/';
@@ -42,8 +43,9 @@ export function openNativeTrials(ctx,scene,back,file=selectedScene()){
   const report=inspectNativeReplay(scene),reference=nativeTrialReference(scene);
   const prefix='wf.native-movement-trials.v1/'+reference+'/';
   const current=()=>selectedScene()===file;
-  let store;
+  let store,archive=ctx.nativeTrialArchive;
   try{store=ctx.nativeTrialStorage??globalThis.localStorage;}catch{}
+  try{if(!archive && globalThis.indexedDB)archive=privateWorkStore(globalThis);}catch{}
   let index=0,end=report.intervals[0]?.last;
   const {list,notice}=programs(ctx,store),chosen=new Set();
   const retained=session.get(file);
@@ -93,27 +95,64 @@ export function openNativeTrials(ctx,scene,back,file=selectedScene()){
     page('programs','Choose movement variants','Same seed and inputs · ticks '+interval.first+'–'+end+
       (notice?' · '+notice:''),items,menu);
   }
-  function save(run){
+  // A long comparison shares the localStorage quota with player progress.
+  // Keep the small index and full recording in one private transaction.
+  const category='native-movement-trials';
+  const retentionError=()=>Error('Device retention could not be confirmed. The comparison is still open.');
+  function visit(){
+    const here=ctx.currentVisit();
+    return ()=>current() && here();
+  }
+  function save(run,done){
     const text=JSON.stringify(run),key=prefix+run.first+'-'+run.last+'-'+replayDigest(text);
+    if(archive){
+      const active=visit();
+      return (async()=>{
+        try{
+          const prior=await archive.get(key);
+          if(!active())return;
+          if(prior===undefined){
+            try{await archive.add({key,category,group:reference},text,active);}
+            catch(error){if(!active() || await archive.get(key)!==text)throw error;}
+          }
+          if(await archive.get(key)!==text)throw retentionError();
+        }catch{if(active())throw retentionError();return;}
+        if(active())done();
+      })();
+    }
     try{
       const prior=store.getItem(key);
       if(prior===null)store.setItem(key,text);
-      if(store.getItem(key)!==text)throw Error();
-    }catch{throw Error('Device retention could not be confirmed. The comparison is still open.');}
+      if(store.getItem(key)!==text)throw retentionError();
+    }catch{throw retentionError();}
+    done();
   }
   function library(offset=0){
-    let entries;
-    try{entries=keys(store,prefix).sort();}catch{throw Error('Device trial storage unavailable.');}
-    const items=entries.slice(offset,offset+8).map((key,i)=>button('kept-'+(offset+i),
-      'Ticks '+key.slice(prefix.length,-65)+' · '+key.slice(-8),()=>{
-        const text=store.getItem(key);
-        if(!text || !key.endsWith('-'+replayDigest(text)))throw Error('Missing or changed movement trial.');
-        remember(readNativeTrials(scene,text));
-      }));
-    if(offset)items.push(button('previous-list','Previous comparisons',()=>library(offset-8)));
-    if(offset+8<entries.length)items.push(button('next-list','More comparisons',()=>library(offset+8)));
-    items.push(button('back','Back to intervals',menu));
-    page('kept','Retained movement trials',entries.length?'For this recording':'No retained trials for this recording.',items,menu);
+    const active=visit();
+    function show(rows=[]){
+      if(!active())return;
+      const saved=new Set(rows.map(row=>row.key).filter(key=>typeof key==='string' && key.startsWith(prefix)));
+      let legacy=[];
+      try{if(store)legacy=keys(store,prefix);}catch{if(!archive)throw Error('Device trial storage unavailable.');}
+      const entries=[...new Set([...saved,...legacy])].sort();
+      const items=entries.slice(offset,offset+8).map((key,i)=>button('kept-'+(offset+i),
+        'Ticks '+key.slice(prefix.length,-65)+' · '+key.slice(-8),()=>{
+          const open=visit();
+          function restore(text){
+            if(!open())return;
+            if(typeof text!=='string' || !key.endsWith('-'+replayDigest(text)))throw Error('Missing or changed movement trial.');
+            remember(readNativeTrials(scene,text));
+          }
+          if(saved.has(key))return archive.get(key).then(restore,error=>{if(open())throw error;});
+          restore(store.getItem(key));
+        }));
+      if(offset)items.push(button('previous-list','Previous comparisons',()=>library(offset-8)));
+      if(offset+8<entries.length)items.push(button('next-list','More comparisons',()=>library(offset+8)));
+      items.push(button('back','Back to intervals',menu));
+      page('kept','Retained movement trials',entries.length?'For this recording':'No retained trials for this recording.',items,menu);
+    }
+    if(archive)return archive.list(category,reference).then(show,error=>{if(active())throw error;});
+    show();
   }
   function inspect(i=0,tick=result.first,note=''){
     const run=result,index=tick-run.first,trial=run.trials[i],action=run.actions[index];
@@ -132,7 +171,7 @@ export function openNativeTrials(ctx,scene,back,file=selectedScene()){
         button('seek','Go to tick',()=>edit('Trial tick',tick,run.first,run.last,seek,()=>seek(tick))),
         button('event',next?'Next '+next.kind+' · '+next.tick:'No trial contacts or landings',()=>seek(next.tick),!next),
         button('variant','Next trial · '+(i+1)+' of '+run.trials.length,()=>inspect((i+1)%run.trials.length,tick),run.trials.length===1),
-        button('retain','Keep comparison on this device',()=>{save(run);inspect(i,tick,'Retained on this device.');},!store),
+        button('retain','Keep comparison on this device',()=>save(run,()=>inspect(i,tick,'Retained on this device.')),!store&&!archive),
         button('back','Back to intervals',menu)
       ],menu);
   }
@@ -145,7 +184,7 @@ export function openNativeTrials(ctx,scene,back,file=selectedScene()){
         index=(index+1)%report.intervals.length;end=report.intervals[index].last;menu();
       },report.intervals.length<2));
     if(result)items.push(button('latest','Reopen last comparison',()=>inspect()));
-    items.push(button('kept','Open retained comparisons',()=>library(),!store),
+    items.push(button('kept','Open retained comparisons',()=>library(),!store&&!archive),
       button('back','Back to Saved work',back));
     const detail=interval?'Verified seed '+interval.first+' · through '+end+' of '+interval.last:
       report.frame(report.first).dependency??'No verified interval.';
