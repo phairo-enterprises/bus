@@ -26,7 +26,27 @@ function pixelLine(record,x,y){
   return '('+x+', '+y+') · '+Object.keys(modes).map(id=>modes[id]+' RGB ('+rgb(id)+')').join(' · ');
 }
 
+// Check the originating visit before starting work. Async results also check the job serial.
+export function comparisonControls(ctx){
+  function mount(open){
+    let current;
+    const guard=run=>run&&((...args)=>{if(current?.())return run(...args);});
+    open(guard);
+    current=ctx.currentVisit();
+    return current;
+  }
+  function page(spec){
+    return mount(guard=>ctx.show({...spec,back:guard(spec.back),
+      items:spec.items.map(item=>({...item,run:guard(item.run)}))}));
+  }
+  function edit(label,value,submit,cancel){
+    mount(guard=>ctx.edit(label,value,guard(submit),guard(cancel)));
+  }
+  return {page,edit};
+}
+
 export function openFrameComparison(ctx,{request,back,browser=window,retained}){
+  const {page,edit}=comparisonControls(ctx);
   const doc=browser.document,store=comparisonStore(browser);
   let active=null,mode='fields',x=0,y=0,serial=0;
   function visit(){
@@ -41,7 +61,7 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
   }
   function capture(){
     // Search may cover this visit until after the requested draw has expired.
-    ctx.show({id:'frame-comparison-pending',title:'Frame comparison',
+    page({id:'frame-comparison-pending',title:'Frame comparison',
       items:[key('retry','Retry capture',capture),key('saved','Saved comparisons',saved),key('import','Import .maxframe',pick)],
       back:active?()=>viewer():back,description:'Capturing Fields and Outer sphere at the same tick…'});
     const current=visit();
@@ -117,14 +137,14 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
     if(retained)items.push(key('exit','Return to sequence',back));
     else items.push(key('saved','Saved comparisons',saved),key('import','Import .maxframe',pick),
       key('capture','Capture new pair',capture),key('exit','Return to Camera',back));
-    ctx.show({id:'frame-comparison',title:active?'Frame comparison · '+modes[mode]:'Frame comparison',
+    page({id:'frame-comparison',title:active?'Frame comparison · '+modes[mode]:'Frame comparison',
       items,content,description:lines.filter(Boolean).join('\n'),back});
   }
   function region(){
     const {record,report}=active;
     const r=report?.rectangle??{x:0,y:0,width:record.width,height:record.height};
     const initial=[r.x,r.y,r.width,r.height,report?.threshold??0].join(' ');
-    ctx.edit('X Y width height threshold · '+record.width+' × '+record.height+' · 0–255',initial,text=>{
+    edit('X Y width height threshold · '+record.width+' × '+record.height+' · 0–255',initial,text=>{
       const selection=regionSelection(record,text);
       return run(()=>measureRegion(record,selection),report=>{
         active.report=report;
@@ -146,7 +166,7 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
       'RMS across all selected RGB channels · '+report.rms.toFixed(4),
       report.pixelsEncoding,'Fields SHA-256 · '+source.sha256.fields,'Outer sphere SHA-256 · '+source.sha256.sphere
     ].join('\n');
-    ctx.show({id:'frame-comparison-region',title:'Region report',content:info,back:()=>viewer(),
+    page({id:'frame-comparison-region',title:'Region report',content:info,back:()=>viewer(),
       description:active.name+' · '+label(source.metadata.mapId)+' · '+source.metadata.capturedAt,
       items:[key('outline','Show rectangle',()=>viewer()),key('edit-region','Change rectangle or threshold',region),
         key('export-region','Export region report',()=>downloadBlob(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),
@@ -167,7 +187,7 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
   }
   function pixel(){
     const {width,height}=active.record;
-    ctx.edit('Pixel X Y · 0–'+(width-1)+' and 0–'+(height-1),x+' '+y,text=>{
+    edit('Pixel X Y · 0–'+(width-1)+' and 0–'+(height-1),x+' '+y,text=>{
       const match=/^(\d+)(?:\s+|\s*,\s*)(\d+)$/.exec(text.trim());
       if(!match||Number(match[1])>=width||Number(match[2])>=height)
         throw Error('Enter a pixel inside the captured image. The top left is 0 0.');
@@ -182,12 +202,12 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
     info.textContent=[section('Scene',{capturedAt:m.capturedAt,mapId:m.mapId,tick:m.tick,environmentRevision:m.environmentRevision,
       titleBuild:m.titleBuild,plateBuild:m.plateBuild,renderer:m.renderer}),
       section('Camera',m.camera),section('Configured settings',m.configured),section('Effective settings',m.effective)].join('\n\n');
-    ctx.show({id:'frame-comparison-settings',title:'Capture settings',content:info,items:[],back:()=>viewer(),
+    page({id:'frame-comparison-settings',title:'Capture settings',content:info,items:[],back:()=>viewer(),
       description:'Rendered evidence from one paired draw. No separate timing or draw count was measured.'});
   }
   function save(){
     const {record}=active;
-    ctx.edit('Comparison name',active.id?active.name:'',name=>{
+    edit('Comparison name',active.id?active.name:'',name=>{
       if(!name.trim()||name.trim().length>100)throw Error('Enter a name of 1–100 characters.');
       return run(async()=>store.save(name,await encodeComparison(record)),row=>{
         active.id=row.id;active.name=row.name;viewer('Saved on this device.');
@@ -199,14 +219,14 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
       const items=rows.map((row,i)=>key('record-'+i,(i+1)+'. '+row.name,
         ()=>run(()=>store.open(row.id),record=>install(record,row.name,undefined,row.id))));
       const lines=rows.map((row,i)=>(i+1)+'. '+row.name+' · '+row.width+' × '+row.height+' · '+row.capturedAt);
-      ctx.show({id:'frame-comparison-saved',title:'Saved comparisons',items,back:()=>viewer(),
+      page({id:'frame-comparison-saved',title:'Saved comparisons',items,back:()=>viewer(),
         description:lines.join('\n')||'No comparisons saved on this device.'});
     });
   }
   function remove(){
     const {id,name}=active;
     const cancel=()=>viewer();
-    ctx.show({id:'frame-comparison-remove',title:'Remove saved copy?',back:cancel,
+    page({id:'frame-comparison-remove',title:'Remove saved copy?',back:cancel,
       description:name+' · The displayed pair will remain available until exit or replacement.',
       items:[key('cancel','Keep saved copy',cancel),key('confirm','Remove from device',()=>
         run(()=>store.remove(id),()=>{

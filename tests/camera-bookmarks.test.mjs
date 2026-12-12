@@ -157,3 +157,57 @@ test('damaged, changed and removed records cannot mutate camera settings',()=>{
   f.rows.set(id,raw);f.pick('First');f.command('remove')();f.command('confirm')();
   assert.equal(f.rows.size,3);assert.equal(f.rows.has(id),false);assert.deepEqual(f.writes,[]);
 });
+
+test('bookmark visit keeps Remove independent of retained Restore and Remove',()=>{
+  const f=setup();
+  f.save('Station');f.switchView('wide');
+  const restore=f.pick('Station'),remove=f.command('remove');
+  const original=[...f.rows],writes=[...f.writes],actor={...f.actor};
+  remove();
+  const confirmation=f.page;
+  restore();remove();
+  assert.deepEqual(f.writes,writes);assert.equal(f.lens.view,'wide');
+  assert.equal(f.page,confirmation);assert.deepEqual(f.actor,actor);
+  assert.deepEqual([...f.rows],original);assert.deepEqual(f.notes,[]);
+  f.command('keep')();
+  f.command(f.page.items.find(item=>item.id.startsWith('view-')).id)();
+  f.command('restore')();
+  assert.equal(f.lens.view,'follow');assert.equal(f.page,null);
+  assert.deepEqual(f.actor,actor);assert.deepEqual(f.errors,[]);
+});
+
+test('bookmark visit ignores a stale Save and directory Back after same-page replacement',()=>{
+  const f=setup();f.open();
+  const save=f.command('save'),back=f.page.back;
+  save();f.field.value='Current';f.submit();
+  const replacement=f.page,stored=[...f.rows];
+  save();back();
+  assert.equal(f.page,replacement);assert.equal(f.field,null);
+  assert.deepEqual([...f.rows],stored);
+  f.page.back();assert.equal(f.page,null);assert.deepEqual(f.errors,[]);
+});
+
+test('bookmark visit binds both name callbacks to the original field',()=>{
+  const f=setup();f.open();f.command('save')();
+  const cancel=f.page.back,accept=f.submit;
+  f.field.value='Discarded';cancel();
+  f.command('save')();
+  const field=f.field;field.value='New draft';
+  cancel();accept();
+  assert.equal(f.field,field);assert.equal(f.rows.size,0);
+  f.submit();assert.equal(JSON.parse([...f.rows.values()][0]).name,'New draft');
+  assert.deepEqual(f.errors,[]);
+});
+
+test('bookmark visit retires Keep, Back and Confirm when the confirmation reopens',()=>{
+  const f=setup();f.save('First');const id=f.page.items.find(item=>item.id.startsWith('view-')).id;
+  f.command(id)();const details=f.page;
+  f.command('remove')();
+  const keep=f.command('keep'),remove=f.command('confirm'),back=f.page.back;
+  keep();f.command(id)();f.command('remove')();
+  const active=f.page;
+  keep();back();details.back();remove();
+  assert.equal(f.page,active);assert.equal(f.rows.size,1);
+  f.command('confirm')();
+  assert.equal(f.rows.size,0);assert.deepEqual(f.writes,[]);assert.deepEqual(f.errors,[]);
+});
