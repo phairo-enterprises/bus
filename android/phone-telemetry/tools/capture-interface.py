@@ -286,9 +286,23 @@ def capture(name, world, *commands):
     evidence["captures"].append({"name": name, **observed})
 
 
-def settle():
-    page.call("Runtime.evaluate", expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",
-              awaitPromise=True, returnByValue=True)
+def settle(label=None):
+    # The game sets imageRendering only after claiming a drawing context.
+    # Probe the displayed layer after two frames, never an uninitialized canvas.
+    report = """(() => {
+        const surface = document.querySelector('#scene + canvas.plate-world-fallback') || document.querySelector('#scene');
+        if (surface?.style.imageRendering !== 'auto') return null;
+        try {
+            const ctx = surface.getContext('2d') || surface.getContext('webgl2') || surface.getContext('webgl');
+            return ctx && {context:ctx.constructor.name, width:surface.width, height:surface.height};
+        } catch { return null; }
+    })()""" if label else "true"
+    result = page.call("Runtime.evaluate",
+                       expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(" + report + "))))",
+                       awaitPromise=True, returnByValue=True)
+    if label:
+        evidence[label]["surface"] = result["result"].get("value")
+        print("Mounted scene surface", label, evidence[label]["surface"], flush=True)
 
 
 def check_car_title():
@@ -330,6 +344,7 @@ def exercise():
     # frames on a software GPU. Use the two-frame allowance for in-flight
     # evaluations from launch onward. Never retry an unacknowledged click.
     page.sock.settimeout(120)
+    check_title("cold")
     activate("#immersion-prompt")
     keyboard = wait_for("MAX keyboard", lambda s: s.get("playing") and s.get("build") and
                         s.get("screen") in ("apps", "play"), timeout=120)
@@ -337,7 +352,7 @@ def exercise():
     if keyboard["screen"] == "apps":
         key("app.resume")
     wait_for("game controls", lambda s: s.get("screen") == "play")
-    settle()
+    settle("cold")
     screenshot("02-game")
     activate(".bumper-handle")
     key("app.vector-traversal")
@@ -371,25 +386,36 @@ def exercise():
     wait_for("private state release", lambda s: s.get("privateViews") == [])
 
 
-def verify_release(label, snapshot):
+def check_title(label):
+    # Fetch on the idle title. Once the game starts, a software-rendered
+    # frame can delay the fetch callback beyond the existing CDP deadline.
     marker = URL + "map-stream-version.js?release-check=" + os.urandom(12).hex()
-    # Both launches already bound this evaluation with the 120 s CDP socket
-    # timeout. A shorter page timer races the fetch callback behind SwiftShader
-    # frames, even when the server has already returned the marker.
     response = page.read("""(async url => {
         const result = await fetch(url, {cache:'no-store', redirect:'error', credentials:'omit',
                                          mode:'same-origin'});
         return {status:result.status, redirected:result.redirected, url:result.url,
-                source:(await result.text()).slice(0,4096)};
+                source:(await result.text()).slice(0,4096), page:location.href,
+                title:document.body?.dataset.titleBuild};
     })(""" + json.dumps(marker) + ")", await_promise=True)
     assert response["status"] == 200 and response["redirected"] is False and response["url"] == marker, \
         "Release marker unavailable or redirected"
     build = re.search(r'export const titleBuild="([0-9a-f]{12})";', response["source"])
-    assert build, "Missing hosted title identifier"
-    evidence[label] = {"published": build[1], "title": snapshot.get("title"),
-                       "mounted": snapshot.get("build"), "url": snapshot.get("url")}
-    assert snapshot["url"] == URL and snapshot["title"] == snapshot["build"] == build[1], evidence[label]
-    print(f"Verified {label} title and Start at {build[1]}", flush=True)
+    version = re.search(r'export const version="([0-9a-f]{64})";', response["source"])
+    assert build and version, "Missing hosted release or title identifier"
+    evidence[label] = {"published": build[1], "version": version[1], "before": response.get("title"),
+                       "entry": response.get("page")}
+    assert response["page"] == URL and response.get("title") == build[1], evidence[label]
+    if label == "warm":
+        assert evidence["cold"]["published"] == build[1] and evidence["cold"]["version"] == version[1], \
+            "Hosted release changed between cold and warm launches"
+    print(f"Verified {label} title before Initiate at {build[1]}", flush=True)
+
+
+def verify_release(label, snapshot):
+    release = evidence[label]
+    release.update(title=snapshot.get("title"), mounted=snapshot.get("build"), url=snapshot.get("url"))
+    assert snapshot["url"] == URL and snapshot["title"] == snapshot["build"] == release["published"], release
+    print(f"Verified {label} title and Start at {release['published']}", flush=True)
 
 
 def mounted_title():
@@ -520,10 +546,11 @@ try:
     hosted_storage("warm")
     page.sock.settimeout(120)
     wait_for("reconnected Android port", lambda s: s.get("title") and s.get("native") and s.get("privateViews") == [])
+    check_title("warm")
     activate("#immersion-prompt")
     warm = wait_for("warm mounted MAX", lambda s: s.get("playing") and s.get("build"), timeout=120)
     verify_release("warm", warm)
-    settle()
+    settle("warm")
     screenshot("12-warm")
     if args.storage_fixture:
         close_page()
