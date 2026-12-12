@@ -77,7 +77,7 @@ export function openWaitSpeechCommands(ctx,back,quick=false) {
         const entry=chatEntry({kind,text});
         if(entry&&save(entry))confirmed=entry;
         else if(entry&&!warned){warned=true;ctx.toast('Draft unavailable after reload. Device save failed.');}
-      });
+      },{multiline:kind==='script'});
     }
     function confirm(value,resumed=false){
       const entry=chatEntry(value);

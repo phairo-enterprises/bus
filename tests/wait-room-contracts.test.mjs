@@ -18,8 +18,11 @@ function keyboard(t,world,browser){
     openField(input,cancel,accept){field=input;submit=accept;},
     openApps(){page?.onClose?.();field=page=submit=null;}
   };
-  const doc={createElement:()=>Object.assign(new EventTarget(),{
-    append(){},remove(){},setAttribute(){},select(){}
+  const doc={createElement:tag=>Object.defineProperty(Object.assign(new EventTarget(),{
+    tag,append(){},remove(){},setAttribute(){},select(){}
+  }),'value',{
+    get(){return this.text;},
+    set(value){this.text=tag==='input'?value.replace(/[\n\r]/g,''):value.replace(/\r\n?/g,'\n');}
   })};
   const toast=note=>notes.push(note);
   const board=createFeatureKeyboard({ownerDocument:doc,append(){}},()=>deck,toast);
@@ -124,4 +127,30 @@ test('the mounted draft listener ignores retired fields, keeps the Android label
   next.open();next.press('chat-options');next.press('review-text');
   assert.deepEqual(sent,[]);await next.press('send');
   assert.deepEqual(sent,[[{kind:'text',text:'Revised'},false]]);
+});
+
+test('editing a saved script keeps line comments separate and review preserves original line endings',async t=>{
+  const a=device(t),b=device(t,a.data),sent=[];
+  a.world.speak=b.world.speak=async entry=>{sent.push(entry);return true;};
+  const script='// first line\r\nconst x = 1;\r\n\r\n// last line';
+  const key='max.wait.speech.v1/'+JSON.stringify(['device',null,a.world.status().name||''])+'/'+JSON.stringify([null,null,null,'script']);
+  a.data.set(key,JSON.stringify({kind:'script',text:script}));
+  const ui=keyboard(t,a.world,a.browser);
+  ui.press('chat-options');ui.press('script');
+  assert.equal(ui.field.value,script.replaceAll('\r\n','\n'));
+  await ui.submit();
+  assert.equal(ui.page.id,'wait-speech-confirm');
+  assert.equal(JSON.parse(a.data.get(key)).text,script);
+  ui.open();ui.press('chat-options');ui.press('script');
+  const edited='// first\nconst x = 2;\n\n// last';
+  ui.type(edited);ui.close();
+  const restored=keyboard(t,b.world,b.browser);
+  restored.press('chat-options');restored.press('script');
+  assert.equal(restored.field.value,edited);
+  await restored.submit();
+  assert.ok(restored.page.description.endsWith(edited));
+  assert.deepEqual(sent,[]);
+  await restored.press('send');
+  assert.deepEqual(sent,[{kind:'script',text:edited}]);
+  assert.equal(a.data.has(key),false);
 });
