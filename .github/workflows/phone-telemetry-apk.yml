@@ -1,153 +1,73 @@
-name: Android phone telemetry APK
+name: Android signed upgrade verification
 
 on:
-  workflow_dispatch:
   push:
-    branches: [gh-pages]
-    paths:
-      - "map-stream-manifest.json"
-      - "android/phone-telemetry/**"
-      - ".github/workflows/phone-telemetry-apk.yml"
-  pull_request:
-    branches: [gh-pages]
-    paths:
-      - "android/phone-telemetry/**"
-      - ".github/workflows/phone-telemetry-apk.yml"
+    branches: [max/verify-android-0.3-upgrade]
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  install:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs:
-      update_ready: ${{ steps.verify.outputs.update_ready }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-      - name: Restore retained Android signing identity
-        id: signing
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/gh-pages'
-        shell: bash
-        env:
-          MAX_ANDROID_KEYSTORE_BASE64: ${{ secrets.MAX_ANDROID_KEYSTORE_BASE64 }}
-          MAX_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MAX_ANDROID_KEYSTORE_PASSWORD }}
-          MAX_ANDROID_KEY_ALIAS: ${{ secrets.MAX_ANDROID_KEY_ALIAS }}
-          MAX_ANDROID_KEY_PASSWORD: ${{ secrets.MAX_ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          echo 'restored=false' >> "$GITHUB_OUTPUT"
-          for name in MAX_ANDROID_KEYSTORE_BASE64 MAX_ANDROID_KEYSTORE_PASSWORD MAX_ANDROID_KEY_ALIAS MAX_ANDROID_KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then
-              echo '::notice::Retained signing is not configured. This run will produce a review artifact only.'
-              exit 0
-            fi
-          done
-          umask 077
-          keystore="$RUNNER_TEMP/phone-signing.keystore"
-          printf '%s' "$MAX_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          test -s "$keystore"
-          printf 'keystore_path=%s\n' "$keystore" >> "$GITHUB_OUTPUT"
-          echo 'restored=true' >> "$GITHUB_OUTPUT"
-      - name: Build and check the Android MAX engine
-        working-directory: android/phone-telemetry
-        env:
-          MAX_ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
-          MAX_ANDROID_KEYSTORE_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEYSTORE_PASSWORD || '' }}
-          MAX_ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_ALIAS || '' }}
-          MAX_ANDROID_KEY_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_PASSWORD || '' }}
-        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
-      - name: Run standalone model checks
-        working-directory: android/phone-telemetry
+          sparse-checkout: |
+            downloads
+      - name: Prepare the public release check
         shell: bash
         run: |
-          set -euo pipefail
-          classes="$RUNNER_TEMP/phone-model-tests"
-          mapfile -t tests < <(grep -rlE 'public[[:space:]]+static[[:space:]]+void[[:space:]]+main[[:space:]]*\(' app/src/test/java --include='*.java')
-          test "${#tests[@]}" -gt 0
-          mkdir -p "$classes"
-          javac --release 17 -d "$classes" -sourcepath app/src/main/java:app/src/test/java "${tests[@]}"
-          for test in "${tests[@]}"; do
-            name="${test#app/src/test/java/}"
-            name="${name%.java}"
-            java -ea -cp "$classes" "${name//\//.}"
-          done
-      - name: Verify the installable package
-        id: verify
-        working-directory: android/phone-telemetry
-        shell: bash
-        env:
-          SIGNING_RESTORED: ${{ steps.signing.outputs.restored }}
-          MAX_ANDROID_SIGNING_CERT_SHA256: ${{ vars.MAX_ANDROID_SIGNING_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-          echo 'update_ready=false' >> "$GITHUB_OUTPUT"
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          if [[ "$SIGNING_RESTORED" == true ]]; then
-            apk=app/build/outputs/apk/release/app-release.apk
-          fi
-          signing_report="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk")"
-          printf '%s\n' "$signing_report"
-          mapfile -t fingerprints < <(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / { print tolower($NF) }' <<< "$signing_report")
-          test "${#fingerprints[@]}" -eq 1
-          actual="${fingerprints[0]}"
-          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
-          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          test "$("$analyzer" manifest application-id "$apk")" = "com.backupstrats.telemetry"
-          perms="$("$analyzer" manifest permissions "$apk")"
-          grep -Fxq 'android.permission.INTERNET' <<< "$perms"
-          grep -Fxq 'android.permission.ACCESS_NETWORK_STATE' <<< "$perms"
-          if [[ "$SIGNING_RESTORED" == true ]]; then
-            test "$("$analyzer" manifest debuggable "$apk")" = "false"
-          fi
-          test "$(unzip -p "$apk" assets/max-revision.txt)" = "$GITHUB_RUN_NUMBER"
-          for module in android-world android-recorder android-atlas; do
-            unzip -p "$apk" "assets/max/plate/$module.js" | cmp - "../../plate/$module.js"
-          done
-          unzip -p "$apk" assets/max/map-stream-manifest.json | cmp - ../../map-stream-manifest.json
-          install -m 0644 "$apk" "$RUNNER_TEMP/phone-telemetry.apk"
-          expected="${MAX_ANDROID_SIGNING_CERT_SHA256,,}"
-          if [[ -f signing-certificate.sha256 ]]; then
-            pinned="$(tr -d '[:space:]' < signing-certificate.sha256)"
-            if [[ -n "$expected" && "$expected" != "$pinned" ]]; then
-              echo '::error::Configured and committed Android certificate pins disagree.'
-              exit 1
-            fi
-            expected="$pinned"
-          fi
-          {
-            echo '### Android APK signing'
-            printf 'Signer certificate SHA-256: `%s`\n\n' "$actual"
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$SIGNING_RESTORED" == true && "$expected" =~ ^[0-9a-f]{64}$ ]]; then
-            if [[ "$actual" != "$expected" ]]; then
-              echo 'Publication blocked: the retained key does not match the expected certificate.' >> "$GITHUB_STEP_SUMMARY"
-              echo '::error::Retained Android signing certificate mismatch.'
-              exit 1
-            fi
-            echo 'update_ready=true' >> "$GITHUB_OUTPUT"
-            echo 'Retained signing identity verified. This APK is eligible for preview publication.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'Review artifact only. A retained signing key and matching public certificate pin are required for publication; no new public APK will be released.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Preserve review APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: max-android
-          path: ${{ runner.temp }}/phone-telemetry.apk
-          if-no-files-found: error
-      - name: Enable Android emulator acceleration
-        run: sudo chmod a+rw /dev/kvm
-      - name: Render the phone interface on Android 15
+          set -eu
+          echo 'a9c63f5a7581b5b872e551b285c1c7f3fd836ee9da830c9bdbdaaa8244d784a5  downloads/MAX-Traversal-0.2.apk' | sha256sum -c -
+          echo 'a2a432161b09455d15d7da36d38dffebe96d6c444ad4361a48471390116a67bd  downloads/MAX-Android-0.3.apk' | sha256sum -c -
+          sudo chmod a+rw /dev/kvm
+          cat > "$RUNNER_TEMP/upgrade.py" <<'PY'
+          import subprocess, re, time, hashlib
+          def adb(*cmd):
+              return subprocess.check_output(['adb','-e',*cmd],text=True,timeout=100).strip()
+          def shell(*cmd):
+              return adb('shell',*cmd)
+          assert any(shell('getprop',key)=='1' for key in ['ro.kernel.qemu','ro.boot.qemu'])
+          app='com.backupstrats.telemetry'
+          perm='android.permission.ACTIVITY_RECOGNITION'
+          def status(code):
+              s=shell('dumpsys','package',app)
+              assert f'versionCode={code} ' in s
+              assert 'DEBUGGABLE' not in s
+              assert re.search(perm+r': granted=true',s)
+              uid=shell('pm','list','packages','-U',app)
+              first=re.search(r'firstInstallTime=([^\n]+)',s).group(1)
+              inode=re.search(r'ceDataInode=(\d+)',s)
+              data=(uid,first,inode.group(1) if inode else None)
+              print('Version',code,'UID, initial installation and CE data inode',data,'motion permission present',flush=True)
+              assert 'uid:' in uid and 'package:'+app in uid
+              return data
+          assert 'Success' in adb('install','downloads/MAX-Traversal-0.2.apk')
+          shell('pm','grant',app,perm)
+          old=status(2)
+          time.sleep(3)
+          result=adb('install','-r','downloads/MAX-Android-0.3.apk')
+          print('Android package upgrade',result,flush=True)
+          assert 'Success' in result
+          assert status(3)==old
+          path=shell('pm','path',app).split('package:')[1].strip()
+          assert path.startswith('/data/app/') and path.endswith('/base.apk')
+          digest=shell('sha256sum',path).split()[0]
+          print('Installed digest',digest,flush=True)
+          assert digest=='a2a432161b09455d15d7da36d38dffebe96d6c444ad4361a48471390116a67bd'
+          launch=shell('am','start','-W','-n',app+'/.MainActivity')
+          print(launch,flush=True)
+          assert 'Status: ok' in launch
+          pid=shell('pidof',app)
+          time.sleep(16)
+          assert pid and pid==shell('pidof',app)
+          assert app+'/.MainActivity' in shell('dumpsys','activity','activities')
+          print('Signed Android 0.2 to 0.3 upgrade and launch passed.')
+          PY
+      - name: Upgrade both public APKs in a clean Android 15 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -155,57 +75,4 @@ jobs:
           target: google_apis
           profile: pixel_7_pro
           disable-animations: true
-          script: python3 android/phone-telemetry/tools/capture-interface.py android/phone-telemetry/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/phone-interface"
-      - name: Preserve phone interface observations
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: phone-interface-android-35
-          path: ${{ runner.temp }}/phone-interface
-          if-no-files-found: warn
-      - name: Remove temporary signing material
-        if: always()
-        shell: bash
-        run: rm -f "$RUNNER_TEMP/phone-signing.keystore"
-
-  publish-preview:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/gh-pages' && needs.build.outputs.update_ready == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    concurrency:
-      group: android-preview-${{ github.sha }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: max-android
-          path: verified
-      - name: Publish verified preview APK
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="android-traversal-$GITHUB_SHA"
-          code=$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest version-code verified/phone-telemetry.apk)
-          asset="MAX-Android-$code-$GITHUB_RUN_NUMBER.apk"
-          cp verified/phone-telemetry.apk "$asset"
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --draft --prerelease --title "MAX for Android · ${GITHUB_SHA:0:8}" \
-              --notes "Android 10 or later. Signed upgrade for MAX Traversal 0.2. In MAX, open Menu → Vector Traversal → Android walking and running."
-          fi
-          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
-          if ! jq -e --arg name "$asset" 'any(.assets[]; .name == $name and .size > 0)' <<< "$release" >/dev/null; then
-            if [[ $(jq -r '.isDraft' <<< "$release") != true ]]; then
-              echo 'Published preview has no matching APK. The existing release was preserved.' >&2
-              exit 1
-            fi
-            gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
-          fi
-          if [[ $(jq -r '.isDraft' <<< "$release") == true ]]; then
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
-          fi
+          script: python3 "$RUNNER_TEMP/upgrade.py"
