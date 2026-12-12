@@ -261,6 +261,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       (field||getGameTarget?.())?.focus({preventScroll:true});
     },
     close:hide,
+    refreshKeys:updateKeys,
     destroy(){
       hide();listeners.abort();
       if(!keyGrid)panel.remove();

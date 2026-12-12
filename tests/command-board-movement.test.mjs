@@ -964,6 +964,43 @@ function fieldFixture(useSegments=true){
   return {...f,field,press,release,tap,tick};
 }
 
+test('Position controls returns the field Caps Lock indicator to the same grid',()=>{
+  const f=fieldFixture(),field=f.field(''),grid=f.panel.querySelector('.cb-grid');
+  const key=(code,altKey=false)=>{
+    f.win.emit('keydown',{code,altKey,target:f.doc.activeElement});
+    f.win.emit('keyup',{code,target:f.doc.activeElement});
+  };
+  const pressed=()=>f.cap('CapsLock').getAttribute('aria-pressed');
+  f.board.openField(field);
+  f.tap('CapsLock');assert.equal(pressed(),'true');
+  key('F2',true);
+  assert.equal(f.panel.dataset.view,'edit');assert.equal(pressed(),null);
+  key('F2');key('F1');key('Escape');
+  assert.equal(f.board.editingField,field);assert.equal(f.panel.querySelector('.cb-grid'),grid);
+  const returned=pressed();
+  f.tap('KeyM');assert.equal(field.value,'M');
+  assert.equal(returned,'true');
+  f.board.back();assert.equal(pressed(),null);
+});
+
+test('Position controls borrows the grid without inheriting or reviving field contacts',()=>{
+  const f=fieldFixture(),field=f.field(''),grid=f.panel.querySelector('.cb-grid');
+  const down=()=>grid.querySelectorAll('[data-down]').map(key=>key.dataset.code).sort();
+  f.board.openField(field);
+  f.press('ShiftRight',9);f.press('KeyK',10);
+  assert.equal(field.value,'K');assert.deepEqual(down(),['KeyK','ShiftLeft','ShiftRight']);
+  f.board.openLayout();
+  const borrowed=down();
+  f.release(10);
+  f.board.back();
+  assert.equal(f.board.editingField,field);
+  const returned=down(),shift=f.cap('ShiftLeft').getAttribute('aria-pressed');
+  f.tap('KeyJ');f.release(9);f.tap('KeyI');
+  assert.equal(field.value,'KJi');assert.deepEqual(down(),[]);
+  assert.deepEqual({borrowed,returned,shift},{borrowed:[],returned:['ShiftLeft','ShiftRight'],shift:'true'});
+  f.board.back();assert.deepEqual(f.keys,[]);
+});
+
 test('field editing moves by whole characters across lines and keeps the selection anchor',()=>{
   for(const useSegments of [true,false]){
     const f=fieldFixture(useSegments),el=f.field('q\n🚀x');
