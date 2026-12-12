@@ -45,6 +45,27 @@ test('stops, reversals, cuts, long gaps and reset cannot carry an old rotation',
   assert.equal(model.observe(1120,NaN,0).active,false);
 });
 
+for(const [axis,step] of [['yaw',-.008],['pitch',.006]]){
+  test('slow pointer motion outlasting the prediction window releases the previous '+axis+' rate',()=>{
+    const model=createViewPrediction();
+    let angle=0;
+    const feed=(frame,pixels)=>{
+      angle=wrap(angle+step*pixels);
+      return model.observe(frame*16,axis==='yaw'?angle:0,axis==='pitch'?angle:0);
+    };
+    feed(0,0);
+    for(let i=1;i<=110;i++)feed(i,5+Math.round(3*Math.sin(i*2.6)));
+    // A one-pixel drift stays below the idle-work threshold without
+    // producing the exact zero of a parked pointer.
+    for(let i=111;i<=124;i++)assert.equal(feed(i,1).active,false);
+    const before=model.inspect();
+    assert.equal(before.pending,0);
+    assert.ok(before.evaluated>90);
+    for(let i=125;i<=132;i++)near(feed(i,2)[axis],step*2*VIEW_LEAD_MS/16);
+    assert.equal(model.inspect().evaluated,before.evaluated);
+  });
+}
+
 // #194 finite difference and 180 ms hold. Compare look angles at the same
 // lead time, independent of camera conversion, GPU, terrain or CPU speed.
 function trial(path,intervals=[16]){
