@@ -142,6 +142,62 @@
         !/^Local Earth observations/i.test(doc.name) && Array.isArray(doc.items) && Array.isArray(doc.placements);
     });
   }
+  // Frozen public storage namespaces from the 0.3 release. No imported
+  // map names, private rooms, free-form labels or later set replacements.
+  const pins = 'max.minimap-pin.v1/', pinSets = 'max.minimap-set.v1/';
+  const publicMaps = new Set((
+    'backup-strats world-rat world-house world-cloud world-proof-course engine-tutorial ' +
+    'component-fork component-fork-cooldown bonus-painting bonus-dragon bonus-battlezone bonus-quake ' +
+    'bonus-gran-turismo bonus-shenmue dev-spiral spiral-portal-two spiral-portal-three dev-challenge ' +
+    'safeside-jungle doomland sweeper-slide song-of-ages cartown laughing-meadows ' +
+    'garden-grows hardland lacks-momentum alrend-pass mark-bridge lost-heartway ' +
+    'holden-over hover-hound-ridgeway almond-cliff disk-drag dupeland skyview-isle ' +
+    'good-luck-empire force-field handle-bar olden-daze harmony-homes lasting-tension ' +
+    'open-maze card-tower oldy-but-goody lessons-learned horned-statue left-overs ' +
+    'right-over golden-greens lamp-slide lord-of-ages voice-of-the-future heavens-gates ' +
+    'underside-slums abandoned-slums carton-expeller core-exchange-labyrinth infiltration admittance-center ' +
+    'lost-callway croissant-coval holdout-village aardvark-ridge young-windlands cold-surface ' +
+    'mistaken-marsh final-pass rush-legend-land long-way castle-line locked-cove ' +
+    'old-pathway forgotten-glooms large-way homebound rest-easy begin-again ' +
+    'locked-secret city-of-weight golden-secret-horned-statue lemon-ridge court-of-insanity severed-land ' +
+    'hardcoded out-of-time out-sight mind-mine serenity-slide alliteration-alps ' +
+    'hold-off doubt-rising deadly-skywalk the-new-hall-of-legends'
+  ).split(' '));
+  function pinAddress(key) {
+    try {
+      const tuple = JSON.parse(key.slice(pins.length));
+      if (!Array.isArray(tuple) || tuple.length !== 2 || pins + JSON.stringify(tuple) !== key) return;
+      const [map,id] = tuple;
+      if (typeof map !== 'string' || !publicMaps.has(map) && !/^rat-(?:00[1-9]|0[1-9]\d|100)$/.test(map)) return;
+      if (id === null || typeof id === 'string' &&
+          /^[0-9a-f]{8}-(?:[0-9a-f]{4}-)4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return tuple;
+    } catch {}
+  }
+  function replacedMaps() {
+    const maps = new Set();
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(pinSets)) maps.add(key.slice(pinSets.length));
+    }
+    return maps;
+  }
+  function pinValue(key,text) {
+    const tuple = pinAddress(key);
+    if (!tuple) return;
+    try {
+      const [map,id] = tuple, pin = JSON.parse(text);
+      if (JSON.stringify(pin) !== text) return;
+      const angle = x => Number.isFinite(x) && x >= 0 && x < 2 * Math.PI;
+      if (id === null) return angle(pin) ? text : undefined;
+      if (pin?.id !== id || pin.mapId !== map || typeof pin.name !== 'string' ||
+          !/^Pin [1-9]\d*$/.test(pin.name) || !Number.isSafeInteger(Number(pin.name.slice(4))) ||
+          !['point','directional'].includes(pin.type) || typeof pin.enabled !== 'boolean' ||
+          !angle(pin.yaw) || ![pin.pitch,pin.roll,pin.reach].every(Number.isFinite) ||
+          pin.reach < 8 || pin.reach > 512 || Object.keys(pin).length !== 10) return;
+      const p = pin.position;
+      if (p && [p.x,p.y,p.z].every(Number.isFinite) && Object.keys(p).length === 3) return text;
+    } catch {}
+  }
   const workshop = 'max.tectonic-workshop.v1';
   function reward(key) {
     return typeof key === 'string' && /^max\.spiral\.v1\/reward\/[1-9]\d*$/.test(key) &&
@@ -161,6 +217,7 @@
   }
   function allowed(key, text) {
     if (typeof key !== 'string' || typeof text !== 'string' || !text.length) return;
+    if (key.startsWith(pins)) return pinValue(key,text);
     if (Object.prototype.hasOwnProperty.call(choices,key) && choices[key].split(' ').includes(text)) return text;
     if (reward(key) && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(text)) return text;
     if (numeric.has(key) && /^-?\d+(?:\.\d+)?$/.test(text) && Number.isFinite(Number(text))) return text;
@@ -207,9 +264,13 @@
   }
   function collect() {
     const rows = [];
+    let replaced;
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (!eligible(key)) continue;
+      if (key?.startsWith(pins)) {
+        const tuple = pinAddress(key);
+        if (!tuple || (replaced ??= replacedMaps()).has(tuple[0])) continue;
+      } else if (!eligible(key)) continue;
       const text = allowed(key,localStorage.getItem(key));
       if (text !== undefined) rows.push([key,text]);
     }
@@ -218,7 +279,7 @@
     return rows.filter(([key,id]) => !reward(key) || source?.ids.has(id));
   }
   function restore(rows) {
-    let copied = 0, conflicts = 0, failed = 0;
+    let copied = 0, conflicts = 0, failed = 0, replaced;
     // A reward is a reference to a local Workshop plate. Install drafts first
     // even when the storage engine returned the claim before the document.
     const claims = rows.filter(row => reward(row?.[0]));
@@ -229,6 +290,10 @@
         if (!Array.isArray(row) || row.length !== 2 || typeof row[1] !== 'string' ||
             allowed(row[0],row[1]) !== row[1]) { failed++; continue; }
         const [key,text] = row;
+        if (key.startsWith(pins) && (replaced ??= replacedMaps()).has(pinAddress(key)[0])) {
+          conflicts++;
+          continue;
+        }
         const current = localStorage.getItem(key);
         if (current !== null) {
           if (current !== text) conflicts++;

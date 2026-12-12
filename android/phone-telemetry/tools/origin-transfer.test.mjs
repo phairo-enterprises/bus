@@ -207,3 +207,51 @@ test('Spiral rewards require a canonical claim and a retained, matching Workshop
   assert.deepEqual(profile([[claim,id],[workshop,unsafe]]).collect(),[]);
   assert.equal(profile([[workshop,book(id)]]).restore([[claim,id]]).failed,1);
 });
+
+test('0.3 public map pins and display angles survive with exact keys and no replaced map edits',()=>{
+  const map='backup-strats',id='f61303fa-64a3-4807-a51f-036e404272fe';
+  const pin={id,mapId:map,name:'Pin 1',type:'directional',position:{x:8,y:1,z:12},
+    yaw:0,pitch:0,roll:0,reach:96,enabled:true};
+  const key=(m,i)=>'max.minimap-pin.v1/'+encode([m,i]),angle=key(map,null),row=key(map,id);
+  const rows=[[row,encode(pin)],[angle,encode(Math.PI/2)]],source=profile(rows),to=profile();
+  assert.deepEqual(source.collect(),rows);
+  assert.deepEqual(to.restore(rows),{copied:2,conflicts:0,failed:0});
+  assert.deepEqual([...to.data],rows);
+  assert.deepEqual(to.restore(rows),{copied:0,conflicts:0,failed:0});
+  const occupied=profile([[row,encode({...pin,enabled:false})],[angle,'0']]);
+  assert.deepEqual(occupied.restore(rows),{copied:0,conflicts:2,failed:0});
+  assert.deepEqual(occupied.writes,[]);
+  const replacement=['max.minimap-set.v1/'+map,'fixture-private'];
+  const newer=profile([replacement,...rows]);
+  assert.deepEqual(newer.collect(),[]);
+  assert.equal(newer.reads.includes(replacement[0]),false);
+  const imported=profile([replacement]);
+  assert.deepEqual(imported.restore(rows),{copied:0,conflicts:2,failed:0});
+  assert.equal(imported.reads.includes(replacement[0]),false);
+  for(const course of ['mark-bridge','rat-001','rat-100','world-proof-course','component-fork']){
+    const editable=[key(course,id),encode({...pin,mapId:course,type:'point',enabled:false,reach:512})];
+    assert.deepEqual(profile([editable]).collect(),[editable]);
+  }
+});
+
+test('minimap transfer rejects custom labels, imports, private coordinates and malformed records',()=>{
+  const map='backup-strats',id='f61303fa-64a3-4807-a51f-036e404272fe';
+  const pin={id,mapId:map,name:'Pin 1',type:'point',position:{x:-3,y:1,z:0},
+    yaw:0,pitch:0,roll:0,reach:96,enabled:true};
+  const key=(m,i)=>'max.minimap-pin.v1/'+encode([m,i]),row=key(map,id);
+  const invalid=[{name:'Private'}, {name:'Pin 01'}, {name:'Pin 0'}, {mapId:'mark-bridge'}, {id:'other'},
+    {type:'photo'}, {epoch:'fixture'}, {enabled:1}, {yaw:-1}, {reach:7}, {reach:513}, {pitch:null},
+    {position:{x:8,y:1,z:3,latitude:1}}, {position:{x:8,y:1,z:'3'}}, {identity:'fixture'}]
+    .map(change=>[row,encode({...pin,...change})]);
+  invalid.push([row,encode({epoch:'fixture',value:pin})],[row,'null'],[row+' ',encode(pin)],
+    [key(map,'imported-id'),encode({...pin,id:'imported-id'})]);
+  for(const value of ['null','-1','NaN','"1"','1e400',encode(2*Math.PI),encode({epoch:'other',value:1})])
+    invalid.push([key(map,null),value]);
+  for(const privateMap of ['earth-private','custom','rat-000','rat-101','backup-strats/secret','room']){
+    invalid.push([key(privateMap,id),encode({...pin,mapId:privateMap})],[key(privateMap,null),'1']);
+  }
+  for(const record of invalid){
+    assert.deepEqual(profile([record]).collect(),[]);
+    assert.deepEqual(profile().restore([record]),{copied:0,conflicts:0,failed:1});
+  }
+});
