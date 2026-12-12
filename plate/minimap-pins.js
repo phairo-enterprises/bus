@@ -137,9 +137,10 @@ function openPins({storage,events,makeId=()=>crypto.randomUUID()}={},selectedMap
     // A newer tab can edit one pin under the same imported epoch. Compare
     // the effective set as well as the replacement record on readback.
     checkRecord(setPrefix+mapId,text);
-    const latest=openPins({storage},mapId).exportSet(mapId);
-    if(JSON.stringify(latest)!==JSON.stringify(set))throw Error('Pin set changed in another tab. Reopen pins.');
+    const latest=openPins({storage},mapId);
+    if(JSON.stringify(latest.exportSet(mapId))!==JSON.stringify(set))throw Error('Pin set changed in another tab. Reopen pins.');
     checkRecord(setPrefix+mapId,text);
+    return latest.hasStoredSet(mapId);
   }
   function persist(mapId,id,value){
     if(!storage)return;
@@ -182,6 +183,9 @@ function openPins({storage,events,makeId=()=>crypto.randomUUID()}={},selectedMap
     if(conflicts.length && !['keep','replace'].includes(choice))return {conflicts,committed:false};
     const set={...source,pins:[...merged.values()]};
     if(JSON.stringify(set)===JSON.stringify(exportSet(mapId)))return {committed:true,unchanged:true};
+    return writeSet(mapId,set);
+  }
+  function writeSet(mapId,set){
     const epoch=crypto.randomUUID();
     if(storage){
       const text=JSON.stringify({set,epoch});
@@ -192,7 +196,26 @@ function openPins({storage,events,makeId=()=>crypto.randomUUID()}={},selectedMap
     install(set,epoch);
     return {committed:true,unchanged:false};
   }
-  return {forMap,update,exportSet,importSet,
+  // A saved zero angle is a real record. A never-edited map projects the
+  // same default export, but must not appear in a workspace selection.
+  function hasStoredSet(mapId){
+    return Boolean(storage && (angles.has(mapId) || maps.has(mapId) || epochs.has(mapId)));
+  }
+  function readStoredSet(mapId){
+    if(!storage)throw Error('Stored minimap pins are unavailable.');
+    const set=exportSet(mapId),present=checkMap(mapId,set,setText.get(mapId));
+    if(present!==hasStoredSet(mapId))throw Error('Pin set changed in another tab. Reopen pins.');
+    return present?set:null;
+  }
+  // Workspace Replace addresses the entire reviewed set, including order
+  // and angle. Ordinary file imports continue to merge individual pin IDs.
+  function restoreStoredSet(mapId,value,expected){
+    const set=resolvePinSet(value,mapId),current=readStoredSet(mapId);
+    if(JSON.stringify(current)!==JSON.stringify(expected))throw Error('Pins changed. Review workspace conflicts again.');
+    if(JSON.stringify(current)===JSON.stringify(set))return {committed:true,unchanged:true};
+    return writeSet(mapId,set);
+  }
+  return {forMap,update,exportSet,importSet,hasStoredSet,readStoredSet,restoreStoredSet,
     get revision(){return revision;},
     angle:mapId=>angles.get(mapId)??0,
     setAngle(mapId,value){

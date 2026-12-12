@@ -54,8 +54,13 @@ export function createSpiralChallenges(storage,currentMap){
     if(row?.id!==id)throw Error('Challenge identity changed.');
     return row;
   }
+  function lookup(id){
+    const raw=rawFor(id);
+    return raw===null?null:validate(parse(raw,id));
+  }
   function open(id,expected){
-    const row=validate(parse(rawFor(id),id));
+    const row=lookup(id);
+    if(!row)throw Error('Saved challenge unavailable.');
     if(expected && !same(row,expected))throw changed();
     return row;
   }
@@ -114,6 +119,6 @@ export function createSpiralChallenges(storage,currentMap){
     if(status==='same')return row;
     throw Error('A different challenge revision is already saved.');
   }
-  return {list,save,open,retained,stageImport,importDefinition,exportDefinition:open,
+  return {list,save,open,lookup,retained,stageImport,importDefinition,exportDefinition:open,
     route:(code,record)=>resolve(code,record).route};
 }
