@@ -136,6 +136,7 @@ await output('/plate/room-light-catalog.js','// Generated from fixed campaign ro
 // of release stamps and unrelated user interface edits. The generated terrain
 // catalog includes the SHA-256 of every streamed collision tile.
 const sceneSources=['map-catalog','courtyard-catalog','courtyard-stream','world-landmarks','world-coordinates',
+  'recovered-blocks','recovered-jungle','recovered-terrain','survey-support','shared-jungle-ground','shared-jungle-world','shared-jungle','rat-maps',
   'plate-devices','arcade-court','arcade-district','activities-world','starting-district',
   'city-tectonics','city-example-layout','local-link-plates','community-workshop-geometry',
   'plate-workshop','workshop-parts','workshop-contacts','plate-runtime','plate-movement',
@@ -202,6 +203,8 @@ for(const file of ['/index.html','/plate/index.html','/arcade.html','/world/inde
 // The shell mounts the game via its own fetch and module import. A retried
 // import changes the query string, while the manifest verifies its bytes.
 await visit('/plate/plate-ui.js');
+const {finishData}=await import('../plate/recovered-finishes.js');
+for(const image of finishData.images)await visit('/plate/'+image);
 // Native imports with query strings are distinct module identities. Map each
 // authored spelling to one content address, including imports inside a cached
 // parent module. The same URLs also work through the pathname-based worker.

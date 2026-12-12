@@ -346,7 +346,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     resources.clear();cabinets.clear();panorama.clear();all=[];surveyBodies=[];surveyByX=null;surveyMaxRadius=0;targets=[];
     sphereComparison.clear();comparisonSurface=null;
   }
-  let builtEdition;
+  let builtEdition,mountedJungle,trialVisible,exteriorVisible;
+  const courtSpace=map=>map.jungleGround?.exterior??map.space;
+  const world=state=>state.mapId==='backup-strats' || Boolean(state.map.sharedJungle);
   function build(state,stills) {
     builtEdition=graphicsEdition();
     disposeMap();
@@ -357,16 +359,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const mesh=new T.Mesh(box,material(color));mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);return mesh;
     }
     buildTeleportPads(T,stage,own,state.map);
-    const exhibit=state.map.cabinetExhibit;
+    const exhibit=state.map.cabinetExhibit,space=courtSpace(state.map);
+    mountedJungle=state.map.sharedJungle;
     updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;updateNewsroom=null;
     updateBonus=state.map.bonus?buildBonusScene(T,stage,own,state.map):null;
-    priorResidency=state.mapId==='backup-strats' && !state.map.waitRoom ? state.map.space?.courtyardResidency : null;
-    if(priorResidency)courtyardStage=createCourtyardStage(T,stage,state.map.space,{addTerrain,removeTerrain},bounceLighting);
-    const paving=courtyardStage?.plan(state.map.space);
+    priorResidency=world(state) && !state.map.waitRoom ? space?.courtyardResidency : null;
+    if(priorResidency)courtyardStage=createCourtyardStage(T,stage,space,{addTerrain,removeTerrain},bounceLighting);
+    const paving=courtyardStage?.plan(space);
     if(state.map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,own,state.map,canvas.ownerDocument);
     else if(state.map.waitRoom)buildWaitRoomScene(T,stage,own,box,state.map);
-    else if (state.mapId==='backup-strats' || exhibit) {
-      buildCourt(T,stage,own,box,state.map.space);
+    else if (world(state) || exhibit) {
+      buildCourt(T,stage,own,box,space);
       updateArcade=buildArcadeDistrict(T,stage,own);
       updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout,paving?.fixed);
       if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,own,canvas.ownerDocument);
@@ -425,21 +428,42 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if (x || z) block(stage,from.x+x/2,-floor+18,from.z+z/2,Math.hypot(x,z),6,6,courseColors.barrier)
           .rotation.y=Math.atan2(-z,x);
       }
-    } else if (!state.map.space) {
+    } else if (!state.map.space || state.map.surveyRevision) {
       buildCourseTerrain(T,stage,own,state.map,block,material,checkpointFaces(T,canvas.ownerDocument,own));
     }
     const activityStart=stage.children.length;
     movingMeshes.clear();
-    if(state.mapId==='backup-strats' && !state.map.waitRoom)for(const p of mobilePlateDefs){
+    if(world(state) && !state.map.waitRoom)for(const p of mobilePlateDefs){
       const mesh=block(stage,p.x,0,p.z,p.size,12,p.size,p.color);
       mesh.userData.translatedActivity=true;mesh.visible=false;movingMeshes.set(p.id,mesh);
     }
     updateActivity=state.map.worldActivity ? buildWorldActivity(T,stage,own,box,state.map,canvas.ownerDocument) : null;
     const activityRoots=new Set(stage.children.slice(activityStart)), shapes=new WeakMap();
+    // Keep the measured terrain and trial in the same coordinate frame as the court.
+    // The registered survey supplies its own ground. Only the gates use block().
+    const jungleRoots=new Map();
+    if(mountedJungle){
+      const first=stage.children.length;
+      function trialBlock(parent,...args){
+        const part=block(parent,...args);
+        jungleRoots.set(part,'trial');
+        return part;
+      }
+      // Reuse the existing reversed checkpoint artwork for the final beam.
+      // Keep the registered plate array and the recovered Canvas face colors.
+      let course=mountedJungle;
+      if(course.exit){
+        const [x,y,z]=course.exit;
+        course={...course,checkpoints:[...(course.checkpoints??[]),{x,y,z,label:'Finish'}],exit:null};
+      }
+      buildCourseTerrain(T,stage,own,course,trialBlock,material,checkpointFaces(T,canvas.ownerDocument,own),false);
+      for(const root of stage.children.slice(first))if(!jungleRoots.has(root))jungleRoots.set(root,'ground');
+    }
     stage.updateMatrixWorld(true);
     const authored=new Set(stage.children.filter(o=>!activityRoots.has(o) && !o.userData.translatedActivity &&
       !o.userData.driftingCity && !o.userData.cabinetId && !o.userData.bonusMotion));
-    environmentProxies.index(stage,authored,state.mapId);
+    const sceneId=mountedJungle?'backup-strats':state.mapId;
+    environmentProxies.index(stage,authored,sceneId);
     stage.updateMatrixWorld(true);
     borders.index(stage,authored);
     for(const group of stage.children){
@@ -453,8 +477,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     function indexObject(object,terrainLod){
       if (!object.isMesh && !object.isLineSegments && !object.isSprite) return;
       let id=null,action=null,landmark=null,stable=!object.userData.translatedActivity && !object.userData.cabinetScreen && !object.userData.axiomDisplay;
-      let cityRoot=null;
+      let cityRoot=null,root;
       for(let p=object;p;p=p.parent) {
+        if(p.parent===stage)root=p;
         if(p.userData.bonusMotion)stable=false;
         if(p.userData.driftingCity){cityRoot=p;stable=false;}
         if (p.userData.cabinetId) {id=p.userData.cabinetId;action=onCabinet;stable=false;}
@@ -463,6 +488,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       const center=object.getWorldPosition(new T.Vector3());
       const item={key:object.userData.housingKey??nextKey++,object,terrainLod,center,id,action,points:[],indices:[],scales:null};
+      if(mountedJungle)item.jungleLayer=jungleRoots.get(root);
       item.mirrored=object.matrixWorld.determinant()<0;
       if(!stable)item.worldPose=object.matrixWorld.clone();
       if(cityRoot)item.cityRoot=cityRoot;
@@ -503,7 +529,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     function addTerrain(key,objects){
       borders.addTerrain(key,objects);
-      const lod=environmentProxies.addTerrain(key,objects,state.mapId);
+      const lod=environmentProxies.addTerrain(key,objects,sceneId);
       for(const object of objects)indexObject(object,lod);
     }
     function removeTerrain(key,objects){
@@ -514,8 +540,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       environmentProxies.removeTerrain(key);
     }
     stage.traverse(indexObject);
-    courtyardStage?.sync(paving,state.map.space);
-    drawHousing=state.mapId==='backup-strats' && !state.map.waitRoom ? createHousingScene(T,stage,own,mesh=>{
+    courtyardStage?.sync(paving,space);
+    drawHousing=world(state) && !state.map.waitRoom ? createHousingScene(T,stage,own,mesh=>{
       borders.add(mesh);indexObject(mesh);
     },mesh=>{
       borders.remove(mesh);
@@ -527,7 +553,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if (mapId!==state.mapId) arrival=null;
     if (mapId!==state.mapId || state.mapId!=='backup-strats')scope=null;
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
-    plateLayout=state.map.space?.plates;
+    plateLayout=space?.plates;
     const panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,builtEdition,...(exhibit?[exhibit.signature]:[])]);
     panorama.activate(panoramaKey);
     dirty=true;
@@ -716,7 +742,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     } else if(f.kind){
       drawGravyPickup(context,p.x,p.y,f.r,cameraBasis,f.kind);
     } else if(f.sphere){
-      const marble=f.item.scopedMarble || (f.item.centerField && f.item.peer && !f.item.ghost && mapId==='backup-strats');
+      const marble=f.item.scopedMarble || (f.item.centerField && f.item.peer && !f.item.ghost && (mapId==='backup-strats' || Boolean(mountedJungle)));
       drawGravyAvatar(context,p.x,p.y,f.r,cameraBasis,null,f.color,f.item.centerField,false,1,undefined,
         marble?f.item.finish:undefined,marble?camera.matrixWorld.elements:undefined);
     } else if(p) {
@@ -887,14 +913,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function draw(state,options={}) {
     if(!state?.map||!state.actor) return;
     courseCamera.selectMap(state.map);
-    const residency=state.map.space?.courtyardResidency;
+    const space=courtSpace(state.map),residency=space?.courtyardResidency;
     const layout=state.map.room?.signature ?? state.map.worldLayout?.signature;
-    if(mapId!==state.mapId || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
-    else if(roomSignature!==layout || plateLayout!==state.map.space?.plates){
-      if(courtyardStage?.refresh(priorResidency,state.map.worldLayout,state.map.space,updateCities)){
-        priorResidency=residency;roomSignature=layout;plateLayout=state.map.space.plates;dirty=true;
+    const shared=state.map.sharedJungle;
+    if(mountedJungle!==shared || (!shared && mapId!==state.mapId) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
+    else if(roomSignature!==layout || plateLayout!==space?.plates){
+      if(courtyardStage?.refresh(priorResidency,state.map.worldLayout,space,updateCities)){
+        priorResidency=residency;roomSignature=layout;plateLayout=space.plates;dirty=true;
       }else build(state,options.cabinetStills);
     }
+    const trial=!shared || state.ratRaceActive===true,exteriorOn=!shared || !trial || state.raceExteriorVisible!==false;
+    if(trial!==trialVisible || exteriorOn!==exteriorVisible || mapId!==state.mapId)dirty=true;
+    trialVisible=trial;exteriorVisible=exteriorOn;mapId=state.mapId;
     const inspecting=Boolean(options.newsroomExpanded);
     if(!inspecting)lensState.setCinematic(!options.scoped && (state.actor.eyeManeuver || options.openingCamera),options.openingCamera);
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
@@ -1070,7 +1100,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     updateBonus?.(state,options.reducedMotion?0:Math.floor(state.tick/4)/30);
     updateAxiom?.();
     updateNewsroom?.(options);
-    if(state.mapId==='backup-strats')updateCities?.();
+    if(world(state))updateCities?.();
     drawHousing?.(state.housing);
     const nearest=new T.Vector3();
     counts={near:0,middle:0,far:0,hidden:0};
@@ -1157,7 +1187,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       try{collectItems();}finally{borders.restore();}
     }
     function collectItems(){
-      for(const [id,cabinet] of cabinets){
+      if(exteriorVisible)for(const [id,cabinet] of cabinets){
         const lod=cabinet.cabinetRoot.cabinetLod;
         cabinet.cabinetRoot.selectCabinetBody(a,(optic && !dock)||usingSource?Infinity:lodDistance(lod.key,lod.defaultMetres)*unit,mapScope,usingSource);
         cabinet.cabinetRoot.selectCabinetGlass(id===state.selectedDeviceId);
@@ -1171,6 +1201,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const frameItems=[];
       for(const item of all) {
         const {object,id}=item;
+        // Reject hidden layers before occlusion, picking, minimap and panorama collection.
+        if(shared && (item.jungleLayer ? item.jungleLayer==='trial' && !trialVisible : !exteriorVisible))continue;
         if (!object.visible || !object.material.visible || (scopeAtEye && !borders.admits(object))) continue;
         let shown=true;
         for(let p=object.parent;p && shown;p=p.parent)shown=p.visible;
@@ -1259,7 +1291,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           center.set(cell.x,-cell.y+height,cell.z??0);
           bounds.set(center,center).expandByScalar(radius);
         }
-        const marble=peer && state.mapId==='backup-strats' && !usingSource && !actor.ghost;
+        const marble=peer && world(state) && !usingSource && !actor.ghost;
         const finish=marble?peerFinish(actor):undefined;
         const item={ball:true,key,center,bounds,radius,color,sphere,kind,finish,peer:peer && !usingSource && !optic,
           scopedMarble:Boolean(optic && marble),ghost:Boolean(actor.ghost),revision:center.toArray().join(',')+color+(kind??'')};
@@ -1318,9 +1350,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
         else ball(marker,marker.kind==='drop'?actorCss.drop:actorCss.loot,7,'marker:'+marker.id);
       }
-      for(const coin of state.race?.pickups||[]){
+      if(trialVisible)for(const coin of state.race?.pickups||[]){
         const member=ZERO_CAST[coin.component];
-        ball(coin,member?.color??actorCss.coin,member?9:6,'coin:'+coin.x+','+coin.y);
+        ball(coin,member?.color??actorCss.coin,member?9:6,'coin:'+coin.x+','+coin.y+(shared?','+(coin.z??0):''));
       }
       for(const glob of state.globRun?.remaining??[])ball(glob,pickupLook.glob.color,pickupLook.glob.radius,glob.id,false,4,'glob');
       if(state.recruit){
@@ -1341,7 +1373,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const bufferWidth=optic?w:Math.max(1,Math.round(w*ratio)),bufferHeight=optic?h:Math.max(1,Math.round(h*ratio));
     if(surface.width!==bufferWidth||surface.height!==bufferHeight){surface.width=bufferWidth;surface.height=bufferHeight;}
     ctx.setTransform(bufferWidth/w,0,0,bufferHeight/h,0,0);
-    const cosmic=state.map.id==='backup-strats' || Boolean(state.map.bonus);
+    const cosmic=world(state) || Boolean(state.map.bonus);
     const exterior=cosmic?exteriorInk:stageVoidInk;
     if(options.projection)ctx.clearRect(0,0,w,h);
     else{ctx.fillStyle=exterior;ctx.fillRect(0,0,w,h);}
@@ -1362,7 +1394,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         return path;
       }
       const wall=skyPath(volume);
-      if(cosmic)ctx.fillStyle=state.map.id==='backup-strats'?courtyardSeaInk:seaInk;
+      if(cosmic)ctx.fillStyle=world(state)?courtyardSeaInk:seaInk;
       else{
         const grad=ctx.createLinearGradient(0,0,0,h);
         grad.addColorStop(0,vanilla?'#466778':skyStops[0]);

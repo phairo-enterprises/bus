@@ -13,7 +13,7 @@ const panelWidth=37,panelHeight=panelWidth/cabinetScreenAspect;
 const courseUnits=6, yaw=.38, pitch=.21,sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
 const axes={right:{x:cy,y:0,z:sy},up:{x:sy*sp,y:cp,z:-cy*sp},forward:{x:sy*cp,y:-sp,z:-cy*cp}};
 
-export function buildDestinationGeometry(T,group,own,map,box,markers=[]){
+export function buildDestinationGeometry(T,group,own,map,box,markers=[],showMaterials=false){
   const palette=new Map();
   function paint(color){
     if(!palette.has(color))palette.set(color,own(new T.MeshBasicMaterial({color})));
@@ -43,7 +43,7 @@ export function buildDestinationGeometry(T,group,own,map,box,markers=[]){
       }
     }
   }else{
-    buildCourseTerrain(T,group,own,map,block,paint);
+    buildCourseTerrain(T,group,own,map,block,paint,undefined,showMaterials);
     buildTeleportPads(T,group,own,map);
   }
   return {roomFloor,paint};
@@ -65,10 +65,10 @@ function compileDestination(T,{map,actor,peers=[],markers=[]}){
     // Keep the arena behind the glass with its near edge just inside the pane.
     origin.addScaledVector(new T.Vector3(sy*cp,-sp,-cy*cp),-(width*sy+depth*cy)/2-6);
   }else{
-    origin=new T.Vector3(map.spawn[0]+55,-map.spawn[1]+65,145);
-    for(const p of gravyGlobs(map))pickups.push({x:p.x,y:-p.y+4,kind:'glob'});
-    if(map.pickup)pickups.push({x:map.pickup.position[0],y:-map.pickup.position[1]+14,kind:'move'});
-    for(const p of map.coins??[])pickups.push({x:p.x,y:-p.y+14,kind:'coin'});
+    origin=new T.Vector3(map.spawn[0]+55,-map.spawn[1]+65,145+(map.surveyRevision?map.space.spawnZ:0));
+    for(const p of gravyGlobs(map))pickups.push({x:p.x,y:-p.y+4,z:p.z??0,kind:'glob'});
+    if(map.pickup)pickups.push({x:map.pickup.position[0],y:-map.pickup.position[1]+14,z:map.pickup.position[2]??0,kind:'move'});
+    for(const p of map.coins??[])pickups.push({x:p.x,y:-p.y+14,z:p.z??0,kind:'coin'});
   }
   group.updateMatrixWorld(true);
   const portal=v=>{

@@ -25,11 +25,12 @@ export function courseSignMaterial(T,doc,own,text,checkpoint=false){
 
 export function checkpointFaces(T,doc,own){
   let panel;
-  return (beam,label)=>{
+  return (beam,label,reverse=false)=>{
     panel??=own(new T.PlaneGeometry(1,1));
     const face=new T.Mesh(panel,courseSignMaterial(T,doc,own,label,true));
     // Use the same face inset on the fallback beam, in beam coordinates.
-    face.position.z=3.1/6;
+    face.position.z=(reverse?-3.1:3.1)/6;
+    if(reverse)face.rotation.y=Math.PI;
     face.scale.set(40/42,7/8,1);
     face.userData.checkpointLabel=true;
     beam.add(face);
