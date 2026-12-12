@@ -215,25 +215,39 @@ def wait_for(label, check, timeout=45):
         raise
 
 
-def activate(selector):
+def activate(selector, *, command_key=False):
     # Accessibility activation goes through the actual mounted command button
     # even when the user's saved keyboard dock clips a key off the viewport.
     query = json.dumps(selector)
-    command = page.read(f"""(() => {{
-        const key=document.querySelector({query});
+    # A separate state() scan and click can straddle another expensive
+    # software frame. Check the exact enabled board key in the click turn.
+    expression = f"""(() => {{
+        const selector={query};
+        if({json.dumps(command_key)} && !document.querySelector(selector+':enabled:not([data-concealed])'))
+            return {{pending:true}};
+        const key=document.querySelector(selector);
         if(!key || key.disabled || key.hidden || key.hasAttribute('data-concealed')) return false;
         const cap=key.dataset.code||key.id||key.className;
         key.click();
         return cap;
-    }})()""")
-    assert command, "Missing mounted key " + selector
+    }})()"""
+
+    def press():
+        reply = page.read(expression)
+        # Only this explicit pre-click outcome is safe to poll. A lost or
+        # malformed acknowledgement must fail without repeating the input.
+        if command_key and reply == {"pending": True}:
+            return None
+        assert isinstance(reply, str) and reply, "Missing mounted key " + selector
+        return reply
+
+    command = eventually(press, "Missing " + selector) if command_key else press()
     evidence["actions"].append([selector, command])
     print("Activated", command, selector, flush=True)
 
 
 def key(command):
-    wait_for(command, lambda s: command in s["keys"])
-    activate('.command-board:not([hidden]) button[data-command="' + command + '"]')
+    activate('.command-board:not([hidden]) button[data-command="' + command + '"]', command_key=True)
 
 
 def capture(name, world, *commands):
