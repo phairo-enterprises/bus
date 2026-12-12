@@ -63,6 +63,58 @@ test('releasing in third settles through a lower gear and comes to rest',()=>{
   assert.equal(released.at(-1).gear,1);
 });
 
+test('neutral release preserves the recorded second, third and fourth gear stops without extra braking',()=>{
+  // Same held scans, release and travel as the straight routes on 9cf5b62.
+  for(const [ticks,gear,firstStopped,travel] of [[16,2,9,2.4375],[48,3,16,8.0625],[160,4,9,13.5]]){
+    const {run}=fixture();
+    const approach=run(right,ticks).at(-1);
+    assert.equal(approach.gear,gear);
+    const coast=run({},PLATE_HZ);
+    assert.equal(coast.findIndex(s=>!s.dx),firstStopped);
+    assert.equal(coast.at(-1).x-approach.x,travel*scale);
+    assert.ok(coast.slice(firstStopped).every(s=>!s.dx && !s.speed && s.gear===1));
+  }
+});
+
+test('a quarter-turn preserves physical travel and releasing mid-turn keeps the resolved heading',()=>{
+  for(const boosted of [false,true]){
+    for(const release of [false,true]){
+      const {run,tick}=fixture();
+      if(boosted)tick(dash);
+      const entry=run(right,160).at(-1);
+      const arc=run(forward,9);
+      const tail=run(release?{}:forward,30);
+      const trace=[...arc,...tail];
+      assert.ok(trace.some(s=>s.dx>0 && s.dz<0));
+      for(const s of trace){
+        const distance=Math.hypot(s.dx,s.dz);
+        const target=s.speed*scale/48;
+        assert.ok(Math.abs(distance-target)<=target/500+2);
+        if(!release)assert.equal(s.speed,entry.speed);
+      }
+      if(release){
+        const moving=tail.filter(s=>s.dx || s.dz);
+        const end=moving.at(-1);
+        assert.ok(end.dx>0 && end.dz<0 && end.speed<entry.speed);
+      }else assert.ok(!tail.at(-1).dx && tail.at(-1).dz<0);
+    }
+  }
+});
+
+test('resuming forward during a dash coast carries excess speed without recovering spent boost',()=>{
+  const keep=fixture(),release=fixture();
+  for(const sim of [keep,release]){
+    sim.tick(dash);sim.run(right,160);
+    let s;
+    for(let i=0;i<PLATE_HZ;i++){s=sim.tick({});if(s.speed<WORLD_DASH_SPEED)break;}
+    assert.ok(s.speed>108 && s.speed<WORLD_DASH_SPEED);
+  }
+  const held=keep.run(right,PLATE_HZ),neutral=release.run({},PLATE_HZ);
+  assert.ok(held.every((s,i)=>s.speed>=neutral[i].speed && s.speed<WORLD_DASH_SPEED));
+  assert.equal(held.at(-1).speed,108);
+  assert.equal(keep.tick(dash).speed,WORLD_DASH_SPEED);
+});
+
 test('repeated bends cannot earn fourth, but an earned fourth survives a corner',()=>{
   const {run}=fixture();
   const bends=Array.from({length:16},(_,i)=>run(i%2?right:forward,15)).flat();

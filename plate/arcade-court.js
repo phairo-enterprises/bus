@@ -1,7 +1,8 @@
 // Each bank faces its aisle. Positions, collisions and cabinet arrivals share
 // the same placement; the side-view course maps keep their own coordinates.
-import {arcadeColors,courtyardFinish,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,mixSwatches,tesseractLook} from './arcade-palette.js';
 import {distanceGlass} from './plate-materials.js';
+import {enamelGeometry} from './enamel-geometry.js';
 export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, radius:16});
 export const sharedGameStart = Object.freeze({x:390,y:court.floor,z:116});
 // The outermost fins and the north arch have footings just past the aisles.
@@ -42,23 +43,42 @@ export function deviceSolid(device) {
 export function buildCourt(T,stage,own,unitBox) {
   const baseY=-court.floor;
   const finishes=new Map();
-  function finish(color,lit=true) {
-    const key=color+':'+lit;
+  function finish(color,lit=true,vertexColors=false) {
+    const key=color+':'+lit+':'+vertexColors;
     if (!finishes.has(key)) finishes.set(key, own(lit ?
       new T.MeshStandardMaterial({color,roughness:.88,metalness:.12,flatShading:true}) :
-      new T.MeshBasicMaterial({color})));
+      new T.MeshBasicMaterial({color,vertexColors})));
     return finishes.get(key);
   }
-  function part(shape,color,x,y,z,sx=1,sy=1,sz=1,lit=true) {
-    const object=new T.Mesh(shape,finish(color,lit));
+  function part(shape,color,x,y,z,sx=1,sy=1,sz=1,lit=true,vertexColors=false) {
+    const object=new T.Mesh(shape,finish(color,lit,vertexColors));
     object.position.set(x,baseY+y,z);
     object.scale.set(sx,sy,sz);
     stage.add(object);
     return object;
   }
-  const ground=own(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2));
+  const rails=new Map();
+  const ground=!tesseractLook && own(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2));
   function strip(color,x,z,w,d,plateId=courtPlate.id) {
-    const surface=part(ground,color,x,.35,z,w,1,d,false);
+    // Extrude the aisle lights down to the original floor. The short bars
+    // have the same bevel width as the long rails and a darker metal rim.
+    let surface;
+    if(tesseractLook){
+      const key=w+'/'+d;
+      if(!rails.has(key)){
+        const a=w/2,b=d/2;
+        const shape=own(enamelGeometry(T,[
+          [-.22,a-.28,b-.28,0,0,0x7285ae],
+          [-.35,a,b,0,0]
+        ],0xffffff,0x394062));
+        const distant=own(new T.PlaneGeometry(w,d).rotateX(-Math.PI/2).translate(0,-.22,0));
+        distant.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(12).fill(1),3));
+        rails.set(key,{shape,distant});
+      }
+      const {shape,distant}=rails.get(key);
+      surface=part(shape,color,x,.35,z,1,1,1,false,true);
+      surface.reliefLod={geometry:distant,error:.6};
+    }else surface=part(ground,color,x,.35,z,w,1,d,false);
     surface.userData.staticGround=true;surface.userData.plateId=plateId;
     return surface;
   }
@@ -99,8 +119,31 @@ export function buildCourt(T,stage,own,unitBox) {
   const ring=own(new T.TorusGeometry(1,.055,8,48));
   const copper=courtyardFinish(arcadeColors.orange).accent, dark=courtyardFinish(arcadeColors.blue).dark;
   const north=archZ;
-  for(const x of [302,478])part(unitBox,dark,x,23,north,66,46,18);
-  for (const x of [302,478]) part(unitBox,blue.enamel,x,69,north,10,138,16);
+  // A flared socket carries each upright. The amber collar picks up the
+  // ring and the cool edge follows the inner bezel through the aperture.
+  // Keep the original four workshop parts, origins and collision envelopes.
+  const metal=tesseractLook && own(new T.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:.10,flatShading:true}));
+  const steel=mixSwatches(arcadeColors.cave,cyan.accent,.23);
+  const foot=tesseractLook && own(enamelGeometry(T,[
+    [23,15,8,4,2,cyan.edge],[20,18,9,4,3,steel],
+    [5,29,9,7,3,blue.enamel],[0,31,9,7,3,dark],
+    [-9,31,9,7,3,copper],[-12,31,9,7,3,steel],
+    [-16,33,9,6,3,dark],[-23,33,9,6,3]
+  ],steel,dark));
+  const post=tesseractLook && own(enamelGeometry(T,[
+    [69,5,8,2,2,copper],[61,5,8,2,2,cyan.edge],
+    [58,5,8,2,2,steel],[53,4,6,2,2,blue.enamel],
+    [-7,4,6,2,2,steel],[-11,5,8,2,2,cyan.edge],
+    [-14,5,8,2,2,steel],[-69,5,8,2,2]
+  ],copper,dark));
+  for(const x of [302,478]){
+    if(!tesseractLook)part(unitBox,dark,x,23,north,66,46,18);
+    else part(foot,dark,x,23,north).material=metal;
+  }
+  for(const x of [302,478]){
+    if(!tesseractLook)part(unitBox,blue.enamel,x,69,north,10,138,16);
+    else part(post,blue.enamel,x,69,north).material=metal;
+  }
   part(unitBox,copper,390,136,north,186,4,12);
   part(ring,copper,390,138,north,58,58,58,false);
   const bezel=part(ring,cyan.edge,390,138,north+2,48,48,48);

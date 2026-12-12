@@ -1,3 +1,4 @@
+import {createAvatarHud} from './avatar-hud.js';
 import {createMarbleMotion,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
@@ -23,7 +24,7 @@ import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
 import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
-import {addCourseSlope,addDepthCourse} from './course-slope.js';
+import {addCourseSlope,addDepthCourse,finishCoursePlatform} from './course-slope.js';
 import {addJungleTree} from './jungle-monkey.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
@@ -269,7 +270,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -347,6 +348,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume.environment);
   const cutScene=new T.Scene();
+  const avatarHud=hudRoot && createAvatarHud(T,hudRoot,cutScene);
   const cut=new T.Mesh(own(volume.cutGeometry),own(new T.MeshBasicMaterial({color:sceneColors.void,side:T.BackSide,depthWrite:false,toneMapped:false})));
   cut.frustumCulled=false;cutScene.add(cut);
   const deckGeometry=own(new T.BufferGeometry());
@@ -428,7 +430,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     parent.add(mesh);
     return mesh;
   }
-  const floorEdges = new Map(), floorFaces = new Map();
+  const floorEdges = new Map(), floorFaces = new Map(), platformProfiles = new Map();
   function addFloor(x,y,width,height,depth,z) {
     // Split long platforms for sight tests while retaining only their original
     // perimeter edges. The same platform still supplies the collision surface.
@@ -457,6 +459,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         floorEdges.set(ends,own(geometry));
       }
       tile.geometry=floorFaces.get(ends);
+      finishCoursePlatform(T,tile,own,platformProfiles,ends);
       tile.add(new T.LineSegments(floorEdges.get(ends),material(stagePaint.wire,'line')));
     }
   }
@@ -1020,7 +1023,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     commaRoad?.update(state.commaRoad?.actor,state.commaRoad?.preview);
     courseCamera.selectMap(map);
     const inspecting=Boolean(options.newsroomExpanded);
-    if(!inspecting)lensState.setCinematic(!options.scoped && (actor.eyeManeuver || options.openingCamera));
+    if(!inspecting)lensState.setCinematic(!options.scoped && (actor.eyeManeuver || options.openingCamera),options.openingCamera);
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
@@ -1279,6 +1282,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     badges.frame(camera);
     const mapPlacement=options.drawMap?.();
     const visionOpacity=mapPlacement?.visionOpacity??1;
+    avatarHud?.update(state,camera,volume.origin,insetAnchor,view,zoom,w,h,options.avatarHud && visionOpacity>0);
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(canvas.style.opacity!==cssOpacity)canvas.style.opacity=cssOpacity;
     if(visionOpacity===0){
@@ -1290,7 +1294,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
     function drawRear(viewLens){
-      if(!deck.visible && !cut.visible && !eyeBody.mesh.visible)return;
+      if(!deck.visible && !cut.visible && !eyeBody.mesh.visible && !avatarHud?.vehicle.visible)return;
       if(deck.visible){
         for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
         deckPosition.needsUpdate=true;
@@ -1394,17 +1398,18 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     nearPass.dispose();
     canvas.removeEventListener('webglcontextrestored',releaseComparison);
     releaseComparison();
+    avatarHud?.destroy();
     eyeDepth.dispose();
     courtyardStage?.clear();fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
+  return {clearAvatarHud:avatarHud?.clear,draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     actorLighting:bounceLighting.inspect,
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,
-    newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
+    newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:(active,opening)=>lensState.setCinematic(active,opening),
     warmView(point,actor,deadline){return fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,
     graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),

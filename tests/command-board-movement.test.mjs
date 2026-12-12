@@ -58,7 +58,7 @@ class Element extends Events {
   hasPointerCapture(id){return this.captures.has(id);}
   releasePointerCapture(id){this.captures.delete(id);}
 }
-function fixture(memory=new Map(),onControl,apps=[],discover) {
+function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[]) {
   const win=new Events(), doc=new Events();
   Object.assign(win,{innerWidth:390,innerHeight:844,localStorage:{
     getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value)
@@ -73,7 +73,7 @@ function fixture(memory=new Map(),onControl,apps=[],discover) {
     keys.push([id,down,token]);
     onControl?.(id,down);
   }
-  const actions=Object.fromEntries([...context.keys,'crawl'].map(id=>[id,{label:id,
+  const actions=Object.fromEntries([...context.keys,'crawl',...extraActions].map(id=>[id,{label:id,
     down:token=>control(id,true,token),up:token=>control(id,false,token)}]));
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-layout.js',import.meta.url),'utf8'),{window:win});
@@ -671,6 +671,108 @@ test('editor moves the attached pair offscreen per loadout and keeps detached ke
   assert.deepEqual(read()[active].bumper,{x:-1.6,y:-1.4,removed:true});
 });
 
+for(const source of ['physical','touch','assistive'])test(source+' keyboard controls edit widgets without a separate toolbar',()=>{
+  const f=fixture();
+  f.board.openLayout(undefined,'play.up');
+  const editor=f.root.querySelector('.cb-layout-editor');
+  assert.deepEqual(editor.children.map(child=>child.className),['cb-layout-stage','cb-layout-readout']);
+  const hit=code=>{
+    const cap=f.cap(code),target=cap.querySelector('kbd'),host=cap.closest('.cb-layout-keyboard');
+    assert.ok(host&&!cap.hidden&&!cap.disabled&&!cap.hasAttribute('data-concealed'),code);
+    if(source==='physical'){
+      f.win.emit('keydown',{code,target:f.canvas});f.win.emit('keyup',{code,target:f.canvas});
+    }else if(source==='touch'){
+      host.emit('pointerdown',{pointerId:9,pointerType:'touch',target});
+      host.emit('pointerup',{pointerId:9,pointerType:'touch',target});
+      host.emit('click',{pointerType:'touch',target,detail:1});
+    }else{
+      cap.focus();host.emit('click',{target:cap,detail:0});
+      if(code!=='Escape')assert.equal(f.doc.activeElement,cap);
+    }
+  };
+  hit('F1');assert.equal(editor.dataset.loadout,'arcade.cinematic');
+  hit('F2');assert.equal(editor.dataset.loadout,'arcade.second');
+  hit('F4');assert.equal(editor.dataset.selected,'play.left');
+  hit('F3');assert.equal(editor.dataset.selected,'play.up');
+  hit('F12');assert.equal(editor.dataset.selected,'widget-1');
+  for(let n=0;n<5;n++)hit('F4');
+  assert.equal(editor.dataset.selected,'play.left');
+  assert.equal(caption(f.cap('Insert')),'Add key to Widget 1');
+  hit('Insert');assert.equal(caption(f.cap('Insert')),'Remove key from Widget 1');
+  hit('Insert');hit('Insert');
+  hit('F12');assert.equal(editor.dataset.selected,'widget-2');
+  hit('Delete');hit('Escape');
+  assert.equal(f.root.querySelector('.cb-layout-editor'),null);
+  assert.equal(f.root.querySelectorAll('.cb-widget').length,1);
+  assert.deepEqual(f.root.querySelectorAll('.cb-widget-face').map(k=>k.dataset.command),['play.up','play.left']);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('rotation during editing ends the old drag and resolves widget membership in the new orientation',()=>{
+  const f=fixture();
+  f.board.openLayout(undefined,'play.up');
+  const editor=f.root.querySelector('.cb-layout-editor');
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  const rotate=()=>{
+    [f.win.innerWidth,f.win.innerHeight]=[f.win.innerHeight,f.win.innerWidth];
+    f.root.clientWidth=f.win.innerWidth;f.root.clientHeight=f.win.innerHeight;
+    f.win.emit('resize');
+  };
+  const saved=()=>JSON.parse(f.memory.get('max.command-board.v1')).hud;
+  hit('F12');
+  const old=f.root.querySelector('.cb-widget');
+  old.emit('pointerdown',{pointerId:8,clientX:60,clientY:60});
+  old.emit('pointermove',{pointerId:8,clientX:70,clientY:70});
+  rotate();
+  assert.equal(editor.dataset.selected,'keyboard');
+  assert.equal(f.root.querySelector('.cb-widget'),null);
+  assert.ok(saved().portrait['arcade.second']['widget-1'].x>.5);
+  old.emit('pointermove',{pointerId:8,clientX:200,clientY:200});
+  hit('F11');
+  rotate();hit('F3');
+  assert.equal(editor.dataset.selected,'widget-1');
+  hit('F11');
+  for(let n=0;n<5;n++)hit('F4');
+  assert.equal(editor.dataset.selected,'play.left');
+  rotate();hit('Insert');
+  assert.equal(saved().landscape['arcade.second']['widget-1'],undefined);
+  rotate();hit('Insert');
+  assert.deepEqual(saved().portrait['arcade.second']['widget-1'].keys,['play.up','play.left']);
+});
+
+test('a cropped keyboard switches the shared T slot between Warp and Recall without moving adjacent keys',()=>{
+  for(const commands of [['play.warp','play.recall'],['play.recall','play.warp']]){
+    const f=fixture(new Map(),undefined,[],undefined,['warp','recall']);
+    f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:[...commands,'play.up']});
+    const faces=()=>f.root.querySelectorAll('.cb-widget-face');
+    const upX=faces()[0].style['--cell-x'];
+    for(const action of ['warp','recall','warp']){
+      f.context({keys:['up',action]});
+      const [slot,up]=faces();
+      assert.equal(faces().length,2);
+      assert.equal(slot.dataset.code,'KeyT');
+      assert.equal(slot.dataset.command,'play.'+action);
+      assert.equal(up.style['--cell-x'],upX);
+      f.root.querySelector('.cb-widgets').emit('pointerdown',{target:slot,pointerId:4});
+      f.win.emit('pointerup',{pointerId:4});
+      assert.deepEqual(f.keys.slice(-2),[[action,true,'pointer:4'],[action,false,'pointer:4']]);
+    }
+  }
+});
+
+test('tapping a widget key sends movement without summoning the hidden bumper',()=>{
+  const f=bumperFixture();
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up']});
+  const host=f.root.querySelector('.cb-widgets');
+  const event={pointerId:1,pointerType:'touch',clientX:135,clientY:222,target:host.querySelector('kbd')};
+  assert.ok(f.bar.hidden);
+  f.doc.emit('pointerdown',event);host.emit('pointerdown',event);
+  f.win.emit('pointerup',event);
+  assert.ok(f.bar.hidden);
+  assert.deepEqual(f.keys,[['up',true,'pointer:1'],['up',false,'pointer:1']]);
+  f.wake(135,222,'touch');assert.ok(!f.bar.hidden);
+});
+
 test('archived key pages copy legacy bindings, switch by name and restore only the active layout',()=>{
   const memory=new Map([['max.command-board.v1',JSON.stringify({
     layouts:{'play.arcade':{'play.up':'KeyI'},'play.course':{'play.up':'KeyO'}},movementMode:'keys'
@@ -999,4 +1101,88 @@ test('default board geometry leaves room for the bumper in portrait and landscap
       assert.ok(parseFloat(f.panel.style.width)<=Math.min(800,width*.9)+.01);
     }
   }
+});
+
+test('legacy height and placement stay in the bottom strip across loadouts and resize cycles',()=>{
+  const profile={extraView:{x:.5,y:-1,w:1,h:.91}};
+  const raw=JSON.stringify({hud:{portrait:{'arcade.second':profile},landscape:{'arcade.second':profile}}});
+  const memory=new Map([['max.command-board.v1',raw]]);
+  const f=fixture(memory);
+  f.win.ObservationMap={mode:'second',size:'large'};
+  for(let n=0;n<50;n++){
+    for(const [w,h] of [[1280,720],[390,844],[844,390],[320,240],[3840,2160]]){
+      f.win.innerWidth=f.root.clientWidth=w;f.win.innerHeight=f.root.clientHeight=h;
+      for(const [size,cap] of [['small',36],['medium',54],['large',72]]){
+        f.win.ObservationMap.size=size;
+        f.win.emit('resize');
+        const b=f.win.MAXCommandBoard.loadoutBox('extraView');
+        assert.ok(b.h<=cap/720&&b.h*h<=cap+1e-6);
+        assert.ok(b.y-b.h/2>=.775&&b.y+b.h/2<=1);
+      }
+    }
+  }
+  assert.equal(memory.get('max.command-board.v1'),raw);
+  f.win.MAXCommandBoard.changeLoadout('extraView',{y:.96,h:.03});
+  assert.equal(f.win.MAXCommandBoard.loadoutBox('extraView').y,.96);
+});
+
+test('map size changes immediately place the saved dock without a resize or profile switch',()=>{
+  for(const extraView of [{x:.5,y:.98},{x:.5,y:.98,h:.91}]){
+    const raw=JSON.stringify({hud:{portrait:{'arcade.second':{extraView}}}});
+    const memory=new Map([['max.command-board.v1',raw],['max.minimap-display-size','small']]);
+    const f=fixture(memory),dock=f.doc.createElement('div');
+    f.doc.querySelectorAll=selector=>selector==='#map-dock'?[dock]:[];
+    f.win.innerWidth=f.root.clientWidth=720;
+    f.win.innerHeight=f.root.clientHeight=800;
+    runInNewContext(readFileSync(new URL('../plate/observation-map.js',import.meta.url),'utf8'),f.win);
+    function check(height){
+      const pixels=axis=>parseFloat(dock.style['--hud-'+axis])*800/100;
+      assert.equal(dock.hasAttribute('data-loadout-height'),Number.isFinite(extraView.h));
+      assert.equal(pixels('h'),height);
+      assert.ok(Math.abs(pixels('y')+height/2-797)<1e-6);
+    }
+    f.board.refresh(true);
+    check(36);
+    f.board.openMapSize();
+    tapKey(f,f.command('map-size.large'));
+    check(72);
+    // The settings dialog changes the same preference during normal play.
+    f.win.ObservationMap.setSize('medium');
+    f.board.refresh();
+    check(54);
+    f.win.emit('resize');
+    check(54);
+    assert.equal(memory.get('max.command-board.v1'),raw);
+  }
+});
+
+test('a live cropped widget shares press tokens, persists, and respects hidden keyboard and loadout changes',()=>{
+  const memory=new Map(),f=fixture(memory),hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  f.board.openLayout();
+  hit('F12');
+  const editor=f.root.querySelector('.cb-layout-editor');
+  const choose=id=>{for(let i=0;i<55&&editor.dataset.selected!==id;i++)hit('F4');assert.equal(editor.dataset.selected,id);};
+  choose('play.down');hit('Insert');choose('widget-1');hit('F6');hit('F8');
+  const before=JSON.parse(memory.get('max.command-board.v1')).hud.portrait['arcade.second']['widget-1'];
+  assert.deepEqual(before.keys,['play.up','play.down']);
+  hit('Escape');
+  f.win.MAXCommandBoard.changeLoadout('keyboard',{visible:false});
+  const widgets=f.root.querySelector('.cb-widgets');
+  assert.equal(widgets.querySelectorAll('button').length,2);
+  const key=widgets.querySelector('[data-code=KeyW]');
+  widgets.emit('pointerdown',{target:key,pointerId:12});
+  hit('KeyW');assert.ok(key.hasAttribute('data-physical'));
+  f.win.emit('pointerup',{pointerId:12});assert.ok(key.hasAttribute('data-held'));
+  f.win.emit('keyup',{code:'KeyW',target:f.canvas});
+  assert.equal(key.hasAttribute('data-held'),false);
+  assert.deepEqual(f.keys,[['up',true,'pointer:12'],['up',true,'key:KeyW'],['up',false,'pointer:12'],['up',false,'key:KeyW']]);
+  f.context({id:'course'});assert.equal(widgets.children.length,0);
+  const restored=fixture(memory);
+  assert.equal(restored.root.querySelectorAll('.cb-widget-face').length,2);
+  restored.board.openLayout();
+  const select=restored.root.querySelector('.cb-layout-editor');
+  for(let i=0;i<55&&select.dataset.selected!=='widget-1';i++)restored.win.emit('keydown',{code:'F4',target:restored.canvas});
+  restored.win.emit('keydown',{code:'Delete',target:restored.canvas});
+  restored.win.emit('keydown',{code:'Escape',target:restored.canvas});
+  assert.equal(restored.root.querySelectorAll('.cb-widget-face').length,0);
 });

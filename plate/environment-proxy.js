@@ -214,6 +214,14 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
         const location=[12,13,14].map(axis=>Math.round(pose[axis]/29*10)/10).join(', ');
         o.environmentLod={key:tag.cityParcel??(address+'/'+serial),label:tag.cityParcel??(label+' '+(serial+1)+' ('+location+' m)'),defaultMetres:tag.cityParcel?32:28,
           geometry:o.geometry,material:o.material,active:false};
+        // A relief mesh can supply a simpler version of the same surface.
+        // The stage owns both buffers. Reuse the projection error test and
+        // the source-only raycast used for the built-in primitive reductions.
+        const coarse=o.reliefLod;
+        if(coarse && coarse.error>0 && triangleCount(coarse.geometry)<triangleCount(o.geometry)){
+          o.environmentLod.planar={...coarse,sourceMaterial:true,sourceCount:triangleCount(o.geometry),
+            proxyCount:triangleCount(coarse.geometry)};
+        }
         objects.add(o);
       });
     }

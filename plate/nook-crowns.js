@@ -30,12 +30,23 @@ export function crownPanels(track,finish,quad){
   const shape=shoulderProfiles[style];
   const drop=Math.min(width*.86,Math.max(23,(crown.previewThickness??crown.thickness)*.8));
   for(const sign of [-1,1]){
+    // Fold a single ribbon around a raised spine. The two returns meet
+    // the host roof and the narrow highlight faces the run, not the sky.
+    const profile=([t,v])=>[
+      vertex(t*run,sign*v*breadth,0),
+      vertex(t*run,sign*(v-.08)*breadth,.45),
+      vertex(t*run,sign*(v-.19)*breadth,.45),
+      vertex(t*run,sign*(v-.26)*breadth,0)
+    ];
+    let previous=profile(shape[0]);
+    quad(...previous,finish.dark);
     for(let i=1;i<shape.length;i++){
-      const [a,r]=shape[i-1],[b,s]=shape[i];
-      const corner=(t,v)=>vertex(t*run,sign*v*breadth,1);
-      quad(corner(a,r),corner(b,s),corner(b,s-.20),corner(a,r-.20),finish.edge);
-      quad(corner(a,r-.22),corner(b,s-.22),corner(b,s-.26),corner(a,r-.26),finish.shine);
+      const next=profile(shape[i]);
+      for(const [j,color] of [finish.dark,finish.enamel,finish.accent].entries())
+        quad(previous[j],next[j],next[j+1],previous[j+1],color);
+      previous=next;
     }
+    quad(...previous,finish.dark);
     // Two sloped facets form a projecting corbel. The bright outer fold and
     // dark return make the crown legible from the floor below.
     const inner=sign*width*.52,outer=sign*Math.max(width*.65,breadth*1.25);

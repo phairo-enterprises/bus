@@ -302,12 +302,24 @@ const straightRun=32*scale;
 const straightCosine=946; // cos(22.5 degrees) in the fixed heading basis
 const aligned=(x,z,u,v)=>x*u+z*v>=BASIS_SCALE*straightCosine;
 
-function worldShift(m,code,basis,crawl,burst){
+// Steering advances along a chord. Use the length of that chord's current
+// heading both to classify reversals and to resolve physical travel. Keep an
+// extra basis of precision for short headings. Unit vectors need no search.
+function worldHeadingLength(x,z){
+  const square=x*x+z*z;
+  if(!square || Math.abs(square-BASIS_SCALE*BASIS_SCALE)<=2*BASIS_SCALE)return BASIS_SCALE;
+  const precision=square<=Number.MAX_SAFE_INTEGER/(BASIS_SCALE*BASIS_SCALE)?BASIS_SCALE:1;
+  return planarSpeed(x*precision,z*precision)/precision;
+}
+
+function worldShift(m,code,basis,crawl,burst,coasting){
   const speed=m.speed,gear=m.gear;
   if(burst)return;
   m.launchSpin=false;
   const [x,z]=code?commandHeading(code,m.activeStick,basis):[0,0];
-  const reverse=code && speed && x*m.dirX+z*m.dirZ < -BASIS_SCALE*BASIS_SCALE/2;
+  const span=code && speed ? worldHeadingLength(m.dirX,m.dirZ) : BASIS_SCALE;
+  const dot=x*m.dirX+z*m.dirZ;
+  const reverse=code && speed && dot < -span*BASIS_SCALE/2;
   if(!code || reverse){
     m.straight=0;
     // Release coasts. A reversal spends momentum, then the next accepted
@@ -333,7 +345,7 @@ function worldShift(m,code,basis,crawl,burst){
   if(!speed || m.lineX===undefined || !aligned(m.lineX,m.lineZ,x,z)){
     m.lineX=x;m.lineZ=z;m.straight=0;
   }
-  const turn=speed && !aligned(m.dirX,m.dirZ,x,z);
+  const turn=speed && dot<span*straightCosine;
   if(!speed || gear<=2){m.dirX=x;m.dirZ=z;}
   if(crawl || (!speed && !m.reversing)){
     m.gear=1;m.speed=Math.ceil(crawlSpeed*strength/BASIS_SCALE);m.straight=0;
@@ -341,8 +353,12 @@ function worldShift(m,code,basis,crawl,burst){
     m.gear=2;m.speed=Math.min(limit,gear===1?secondSpeed:thirdSpeed-1);
   }else{
     const gain=gear===2?2:gear===3?3:5;
-    const ceiling=gear===2?thirdSpeed:gear===3?fourthSpeed:limit;
-    if(speed>limit)m.speed=Math.max(limit,speed-15);
+    const ceiling=speed>=WORLD_DASH_SPEED?limit:gear===2?thirdSpeed:gear===3?fourthSpeed:limit;
+    // Crossing below the dash threshold removes boost. A fresh direction
+    // can arrive inside an already-paid coast blend. Do not charge drag twice.
+    if(speed>limit){
+      if(!coasting)m.speed=Math.max(limit,speed-15);
+    }
     else m.speed=Math.min(limit,ceiling,speed+gain);
     if(gear===2 && m.speed>=thirdSpeed)m.gear=3;
   }
@@ -357,6 +373,7 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks,world
   motion.retentionTicks = Math.max(0, motion.retainUntil-tick);
   if (command || tick >= motion.nextAdmission) {
     const code = command?.code ?? 0;
+    const coasting=world && !motion.activeCode && tick<motion.nextAdmission;
     const resume = code && !motion.activeCode && motion.retentionTicks > 0;
     if (!world && !code && motion.activeCode && motion.gear > 1 && plan.retain?.holdTicks) {
       motion.retainedSpeed = Math.min(motion.speed, plan.retain.maxSpeed);
@@ -370,7 +387,7 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks,world
     motion.nextAdmission = tick + motion.blendLength;
     const row = world ? null : plan.gears[motion.gear - 1];
     motion.steering = false;
-    if(world)worldShift(motion,code,basis,crawl,body.dashTicks);
+    if(world)worldShift(motion,code,basis,crawl,body.dashTicks,coasting);
     else if (!code) {
       motion.gainBlend=0;
       motion.speed = Math.max(0, motion.speed - row.coast);
@@ -430,8 +447,16 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks,world
   // can then travel less than one position subunit on either axis on average.
   const divisor = 3*BASIS_SCALE;
   const paceUnit=(scriptUnit/8)*(plan.paceEighths??8);
-  motion.remainderX += motion.speed*motion.dirX*paceUnit;
-  motion.remainderZ += motion.speed*motion.dirZ*paceUnit;
+  let dx=motion.dirX,dz=motion.dirZ;
+  const length=world && motion.speed ? worldHeadingLength(dx,dz) : BASIS_SCALE;
+  if(length!==BASIS_SCALE){
+    // Project velocity onto the circle without disturbing steering phase
+    // or signed travel residues, even on a release in the middle of a turn.
+    dx=Math.round(dx*BASIS_SCALE/length);
+    dz=Math.round(dz*BASIS_SCALE/length);
+  }
+  motion.remainderX += motion.speed*dx*paceUnit;
+  motion.remainderZ += motion.speed*dz*paceUnit;
   const x=Math.trunc(motion.remainderX/divisor), z=Math.trunc(motion.remainderZ/divisor);
   motion.remainderX -= x*divisor;
   motion.remainderZ -= z*divisor;
@@ -447,8 +472,7 @@ function respondToEffort(prior, target, traction) {
   return prior+Math.sign(change)*Math.ceil(Math.abs(change)*traction/BASIS_SCALE);
 }
 
-// Length in whole lattice units. The search runs on a ledge departure or a
-// return from free drift; normal grounded ticks only compare squared speeds.
+// Integer length, including ledge launches, spin travel and turn headings.
 function planarSpeed(x,z) {
   const square=x*x+z*z;
   let low=Math.max(Math.abs(x),Math.abs(z)),high=Math.abs(x)+Math.abs(z);

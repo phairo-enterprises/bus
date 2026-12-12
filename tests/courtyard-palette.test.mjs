@@ -73,7 +73,10 @@ test('the courtyard crossing and destination footing stay solid between the smok
     if(a!==b && Math.abs(a.position.x-b.position.x)<2.1*w && Math.abs(a.position.z-b.position.z)<2.1*d)
       assert.notEqual(tone(a),tone(b),'nearby tiles should have distinct enamel');
   }
-  for(const geometry of checks)assert.equal(geometry.index.count/3,20);
+  for(const mesh of opaque){
+    assert.equal(mesh.geometry.index.count/3,44);
+    assert.equal(mesh.reliefLod.geometry.index.count/3,20);
+  }
   for(const pane of panes){
     const {x,z}=pane.position,{x:w,z:d}=pane.scale;
     assert(x-w/2===courtPlate.minX || x+w/2===courtPlate.maxX);

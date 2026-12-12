@@ -13,6 +13,20 @@ function scene(){
   const world=createWorldPlay(game,camera,()=>{});
   return {game,world,get sandboxTicks(){return sandboxTicks;}};
 }
+test('held Crawl survives native capture, storage and restore without shifting earlier input bits',t=>{
+  const a=scene();
+  t.after(()=>a.game.destroy());
+  a.game.press('crawl');a.game.press('left');a.game.step(45);
+  assert.equal(a.game.getState().gear,1);
+  a.game.press('crawl',false);a.game.step(45);
+  assert.ok(a.game.getState().gear>1);
+  const history=nativeMovementHistory(JSON.parse(JSON.stringify(a.world.recorder.history.save())));
+  assert.deepEqual(nativeInputNames(history.inspect(45)),['left','crawl']);
+  assert.deepEqual(nativeInputNames(history.inspect(46)),['left']);
+  assert.equal(history.inspect(46)[9],1);
+  const earlier=history.inspect(45);earlier[9]=(1<<13)+(1<<10)+1;
+  assert.deepEqual(nativeInputNames(earlier),['left','clutch','switchMode']);
+});
 test('a native input recording forks the moving sphere on its terrain and returns its entire motion',()=>{
   const a=scene(), reference=scene();
   for(const replay of [a,reference]){

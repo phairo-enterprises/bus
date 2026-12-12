@@ -27,6 +27,77 @@ function table(key='id'){
 const origin={x:0,y:0,z:0},base={x:1321,y:2711,z:44117};
 const packet=(seq,pose)=>JSON.stringify({seq,x:0,z:0,jump:false,action:'',pose});
 
+for(const [interval,latency] of [[250,0],[200,0],[200,180]])
+test(`approaching sector requests detail on the first eligible poll (${interval} ms cadence, ${latency} ms reply delay)`,async t=>{
+  let now=1000,local=now,serial=0n,next;
+  t.mock.method(performance,'now',()=>local);
+  const poll=async ms=>{now+=ms;local=now;await next();};
+  const sessions=table('sessionKey'),requests=[],db={worldSeat:table(),worldProfile:table('key'),worldCatalog:table(),
+    worldLink:table(),worldAdmission:{...sessions,insert:row=>sessions.insert({...row,serial:++serial})}};
+  const session=randomUUID(),move=z=>({...origin,z});
+  const actor=joinWorld(db,'moving',now,'Runner',session,JSON.stringify(move(60000)));
+  const storage=new Map([['max.world.shared-host.v1','{"server":"https://example.org","database":"test-world"}']]);
+  const browser={location:new URL('https://backupstrats.com/'),document:{cookie:''},crypto:globalThis.crypto,performance,
+    localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+    setTimeout:fn=>next=fn,clearTimeout:()=>{next=null;},
+    async fetch(url,init){
+      const op=new URL(url).pathname.split('/').at(-1);
+      if(op==='identity')return Response.json({token:'token'});
+      const args=JSON.parse(init.body),reply=op==='world_join'?joinWorld(db,'viewer',now,...args):
+        op==='world_leave'?leaveWorld(db,'viewer',now,...args):syncWorld(db,'viewer',now,...args);
+      if(op==='world_sync'){
+        requests.push({query:JSON.parse(args[2]),frame:reply.frame});
+        local+=latency;
+      }
+      return Response.json(JSON.stringify(reply));
+    }};
+  const game=createPlateGame(null,{maps:[RAT_MAPS[0]]});
+  game.start({mode:'play'});game.placeActor(worldToPlate(0,0,0));
+  const world=createWorldPlay(game,()=>null,()=>{},browser,null,()=>({range:16}));
+  t.after(()=>{world.disconnect();game.destroy();});
+  await world.join('Viewer');await poll(0);
+  assert.equal(requests.at(-1).frame.peers[0].sector[2],120);
+  now+=100;
+  syncWorld(db,'moving',now,session,packet(1,move(58000)),'','');
+  await poll(400);
+  const coarse=requests.at(-1).frame.peers[0];
+  assert.deepEqual(coarse.sector,[0,0,116]);
+  const future=worldToPlate(0,0,41);
+  // The stationary estimate is 17 m away. Current observations predict
+  // arrival inside 16 m in half a second. Only an eligible request changes.
+  world.forecastPeers({...future,seconds:.5});
+  assert.equal(world.view(game.getState()).peers.find(p=>p.id===actor.id).wireCoarse,true);
+  await poll(interval);
+  if(interval===200){
+    const early=requests.at(-1);
+    assert.equal(early.query.ahead,undefined);
+    assert.equal(early.query.bytes,undefined);
+    assert.deepEqual(early.frame.peers,[]);
+    await poll(interval);
+  }
+  const {query,frame}=requests.at(-1);
+  assert.deepEqual(query.ahead,[actor.id]);
+  assert.ok(query.bytes<=768);
+  assert.equal(frame.peers[0].z,58000);
+  assert.equal(frame.peers[0].sector,undefined);
+  if(interval===200){
+    // The next ordinary refresh brings back a coarse location. Even with a
+    // fresh approach the second eligible poll must respect the one-second cap.
+    const sent=now;
+    syncWorld(db,'moving',now+100,session,packet(2,move(57000)),'','');
+    for(let i=1;i<=6;i++){
+      await poll(interval);
+      if(i===2){
+        assert.ok(requests.at(-1).frame.peers[0].sector);
+        world.forecastPeers({...worldToPlate(0,0,56),seconds:.5});
+      }
+      if(now-sent<=1000)assert.equal(requests.at(-1).query.ahead,undefined);
+    }
+    assert.deepEqual(requests.at(-1).query.ahead,[actor.id]);
+    assert.equal(requests.at(-1).frame.peers[0].z,57000);
+  }
+});
+
 test('negotiated hub sectors survive sparse receipts and yield to the actual lens or primary approach',async t=>{
   const sessions=table('sessionKey'),timers=new Set(),calls=[];
   let serial=0n,now=1000,lens=null,legacyHost=false;

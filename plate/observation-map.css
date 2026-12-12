@@ -53,3 +53,23 @@
   display:none;
 }
 #plate.hide-world-pointer #scene{cursor:none}
+/* Even a legacy fixed-position, full-height loadout stays in the bottom
+   band. Neither the size of a rendered canvas nor a prior layout is input. */
+:root #plate[data-view-layout="second"] #map-dock{
+  max-height:var(--map-height) !important;
+  max-width:100%;
+}
+:root #plate[data-view-layout="second"] #map-dock[data-loadout-placed]{
+  --dock-height:min(var(--hud-h,var(--map-height)),var(--map-height));
+  --dock-base:calc(100% - var(--map-bottom) - var(--dock-height) / 2);
+  top:clamp(calc(var(--dock-base) - min(10dvh,72px)),var(--hud-y),var(--dock-base)) !important;
+}
+.single-shell #plate[data-dock-off="true"]{background:#000}
+.single-shell #plate[data-dock-off="true"] #map-dock{display:none}
+.single-shell #plate[data-dock-off="true"] :is(#scene,.play-turn-frame,.plate-world-fallback,.cabinet-departure-frame){
+  bottom:auto;
+  height:calc(100% - min(5dvh,36px)) !important;
+}
+.single-shell #plate[data-dock-off="true"] #map-look{
+  display:block;position:absolute;inset:auto 0 0;height:min(5dvh,36px);touch-action:none;
+}

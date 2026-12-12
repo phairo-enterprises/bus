@@ -9,7 +9,7 @@ globalThis.ObservationMap=(()=>{
     {label:'Regular view only',normal:1,hologram:0}
   ];
   let mode='second',automatic=true,visibility=0;
-  const sizes=['small','medium','large'];
+  const sizes=['off','small','medium','large'];
   let size='large';
   try{const saved=globalThis.localStorage?.getItem('max.minimap-display-size');if(sizes.includes(saved))size=saved;}catch{}
   function setSize(value){

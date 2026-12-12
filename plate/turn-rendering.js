@@ -1,3 +1,6 @@
+import {createViewPrediction,VIEW_LEAD_MS} from './view-prediction.js';
+import {PLATE_HZ} from './plate-movement.js';
+
 // A turn owns the displayed image until playback. Capture in the same callback
 // as the paint, before WebGL is allowed to discard its presentation buffer.
 export function createTurnRendering(renderer,onForecast){
@@ -7,12 +10,14 @@ export function createTurnRendering(renderer,onForecast){
   still.setAttribute('aria-hidden','true');
   let holding=false,opacity='',pending=null,forecast=null,point=null,lastMap=null,savedMap=null;
   let paintedCameraRevision=null;
-  let serial=null,revision=null,preparationRound=null,lastYaw=null,lastPitch=null,lastTime=null;
+  let serial=null,revision=null,round=null,phase=null,lastTime=null;
+  let lastGame,lastMode,lastArrival,lastWarp;
+  const prediction=createViewPrediction(),upcoming=[];
+  let choice,originTime,originTick,terrain;
   const preparedViews=new Map();
   let forecastDone=false,viewIndex=0;
   let startX=0,startY=0,startZ=0;
   let previousX=0,previousY=0,previousZ=0,movingUntil=0;
-  let yawLead=0,pitchLead=0,lookUntil=0;
   function release(){
     if(!holding)return;
     holding=false;
@@ -46,43 +51,128 @@ export function createTurnRendering(renderer,onForecast){
     if(hold || preparationPending)remember(map);
     if(hold)showStill();
   }
+  function discardPath(){
+    forecast=null;point=null;forecastDone=false;viewIndex=0;preparedViews.clear();
+    choice=terrain=undefined;upcoming.length=0;
+  }
   function cancel(){
     if(pending!==null){
-      if(view.requestIdleCallback)view.cancelIdleCallback(pending);
-      else view.clearTimeout(pending);
+      if(view.requestIdleCallback)view.cancelIdleCallback(pending.id);
+      else view.clearTimeout(pending.id);
       pending=null;
     }
-    forecast=null;point=null;forecastDone=false;viewIndex=0;preparedViews.clear();
+    discardPath();
   }
   function reset(){
-    release();cancel();lastMap=savedMap=null;lastTime=null;lookUntil=movingUntil=0;
+    release();cancel();lastMap=savedMap=null;lastTime=null;movingUntil=0;
+    prediction.reset();lastGame=null;
     if(still.width!==1 || still.height!==1){still.width=1;still.height=1;}
+  }
+  function work(job,idle){
+    // Cancellation can race an already-dispatched callback. Only the owner
+    // may clear the pending slot. The most recent display sample wins.
+    if(job!==pending)return;
+    pending=null;
+    const {state,time,game,turn,holdingTurn,moving,lead,stamp,cameraRevision}=job;
+    const {actor}=state;
+    const valid=()=>{
+      const active=game.playTurn;
+      return !doc.hidden && state.map===lastMap && game===lastGame &&
+        game.predictionRevision===revision && active?.serial===serial &&
+        active?.round===round && active?.phase===phase && cameraRevision===renderer.cameraInputRevision;
+    };
+    if(!valid() || (!holdingTurn && performance.now()-stamp>VIEW_LEAD_MS))return;
+    const localPreparation=turn?.recovery?.local && turn.phase==='planning';
+    const preparing=holdingTurn && turn?.recovery?.planningMs===30000;
+    const budget=preparing?8:holdingTurn?4:2;
+    const slack=idle?Math.min(budget,Math.max(holdingTurn && idle.didTimeout?1:0,idle.timeRemaining())):holdingTurn?budget:1;
+    if(slack<.5)return;
+    const deadline=performance.now()+slack;
+    // Simulation ticks, rather than display time, age a moving path. Planning
+    // holds the simulation still. Cabinet views can lack a local tick.
+    let age=!forecast || holdingTurn?0:Number.isFinite(state.tick) && Number.isFinite(originTick)
+      ? (state.tick-originTick)/PLATE_HZ : (time-originTime)/1000;
+    while(upcoming.length && upcoming[0].seconds<=age)upcoming.shift();
+    if(!holdingTurn && (!moving || age<0 || !upcoming.length && (forecastDone || age>=VIEW_LEAD_MS/1000))){
+      discardPath();age=0;
+    }
+    // A generator or observer may spend the last fraction of a slice.
+    // Resume the deferred tile request before advancing the selected route.
+    if(terrain){
+      if(performance.now()>=deadline)return;
+      if(holdingTurn || terrain.seconds>age)game.warmTerrain?.(terrain);
+      terrain=undefined;
+    }
+    // The first path is the requested command. Simulate alternatives for
+    // observers, but never let a later reverse/stop sample replace the view
+    // being approached. Bound speculative travel to the next half-second.
+    const full=!holdingTurn && (upcoming.length>=12 || upcoming.at(-1)?.seconds>=age+.5);
+    if((holdingTurn || moving) && !full && !forecastDone && performance.now()<deadline){
+      if(!forecast){forecast=game.turnPredictions();originTime=time;originTick=state.tick;}
+      while(performance.now()<deadline){
+        const next=forecast.next();
+        if(next.done){forecastDone=true;break;}
+        const pose=next.value;
+        if(!pose)continue;
+        choice??=pose.choice;
+        const primary=pose.choice===choice;
+        if(!holdingTurn && pose.seconds<=age)continue;
+        if(preparing)preparedViews.set(pose.choice+'/'+Math.ceil(pose.seconds),pose);
+        if(primary){
+          if(holdingTurn){
+            if(!point || point.seconds<turn.turnSizeMs/1000)point=pose;
+            if(localPreparation && pose.seconds>=turn.turnSizeMs/1000)forecastDone=true;
+          }else upcoming.push(pose);
+        }
+        onForecast?.(pose,game.playTurn);
+        if(!valid())return;
+        if(turn?.source!=='network' && (primary || holdingTurn && !localPreparation)){
+          if(performance.now()>=deadline){terrain=pose;return;}
+          game.warmTerrain?.(pose);
+        }
+        break;
+      }
+    }
+    if(performance.now()>=deadline || !valid())return;
+    let predicted=point??actor;
+    if(!holdingTurn){
+      const target=age+VIEW_LEAD_MS/1000;
+      for(const pose of upcoming){
+        if(predicted===actor || Math.abs(pose.seconds-target)<Math.abs(predicted.seconds-target))predicted=pose;
+      }
+    }else if(preparing && forecastDone && !localPreparation){
+      const poses=[actor,...preparedViews.values()];
+      const index=viewIndex++;
+      const yaw=[0,-0.35,0.35][Math.floor(index/poses.length)%3];
+      predicted={...poses[index%poses.length],yawDelta:yaw};
+    }
+    // Positive orbit pitch looks down. The speculative camera's local
+    // rotateX operation looks up for a positive angle.
+    const aim=lead.active?{...predicted,yawDelta:lead.yaw,pitchDelta:-lead.pitch}:predicted;
+    const ready=renderer.warmView(aim,actor,deadline);
+    if(localPreparation && forecastDone && ready && !game.preparingTerrain && valid())game.finishPreparation(turn.round);
   }
   function prepare(state,time,game){
     const turn=game.playTurn;
-    const {actor}=state,[,yaw,pitch]=renderer.viewAngles();
-    const changedMap=lastMap!==state.map;
-    if(changedMap){reset();lastMap=state.map;}
-    if(!changedMap && lastTime!==null && time>lastTime){
+    const {actor}=state,[mode,yaw,pitch]=renderer.viewAngles();
+    const changedMap=lastMap!==state.map || lastGame!==game;
+    if(changedMap){reset();lastMap=state.map;lastGame=game;}
+    const distance=Math.hypot(actor.x-previousX,actor.y-previousY,(actor.z??0)-previousZ);
+    const cut=lastTime!==null && (lastMode!==mode || state.arrival!==lastArrival ||
+      state.warpSequence!==lastWarp || distance>120 || time<lastTime);
+    if(cut){prediction.reset();movingUntil=0;}
+    const lead=prediction.observe(time,yaw,pitch);
+    if(!cut && lastTime!==null && time>lastTime){
       const elapsed=time-lastTime;
       // Campaign bodies publish accepted chart poses at their walking/riding
       // cadence. Between inputs several display frames see the same pose.
       if(actor.vx==null && actor.vz==null){
-        const distance=Math.hypot(actor.x-previousX,actor.y-previousY,(actor.z??0)-previousZ);
         if(elapsed>=150 || distance>32)movingUntil=0;
         else if(distance>=1)movingUntil=time+280;
       }
-      const delta=Math.atan2(Math.sin(yaw-lastYaw),Math.cos(yaw-lastYaw));
-      const dp=pitch-lastPitch;
-      if(elapsed<150 && Math.hypot(delta,dp)/elapsed>.0006){
-        const lead=140/elapsed;
-        yawLead=Math.max(-.65,Math.min(.65,delta*lead));
-        pitchLead=Math.max(-.35,Math.min(.35,dp*lead));
-        lookUntil=time+180;
-      }
     }
     const gap=lastTime===null?0:time-lastTime;
-    lastTime=time;lastYaw=yaw;lastPitch=pitch;
+    lastTime=time;lastMode=mode;lastArrival=state.arrival;lastWarp=state.warpSequence;
     previousX=actor.x;previousY=actor.y;previousZ=actor.z??0;
     const holdingTurn=turn?.phase==='planning' || turn?.phase==='waiting';
     const thaw=holding && !holdingTurn;
@@ -93,55 +183,22 @@ export function createTurnRendering(renderer,onForecast){
     if(holdingTurn && !holding && !cameraChanged && savedMap===state.map &&
         still.width===source.width && still.height===source.height)showStill();
     const moved=Math.hypot(actor.x-startX,actor.y-startY,(actor.z??0)-startZ)>120;
-    const recoveryRound=turn?.recovery?turn.round:null;
-    if(changedMap || moved || revision!==game.predictionRevision || serial!==turn?.serial || preparationRound!==recoveryRound){
-      cancel();revision=game.predictionRevision;serial=turn?.serial;preparationRound=recoveryRound;
+    if(changedMap || moved || cut || revision!==game.predictionRevision ||
+        serial!==turn?.serial || round!==turn?.round || phase!==turn?.phase){
+      cancel();revision=game.predictionRevision;serial=turn?.serial;round=turn?.round;phase=turn?.phase;
       startX=actor.x;startY=actor.y;startZ=actor.z??0;
     }
-    const looking=time<lookUntil,moving=time<movingUntil || Math.hypot(actor.vx??0,actor.vy??0,actor.vz??0)>=1;
-    if((!holdingTurn && (gap>45 || !moving && !looking)) || doc.hidden){
+    const moving=time<movingUntil || Math.hypot(actor.vx??0,actor.vy??0,actor.vz??0)>=1;
+    if((!holdingTurn && (gap>45 || !moving && !lead.active)) || doc.hidden){
       cancel();
-    }else if(pending===null){
-      const work=idle=>{
-        pending=null;
-        if(doc.hidden || state.map!==lastMap || game.predictionRevision!==revision ||
-            game.playTurn?.serial!==serial || game.playTurn?.round!==turn?.round)return;
-        const localPreparation=turn?.recovery?.local && turn.phase==='planning';
-        const preparing=holdingTurn && turn?.recovery?.planningMs===30000;
-        const budget=preparing?8:holdingTurn?4:2;
-        const slack=idle?Math.min(budget,Math.max(holdingTurn && idle.didTimeout?1:0,idle.timeRemaining())):holdingTurn?budget:1;
-        if(slack<.5)return;
-        const deadline=performance.now()+slack;
-        forecast??=game.turnPredictions();
-        // Advance through short batches of simulated ticks. The forecast yields
-        // positions without ticking the live map or committing a player input.
-        while(!forecastDone && performance.now()<deadline){
-          const next=forecast.next();
-          if(next.done){forecastDone=true;break;}
-          if(next.value){
-            point=next.value;
-            if(preparing)preparedViews.set(point.choice+'/'+Math.ceil(point.seconds),point);
-            onForecast?.(point,game.playTurn);
-            if(game.playTurn?.source!=='network')game.warmTerrain?.(point);
-            // The chosen movement is the first forecast at each time step.
-            // Resume after warming the visible path through the upcoming turn.
-            if(localPreparation && point.seconds>=turn.turnSizeMs/1000)forecastDone=true;
-            break;
-          }
-        }
-        if(performance.now()<deadline){
-          let predicted=point??actor;
-          if(preparing && forecastDone && !localPreparation){
-            const poses=[actor,...preparedViews.values()];
-            const index=viewIndex++;
-            const yaw=[0,-0.35,0.35][Math.floor(index/poses.length)%3];
-            predicted={...poses[index%poses.length],yawDelta:yaw};
-          }
-          const ready=renderer.warmView(looking?{...predicted,yawDelta:yawLead,pitchDelta:pitchLead}:predicted,actor,deadline);
-          if(localPreparation && forecastDone && ready && !game.preparingTerrain)game.finishPreparation(turn.round);
-        }
-      };
-      pending=view.requestIdleCallback?view.requestIdleCallback(work,holdingTurn?{timeout:120}:undefined):view.setTimeout(()=>work(null),0);
+    }else{
+      const job=pending??{};
+      Object.assign(job,{state,time,game,turn,holdingTurn,moving,lead,stamp:performance.now(),cameraRevision:renderer.cameraInputRevision});
+      if(!pending){
+        pending=job;
+        job.id=view.requestIdleCallback?view.requestIdleCallback(idle=>work(job,idle),holdingTurn?{timeout:120}:undefined):
+          view.setTimeout(()=>work(job,null),0);
+      }
     }
     return {hold:holdingTurn,paint:holdingTurn?!holding:thaw};
   }
