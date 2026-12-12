@@ -282,7 +282,10 @@ test('F4 and the bumper search live modal controls without changing form values 
   const field=f.panel.querySelector('.cb-search');
   assert.equal(doc.activeElement,field);
   field.value='send';field.emit('input');
-  f.win.emit('keydown',{code:'F3',target:field});
+  assert.equal(caption(f.cap('KeyQ')),'Send message');
+  f.win.emit('keydown',{code:'Enter',target:field});
+  assert.equal(search.active,true);assert.equal(submissions,0);
+  assert.equal(draft.value,'unfinished message');
   const results=choices(f);
   assert.deepEqual(results.map(caption),['Send message']);
   tapKey(f,results[0]);
@@ -290,6 +293,7 @@ test('F4 and the bumper search live modal controls without changing form values 
   assert.equal(details.open,true);assert.equal(submissions,0);
   assert.equal(f.panel.parentElement,f.root);assert.equal(draft.value,'unfinished message');
   draft.focus();search.toggle();
+  f.win.emit('keydown',{code:'F3',target:f.panel.querySelector('.cb-search')});
   assert.equal(choices(f).length,2);
   f.win.emit('keydown',{code:'Escape',target:field});
   assert.equal(search.active,false);assert.equal(doc.activeElement,draft);
@@ -952,16 +956,98 @@ test('menu search lists registered commands, preserves availability and reaches 
   const field=search('Test cabinet');
   assert.equal(launches,0);
   hit('Enter',field);
+  assert.equal(launches,0);
+  assert.equal(f.panel.dataset.view,'search');
+  assert.equal(f.doc.activeElement,f.panel);
+  assert.equal(f.cap('KeyQ').dataset.command,'app.cabinet-one');
+  hit('KeyQ',f.panel);
   assert.equal(launches,1);
   assert.equal(f.panel.dataset.view,'play');
   f.board.openPage({id:'lens',title:'Lens',items:[{id:'near',label:'Near plane',run:()=>changes++}]});
   hit('F4');
   const near=search('near');
   hit('Enter',near);
+  assert.equal(f.panel.dataset.view,'search');
+  hit(f.command('page.lens.near').dataset.code,f.panel);
   assert.equal(f.board.pageId,'lens');
   assert.equal(changes,0);
   hit(f.command('near').dataset.code);
   assert.equal(changes,1);
+});
+
+test('on-screen Search Enter shows matches without executing, preserves typing on reopen and permits an empty result',()=>{
+  const launched=[];
+  const f=fixture(new Map(),undefined,['one','two'].map(id=>({
+    id,label:'Cabinet '+id,searchOnly:true,run:()=>launched.push(id)
+  })));
+  f.board.openSearch();
+  const field=f.root.querySelector('.cb-search');
+  field.value='Cabinet';field.emit('input');
+  assert.equal(f.cap('Enter').dataset.command,undefined);
+  tapKey(f,f.cap('Enter'));
+  assert.deepEqual(launched,[]);
+  assert.equal(f.doc.activeElement,f.panel);
+  assert.ok(f.command('app.one'));assert.ok(f.command('app.two'));
+  tapKey(f,f.command('app.two'));
+  assert.deepEqual(launched,['two']);
+  f.board.openSearch();
+  assert.equal(f.cap('Enter').dataset.kind,'type');
+  field.value='missing-entry';field.emit('input');
+  f.win.emit('keydown',{code:'Enter',target:field});
+  assert.equal(f.doc.activeElement,f.panel);
+  assert.equal(choices(f).length,0);
+  tapKey(f,f.cap('F3'));
+  assert.equal(f.doc.activeElement,field);
+  assert.equal(field.value,'missing-entry');
+  assert.equal(f.cap('Enter').dataset.kind,'type');
+  assert.deepEqual(launched,['two']);
+});
+
+test('Search previews live ranks and keeps direct Q, E and R selection separate from query typing',()=>{
+  const launched=[];
+  const labels=['Via cobalt','Cobalt two','Cobalt three','Cobalt four','Cobalt five','Cobalt','Notes'];
+  const f=fixture(new Map(),undefined,labels.map((label,index)=>({
+    id:'item-'+index,label,keywords:'cobalt',code:index===0?'KeyQ':undefined,run:()=>launched.push(label)
+  })));
+  const key=(code,extra={})=>f.win.emit('keydown',{code,target:f.doc.activeElement,...extra});
+  const query=text=>{
+    const field=f.root.querySelector('.cb-search');field.value=text;field.emit('input');
+  };
+  const visible=()=>Array.from('QWERTYU',letter=>caption(f.cap('Key'+letter)));
+  const ranked=['Cobalt','Cobalt two','Cobalt three','Cobalt four','Cobalt five','Via cobalt','Notes'];
+  f.board.openSearch();query('cobalt');
+  assert.deepEqual(visible(),ranked);
+  assert.equal(f.cap('KeyE').dataset.kind,'type');
+  key('KeyE');assert.deepEqual(launched,[]);
+  query('cobalt thr');assert.equal(caption(f.cap('KeyQ')),'Cobalt three');
+  assert.equal(caption(f.cap('KeyW')),'');
+  query('cobalt');key('Enter');assert.deepEqual(visible(),ranked);
+  assert.deepEqual(launched,[]);
+  key('F3');assert.equal(f.doc.activeElement.value,'cobalt');
+  assert.equal(f.cap('KeyQ').dataset.kind,'type');
+  key('Enter');key('KeyE');assert.deepEqual(launched,['Cobalt three']);
+  f.board.openSearch();tapKey(f,f.cap('Enter'));tapKey(f,f.cap('KeyR'));
+  assert.deepEqual(launched,['Cobalt three','Cobalt four']);
+  f.board.openSearch();key('KeyQ',{altKey:true});
+  assert.deepEqual(launched,['Cobalt three','Cobalt four','Cobalt']);
+});
+
+test('Search keeps the full keyboard and pages reachable after Enter',()=>{
+  const launched=[];
+  const f=fixture(new Map(),undefined,Array.from({length:170},(_,i)=>({
+    id:'opt-'+i,label:'Marble '+i,run:()=>launched.push(i)
+  })));
+  f.board.openSearch();
+  const field=f.root.querySelector('.cb-search');field.value='marble';field.emit('input');
+  f.win.emit('keydown',{target:field,code:'Enter'});
+  assert.ok(choices(f).length>26);
+  assert.equal(caption(f.cap('KeyP')),'Marble 9');
+  assert.equal(caption(f.cap('KeyA')),'Marble 10');
+  assert.equal(caption(f.cap('KeyM')),'Marble 25');
+  assert.equal(caption(f.cap('Digit1')),'Marble 26');
+  while(f.command('board.next-page'))tapKey(f,f.command('board.next-page'));
+  assert.deepEqual(launched,[]);
+  tapKey(f,f.command('app.opt-169'));assert.deepEqual(launched,[169]);
 });
 
 test('reformat alphabetizes the menu, persists changed keys and opens position controls',()=>{
@@ -1000,11 +1086,14 @@ test('first-visit discovery indexes option names without activating a setting an
   f.board.openSearch();
   const field=f.root.querySelector('.cb-search');
   field.value='Very fast';field.emit('input');
-  assert.equal(caption(f.cap('Enter')),'Mouse turn speed · Camera');
+  assert.equal(caption(f.cap('Enter')),'');
   const reads=builds;
   f.board.refresh();f.board.refresh();
   assert.equal(builds,reads);assert.equal(opens,0);assert.equal(changes,0);
   f.win.emit('keydown',{target:field,code:'Enter'});
+  assert.equal(opens,0);assert.equal(changes,0);
+  assert.equal(caption(f.cap('KeyQ')),'Mouse turn speed · Camera');
+  f.win.emit('keydown',{target:f.panel,code:'KeyQ'});
   assert.equal(f.board.pageId,'turn');assert.equal(changes,0);
   f.win.emit('keydown',{target:f.canvas,code:f.command('fast').dataset.code});
   assert.equal(changes,1);
