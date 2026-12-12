@@ -1071,6 +1071,67 @@ test('field editing leaves search unchanged when Backspace has nothing to delete
   assert.deepEqual(f.keys,[]);
 });
 
+test('Q-Star command search restores the launcher query and its backward selection',()=>{
+  const f=fixture(new Map(),undefined,[{id:'pickup',label:'Q-Star',run:()=>f.board.openPage({
+    id:'qstar-group',title:'Group',items:[{id:'invite',label:'Invite nearby peer',run:assert.fail}]
+  })}]);
+  f.board.openSearch();
+  const field=f.doc.activeElement;
+  field.setSelectionRange=function(start,end,direction){Object.assign(this,{selectionStart:start,selectionEnd:end,selectionDirection:direction});};
+  field.value='q-star';field.emit('input');field.setSelectionRange(1,4,'backward');
+  f.win.emit('keydown',{code:'Enter',target:field});tapKey(f,f.command('app.pickup'));
+  tapKey(f,f.cap('F4'));field.value='invite';field.emit('input');field.setSelectionRange(0,2,'forward');
+  f.board.back();assert.equal(f.board.pageId,'qstar-group');f.board.back();
+  assert.equal(f.panel.dataset.view,'search');assert.ok(f.doc.activeElement===field);
+  assert.deepEqual([field.value,field.selectionStart,field.selectionEnd,field.selectionDirection],['q-star',1,4,'backward']);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('Q-Star command search resumes the covered page once on Back or a result',()=>{
+  for(const match of [true,false]){
+    const f=fixture();let resumed=0;
+    f.board.openPage({id:'qstar-group',title:'Group',items:[{id:'archive',label:'History',run:assert.fail}],
+      onResume(){assert.equal(f.board.pageId,'qstar-group');resumed++;}});
+    tapKey(f,f.cap('F4'));assert.equal(resumed,0);
+    if(match){
+      const field=f.doc.activeElement;field.value='History';field.emit('input');
+      f.win.emit('keydown',{code:'Enter',target:field});tapKey(f,f.command('page.qstar-group.archive'));
+    }else f.board.back();
+    assert.equal(resumed,1);assert.deepEqual(f.keys,[]);
+  }
+});
+
+test('Q-Star command refresh keeps only a continuous press on the same live target',()=>{
+  for(const change of ['stable','moved','new owner','retargeted','canceled']){
+    const f=fixture(),calls=[];
+    const show=(owner,id,targetId='first')=>f.board.openPage({id:'qstar-task',title:'Task',refreshKey:owner,
+      items:[{id,targetId,label:id,run:()=>calls.push(id)}]});
+    show('offer-1','accept');
+    const target=f.command('accept');f.panel.emit('pointerdown',{target,pointerId:7});
+    show(change==='new owner'?'offer-2':'offer-1',change==='moved'?'decline':'accept',change==='retargeted'?'other':'first');
+    if(change==='moved')show('offer-1','accept');
+    if(change==='canceled')f.win.emit('pointercancel',{pointerId:7});
+    f.doc.hit=target;f.win.emit('pointerup',{pointerId:7});f.win.emit('pointerup',{pointerId:7});
+    assert.deepEqual(calls,change==='stable'?['accept']:[]);assert.deepEqual(f.keys,[]);
+  }
+});
+
+test('Q-Star command bound to Enter waits for a separate action after submitting a query',()=>{
+  for(const type of ['pointerdown','click']){
+    const f=fieldFixture(),grid=f.panel.querySelector('.cb-grid'),field=f.field('parcel');
+    let submissions=0,invites=0;
+    const page={id:'qstar-group',title:'Group',items:[{id:'invite',label:'Invite',code:'Enter',run:()=>invites++}]};
+    f.board.openField(field,assert.fail,()=>{submissions++;f.board.openPage(page);});
+    const target=f.cap('Enter');let stopped=false;
+    const event={target,pointerId:3,detail:0,stopPropagation(){stopped=true;}};
+    grid.emit(type,event);
+    if(!stopped)f.panel.emit(type,event);
+    if(type==='pointerdown'){f.doc.hit=target;f.win.emit('pointerup',event);}
+    assert.equal(submissions,1);assert.equal(invites,0);assert.ok(f.command('invite')===target);
+    tapKey(f,target);assert.equal(invites,1);assert.deepEqual(f.keys,[]);
+  }
+});
+
 test('the contact that opens the second view stays held through the automatic input-context switch',()=>{
   const f=fixture(new Map(),(id,down)=>{
     if(id==='up' && down){

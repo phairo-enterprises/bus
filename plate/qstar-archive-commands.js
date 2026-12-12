@@ -17,13 +17,21 @@ export function openQStarArchive(ctx,back,group,browser=globalThis){
   }
   async function run(label,action,done){
     const controller=new AbortController();
+    // Keep a completed read or export with its visit while F4 covers it. Leaving cancels it.
+    let finish;
+    function resume(){
+      if(!finish || controller.signal.aborted || !current())return;
+      const apply=finish;finish=null;
+      try{apply();}catch(error){home(error.message);}
+    }
     ctx.show({id:'qstar-archive-pending',title:label,description:'Back returns to signed pickup history.',
-      items:[],back:()=>home(),onClose:()=>controller.abort()});
+      items:[],back:()=>home(),onResume:resume,onClose:()=>controller.abort()});
     const current=ctx.currentVisit();
     try{
       const result=await action(controller.signal);
-      if(current())done(result);
-    }catch(error){if(current())home(error.message);}
+      finish=()=>done(result);
+    }catch(error){finish=()=>home(error.message);}
+    resume();
   }
   function download(){
     return run('Signing pickup history…',()=>encodeQStarArchive(group.peer),file=>{

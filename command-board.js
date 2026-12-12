@@ -305,7 +305,21 @@
     }
     function openPage(next) {
       if(!next?.id||!Array.isArray(next.items))return;
+      // A live repaint can keep a press only while the same command occupies the same key.
+      if(view==='page' && next.refreshKey!=null && next.id===page.id && next.refreshKey===page.refreshKey){
+        const previous=activeTable;
+        if(next!==page)page.onClose?.();
+        page=next;refresh(true);
+        for(const [token,press] of pending){
+          if(press.kind!=='key')continue;
+          const item=activeTable.get(press.code);
+          if(item?.id!==press.command || item?.targetId!==previous.get(press.code)?.targetId)pending.delete(token);
+        }
+        return;
+      }
+      const resume=view==='search' && next===page;
       setView('page',{page:next});
+      if(resume)next.onResume?.();
     }
     function taskItems() {
       const live = new Map([['game',{id:'game',label:'Game',run:close}]]);
@@ -345,10 +359,11 @@
     }
     function launchApp(app) {
       const origin=view;
+      const search=origin==='search'?{query,range:[searchField.selectionStart,searchField.selectionEnd,searchField.selectionDirection]}:null;
       close();
       app.run();
       if(view==='page' && (origin==='apps' || origin==='search')) {
-        launcher={origin,pageId:page.id};
+        launcher={pageId:page.id,search};
         refresh(true);
       }
     }
@@ -578,9 +593,13 @@
       if(view==='search'&&page){openPage(page);return;}
       if(['reformat','search','tasks'].includes(view)){openApps();return;}
       if(view==='page'&&launcher?.pageId===page.id) {
-        const origin=launcher.origin;
+        const {search}=launcher;
         launcher=null;
-        if(origin==='search')setView('search',{page:null});else openApps();
+        if(search){
+          query=search.query;
+          setView('search',{page:null});
+          if(search.range[0]!=null)searchField.setSelectionRange(...search.range);
+        }else openApps();
         return;
       }
       if(view==='page'&&page.back){page.back();return;}

@@ -4,11 +4,27 @@ import {filters,queryLimit,taskView,setTaskQuery,taskResults} from './qstar-task
 import {openQStarArchive} from './qstar-archive-commands.js';
 
 const key=(id,label,run)=>({id,label,run});
+// A refreshed page or a reopened keyboard can still be waiting on the same task action.
+const pendingActions=new WeakMap();
+async function runTaskAction(group,task,op,run){
+  if(!pendingActions.has(group))pendingActions.set(group,new Set());
+  const pending=pendingActions.get(group),id=[task.id,op,op==='cancel'?null:task.offer?.token].join(':');
+  if(pending.has(id))return;
+  pending.add(id);
+  try{await run();}finally{pending.delete(id);}
+}
 
 export function openQStarGroups(ctx,sharedRecords){
   const {edit,show}=ctx;
   const home=()=>openQStarGroups(ctx,sharedRecords);
   const visit=()=>ctx.currentVisit?.()??(()=>true);
+  async function duringVisit(action,done){
+    const current=visit();
+    let result;
+    try{result=await action();}
+    catch(error){if(current())throw error;return;}
+    if(current())return done(result);
+  }
   async function readCode(label,consume,back){
     const items=[key('enter','Enter code',()=>edit(label,'',consume,back))];
     if(navigator.clipboard?.readText)items.push(key('paste','Paste from clipboard',async()=>{
@@ -47,7 +63,7 @@ export function openQStarGroups(ctx,sharedRecords){
     }
     items.push(key('cancel-pairing','Cancel pairing',()=>{links.cancel(nonce);back();}),
       key('return','Return to group',()=>groupPage(group)));
-    observe(group,{id:'qstar-link-code',title:pairingTitle(row),description,content,back,items},refresh,true);
+    observe(group,{id:'qstar-link-code',refreshKey:nonce,title:pairingTitle(row),description,content,back,items},refresh,true);
   }
   async function prepare(group,start){
     let current=visit(),id;
@@ -65,10 +81,8 @@ export function openQStarGroups(ctx,sharedRecords){
     }
     if(current())codePage(group,id);
   }
-  async function finish(group,value,nonce){
-    const current=visit();
-    await group.links.finish(value.trim(),nonce);
-    if(current())groupPage(group);
+  function finish(group,value,nonce){
+    return duringVisit(()=>group.links.finish(value.trim(),nonce),()=>groupPage(group));
   }
   async function join(value){
     const current=visit(),code=value.trim(),invite=await readQStarInvitation(code);
@@ -88,19 +102,21 @@ export function openQStarGroups(ctx,sharedRecords){
   }
   function observe(group,page,render,linksOnly=false,expiresAt=Infinity){
     const revision=group.revision,links=group.links.revision;
-    const timer=setInterval(()=>{
+    function poll(){
       if(!ctx.isPage(page.id))return;
+      if(currentPickupGroup()!==group)return home();
       if(links!==group.links.revision || !linksOnly && revision!==group.revision || Date.now()>=expiresAt)render();
-    },750);
-    show({...page,onClose:()=>clearInterval(timer)});
+    }
+    const timer=setInterval(poll,750);
+    show({refreshKey:group.id,...page,onResume:poll,onClose:()=>clearInterval(timer)});
   }
   function taskPage(group,id,offset=0){
     const peer=group.peer,state=peer.state(),task=state.tasks.find(row=>row.id===id);
     if(!task)return groupPage(group);
     taskView(group).selected=id;
     const back=()=>groupPage(group),refresh=()=>taskPage(group,id,offset);
-    const update=async action=>{const current=visit();await action();if(current())refresh();};
-    const act=(id,label,run)=>key(id,label,()=>update(run));
+    const update=action=>duringVisit(action,refresh);
+    const act=(op,label,run)=>key(op,label,()=>runTaskAction(group,task,op,()=>update(run)));
     const items=[];
     if(task.status==='offered' && task.offer?.to===peer.id){
       items.push(act('accept','Accept offer',()=>peer.accept(id,task.offer.token)),
@@ -125,7 +141,8 @@ export function openQStarGroups(ctx,sharedRecords){
       total>size && 'Events '+(offset+1)+'–'+Math.min(offset+size,total)+' of '+total,
       ...task.history.slice(offset,offset+size).map(event=>
         new Date(event.at).toLocaleString()+' · '+(event.name||person(event.actor))+' · '+event.op+(event.note?' · '+event.note:''))];
-    observe(group,{id:'qstar-task',title:task.title,description:lines.filter(Boolean).join('\n'),back,items},
+    observe(group,{id:'qstar-task',refreshKey:[id,task.offer?.token,offset].join(':'),title:task.title,
+      description:lines.filter(Boolean).join('\n'),back,items},
       refresh,false,task.offer?.expiresAt);
   }
   function taskCommands(group,state,items,refresh){
@@ -149,23 +166,22 @@ export function openQStarGroups(ctx,sharedRecords){
     return result.summary;
   }
   function groupPage(group){
+    if(currentPickupGroup()!==group)return home();
     const peer=group.peer,state=peer.state(),refresh=()=>groupPage(group);
     const leader=state.members.find(p=>p.id===state.leader);
     const items=[
-      key('create','Create pickup task',()=>edit('Pickup task','',async title=>{
-        const current=visit(),id=await peer.create(title);
-        if(current())taskPage(group,id);
-      },refresh)),
+      key('create','Create pickup task',()=>edit('Pickup task','',
+        title=>duringVisit(()=>peer.create(title),id=>taskPage(group,id)),refresh)),
       key('invite','Invite nearby peer',()=>prepare(group,started=>group.links.offer(started))),
       key('join','Link a group peer',()=>readCode('Nearby invitation',join,refresh)),
       key('answer','Enter connection answer',()=>readCode('Connection answer',value=>finish(group,value),refresh))
     ];
     const pending=group.links.pending(),last=pending.filter(row=>row.hasCode).at(-1);
     if(pending.length)items.push(key('pairings','Pending pairings · '+pending.length,()=>pairings(group)));
-    if(last)items.push(key('last','Show last code',()=>codePage(group,last.nonce)));
+    if(last)items.push({...key('last','Show last code',()=>codePage(group,last.nonce)),targetId:last.nonce});
     items.push(key('archive','Signed pickup history',()=>openQStarArchive(ctx,refresh,group)));
     const summary=taskCommands(group,state,items,refresh);
-    items.push(key('leave','Leave group',async()=>{await group.leave();home();}));
+    items.push(key('leave','Leave group',()=>duringVisit(()=>group.leave(),home)));
     const description=[summary,leader?'Temporary leader · '+leader.name:'Electing a temporary leader',
       'Present · '+state.members.map(person=>person.name).join(', '),
       'Direct peer connections · '+group.links.connected,group.links.status,group.error].filter(Boolean).join('\n');
@@ -174,18 +190,17 @@ export function openQStarGroups(ctx,sharedRecords){
   }
   const active=currentPickupGroup();
   if(active){groupPage(active);return;}
+  const enter=(id,label,name)=>duringVisit(()=>openPickupGroup(id,label,name),groupPage);
   function create(){
-    edit('Pickup group name','',label=>edit('Participant name','',async name=>{
-      groupPage(await openPickupGroup(crypto.randomUUID(),label,name));
-    },create),home);
+    edit('Pickup group name','',label=>edit('Participant name','',
+      name=>enter(crypto.randomUUID(),label,name),create),home);
   }
   const items=[key('new','Create pickup group',create),
     key('join','Join nearby group',()=>readCode('Nearby invitation',join,home)),
     key('archive','Open signed pickup history',()=>openQStarArchive(ctx,home)),
-    key('saved','Reopen group',async()=>{
-      const groups=await savedPickupGroups();
-      show({id:'qstar-saved',title:'Saved pickup groups',description:groups.length?'':'No saved groups on this device.',
-        items:groups.map(g=>key(g.id,g.label,async()=>groupPage(await openPickupGroup(g.id,g.label,g.name)))),back:home});
-    }),key('records','Shared world pickup records',sharedRecords)];
+    key('saved','Reopen group',()=>duringVisit(savedPickupGroups,groups=>show({
+      id:'qstar-saved',title:'Saved pickup groups',description:groups.length?'':'No saved groups on this device.',
+      items:groups.map(g=>key(g.id,g.label,()=>enter(g.id,g.label,g.name))),back:home
+    }))),key('records','Shared world pickup records',sharedRecords)];
   show({id:'qstar',title:'Q-Star',items,back:ctx.back});
 }

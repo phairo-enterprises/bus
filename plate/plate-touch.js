@@ -226,6 +226,8 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     const key=event.target.closest('[data-qkey]');
     if (!key || event.button!==0) return;
     event.preventDefault();
+    // A synchronous submit can turn this same cap into a command before the event bubbles.
+    if (keyGrid) event.stopPropagation?.();
     key.setPointerCapture(event.pointerId);
     press(key.dataset.qkey,key.dataset.code,event.pointerId);
   },{signal});
@@ -234,6 +236,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     if (event.target.closest('[data-dismiss]')) {dismiss();return;}
     const key=event.target.closest('[data-qkey]');
     if (key && event.detail===0 && !event.pointerType) {
+      if (keyGrid) event.stopPropagation?.();
       press(key.dataset.qkey,key.dataset.code,'keyboard');release('keyboard',true);
     }
   },{signal});
