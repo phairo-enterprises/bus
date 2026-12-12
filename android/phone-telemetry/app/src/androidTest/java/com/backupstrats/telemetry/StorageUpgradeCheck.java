@@ -42,26 +42,30 @@ public final class StorageUpgradeCheck extends Instrumentation {
                 finish(ready ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
                 return;
             }
-            if (!"seed".equals(mode) && !"verify".equals(mode)) throw new AssertionError("Missing mode");
+            if (!"seed".equals(mode) && !"verify".equals(mode) && !"before".equals(mode))
+                throw new AssertionError("Missing mode");
             boolean seed = "seed".equals(mode);
-            check(PREVIOUS, seed ? """
+            if ("before".equals(mode)) {
+                android.content.Context context = getTargetContext();
+                android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+                boolean updated = info.lastUpdateTime > info.firstInstallTime;
+                result.putBoolean("reinstalled", updated);
+                if (!updated) throw new AssertionError("Missing reinstall");
+            }
+            check(result, PREVIOUS, seed ? """
                 if (localStorage.length) return false;
                 localStorage.setItem(race, '1');
                 localStorage.setItem(edition, '4.0');
                 localStorage.setItem(identity, 'fixture');
-                return true;
-                """ : """
-                return localStorage.getItem(race) === '1' && localStorage.getItem(edition) === '4.0' &&
-                    localStorage.getItem(identity) === 'fixture';
-                """);
-            check(CURRENT, seed ? """
+                """ : "");
+            check(result, CURRENT, seed ? """
                 if (localStorage.length) return false;
                 localStorage.setItem(edition, '5.0');
-                return true;
-                """ : """
-                return localStorage.getItem(race) === '1' && localStorage.getItem(edition) === '5.0' &&
-                    localStorage.getItem(identity) === null;
-                """);
+                """ : "");
+            // Chromium normally batches localStorage commits for five seconds.
+            // Keep the disposable writer alive before instrumentation exits.
+            // The separate pre-launch process must prove durable reads.
+            if (seed) Thread.sleep(7000);
             result.putString("storage_check", mode + "_passed");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable problem) {
@@ -118,7 +122,7 @@ public final class StorageUpgradeCheck extends Instrumentation {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private void check(String origin, String action) throws InterruptedException {
+    private void check(Bundle result, String origin, String action) throws InterruptedException {
         CountDownLatch done = new CountDownLatch(1);
         AtomicBoolean valid = new AtomicBoolean();
         runOnMainSync(() -> {
@@ -135,13 +139,21 @@ public final class StorageUpgradeCheck extends Instrumentation {
                 }
                 @Override public void onPageFinished(WebView v, String url) {
                     if (v != view) return;
-                    String code = "self.origin === '" + origin + "' && (() => {" + """
+                    String code = "self.origin === '" + origin + "' && (() => {const old=" +
+                        PREVIOUS.equals(origin) + ",verified=" + "verify".equals(mode) + ";" + """
                         const race='max.plate.race-best.v1/upgrade-test/123';
                         const edition='max.world.graphics-edition.v1';
                         const identity='max.spacetime.identity.v1:upgrade-test';
-                        """ + action + "})()";
+                        """ + action + """
+                        return [document.baseURI === self.origin+'/',
+                            localStorage.getItem(race) === (old || verified ? '1' : null),
+                            localStorage.getItem(edition) === (old ? '4.0' : '5.0'),
+                            localStorage.getItem(identity) === (old ? 'fixture' : null)];
+                    })()
+                    """;
                     v.evaluateJavascript(code, value -> {
-                        valid.set("true".equals(value));
+                        result.putString(PREVIOUS.equals(origin) ? "source_checks" : "destination_checks", value);
+                        valid.set("[true,true,true,true]".equals(value));
                         done.countDown();
                     });
                 }

@@ -400,6 +400,20 @@ def check_storage(mode):
                    PACKAGE + ".test/" + PACKAGE + ".StorageUpgradeCheck")
     assert "storage_check=" + mode + "_passed" in result and "INSTRUMENTATION_CODE: -1" in result, result
     evidence["storage_" + mode] = "passed"
+    print("Verified fixture storage:", mode, flush=True)
+
+
+def hosted_storage(label):
+    if not args.storage_fixture:
+        return
+    checks = page.read("""({
+        progress: localStorage.getItem('max.plate.race-best.v1/upgrade-test/123') === '1',
+        conflict: localStorage.getItem('max.world.graphics-edition.v1') === '5.0',
+        private: localStorage.getItem('max.spacetime.identity.v1:upgrade-test') === null
+    })""")
+    evidence["storage_" + label] = checks
+    print("Hosted storage", label, checks, flush=True)
+    assert checks == {"progress": True, "conflict": True, "private": True}, checks
 
 
 def network_ready(label):
@@ -428,16 +442,20 @@ try:
         check_storage("seed")
     assert "Success" in adb("install", "-r", args.apk.resolve()), "APK install failed"
     assert "DEBUGGABLE" in shell("dumpsys", "package", PACKAGE), "Debug APK required"
+    if args.storage_fixture:
+        check_storage("before")
     for permission in ("ACTIVITY_RECOGNITION", "POST_NOTIFICATIONS"):
         shell("pm", "grant", PACKAGE, "android.permission." + permission)
     network_ready("cold")
     open_page()
+    hosted_storage("cold")
     exercise()
     close_page()
     # Force-stop and relaunch the same emulator package with the existing
     # WebView cache and the recorder stopped. A fresh port must reconnect.
     network_ready("warm")
     open_page()
+    hosted_storage("warm")
     page.sock.settimeout(120)
     wait_for("reconnected Android port", lambda s: s.get("title") and s.get("native") and s.get("privateViews") == [])
     activate("#immersion-prompt")
