@@ -243,6 +243,42 @@ test('a saved bot or the end of a walk can rejoin the tour from the Peer entry b
   }finally{game.destroy();}
 });
 
+test('an old suspended bot near the Peer ramp can recover through an earned jump',()=>{
+  const game=createPlateGame(null);
+  try{
+    const state=game.start({mode:'play'});
+    for(const [offset,groundJump] of [[0,true],[0,false],[1,true]]){
+      const browser=device(),prior=createWorldDemo(browser);
+      // Coordinates from a previous millimetre save read as an exact
+      // local pose. The stationary body is below the gravity plane.
+      const start={...state,actor:{...state.actor,x:3490189/4096,y:1807962/4096+offset,
+        z:2215498/4096,grounded:false,inVoid:true},abilities:{...state.abilities,groundJump}};
+      prior.start(start);
+      const before=prior.view({...start,tick:120}).actor;
+      prior.stop();
+      const saved=JSON.parse(browser.values.get(key));
+      assert.equal(saved.blocked,120);
+      assert.equal(saved.body.inVoid,true);
+      const resumed=createWorldDemo(browser);
+      resumed.start(state);
+      let actor=resumed.view(state).actor,board=false,rejoined=false;
+      assert.deepEqual([actor.x,actor.y,actor.z],[before.x,before.y,before.z]);
+      for(let tick=1;tick<=1200;tick++){
+        const a=resumed.view({...state,tick}).actor;
+        assert.ok(Math.hypot(a.x-actor.x,a.y-actor.y,a.z-actor.z)<9);
+        if(a.grounded && a.z>487)board=true;
+        if(a.grounded && Math.hypot(a.x-600,a.z-320)<12){rejoined=true;break;}
+        if(offset || !groundJump)assert.deepEqual([a.x,a.y,a.z],[before.x,before.y,before.z]);
+        actor=a;
+      }
+      assert.equal(board,groundJump && !offset);
+      assert.equal(rejoined,board);
+      resumed.stop();
+    }
+    assert.deepEqual(game.getState().actor,state.actor);
+  }finally{game.destroy();}
+});
+
 test('a tour without a ground jump cannot invent an exit over the Peer counter',()=>{
   const game=createPlateGame(null),demo=createWorldDemo({});
   try{

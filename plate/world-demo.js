@@ -1,10 +1,10 @@
 import {PLATE_HZ,PLATE_SCALE,MOVEMENT_COMPONENTS,compileMovement,spawnPlateBody,stepPlateBody} from './plate-movement.js?v=void-20261202-1';
 import {readAttractBot,writeAttractBot} from './attract-bot-state.js';
 import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
-import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
+import {WORLD_PLACES,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {restaurantCounter,restaurantServicePoint} from './restaurant-sections.js';
 import {nookMouthAt} from './nook-ride.js';
-import {plateFloorAt,platesAtFixed} from './tectonic-plates.js?v=void-20261202-1';
+import {plateFloorAt,plateFloorAtFixed,platesAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 import {PROOF_COURSE,PROOF_MAP,proofPosition,readProofReplay,sampleAt} from './demo-proof-course.js';
 export {PROOF_COURSE,PROOF_MAP,proofPosition,buildProofCourseScene} from './demo-proof-course.js';
 
@@ -49,6 +49,15 @@ function makeBot(state,browser,local,canWrite) {
   function leaveCounter(x,z){
     if(!counter)return;
     const left=Math.max(peer.minX,counter.x-counter.halfWidth-map.space.radius);
+    // Older bot checkpoints can be parked just off the board after a
+    // millimetre round trip. A normal vertical jump lets the sphere land
+    // under physics without editing the checkpoint or inventing support.
+    if(body.inVoid && !body.grounded && blocked>PLATE_HZ && !body.vy && !body.vx && !body.vz &&
+        z>=peer.maxZ && plan.leap && abilities?.groundJump){
+      const height=y=>Math.round(plateToWorld(x,y/scale,z).y*1000);
+      for(const p of platesAtFixed(map,body.x,body.z,scale))if(p.id==='nook-peer-1-0' &&
+          height(plateFloorAtFixed(p,body.x,body.z,scale))===height(body.y))return {jump:true};
+    }
     // A local save or the final frame of a recent walk can be on the
     // sloping entry, outside the deck's graph. Line up on the actual board
     // and walk back to the deck before using the counter exit.
