@@ -25,8 +25,8 @@ const validEpoch=epoch=>Number.isSafeInteger(epoch?.first) && epoch.first>=1 &&
   validPair(epoch.components,c=>c && [c.speed,c.jump,c.gravity].every(Number.isSafeInteger));
 function playEpoch(epoch,commands){
   let poses=epoch.start,contacts=[];
-  for(const [i,inputs] of commands.entries()){
-    const {next,contact}=step(poses,epoch.components,inputs);poses=next;
+  for(let i=0;i<commands.length;i++){
+    const {next,contact}=step(poses,epoch.components,commands[i]);poses=next;
     if(contact)contacts.push(epoch.first+i);
   }
   return {end:poses.map(snapshot),contacts};
@@ -47,33 +47,64 @@ export function rationalizePeerEpoch(epoch,proof){
     !validPair(proof?.end,row=>Array.isArray(row) && row.length===4 && Array.from(row).every(Number.isSafeInteger)) ||
     !Array.isArray(proof.contacts) || proof.contacts.length>epoch.commands.length ||
     !Array.from(proof.contacts).every(Number.isSafeInteger))return {status:'invalid'};
-  const missing=[],commands=[];
-  for(const [index,row] of epoch.commands.entries()){
+  const missing=[];
+  for(let index=0;index<epoch.commands.length;index++){
+    const row=epoch.commands[index];
     if(!Array.isArray(row) || row.length!==2)return {status:'invalid'};
-    commands.push(row.slice());
-    for(const [seat,input] of row.entries()){
-      if(input===null)missing.push({index,seat});
-      else if(!validInput(input))return {status:'invalid'};
+    for(let seat=0;seat<2;seat++){
+      if(row[seat]===null)missing.push({index,seat});
+      else if(!validInput(row[seat]))return {status:'invalid'};
     }
+  }
+  if(!missing.length){
+    const replay=playEpoch(epoch,epoch.commands);
+    const match=sameValues(replay.contacts,proof.contacts) &&
+      replay.end.every((row,i)=>sameValues(row,proof.end[i]));
+    return {status:match?'verified':'mismatch',replay};
   }
   if(missing.length>2)return {status:'unknown',missing:missing.length};
-  const expected=JSON.stringify({end:proof.end,contacts:proof.contacts});
-  const count=alphabet.length**missing.length;
-  let matches=0,inferred;
-  for(let n=0;n<count;n++){
-    let code=n;
-    for(const {index,seat} of missing){
-      commands[index][seat]=alphabet[code%alphabet.length];
-      code=Math.floor(code/alphabet.length);
+  return completeSparse(epoch,proof,missing);
+}
+
+function sameValues(a,b){
+  return a.length===b.length && a.every((value,i)=>value===b[i]);
+}
+
+function completeSparse(epoch,proof,missing){
+  const commands=epoch.commands.slice();
+  for(const {index} of missing)commands[index]=epoch.commands[index].slice();
+  // Each step returns fresh poses. A later choice cannot undo an earlier
+  // contact or insert a contact whose slot has already passed.
+  function advance(state,from,to){
+    let {poses,hits}=state;
+    for(let i=from;i<to;i++){
+      const {next,contact}=step(poses,epoch.components,commands[i]);
+      if(contact!==(proof.contacts[hits]===epoch.first+i))return null;
+      if(contact)hits++;
+      poses=next;
     }
-    const replay=playEpoch(epoch,commands);
-    const match=JSON.stringify(replay)===expected;
-    if(!missing.length)return {status:match?'verified':'mismatch',replay};
-    if(!match)continue;
-    if(++matches===1)inferred=missing.map(({index,seat})=>({slot:epoch.first+index,seat,input:{...commands[index][seat]}}));
-    else return {status:'ambiguous'};
+    return {poses,hits};
   }
-  return matches?{status:'compatible',inferred}:{status:'mismatch'};
+  const [first,second]=missing,last=second?.index??first.index;
+  const prefix=advance({poses:epoch.start,hits:0},0,first.index);
+  if(!prefix)return {status:'mismatch'};
+  // Keep the original enumeration order. Each first input has its own
+  // checkpoint, even when several inputs produce indistinguishable poses.
+  const checkpoints=[],count=alphabet.length**missing.length;
+  let inferred;
+  for(let n=0;n<count;n++){
+    const i=n%alphabet.length;
+    commands[first.index][first.seat]=alphabet[i];
+    if(second)commands[second.index][second.seat]=alphabet[Math.floor(n/alphabet.length)];
+    if(n<alphabet.length)checkpoints[i]=last===first.index?prefix:advance(prefix,first.index,last);
+    if(!checkpoints[i])continue;
+    const result=advance(checkpoints[i],last,commands.length);
+    if(!result || result.hits!==proof.contacts.length ||
+       !result.poses.every((pose,j)=>sameValues(snapshot(pose),proof.end[j])))continue;
+    if(inferred)return {status:'ambiguous'};
+    inferred=missing.map(({index,seat})=>({slot:epoch.first+index,seat,input:{...commands[index][seat]}}));
+  }
+  return inferred?{status:'compatible',inferred}:{status:'mismatch'};
 }
 // Both participants replay the same two ordered input streams from the
 // agreed rendezvous. Only matching independently computed epochs count.
