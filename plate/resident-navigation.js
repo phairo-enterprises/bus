@@ -53,9 +53,20 @@ export function supportedForecast(map,peer,goal){
 // Build a shared visibility graph once per layout. An edge belongs to a
 // single convex deck. Two decks share a node only at a common floor height.
 // No straight-line shortcut between stacked decks or across a missing lip.
-export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveContact=false}={}){
+export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveContact=false,trackWalls=false}={}){
   const decks=new Map(),goals=new Map();
-  const open=(a,b,d,depart=false)=>!residentPathBlocked(a,b,d.walls,depart);
+  const tracked=[];
+  function wallsOn({minX,minZ,maxX,maxZ},obstacles){
+    return obstacles.filter(s=>s.x+s.halfWidth+radius>=minX && s.x-s.halfWidth-radius<=maxX &&
+      s.z+s.halfDepth+radius>=minZ && s.z-s.halfDepth-radius<=maxZ);
+  }
+  // Save only graph and destination tests, including rejected connections.
+  // A resident's first step is always tested against the current home walls.
+  function open(a,b,d){
+    const blocked=residentPathBlocked(a,b,d.walls);
+    d.tests?.push({a,b,blocked});
+    return !blocked;
+  }
   function attach(d,n){
     for(const other of d.nodes)if(open(n.p,other.p,d)){
       const cost=span(n.p,other.p);
@@ -85,10 +96,16 @@ export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveCon
   for(const surface of [...grounds].sort((a,b)=>a.minX-b.minX)){
     if(surface.corners || surface.drifting || surface.workshop || surface.region==='basin-skin' ||
         surface.maxX-surface.minX<radius || surface.maxZ-surface.minZ<radius)continue;
-    const {minX,minZ,maxX,maxZ}=surface;
-    const walls=solids.filter(s=>s.x+s.halfWidth+radius>=minX && s.x-s.halfWidth-radius<=maxX &&
-      s.z+s.halfDepth+radius>=minZ && s.z-s.halfDepth-radius<=maxZ);
+    const {minX,minZ,maxZ}=surface;
+    const walls=wallsOn(surface,solids);
     const d={surface,walls,nodes:[]};
+    if(trackWalls){
+      tracked.push(d);
+      if(walls.length){
+        d.walls=walls.map(s=>({...s}));
+        d.tests=[];
+      }
+    }
     for(const s of walls){
       for(const x of [Math.floor(s.x-s.halfWidth)-radius-2,Math.ceil(s.x+s.halfWidth)+radius+2])
         for(const z of [Math.floor(s.z-s.halfDepth)-radius-2,Math.ceil(s.z+s.halfDepth)+radius+2]){
@@ -121,11 +138,11 @@ export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveCon
     }
     return best;
   }
-  return function route(home,start,placeId,target){
+  function route(home,start,placeId,target){
     const from=decks.get(home.id),to=decks.get(placeId);
     if(!from || !to || !inside(from.surface,start.x,start.z) || !inside(to.surface,target.x,target.z) ||
       Math.abs(plateFloorAt(to.surface,target.x,target.z)-target.y)>1e-6)return null;
-    if(from===to && open(start,target,from,leaveContact))return [{point:target,surface:from.surface}];
+    if(from===to && !residentPathBlocked(start,target,from.walls,leaveContact))return [{point:target,surface:from.surface}];
     const key=[placeId,target.x,target.z].join('/');
     if(!goals.has(key))goals.set(key,paths(to,target));
     const routes=goals.get(key);
@@ -134,7 +151,7 @@ export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveCon
       const path=routes.get(n);
       if(!path)continue;
       const length=span(start,n.p)+path.cost;
-      if(length<cost && open(start,n.p,from,leaveContact)){node=n;cost=length;}
+      if(length<cost && !residentPathBlocked(start,n.p,from.walls,leaveContact)){node=n;cost=length;}
     }
     if(!node)return null;
     const result=[{point:node.p,surface:from.surface}];
@@ -143,5 +160,30 @@ export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveCon
       result.push({point:next?.p??target,surface});node=next;
     }
     return result;
+  }
+  // The caller guarantees the same fixed decks. A wall can move within a
+  // pixel and still cut a segment, even with identical integer corner nodes.
+  if(trackWalls)route.refreshWalls=next=>{
+    const updates=[];
+    for(const d of tracked){
+      const walls=wallsOn(d.surface,next);
+      if(walls.length!==d.walls.length)return false;
+      let moved=false;
+      for(let i=0;i<walls.length;i++){
+        const s=walls[i],p=d.walls[i];
+        if(s.x===p.x && s.z===p.z && s.halfWidth===p.halfWidth && s.halfDepth===p.halfDepth && s.top===p.top)continue;
+        if(Math.floor(s.x-s.halfWidth)!==Math.floor(p.x-p.halfWidth) ||
+           Math.ceil(s.x+s.halfWidth)!==Math.ceil(p.x+p.halfWidth) ||
+           Math.floor(s.z-s.halfDepth)!==Math.floor(p.z-p.halfDepth) ||
+           Math.ceil(s.z+s.halfDepth)!==Math.ceil(p.z+p.halfDepth))return false;
+        moved=true;
+      }
+      if(!moved)continue;
+      for(const {a,b,blocked} of d.tests)if(residentPathBlocked(a,b,walls)!==blocked)return false;
+      updates.push([d,walls.map(s=>({...s}))]);
+    }
+    for(const [d,walls] of updates)d.walls=walls;
+    return true;
   };
+  return route;
 }

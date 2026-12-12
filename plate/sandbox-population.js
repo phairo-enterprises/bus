@@ -209,7 +209,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       settlement=Promise.resolve(support?.then?support.then(settle):settle(support)).catch(()=>{}).finally(()=>{settlement=null;});
     }
   }
-  let lastSeries,lastCounters;
+  let lastSeries,lastCounters,lastGraph;
   function arrange(map){
     const previous=entries;
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
@@ -231,8 +231,6 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     if(!grounds.length){nearest=[];market.routes(entries,activeClock);return;}
     const restaurants=restaurantSections(map.worldLayout?.places??WORLD_PLACES);
     const obstacles=[...(map.space.solids??[]),...restaurants.map(restaurantCounter)];
-    let graph;
-    const navigate=(...args)=>(graph??=createResidentNavigation(surfaces,obstacles))(...args);
     const clearance=clearanceIndex(source);
     // A visit grows only the drifting city foundations. Keep the other
     // households' routes if the same departure, counter and flight path
@@ -250,10 +248,15 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     lastSeries=series;
     lastCounters=series && drifts?.size===cities.length && cities.every(p=>drifts.get(p.id)?.place.cityTectonics && p.y===arcadeCourt.floor)
       ?counters:null;
+    // Drifting foundations never enter the fixed walking graph. Across
+    // compatible visits only their counters can change its connections.
+    const sameGraph=retain && lastCounters && lastGraph?.refreshWalls(obstacles);
+    let graph=sameGraph?lastGraph:null;
+    const navigate=(...args)=>(graph??=createResidentNavigation(surfaces,obstacles,{trackWalls:Boolean(lastCounters)}))(...args);
     const swept=retain?[...priorCounters,...counters]:[];
     function retained(entry,old){
       const d=old?.dining,h=entry.home;
-      if(!retain || !lastCounters || !d || d.trips[0].surface || h.drifting || old.home.drifting ||
+      if(!retain || !lastCounters || !d || h.drifting || old.home.drifting ||
          h.id!==old.home.id || entry.x!==old.x || entry.z!==old.z || entry.spanX!==old.spanX || entry.spanZ!==old.spanZ)return;
       const a=d.base,b=d.target;
       // A moving foundation cannot lower the vehicle's ceiling when the
@@ -264,10 +267,23 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       }
       const section=residentCounter(restaurants,h,a);
       if(section.id!==d.section.id || Math.round(section.x)!==b.x || Math.round(section.z)!==b.z || section.y!==b.y)return;
-      if(d.mode==='vehicle'){
+      if(d.mode==='vehicle' || d.trips[0].surface){
+        // Even a walk uses the old flight clearance to preserve saved meal clocks.
         const over=s=>crosses(a,b,s.left,s.right,s.near,s.far);
         if(counters.some((s,i)=>over(s)!==over(priorCounters[i])))return;
-        if(!drifts.has(section.placeId) && navigate(h,a,section.placeId,b))return;
+        if(sameGraph)return {...d,section};
+        // A moving counter can block a corner or open a shorter walk. Check
+        // the current path before reusing its schedule and occupied cells.
+        const path=drifts.has(section.placeId)?null:navigate(h,a,section.placeId,b);
+        if(d.mode==='vehicle'){
+          if(path)return;
+        }else{
+          if(path?.length!==d.trips.length)return;
+          for(let i=0;i<path.length;i++){
+            const {point:p,surface}=path[i],leg=d.trips[i],q=leg.route.points[1];
+            if(surface.id!==leg.surface.id || p.x!==q.x || p.y!==q.y || p.z!==q.z)return;
+          }
+        }
       }
       return {...d,section};
     }
@@ -310,6 +326,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       }
       for(const key of occupied){if(!index.has(key))index.set(key,[]);index.get(key).push(entry);}
     }
+    lastGraph=lastCounters?graph:null;
     if(sharedSeed===null)market.routes(entries,activeClock);
   }
   function coveredSlots(peers){
