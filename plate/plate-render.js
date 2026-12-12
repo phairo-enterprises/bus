@@ -1449,11 +1449,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         drawRear(faceLens);
       }finally{faceLens.layers.mask=mask;}
     }
-    function drawOuterSphere(){
+    function drawOuterSphere(retain=true){
       sphereComparison??=createSphereComparison(T,renderer,submissions.world);
-      sourceRevision??=createSphereSourceRevision(T);
-      const shellInk=eyeBody.mesh.visible?eyeBody.mesh.material.color.getHex():-1;
-      const revision=sourceRevision(scene,state.tick,volume)+'/'+shellInk;
+      let revision;
+      if(retain){
+        sourceRevision??=createSphereSourceRevision(T);
+        const shellInk=eyeBody.mesh.visible?eyeBody.mesh.material.color.getHex():-1;
+        revision=sourceRevision(scene,state.tick,volume)+'/'+shellInk;
+      }else{
+        // A single comparison always draws fresh and releases the targets.
+        scene.updateMatrixWorld();
+      }
       return sphereComparison.draw(lens,camera,canvas.width,canvas.height,paintInward,revision);
     }
     // With projection active, actual sky/geometry fragments cover the hologram.
@@ -1485,7 +1491,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,true,true);
         occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]),true);
           if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,volume.environment.near);
-          options.compareFrame('sphere',drawOuterSphere()?canvas:null);
+          options.compareFrame('sphere',drawOuterSphere(false)?canvas:null);
         }finally{
           releaseComparison();
           fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,false,true);
