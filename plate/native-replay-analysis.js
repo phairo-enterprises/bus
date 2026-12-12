@@ -1,6 +1,7 @@
 import {nativeMovementHistory,nativeInputNames} from './native-movement-history.js';
 import {poseKeys} from './native-exact-replay.js';
-import {nativeLayouts} from './native-replay-geometry.js';
+import {nativeLayouts,readNativeGeometry} from './native-replay-geometry.js';
+import {replayDigest} from './replay-digest.js';
 import {PLATE_HZ} from './plate-movement.js';
 
 // Limit the search to retained detailed ticks. Earlier sparse checkpoints
@@ -20,6 +21,21 @@ export function inspectNativeReplay(scene) {
   if(Array.isArray(exact?.collisions) && exact.collisions.length<=PLATE_HZ*30)
     for(const value of exact.collisions)if(typeof value?.digest==='string')
       collisions.set(value.digest,collisions.has(value.digest)?null:value.data);
+  // Exact simulation already validated each reached window. After a gap,
+  // check the window and any shared layout before displaying environment data.
+  const verifiedWindows=new Set();
+  function environment(digest){
+    const source=collisions.get(digest);
+    if(!source)return;
+    if(!verifiedWindows.has(digest)){
+      try{
+        if(replayDigest(JSON.stringify(source))!==digest)return;
+        readNativeGeometry(source,exact.identity?.environment?.mapId,layouts);
+        verifiedWindows.add(digest);
+      }catch{return;}
+    }
+    return source.layout===undefined?source:layouts.get(source.layout)?.data;
+  }
   // An input can be lost at either edge, including a tick still represented
   // by a nine-field checkpoint. Never use the checkpoint as an admission.
   const first=Math.min(range.firstDetail,...steps.keys()),last=Math.max(range.lastDetail,...steps.keys());
@@ -35,8 +51,7 @@ export function inspectNativeReplay(scene) {
       !exact?'Missing v2 native seed, component, basis and collision history.':
       result?.dependency??(!result?'Missing admission step at tick '+tick+'.':null);
     const status=result?.body?'agrees':divergence?'diverged':'unavailable';
-    const source=collisions.get(step?.collision),layout=layouts.get(source?.layout);
-    const data=source?.layout===undefined?source:layout?.conflicts?null:layout?.data,space=data?.space;
+    const data=environment(step?.collision),space=data?.space;
     const previous=steps.get(tick-1);
     return {tick,status,dependency,differences,fields,
       component:structuredClone(step?.boundary && step.component?step.component:exact?.identity?.component),
@@ -53,6 +68,7 @@ export function inspectNativeReplay(scene) {
   const starts=[],intervals=[];
   for(let tick=first;tick<=last;tick++){
     const result=history.replay(tick);
+    if(result?.body || result?.divergence?.tick===tick)verifiedWindows.add(steps.get(tick).collision);
     if(result?.body){
       if(result.start===tick){
         starts.push(tick);intervals.push({first:tick,last:tick});

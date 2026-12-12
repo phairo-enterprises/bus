@@ -79,6 +79,11 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
     if(version!==undefined && row.version!==version)throw Error('Scene changed in another tab. Reopen before saving.');
     return row;
   }
+  function advance(row){
+    if(!Number.isSafeInteger(row.version) || row.version<0 || !Number.isSafeInteger(row.version+1))
+      throw Error('Scene revision unavailable. Save as a new scene.');
+    row.version++;
+  }
   function contents(row,read,done){
     read('work/'+row.id,work=>{
       if(typeof work!=='string')throw Error('Missing working snapshot for '+row.name+'.');
@@ -146,8 +151,11 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
       const branch=validate(text);
       return access((index,read,write,done)=>{
         let row;
-        if(id)row=find(index,id,version);
-        else{
+        if(id){
+          row=find(index,id,version);
+          if(sourceId!==undefined && (row.sourceId??null)!==sourceId)
+            throw Error('Scene source changed. Reopen the original before saving.');
+        }else{
           const key=makeId();
           // A selected sibling may be the only remaining reference to this original.
           if(index.rows.some(r=>r.id===key || (original && !sourceId && r.sourceId===key)))
@@ -165,17 +173,30 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
           }
           index.rows.push(row);
         }
-        row.tick=branch.session.tick;
-        row.version++;
-        index.latest=row.id;
-        write('work/'+row.id,text);
-        write(directory,index);
-        done({...row,branch});
+        function commit(){
+          advance(row);
+          row.tick=branch.session.tick;
+          index.latest=row.id;
+          write('work/'+row.id,text);
+          write(directory,index);
+          done({...row,branch});
+        }
+        // A restored directory can reuse an ID and revision for a different
+        // original. Match the selected file inside the same write transaction.
+        if(row.sourceId && (id || sourceId)){
+          read('original/'+row.sourceId,file=>{
+            if(!file || typeof file.text!=='string' || typeof file.filename!=='string')
+              throw Error('Missing original snapshot for '+row.name+'.');
+            if(original && (file.text!==original.text || file.filename!==original.filename))
+              throw Error('Original snapshot changed. Reopen the source before saving.');
+            commit();
+          });
+        }else commit();
       });
     },
     rename:(id,name,version)=>access((index,read,write,done)=>{
       const row=find(index,id,version);
-      row.name=title(name);row.version++;
+      row.name=title(name);advance(row);
       write(directory,index);
       done(row);
     })

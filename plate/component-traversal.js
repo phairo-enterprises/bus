@@ -139,7 +139,7 @@ export function createMovementLibrary(storage) {
     }
     return structuredClone([...entries.values()]);
   }
-  function retain(data,choice,expectedRevision){
+  function retain(data,choice,expectedRevision,packaged=false){
     if(choice!=null && !['replace','fork'].includes(choice))throw Error('Choose Replace or Fork.');
     const existing=data.id?find(data.id):null;
     if(choice==='replace' && (!existing || (expectedRevision!=null && expectedRevision!==existing.revision)))throw stale();
@@ -149,7 +149,8 @@ export function createMovementLibrary(storage) {
     const revision=fresh?1:existing?.revision??data.revision??1;
     const row=rowFor({...data,id,revision});
     if(existing && !fresh){
-      if(row.sourceDigest===existing.sourceDigest && row.name===existing.name && row.origin===existing.origin && row.preset===existing.preset)
+      if((!packaged || data.revision===existing.revision) && row.sourceDigest===existing.sourceDigest &&
+          row.name===existing.name && row.origin===existing.origin && row.preset===existing.preset)
         return existing;
       if(choice!=='replace')throw Object.assign(Error('Movement variant already exists. Choose Replace or Fork.'),
         {code:'conflict',existing});
@@ -164,7 +165,8 @@ export function createMovementLibrary(storage) {
   }
   function importVariant(data,choice,expectedRevision){
     if(typeof data==='string')data=JSON.parse(data.replace(/^\uFEFF/,''));
-    return retain(data?.format===format?readVariant(data):legacy(data),choice,expectedRevision);
+    const packaged=data?.format===format;
+    return retain(packaged?readVariant(data):legacy(data),choice,expectedRevision,packaged);
   }
   function exportVariant(id){
     const row=find(id);

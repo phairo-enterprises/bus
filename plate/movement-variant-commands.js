@@ -10,7 +10,7 @@ const reference=source=>compileMovement(definition(source)).id+'@'+digest(defini
 
 export function openMovementVariants(ctx,back,browser=window,inspectSource){
   const {game,movementLibrary:library}=ctx,doc=browser.document;
-  let source,origin,lab,row,live,sessionNote='';
+  let source,origin,lab,row,live,sessionNote='',request=0;
   // A reopened page can now point at a different proposal or saved revision.
   function visit(present){
     let current;
@@ -71,6 +71,11 @@ export function openMovementVariants(ctx,back,browser=window,inspectSource){
     sessionNote=changed?'Applied for this session only.':'Equipped '+lab.state().name+'.';
     show();
   }
+  function confirmed(saved){
+    const packet=library.exportVariant(saved.id);
+    if(JSON.stringify(packet)!==JSON.stringify(saved))throw Error('Saved revision changed. Reopen the variant.');
+    return packet;
+  }
   function retain(operation){
     function commit(choice,revision){
       let saved;
@@ -80,7 +85,7 @@ export function openMovementVariants(ctx,back,browser=window,inspectSource){
         const existing=error.existing;
         showPage({id:'movement-conflict',title:'Movement identity already saved',
           description:existing.name+' · revision '+existing.revision,back:()=>show(),items:[
-            action('replace','Replace saved revision',()=>commit('replace',existing.revision)),
+            action('replace','Replace saved revision',()=>{confirmed(existing);commit('replace',existing.revision);}),
             action('fork','Save a separate copy',()=>commit('fork'))
           ]});
         return;
@@ -90,7 +95,10 @@ export function openMovementVariants(ctx,back,browser=window,inspectSource){
     commit();
   }
   function save(){
-    const proposal=lab.proposal();
+    // A preview expands legacy operands and derived gears. An unchanged
+    // save must retain the original source and ordered source digest.
+    const {values}=lab.state();
+    const proposal=values[1]===values[2]?definition(source):lab.proposal();
     edit('Variant name',row?.name??proposal.name,name=>{
       const data={name,source:proposal,origin,...(row?{id:row.id,revision:row.revision}:{})};
       if(proposal===MOVEMENT_COMPONENTS.gravy)data.preset='gravy';
@@ -98,7 +106,8 @@ export function openMovementVariants(ctx,back,browser=window,inspectSource){
     },()=>show());
   }
   function pick(){
-    const current=ctx.currentVisit(),input=doc.createElement('input');
+    const here=ctx.currentVisit(),serial=++request,input=doc.createElement('input');
+    const current=()=>here() && serial===request;
     input.type='file';input.accept='.json,application/json';
     input.onchange=async()=>{
       try{
@@ -116,9 +125,7 @@ export function openMovementVariants(ctx,back,browser=window,inspectSource){
     input.click();
   }
   function download(){
-    const packet=library.exportVariant(row.id);
-    if(packet.revision!==row.revision||packet.sourceDigest!==row.sourceDigest)
-      throw Error('Saved revision changed. Reopen the variant.');
+    const packet=confirmed(row);
     const url=browser.URL.createObjectURL(new Blob([JSON.stringify(packet)],{type:'application/json'}));
     try{
       const a=doc.createElement('a');

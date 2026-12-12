@@ -46,10 +46,22 @@ export async function itineraryMenu(ctx,home){
       },active);
       if(active()&&next)open(next);
     }
-    const append=leg=>save(prior=>({...prior,legs:[...prior.legs,{...leg,id:crypto.randomUUID()}]}));
     function chooseLeg(list){
+      let active;
+      async function append(leg){
+        if(!active())return;
+        if(leg.kind==='fitted'){
+          const rows=await listDrivingSegments();
+          if(!active())return;
+          const current=rows.find(r=>r.trip===leg.trip&&r.segment===leg.segment);
+          if(!current||current.next!==leg.count||current.replayHash!==leg.replayHash)
+            throw Error('Fitted vehicle revision changed. Reopen the drive list.');
+        }
+        return save(prior=>({...prior,legs:[...prior.legs,{...leg,id:crypto.randomUUID()}]}));
+      }
       show('segments','Choose a segment','Separate source clocks · zero-based segment numbers',
         list.map((leg,i)=>item('segment-'+i,summary(leg)+' · '+interval(leg)+' · '+leg.modes.join(', '),()=>append(leg))),refresh);
+      active=ctx.currentVisit();
     }
     async function drive(){
       const visit=ctx.currentVisit();

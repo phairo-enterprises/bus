@@ -29,7 +29,7 @@ export function openDevelopmentCommands(ctx,note='',includePins=false){
     const fresh=name!==undefined || !file?.id;
     return commit(()=>catalog().save({
       ...(fresh?{name:name??('Scene '+sceneTitle(data))}:{id:file.id,version:file.version}),
-      text:data.text,sourceId:file?.sourceId,original:file?.imported?file:null
+      text:data.text,sourceId:file?.sourceId??null,original:file?.imported||file?.sourceId?file:null
     }),entry=>{
       const source=entry.sourceId?{filename:file.filename,text:file.text}:{filename:data.name,text:data.text};
       selectCatalogScene({...source,...entry});

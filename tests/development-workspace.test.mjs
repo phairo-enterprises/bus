@@ -147,3 +147,42 @@ test('opening the workspace before an import does not create an empty recovery d
   assert.equal(await app.pending(),null);
   assert.deepEqual(await config.factory.databases(),[]);
 });
+
+test('damaged restore markers or colliding targets cannot approve or partially apply a staged selection',async t=>{
+  const key='max-development-restore-v1';
+  for(const [label,damage] of [
+    ['partial flag',({status})=>{status.partial=false;}],
+    ['missing restore id',({status})=>{delete status.id;}],
+    ['negative skipped count',({status})=>{status.skipped=-1;status.total--;}],
+    ['fractional skipped count',({status})=>{status.skipped=.5;status.total+=.5;}],
+    ['oversized count',({status})=>{status.total=2049;status.skipped=status.total-2;}],
+    ['duplicate input',({plan})=>{plan[1].id=plan[0].id;}],
+    ['copy replaces another target',({plan})=>{plan[1].target=plan[0].target;}],
+    ['copy requires an overwrite',({plan})=>{plan[1].expected={n:55};}],
+    ['missing destination proof',({plan})=>{delete plan[1].expected;}]
+  ])await t.test(label,async()=>{
+    const config=options(null),owner=fake('test',[['two',{n:2}]]),app=open([owner],config);
+    const save=owner.put;owner.copyId=()=>'fork';
+    owner.put=()=>{throw Error('interrupted');};
+    await assert.rejects(app.restore(await app.preview(await source()),{'test/two':'copy'}),/interrupted/);
+    owner.put=save;
+    const journal=JSON.parse(config.storage.getItem(key));
+    damage(journal);
+    config.storage.setItem(key,JSON.stringify(journal));
+    const reopened=open([owner],config);
+    await assert.rejects(reopened.resume(),/Invalid workspace recovery/);
+    assert.deepEqual(owner.writes,[]);
+    assert.deepEqual([...owner.data],[['two',{n:2}]]);
+    assert.deepEqual(JSON.parse(config.storage.getItem(key)),journal);
+  });
+});
+
+test('an all-kept or unchanged review remains partial without opening a writer database',async()=>{
+  const config=options(),owner=fake('test',[first,['two',{n:2}]]),app=open([owner],config);
+  const text=await source();
+  const result=await app.restore(await app.preview(text),{'test/two':'keep'});
+  assert.equal(result.partial,true);assert.equal(result.total,2);assert.equal(result.skipped,2);
+  assert.equal(result.done,0);assert.deepEqual(owner.writes,[]);
+  assert.deepEqual(await config.factory.databases(),[]);
+  assert.equal(await app.pending(),null);
+});

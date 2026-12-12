@@ -119,7 +119,11 @@ test('normal readers reopen shared originals, exact native and classic work and 
 test('only the chosen working save and original are read, and invalid or duplicate rows cannot be staged',async()=>{
   const source=device(),dest=device(),book=source.catalog();
   const a=book.save({name:'Chosen',text:native(7),original});
-  const broken=book.save({name:'Unavailable',text:native(3),sourceId:'missing'});
+  assert.throws(()=>book.save({name:'Unavailable',text:native(3),sourceId:'missing'}),/Missing original/);
+  const broken=book.save({name:'Unavailable',text:native(3),original});
+  const state=JSON.parse(source.rows.get(catalogKey));
+  delete state['original/'+broken.sourceId];
+  source.rows.set(catalogKey,JSON.stringify(state));
   const text=await source.workspace().exportText([key(a.id)]),ws=dest.workspace();
   await assert.rejects(source.workspace().exportText([key(broken.id)]),/Missing original/);
   assert.equal(JSON.parse(text).rows.length,1);

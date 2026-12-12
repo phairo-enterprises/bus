@@ -15,6 +15,7 @@ export function nativeReplayIdentity(){return structuredClone(identity);}
 export const poseKeys=Object.freeze(['x','y','z','vx','vy','vz','lookX','lookZ']);
 const eyeKeys=['lookX','lookZ','facing','lookPitch','lookRoll','eyeManeuver','clutchForced'];
 const rollingSeed=Symbol('rolling native seed');
+const stopPrefix='Exact replay stopped at tick ';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const integer=Number.isSafeInteger;
 const time=n=>integer(n)&&n>=0;
@@ -203,6 +204,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     const entry=collisions.get(step.collision);
     if(!entry)return null;
     if(entry.conflicts)throw Error('Ambiguous collision dependency '+entry.digest+'.');
+    if(entry.data==null)return null;
     if(!entry.resolved){
       if(replayDigest(JSON.stringify(entry.data))!==entry.digest)throw Error('Changed collision dependency '+entry.digest+'.');
       entry.resolved=readNativeGeometry(entry.data,identity.environment.mapId,layouts);
@@ -228,8 +230,13 @@ export function nativeExactReplay(saved,details,inputFromRow) {
         const body=structuredClone(step.seed??prior.body);
         const events=stepNativeReplay(step,details.get(at),body,geometryFor(step),inputFromRow);
         verified.set(at,{body,events,start:step.seed?at:prior.start});
-      }catch(error){verified.set(at,{dependency:'Exact replay stopped at tick '+at+' · '+error.message,
-        ...(error.divergence?{divergence:error.divergence}:{})});}
+      }catch(error){
+        // Expiration can carry a prior stop into the next retained step.
+        // Keep the original tick without nesting one message per frame.
+        const dependency=step.boundary===error.message && error.message.startsWith(stopPrefix)?
+          error.message:stopPrefix+at+' · '+error.message;
+        verified.set(at,{dependency,...(error.divergence?{divergence:error.divergence}:{})});
+      }
     }
     return verified.get(tick);
   }
@@ -261,7 +268,6 @@ export function nativeExactReplay(saved,details,inputFromRow) {
   }
   if(saved?.format==='wf-courtyard-movement-2'){
     const exact=saved.exact,problem=incompatible(exact?.identity);
-    if(problem && details.size)foreign={identity:structuredClone(exact?.identity),reason:problem,through:[...details.keys()].at(-1)};
     const available=new Map(),sources=nativeLayouts(structuredClone({layouts:exact?.layouts}));
     if(Array.isArray(exact?.collisions) && exact.collisions.length<=PLATE_HZ*30){
       for(const item of exact.collisions)if(typeof item?.digest==='string'){
@@ -278,6 +284,17 @@ export function nativeExactReplay(saved,details,inputFromRow) {
         retain(step,available.get(step.collision));
       }
     }else for(const tick of details.keys())retain({tick,boundary:problem??'Missing native replay steps.'});
+    if(problem && details.size){
+      // Reopening must not extend the lifetime of an unavailable revision.
+      // New inputs recorded during the wait have only an explicit boundary.
+      // Retain that boundary on replay, but never give it a new proof.
+      let through=-Infinity;
+      for(const tick of details.keys()){
+        const step=steps.get(tick);
+        if(step?.boundary!==problem || step.collision || step.proof || step.seed)through=tick;
+      }
+      foreign={identity:structuredClone(exact?.identity),reason:problem,through};
+    }
   }
   function snapshot(){
     if(!steps.size)return {format:'wf-courtyard-movement-1'};

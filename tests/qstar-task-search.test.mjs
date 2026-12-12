@@ -45,7 +45,7 @@ test('later result pages remain anchored to identity when earlier history arrive
   assert.equal(result.previous,'id-0');
 });
 
-async function keyboard(t){
+async function keyboard(t,report=assert.fail){
   const old=Object.getOwnPropertyDescriptor(navigator,'locks');
   Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async(name,options,hold)=>hold({name})}});
   t.after(()=>{if(old)Object.defineProperty(navigator,'locks',old);else delete navigator.locks;});
@@ -57,7 +57,7 @@ async function keyboard(t){
   const deck={get pageId(){return field?null:page.id;},get editingField(){return field;},
     openPage(next){page?.onClose();page=next;field=null;},
     openField(input,cancel,accept){field=input;submit=accept;}};
-  const feature=createFeatureKeyboard({ownerDocument:doc,append(){}},()=>deck,assert.fail);
+  const feature=createFeatureKeyboard({ownerDocument:doc,append(){}},()=>deck,report);
   const group=await openPickupGroup(crypto.randomUUID(),'Depot','Rosa');
   t.after(async()=>{page?.onClose();await group.leave();assert.equal(jobs.size,0);});
   const open=()=>openQStarGroups(feature.begin('Q-Star'),assert.fail);
@@ -103,6 +103,102 @@ test('signed live arrivals preserve editing, search, filter, and selection after
   ui.press('clear');
   assert.match(ui.page.description,/All tasks · 1–3 of 3/);
   assert.deepEqual(peer.snapshot().filter(e=>e.body.actor===peer.id).map(e=>e.body.op),['create','cancel']);
+});
+
+// The first task on page two stays selected while another request arrives
+// before page one. Both writes use the same live venue and real append queue.
+async function queuedApproval(t,abort,reenter=false){
+  t.mock.method(Date,'now',()=>50000);
+  const errors=[],ui=await keyboard(t,error=>errors.push(error)),{group}=ui,{peer}=group;
+  const driver=await createQStarPeer({venueId:group.id,name:'Driver'});
+  const other=await createQStarPeer({venueId:group.id,name:'Other requester'});
+  t.after(async()=>{await driver.close();await other.close();});
+  await peer.tick();
+  const ids=[];
+  for(let i=1;i<=9;i++)ids.push(await peer.create('Parcel '+i));
+  const target=ids.at(-1),wire=[],published=[];
+  const drain=async()=>{
+    while(wire.length){
+      const [to,from,packet]=wire.shift();
+      if(packet.kind==='batch')published.push(...packet.entries.map(e=>e.body));
+      await to.receive(from,packet);
+    }
+  };
+  await peer.connect(driver.id,packet=>wire.push([driver,peer.id,packet]));
+  await driver.connect(peer.id,packet=>wire.push([peer,driver.id,packet]));
+  await drain();await peer.tick();await drain();
+  await driver.accept(target);await drain();
+  const inserted=await other.create('Parcel from another owner');
+  const replies=[];
+  await peer.connect(other.id,packet=>replies.push(packet));
+  await peer.receive(other.id,{kind:'presence',journal:1,name:other.name,head:1});
+  await peer.receive(other.id,{kind:'inventory',start:0,head:1,ids:[inserted]});
+  assert.deepEqual(replies.at(-1),{kind:'missing',start:0,ids:[inserted]});
+  ui.poll();ui.press('search');ui.accept('Parcel');ui.press('next-tasks');
+  ui.press('task-'+target);
+  const before=ui.page,add=IDBObjectStore.prototype.add;
+  let attempts=0;
+  const appending=t.mock.method(IDBObjectStore.prototype,'add',function(row,...args){
+    const request=add.call(this,row,...args);
+    if(this.name==='events' && row.entry.body.op==='assign'){
+      attempts++;
+      if(abort)request.addEventListener('success',()=>this.transaction.abort());
+    }
+    return request;
+  });
+  const incoming=peer.receive(other.id,{kind:'batch',start:0,entries:other.snapshot()});
+  const acting=ui.press('confirm');
+  await incoming;ui.poll();
+  assert.notEqual(ui.page,before);
+  assert.ok(ui.page.description.includes(target));
+  const second=ui.press('confirm');
+  if(reenter){ui.page.back();ui.press('task-'+target);}
+  const selectedPage=ui.page;
+  await Promise.all([acting,second]);
+  if(reenter)assert.equal(ui.page,selectedPage);
+  appending.mock.restore();
+  await drain();
+  assert.equal(attempts,1);
+  assert.equal(published.filter(e=>e.op==='assign').length,abort?0:1);
+  assert.deepEqual(replies.at(-1),{kind:'missing',start:0,ids:[]});
+  const actionVisible=ui.page.items.some(item=>item.id==='confirm');
+  ui.page.back();
+  assert.match(ui.page.description,/“Parcel” · 10–10 of 10/);
+  assert.ok(ui.page.items.some(item=>item.id==='task-'+target && item.label.startsWith('Selected')));
+  const saved=peer.snapshot();
+  assert.equal(saved.filter(e=>e.body.id===inserted).length,1);
+  await group.leave();
+  const reopened=await openPickupGroup(group.id,'Depot','Rosa');
+  try{
+    assert.deepEqual(reopened.peer.snapshot(),saved);
+    const selected=reopened.peer.state().tasks.find(task=>task.id===target);
+    assert.equal(selected.status,abort?'accepted':'committing');
+    assert.equal(selected.requester,peer.id);
+    if(abort){
+      assert.equal(selected.offer.to,driver.id);
+      await reopened.peer.confirm(target,selected.offer.token);
+      assert.equal(reopened.peer.snapshot().filter(e=>e.body.op==='assign').length,1);
+    }
+  }finally{await reopened.leave();}
+  return {actionVisible,errors};
+}
+
+test('a journal refusal reaches the selected task after a signed insertion redraws the page',async t=>{
+  const {actionVisible,errors}=await queuedApproval(t,true);
+  assert.equal(actionVisible,true);
+  assert.equal(errors.length,1);
+  assert.match(errors[0],/transaction failed/);
+});
+
+test('a committed approval retires the confirmation action after a signed insertion redraws the page',async t=>{
+  const {actionVisible,errors}=await queuedApproval(t,false);
+  assert.deepEqual(errors,[]);
+  assert.equal(actionVisible,false);
+});
+
+test('leaving and reselecting the same task retires the pending confirmation error',async t=>{
+  const {errors}=await queuedApproval(t,true,true);
+  assert.deepEqual(errors,[]);
 });
 
 test('offer expiry removes accept actions on a quiet task without writing or extending a lease',async t=>{
