@@ -6,25 +6,55 @@ import {getArcadeLook} from './arcade-look.js';
 // Only acknowledged actors enter the named-seat view. A strawman is the
 // gateway's sampled representative for a player in another race band.
 export function sessionActorViews(frame,roster,mapPose,localTick=frame.tick) {
-  const room=frame.app.room, actors=[];
+  const peopleLimit=99,botLimit=1000;
+  // The received array is already in presentation order. Reserve one
+  // extra slot for the optional autopilot and compact rejected poses.
+  const room=frame.app.room, actors=new Array(Array.isArray(roster)?roster.length+1:0);
+  let count=0,botCount=0;
   for (const peer of roster) {
     const pose=mapPose(room,peer);
-    if (pose) actors.push({...pose,id:peer.id,name:peer.name,color:peer.color,character:peer.character,
-      ...(frame.peerView?.version===2?{liveSeat:true}:{}),
-      ...(peer.sector?{wireCoarse:true,farMotion:sectorMotion(peer,pose,mapPose,localTick,frame.population?.tick??frame.tick)}:{}),
-      kind:peer.strawman?'strawman':peer.kind==='bot' || peer.bot===true?'bot':'player',rank:peer.rank,band:peer.band,parkedIn:peer.parkedIn,plateId:peer.plateId});
+    if(!pose)continue;
+    const actor={...pose};
+    actor.id=peer.id;actor.name=peer.name;actor.color=peer.color;actor.character=peer.character;
+    if(frame.peerView?.version===2)actor.liveSeat=true;
+    if(peer.sector){
+      actor.wireCoarse=true;
+      actor.farMotion=sectorMotion(peer,pose,mapPose,localTick,frame.population?.tick??frame.tick);
+    }
+    actor.kind=peer.strawman?'strawman':peer.kind==='bot' || peer.bot===true?'bot':'player';
+    actor.rank=peer.rank;actor.band=peer.band;actor.parkedIn=peer.parkedIn;actor.plateId=peer.plateId;
+    actors[count++]=actor;
+    if(actor.kind==='bot')botCount++;
   }
   if (room==='world' && frame.bot && [frame.bot.x,frame.bot.y,frame.bot.z].every(Number.isFinite)) {
-    actors.push({...mapPose(room,frame.bot),id:'world:autopilot',name:'Strawman bot',kind:'bot',
-      color:frame.bot.color,character:frame.bot.character});
+    actors[count++]={...mapPose(room,frame.bot),id:'world:autopilot',name:'Strawman bot',kind:'bot',
+      color:frame.bot.color,character:frame.bot.character};
+    botCount++;
   }
-  if(room!=='world' || actors.length<=99)return actors;
+  actors.length=count;
+  if(room!=='world' || count<=peopleLimit)return actors;
   const origin=mapPose(room,frame.actor);
-  const nearby=(a,b)=>distance(a)-distance(b) || String(a.id).localeCompare(String(b.id));
-  const distance=p=>(p.x-origin.x)**2+(p.y-origin.y)**2+(p.z-origin.z)**2;
-  const people=actors.filter(p=>p.kind!=='bot'),bots=actors.filter(p=>p.kind==='bot');
-  if(people.length<=99 && bots.length<=1000)return actors;
-  return [...people.sort(nearby).slice(0,99),...bots.sort(nearby).slice(0,1000)];
+  const peopleCount=count-botCount;
+  if(peopleCount<=peopleLimit && botCount<=botLimit)return actors;
+
+  // Exceeding either cap ranks both groups. Compute distances once.
+  // Stable index sorts preserve the receipt order of tied IDs without
+  // attaching temporary fields to displayed actors.
+  const distances=new Array(count),people=new Array(peopleCount),bots=new Array(botCount);
+  let p=0,b=0;
+  for(let i=0;i<count;i++){
+    const actor=actors[i];
+    distances[i]=(actor.x-origin.x)**2+(actor.y-origin.y)**2+(actor.z-origin.z)**2;
+    if(actor.kind==='bot')bots[b++]=i;
+    else people[p++]=i;
+  }
+  const nearby=(a,b)=>distances[a]-distances[b]||String(actors[a].id).localeCompare(String(actors[b].id));
+  people.sort(nearby);bots.sort(nearby);
+  const pCount=Math.min(peopleLimit,peopleCount),bCount=Math.min(botLimit,botCount);
+  const selected=new Array(pCount+bCount);
+  for(let i=0;i<pCount;i++)selected[i]=actors[people[i]];
+  for(let i=0;i<bCount;i++)selected[pCount+i]=actors[bots[i]];
+  return selected;
 }
 
 function nameplate(peer) {
