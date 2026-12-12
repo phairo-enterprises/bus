@@ -5,6 +5,21 @@ import {createCourtyardStream} from './courtyard-stream.js';
 import {createLocalPlates} from './local-link-plates.js?v=void-20261202-1';
 import {WORLD_PLACES,worldSpace} from './world-landmarks.js?v=void-20261202-1';
 import {WORLD_ACTIVITY_MAPS,houseResults} from './activities-world.js?v=local-world-20261202-2';
+import {resolveSceneDependencies} from './scene-dependencies.js';
+
+export function savedCourtyardLayout(scene,environment=resolveSceneDependencies(scene)){
+  const plates=createLocalPlates(scene.app);
+  const roster=scene.app.platePresences?.roster;
+  if(roster!==undefined){
+    if(!Array.isArray(roster) || roster.some(row=>typeof row?.title!=='string' || typeof row.id!=='string')){
+      throw Error('Invalid saved city roster.');
+    }
+    plates.setExamples(roster);
+  }
+  if(environment)plates.setCommunityParts(environment.parts);
+  const base=plates.layout??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
+  return environment?.compose(base)??base;
+}
 
 // A private map and observation lens. No participant, movement driver, editable
 // workshop, network seat, or shared renderer camera is installed in this view.
@@ -13,6 +28,7 @@ export function createSavedScenePresentation(scene,canvas,onChange,
   let renderer,host,gpu,hub,stream,layout,lastFrame,anchor,anchorRoom;
   let terrainTimer=null,disposed=false,layoutError='';
   const {app}=scene;
+  const environment=resolveSceneDependencies(scene);
   let attachmentCities=[];
 
   function courtyard(){
@@ -22,17 +38,10 @@ export function createSavedScenePresentation(scene,canvas,onChange,
       if(!Array.isArray(cities) || cities.some(city=>typeof city?.id!=='string'))throw Error('Invalid saved cityTectonics.cities.');
       attachmentCities=cities.filter(city=>city.attachments?.boxes?.length).map(city=>city.id);
     }
-    const plates=createLocalPlates(app);
-    const roster=app.platePresences?.roster;
-    if(roster!==undefined){
-      if(!Array.isArray(roster) || roster.some(row=>typeof row?.title!=='string' || typeof row.id!=='string')){
-        throw Error('Invalid saved city roster.');
-      }
-      plates.setExamples(roster);
-    }
-    layout=plates.layout??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
-    stream=makeStream(()=>{hub=createCourtyardMap(stream.layout(layout),true);});
-    hub=createCourtyardMap(stream.layout(layout),true);
+    layout=savedCourtyardLayout(scene,environment);
+    const rebuild=()=>{hub=createCourtyardMap(stream.layout(layout),environment?.gravity??true);};
+    stream=makeStream(rebuild);
+    rebuild();
   }
 
   function scheduleTerrainPaint(){
@@ -109,7 +118,7 @@ export function createSavedScenePresentation(scene,canvas,onChange,
         catch(error){layoutError='Saved courtyard layout unavailable · '+error.message;}
       }
       if(layoutError){showSurface(false);return layoutError;}
-      if(compare && attachmentCities.length)throw Error('Saved workshop geometry is unavailable for comparison.');
+      if(compare && !environment && attachmentCities.length)throw Error('Saved workshop geometry is unavailable for comparison.');
       const ready=stream.around(actor.x,actor.z,960);
       if(compare && !ready){
         if(stream.loading)return null;
@@ -122,7 +131,8 @@ export function createSavedScenePresentation(scene,canvas,onChange,
           Math.round(actor.x)+', '+Math.round(actor.z)+')';
         scheduleTerrainPaint();
       }
-      if(attachmentCities.length)description+=' · workshop meshes unavailable for '+attachmentCities.join(', ');
+      if(environment)description+=' · '+environment.packages.length+' bundled workshop plates';
+      else if(attachmentCities.length)description+=' · workshop meshes unavailable for '+attachmentCities.join(', ');
     }else{
       map=WORLD_ACTIVITY_MAPS.find(entry=>entry.worldActivity===room);
       if(!map){showSurface(false);return 'Saved room geometry unavailable · '+room;}

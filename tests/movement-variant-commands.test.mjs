@@ -122,7 +122,15 @@ test('Saved work reaches Gravy macros without changing the equipped component or
   await stale;
   assert.equal(f.page.id,'elsewhere');
   await f.open();f.page.back();
+  const recorder=f.page.items.find(row=>row.id==='recorder').run;
   await f.press('movement-macros');
+  assert.equal(f.page.id,'macro-home');
+  f.press('create');
+  const draft=f.page;
+  assert.match(draft.label,/macro name/);
+  recorder();
+  assert.equal(f.page,draft);
+  f.page.back();
   assert.equal(f.page.id,'macro-home');
   assert.equal(f.game.getMovementSource(),'janky');
   f.page.back();assert.equal(f.page.id,'dev-saved-work');
@@ -168,4 +176,54 @@ test('failed save preserves the applied variation, prior save and unsent draft, 
   press('import');f.input.files=[{size:22,text:async()=>JSON.stringify(lift)}];
   const pending=f.input.onchange();f.show({id:'departed'});await pending;
   assert.equal(f.page.id,'departed');assert.deepEqual(f.rows,original);assert.equal(f.frame,0);
+});
+
+test('a retired variant name field cannot write or dismiss the replacement draft',async t=>{
+  const f=fixture(t),{press,enter}=f;
+  await f.open();press('save');
+  const old=f.page;
+  old.back();press('save');
+  const next=f.page;
+  old.submit('Abandoned');
+  assert.deepEqual(f.rows,[]);
+  old.back();assert.equal(f.page,next);
+  enter('Current');
+  assert.deepEqual(f.rows.map(row=>row.name),['Current']);
+  assert.equal(f.game.getMovementSource(),'janky');
+});
+
+test('a retired variant Apply cannot equip the next proposal or take over its field',async t=>{
+  const f=fixture(t),{press,enter,game}=f;
+  await f.open();press('property');press('blink');press('propose');
+  const first=f.page;
+  enter('78');
+  const prior=f.page,apply=prior.items.find(item=>item.id==='apply').run;
+  press('propose');enter('73');
+  const current=f.page;
+  apply();
+  assert.equal(game.getMovementSource(),'janky');
+  first.submit('75');prior.back();
+  assert.equal(f.page,current);
+  assert.match(f.page.description,/96 \/ 96 \/ 73/);
+  press('apply');
+  assert.equal(compileMovement(game.getMovementSource()).blink,73);
+  f.page.back();assert.equal(f.frame,0);
+});
+
+test('a retired variant conflict cannot replace or fork after Back',async t=>{
+  const f=fixture(t),{press,enter}=f;
+  await f.open();press('save');enter('Original');
+  const original=f.rows;
+  press('property');press('blink');press('propose');enter('77');
+  press('save');enter('Proposed');
+  const conflict=f.page;
+  assert.equal(conflict.id,'movement-conflict');
+  conflict.back();press('save');
+  const current=f.page;
+  for(const item of conflict.items)item.run();
+  assert.deepEqual(f.rows,original);
+  assert.equal(f.page,current);
+  enter('Copy');press('fork');
+  assert.equal(f.rows.length,2);
+  assert.deepEqual(f.rows[0],original[0]);
 });

@@ -98,9 +98,10 @@ export function createPlateGame(canvas, options={}) {
   let courtyardRevision=0,citySeries={};
   const stream=options.readTerrainTile || (typeof window!=='undefined' && typeof fetch==='function')
     ? createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true,true),options.readTerrainTile) : null;
-  let chatSlab=null,archiveDeck=null;
+  let chatSlab=null,archiveDeck=null,sceneComposer=null;
+  const composeLayout=layout=>(sceneComposer??options.composeWorldLayout)?.(layout)??layout;
   function courtyardMap(layout) {
-    const prepared=options.composeWorldLayout?.(layout)??layout;
+    const prepared=composeLayout(layout);
     const composed=archiveDeck?mountRestoreDeck(prepared??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'},archiveDeck):prepared;
     const loaded=stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'},courtyardRevision):composed;
     // Only a reader receipt or a terrain admission can keep this identity.
@@ -532,7 +533,7 @@ export function createPlateGame(canvas, options={}) {
     if(!visit&&!archiveDeck)return null;
     archiveDeck=null;
     if(visit){
-      const base=options.composeWorldLayout?.(baseWorldLayout)??baseWorldLayout;
+      const base=composeLayout(baseWorldLayout);
       archiveDeck=restoreDeck(visit,sha,base?.space??worldSpace);
     }
     setWorldLayout(baseWorldLayout,true);
@@ -1421,6 +1422,8 @@ export function createPlateGame(canvas, options={}) {
     return driving.accept(detail,spawn);
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
+    setSceneComposer(compose){sceneComposer=compose;},get courtyardGravity(){return gravityEnabled;},
+    get archiveDependency(){return archiveDeck?.key;},
     playerSavePositionKey,setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
     get networkTurn(){return usesPressureTurns(map)?playTurn():null;},turnPredictions,
     configureTurn,submitTurn,prepareCourt,notePaint,get turnDraft(){return {...draft};},get predictionRevision(){return predictionRevision;},

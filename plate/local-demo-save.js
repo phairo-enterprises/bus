@@ -1,12 +1,15 @@
+import {parseSceneSnapshot} from '../world/scene-snapshots.js';
+import {nativeRecordingTick} from './native-movement-history.js';
 import {withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
 
 // These are the demo's durable records. Tab leases, remote identities, HTTP
 // receipts and guest credentials on the same origin never belong to this save.
+export const localPlayerKey='max.local-demo.player-scene.v1';
 const names=new Set([
   ...['seed','clock','economy','residentMarket','residentPaceSince','flightPaceSince'].map(name=>'max.sandbox.v1.'+name),
   'max.sandbox.housing.v1','max.sandbox.mobile-plates.v1','max.wait-rooms.device.v1',
   workshopStorageKey,'max-level-madness.plate.v1','wf-local-save-v1','max.local-demo.attract.v1',
-  'max.local-demo.player-scene.v1','max.local-demo.card-courtyard-tour.v1'
+  localPlayerKey,'max.local-demo.card-courtyard-tour.v1'
 ]);
 const spiralKey=key=>key.startsWith('max.spiral.v1/') && /^(earned|extra|visit|link|reward)\//.test(key.slice('max.spiral.v1/'.length));
 const recordKey=key=>names.has(key) || /^max\.plate\.race-best\.v1\/.+\/[1-9]\d*$/.test(key) ||
@@ -28,19 +31,56 @@ function unpack(text){
   for(const row of packet.records){
     if(!Array.isArray(row) || row.length!==2 || typeof row[0]!=='string' || !recordKey(row[0]) ||
       seen.has(row[0]) || typeof row[1]!=='string')throw Error('Invalid local demo record.');
-    if(!spiralKey(row[0]))JSON.parse(row[1]);
+    if(row[0]===localPlayerKey){
+      const scene=parseSceneSnapshot(row[1]),record=scene.sharedPlate?.nativeRecording;
+      if(record!==undefined && nativeRecordingTick(record)>scene.session.tick)
+        throw Error('The native recording extends beyond this scene.');
+    }else if(!spiralKey(row[0]))JSON.parse(row[1]);
     seen.add(row[0]);
   }
   return packet.records;
 }
-function install(storage,text){
-  const entries=unpack(text),previous=unpack(capture(storage)),keys=new Set(entries.map(row=>row[0]));
+const revision=value=>typeof value==='string' && /^(0|[1-9]\d*)$/.test(value);
+const fingerprint=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+function receipt(text){
+  let row;
+  try{row=JSON.parse(text);}catch{return null;}
+  if(!revision(row?.revision) || (row.revision==='0'?row.hash!=='':!fingerprint(row.hash)) ||
+     (row.pending!==undefined && !fingerprint(row.pending)))return null;
+  return row;
+}
+const changed=Error('Local progress changed during synchronization.');
+function write(storage,key,prior,value){
+  if(storage.getItem(key)!==prior)throw changed;
+  if(value===prior)return;
+  if(value===null)storage.removeItem(key);else storage.setItem(key,value);
+  const retained=storage.getItem(key);
+  if(retained===prior)throw Error('Local progress could not be retained.');
+  if(retained!==value)throw changed;
+}
+function install(storage,cache,entries,prior,confirmation){
+  const previous=new Map(JSON.parse(cache).records),next=new Map(entries),done=[];
+  // Release obsolete entries before growing the save. A full store can also
+  // refuse the receipt, so it belongs in the same rollback as the records.
+  const keys=new Set([...previous.keys(),...next.keys()]);
+  const delta=key=>(next.get(key)?.length??0)-(previous.get(key)?.length??0);
   try{
-    for(const [key,value] of entries)storage.setItem(key,value);
-    for(const [key] of previous)if(!keys.has(key))storage.removeItem(key);
+    for(const key of [...keys].sort((a,b)=>delta(a)-delta(b))){
+      const before=previous.get(key)??null,after=next.get(key)??null;
+      if(before===after)continue;
+      write(storage,key,before,after);
+      done.push([key,before,after]);
+    }
+    const current=JSON.parse(capture(storage)).records;
+    if(current.length!==next.size || current.some(([k,v])=>next.get(k)!==v))throw changed;
+    write(storage,receiptKey,prior,confirmation);
+    return true;
   }catch(error){
-    for(const [key] of entries)if(!previous.some(([old])=>old===key))storage.removeItem(key);
-    for(const [key,value] of previous)storage.setItem(key,value);
+    for(const [key,before,after] of done.reverse()){
+      // Another editor may own this key now.
+      if(storage.getItem(key)===after)write(storage,key,after,before);
+    }
+    if(error===changed)return false;
     throw error;
   }
 }
@@ -83,81 +123,115 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
   try{storage=browser.localStorage;optedIn=storage.getItem(enabledKey)==='1';}catch{storage=null;}
   const localLaunch=publicTitle && new URLSearchParams(browser.location.search).get('local-world')==='1';
   let enabled=localTitle || localLaunch || (publicTitle && optedIn);
-  let connected=false,blocked=false,busy=false,started=false;
+  let connected=false,blocked=false,started=false,busy,queued=false,confirmed;
   let attemptOnSelection=true,launchWriter;
   let status='Saving the engine demo in this browser.';
-  function receipt(){return JSON.parse(storage.getItem(receiptKey)||'null');}
-  function acknowledge(revision,hash){storage.setItem(receiptKey,JSON.stringify({revision,hash}));}
   function changedDuringRestore(revision){
     blocked=true;
     status='This browser and the local database have different saves.';
     conflictRevision=revision;
   }
   async function sync(startup){
-    const cache=capture(storage),hash=await digest(cache),last=receipt();
-    if(!connected){
+    const prior=storage.getItem(receiptKey);
+    if(!connected || prior!==confirmed){
+      const cache=capture(storage),hash=await digest(cache),last=receipt(prior);
       const remote=await request('0','');
-      if(!/^\d+$/.test(remote.revision) || typeof remote.checkpoint!=='string')throw Error('Invalid database reply.');
+      if(!revision(remote?.revision) || typeof remote.checkpoint!=='string' ||
+         (remote.revision==='0')!==!remote.checkpoint)throw Error('Invalid database reply.');
       if(remote.checkpoint){
-        const restored=await decode(remote.checkpoint);
-        unpack(restored);
-        const remoteHash=await digest(restored);
+        const restored=await decode(remote.checkpoint),entries=unpack(restored);
+        const remoteHash=await digest(restored),next=JSON.stringify({revision:remote.revision,hash:remoteHash});
+        const known=remote.revision===last?.revision && remoteHash===last.hash;
         const missed=remoteHash===last?.pending && BigInt(remote.revision)===BigInt(last.revision)+1n;
-        if(hash===remoteHash || missed || (remote.revision===last?.revision && remoteHash===last?.hash)){
-          acknowledge(remote.revision,remoteHash);
-        }else if(startup && (unpack(cache).length===0 || hash===last?.hash || browser.sessionStorage?.getItem('max.local-demo.restore')===remote.revision)){
-          // The database round trip and decompression release the event
-          // loop. A newly saved plate must not disappear during hydration.
+        const empty=JSON.parse(cache).records.length===0;
+        const selected=startup && browser.sessionStorage?.getItem('max.local-demo.restore')===remote.revision;
+        // A stale or forked reply is not authority to replace confirmed work.
+        if(last && !known && !selected && BigInt(remote.revision)<=BigInt(last.revision))
+          return changedDuringRestore(remote.revision);
+        // After a lost reply, only distinct local edits can supersede the
+        // accepted update. The old confirmed image still needs hydration.
+        if(hash===remoteHash || (!empty && (known || (missed && hash!==last.hash)))){
+          write(storage,receiptKey,prior,next);
+        }else if(startup && (empty || hash===last?.hash || selected)){
           const installed=await withWorkshopLock(()=>{
-            if(capture(storage)!==cache)return false;
-            install(storage,restored);return true;
+            if(capture(storage)!==cache || storage.getItem(receiptKey)!==prior)return false;
+            return install(storage,cache,entries,prior,next);
           },browser.navigator?.locks??null);
           if(!installed)return changedDuringRestore(remote.revision);
-          acknowledge(remote.revision,remoteHash);
-          browser.sessionStorage?.removeItem('max.local-demo.restore');
-        }else{
-          return changedDuringRestore(remote.revision);
-        }
-      }else acknowledge('0','');
+        }else return changedDuringRestore(remote.revision);
+        confirmed=next;
+        if(selected)browser.sessionStorage.removeItem('max.local-demo.restore');
+      }else{
+        confirmed=JSON.stringify({revision:'0',hash:''});
+        write(storage,receiptKey,prior,confirmed);
+      }
       connected=true;
       if(publicTitle)storage.setItem(enabledKey,'1');
     }
     // Read again after hydration and a possible ownership handoff.
-    const current=capture(storage),own=receipt(),currentHash=await digest(current);
+    const current=capture(storage),own=JSON.parse(confirmed),currentHash=await digest(current);
     if(currentHash!==own.hash && unpack(current).length){
       const payload=await encode(current);
-      if(encoder.encode(JSON.stringify([own.revision,payload])).byteLength>=2*1024*1024)
+      if(encoder.encode(JSON.stringify([own.revision,payload])).byteLength>2*1024*1024)
         throw Error('The demo exceeds the database request size. Browser progress is saved.');
-      storage.setItem(receiptKey,JSON.stringify({...own,pending:currentHash}));
+      const pending=JSON.stringify({...own,pending:currentHash});
+      write(storage,receiptKey,confirmed,pending);
       const result=await request(own.revision,payload);
       if(result.conflict || result.checkpoint!==payload){
         connected=false;status='Checking a newer local database revision.';return;
       }
-      if(!/^\d+$/.test(result.revision))throw Error('Invalid local demo revision.');
-      acknowledge(result.revision,currentHash);
+      if(!revision(result.revision) || BigInt(result.revision)!==BigInt(own.revision)+1n)
+        throw Error('Invalid local demo revision.');
+      const next=JSON.stringify({revision:result.revision,hash:currentHash});
+      write(storage,receiptKey,pending,next);
+      confirmed=next;
     }
-    status='Local SpacetimeDB · save '+receipt().revision;
+    status='Local SpacetimeDB · save '+JSON.parse(confirmed).revision;
   }
   async function flush(startup=false){
-    if(!enabled || !storage || blocked || busy)return;
-    busy=true;
-    try{
-      const locks=browser.navigator?.locks;
-      if(locks)await locks.request('max.local-demo.checkpoint',()=>sync(startup));
-      else await sync(startup);
-    }catch(error){
-      connected=false;
-      status=error.message.includes('request size')?error.message:'Saved in this browser. Start the local SpacetimeDB launcher to sync.';
-    }finally{busy=false;}
+    if(!enabled || !storage || blocked)return;
+    if(busy){queued=true;return busy;}
+    busy=drain();
+    try{await busy;}finally{busy=null;}
+    async function drain(){
+      do{
+        queued=false;
+        try{
+          const locks=browser.navigator?.locks;
+          if(locks)await locks.request('max.local-demo.checkpoint',()=>sync(startup));
+          else await sync(startup);
+        }catch(error){
+          connected=false;
+          status=error.message.includes('request size')?error.message:'Saved in this browser. Start the local SpacetimeDB launcher to sync.';
+        }
+        startup=false;
+      }while(queued && !blocked);
+    }
   }
-  function start(sandbox,savePlayer=()=>{},canSave=()=>true){
-    if(!enabled){launchWriter=()=>start(sandbox,savePlayer,canSave);return;}
+  let playerIssue='';
+  function retainPlayer(snapshot){
+    const text=typeof snapshot==='string'?snapshot:JSON.stringify(snapshot);
+    storage.setItem(localPlayerKey,text);
+    if(storage.getItem(localPlayerKey)!==text)throw Error('Player checkpoint write was discarded.');
+    playerIssue='';
+  }
+  function start(sandbox,savePlayer=()=>{},canSave=()=>true,report=()=>{}){
+    if(!enabled){launchWriter=()=>start(sandbox,savePlayer,canSave,report);return;}
     if(started)return;
     started=true;
-    sandbox.onSavePlayer(()=>{if(canSave())savePlayer();});
+    function checkpoint(){
+      try{savePlayer();}
+      catch(error){
+        const message=error?.name==='QuotaExceededError'?
+          'Player checkpoint could not be saved. Device storage needs more space.':
+          'Player checkpoint could not be confirmed. Automatic saving will retry.';
+        if(playerIssue!==message){playerIssue=message;report(message);}
+      }
+    }
+    sandbox.onSavePlayer(()=>{if(canSave())checkpoint();});
     const save=()=>{
       if(canSave() && !sandbox.online && sandbox.housing.canAdvance){
-        sandbox.population.checkpoint();sandbox.mobile.checkpoint();sandbox.housing.checkpoint();savePlayer();
+        sandbox.population.checkpoint();sandbox.mobile.checkpoint();sandbox.housing.checkpoint();checkpoint();
         void flush();
       }
     };
@@ -203,5 +277,6 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     browser.location.reload();
   }
   return {initialize:()=>flush(true),start,enterDemo,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},
-    get canEnable(){return publicTitle && !!storage && !enabled;},get status(){return status;},flush};
+    get canEnable(){return publicTitle && !!storage && !enabled;},retainPlayer,
+    get status(){return playerIssue?(blocked?playerIssue+' '+status:playerIssue):status;},flush};
 }

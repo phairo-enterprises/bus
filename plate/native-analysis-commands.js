@@ -30,11 +30,11 @@ function describe(report,frame,view){
   ].filter(Boolean).join(' · ');
 }
 
-export function openNativeAnalysis(ctx,scene,back,current=()=>true){
+export function openNativeAnalysis(ctx,scene,back,current=()=>true,at){
   const report=inspectNativeReplay(scene);
   const {first,last,prefixEnd,firstDifference,firstUnavailable,starts}=report;
   const prefix=prefixEnd===null?'No verified prefix':'Verified prefix '+first+'–'+prefixEnd;
-  const initial=firstDifference??firstUnavailable??last;
+  const initial=Number.isSafeInteger(at) && first<=at && at<=last?at:firstDifference??firstUnavailable??last;
   function show(tick=initial,view='pose'){
     if(!current())return;
     const frame=report.frame(tick);
@@ -65,7 +65,7 @@ export function openNativeAnalysis(ctx,scene,back,current=()=>true){
       button('next','Next tick',()=>seek(tick+1),tick===last),
       button('seek','Go to tick',edit),
       button('interval','Next verified seed',()=>seek(starts.find(start=>start>tick)??starts[0]),!starts.length),
-      button('back','Back to Saved work',()=>back())
+      button('back',at===undefined?'Back to Saved work':'Back to dependencies',()=>back())
     ];
     ctx.show({id:'dev-native-analysis',title:'Native replay · tick '+tick+' · '+frame.status,
       description:prefix+' · Detailed range '+first+'–'+last,content,

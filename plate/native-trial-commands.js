@@ -66,7 +66,7 @@ export function openNativeTrials(ctx,scene,back,file=selectedScene()){
       if(!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n<min || n>max)
         throw Error('Choose a tick from '+min+' to '+max+'.');
       accept(n);
-    },()=>{if(current())cancel();});
+    },()=>{if(current() && here())cancel();});
     here=ctx.currentVisit();
   }
   function remember(run){

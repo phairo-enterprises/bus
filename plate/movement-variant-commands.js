@@ -8,9 +8,23 @@ const digest=source=>replayDigest(JSON.stringify(source));
 const definition=source=>typeof source==='string'?MOVEMENT_COMPONENTS[source]:source;
 const reference=source=>compileMovement(definition(source)).id+'@'+digest(definition(source));
 
-export function openMovementVariants(ctx,back,browser=window){
+export function openMovementVariants(ctx,back,browser=window,inspectSource){
   const {game,movementLibrary:library}=ctx,doc=browser.document;
   let source,origin,lab,row,live,sessionNote='';
+  // A reopened page can now point at a different proposal or saved revision.
+  function visit(present){
+    let current;
+    const guard=run=>(...args)=>{if(current?.())return run(...args);};
+    present(guard);
+    current=ctx.currentVisit();
+  }
+  function showPage(page){
+    visit(guard=>ctx.show({...page,back:guard(page.back),
+      items:page.items.map(item=>({...item,run:guard(item.run)}))}));
+  }
+  function edit(label,value,submit,cancel){
+    visit(guard=>ctx.edit(label,value,guard(submit),guard(cancel)));
+  }
   function select(component,saved=null,note=''){
     source=structuredClone(component);
     live=digest(game.getMovementSource());
@@ -31,7 +45,7 @@ export function openMovementVariants(ctx,back,browser=window){
     const page=items.slice(offset,offset+8);
     if(offset)page.push(action('prev','Previous',()=>choose(id,title,items,offset-8)));
     if(offset+8<items.length)page.push(action('next','More',()=>choose(id,title,items,offset+8)));
-    ctx.show({id:'movement-'+id,title,items:page,back:()=>show()});
+    showPage({id:'movement-'+id,title,items:page,back:()=>show()});
   }
   function components(){
     const files=library.list(),owned=new Set(files.map(entry=>entry.source));
@@ -64,7 +78,7 @@ export function openMovementVariants(ctx,back,browser=window){
       catch(error){
         if(error.code!=='conflict')throw error;
         const existing=error.existing;
-        ctx.show({id:'movement-conflict',title:'Movement identity already saved',
+        showPage({id:'movement-conflict',title:'Movement identity already saved',
           description:existing.name+' · revision '+existing.revision,back:()=>show(),items:[
             action('replace','Replace saved revision',()=>commit('replace',existing.revision)),
             action('fork','Save a separate copy',()=>commit('fork'))
@@ -77,7 +91,7 @@ export function openMovementVariants(ctx,back,browser=window){
   }
   function save(){
     const proposal=lab.proposal();
-    ctx.edit('Variant name',row?.name??proposal.name,name=>{
+    edit('Variant name',row?.name??proposal.name,name=>{
       const data={name,source:proposal,origin,...(row?{id:row.id,revision:row.revision}:{})};
       if(proposal===MOVEMENT_COMPONENTS.gravy)data.preset='gravy';
       retain(choice=>library.saveVariant(data,choice));
@@ -122,7 +136,7 @@ export function openMovementVariants(ctx,back,browser=window){
       paintMovementTrial(canvas,lab.sample(),s.selected);
       frame=browser.requestAnimationFrame(draw);
     }
-    ctx.show({id:'movement-variants',title:s.name+(row?' · saved r'+row.revision:''),
+    showPage({id:'movement-variants',title:s.name+(row?' · saved r'+row.revision:''),
       description:[note,sessionNote,field.label+' · Previous / Current / Proposed '+s.values.join(' / '),
         field.description,'Level ground trial · '+s.action,
         s.linkedHistory?'Previous uses the earlier gear table.':'',
@@ -132,7 +146,7 @@ export function openMovementVariants(ctx,back,browser=window){
         action('components','Choose component or saved variant',components),
         action('property','Select property',()=>choose('properties','Movement property',
           s.properties.map(p=>action(p.id,p.label+' · '+p.value,()=>{lab.select(p.id);show();})))),
-        action('propose','Propose value',()=>ctx.edit(field.label+' · '+field.min+'–'+field.max,String(s.values[2]),text=>{
+        action('propose','Propose value',()=>edit(field.label+' · '+field.min+'–'+field.max,String(s.values[2]),text=>{
           if(!/^\d+$/.test(text.trim()))throw Error('Enter a whole number.');
           lab.propose(Number(text));show();
         },()=>show()),field.min===field.max),
@@ -141,8 +155,8 @@ export function openMovementVariants(ctx,back,browser=window){
         action('save','Save variant',save),
         action('import','Import movement JSON',pick),
         ...(row?[action('export','Export saved variant',download)]:[])
-      ]});
+      ].filter(item=>inspectSource===undefined || item.id==='property' || item.id==='replay')});
     if(!closed)frame=browser.requestAnimationFrame(draw);
   }
-  select(game.getMovementSource());
+  select(inspectSource??game.getMovementSource());
 }
