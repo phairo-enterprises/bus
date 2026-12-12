@@ -6,6 +6,7 @@ import {cabinetBodies,cabinetGlass,mountCabinetBody,setCabinetDetail} from '../p
 import {createPlateMaterials,selectGlass} from '../plate/plate-materials.js';
 import {buildPaving} from '../plate/world-landmarks.js';
 import {buildWorkshopMeshes} from '../plate/workshop-geometry.js';
+import {captureCourt} from '../plate/plate-workshop.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const keep=resource=>resource;
@@ -73,7 +74,10 @@ test('the ten courtyard fins keep solid supports and a workshop copy keeps its g
   assert.ok(hits(fin,[-8,-court.floor+2,-190],[0,0,1]).some(occludes));
   assert.ok(hits(fin,[-14,y,-190],[0,0,1]).some(occludes));
   const copy=new T.Group();
-  const asset='court/'+stage.children.indexOf(fin);
+  const catalog=captureCourt(T,keep);
+  const slot=catalog.findIndex(mesh=>mesh.position.equals(fin.position)&&mesh.children.some(child=>child.glassLod));
+  assert.equal(slot,69);
+  const asset='court/'+slot;
   buildWorkshopMeshes(T,copy,keep,{workshopParts:[{asset,x:0,y:0,z:0,turn:0}]},[]);
   const glazing=copy.children.filter(part=>part.glassLod);
   assert.equal(glazing.length,1);

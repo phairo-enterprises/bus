@@ -39,6 +39,9 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     const group=groups.get(id);
     entry.snapshotGroup=group;
     group.entries.push(entry);
+    // A ramp and its edge marks need the original inclined plane at the
+    // deck joint. A sampled card has no continuous normal across texels.
+    if(entry.object.userData.terrainGrade && !entry.object.material.transparent)group.graded=true;
   }
   function remove(entry){
     const group=entry.snapshotGroup;
@@ -47,7 +50,10 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     active.delete(group.id);
     group.entries.splice(group.entries.indexOf(entry),1);
     if(!group.entries.length)groups.delete(group.id);
-    else group.sources=null;
+    else {
+      group.sources=null;
+      if(group.graded)group.graded=group.entries.some(e=>e.object.userData.terrainGrade && !e.object.material.transparent);
+    }
     entry.snapshotGroup=null;
   }
   // Snapshot the authored surfaces when a component already has its own LOD.
@@ -241,7 +247,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     if(!camera || !(focalPixels>0))return;
     let job=null,best=0,jobFocal=0;
     for(const g of groups.values()){
-      if(g.id===scopeId)continue;
+      if(g.graded || g.id===scopeId)continue;
       let admitted=false,entire=true,changed=false;
       g.bounds.makeEmpty();
       for(const e of g.entries){

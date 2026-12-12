@@ -33,12 +33,12 @@ function hits(raycaster,roots){
 }
 
 test('authored court picks retain every ordered hit while raycasting fewer meshes',t=>{
-  const stage=new T.Group();
-  buildCourt(T,stage,keep,new T.BoxGeometry(1,1,1));
   let calls=0;
   const stock=T.Mesh.prototype.raycast;
   T.Mesh.prototype.raycast=function(...args){calls++;return stock.apply(this,args);};
-  try{
+  function measure(workshopCatalog){
+    const stage=new T.Group();
+    buildCourt(T,stage,keep,new T.BoxGeometry(1,1,1),{workshopCatalog});
     const fields=index(stage,new Set(stage.children));
     try{
       let exhaustive=0,indexed=0,hitCount=0;
@@ -53,9 +53,18 @@ test('authored court picks retain every ordered hit while raycasting fewer meshe
         hitCount+=expected.length;
       }
       assert.ok(hitCount>0);
-      assert.ok(indexed<exhaustive/2);
-      t.diagnostic(`Three authored court rays: ${exhaustive} exhaustive mesh raycasts, ${indexed} indexed, ${hitCount} ordered intersections.`);
+      assert.ok(indexed<exhaustive);
+      t.diagnostic(`${workshopCatalog?"Workshop":"Live court"} rays: ${exhaustive} exhaustive mesh raycasts, ${indexed} indexed, ${hitCount} ordered intersections.`);
+      return {indexed,exhaustive};
     }finally{fields.dispose();}
+  }
+  try{
+    const catalog=measure(true),live=measure(false);
+    // Grouping the markings removes 60 exhaustive calls per ray. Keep the
+    // old cutoff for the full catalog and compare absolute live work too.
+    assert.ok(catalog.indexed<catalog.exhaustive/2);
+    assert.ok(live.exhaustive<catalog.exhaustive/2);
+    assert.ok(live.indexed<=catalog.indexed);
   }finally{T.Mesh.prototype.raycast=stock;}
 });
 

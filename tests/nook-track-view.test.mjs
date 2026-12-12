@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {addNookTrackDetails} from '../plate/nook-track-view.js';
 import {plateFloorAt} from '../plate/tectonic-plates.js';
-import {arcadeFinish} from '../plate/arcade-palette.js';
+import {arcadeColors,arcadeFinish,courtyardFinish,mixSwatches} from '../plate/arcade-palette.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 function ramp(x,detail='ramp',style='prism'){
@@ -25,6 +25,23 @@ test('nook track decks follow the collision plane across the entire mitered join
   }
   const outside=new T.Raycaster(new T.Vector3(66,0,-8),down);
   assert.equal(outside.intersectObjects(stage.children).length,0);
+});
+
+test('the ramp cap uses the entrance lamp hue and preserves the serialized track and custom paint',()=>{
+  for(const ink of [arcadeColors.purple,arcadeColors.orange,arcadeColors.blue]){
+    const source=arcadeFinish(ink);
+    for(const color of [source.enamel,0x5a95a1]){
+      const p=ramp(13),stage=new T.Group();p.color=color;p.nookTrack.ink=ink;
+      const saved=structuredClone(p);
+      addNookTrackDetails(T,stage,r=>r,[p]);
+      stage.updateMatrixWorld(true);
+      const ray=new T.Raycaster(new T.Vector3(44,0,60),new T.Vector3(0,-1,0));
+      const [hit]=ray.intersectObjects(stage.children);
+      const paint=new T.Color().fromBufferAttribute(hit.object.geometry.attributes.color,hit.face.a);
+      const expected=color===source.enamel?courtyardFinish(ink).enamel:mixSwatches(color,source.shine,.22);
+      assert.equal(paint.getHex(),expected);assert.deepEqual(p,saved);
+    }
+  }
 });
 
 test('six aperture silhouettes share one finish material and geographically bounded meshes',()=>{

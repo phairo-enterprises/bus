@@ -18,6 +18,7 @@ internal sealed class Desktop : Form {
     private readonly bool benchmark;
     private readonly bool background;
     private readonly bool profileCpu;
+    private readonly int introHeight;
     private readonly string report;
     private Process server;
     private bool closing;
@@ -47,6 +48,8 @@ internal sealed class Desktop : Form {
         benchmark = measure;
         background = measure && Array.IndexOf(args, "--offscreen") >= 0;
         profileCpu = measure && Array.IndexOf(args, "--profile") >= 0;
+        introHeight = Array.IndexOf(args, "--8k") >= 0 ? 4320 :
+            Array.IndexOf(args, "--4k") >= 0 ? 2160 : 0;
         var reportArg = Array.IndexOf(args, "--report");
         report = reportArg >= 0 && reportArg + 1 < args.Length ? Path.GetFullPath(args[reportArg + 1]) :
             Path.Combine(Local, "World Desktop", "Benchmark.json");
@@ -85,6 +88,11 @@ internal sealed class Desktop : Form {
             if (closing) return;
             var core = view.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
+            // Scope the requested drawing buffer to the local entrance only.
+            // Keep OS scaling, CSS, gameplay and external documents untouched.
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if (window === window.top && location.origin === 'http://127.0.0.1:3181' && location.pathname === '/') " +
+                "Object.defineProperty(window,'maxDesktopIntroHeight',{value:" + introHeight + "});");
             core.ContainsFullScreenElementChanged += (sender, e) => {
                 if (benchmark) return;
                 if (core.ContainsFullScreenElement) {

@@ -33,7 +33,9 @@ export function peerFinish(peer){
 
 // Read phase from the dominant travel axis. Keep its last orientation at
 // rest so a stop a single lattice unit from an edge remains visible.
-export function createMarbleMotion(finish=localFinish()){
+// The main marble keeps the spiral unless the saved slot supplies a
+// special glass or crystal interior. Resident rarity remains independent.
+export function createMarbleMotion(finish=localFinish()??'spiral'){
   let axis='x',sign=1,arrival;
   return (source,body,visit)=>{
     const vx=source.vx??0,vy=source.vy??0,vz=source.vz??0;

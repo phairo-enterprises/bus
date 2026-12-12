@@ -1,5 +1,7 @@
 import {PLATE_HZ,PLATE_SCALE,MOVEMENT_COMPONENTS,compileMovement,spawnPlateBody,stepPlateBody} from './plate-movement.js?v=void-20261202-1';
 import {readAttractBot,writeAttractBot} from './attract-bot-state.js';
+import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
+import {plateFloorAt,platesAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 import {PROOF_COURSE,PROOF_MAP,proofPosition,readProofReplay,sampleAt} from './demo-proof-course.js';
 export {PROOF_COURSE,PROOF_MAP,proofPosition,buildProofCourseScene} from './demo-proof-course.js';
 
@@ -28,6 +30,31 @@ function makeBot(state,browser,local,canWrite) {
     targets=route.map(([x,z])=>[bound(x,radius+3,maxX/scale-radius-3),bound(z,minZ+radius+3,maxZ-radius-3)]);
   }
   const localRun=local();
+  const court=map.id==='backup-strats' && map.space?.plates;
+  const navigate=court && createResidentNavigation(court,map.space.solids??[]);
+  function approach(x,z,index){
+    const [gx,gz]=targets[index],target={x:gx,y:430,z:gz};
+    const plate=['spiral','rat','spiral','backup-strats'][index];
+    const start={x,y:body.y/scale,z};
+    // A physical contact is legal at the boundary of the expanded box.
+    // Back off the contact before asking for a fresh unobstructed segment.
+    for(const s of map.space.solids??[])if(residentPathBlocked(start,start,[s])){
+      const dx=x-s.x,dz=z-s.z;
+      return Math.abs(dx)-s.halfWidth>=Math.abs(dz)-s.halfDepth?{x:x+Math.sign(dx)*16,z}:{x,z:z+Math.sign(dz)*16};
+    }
+    let best=Infinity,next=null;
+    for(const p of platesAtFixed(map,body.x,body.z,scale)){
+      if(Math.abs(plateFloorAt(p,x,z)-start.y)>1)continue;
+      const path=navigate(p,start,plate,target);
+      if(!path)continue;
+      let distance=0,prev=start;
+      for(const {point} of path){distance+=Math.hypot(prev.x-point.x,prev.z-point.z);prev=point;}
+      if(distance<best){
+        best=distance;next=path.find(s=>Math.hypot(s.point.x-x,s.point.z-z)>4)?.point??target;
+      }
+    }
+    return next;
+  }
   let ownedLastTurn=canWrite();
   let index=0, blocked=0, elapsedTicks=0, nextTick=state.tick, dirty=false;
   function restore(){
@@ -52,7 +79,18 @@ function makeBot(state,browser,local,canWrite) {
     const previousIndex=index;
     const x=body.x/scale,z=body.z/scale;
     let input;
-    if(map.space) {
+    if(navigate){
+      const [goalX,goalZ]=targets[index];
+      if(body.grounded && Math.hypot(goalX-x,goalZ-z)<12 && body.y===430*scale){
+        index=(index+1)%targets.length;blocked=0;
+      }
+      const p=approach(x,z,index);
+      if(!p)input={};
+      else{
+        const dx=p.x-x,dz=p.z-z,threshold=Math.max(3,.38*Math.max(Math.abs(dx),Math.abs(dz)));
+        input={left:dx< -threshold,right:dx>threshold,forward:dz< -threshold,backward:dz>threshold};
+      }
+    }else if(map.space) {
       const [destX,destZ]=targets[index], dx=destX-x,dz=destZ-z;
       if((Math.abs(dx)<=12 && Math.abs(dz)<=12) || blocked>PLATE_HZ) {
         index=(index+1)%targets.length;

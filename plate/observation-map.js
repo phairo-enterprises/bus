@@ -255,6 +255,20 @@ globalThis.ObservationMap=(()=>{
       basis={...basis,projection:{...p,x:p.y*height/width*scale,y:p.y*scale,
         offsetX:p.offsetX*(p.y/p.x)*height/width,offsetY:p.offsetY}};
     }
+    if(compact && selection?.localReach){
+      // The starting eye may be hundreds of units from a small local volume.
+      // Fit that volume to the dock with a uniform crop about the player.
+      // Only the map's projection changes. Bearings, pitch and depth are live.
+      const p=basis.projection,at=snapshot.primary;
+      const offset={x:at.x*unit-basis.eye.x,y:at.y*unit-basis.eye.y,z:at.z*unit-basis.eye.z};
+      const depth=dot(offset,basis.forward);
+      if(depth>selection.localReach){
+        const magnification=Math.max(1,depth/(p.x*selection.localReach)*scale);
+        basis={...basis,projection:{...p,x:p.x*magnification,y:p.y*magnification,
+          offsetX:dot(offset,basis.right)*p.x*magnification/depth,
+          offsetY:dot(offset,basis.up)*p.y*magnification/depth}};
+      }
+    }
     let cap=compact?128:640,record;
     if(Number.isFinite(time)){
       const a=snapshot.primary,p=basis.projection;

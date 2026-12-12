@@ -1,5 +1,5 @@
 import {actorInks} from './actor-inks.js';
-import {dominantSwatch} from './arcade-palette.js';
+import {arcadeColors,dominantSwatch,originalCourtyard} from './arcade-palette.js';
 import {getArcadeLook} from './arcade-look.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {eyeHeading} from './avatar-eye.js';
@@ -279,7 +279,9 @@ function createPortrait(T,document,kind,tint,size=pixels,tangy=false,finish){
 const castPortraits=new Map();
 let componentPortrait=null;
 const castMaterials=new WeakMap();
-const residentColors=[actorInks.localPeople,actorInks.localBots,
+const residentColors=originalCourtyard?
+  ['cyan','orange','green','purple','yellow','blue','red'].map(name=>arcadeColors[name]):
+  [actorInks.localPeople,actorInks.localBots,
   ...[0x91bfa0,0x849ac4,0xc6a2b1,0xc3b780].map(color=>dominantSwatch(color,.45))];
 const costumeColors=new Set(Object.values(ZERO_CAST).map(character=>character.color));
 const tangyArtwork=[
@@ -334,6 +336,15 @@ export function avatarArt(T,doc,tint,plainTint=false,finish){
   if(plainTint)componentPortrait={key,art};
   else castPortraits.set(key,art);
   return art;
+}
+
+// Keep court arrivals from baking skin rasters or uploading new WebGL
+// textures mid-stride. Share the cache used by actual peer sprites.
+export function preloadResidentArt(T,own,renderer){
+  for(const tint of residentColors)for(const finish of [undefined,'spiral','glass','crystal']){
+    const material=avatarMaterial(T,own,tint,false,finish);
+    renderer.initTexture?.(material.map);
+  }
 }
 
 export function avatarMaterial(T,own,tint,ghost=false,finish){

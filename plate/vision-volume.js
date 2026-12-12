@@ -75,7 +75,7 @@ export function createVisionVolume(T){
   }
   const rearPlane=new T.Plane(new T.Vector3(0,0,1));
   localPlanes.unshift(rearPlane);
-  const transform=new T.Matrix4(),normalMatrix=new T.Matrix3(),origin=new T.Vector3();
+  const transform=new T.Matrix4(),normalMatrix=new T.Matrix3(),origin=new T.Vector3(),bodyCenter=new T.Vector3();
   const vertices=local.map(()=>new T.Vector3()),planes=localPlanes.map(p=>p.clone());
   // Keep the rear boundary on the same datum as the map lip. Only the small
   // part of the world inside the player needs clearance down to the feet.
@@ -86,7 +86,8 @@ export function createVisionVolume(T){
   }
   const worldShadows=[];
   function setWorldNear(footY,enabled){
-    const advance=enabled?Math.max(0,-planes[0].normal.y*(origin.y-footY)):0;
+    const n=planes[0].normal;
+    const advance=enabled?Math.max(0,n.x*(bodyCenter.x-origin.x)+n.y*(footY-origin.y)+n.z*(bodyCenter.z-origin.z)):0;
     worldShadows.length=0;
     worldShadows.push(...floorShadows);
     environment.near=null;
@@ -96,7 +97,7 @@ export function createVisionVolume(T){
     clearance[0].constant-=1e-6;
     for(let i=1;i<clearance.length;i++){
       const boundary=clearance[i];
-      boundary.constant=FOOT_CLEARANCE_RADIUS-boundary.normal.dot(origin);
+      boundary.constant=FOOT_CLEARANCE_RADIUS-boundary.normal.dot(bodyCenter);
     }
     environment.near=footPlane;
     worldShadows.push(clearance);
@@ -163,14 +164,17 @@ export function createVisionVolume(T){
     return actor.x>=roomPlate.minX && actor.x<=roomPlate.maxX && z>=roomPlate.minZ &&
       z<=roomPlate.maxZ && actor.y<=roomPlate.floor?roomPlate:null;
   }
-  // Body poses measure from the feet. A detached pin supplies the eye itself.
+  // A detached pin supplies the eye itself. At the player lens endpoint the
+  // field and all blockers use the final optical pose, including smoothing.
+  // The rear deck and the clearance box stay registered to the physical ball.
   function update(actor,map,support=map.space?.plates?supportBelow(map,actor):null,elevation=actor.lookPitch??0,bank=actor.lookRoll??0,
-      range=visionWallRadius(map),eyeOffset=16){
-    const height=eyeOffset-actor.y,z=actor.z??0;
+      range=visionWallRadius(map),eyeOffset=16,opticalEye=null){
+    const x=opticalEye?.x??actor.x,height=opticalEye?.y??(eyeOffset-actor.y),z=opticalEye?.z??(actor.z??0);
+    const bodyZ=actor.z??0,bodyY=eyeOffset-actor.y;
     const heading=actor.lookX||actor.lookZ?Math.atan2(actor.lookX,actor.lookZ):(actor.facing<0?-1:1)*Math.PI/2;
     const room=map.space?.plates?null:map.room;
-    if(!support && room)support=roomSupport(room,actor,z);
-    let changed=updateFloorShadow(slots[0],support,actor.x,height,z);
+    if(!support && room)support=roomSupport(room,actor,bodyZ);
+    let changed=updateFloorShadow(slots[0],support,x,height,z);
     const solidSupport=support && floorShadowPlanes.length;
     const neighbors=[];
     if(solidSupport && map.space?.plates){
@@ -181,15 +185,15 @@ export function createVisionVolume(T){
         if(p===support || glassRegions.has(p.region))continue;
         // A top viewed from underneath cannot cast this downward shadow.
         // Extend its plane to the eye before testing, including on a ramp.
-        const atEye=p.floor+(p.gradeX?(actor.x-p.minX)*p.gradeX/(p.maxX-p.minX):0)+
+        const atEye=p.floor+(p.gradeX?(x-p.minX)*p.gradeX/(p.maxX-p.minX):0)+
           (p.gradeZ?(z-p.minZ)*p.gradeZ/(p.maxZ-p.minZ):0);
         if(height<=-atEye)continue;
         // Every ray through a deck wholly behind the bearing plane stays
         // behind it. Keep the available groups for plates in the avatar field.
         const other=footprint(p);
-        if(other.every(([cx,cz])=>forwardX*(cx-actor.x)+forwardY*(-plateFloorAt(p,cx,cz)-height)+
+        if(other.every(([cx,cz])=>forwardX*(cx-x)+forwardY*(-plateFloorAt(p,cx,cz)-height)+
           forwardZ*(cz-z)<-1e-6))continue;
-        const distance=seamDistance(support,p,outline,other,actor.x,z);
+        const distance=seamDistance(support,p,outline,other,x,z);
         if(Number.isFinite(distance))neighbors.push({plate:p,distance});
       }
       neighbors.sort((a,b)=>a.distance-b.distance);
@@ -207,15 +211,17 @@ export function createVisionVolume(T){
     addShadow(floorShadowPlanes,support);
     for(let i=0;i<neighborLimit;i++){
       const slot=slots[i+1];
-      if(updateFloorShadow(slot,neighbors[i]?.plate,actor.x,height,z))changed=true;
+      if(updateFloorShadow(slot,neighbors[i]?.plate,x,height,z))changed=true;
       addShadow(slot.planes,neighbors[i]?.plate);
     }
     // Unrecognized authored meshes retain their original rear closure. Their
     // dimensions alone do not describe the walkable surface or its openings.
     const otherMesh=room?.floorMesh && !room.floorMesh.support;
-    const bottom=solidSupport?-plateFloorAt(support,actor.x,z)-(support.thickness||0):otherMesh?-room.floor:-Infinity;
-    if(!changed && radius===range && yaw===heading && pitch===elevation && roll===bank && cutHeight===bottom && origin.x===actor.x && origin.y===height && origin.z===z)return;
-    radius=range;yaw=heading;pitch=elevation;roll=bank;cutHeight=bottom;origin.set(actor.x,height,z);
+    const bottom=solidSupport?-plateFloorAt(support,actor.x,bodyZ)-(support.thickness||0):otherMesh?-room.floor:-Infinity;
+    if(!changed && radius===range && yaw===heading && pitch===elevation && roll===bank && cutHeight===bottom &&
+      origin.x===x && origin.y===height && origin.z===z && bodyCenter.x===actor.x && bodyCenter.y===bodyY && bodyCenter.z===bodyZ)return;
+    radius=range;yaw=heading;pitch=elevation;roll=bank;cutHeight=bottom;origin.set(x,height,z);
+    bodyCenter.set(actor.x,bodyY,bodyZ);
     transform.makeRotationY(yaw);
     if(pitch)transform.multiply(raiseLens.makeRotationX(-pitch));
     if(roll)transform.multiply(raiseLens.makeRotationZ(roll));
@@ -225,7 +231,7 @@ export function createVisionVolume(T){
     // It travels with the body even in mid-air, outside all collision and picking layers.
     for(let i=0;i<4;i++){
       rearDeck[i].set(i===1 || i===2 ? radius : -radius,-BLIND_SPOT_DROP,i<2 ? 0 : -radius)
-        .applyMatrix4(transform).add(origin);
+        .applyMatrix4(transform).add(bodyCenter);
     }
     transform.scale(uniformScale.setScalar(radius)).setPosition(origin);
     normalMatrix.getNormalMatrix(transform);
@@ -279,7 +285,7 @@ export function createVisionVolume(T){
   function deckMasks(eye,p){
     const a=deckUp.dot(intersection.subVectors(eye,rearDeck[0])),b=deckUp.dot(intersection.subVectors(p,rearDeck[0]));
     if(a<=0 || b>=0)return false;
-    intersection.lerpVectors(eye,p,a/(a-b)).sub(origin);
+    intersection.lerpVectors(eye,p,a/(a-b)).sub(bodyCenter);
     const depth=intersection.dot(planes[0].normal);
     return depth<=0 && depth>=-radius && Math.abs(intersection.dot(deckRight))<=radius;
   }
@@ -356,5 +362,6 @@ export function createVisionVolume(T){
   }
   const environment={planes,near:null,floorShadows:worldShadows,starShadows,containsField:worldContains};
   return {geometry,cutGeometry,cutPoints,cutPolygons,rearDeck,aboveDeck,origin,vertices,triangles,transform,planes,floorShadowPlanes,floorShadows,starShadows,update,containsField,contains,visibleFrom,insideCore,gpuPlanes,skyPoint,environment,setWorldNear,
+    get opticalEye(){return origin.equals(bodyCenter)?null:origin;},
     radiusMetres:()=>radius/unitsPerMetre};
 }

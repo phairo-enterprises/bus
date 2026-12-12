@@ -51,7 +51,7 @@ function airLegs(from,to){
   // the entire authored terrain envelope, including the summit.
   const central=p=>p.x>=100&&p.x<=1620&&p.z>=-195&&p.z<=1720;
   const cruise=Math.min(from.y,to.y,central(from)&&central(to)?150:-3700);
-  return [copy(from),{...copy(from),y:cruise},{...copy(to),y:cruise},copy(to)].map(point=>({point,mode:'flying'}));
+  return [copy(from),{...copy(from),y:cruise},{...copy(to),y:cruise},copy(to)].map(point=>({point,mode:'vehicle'}));
 }
 function flight(from,to){
   let path=streetRoute(from,to);
@@ -189,8 +189,14 @@ export function createNewsroomReaders({seed=318,saved,desk={x:1540,y:430,z:-195}
   function readers(withMotion=false){
     return states.filter(s=>s.phase!=='away').map(s=>{
       const motion=withMotion&&confirmedMotion(s,clock);
+      const position={...at(s,clock)};
+      let vehicle;
+      if(!withMotion && s.flight && position.y!==desk.y){
+        const {stops}=s.flight,a=stops[0],b=stops.at(-1);
+        vehicle={heading:Math.atan2(b.x-a.x,b.z-a.z)};
+      }
       return {readerId:s.readerId,phase:s.phase,compilationId:s.compilationId,plateId:s.plateId,
-        title:s.title,readTick:s.readTick,arrivalTick:s.arrivalTick,position:{...at(s,clock)},...(motion?{motion}:{})};
+        title:s.title,readTick:s.readTick,arrivalTick:s.arrivalTick,position,...(vehicle?{vehicle}:{}),...(motion?{motion}:{})};
     });
   }
   return {advance,readers,snapshot:()=>clock===null?null:{version:1,seed,clock,states:copyStates(states)}};

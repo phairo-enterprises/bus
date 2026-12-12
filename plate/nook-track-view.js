@@ -1,4 +1,4 @@
-import {arcadeFinish,mixSwatches} from './arcade-palette.js';
+import {arcadeFinish,courtyardFinish,mixSwatches,originalCourtyard} from './arcade-palette.js';
 import {plateFloorAt} from './tectonic-plates.js';
 import {crownPanels} from './nook-crowns.js';
 
@@ -48,10 +48,14 @@ function buildCells(T,tracks){
     const {width,ink,style,detail,entry,from,to}=plate.nookTrack;
     const length=Math.hypot(to[0]-from[0],to[2]-from[2]);
     const [leftIn,leftOut,rightOut,rightIn]=plate.corners;
-    const finish=arcadeFinish(ink),base=plate.color??finish.enamel;
+    // The host records use the serialized enamel. Draw factory ramps in
+    // their lamp hue without bleaching the cap or recoloring custom paint.
+    const source=arcadeFinish(ink),base=plate.color??source.enamel;
+    const factory=originalCourtyard && base===source.enamel;
+    const finish=factory?courtyardFinish(ink):source;
     crownPanels(plate.nookTrack,finish,quad);
-    const deck=mixSwatches(base,finish.shine,.22);
-    const sidePaint=mixSwatches(finish.enamel,ink,.12);
+    const deck=factory?finish.enamel:mixSwatches(base,finish.shine,.22);
+    const sidePaint=factory?finish.dark:mixSwatches(finish.enamel,ink,.12);
     const shoulder=mixSwatches(finish.accent,finish.enamel,.26);
     const height=Math.max(60,Math.min(2*width,110)),lip=Math.max(1.4,Math.min(6,width*.055));
     // The miter at a welded bend can skew either end in X and Z. Interpolate

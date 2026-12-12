@@ -35,7 +35,7 @@ function outsideBox(box, a, b, c=b, d=c) {
     (a.z>box.max.z && b.z>box.max.z && c.z>box.max.z && d.z>box.max.z);
 }
 
-function combine(bearings, layer, pins, portraits) {
+function combine(bearings, layer, pins, portraits, pointEye=null,localOpacity=LOCAL_PIN_OPACITY) {
   const geometry = pins ? pins.geometry.slice() : [];
   if (portraits) for (const triangle of portraits.geometry) geometry.push(triangle);
   const surfaces = new Map();
@@ -49,12 +49,17 @@ function combine(bearings, layer, pins, portraits) {
       meshSurfaces.set(primitive, accepted);
     }
     const previous = accepted.length;
-    appendUncovered(accepted, points);
+    // A single point eye splits a primitive into two opposite half-spaces.
+    // Clipping already partitions each half into disjoint pieces. Only faces
+    // lying on the shared plane can be present in both. Placed pins still
+    // need the full union across independent eyes.
+    if(pointEye && points.some(p=>Math.abs(p.wz-pointEye.z)>1e-6))accepted.push(points);
+    else appendUncovered(accepted, points);
     for (let i = previous; i < accepted.length; i++) {
       const polygon = accepted[i].map(outputPoint);
       const props = {mesh:part.mesh, primitive, material:part.material,
         color:part.paint[primitive] ?? part.base, layer,
-        opacityScale:layer === 'pin' ? 1 : LOCAL_PIN_OPACITY};
+        opacityScale:layer === 'pin' ? 1 : localOpacity};
       if (polygon.length === 2) geometry.push({...props, points:polygon});
       else for (let j = 1; j + 1 < polygon.length; j++) {
         geometry.push({...props, points:[polygon[0], polygon[j], polygon[j + 1]]});
@@ -147,9 +152,10 @@ export function createPinVisibilitySelector(T) {
   }
 
   return function select({map, queryGeometry, revisionFor, staticRevisionFor, local, localPortrait,
-      pins = [], localExtent = LOCAL_PIN_REACH, metrics}) {
+      pins = [], localExtent = LOCAL_PIN_REACH, localOpacity = LOCAL_PIN_OPACITY, metrics}) {
     const maxReach = pinReachLimit(map);
     const nextBearings = new Map();
+    const singlePoint=local?.type==='point' && !pins.some(pin=>pin.enabled!==false);
     if (metrics) Object.assign(metrics, {bearings:0, reusedBearings:0, candidateParts:0, preparedPrimitives:0});
 
     function selectBearing(view, lookX, lookZ, pitch, roll, extent, worldBatches, portraitBatches) {
@@ -161,7 +167,8 @@ export function createPinVisibilitySelector(T) {
       const depth = separatePortraits ? cached?.depth ?? createCanvasEyeOcclusion() : localDepth;
       sight.update({x:eye.x, y:-eye.y, z:eye.z, lookX, lookZ}, map, undefined, pitch, roll, extent, 0);
       const bounds = new T.Box3().setFromPoints(sight.vertices).expandByPoint(sight.origin);
-      const parts = Array.from(queryGeometry(bounds, sight.planes)).filter(p => p.material.visible && p.material.opacity > 0);
+      const parts = Array.from(queryGeometry(bounds, sight.planes)).filter(p =>
+        p.material.visible && p.material.opacity > 0 && !(singlePoint && p===localPortrait));
       const revision = revisionFor?.(bounds, sight.planes, parts);
       if (metrics) { metrics.bearings++; metrics.candidateParts += parts.length; }
       let result = cached;
@@ -232,6 +239,7 @@ export function createPinVisibilitySelector(T) {
     }
     bearings = nextBearings;
     if (!near.length && !portraitUnion.geometry.length) return pinUnion.geometry;
-    return combine(near,'local',pinUnion,portraits.length ? portraitUnion : null).geometry;
+    return combine(near,'local',pinUnion,portraits.length ? portraitUnion : null,
+      singlePoint?local.position:null,localOpacity).geometry;
   };
 }

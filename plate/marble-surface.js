@@ -19,23 +19,17 @@ function finishOf(actor,phase){
   return marblePattern(actor?.marbleFinish)??(phase===null?null:'plain');
 }
 
-// Precompute a curved ribbon in the sphere's cross section. Rotation only
-// changes the two coefficients of the helical pattern.
-let helix;
-function spiralSamples(){
-  const points=new Float32Array(size*size*2);
-  for(let i=0;i<size*size;i++){
-    const x=(i%size+.5)*2/size-1,y=(Math.floor(i/size)+.5)*2/size-1;
-    const distance=Math.hypot(x,y),a=6*distance;
-    points[2*i]=(x*Math.cos(a)-y*Math.sin(a))/distance;
-    points[2*i+1]=(y*Math.cos(a)+x*Math.sin(a))/distance;
-  }
-  return points;
-}
+// A twisted glass ribbon inside the sphere. Every horizontal slice has a
+// finite width and depth. The back of a turn recedes behind the front rim.
+// Cache the cross sections; spinning only rotates their X/Z components.
+const coil=Array.from({length:size},(_,row)=>{
+  const y=(row+.5)*2/size-1, r=Math.sqrt(Math.max(0,1-(y/.92)**2));
+  const turn=y*Math.PI*1.65;
+  return {x:r*Math.cos(turn),z:r*Math.sin(turn),r};
+});
 
 function paint(data,finish,angle,phase=null,speed=0){
   const c=Math.cos(angle),s=Math.sin(angle);
-  if(finish==='spiral')helix??=spiralSamples();
   // An angular sector measured from the top in the rotating frame. The tip
   // marks the exact fraction. A trailing glint survives full-pixel strides.
   const halfArc=Math.PI*(phase??0),midX=Math.sin(halfArc),midY=-Math.cos(halfArc);
@@ -60,9 +54,17 @@ function paint(data,finish,angle,phase=null,speed=0){
     if(finish!=='plain'){
       weight=.52*(1-z);
       if(finish==='spiral'){
-        const band=helix[2*i]*c+helix[2*i+1]*s;
-        if(band<0 && band>-.44)weight=.83;
-        if(band>=0 && band<.21){ink=shine;weight=.94;}
+        const slice=coil[Math.floor(i/size)];
+        const depth=slice.z*c+slice.x*s;
+        const center=.55*(slice.x*c-slice.z*s);
+        const half=slice.r*(.19+.08*depth);
+        const side=x-center;
+        weight=.23*(1-z);
+        if(Math.abs(side)<half){
+          const edge=side/half;
+          ink=edge<-.68?shine:edge>.55?0x0000ff:depth>0?0x00ffff:0x006bff;
+          weight=.67+.29*depth;
+        }
       }else if(finish==='glass'){
         // The rear strip bends away behind the front strip under the lens.
         const bend=.65*u*(1-u*u)+.12*z;

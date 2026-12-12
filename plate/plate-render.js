@@ -1,3 +1,4 @@
+import {createCourtBatches} from './court-batches.js';
 import {createAvatarHud} from './avatar-hud.js';
 import {createMarbleMotion,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
@@ -15,11 +16,11 @@ import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {bindLookPointers} from './look-lock.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
-import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {avatarMaterial,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,avatarEyeOpacity,avatarDisplayScale,peerTint,pickupLook} from './gravy-avatar.js';
+import {avatarMaterial,preloadResidentArt,createGravyAvatar,makePickupMesh,createAvatarEyeMesh,avatarEyeOpacity,avatarDisplayScale,peerTint,pickupLook} from './gravy-avatar.js';
 import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
@@ -45,7 +46,7 @@ import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect as logoAspect,cabinetScreenFrame,createCabinetScreenView} from './cabinet-shell.js';
-import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
+import {buildArcadeDistrict,cockpitBody,residentVehicles} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
@@ -224,13 +225,13 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
 // uniforms only apply to the displayed world, never a minimap or cache capture.
 export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   const installed=new WeakSet(),enabled={value:false},drawToWorld={value:new T.Matrix4()};
-  function bind(material,face){
+  function bind(material,face,ground){
     if(!material || installed.has(material))return;
-    if(material.terrainMarkBatch)bind(material.terrainMarkBatch,face);
+    if(material.terrainMarkBatch)bind(material.terrainMarkBatch,face,ground);
     installed.add(material);
     bindRimMaterial(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
-    material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face);
+    material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face)+(ground?'/ground':'');
     material.extensions??={};
     if(face)material.extensions.derivatives=true;
     material.onBeforeCompile=surfacePassHook(function(shader,renderer){
@@ -253,7 +254,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
           #endif
         `);
       }
-      depth.patchShader(shader,'avatarWorldPoint');
+      depth.patchShader(shader,'avatarWorldPoint',ground);
     },compile,key);
     updateDisplayProgram(material);
   }
@@ -262,8 +263,9 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
     stage.traverseVisible(o=>{
       if(!o.material)return;
       const face=o.isMesh===true;
-      if(Array.isArray(o.material))o.material.forEach(m=>bind(m,face));
-      else bind(o.material,face);
+      const ground=Boolean(o.userData.staticGround && (o.userData.terrainPreview || o.userData.surveySurface));
+      if(Array.isArray(o.material))o.material.forEach(m=>bind(m,face,ground && !m.transparent));
+      else bind(o.material,face,ground && !o.material.transparent);
     });
     enabled.value=test;depth.setEnabled(test);
     try{return paint();}finally{enabled.value=false;depth.setEnabled(false);}
@@ -332,7 +334,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   function releaseComparison(){
     sphereComparison?.dispose();sphereComparison=null;sourceRevision=null;
   }
-  const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye);
+  const batches=renderer.capabilities.isWebGL2?createCourtBatches(T,stage):null;
+  const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye,batches);
+  const submitCourt=(scene,camera)=>batches.draw(scene,camera,submissions.world);
   let submitWorld=submissions.world,submitBase=submitWorld;
   const terrainPasses=new Map();
   function linkTerrainPasses(){
@@ -529,6 +533,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const peers=new Map();
   const occupants=createPlateOccupants(T);
   const distantActors=createDistantActorView();
+  let residentArtReady=false;
   const marbleMotion=createMarbleMotion();
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
@@ -547,25 +552,36 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const markerStyle={loot:[actorInks.loot,7,10],drop:[actorInks.drop,7,10],shot:[actorInks.shot,3,17],zeroShot:[actorInks.zeroShot,3,0],
     localRegion:[actorInks.localRegion,9,24]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
+  const transports=residentVehicles(T,own),rides=new WeakMap();
   function placePeers(poses,state,firstPerson) {
     const present=new Set();
     function place(peer) {
       if (peer.id==null || ![peer.x,peer.y,peer.z].every(Number.isFinite)) return;
       present.add(peer.id);
       let body=peers.get(peer.id);
+      let ride=body && rides.get(body);
+      const form=peer.vehicle?.form;
+      const changed=!body || form!==ride?.userData.residentVehicle;
+      if(body && changed)fields.untrackObject(body);
       if (!body) {
         body=avatar.clone();
         body.userData.plateOccupant={};
         body.visible=true;
         stage.add(body);
-        fields.trackObject(body);
         peers.set(peer.id,body);
       }
+      if(changed){
+        if(ride){body.remove(ride);rides.delete(body);}
+        ride=form && transports.create(form);
+        if(ride){body.add(ride);rides.set(body,ride);}
+      }
+      if(ride)transports.pose(ride,peer.vehicle);
       const tint=peerTint(peer),ghost=Boolean(peer.ghost);
       Object.assign(body.userData.plateOccupant,{plateId:peer.plateId,tint,ghost,
         finish:state.mapId==='backup-strats'?peerFinish(peer):undefined});
       body.children[0].material=avatarMaterial(T,own,tint,ghost);
       body.position.set(peer.x,-peer.y,peer.z);
+      if(changed)fields.trackObject(body);
       badges.update(body,peer);
     }
     for(const peer of poses)place(peer);
@@ -742,6 +758,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     updateArcade=null;updateCities=null;updateTutorial=null;updateAxiom=null;updateNewsroom=null;
     updateBonus=map.bonus?buildBonusScene(T,stage,perMap,map):null;
     priorResidency=hub && !map.waitRoom ? map.space?.courtyardResidency : null;
+    if(priorResidency && !residentArtReady && renderer.initTexture){
+      preloadResidentArt(T,own,renderer);
+      residentArtReady=true;
+    }
     if(priorResidency)courtyardStage=createCourtyardStage(T,stage,map.space,{
       addTerrain(key,objects,own){
         fields.addTerrain(key,objects);
@@ -851,8 +871,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,builtEdition,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain,map.id);
-    submitBase=batchMarks(perMap,submissions.world);submitWorld=submitBase;
+    batches?.clear();
+    submitBase=batchMarks(perMap,priorResidency && batches?submitCourt:submissions.world);submitWorld=submitBase;
     courtyardStage?.sync(paving,map.space);
+    if(priorResidency)batches?.build();
     stage.add(occupants.dots);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
@@ -1045,6 +1067,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     else if(changedLayout){
       if(courtyardStage?.accepts(priorResidency,residency)){
         courtyardStage.sync(courtyardStage.plan(map.space),map.space);
+        batches?.build();
         priorResidency=residency;roomLayout=layout;plateLayout=map.space.plates;
       }else build(state,options.cabinetStills);
     }
@@ -1059,7 +1082,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;
     if (peerPoses?.length || peers.size || state.drivingBodies) {
-      const first=view==='first' || (['follow','close','wide'].includes(view) && zoom>=5);
+      const first=atAvatarEye(view,zoom);
       const presented=distantActors.update(peerPoses??[],state.peerSpace??map.id,state.tick,actor,
         fields.farStartMetres()*PLATE_UNITS_PER_METRE,null,options.program?state.observationAvatar:scopeBody,state.peerExits);
       placePeers(presented,state,first);
@@ -1160,11 +1183,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         sightline:followHeight.sightline};
     }
     setSecondViewEye(camera,zoomAnchor,closeRail,followHeight.nearEndpoint,state.equipment?.barrel);
-    volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0);
+    const opticalEye=!inspecting && atAvatarEye(view,zoom)?camera.position:null;
+    volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0,undefined,16,opticalEye);
     volume.setWorldNear(-actor.y,bodyLook && !inspecting && !options.program);
     if(starSky.points.visible)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
-    setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map),volume.rearDeck);
+    setAvatarClip(camera,volume.origin.x,volume.origin.y,volume.origin.z,visionWallRadius(map),volume.rearDeck);
     androidView?.frame(camera,volume.origin,canvas,state.mapId,(ray,object,hit)=>{
       if(!visiblePoint(hit.point))return false;
       for(const block of ray.intersectObjects(fields.pickRoots(ray.ray),true)){
@@ -1238,7 +1262,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const campaignSubject=traveler.update(actor,view,zoom);
     const bonusSubject=bonusTraveler.update(state,view,zoom);
     const travelerVisible=Boolean(campaignSubject || bonusSubject);
-    const eyeOpacity=avatarEyeOpacity(state,view,camera,volume.origin,zoom);
+    const eyeOpacity=avatarEyeOpacity(state,view,camera,zoomAnchor,zoom);
     eyeBody.mesh.visible=eyeOpacity>0;
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
     // Use the display projection once. Panorama sources do not own the
@@ -1246,7 +1270,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // Follow the last travel axis even while first person hides the shell.
     const shell=hub && !fields.outerComparison() && !inspecting?marbleMotion(source,actor,state.arrival):actor;
     if(eyeBody.mesh.visible){
-      eyeBody.update(shell,volume.origin,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
+      eyeBody.update(shell,zoomAnchor,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
     }
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
@@ -1257,7 +1281,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const now=performance.now();
       bounceLighting.frame(state.map,stage,camera,now,options.displayGap,state.mode==='demo');
       const light=characterLighting && (eyeBody.mesh.visible || travelerVisible) &&
-        bounceLighting.actorLight(volume.origin,now,!(options.displayGap>65));
+        bounceLighting.actorLight(zoomAnchor,now,!(options.displayGap>65));
       if(light && eyeBody.mesh.visible)eyeBody.mesh.material.color.multiply(light);
       for(const subject of [campaignSubject,bonusSubject]){
         if(subject)for(const [material,base] of characterMaterials.get(subject)??[]){
@@ -1282,7 +1306,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     badges.frame(camera);
     const mapPlacement=options.drawMap?.();
     const visionOpacity=mapPlacement?.visionOpacity??1;
-    avatarHud?.update(state,camera,volume.origin,insetAnchor,view,zoom,w,h,options.avatarHud && visionOpacity>0);
+    avatarHud?.update(state,camera,zoomAnchor,insetAnchor,view,zoom,w,h,options.avatarHud && visionOpacity>0);
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(canvas.style.opacity!==cssOpacity)canvas.style.opacity=cssOpacity;
     if(visionOpacity===0){
@@ -1399,7 +1423,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     canvas.removeEventListener('webglcontextrestored',releaseComparison);
     releaseComparison();
     avatarHud?.destroy();
-    eyeDepth.dispose();
+    eyeDepth.dispose();batches?.clear();
     courtyardStage?.clear();fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();

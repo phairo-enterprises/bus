@@ -44,7 +44,7 @@ const words=s=>s.split('-').map(x=>x[0]?.toUpperCase()+x.slice(1)).join(' ');
 const node=(asset,pose=origin())=>({asset,...pose});
 function newPlate(name,id=uuid('plate')){return {schema:1,id,name,items:[],placements:[]};}
 export function captureCourt(T,own){
-  const stage=new T.Group();buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)));
+  const stage=new T.Group();buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)),{workshopCatalog:true});
   for(const mesh of stage.children){
     if(mesh.userData.workshopTurn)mesh.rotation.y-=mesh.userData.workshopTurn*Math.PI/2;
   }

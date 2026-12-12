@@ -3,7 +3,7 @@ import test from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {worldToPlate,plateToWorld} from '../plate/world-coordinates.js';
-import {createLocalPortalWalk} from '../plate/portal-panel.js';
+import {createLocalPortalWalk,createPortalOverlay} from '../plate/portal-panel.js';
 import {starterPoint,hubSlot,crossesAperture} from '../plate/digital-portals.js';
 import {portalCommand,stepPortalNetwork,portalFrame} from '../spacetimedb/src/portal-service.mjs';
 import {worldCurrencyBalance} from '../spacetimedb/src/creator-currency.mjs';
@@ -51,6 +51,33 @@ function fixture(){
   }
   return {db,admit};
 }
+test('the Point trial follows the scene on resize and stays above the map band',()=>{
+  const path=[],labels=[];
+  const ctx={clearRect(){path.length=labels.length=0;},beginPath(){},moveTo(x,y){path.push([x,y]);},
+    lineTo(x,y){path.push([x,y]);},fill(){},stroke(){},strokeText(){},fillText(...args){labels.push(args);}};
+  const overlay={style:{},setAttribute(){},getContext:()=>ctx,clientWidth:1280,clientHeight:720};
+  const root={ownerDocument:{createElement:()=>overlay},append(){}};
+  const scene={clientWidth:1280,clientHeight:645,width:2560,height:1290};
+  const draw=createPortalOverlay(root,scene);
+  const project=p=>{
+    const {x,y}=plateToWorld(p.x,p.y-48,p.z);
+    return {x:.5+(x+6.9)/5,y:.5+(1.05-y)*.4};
+  };
+  for(const h of [645,684,720]){
+    scene.clientHeight=h;
+    draw([starterPoint],project,true);
+    assert.deepEqual([overlay.width,overlay.height],[1280,h]);
+    assert.doesNotMatch(overlay.style.cssText,/height:\s*100%/);
+    assert.equal(path.length,21);
+    assert.ok(Math.abs(Math.max(...path.map(p=>p[1]))-.968*h)<1e-6);
+    assert.equal(labels[0][0],starterPoint.label);
+    assert.ok(Math.abs(labels[0][2]-(.032*h-4))<1e-6);
+  }
+  draw([starterPoint],()=>null,true);
+  assert.equal(path.length,0);
+  draw([starterPoint],project,false);
+  assert.equal(overlay.hidden,true);
+});
 test('the private cabinet court traverses both physical mouths with ordinary fixed-point walking',()=>{
   const game=createPlateGame(null);game.start({mode:'play'});
   const messages=[],step=createLocalPortalWalk(game,m=>messages.push(m));

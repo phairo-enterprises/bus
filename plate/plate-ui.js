@@ -488,7 +488,7 @@ deviceGauge.onChange(()=>{if(!program && !world.live()){void gauge.refresh();sch
 scheduleCityExamples();
 const renderTutorialCaptions=createTutorialCaptions(root);
 const renderSpiralMarker=spiralMarker(root,openSpiralBoards);
-const renderPortalNetwork=createPortalOverlay(root),localPortalWalk=createLocalPortalWalk(game,toast);
+const renderPortalNetwork=createPortalOverlay(root,canvas),localPortalWalk=createLocalPortalWalk(game,toast);
 const renderSpeech=createSpeechOverlay(root);
 const renderWaitRooms=createWaitRoomOverlay(root,openChat,{keyboardOnly:Boolean(commandBoard)});
 let nearbyRoom=null;
@@ -3808,6 +3808,7 @@ function syncDisplayLoadout(){
 document.addEventListener('maxloadoutchange',syncDisplayLoadout);
 syncDisplayLoadout();
 root.dataset.observationView=ObservationMap.mode;
+await game.prepareCourt();
 game.start(startup);
 const localPlayerKey='max.local-demo.player-scene.v1';
 function savedLocalPlayer(){
@@ -4033,6 +4034,7 @@ function frame(time) {
       else toast('Outer sphere capture unavailable for this frame.');
     }
     reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{
+      scopePeers:world.scopePeers,
       screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
       reducedMotion:reducedMotion.matches});
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);

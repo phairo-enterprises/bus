@@ -62,7 +62,7 @@ function assembly(T) {
     shape:add};
 }
 
-export function cockpitBody(T,own,device,f=courtyardFinish(device.color)) {
+export function cockpitBody(T,own,device,f=courtyardFinish(device.color),carrier=false) {
   const a=assembly(T);
   a.box(0,4,35,47,7,74,f.dark);
   for(const s of [-1,1]) {
@@ -75,7 +75,60 @@ export function cockpitBody(T,own,device,f=courtyardFinish(device.color)) {
   const wheel=new T.TorusGeometry(1,.18,4,10);
   a.shape(wheel,0,44,26,8,8,8,f.shine,-.43);wheel.dispose();
   a.box(0,43,25,14,1.8,2,f.dark,-.43);a.box(0,41,24,2,6,2,f.dark,-.43);
+  if(carrier){
+    for(const s of [-1,1])a.box(s*19,44,64,4,54,5,f.edge);
+    a.box(0,71,58,42,4,20,f.accent);
+    a.cylinder(0,76,51,7,10,7,f.dark);
+  }
   return new T.Mesh(a.build(own),own(new T.MeshBasicMaterial({vertexColors:true})));
+}
+
+function carriage(T,f){
+  const cabin=assembly(T);
+  cabin.box(0,14,0,44,6,40,f.enamel);cabin.box(0,18,-13,38,8,8,f.dark);
+  for(const s of [-1,1]){
+    cabin.box(s*21,24,-1,3,16,34,f.edge);cabin.box(s*21,32,-1,3,2,34,f.accent);
+    cabin.box(s*16,46,-15,3,48,4,f.dark);
+  }
+  cabin.box(0,69,-7,40,4,20,f.edge);cabin.cylinder(0,74,0,6,12,6,f.dark);
+  return cabin;
+}
+function propeller(T,f){
+  const blades=assembly(T);
+  for(const s of [-1,1]){
+    blades.box(s*18,0,0,33,2,6,f.enamel,0,0,s*.045);
+    blades.box(s*34,0,0,5,2.4,6,f.accent);
+  }
+  blades.cylinder(0,0,0,7,5,7,f.shine);
+  return blades;
+}
+
+// Shared meshes are anchored to the seat, so the visible rider, carriage
+// and rotor all use the same route sample at every observation distance.
+export function residentVehicles(T,own){
+  const templates=new Map();
+  for(const form of ['cockpit','lift']){
+    const cockpit=form==='cockpit',f=courtyardFinish(cockpit?arcadeColors.cyan:arcadeColors.purple);
+    const body=new T.Group();
+    const cabin=cockpit?cockpitBody(T,own,null,f,true):
+      new T.Mesh(carriage(T,f).build(own),own(new T.MeshBasicMaterial({vertexColors:true})));
+    if(cockpit){cabin.rotation.y=Math.PI;cabin.position.set(0,-15,51);}
+    else cabin.position.y=-17;
+    const rotor=new T.Mesh(propeller(T,f).build(own),cabin.material);
+    rotor.position.y=cockpit?66:63;
+    const glass=new T.Mesh(own(new T.BoxGeometry(38,15,2)),own(new T.MeshBasicMaterial({
+      color:f.lamp,transparent:true,opacity:.26,depthWrite:false})));
+    glass.position.set(0,cockpit?25:14,cockpit?35:17);
+    glass.rotation.x=-.25;
+    body.add(cabin,rotor,glass);
+    body.userData.residentVehicle=form;templates.set(form,body);
+  }
+  function create(form){return templates.get(form)?.clone();}
+  function pose(body,vehicle){
+    body.rotation.y=vehicle.heading;
+    body.children[1].rotation.y=(vehicle.elapsed%24)*Math.PI/12;
+  }
+  return {create,pose};
 }
 
 export function buildArcadeDistrict(T,stage,own) {
@@ -101,21 +154,8 @@ export function buildArcadeDistrict(T,stage,own) {
   }
   tower.box(0,204,-21,68,6,7,f.edge);
   finish(tower,ride.x+57,-ride.y,ride.z+8);
-  const cabin=assembly(T);
-  cabin.box(0,14,0,44,6,40,f.enamel);cabin.box(0,18,-13,38,8,8,f.dark);
-  for(const s of [-1,1]){
-    cabin.box(s*21,24,-1,3,16,34,f.edge);cabin.box(s*21,32,-1,3,2,34,f.accent);
-    cabin.box(s*16,46,-15,3,48,4,f.dark);
-  }
-  cabin.box(0,69,-7,40,4,20,f.edge);cabin.cylinder(0,74,0,6,12,6,f.dark);
-  const platform=finish(cabin,ride.x+57,-ride.y,ride.z+8);
-  const blades=assembly(T);
-  for(const s of [-1,1]){
-    blades.box(s*18,0,0,33,2,6,f.enamel,0,0,s*.045);
-    blades.box(s*34,0,0,5,2.4,6,f.accent);
-  }
-  blades.cylinder(0,0,0,7,5,7,f.shine);
-  const rotor=finish(blades,ride.x+57,-ride.y+80,ride.z+8);
+  const platform=finish(carriage(T,f),ride.x+57,-ride.y,ride.z+8);
+  const rotor=finish(propeller(T,f),ride.x+57,-ride.y+80,ride.z+8);
   rotor.geometry.boundingBox=new T.Box3(new T.Vector3(-39,-4,-39),new T.Vector3(39,4,39));
   platform.userData.translatedActivity=true;rotor.userData.translatedActivity=true;
   rotor.userData.spinningRide=true;

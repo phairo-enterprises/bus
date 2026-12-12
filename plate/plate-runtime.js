@@ -971,7 +971,7 @@ export function createPlateGame(canvas, options={}) {
   function demoInput() {
     if(map.id===hubId){
       if(openingActivities)openingOrigin??={arrival,key:playerSavePositionKey()};
-      return {...cleanInput(),...openingActivities?.input(actor,movementTick)};
+      return {...cleanInput(),...openingActivities?.input(actor,movementTick,map)};
     }
     // Attract input is put through the same program and collision rules.
     const x=actor.x/scale;
@@ -1385,6 +1385,16 @@ export function createPlateGame(canvas, options={}) {
     gravityEnabled=enabled;
     setWorldLayout(baseWorldLayout,true);
   }
+  function prepareCourt(){return stream?.prepareCourt(courtPlate,960);}
+  function notePaint(now,cost,gap,overBudget,changed,scene){
+    // The home slab has already admitted its entire movement apron. Starting
+    // a local preparation turn here stalls input without preparing new tiles.
+    // Continue to honor remote turns and every other scene's recovery policy.
+    const resident=map===hub && stream?.courtReady && driving.manual && !deferredPose &&
+      actor.x>=courtPlate.minX*scale && actor.x<=courtPlate.maxX*scale &&
+      actor.z>=courtPlate.minZ*scale && actor.z<=courtPlate.maxZ*scale;
+    playClock.notePaint(now,cost,gap,overBudget,resident?false:changed,scene);
+  }
   function acceptVehicleInput(detail,keepSeparate=false) {
     const spawn=map.id===hubId?{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale}:sharedGameStart;
     // Maintain separate local origins when an existing second body or live seat is present.
@@ -1394,7 +1404,7 @@ export function createPlateGame(canvas, options={}) {
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     playerSavePositionKey,setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
     get networkTurn(){return usesPressureTurns(map)?playTurn():null;},turnPredictions,
-    configureTurn,submitTurn,notePaint:playClock.notePaint,get turnDraft(){return {...draft};},get predictionRevision(){return predictionRevision;},
+    configureTurn,submitTurn,prepareCourt,notePaint,get turnDraft(){return {...draft};},get predictionRevision(){return predictionRevision;},
     get parkedCourtyardPose(){
       return parked ? {x:parked.actor.x/scale,y:parked.actor.y/scale,z:parked.actor.z/scale} : null;
     },

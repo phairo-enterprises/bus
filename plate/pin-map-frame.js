@@ -1,3 +1,4 @@
+import {PIN_REACH_DEFAULT} from './pin-range.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {createPinVisibilitySelector} from './pin-visibility.js';
 import {geometryBounds} from './render-borders.js';
@@ -43,13 +44,16 @@ export function createPinMapFrame(T){
     }
     const metrics={boundsTested:0},admittedRoots=new Set(),queryByBox=new WeakMap();
     const local={type:'point',position:{x:primary.x*unitsPerMetre,y:primary.y*unitsPerMetre,z:primary.z*unitsPerMetre}};
+    // Without a placed source the local eye supplies the actual dock image.
+    // Keep a pin's dim surroundings and the projection blend independent.
+    const unpinned=display?.compact && !pins.some(pin=>pin.enabled!==false);
     const extent=display?.compact?16:18;
     const own=display && portrait(localPortraitId,{...local.position,hw:extent,hh:extent,character:true,color:display.actorColor,opacity:1});
     const ownBounds=own && new T.Box3().setFromPoints(own.vertices);
     const support=[map.space?.terrainRevision,map.space?.plates,map.space?.housingPlates,map.space?.movingPlates,
       map.room?.signature,map.room?.floorMesh,map.room?.floor,map.room?.width,map.room?.depth];
     const source=[map,...support,
-      local.position.x,local.position.y,local.position.z,pins,own];
+      local.position.x,local.position.y,local.position.z,pins,own,unpinned];
     function read(box,planes){
       if(queryByBox.has(box))return queryByBox.get(box);
       const key=keyOf(box,planes);
@@ -126,13 +130,14 @@ export function createPinMapFrame(T){
     const unchanged=previous && same(previous.source,source) &&
       [...previousQueries.values()].every(query=>read(query.box,query.planes).revision===query.revision);
     if(!unchanged){
-      const geometry=select({map,local,localPortrait:own,pins,metrics,queryGeometry:(box,planes)=>read(box,planes).parts,
+      const geometry=select({map,local,localPortrait:own,pins,metrics,
+        localExtent:unpinned?PIN_REACH_DEFAULT:undefined,localOpacity:unpinned?1:undefined,queryGeometry:(box,planes)=>read(box,planes).parts,
         revisionFor:(box,planes)=>read(box,planes).revision,staticRevisionFor:(box,planes)=>read(box,planes).staticRevision});
       previous={source,geometry,revision:++version};
     }
     previousQueries=queries;
     previousPortraits=portraits;
-    return {geometry:previous.geometry,revision:previous.revision,candidates:candidateMeshes.size,boundsTested:metrics.boundsTested,admitted:admittedRoots.size,
+    return {geometry:previous.geometry,localReach:unpinned?PIN_REACH_DEFAULT:undefined,revision:previous.revision,candidates:candidateMeshes.size,boundsTested:metrics.boundsTested,admitted:admittedRoots.size,
       prepared:metrics.preparedPrimitives??0,selected:previous.geometry.length,selectionMs:performance.now()-started};
   };
 }

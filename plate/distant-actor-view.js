@@ -31,7 +31,10 @@ export function createDistantActorView(){
     if(lastMap!==map || tick<lastTick){tracks.clear();lastTick=tick;}
     const elapsed=tick-(lastTick??tick),next=new Map(),result=[];
     for(const peer of poses){
-      if(peer.ghost || peer.id==null || ![peer.x,peer.y,peer.z].every(Number.isFinite)){
+      // A local simulation already knows the full-resolution pose. The scope
+      // can use that pose immediately, including the first sampled frame.
+      if(peer.ghost || peer.id==null || peer.kind==='approximation' && (fromWorld || peer.vehicle || !peer.farMotion) ||
+         ![peer.x,peer.y,peer.z].every(Number.isFinite)){
         result.push(peer);continue;
       }
       const old=tracks.get(peer.id);
@@ -53,6 +56,13 @@ export function createDistantActorView(){
           }
         }
         target=observedPose(sample,peer.farMotion?(peer.farClock??tick):tick);
+        // A sector chord across a slope, a bend or a vehicle transfer can
+        // leave the actual surface. Use the known route in those intervals.
+        if(peer.kind==='approximation' && (sample.dy || target.y!==peer.y ||
+          Math.abs((peer.x-sample.x)*sample.dz-(peer.z-sample.z)*sample.dx)>.001 ||
+          !sample.dx && !sample.dz && (peer.x!==sample.x || peer.z!==sample.z))){
+          result.push(peer);continue;
+        }
       }
       // A scope starts at the same visible point as the outer view. A
       // changed world or an explicit long-distance relocation starts anew.

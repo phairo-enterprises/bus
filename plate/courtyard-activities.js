@@ -2,6 +2,7 @@ import {BASIS_SCALE,PLATE_HZ,PLATE_SCALE,WORLD_DASH_SPEED} from './plate-movemen
 import {PLATE_DEVICES} from './plate-devices.js';
 import {courtPlate} from './arcade-court.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
+import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
 
 const bridge=arcadeDistrictPlates.find(p=>p.id==='arcade-west-bridge');
 const ramp=arcadeDistrictPlates.find(p=>p.id==='arcade-gallery-ramp');
@@ -32,7 +33,7 @@ export function createCourtyardActivities(random=Math.random){
     {name:'Revive slalom',via:[{x:338,z:58},{x:238,z:-14},slalomBend,approach('subgame-3',155)],action:'dash'}
   ];
   let bag=[],previous,route,from,index,started,legStart,pulsed=false,finished=0,last=null,best=Infinity,settled=0;
-  let approachPath;
+  let approachPath,detour=[],lastAttempt,navigation,walls;
   function begin(x,z,tick){
     if(!bag.length){
       bag=routes.slice();
@@ -44,21 +45,43 @@ export function createCourtyardActivities(random=Math.random){
     }
     previous=route=bag.pop();index=0;from={x,z};started=legStart=tick;
     approachPath=courtApproach(x,z);
-    pulsed=false;best=Infinity;settled=0;
+    pulsed=false;best=Infinity;settled=0;detour=[];lastAttempt=null;
   }
-  function input(body,tick){
+  function input(body,tick,map){
     const x=body.x/PLATE_SCALE,z=body.z/PLATE_SCALE;
     if(!route)begin(x,z,tick);
     if(settled){if(--settled===0)begin(x,z,tick);return {};}
-    const target=approachPath[0]??route.via[index],dx=target.x-x,dz=target.z-z;
-    const length=Math.hypot(dx,dz),end=!approachPath.length && index===route.via.length-1;
-    const arrived=length<(end || approachPath.length?20:30);
+    const destination=approachPath[0]??route.via[index];
+    // Detect a stalled approach from measured progress. Replan around the
+    // current cabinet or editor obstacle instead of pushing against a wall.
+    // Never overwrite the actual body or award an obstructed finish.
+    if(body.grounded && tick-legStart>=PLATE_HZ/3 && map?.space?.solids && !approachPath.length &&
+        !detour.length && destination!==lastAttempt && x>=courtPlate.minX && x<=courtPlate.maxX &&
+        z>=courtPlate.minZ && z<=courtPlate.maxZ && body.y===courtPlate.floor*PLATE_SCALE){
+      lastAttempt=destination;
+      const start={x,y:courtPlate.floor,z},goal={...destination,y:courtPlate.floor};
+      if(residentPathBlocked(start,goal,map.space.solids)){
+        if(walls!==map.space.solids){
+          walls=map.space.solids;
+          navigation=createResidentNavigation([courtPlate],walls);
+        }
+        const path=navigation(courtPlate,start,courtPlate.id,goal);
+        if(!path){begin(x,z,tick);return {};}
+        detour=path.slice(0,-1).map(({point:{x,z}})=>({x,z}));
+        legStart=tick;best=Infinity;
+      }
+    }
+    const target=detour[0]??destination,dx=target.x-x,dz=target.z-z;
+    const length=Math.hypot(dx,dz),end=!detour.length && !approachPath.length && index===route.via.length-1;
+    const arrived=length<(detour.length?3:end || approachPath.length?20:30);
     // The basin and the open air share X/Z with the court. A jump may
     // legitimately reach the station before landing. Wait for contact.
     if(arrived && (!end || body.grounded && body.y===courtPlate.floor*PLATE_SCALE)){
       if(end){
         last={name:route.name,from,to:target,ticks:tick-started};finished++;
         settled=Math.round(PLATE_HZ/3);
+      }else if(detour.length){
+        detour.shift();legStart=tick;best=Infinity;
       }else if(approachPath.length){
         approachPath.shift();legStart=tick;best=Infinity;
         if(!approachPath.length){from={x,z};started=tick;}
@@ -74,10 +97,10 @@ export function createCourtyardActivities(random=Math.random){
     if(arrived || (target===slalomBend && body.motion?.speed>=WORLD_DASH_SPEED))return {};
     const direction=(v)=>Math.round(BASIS_SCALE*v/length);
     const stick={x:direction(dx),z:direction(dz),strength:Math.round(BASIS_SCALE*Math.min(1,Math.max(.32,length/68)))};
-    const action=!approachPath.length && !pulsed && body.grounded && tick-started>=12 && length>86;
+    const action=!approachPath.length && !detour.length && !pulsed && body.grounded && tick-started>=12 && length>86;
     if(action)pulsed=true;
     const jump=action&&route.action==='jump';
     return {stick,jump,jumpHeld:jump,dash:action&&route.action==='dash'};
   }
-  return {input,view:()=>route?{name:route.name,target:approachPath[0]??route.via[index],finished,last}:null};
+  return {input,view:()=>route?{name:route.name,target:detour[0]??approachPath[0]??route.via[index],finished,last}:null};
 }

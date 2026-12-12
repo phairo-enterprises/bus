@@ -95,6 +95,16 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   assert.equal(sensors.length,0);
   const changes=[];
   const controls=createScopeControls(main,scope,()=>rail.select('first'),value=>changes.push(value),()=>true);
+  for(const view of ['follow','wide','close','first']){
+    rail.select(view);
+    for(const requested of [5,5.125,10,80]){
+      controls.set(requested);
+      assert.equal(controls.read(),5);
+      assert.equal(scope.enabled,false);
+      assert.equal(rail.view,view);
+    }
+  }
+  rail.select('follow');
   controls.enable(true);
   assert.equal(rail.view,'first');
   scope.draw(state,main,1,true,{});
@@ -136,6 +146,11 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   assert.equal(rail.view,'first');
   assert.equal(controls.read(),5);
   assert.ok(sensors[0].disposed && sensors[0].bitmap.removed);
+  controls.set(6.25);
+  assert.equal(scope.enabled,false);
+  assert.equal(controls.read(),5);
+  assert.deepEqual(changes,[true,false]);
+  controls.enable(true);
   controls.set(6.25);
   assert.equal(scope.enabled,true);
   assert.equal(scope.power,1.25);

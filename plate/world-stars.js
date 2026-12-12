@@ -77,7 +77,7 @@ export function createVoidSky(T,own,volume){
   points.frustumCulled=false;points.renderOrder=-1999;
   let last='',sample;
   function update(actor,seconds){
-    const origin={x:actor.x,y:16-actor.y,z:actor.z??0};
+    const origin=volume.origin;
     const directions=field.sample(origin,seconds);
     const pose=[origin.x,origin.y,origin.z,actor.lookX,actor.lookZ,actor.facing,volume.radiusMetres()].join('/');
     if(sample===directions && last===pose)return;

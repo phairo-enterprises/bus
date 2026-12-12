@@ -70,8 +70,10 @@ export function courtyardFinish(accent=cyan){
   if(typeof accent==='string')accent=parseInt(accent.slice(1),16);
   if(courtFinishes.has(accent))return courtFinishes.get(accent);
   const ink=accent===neutral?cave:accent;
-  const finish=Object.freeze({shadow:cave,dark:mixSwatches(cave,ink,.35),
-    enamel:mixSwatches(cave,ink,.72),edge:mixSwatches(cave,ink,.9),
+  // Scale the lamp channels together. A second mix with the cave changes
+  // orange into brown and introduces gray into the magenta faces.
+  const finish=Object.freeze({shadow:cave,dark:mixSwatches(0,ink,.53),
+    enamel:mixSwatches(0,ink,.82),edge:ink,
     shine:wire,accent:ink,lamp:ink});
   courtFinishes.set(accent,finish);
   return finish;
@@ -103,23 +105,23 @@ const stoneRegions={
   'east-roof-ward':[0x78717b,orange], 'west-roof-ward':[0x657780,blue]
 };
 const terrainColors=new Map();
-// The enclosure and observation panes share a smoked blue-gray finish.
-// Stronger alternating values keep the solid paving readable at phone scale.
+// Keep the existing view through the enclosure and four observation panes.
 export const enclosureColor=originalCourtyard?cave:tesseractLook?0x242e3b:0x576281;
 export const enclosureOpacity=.84;
-// The tile bodies reuse the workshop's lamp enamels and the market finishes.
-// Advancing three slots each row gives every 3 × 3 neighborhood nine swatches.
-export const courtChecks=Object.freeze(originalCourtyard?[
-  courtyardFinish(cyan).enamel,courtyardFinish(orange).enamel,courtyardFinish(purple).enamel,
-  courtyardFinish(red).enamel,courtyardFinish(blue).enamel,courtyardFinish(green).enamel,
-  courtyardFinish(yellow).enamel,cave,ambient
+// A cyan plate face over the entrance cave. Composite the two fixed colors
+// once so the walking surface writes depth without a second full-deck draw.
+export const courtDeck=dominantSwatch(mixSwatches(cave,cyan,.23));
+export const courtGlass=Object.freeze([cyan,green].map(ink=>dominantSwatch(mixSwatches(cave,ink,.72))));
+const routes=[cyan,orange,purple,red,blue,green,yellow];
+const routeColors=Object.freeze(originalCourtyard?[
+  ...routes.map(ink=>courtyardFinish(ink).enamel),cave,ambient
 ]:[
   arcadeFinish(cyan).enamel, arcadeFinish(orange).edge, arcadeFinish(purple).enamel,
   arcadeFinish(red).edge, arcadeFinish(blue).enamel, arcadeFinish(green).edge,
   arcadeFinish(yellow).enamel, arcadeFinish(cyan).edge, arcadeFinish(red).enamel
 ]);
-// The broad basin panes take the shadow tones of those same enamels.
-const basinChecks=originalCourtyard?courtChecks.map(ink=>mixSwatches(cave,ink,.45)):[...[cyan,orange,purple,red,blue,green,yellow].map(ink=>arcadeFinish(ink).dark),
+// Basin glass retains its authored tint independently of the opaque routes.
+const basinChecks=originalCourtyard?[...routes.map(ink=>mixSwatches(cave,ink,.72)),cave,ambient].map(ink=>mixSwatches(cave,ink,.45)):[...routes.map(ink=>arcadeFinish(ink).dark),
   enclosureColor,0x414c70];
 // The west market uses petrol enamel and amber trim. The warm east ward
 // reverses that pairing. Custom workshop paint keeps its authored swatch.
@@ -164,7 +166,7 @@ export function terrainPaint(plate){
     if(cell)return basinChecks[(Number(cell[1])+3*Number(cell[2]))%basinChecks.length];
   }
   const approach=tesseractLook?approachPaint.get(plate.id):undefined;
-  if(approach!==undefined)return courtChecks[approach];
+  if(approach!==undefined)return routeColors[approach];
   const ward=wardFinish(plate);
   if(ward)return dominantSwatch(ward.body);
   if(originalCourtyard && isEnclosure(plate))return plate.region==='undercourt-basin'?courtyardFinish(cyan).edge:ambient;

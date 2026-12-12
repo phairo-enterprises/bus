@@ -6,40 +6,40 @@ import {addDepthCourse,finishCoursePlatform} from '../plate/course-slope.js';
 import {buildCourseTerrain} from '../plate/course-terrain.js';
 import {PLATE_MAPS} from '../plate/plate-maps.js';
 import {createEnvironmentProxies} from '../plate/environment-proxy.js';
-import {buildPaving,worldSpace} from '../plate/world-landmarks.js';
+import {buildWorldLandmarks,buildPaving,worldSpace} from '../plate/world-landmarks.js';
+import {districtSigns} from '../plate/starting-district.js';
 import {addNookTrackDetails} from '../plate/nook-track-view.js';
+import {crownPanels} from '../plate/nook-crowns.js';
+import {courtyardFinish} from '../plate/arcade-palette.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const keep=x=>x,triangles=g=>g.index.count/3;
 
-test('court fixtures, rail pick depth and tile profiles survive detail changes in either direction',()=>{
+test('court fixtures and the original workshop rail keep pick depth through detail changes',()=>{
   const stage=new T.Group();
-  buildCourt(T,stage,keep,new T.BoxGeometry());
-  buildPaving(T,stage,keep,{plates:[courtPlate]});
+  buildCourt(T,stage,keep,new T.BoxGeometry(),{workshopCatalog:true});
   stage.updateMatrixWorld(true);
-  const rail=stage.children[0],tile=stage.children.find(o=>o.userData.surveySurface && o.reliefLod);
+  const rail=stage.children[0];
   const eye=new T.PerspectiveCamera(60,1,.1,40000);
   const lod=createEnvironmentProxies(T);
   lod.index(stage,new Set(stage.children),'backup-strats');
   try{
-    for(const [mesh,near,far] of [[rail,12,2],[tile,44,20]]){
-      const original=mesh.geometry;
-      assert.equal(triangles(original),near);
-      assert.ok(!mesh.material.map && !original.attributes.uv);
-      const ray=new T.Raycaster(mesh.position.clone().add(new T.Vector3(0,70,0)),new T.Vector3(0,-1,0));
-      const distance=ray.intersectObject(mesh)[0].distance;
-      function select(depth,range){
-        eye.position.copy(mesh.position);eye.position.z+=depth;
-        eye.lookAt(mesh.position);eye.updateMatrixWorld(true);
-        return lod.select(mesh,range,28,eye,512);
-      }
-      assert.equal(select(60,100),false,'close optical inspection keeps the full relief');
-      assert.equal(select(16000,100),true);
-      assert.equal(triangles(mesh.geometry),far);
-      assert.equal(ray.intersectObject(mesh)[0].distance,distance);
-      assert.equal(select(16000,1),false);
-      assert.equal(mesh.geometry,original);
+    const original=rail.geometry;
+    assert.equal(triangles(original),12);
+    assert.ok(!rail.material.map && !original.attributes.uv);
+    const ray=new T.Raycaster(rail.position.clone().add(new T.Vector3(0,70,0)),new T.Vector3(0,-1,0));
+    const distance=ray.intersectObject(rail)[0].distance;
+    function select(depth,range){
+      eye.position.copy(rail.position);eye.position.z+=depth;
+      eye.lookAt(rail.position);eye.updateMatrixWorld(true);
+      return lod.select(rail,range,28,eye,512);
     }
+    assert.equal(select(60,100),false,'close optical inspection keeps the full relief');
+    assert.equal(select(16000,100),true);
+    assert.equal(triangles(rail.geometry),2);
+    assert.equal(ray.intersectObject(rail)[0].distance,distance);
+    assert.equal(select(16000,1),false);
+    assert.equal(rail.geometry,original);
     for(const x of [302,478]){
       const foot=stage.children.find(mesh=>mesh.position.x===x && mesh.position.y===23-court.floor);
       const bounds=new T.Box3().setFromObject(foot);
@@ -47,6 +47,49 @@ test('court fixtures, rail pick depth and tile profiles survive detail changes i
       assert.ok(new Set(foot.geometry.attributes.position.array.filter((_,i)=>i%3===1)).size>4);
     }
   }finally{lod.dispose();}
+});
+
+test('live court groups the raised dividers and retains genuine side faces on every district arrow',t=>{
+  const stage=new T.Group();
+  buildCourt(T,stage,keep,new T.BoxGeometry());
+  const marks=stage.children.filter(o=>o.userData.staticGround);
+  assert.deepEqual(marks.map(o=>o.userData.plateId),[courtPlate.id,'west-cabinet-gallery']);
+  const [ticks]=marks;
+  stage.updateMatrixWorld(true);
+  function checkAccent(mesh){
+    const m=mesh.material;
+    assert.ok(m.transparent && m.opacity>0 && m.opacity<1 && m.depthTest && !m.depthWrite);
+    assert.ok(!m.map && !mesh.geometry.attributes.uv);
+  }
+  for(const mesh of marks)checkAccent(mesh);
+  const ray=new T.Raycaster(new T.Vector3(383,-court.floor+10,120),new T.Vector3(0,-1,0));
+  assert.equal(ray.intersectObject(ticks)[0].point.y,-court.floor+1.5);
+  ray.ray.origin.set(383,-court.floor+1,115);
+  ray.ray.direction.set(0,0,1);
+  assert.equal(ray.intersectObject(ticks)[0].point.z,119);
+  const ctx={fillRect(){},fillText(){},measureText:()=>({width:40})};
+  const original=globalThis.document;globalThis.document={createElement:()=>({getContext:()=>ctx})};
+  t.after(()=>{if(original)globalThis.document=original;else delete globalThis.document;});
+  const signs=new T.Group();
+  buildWorldLandmarks(T,signs,keep,{places:[],space:{plates:[worldSpace.plates.find(p=>p.id==='newsroom-floor')]}});
+  const arrows=signs.children.filter(o=>o.userData.staticGround && !o.terrainMarking && !o.userData.surveySurface);
+  assert.equal(arrows.length,districtSigns.filter(s=>s.toward).length);
+  for(const arrow of arrows){
+    const sign=districtSigns.find(s=>s.x===arrow.position.x && s.z===arrow.position.z && s.toward);
+    assert.equal(arrow.rotation.y,Math.atan2(sign.toward.x-sign.x,sign.toward.z-sign.z));
+    assert.equal(new T.Box3().setFromObject(arrow).getSize(new T.Vector3()).y,3);
+    checkAccent(arrow);
+    const normal=arrow.geometry.attributes.normal;
+    assert.ok(Array.from({length:normal.count},(_,i)=>normal.getY(i)).includes(0));
+  }
+});
+
+test('the entry ramp keeps both support brackets without drawing shoulders across the court',()=>{
+  const {nookTrack:track}=worldSpace.plates.find(p=>p.nookTrack?.crown?.id===courtPlate.id);
+  const brackets=[];
+  crownPanels(track,courtyardFinish(track.ink),(a,b,c,d)=>brackets.push([a,b,c,d]));
+  assert.equal(brackets.length,6);
+  for(const [,y] of brackets.flat())assert.ok(y < -court.floor);
 });
 
 test('tower glazing and quarry faces are recessed without changing the walkable roof or footprint',()=>{

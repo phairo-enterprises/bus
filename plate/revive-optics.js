@@ -1,4 +1,5 @@
 import {unitsPerMetre} from './community-geometry.js';
+import {atAvatarEye} from './plate-camera.js';
 import {VISION_WIDTH,VISION_HEIGHT,visionWallRadius} from './vision-volume.js';
 
 // The first-person scope samples a narrow frustum along the player's view.
@@ -13,11 +14,11 @@ export function scopeEye(actor,aim,distance){
 
 const eyeStop=5;
 function atEye({view,zoom}){
-  return view==='first' || (['follow','close','wide'].includes(view) && zoom>=eyeStop);
+  return atAvatarEye(view,zoom);
 }
 
-// A single continuous zoom coordinate keeps wheel, pinch and held keys on
-// the same rail. Crossing out of the optic lands exactly at the naked eye.
+// Wheel, pinch and held keys stop at the naked eye. Only the scope command
+// opens the optic. Zooming back out still returns to the same eye endpoint.
 export function createScopeControls(renderer,optic,atFirstPerson,changed,available){
   function enable(active){
     if(active===optic.enabled || active && !available())return;
@@ -31,9 +32,8 @@ export function createScopeControls(renderer,optic,atFirstPerson,changed,availab
     set(value){
       if(!Number.isFinite(value))return;
       if(optic.enabled && value<=eyeStop){enable(false);return;}
-      if(!optic.enabled && value>eyeStop && atEye(renderer.viewState()))enable(true);
       if(optic.enabled)optic.setPower(value/eyeStop);
-      else renderer.setZoom(value);
+      else renderer.setZoom(Math.min(value,eyeStop));
     }
   };
 }
@@ -145,7 +145,8 @@ export function createReviveOptics(sceneCanvas,createSensor){
         const pixels=Math.min(1024,Math.round(size*(globalThis.devicePixelRatio||1)));
         if(bitmap.width!==pixels){bitmap.width=bitmap.height=pixels;lastSample=-Infinity;}
         if(lastMap!==state.map || time-lastSample>=1000/16){
-          sensor.draw(state,{...feeds,opticalEye:optic,sampledOccupants:renderer.sampledOccupants?.()});lastSample=time;lastMap=state.map;
+          sensor.draw(state,{...feeds,opticalEye:optic,peers:feeds.scopePeers?.(state,optic)??feeds.peers,
+            sampledOccupants:renderer.sampledOccupants?.()});lastSample=time;lastMap=state.map;
         }
         bitmap.style.top=((sceneCanvas.offsetTop||0)+h/2)+'px';
         bitmap.style.width=bitmap.style.height=size+'px';bitmap.hidden=false;

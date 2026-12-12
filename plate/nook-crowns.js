@@ -29,7 +29,7 @@ export function crownPanels(track,finish,quad){
   }
   const shape=shoulderProfiles[style];
   const drop=Math.min(width*.86,Math.max(23,(crown.previewThickness??crown.thickness)*.8));
-  for(const sign of [-1,1]){
+  function shoulder(sign){
     // Fold a single ribbon around a raised spine. The two returns meet
     // the host roof and the narrow highlight faces the run, not the sky.
     const profile=([t,v])=>[
@@ -47,6 +47,11 @@ export function crownPanels(track,finish,quad){
       previous=next;
     }
     quad(...previous,finish.dark);
+  }
+  for(const sign of [-1,1]){
+    // The rear ramp keeps its structural brackets, but the long decorative
+    // shoulders would run across the starting platform and its dividers.
+    if(crown.id!=='backup-strats')shoulder(sign);
     // Two sloped facets form a projecting corbel. The bright outer fold and
     // dark return make the crown legible from the floor below.
     const inner=sign*width*.52,outer=sign*Math.max(width*.65,breadth*1.25);

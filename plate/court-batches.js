@@ -1,0 +1,128 @@
+// Keep the same plate objects for collision, visibility, LOD, picking and the
+// map. Merge only immutable opaque triangle data at the point of submission.
+// Eye faces and display passes can select different subsets of that data.
+export function createCourtBatches(T,stage){
+  const groups=[],writers=new WeakMap(),clip=new T.Frustum(),vp=new T.Matrix4();
+  const point=new T.Vector3(),normal=new T.Matrix3();
+  const identity=new T.Matrix4();
+  const ordinary=attr=>!attr || !attr.normalized && !attr.isInterleavedBufferAttribute && !attr.isGLBufferAttribute &&
+    !attr.isFloat16BufferAttribute && attr.itemSize===3;
+  const plain=mesh=>mesh.onBeforeRender===T.Object3D.prototype.onBeforeRender &&
+    mesh.onAfterRender===T.Object3D.prototype.onAfterRender;
+  const opaque=m=>m.visible && !m.transparent && m.depthWrite && m.opacity===1 && !m.wireframe &&
+    !m.lightMap && !m.aoMap && !m.specularMap && !m.envMap && !m.normalMap && !m.bumpMap && !m.roughnessMap &&
+    !m.metalnessMap && !m.emissiveMap && !m.polygonOffset && !m.map && !m.alphaMap && !m.displacementMap &&
+    !m.alphaTest && !m.vertexTangents;
+  function clear(){
+    for(const group of groups)group.mesh.geometry.dispose();
+    groups.length=0;
+  }
+  function build(){
+    clear();
+    stage.updateWorldMatrix(true,true);
+    if(!stage.matrixWorld.equals(identity))return;
+    const families=new Map();
+    for(const mesh of stage.children){
+      if(!mesh.isMesh || mesh.children.length || mesh.isSkinnedMesh || mesh.isInstancedMesh ||
+          mesh.previewRange || mesh.glassLod || mesh.terrainMarking || mesh.userData.spiralBoard ||
+          !(mesh.userData.staticGround || mesh.userData.nookTrackCell || mesh.userData.plateId))continue;
+      const {material:m,geometry:g}=mesh;
+      if(!plain(mesh) || Object.keys(g.morphAttributes).length || mesh.renderOrder ||
+          !ordinary(g.attributes.position) || !ordinary(g.attributes.normal) || !ordinary(g.attributes.color) ||
+          !(m.isMeshStandardMaterial || m.isMeshBasicMaterial) || !opaque(m) ||
+          !g.index || !g.attributes.position || !g.attributes.normal || mesh.matrixWorld.determinant()<=0 ||
+          (m.vertexColors && g.attributes.color?.itemSize!==3) || g.drawRange.start!==0 || g.drawRange.count<g.index.count)continue;
+      if(!families.has(m))families.set(m,[]);
+      families.get(m).push(mesh);
+    }
+    for(const [material,members] of families){
+      if(members.length<3)continue;
+      const parts=[];
+      let count=0,capacity=0;
+      for(const object of members){
+        const {geometry,geometry:{index,attributes:{position,normal,color}}}=object;
+        const coarse=object.reliefLod?.geometry;
+        // A coarse track can draw a prefix of the exact same vertices.
+        const prefix=coarse && coarse.attributes.position===position && coarse.index?.array.buffer===index.array.buffer &&
+          coarse.index.array.byteOffset===index.array.byteOffset && coarse.index.count<=index.count?coarse:null;
+        parts.push({object,geometry,index,position,normal,color,prefix,prefixIndex:prefix?.index,prefixVersion:prefix?.index.version,base:count,matrix:object.matrixWorld.clone(),
+          iv:index.version,pv:position.version,nv:normal.version,cv:color?.version});
+        count+=position.count;capacity+=index.count;
+      }
+      const geometry=new T.BufferGeometry(),Index=count>65535?Uint32Array:Uint16Array;
+      const vertices=new Float32Array(count*3),normals=new Float32Array(count*3);
+      const colors=material.vertexColors?new Float32Array(count*3):null;
+      for(const part of parts){
+        const {base,matrix,index,position}=part;
+        normal.getNormalMatrix(matrix);
+        for(let j=0;j<position.count;j++){
+          point.fromBufferAttribute(position,j).applyMatrix4(matrix).toArray(vertices,3*(base+j));
+          point.fromBufferAttribute(part.normal,j).applyNormalMatrix(normal).toArray(normals,3*(base+j));
+          if(colors)point.fromBufferAttribute(part.color,j).toArray(colors,3*(base+j));
+        }
+        part.indices=new Index(index.count);
+        for(let j=0;j<index.count;j++)part.indices[j]=base+index.getX(j);
+      }
+      geometry.setAttribute('position',new T.BufferAttribute(vertices,3));
+      geometry.setAttribute('normal',new T.BufferAttribute(normals,3));
+      if(colors)geometry.setAttribute('color',new T.BufferAttribute(colors,3));
+      geometry.setIndex(new T.BufferAttribute(new Index(capacity),1).setUsage(T.DynamicDrawUsage));
+      const mesh=new T.Mesh(geometry,material);
+      mesh.matrixAutoUpdate=false;mesh.frustumCulled=false;
+      mesh.name='Resident court surfaces';
+      groups.push({mesh,parts,material,selected:[],sources:[],last:[]});
+    }
+  }
+  function eligible(part,object){
+    const g=object.geometry;
+    return (g===part.geometry || g===part.prefix) && object.matrixWorld.equals(part.matrix) &&
+      g.attributes.position===part.position && part.pv===part.position.version &&
+      g.attributes.normal===part.normal && part.nv===part.normal.version &&
+      g.attributes.color===part.color && part.cv===part.color?.version &&
+      (g.index===part.index || g===part.prefix && g.index===part.prefixIndex && g.index.version===part.prefixVersion) && part.iv===part.index.version &&
+      g.drawRange.start===0 && g.drawRange.count>=g.index.count;
+  }
+  function draw(scene,camera,submit,depth=false){
+    if(!groups.length || !stage.matrixWorld.equals(identity) || !depth && (scene!==stage.parent || !stage.visible || scene.overrideMaterial ||
+       !(camera.layers.mask&1)))return submit(scene,camera);
+    const root=depth?scene:stage,children=root.children,start=children.length;
+    clip.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    try{
+      for(const group of groups){
+        const {mesh,material,parts,selected,sources,last}=group;
+        if(!opaque(material) || Boolean(material.vertexColors)!==Boolean(mesh.geometry.attributes.color))continue;
+        for(const part of parts){
+          const object=part.object,source=depth?writers.get(object):object;
+          if(object.parent!==stage || object.renderOrder || object.children.length || !source || source.parent!==root || !plain(object) || !source.visible || !source.layers.test(camera.layers) || object.material!==material ||
+              !eligible(part,source) || source.frustumCulled && !clip.intersectsObject(source))continue;
+          if(depth && (!source.material.isMeshDistanceMaterial || source.material.side!==material.side))continue;
+          selected.push(part);sources.push(source);
+        }
+        if(selected.length<2)continue;
+        const index=mesh.geometry.index;
+        let changed=last.length!==selected.length,end=0;
+        for(let j=0;j<selected.length;j++){
+          const part=selected[j],source=sources[j],length=source.geometry.index.count;
+          if(part!==last[j] || part.lastCount!==length)changed=true;
+          last[j]=part;part.lastCount=length;
+          if(changed)index.array.set(length===part.indices.length?part.indices:part.indices.subarray(0,length),end);
+          end+=length;
+          source.visible=false;
+        }
+        last.length=selected.length;
+        if(changed){index.updateRange.count=end;index.needsUpdate=true;mesh.geometry.setDrawRange(0,end);}
+        mesh.layers.mask=camera.layers.mask;
+        mesh.material=depth?sources[0].material:material;
+        mesh.parent=root;children.push(mesh);
+      }
+      return submit(scene,camera);
+    }finally{
+      children.length=start;
+      for(const {mesh,selected,sources} of groups){
+        if(selected.length>=2)for(const source of sources)source.visible=true;
+        mesh.parent=null;selected.length=sources.length=0;
+      }
+    }
+  }
+  return {build,clear,draw,writer(object,proxy){writers.set(object,proxy);},remove(object){writers.delete(object);}};
+}

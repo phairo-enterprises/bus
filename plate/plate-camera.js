@@ -9,7 +9,8 @@ export function pixelPose(actor){
 }
 
 // Move the lens by the unconsumed fraction only when smoothing is enabled.
-// The displayed body and the field origins always stay on their own cells.
+// The displayed body stays on its simulation cell. At the first-person
+// stop the visibility origin tracks the final fractional lens position.
 export function applyCameraFraction(camera,source,body,view,station) {
   if(source===body || (view==='director' && station))return;
   camera.position.x+=source.x-body.x;
@@ -22,6 +23,7 @@ const initialZoom=view=>view==='first'?5:1;
 export const cameraZoomPercents=[.0001,.001,.01,.1,1,3,5,10,20,40,65,85,100,125,160,200,250,350,500];
 export const followHeightOptions=[[-100,'Body height'],[-50,'Low'],[0,'Standard'],[25,'Elevated']];
 export const hasFollowHeight=view=>view==='follow' || view==='close' || view==='wide';
+export const atAvatarEye=(view,zoom)=>view==='first' || (hasFollowHeight(view) && zoom>=5);
 // The collision/render sphere has a 16-unit radius and its origin is at its feet.
 export const avatarCrownHeight=32;
 export const avatarRadius=avatarCrownHeight/2;

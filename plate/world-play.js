@@ -1161,7 +1161,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       // its sandbox slot and displaces the corresponding local approximation.
       const confirmed=shared?peers:visible;
       const approximations=population.view(base.map,base.actor,confirmed);
-      base={...base,peers:[...visible,...approximations,...population.distant(base.actor)],markers:[...(base.markers??[]),...population.far(base.actor,confirmed)],
+      // Region centroids can sit in empty space. Only occupied positions
+      // represent residents. Keep actual markers and player pins distinct.
+      base={...base,peers:[...visible,...approximations,...population.distant(base.actor)],markers:base.markers??[],
         ...(localScene?{housing,mobilePlates:sandbox.mobile.bodies}:{})};
     }
     return base;
@@ -1173,11 +1175,15 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const scope=demo.active?null:interiorId?scene.mapId+'/'+interiorId:scene.mapId;
     return strawmanRoom.view(scene,scope);
   }
+  function scopePeers(scene,eye){
+    if(scene.mapId!==hub || scene.map?.waitRoom || !sandbox)return scene.peers;
+    return sandbox.visiblePopulation?.scoped?.(eye,scene.peers)??scene.peers;
+  }
   return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},travelUnavailable,
     newsReaders:()=>localPlateMode()&&!seat.state().holdScene?news.readers():readSharedNews(),
     speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
     recorder,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
-    configureLocalConnection,strawmanRoom,
+    configureLocalConnection,strawmanRoom,scopePeers,
     get localConnection(){
       const local=state();
       return {link,rate:requestedRate,load:destinationLoad,...sceneConditions(local.map,local.actor)};

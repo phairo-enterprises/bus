@@ -94,15 +94,16 @@ function plane(n,p,toward,offset=0){
 export function createCanvasEyeOcclusion(){
   const eye={x:0,y:0,z:0},bins=Array.from({length:8*perOctant},()=>[]);
   const pending=[];
-  let serial=0,count=0;
-  function reset(x,y,z){
+  let serial=0,count=0,clearance=eye;
+  function reset(x,y,z,bodyCenter=eye){
+    clearance=bodyCenter;
     Object.assign(eye,{x,y,z});count=0;pending.length=0;
     for(const bin of bins)bin.length=0;
   }
   const relative=p=>[p.x-eye.x,p.y-eye.y,p.z-eye.z];
   const boxSides=['x','y','z'].flatMap(axis=>[
-    p=>p[axis]-eye[axis]-FOOT_CLEARANCE_RADIUS,
-    p=>eye[axis]-p[axis]-FOOT_CLEARANCE_RADIUS
+    p=>p[axis]-clearance[axis]-FOOT_CLEARANCE_RADIUS,
+    p=>clearance[axis]-p[axis]-FOOT_CLEARANCE_RADIUS
   ]);
   function add(a,b,c,side,mirrored,d,near){
     let polygon=d?[a,b,c,d]:[a,b,c];
@@ -110,7 +111,7 @@ export function createCanvasEyeOcclusion(){
       register(polygon,side,mirrored);
       return;
     }
-    // Subtract the intersection of the rear half-space and the eye's box.
+    // Subtract the intersection of the rear half-space and the body's box.
     // Each piece outside a boundary survives as a convex, coplanar blocker.
     for(let k=-1;k<boxSides.length;k++){
       const distances=k<0?polygon.map(p=>near.distanceToPoint(p)):polygon.map(boxSides[k]);

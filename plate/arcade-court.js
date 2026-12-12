@@ -1,8 +1,8 @@
 // Each bank faces its aisle. Positions, collisions and cabinet arrivals share
 // the same placement; the side-view course maps keep their own coordinates.
-import {arcadeColors,courtyardFinish,mixSwatches,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,enclosureOpacity,mixSwatches,tesseractLook} from './arcade-palette.js';
 import {distanceGlass} from './plate-materials.js';
-import {enamelGeometry} from './enamel-geometry.js';
+import {enamelGeometry,raisedMarkers} from './enamel-geometry.js';
 export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, radius:16});
 export const sharedGameStart = Object.freeze({x:390,y:court.floor,z:116});
 // The outermost fins and the north arch have footings just past the aisles.
@@ -40,7 +40,7 @@ export function deviceSolid(device) {
     halfDepth:device.normalX?width:depth,top:device.y-(small?71:100)};
 }
 
-export function buildCourt(T,stage,own,unitBox) {
+export function buildCourt(T,stage,own,unitBox,options) {
   const baseY=-court.floor;
   const finishes=new Map();
   function finish(color,lit=true,vertexColors=false) {
@@ -58,10 +58,18 @@ export function buildCourt(T,stage,own,unitBox) {
     return object;
   }
   const rails=new Map();
+  // Keep every court/N item in the workshop in its original order. The
+  // live court only needs the divider ticks, plus the existing gallery bays.
+  const assembled=tesseractLook && !options?.workshopCatalog;
+  const gallery='west-cabinet-gallery',groups=new Map();
   const ground=!tesseractLook && own(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2));
-  function strip(color,x,z,w,d,plateId=courtPlate.id) {
-    // Extrude the aisle lights down to the original floor. The short bars
-    // have the same bevel width as the long rails and a darker metal rim.
+  function strip(color,x,z,w,d,plateId=courtPlate.id,turn=0) {
+    if(assembled){
+      if(!groups.has(plateId))groups.set(plateId,{x,z,marks:raisedMarkers(T)});
+      const group=groups.get(plateId);
+      group.marks.bar(color,x-group.x,z-group.z,turn?d:w,turn?w:d,1.5);
+      return;
+    }
     let surface;
     if(tesseractLook){
       const key=w+'/'+d;
@@ -80,23 +88,25 @@ export function buildCourt(T,stage,own,unitBox) {
       surface.reliefLod={geometry:distant,error:.6};
     }else surface=part(ground,color,x,.35,z,w,1,d,false);
     surface.userData.staticGround=true;surface.userData.plateId=plateId;
+    if(turn){
+      surface.rotation.y=turn*Math.PI/2;
+      surface.userData.workshopTurn=turn;
+    }
     return surface;
   }
-  // A warm cross-aisle joins the cool-colored branch routes. Short dashes
-  // supply motion parallax while leaving the center of the floor quiet.
   const cyan=courtyardFinish(arcadeColors.cyan),blue=courtyardFinish(arcadeColors.blue),warm=courtyardFinish(arcadeColors.orange);
-  for (const z of [-62,-57]) strip(warm.edge,390,z,566,1.5);
+  if(!assembled)for (const z of [-62,-57]) strip(warm.edge,390,z,566,1.5);
   for (const [x,color] of [[132,cyan.accent],[648,blue.accent]]) {
-    strip(color,x,70,3,318);
+    if(!assembled)strip(color,x,70,3,318);
     for (let z=-48;z<=208;z+=32) strip(color,x+(x<390?6:-6),z,9,2);
   }
   for (const z of [-30,0,30,60,90,120,150,180,210]) {
     strip(cyan.edge,383,z,7,2); strip(cyan.edge,397,z,7,2);
   }
-  const gallery='west-cabinet-gallery';
   // Keep workshop component ordinals stable as the painted bays move.
   for (const id of ['hollow-soul','subgame-1','subgame-0','subgame-2']) {
     const [,x,z]=positions[id],ground=x<0?gallery:courtPlate.id;
+    if(assembled && ground===courtPlate.id)continue;
     strip(warm.accent,x,z+32,66,3,ground);
     for (const dx of [-32,32]) strip(warm.edge,x+dx,z+37,2,10,ground);
   }
@@ -104,17 +114,21 @@ export function buildCourt(T,stage,own,unitBox) {
     ['subgame-5','subgame-8'],['backup-strats-card','backup-strats-pocket']]){
     for(const [id,tint] of [[left,cyan.accent],[right,blue.accent]]){
       const [bank,x,z]=positions[id];
-      if(bank==='north'){
-        const stripe=strip(tint,x,z+34,3,51,gallery);
-        // The original workshop asset runs along Z. Only this instance turns.
-        stripe.rotation.y=Math.PI/2;
-        stripe.userData.workshopTurn=1;
-      }else strip(tint,x+(bank==='west'?34:-34),z,3,51);
+      if(bank==='north')strip(tint,x,z+34,3,51,gallery,1);
+      else if(!assembled)strip(tint,x+(bank==='west'?34:-34),z,3,51);
     }
   }
-  for (const [x,z,angle] of [[304,29,-.74],[476,29,.74]]) {
+  if(!assembled)for (const [x,z,angle] of [[304,29,-.74],[476,29,.74]]) {
     const stripe=strip(cyan.edge,x,z,1.8,212);
     stripe.rotation.y=angle;
+  }
+  // The floor owns the opaque depth. A translucent accent on top can be
+  // seen edge-on without cutting the eye's view of the floor behind it.
+  const glass=assembled && own(new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:enclosureOpacity,depthWrite:false}));
+  for(const [plateId,{x,z,marks}] of groups){
+    const mesh=new T.Mesh(own(marks.build()),glass);
+    mesh.position.set(x,baseY,z);stage.add(mesh);
+    mesh.userData.staticGround=true;mesh.userData.plateId=plateId;
   }
   const ring=own(new T.TorusGeometry(1,.055,8,48));
   const copper=courtyardFinish(arcadeColors.orange).accent, dark=courtyardFinish(arcadeColors.blue).dark;

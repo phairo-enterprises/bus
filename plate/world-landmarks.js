@@ -1,5 +1,6 @@
 import {locusText} from './locus-canvas.js';
 import {distanceGlass} from './plate-materials.js';
+import {raisedMarkers} from './enamel-geometry.js';
 import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
 import {buildRestaurantSections} from './restaurant-scene.js';
 import {cityTowers,landmarkPlate,landmarkSolids} from './community-geometry.js';
@@ -24,7 +25,7 @@ import {authoredCityExamples} from './gauge-city-roster.js';
 import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
-import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtChecks,isEnclosure,mixSwatches} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,courtyardFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtDeck,courtGlass,isEnclosure} from './arcade-palette.js';
 import {lightEnamelFacet} from './graphics-edition.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
@@ -147,54 +148,66 @@ const foundations=worldSpace.foundationCount;
 export const workshopSlabs=standalone?worldSpace.plates:
   [...worldSpace.plates.slice(0,foundations),...TERRAIN_OVERVIEW,...worldSpace.plates.slice(foundations)];
 
-// Shallow bevels keep the edges of the enamel tiles readable from a
-// low camera. The walkable top keeps its authored elevation and footprint.
-function checkerTile(T,paint,detailed=false) {
-  const position=[],indices=[],colors=[];
-  const ring=(r,y)=>[[-r,y,-r],[-r,y,r],[r,y,r],[r,y,-r]];
-  const top=ring(detailed?.464:.487,.5),lip=ring(.5,paint===undefined?.30:.46),base=ring(.5,-.5);
-  function face(a,b,c,d,tint=paint){
-    const first=position.length/3;
-    position.push(...a,...b,...c,...d);indices.push(first,first+1,first+2,first,first+2,first+3);
-    if(tint!==undefined){
-      const swatch=new T.Color(tint);
-      for(let j=0;j<4;j++)colors.push(swatch.r,swatch.g,swatch.b);
-    }
+// The center and four arms share all meeting edges. Cut the glass apertures
+// out of the deck itself. Keep every piece in the same local coordinates so
+// WebGL rounds the positions on both sides of a joint identically.
+function courtPanels(T,own,w,d,h){
+  const x=[-w/2,-w/3,w/3,w/2],z=[-d/2,-d/4,d/4,d/2];
+  const opaque=[],panes=[];
+  function quad(vertices,a,b,c,d){vertices.push(...a,...b,...c,...a,...c,...d);}
+  function build(vertices){
+    const geometry=own(new T.BufferGeometry());
+    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    geometry.computeVertexNormals();
+    return geometry;
   }
-  // The face reflects the cave; leave the saturated enamel on the sloping
-  // shoulders. The recessed rim joins the neighbouring tile at full width.
-  const faceInk=paint===undefined?undefined:mixSwatches(paint,arcadeColors.cave,.38);
-  const seam=originalCourtyard?arcadeColors.ambient:0x718e92;
-  // At a grazing angle the old 2.4-unit gutter hid the facing edge of
-  // every adjoining tile from the runner. Keep the relief within .48.
-  const rings=detailed?[top,ring(.476,.493),ring(.483,.48),ring(.49,.48),lip,base]:[top,lip,base];
-  const bands=detailed?[mixSwatches(paint,arcadeColors.wire,.18),paint,
-    mixSwatches(paint,arcadeColors.cave,.62),seam,faceInk]:[paint===undefined?undefined:seam,faceInk];
-  face(...top,faceInk);
-  face(...base.slice().reverse(),faceInk);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+    const glass=i!==1 && j!==1,vertices=glass?[]:opaque;
+    const cap=[[x[i],z[j]],[x[i],z[j+1]],[x[i+1],z[j+1]],[x[i+1],z[j]]];
+    const ring=y=>cap.map(([x,z])=>[x,y,z]);
+    const top=ring(h/2),base=ring(-h/2);
+    quad(vertices,...top);quad(vertices,base[3],base[2],base[1],base[0]);
+    // Omit interior faces. The deck owns the opaque walls around the glass.
+    const outside=[i===0,j===2,i===2,j===0];
+    for(let k=0;k<4;k++){
+      if(!outside[k] && (glass || (k%2===0?j:i)===1))continue;
+      const n=(k+1)%4;
+      quad(vertices,top[k],base[k],base[n],top[n]);
+    }
+    if(glass)panes.push([build(vertices),courtGlass[i/2]]);
+  }
+  return {body:build(opaque),panes};
+}
+// Preserve the shallow beveled profile of explicitly painted workshop blocks.
+function workshopTile(T){
+  const vertices=[],indices=[];
+  const ring=(r,y)=>[[-r,y,-r],[-r,y,r],[r,y,r],[r,y,-r]];
+  const top=ring(.487,.5),lip=ring(.5,.30),base=ring(.5,-.5);
+  function face(a,b,c,d){
+    const first=vertices.length/3;
+    vertices.push(...a,...b,...c,...d);indices.push(first,first+1,first+2,first,first+2,first+3);
+  }
+  face(...top);
+  face(...base.slice().reverse());
   for(let i=0;i<4;i++){
     const next=(i+1)%4;
-    for(let j=0;j<bands.length;j++){
-      const high=rings[j],low=rings[j+1];
-      face(high[i],low[i],low[next],high[next],bands[j]);
-    }
+    face(top[i],lip[i],lip[next],top[next]);
+    face(lip[i],base[i],base[next],lip[next]);
   }
   const geo=new T.BufferGeometry();geo.setIndex(indices);
-  geo.setAttribute('position',new T.Float32BufferAttribute(position,3));geo.computeVertexNormals();
-  if(colors.length)geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));geo.computeVertexNormals();
   return geo;
 }
-
 export function pavingPlates(space){
   return space.plates.filter(p=>!p.workshop && !p.nookTrack && p.region!=='basin-skin' && p.region!=='spiral-boards');
 }
 
 export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(space))) {
   const tile=own(new T.BoxGeometry(1,1,1));
-  const checker=tesseractLook?own(checkerTile(T)):tile;
+  const checker=space.paving && tesseractLook?own(workshopTile(T)):tile;
   // Supplied paving belongs to a workshop finish or a separately authored room.
   const courtFinish=tesseractLook && !space.paving;
-  const colors=courtFinish?[own(new T.MeshBasicMaterial({color:0xffffff,vertexColors:true}))]:
+  const colors=courtFinish?[own(new T.MeshBasicMaterial({color:courtDeck,vertexColors:true}))]:
     (space.paving??courseColors.paving).map(color=>own(new T.MeshStandardMaterial({color,roughness:.88})));
   const regionMaterials=new Map();
   const markings=own(new T.MeshBasicMaterial({color:courtyardFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
@@ -216,17 +229,7 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     }
     geometry.setAttribute('color',new T.Float32BufferAttribute(shades,3));
   }
-  if(courtFinish)shadeFacets(checker);
-  const enamelTiles=[];
-  function enamelTile(check){
-    if(!enamelTiles[check]){
-      const paint=courtChecks[check];
-      const geometry=own(checkerTile(T,paint,true)),distant=own(checkerTile(T,paint));
-      shadeFacets(geometry);shadeFacets(distant);
-      enamelTiles[check]={geometry,distant};
-    }
-    return enamelTiles[check];
-  }
+  let footing;
   function glassMesh(geometry,tint){
     if(!enclosureMaterials.has(tint)){
       const material=tesseractLook?
@@ -412,6 +415,7 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     const mesh=enclosure?enclosureMesh(geometry,plate):new T.Mesh(geometry,material);
     if(geometry===tile)mesh.scale.set(w,plate.thickness,d);
     mesh.position.set(cx,-floor-plate.thickness/2,cz);
+    if(plate.gradeX || plate.gradeZ)mesh.userData.terrainGrade=true;
     mesh.userData.surveySurface=true;mesh.userData.plateId=plate.id;mesh.userData.staticGround=true;stage.add(mesh);
     if(building)return;
 
@@ -520,24 +524,37 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
       }
       continue;
     }
-    const nx=Math.ceil(width/145),nz=Math.ceil(depth/125);
-    const w=width/nx,d=depth/nz;
-    for (let i=0;i<nx;i++) for (let j=0;j<nz;j++) {
-      const check=courtFinish?(i+3*j+(plate.id===courtPlate.id?0:4))%courtChecks.length:
-        (plate.id===courtPlate.id?0:2)+(i+j)%2;
-      // A pane at each corner offers a view into the void. The crossing and
-      // every destination footing retain a solid, depth-writing surface.
-      const cornerPane=courtFinish && plate.id===courtPlate.id &&
-        (i===0||i===nx-1) && (j===0||j===nz-1);
-      const enamel=courtFinish && !cornerPane?enamelTile(check):null;
-      const mesh=cornerPane?glassMesh(checker,courtChecks[check]):
-        new T.Mesh(enamel?.geometry??checker,courtFinish?colors[0]:colors[check]);
-      if(enamel)mesh.reliefLod={geometry:enamel.distant,error:.05};
-      mesh.position.set(plate.minX+(i+.5)*w,-plate.floor-plate.thickness/2,plate.minZ+(j+.5)*d);
-      mesh.scale.set(w,plate.thickness,d);
+    function mount(mesh,x,z){
+      mesh.position.set(x,-plate.floor-plate.thickness/2,z);
       mesh.userData.surveySurface=true;mesh.userData.plateId=plate.id;
       mesh.userData.staticGround=true;
       stage.add(mesh);
+    }
+    if(courtFinish){
+      const cx=(plate.minX+plate.maxX)/2,cz=(plate.minZ+plate.maxZ)/2;
+      if(plate.id===courtPlate.id){
+        const {body,panes}=courtPanels(T,own,width,depth,plate.thickness);
+        shadeFacets(body);
+        mount(new T.Mesh(body,colors[0]),cx,cz);
+        for(const [geometry,tint] of panes)mount(glassMesh(geometry,tint),cx,cz);
+      }else{
+        if(!footing){
+          footing=own(tile.clone().deleteAttribute('uv'));
+          shadeFacets(footing);
+        }
+        const mesh=new T.Mesh(footing,colors[0]);
+        mesh.scale.set(width,plate.thickness,depth);
+        mount(mesh,cx,cz);
+      }
+      continue;
+    }
+    const nx=Math.ceil(width/145),nz=Math.ceil(depth/125);
+    const w=width/nx,d=depth/nz;
+    for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
+      const check=(plate.id===courtPlate.id?0:2)+(i+j)%2;
+      const mesh=new T.Mesh(checker,colors[check]);
+      mesh.scale.set(w,plate.thickness,d);
+      mount(mesh,plate.minX+(i+.5)*w,plate.minZ+(j+.5)*d);
     }
   }
 }
@@ -699,15 +716,14 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches) {
     stage.add(buildLandmark(T,place,own));
   }
   // Keep the actual route legible from the starting floor and each branch.
+  const markerPaint=own(new T.MeshBasicMaterial({vertexColors:true,transparent:tesseractLook,
+    opacity:tesseractLook?enclosureOpacity:1,depthWrite:!tesseractLook}));
   if(map.space.plates.some(p=>p.id==='newsroom-floor')){
     // The floor arrow holds a world heading even when its label turns to
     // face a player approaching from another aisle.
-    const arrow=own(new T.BufferGeometry());
-    arrow.setAttribute('position',new T.Float32BufferAttribute([
-      -12,0,-6, -12,0,0, 0,0,10, -12,0,-6, 0,0,10, 0,0,4,
-      0,0,4, 0,0,10, 12,0,0, 0,0,4, 12,0,0, 12,0,-6
-    ],3));
-    const arrowPaint=own(new T.MeshBasicMaterial({color:0x9fe8ef,side:T.DoubleSide}));
+    const signs=raisedMarkers(T);
+    signs.arrow(tesseractLook?arcadeColors.cyan:0x9fe8ef);
+    const arrow=own(signs.build());
     for(const sign of districtSigns){
       const label=makeLabel(T,own,{name:sign.name,color:'#9fe8ef'},sign.toward?54:30);
       label.position.set(sign.x,-court.floor+(sign.height??42),sign.z);
@@ -715,23 +731,24 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches) {
       label.userData.plateId=sign.plateId;
       stage.add(label);
       if(sign.toward){
-        const mark=new T.Mesh(arrow,arrowPaint);
+        const mark=new T.Mesh(arrow,markerPaint);
         mark.rotation.y=Math.atan2(sign.toward.x-sign.x,sign.toward.z-sign.z);
-        mark.position.set(sign.x,-court.floor+.55,sign.z);
+        mark.position.set(sign.x,-court.floor,sign.z);
         mark.userData.staticGround=true;mark.userData.plateId=sign.plateId;
         stage.add(mark);
       }
     }
   }
   buildRestaurantSections(T,stage,own,restaurantSections(places));
-  const paint=own(new T.MeshBasicMaterial({color:courtyardFinish(arcadeColors.orange).accent}));
-  const dash=own(new T.PlaneGeometry(.09*unit,.35*unit).rotateX(-Math.PI/2));
+  const route=raisedMarkers(T);
+  route.bar(courtyardFinish(arcadeColors.orange).accent,0,0,.09*unit,.35*unit,.045*unit);
+  const dash=own(route.build());
   for(let i=0;i<9;i++) {
     const p=worldToPlate(-.045,.045,.62+i*1.06);
     // Route markings end at the edge of the supporting slab.
     if (!plateAt(map,p.x,p.z-.18*unit) || !plateAt(map,p.x,p.z+.18*unit)) continue;
-    const mesh=new T.Mesh(dash,paint);
-    mesh.position.set(p.x,-p.y,p.z);
+    const mesh=new T.Mesh(dash,markerPaint);
+    mesh.position.set(p.x,-p.y-.045*unit,p.z);
     mesh.rotation.y=.26;
     mesh.userData.staticGround=true;
     stage.add(mesh);

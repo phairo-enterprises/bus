@@ -5,6 +5,7 @@ import {createPlateFields,PLATE_UNITS_PER_METRE as unit} from '../plate/plate-fi
 import {NEAR_FIELD_LAYER} from '../plate/near-field-pass.js';
 import {setLodDistance,lodDistance} from '../plate/object-lod.js';
 import {createVisionVolume} from '../plate/vision-volume.js';
+import {atAvatarEye} from '../plate/plate-camera.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 function testRenderer(){
@@ -110,4 +111,34 @@ test('vertical transitions and both map observers share the physical eye height'
       }
     }
   }finally{fields.dispose();point.geometry.dispose();point.material.dispose();}
+});
+
+test('first person and the follow endpoint use the final lens while the portrait and blind spot stay on the ball',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,16/9,1,10000);
+  const actor={x:390,y:430,z:116,lookX:0,lookZ:-1,facing:1};
+  const floor={minX:-24,maxX:806,minZ:-234,maxZ:256,floor:430,thickness:12};
+  const map={space:{plates:[floor]}};
+  const volume=createVisionVolume(T);
+  scene.add(stage);
+  const fields=createPlateFields(T,testRenderer(),scene,stage,[],undefined,undefined,volume);
+  try{
+    fields.indexStage();
+    volume.update(actor,map);
+    const deck=volume.rearDeck.map(v=>v.clone());
+    const body=volume.origin.clone();
+    for(const [view,zoom,atEye] of [['first',5,true],['follow',5,true],['close',5,true],['wide',5,true],
+      ['follow',4.95,false],['free',5,false],['director',5,false]]){
+      camera.position.set(390.25,32-430.5,116.75);camera.updateMatrixWorld();
+      const selected=atAvatarEye(view,zoom)?camera.position:null;
+      volume.update(actor,map,floor,0,0,undefined,16,selected);
+      const eye=atEye?camera.position:body;
+      assert.deepEqual(volume.origin.toArray(),eye.toArray());
+      for(const p of volume.floorShadowPlanes.slice(1))assert.ok(Math.abs(p.distanceToPoint(eye))<1e-8);
+      assert.deepEqual(volume.rearDeck,deck);
+      fields.update(actor,0,camera,null,volume.radiusMetres());
+      assert.ok(fields.centerProjection().primary.distanceTo(eye)<1e-8);
+      const portrait=fields.mapFrame().primary;
+      assert.ok(new T.Vector3().copy(portrait).multiplyScalar(unit).distanceTo(body)<1e-8);
+    }
+  }finally{fields.dispose();volume.geometry.dispose();volume.cutGeometry.dispose();}
 });
