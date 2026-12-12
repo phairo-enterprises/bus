@@ -1,4 +1,5 @@
 import {replayDigest} from './replay-digest.js';
+import {journalSync} from './qstar-sync.js';
 
 // Q-Star domain events travel over directly introduced local peers. Assignment
 // requires the requester, the exact offered driver, and an independent replica.
@@ -95,11 +96,33 @@ function fold(entries,clock){
   return {head,tasks};
 }
 
-export async function createQStarPeer({venueId,name,identity,journal=[],persist,crypto=globalThis.crypto,now=Date.now,onChange}){
+// A signature over the ordered event signatures also covers omissions
+// and the local clock used to reconstruct historical offer expiration.
+const archiveDomain='qstar-archive-v1';
+const manifest=(by,at,events)=>({by,at,signatures:events.map(({body,sig})=>[body.actor,sig])});
+export async function verifyQStarHistory({venueId,by,at,events,seal},signal){
+  const keys=new Map(),entries=new Map();
+  if(!await verify(globalThis.crypto,archiveDomain,venueId,by,manifest(by,at,events),seal,keys))
+    throw Error('Q-Star snapshot signature did not match.');
+  for(const entry of events){
+    signal?.throwIfAborted();
+    const e=entry.body;
+    if(entries.has(e.id))throw Error('Duplicate Q-Star event identity.');
+    if(!await verify(globalThis.crypto,'qstar-event-v1',venueId,e.actor,e,entry.sig,keys))
+      throw Error('Q-Star event signature did not match.');
+    entries.set(e.id,entry);
+  }
+  signal?.throwIfAborted();
+  return [...fold(entries,at).tasks.values()].map(({id,title,status,requesterName,ownerName,history})=>
+    ({id,title,status,requesterName,ownerName,history}));
+}
+
+export async function createQStarPeer({venueId,name,identity,journal=[],persist,append,crypto=globalThis.crypto,now=Date.now,onChange}){
   if(!uuid.test(venueId)||!clean(name,64))throw Error('Choose a venue and a participant name of 1–64 characters.');
   const pair=identity??await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
   const id=encode(await crypto.subtle.exportKey('raw',pair.publicKey)),keys=new Map([[id,pair.publicKey]]);
   const entries=new Map(),links=new Map(),seenNames=new Map([[id,name]]);
+  const eventIds=[];
   let lastPulse=-Infinity,seq=0,closed=false,queue=Promise.resolve(),journalHash=null;
   const sign=async(domain,value)=>encode(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},
     pair.privateKey,bytes(domain,venueId,value)));
@@ -109,16 +132,24 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
     queue=result.catch(()=>{});return result;
   };
   function write(remote,packet){
-    try{Promise.resolve(remote.send(packet)).catch(()=>{});}catch{/* Next synchronization resends missing entries. */}
+    try{
+      const sent=remote.send(structuredClone(packet));
+      Promise.resolve(sent).catch(()=>{});
+      return sent!==false;
+    }catch{return false;}
   }
-  function sendEvent(entry,except){
-    for(const [remote,link] of links)if(remote!==except)write(link,{kind:'event',entry});
+  function sendEvent(except){
+    for(const [remote,link] of links)if(remote!==except)link.sync.changed();
   }
   function digest(){
     journalHash??=replayDigest([...entries.keys()].sort().join('/'));
     return journalHash;
   }
-  function pulse(link){write(link,{kind:'presence',name,head:entries.size,digest:digest()});}
+  function pulse(link){write(link,{kind:'presence',name,head:entries.size,digest:digest(),journal:1});}
+  // Wait a presence lease for a silent channel to introduce its journal.
+  // Once advertised, an incomplete journal can contain a confirmed driver
+  // even after presence expires. Only synchronization or disconnect clears it.
+  const catchingUp=()=>[...links.values()].some(link=>link.ready ? link.sync.catchingUp : now()-link.seen<leaseMs);
   const live=()=>[id,...[...links].filter(([,link])=>link.ready && now()-link.seen<leaseMs).map(([peer])=>peer)].sort();
   async function admit(entry,except,restore=false){
     const e=entry?.body;
@@ -127,14 +158,19 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
       JSON.stringify(entry).length>8192 || entries.has(e.id))return false;
     if(!await verify(crypto,'qstar-event-v1',venueId,e.actor,e,entry.sig,keys))return false;
     const copy=structuredClone(entry);
-    // A persistence failure leaves the old journal intact, including the
-    // requester's one-current-token lock. Nothing is broadcast on failure.
-    if(!restore && persist)await persist([...entries.values(),copy]);
+    // Commit before advancing the requester lock, the live clock or the network.
+    if(!restore){
+      if(append)await append(copy,entries.size);
+      else if(persist)await persist([...entries.values(),copy]);
+    }
     entries.set(e.id,copy);journalHash=null;seq=Math.max(seq,e.n);seenNames.set(e.actor,e.name);
-    if(!restore){sendEvent(copy,except);onChange?.();}
+    eventIds.push(e.id);
+    if(!restore){sendEvent(except);onChange?.();}
     return true;
   }
-  for(const entry of journal)await admit(entry,null,true);
+  for(const entry of journal){
+    if(!await admit(entry,null,true) && append)throw Error('The stored Q-Star journal failed verification.');
+  }
   async function record(op,fields){
     const body={op,id:crypto.randomUUID(),actor:id,name,at:now(),n:seq+1,...fields};
     if(op==='create')body.task=body.id;
@@ -154,6 +190,8 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
   }
   async function tick(){
     if(now()-lastPulse>=pulseMs){for(const link of links.values())pulse(link);lastPulse=now();}
+    // A later page may already contain the confirmed driver or a live term.
+    if(catchingUp())return;
     let {head,tasks}=fold(entries,now());
     const members=live();
     if(!head || !members.includes(head.actor)){
@@ -175,6 +213,7 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
     }
   }
   const getTask=taskId=>{
+    if(catchingUp())throw Error('Pickup history is synchronizing. Retry after the transfer.');
     const task=fold(entries,now()).tasks.get(taskId);
     if(!task)throw Error('Pickup task unavailable.');
     return task;
@@ -191,11 +230,17 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
     await record(op,{task:taskId,assignment:task.commit.id,note:note.trim()});
   });
   return {id,name,identity:pair,state,snapshot:()=>structuredClone([...entries.values()]),
+    archive:()=>serial(async()=>{
+      const at=now(),events=structuredClone([...entries.values()]);
+      return {venueId,by:id,at,events,seal:await sign(archiveDomain,manifest(id,at,events))};
+    }),
     signLink:value=>sign('qstar-link-v1',value),verifyLink:(peer,value,sig)=>verify(crypto,'qstar-link-v1',venueId,peer,value,sig,keys),
     connect:(peer,send)=>serial(()=>{
       if(peer===id||!publicId.test(peer)||typeof send!=='function')throw Error('Invalid venue peer link.');
-      const link={send,seen:now(),ready:false,count:0};links.set(peer,link);
-      pulse(link);for(const entry of entries.values())write(link,{kind:'event',entry});
+      const link={send,seen:now(),ready:false,count:0};
+      link.sync=journalSync({ids:eventIds,entries,now,send:packet=>write(link,packet),admit:entry=>admit(entry,peer)});
+      links.set(peer,link);
+      pulse(link);
     }),
     receive:(peer,packet)=>serial(async()=>{
       const link=links.get(peer);
@@ -204,11 +249,9 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
         const joined=!link.ready;link.ready=true;link.seen=now();link.count=packet.head;
         seenNames.set(peer,packet.name);
         if(joined){pulse(link);onChange?.();}
-        // Re-send the admitted journal on each missed-head heartbeat. Every
-        // event has a unique, verified identity and is idempotent at receipt.
-        if(packet.head<entries.size || packet.head===entries.size && packet.digest!==digest())
-          for(const entry of entries.values())write(link,{kind:'event',entry});
+        link.sync.presence(packet,packet.head===entries.size && packet.digest===digest());
       }else if(packet.kind==='event')await admit(packet.entry,peer);
+      else await link.sync.receive(packet);
     }),
     disconnect:peer=>serial(()=>{links.delete(peer);onChange?.();}),
     async close(){closed=true;await queue;links.clear();},

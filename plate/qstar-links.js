@@ -3,6 +3,8 @@ import {verifyQStarLink} from './qstar-peer.js';
 
 const protocol='max-qstar-link/1',channelName='max-qstar-journal/1';
 const lifetime=5*60*1000,limit=65536;
+const encoder=new TextEncoder();
+const oversized=data=>data.length>limit || encoder.encode(data).byteLength>limit;
 const uuid=value=>typeof value==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const identity=value=>typeof value==='string' && /^[A-Za-z0-9_-]{87}$/.test(value);
 const name=value=>typeof value==='string' && value.length>0 && value.length<=120 && !/[\u0000-\u001f\u007f]/.test(value);
@@ -41,7 +43,7 @@ export async function readQStarInvitation(code){
 export function createQStarLinks(peer,browser=globalThis,{venueLabel='Q-Star group'}={}){
   const venueId=peer.state().venueId;
   const links=new Map(),spent=new Map();
-  let note='No connected peers.',ended=false;
+  let note='No connected peers.',ended=false,revision=0;
   const count=()=>[...links.values()].filter(link=>link.open).length;
   function fresh(){
     if(ended || peer.state().venueId!==venueId)throw Error('The peer group has closed.');
@@ -56,8 +58,11 @@ export function createQStarLinks(peer,browser=globalThis,{venueLabel='Q-Star gro
   function drop(link,message){
     if(links.get(link.nonce)!==link)return;
     links.delete(link.nonce);
+    revision++;
+    link.code=null;
     browser.clearTimeout(link.timer);
     if(link.channel){
+      link.channel.onbufferedamountlow=null;
       link.channel.onopen=link.channel.onmessage=link.channel.onclose=link.channel.onerror=null;
       try{link.channel.close();}catch{}
     }
@@ -66,6 +71,33 @@ export function createQStarLinks(peer,browser=globalThis,{venueLabel='Q-Star gro
     if(link.open)Promise.resolve(peer.disconnect(link.remoteId)).catch(()=>{});
     link.open=false;
     if(message)note=message;
+  }
+  // Only live, pending attempts own connection codes. Keep SDP out of lists
+  // and look up the exact attempt again before copying, sharing or canceling.
+  function pending(){
+    const rows=[];
+    for(const link of links.values()){
+      if(link.open)continue;
+      if(link.expiresAt<=now()){drop(link,'The connection code expired.');continue;}
+      const {nonce,role,stage,expiresAt,remoteName}=link;
+      rows.push({nonce,role,stage,expiresAt,remoteName,hasCode:!!link.code});
+    }
+    return rows;
+  }
+  function attempt(nonce){
+    const link=links.get(nonce);
+    if(!link || link.open)throw Error('Pairing attempt no longer pending.');
+    live(link);
+    return link;
+  }
+  function codeFor(nonce){
+    const code=attempt(nonce).code;
+    if(!code)throw Error('Connection code unavailable.');
+    return code;
+  }
+  function cancel(nonce){
+    const link=attempt(nonce);
+    drop(link,link.role==='offer'?'Invitation canceled.':'Connection answer canceled.');
   }
   function remember(value){
     if(links.has(value.nonce) || spent.has(value.nonce))throw Error('This invitation has already been used.');
@@ -79,16 +111,19 @@ export function createQStarLinks(peer,browser=globalThis,{venueLabel='Q-Star gro
   }
   function create(nonce,expiresAt,remoteId){
     if(links.size>=24)throw Error('Finish or close an existing peer connection first.');
+    if(links.has(nonce))throw Error('Connection attempt already active.');
     const pc=new browser.RTCPeerConnection({iceServers:[]});
-    const link={pc,nonce,expiresAt,remoteId,open:false,channel:null,delivery:Promise.resolve(),queued:0};
+    const role=remoteId?'answer':'offer';
+    const link={pc,nonce,role,stage:'Preparing code',expiresAt,remoteId,open:false,channel:null,delivery:Promise.resolve(),queued:0};
     links.set(nonce,link);
-    link.timer=browser.setTimeout(()=>drop(link,'The connection code expired.'),Math.max(1,expiresAt-now()));
+    revision++;
+    link.timer=browser.setTimeout(()=>{if(!link.open)drop(link,'The connection code expired.');},Math.max(1,expiresAt-now()));
     pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))drop(link,'Peer disconnected.');};
     pc.oniceconnectionstatechange=()=>{if(['failed','closed'].includes(pc.iceConnectionState))drop(link,'Peer disconnected.');};
     return link;
   }
   function bind(link,channel){
-    if(link.channel || channel.label!==channelName || channel.ordered===false){channel.close();return;}
+    if(links.get(link.nonce)!==link || link.channel || channel.label!==channelName || channel.ordered===false){channel.close();return;}
     link.channel=channel;
     channel.onclose=()=>drop(link,'Peer disconnected.');
     channel.onerror=()=>drop(link,'Data channel failed.');
@@ -96,19 +131,34 @@ export function createQStarLinks(peer,browser=globalThis,{venueLabel='Q-Star gro
       if(links.get(link.nonce)!==link || !link.remoteId || link.open)return;
       try{live(link);}catch(error){drop(link,error.message);return;}
       link.open=true;
+      revision++;
+      link.code=null;
       browser.clearTimeout(link.timer);
       note='Connected to '+link.remoteName+'.';
-      link.delivery=Promise.resolve().then(()=>peer.connect(link.remoteId,packet=>{
-        if(channel.readyState!=='open')throw Error('The peer connection closed.');
+      // Keep a small, independent queue per channel. A slow peer must never
+      // block journal admission or force other peers to wait for a drain.
+      const waiting=[];
+      channel.bufferedAmountLowThreshold=64*1024;
+      function flush(){
+        if(!link.open || channel.readyState!=='open')return;
+        try{
+          while(waiting.length && (channel.bufferedAmount??0)<256*1024)channel.send(waiting.shift());
+        }catch(error){drop(link,error.message);}
+      }
+      channel.onbufferedamountlow=flush;
+      link.delivery=Promise.resolve().then(()=>link.open && peer.connect(link.remoteId,packet=>{
+        if(!link.open || channel.readyState!=='open' || waiting.length>=4)return false;
         const data=JSON.stringify(packet);
-        if(data.length>limit || channel.bufferedAmount>2*1024*1024){
-          drop(link,'Peer transfer capacity exceeded. Reconnect to resume.');throw Error('Peer transfer capacity exceeded.');
+        if(oversized(data)){
+          drop(link,'Peer packet exceeds the supported length.');return false;
         }
-        channel.send(data);
+        waiting.push(data);
+        flush();
+        return true;
       })).catch(error=>drop(link,error.message));
     };
     channel.onmessage=event=>{
-      if(!link.open || typeof event.data!=='string' || event.data.length>limit || link.queued>=256){
+      if(!link.open || typeof event.data!=='string' || oversized(event.data) || link.queued>=256){
         drop(link,'Invalid peer packet or receive queue full.');return;
       }
       link.queued++;
@@ -122,39 +172,60 @@ export function createQStarLinks(peer,browser=globalThis,{venueLabel='Q-Star gro
     if(code.length>limit)throw Error('Connection code exceeds the supported length.');
     return code;
   }
-  async function offer(){
+  async function offer(started){
     fresh();
     const nonce=browser.crypto.randomUUID(),expiresAt=now()+lifetime;
     const link=create(nonce,expiresAt,null);
     try{
+      started?.(nonce);
+      live(link);
       bind(link,link.pc.createDataChannel(channelName,{ordered:true}));
-      const {sdp}=await gather(link.pc,await link.pc.createOffer(),browser);
+      const description=await link.pc.createOffer();
+      live(link);
+      const {sdp}=await gather(link.pc,description,browser);
+      live(link);
       const value={protocol,role:'offer',venueId,venueLabel,nonce,expiresAt,from:peer.id,name:peer.name,
         to:null,replyNonce:null,offerHash:null,sdp};
       const code=await signed(value);
       link.offerHash=await fingerprint(value,browser);
-      live(link);note='Offer ready. Return the signed answer before expiry.';return code;
+      live(link);
+      link.code=code;link.stage='Awaiting answer';revision++;
+      note='Offer ready. Return the signed answer before expiry.';return code;
     }catch(error){drop(link,error.message);throw error;}
   }
-  async function answer(code){
+  async function answer(code,started){
     fresh();
     const {value,signature}=decode(code,'offer');
     if(value.venueId!==venueId || !await peer.verifyLink(value.from,value,signature))throw Error('Invitation venue or signature did not match.');
-    fresh();unique(value.from);remember(value);
+    fresh();unique(value.from);
+    if(value.expiresAt<=now())throw Error('The connection attempt expired.');
+    remember(value);
     const link=create(value.nonce,value.expiresAt,value.from);
     link.remoteName=value.name;
     try{
+      started?.(value.nonce);
+      live(link);
       link.pc.ondatachannel=event=>bind(link,event.channel);
       await link.pc.setRemoteDescription({type:'offer',sdp:value.sdp});
-      const {sdp}=await gather(link.pc,await link.pc.createAnswer(),browser);
+      live(link);
+      const description=await link.pc.createAnswer();
+      live(link);
+      const {sdp}=await gather(link.pc,description,browser);
+      live(link);
       const reply=await signed({...value,role:'answer',from:peer.id,name:peer.name,to:value.from,
         replyNonce:browser.crypto.randomUUID(),offerHash:await fingerprint(value,browser),sdp});
-      live(link);note='Answer ready. Return the answer to '+value.name+'.';return reply;
+      live(link);
+      if(!link.open){
+        link.code=reply;link.stage='Answer ready';revision++;
+        note='Answer ready. Return the answer to '+value.name+'.';
+      }
+      return reply;
     }catch(error){drop(link,error.message);throw error;}
   }
-  async function finish(code){
+  async function finish(code,expectedNonce){
     fresh();
     const {value,signature}=decode(code,'answer'),link=links.get(value.nonce);
+    if(expectedNonce!=null && value.nonce!==expectedNonce)throw Error('Answer belongs to a different invitation.');
     if(!link || link.remoteId || value.venueId!==venueId || value.to!==peer.id || value.offerHash!==link.offerHash ||
        value.expiresAt!==link.expiresAt || value.venueLabel!==venueLabel)throw Error('No matching unused offer.');
     if(!await peer.verifyLink(value.from,value,signature))throw Error('Answer signature did not match.');
@@ -170,9 +241,11 @@ export function createQStarLinks(peer,browser=globalThis,{venueLabel='Q-Star gro
       drop(competing);
     }
     link.remoteId=value.from;link.remoteName=value.name;
+    link.code=null;link.stage='Connecting';revision++;
     try{await link.pc.setRemoteDescription({type:'answer',sdp:value.sdp});live(link);if(!link.open)note='Connecting to '+value.name+'…';}
     catch(error){drop(link,error.message);throw error;}
   }
-  return {offer,answer,finish,close(){ended=true;for(const link of [...links.values()])drop(link);spent.clear();note='Peer links closed.';},
+  return {offer,answer,finish,pending,codeFor,cancel,get revision(){pending();return revision;},
+    close(){ended=true;for(const link of [...links.values()])drop(link);spent.clear();note='Peer links closed.';},
     get connected(){return count();},get status(){return note;}};
 }
