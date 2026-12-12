@@ -16,6 +16,7 @@
   const movementSlots = {launch:'Enter', up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',use:'KeyE',
     shoot:'KeyJ',switchMode:'KeyK',clutch:'KeyG',crawl:'KeyZ',
     warp:'KeyT',recall:'KeyT',dive:'KeyF',jump:'Space',fire:'Space',grab:'KeyE',dash:'ShiftLeft',previous:'ArrowLeft',next:'ArrowRight',camera:'KeyC',zoomIn:'Equal',zoomOut:'Minus',mapFocus:'KeyV',mapVisibility:'KeyX'};
+  const sharedActions=new Map([['play.warp','play.recall'],['play.recall','play.warp']]);
   const shortCaption = {up:'\u2191',down:'\u2193',left:'\u2190',right:'\u2192',warp:'Warp',jump:'Jump',launch:'Go',use:'Use'};
   const captions = {up:'Forward',down:'Back',left:'Left',right:'Right',warp:'Warp forward',jump:'Jump',dash:'Dash',use:'Use',launch:'Start'};
   let loadout;
@@ -67,7 +68,7 @@
     let searchStarted=false, searchFinished=false, query='', lastContext='',lastInputContext='',shifted=false,capsLock=false;
     let stickPointer=null, analogAvailable=false,enteringSource=null;
     let launcher=null, feedbackTimer, discovered=null, scopedSearch=null;
-    let fieldEditor=null,fieldBack=null,fieldContent=null;
+    let fieldEditor=null,fieldBack=null,fieldContent=null,editKeys=null;
     const held=new Map(), pending=new Map(), externalTasks=()=>typeof tasks==='function'?tasks():tasks||[];
     const searchField=createElement('input','cb-search');
     searchField.type='search';searchField.placeholder='Search commands';searchField.autocomplete='off';
@@ -84,17 +85,30 @@
     const tool=(id,label,run,code)=>builtin('board.'+id,label,run,code);
     const gameContext=()=>readContext?.()||{id:mode==='cave'?'cave':'game',keys:[]};
     const hud=win.MAXControlLayout({doc,mount:()=>mount,prefs,save,extraKeys:scope=>Object.keys(bindingsFor(scope)).filter(id=>id.startsWith('app.')),
-      keyFor:loadoutKey,editBoard,changed:profile=>{if(profile===loadout?.profile)syncLoadout(profile);},
+      keyFor:loadoutKey,ownerFor:(profile,code)=>liveKeys(profile)?.get(code)?.id,
+      editBoard,changed:profile=>{if(profile===loadout?.profile)syncLoadout(profile);},
       finish:()=>{refresh(true);canvas.focus({preventScroll:true});},
       labelFor:id=>id.startsWith('play.')?(captions[id.slice(5)]||actions[id.slice(5)]?.label):null});
     const currentProfile=()=>hud.profile(gameContext());
     const expanded=()=>view!=='play'||full;
+    function liveKeys(profile){
+      if(editKeys)return profile===editKeys.profile?editKeys.table:undefined;
+      return profile===loadout?.profile&&view==='play'?activeTable:undefined;
+    }
     function loadoutKey(profile,id){
-      if(profile===loadout?.profile && view==='play'){
-        for(const [code,item] of activeTable)if(item.id===id)return code;
-      }
+      const table=liveKeys(profile);
+      if(table)for(const [code,item] of table)if(item.id===id)return code;
       const scope='play.'+(profile==='entrance'?'cave':profile.startsWith('course')?'course':profile==='revive'?'revive':'arcade');
-      return bindingsFor(scope)[id]??movementSlots[id.slice(5)]??{
+      const binding=bindingsFor(scope)[id],code=movementSlots[id.slice(5)];
+      // Keep an unavailable member's place in a crop when its default key was swapped.
+      // Resolve it in place of its sibling without changing the live dispatch table.
+      if(!binding&&code&&table?.has(code)&&table.get(code).code!==code){
+        const member={id,code};
+        const sibling=sharedActions.get(id);
+        const others=[...table.values()].filter(item=>item.id!==sibling);
+        for(const [slot,item] of keyLayout([member,...others],scope))if(item===member)return slot;
+      }
+      return binding??code??{
         'board.apps':'KeyQ','board.search':'KeyR','board.remap':'F2','cave.play':'Enter',
         'cave.mouse':'KeyM','cave.bar':'KeyB','cave.text-world':'KeyQ'
       }[id];
@@ -140,13 +154,15 @@
       if(copy)copy.bindings=bindings;
       else (prefs.layouts ||= {})[scope]=bindings;
     }
-    function keyLayout(items,scope,skip=new Set()) {
+    function keyLayout(items,scope,skip=new Set(),live) {
       const assigned=new Map(), used=new Set();
       const choices=bindingsFor(scope);
       function reserve(item,code) {
         if(skip.has(code)||!(slotSet.has(code) || (mode==='cave'&&reserved.has(code)&&code===item.code))||assigned.has(code)||used.has(item.id))return;
         assigned.set(code,item);used.add(item.id);
       }
+      // In the editor, reserve live positions before placing the other loadout controls.
+      if(live)for(const item of items)if(live.get(item.code)?.id===item.id)reserve(item,item.code);
       for(const item of items)reserve(item,choices?.[item.id]);
       // A play binding is a hint about the action, not a Search position.
       // Honor explicit remaps first, then fill ranked matches across QWERTY.
@@ -526,10 +542,16 @@
       // Persist the entire ordering, so intervening defaults keep their positions.
       const layout={...bindingsFor(remap.scope),...Object.fromEntries([...remap.table].map(([key,entry])=>[entry.id,key]))};
       const displaced=remap.table.get(code);
+      // Warp and Recall never run together. Assigning the same empty slot can
+      // keep both bindings. Swapping an occupied slot moves both existing owners.
+      const sibling=remap.scope.startsWith('play.')&&sharedActions.get(item.id);
+      const swapBoth=displaced&&oldCode&&sibling&&layout[sibling]===oldCode;
       for(const id of Object.keys(layout))if(layout[id]===code && id!==item.id){
+        if(!displaced&&id===sibling)continue;
         if(oldCode)layout[id]=oldCode;
         else delete layout[id];
       }
+      if(swapBoth)layout[sibling]=code;
       layout[item.id]=code;
       storeBindings(remap.scope,layout);
       save();endRemap();
@@ -633,6 +655,7 @@
     }
     function editBoard(host,commands,profile,ids,selected,label,hideBlank){
       if(!host){
+        editKeys=null;
         mount.append(panel);panel.removeAttribute('data-layout-edit');signature='';
         return;
       }
@@ -643,7 +666,7 @@
       panel.removeAttribute('data-hud');panel.removeAttribute('data-stick');stick.hidden=true;
       const scope='play.'+(profile==='entrance'?'cave':profile.startsWith('course')?'course':profile==='revive'?'revive':'arcade');
       const keys=ids.filter(id=>id.includes('.')).map(id=>({id,code:loadoutKey(profile,id),label:label(id)}));
-      const mapped=keyLayout(keys,scope),bounds=hud.extent();
+      const mapped=keyLayout(keys,scope,new Set(),liveKeys(profile)),bounds=hud.extent();
       for(const [code,{cap}] of caps){
         delete cap.dataset.qkey;
         const cmd=commands.get(code),item=mapped.get(code);
@@ -716,8 +739,11 @@
       if(hud.editing){hud.close();return;}
       // The editor owns keyup until Done. Clear the play grid before reusing its caps.
       clearPhysical();widgets.replaceChildren();panel.hidden=true;onKeyboardChange?.(false);
-      hud.open(currentProfile(),target,backTo);
-      syncLoadout(currentProfile());
+      // A nested Key bindings page owns activeTable. Resolve the play keys once for this edit.
+      const context=gameContext(),profile=hud.profile(context),play=playFace(context);
+      editKeys={profile,table:keyLayout(play.items.filter(item=>!item.disabled),play.scope)};
+      hud.open(profile,target,backTo);
+      syncLoadout(profile);
     }
     function openMapSize(backTo) {
       const map=win.ObservationMap;
@@ -751,7 +777,6 @@
       const profile=hud.profile(context);
       const inputContext=context.inputContext??context.id;
       const canUseStick=stickAllowed(context);
-      if(inputContext!==lastInputContext)discovered=null;
       // Movement can synchronously replace the cinematic loadout during a press.
       if(inputContext!==lastInputContext || canUseStick!==analogAvailable)releaseAll(enteringSource);
       lastInputContext=inputContext;analogAvailable=canUseStick;
@@ -760,6 +785,8 @@
       const layoutChanged=force || resizePending || profile!==loadout?.profile || win.ObservationMap?.size!==loadout?.mapSize;
       if(view==='play' && !layoutChanged && signature && contextKey===lastContext)return;
       if(layoutChanged){resizePending=false;syncLoadout(profile);}
+      // The same map can change its available commands, including Demo and Take control.
+      if(contextKey!==lastContext)discovered=null;
       lastContext=contextKey;
       const face=readFace(context);
       const choosing=view==='remap' && !!remap.destination;
