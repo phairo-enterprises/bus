@@ -145,6 +145,11 @@ export function createPlateGame(canvas, options={}) {
   let abilities=readStoryAbilities(), unlocked=false, active=false, paused=false, frame=null;
   const playClock=createPlayTurnClock(PLATE_HZ);
   let draft={choice:'continue',ability:'input',reaction:'continue',landing:'continue',size:500,automatic:true};
+  let priorRaceMove=null;
+  function discardRaceEdits(){
+    if(priorRaceMove)Object.assign(draft,priorRaceMove);
+    priorRaceMove=null;
+  }
   let turnOutcome={contact:false,landing:false};
   let predictionRevision=0, playbackScript=null, appliedScript=null;
   let lastTravel={x:0,z:0,stick:null};
@@ -640,7 +645,10 @@ export function createPlateGame(canvas, options={}) {
     // A continuing fall on the same map still keeps the current inputs.
     const raceBoundary=(map.campaign==='Rat Race' || target.campaign==='Rat Race') &&
       (map.id!==target.id || !keepInput);
-    if(raceBoundary)lastTravel={x:0,z:0,stick:null};
+    if(raceBoundary){
+      lastTravel={x:0,z:0,stick:null};
+      discardRaceEdits();
+    }
     if(bonus || target.bonus || map.id!==target.id || raceBoundary)playClock.reset();
     if(target.bonus){
       const continuing=entry==='bonus-portal' && bonus;
@@ -1108,7 +1116,14 @@ export function createPlateGame(canvas, options={}) {
     }
   }
   function configureTurn(change) {
-    if(!change || playTurn()?.phase!=='planning')return;
+    const turn=playTurn();
+    if(!change || turn?.phase!=='planning')return;
+    // An unsubmitted move belongs to the current run. Turn length and
+    // automatic playback remain preferences across course changes.
+    if(map.campaign==='Rat Race' && turn===playClock.state && !priorRaceMove){
+      const {choice,ability,reaction,landing}=draft;
+      priorRaceMove={choice,ability,reaction,landing};
+    }
     if(turnChoices.includes(change.choice))draft.choice=change.choice;
     if(['input','jump','dash','none'].includes(change.ability))draft.ability=change.ability;
     if(turnChoices.includes(change.reaction))draft.reaction=change.reaction;
@@ -1121,6 +1136,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function commitScript() {
     const script=turnScript();
+    if(playClock.state?.phase==='planning')priorRaceMove=null;
     if(usesPressureTurns(map))script.wire=options.captureTurnWire?.(draft);
     return script;
   }
@@ -1343,6 +1359,7 @@ export function createPlateGame(canvas, options={}) {
     beforeDeparture();
     loadingMap=null;failedMap=null;
     if (frame!==null && cancelFrame) cancelFrame(frame);
+    discardRaceEdits();
     clearInput(); parked=null; bonus=null; map=hub;
     equipment.restore(storyFile?.equipment);
     actorName=name; selected=deviceById.get(deviceId)??PLATE_DEVICES[0];

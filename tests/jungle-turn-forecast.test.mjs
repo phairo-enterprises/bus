@@ -120,3 +120,77 @@ test('a paused forecast yields no further positions for a replaced Jungle comman
     assert.equal(forecast.next().done,true);
   }
 });
+function localRaceTurn(t){
+  let frame,now=0;
+  const game=createPlateGame(null,{maps:[race],requestFrame:f=>{frame=f;return 1;},cancelFrame(){}});
+  t.after(()=>game.destroy());
+  const start=()=>game.start({mode:'play',mapId:race.id});
+  const paint=ms=>frame(now+=ms);
+  function plan(){
+    paint(20);
+    for(let i=0;i<2;i++){
+      game.notePaint(now,55,60,true,true,race.id);
+      paint(60);
+    }
+    assert.equal(game.playTurn.phase,'planning');
+    assert.equal(game.playTurn.recovery.local,true);
+  }
+  start();
+  return {game,paint,plan,start};
+}
+
+test('a fresh Jungle run cannot automatically play the previous unsubmitted turn',t=>{
+  for(const exit of ['return','restart','start']){
+    const {game,paint,plan,start}=localRaceTurn(t);
+    const original=game.turnDraft;
+    plan();
+    game.configureTurn({choice:'stop',ability:'jump'});
+    game.configureTurn({reaction:'reverse',landing:'stop'});
+    if(exit==='start')start();
+    else{
+      if(exit==='return')assert.ok(game.enterMap('backup-strats'));
+      assert.ok(game.enterMap(race.id));
+    }
+    plan();
+    game.press('right');
+    game.finishPreparation(game.playTurn.round);
+    paint(16);paint(8.334);
+    const s=game.getState();
+    assert.equal(game.playTurn.phase,'playback');
+    assert.deepEqual([s.actor.x,s.actor.y],[race.spawn[0]+2.75,race.spawn[1]],exit);
+    assert.deepEqual(game.turnDraft,original);
+  }
+});
+
+test('leaving a local draft preserves earlier submitted choices and turn settings',t=>{
+  const {game,plan}=localRaceTurn(t);
+  plan();
+  game.configureTurn({choice:'reverse',ability:'none',landing:'stop'});
+  assert.ok(game.submitTurn());
+  const submitted=game.turnDraft;
+  assert.ok(game.enterMap(race.id));
+  assert.deepEqual(game.turnDraft,submitted);
+  plan();
+  game.configureTurn({choice:'stop',ability:'jump',reaction:'stop',landing:'reverse',size:1000,automatic:false});
+  const edited=game.turnDraft;
+  assert.equal(game.enterMap('absent'),false);
+  assert.deepEqual(game.turnDraft,edited);
+  assert.ok(game.enterMap('backup-strats'));
+  assert.deepEqual(game.turnDraft,{...submitted,size:1000,automatic:false});
+});
+test('an automatically submitted race move survives the next launch',t=>{
+  const {game,paint,plan,start}=localRaceTurn(t);
+  plan();
+  game.configureTurn({choice:'reverse',ability:'jump',reaction:'stop'});
+  const accepted=game.turnDraft;
+  game.finishPreparation(game.playTurn.round);
+  paint(16);
+  assert.equal(game.playTurn.phase,'playback');
+  start();
+  assert.deepEqual(game.turnDraft,accepted);
+  plan();
+  game.configureTurn({choice:'stop'});
+  game.setPaused(true);game.setPaused(false);
+  assert.ok(game.enterMap('backup-strats'));
+  assert.deepEqual(game.turnDraft,accepted);
+});
