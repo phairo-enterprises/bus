@@ -1,3 +1,4 @@
+import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
 import {createDockViews,fitsRearDeck} from './dock-views.js';
@@ -3584,11 +3585,18 @@ function openCopyEvidence(gameId, retryEntry) {
   const sourceGames = maps.map(map => map.sourceScenario?.sourceGameId).filter(id => typeof id === 'string' && id.trim());
   return openCopyEvidenceCommands(startFeature('Game copy evidence'), {gameId, retryEntry, sourceGames});
 }
+function localReplayState(display){
+  if(program || world.watching || raceSpectator || courtyardTour?.active ||
+    world.status().holdScene || savedSceneHolds.size>1)return null;
+  const state=display??world.view(game.getState());
+  return localCourtyard(state,world.status())?state:null;
+}
+const traversalScene=createTraversalScene(localReplayState,game.driving);
 function startFeature(title){
   const ctx=featureKeyboard.begin(title);
   if(window.maxAndroid)ctx.openAndroidRecorder=back=>openAndroidRecorder({...ctx,renderer,
     invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
-  return Object.assign(ctx,{game,world,toast,navigation:textNavigation,parkSavedScenePlayback,
+  return Object.assign(ctx,{game,world,toast,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
     openPins:back=>openPinControls(back,ctx.show),openConnection:back=>openSharedConnection(ctx,back),
     resumeSnapshot(snapshot){
@@ -4145,7 +4153,10 @@ function frame(time) {
     if(restoreReference)renderer.fields.setOuterComparison(false);
     const paintStart=performance.now();
     try{
+      // A fitted walk is display-only. Keep the world roster and comparison sources intact.
+      const ghost=!compare && !program && !newsroom.expanded && traversalScene.sample(state);
       renderer.draw(cameraState,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
+        peers:ghost?[...(state.peers??[]),ghost]:undefined,
         avatarHud:!program && !panel.open && !commandBoard?.editing && !scoped && !textViewActive() && !compare,
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,

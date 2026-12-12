@@ -26,6 +26,14 @@ function readPoint(node, label) {
   const elevation = children(node, 'ele')[0]?.textContent;
   const observed = children(node, 'time')[0]?.textContent.trim();
   const point = {lat, lon};
+  // GPX dilution of precision is dimensionless. Only MAX's horizontal
+  // accuracy extension carries a distance in metres.
+  const accuracy = children(node,'extensions').flatMap(ext=>Array.from(ext.children))
+    .filter(child=>child.localName==='accuracyMetres' && child.namespaceURI==='https://backupstrats.com/');
+  if(accuracy.length===1){
+    const raw=accuracy[0].textContent.trim();
+    if(decimal.test(raw) && Number.isFinite(Number(raw)) && Number(raw)>=0)point.accuracyMetres=Number(raw);
+  }
   if (elevation !== undefined) point.elevation = coordinate(elevation, -Infinity, Infinity, label + ' elevation');
   if (observed) {
     point.sourceTime = observed;

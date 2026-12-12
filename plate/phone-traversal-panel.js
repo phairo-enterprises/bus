@@ -22,7 +22,7 @@ function control(text) {
 }
 const metres = mm => (mm / 1000).toLocaleString(undefined, {maximumFractionDigits: 2}) + ' m';
 
-function drawCourse(legs, canvas) {
+export function drawCourse(legs, canvas) {
   const background = el('canvas');
   background.width = canvas.width;
   background.height = canvas.height;
