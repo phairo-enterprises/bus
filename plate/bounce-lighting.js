@@ -160,7 +160,10 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
         support=supportBelow(map,{x:at.x,y:-at.y-.1,z:at.z});
       }
       if(object.children.length)pending.push({children:object.children,index:0,support});
-      if(!object.isMesh || !object.geometry?.attributes.position || !object.material.color)continue;
+      // A cabinet screen starts as solid backing and can switch to a live
+      // feed or a colorless pixel shader after indexing. Only its housing
+      // belongs to the static lighting survey.
+      if(!object.isMesh || data.cabinetPane || !object.geometry?.attributes.position || !object.material?.color)continue;
       const p=plates.get(data.plateId)??support;
       if(!p || p.drifting || p.dynamic || p.continuouslyDynamic || !plates.has(p.id))continue;
       const geometry=object.geometry;
@@ -224,6 +227,7 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
     }
     return [...items];
   }
+  const lightSource=object=>object.bounceLightBake?.originals.get(object)??object.environmentLod??object;
   function firstHit(omit){
     const {origin,direction}=caster.ray;
     if(worldBounds.isEmpty() || !caster.ray.intersectBox(worldBounds,at))return null;
@@ -239,8 +243,11 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
       if(item.ray===rayId)return;
       item.ray=rayId;
       const {object,box}=item;
-      if((omit && item.plate===omit) || !object.visible || !object.material.visible)return;
+      if((omit && item.plate===omit) || !object.visible || !object.material?.visible)return;
       if(!caster.ray.intersectBox(box,at) || (!box.containsPoint(origin) && at.distanceTo(origin)>limit))return;
+      // Material changes can outlive the index. Reject a non-pigmented
+      // source before shortening the ray, so a wall behind it still counts.
+      if(!lightSource(object).material?.color)return;
       const hits=caster.intersectObject(object,false);
       if(hits.length && hits[0].distance<limit){nearest=hits[0];limit=nearest.distance;}
     }
@@ -260,7 +267,7 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
   }
   function hitColor(hit){
     const object=hit.object;
-    const {material,geometry}=object.bounceLightBake?.originals.get(object)??object.environmentLod??object;
+    const {material,geometry}=lightSource(object);
     tint.copy(material.color);
     if(material.vertexColors && geometry.attributes.color && hit.face)
       tint.multiply(vertexColor.fromBufferAttribute(geometry.attributes.color,hit.face.a));
@@ -288,8 +295,8 @@ export function createBounceLighting(T,{exchange=getLightExchange,settings=light
     if(applied.size>=64)release(applied.keys().next().value);
     const entry={key,quadrants:[...record.quadrants],materials:new Map(),originals:new Map(),plate:p};
     for(const object of meshes.get(p.id)){
-      const source=object.environmentLod??object;
-      const {material,geometry}=source;
+      const {material,geometry}=lightSource(object);
+      if(!material?.color || material.map || material.isShaderMaterial)continue;
       if(!entry.materials.has(material)){
         const lit=material.clone();
         lit.vertexColors=true;

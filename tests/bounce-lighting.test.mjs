@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
+import {createPixelSurfaceMaterial} from '../plate/pixel-surface.js';
 import {createBounceLighting} from '../plate/bounce-lighting.js';
 import {lightRevision} from '../plate/light-revision.js';
 import {TERRAIN_OVERVIEW,TERRAIN_CELLS} from '../plate/courtyard-catalog.js';
@@ -110,6 +111,46 @@ test('tile arrival and departure retain the light mesh on an unchanged receiver'
   assert.equal(slab.geometry,baked);
   lighting.removeTerrain([neighbor]);stage.remove(neighbor);map.space.plates=[floor];lighting.updateTerrain(map.space,[]);advance(40);
   assert.equal(slab.geometry,baked);assert.equal(slab.bounceEdition,1);lighting.clear();
+});
+
+test('actor lighting survives a live cabinet swapping backing paint for a pixel shader',()=>{
+  const {floor,wall,map,stage,camera}=scene();
+  const lighting=createBounceLighting(T,{actorLighting:true,settings:()=>'auto'});
+  const screen=new T.Mesh(new T.PlaneGeometry(120,120),new T.MeshBasicMaterial({color:0x00ff00}));
+  screen.rotation.y=-Math.PI/2;
+  screen.position.set(100,60,0);
+  screen.userData.plateId=floor.id;
+  screen.userData.cabinetPane={width:120,height:120};
+  stage.add(screen);
+  for(let n=0;n<10;n++)lighting.frame(map,stage,camera,n*220,16,true);
+  const logo=createPixelSurfaceMaterial(T,new T.Texture());
+  screen.material=logo;
+  for(const [i,x] of [35,70,98].entries()){
+    const probe=lighting.actorLight(new T.Vector3(x,50,0),11000+200*i);
+    assert.ok(probe.r>probe.g && probe.g===probe.b,'a display swap cannot mask the colored wall behind it');
+  }
+  for(let n=0;n<420;n++)lighting.frame(map,stage,camera,12000+n*220,16,true);
+  assert.equal(screen.material,logo);
+  assert.ok(!screen.bounceLightBake);
+  assert.ok(wall.bounceLightBake);
+  lighting.clear();
+});
+
+test('a temporarily colorless indexed mesh cannot poison actor probes or get baked into a display shader',()=>{
+  const {map,stage,camera,wall}=scene();
+  const lighting=createBounceLighting(T,{actorLighting:true,settings:()=>'auto'});
+  const paint=wall.material;
+  for(let t=0;t<8;t++)lighting.frame(map,stage,camera,t*210,16);
+  const shader=createPixelSurfaceMaterial(T,new T.Texture());
+  wall.material=shader;
+  const probe=lighting.actorLight(new T.Vector3(64,10,0),3000);
+  assert.ok(Number.isFinite(probe.r) && probe.r===probe.g && probe.g===probe.b);
+  for(let n=0;n<420;n++)lighting.frame(map,stage,camera,3200+n*220,16);
+  assert.equal(wall.material,shader);
+  wall.material=paint;
+  const back=lighting.actorLight(new T.Vector3(96,10,0),120000);
+  assert.ok(back.r>back.g && back.g===back.b);
+  lighting.clear();
 });
 
 test('automatic lighting bakes a changed offline world once and reuses local character ray probes',()=>{
