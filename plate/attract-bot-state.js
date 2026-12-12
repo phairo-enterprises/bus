@@ -11,7 +11,7 @@ const bodyFlags=['grounded','clutchActive','clutchForced','airJumpSpent','airDas
 const motionNumbers=['speed','gainBlend','gear','retainedSpeed','retainedGear','retentionTicks','dirX','dirZ',
   'remainderX','remainderZ','scanLength','activeCode','retainUntil','nextAdmission','blendLength'];
 
-function readBody(raw,plan,map) {
+export function readBotBody(raw,plan,map) {
   if(!raw || !['x','y','z','vx','vy','vz','lookX','lookZ','facing','coyote','dashTicks'].every(k=>integer(raw[k])) ||
       !['grounded','airJumpSpent','airDashSpent'].every(k=>typeof raw[k]==='boolean'))return null;
   const body={};
@@ -72,15 +72,19 @@ export function readAttractBot(browser,map,plans,routeLength) {
         !natural(s.abilities.extraJumps) || s.abilities.extraJumps>31 ||
         !natural(s.waypoint) || s.waypoint>=Math.max(1,routeLength) || !natural(s.blocked) ||
         !natural(s.elapsedTicks) || !natural(s.nextTick) || s.elapsedTicks>s.nextTick)return null;
-    const body=readBody(s.body,plan,map);
+    const body=readBotBody(s.body,plan,map);
     return body?{body,plan,abilities:s.abilities,waypoint:s.waypoint,blocked:s.blocked,elapsedTicks:s.elapsedTicks,nextTick:s.nextTick}:null;
   }catch{return null;}
 }
-export function writeAttractBot(browser,map,plan,abilities,body,waypoint,blocked,elapsedTicks,nextTick){
+export function writeBotBody(body){
   const copy={...body}, trail=body.voidTrail, lip=body.pendingLip;
   if(trail)copy.voidTrail={first:trail.first,count:trail.count,samples:Array.from(trail.samples)};
   if(lip)copy.pendingLip={edge:lip.edge,direction:lip.direction,axis:lip.axis,rolling:lip.rolling,
     plate:lip.from?.id??null,slope:lip.fromCourse??null};
+  return copy;
+}
+export function writeAttractBot(browser,map,plan,abilities,body,waypoint,blocked,elapsedTicks,nextTick){
+  const copy=writeBotBody(body);
   try{
     browser.localStorage?.setItem(key,JSON.stringify({version:1,physics:GRAVY_PHYSICS_REVISION,
       mapId:map.id,movement:plan.id,abilities:{...Object.fromEntries(abilityNames.map(k=>[k,abilities?.[k]===true])),extraJumps:abilities?.extraJumps??0},

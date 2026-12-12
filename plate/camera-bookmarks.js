@@ -122,10 +122,18 @@ export function openCameraBookmarks(ctx,options){
   const {renderer,back,browser=globalThis}=options;
   const context=()=>cameraContext(ctx,options);
   ctx.releaseInputs?.();
+  // Details and Remove each own a visit, even when they refer to the same bookmark.
+  function page(spec){
+    let current;
+    const guard=run=>run&&(()=>{if(current?.())return run();});
+    ctx.show({...spec,back:guard(spec.back),
+      items:spec.items.map(item=>({...item,run:guard(item.run)}))});
+    current=ctx.currentVisit();
+  }
   function home(start=0,message=''){
     let rows,damaged;
     try{({rows,damaged}=list(browser.localStorage));}
-    catch{return ctx.show({id:'camera-bookmark-error',title:'Camera bookmarks',back,
+    catch{return page({id:'camera-bookmark-error',title:'Camera bookmarks',back,
       description:'Device storage unavailable.',items:[key('retry','Retry',()=>home())]});}
     const items=[key('save','Save current view',()=>{
       const snapshot=capture(context(),renderer);
@@ -140,7 +148,7 @@ export function openCameraBookmarks(ctx,options){
         storage.setItem(id,raw);
         if(storage.getItem(id)!==raw)throw Error('Camera bookmark save unconfirmed.');
         home(0,'Saved '+mark.name);
-      },()=>home(start));
+      },()=>{if(current())home(start);});
       current=ctx.currentVisit();
     })];
     for(const row of rows.slice(start,start+8)){
@@ -150,38 +158,32 @@ export function openCameraBookmarks(ctx,options){
         if(browser.localStorage.getItem(id)!==raw)throw Error('Bookmark changed. Refresh the directory.');
       }
       items.push(key('view-'+id.slice(prefix.length),mark.name+' · '+mark.mapId,()=>{
-        let current;
         const angles=mark.look.map(n=>(n*180/Math.PI).toFixed(2)+'°').join(', ');
         const lens=mark.lens;
-        ctx.show({id:'camera-bookmark',title:mark.name,back:again,
+        page({id:'camera-bookmark',title:mark.name,back:again,
           description:[mark.mapId+' · '+mark.scene.slice(0,12)+' · '+new Date(mark.time).toLocaleString(),
             modeName(lens.view)+' · '+(lens.zoom*100).toPrecision(5)+'% · '+(lens.view==='director'?lens.slot:lens.sightline),
             (mark.basis==='orbit'?'Camera orbit':mark.basis==='free'?'Avatar-relative camera':'Avatar eye')+
               ' · heading, pitch, roll '+angles+(mark.secondary?' · secondary observer':' · main observer only')].join('\n'),
           items:[key('restore','Restore camera',()=>{
-            if(!current())return;
             check();
             const note=apply(mark,context(),options);
             ctx.returnTo3D();
             ctx.toast(note);
           }),key('remove','Remove bookmark',()=>{
-            if(!current())return;
-            ctx.show({id:'camera-bookmark-remove',title:'Remove '+mark.name+'?',back:again,
+            page({id:'camera-bookmark-remove',title:'Remove '+mark.name+'?',back:again,
               items:[key('keep','Keep bookmark',again),key('confirm','Remove',()=>{
-                if(!current())return;
                 check();
                 browser.localStorage.removeItem(id);
                 if(browser.localStorage.getItem(id)!==null)throw Error('Bookmark removal unconfirmed.');
                 home(0,'Removed '+mark.name);
               })]});
-            current=ctx.currentVisit();
           })]});
-        current=ctx.currentVisit();
       }));
     }
     if(start>0)items.push(key('previous','Previous bookmarks',()=>home(start-8)));
     if(start+8<rows.length)items.push(key('next','More bookmarks',()=>home(start+8)));
-    ctx.show({id:'camera-bookmarks',title:'Camera bookmarks',items,back,
+    page({id:'camera-bookmarks',title:'Camera bookmarks',items,back,
       description:[message,rows.length+' saved on device · camera only, no teleport.',
         damaged?damaged+' damaged entries retained outside the directory.':''].filter(Boolean).join('\n')});
   }

@@ -2,6 +2,7 @@ import {chatEntry,entryPackets,receiveEntry} from './chat-entry.js';
 import {recordNetworkReceipt} from './network-receipts.js';
 import {createPeerJournal,createPeerRace} from './peer-race.js';
 import {createPeerTurns} from './peer-turns.js';
+import {replayDigest} from './replay-digest.js';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const samePose=(a,b)=>a && b && ['x','y','z'].every(k=>Number.isSafeInteger(a[k]) && a[k]===b[k]);
@@ -245,12 +246,13 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     for(const a of connections.values())if(!current.some(l=>l.id===a.id))detach(a,'',false);
     if(browser.RTCPeerConnection)for(const link of current)void connect(link);
   }
-  async function utteranceGrant(a,eventId){
+  async function utteranceGrant(a,eventId,review){
     // A witness can arrive between the last open-channel roster and Submit.
     // Retry only the admission for this event. The text is sent once afterward.
     const deadline=Date.now()+25000;
     let delay=200;
     while(a.here ? localSpeaker===a : connected(a)){
+      review?.(a.here===true,a);
       try{return await signal({op:'utter',id:a.id,eventId});}
       catch(error){
         if(error.code!=='whisper_connecting' || Date.now()+delay>deadline)throw error;
@@ -261,8 +263,24 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     }
     throw Error('The whisper visit ended.');
   }
+  // world.speak forwards the reviewed object unchanged. Keep its approval out of
+  // the draft, packets and public peer state. A reopened entry gets a new review.
+  const reviews=new WeakMap();
+  const listeners=links=>replayDigest(JSON.stringify(links.map(link=>link.peer).sort()));
+  function reviewSpeech(entry,visitId,validate){
+    const current=()=>visitId===null?discovery.localEarshot:listeners(discovery.links.filter(l=>l.initiator &&
+      (l.id===visitId || (l.kind==='hearing' && l.visitId===visitId))));
+    const approved=current();
+    reviews.set(entry,(here,link,granted)=>{
+      validate();
+      // Older hosts lack localEarshot. Keep their existing room and peer checks.
+      if((here?null:link.id)!==visitId || current()!==approved ||
+          (granted && approved!==undefined && listeners(granted)!==approved))
+        throw Error('Audience changed. Review the draft again.');
+    });
+  }
   async function speak(value,here=false){
-    const entry=chatEntry(value),origin=readPose?.();
+    const entry=chatEntry(value),origin=readPose?.(),review=reviews.get(value);
     if(!entry || !origin || (here && (!discovery.localSpeech || hereSending)))return false;
     let a=here?localSpeaker:speakingLink();
     if(!here && (!a || a.sending || !visit))return false;
@@ -271,6 +289,7 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     try{
       if(here){
         if(!a || !samePose(a.anchor,origin) || a.expires<Date.now()){
+          review?.(here,a);
           const id=browser.crypto.randomUUID(),request={id,here:true};
           localSpeaker=request;
           const opened=await signal({op:'speakHere',id});
@@ -280,9 +299,11 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
         }
       }
       const eventId=browser.crypto.randomUUID();
-      const grant=await utteranceGrant(a,eventId);
+      const grant=await utteranceGrant(a,eventId,review);
       if((here?localSpeaker!==a:!connected(a)) || grant.eventId!==eventId || grant.room!==a.room || !samePose(grant.anchor,a.anchor) ||
         !Array.isArray(grant.listeners) || (!here && !grant.listeners.includes(a.id)))throw Error('The whisper visit is no longer available.');
+      // Prefer a fresh review over a stale channel or encoding error.
+      review?.(here,a);
       const audience=[...new Set(grant.listeners)].map(id=>connections.get(id));
       for(const link of audience){
         ready(link);
@@ -291,6 +312,7 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       const packets=entryPackets(entry,eventId,audience.every(link=>link.chatEntries===true));
       const deliverAll=()=>{
         if(!samePose(readPose(),grant.anchor))throw Error('The speaker could not reach the whisper coordinates.');
+        review?.(here,a,audience);
         for(const link of audience){for(const packet of packets)send(link,packet);sent++;}
       };
       const spoke=here?(deliverAll(),true):visit(grant.anchor,deliverAll,a.room??'world');
@@ -305,7 +327,7 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       return sent>0;
     }finally{if(here)hereSending=false;else a.sending=false;}
   }
-  return {observe,action,get turns(){return raceLink()?.turnDriver;},predictions:draft=>raceLink()?.race.predictions(draft)??[],
+  return {observe,action,reviewSpeech,get turns(){return raceLink()?.turnDriver;},predictions:draft=>raceLink()?.race.predictions(draft)??[],
     whisper:value=>speak(value),speakHere:value=>speak(value,true),input(value){input={...value};raceLink()?.race.input(input);},
     position(){const a=raceLink();return a?{id:a.peer,name:a.name,...a.race.state()}:null;},
     state(){

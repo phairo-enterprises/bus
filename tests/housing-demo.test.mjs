@@ -102,3 +102,48 @@ test('denied device storage keeps local households moving and detaching preserve
   d.setOnline(true);d.detach();assert.equal(map.space.housingPlates,undefined);
   assert.deepEqual(d.view().furniture,positions);d.destroy();
 });
+
+test('the same housing lease owns a rehearsal across admission, handoff and pause',async t=>{
+  const {createWorldSandbox}=await import('../plate/world-sandbox.js');
+  const {createWorldPlay}=await import('../plate/world-play.js');
+  const {rehearsalDraft,rehearsalPoint}=await import('../plate/rehearsal-actor.js');
+  const storage=devices();
+  function tab(){
+    const browser={...storage.tab(),setTimeout,clearTimeout};
+    const sandbox=createWorldSandbox(browser),game=createPlateGame(null,{stepSandbox:sandbox.step});
+    game.start({mode:'play'});
+    const world=createWorldPlay(game,()=>null,assert.fail,browser,sandbox);
+    const close=()=>{sandbox.housing.destroy();game.destroy();};
+    t.after(close);
+    return {game,sandbox,close,r:world.rehearsals};
+  }
+  const a=tab(),b=tab();await tick();
+  const state=a.game.getState(),draft=rehearsalDraft(state,'gravy');
+  draft.name='Handoff';draft.route.push(rehearsalPoint(state.map,590,116));
+  const row=a.r.save(draft);a.r.start(row);
+  a.game.step(63);b.game.step(75);
+  assert.throws(()=>b.r.start(row),/writer/);
+  assert.equal(b.r.sample(b.game.getState()),null);
+  b.sandbox.setOnline(true);
+  const key='max.rehearsal.body.v1',parked=storage.data.get(key);
+  assert.equal(JSON.parse(parked).checkpoint.ticks,63);
+  a.game.step(53);b.game.step(12);
+  assert.equal(storage.data.get(key),parked);
+  assert.equal(a.r.sample(a.game.getState()),null);
+  b.sandbox.setOnline(false);await tick();
+  a.game.step(7);
+  const before=a.r.status();
+  assert.equal(before.ticks,70);
+  a.close();await tick();
+  assert.deepEqual(b.r.status(),before);
+  b.game.step(3);
+  assert.equal(b.r.status().ticks,73);
+  b.r.pause(row,true);
+  b.close();await tick();
+  const c=tab();await tick();
+  c.game.step(80);
+  assert.equal(c.r.status().ticks,73);
+  assert.equal(c.r.status().paused,true);
+  c.r.pause(row,false);c.game.step(5);
+  assert.equal(c.r.status().ticks,78);
+});

@@ -10,6 +10,9 @@ export function openWaitSpeechCommands(ctx,back,quick=false) {
   const browser=ctx.browser??globalThis,place=roomStorageKey(world,'speech');
   const location=()=>rooms.available() && rooms.scope()===scope && rooms.state().currentId===room &&
     place===roomStorageKey(world,'speech');
+  function requireLocation(){
+    if(!location())throw Error('Speech context changed. Reopen speech options.');
+  }
   const maySpeak=()=>location() && rooms.state().canSpeak!==false;
   const state=()=>session?.state();
   const here=()=>maySpeak() && (!world.live() || state()?.localSpeech);
@@ -39,6 +42,7 @@ export function openWaitSpeechCommands(ctx,back,quick=false) {
     input.click();
   }
   function formats(visit=null,direct=false){
+    if(!location())return back();
     const next=()=>formats(visit),can=canSend(visit);
     const key=kind=>place+'/'+JSON.stringify([room,visit?.id??null,visit?.peer??null,kind]);
     const read=kind=>{
@@ -48,7 +52,7 @@ export function openWaitSpeechCommands(ctx,back,quick=false) {
       }catch{return null;}
     };
     function save(entry){
-      if(!location())throw Error('Speech context changed. Reopen speech options.');
+      requireLocation();
       const raw=JSON.stringify(entry),id=key(entry.kind);
       try{
         browser.localStorage.setItem(id,raw);
@@ -65,7 +69,7 @@ export function openWaitSpeechCommands(ctx,back,quick=false) {
       ctx.edit(label,confirmed?.text||'',value=>confirm({kind,text:value}),direct?back:next,null,text=>{
         if(!text.trim()){
           if(!confirmed)return;
-          if(!location())throw Error('Speech context changed. Reopen speech options.');
+          requireLocation();
           // An older editor must not erase a newer draft in the same room.
           try{
             clear(confirmed);
@@ -83,21 +87,34 @@ export function openWaitSpeechCommands(ctx,back,quick=false) {
       const entry=chatEntry(value);
       if(!entry||!location())throw Error('Invalid speech draft or location changed.');
       const saved=resumed||save(entry),listeners=audience();
-      const items=[action('send','Send '+entry.kind,async()=>{
+      // Reopening even the same draft requires its own confirmation.
+      let current;
+      const guard=run=>()=>{if(current?.())return run();};
+      function verify(){
+        if(!current())throw Error('Speech review ended. Review the draft again.');
         validate(visit);
         if(audience()!==listeners)throw Error('Audience changed. Review the draft again.');
-        const current=ctx.currentVisit();
-        if(!await world.speak(entry,Boolean(visit)))throw Error(state()?.note||'Speech could not be sent.');
-        let note=world.live()?state()?.note||'Spoken.':'Spoken on device.';
+      }
+      const items=[action('send','Send '+entry.kind,async()=>{
+        verify();
+        const online=world.live();
+        const sent=await world.speak(entry,Boolean(visit));
+        // A late receipt still belongs to the original draft. Peer status may now belong to another room.
+        const status=location()&&state()?.note;
+        if(!sent)throw Error(status||'Speech could not be sent.');
+        let note=online?status||'Spoken.':'Spoken on device.';
         try{clear(entry);}catch{note+=' Draft removal failed.';}
         ctx.toast(note);
         if(current())(direct?back:next)();
       },!canSend(visit))];
-      if(entry.kind==='audio')items.push(action('preview','Preview audio',()=>playAudio(ctx,{name:'Draft',entry},()=>confirm(entry,saved))));
-      if(saved)items.push(action('discard','Discard draft',()=>{clear(entry);next();}));
+      if(entry.kind==='audio')items.push(action('preview','Preview audio',()=>playAudio(ctx,{name:'Draft',entry},()=>confirm(entry,saved),requireLocation)));
+      if(saved)items.push(action('discard','Discard draft',()=>{requireLocation();clear(entry);next();}));
       else items.push(action('retry','Retry draft save',()=>confirm(entry)));
       const target=visit?'Whisper near '+visit.name:world.live()?'Nearby listeners · host checks current grants':'Device only';
-      page('confirm','Review '+entry.kind,items,next,{description:[saved?'Device draft':'Session only · save failed',target,entry.text].join('\n')});
+      page('confirm','Review '+entry.kind,items.map(item=>({...item,run:guard(item.run)})),guard(next),
+        {description:[saved?'Device draft':'Session only · save failed',target,entry.text].join('\n')});
+      current=ctx.currentVisit();
+      if(world.live())session?.reviewSpeech?.(entry,visit?.id??null,verify);
     }
     if(direct)return draft('text','Speech · up to 500 characters');
     const text=read('text'),script=read('script'),audio=read('audio');
@@ -199,16 +216,18 @@ async function recordWords(ctx,ready,back){
   }catch(error){if(!closed){ctx.toast(error.message||'Microphone unavailable.');back();}}
 }
 
-function playAudio(ctx,item,back,offset=0){
+function playAudio(ctx,item,back,check,offset=0){
+  check?.();
   const entry=item.entry,player=new Audio();
   const clips=entry.words||[{text:entry.text,data:entry.data}];
   const items=clips.slice(offset,offset+8).map((clip,index)=>action('play-'+(offset+index),'Play '+clip.text,async()=>{
+    check?.();
     player.pause();
     player.src='data:'+(entry.words?'audio/wav':entry.mime)+';base64,'+clip.data;
     await player.play();
   }));
   items.push(action('stop','Stop playback',()=>player.pause()));
-  if(offset)items.push(action('prev','Previous words',()=>playAudio(ctx,item,back,offset-8)));
-  if(clips.length>offset+8)items.push(action('next','More words',()=>playAudio(ctx,item,back,offset+8)));
+  if(offset)items.push(action('prev','Previous words',()=>playAudio(ctx,item,back,check,offset-8)));
+  if(clips.length>offset+8)items.push(action('next','More words',()=>playAudio(ctx,item,back,check,offset+8)));
   ctx.show({id:'wait-speech-audio',title:item.name+' · audio',items,description:entry.text,back,onClose(){player.pause();player.removeAttribute('src');}});
 }

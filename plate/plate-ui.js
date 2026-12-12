@@ -4247,10 +4247,15 @@ function frame(time) {
     const compare=pendingFrameComparison;
     pendingFrameComparison=false;
     const paintStart=performance.now();
-    // A fitted walk is display-only. Keep the world roster and comparison sources intact.
-    const ghost=!compare && !program && !newsroom.expanded && traversalScene.sample(state);
+    // Local displays never enter the world roster or the comparison sources.
+    const localExtras=!compare && !program && !newsroom.expanded;
+    const ghost=localExtras && traversalScene.sample(state);
+    const rehearsal=localExtras && !scoped && !savedSceneHolds.size && world.rehearsals?.sample(state,localReplayState);
+    const extra=ghost || rehearsal ? [...(state.peers??[])] : undefined;
+    if(ghost)extra.push(ghost);
+    if(rehearsal)extra.push(rehearsal);
     const drawOptions={observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
-        peers:ghost?[...(state.peers??[]),ghost]:undefined,
+        peers:extra,
         avatarHud:!program && !panel.open && !commandBoard?.editing && !scoped && !textViewActive() && !compare,
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,

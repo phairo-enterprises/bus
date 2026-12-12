@@ -154,3 +154,29 @@ test('editing a saved script keeps line comments separate and review preserves o
   assert.deepEqual(sent,[{kind:'script',text:edited}]);
   assert.equal(a.data.has(key),false);
 });
+
+async function replaceScriptReview(t){
+  const a=device(t),sent=[],ui=keyboard(t,a.world,a.browser);
+  a.world.speak=async entry=>{sent.push(entry);return true;};
+  ui.press('chat-options');ui.press('script');ui.type('private script');await ui.submit();
+  const send=ui.action('send'),discard=ui.action('discard');
+  ui.open();ui.press('chat-options');ui.press('review-script');
+  return {ui,send,discard,sent,data:a.data,active:ui.page};
+}
+
+test('a retired script confirmation cannot send under a new review of the same draft',async t=>{
+  const {send,sent,ui,active}=await replaceScriptReview(t);
+  await send();
+  assert.deepEqual(sent,[]);
+  assert.equal(ui.page,active);
+  await ui.press('send');
+  assert.deepEqual(sent,[{kind:'script',text:'private script'}]);
+});
+
+test('a retired script confirmation cannot discard the current review of the same draft',async t=>{
+  const {discard,data,ui,active}=await replaceScriptReview(t);
+  const before=[...data];
+  await discard();
+  assert.deepEqual([...data],before);
+  assert.equal(ui.page,active);
+});

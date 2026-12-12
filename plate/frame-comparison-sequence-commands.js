@@ -1,5 +1,5 @@
 import {createSavedScenePresentation} from './saved-scene-presentation.js';
-import {openFrameComparison} from './frame-comparison-commands.js';
+import {comparisonControls,openFrameComparison} from './frame-comparison-commands.js';
 import {planSequence,captureSequence,sequenceStore} from './frame-comparison-sequence.js';
 import {sceneEnvironment} from './scene-environment.js';
 import {graphicsEdition} from './graphics-edition.js';
@@ -21,17 +21,7 @@ function describe(state,canvas){
 export function openComparisonSequences(ctx,scene,back,{browser=window,targets}={}){
   const doc=browser.document,store=sequenceStore(browser);
   let active,name,savedId,serial=0;
-  function page(spec){
-    let current;
-    ctx.show({...spec,items:spec.items.map(item=>({...item,run:()=>{if(current())return item.run();}}))});
-    current=ctx.currentVisit();
-    return current;
-  }
-  function edit(label,value,submit){
-    let current;
-    ctx.edit(label,value,input=>{if(current())return submit(input);},()=>{if(current())show();});
-    current=ctx.currentVisit();
-  }
+  const {page,edit}=comparisonControls(ctx);
   async function run(work,done){
     const current=ctx.currentVisit(),job=++serial;
     try{
@@ -51,7 +41,7 @@ export function openComparisonSequences(ctx,scene,back,{browser=window,targets}=
   }
   function save(){
     edit('Sequence name',savedId?name:'',value=>run(()=>store.save(value,active.packages),
-      row=>install(active,row.name,row.id)));
+      row=>install(active,row.name,row.id)),()=>show());
   }
   function remove(){
     const id=savedId;
@@ -101,7 +91,7 @@ export function openComparisonSequences(ctx,scene,back,{browser=window,targets}=
     if(scene){
       const end=scene.session.tick;
       lines.push('Selected recording through tick '+end+'. Enter exact ticks separated by spaces or commas.');
-      items.push(key('capture','Compare recorded ticks',()=>edit('Recorded ticks · 0 to '+end,'',capture)));
+      items.push(key('capture','Compare recorded ticks',()=>edit('Recorded ticks · 0 to '+end,'',capture,()=>show())));
     }else lines.push('Open a saved recording in Saved work to capture new pairs.');
     lines.push('Isolated replay view. No historical camera or physical performance measurement.');
     items.push(key('saved','Saved sequences',saved));

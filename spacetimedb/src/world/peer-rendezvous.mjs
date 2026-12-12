@@ -2,6 +2,7 @@ import {packParticipant} from './pack-race.mjs';
 import {worldMovementModel} from './authority.mjs';
 import {raceTurnView,advanceRaceTurn} from './race-turn.mjs';
 import {readWaitBook,speechSeats} from '../wait-rooms.mjs';
+import {replayDigest} from '../../../plate/replay-digest.js';
 
 const leaseMs = 30000;
 const raceContactRadiusMm = 16000;
@@ -104,6 +105,16 @@ function closeLink(db,links,link) {
   }
 }
 
+// Read the same earshot as a local grant, including before the first speakHere.
+// Discovery creates no speaking session, hearing link or utterance for a review.
+function localEarshot(own,seats,links) {
+  const active=Array.from(links.values()).find(l=>l.kind==='speech' && l.from===own.id);
+  const at=active??{from:own.id,to:own.id,anchor:own.actor,room:speechRoom(own),waitScope:scope(own)};
+  const ids=audience(at,seats).filter(s=>canVisit(s) &&
+    (!active || links.get(hearingId(active,s.id))?.phase!=='unavailable')).map(s=>s.id);
+  return replayDigest(JSON.stringify(ids.sort()));
+}
+
 export function peerDiscovery(db,own,roster,now) {
   if (!db.worldPeerLink) return undefined;
   const seats=new Map(roster.map(s=>[s.id,s]));
@@ -133,7 +144,10 @@ export function peerDiscovery(db,own,roster,now) {
       ...(!initiator && link.phase==='offer'?{description:link.offer}:{}),
       ...(initiator && link.phase==='answer'?{description:link.answer}:{})});
   }
-  return {peers,links:visible,spatialWhisper:1,localSpeech:Boolean(canVisit(own)&&permitsSpeech(own)),hearingRadiusMm:WHISPER_HEARING_RADIUS_MM,whisperGrants};
+  const localSpeech=Boolean(canVisit(own)&&permitsSpeech(own));
+  const review=localSpeech && own.chatEntries===1 && speechRoom(own)==='world' && (!own.portalRealm || own.portalRealm==='world');
+  return {peers,links:visible,spatialWhisper:1,localSpeech,hearingRadiusMm:WHISPER_HEARING_RADIUS_MM,whisperGrants,
+    ...(review?{localEarshot:localEarshot(own,seats,links)}:{})};
 }
 
 function utteranceReply(grant) {

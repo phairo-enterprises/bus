@@ -22,32 +22,47 @@ function shape(s){
 // Movement can change a slab in place without changing the courtyard revision.
 // Check every projected field, membership and order before reusing the text.
 const sameMaterial=(a,b)=>a && b?a.traction===b.traction && a.turnTicks===b.turnTicks:a===b;
-function sameList(live,saved,test){
-  if(live===saved)return true;
-  if(!Array.isArray(live) || !Array.isArray(saved) || live.length!==saved.length)return false;
-  for(let i=0;i<live.length;i++)if(test?!test(live[i],saved[i]):live[i]!==saved[i])return false;
+// Compare each list directly. The per-tick sweep used to dispatch through
+// one callback loop for slabs, boxes, rails and every nested vertex.
+function sameValues(a,b){
+  if(a===b)return true;
+  if(!Array.isArray(a) || !Array.isArray(b) || a.length!==b.length)return false;
+  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
+  return true;
+}
+function sameRows(a,b){
+  if(a===b)return true;
+  if(!Array.isArray(a) || !Array.isArray(b) || a.length!==b.length)return false;
+  for(let i=0;i<a.length;i++)if(!sameValues(a[i],b[i]))return false;
   return true;
 }
 function sameTrack(a,b){
-  return a===b || Boolean(a && b && a.entry===b.entry && sameList(a.from,b.from) &&
-    sameList(a.to,b.to) && sameList(a.next,b.next));
+  return a===b || Boolean(a && b && a.entry===b.entry && sameValues(a.from,b.from) &&
+    sameValues(a.to,b.to) && sameValues(a.next,b.next));
 }
-function sameSlab(p,r){
-  return p.id===r.id && p.thickness===r.thickness && p.gradeX===r.gradeX && p.gradeZ===r.gradeZ &&
-    Boolean(p.drifting)===Boolean(r.drifting) && sameMaterial(p.contact,r.contact) &&
-    sameList(p.corners,r.corners,sameList) && sameTrack(p.nookTrack,r.nookTrack);
+function sameSlabs(live,saved,fixed){
+  if(!Array.isArray(saved) || live.length!==saved.length)return false;
+  for(let i=0;i<live.length;i++){
+    const p=live[i],r=saved[i];
+    // Housing and mobile bounds are recorded separately on every tick.
+    if(fixed && (p.minX!==r.minX || p.maxX!==r.maxX || p.minZ!==r.minZ || p.maxZ!==r.maxZ ||
+      p.floor!==r.floor))return false;
+    if(p.id!==r.id || p.thickness!==r.thickness || p.gradeX!==r.gradeX || p.gradeZ!==r.gradeZ ||
+      Boolean(p.drifting)!==Boolean(r.drifting) || !sameMaterial(p.contact,r.contact) ||
+      !sameRows(p.corners,r.corners) || !sameTrack(p.nookTrack,r.nookTrack))return false;
+  }
+  return true;
 }
-function sameTerrain(p,r){
-  return p.minX===r.minX && p.maxX===r.maxX && p.minZ===r.minZ && p.maxZ===r.maxZ &&
-    p.floor===r.floor && sameSlab(p,r);
-}
-function sameBox(p,r){
-  return p.x===r.x && p.z===r.z && p.halfWidth===r.halfWidth && p.halfDepth===r.halfDepth &&
-    p.top===r.top && Boolean(p.drifting)===Boolean(r.drifting);
-}
-function sameShape(p,r){
-  return sameBox(p,r) && p.bottom===r.bottom && p.shape===r.shape &&
-    (p.shape!=='triangle' || sameList(p.vertices,r.vertices,sameList));
+function sameSolids(live,saved,round){
+  if(!Array.isArray(saved) || live.length!==saved.length)return false;
+  for(let i=0;i<live.length;i++){
+    const p=live[i],r=saved[i];
+    if(p.x!==r.x || p.z!==r.z || p.halfWidth!==r.halfWidth || p.halfDepth!==r.halfDepth ||
+      p.top!==r.top || Boolean(p.drifting)!==Boolean(r.drifting))return false;
+    if(round && (p.bottom!==r.bottom || p.shape!==r.shape ||
+      (p.shape==='triangle' && !sameRows(p.vertices,r.vertices))))return false;
+  }
+  return true;
 }
 function baseSlab(p){
   const copy=slab(p);
@@ -64,8 +79,9 @@ export function captureNativeWindow(map,maxX,body,prior){
     else if(space.movingPlates?.includes(p))movingPlates.push(p);
     else plates.push(p);
   }
-  const solids=Array.from(solidsInBounds(map,...bounds));
-  const roundSolids=space.roundSolids?Array.from(solidsInBounds(map,...bounds,space.roundSolids)):[];
+  const solids=[],roundSolids=[];
+  for(const p of solidsInBounds(map,...bounds))solids.push(p);
+  if(space.roundSolids)for(const p of solidsInBounds(map,...bounds,space.roundSolids))roundSolids.push(p);
   if([plates,housingPlates,movingPlates,solids,roundSolids].some(list=>list.length>256))
     throw Error('Native collision window exceeds the recording limit.');
   const fluid=space.gravityFluid;
@@ -77,9 +93,9 @@ export function captureNativeWindow(map,maxX,body,prior){
     space.floor===s.floor && space.radius===s.radius && sameMaterial(space.contact,s.contact) &&
     sameMaterial(fluid,s.gravityFluid) && fluid?.bottom===s.gravityFluid?.bottom &&
     fluid?.acceleration===s.gravityFluid?.acceleration &&
-    sameList(plates,s.plates,sameTerrain) && sameList(housingPlates,s.housingPlates,sameSlab) &&
-    sameList(movingPlates,s.movingPlates,sameSlab) && sameList(solids,s.solids,sameBox) &&
-    sameList(roundSolids,s.roundSolids,sameShape))return {layout:prior.raw,positions};
+    sameSlabs(plates,s.plates,true) && sameSlabs(housingPlates,s.housingPlates,false) &&
+    sameSlabs(movingPlates,s.movingPlates,false) && sameSolids(solids,s.solids,false) &&
+    sameSolids(roundSolids,s.roundSolids,true))return {layout:prior.raw,positions};
   const layout=JSON.stringify({maxX,bounds,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
     gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
     plates:plates.map(slab),housingPlates:housingPlates.map(baseSlab),movingPlates:movingPlates.map(baseSlab),

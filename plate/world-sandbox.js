@@ -3,12 +3,12 @@ import {createMobilePlates} from './sandbox-plates.js';
 import {createHousingDemo} from './housing-demo.js';
 
 export function createWorldSandbox(browser) {
-  let population,mobile,attract,savePlayer;
+  let population,mobile,attract,rehearsals,savePlayer;
   // Housing owns the local writer lease. Checkpoint the other simulations
   // before yielding and reopen their last turn when this tab acquires it.
-  function checkpoint(){population?.checkpoint();mobile?.checkpoint();attract?.checkpoint();savePlayer?.();}
+  function checkpoint(){population?.checkpoint();mobile?.checkpoint();attract?.checkpoint();rehearsals?.checkpoint();savePlayer?.();}
   const housing=createHousingDemo(browser,{onYield:checkpoint,onAcquire(){
-    population?.reload();mobile?.reload();attract?.reload();
+    population?.reload();mobile?.reload();attract?.reload();rehearsals?.reload();
   }});
   population=createSandboxPopulation(browser,()=>housing.canAdvance);
   mobile=createMobilePlates(population,browser,()=>housing.canAdvance);
@@ -29,7 +29,10 @@ export function createWorldSandbox(browser) {
     housing.attach(map);
     housing.setFundedPlots(population.fundedPlots);
     housing.advance(1,body);
-    if(housing.canAdvance)mobile.advance(map,body,scale);
+    if(housing.canAdvance){
+      mobile.advance(map,body,scale);
+      if(body)rehearsals?.step(map);
+    }
   }
   function setOnline(value){
     if(value===online)return;
@@ -39,6 +42,7 @@ export function createWorldSandbox(browser) {
     else sharedPopulation=null;
   }
   return {population,mobile,housing,step,setAttractRecorder(recorder){attract=recorder;},
+    setRehearsals(recorder){rehearsals=recorder;},
     onSavePlayer(callback){savePlayer=callback;},setOnline,populationForFrame,get online(){return online;},
     get visiblePopulation(){return sharedPopulation??population;}};
 }
