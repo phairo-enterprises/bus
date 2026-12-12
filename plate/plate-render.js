@@ -1562,7 +1562,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const stopTracking=renderingResources.register(visit=>{
     visit.image('surfaces',canvas);
     fields.allocations(visit);nearPass.allocations(visit);outline.allocations(visit);eyeDepth.allocations(visit);
-    sphereComparison?.allocations(visit);
+    sphereComparison?.allocations(visit);badges.allocations(visit);
     visit.tree(scene);visit.owned(fixed);visit.owned(transient);
   });
   function destroy() {

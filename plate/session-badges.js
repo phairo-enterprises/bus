@@ -42,13 +42,53 @@ export function createSessionBadges(T,doc) {
   const glass=vanilla?'rgba(10,26,29,.88)':swatchCss(arcadeFinish(arcadeColors.blue).shadow)+'dd';
   const palette=vanilla?{player:'#f4c695',strawman:'#cfb3ee',bot:'#aabac1',ghost:'#9edbe2',approximation:'#b6b2c6'}:{player:badgeGlow(actorInks.player),strawman:badgeGlow(actorInks.localPeople),
     bot:badgeGlow(actorInks.localBots),ghost:badgeGlow(actorInks.ghost),approximation:badgeGlow(actorInks.localRegion)};
+  // A seat keeps its sprite for layer tracking. Only the eight names that can
+  // survive projection and overlap need a 512 × 64 painted surface.
+  const limit=8,panels=[];
+  let hidden;
+  function panel(){
+    const canvas=doc.createElement('canvas');
+    canvas.width=512;canvas.height=64;
+    const ctx=canvas.getContext('2d');
+    ctx.font='600 27px monospace';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const material=new T.SpriteMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false,alphaTest:.03});
+    const slot={ctx,material,owner:null};
+    panels.push(slot);
+    return slot;
+  }
+  function show(entry){
+    let slot=entry.slot;
+    if(!slot){
+      // Selection is complete. Retain every returning label, including
+      // winners later in sort order, before reassigning a hidden surface.
+      slot=panels.find(p=>!p.owner) || panels.find(p=>!p.owner.sprite.visible) || panel();
+      if(slot.owner){
+        slot.owner.sprite.material=hidden;
+        slot.owner.slot=null;
+      }
+      slot.owner=entry;
+      entry.slot=slot;
+      entry.sprite.material=slot.material;
+    }else if(!entry.dirty)return;
+    const {ctx}=slot;
+    ctx.clearRect(0,0,512,64);
+    ctx.fillStyle=glass;ctx.fillRect((512-entry.width)/2,9,entry.width,46);
+    ctx.fillStyle=entry.color;ctx.fillText(entry.text,256,32,490);
+    slot.material.map.needsUpdate=true;
+    entry.dirty=false;
+  }
   function remove(body) {
     const entry=entries.get(body);
-    if (!entry) return;
+    if(!entry)return;
     body.remove(entry.sprite);
-    entry.sprite.material.dispose();
-    entry.texture.dispose();
+    if(entry.slot)entry.slot.owner=null;
     entries.delete(body);
+    if(!entries.size){
+      for(const {material} of panels){material.map.dispose();material.dispose();}
+      panels.length=0;
+      hidden.dispose();hidden=null;
+    }
   }
   function update(body,peer) {
     const text=nameplate(peer), color=palette[peer.kind] || palette.player;
@@ -56,30 +96,22 @@ export function createSessionBadges(T,doc) {
     let entry=entries.get(body);
     if (entry && entry.text===text && entry.color===color) return;
     if (!entry) {
-      const canvas=doc.createElement('canvas');
-      canvas.width=512;canvas.height=64;
-      const texture=new T.CanvasTexture(canvas);
-      const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false,alphaTest:.03}));
+      hidden??=new T.SpriteMaterial({transparent:true,depthWrite:false,alphaTest:.03});
+      const sprite=new T.Sprite(hidden);
+      sprite.visible=false;
       sprite.position.y=46;
       sprite.layers.mask=body.layers.mask;
       sprite.userData.peerLabel=true;
       body.add(sprite);
-      entry={canvas,sprite,texture,body};
+      entry={sprite,body,slot:null};
       entries.set(body,entry);
     }
-    const ctx=entry.canvas.getContext('2d');
-    ctx.clearRect(0,0,512,64);
-    ctx.font='600 27px monospace';
-    ctx.textAlign='center';ctx.textBaseline='middle';
-    const width=Math.min(512,Math.ceil(ctx.measureText(text).width)+18);
-    ctx.fillStyle=glass;ctx.fillRect((512-width)/2,9,width,46);
-    ctx.fillStyle=color;ctx.fillText(text,256,32,490);
     entry.sprite.scale.set(128,16,1);
-    Object.assign(entry,{text,color,width,priority:peer.kind==='ghost'?0:peer.kind==='player'?1:2});
-    entry.texture.needsUpdate=true;
+    Object.assign(entry,{text,color,width:0,dirty:true,priority:peer.kind==='ghost'?0:peer.kind==='player'?1:2});
   }
   function frame(camera) {
-    visible.length=placed.length=0;
+    if(!entries.size)return;
+    const perspective=camera.projectionMatrix.elements;
     for(const e of entries.values()) {
       e.sprite.visible=false;
       // Layer zero is the live middle field; three is the close field.
@@ -90,19 +122,25 @@ export function createSessionBadges(T,doc) {
       point.project(camera);
       if (point.z< -1 || point.z>1 || Math.abs(point.x)>1 || Math.abs(point.y)>1) continue;
       e.onX=point.x;e.onY=point.y;e.distance=depth;
-      const perspective=camera.projectionMatrix.elements;
-      e.halfX=64*(e.width/512)*perspective[0]/Math.max(1,depth);
-      e.halfY=8*perspective[5]/Math.max(1,depth);
       visible.push(e);
     }
     visible.sort((a,b)=>a.priority-b.priority || a.distance-b.distance);
     for (const e of visible) {
+      if(!e.width){
+        const {ctx}=panels[0] || panel();
+        e.width=Math.min(512,Math.ceil(ctx.measureText(e.text).width)+18);
+      }
+      e.halfX=64*(e.width/512)*perspective[0]/Math.max(1,e.distance);
+      e.halfY=8*perspective[5]/Math.max(1,e.distance);
       if (placed.some(p=>Math.abs(e.onX-p.onX)<e.halfX+p.halfX+.012 &&
         Math.abs(e.onY-p.onY)<e.halfY+p.halfY+.012)) continue;
       e.sprite.visible=true;placed.push(e);
-      if (placed.length===8) break;
+      if (placed.length===limit) break;
     }
+    for(const e of placed)show(e);
+    visible.length=placed.length=0;
   }
+  function allocations(visit){for(const {material} of panels)visit.texture(material.map);}
   function clear() { for(const body of entries.keys()) remove(body); }
-  return {update,remove,frame,clear};
+  return {update,remove,frame,clear,allocations};
 }
