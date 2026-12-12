@@ -157,6 +157,63 @@ test('replaceable behavior produces bounded proposals, never counters observatio
   assert.deepEqual(stream.at(45),{x:-1300,z:2});
 });
 
+test('a late control outside the scored suffix remains available after rewind',()=>{
+  const s=createStrawmanUpdater({actor:'runner',kind:'controls',horizon:150});
+  const cycle=[1,1,-1,-1,0,1,-1,0];
+  for(let i=0;i<96;i++)s.observe('runner',i,i===50?{z:0}:{x:cycle[i%8],z:0});
+  const before=s.decision();
+  assert.equal(before.fields.x.provider,'repeat/1');
+  assert.equal(before.fields.x.loss,0);
+  assert.equal(s.observe('runner',50,{x:cycle[2],z:0}),'accepted');
+  assert.deepEqual(s.decision().fields,before.fields);
+  assert.equal(s.observe('runner',31,{x:0}),'expired');
+  assert.ok(s.rewind(55));
+  const field=s.decision().fields.x;
+  assert.deepEqual(field.cycle,cycle.map(x=>[x,1]));
+  assert.equal(field.loss,0);
+  assert.equal(s.at(56).x,cycle[0]);
+});
+
+test('eight sparse intervals include the predecessor of the earliest scored delta',()=>{
+  const s=createStrawmanUpdater({actor:'orb',kind:'pose',horizon:120,rate:10,limit:100000});
+  const cycle=[[32,90],[-23,96],[41,93],[12,92],[-19,100],[5,90],[0,91],[-17,99]];
+  let x=0,tick=0;
+  s.observe('orb',tick,{x});
+  for(let i=0;i<11;i++)for(const [delta,span] of cycle){
+    x+=delta;tick+=span;
+    s.observe('orb',tick,{x});
+  }
+  const f=s.decision().fields.x;
+  assert.deepEqual([f.provider,f.loss,f.cycle],['repeat/2',0,cycle]);
+  assert.equal(s.at(tick+90).x,x+32);
+});
+
+test('a tied continuation must finish scoring before it can replace rest',()=>{
+  const s=createStrawmanUpdater({actor:'r',kind:'controls',horizon:150});
+  for(const [i,x] of [0,0,1].entries())s.observe('r',i,{x});
+  const tied=s.decision().fields.x;
+  assert.deepEqual([tied.provider,tied.loss],['continue/1',1]);
+  s.observe('r',3,{x:0});
+  const next=s.decision().fields.x;
+  assert.deepEqual([next.provider,next.loss],['rest/1',1]);
+});
+
+test('retained cycles own both array levels across proposals and same-tick rewind',async()=>{
+  const s=createStrawmanUpdater({actor:'r',kind:'controls',horizon:150});
+  s.observe('r',9,{z:1,x:0});
+  const proposal={actor:'r',revision:s.revision,provider:'turn/1',controls:{x:[[1,1],[-1,1]]}};
+  assert.equal(s.propose(proposal),'accepted');
+  const kept=s.decision(),edit=s.decision();
+  edit.fields.x.cycle[0][0]=0;edit.fields.x.cycle.pop();edit.fields.z.cycle[0][0]=-1;
+  assert.deepEqual(s.decision(),kept);
+  const late=Promise.resolve().then(()=>s.propose({...proposal,revision:kept.revision}));
+  assert.ok(s.rewind(9));
+  assert.equal(await late,'stale');
+  assert.deepEqual(s.at(10),{x:0,z:1});
+  assert.deepEqual(projectStrawman(kept,10),{x:1,z:1});
+  assert.deepEqual(projectStrawman(kept,11),{x:-1,z:1});
+});
+
 test('a short repeating command stream is learned, replaced after a change, and invalidated on rewind',()=>{
   const stream=createStrawmanUpdater({actor:'p',kind:'controls',horizon:150});
   for(let tick=1;tick<=80;tick++)stream.observe('p',tick,{x:tick%2?1:-1,z:1});

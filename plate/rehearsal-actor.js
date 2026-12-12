@@ -23,7 +23,7 @@ export const newRehearsalId=()=>'rehearsal-'+(crypto.randomUUID?.()??
 // their authored identities, not a momentary sample of the city's motion.
 // Hash the installed fixed contacts and city-relative workshop geometry.
 // Native steering still collides with the current surfaces on every step.
-export function rehearsalLayout(map){
+export function rehearsalLayout(map,legacy=false){
   const space=map?.space;
   if(map?.id!==environment.mapId || !space?.plates)throw Error('Return to the local courtyard.');
   const places=map.worldLayout?.places??WORLD_PLACES;
@@ -35,17 +35,21 @@ export function rehearsalLayout(map){
     }
     return [p.id,p.type,p.exampleId,p.y,p.museumCut,cities.has(p.id)?null:[p.x,p.z]];
   });
+  // The workshop dock moves by the signed news growth in city-tectonics.
+  // Remove only that displacement, keeping the authored berth and contacts.
+  const edgeShift=city=>!legacy&&city?.cityAttachments&&city.cityTectonics?.visits?
+    city.cityAttachments.side*Math.floor(Math.sqrt(city.cityTectonics.visits*16)):0;
   const parts=map.worldLayout?.workshopParts?.map(({travel,...part})=>travel?
-    {...part,x:part.x-travel.x,z:part.z-travel.z,city:travel.city.id}:part);
+    {...part,x:part.x-travel.x-edgeShift(travel.city),z:part.z-travel.z,city:travel.city.id}:part);
   const authored=space.plates.filter(p=>!terrainIds.has(p.id)).map(p=>{
     const anchor=cities.get(p.cityId),city=cities.get(p.id);
-    const x=anchor?.x??0,z=anchor?.z??0;
+    const x=(anchor?.x??0)+(p.workshop?edgeShift(anchor):0),z=anchor?.z??0;
     const bounds=city?null:[p.minX-x,p.maxX-x,p.minZ-z,p.maxZ-z];
     const corners=anchor&&p.corners?p.corners.map(([u,v])=>[u-x,v-z]):p.corners;
     return [p.id,p.cityId,bounds,p.floor,p.thickness,p.gradeX,p.gradeZ,corners,p.contact,p.nookTrack];
   });
   function blocker(s){
-    const anchor=cities.get(s.cityId),x=anchor?.x??0,z=anchor?.z??0;
+    const anchor=cities.get(s.cityId),x=(anchor?.x??0)+(s.workshop?edgeShift(anchor):0),z=anchor?.z??0;
     const counter=counters.find(([,c])=>s.x===c.x&&s.z===c.z&&s.halfWidth===c.halfWidth&&
       s.halfDepth===c.halfDepth&&s.top===c.top);
     const vertices=anchor&&s.vertices?s.vertices.map(([u,y,v])=>[u-x,y,v-z]):s.vertices;
@@ -54,6 +58,14 @@ export function rehearsalLayout(map){
   return sceneDigest([map.revision,landmarks,parts??[],
     space.terrainRevision,space.floor,space.radius,space.minX,space.width,space.minZ,space.maxZ,
     space.gravityFluid,space.contact,authored,space.solids?.map(blocker),space.roundSolids?.map(blocker)]);
+}
+
+function matchesLayout(map,digest){
+  if(rehearsalLayout(map)===digest)return true;
+  // Earlier checkpoints used center-relative coordinates. Preserve an
+  // exact match on the original grown dock without rewriting the save.
+  return map.worldLayout?.workshopParts?.some(p=>p.travel?.city.cityTectonics?.visits)&&
+    rehearsalLayout(map,true)===digest;
 }
 
 // Never load or evict live terrain on behalf of a rehearsal. The local player
@@ -137,7 +149,7 @@ export function readRehearsal(row,map){
     !natural(row.revision)||!row.revision)throw Error('Choose a valid rehearsal name and saved revision.');
   if(!equal(row.environment,environment)||typeof row.layout!=='string'||!/^[a-f0-9]{64}$/.test(row.layout))
     throw Error('Rehearsal environment changed. Reopen the original courtyard.');
-  if(row.layout!==rehearsalLayout(map))
+  if(!matchesLayout(map,row.layout))
     throw new RehearsalLayoutUnavailable('Rehearsal geometry changed. Reopen the original courtyard layout.');
   if(!row.component)throw Error('Choose a movement component before saving.');
   const component=rehearsalComponent(row.component.source);
@@ -166,6 +178,10 @@ export function rehearsalRun(definition,map,saved){
         saved.proof!==sceneDigest([reference,saved.ticks,saved.waypoint,saved.blocked,saved.body]))
       throw Error('Rehearsal checkpoint changed. Restart from the saved seed.');
     body=readBotBody(saved.body,plan,map);
+    // A zero-tick checkpoint rechecks its physical seed. Let the existing
+    // layout retry do that when the player's terrain window returns.
+    if(body&&!saved.ticks&&!ready(map,body,plan)&&!restsOnSurface(map,body))
+      throw new RehearsalLayoutUnavailable('Waiting for rehearsal start terrain.');
     if(!body||saved.body.nookRide||saved.body.nookCatch||
         [body.lookX,body.lookZ].some(n=>Math.abs(n)>BASIS_SCALE)||
         (saved.ticks?body.logicTick!==saved.ticks:!equal(saved.body,writeBotBody(freshBody(map,row.seed)))))
@@ -174,7 +190,7 @@ export function rehearsalRun(definition,map,saved){
   }else body=freshBody(map,row.seed);
 
   function validate(live){
-    if(rehearsalLayout(live)!==row.layout)
+    if(!matchesLayout(live,row.layout))
       throw Error('Rehearsal geometry changed. Return to the saved layout.');
     lastMap=live;
   }

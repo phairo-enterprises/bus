@@ -15,7 +15,7 @@ const ref=value=>editorId(value?.placement)&&editorId(value.item);
 
 // Incomplete strips, temporarily flat triangles and unfinished numeric fields
 // are editable. Only the workshop's mesh mutations validate finished geometry.
-function validVertexDraft(d){
+export function validVertexDraft(d){
   if(d?.version!==1||!editorId(d.plateId)||!editorId(d.owner)||!field(d.plateName)||!field(d.name)||
       !['0,2','0,1','2,1'].includes(d.plane)||!field(d.grid,24)||!triple(d.coordinates,v=>field(v,24))||
       !Array.isArray(d.vertices)||d.vertices.length>512||!d.vertices.every(v=>triple(v,bounded)))return false;

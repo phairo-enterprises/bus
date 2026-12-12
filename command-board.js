@@ -630,8 +630,16 @@
         (direction && !stick.hidden && analogAvailable && movementMode()==='stick')));
       cap.toggleAttribute('data-bound',!!item);
       cap.toggleAttribute('data-held',!!item && [...held.values()].some(other=>other.id===item.id));
-      const pressed=view==='remap' && remap.selected?.code===code?true:item?.pressed;
-      if(typeof pressed==='boolean')cap.setAttribute('aria-pressed',String(pressed));else cap.removeAttribute('aria-pressed');
+      // The mounted field editor owns its modifiers until it closes. Search
+      // paints its own persistent state again when input refreshes the grid.
+      if(!(kind==='type' && fieldEditor)){
+        let pressed=view==='remap' && remap.selected?.code===code?true:item?.pressed;
+        if(kind==='type' && view==='search'){
+          if(code==='CapsLock')pressed=capsLock;
+          else if(code==='ShiftLeft'||code==='ShiftRight')pressed=shifted;
+        }
+        if(typeof pressed==='boolean')cap.setAttribute('aria-pressed',String(pressed));else cap.removeAttribute('aria-pressed');
+      }
       cap.title=item?.title || text || (destination?'Assign a command to '+glyph(code):'');
       cap.setAttribute('aria-label',(kind==='type'?'Type ':'')+glyph(code)+(item?' · '+(item.title||text):destination?' · Assign a command':''));
     }
@@ -765,6 +773,8 @@
       if(hud.editing){hud.close();return;}
       // The editor owns keyup until Done. Clear the play grid before reusing its caps.
       clearPhysical();widgets.replaceChildren();panel.hidden=true;onKeyboardChange?.(false);
+      // Lend the grid without handing the field's live contacts to layout controls.
+      if(fieldEditor)for(const key of grid.querySelectorAll('[data-down]'))key.removeAttribute('data-down');
       // A nested Key bindings page owns activeTable. Resolve the play keys once for this edit.
       const context=gameContext(),profile=hud.profile(context),play=playFace(context);
       editKeys={profile,table:keyLayout(play.items.filter(item=>!item.disabled),play.scope)};
@@ -847,6 +857,7 @@
       const isExpanded=expanded();
       win.MAXBumper?.sync(context,isExpanded);
       onKeyboardChange?.(isExpanded);
+      const returningFromLayout=panel.dataset.view==='edit';
       panel.dataset.view=view;
       panel.classList.toggle('cb-expanded',isExpanded);
       // Read the mount once for this paint. Measuring between individual
@@ -914,6 +925,8 @@
           if(geometryId)placeKey(fieldSlot,profile,geometryId,code,bounds);
         }
       }
+      // A finger may have lifted while the grid had no field keys.
+      if(returningFromLayout)fieldEditor?.refreshKeys?.();
       drawWidgets(profile,bounds);
       positionBoard(bounds);
     }

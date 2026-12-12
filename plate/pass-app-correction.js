@@ -1,5 +1,6 @@
 import {fitReplayPage,prefixReplayPage,extendReplayPage,replayPage,maximumReplayIntervalMs,verifyReplayContinuation} from './character-path-replay.js';
 import {observationRevision} from './pass-app-predictions.js';
+import {compatibleObservation} from './pass-app-observations.js';
 import {replayDigest} from './replay-digest.js';
 
 const complete = p=>['xMm','yMm','zMm','yawMrad'].every(k=>Number.isSafeInteger(p[k]));
@@ -21,7 +22,8 @@ function combine(first,choices) {
   for (const choice of choices) {
     if (choice===first) continue;
     const extra=choice.point;
-    if (conflicts(point,extra,poseFields) || conflicts(point.telemetry,extra.telemetry,measured)) {
+    if (!compatibleObservation(choice,first) || conflicts(point,extra,poseFields) ||
+        conflicts(point.telemetry,extra.telemetry,measured)) {
       alternatives.push(choice);
       continue;
     }
@@ -58,15 +60,33 @@ function timeline(rows, retained) {
     }
   }
   const selected={},ordered=[];
+  let reviewSupplements=false;
   for (const time of [...clocks.keys()].sort((a,b)=>a-b)) {
     const choices=clocks.get(time);
     const first=choices.find(row=>row.index===retained?.[time]) ?? choices[0];
-    if (choices.length>1) selected[time]=first.index;
+    if (choices.length>1) {
+      selected[time]=first.index;
+      // Older revisions could fill a missing axis from an incompatible
+      // observation. Only those clocks require a check against the original.
+      if (!complete(first.point) && choices.some(other=>other!==first &&
+          poseFields.some(k=>first.point[k]==null && other.point[k]!=null) &&
+          !compatibleObservation(other,first))) reviewSupplements=true;
+    }
     const entry={...combine(first,choices),order:ordered.length};
+    if (choices.length>1) {
+      // A single clock governs fitting. Keep other original offsets at that
+      // clock selectable without adding a second input to the simulation.
+      const indices=new Set([first.index]);
+      for (const choice of choices) {
+        if (indices.has(choice.index)) continue;
+        indices.add(choice.index);
+        (entry.otherOffsets??=[]).push({...choice,order:entry.order});
+      }
+    }
     if (gaps.has(first.point)) entry.gapAfter=gaps.get(first.point);
     ordered.push(entry);
   }
-  return {ordered,selected};
+  return {ordered,selected,reviewSupplements};
 }
 
 // Refit only a changed suffix of a continuous run. A gap bounds propagation.
@@ -171,10 +191,14 @@ export function correctDrive(rows,original,history,priorRows=[]) {
   const selection=parent?.selection ?? {};
   const retained={...selection};
   for (const row of priorRows) retained[row.point.tMs]??=row.index;
-  const {ordered,selected}=timeline(rows,retained);
+  const {ordered,selected,reviewSupplements}=timeline(rows,retained);
   const pages=parent ? restorePages(original,parent) : original;
-  if (parent && parent.source===source) return {ordered,pages,correction:parent};
-  const next=refit(ordered,pages);
+  const sameSource=parent?.source===source;
+  if (sameSource && !reviewSupplements) return {ordered,pages,correction:parent};
+  const next=refit(ordered,reviewSupplements?original:pages);
+  if (sameSource && pages.length===next.pages.length &&
+      pages.every(({artifact},i)=>artifact.hash===next.pages[i].artifact.hash))
+    return {ordered,pages,correction:parent};
   let prefix=0;
   while (prefix<original.length && original[prefix].artifact.hash===next.pages[prefix]?.artifact.hash) prefix++;
   const result=endHash(next.pages);

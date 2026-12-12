@@ -28,3 +28,18 @@ test('signed high bits, block joins and non-ASCII native proof text match SHA-25
     assert.equal(replayDigest(text),createHash('sha256').update(text,'utf8').digest('hex'));
   }
 });
+
+test('alternating tiny records, near-full proof buffers and long UTF-8 rows retain exact SHA bytes',t=>{
+  const verify=value=>assert.equal(replayDigest(value),createHash('sha256').update(value,'utf8').digest('hex'));
+  const fixtures=['\ud83d','\udc10','𝌆','測','\0','x'];
+  for(const character of fixtures)for(const size of [2705,2706,2707,2750,8183,8192]){
+    verify(character.repeat(size));
+    verify('a'.repeat(size%64));
+    verify('');
+  }
+  const prior=Object.getOwnPropertyDescriptor(TextEncoder.prototype,'encodeInto');
+  t.after(()=>Object.defineProperty(TextEncoder.prototype,'encodeInto',prior));
+  delete TextEncoder.prototype.encodeInto;
+  verify('証拠'.repeat(400)+'\udc10');
+  verify('abc');
+});

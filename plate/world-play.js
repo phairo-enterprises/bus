@@ -542,6 +542,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     let storage;
     try{storage=browser.localStorage;}catch{}
     rehearsals=createRehearsals({storage,map:()=>state().map,report:notify,
+      // Housing can yield inside an activity. Validate the parked body
+      // against the current courtyard, including any intervening edits.
+      checkpointMap:()=>game.courtyardMap,
       canWrite:()=>sandbox.housing.canAdvance,
       available:()=>recordingLocal()&&!sandbox.online&&!parkedHistory&&!game.archiveDependency&&
         game.mapId===hub&&game.driving?.manual!==false&&!waitRooms.state().currentId&&

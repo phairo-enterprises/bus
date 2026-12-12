@@ -24,15 +24,18 @@ function selectControl(samples,measured) {
   // across the same suffix, falling back to the previous input before warmup.
   const periodLimit=stopped?0:Math.min(maxPeriod,Math.max(1,Math.floor(end/2)));
   for(let period=0;period<=periodLimit;period++){
+    // Only continue/1 can win a tie. Later periods cannot beat zero loss.
+    if(period>1 && loss===0)break;
     let score=0;
     for(let i=first;i<end;i++){
       const [value,span]=samples[i];
       const [delta,dt]=period ? samples[i>=period?i-period:i-1] : [0,1];
       // A sparse report may arrive after several turns of the proposed
       // cycle. Replay only earlier intervals, exactly as repeat/2 projects.
-      const expected=!measured && period>1 && i>=period && span>dt
+      const expected=measured ? delta : period>1 && i>=period && span>dt
         ? poseDisplacement(samples.slice(i-period,i),span) : round(delta*span,dt);
       score+=Math.abs(value-expected);
+      if(period>1 && score>=loss)break;
     }
     if(score<loss || score===loss && period===1){
       loss=score;
@@ -47,7 +50,11 @@ function fit(rows,rules){
   const latest=rows.at(-1), measured=rules.kind==='controls';
   const samples=[];
   let status=measured?'measured':'unknown';
-  for(let i=measured?0:1;i<rows.length;i++){
+  // The first scored sample looks back at most maxPeriod intervals.
+  // Retain all rows for late observations and rewind, but fit only this
+  // suffix. A pose delta still reads the row just before the suffix.
+  const first=Math.max(measured?0:1,rows.length-scoreWindow-maxPeriod);
+  for(let i=first;i<rows.length;i++){
     const row=rows[i];
     if(measured){
       if(i && rows[i-1].tick!==row.tick-1)samples.length=0;
@@ -245,7 +252,14 @@ export function createStrawmanUpdater({actor,kind,horizon,limit=1,rate=1}){
     return true;
   }
   function decision(){
-    return {version,...rules,revision,fields:structuredClone(proposal??fields)};
+    // Fields contain scalars and one nested cycle of numeric pairs.
+    // Detach both array levels so a retained decision owns its evidence.
+    const source=proposal??fields,copy={};
+    for(const key of Object.keys(source)){
+      const field=source[key];
+      copy[key]={...field,cycle:field.cycle.map(pair=>pair.slice())};
+    }
+    return {version,...rules,revision,fields:copy};
   }
   return {observe,rewind,decision,propose,at:tick=>projectStrawman({version,...rules,fields:proposal??fields},tick),
     get revision(){return revision;}};

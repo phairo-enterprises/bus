@@ -171,6 +171,10 @@ export function openDevelopmentCommands(ctx,note='',includePins=false){
         ctx.world.useDeviceWorkshop();refresh('Device workshop active');
       }}]:[]),
       {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())},
+      ...(ctx.workshop?.localTransfers?[{id:'workspace',label:'Development workspace',run:async()=>{
+        const {openWorkspaceCommands}=await import('./workspace-commands.js');
+        if(savedVisit() && selectedScene()===file)return openWorkspaceCommands(ctx,()=>refresh());
+      }}]:[]),
       ...(ctx.world.rehearsals?[{id:'rehearsal',label:'Local rehearsal actor',run:async()=>{
         const {openRehearsalCommands}=await import('./rehearsal-commands.js');
         if(savedVisit())openRehearsalCommands(ctx,()=>refresh());
