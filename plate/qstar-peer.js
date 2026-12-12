@@ -2,7 +2,8 @@ import {replayDigest} from './replay-digest.js';
 import {journalSync} from './qstar-sync.js';
 
 // Q-Star domain events travel over directly introduced local peers. Assignment
-// requires the requester, the exact offered driver, and an independent replica.
+// requires the requester, the exact offered driver, and a second journal
+// holding the requester's signed commit. The driver can acknowledge that copy.
 const leaseMs=8000,offerMs=30000,pulseMs=2000;
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const publicId=/^B[A-Za-z0-9_-]{86}$/;
@@ -171,8 +172,8 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
   for(const entry of journal){
     if(!await admit(entry,null,true) && append)throw Error('The stored Q-Star journal failed verification.');
   }
-  async function record(op,fields){
-    const body={op,id:crypto.randomUUID(),actor:id,name,at:now(),n:seq+1,...fields};
+  async function record(op,fields,at=now()){
+    const body={op,id:crypto.randomUUID(),actor:id,name,at,n:seq+1,...fields};
     if(op==='create')body.task=body.id;
     if(op==='offer')body.expiresAt=body.at+offerMs;
     const entry={body,sig:await sign('qstar-event-v1',body)};
@@ -212,16 +213,18 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
       }
     }
   }
-  const getTask=taskId=>{
+  const getTask=(taskId,at=now())=>{
     if(catchingUp())throw Error('Pickup history is synchronizing. Retry after the transfer.');
-    const task=fold(entries,now()).tasks.get(taskId);
+    const task=fold(entries,at).tasks.get(taskId);
     if(!task)throw Error('Pickup task unavailable.');
     return task;
   };
+  // The replay window and the signature must use the same instant.
   const respond=(taskId,op,token)=>serial(async()=>{
-    const task=getTask(taskId);
-    if(task.status!=='offered'||task.offer.to!==id || token!=null&&task.offer.token!==token)throw Error('The current pickup offer is unavailable.');
-    await record(op,{task:taskId,token:task.offer.token});
+    const at=now(),task=getTask(taskId,at);
+    if(task.status!=='offered' || task.offer.to!==id || at<task.last.at || token!=null&&task.offer.token!==token)
+      throw Error('The current pickup offer is unavailable.');
+    await record(op,{task:taskId,token:task.offer.token},at);
   });
   const update=(taskId,note,op)=>serial(async()=>{
     const task=getTask(taskId);
@@ -262,10 +265,10 @@ export async function createQStarPeer({venueId,name,identity,journal=[],persist,
     }),
     accept:(task,token)=>respond(task,'accept',token),decline:(task,token)=>respond(task,'decline',token),
     confirm:(taskId,token)=>serial(async()=>{
-      const task=getTask(taskId);
-      if(task.requester!==id || task.status!=='accepted' || token!=null&&task.offer.token!==token)
+      const at=now(),task=getTask(taskId,at);
+      if(task.requester!==id || task.status!=='accepted' || at<task.accepted.at || token!=null&&task.offer.token!==token)
         throw Error('Only the requester can confirm the current accepted offer.');
-      await record('assign',{task:taskId,token:task.offer.token,acceptance:task.accepted.id});
+      await record('assign',{task:taskId,token:task.offer.token,acceptance:task.accepted.id},at);
     }),
     cancel:taskId=>serial(async()=>{
       const task=getTask(taskId);
