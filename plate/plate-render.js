@@ -770,6 +770,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
+    if(mode!=='free' && courseCamera.restoreSelectionView())cameraInputRevision++;
     const previousMode=lensState.view,previousSlot=pins[stageId];
     if(slot==='auto' || slots.some(s=>s.id===slot)){
       pins[stageId]=slot;
@@ -1281,7 +1282,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if(!inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
-    if(smooth)applyCameraFraction(camera,source,actor,view,shot);
+    if(smooth && !courseCamera.framing)applyCameraFraction(camera,source,actor,view,shot);
     let closeRail=null;
     if(options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))){
       const follow=spatialStage,arm=view==='first' && follow?Math.max(376,255/Math.max(.34,w/h)):distance;
@@ -1555,6 +1556,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     restoreOrbitAngles(a,b){
       if(!Number.isFinite(a) || !Number.isFinite(b))return;
       yaw=a;pitch=b;cameraInputRevision++;
+    },
+    get framingSelection(){return courseCamera.framing;},
+    frameSelection(bounds){courseCamera.frameSelection(bounds);cameraInputRevision++;},
+    restoreSelectionView(){
+      if(!courseCamera.restoreSelectionView())throw Error('No workshop view to restore.');
+      cameraInputRevision++;
     },
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,

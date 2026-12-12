@@ -43,6 +43,60 @@ function graphics(t){
 }
 
 for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
+  test(name+' frames workshop bounds and restores a flown courtyard camera without moving the body',async t=>{
+    const game=createPlateGame(null,{async readTerrainTile(id){
+      return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
+    }});
+    t.after(()=>game.destroy());
+    game.start({mode:'play'});
+    for(let i=0;i<8;i++){game.step();await new Promise(done=>setImmediate(done));}
+    let renderer;
+    t.after(()=>renderer?.destroy());
+    const canvas=graphics(t),state=game.getState();
+    renderer=create(canvas,{cameraSmoothing:()=>true});
+    const before=structuredClone(state.actor),observed=Error('Captured camera');
+    function lens(input=state){
+      let view;
+      assert.throws(()=>renderer.draw(input,{reducedMotion:true,wakeMap:true,observeCabinet(_,camera){
+        view=camera.clone();throw observed;
+      }}),error=>error===observed);
+      view.updateMatrixWorld();
+      return view;
+    }
+    renderer.selectCameraMap(state.map);
+    renderer.setView('follow');renderer.setZoom(.48);
+    renderer.setView('free');renderer.setZoom(2);
+    lens();renderer.orbit(31,-17);renderer.fly(1,0,0,.2);
+    const parked=lens(),previous=renderer.viewAngles();
+    const bounds={min:[500,-437,42],max:[616,-320,232]};
+    renderer.frameSelection(bounds);
+    assert.equal(renderer.viewState().view,'free');
+    for(const [w,h] of [[844,390],[390,844]]){
+      canvas.clientWidth=w;canvas.clientHeight=h;
+      const view=lens({...state,actor:{...state.actor,x:state.actor.x+.75,z:state.actor.z+.5}});
+      const focus=new T.Vector3(558,-378.5,137).project(view);
+      assert.ok(Math.hypot(focus.x,focus.y)<1e-8);
+      for(const x of [500,616])for(const y of [-437,-320])for(const z of [42,232]){
+        const p=new T.Vector3(x,y,z).project(view);
+        assert.ok(Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<=1);
+      }
+    }
+    renderer.orbit(18,-21);renderer.fly(0,0,1,.2);renderer.setZoom(3);
+    renderer.restoreSelectionView();
+    assert.deepEqual(renderer.viewAngles(),previous);
+    canvas.clientWidth=844;canvas.clientHeight=348;
+    assert.deepEqual(lens().matrixWorld.elements,parked.matrixWorld.elements);
+    assert.throws(()=>renderer.restoreSelectionView(),/No workshop view/);
+    renderer.setView('follow');
+    assert.equal(renderer.viewState().zoom,.48);
+    assert.deepEqual(game.getState().actor,before);
+    renderer.frameSelection(bounds);
+    renderer.selectCameraMap({id:'another-map'});
+    assert.throws(()=>renderer.restoreSelectionView(),/No workshop view/);
+    assert.throws(()=>renderer.frameSelection(bounds),/courtyard/);
+    assert.equal(renderer.viewState().view,'follow');
+  });
+
   test(name+' bookmark pose uses the current display basis and never dispatches an avatar turn',async t=>{
     const game=createPlateGame(null,{async readTerrainTile(id){
       return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
