@@ -130,7 +130,7 @@ function restarted(dest){
   // keyboard visit, in-memory draft or recovery lock can reach the new process.
   const env={...process.env};
   delete env.NODE_TEST_CONTEXT;
-  const result=spawnSync(process.execPath,['--no-webstorage',fileURLToPath(import.meta.url),'--reopen-workshop'],{
+  const result=spawnSync(process.execPath,[fileURLToPath(import.meta.url),'--reopen-workshop'],{
     input:JSON.stringify([...dest.data]),encoding:'utf8',env,windowsHide:true,timeout:10000
   });
   assert.equal(result.status,0,result.stderr||result.error?.message);
