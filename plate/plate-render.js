@@ -6,6 +6,7 @@ import {createMarbleMotion,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
 import {createBounceLighting} from './bounce-lighting.js';
+import {createGeometryOutline} from './geometry-outline.js';
 import {createDrawSubmissions} from './draw-submissions.js';
 import {createSphereComparison} from './sphere-comparison.js';
 import {createSphereSourceRevision} from './sphere-source-revision.js';
@@ -343,7 +344,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const requireHardware=preference!=='low-power';
   let renderer;
   try {
-    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:preference,
+    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:true,stencil:true,powerPreference:preference,
       failIfMajorPerformanceCaveat:requireHardware});
   } catch (error) {
     if (/creating WebGL context/i.test(error.message)) return null;
@@ -413,6 +414,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       renderer.capabilities.isWebGL2 || renderer.extensions.has('OES_element_index_uint'),
       renderer.capabilities.floatVertexTextures?renderer.capabilities.maxTextureSize:0,objects);
   }
+  const outline=createGeometryOutline(T,renderer,submissions.world);
   const nearPass=createNearFieldPass(T,renderer,(pass,lens)=>submitWorld(pass,lens),stage);
   const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume.environment);
@@ -1486,7 +1488,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
-      drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera))),lens);
+      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera))),lens);
+      if(options.compareFrame)paintWorld();
+      else outline.draw(camera,centerProjection,paintWorld);
       if(!programsPrepared && hub && priorResidency)
         programsPrepared=preloadCourtyardPrograms(T,renderer,scene,stage,lens,volume,eyeDepth,nearPass.bindRimMaterial,own);
       drawRear(lens);
@@ -1532,7 +1536,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const {drawDrivingTrail}=trailPass;
   const stopTracking=renderingResources.register(visit=>{
     visit.image('surfaces',canvas);
-    fields.allocations(visit);nearPass.allocations(visit);eyeDepth.allocations(visit);
+    fields.allocations(visit);nearPass.allocations(visit);outline.allocations(visit);eyeDepth.allocations(visit);
     sphereComparison?.allocations(visit);
     visit.tree(scene);visit.owned(fixed);visit.owned(transient);
   });
@@ -1554,7 +1558,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     signage.destroy();
     commaRoad?.dispose();
     trailPass.dispose();
-    nearPass.dispose();
+    nearPass.dispose();outline.dispose();
     canvas.removeEventListener('webglcontextrestored',releaseComparison);
     releaseComparison();
     avatarHud?.destroy();
