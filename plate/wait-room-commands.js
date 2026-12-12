@@ -150,7 +150,13 @@ export function openWaitTextCommands(ctx){
   if(scene.notice)describe.push(scene.notice);
   const items=scene.controls.map(item=>action(item.id,item.label,()=>nav.act(item.id)));
   items.push(action('rooms','Rooms',()=>openWaitRoomCommands(ctx)),action('places','Destinations',()=>{
-    const options=nav.read().destinations.map(place=>action(place.id,place.label,async()=>{
+    // These local stops share names but enter different places. Keep command ids and ordering intact.
+    const local=ctx.world.live()?null:{
+      'place:rat':'Trial gate','cabinet:subgame-2':'Cabinet',
+      'place:course-rat-001':'Dock','map:rat-001':'Play Level 1'
+    };
+    const label=place=>local?.[place.id]?local[place.id]+' · '+place.label:place.label;
+    const options=nav.read().destinations.map(place=>action(place.id,label(place),async()=>{
       await nav.travel(place.id);
       refresh();
     },place.available===false));
