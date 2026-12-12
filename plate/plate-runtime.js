@@ -610,7 +610,13 @@ export function createPlateGame(canvas, options={}) {
     carryingTag=false;
     if(boarded)leaveSeat();
     if (map.id===hubId && target.id!==hubId) parked={actor:{...actor},movement};
-    if(bonus || target.bonus || map.id!==target.id)playClock.reset();
+    // A race launch starts a fresh plan even on the same course. A cabinet
+    // approach or a released direction cannot choose the first movement.
+    // A continuing fall on the same map still keeps the current inputs.
+    const raceBoundary=(map.campaign==='Rat Race' || target.campaign==='Rat Race') &&
+      (map.id!==target.id || !keepInput);
+    if(raceBoundary)lastTravel={x:0,z:0,stick:null};
+    if(bonus || target.bonus || map.id!==target.id || raceBoundary)playClock.reset();
     if(target.bonus){
       const continuing=entry==='bonus-portal' && bonus;
       const next=catalog.get(target.next);
@@ -1268,6 +1274,8 @@ export function createPlateGame(canvas, options={}) {
     for(let i=0;i<count;i++){
       const priorTick=tick;
       oneTick(Boolean(playbackScript));
+      // A finish can reset the turn without changing the arrival counter.
+      if(playbackScript && playClock.state?.script!==playbackScript)break;
       if(playbackScript && priorTick===tick){playClock.defer(count-i);break;}
       if(playbackScript && initialArrival!==arrival){playClock.reset();break;}
     }

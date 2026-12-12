@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {PLATE_MAPS} from '../plate/plate-maps.js';
+import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
+
+const race=PLATE_MAPS.find(m=>m.id==='rat-001'),next=PLATE_MAPS.find(m=>m.id===race.next);
+// Existing direct approach to the last landing. 2 holds Right, 6 adds Jump.
+const approach=[
+  [2,36],[6,1],[2,19],[0,50],[2,40],[6,1],[2,24],[0,38],[2,39],
+  [6,1],[2,19],[0,50],[2,39],[6,1],[2,19],[0,43],[2,40],[6,1],
+  [2,24],[0,45],[2,40],[6,1],[2,18],[0,44],[2,40],[6,1],[2,19],
+  [0,50],[2,39],[6,1],[2,24],[0,51],[2,40],[6,1],[2,18],[0,57]
+];
+function driver(t,at,{deferred=false,held=false}={}){
+  let callback,link=null;
+  const exits=[],admitted=[],plays=[],load=Promise.withResolvers();
+  const maps=[race,deferred?{id:next.id,name:next.name,campaign:next.campaign,chunk:6}:next];
+  const game=createPlateGame(null,{maps,loadMap:()=>load.promise,
+    requestFrame:fn=>{callback=fn;return 1;},cancelFrame(){},readBudgetPressure:()=>link,
+    onTurnPlayback:turn=>plays.push(turn.remaining),onExit:(id,result)=>exits.push({id,...result})});
+  t.after(()=>game.destroy());
+  game.start({mode:'play',mapId:race.id});
+  for(const [mask,n] of [...approach,[2,26]]){
+    const remaining=at-game.getState().tick;if(!remaining)break;
+    game.press('right',!!(mask&2));game.press('jump',!!(mask&4));
+    game.step(Math.min(n,remaining));
+  }
+  game.press('right',false);game.press('jump',false);
+  game.setLocalStepAdmission((map,pose,tick)=>{admitted.push([map.id,tick]);return true;});
+  callback(0);link={waiting:true,interval:500};callback(25);
+  game.configureTurn({size:500,automatic:false});game.press('right');
+  assert.ok(game.submitTurn());if(!held)game.press('right',false);
+  const start=game.playTurn.nextAt+1;
+  callback(start-1);assert.equal(game.playTurn.phase,'waiting');
+  link=null;callback(start);
+  assert.equal(game.getState().tick,at);assert.deepEqual(plays,[60]);
+  function automatic(){
+    link={interval:500};callback(start+550);
+    game.configureTurn({automatic:true});const due=game.playTurn.nextAt;
+    callback(due);link=null;callback(due+100);
+  }
+  return {game,exits,admitted,plays,frame:ms=>callback(start+ms),automatic,
+    async resolve(){load.resolve(next);await new Promise(setImmediate);}};
+}
+
+test('a Jungle gate keeps the full turn but the finish retires it on the exact crossing tick',t=>{
+  for(const frames of [30,5]){
+    const gate=driver(t,858),finish=driver(t,974);
+    for(let i=1;i<=frames;i++){
+      gate.frame(i*500/frames);
+      if(!finish.exits.length)finish.frame(i*500/frames);
+    }
+    assert.equal(gate.game.getState().race.gateIndex,3);
+    assert.equal(gate.admitted.length,60);assert.equal(gate.game.playTurn.remaining,0);
+    assert.deepEqual(finish.exits,[{id:race.id,ticks:1000,bestTicks:1000,ranked:true,gateCount:3}]);
+    assert.deepEqual(finish.admitted,Array.from({length:26},(_,i)=>[race.id,975+i]));
+    const s=finish.game.getState();
+    assert.equal(finish.game.playTurn,null);
+    assert.deepEqual([s.mapId,s.tick,s.mapTick,s.actor.x],[next.id,1000,0,next.spawn[0]]);
+  }
+});
+
+test('Return during Jungle playback cannot steer the reopened course with a released direction',t=>{
+  const sim=driver(t,874),{game}=sim;
+  sim.frame(100);
+  assert.equal(game.getState().race.gateIndex,3);assert.equal(game.playTurn.remaining,48);
+  game.takeControl();assert.ok(game.enterMap('backup-strats'));assert.equal(game.playTurn,null);
+  game.takeControl();assert.ok(game.enterMap(race.id));sim.automatic();
+  const s=game.getState();
+  assert.deepEqual([s.mapTick,s.actor.x,s.race.coins],[12,race.spawn[0],0]);
+  assert.equal(sim.exits.length,0);
+});
+
+test('loading the next map preserves held input without reusing a released direction',async t=>{
+  for(const held of [true,false]){
+    const sim=driver(t,996,{deferred:true,held});
+    sim.frame(100);sim.frame(200);
+    assert.ok(sim.game.getState().courseLoading);assert.equal(sim.admitted.length,4);
+    await sim.resolve();assert.equal(sim.game.playTurn,null);
+    sim.automatic();
+    const s=sim.game.getState();
+    assert.deepEqual([s.mapId,s.mapTick,s.actor.x],[next.id,12,next.spawn[0]+(held?33:0)]);
+    assert.equal(sim.exits.length,1);
+  }
+});
+
+function firstTurn(t){
+  let frame,pressure;
+  const game=createPlateGame(null,{maps:[race,next],cameraBasis:()=>game.eyeBasis(),
+    requestFrame:f=>{frame=f;return 1;},cancelFrame(){},readBudgetPressure:()=>pressure,
+    onDevice(device){
+      const zone=cabinetExhibit(game.getState(),device,1,race);
+      assert.ok(game.enterExhibit(zone));
+      setExhibitDestination(zone,{map:race});
+    }});
+  t.after(()=>game.destroy());
+  function play(){
+    pressure={source:'network',interval:500,waiting:false};
+    frame(0);
+    const at=game.playTurn.nextAt;
+    pressure=null;
+    frame(at);frame(at+100);
+    return game.getState();
+  }
+  return {game,play};
+}
+
+test('the first turn after the green crossing uses race inputs only',t=>{
+  for(const right of [false,true]){
+    const {game,play}=firstTurn(t);
+    game.start({mode:'demo'});game.takeControl();game.selectDevice('subgame-2');
+    assert.ok(game.interact());
+    for(const [key,count] of [['left',183],['backward',444],['right',53],['backward',45]]){
+      game.press(key);game.step(count);game.press(key,false);
+    }
+    const gate=game.getState();
+    assert.equal(exhibitGate(gate.map,gate.actor),'enter');
+    game.clearInput();game.takeControl();game.enterMap(race.id);
+    if(right)game.press('right');
+    const s=play();
+    assert.deepEqual([s.mapTick,s.actor.x,s.actor.y,s.actor.z,s.actor.grounded,s.race.coins],
+      [12,race.spawn[0]+(right?33:0),race.spawn[1],0,true,right?5:0]);
+  }
+});
+
+for(const mode of ['start','reenter','courtyard']){
+  test('fresh Jungle '+mode+' does not collect coins with an earlier direction',t=>{
+    const {game,play}=firstTurn(t);
+    const start=()=>game.start({mode:'play',mapId:mode==='courtyard'?'backup-strats':race.id});
+    start();
+    game.press('right');game.step(2);game.press('right',false);
+    if(mode==='start')start();else game.enterMap(race.id);
+    const s=play();
+    assert.deepEqual([s.mapTick,s.actor.x,s.actor.z,s.race.coins],[12,race.spawn[0],0,0]);
+  });
+}
+
+test('restarting the current race releases the submitted script at the new start',t=>{
+  const sim=driver(t,874);
+  sim.frame(100);
+  assert.equal(sim.game.playTurn.remaining,48);
+  assert.ok(sim.game.enterMap(race.id));
+  assert.equal(sim.game.playTurn,null);
+  sim.frame(200);
+  assert.equal(sim.game.getState().actor.x,race.spawn[0]);
+});
