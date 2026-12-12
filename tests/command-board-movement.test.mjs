@@ -93,7 +93,7 @@ function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[]) {
     board.close();
   };
   const start=(id=1)=>stick.emit('pointerdown',{pointerId:id,clientX:80,clientY:80});
-  return {win,doc,root,canvas,board,panel,stick,cap,command,reformat,chooseMode,start,moves,keys,memory,
+  return {win,doc,root,canvas,actions,board,panel,stick,cap,command,reformat,chooseMode,start,moves,keys,memory,
     context:value=>{context={...context,...value};board.refresh();},active:value=>{active=value;board.refresh();}};
 }
 
@@ -317,6 +317,156 @@ test('per-game bumper attachments preserve simultaneous action holds and release
   assert.equal(f.bar.querySelectorAll('.bumper-shortcut').length,1);
   f.context({id:'arcade',inputContext:'courtyard'});
   assert.equal(f.bar.querySelectorAll('.bumper-shortcut').length,3);
+});
+
+function ownershipFixture(){
+  const memory=customHud(),layouts={arcade:{slots:[
+    {id:'back',command:'board.back',edge:'left',label:'Back'},
+    {id:'slot-1',command:'play.up',edge:'right',label:'Forward'},
+    {id:'slot-2',command:'play.use',edge:'bottom',label:'Use'}]}};
+  memory.set('backup-strats.desktop-bumper.v1',JSON.stringify({layouts}));
+  const f=bumperFixture(memory);
+  f.wake(120,500,'touch');
+  const slot=id=>f.bar.querySelector('button[data-command="'+id+'"]');
+  const tap=(button,pointerId=31)=>{
+    const e={pointerId,detail:1,pointerType:'touch'};
+    f.doc.hit=button;
+    for(const event of ['pointerdown','pointerup','click'])button.emit(event,e);
+  };
+  return {...f,back:slot('board.back'),up:slot('play.up'),use:slot('play.use'),tap};
+}
+
+test('bumper ownership respects nested commands, blocked play, and the layout editor',()=>{
+  const f=ownershipFixture();
+  const inner={id:'inner',title:'Inner',items:[],back:()=>f.board.close()};
+  f.board.openPage({id:'outer',title:'Outer',items:[{id:'next',label:'Next',run:()=>f.board.openPage(inner)}]});
+  f.win.emit('keydown',{code:'KeyQ',target:f.canvas});f.win.emit('keyup',{code:'KeyQ',target:f.canvas});
+  assert.equal(f.board.pageId,'inner');
+  f.tap(f.up);f.tap(f.use);
+  assert.equal(f.board.pageId,'inner');assert.deepEqual(f.keys,[]);
+  f.tap(f.back);assert.equal(f.board.blocking,false);
+  f.context({blocked:true});f.tap(f.up);f.tap(f.use);
+  f.context({blocked:false});f.board.openLayout();f.tap(f.up);f.tap(f.use);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('bumper ownership keeps hidden keys usable but honors removal and restoration',()=>{
+  const f=ownershipFixture(),g=f.win.MAXCommandBoard;
+  g.changeLoadout('keyboard',{visible:false});g.changeLoadout('play.up',{visible:false});
+  f.tap(f.up);assert.equal(f.keys.length,2);
+  g.changeLoadout('play.up',{removed:true});f.tap(f.up);
+  assert.equal(f.keys.length,2);
+  g.changeLoadout('play.up',{removed:false});g.changeLoadout('keyboard',{removed:true});f.tap(f.up);
+  assert.equal(f.keys.length,2);
+  g.changeLoadout('keyboard',{removed:false});f.tap(f.up);
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false],['up',true],['up',false]]);
+});
+
+test('bumper ownership cancels a pending Back on a page change, including its hold timer',()=>{
+  const f=ownershipFixture(),e={pointerId:72,pointerType:'touch',detail:1};
+  f.board.openPage({id:'outer',title:'Outer',items:[]});
+  f.back.emit('pointerdown',e);
+  f.board.openPage({id:'inner',title:'Inner',items:[],back:()=>f.board.close()});
+  f.hold();assert.equal(f.bar.hidden,false);
+  f.doc.hit=f.back;f.back.emit('pointerup',e);f.back.emit('click',e);
+  assert.equal(f.board.pageId,'inner');
+  f.tap(f.back);assert.equal(f.board.blocking,false);
+});
+
+test('bumper ownership accepts the first keyboard activation after a cancelled pointer',()=>{
+  for(const end of ['pointercancel','lostpointercapture','blur']){
+    const f=ownershipFixture();
+    f.up.emit('pointerdown',{pointerId:45});
+    if(end==='blur')f.win.emit('blur');else f.up.emit(end,{pointerId:45});
+    f.win.emit('focus');f.up.emit('click',{detail:0});
+    assert.deepEqual(f.keys.map(([,down,token])=>[down,token]),[
+      [true,'bumper:45'],[false,'bumper:45'],[true,'bumper:key'],[false,'bumper:key']
+    ],end);
+  }
+});
+
+test('bumper ownership tracks two contacts on one shortcut independently',()=>{
+  const f=ownershipFixture(),a={pointerId:51,pointerType:'touch',detail:1},b={...a,pointerId:52};
+  f.board.openPage({id:'outer',title:'Outer',items:[],back:()=>f.board.close()});
+  f.back.emit('pointerdown',a);f.back.emit('pointerdown',b);
+  f.back.emit('pointercancel',a);f.doc.hit=f.back;
+  f.back.emit('pointerup',b);f.back.emit('lostpointercapture',b);f.back.emit('click',b);
+  assert.equal(f.board.blocking,false);
+});
+
+test('bumper ownership drops a delayed click if the page changed after pointerup',()=>{
+  const f=ownershipFixture(),e={pointerId:71,pointerType:'touch',detail:1};
+  f.doc.hit=f.back;f.back.emit('pointerdown',e);f.back.emit('pointerup',e);
+  f.board.openPage({id:'inner',title:'Inner',items:[],back:()=>f.board.close()});
+  f.back.emit('click',e);assert.equal(f.board.pageId,'inner');
+});
+
+test('the first blocked frame keeps a new command contact and still clears gameplay',()=>{
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const section=(from,to)=>{
+    const a=ui.indexOf(from),b=ui.indexOf(to,a+1);
+    assert.ok(a>=0 && b>a,from);return ui.slice(a,b);
+  };
+  for(const kind of ['grid','bumper','lesson']){
+    const f=ownershipFixture(),calls=[];
+    const frame=runInNewContext([
+      section('function clearMovementInputs(', 'const startOrUse ='),
+      section('const controlsBlocked=()=>', 'const textNavigation=createTextNavigation('),
+      'let commandsBlocked=false; ()=>{',section('  const blocked=controlsBlocked();','  pollPad(time);'),'}'
+    ].join('\n'),{
+      touchDeck:f.board,lessonOpen:kind==='lesson',lookLock:{release:()=>calls.push('release')},
+      game:{clearInput:()=>calls.push('clear')},world:{clear(){}},reviveActive:()=>false,
+      heldSources:new Map(),pressedKeys:new Map(),flightStick:{},reviveStick:{},document:{querySelectorAll:()=>[]}
+    });
+    f.win.emit('keydown',{target:f.canvas,code:'KeyW'});
+    if(kind!=='lesson'){
+      const choose=()=>calls.push('selected');
+      f.board.openPage({id:'inner',title:'Inner',items:[{id:'choice',label:'Choice',run:choose}],back:choose});
+    }
+    const button=kind==='grid'?f.cap('KeyQ'):f.back,host=kind==='grid'?f.panel:f.back;
+    const e={pointerId:91,detail:1,pointerType:'touch',target:button};
+    if(kind!=='lesson')host.emit('pointerdown',e);
+    frame();frame();
+    assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false]]);
+    f.doc.hit=button;
+    if(kind==='grid')f.win.emit('pointerup',e);
+    if(kind==='bumper'){button.emit('pointerup',e);button.emit('click',e);}
+    assert.deepEqual(calls,kind==='lesson'?['release','clear']:['release','clear','selected'],kind);
+  }
+});
+
+test('automatic movement keeps its source through a handoff unless the new layout removes it',()=>{
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const section=(from,to)=>{
+    const a=ui.indexOf(from),b=ui.indexOf(to,a+1);
+    assert.ok(a>=0 && b>a,from);return ui.slice(a,b);
+  };
+  for(const removed of [false,true]){
+    const f=fixture(customHud()),calls=[];
+    runInNewContext(readFileSync(new URL('../plate/observation-map.js',import.meta.url),'utf8'),f.win);
+    const {ObservationMap}=f.win;
+    assert.equal(ObservationMap.automatic,true);
+    f.win.MAXCommandBoard.changeLoadout('play.up',{visible:false,removed});
+    let flight=true;
+    const controls=runInNewContext([
+      section('const bindings = new Map(', 'function clearMovementInputs('),
+      section('function movement(label,short,action)', 'const textNavigation=createTextNavigation('),
+      section('function enterMovementView(){', 'function cycleMapView(){'),
+      '({directions,heldSources})'
+    ].join('\n'),{
+      game:{getState:()=>({mode:'play'}),mapId:'game',press:(action,down)=>calls.push([action,down])},
+      hubId:'hub',world:{input(){}},isHollowSoul:()=>false,reviveActive:()=>false,extraViewVisible:true,
+      freeFlight:()=>flight,renderer:{setView(mode){flight=mode==='free';}},ObservationMap,
+      refreshMapPresentation(){f.context({inputContext:'courtyard'});}
+    });
+    f.actions.up=controls.directions.up;f.context({inputContext:'free-camera'});
+    f.win.emit('keydown',{code:'KeyW',target:f.canvas});
+    assert.equal(f.panel.dataset.loadout,'arcade.second');
+    assert.deepEqual(calls,removed?[]:[['forward',true]]);
+    f.win.emit('keyup',{code:'KeyW',target:f.canvas});
+    assert.equal(controls.heldSources.get('forward')?.size||0,0);
+    assert.deepEqual(calls,removed?[]:[['forward',true],['forward',false]]);
+  }
 });
 
 test('F4 and the bumper search live modal controls without changing form values or submitting',t=>{

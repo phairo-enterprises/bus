@@ -3237,8 +3237,10 @@ function canSwitchMode(state){return state.equipment?.modeCount>1 || state.race?
 const pressedKeys=new Map();
 const heldSources = new Map();
 const flightStick={x:0,y:0};
-function hold(action, source, down) {
+function hold(action, source, down, stillHeld) {
   if(down && !heldSources.get(action)?.size && ['left','right','forward','backward','jump','dive'].includes(action))enterMovementView();
+  // The first movement can switch layouts and synchronously remove this source.
+  if (stillHeld && !stillHeld()) return;
   let holders = heldSources.get(action);
   if (!holders) { holders = new Set(); heldSources.set(action, holders); }
   const wasHeld = holders.size > 0;
@@ -3263,17 +3265,17 @@ function hold(action, source, down) {
   game.press(action,downNow);
 }
 function clearMovementInputs() {
-  touchDeck?.releaseInputs?.();
+  lookLock.release();
   for(const action of ['clutch','crawl'])if(heldSources.get(action)?.has('pad'))heldOnGuestExit.add(action);
   flightStick.x=flightStick.y=0;
   reviveStick.x=reviveStick.y=0;
   heldSources.clear(); pressedKeys.clear(); game.clearInput(); world?.clear();
   for (const button of document.querySelectorAll('[data-hold].held')) button.classList.remove('held');
+  if (reviveActive()) revive.pause();
 }
 function releaseInputs() {
-  lookLock.release();
+  touchDeck?.releaseInputs?.();
   clearMovementInputs();
-  if (reviveActive()) revive.pause();
 }
 const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : interact();
 const maneuverKeys={ArrowUp:'front',ArrowDown:'back',ArrowLeft:'left',ArrowRight:'right'};
@@ -3488,13 +3490,13 @@ const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.
 const pDeck=window.MAXTouchDeck;
 const controlsBlocked=()=>lessonOpen || Boolean(touchDeck?.blocking);
 function movement(label,short,action) {
-  return {label,short,down:source => {
+  return {label,short,down:(source,stillHeld) => {
     if (game.getState().mode === 'demo'){
       takeControl();
       // The title press opened the saved observer view. Flight starts on
       // the next press, after the title's command bindings have been released.
     }
-    hold(action,source,true);
+    hold(action,source,true,stillHeld);
   },up:source => hold(action,source,false)};
 }
 const directions={
@@ -3905,7 +3907,11 @@ function frame(time) {
     }
   }
   const blocked=controlsBlocked();
-  if (blocked && !commandsBlocked) releaseInputs();
+  if (blocked && !commandsBlocked) {
+    // Opening a command page already released play. A new tap may be in progress.
+    if (touchDeck?.blocking) clearMovementInputs();
+    else releaseInputs();
+  }
   commandsBlocked=blocked;
   pollPad(time);
   if(!blocked && (isMapWalk() || isOpeningWalk()) && time>=nextWalkStep) {

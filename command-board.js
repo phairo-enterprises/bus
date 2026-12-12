@@ -170,6 +170,7 @@
     function releaseAll(preserve=null) {
       for(const token of [...held.keys()])if(token!==preserve)release(token);
       pending.clear();
+      win.MAXBumper?.cancelShortcuts?.(preserve);
       if(preserve!=='stick')releaseStick();
     }
     function releaseStick() {
@@ -292,8 +293,7 @@
     function navigation() {
       return [tool('apps','Menu',openApps,'KeyQ'),tool('search','Search',openSearch,'KeyR')];
     }
-    function bumperCommands() {
-      const context=gameContext();
+    function bumperCommands(context=gameContext()) {
       const commands=[...navigation(),tool('back','Back',back),tool('keyboard','Keyboard',openFull),
         tool('reformat','Reformat',()=>setView('reformat')),tool('tasks','Task manager',openTasks),
         ...movement(context),...applicationItems(true)];
@@ -301,10 +301,14 @@
     }
     function bumperInput(id,token,phase) {
       if(phase==='release'){release(token);return;}
-      const item=bumperCommands().find(action=>action.id===id);
+      const context=gameContext();
+      const item=bumperCommands(context).find(action=>action.id===id);
       if(!item || item.disabled)return;
       if(phase==='press' && item.down) {
-        if(held.has(token))return;
+        // Shortcuts stay on screen over command pages. Only play owns game actions.
+        if(held.has(token)||!signature||context.blocked||view!=='play'||hud.editing)return;
+        const entries=hud.entries(hud.profile(context));
+        if(entries.keyboard?.removed||entries[id]?.removed)return;
         held.set(token,item);
         enteringSource=token;
         try{item.down(token);}finally{enteringSource=null;}
@@ -314,7 +318,7 @@
       if(rawActions) return typeof rawActions==='function'?rawActions():rawActions;
       return context.keys.filter(id=>actions[id]).map(id=>({id:'play.'+id,code:movementSlots[id],label:actions[id].boardLabel || captions[id] || actions[id].label,
         title:id==='warp'?'Warp forward in the direction you face':actions[id].label,
-        down:source=>actions[id].down(source),up:source=>actions[id].up?.(source)}));
+        down:source=>actions[id].down(source,()=>held.has(source)),up:source=>actions[id].up?.(source)}));
     }
     function launchApp(app) {
       const origin=view;
@@ -875,7 +879,8 @@
       if(kind==='key'&&view==='play'&&item?.down) {
         held.set(token,item);
         for(const b of [...panel.querySelectorAll('[data-command]'),...widgets.querySelectorAll('[data-command]')])if(b.dataset.command===item.id)b.dataset.held='';
-        if(win.ObservationMap?.mode==='cinematic'&&['up','down','left','right','jump','dive'].includes(item.id.slice(5)))enteringSource=token;
+        const opening=win.ObservationMap?.automatic || win.ObservationMap?.mode==='cinematic';
+        if(opening&&['up','down','left','right','jump','dive'].includes(item.id.slice(5)))enteringSource=token;
         try{item.down(token);}finally{enteringSource=null;}
       } else pending.set(token,{code,kind,command:(kind==='tool'?toolTable:activeTable).get(code)?.id});
     }
