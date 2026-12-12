@@ -541,6 +541,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(!plates)return false;
     if(plates===localPlates)awaitingNewsRoster=false;
     const outgoing=plates.places.filter(p=>p.exampleId),scene=state().map;
+    const original=game.cityArchiveSource??scene;
     rememberPlate();
     if(!plates.setExamples(rows))return false;
     const incoming=new Map(plates.places.filter(p=>p.exampleId).map(p=>[p.exampleId,p]));
@@ -549,7 +550,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       const replacement=incoming.get(p.exampleId);
       if((!replacement || replacement.id!==p.id || replacement.exampleBasis!==p.exampleBasis ||
           JSON.stringify(replacement.exampleVisits)!==JSON.stringify(p.exampleVisits))&&scene.id===hub){
-        void cityArchive.remember(p,scene).catch(()=>{
+        void cityArchive.remember(p,original).catch(()=>{
           if(!archiveWarning){archiveWarning=true;notify('An outgoing example could not be archived on this device.');}
         });
       }

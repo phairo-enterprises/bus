@@ -98,10 +98,11 @@ export function createPlateGame(canvas, options={}) {
   let courtyardRevision=0,citySeries={};
   let stream=null;
   let chatSlab=null,archiveDeck=null,sceneComposer=null;
+  let archiveSource=null,registeredWidth;
   const composeLayout=layout=>(sceneComposer??options.composeWorldLayout)?.(layout)??layout;
   function courtyardMap(layout) {
     const prepared=composeLayout(layout);
-    const composed=archiveDeck?mountRestoreDeck(prepared??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'},archiveDeck):prepared;
+    const composed=archiveDeck && !archiveSource?mountRestoreDeck(prepared??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'},archiveDeck):prepared;
     const loaded=stream?stream.layout(composed??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'},courtyardRevision):composed;
     // Only a reader receipt or a terrain admission can keep this identity.
     // Changed workshop attachments, restored decks and rooms need full indexing.
@@ -111,7 +112,19 @@ export function createPlateGame(canvas, options={}) {
     const space=loaded?.space??worldSpace;
     const layoutWithChat=chatSlab?{...loaded,space:{...space,plates:[chatSlab,...space.plates]}}:loaded;
     const court=courtyard(layoutWithChat,gravityEnabled);
-    return options.sharedJungleGround?.(court)??court;
+    const world=options.sharedJungleGround?.(court)??court;
+    // An outgoing compilation belongs to the original composed layout.
+    // Its source slabs need no collision or draw entry on the new terrain.
+    archiveSource=world.worldFoundation===true ? prepared??{places:WORLD_PLACES,space:worldSpace} : null;
+    if(!archiveSource)return world;
+    registeredWidth=world.space.width;
+    if(!archiveDeck)return world;
+    // Mount only the requested visit after registration, in both the
+    // resident collision space and its displayed exterior.
+    const worldLayout=mountRestoreDeck({...world.worldLayout,space:world.jungleGround.exterior},archiveDeck);
+    const mounted=mountRestoreDeck({space:world.space},archiveDeck);
+    return {...world,worldLayout,space:mounted.space,jungleGround:{...world.jungleGround,exterior:worldLayout.space},
+      platforms:mounted.space.plates.map(p=>[p.minX,p.floor,p.maxX-p.minX])};
   }
   // Ask the registration for the ground before installing the legacy tile
   // catalog. The original foundation is resident and has its own supports.
@@ -664,8 +677,8 @@ export function createPlateGame(canvas, options={}) {
     if(!visit&&!archiveDeck)return null;
     archiveDeck=null;
     if(visit){
-      const base=composeLayout(baseWorldLayout);
-      archiveDeck=restoreDeck(visit,sha,base?.space??worldSpace);
+      const bounds=archiveSource?{width:registeredWidth}:composeLayout(baseWorldLayout)?.space??worldSpace;
+      archiveDeck=restoreDeck(visit,sha,bounds);
     }
     setWorldLayout(baseWorldLayout,true);
     return archiveDeck?.arrival??null;
@@ -1640,6 +1653,7 @@ export function createPlateGame(canvas, options={}) {
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     setSceneComposer(compose){sceneComposer=compose;},get courtyardGravity(){return gravityEnabled;},
     get courtyardMap(){return hub;},
+    get cityArchiveSource(){return archiveSource;},
     setRatRaceActive,setRaceExteriorVisible,captureRegisteredRace,readRegisteredRace,
     get archiveDependency(){return archiveDeck?.key;},
     playerSavePositionKey,setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
