@@ -77,6 +77,47 @@ test('the same world cells supply both sky hemispheres, with quiet colour interv
   assert(sky.points.material.sizeAttenuation===false);
 });
 
+test('sky uploads retain each pending prefix through skipped draws, empty skies and cell crossings',()=>{
+  let limit,seen;
+  const volume={origin:new T.Vector3(),radiusMetres:()=>200,
+    skyPoint(direction){return seen++<limit?direction:null;}};
+  const sky=createVoidSky(T,x=>x,volume),actor={lookX:1,lookZ:0};
+  const {geometry}=sky.points,{position,color}=geometry.attributes;
+  const copies=new Map();
+  function upload(attr){
+    if(!copies.has(attr))copies.set(attr,attr.array.slice());
+    else{
+      const range=attr.updateRange;
+      assert.equal(range.offset,0);
+      copies.get(attr).set(range.count<0?attr.array:attr.array.subarray(0,range.count));
+      range.count=-1;
+      assert.deepEqual(copies.get(attr),attr.array);
+    }
+  }
+  function sample(x,seconds,count,positions,colors){
+    volume.origin.x=x;seen=0;limit=count;
+    sky.update(actor,seconds);
+    assert.deepEqual(geometry.drawRange,{start:0,count});
+    assert.equal(position.updateRange.count,positions*3);
+    assert.equal(color.updateRange.count,colors*3);
+  }
+  sample(-1,null,5,5,5);
+  upload(position);upload(color); // Initial r128 allocation retains the range.
+  sample(0,5,1,5,5);
+  upload(position);upload(color);
+  sample(1,6,23,23,23);
+  upload(position); // A later color upload still needs all 23 stars.
+  sample(179999,7,2,2,23);
+  sample(180000,8,0,2,23);
+  sample(180001,9,6,6,23);
+  upload(position);upload(color);
+  const versions=[position.version,color.version];
+  sky.update(actor,9);
+  assert.deepEqual([position.version,color.version],versions);
+  sample(180002,null,1,1,1);
+  upload(position);upload(color);
+});
+
 test('showers change between bursts and leave the fixed stars alone throughout the quiet interval',()=>{
   const origin={x:600,y:0,z:320},field=createVoidStars();
   const fixed=field.sample(origin,null);
