@@ -291,25 +291,32 @@ export function createWorkshop({storage,library,makeId=uuid}){
     get resolutions(){return structuredClone(own().localRevisions?.filter(c=>c.accepted)??[]);},
     compare(id,choices){
       const change=choice(id);
-      return structuredClone(comparePlates(change.base,own().document,change.alternative,choices));
+      return structuredClone(comparePlates(change.base,own().document,change.alternative,choices,own(),change));
     },
     resolve(id,use,choices={}){
       const row=own(),before=row.document,oldChoices=row.localRevisions,change=choice(id);
-      const selected=use==='saved'?before:use==='alternative'?change.alternative:
-        use==='combine'?comparePlates(change.base,before,change.alternative,choices).combined:null;
+      const review=comparePlates(change.base,before,change.alternative,choices,row,change);
+      const selected=use==='saved'?before:use==='alternative'?change.alternative:use==='combine'?review.combined:null;
       const accepted=normalizeEditorDocument(selected);
       if(!accepted || accepted.id!==active)throw Error('Choose valid changes for every conflict and keep all placement sources.');
-      const next=workshopEdit(row,accepted);
-      const sources={...row.sources};
-      if(use!=='saved' && change.alternativeSources){
-        for(const item of accepted.items){
-          const alternative=change.alternative.items.find(i=>i.id===item.id);
-          if(Object.hasOwn(change.alternativeSources,item.id) && JSON.stringify(alternative?.parts)===JSON.stringify(item.parts))
-            sources[item.id]=change.alternativeSources[item.id];
-        }
+      const take=key=>use==='alternative' || use==='combine' && review.changes.some(c=>c.key===key && c.side==='alternative');
+      const source={};
+      if(change.alternativeFile && take('source')){
+        const {original,origin,vertexOwner}=change.alternativeFile;
+        Object.assign(source,{original,origin,vertexOwner});
       }
+      if(use!=='saved' && change.alternativeSources){
+        const sources={...row.sources};
+        for(const item of accepted.items){
+          if(!take('items/'+item.id+'/source'))continue;
+          if(Object.hasOwn(change.alternativeSources,item.id))sources[item.id]=change.alternativeSources[item.id];
+          else delete sources[item.id];
+        }
+        source.sources=sources;
+      }
+      const next=workshopEdit(row,accepted,source);
       const localRevisions=oldChoices.map(c=>c!==change?c:{...c,saved:before,accepted,use,choices:structuredClone(choices)});
-      commit(row,{...next,localRevisions,sources},active,active);
+      commit(row,{...next,localRevisions},active,active);
     },
     importPhoneAtlas(source){
       const doc=localAtlasDocument(source),prior=documents.find(row=>row.document.id===doc.id);

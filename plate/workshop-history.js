@@ -66,13 +66,26 @@ export function readWorkshopHistory(history,doc){
   return history;
 }
 function updated(row,document,undo,redo){
-  // Revision, host receipt, and imported bytes remain attached to the row.
+  // The host revision and receipt stay attached to the device row.
   return {...row,document,history:{version:1,anchor:signature(document),undo,redo}};
 }
-export function workshopEdit(row,next){
-  if(JSON.stringify(row.document)===JSON.stringify(next))return row;
-  const undo=[...(row.history?.undo??[]),step(next,row.document)].slice(-workshopHistoryLimit);
-  return updated(row,next,undo,[]);
+// Only a reviewed change of source needs extra history. Store changed
+// fields, retaining the exact bytes without copying a file on each move.
+const provenance=['original','origin','vertexOwner','sources'];
+function stepWithSource(from,to){
+  const delta=step(from.document,to.document);
+  for(const key of provenance){
+    if(from[key]===to[key] || key!=='original' && JSON.stringify(from[key])===JSON.stringify(to[key]))continue;
+    (delta.provenance??={})[key]=to[key]??null;
+  }
+  return delta;
+}
+export function workshopEdit(row,next,source){
+  const result=source?{...row,...source,document:next}:{...row,document:next};
+  const delta=stepWithSource(result,row);
+  if(!delta.provenance && JSON.stringify(row.document)===JSON.stringify(next))return row;
+  const undo=[...(row.history?.undo??[]),delta].slice(-workshopHistoryLimit);
+  return updated(result,next,undo,[]);
 }
 export function workshopTravel(row,action){
   const {history,document}=row;
@@ -80,8 +93,11 @@ export function workshopTravel(row,action){
   if(!delta)return row;
   const next=restore(document,delta);
   if(!next||history.anchor!==signature(document))throw Error('Workshop history no longer matches the active draft.');
-  const inverse=step(next,document);
+  const result={...row,document:next};
+  for(const key of provenance)if(Object.hasOwn(delta.provenance??{},key))
+    result[key]=delta.provenance[key]??undefined;
+  const inverse=stepWithSource(result,row);
   return action==='undo'?
-    updated(row,next,history.undo.slice(0,-1),[...history.redo,inverse]):
-    updated(row,next,[...history.undo,inverse],history.redo.slice(0,-1));
+    updated(result,next,history.undo.slice(0,-1),[...history.redo,inverse]):
+    updated(result,next,[...history.undo,inverse],history.redo.slice(0,-1));
 }

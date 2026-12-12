@@ -4,10 +4,14 @@ export const workshopStorageKey='max.tectonic-workshop.v1';
 const same=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
 const pose=p=>({x:p.x,y:p.y,z:p.z,turn:p.turn});
 const indexed=entries=>new Map(entries.map(e=>[e.id,e]));
+const fileOf=row=>({original:row?.original,origin:row?.origin,vertexOwner:row?.vertexOwner});
+const reference=row=>row?.origin?{...row.origin,owner:row.vertexOwner}:null;
+const sameDraft=(a,b)=>same(a?.document,b?.document) && a?.original===b?.original &&
+  same(a?.origin,b?.origin) && same(a?.sources??{},b?.sources??{});
 
 // Never pair rows by position. Parts inside a reusable item have no stable
 // identity, so geometry and asset provenance travel together.
-export function comparePlates(base,saved,proposal,choices={}){
+export function comparePlates(base,saved,proposal,choices={},row,change){
   if(saved.id!==proposal.id || base && base.id!==saved.id)throw Error('Plate identity mismatch.');
   const changes=[];
   function pick(key,label,original,a,b){
@@ -38,6 +42,15 @@ export function comparePlates(base,saved,proposal,choices={}){
         result[group].push({id,name:pick(key+'/name',label+id+' · name',was.name,a.name,b.name),
           parts:pick(key+'/parts',label+id+' · geometry and source assets',was.parts,a.parts,b.parts)});
       }
+    }
+  }
+  if(change?.alternativeFile)
+    pick('source','Imported plate source',change.baseFile,reference(row),reference(change.alternativeFile));
+  if(change?.alternativeSources || change?.baseSources){
+    for(const item of result.items){
+      const key=item.id;
+      pick('items/'+key+'/source','Item '+key+' · source',change.baseSources?.[key],
+        row.sources?.[key],change.alternativeSources?.[key]);
     }
   }
   const unresolved=changes.some(c=>c.conflict && !['saved','alternative'].includes(c.side));
@@ -106,8 +119,8 @@ export function saveWorkshop(storage,before,documents,active,load,makeId,resolvi
       if(id===resolving)throw Error('The compared plate changed. Reopen the Workshop and review the latest revision.');
       if(same(proposed,base))continue;
       const row={...saved};
-      if(!same(proposed.document,base?.document)){
-        if(same(saved.document,base?.document)){
+      if(!sameDraft(proposed,base)){
+        if(sameDraft(saved,base)){
           // A receipt or a review record can advance independently of geometry.
           // Carry the accepted document and its own edit chain together.
           if(!same(saved.vertexDraft,base?.vertexDraft))throw Error('A mesh draft changed in another window. Reopen the Workshop.');
@@ -116,9 +129,16 @@ export function saveWorkshop(storage,before,documents,active,load,makeId,resolvi
             if(!same(proposed[key],base?.[key]))row[key]=proposed[key];
           }
         }
-        else if(!same(proposed.document,saved.document)){
+        else if(!sameDraft(proposed,saved)){
           const change={id:makeId('choice'),base:base?.document??null,alternative:proposed.document};
-          if(proposed.sources)change.alternativeSources=proposed.sources;
+          if(proposed.original!==saved.original || !same(proposed.origin,saved.origin)){
+            change.baseFile=reference(base);
+            change.alternativeFile=fileOf(proposed);
+          }
+          if(!same(proposed.sources,saved.sources)){
+            change.baseSources=base?.sources;
+            change.alternativeSources=proposed.sources??{};
+          }
           row.localRevisions=[...(saved.localRevisions??[]),change];
           conflicts.push(id);
         }
