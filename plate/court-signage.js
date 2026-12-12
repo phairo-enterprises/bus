@@ -75,7 +75,11 @@ export function courtLabels(T,canvas) {
   root.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden';
   canvas.after(root);
   const pin=new T.Vector3(), ray=new T.Ray(), box=new T.Box3(), hit=new T.Vector3();
-  const labels=new Map(),sizes=new WeakMap();
+  const labels=new Map();
+  let sizes=new WeakMap();
+  // A late display face can reflow a multi-line name at the same width.
+  const resetSizes=()=>{sizes=new WeakMap();};
+  doc.fonts?.addEventListener?.('loadingdone',resetSizes);
   function labelSize(label,w) {
     const width=Math.min(w*.31,140),saved=sizes.get(label);
     if(saved?.viewport===w)return saved;
@@ -89,10 +93,11 @@ export function courtLabels(T,canvas) {
   function clear(){labels.clear();root.replaceChildren();}
   function build(device) {
     const label=doc.createElement('span');
+    label.className='court-marquee';
     label.textContent=device.name;
     const finish=courtyardFinish(device.color);
     label.style.cssText='position:absolute;left:0;top:0;background:'+swatchCss(finish.shadow)+'ed;color:#f0f9f6;'+
-      'font:600 clamp(11px,1.2vw,15px)/1.18 monospace;text-align:center;padding:3px 6px;'+
+      'font-size:clamp(11px,1.2vw,15px);line-height:1.18;text-align:center;padding:3px 6px;'+
       'border-radius:2px;max-width:9.8em;box-sizing:border-box;pointer-events:none;white-space:normal;';
     label.style.borderBottom='2px solid '+swatchCss(finish.accent);
     label.hidden=true;root.append(label);labels.set(device.id,label);
@@ -156,5 +161,8 @@ export function courtLabels(T,canvas) {
     }
     return null;
   }
-  return {build,draw,clear,pick,destroy:()=>root.remove()};
+  return {build,draw,clear,pick,destroy(){
+    doc.fonts?.removeEventListener?.('loadingdone',resetSizes);
+    root.remove();
+  }};
 }

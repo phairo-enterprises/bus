@@ -14,7 +14,7 @@
     font-family: var(--game-face, var(--immersion-reading)) !important;
   }
   :where(h1, h2, h3, h4, h5, h6, legend, button, kbd, summary, th, .brand,
-         .world-name, .cb-title, .mode-tag, .panel-kicker, .selector-heading,
+         .world-name, .court-marquee, .cb-title, .mode-tag, .panel-kicker, .selector-heading,
          .slot-tag, .max-game-key, #campaign) {
     --game-face: var(--locus-display);
     font-synthesis: none;
