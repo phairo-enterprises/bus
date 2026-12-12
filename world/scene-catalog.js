@@ -82,7 +82,7 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
         });
       });
     }),
-    save({id,version,name,text,sourceId,original}){
+    save({id,version,name,text,sourceId,original,revisionOf}){
       const branch=validate(text);
       return access((index,read,write,done)=>{
         let row;
@@ -90,7 +90,12 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
         else{
           const key=makeId();
           if(index.rows.some(r=>r.id===key))throw Error('Duplicate scene identity.');
-          row={id:key,name:title(name),version:0};
+          // Keep the prior working document addressable. The version check and
+          // the fork share a transaction, including for imported originals.
+          const prior=revisionOf && find(index,revisionOf.id,revisionOf.version);
+          if(prior && (!Number.isSafeInteger(prior.version+1) || revisionOf.version!==prior.version ||
+              prior.sourceId!==sourceId || (!sourceId && !original)))throw Error('Reopen the source scene before saving a revision.');
+          row={id:key,name:title(name),version:prior?.version??0};
           if(sourceId)row.sourceId=sourceId;
           else if(original){
             row.sourceId=key;

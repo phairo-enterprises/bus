@@ -100,3 +100,29 @@ test('a superseded file chooser cannot replace the next import in the same keybo
   assert.equal(selectedScene().filename,'next.json');
   assert.equal(selectedScene().text,bytes(14));
 });
+
+test('a working dependency fork preserves the prior scene and rejects a competing source version',async()=>{
+  for(const factory of [new IDBFactory(),null]){
+    const {open}=setup(factory);
+    const first=await open().save({name:'Prior',text:bytes(21)});
+    const original={text:bytes(21),filename:'Prior.json'};
+    const revision=await open().save({name:'After replacement',text:bytes(31),original,revisionOf:first});
+    assert.notEqual(revision.id,first.id);
+    assert.equal(revision.version,first.version+1);
+    const before=await open().open(first.id),after=await open().open(revision.id);
+    assert.equal(before.text,after.text);
+    assert.equal(after.text,original.text);
+    assert.equal(before.branch.session.tick,21);
+    assert.equal(after.branch.session.tick,31);
+    const changed=await open().rename(revision.id,'Concurrent',revision.version);
+    const entries=await open().list();
+    await assert.rejects(async()=>open().save({name:'Expired',text:bytes(32),original,sourceId:revision.sourceId,
+      revisionOf:revision}),/another tab/);
+    assert.deepEqual(await open().list(),entries);
+    const next=await open().save({name:'Accepted',text:bytes(33),original,sourceId:changed.sourceId,revisionOf:changed});
+    assert.equal(next.sourceId,revision.sourceId);
+    assert.equal((await open().open(revision.id)).branch.session.tick,31);
+    assert.equal((await open().open(next.id)).text,bytes(21));
+    assert.equal((await open().open()).branch.session.tick,33);
+  }
+});

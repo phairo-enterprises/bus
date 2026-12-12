@@ -1,21 +1,24 @@
 import {selectedScene,selectSceneFile,selectCatalogScene,downloadScene,parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {sceneCatalog} from '../world/scene-catalog.js';
 import {openNativeRecorder} from './native-recorder-commands.js';
+import {prepareSceneDependencies,resolveSceneDependencies} from './scene-dependencies.js';
+import {minimapPins} from './minimap-pins.js';
+import {acceptPinSet} from './minimap-pin-controls.js';
 
-export function openDevelopmentCommands(ctx,note=''){
-  const refresh=message=>openDevelopmentCommands(ctx,message);
+export function openDevelopmentCommands(ctx,note='',includePins=false){
+  const refresh=message=>openDevelopmentCommands(ctx,message,includePins);
   const file=selectedScene();
   const scene=file && (file.branch??parseSceneSnapshot(file.text));
   const catalog=()=>sceneCatalog({storage:localStorage,validate:parseSceneSnapshot});
   function commit(operation,done){
     const current=ctx.currentVisit?.()??(()=>true);
-    const accept=result=>{if(current() && selectedScene()===file)done(result);};
+    const accept=result=>{if(current() && selectedScene()===file)return done(result);};
     const value=operation();
     if(!value?.then)return accept(value);
     return value.then(accept,error=>{if(current())throw error;});
   }
   const capture=()=>{
-    const value=ctx.world.capture();
+    const value=ctx.world.capture({includePins});
     if(!value)throw Error('The current scene cannot be saved. Enter a local World activity.');
     const text=JSON.stringify(value);
     if(new Blob([text]).size>36e6)throw Error('The snapshot exceeds 36 MB.');
@@ -34,10 +37,40 @@ export function openDevelopmentCommands(ctx,note=''){
     });
   }
   function sceneTitle(data){return data.name.replace(/^worlds-fastest-|\.json$/g,'');}
+  const hasManifest=value=>value?.dependencyVersion!==undefined || value?.dependencies!==undefined;
+  async function inspect(candidate,message='',current=ctx.currentVisit?.()??(()=>true)){
+    const {openSceneDependencies}=await import('./scene-dependency-commands.js');
+    if(current() && selectedScene()===file)
+      openSceneDependencies(ctx,{candidate,owner:file,catalog,back:refresh,message});
+  }
+  function prepare(candidate,current,apply){
+    if(!hasManifest(candidate.branch))return apply();
+    const active=()=>current() && selectedScene()===file;
+    return prepareSceneDependencies(candidate.branch).then(()=>{
+      if(active())return apply();
+    },error=>{
+      if(active())return inspect(candidate,error.message,active);
+    });
+  }
   function reopen(id){
-    return commit(()=>catalog().open(id),entry=>{
+    return commit(()=>catalog().open(id),entry=>prepare(entry,ctx.currentVisit?.()??(()=>true),()=>{
       selectCatalogScene(entry);
       refresh('Opened '+entry.name+' · Resume to enter');
+    }));
+  }
+  function importPins(){
+    const packet=resolveSceneDependencies(scene).pins;
+    const map=ctx.game.getState().map,layout=map?.worldLayout?.signature,room=map?.room?.signature;
+    let active=ctx.currentVisit?.();
+    acceptPinSet({store:ctx.minimapPins??minimapPins,mapId:packet.mapId,packet,back:()=>refresh(),done:refresh,
+      isActive:()=>selectedScene()===file && (!active || active()),
+      currentMap(){
+        const state=ctx.game.getState();
+        if(state.map!==map || state.map?.worldLayout?.signature!==layout || state.map?.room?.signature!==room)
+          throw Error('Map changed. Reopen the pin set.');
+        return state.mapId;
+      },
+      show:page=>{ctx.show(page);active=ctx.currentVisit?.();}
     });
   }
   function choose(){
@@ -65,7 +98,10 @@ export function openDevelopmentCommands(ctx,note=''){
         if(chosen.size>36e6)throw Error('The snapshot exceeds 36 MB.');
         const text=chosen.arrayBuffer?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await chosen.arrayBuffer()):await chosen.text();
         if(!current() || selectedScene()!==file)return;
-        selectSceneFile(text,chosen.name);refresh();
+        const branch=parseSceneSnapshot(text);
+        await prepare({text,filename:chosen.name,branch,imported:true},current,()=>{
+          selectSceneFile(text,chosen.name,branch);refresh();
+        });
       }catch(error){if(current())ctx.toast(error.message);}
     };
     picker.click();
@@ -83,7 +119,10 @@ export function openDevelopmentCommands(ctx,note=''){
           selectCatalogScene({...file,...row});refresh('Renamed '+row.name);
         }),()=>refresh())},
       {id:'import',label:'Import snapshot',run:importFile},
-      {id:'resume',label:'Resume selected scene',disabled:!scene,run:()=>ctx.resumeSnapshot(structuredClone(scene))},
+      {id:'dependencies',label:'Inspect scene dependencies',disabled:!scene,
+        run:()=>inspect({...file,branch:scene})},
+      {id:'resume',label:'Resume selected scene',disabled:!scene,
+        run:()=>prepare({...file,branch:scene},ctx.currentVisit?.()??(()=>true),()=>ctx.resumeSnapshot(structuredClone(scene)))},
       {id:'export',label:'Export original snapshot',disabled:!file,run:()=>downloadScene(file.text,file.filename)},
       {id:'export-current',label:'Export current scene',disabled:!ctx.world.canCapture(),run:()=>{const data=capture();downloadScene(data.text,data.name);}},
       {id:'rendering-caches',label:'Rendering caches',disabled:!ctx.renderingCache,run:async()=>{
@@ -125,6 +164,11 @@ export function openDevelopmentCommands(ctx,note=''){
         const current=ctx.currentVisit();
         const {openMovementVariants}=await import('./movement-variant-commands.js');
         if(current() && selectedScene()===file)openMovementVariants(ctx,refresh);
+      }}]:[]),
+      {id:'include-pins',label:'Include current map pins',pressed:includePins,run:()=>openDevelopmentCommands(ctx,'',!includePins)},
+      ...(scene?.dependencies?.pins?[{id:'restore-pins',label:'Import selected scene pins',run:importPins}]:[]),
+      ...(ctx.world.savedEnvironment?[{id:'use-device',label:'Switch to device workshop',run:()=>{
+        ctx.world.useDeviceWorkshop();refresh('Device workshop active');
       }}]:[]),
       {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())}
     ]});

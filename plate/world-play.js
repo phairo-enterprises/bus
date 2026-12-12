@@ -28,6 +28,7 @@ import {createNewsroomReaders} from './newsroom-readers.js';
 import {createSharedNewsReaders} from './shared-news-readers.js';
 import {NEWSROOM_TABLE} from './starting-district.js';
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
+import {captureSceneDependencies,resolveSceneDependencies} from './scene-dependencies.js';
 
 const hub='backup-strats';
 const cardinal={left:'west',right:'east',forward:'north',backward:'south',jump:'wait'};
@@ -41,7 +42,7 @@ function mapId(room) { return room==='world'?hub:activityMapId(room); }
 
 // The seat and the local practice driver share the plate's actor, level catalog,
 // controls and renderer. The server retains authority for an admitted session.
-export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox=null, readVision=()=>null) {
+export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox=null, readVision=()=>null,sceneSources=null) {
   const strawmanRoom=createStrawmanRoom(browser);
   const demo=createWorldDemo(browser,()=>localPlateMode() && !seat.state().holdScene,()=>sandbox?.housing?.canAdvance??true);
   const practice=createActivityPractice(), held=new Set(), keys=new Set();
@@ -135,7 +136,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   let movementHistory=nativeMovementHistory(), parkedHistory=null;
   let destinationLoad='open',link='local',requestedRate='auto';
   let localPlates=createLocalPlates({museumRoutes:deviceMuseumRoutes(browser)}), sharedPlates=null, sharedSession=null;
-  let selectedCommunityParts=null;
+  let selectedCommunityParts=null,savedEnvironment=null;
   const makeReaders=saved=>createNewsroomReaders({seed:sandbox?.population?.seed??318,desk:NEWSROOM_TABLE,saved});
   let news=makeReaders(),newsClock=0,newsOffset=0,awaitingNewsRoster=false;
   let sharedExamples=null, notifiedScope=null, pendingCityPlay=null, archiveWarning=false;
@@ -464,10 +465,19 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const places=()=>activePlates()?.places ?? WORLD_PLACES;
   function setCommunityParts(parts){
     selectedCommunityParts=parts;
+    if(savedEnvironment)return true;
     if(live())return false;
     if(!localPlates.setCommunityParts(parts,sceneTick()))return false;
     editLocalLayout(()=>{});
     return true;
+  }
+  function useDeviceWorkshop(){
+    if(!savedEnvironment)return;
+    savedEnvironment=null;
+    game.setSceneComposer(null);
+    localPlates.setCommunityParts(selectedCommunityParts??[],sceneTick());
+    game.setWorldLayout(localPlates.layout,true);
+    catalogChanged();
   }
   function setCityExamples(rows,scope){
     if(scope!==(live()?sharedSession:localPlates)||!scope||!Array.isArray(rows))return false;
@@ -933,9 +943,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const outer=room==='world'?pose:snapshot.app.outer;
     if (!outer || ![outer.x,outer.y,outer.z].every(Number.isSafeInteger)) return false;
     const saved=snapshot.app.platePresences;
-    let restoredPlates, restoredHistory,restoredReaders;
+    let restoredPlates, restoredHistory,restoredReaders,environment;
     const bodies=new Map();
     try {
+      environment=resolveSceneDependencies(snapshot);
+      environment?.checkMovement(game.getMovementSource());
       restoredHistory=nativeMovementHistory(snapshot.sharedPlate?.nativeRecording);
       if(snapshot.sharedPlate?.nativeRecording===undefined && [0,5,30].includes(snapshot.session.retention))
         restoredHistory.retention(snapshot.session.retention);
@@ -947,10 +959,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
           throw Error('Invalid saved city roster.');
         restoredPlates.setExamples(saved.roster);
       }
-      if(selectedCommunityParts)restoredPlates.setCommunityParts(selectedCommunityParts);
+      const parts=environment?.parts??selectedCommunityParts;
+      if(parts)restoredPlates.setCommunityParts(parts);
+      const composed=environment?.compose(restoredPlates.layout);
       restoredReaders=makeReaders(snapshot.app.newsReaders);
       if (saved!==undefined) {
-        const space=restoredPlates.layout?.space??worldSpace;
+        const space=composed?.space??restoredPlates.layout?.space??worldSpace;
         if (saved?.version!==1 || !Array.isArray(saved.bodies)) throw Error('Invalid saved plate presences.');
         for (const entry of saved.bodies) {
           if (!Array.isArray(entry) || entry.length!==2) throw Error('Invalid saved plate entry.');
@@ -966,20 +980,24 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     catch(error) { notify(error.message);return false; }
     leave();
+    game.setArchiveVisit?.(null);
     movementHistory=restoredHistory;
     plateBodies=bodies;
     parkedView=null;
     localPlates=restoredPlates;
+    savedEnvironment=environment;
+    game.setSceneComposer?.(environment?.compose??null);
     news=restoredReaders;newsClock=snapshot.app.newsReaders?.clock??snapshot.session.tick;
     // A saved visitor can be heading to a Gauge compilation absent from the
     // bootstrap examples. Wait for the first complete bulletin before testing
     // whether that destination has genuinely left its berth.
-    awaitingNewsRoster=Boolean(snapshot.app.newsReaders);
+    awaitingNewsRoster=Boolean(snapshot.app.newsReaders && !environment);
     newsOffset=Math.max(0,newsClock-snapshot.session.tick);
     catalogChanged();
-    game.setWorldLayout(localPlates.layout);
+    game.setWorldLayout(localPlates.layout,true);
     game.takeControl();
     if (state().mapId!==hub) game.enterMap(hub);
+    environment?.restoreMovement(game);
     let resumedCut=null;
     const journal=snapshot.app.journal;
     const trip=Array.isArray(journal)?journal.at(-1):null;
@@ -1028,8 +1046,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const view=basis(local.mapId,local.arrival);
     return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
   }
-  function capture() {
+  function capture({includePins=false,portable=true}={}) {
     if (!canCapture()) return null;
+    if(portable && game.archiveDependency)
+      throw Error('Archive visit '+game.archiveDependency+' cannot be bundled. Return to the courtyard before saving.');
     const local=state(), prior=snapshotSource, oldSession=prior?.session;
     const room=local.mapId===hub?'world':localRoom;
     const current=practice.snapshotApp();
@@ -1040,10 +1060,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (!Number.isSafeInteger(tick)) throw new Error('This scene exceeds the supported tick range.');
     rememberPlate();
     const readerState=news.snapshot();
+    const bundle=portable && (sceneSources || savedEnvironment);
     const app={...prior?.app,...current,...localPlates.snapshot(),room,link,rate:requestedRate,load:destinationLoad,clock:sceneClock(elapsedTicks),
       ...(readerState?{newsReaders:readerState}:{}),
       platePresences:{version:1,activeId:activePlate?.id??null,bodies:structuredClone([...plateBodies]),
-        ...(plateBodies.size?{roster:localPlates.places.filter(p=>p.exampleRow).map(p=>p.exampleRow)}:{})},
+        ...(plateBodies.size||bundle?{roster:localPlates.places.filter(p=>p.exampleRow).map(p=>p.exampleRow)}:{})},
       outer:room==='world'?null:{...outerPose},
       housing:{...prior?.app.housing,...current.housing}};
     if (room==='rat') app.raceStartTick=tick-Math.round(app.elapsed*120/1000);
@@ -1057,10 +1078,22 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Classic receipts describe the imported prefix only; a local continuation supplies no new receipts.
     const recorderEnd=classicRecorderEnd(prior,{allowPosition:true}), recorderRoom=classicRecorderRoom(prior);
     movementHistory.expire(tick);
-    return {...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
+    const snapshot={...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
       camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits,lookPitch:local.actor.lookPitch??0,lookRoll:local.actor.lookRoll??0},cameraYaw:yaw,
       sharedPlate:{...prior?.sharedPlate,nativeRecording:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
         ...(recorderEnd ? {recorderEnd} : {}),...(recorderRoom ? {recorderRoom} : {})}};
+    delete snapshot.dependencyVersion;delete snapshot.dependencies;
+    if(bundle){
+      snapshot.dependencyVersion=1;
+      snapshot.dependencies=captureSceneDependencies(app,{
+        packages:savedEnvironment?.packages??sceneSources.packages(),
+        parts:savedEnvironment?.parts??selectedCommunityParts,
+        movement:game.getMovementSource(),gravity:game.courtyardGravity,
+        pins:includePins?sceneSources?.pins?.exportSet(local.mapId):
+          (savedEnvironment?.pins?.mapId===local.mapId?savedEnvironment.pins:null)
+      });
+    }
+    return snapshot;
   }
   function nearby(actor) {
     let closest=null, best=3*29;
@@ -1101,10 +1134,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       return Promise.resolve({mode:'error',message:'Return to Backup Strats to connect the courtyard sphere.'});
     }
     if (demo.active || state().mode==='demo') takeOver();
+    useDeviceWorkshop();
     return seat.join(name,resume ? undefined : outerCoordinates(state().actor),false,manual);
   }
   function leave() {
     returnFromBranch();movementHistory=nativeMovementHistory();
+    useDeviceWorkshop();
     parkPlate();
     clear();demo.reset();seat.leave();pausedAt=null;pauseTicks=0;practice.action('leaveRoom',practiceNow());
     if (localRoom || state().map.worldActivity) game.enterMap(hub);
@@ -1254,6 +1289,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     peerPredictions:authorityPredictions,
     audit:seat.audit, peerSession:seat.nearby, get courtyardPose(){return seat.courtyardPose;},
     beginGlobRun:seat.beginGlobRun,completeGlobRun:seat.completeGlobRun,globEconomy:seat.globEconomy,creatorCurrency:seat.creatorCurrency,axiomGauge:seat.axiomGauge,collectGlobSet:seat.collectGlobSet,workRecord:seat.workRecord,
+    get savedEnvironment(){return Boolean(savedEnvironment);},useDeviceWorkshop,
     setCityExamples,setCommunityParts,playCityExample,restoreCityExample,canRestoreCityExample,cityArchive,get places(){return places();},
     get exampleCandidates(){return activePlates()?.exampleCandidates??[];},get plateScope(){return live()?sharedSession:localPlates;},
     canEditPlaces,addPlace,supportPlace,reachableCity,steerCity,moveMuseumPlate,nearbyMuseum,pushFacingMuseum,placeSupport:id=>activePlates()?.votes(id),

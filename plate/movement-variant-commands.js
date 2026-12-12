@@ -8,7 +8,7 @@ const digest=source=>replayDigest(JSON.stringify(source));
 const definition=source=>typeof source==='string'?MOVEMENT_COMPONENTS[source]:source;
 const reference=source=>compileMovement(definition(source)).id+'@'+digest(definition(source));
 
-export function openMovementVariants(ctx,back,browser=window){
+export function openMovementVariants(ctx,back,browser=window,inspectSource){
   const {game,movementLibrary:library}=ctx,doc=browser.document;
   let source,origin,lab,row,live,sessionNote='';
   function select(component,saved=null,note=''){
@@ -141,8 +141,8 @@ export function openMovementVariants(ctx,back,browser=window){
         action('save','Save variant',save),
         action('import','Import movement JSON',pick),
         ...(row?[action('export','Export saved variant',download)]:[])
-      ]});
+      ].filter(item=>inspectSource===undefined || item.id==='property' || item.id==='replay')});
     if(!closed)frame=browser.requestAnimationFrame(draw);
   }
-  select(game.getMovementSource());
+  select(inspectSource??game.getMovementSource());
 }

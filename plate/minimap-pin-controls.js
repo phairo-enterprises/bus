@@ -30,7 +30,7 @@ export function acceptPinSet({store,mapId,packet,show,back,currentMap,done,isAct
 }
 
 // All pages use the existing command keyboard. Source headings and display angle are independent.
-export function openMinimapPinControls({store,pose,show,back,onError,isActive=()=>true}){
+export function openMinimapPinControls({store,pose,show,back,onError,isActive=()=>true,readOnly=false}){
   const start=pose(),mapId=start.mapId,turn=Math.PI/12,pageSize=8;
   const layout=start.map?.worldLayout?.signature,room=start.map?.room?.signature;
   let offset=0,visit=0,request=0,note='';
@@ -115,6 +115,12 @@ export function openMinimapPinControls({store,pose,show,back,onError,isActive=()
       );
       items.push(item('delete','Delete pin',()=>{store.remove(mapId,pin.id);open(null,true);}));
       const point=pin.position;
+      if(readOnly){
+        const description=[pin.enabled?'On':'Off',directional?'Directional':'360°','Reach '+pin.reach,
+          'X Y Z '+[point.x,point.y,point.z].join(' '),'Yaw, pitch, roll '+[pin.yaw,pin.pitch,pin.roll].join(' ')].join(' · ');
+        return present({id:'minimap-pin-'+pin.id,title:pin.name,back:()=>open(null,true),description,
+          items:[item('return','Back to saved pins',()=>open(null,true))]},pin);
+      }
       present({id:'minimap-pin-'+pin.id,title:pin.name,back:()=>open(null,true),items,
         description:[pin.enabled?'On':'Off',directional?'Directional':'360°',
           'Reach '+Math.round(Math.min(reachLimit,pin.reach)),[point.x,point.y,point.z].map(Math.round).join(', ')].join(' · ')},pin);
@@ -139,8 +145,9 @@ export function openMinimapPinControls({store,pose,show,back,onError,isActive=()
     }
     if(offset>0)items.push(item('previous','Previous pins',()=>{offset-=pageSize;open(null,editing);}));
     if(offset+pageSize<pins.length)items.push(item('next','Next pins',()=>{offset+=pageSize;open(null,editing);}));
-    present({id:editing?'minimap-pins-edit':'minimap-pins',title:editing?'Edit pins':'Minimap pins',items,
-      description:note,back:editing?()=>open():back});
+    present({id:editing?'minimap-pins-edit':'minimap-pins',title:readOnly?'Saved pins':editing?'Edit pins':'Minimap pins',items,
+      description:readOnly?mapId+' · '+pins.length+' pins · Angle '+store.angle(mapId)+' radians':note,
+      back:editing&&!readOnly?()=>open():back});
   }
-  open();
+  open(null,readOnly);
 }

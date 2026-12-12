@@ -352,6 +352,16 @@ function backgroundWorkshopRead(){
 }
 globalThis.addEventListener('max-editor-library-change',backgroundWorkshopRead);
 function openWorkshop(){
+  if(world.savedEnvironment && commandBoard){
+    if(panel.open)closeDialog();
+    const ctx=startFeature('Saved workshop');
+    ctx.releaseInputs?.();
+    ctx.show({id:'saved-workshop',title:'Saved workshop',back:ctx.back,
+      description:'The courtyard displays the saved scene. Opening device drafts switches the courtyard to local workshop geometry. The saved file stays intact.',
+      items:[{id:'device',label:'Open device drafts',run:()=>{world.useDeviceWorkshop();openWorkshop();}},
+        {id:'back',label:'Keep saved geometry',run:ctx.back}]});
+    return;
+  }
   try{if(workshop.reload())refreshWorkshopWorld();}catch(error){toast(error.message);}
   if(!commandBoard)return openAdvancedWorkshop();
   if(panel.open)closeDialog();
@@ -462,7 +472,8 @@ const game = createPlateGame(canvas, {
 refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox,()=>
   isHollowSoul() || reviveActive() ? {hubPeers:false} :
-    {lens:reviveOptics?.peerLens,range:renderer.fields.farStartMetres()});
+    {lens:reviveOptics?.peerLens,range:renderer.fields.farStartMetres()},
+    {packages:()=>workshop.projectedPackages(),pins:minimapPins});
 world.setCommunityParts(editorParts);
 const deviceGauge=createLocalAxiom(window);
 const deviceGaugeScope=Symbol('device gauge');
@@ -486,7 +497,7 @@ const savedSceneHolds=new Set();
 let cityRequest=0,cityTimer,cityRefreshPending=false;
 function citySource(){
   const status=world.status();
-  return program || status.holdScene || ['interrupted','joining'].includes(status.mode)?null:world.plateScope;
+  return program || world.savedEnvironment || status.holdScene || ['interrupted','joining'].includes(status.mode)?null:world.plateScope;
 }
 function workshopCandidates(){
   if(!citySource())return [];
@@ -1720,7 +1731,7 @@ function openLinkPlates(selectedId) {
 function openSnapshots() {
   if(commandBoard){
     if(panel.open)closeDialog();
-    openDevelopmentCommands({...startFeature('Saved work'),movementLibrary});
+    openDevelopmentCommands({...startFeature('Saved work'),movementLibrary,workshop});
     return;
   }
   openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
@@ -4021,10 +4032,10 @@ const entrancePosition=game.playerSavePositionKey();
 let rememberLocalPlayer=false;
 if(sandbox)demoSave.start(sandbox,()=>{
   // The title and cabinet joins must leave a previously parked save intact.
-  if(!shellActive() || !world.canCapture() || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
+  if(!shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
   if(!rememberLocalPlayer && game.playerSavePositionKey()===entrancePosition)return;
   rememberLocalPlayer=true;
-  const snapshot=world.capture();
+  const snapshot=world.capture({portable:world.savedEnvironment});
   if(snapshot)try{window.localStorage.setItem(localPlayerKey,JSON.stringify(snapshot));}catch{}
 },()=>savedSceneHolds.size===0);
 function frame(time) {
