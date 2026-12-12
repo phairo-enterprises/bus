@@ -102,6 +102,39 @@ test('stationary writers reuse exact box membership and restore the proxy mask a
   }finally{f.dispose();}
 });
 
+test('an excluded writer can change cube faces while hidden and return on a stationary turn',()=>{
+  let visits=0;
+  const counted={...T,Box3:class extends T.Box3 {
+    intersectsBox(other){visits++;return super.intersectsBox(other);}
+  }};
+  const stage=new T.Group(),mesh=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshBasicMaterial());
+  mesh.position.z=12;stage.add(mesh);
+  const forward=new T.Vector3(0,0,-1),near=new T.Plane(new T.Vector3(0,1,0),100),seen=[];
+  const f=captureFixture(stage,(scene,lens,face)=>{
+    for(const proxy of scene.children)seen.push([face,proxy.layers.mask,proxy.geometry.drawRange.count]);
+  },counted);
+  const draw=()=>{seen.length=visits=0;return f.capture(forward,5000,null,near);};
+  try{
+    draw();assert.deepEqual(seen,[]);
+    mesh.geometry.attributes.uv.needsUpdate=true;
+    mesh.geometry.index.needsUpdate=true;
+    mesh.geometry.setDrawRange(0,6);
+    for(const x of [5,12,30]){
+      f.eye.x=x;draw();assert.deepEqual(seen,[]);
+      assert.equal(visits,0,'existing exclusion precedes foot clearance');
+    }
+    forward.negate();draw();assert.deepEqual(seen,[[1,2,6]]);
+    assert.deepEqual(draw(),[]);
+    mesh.geometry.index.needsUpdate=true;assert.deepEqual(draw(),[1]);
+    forward.negate();draw();assert.deepEqual(seen,[]);
+    f.eye.x=0;draw();assert.deepEqual(seen,[]);
+    stage.position.z=-24;draw();assert.deepEqual(seen,[[5,32,6]]);
+    stage.position.z=0;draw();assert.deepEqual(seen,[]);
+    f.eye.x=32;draw();assert.deepEqual(seen,[]);
+    seen.length=0;f.capture();assert.deepEqual(seen,[[1,2,6]]);
+  }finally{f.dispose();}
+});
+
 test('a moving cabinet crosses stationary clipping planes without inheriting a cached mask',()=>{
   const stage=new T.Group(),parent=new T.Group();
   const mesh=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshBasicMaterial());
