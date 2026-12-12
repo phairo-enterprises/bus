@@ -56,7 +56,7 @@ export function cabinetExhibit(state,device,zoom,destination) {
     const offset=Math.max(0,Math.abs((a+b)/2)-straight), half=Math.sqrt(Math.max(0,roomRadius**2-offset**2));
     supports.push({id:'chamber-'+i,minX:x-half,maxX:x+half,minZ:z+a,maxZ:z+b,floor,thickness:18});
   }
-  return {id:'cabinet-exhibit',name:device.name+' loading zone',campaign:"World's Fastest",cabinetExhibit:exhibit,
+  return {id:'cabinet-exhibit',name:device.name,campaign:"World's Fastest",cabinetExhibit:exhibit,
     spawn:[state.actor.x,state.actor.y],platforms:supports.map(p=>[p.minX,p.floor,p.maxX-p.minX]),exit:null,
     space:{floor,width:x+roomRadius,minX:x-roomRadius,minZ:z-straight-roomRadius,maxZ:z+straight+roomRadius,
       radius:base.radius,spawnZ:state.actor.z,plates:supports,solids,walls:chamberWalls(x,z,floor,device.color),
