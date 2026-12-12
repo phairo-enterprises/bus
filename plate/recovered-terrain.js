@@ -1,5 +1,4 @@
 import {survey} from './recovered-blocks.js';
-import {mountSurveyFinishes} from './survey-materials.js';
 import {triangleCollider} from './editor-face-contact.js';
 import {court,sharedGameStart} from './arcade-court.js';
 import {BASIS_SCALE} from './plate-movement.js';
@@ -63,11 +62,10 @@ export function surveyedTerrain(){
   return retained;
 }
 
+// The registered foundation and cabinet exhibits share the same vertex colors.
+// The archived textured mesh remains available through survey-materials.js.
 export function mountSurvey(T,stage,own,showMaterials=false){
   const scene=surveyedTerrain();
-  if(showMaterials && typeof document!=='undefined' && T.TextureLoader){
-    return mountSurveyFinishes(T,stage,own,scene);
-  }
   const material=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true}));
   const paints=new Map();
   for(const [id,parts] of scene.groups){
@@ -88,7 +86,7 @@ export function mountSurvey(T,stage,own,showMaterials=false){
     shape.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     shape.computeVertexNormals();shape.computeBoundingSphere();
     const mesh=new T.Mesh(shape,material);
-    mesh.name='Super S9 / '+id;mesh.userData.staticGround=true;
+    mesh.name='Super S9 / '+id;mesh.userData.staticGround=true;mesh.userData.surveySurface=true;
     stage.add(mesh);
   }
 }
