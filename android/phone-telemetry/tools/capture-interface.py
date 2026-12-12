@@ -162,6 +162,7 @@ def state():
         return {url:location.href, title:document.body?.dataset.titleBuild,
           build:document.querySelector('#plate')?.dataset.titleBuild,
           loading:document.querySelector('#entry-status')?.textContent,
+          playing:document.body.classList.contains('playing') && !document.querySelector('#plate')?.hidden,
           screen:board?.dataset.view, keyboard:board?.getAttribute('aria-label'),
           world:document.querySelector('[data-android-world]')?.dataset.androidWorld,
           overlays:document.querySelectorAll('.plate-feature-content, dialog[open]').length,
@@ -211,18 +212,26 @@ def capture(name, world, *commands):
     observed = wait_for(name, lambda s: s.get("world") == world and set(commands).issubset(s["keys"]))
     assert observed.get("title") and observed["title"] == observed.get("build"), observed
     assert observed["url"] == URL and not observed["overlays"], observed
+    # The compositor can lag behind the JS scene on a software GPU.
+    settle()
     screenshot(name)
     evidence["captures"].append({"name": name, **observed})
+
+
+def settle():
+    page.call("Runtime.evaluate", expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",
+              awaitPromise=True, returnByValue=True)
 
 
 def exercise():
     wait_for("native bridge", lambda s: s.get("title") and s.get("recording") is False)
     screenshot("01-title")
     activate("#immersion-prompt")
-    wait_for("MAX keyboard", lambda s: s.get("build") and s.get("screen") in ("apps", "play"))
+    wait_for("MAX keyboard", lambda s: s.get("playing") and s.get("build") and s.get("screen") in ("apps", "play"))
     if state()["screen"] == "apps":
         key("app.resume")
     wait_for("game controls", lambda s: s.get("screen") == "play")
+    settle()
     screenshot("02-game")
     activate(".bumper-handle")
     key("app.vector-traversal")
