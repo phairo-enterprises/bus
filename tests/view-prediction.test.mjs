@@ -217,3 +217,79 @@ test('slow held preparation completes the selected path after deferred terrain w
   assert.equal(s.views.at(-1).point.seconds,.5);
   assert.equal(s.views.at(-1).budget,8);
 });
+
+test('local recovery uses the available idle slice for the selected path and unfinished view scans',t=>{
+  const s=scheduler(t);
+  s.game.playTurn={source:'rendering',phase:'planning',round:9,turnSizeMs:500,
+    recovery:{planningMs:30000,local:true}};
+  s.game.observerCost=.125;
+  const scans=[];
+  s.renderer.warmView=(pose,actor,deadline,finishing)=>{
+    scans.push([pose.seconds,deadline,finishing]);
+    return scans.length===2;
+  };
+  s.frame(0);s.idle(undefined,4);
+  assert.deepEqual(s.terrain.map(p=>p.seconds),[.125,.25,.375,.5]);
+  assert.deepEqual(s.observed.map(p=>p.choice),['continue','reverse','continue','reverse','continue','reverse','continue']);
+  assert.deepEqual(scans,[[.5,4,true]]);
+  assert.deepEqual(s.finished,[]);
+  s.frame(16);s.idle();
+  assert.deepEqual(s.finished,[9]);
+  assert.deepEqual(scans,[[.5,4,true],[.5,24,true]]);
+  assert.equal(s.starts,1);
+});
+
+test('local recovery continues over idle slices while the held frame waits for a display callback',t=>{
+  const s=scheduler(t);
+  s.game.playTurn={source:'rendering',phase:'planning',round:11,turnSizeMs:500,
+    recovery:{planningMs:30000,local:true}};
+  s.game.observerCost=1;
+  s.frame(0);s.idle(0,3);
+  assert.equal(s.queued.length,2);
+  assert.equal(s.observed.length,3);
+  // A dispatched callback can arrive again after ownership changes.
+  s.idle(0);assert.equal(s.observed.length,3);
+  s.idle(1);
+  assert.deepEqual(s.finished,[11]);
+  assert.equal(s.starts,1);
+  assert.equal(s.queued.length,2);
+});
+
+test('local idle continuations respect input ownership, terrain waits and visibility',t=>{
+  const s=scheduler(t);
+  s.game.playTurn={source:'rendering',phase:'planning',round:12,turnSizeMs:500,
+    recovery:{planningMs:30000,local:true}};
+  s.game.observerCost=1;
+  s.frame(0);s.idle(0,3);
+  s.game.predictionRevision++;
+  s.idle(1);
+  assert.equal(s.queued.length,2);
+  assert.equal(s.observed.length,3);
+  s.frame(24);s.idle(2,3);
+  s.ownerDocument.hidden=true;s.idle(3);
+  assert.equal(s.queued.length,4);
+  assert.equal(s.observed.length,6);
+  s.ownerDocument.hidden=false;s.game.preparingTerrain=true;
+  s.frame(42);s.idle(4);
+  assert.equal(s.queued.length,5);
+  assert.deepEqual(s.finished,[]);
+  s.game.preparingTerrain=false;
+  s.frame(58);s.idle(5);
+  assert.deepEqual(s.finished,[12]);
+});
+
+test('a revised local command cancels the rest of the current preparation slice',t=>{
+  const s=scheduler(t);
+  s.game.playTurn={source:'rendering',phase:'planning',round:10,turnSizeMs:500,
+    recovery:{planningMs:30000,local:true}};
+  const warm=s.game.warmTerrain;
+  s.game.warmTerrain=pose=>{warm(pose);s.game.predictionRevision++;};
+  s.frame(0);s.idle();
+  assert.equal(s.observed.length,1);
+  assert.equal(s.views.length,0);
+  assert.equal(s.finished.length,0);
+  s.game.warmTerrain=warm;
+  s.frame(16);s.idle();
+  assert.equal(s.starts,2);
+  assert.deepEqual(s.finished,[10]);
+});

@@ -47,7 +47,9 @@ export async function readPopulationSupport(site) {
 
 export function createCourtyardStream(changed,read=readTile) {
   const resident=new Map(),pending=new Map(),failed=new Map();
-  const prefetched=new Map(),visited=new Map();
+  // The four speculative slots limit new requests in the current area.
+  // The catalog bounds completed reads independently of that allowance.
+  const prefetched=new Set(),loaded=new Map();
   let courtBounds=null;
   let forecastOrigin=null;
   let signature='',rows=[],preview=previewBatches,wanted=new Set(),installedOwners=new Set(),lastBounds='';
@@ -67,19 +69,14 @@ export function createCourtyardStream(changed,read=readTile) {
     for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
     changed();
   }
-  function admit(id,content){
-    // One owner can finish before a neighbor. A reversal can cancel the
-    // installation, but cannot make a second read of that owner necessary.
-    // Only install() changes the visible and collidable set.
-    visited.set(id,content);resident.set(id,content);
-  }
   function requestTile(id,forecast=false){
     if(pending.has(id) || Date.now()<(failed.get(id)??0))return;
     const request=Promise.resolve().then(()=>read(id)).then(content=>{
-      if(wanted.has(id))admit(id,content);
-      else if(forecast){
-        prefetched.set(id,content);
-      }
+      // Retain verified rows across reversals and half-cell boundaries.
+      // Only install() changes the visible and collidable set.
+      loaded.set(id,content);
+      if(wanted.has(id))resident.set(id,content);
+      else if(forecast)prefetched.add(id);
       failed.delete(id);
     }).catch(()=>{failed.set(id,Date.now()+1500);}).finally(()=>{
       pending.delete(id);
@@ -103,7 +100,7 @@ export function createCourtyardStream(changed,read=readTile) {
     for(let x=Math.floor((point.x-apron)/TERRAIN_CELL_SIZE);x<=Math.floor((point.x+apron)/TERRAIN_CELL_SIZE);x++)
       for(let z=Math.floor((point.z-apron)/TERRAIN_CELL_SIZE);z<=Math.floor((point.z+apron)/TERRAIN_CELL_SIZE);z++)
         for(const id of TERRAIN_CELLS[x+','+z]??[]){
-          if(!wanted.has(id) && !visited.has(id) && !prefetched.has(id) && !pending.has(id) &&
+          if(!wanted.has(id) && !loaded.has(id) && !pending.has(id) &&
               Date.now()>=(failed.get(id)??0) && canPrefetchBytes(reserved+TERRAIN_CHUNKS[id].bytes)){
             requestTile(id,true);reserved+=TERRAIN_CHUNKS[id].bytes;
             if(!approaching || pending.size+prefetched.size>=4)return;
@@ -141,8 +138,7 @@ export function createCourtyardStream(changed,read=readTile) {
     }
     let ready=true;
     for(const id of wanted){
-      if(visited.has(id))resident.set(id,visited.get(id));
-      if(prefetched.has(id)){admit(id,prefetched.get(id));prefetched.delete(id);}
+      if(loaded.has(id)){resident.set(id,loaded.get(id));prefetched.delete(id);}
       if(resident.has(id))continue;
       ready=false;
       requestTile(id);

@@ -62,7 +62,7 @@ async function receive(url,integrity,cache,address,chunk,verified,fresh=false) {
       read=bytes.byteLength;complete=true;
       headers.set('x-map-content-bytes',String(read));
       if(cache)storing=storeChunk(cache,address,new Response(bytes,{headers}));
-      const result=new Response(bytes,{headers});
+      const result={bytes,headers};
       verified?.(result);
       return result;
     }
@@ -90,7 +90,19 @@ async function receive(url,integrity,cache,address,chunk,verified,fresh=false) {
   return receive(url,integrity,cache,address,chunk,verified,true);
 }
 
-export async function readMapResource(url,asset,verifyCached=false,{earlyChunk=false}={}) {
+export function readMapResource(url,asset,verifyCached=false,{earlyChunk=false}={}) {
+  return readResource(url,asset,verifyCached,earlyChunk,(bytes,headers)=>new Response(bytes,{headers}));
+}
+
+// Terrain already has a complete verified buffer. Decode those bytes before
+// the next simulation tick without teeing and reading a second body stream.
+// Keep JSON errors outside the cache recovery path, like Response.json().
+export function readTerrainChunk(ref) {
+  return readResource(ref.url,{...ref,chunk:true},true,true,
+    async bytes=>JSON.parse(new TextDecoder().decode(bytes)));
+}
+
+async function readResource(url,asset,verifyCached,earlyChunk,consume) {
   const address=cacheAddress(asset.integrity), name=asset.chunk?chunkCache:assetCache;
   let cache;
   try {
@@ -107,7 +119,7 @@ export async function readMapResource(url,asset,verifyCached=false,{earlyChunk=f
       if(bytes.byteLength===asset.bytes){
         const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
         if('sha256-'+btoa(String.fromCharCode(...hash))===asset.integrity)
-          return new Response(bytes,{headers:local.headers});
+          return consume(bytes,local.headers);
       }
       await cache.delete(address);
     }
@@ -119,14 +131,16 @@ export async function readMapResource(url,asset,verifyCached=false,{earlyChunk=f
     // Keep the operation shared through the end of the cache write and
     // receipt. Worker responses still settle both before returning.
     let verified;
-    const early=asset.chunk && earlyChunk && verifyCached && new Promise(resolve=>{verified=resolve;});
-    const stored=receive(url,asset.integrity,cache,address,asset.chunk?asset.bytes:0,verified);
-    request={stored,ready:early?Promise.race([early,stored]):stored};
+    const early=asset.chunk && new Promise(resolve=>{verified=resolve;});
+    const stored=receive(url,asset.integrity,cache,address,asset.chunk,verified);
+    request={stored,early};
     pending.set(key,request);
     const release=()=>pending.delete(key);
     stored.then(release,release);
   }
-  return (await (earlyChunk && verifyCached?request.ready:request.stored)).clone();
+  const data=await (request.early && earlyChunk && verifyCached
+    ? Promise.race([request.early,request.stored]) : request.stored);
+  return asset.chunk?consume(data.bytes,data.headers):data.clone();
 }
 
 export async function removeObsolete(files,manifestIntegrity,retained=[]) {

@@ -132,7 +132,8 @@ function bumperFixture(memory=new Map()){
   doc.getElementById=()=>null;doc.querySelector=selector=>root.querySelector(selector);
   win.dispatchEvent=event=>win.emit(event.type);
   runInNewContext(readFileSync(new URL('../plate/desktop-bumper.js',import.meta.url),'utf8'),{
-    window:win,document:doc,localStorage:win.localStorage,innerWidth:390,innerHeight:844,
+    window:win,document:doc,localStorage:win.localStorage,
+    get innerWidth(){return win.innerWidth;},get innerHeight(){return win.innerHeight;},
     URLSearchParams,location:{search:''},Event,
     setTimeout:fn=>{const id=Symbol();timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)
   });
@@ -210,6 +211,72 @@ test('dragging the bumper carries the whole keyboard past the screen edge on the
   assert.ok(parseFloat(f.panel.style.left)+width>390);
   assert.equal(down.dataset.current,'true');
   assert.deepEqual(size(),[width,height]);
+});
+
+function resizeBumper(f,width,height){
+  f.root.clientWidth=f.win.innerWidth=width;
+  f.root.clientHeight=f.win.innerHeight=height;
+  f.win.emit('resize');
+}
+
+test('window resize keeps the active view dock after moving a different view to the other side',()=>{
+  const f=bumperFixture();
+  f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+  resizeBumper(f,1280,720);
+  f.wake(26,460,'mouse');
+  const handle=f.find('handle'),view=mode=>{f.win.ObservationMap={mode};f.board.refresh(true);};
+  const move=dx=>{
+    handle.emit('pointerdown',{pointerId:7,clientX:0,clientY:0});
+    handle.emit('pointermove',{pointerId:7,clientX:dx,clientY:0});
+    handle.emit('pointerup',{pointerId:7});
+  };
+  view('second');move(900);
+  const center=()=>parseFloat(f.bar.style.left)+f.bar.offsetWidth/2;
+  const right=center();assert.ok(right>960);
+  view('cinematic');move(-800);assert.ok(center()<320);
+  view('second');assert.equal(center(),right);
+  const before=[...f.memory];
+  for(const width of [990,1280]){
+    resizeBumper(f,width,610);
+    assert.ok(Math.abs(center()-right*width/1280)<.001,'Active dock switched to the other view');
+    assert.equal(parseFloat(f.panel.style.left)+parseFloat(f.panel.style.width)/2,center());
+  }
+  assert.deepEqual([...f.memory],before);
+});
+
+test('window resize preserves offscreen dock centers and scales custom dimensions without writing preferences',()=>{
+  const prefs={hud:{landscape:{'arcade.second':{bumper:{x:-.44,y:1.28,w:.22,h:.16}}}}};
+  const fallback={positions:{landscape:[.91,.65],portrait:[.21,.33]}};
+  const f=bumperFixture(new Map([['max.command-board.v1',JSON.stringify(prefs)],
+    ['backup-strats.desktop-bumper.v1',JSON.stringify(fallback)]]));
+  f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+  f.wake(30,300,'touch');
+  const before=[...f.memory];
+  for(const [w,h] of [[1280,720],[990,640],[1280,720]]){
+    resizeBumper(f,w,h);
+    assert.equal(f.bar.style.width,w*.22+'px');
+    assert.equal(f.bar.style.height,h*.16+'px');
+    assert.ok(Math.abs(parseFloat(f.bar.style.left)+f.bar.offsetWidth/2+w*.44)<.001);
+    assert.ok(Math.abs(parseFloat(f.bar.style.top)+f.bar.offsetHeight/2-h*1.28)<.001);
+  }
+  resizeBumper(f,390,844);
+  assert.equal(f.bar.style.width,'');
+  assert.equal(f.bar.style.height,'');
+  assert.equal(parseFloat(f.bar.style.left),.21*(390-f.bar.offsetWidth));
+  assert.equal(parseFloat(f.bar.style.top),.33*(844-f.bar.offsetHeight));
+  assert.deepEqual([...f.memory],before);
+});
+
+test('window resize retains a single saved dock axis and the other axis keeps its orientation fallback',()=>{
+  const prefs={hud:{landscape:{'arcade.second':{bumper:{x:.14}}}}};
+  const f=bumperFixture(new Map([['max.command-board.v1',JSON.stringify(prefs)],
+    ['backup-strats.desktop-bumper.v1',JSON.stringify({positions:{landscape:[.88,.38]}})]]));
+  f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+  f.wake(30,300,'mouse');
+  resizeBumper(f,1280,720);
+  resizeBumper(f,940,560);
+  assert.ok(Math.abs(parseFloat(f.bar.style.left)+f.bar.offsetWidth/2-.14*940)<.001);
+  assert.equal(parseFloat(f.bar.style.top),.38*(560-f.bar.offsetHeight));
 });
 
 test('bumper configuration uses key pages to choose, save and remove a shortcut',()=>{
@@ -523,6 +590,28 @@ test('a hidden keyboard loadout keeps physical movement until release or a block
   assert.equal(f.panel.hidden,true);
 });
 
+test('a key released while a dialog owns input stays released on return to the hidden board and its widget',()=>{
+  const f=fixture();
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up']});
+  f.win.MAXCommandBoard.changeLoadout('keyboard',{visible:false});
+  const key=type=>f.win.emit(type,{code:'KeyW',target:f.canvas});
+  const face=()=>f.root.querySelector('.cb-widget-face');
+  key('keydown');
+  assert.ok(face().hasAttribute('data-physical'));
+  f.active(false);
+  key('keyup');
+  f.active(true);
+  assert.equal(f.panel.hidden,true);
+  assert.equal(face().hasAttribute('data-physical'),false);
+  assert.equal(face().hasAttribute('data-held'),false);
+  assert.equal(f.panel.querySelector('[data-code=KeyW]').hasAttribute('data-physical'),false);
+  assert.deepEqual(f.keys,[['up',true,'key:KeyW'],['up',false,'key:KeyW']]);
+  key('keydown');
+  assert.ok(face().hasAttribute('data-held'));
+  key('keyup');
+  assert.equal(f.keys.length,4);
+});
+
 test('compact keys follow the staggered board and retain only saved loadout offsets',()=>{
   const f=fixture(customHud()),registry=f.win.MAXCommandBoard;
   const w=f.cap('KeyW'),a=f.cap('KeyA'),original=registry.loadoutBox('play.up');
@@ -694,6 +783,29 @@ test('editor moves the attached pair offscreen per loadout and keeps detached ke
   assert.deepEqual(read()[active].bumper,{x:-1.6,y:-1.4,removed:true});
 });
 
+for(const mode of ['move','resize'])test('Done saves the widget '+mode+' before pointer release',()=>{
+  const f=fixture();
+  f.board.openLayout(undefined,'play.up');
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  hit('F12');
+  const widget=f.root.querySelector('.cb-widget');
+  const target=mode==='resize'?widget.querySelector('.cb-widget-grip'):widget;
+  const original=f.win.MAXCommandBoard.loadoutBox('widget-1');
+  widget.emit('pointerdown',{target,pointerId:5,clientX:10,clientY:30});
+  widget.emit('pointermove',{pointerId:5,clientX:70,clientY:62});
+  const preview=f.win.MAXCommandBoard.loadoutBox('widget-1');
+  assert.ok(mode==='resize'?preview.w>original.w:preview.x>original.x);
+  hit('Escape');
+  // The old pointer target can disappear before its release arrives.
+  const reopened=fixture(f.memory).win.MAXCommandBoard.loadoutBox('widget-1');
+  for(const axis of ['x','y','w','h'])assert.equal(reopened[axis],preview[axis],axis);
+  const saved=f.memory.get('max.command-board.v1');
+  widget.emit('pointermove',{pointerId:5,clientX:90,clientY:150});
+  widget.emit('pointerup',{pointerId:5});
+  assert.equal(f.memory.get('max.command-board.v1'),saved);
+  assert.deepEqual(f.root.querySelectorAll('.cb-widget-face').map(k=>k.dataset.code),['KeyW']);
+});
+
 for(const source of ['physical','touch','assistive'])test(source+' keyboard controls edit widgets without a separate toolbar',()=>{
   const f=fixture();
   f.board.openLayout(undefined,'play.up');
@@ -758,6 +870,66 @@ test('Insert follows the highlighted widget after switching back to a loadout wi
   const saved=JSON.parse(f.memory.get('max.command-board.v1')).hud.portrait;
   assert.deepEqual(saved['arcade.cinematic']['widget-1'].keys,['play.up']);
   assert.deepEqual(f.keys,[]);
+});
+
+test('the nested Control layout page stays open until Done returns to Key bindings',()=>{
+  const f=fixture();
+  const hit=code=>{
+    for(const type of ['keydown','keyup'])f.win.emit(type,{code,target:f.canvas});
+  };
+  const id='plate-instruments';
+  let paints=0;
+  const render=()=>{
+    paints++;
+    f.board.openPage({id,title:'Key bindings',items:[{id:'layout',label:'Control layout',run(){
+      f.board.openLayout(render);
+      // A dialog control refreshes its commands only while its page is still showing.
+      if(f.board.pageId===id)render();
+    }}]});
+  };
+  render();
+  hit(f.command('layout').dataset.code);
+  assert.equal(f.board.pageId,null);
+  assert.equal(f.board.locateCommand(id,'layout'),false);
+  assert.equal(paints,1);
+  assert.equal(f.panel.dataset.view,'edit');
+  assert.equal(f.root.querySelectorAll('.command-board').length,1);
+  assert.equal(f.board.blocking,true);
+  hit('F12');
+  hit('Escape');
+  assert.equal(f.board.pageId,id);
+  assert.equal(paints,2);
+  assert.equal(f.root.querySelector('.cb-layout-editor'),null);
+  f.board.close();
+  assert.deepEqual(f.root.querySelectorAll('.cb-widget-face').map(k=>k.dataset.code),['KeyW']);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('releasing W and Alt in the layout editor clears depressed keys on the board and widget',()=>{
+  const f=fixture();
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up']});
+  const key=(type,code,altKey=false)=>f.win.emit(type,{code,altKey,target:f.canvas});
+  const widget=()=>f.root.querySelector('.cb-widget-face');
+  key('keydown','KeyW');
+  assert.ok(widget().hasAttribute('data-physical'));
+  assert.ok(widget().hasAttribute('data-held'));
+  key('keydown','AltLeft',true);
+  key('keydown','F2',true);
+  key('keyup','F2',true);
+  key('keyup','AltLeft');
+  key('keyup','KeyW');
+  assert.equal(f.panel.dataset.view,'edit');
+  assert.deepEqual(f.panel.querySelectorAll('[data-physical]').map(el=>el.dataset.code),[]);
+  key('keydown','Escape');
+  key('keyup','Escape');
+  assert.equal(widget().hasAttribute('data-physical'),false);
+  assert.equal(widget().hasAttribute('data-held'),false);
+  assert.deepEqual(f.keys,[['up',true,'key:KeyW'],['up',false,'key:KeyW']]);
+  key('keydown','KeyW');
+  assert.ok(widget().hasAttribute('data-physical'));
+  key('keyup','KeyW');
+  assert.equal(widget().hasAttribute('data-physical'),false);
+  assert.equal(f.keys.length,4);
 });
 
 test('rotation during editing ends the old drag and resolves widget membership in the new orientation',()=>{

@@ -6,6 +6,7 @@ import {createPeerTurns} from './peer-turns.js';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const samePose=(a,b)=>a && b && ['x','y','z'].every(k=>Number.isSafeInteger(a[k]) && a[k]===b[k]);
 const emptyDiscovery=()=>({peers:[],links:[]});
+const racePhases=['accepted','offer','answer','open'];
 const bytes=value=>new TextEncoder().encode(value).length;
 
 export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear,said}={}) {
@@ -43,15 +44,27 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     return a.channel?.readyState==='open' && a.pc.connectionState!=='disconnected' &&
       a.pc.connectionState!=='failed' && a.channel.bufferedAmount<32768;
   }
-  function probeRaceChannel(a) {
-    const now=browser.performance.now();
-    if(openRaceChannel(a)){
-      if(now-(a.probeAt??-Infinity)<600)return;
-      a.probeAt=Math.floor(now);send(a,{t:'turn-ping',time:a.probeAt});
-    }else if((!a.channel || a.channel.readyState==='closed' || a.pc.connectionState==='failed') && now>=(a.reconnectAt??0)){
-      a.reconnectAt=now+12000;
-      signal({id:a.id,op:'reconnectRace',rtcEpoch:a.rtcEpoch??0}).catch(()=>{});
+  function probeRaceChannel(a,missing) {
+    const now=browser.performance.now(),reconnectMs=12000;
+    // A channel can remain "open" through a silent path failure. A slow
+    // reply still proves liveness, independently of the fast-resume limit.
+    if(a.turnDriver.active){
+      a.silentSince??=now;
+      if((!a.channel || a.channel.readyState==='closed' || a.pc.connectionState==='failed' ||
+          now-a.silentSince>=reconnectMs) && now>=(a.reconnectAt??0)){
+        a.reconnectAt=now+reconnectMs;
+        signal({id:a.id,op:'reconnectRace',rtcEpoch:a.rtcEpoch??0}).catch(()=>{});
+        return;
+      }
     }
+    // A manually submitted turn can finish before the next 600 ms ping.
+    // Give a pending repair one prompt probe on entry to a new turn.
+    const round=missing && a.turnDriver.state?.round;
+    if(!openRaceChannel(a) || (now-a.probeAt<600 && (!round || round===a.probeRound)))return;
+    a.probeRound=round;a.probeAt=Math.floor(now);
+    for(const at of a.probes.keys())if(now-at>reconnectMs)a.probes.delete(at);
+    a.probes.set(a.probeAt,missing);
+    send(a,{t:'turn-ping',time:a.probeAt,missingProofs:missing});
   }
   function ready(a,limit=131072){
     if(!a || !connected(a) || a.channel?.readyState!=='open')throw Object.assign(Error('Waiting for a listener to connect.'),{peerTransport:true});
@@ -88,6 +101,21 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       text:entry.text,entry:entry.kind==='text'?null:entry,here:a.here,expiry:Date.now()+30000});
     deliver();
   }
+  function sendHandshake(a,message){
+    const {pc,phase}=a;
+    a.retrySignal=null;
+    return signal(message).catch(error=>{
+      if(!connected(a) || a.pc!==pc || a.phase!==phase)return;
+      const {status,retryAfterMs}=error;
+      if(a.turns && (!status || status===408 || status===429 || status>=500)){
+        // Keep the same ICE description and epoch. A later observation of
+        // the next gateway phase supersedes any lost response.
+        const delay=Number.isSafeInteger(retryAfterMs)?Math.max(750,retryAfterMs):750;
+        a.retrySignal={message,at:browser.performance.now()+delay};
+      }else if(a.turns && [401,403,404,410].includes(status))detach(a,error.message,false);
+      else channelFailed(a,error.message);
+    });
+  }
   function bind(a,c){
     if(!connected(a) || c.label!=='world-'+a.kind || a.channel){c.close();return;}
     a.channel=c;
@@ -108,14 +136,19 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
           if(a.turnDriver && !a.turnDriver.active && (a.race.state().backlog>=8 || a.channel?.bufferedAmount>=32768))a.turnDriver.begin('network');
           if(a.turnDriver?.active){
             a.turnDriver.tick();
-            try{probeRaceChannel(a);}catch{channelFailed(a,'Direct link interrupted.');}
-          }else a.race.tick();
+            probeRaceChannel(a,a.race.missingProofs());
+          }else{
+            a.silentSince=null;
+            a.race.tick();
+            const missing=a.turnDriver && a.race.missingProofs();
+            if(missing)probeRaceChannel(a,missing);
+          }
           const {local,remote}=a.race.state();
           if(Math.hypot(local.x-remote.x,local.y-remote.y,local.z-remote.z)>=16000)detach(a,'Racers left the nearby field.');
         }catch(e){if(e.peerTransport)channelFailed(a,e.message);else detach(a,e.message);}},1000/30);
         note='Direct race connected.';
       }
-      if(a.initiator)signal({op:'open',id:a.id,rtcEpoch:a.rtcEpoch}).catch(e=>channelFailed(a,e.message));
+      if(a.initiator)void sendHandshake(a,{op:'open',id:a.id,rtcEpoch:a.rtcEpoch});
     };
     c.onmessage=e=>{
       if(!connected(a))return;
@@ -124,9 +157,13 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
         if(typeof data!=='string' || data.length>54000)throw Error('Invalid peer message.');
         const m=JSON.parse(data);
         account(a.kind==='race'?'race-input-or-receipt':'utterance',bytes(data),true,'received');
-        if(a.turnDriver && m.t==='turn-ping' && Number.isSafeInteger(m.time))send(a,{t:'turn-pong',time:m.time});
-        else if(a.turnDriver && m.t==='turn-pong'){
-          const now=browser.performance.now();
+        if(a.turnDriver && m.t==='turn-ping' && Number.isSafeInteger(m.time)){
+          send(a,{t:'turn-pong',time:m.time,proofs:a.race.proofsFor(m.missingProofs)});
+        }else if(a.turnDriver && m.t==='turn-pong'){
+          if(!a.probes.has(m.time))return;
+          const now=browser.performance.now(),missing=a.probes.get(m.time);
+          a.probes.delete(m.time);a.silentSince=now;
+          if(missing)a.race.repair(missing,m.proofs);
           if(m.time===a.probeAt && now-m.time<250)a.quickAck=now;
         }else if(a.kind==='race')a.race.receive(m);
         else receive(a,m);
@@ -151,6 +188,7 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
   async function connect(link){
     let a=connections.get(link.id),operatingPc;
     try{
+      if(a && (link.rtcEpoch??0)<(a.rtcEpoch??0))return;
       if(!a || (link.rtcEpoch??0)>(a.rtcEpoch??0)){
         if(a){
           browser.clearTimeout(a.handshake);a.pc.onconnectionstatechange=a.pc.ondatachannel=null;
@@ -159,20 +197,27 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
         }
         const ice=browser.document?.querySelector?.('meta[name="world-ice-servers"]')?.content;
         const pc=new browser.RTCPeerConnection(ice?{iceServers:JSON.parse(ice)}:undefined);
-        a=Object.assign(a??{},link,{pc,phase:'',channel:null,quickAck:-Infinity});connections.set(a.id,a);
+        a=Object.assign(a??{},link,{pc,phase:'',channel:null,quickAck:-Infinity,
+          probeAt:-Infinity,probes:new Map(),silentSince:null,retrySignal:null});connections.set(a.id,a);
         a.handshake=browser.setTimeout(()=>channelFailed(a,'Direct connection timed out.'),25000);
         pc.ondatachannel=e=>bind(a,e.channel);
         pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))channelFailed(a,'Direct connection failed.');};
       }
       operatingPc=a.pc;
-      if(a.phase===link.phase)return;
-      a.phase=link.phase;
+      if(a.phase===link.phase){
+        if(a.retrySignal && browser.performance.now()>=a.retrySignal.at)await sendHandshake(a,a.retrySignal.message);
+        return;
+      }
+      if(a.turns && racePhases.indexOf(link.phase)<racePhases.indexOf(a.phase))return;
+      a.retrySignal=null;a.phase=link.phase;
       if(link.initiator && link.phase==='accepted'){
         bind(a,a.pc.createDataChannel('world-'+a.kind,{ordered:true}));
-        const sdp=await gathered(a,operatingPc,await operatingPc.createOffer());await signal({id:a.id,op:'offer',sdp,rtcEpoch:link.rtcEpoch});
+        const sdp=await gathered(a,operatingPc,await operatingPc.createOffer());
+        await sendHandshake(a,{id:a.id,op:'offer',sdp,rtcEpoch:link.rtcEpoch});
       }else if(!link.initiator && link.phase==='offer'){
         await a.pc.setRemoteDescription({type:'offer',sdp:link.description});
-        const sdp=await gathered(a,operatingPc,await operatingPc.createAnswer());await signal({id:a.id,op:'answer',sdp,rtcEpoch:link.rtcEpoch});
+        const sdp=await gathered(a,operatingPc,await operatingPc.createAnswer());
+        await sendHandshake(a,{id:a.id,op:'answer',sdp,rtcEpoch:link.rtcEpoch});
       }else if(link.initiator && link.phase==='answer')await a.pc.setRemoteDescription({type:'answer',sdp:link.description});
     }catch(e){if(a && (!operatingPc || operatingPc===a.pc))channelFailed(a,e.message);else if(!a){note=e.message;signal({op:'close',id:link.id}).catch(()=>{});}}
   }

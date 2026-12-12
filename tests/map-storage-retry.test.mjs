@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {cacheAddress,chunkCache,readMapResource} from '../plate/map-storage.js';
+import {loadMapChunk} from '../plate/map-stream.js';
 import {readNetworkReceipts} from '../plate/network-receipts.js';
 
 const realFetch=globalThis.fetch.bind(globalThis);
@@ -105,6 +106,60 @@ test('an early reader never admits a failed retry and can retry again after the 
   assert.equal(writes,0);assert.equal(calls.length,2);
   assert.equal(await (await immediate()).text(),body);
   assert.equal(calls.length,3);assert.equal(writes,1);
+});
+
+test('verified terrain can join a worker write in progress without another response stream',async t=>{
+  const url='/joining-tile.json',text='\uFEFF[{"name":"Entrée"},{"x":14}]';
+  const ref={url,chunk:true,bytes:Buffer.byteLength(text),integrity:'sha256-'+createHash('sha256').update(text).digest('base64')};
+  let release,entered,stored,finished=false;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const writing=new Promise(resolve=>{entered=resolve;});
+  const fetches=t.mock.method(globalThis,'fetch',async (source,options)=>{
+    assert.equal(source.pathname,url);
+    assert.equal(options.integrity,ref.integrity);
+    return realFetch('data:application/json,'+encodeURIComponent(text),options);
+  });
+  chunks(t,{async match(){},async put(key,response){stored=response;entered();await gate;},async keys(){return [];}});
+  const worker=readMapResource(url,ref,true).then(r=>{finished=true;return r;});
+  await writing;
+  try{
+    const page=loadMapChunk(ref,true);
+    const observed=await Promise.race([page,new Promise(resolve=>setImmediate(()=>resolve('waiting on storage')))]);
+    assert.deepEqual(observed,[{name:'Entrée'},{x:14}]);
+    assert.equal(finished,false);
+  }finally{release();}
+  const result=await worker;
+  assert.equal(result.headers.get('x-map-content-bytes'),String(ref.bytes));
+  assert.deepEqual(await result.json(),await stored.json());
+  assert.equal(fetches.mock.callCount(),1);
+});
+
+test('verified cache hits decode the checked bytes directly and preserve JSON errors',async t=>{
+  const url='/cached-terrain.json';
+  let body;
+  const ref=value=>{
+    body=value;
+    return {url,bytes:Buffer.byteLength(body),integrity:'sha256-'+createHash('sha256').update(body).digest('base64')};
+  };
+  const fetches=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected read');});
+  chunks(t,{async match(){return new Response(body);}});
+  const parse=t.mock.method(Response.prototype,'json');
+  assert.deepEqual(await loadMapChunk(ref('[{"z":23}]'),true),[{z:23}]);
+  await assert.rejects(loadMapChunk(ref('bad json'),true),SyntaxError);
+  assert.equal(fetches.mock.callCount(),0);
+  assert.equal(parse.mock.callCount(),0,'avoid queuing a second stream after verifying a terrain body');
+});
+
+test('an older chunk at the same URL cannot mask a concurrent new release',async t=>{
+  const url='/shared-terrain.json';
+  const ref=value=>({url,bytes:value.length,integrity:'sha256-'+createHash('sha256').update(value).digest('base64')});
+  const previous=ref('[1]'),next=ref('[2]');
+  chunks(t,{async match(){},async put(){},async keys(){return [];}});
+  t.mock.method(globalThis,'fetch',async (source,options)=>{
+    const body=options.integrity===previous.integrity?'[1]':'[2]';
+    return realFetch('data:application/json,'+encodeURIComponent(body),options);
+  });
+  assert.deepEqual(await Promise.all([loadMapChunk(previous,true),loadMapChunk(next,true)]),[[1],[2]]);
 });
 
 test('a refused cache write still delivers independent verified copies and a single receipt',async t=>{

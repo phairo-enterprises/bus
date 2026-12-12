@@ -137,6 +137,75 @@ test('a held view finishes uneven offscreen tile scans across idle slices',()=>{
   }finally{proxies.dispose();geometry.dispose();material.dispose();}
 });
 
+test('a fixed local recovery scans beyond 24 candidates but never past the idle deadline',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const lens=new T.PerspectiveCamera(60,1,1,10000);
+  const geometry=new T.SphereGeometry(5,12,8),material=new T.MeshBasicMaterial();
+  const proxies=createEnvironmentProxies(T);
+  lens.updateMatrixWorld();
+  let seen=0;
+  const intersects=T.Frustum.prototype.intersectsObject;
+  t.mock.method(T.Frustum.prototype,'intersectsObject',function(o){
+    seen++;now+=.125;
+    return intersects.call(this,o);
+  });
+  try{
+    const meshes=Array.from({length:80},()=>{
+      const mesh=new T.Mesh(geometry,material);
+      mesh.position.z=400;mesh.updateMatrixWorld();return mesh;
+    });
+    proxies.indexRoots(meshes.slice(0,57),'world');
+    proxies.addTerrain('edge',meshes.slice(57),'tile');
+    assert.equal(proxies.warm(origin,origin,lens,512,8),false);
+    assert.equal(seen,24);
+    assert.equal(proxies.warm(origin,origin,lens,512,4,true),false);
+    assert.equal(seen,32);
+    assert.equal(proxies.warm(origin,origin,lens,512,11,true),true);
+    assert.equal(seen,80);
+  }finally{proxies.dispose();geometry.dispose();material.dispose();}
+});
+
+test('unreducible visible meshes do not add a frame of local recovery per mesh',t=>{
+  t.mock.method(performance,'now',()=>0);
+  const lens=new T.PerspectiveCamera(60,1,1,10000),material=new T.MeshBasicMaterial();
+  const meshes=Array.from({length:32},()=>{
+    const mesh=new T.Mesh(new T.OctahedronGeometry(4),material);
+    mesh.position.z=-100;mesh.updateMatrixWorld();return mesh;
+  });
+  const budget={spent:0,unclaimed:0},proxies=createEnvironmentProxies(T,budget);
+  lens.updateMatrixWorld();
+  try{
+    proxies.indexRoots(meshes,'world');
+    assert.equal(proxies.warm(origin,origin,lens,512,4),false);
+    assert.equal(proxies.warm(origin,origin,lens,512,4,true),true);
+    assert.equal(budget.unclaimed,0);
+    assert.ok(meshes.every(mesh=>mesh.geometry===mesh.environmentLod.geometry));
+  }finally{proxies.dispose();for(const mesh of meshes)mesh.geometry.dispose();material.dispose();}
+});
+
+for(const tiled of [false,true])test('a held local turn revisits skipped meshes after an aim change in '+(tiled?'terrain':'the base stage'),t=>{
+  t.mock.method(performance,'now',()=>0);
+  const lens=new T.PerspectiveCamera(60,1,1,10000),budget={spent:0,unclaimed:0};
+  const geometry=new T.SphereGeometry(5,12,8),material=new T.MeshBasicMaterial();
+  const proxies=createEnvironmentProxies(T,budget);
+  lens.updateMatrixWorld();
+  try{
+    const meshes=Array.from({length:25},(_,i)=>{
+      const mesh=new T.Mesh(geometry,material);
+      mesh.position.set(i?2000:0,0,400);mesh.updateMatrixWorld();return mesh;
+    });
+    if(tiled)proxies.addTerrain('gate',meshes,'tile');
+    else proxies.indexRoots(meshes,'world');
+    assert.equal(proxies.warm(origin,origin,lens,512,8),false);
+    assert.equal(budget.unclaimed,0);
+    const behind={...origin,yawDelta:Math.PI};
+    assert.equal(proxies.warm(behind,origin,lens,512,8,true),true);
+    assert.equal(budget.unclaimed,1);
+    assert.equal(meshes[0].geometry,geometry);
+  }finally{proxies.dispose();geometry.dispose();material.dispose();}
+});
+
 test('a new aim or terrain set invalidates completed parts of a pending warm scan',()=>{
   const lens=new T.PerspectiveCamera(60,1,1,10000),budget={spent:0,unclaimed:0};
   const geometry=new T.SphereGeometry(5,12,8),material=new T.MeshBasicMaterial();
