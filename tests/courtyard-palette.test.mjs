@@ -100,7 +100,8 @@ test('a clear walking panel covers the recessed deck between the four glazed cor
     if(corner){assert.ok(panes.includes(object));continue;}
     assert.equal(object,cover);
     const backing=hits[1];assert.equal(backing.object,body);
-    assert.ok(backing.point.y<=point.y-court.radius/8 && backing.point.y>point.y-courtPlate.thickness);
+    assert.ok(Math.abs(point.y-backing.point.y-court.radius/4)<.0001);
+    assert.ok(backing.face.normal.equals(new T.Vector3(0,1,0)),'A single supporting plane spans the colored seams');
     tones.add(new T.Color().fromBufferAttribute(body.geometry.attributes.color,backing.face.a).getHex());
   }
   assert.ok(tones.size>=4);
@@ -153,7 +154,7 @@ test('stock approaches use one clear sheet per plate above a sealed frame, inclu
       const top=-p.floor-(p.gradeX??0)*u-(p.gradeZ??0)*v;
       assert.ok(Math.abs(hits[0].point.y-top)<.0001,name);
       assert.ok(hits[1].object.material.depthWrite && !hits[1].object.material.transparent);
-      assert.ok(hits[1].point.y<top && hits[1].point.y>top-p.thickness);
+      assert.ok(Math.abs(top-hits[1].point.y-Math.min(court.radius/4,p.thickness/3))<.0001);
     }
     const changed=new T.Group();
     buildPaving(T,changed,x=>x,{plates:[{...p,color:0xabc123}]});

@@ -148,19 +148,14 @@ const foundations=worldSpace.foundationCount;
 export const workshopSlabs=standalone?worldSpace.plates:
   [...worldSpace.plates.slice(0,foundations),...TERRAIN_OVERVIEW,...worldSpace.plates.slice(foundations)];
 
-// The walk surface stays on the authored plane. Recess the opaque backing
-// inside the original slab, including the seams. The coarse glass and the
-// backing can use slightly different raster cells at grazing angles.
-// The transparent cover and the original underside bound the same volume.
-// Keep each bevel shallower than the eye's grazing angle across the deck.
-// Otherwise the seam hides the backing along a band behind the clear sheet.
-const deckSlope=court.radius/Math.hypot(courtPlate.maxX-courtPlate.minX,courtPlate.maxZ-courtPlate.minZ);
+// Keep the clear sheet on the authored plane and the tinted facets on
+// a second, parallel plane inside the slab. At grazing angles a depth
+// texel can straddle two facets. A shared support plane keeps the eye's
+// slope correction exact, including at a grade or a panel seam.
 function insetCap(top,thickness,face){
-  const recess=Math.min(court.radius/8,thickness*.25);
+  const recess=Math.min(court.radius/4,thickness/3);
   const rim=top.map(([x,y,z])=>[x,y-recess,z]);
   const center=rim[0].map((v,i)=>(v+rim[2][i])*.5);
-  const run=Math.min(Math.abs(center[0]-top[0][0]),Math.abs(center[2]-top[0][2]));
-  center[1]-=Math.min(thickness*.55-recess,run*deckSlope);
   const tones=[.93,.65,1,.53];
   for(let i=0;i<4;i++)face(rim[i],rim[(i+1)%4],center,tones[i]);
 }
