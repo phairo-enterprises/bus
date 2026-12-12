@@ -24,21 +24,30 @@ function runTo(from,to,ticks){
   return {x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,z:from.z+(to.z-from.z)*t};
 }
 
+// The shared Jungle keeps its map and roster identity across exterior toggles.
+// Only simulated residents and parked World bodies belong to the exterior.
+const exteriorBody=peer=>peer.kind==='approximation' || peer.kind==='parked';
 export function createDistantActorView(){
   let tracks=new Map(),lastMap,lastTick;
-  function update(poses,map,tick,eye,range,fromWorld,secondaryEye,departures){
-    if(!Number.isFinite(tick))return poses;
+  function update(poses,map,tick,eye,range,fromWorld,secondaryEye,departures,showExterior=true){
+    const visible=track=>showExterior || !track || !exteriorBody(track.peer)?track:undefined;
+    if(!Number.isFinite(tick)){
+      if(showExterior)return poses;
+      tracks=new Map([...tracks].filter(([,track])=>visible(track)));
+      return poses.filter(peer=>!exteriorBody(peer));
+    }
     if(lastMap!==map || tick<lastTick){tracks.clear();lastTick=tick;}
     const elapsed=tick-(lastTick??tick),next=new Map(),result=[];
     for(const peer of poses){
+      if(!showExterior && exteriorBody(peer))continue;
       // A local simulation already knows the full-resolution pose. The scope
       // can use that pose immediately, including the first sampled frame.
       if(peer.ghost || peer.id==null || peer.kind==='approximation' && (fromWorld || peer.vehicle || !peer.farMotion) ||
          ![peer.x,peer.y,peer.z].every(Number.isFinite)){
         result.push(peer);continue;
       }
-      const old=tracks.get(peer.id);
-      const seed=!old && fromWorld?.map===map?fromWorld.tracks?.get(peer.id):null;
+      const old=visible(tracks.get(peer.id));
+      const seed=!old && fromWorld?.map===map?visible(fromWorld.tracks?.get(peer.id)):null;
       const previous=old??seed;
       const far=peer.wireCoarse || !fromWorld && distance(peer,eye)>range && (!secondaryEye || distance(peer,secondaryEye)>range);
       let sample,receipt,target=peer;
@@ -91,10 +100,10 @@ export function createDistantActorView(){
     for(const exit of departures??[]){
       if(next.has(exit.id))continue;
       const prior=tracks.get(exit.id)??(fromWorld?.map===map && fromWorld.tracks?.get(exit.id));
-      if(prior && distance(prior.pose,exit)<=cell*8)tracks.set(exit.id,{...prior,exit});
+      if(visible(prior) && distance(prior.pose,exit)<=cell*8)tracks.set(exit.id,{...prior,exit});
     }
     for(const [id,old] of tracks){
-      if(!old.exit || next.has(id) || poses.some(p=>p.id===id))continue;
+      if(!old.exit || next.has(id) || !visible(old) || poses.some(p=>p.id===id))continue;
       const pose=runTo(old.pose,old.exit,elapsed);
       if(pose===old.exit)continue;
       next.set(id,{...old,pose});

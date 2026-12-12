@@ -43,6 +43,51 @@ function graphics(t){
 }
 
 for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
+  test(name+' keeps private room architecture independent of the shared Jungle trial',async t=>{
+    const {sharedJungleWorld}=await import('../plate/shared-jungle-world.js');
+    const {createWorldPlay}=await import('../plate/world-play.js');
+    const data=new Map(),browser=Object.assign(new EventTarget(),{
+      localStorage:{getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)},
+      document:{cookie:''},location:new URL('https://fixture.invalid/'),crypto,performance,setTimeout,clearTimeout
+    });
+    const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+    game.start({mode:'play'});
+    const world=createWorldPlay(game,()=>null,()=>{},browser);
+    t.after(()=>{world.disconnect();game.destroy();});
+    const rooms=world.waitRooms;
+    const made=await rooms.command({op:'create',name:'Study',admission:'approval'});
+    await rooms.command({op:'enter',roomId:made.rooms[0].id});
+    let renderer;
+    t.after(()=>renderer?.destroy());
+    renderer=create(graphics(t));
+    const scene=()=>world.view(game.getState());
+    const room=scene().map;
+    assert.ok(room.waitRoom && room.sharedJungle);
+    const measured=new Set(room.jungleGround.measured.plates.map(p=>p.id));
+    function draw(){
+      let solids;
+      renderer.draw(scene(),{wakeMap:true,reducedMotion:true,drawMap(){
+        solids=renderer.fields.mapSolids();
+        return {visionOpacity:0};
+      }});
+      return solids;
+    }
+    const trial=p=>p.model?.name.startsWith('Super S9 / ') || p.model?.userData.plateId?.startsWith('jungle-tree-');
+    const inside=draw();
+    assert.ok(inside.some(p=>measured.has(p.model?.userData.plateId)));
+    assert.ok(!inside.some(trial));
+    assert.ok(game.setRatRaceActive(true));
+    for(const visible of [true,false]){
+      assert.ok(game.setRaceExteriorVisible(visible));
+      const next=draw();
+      assert.equal(next.length,inside.length);
+      assert.ok(next.every((p,i)=>p.model===inside[i].model));
+    }
+    await rooms.command({op:'leave'});
+    assert.ok(!scene().map.waitRoom && scene().ratRaceActive);
+    assert.ok(draw().some(trial));
+  });
+
   test(name+' holds the opening lens in world space, respects manual shots and returns the parked observer',async t=>{
     const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.3,async readTerrainTile(id){
       return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));

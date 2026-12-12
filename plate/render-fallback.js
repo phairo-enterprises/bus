@@ -442,7 +442,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     // Keep the measured terrain and trial in the same coordinate frame as the court.
     // The registered survey supplies its own ground. Only the gates use block().
     const jungleRoots=new Map();
-    if(mountedJungle){
+    if(mountedJungle && !state.map.waitRoom){
       const first=stage.children.length;
       function trialBlock(parent,...args){
         const part=block(parent,...args);
@@ -918,11 +918,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const shared=state.map.sharedJungle;
     if(mountedJungle!==shared || (!shared && mapId!==state.mapId) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
     else if(roomSignature!==layout || plateLayout!==space?.plates){
-      if(courtyardStage?.refresh(priorResidency,state.map.worldLayout,space,updateCities)){
+      if(!state.map.waitRoom && courtyardStage?.refresh(priorResidency,state.map.worldLayout,space,updateCities)){
         priorResidency=residency;roomSignature=layout;plateLayout=space.plates;dirty=true;
       }else build(state,options.cabinetStills);
     }
-    const trial=!shared || state.ratRaceActive===true,exteriorOn=!shared || !trial || state.raceExteriorVisible!==false;
+    const trial=!shared || (!state.map.waitRoom && state.ratRaceActive===true);
+    const exteriorOn=!shared || !trial || state.raceExteriorVisible!==false;
     if(trial!==trialVisible || exteriorOn!==exteriorVisible || mapId!==state.mapId)dirty=true;
     trialVisible=trial;exteriorVisible=exteriorOn;mapId=state.mapId;
     const inspecting=Boolean(options.newsroomExpanded);
@@ -1083,7 +1084,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const secondary=options.program ? state.observationAvatar : scope;
     mapScope=secondary?.mapId===mapId ? (optic || comparison.active()?secondary:pixelPose(secondary)) : null;
     const displayedPeers=distantActors.update(options.peers??state.peers??[],state.peerSpace??mapId,state.tick,state.actor,
-      middle*unit,optic?(options.sampledOccupants??{}):null,mapScope,state.peerExits);
+      middle*unit,optic?(options.sampledOccupants??{}):null,mapScope,state.peerExits,exteriorVisible);
     const primary=opticalEye?fieldObserver(a,volume.origin):body;
     primary.halfAngle=Math.PI;
     const observers=mapScope?[primary,fieldObserver(mapScope)]:[primary];

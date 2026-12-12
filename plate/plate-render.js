@@ -888,7 +888,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // A same-map layout replacement draws new materials with the old
     // programs. Release old program references after the replacement draw.
     const {map}=state,hub=map.id==='backup-strats' || !!map.sharedJungle, exhibit=map.cabinetExhibit;
-    const course=map.sharedJungle??map;
+    // Wait rooms render shared colliders as local architecture, without trial art.
+    const course=map.waitRoom && map.sharedJungle?{}:map.sharedJungle??map;
     // Pave only the native World. The survey draws the measured plates once.
     const exterior=map.jungleGround?.exterior??map.space;
     const refresh=priorResidency && hub && !map.waitRoom && exterior?.courtyardResidency;
@@ -897,7 +898,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       else resource.dispose();
     }
     transient.clear();
-    jungle=map.sharedJungle?{course,inside:new Set(),gates:[]}:null;
+    jungle=map.sharedJungle?{course:map.sharedJungle,inside:new Set(),gates:[]}:null;
     stagePaint=stageColors(course.depthCourse?.style);
     spatialStage=Boolean(map.space || map.room);
     sky.visible=Boolean(map.space);
@@ -982,7 +983,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           .rotation.y=Math.atan2(-z,x);
       }
     } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0,floorWindows);
-    if(jungle || course.surveyRevision)mountRegisteredSurvey(T,stage,perMap,course,true);
+    if((jungle && !map.waitRoom) || course.surveyRevision)mountRegisteredSurvey(T,stage,perMap,course,true);
     for(const slope of course.slopes??[])addCourseSlope(T,stage,perMap,slope,material(stagePaint.slope,'platform'));
     addDepthCourse(T,stage,perMap,course.depthCourse);
     addJungleTree(T,stage,perMap,course);
@@ -1287,13 +1288,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const changedLayout=roomLayout!==layout || plateLayout!==exterior?.plates;
     if(reset || jungle?.course!==(map.sharedJungle??undefined) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
     else if(changedLayout){
-      if(courtyardStage?.refresh(priorResidency,map.worldLayout,exterior,updateCities)){
+      if(!map.waitRoom && courtyardStage?.refresh(priorResidency,map.worldLayout,exterior,updateCities)){
         priorResidency=residency;roomLayout=layout;plateLayout=exterior.plates;
       }else build(state,options.cabinetStills);
     }
     stageId=map.id;
     const hub=map.id==='backup-strats' || !!jungle, actorZ=actor.z??0;
-    const raceActive=!jungle || !!state.ratRaceActive;
+    const raceActive=!jungle || (!map.waitRoom && !!state.ratRaceActive);
     const showExterior=!jungle || !raceActive || state.raceExteriorVisible!==false;
     if(jungle)for(const group of jungle.gates)group.visible=raceActive;
     const support=map.space?.plates ? supportBelow(map,actor) : null;
@@ -1308,7 +1309,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (peerPoses?.length || peers.size || state.drivingBodies) {
       const first=atAvatarEye(view,zoom);
       const presented=distantActors.update(peerPoses??[],state.peerSpace??map.id,state.tick,actor,
-        fields.farStartMetres()*PLATE_UNITS_PER_METRE,null,options.program?state.observationAvatar:scopeBody,state.peerExits);
+        fields.farStartMetres()*PLATE_UNITS_PER_METRE,null,options.program?state.observationAvatar:scopeBody,state.peerExits,showExterior);
       placePeers(presented,state,first);
     }
     const shots=state.equipment?.shots;
