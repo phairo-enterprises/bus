@@ -44,7 +44,9 @@ test('a rejected cabinet face masks a farther surface on the oblique display ray
   surfaces(true,()=>{
     source=shader(cabinet.material);
     const text=source.fragmentShader;
-    assert.match(text,/bool avatarRejected=avatarDepthEnabled && avatarOccluded\(avatarWorldPoint\)/);
+    assert.match(text,/!avatarRejected && avatarDepthEnabled && avatarOccluded\(avatarWorldPoint,eyeFace\)/);
+    assert.equal(text.match(/cross\(dFdx/g).length,1);
+    assert.ok(text.indexOf('avatarOccluded(avatarWorldPoint,eyeFace)')>text.indexOf('#include <clipping_planes_fragment>'));
     assert.ok(text.indexOf('if(avatarRejected)')>text.indexOf('#include <clipping_planes_fragment>'));
     assert.match(text,/dot\(offset,offset\)>=abs\(avatarBarrier\.w\)/);
     assert.deepEqual(source.uniforms.avatarBarrier.value.toArray(),[490,-342,50,348*348]);

@@ -282,6 +282,8 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
           #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
           vec3 eyeFace=cross(dFdx(avatarWorldPoint),dFdy(avatarWorldPoint));
           if(avatarSurfaceTest && dot(eyeFace,avatarSurfaceEye-avatarWorldPoint)<0.0) ${hold?'avatarRejected=true;':'discard;'}
+          #else
+          vec3 eyeFace=vec3(0.);
           #endif
         `);
       }
@@ -298,7 +300,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
             return;
           }`);
       }
-      depth.patchShader(shader,'avatarWorldPoint',ground,hold);
+      depth.patchShader(shader,'avatarWorldPoint',ground,hold?'eyeFace':null);
     },compile,key);
     updateDisplayProgram(material);
   }

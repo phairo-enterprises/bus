@@ -29,7 +29,7 @@ test('the north climb keeps its real incline and the deck joint clears eye depth
     ramp.material.onBeforeCompile(shader,renderer);
     assert.match(shader.fragmentShader,/avatarRange\(lower\)/);
     assert.match(shader.fragmentShader,/avatarRange\(upper\)/);
-    assert.match(shader.fragmentShader,/avatarDepthEnabled && avatarOccluded\(avatarWorldPoint\)/);
+    assert.match(shader.fragmentShader,/avatarDepthEnabled && avatarOccluded\(avatarWorldPoint,eyeFace\)/);
   },camera);
   for(const object of stage.children)if(object.userData.plateId==='north-climb')
     snapshots.add({object,band:'far',shown:true});
