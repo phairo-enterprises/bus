@@ -18,8 +18,7 @@ export function openQStarGroups(ctx,sharedRecords){
   const {edit,show}=ctx;
   const home=()=>openQStarGroups(ctx,sharedRecords);
   const visit=()=>ctx.currentVisit?.()??(()=>true);
-  async function duringVisit(action,done){
-    const current=visit();
+  async function duringVisit(action,done,current=visit()){
     let result;
     try{result=await action();}
     catch(error){if(current())throw error;return;}
@@ -110,13 +109,16 @@ export function openQStarGroups(ctx,sharedRecords){
     const timer=setInterval(poll,750);
     show({refreshKey:group.id,...page,onResume:poll,onClose:()=>clearInterval(timer)});
   }
-  function taskPage(group,id,offset=0){
+  function taskPage(group,id,offset=0,selection={}){
     const peer=group.peer,state=peer.state(),task=state.tasks.find(row=>row.id===id);
     if(!task)return groupPage(group);
     taskView(group).selected=id;
     const back=()=>groupPage(group),refresh=()=>taskPage(group,id,offset);
     const update=action=>duringVisit(action,refresh);
-    const act=(op,label,run)=>key(op,label,()=>runTaskAction(group,task,op,()=>update(run)));
+    // Only automatic refreshes continue this selection. Back, a new task
+    // or an editor owns a new visit, even if the same task is opened again.
+    const current=()=>currentPickupGroup()===group && selection.current();
+    const act=(op,label,run)=>key(op,label,()=>runTaskAction(group,task,op,()=>duringVisit(run,refresh,current)));
     const items=[];
     if(task.status==='offered' && task.offer?.to===peer.id){
       items.push(act('accept','Accept offer',()=>peer.accept(id,task.offer.token)),
@@ -143,7 +145,8 @@ export function openQStarGroups(ctx,sharedRecords){
         new Date(event.at).toLocaleString()+' · '+(event.name||person(event.actor))+' · '+event.op+(event.note?' · '+event.note:''))];
     observe(group,{id:'qstar-task',refreshKey:[id,task.offer?.token,offset].join(':'),title:task.title,
       description:lines.filter(Boolean).join('\n'),back,items},
-      refresh,false,task.offer?.expiresAt);
+      ()=>taskPage(group,id,offset,selection),false,task.offer?.expiresAt);
+    selection.current=visit();
   }
   function taskCommands(group,state,items,refresh){
     const view=taskView(group),result=taskResults(state,view);
