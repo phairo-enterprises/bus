@@ -90,7 +90,17 @@ export function createCourtyardStage(T,stage,space,fields,lighting){
   function accepts(previous,next){
     return next && next.base===previous.base && next.layout===previous.layout && next.revision!==previous.revision;
   }
-  return {plan,sync,accepts,clear(){
+  function refresh(previous,layout,space,cities){
+    const next=space?.courtyardResidency;
+    if(accepts(previous,next)){sync(plan(space),space);return true;}
+    if(!next?.citySeries || previous?.citySeries!==next.citySeries || previous.base===next.base || !cities?.rebind)return false;
+    const patches=plan(space);
+    if(!cities.rebind(layout,patches.fixed))return false;
+    // Recut paths crossing a newly moving foundation in authored order.
+    sync(patches,space);
+    return true;
+  }
+  return {plan,sync,accepts,refresh,clear(){
     for(const [key,entry] of groups)remove(key,entry,false);
     for(const entry of dormant.keys())dispose(entry);
     dormant.clear();

@@ -69,6 +69,11 @@ function surveyPosition(d,phase,cycle){
   return d.patrol.points[0];
 }
 
+export function residentCounter(restaurants,home,base){
+  return restaurants.find(r=>r.placeId===home.id) ?? restaurants.reduce((best,r)=>
+    (r.x-base.x)**2+(r.z-base.z)**2 < (best.x-base.x)**2+(best.z-base.z)**2 ? r:best);
+}
+
 export function createResidentDining(entry,restaurants,solids,grounds,hash,paceChangedAt=0,flightPaceSince=paceChangedAt,
     navigate=createResidentNavigation(grounds,solids),walkSince=0,clearance=clearanceIndex(grounds)) {
   const home=entry.home;
@@ -90,8 +95,7 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash,paceC
     const p=atHome(base.x+dx,base.z+dz);
     if(distance(base,p)>8 && !blocked(base,p,solids)){patrolEnd=p;break;}
   }
-  const section=restaurants.find(r=>r.placeId===home.id) ?? restaurants.reduce((best,r)=>
-    (r.x-base.x)**2+(r.z-base.z)**2 < (best.x-base.x)**2+(best.z-base.z)**2 ? r:best);
+  const section=residentCounter(restaurants,home,base);
   const target={x:Math.round(section.x),y:section.y,z:Math.round(section.z)};
   const direct=inside(target,home) && point(home,target.x,target.z).y===target.y && !blocked(base,target,solids);
   const path=direct?null:navigate?.(home,base,section.placeId,target);

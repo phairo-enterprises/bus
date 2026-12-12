@@ -5,6 +5,33 @@ import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {restaurantSections} from '../plate/restaurant-sections.js';
 import {WORLD_PLACES} from '../plate/world-landmarks.js';
+import {createLocalPlates} from '../plate/local-link-plates.js';
+import {createSandboxPopulation} from '../plate/sandbox-population.js';
+import {createCourtyardStream} from '../plate/courtyard-stream.js';
+
+test('reusing household routes during city growth matches fresh routes across the population',()=>{
+  const cities=createLocalPlates(),stream=createCourtyardStream(()=>{}),series={};
+  const make=()=>createSandboxPopulation(globalThis,()=>true,4567);
+  const saved=make(),actor={x:390,y:430,z:116};
+  for(let i=0;i<6;i++){
+    const city=cities.places.filter(p=>p.exampleId)[i%3];
+    const stamp=i*120+1;
+    assert.ok(cities.recordNewsArrival({readerId:'visitor'+i,compilationId:city.exampleId,
+      plateId:city.id,readTick:0,arrivalTick:stamp}));
+    const layout=stream.layout(cities.layout,i),map={worldLayout:layout,space:layout.space};
+    map.space.courtyardResidency.citySeries=series;
+    const fresh=make();
+    saved.sampleTick(stamp);fresh.sampleTick(stamp);
+    assert.deepEqual(saved.view(map,actor),fresh.view(map,actor));
+    for(const tick of [stamp,stamp+2400,stamp+6100]){
+      saved.sampleTick(tick);fresh.sampleTick(tick);
+      for(let n=0;n<1099;n++){
+        const kind=n<1000?'bot':'human',ordinal=n<1000?n:n-999;
+        assert.deepEqual(saved.residentDining(kind,ordinal),fresh.residentDining(kind,ordinal));
+      }
+    }
+  }
+});
 
 const home={id:'district',minX:-400,minZ:-400,maxX:400,maxZ:400,floor:430};
 const entry={id:'B0005',ordinal:4,home,x:80,z:80,spanX:96,spanZ:80};

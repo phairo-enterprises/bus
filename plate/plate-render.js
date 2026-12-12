@@ -1113,8 +1113,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const changedLayout=roomLayout!==layout || plateLayout!==map.space?.plates;
     if(reset || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
     else if(changedLayout){
-      if(courtyardStage?.accepts(priorResidency,residency)){
-        courtyardStage.sync(courtyardStage.plan(map.space),map.space);
+      if(courtyardStage?.refresh(priorResidency,map.worldLayout,map.space,updateCities)){
         priorResidency=residency;roomLayout=layout;plateLayout=map.space.plates;
       }else build(state,options.cabinetStills);
     }
