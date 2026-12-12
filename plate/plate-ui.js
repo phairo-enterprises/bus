@@ -1,5 +1,4 @@
 import {EngineLessons} from '../tutorial-catalog.js';
-import {createAvatarHud} from './avatar-hud.js';
 import {createPinMapFrame} from './pin-map-frame.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
@@ -217,6 +216,7 @@ $('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
+  hudRoot:root,
   lookStrip:$('map-look'),
   onFrameVertices:chargeFrame,
   zoomControl:{
@@ -234,7 +234,6 @@ const rendererOptions = {
 };
 const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
-const avatarHud=createAvatarHud(root,renderer);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
 const scopeControls=renderer && createScopeControls(renderer,reviveOptics,()=>{
   ObservationMap.moved();
@@ -4007,6 +4006,7 @@ function frame(time) {
     const paintStart=performance.now();
     try{
       renderer.draw(cameraState,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
+        avatarHud:!program && !panel.open && !commandBoard?.editing && !scoped && !textViewActive() && !compare,
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
@@ -4034,7 +4034,6 @@ function frame(time) {
     reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{
       screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
       reducedMotion:reducedMotion.matches});
-    avatarHud.update(state.actor,!program && !panel.open && !commandBoard?.editing && !scoped && !textViewActive());
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
     const showSpiral=mapAvailable && state.mapId===hubId && !panel.open && !world.live();
     renderSpiralMarker(showSpiral && spiralPortals.active,showSpiral && spiralPortals.nearbyPoint,renderer.projectSpeech);
@@ -4077,7 +4076,7 @@ function frame(time) {
   displayFrame=requestAnimationFrame(frame);
 }
 function syncShell() {
-  avatarHud.clear();
+  renderer?.clearAvatarHud?.();
   if (!shellActive() && lessonOpen)EngineLessonPanel.close();
   if (!shellActive() && isHollowSoul()) hollowScene.close();
   const active=shellActive() && !document.hidden;

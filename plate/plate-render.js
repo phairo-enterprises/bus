@@ -1,3 +1,4 @@
+import {createAvatarHud} from './avatar-hud.js';
 import {createMarbleMotion,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
@@ -269,7 +270,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -347,6 +348,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume.environment);
   const cutScene=new T.Scene();
+  const avatarHud=hudRoot && createAvatarHud(T,hudRoot,cutScene);
   const cut=new T.Mesh(own(volume.cutGeometry),own(new T.MeshBasicMaterial({color:sceneColors.void,side:T.BackSide,depthWrite:false,toneMapped:false})));
   cut.frustumCulled=false;cutScene.add(cut);
   const deckGeometry=own(new T.BufferGeometry());
@@ -1280,6 +1282,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     badges.frame(camera);
     const mapPlacement=options.drawMap?.();
     const visionOpacity=mapPlacement?.visionOpacity??1;
+    avatarHud?.update(state,camera,volume.origin,insetAnchor,view,zoom,w,h,options.avatarHud && visionOpacity>0);
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(canvas.style.opacity!==cssOpacity)canvas.style.opacity=cssOpacity;
     if(visionOpacity===0){
@@ -1291,7 +1294,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
     function drawRear(viewLens){
-      if(!deck.visible && !cut.visible && !eyeBody.mesh.visible)return;
+      if(!deck.visible && !cut.visible && !eyeBody.mesh.visible && !avatarHud?.vehicle.visible)return;
       if(deck.visible){
         for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
         deckPosition.needsUpdate=true;
@@ -1395,13 +1398,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     nearPass.dispose();
     canvas.removeEventListener('webglcontextrestored',releaseComparison);
     releaseComparison();
+    avatarHud?.destroy();
     eyeDepth.dispose();
     courtyardStage?.clear();fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
+  return {clearAvatarHud:avatarHud?.clear,draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     actorLighting:bounceLighting.inspect,
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,
