@@ -4,6 +4,7 @@ import {getArcadeLook} from './arcade-look.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {eyeHeading} from './avatar-eye.js';
 import {avatarRadius as radius} from './plate-camera.js';
+import {bakeMarblePortrait,bindMarbleShell,marblePattern} from './marble-surface.js';
 
 // The production Gravy Guy from bf71d9a. Its orthographic portrait framed
 // 36 authored units in 64 texels. The body itself was 32 units tall.
@@ -77,6 +78,7 @@ export function createAvatarEyeMesh(T,own){
   const mesh=new T.Mesh(own(new T.SphereGeometry(radius,24,16)),own(new T.MeshBasicMaterial({
     color:surface.color,transparent:true,opacity:0,depthWrite:false,toneMapped:false
   })));
+  const paint=bindMarbleShell(T,own,mesh.material);
   return {mesh,update(actor,eye,opacity,displayScale=1,camera){
     mesh.position.copy(eye);
     if(displayScale>1)mesh.quaternion.copy(camera.quaternion);
@@ -86,6 +88,7 @@ export function createAvatarEyeMesh(T,own){
     mesh.scale.set(displayScale,displayScale,1);
     mesh.material.color.setHex(avatarShellTint(actor));
     mesh.material.opacity=opacity;
+    paint(actor);
   }};
 }
 
@@ -94,7 +97,7 @@ export function avatarShellTint(actor){return actor.color??surface.color;}
 // Both map backends use the original mesh and a CPU raster of the r128
 // flat-shaded standard material. This keeps the fixed pixel grid available
 // when the browser cannot create a WebGL context.
-function createPortrait(T,document,kind,tint,size=pixels,tangy=false){
+function createPortrait(T,document,kind,tint,size=pixels,tangy=false,finish){
   const image=document.createElement('canvas');
   image.width=image.height=size;
   const ctx=image.getContext('2d'), raster=ctx.createImageData(size,size);
@@ -211,6 +214,7 @@ function createPortrait(T,document,kind,tint,size=pixels,tangy=false){
         data[p]=color[0];data[p+1]=color[1];data[p+2]=color[2];data[p+3]=255;
       }
     }
+    if(finish)bakeMarblePortrait(data,size,avatarFrameRatio,finish);
     ctx.putImageData(raster,0,0);
     if(oriented){
       // Project a small iris tangent to the sphere. It turns edge-on at the
@@ -304,13 +308,14 @@ export function peerTint(peer){
   return residentColors[(ordinal+(peer.bot?1:0))%residentColors.length];
 }
 
-// Bake one view of the original faceted model per ink. The same picture
+// Bake one view of the original faceted model per ink and finish. The same picture
 // supplies both Canvas and the two-triangle WebGL sprite at every distance.
-export function avatarArt(T,doc,tint,plainTint=false){
-  if(plainTint && componentPortrait?.tint===tint)return componentPortrait.art;
-  if(!plainTint && castPortraits.has(tint))return castPortraits.get(tint);
+export function avatarArt(T,doc,tint,plainTint=false,finish){
+  const pattern=marblePattern(finish),key=pattern?tint+'/'+pattern:tint;
+  if(plainTint && componentPortrait?.key===key)return componentPortrait.art;
+  if(!plainTint && castPortraits.has(key))return castPortraits.get(key);
   const paint=!plainTint && costumeColors.has(tint)?dominantSwatch(tint,.45):tint;
-  const portrait=createPortrait(T,doc,'avatar',paint,pixels*2);
+  const portrait=createPortrait(T,doc,'avatar',paint,pixels*2,false,pattern);
   const forward=new T.Vector3(0,-.28,-1).normalize(),right=new T.Vector3(1,0,0);
   const up=new T.Vector3().crossVectors(right,forward);
   portrait.update({forward,right,up},{x:0,y:0,z:0});
@@ -326,17 +331,18 @@ export function avatarArt(T,doc,tint,plainTint=false){
   coarse.width=coarse.height=pixels;
   coarse.getContext('2d').drawImage(image,0,0,pixels,pixels);
   const art={detail:image,coarse,frameRatio:avatarFrameRatio};
-  if(plainTint)componentPortrait={tint,art};
-  else castPortraits.set(tint,art);
+  if(plainTint)componentPortrait={key,art};
+  else castPortraits.set(key,art);
   return art;
 }
 
-export function avatarMaterial(T,own,tint,ghost=false){
+export function avatarMaterial(T,own,tint,ghost=false,finish){
   let inks=castMaterials.get(own);
   if(!inks){inks=new Map();castMaterials.set(own,inks);}
-  const key=tint+'/'+ghost;
+  const pattern=ghost?undefined:marblePattern(finish);
+  const key=tint+'/'+ghost+'/'+(pattern??'');
   if(!inks.has(key)){
-    const texture=own(new T.CanvasTexture(avatarArt(T,globalThis.document,tint).detail));
+    const texture=own(new T.CanvasTexture(avatarArt(T,globalThis.document,tint,false,pattern).detail));
     texture.magFilter=T.NearestFilter;
     const material=own(new T.SpriteMaterial({map:texture,transparent:ghost,opacity:ghost ? .45 : 1,
       depthWrite:!ghost,alphaTest:ghost ? .04 : .25,toneMapped:false}));
@@ -383,7 +389,7 @@ export function avatarMaterial(T,own,tint,ghost=false){
 }
 
 const eyePortraits=[null,null];
-export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false,opacity=1,slice){
+export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false,opacity=1,slice,finish){
   if(!(screenRadius>0))return;
   const doc=ctx.canvas.ownerDocument;
   let image;
@@ -400,7 +406,7 @@ export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.col
     eyePortrait.portrait.update(basis,pose,slice);
     image=eyePortrait.portrait.image;
   }else{
-    const art=avatarArt(globalThis.THREE,doc,tint,plainTint);
+    const art=avatarArt(globalThis.THREE,doc,tint,plainTint,finish);
     image=coarse?art.coarse:art.detail;
   }
   const side=screenRadius*frame/radius;

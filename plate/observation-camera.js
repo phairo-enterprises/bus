@@ -146,7 +146,7 @@ export function createObservationCamera(){
     const step=span*.78*seconds/strength;
     if(step && (right || up || forward))move(right*step,up*step,forward*step);
   }
-  function frame(camera,center,actor,w,h,zoom,radius,ratio=1){
+  function frame(camera,center,actor,w,h,zoom,radius,ratio=1,smooth=false){
     const heading=bodyHeading(actor);
     const s=Math.sin(heading),c=Math.cos(heading),worldYaw=heading+yaw;
     const sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw),sinPitch=Math.sin(pitch),cosPitch=Math.cos(pitch);
@@ -157,7 +157,9 @@ export function createObservationCamera(){
       sinYaw*cosPitch,sinPitch,cosYaw*cosPitch];
     const full=overviewDistance(camera.fov,w/h,radius,ratio,basis,0),distance=full/zoom;
     height=h;span=2*distance*Math.tan(camera.fov*Math.PI/360);
-    center.set(actor.x+c*x+s*z,16-actor.y+y,(actor.z??0)-s*x+c*z);
+    // Step the free camera in its own frame before the body's rotation.
+    const dx=smooth?x:Math.floor(x),dy=smooth?y:-Math.floor(-y),dz=smooth?z:Math.floor(z);
+    center.set(actor.x+c*dx+s*dz,16-actor.y+dy,(actor.z??0)-s*dx+c*dz);
     camera.position.set(center.x+distance*Math.sin(worldYaw)*cosPitch,
       center.y+distance*sinPitch,center.z+distance*Math.cos(worldYaw)*cosPitch);
     return worldYaw;

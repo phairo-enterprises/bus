@@ -184,7 +184,9 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     // The reference must expose errors introduced by a distant replacement.
     // Empty parcel observers select the individual authored city meshes.
     proxies.prepare(reference?[]:origins,camera,focalPixels,lodDistance);
-    borders.refresh();
+    // Standalone survey queries use live bounds. Only a mounted render
+    // frame owns a temporary pose through the depth and color submissions.
+    borders.refresh(origins,timedFrame && !reference?centerDistance*unit:0);
     if(camera)borders.view(camera,renderer.domElement?.clientWidth||1,renderer.domElement?.clientHeight||1,false,volume);
     visibleNear=false;
     handoffs.length=0;
@@ -282,6 +284,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   }
 
   function dispose() {
+    borders.restore();
     renderer.domElement?.removeEventListener('webglcontextrestored',resetGraphics);
     panorama.dispose();snapshots.dispose();proxies.dispose();
   }
@@ -337,7 +340,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     activePlateSnapshots:()=>snapshots.active,farStartMetres:()=>middleDistance,drawVisible,hasVisibleNear:()=>visibleNear,
     ...comparison.controls,
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },
-    endFrame(now) { timedFrame=false; panorama.endFrame(now); },
+    endFrame(now) { borders.restore();timedFrame=false; panorama.endFrame(now); },
     objectLods:()=>objectLodChoices(stage),
     inspect() { return {near:entries.length-middleCount-farCount-hiddenCount, middle:middleCount, far:farCount, proxies:proxies.inspect(),
       hidden:hiddenCount, culledBorders:borders.rejectedCount(), centerDistance,middleDistance, outerComparison:comparison.active(),configured:{...comparison.configured},cache:panorama.inspect(),

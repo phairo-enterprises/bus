@@ -665,6 +665,7 @@ function defaultKeyPositions(preset,w,h,mode) {
     actionPositions.switchMode=[...item(w/2+2*stride,h-80-stride),stride-3];
     actionPositions.dive=[...item(w/2,h-80-stride),stride-3];
     actionPositions.clutch=[...item(w/2-stride,h-80-stride),stride-3];
+    actionPositions.crawl=[...item(w/2,h-80+stride),stride-3];
     return {...directionalKeyPositions(preset,w,h,mode),...actionPositions};
   }
   return {
@@ -672,7 +673,7 @@ function defaultKeyPositions(preset,w,h,mode) {
     jump:item(w-32,cy),use:item(w-32,cy-gap),warp:item(w-32-gap,cy),dash:item(w-32-gap,cy-gap),
     recall:item(w-32-gap,cy),dive:item(w-32-2*gap,cy-gap),
     shoot:item(w-32-gap,cy-2*gap),switchMode:item(w-32,cy-2*gap),
-    clutch:item(w-32-2*gap,cy-2*gap),
+    clutch:item(w-32-2*gap,cy-2*gap),crawl:item(w-32-2*gap,cy+gap),
     camera:item(w-32,cy+gap),lookL:item(w-32-2*gap,cy+(onPlate?0:gap)),lookR:item(w-32-gap,cy+gap),
     west:item(cx-gap,cy),north:item(cx,cy-gap),south:item(cx,cy+gap),east:item(cx+gap,cy),
     wait:item(w-32,cy),previous:item(34,Math.round(h*.56)),launch:item(w-34,Math.round(h*.56)),next:item(34+gap,Math.round(h*.56))

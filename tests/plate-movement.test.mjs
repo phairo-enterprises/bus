@@ -54,7 +54,7 @@ test('courtyard Gravy runs an uninterrupted grade and launches at a detached uph
     assert.equal(a.y*scale,plateFloorAtFixed(climb,a.x*scale,a.z*scale,scale));
   }
   assert.ok(game.getState().actor.z<climb.minZ);
-  assert.equal(game.getState().gear,3);
+  assert.equal(game.getState().gear,4);
   const launch=map.space.plates.find(p=>p.id==='north-launch');
   const start=worldToPlate(23,0,-83);
   start.y=plateFloorAtFixed(launch,start.x*scale,start.z*scale,scale)/scale;

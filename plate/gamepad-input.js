@@ -19,7 +19,7 @@ export function sampleStandardGamepad(navigator) {
     forward:pressed(12)||pad.axes[1]<-.45, backward:pressed(13)||pad.axes[1]>.45,
     lookX:look(2), lookY:look(3),
     jump:pressed(0), teleport:pressed(1), use:pressed(2), dive:pressed(3),
-    dash:pressed(5), clutch:pressed(6), shoot:pressed(7), switchMode:pressed(4), start:pressed(9)
+    dash:pressed(5), clutch:pressed(6), crawl:pressed(10), shoot:pressed(7), switchMode:pressed(4), start:pressed(9)
   };
 }
 

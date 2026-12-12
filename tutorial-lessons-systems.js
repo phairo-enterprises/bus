@@ -139,9 +139,9 @@ export const engineSystemLessons = [
       'Look along the lower border while tilting the camera. The frame, backing and terrain should read as one instrument all the way to the edge. The view into open space below is a useful place to spot a gap.'
     ], 'Pull back, change pitch and compare body size with the map frame. Unlock the map zoom and change its scale while keeping the camera still.', ['render-camera', 'render-view-sense', 'render-palette']),
     render('render-pixels', 'An object keeps its pixel grid', 'lesson', [
-      'Each object has a local pixel grid. Two adjacent objects can keep different grid phases while drifting by fractions of a pixel. The camera projects both onto one display.',
+      'Inside the Center, moving objects and the default camera advance in whole world pixels. Simulation positions retain the fraction until the next crossing.',
       'Watch a single painted edge while orbiting. A stable edge follows the object’s grid. A screen-wide mosaic would slide over the paint as the camera moves.'
-    ], 'Imagine two objects separated by half a local pixel. Orbit the pair and follow one detail on each through the same camera move.', ['render-bands', 'move-ticks']),
+    ], 'Approach a painted edge slowly. Compare the last few steps with Camera smoothing off and on.', ['render-bands', 'move-ticks']),
     render('render-culling', 'What is culled, and from where?', 'engine', [
       'A change of follow distance moves the camera. A draw-distance control changes where a rendering band ends. Directional culling can hide a surface from the main view while the nearby overview still depicts its location.',
       'Use an object on the border so a step across it changes a single condition. A large object can cross the border before its center does.'

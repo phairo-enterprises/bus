@@ -73,7 +73,7 @@ function fixture(memory=new Map(),onControl,apps=[],discover) {
     keys.push([id,down,token]);
     onControl?.(id,down);
   }
-  const actions=Object.fromEntries(context.keys.map(id=>[id,{label:id,
+  const actions=Object.fromEntries([...context.keys,'crawl'].map(id=>[id,{label:id,
     down:token=>control(id,true,token),up:token=>control(id,false,token)}]));
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-layout.js',import.meta.url),'utf8'),{window:win});
@@ -305,6 +305,54 @@ test('G and the touch clutch send a held control and release on interruption',()
   assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[
     ['clutch',true],['clutch',false],['clutch',true],['clutch',false]
   ]);
+});
+
+test('Crawl uses Z only while available, releases on cancellation and preserves the clutch and menu',()=>{
+  const f=fixture();
+  f.board.openFull();
+  const keys=['up','down','left','right','use','clutch'];
+  assert.ok(!f.command('play.crawl'));
+  f.context({keys:[...keys,'crawl']});
+  const z=f.cap('KeyZ');
+  assert.equal(z.dataset.command,'play.crawl');
+  assert.equal(f.cap('KeyG').dataset.command,'play.clutch');
+  assert.equal(f.cap('KeyQ').dataset.command,'board.apps');
+  f.win.emit('keydown',{code:'KeyZ',target:f.canvas});
+  f.win.emit('keyup',{code:'KeyZ',target:f.canvas});
+  f.panel.emit('pointerdown',{target:z,pointerId:4});
+  f.win.emit('pointercancel',{pointerId:4});
+  f.panel.emit('pointerdown',{target:z,pointerId:5});
+  f.context({keys});
+  assert.ok(!f.command('play.crawl'));
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[
+    ['crawl',true],['crawl',false],['crawl',true],['crawl',false],['crawl',true],['crawl',false]
+  ]);
+});
+
+test('a saved Z assignment wins over the default Crawl key',()=>{
+  const memory=new Map([['max.command-board.v1',JSON.stringify({layouts:{'play.arcade':{'play.up':'KeyZ'}}})]]);
+  const f=fixture(memory);
+  f.context({keys:['up','down','left','right','crawl']});
+  f.board.openFull();
+  assert.equal(f.cap('KeyZ').dataset.command,'play.up');
+  assert.ok(f.command('play.crawl'));
+  assert.equal(JSON.parse(memory.get('max.command-board.v1')).layouts['play.arcade']['play.up'],'KeyZ');
+});
+
+test('holding the touch Crawl key keeps physical movement in first gear until release',async()=>{
+  const {createPlateGame}=await import('../plate/plate-runtime.js');
+  const game=createPlateGame(),start=game.start({mode:'play'});
+  assert.equal(start.hasCrawl,true);
+  const f=fixture(new Map(),(id,down)=>game.press(id,down));
+  f.context({keys:['left','right','crawl']});f.board.openFull();
+  f.panel.emit('pointerdown',{target:f.cap('KeyZ'),pointerId:12});
+  f.win.emit('keydown',{code:'KeyD',target:f.canvas});
+  game.step(24);
+  assert.ok(game.getState().actor.x>start.actor.x);
+  assert.equal(game.getState().gear,1);
+  f.win.emit('pointerup',{pointerId:12});game.step(12);
+  assert.ok(game.getState().gear>1);
+  f.win.emit('keyup',{code:'KeyD',target:f.canvas});
 });
 
 test('a touch clutch tapped and released between two movement ticks enters the summit nook',async()=>{
