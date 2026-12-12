@@ -162,7 +162,7 @@ def state():
         return {url:location.href, title:document.body?.dataset.titleBuild,
           build:document.querySelector('#plate')?.dataset.titleBuild,
           loading:document.querySelector('#entry-status')?.textContent,
-          playing:document.body.classList.contains('playing') && !document.querySelector('#plate')?.hidden,
+          playing:document.body?.classList.contains('playing') && document.querySelector('#plate')?.hidden === false,
           screen:board?.dataset.view, keyboard:board?.getAttribute('aria-label'),
           world:document.querySelector('[data-android-world]')?.dataset.androidWorld,
           overlays:document.querySelectorAll('.plate-feature-content, dialog[open]').length,
