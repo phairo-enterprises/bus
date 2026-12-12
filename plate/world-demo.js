@@ -2,6 +2,7 @@ import {PLATE_HZ,PLATE_SCALE,MOVEMENT_COMPONENTS,compileMovement,spawnPlateBody,
 import {readAttractBot,writeAttractBot} from './attract-bot-state.js';
 import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
 import {WORLD_PLACES,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
+import {createDemoAscent,leaveBasinShelf} from './demo-ascent.js';
 import {restaurantCounter,restaurantServicePoint} from './restaurant-sections.js';
 import {nookMouthAt} from './nook-ride.js';
 import {plateFloorAt,plateFloorAtFixed,platesAtFixed} from './tectonic-plates.js?v=void-20261202-1';
@@ -39,7 +40,22 @@ function makeBot(state,browser,local,canWrite) {
   }
   const localRun=local();
   const court=map.id==='backup-strats' && map.space?.plates;
+  if(court && !body.grounded && body.y>650*scale && Number.isFinite(current.vy)){
+    body.vy=Math.round(current.vy*scale);
+  }
+  function lostBelowCourt(){
+    if(body.y<=650*scale)return false;
+    if(!court)return true;
+    if(body.grounded)return false;
+    // A jump in the lower gravity region still has a valid landing.
+    for(const p of platesAtFixed(map,body.x,body.z,scale)){
+      if(plateFloorAtFixed(p,body.x,body.z,scale)>=body.y)return false;
+    }
+    return true;
+  }
   const navigate=court && createResidentNavigation(court,map.space.solids??[]);
+  const ascend=court && createDemoAscent(map,id=>navigate.connected(id,targets[0][2],
+    {x:targets[0][0],y:430,z:targets[0][1]}));
   // A save can start behind the Peer counter, between the station and
   // the rear ramp. The walking graph has no edge across the counter.
   const peer=court && court.find(p=>p.id==='peer');
@@ -133,6 +149,9 @@ function makeBot(state,browser,local,canWrite) {
   function tourInput(x,z){
     const exit=leaveCounter(x,z);
     if(exit)return exit;
+    const uphill=ascend(body,x,z,blocked,plan.leap && abilities?.groundJump);
+    if(uphill)return uphill;
+    if(!body.grounded && body.tourJump)return {left:body.lookX<0,right:body.lookX>0,forward:body.lookZ<0,backward:body.lookZ>0};
     const [goalX,goalZ]=targets[index];
     const landed=body.grounded && body.y===430*scale;
     const reached=landed && Math.hypot(goalX-x,goalZ-z)<12;
@@ -147,7 +166,7 @@ function makeBot(state,browser,local,canWrite) {
       blocked=0;
     }
     const p=!visiting && approach(x,z,index);
-    if(!p)return {};
+    if(!p)return (!visiting && leaveBasinShelf(map,body)) || {};
     // The old single 38% threshold alternated adjacent digital headings
     // on consecutive ticks. Keep a held axis through small changes of angle.
     const dx=p.x-x,dz=p.z-z,span=Math.max(Math.abs(dx),Math.abs(dz));
@@ -164,7 +183,9 @@ function makeBot(state,browser,local,canWrite) {
         z:z+(Math.abs(dz)>sz?Math.sign(dz)*step:0)};
       if(residentPathBlocked(start,end,map.space.solids??[]))sx=sz=0;
     }
-    return {left:dx< -sx,right:dx>sx,forward:dz< -sz,backward:dz>sz,crawl:p.crawl};
+    const jump=blocked===PLATE_HZ && plan.leap && abilities?.groundJump && body.grounded;
+    if(jump)body.tourJump=true;
+    return {left:dx< -sx,right:dx>sx,forward:dz< -sz,backward:dz>sz,crawl:p.crawl,jump};
   }
   restore();
   function advance() {
@@ -189,10 +210,12 @@ function makeBot(state,browser,local,canWrite) {
       input={right:true,jump:body.grounded && edge};
     }
     const oldX=body.x,oldZ=body.z;
-    stepPlateBody(body,input,plan,map,maxX,abilities,null,nextTick++);
+    stepPlateBody(body,input,plan,map,maxX,abilities,input.basis??null,nextTick++);
+    if(body.boardExit && body.grounded)delete body.boardExit;
+    if(body.tourJump && body.grounded)delete body.tourJump;
     elapsedTicks++;dirty=true;
     blocked=oldX===body.x && oldZ===body.z ? blocked+1 : 0;
-    if(body.y>650*scale || (!map.space && (body.x>=maxX || blocked>PLATE_HZ*2))) {
+    if(lostBelowCourt() || (!map.space && (body.x>=maxX || blocked>PLATE_HZ*2))) {
       body=spawnPlateBody(...map.spawn,map);blocked=0;
     }
     if(index!==previousIndex || elapsedTicks%PLATE_HZ===0)checkpoint();

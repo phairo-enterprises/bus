@@ -291,3 +291,152 @@ test('a tour without a ground jump cannot invent an exit over the Peer counter',
     }
   }finally{game.destroy();}
 });
+
+test('a supported basin save and the end of a recorded climb walk back through Peer without a spawn reset',()=>{
+  const game=createPlateGame(null);
+  try{
+    const state=game.start({mode:'play'});
+    const step=state.map.space.plates.find(p=>p.id==='nook-peer-1-5');
+    for(const recent of [false,true]){
+      const browser=device(),demo=createWorldDemo(browser);
+      const start=recent?{x:884,z:2042.5,y:plateFloorAt(step,884,2042.5)}:
+        {x:983.0029296875,z:2260.0419921875,y:1184};
+      const first={...state,actor:{...state.actor,...start,grounded:true}};
+      if(recent){
+        demo.record({...first,actor:{...first.actor,x:884.25,y:plateFloorAt(step,884.25,start.z)}});
+        first.tick=4;demo.record(first);
+      }
+      demo.start(first);
+      assert.equal(demo.source,recent?'recent':'bot');
+      let prev=first.actor,deck=false,rat=false;
+      for(let tick=first.tick+1;tick<7000;tick++){
+        const a=demo.view({...first,tick}).actor;
+        assert.ok(Math.hypot(a.x-prev.x,a.z-prev.z)<4 && Math.abs(a.y-prev.y)<10,'discontinuity at '+tick);
+        if(!deck)assert.ok(a.grounded,'premature departure at '+tick);
+        if(a.y===430 && a.x>780 && a.x<868 && a.z<=487)deck=true;
+        if(deck && a.grounded && Math.hypot(a.x-600,a.z-610)<18){rat=true;break;}
+        prev=a;
+      }
+      assert.ok(deck && rat);
+      demo.stop();
+      assert.equal(browser.values.has(key),!recent);
+    }
+    assert.deepEqual(game.getState().actor,state.actor);
+  }finally{game.destroy();}
+});
+
+test('a saved Gears board jump keeps the launch board above the crossing Peer ramp',()=>{
+  const game=createPlateGame(null),browser=device(),demo=createWorldDemo(browser);
+  try{
+    const s=game.start({mode:'play'}),board=s.map.space.plates.find(p=>p.id==='nook-gears-1-0');
+    const state={...s,actor:{...s.actor,x:1006,z:1009,y:plateFloorAt(board,1006,1009)}};
+    demo.start(state);
+    let restored,landed=false;
+    for(let tick=1;tick<=900;tick++){
+      const frame={...state,tick},a=demo.view(frame).actor;
+      if(!restored && !a.grounded){
+        demo.checkpoint();
+        const saved=device();saved.values.set(key,browser.values.get(key));
+        restored=createWorldDemo(saved);restored.start(frame);
+      }
+      if(restored)assert.deepEqual(restored.view(frame).actor,a);
+      if(restored && a.grounded && a.y===430 && a.z>=1025){landed=true;break;}
+    }
+    assert.ok(landed);
+    const noJump=createWorldDemo({});
+    noJump.start({...state,abilities:{...state.abilities,groundJump:false}});
+    for(let tick=1;tick<=400;tick++)assert.ok(noJump.view({...state,tick}).actor.grounded);
+  }finally{game.destroy();}
+});
+
+test('a real fall beneath the court still uses the original demo recovery',()=>{
+  const game=createPlateGame(null),demo=createWorldDemo({});
+  try{
+    const state=game.start({mode:'play'});
+    demo.start({...state,actor:{...state.actor,x:1234,y:1800,z:2222,grounded:false}});
+    const {actor}=demo.view({...state,tick:state.tick+1});
+    assert.deepEqual([actor.x,actor.y,actor.z],[state.actor.x,state.actor.y,state.actor.z]);
+  }finally{game.destroy();}
+});
+
+test('a clip ending above the basin floor hands off the rising speed until the ball lands',()=>{
+  const game=createPlateGame(null),browser=device(),demo=createWorldDemo(browser);
+  try{
+    const s=game.start({mode:'play'});
+    const actor={...s.actor,x:983.0029296875,z:2260.0419921875,y:1150.25,vy:-6.75,grounded:false};
+    const last={...s,tick:5,actor};
+    demo.record({...s,tick:1,actor:{...actor,y:1177.25}});
+    demo.record(last);demo.start(last);
+    assert.equal(demo.source,'recent');
+    assert.equal(demo.view({...last,tick:13}).actor.y,1150.25);
+    assert.equal(demo.source,'bot');
+    const next=demo.view({...last,tick:14}).actor;
+    assert.equal(next.y,1143.5);
+    assert.equal(next.vy,-6.75);
+    let previous=next;
+    for(let tick=15;tick<=6200;tick++){
+      const a=demo.view({...last,tick}).actor;
+      assert.ok(Math.hypot(a.x-previous.x,a.y-previous.y,a.z-previous.z)<10);
+      previous=a;
+      if(a.grounded && a.y===430 && Math.hypot(a.x-600,a.z-610)<18)break;
+    }
+    assert.ok(previous.grounded && previous.y===430 && Math.hypot(previous.x-600,previous.z-610)<18);
+    demo.stop();assert.equal(browser.values.has(key),false);
+  }finally{game.destroy();}
+});
+
+test('the bot can return through the four basin flights, the undercourt roof and the loading stair',()=>{
+  const game=createPlateGame(null);
+  try{
+    const state=game.start({mode:'play'});
+    for(const [name,x,y,z] of [
+      ['quarry',-3068.5,1039,3162],['ridge',-850,995.5,-6219.5],
+      ['shelf',8140,937.5,2161.5],['viaduct',-1140,1024.5,2466],
+      ['east return',1311,504,-448],['dock',6646.5,604,2959]
+    ]){
+      const demo=createWorldDemo({});
+      const initial={...state,actor:{...state.actor,x,y,z,grounded:true}};
+      demo.start(initial);
+      let a=initial.actor,arrived=false;
+      for(let tick=4;tick<=22000;tick+=4){
+        const before=a;
+        a=demo.view({...initial,tick}).actor;
+        assert.ok(Math.hypot(a.x-before.x,a.y-before.y,a.z-before.z)<40,name+' at '+tick);
+        if(name==='east return' || name==='dock')assert.ok(a.grounded,name);
+        if(a.grounded && a.y===430 && Math.hypot(a.x-600,a.z-610)<18){arrived=true;break;}
+      }
+      assert.ok(arrived,name);
+      demo.stop();
+    }
+  }finally{game.destroy();}
+});
+
+test('a loaded basin turn or plaza jump resumes exactly and keeps the parked player separate',()=>{
+  const game=createPlateGame(null);
+  try{
+    const state=game.start({mode:'play'});
+    for(const [flag,x,y,z,movement] of [
+      ['detour',9313,1184,5370,'gravy'],['tourJump',703,430,2064,'janky']
+    ]){
+      const browser=device(),demo=createWorldDemo(browser);
+      const initial={...state,movement,actor:{...state.actor,x,y,z,grounded:true}};
+      demo.start(initial);
+      let resumed,at;
+      for(let tick=1;tick<2500;tick++){
+        const frame={...initial,tick};
+        const a=demo.view(frame).actor;
+        if(resumed){
+          assert.deepEqual(resumed.view(frame).actor,a,flag+' at '+tick);
+          if(tick>at+600)break;
+        }else{
+          demo.checkpoint();
+          if(!JSON.parse(browser.values.get(key)).body[flag])continue;
+          const fresh=device();fresh.values.set(key,browser.values.get(key));
+          resumed=createWorldDemo(fresh);resumed.start(frame);at=tick;
+        }
+      }
+      assert.ok(at && at<1900,flag);
+      assert.deepEqual(game.getState().actor,state.actor);
+    }
+  }finally{game.destroy();}
+});

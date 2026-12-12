@@ -138,14 +138,17 @@ export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveCon
     }
     return best;
   }
+  function destination(placeId,target){
+    const key=[placeId,target.x,target.z].join('/');
+    if(!goals.has(key))goals.set(key,paths(decks.get(placeId),target));
+    return goals.get(key);
+  }
   function route(home,start,placeId,target){
     const from=decks.get(home.id),to=decks.get(placeId);
     if(!from || !to || !inside(from.surface,start.x,start.z) || !inside(to.surface,target.x,target.z) ||
       Math.abs(plateFloorAt(to.surface,target.x,target.z)-target.y)>1e-6)return null;
     if(from===to && !residentPathBlocked(start,target,from.walls,leaveContact))return [{point:target,surface:from.surface}];
-    const key=[placeId,target.x,target.z].join('/');
-    if(!goals.has(key))goals.set(key,paths(to,target));
-    const routes=goals.get(key);
+    const routes=destination(placeId,target);
     let node,cost=Infinity;
     for(const n of from.nodes){
       const path=routes.get(n);
@@ -161,6 +164,16 @@ export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveCon
     }
     return result;
   }
+  // A deck can have an attached walkway even if its center is inside a
+  // cabinet. Check connectivity without assuming a particular starting pose.
+  route.connected=(id,placeId,target)=>{
+    const from=decks.get(id),to=decks.get(placeId);
+    if(!from || !to || !inside(to.surface,target.x,target.z) ||
+        Math.abs(plateFloorAt(to.surface,target.x,target.z)-target.y)>1e-6)return false;
+    if(from===to)return true;
+    const routes=destination(placeId,target);
+    return from.nodes.some(n=>routes.has(n));
+  };
   // The caller guarantees the same fixed decks. A wall can move within a
   // pixel and still cut a segment, even with identical integer corner nodes.
   if(trackWalls)route.refreshWalls=next=>{

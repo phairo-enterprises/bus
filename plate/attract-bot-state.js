@@ -1,4 +1,4 @@
-import {GRAVY_PHYSICS_REVISION,PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
+import {BASIS_SCALE,GRAVY_PHYSICS_REVISION,PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
 
 const key='max.local-demo.attract.v1';
 const integer=n=>Number.isSafeInteger(n) && Math.abs(n)<2**48;
@@ -20,6 +20,13 @@ function readBody(raw,plan,map) {
   }
   for(const k of bodyFlags)if(Object.hasOwn(raw,k)){
     if(typeof raw[k]!=='boolean')return null;body[k]=raw[k];
+  }
+  if(!body.grounded && typeof raw.boardExit==='string' &&
+      map.space?.plates?.some(p=>p.id===raw.boardExit && p.nookTrack))body.boardExit=raw.boardExit;
+  if(!body.grounded && raw.tourJump===true)body.tourJump=true;
+  if(body.grounded && raw.detour){
+    const {x,z,dx,dz}=raw.detour;
+    if([x,z,dx,dz].every(integer) && Math.abs(Math.hypot(dx,dz)-BASIS_SCALE)<1)body.detour={x,z,dx,dz};
   }
   if(raw.motion){
     const m=raw.motion, bits=['scanStartup','startup','steering'];
