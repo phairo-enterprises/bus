@@ -170,6 +170,9 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
         const reply=JSON.parse(decoded);
         if(['world_join','world_spectate'].includes(measurement.operation)&&reply&&!reply.error)measurement.policy=networkTariff(reply.networkTariff);
         if(reply?.error||reply?.status>=400)outcome='rejected';
+        // Procedures consume the same reply inspected for accounting.
+        // Identity acquisition still requires the original response shape.
+        if(args)return reply;
       }
       return decoded;
     } finally { browser.clearTimeout(timer);signal?.removeEventListener('abort',cancel);void record(outcome); }
@@ -177,8 +180,7 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
   async function spectate(signal,reviveMode=null) {
     const db=target(browser);
     if(!db)throw new Error(reviveMode?'Choose a shared host in Play online to watch Revive.':'Select a shared host to watch its racers.');
-    const receipt=await post(db.base+(reviveMode?'/call/world_revive_watch':'/call/world_spectate'),reviveMode?[reviveMode]:[],null,false,null,signal);
-    return typeof receipt==='string'?JSON.parse(receipt):receipt;
+    return await post(db.base+(reviveMode?'/call/world_revive_watch':'/call/world_spectate'),reviveMode?[reviveMode]:[],null,false,null,signal);
   }
   async function account(db,name) {
     const key='max.spacetime.identity.v1:'+db.base+':'+name.toLowerCase();
@@ -199,8 +201,7 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
     return locks ? locks.request(key,acquire) : acquire();
   }
   async function call(seat,name,args,keepalive=false) {
-    const encoded=await post(seat.base+'/call/'+name,args,seat.token,keepalive,seat.policy);
-    const data=typeof encoded==='string'?JSON.parse(encoded):encoded;
+    const data=await post(seat.base+'/call/'+name,args,seat.token,keepalive,seat.policy);
     if (!data || typeof data!=='object') throw Object.assign(new Error('SpacetimeDB returned an invalid world receipt.'),{protocol:true});
     if (data.error || data.status>=400) {
       const error=Object.assign(new Error(data.error || 'The database declined the command.'),{
