@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {dockEye,createDockViews,fitsRearDeck} from '../plate/dock-views.js';
+import {dockEye,createDockViews,fitsRearDeck,rearDeckHeight} from '../plate/dock-views.js';
 
 const code=readFileSync(new URL('../plate/observation-map.js',import.meta.url),'utf8');
 test('a dock fits only behind the cutoff with all four corners masked, independent of any previous height',()=>{
@@ -63,4 +63,31 @@ test('duplicate camera slots share one sample, restore the ordinary feed, and re
   assert.equal(images[3],gpu);assert.equal(images[4],main);assert.equal(images[5],gpu);
   assert.equal(captures.length,1);
   views.clear();assert.equal(disposed,1);
+});
+
+test('the full rear band agrees with independent ray/deck intersections across resize, bank and offset',()=>{
+  const rearDeck=[[-450,0],[450,0],[450,-370],[-450,-370]].map(([x,z])=>({x,y:0,z}));
+  for(const [width,height] of [[480,900],[1280,720],[320,640],[1536,864],[600,600],[480,900]]){
+    for(const roll of [0,.05,-.16,.31])for(const pitch of [0,.15,-.2]){
+      const a=Math.sin(roll),b=Math.cos(roll),c=Math.cos(pitch),s=Math.sin(pitch);
+      const basis={eye:{x:14,y:35,z:-130},near:1,far:1000,
+        right:{x:-b,y:a*c,z:-a*s},forward:{x:0,y:s,z:c},up:{x:a,y:b*c,z:-b*s},
+        projection:{x:99,y:2,offsetX:-.15,offsetY:.07}};
+      const target=rearDeckHeight({rearDeck,cameraBasis:basis},width,height);
+      assert.ok(target>=0 && target<=height);
+      for(let line=1;line<height;line++){
+        const v=(2*line/height-1+.07)/2;
+        const admitted=[-1,1].every(edge=>{
+          const u=(edge-.15)*width/(height*2);
+          const depth=-35/(s+u*a*c+v*b*c);
+          const x=14+depth*(-u*b+v*a),z=-130+depth*(c-u*a*s-v*b*s);
+          return depth>=1&&depth<=1000&&Math.abs(x)<=450&&z>=-370&&z<=0;
+        });
+        // The bottom edge itself must be inside for a continuous band.
+        if(!admitted){assert.ok(target<line+1e-8);break;}
+        if(!target)break;
+        assert.ok(target>=line-1e-8);
+      }
+    }
+  }
 });

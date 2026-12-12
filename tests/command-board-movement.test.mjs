@@ -77,7 +77,7 @@ function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[]) {
     down:token=>control(id,true,token),up:token=>control(id,false,token)}]));
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-layout.js',import.meta.url),'utf8'),{window:win});
-  runInNewContext(readFileSync(new URL('../command-board.js',import.meta.url),'utf8'),{window:win});
+  runInNewContext(readFileSync(new URL('../command-board.js',import.meta.url),'utf8'),{window:win,Event});
   const board=win.MAXCommandBoard.create({root,canvas,actions,apps,discover,readContext:()=>context,isActive:()=>active,
     onStick:(x,y)=>moves.push([x,y])});
   const panel=root.querySelector('.command-board'),stick=root.querySelector('.cb-stick');
@@ -963,6 +963,43 @@ function fieldFixture(useSegments=true){
   board.openPage({id:'nested',title:'Nested',items:[]});
   return {...f,field,press,release,tap,tick};
 }
+
+test('Position controls returns the field Caps Lock indicator to the same grid',()=>{
+  const f=fieldFixture(),field=f.field(''),grid=f.panel.querySelector('.cb-grid');
+  const key=(code,altKey=false)=>{
+    f.win.emit('keydown',{code,altKey,target:f.doc.activeElement});
+    f.win.emit('keyup',{code,target:f.doc.activeElement});
+  };
+  const pressed=()=>f.cap('CapsLock').getAttribute('aria-pressed');
+  f.board.openField(field);
+  f.tap('CapsLock');assert.equal(pressed(),'true');
+  key('F2',true);
+  assert.equal(f.panel.dataset.view,'edit');assert.equal(pressed(),null);
+  key('F2');key('F1');key('Escape');
+  assert.equal(f.board.editingField,field);assert.equal(f.panel.querySelector('.cb-grid'),grid);
+  const returned=pressed();
+  f.tap('KeyM');assert.equal(field.value,'M');
+  assert.equal(returned,'true');
+  f.board.back();assert.equal(pressed(),null);
+});
+
+test('Position controls borrows the grid without inheriting or reviving field contacts',()=>{
+  const f=fieldFixture(),field=f.field(''),grid=f.panel.querySelector('.cb-grid');
+  const down=()=>grid.querySelectorAll('[data-down]').map(key=>key.dataset.code).sort();
+  f.board.openField(field);
+  f.press('ShiftRight',9);f.press('KeyK',10);
+  assert.equal(field.value,'K');assert.deepEqual(down(),['KeyK','ShiftLeft','ShiftRight']);
+  f.board.openLayout();
+  const borrowed=down();
+  f.release(10);
+  f.board.back();
+  assert.equal(f.board.editingField,field);
+  const returned=down(),shift=f.cap('ShiftLeft').getAttribute('aria-pressed');
+  f.tap('KeyJ');f.release(9);f.tap('KeyI');
+  assert.equal(field.value,'KJi');assert.deepEqual(down(),[]);
+  assert.deepEqual({borrowed,returned,shift},{borrowed:[],returned:['ShiftLeft','ShiftRight'],shift:'true'});
+  f.board.back();assert.deepEqual(f.keys,[]);
+});
 
 test('field editing moves by whole characters across lines and keeps the selection anchor',()=>{
   for(const useSegments of [true,false]){
@@ -2320,4 +2357,153 @@ test('mounted Search still focuses the same held field across an unrelated updat
   f.body.append(f.doc.createElement('p'));f.update();f.board.refresh();f.release();
   assert.equal(f.search.active,false);assert.ok(f.doc.activeElement===f.draft);
   assert.equal(f.draft.value,'Draft message');assert.deepEqual(f.keys,[]);
+});
+
+function widgetWindow(f,width,height){
+  f.root.clientWidth=f.win.innerWidth=width;
+  f.root.clientHeight=f.win.innerHeight=height;
+  f.win.emit('resize');
+}
+
+function widgetDrag(f,group,dx,dy,grip=false,detour=false){
+  const target=grip?group.querySelector('.cb-widget-grip'):group;
+  const read=axis=>parseFloat(group.style['--hud-'+axis])/100;
+  const x=Math.round((read('x')+(grip?read('w')/2:0))*f.root.clientWidth);
+  const y=Math.round((read('y')+(grip?read('h')/2:0))*f.root.clientHeight);
+  const event=(type,a,b)=>group.emit(type,{target,pointerId:13,clientX:x+a,clientY:y+b});
+  event('pointerdown',0,0);
+  if(detour)event('pointermove',45,41);
+  event('pointermove',dx,dy);event('pointerup',dx,dy);
+}
+
+for(const [direction,dx,dy] of [['horizontal',39,0],['vertical',0,33],['return to start',0,0]]){
+  test('widget grip preserves the untouched axis after window shrink and reload · '+direction,()=>{
+    const f=fixture(),memory=f.memory;
+    const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+    const group=()=>f.root.querySelector('.cb-layout-stage').querySelector('.cb-widget');
+    const saved=()=>JSON.parse(memory.get('max.command-board.v1')).hud.landscape['arcade.second']['widget-1'];
+    widgetWindow(f,1920,1080);
+    f.board.openLayout(undefined,'play.up');hit('F12');
+    widgetDrag(f,group(),119,-64);
+    widgetDrag(f,group(),-28,-20,true);
+    const before=saved();
+    widgetWindow(f,642,398);
+    assert.deepEqual(saved(),before);
+    assert.ok(before.w*642<26&&before.h*398<26);
+    widgetDrag(f,group(),dx,dy,true,true);
+    const after=saved();
+    if(!dx)assert.deepEqual([after.w,after.x],[before.w,before.x]);
+    if(!dy)assert.deepEqual([after.h,after.y],[before.h,before.y]);
+    assert.ok(Math.abs((after.w-before.w)*642-dx)<1e-8);
+    assert.ok(Math.abs((after.h-before.h)*398-dy)<1e-8);
+    assert.ok(Math.abs((after.x-before.x)*2*642-dx)<1e-8);
+    assert.ok(Math.abs((after.y-before.y)*2*398-dy)<1e-8);
+    widgetWindow(f,1920,1080);hit('Escape');
+    const fresh=fixture(memory);widgetWindow(fresh,1920,1080);
+    for(const board of [f,fresh]){
+      const live=board.root.querySelector('.cb-widget');
+      for(const axis of ['x','y','w','h'])assert.equal(live.style['--hud-'+axis],100*after[axis]+'%');
+      assert.deepEqual(live.children.map(key=>key.dataset.code),['KeyW']);
+    }
+  });
+}
+
+for(const [axis,less,more] of [['w','F5','F6'],['h','F7','F8']]){
+  test('widget size minus cannot enlarge a saved '+axis+' below the narrow window minimum',()=>{
+    const f=fixture(),hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+    const saved=()=>JSON.parse(f.memory.get('max.command-board.v1')).hud.landscape['arcade.second']['widget-1'];
+    widgetWindow(f,1920,1080);
+    f.board.openLayout(undefined,'play.up');hit('F12');
+    widgetDrag(f,f.root.querySelector('.cb-widget'),-28,-20,true);
+    const original=saved();
+    widgetWindow(f,642,398);
+    hit(less);assert.deepEqual(saved(),original);
+    hit(more);
+    const grown=saved();
+    assert.equal(grown[axis],Math.round((original[axis]+.005)*1000)/1000);
+    assert.deepEqual({...grown,[axis]:original[axis]},original);
+    hit('Escape');
+    const fresh=fixture(f.memory);widgetWindow(fresh,1920,1080);
+    assert.equal(fresh.win.MAXCommandBoard.loadoutBox('widget-1')[axis],grown[axis]);
+  });
+}
+
+test('resized clone keeps a nested command on its saved key page through loadout changes and reload',()=>{
+  const memory=new Map(),opened=[];
+  const create=()=>fixture(memory,undefined,[],()=>[{id:'page.notes.order',label:'Note order',searchOnly:true,run(){
+    f.board.openPage({id:'notes',title:'Notes',items:[{id:'order',label:'Order',choices:true,run(){
+      opened.push('order');f.board.openPage({id:'order',title:'Order',items:[]});
+    }}]});
+    f.board.locateCommand('notes','order');
+  }}]);
+  let f=create();
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  const layouts=()=>{f.board.openRemap();hit('F3');};
+  const pick=name=>tapKey(f,choices(f).find(key=>caption(key)===name));
+  const select=code=>{const cap=f.cap(code);cap.closest('.cb-layout-keyboard').emit('click',{target:cap});};
+  const group=()=>f.root.querySelector('[data-id="widget-1"]');
+  widgetWindow(f,1920,1080);layouts();
+  const name=f.root.querySelector('input');name.value='Notes layout';
+  f.win.emit('keydown',{target:name,code:'Enter'});
+  f.board.openRemap();hit('KeyI');
+  const query=f.doc.activeElement;query.value='Note order';query.emit('input');pick('Note order');
+  f.board.openLayout();hit('F12');select('KeyI');hit('Insert');
+  widgetDrag(f,group(),-450,-21,true);
+  const before=f.win.MAXCommandBoard.loadoutBox('widget-1');
+  widgetWindow(f,768,432);hit('F1');select('KeyI');hit('F12');hit('F2');
+  widgetDrag(f,group(),2,0,true);hit('Escape');
+  layouts();pick('Page 1');assert.equal(group().querySelector('[data-code=KeyI]'),null);
+  layouts();pick('Notes layout');assert.deepEqual(opened,[]);
+  f=create();widgetWindow(f,1920,1080);
+  const after=f.win.MAXCommandBoard.loadoutBox('widget-1');
+  assert.equal(after.h,before.h);assert.equal(after.y,before.y);
+  assert.ok(Math.abs((after.w-before.w)*768-2)<1e-8);
+  const target=group().querySelector('[data-code=KeyI]'),widgets=f.root.querySelector('.cb-widgets');
+  assert.equal(target.dataset.command,'app.page.notes.order');
+  widgets.emit('pointerdown',{target,pointerId:9});f.doc.hit=target;f.win.emit('pointerup',{pointerId:9});
+  assert.deepEqual(opened,['order']);assert.equal(f.board.pageId,'order');
+  assert.equal(f.root.querySelectorAll('.cb-grid').length,1);
+});
+
+test('Search modifiers keep their pressed state through query edits and the results face',()=>{
+  const f=fixture(),tap=code=>tapKey(f,f.cap(code)),pressed=code=>f.cap(code).getAttribute('aria-pressed');
+  f.board.openSearch();
+  const field=f.root.querySelector('.cb-search');
+  Object.assign(field,{
+    dispatchEvent(e){this.emit(e.type);return true;},
+    setRangeText(text,a,b){this.value=this.value.slice(0,a)+text+this.value.slice(b);this.selectionStart=this.selectionEnd=a+text.length;}
+  });
+  tap('CapsLock');tap('KeyA');
+  const afterEdit=pressed('CapsLock');
+  tap('KeyB');tap('ShiftLeft');tap('F3');
+  assert.equal(pressed('CapsLock'),null);
+  tap('F3');
+  const returned=['CapsLock','ShiftLeft','ShiftRight'].map(pressed);
+  tap('KeyC');
+  assert.equal(field.value,'ABc');
+  assert.equal(afterEdit,'true');
+  assert.deepEqual(returned,['true','true','true']);
+  assert.equal(pressed('CapsLock'),'true');
+  assert.equal(pressed('ShiftLeft'),'false');
+  tap('CapsLock');tap('KeyD');
+  assert.equal(field.value,'ABcd');
+  assert.equal(pressed('CapsLock'),'false');
+});
+
+test('A mounted field retains its own toggled and held modifiers on resize, then releases them on return',()=>{
+  const f=fieldFixture(),field=f.field(''),pressed=code=>f.cap(code).getAttribute('aria-pressed');
+  f.board.openField(field);
+  f.tap('CapsLock');f.win.emit('resize');
+  const locked=pressed('CapsLock');
+  f.tap('KeyA');
+  f.press('ShiftRight',4);f.win.emit('resize');
+  const held=['ShiftLeft','ShiftRight'].map(pressed);
+  f.tap('KeyB');f.release(4);
+  assert.equal(field.value,'Ab');
+  assert.equal(locked,'true');
+  assert.deepEqual(held,['true','true']);
+  assert.equal(pressed('ShiftRight'),'false');
+  f.board.back();
+  assert.equal(f.board.pageId,'nested');
+  for(const code of ['ShiftLeft','ShiftRight','CapsLock'])assert.equal(pressed(code),null);
 });

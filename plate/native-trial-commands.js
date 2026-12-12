@@ -98,13 +98,14 @@ export function openNativeTrials(ctx,scene,back,file=selectedScene()){
   // A long comparison shares the localStorage quota with player progress.
   // Keep the small index and full recording in one private transaction.
   const category='native-movement-trials';
+  const intervalKey=run=>prefix+run.first+'-'+run.last+'-';
   const retentionError=()=>Error('Device retention could not be confirmed. The comparison is still open.');
   function visit(){
     const here=ctx.currentVisit();
     return ()=>current() && here();
   }
   function save(run,done){
-    const text=JSON.stringify(run),key=prefix+run.first+'-'+run.last+'-'+replayDigest(text);
+    const text=JSON.stringify(run),key=intervalKey(run)+replayDigest(text);
     if(archive){
       const active=visit();
       return (async()=>{
@@ -115,7 +116,8 @@ export function openNativeTrials(ctx,scene,back,file=selectedScene()){
             try{await archive.add({key,category,group:reference},text,active);}
             catch(error){if(!active() || await archive.get(key)!==text)throw error;}
           }
-          if(await archive.get(key)!==text)throw retentionError();
+          const [stored,{entry}]=await Promise.all([archive.get(key),archive.describe(key)]);
+          if(stored!==text || entry?.category!==category || entry.group!==reference)throw retentionError();
         }catch{if(active())throw retentionError();return;}
         if(active())done();
       })();
@@ -140,8 +142,11 @@ export function openNativeTrials(ctx,scene,back,file=selectedScene()){
           const open=visit();
           function restore(text){
             if(!open())return;
-            if(typeof text!=='string' || !key.endsWith('-'+replayDigest(text)))throw Error('Missing or changed movement trial.');
-            remember(readNativeTrials(scene,text));
+            const digest=typeof text==='string' && replayDigest(text);
+            if(!digest || !key.endsWith('-'+digest))throw Error('Missing or changed movement trial.');
+            const run=readNativeTrials(scene,text);
+            if(key!==intervalKey(run)+digest)throw Error('Movement trial interval changed.');
+            remember(run);
           }
           if(saved.has(key))return archive.get(key).then(restore,error=>{if(open())throw error;});
           restore(store.getItem(key));

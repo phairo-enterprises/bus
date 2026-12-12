@@ -41,28 +41,47 @@ function compress(state, words, block, offset) {
 
 const encoder = new TextEncoder();
 const hex = Array.from({length:256}, (_, i) => i.toString(16).padStart(2, '0'));
+// Synchronous capture hashes an evidence row and a collision receipt on
+// most ticks. Keep a fixed buffer for small UTF-8 inputs and the last two
+// blocks of longer ones. Three bytes per UTF-16 code unit is an upper bound.
+const scratch = new Uint8Array(8192);
+const padding = new DataView(scratch.buffer);
+const words = new Int32Array(64);
+const initial = Int32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+  0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19);
+const state = new Int32Array(8);
+
 export function replayDigest(canonicalString) {
   if (typeof canonicalString !== 'string') throw TypeError('Expected canonical replay text.');
-  const bytes = encoder.encode(canonicalString);
-  const block = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const state = Int32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19);
-  const words = new Int32Array(64);
-  const remaining = bytes.length % 64;
-  const fullLength = bytes.length - remaining;
-  for (let offset = 0; offset < fullLength; offset += 64) compress(state, words, block, offset);
+  let block, length, start;
+  state.set(initial);
+  if (canonicalString.length * 3 + 72 <= scratch.length && encoder.encodeInto) {
+    length = encoder.encodeInto(canonicalString, scratch).written;
+    block = padding;
+    start = length - length % 64;
+  } else {
+    const bytes = encoder.encode(canonicalString);
+    length = bytes.length;
+    block = new DataView(bytes.buffer, bytes.byteOffset, length);
+    scratch.set(bytes.subarray(length - length % 64));
+    start = 0;
+  }
+  const remaining = length % 64;
+  for (let offset = 0; offset < length - remaining; offset += 64) compress(state, words, block, offset);
 
-  const tail = new Uint8Array(remaining < 56 ? 64 : 128);
-  tail.set(bytes.subarray(fullLength));
-  tail[remaining] = 0x80;
-  const padding = new DataView(tail.buffer);
-  padding.setUint32(tail.length - 8, Math.floor(bytes.length / 0x20000000));
-  padding.setUint32(tail.length - 4, bytes.length * 8);
-  for (let offset = 0; offset < tail.length; offset += 64) compress(state, words, padding, offset);
+  const end = start + (remaining < 56 ? 64 : 128);
+  scratch[start + remaining] = 0x80;
+  scratch.fill(0, start + remaining + 1, end - 8);
+  padding.setUint32(end - 8, Math.floor(length / 0x20000000));
+  padding.setUint32(end - 4, length * 8);
+  for (let offset = start; offset < end; offset += 64) compress(state, words, padding, offset);
   let output = '';
   for (let i = 0; i < 8; i++) {
     const n = state[i];
     output += hex[n >>> 24] + hex[(n >>> 16) & 255] + hex[(n >>> 8) & 255] + hex[n & 255];
   }
+  scratch.fill(0, 0, end);
+  words.fill(0);
+  state.fill(0);
   return output;
 }

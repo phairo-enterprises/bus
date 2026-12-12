@@ -77,7 +77,7 @@ function elevation(tex, chapters, selected = null) {
     ctx.fillStyle = c===selected ? '#fff2ab' : '#8de4da';
     ctx.beginPath(); ctx.arc(px,py,c===selected?7:3,0,2*Math.PI); ctx.fill();
   }
-  ctx.font = '17px sans-serif'; ctx.fillStyle = '#f4f5ec';
+  ctx.font = '17px monospace'; ctx.fillStyle = '#f4f5ec';
   ctx.textAlign = 'left'; ctx.fillText('Board '+low,x(low),180);
   ctx.textAlign = 'right'; ctx.fillText('Board '+high,x(high),180);
   if (selected) {

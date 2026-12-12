@@ -6,18 +6,32 @@ import {openTextmeStandards} from './textme-standards-commands.js';
 
 const item=(id,label,run)=>({id,label,run});
 const stamp=row=>new Date(row.updatedAt).toLocaleString();
+// Reopening TextMe creates a new command context on the same device store.
+const pendingDrafts=new WeakMap();
 
-export function textMeDrafts(ctx,{home,local,send}) {
+export function textMeDrafts(ctx,{home,local,send,review}) {
   const browser=window,store=textMeStore(browser);
+  if(!pendingDrafts.has(store))pendingDrafts.set(store,new Map());
+  const saves=pendingDrafts.get(store);
   const show=(id,title,items,back,description,content)=>ctx.show({id,title,items,back,description,content});
 
   async function resume() {
-    const current=ctx.currentVisit(),rows=await store.drafts();
+    const current=ctx.currentVisit();
+    if(saves.size)await Promise.all(saves.values());
+    if(!current())return;
+    const rows=await store.drafts();
     if(!current())return;
     const actions=rows.map((row,i)=>item('draft-'+i,
       (row.source?'Receipt':'Invoice')+' · '+(row.form.recipient||'Unaddressed')+' · '+stamp(row),async()=>{
         const active=ctx.currentVisit(),invoice=await draftInvoice(row);
-        if(active())open(structuredClone(row),invoice,resume);
+        if(!active())return;
+        const [saved]=await store.drafts(row.id);
+        if(!active())return;
+        if(JSON.stringify(saved)!==JSON.stringify(row)){
+          ctx.toast('Draft changed. Reopen the saved revision.');
+          return resume();
+        }
+        open(saved,invoice,resume);
       }));
     const details=rows.map((r,i)=>[i+1,stamp(r),r.id,r.form.description].join(' · '));
     show('textme-drafts','Unissued drafts',actions,home,details.join('\n')||'No saved drafts.');
@@ -55,8 +69,9 @@ export function textMeDrafts(ctx,{home,local,send}) {
           const saved=await store.saveDraft(row);
           row.revision=saved.revision;row.updatedAt=saved.updatedAt;
         } catch(error) {if(version===sequence)failure=error.message;}
-        if(version===sequence){saving=false;report();}
+        if(version===sequence){saves.delete(row);saving=false;report();}
       });
+      saves.set(row,pending);
       return pending;
     }
     function field(label,target,key,done,validate=()=>{}) {
@@ -128,7 +143,8 @@ export function textMeDrafts(ctx,{home,local,send}) {
       if(invoice)values.push('Source invoice · '+invoice.id+' · '+row.sourceHash);
       if(row.unfinishedProof)values.push('Unfinished proof · '+row.unfinishedProof);
       values.push(...form.proofs,...form.standards.map(ref=>[ref.kind,ref.id,ref.version].join(' · ')));
-      show('textme-device-draft',invoice?'Record separate receipt':'Device invoice',actions,back,values.join('\n'),status);
+      (review??show)('textme-device-draft',invoice?'Record separate receipt':'Device invoice',
+        actions,back,values.join('\n'),status);
     }
     edit();
   }

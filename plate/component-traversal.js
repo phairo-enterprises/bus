@@ -47,7 +47,7 @@ function rowFor({id,name,source,origin,revision,preset}){
     throw Error('Movement source or variant exceeds the import limit.');
   return row;
 }
-function readVariant(data){
+export function readVariant(data){
   if(data?.format!==format || data.version!==1)throw Error('Unsupported movement variant.');
   const row=rowFor(data);
   if(row.sourceDigest!==data.sourceDigest)throw Error('Movement source changed.');
@@ -84,9 +84,12 @@ export function createMovementLibrary(storage) {
   function read(key){
     try{return storage.getItem(key)??null;}catch{throw failed();}
   }
-  function write(key,value){
+  function write(key,value,expected){
     const old=read(key),raw=JSON.stringify(value);
     if(raw===old)return;
+    // Check the bytes just read for this write, including a legacy file
+    // underneath a missing variant. Another tab may have filled the slot.
+    if(expected!==undefined && JSON.stringify(find(value.id,old))!==JSON.stringify(expected))throw stale();
     try{storage.setItem(key,raw);}catch{throw failed();}
     let confirmed;
     try{confirmed=read(key);}catch{}
@@ -99,9 +102,9 @@ export function createMovementLibrary(storage) {
     }else if(current!==old)throw stale();
     throw failed();
   }
-  function find(id){
+  function find(id,data){
     if(!identity(id))throw Error('Invalid movement variant identity.');
-    const data=read(variantKey(id));
+    if(data===undefined)data=read(variantKey(id));
     if(data!==null){
       const row=readVariant(JSON.parse(data));
       if(row.id!==id)throw Error('Movement identity changed.');
@@ -117,13 +120,13 @@ export function createMovementLibrary(storage) {
     }
     return null;
   }
-  function list(){
-    const entries=new Map(session);
+  function list(variantsOnly=false){
+    const entries=new Map(variantsOnly?[]:session);
     let keys;
     try{keys=Array.from({length:storage.length},(_,i)=>storage.key(i));}catch{return [...entries.values()];}
     for(const key of keys){
       try{
-        if(key?.startsWith(libraryPrefix+'preset/')){
+        if(!variantsOnly && key?.startsWith(libraryPrefix+'preset/')){
           const source=JSON.parse(read(key));
           if(typeof source==='string' && Object.hasOwn(MOVEMENT_COMPONENTS,source))
             entries.set(key,{name:MOVEMENT_COMPONENTS[source].name,source});
@@ -136,7 +139,7 @@ export function createMovementLibrary(storage) {
     }
     return structuredClone([...entries.values()]);
   }
-  function retain(data,choice,expectedRevision){
+  function retain(data,choice,expectedRevision,packaged=false){
     if(choice!=null && !['replace','fork'].includes(choice))throw Error('Choose Replace or Fork.');
     const existing=data.id?find(data.id):null;
     if(choice==='replace' && (!existing || (expectedRevision!=null && expectedRevision!==existing.revision)))throw stale();
@@ -146,13 +149,14 @@ export function createMovementLibrary(storage) {
     const revision=fresh?1:existing?.revision??data.revision??1;
     const row=rowFor({...data,id,revision});
     if(existing && !fresh){
-      if(row.sourceDigest===existing.sourceDigest && row.name===existing.name && row.origin===existing.origin && row.preset===existing.preset)
+      if((!packaged || data.revision===existing.revision) && row.sourceDigest===existing.sourceDigest &&
+          row.name===existing.name && row.origin===existing.origin && row.preset===existing.preset)
         return existing;
       if(choice!=='replace')throw Object.assign(Error('Movement variant already exists. Choose Replace or Fork.'),
         {code:'conflict',existing});
       if(!validRevision(++row.revision))throw Error('Movement revision exceeds the safe range.');
     }
-    write(variantKey(row.id),row);
+    write(variantKey(row.id),row,fresh?null:existing);
     return row;
   }
   function saveVariant(data,choice){
@@ -161,7 +165,8 @@ export function createMovementLibrary(storage) {
   }
   function importVariant(data,choice,expectedRevision){
     if(typeof data==='string')data=JSON.parse(data.replace(/^\uFEFF/,''));
-    return retain(data?.format===format?readVariant(data):legacy(data),choice,expectedRevision);
+    const packaged=data?.format===format;
+    return retain(packaged?readVariant(data):legacy(data),choice,expectedRevision,packaged);
   }
   function exportVariant(id){
     const row=find(id);
@@ -182,5 +187,5 @@ export function createMovementLibrary(storage) {
       return false;
     }
   }
-  return {install,list,variants:()=>list().filter(row=>row.format===format),saveVariant,importVariant,exportVariant};
+  return {install,list:()=>list(),variants:()=>list(true),openVariant:id=>find(id),saveVariant,importVariant,exportVariant};
 }

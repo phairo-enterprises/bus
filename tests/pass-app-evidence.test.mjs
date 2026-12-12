@@ -10,6 +10,7 @@ import {correctDrive} from '../plate/pass-app-correction.js';
 import {createSavedTrailRecord} from '../plate/pass-app-trail-record.js';
 import {driveBoundaries,inspection} from '../plate/pass-app-inspect.js';
 import {scorePrediction} from '../plate/pass-app-analysis.js';
+import {replayDigest} from '../plate/replay-digest.js';
 import {consumedEvent,observationRevision} from '../plate/pass-app-predictions.js';
 
 const point=tMs=>({tMs,xMm:tMs,yMm:0,zMm:0,yawMrad:0});
@@ -85,4 +86,84 @@ test('matching axes with explicitly different coordinate origins cannot score a 
   assert.equal(result.scores[1].error.horizontalMm,0);
   assert.equal(result.covered,1);
   assert.equal(result.endpoint,false);
+});
+
+test('a delayed partial pose with incompatible declarations cannot supply a missing measurement or score',()=>{
+  const key={trip:'85'.repeat(16),segment:1};
+  const frame=origin=>({scope:'segment',axes:['forward','right','up'],origin});
+  const metadata={frame:frame([0,0,0]),timeBase:'monotonic-A',units:{time:'ms',distance:'mm',heading:'mrad'}};
+  const raw=[0,100,200].map((t,i)=>({...row(t,i),metadata}));
+  const page={start:0,artifact:fitReplayPage(raw.map(r=>r.point))};
+  const record=createSavedTrailRecord(raw,[page]);
+  const event=consumedEvent(key,record.terminal,observationRevision(raw));
+  const first={index:3,source:'First',metadata,point:{tMs:300,xMm:300}};
+  for(const incompatible of [
+    {frame:frame([1,0,0])},{timeBase:'monotonic-B'},{units:{yMm:'m'}},
+    {units:{distance:'m'}},{units:{time:'s'}},{units:{heading:'degrees'}}
+  ]){
+    const extra={source:'Late',metadata:{...metadata,...incompatible},point:{tMs:300,yMm:0,zMm:0,yawMrad:0}};
+    const evidence=[...raw,{...first,alternatives:[extra]}];
+    const before=structuredClone(evidence);
+    const result=correctDrive(evidence,[page]);
+    const retained=result.ordered.at(-1);
+    assert.deepEqual(retained.point,first.point,JSON.stringify(incompatible));
+    assert.equal(retained.alternatives.length,1);
+    assert.deepEqual(retained.alternatives[0].point,extra.point);
+    assert.equal(result.pages[0].artifact.hash,page.artifact.hash);
+    assert.equal(scorePrediction(key,event,result.ordered).covered,0);
+    assert.deepEqual(evidence,before);
+    const restored=correctDrive(evidence,[page],structuredClone(result.correction));
+    assert.deepEqual(restored.ordered,result.ordered);
+  }
+  const compatible={source:'Late',metadata:structuredClone(metadata),point:{tMs:300,yMm:0,zMm:0,yawMrad:0}};
+  const accepted=correctDrive([...raw,{...first,alternatives:[compatible]}],[page]);
+  assert.deepEqual(accepted.ordered.at(-1).point,point(300));
+  assert.equal(scorePrediction(key,event,accepted.ordered).covered,1);
+});
+
+test('legacy unit and clock declarations govern retained forecast coverage at each actual horizon',()=>{
+  const key={trip:'86'.repeat(16),segment:1};
+  const metadata={units:{time:'ms',distance:'mm',heading:'mrad'},segmentMetadata:{clockOrigin:'sensor A'}};
+  const raw=[0,100,200].map((t,i)=>({...row(t,i),metadata}));
+  const page=fitReplayPage(raw.map(r=>r.point));
+  const record=createSavedTrailRecord(raw,[{start:0,artifact:page}]);
+  const event=consumedEvent(key,record.terminal,observationRevision(raw));
+  const later=[
+    {...row(300,3),metadata:{units:{distance:'m'}}},
+    {...row(400,4),metadata:{segmentMetadata:{clockOrigin:'sensor B'}}},
+    {...row(500,5),metadata:{units:{heading:'degrees'}}},
+    {...row(600,6),metadata:structuredClone(metadata)},
+    {...row(1200,7),metadata:{units:{time:'seconds'}}}
+  ];
+  const scored=scorePrediction(key,event,[...raw,...later]);
+  assert.deepEqual(scored.scores.map(s=>s.error?.horizontalMm??null),[null,null,null,0,null]);
+  assert.equal(scored.covered,1);
+  assert.equal(scored.endpoint,false);
+});
+
+test('a pre-existing correction assembled across clocks cannot resurrect the mixed pose on reopen',()=>{
+  const raw=[0,100,200].map(row);
+  const source=[{start:0,artifact:fitReplayPage(raw.map(r=>r.point))}];
+  const first={index:3,source:'First',point:{tMs:300,xMm:300}};
+  const extra={source:'Late',point:{tMs:300,yMm:0,zMm:0,yawMrad:0}};
+  // The original algorithm admitted the same four coordinates regardless of
+  // declared units. Reproduce the resulting sealed correction without changing
+  // the original pages or calling a provider.
+  const old=correctDrive([...raw,{...first,alternatives:[extra]}],source);
+  const evidence=[...raw,{...first,alternatives:[{...extra,metadata:{units:{time:'s'}}}]}];
+  const parent=structuredClone(old.correction);
+  parent.source=observationRevision(evidence);
+  parent.id=replayDigest(JSON.stringify([parent.basis,parent.source,parent.result,parent.previous]));
+  const sealed=structuredClone(parent);
+  const revised=correctDrive(evidence,source,parent);
+  assert.equal(createSavedTrailRecord(revised.ordered,revised.pages).fitSampleCount,3);
+  assert.equal(revised.correction.previous,parent.id);
+  assert.equal(revised.correction.result,source[0].artifact.hash);
+  assert.deepEqual(parent,sealed);
+  const reopened=correctDrive(evidence,source,structuredClone(revised.correction));
+  assert.deepEqual(reopened,revised);
+  const next=correctDrive([...raw,{...evidence[3],alternatives:[...evidence[3].alternatives,
+    {...extra,source:'Compatible',point:{...extra.point,yMm:1}}]}],source,revised.correction);
+  assert.equal(createSavedTrailRecord(next.ordered,next.pages).fitSampleCount,4);
+  assert.equal(next.ordered.at(-1).point.yMm,1);
 });

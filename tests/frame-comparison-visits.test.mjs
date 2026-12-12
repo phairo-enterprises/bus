@@ -223,3 +223,39 @@ test('replacement comparison confirmation alone may remove the displayed saved p
   assert.match(f.page.description,/Tick 41/);assert.deepEqual(await store.open('2'),pair(1));
   assert.deepEqual(f.errors,[]);
 });
+
+for(const action of ['open','remove','remove after Save As'])
+  test('a re-created device catalog reusing a numeric position cannot redirect a pair '+action,async()=>{
+    const {f,store}=await savedPairs();
+    const copied=action==='remove after Save As';
+    if(action!=='open'){
+      await f.press('record-1');
+      if(copied){f.press('save');await f.enter('First');}
+      f.press('remove');
+    }
+    // The replacement has the same local row number, name, dimensions and time.
+    f.browser.indexedDB=new IDBFactory();
+    if(copied)for(let n=0;n<2;n++)await store.save('Other',await encodeComparison(pair()));
+    const replacement=await store.save('First',await encodeComparison(pair(1)));
+    const before=await store.list();
+    await f.press(action==='open'?'record-1':'confirm');
+    assert.deepEqual(await store.list(),before);
+    assert.deepEqual(await store.open(replacement.id),pair(1));
+    assert.match(f.page.description,/changed|reopen/i);
+    assert.doesNotMatch(f.page.description,/Tick 42/);
+    assert.deepEqual(f.errors,[]);
+  });
+
+for(const action of ['open','remove'])
+  test('a new catalog cannot replace a reviewed sequence during '+action,async()=>{
+    const {f,store,row}=await sequence();
+    if(action==='open')await f.press('saved');else f.press('remove');
+    const old=await store.open(row.id);
+    f.browser.indexedDB=new IDBFactory();
+    const replacement=await store.save('Steps',old.packages);
+    assert.equal(replacement.id,row.id);
+    await f.press(action==='open'?'sequence-'+row.id:'confirm');
+    assert.deepEqual(await store.list(),[replacement]);
+    assert.match(f.page.description,/changed|reopen/i);
+    assert.deepEqual(f.errors,[]);
+  });

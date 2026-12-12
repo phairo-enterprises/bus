@@ -212,7 +212,7 @@ export function createCameraViewState(savedMode,onChange=()=>{}){
   }
   // A macro borrows the cinematic lens for its fixed simulation ticks. Keep
   // the selected lens and zoom intact, including the full first-person stop.
-  const borrowed=()=>cinematic && view!=='director' && view!=='free';
+  const borrowed=()=>opening || cinematic && view!=='director' && view!=='free';
   return {select,setZoom,setCinematic(active,demo=false){
       cinematic=Boolean(active);opening=cinematic&&Boolean(demo);
       if(!opening)openingZoom=1;

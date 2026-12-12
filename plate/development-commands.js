@@ -29,7 +29,7 @@ export function openDevelopmentCommands(ctx,note='',includePins=false){
     const fresh=name!==undefined || !file?.id;
     return commit(()=>catalog().save({
       ...(fresh?{name:name??('Scene '+sceneTitle(data))}:{id:file.id,version:file.version}),
-      text:data.text,sourceId:file?.sourceId,original:file?.imported?file:null
+      text:data.text,sourceId:file?.sourceId??null,original:file?.imported||file?.sourceId?file:null
     }),entry=>{
       const source=entry.sourceId?{filename:file.filename,text:file.text}:{filename:data.name,text:data.text};
       selectCatalogScene({...source,...entry});
@@ -171,6 +171,10 @@ export function openDevelopmentCommands(ctx,note='',includePins=false){
         ctx.world.useDeviceWorkshop();refresh('Device workshop active');
       }}]:[]),
       {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())},
+      ...(ctx.workshop?.localTransfers?[{id:'workspace',label:'Development workspace',run:async()=>{
+        const {openWorkspaceCommands}=await import('./workspace-commands.js');
+        if(savedVisit() && selectedScene()===file)return openWorkspaceCommands(ctx,()=>refresh());
+      }}]:[]),
       ...(ctx.world.rehearsals?[{id:'rehearsal',label:'Local rehearsal actor',run:async()=>{
         const {openRehearsalCommands}=await import('./rehearsal-commands.js');
         if(savedVisit())openRehearsalCommands(ctx,()=>refresh());

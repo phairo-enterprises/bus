@@ -260,3 +260,25 @@ test('an opaque doorway clips the visible cross-section from the pin position', 
     assert.ok(Math.abs(length - 2 * extent) < 1e-6);
   }
 });
+
+test('local hologram crosses an opaque panel, stays bounded and never changes the saved pin',()=>{
+  const root=new T.Group(),wall=new T.Mesh(new T.PlaneGeometry(80,80),paint);
+  wall.position.set(0,16,35);root.add(wall);
+  const behind=marker(root,0,16,180),rear=marker(root,0,16,-172),far=marker(root,0,16,490);
+  const select=createPinVisibilitySelector(T),point={...eye,type:'point',reach:384};
+  const {queryGeometry}=source(root);
+  const params={map:{},local:point,queryGeometry,localExtent:384,localOpacity:1,
+    localHologram:true,revisionFor:()=>1,staticRevisionFor:()=>1};
+  const has=(rows,part)=>rows.some(f=>f.mesh===part);
+  const glass=select(params);
+  for(const part of [wall,behind,rear])assert.ok(has(glass,part));
+  assert.equal(has(glass,far),false);
+  const manual=select({...params,pins:[point],localExtent:64});
+  assert.equal(has(manual,behind),false);
+  assert.equal(has(manual,rear),true);
+  const ordinary=select({...params,localHologram:false});
+  assert.equal(has(ordinary,behind),false);
+  assert.equal(has(select(params),behind),true);
+  assert.equal(has(select({...params,pins:[{...point,enabled:false}]}),behind),true);
+  assert.equal(point.reach,384);
+});

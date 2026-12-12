@@ -51,7 +51,13 @@ function restoreCustody(row){
   return record;
 }
 function expose(item){
-  return structuredClone({...item,ownerId:item.custody.owner,holderId:item.custody.holder});
+  // The builder and save reader normalize the only nested records. Keep
+  // every public read detached even while a carrier moves a furnishing.
+  const {custody,delivery}=item;
+  return {...item,
+    custody:{...custody,receipt:custody.receipt && {...custody.receipt}},
+    delivery:delivery && {...delivery,dock:{...delivery.dock}},
+    ownerId:custody.owner,holderId:custody.holder};
 }
 
 export function createFurnitureEconomy(saved,overrides={}){

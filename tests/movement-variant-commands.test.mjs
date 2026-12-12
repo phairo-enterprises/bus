@@ -227,3 +227,61 @@ test('a retired variant conflict cannot replace or fork after Back',async t=>{
   assert.equal(f.rows.length,2);
   assert.deepEqual(f.rows[0],original[0]);
 });
+
+test('an unedited legacy component keeps the imported source digest, color, lift, pace and puffs',async t=>{
+  const f=fixture(t),{press,enter,game}=f;
+  await f.open();
+  const text=JSON.stringify(legacy);
+  press('import');f.input.files=[{size:text.length,text:async()=>text}];await f.input.onchange();
+  const [original]=f.rows;
+  assert.deepEqual(original.source,legacy);
+  press('save');enter(original.name);
+  assert.equal(f.page.id,'movement-variants');
+  assert.deepEqual(f.rows,[original]);
+  assert.equal(game.getMovementSource(),'janky');
+  press('export');
+  assert.deepEqual(JSON.parse(await f.blob.text()),original);
+  await f.open();press('components');press('variant-'+original.id);press('apply');
+  assert.deepEqual(game.getMovementSource(),legacy);
+  press('property');press('blink');press('propose');enter('77');
+  press('save');enter('Edited');press('fork');
+  assert.deepEqual(f.rows[0],original);
+  assert.deepEqual(compileMovement(f.rows[1].source),{...compileMovement(legacy),blink:77});
+});
+
+test('a second variant picker supersedes a pending file read on the same page',async t=>{
+  const f=fixture(t),{press,game}=f;
+  await f.open();
+  function pick(file){
+    press('import');f.input.files=[{size:1000,text:()=>file.promise}];
+    return f.input.onchange();
+  }
+  const first=Promise.withResolvers(),second=Promise.withResolvers();
+  const earlier=pick(first),latest=pick(second);
+  first.resolve(JSON.stringify(lift));await earlier;
+  assert.deepEqual(f.rows,[]);
+  second.resolve(JSON.stringify(MOVEMENT_COMPONENTS.dicey));await latest;
+  assert.deepEqual(f.rows.map(r=>r.source),[MOVEMENT_COMPONENTS.dicey]);
+  assert.equal(game.getMovementSource(),'janky');
+});
+
+test('a same-revision metadata swap blocks stale export and replacement without discarding the edit',async t=>{
+  const f=fixture(t),{press,enter}=f;
+  await f.open();press('save');enter('Original');
+  const [original]=f.rows,key='wf.movement-variant.v1/'+encodeURIComponent(original.id);
+  const competing={...original,name:'Competing',origin:'Another source'};
+  f.data.set(key,JSON.stringify(competing));
+  assert.throws(()=>press('export'),/changed/);
+  assert.equal(f.blob,undefined);
+  f.data.set(key,JSON.stringify(original));
+  press('property');press('blink');press('propose');enter('74');
+  press('save');enter('Draft');
+  assert.equal(f.page.id,'movement-conflict');
+  f.data.set(key,JSON.stringify(competing));
+  assert.throws(()=>press('replace'),/changed/);
+  assert.deepEqual(f.rows,[competing]);
+  press('fork');
+  assert.deepEqual(f.rows[0],competing);
+  assert.equal(compileMovement(f.rows[1].source).blink,74);
+  assert.equal(f.game.getMovementSource(),'janky');
+});

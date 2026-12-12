@@ -99,6 +99,36 @@ function longRun(prefix){
     file:new File([raw],'long-walk.json')};
 }
 
+test('an interrupted web conversion retains and resumes the bytes hashed before input reuse',async t=>{
+  const run=longRun(4),input=await run.file.arrayBuffer(),view=Buffer.from(input);
+  const mark=view.indexOf('"uncertaintyMm":10'),position=view.indexOf('"x":1054,');
+  assert.ok(mark>=0&&position>=0);
+  let current=true,retained;
+  const writes=[],put=IDBObjectStore.prototype.put;
+  t.mock.method(IDBObjectStore.prototype,'put',function(row,...keys){
+    const request=put.call(this,row,...keys);
+    if(this.name==='checkpoints'){
+      writes.push(keys[0][2]);
+      if(writes.length===1)this.transaction.addEventListener('complete',()=>{current=false;});
+    }
+    return request;
+  });
+  const pending=decodePhoneSource(input,run.id,{current:()=>current,
+    retain(id,count,bytes){retained=bytes;}});
+  // Web Crypto has read the bytes, but the digest has not yet resolved.
+  view[mark+'"uncertaintyMm":'.length]=57;
+  view[position+'"x":'.length]=57;
+  await assert.rejects(pending,error=>error.name==='AbortError');
+  assert.deepEqual(writes,[0]);
+  current=true;
+  const clean=await decodePhoneSource(await run.file.arrayBuffer(),run.id,{current:()=>current});
+  assert.deepEqual(writes,[0,1,2]);
+  assert.equal(clean.observations[0].samples[10].uncertaintyMm,10);
+  assert.equal(clean.fit.segments[0].legs[9].uncertaintyMm,10);
+  assert.deepEqual(clean.fit,readPhoneTraversal(run.data));
+  assert.deepEqual(Buffer.from(retained),run.raw);
+});
+
 test('closing the keyboard after a single committed fit unit leaves the original route reopenable at the next leg',async t=>{
   const first=keyboard(t),source=longRun(1);
   const writes=[],put=IDBObjectStore.prototype.put;

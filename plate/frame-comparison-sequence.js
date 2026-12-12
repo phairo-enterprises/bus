@@ -6,6 +6,7 @@ import {replayDigest} from './replay-digest.js';
 const retained=new WeakMap();
 const modes=['checkpoint','detail','exact'];
 const isDigest=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+const identified=value=>typeof value==='string' && value.trim().length>0;
 
 function selection(text){
   const tokens=text.trim().split(/(?:\s*,\s*|\s+)/);
@@ -35,7 +36,7 @@ export function planSequence(selected,text){
 function checkCamera(camera){
   const keys=['near','far','fov','aspect','projectionX','projectionY','offsetX','offsetY'];
   for(const vector of ['eye','right','up','forward'])for(const axis of 'XYZ')keys.push(vector+axis);
-  if(!camera?.view || !keys.every(key=>Number.isFinite(camera[key])) || camera.near<=0 ||
+  if(!identified(camera?.view) || !keys.every(key=>Number.isFinite(camera[key])) || camera.near<=0 ||
     camera.far<=camera.near || !camera.projectionX || !camera.projectionY)
     throw Error('The replay camera basis is incomplete.');
 }
@@ -72,9 +73,11 @@ function capturePair(plan,frame,renderer,state,source,id,index){
 function checkMember(record,index,summary){
   const {metadata:m,width,height}=record,e=m.effective;
   checkCamera(m.camera);
-  if(!e || !isDigest(e.sceneSha256) || !isDigest(e.poseSha256) || !m.mapId || !m.environmentRevision ||
-    !e.sequenceId || typeof e.sequenceTicks!=='string' || e.sequenceIndex!==index ||
-    !['classic','native'].includes(e.replaySource) || !modes.includes(e.replayMode) || !e.replayRoom)
+  if(!e || !isDigest(e.sceneSha256) || !isDigest(e.poseSha256) ||
+    ![m.mapId,m.environmentRevision,e.sequenceId,e.replayRoom,e.replayFormat].every(identified) ||
+    !Number.isSafeInteger(e.replayHz) || e.replayHz<=0 ||
+    typeof e.sequenceTicks!=='string' || e.sequenceIndex!==index ||
+    !['classic','native'].includes(e.replaySource) || !modes.includes(e.replayMode))
     throw Error('Incomplete replay comparison source.');
   const head=summary??{id:e.sequenceId,sha256:e.sceneSha256,ticks:selection(e.sequenceTicks),
     width,height,capturedAt:m.capturedAt,format:e.replayFormat,hz:e.replayHz};

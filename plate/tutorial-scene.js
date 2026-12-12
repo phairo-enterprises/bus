@@ -14,7 +14,7 @@ export function createTutorialCaptions(root){
     const node=root.ownerDocument.createElement('span');
     node.textContent=name;node.dataset.tutorialLane=name;
     node.style.cssText='position:absolute;transform:translate(-50%,-50%);background:#111d29;color:#f3f6fa;'+
-      'border-bottom:2px solid '+color+';padding:2px 6px;white-space:nowrap;font:600 12px/1.15 system-ui,sans-serif;';
+      'border-bottom:2px solid '+color+';padding:2px 6px;white-space:nowrap;font:600 12px/1.15 monospace;';
     layer.append(node);return node;
   });
   layer.hidden=true;root.append(layer);
@@ -53,9 +53,9 @@ function sign(T,own,stage,doc,text,x,y,z,width,height,color){
         else second+=(second?' ':'')+word;
       }
     }
-    let size=second?33:(value.length<=12?57:40);paint.font='600 '+size+'px sans-serif';
+    let size=second?33:(value.length<=12?57:40);paint.font='600 '+size+'px monospace';
     while(size>13 && Math.max(locusText.width(paint,first),locusText.width(paint,second))>362)
-      paint.font='600 '+(--size)+'px sans-serif';
+      paint.font='600 '+(--size)+'px monospace';
     locusText.fill(paint,first,194,second?25:40);
     if(second)locusText.fill(paint,second,194,56);
     texture.needsUpdate=true;

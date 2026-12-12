@@ -15,7 +15,7 @@ function canvasDocument(){
     const context={canvas,images:[],fills:0,drawImage(...args){this.images.push(args);},fill(){this.fills++;},
       createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)};},
       putImageData(pixels){this.pixels=pixels.data;},clearRect(){},resetTransform(){},setTransform(){},transform(){},save(){},restore(){},beginPath(){},closePath(){},
-      fillRect(){},clip(){},rect(){},moveTo(){},lineTo(){},stroke(){}};
+      fillRect(){},clip(){},rect(){},moveTo(){},lineTo(){},stroke(){},arc(){}};
     canvas.getContext=()=>context;return canvas;
   }};
   return doc;

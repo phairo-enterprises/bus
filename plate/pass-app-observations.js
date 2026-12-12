@@ -54,6 +54,35 @@ function equal(a, b) {
 
 export {equal as sameDeclaration};
 
+const clocks=['timeOrigin','timeBase','clock'];
+const frames=['frame','referenceFrame','coordinateFrame'];
+const units={tMs:'ms',xMm:'mm',yMm:'mm',zMm:'mm',yawMrad:'mrad',time:'ms',distance:'mm',heading:'mrad'};
+
+// A saved segment uses the Comma local basis by default. Explicitly incompatible
+// declarations disqualify the observation. No inferred epoch or interpolation.
+export function compatibleObservation(row,origin) {
+  const basisFrame=frames.map(name=>origin?.point?.[name]??origin?.metadata?.[name]).find(f=>f!=null);
+  for (const source of [row.metadata,row.point,origin?.metadata,origin?.point]) {
+    if (!source) continue;
+    const clockOrigin=source.segmentMetadata?.clockOrigin;
+    if (clockOrigin!==undefined && !equal(clockOrigin,
+      origin?.point?.segmentMetadata?.clockOrigin??origin?.metadata?.segmentMetadata?.clockOrigin)) return false;
+    if (source.units!=null && (typeof source.units!=='object' || Array.isArray(source.units) ||
+      Object.keys(units).some(k=>source.units[k]!=null && source.units[k]!==units[k]))) return false;
+    for (const name of frames) {
+      const f=source[name];
+      if (f==null) continue;
+      if (f.scope!=='segment' || JSON.stringify(f.axes)!=='["forward","right","up"]' ||
+          basisFrame && !equal(f,basisFrame)) return false;
+    }
+    for (const name of clocks) {
+      const basis=origin?.point?.[name]??origin?.metadata?.[name];
+      if (source[name]!==undefined && !equal(source[name],basis)) return false;
+    }
+  }
+  return true;
+}
+
 function union(prior = [], incoming = []) {
   const values = prior.slice();
   for (const value of incoming) if (!values.some(item => equal(item, value))) values.push(value);

@@ -84,14 +84,26 @@ export function movementMacros(storage){
     const row=readMovementMacro(data);
     if(choice!==undefined && choice!=='fork' && choice!=='replace')throw Error('Choose replace or fork.');
     if(choice==='fork')row.id=freshId();
-    const key=prefix+row.id,raw=storage.getItem(key),next=JSON.stringify(row);
-    if(raw!=null){
+    const key=prefix+row.id,next=JSON.stringify(row);
+    function review(raw){
+      if(raw==null){
+        if(choice==='replace')throw Error('The selected revision is no longer available.');
+        return;
+      }
       const prior=readSaved(row.id,raw);
       if(choice==='fork')throw Error('New macro identity already in use. Try again.');
       if(JSON.stringify(prior)===next)return prior;
       if(choice!=='replace'||JSON.stringify(expected)!==JSON.stringify(prior))
         throw Object.assign(Error('A different macro already uses the same identity.'),{conflict:prior});
-    }else if(choice==='replace')throw Error('The selected revision is no longer available.');
+    }
+    const initial=storage.getItem(key),existing=review(initial);
+    if(existing)return existing;
+    // A competing edit during validation requires a fresh comparison.
+    const raw=storage.getItem(key);
+    if(raw!==initial){
+      const current=review(raw);
+      if(current)return current;
+    }
     try{storage.setItem(key,next);}catch{throw Error('Macro save failed. Draft preserved.');}
     let stored;
     try{stored=storage.getItem(key);}catch{}

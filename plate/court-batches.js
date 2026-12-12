@@ -3,7 +3,7 @@
 // Eye faces and display passes can select different subsets of that data.
 export function createCourtBatches(T,stage){
   const groups=[],writers=new WeakMap(),clip=new T.Frustum(),vp=new T.Matrix4();
-  const originals=new WeakMap(),mounted=new WeakMap();
+  const proxies=new WeakMap();
   const point=new T.Vector3(),normal=new T.Matrix3();
   const identity=new T.Matrix4(),translation=new T.Matrix4(),view=new T.Matrix4();
   const markMaterials=new WeakMap();
@@ -44,9 +44,31 @@ vec4 worldPosition = world * vec4(transformed, 1.0);`);
     !m.lightMap && !m.aoMap && !m.specularMap && !m.envMap && !m.normalMap && !m.bumpMap && !m.roughnessMap &&
     !m.metalnessMap && !m.emissiveMap && !m.polygonOffset && !m.map && !m.alphaMap && !m.displacementMap &&
     !m.alphaTest && !m.vertexTangents;
+  // Link the current depth proxy and the mounted tile slot once. A proxy
+  // can arrive before its tile or outlive a detach, and an older proxy
+  // can still be in a face list after its replacement.
+  function writerFor(object){
+    let link=writers.get(object);
+    if(!link){link={proxy:null,part:null};writers.set(object,link);}
+    return link;
+  }
+  function writer(object,proxy){
+    const link=writerFor(object);
+    link.proxy=proxy;proxies.set(proxy,link);
+  }
+  function remove(object){
+    const link=writers.get(object);
+    if(link)link.proxy=null;
+  }
   function register(group,active){
     for(const part of group.parts){
-      if(active)mounted.set(part.object,part);else mounted.delete(part.object);
+      if(active){
+        part.writer=writerFor(part.object);
+        part.writer.part=part;
+      }else if(part.writer){
+        if(part.writer.part===part)part.writer.part=null;
+        part.writer=null;
+      }
     }
   }
   function clear(){
@@ -140,9 +162,9 @@ vec4 worldPosition = world * vec4(transformed, 1.0);`);
       const mesh=new T.Mesh(geometry,material);
       mesh.matrixAutoUpdate=false;mesh.frustumCulled=false;
       mesh.name=mark?'Eye terrain markings':'Resident court surfaces';
-      const candidates=[];
-      for(const part of parts)part.candidates=candidates;
-      target.push({mesh,mark,parts,candidates,material,selected:[],sources:[],last:[]});
+      const group={mesh,mark,parts,candidates:[],material,selected:[],sources:[],last:[]};
+      for(const part of parts)part.group=group;
+      target.push(group);
     }
   }
   function eligible(part,object){
@@ -155,28 +177,44 @@ vec4 worldPosition = world * vec4(transformed, 1.0);`);
       g.drawRange.start===0 && g.drawRange.count>=g.index.count;
   }
   function draw(scene,camera,submit,depth=false){
-    if(!groups.length || !stage.matrixWorld.equals(identity) || !depth && (scene!==stage.parent || !stage.visible || scene.overrideMaterial ||
-       !(camera.layers.mask&1)))return submit(scene,camera);
+    if(!groups.length || !depth && (scene!==stage.parent || !(camera.layers.mask&1) || !stage.visible || scene.overrideMaterial) ||
+        !stage.matrixWorld.equals(identity))return submit(scene,camera);
     const root=depth?scene:stage,children=root.children,start=children.length;
-    clip.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const touched=[];
+    let frustumReady=false;
     try{
       // The depth camera supplies a different, already culled set of
       // writers on each face. A parent reference alone does not admit a mesh.
       if(depth)for(const child of children){
-        const part=mounted.get(originals.get(child));
-        if(part && writers.get(part.object)===child)part.candidates.push(part);
+        const link=proxies.get(child),part=link?.part;
+        if(part && link.proxy===child){
+          const group=part.group;
+          if(!group.candidates.length)touched.push(group);
+          group.candidates.push(part);
+        }
       }
       for(const group of groups){
         const {mesh,mark,material,parts,selected,sources,last}=group;
-        if(depth && group.candidates.length<2)continue;
-        // Display markings already have an independent material pass.
-        if(mark && !depth || !opaque(material) || !mark && Boolean(material.vertexColors)!==Boolean(mesh.geometry.attributes.color))continue;
+        // Display markings have their own pass. Later glass submissions
+        // suppress opaque layers, often leaving no batchable object at all.
+        if(depth?group.candidates.length<2:mark)continue;
         for(const part of depth?group.candidates:parts){
-          const object=part.object,source=depth?writers.get(object):object;
-          if(object.parent!==stage || object.renderOrder || object.children.length || !source || source.parent!==root || !plain(object) || !source.visible || !source.layers.test(camera.layers) || object.material!==material ||
-              !eligible(part,source) || source.frustumCulled && !clip.intersectsObject(source))continue;
+          const object=part.object,source=depth?part.writer.proxy:object;
+          if(!source?.visible || !source.layers.test(camera.layers))continue;
+          if(!selected.length && (!opaque(material) ||
+              !mark && Boolean(material.vertexColors)!==Boolean(mesh.geometry.attributes.color)))break;
+          if(object.parent!==stage || object.renderOrder || object.children.length || !plain(object) ||
+              object.material!==material || depth && source.parent!==root || !eligible(part,source))continue;
+          if(source.frustumCulled){
+            if(!frustumReady){
+              clip.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+              frustumReady=true;
+            }
+            if(!clip.intersectsObject(source))continue;
+          }
           if(depth && (!source.material.isMeshDistanceMaterial || source.material.side!==material.side))continue;
           if(mark && sources.length && source.material!==sources[0].material)continue;
+          if(!depth && !selected.length)touched.push(group);
           selected.push(part);sources.push(source);
         }
         if(selected.length<2)continue;
@@ -185,8 +223,11 @@ vec4 worldPosition = world * vec4(transformed, 1.0);`);
         for(let j=0;j<selected.length;j++){
           const part=selected[j],source=sources[j],length=source.geometry.index.count;
           if(mark){
-            point.setFromMatrixPosition(view.multiplyMatrices(camera.matrixWorldInverse,part.matrix));
-            for(let k=part.base,n=k+part.position.count;k<n;k++)point.toArray(origins.array,3*k);
+            const lens=view.multiplyMatrices(camera.matrixWorldInverse,part.matrix).elements;
+            const x=lens[12],y=lens[13],z=lens[14],values=origins.array;
+            for(let k=3*part.base,n=k+3*part.position.count;k<n;k+=3){
+              values[k]=x;values[k+1]=y;values[k+2]=z;
+            }
           }
           if(part!==last[j] || part.lastCount!==length)changed=true;
           last[j]=part;part.lastCount=length;
@@ -204,11 +245,11 @@ vec4 worldPosition = world * vec4(transformed, 1.0);`);
       return submit(scene,camera);
     }finally{
       children.length=start;
-      for(const {mesh,selected,sources,candidates} of groups){
+      for(const {mesh,selected,sources,candidates} of touched){
         if(selected.length>=2)for(const source of sources)source.visible=true;
         mesh.parent=null;selected.length=sources.length=candidates.length=0;
       }
     }
   }
-  return {build,clear,attach,detach,draw,writer(object,proxy){writers.set(object,proxy);originals.set(proxy,object);},remove(object){writers.delete(object);}};
+  return {build,clear,attach,detach,draw,writer,remove};
 }

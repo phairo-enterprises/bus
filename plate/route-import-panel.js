@@ -30,7 +30,8 @@ function readPoint(node, label) {
   // accuracy extension carries a distance in metres.
   const accuracy = children(node,'extensions').flatMap(ext=>Array.from(ext.children))
     .filter(child=>child.localName==='accuracyMetres' && child.namespaceURI==='https://backupstrats.com/');
-  if(accuracy.length===1){
+  // textContent also includes descendant measurements. Only a scalar is a horizontal fix.
+  if(accuracy.length===1&&!accuracy[0].children.length){
     const raw=accuracy[0].textContent.trim();
     if(decimal.test(raw) && Number.isFinite(Number(raw)) && Number(raw)>=0)point.accuracyMetres=Number(raw);
   }

@@ -167,7 +167,12 @@ export function createSavedTrailRecord(observations, pages, options={}) {
     // original remains separately selectable. A synced fit shares the clock.
     do {
       sampleTimes.push(time);
-      selectedEntries.push(raw.entries[rawIndex]?.time === time ? raw.entries[rawIndex++] : null);
+      const entry=raw.entries[rawIndex]?.time === time ? raw.entries[rawIndex++] : null;
+      selectedEntries.push(entry);
+      for (const row of entry?.row.otherOffsets??[]) {
+        sampleTimes.push(time);
+        selectedEntries.push({row,time,until:time,controls:recordedControls(row.point.telemetry),preview:previewAt(row.point)});
+      }
     } while (raw.entries[rawIndex]?.time === time);
   }
   try {

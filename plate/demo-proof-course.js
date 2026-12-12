@@ -52,7 +52,7 @@ export function buildProofCourseScene(T,stage,own,box) {
       labelCanvas.width=64;labelCanvas.height=64;
       const ctx=labelCanvas.getContext('2d');
       if(ctx) {
-        ctx.font='bold 48px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.font='bold 48px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
         ctx.fillStyle='white';locusText.fill(ctx,String(index+1),32,34);
         const texture=own(new T.CanvasTexture(labelCanvas));
         texture.magFilter=T.NearestFilter;

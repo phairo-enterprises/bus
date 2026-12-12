@@ -34,8 +34,8 @@ test('turning the local eye and changing finish never allocates a texture or sha
   assert.equal(left.material.customProgramCacheKey(),right.material.customProgramCacheKey());
   const bounds=a.marbleBounds.value,original=bounds.slice();
   left.frame('glass',.25,.85,1);
-  assert.equal(a.marbleSpin.value.z,.85);
-  assert.equal(a.marbleSpin.value.w,1);
+  assert.ok(!('marbleSpin' in a || 'marbleMarker' in a || 'marbleTrail' in a));
+  assert.equal(a.marbleView.value[0],Math.fround(Math.cos(.25)));
   assert.equal(bounds,a.marbleBounds.value);
   assert.deepEqual(bounds,original);
   left.camera.rotation.set(.49,.85,-.02);

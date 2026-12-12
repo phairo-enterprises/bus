@@ -303,3 +303,116 @@ test('in-place material and render order changes bypass the cached geometry',t=>
   });
   texture.dispose();
 });
+
+function checkSubset(batch,items,ids){
+  let base=0;
+  const parts=items.map(({geometry})=>{
+    const indices=Array.from(geometry.index.array,index=>index+base);
+    base+=geometry.attributes.position.count;
+    return indices;
+  });
+  const expected=ids.flatMap(i=>parts[i]),g=batch.geometry;
+  assert.deepEqual(g.drawRange,{start:0,count:expected.length});
+  assert.deepEqual(Array.from(g.index.array.subarray(0,expected.length)),expected);
+}
+
+test('six face lists keep exact order across replacement, retirement, interruption and cached tile reuse',t=>{
+  const {stage,camera,batches,items}=fixture(t,7);
+  const eye=new T.Scene(),depth=new T.MeshDistanceMaterial(),owned=[];
+  stage.updateWorldMatrix(true,true);
+  function bind(owner,item){
+    const proxy=new T.Mesh(item.geometry,depth);
+    proxy.matrixAutoUpdate=false;proxy.matrixWorld.copy(item.matrixWorld);
+    proxy.frustumCulled=false;proxy.layers.enableAll();
+    owner.writer(item,proxy);eye.add(proxy);
+    return proxy;
+  }
+  const proxies=items.map(item=>bind(batches,item));
+  const tile=batches.attach(items,g=>owned.push(g));
+  const stale=proxies[1];
+  proxies[1]=bind(batches,items[1]);batches.remove(items[6]);
+  const children=eye.children;
+  const faces=[[3,1,2],[4],[1,2,3],[],[2,4,0],[5,1,2,3]];
+  function check(owner,face,abort=false){
+    camera.layers.set(face);
+    const ids=faces[face],offered=[stale,...ids.map(i=>proxies[i]),proxies[6]];
+    eye.children=offered.slice();
+    let submitted;
+    const draw=()=>owner.draw(eye,camera,()=>{
+      const active=packed(eye);
+      assert.equal(active.length,Number(ids.length>=2));
+      assert.ok(stale.visible && proxies[6].visible && items.every(item=>item.visible));
+      if(ids.length>=2){
+        submitted=active[0];
+        assert.equal(submitted.material,depth);assert.equal(submitted.layers.mask,1<<face);
+        assert.equal(submitted.parent,eye);
+        checkSubset(submitted,items,ids);
+        assert.ok(ids.every(i=>!proxies[i].visible));
+      }
+      if(abort)throw Error('stop face');
+      return face;
+    },true);
+    if(abort)assert.throws(draw,/stop face/);else assert.equal(draw(),face);
+    assert.deepEqual(eye.children,offered);
+    assert.deepEqual(stage.children,items);
+    assert.ok(children.every(o=>o.visible && o.parent===eye && o.material===depth));
+    if(submitted)assert.equal(submitted.parent,null);
+    eye.children=children;
+  }
+  for(let face=0;face<6;face++)check(batches,face,face===2);
+  batches.detach(tile);
+  batches.draw(eye,camera,()=>assert.equal(packed(eye).length,0),true);
+  const next=createCourtBatches(T,stage);
+  for(let i=0;i<6;i++)next.writer(items[i],proxies[i]);
+  next.attach(items,()=>assert.fail('unexpected repack'),tile);
+  check(next,5);check(next,0);
+  next.detach(tile);
+  for(const g of owned)g.dispose();
+  depth.dispose();
+});
+
+test('opaque, near and glass submissions recover after an interrupted two-material draw',t=>{
+  const {scene,stage,camera,batches,items,material}=fixture(t,5);
+  const alternate=material.clone(),others=items.map(item=>item.clone());
+  for(const item of others)item.material=alternate;
+  stage.add(...others);
+  const all=stage.children.slice();
+  batches.build();
+  const near=1<<3;
+  function draw(mask,first,second,abort=false){
+    camera.layers.mask=mask;
+    for(const [group,indices] of [[items,first],[others,second]]){
+      for(const [i,item] of group.entries())item.layers.mask=indices.includes(i)?mask:0;
+    }
+    const prior=all.map(item=>item.visible);
+    const submitted=[];
+    const paint=()=>batches.draw(scene,camera,()=>{
+      const meshes=packed(stage);submitted.push(...meshes);
+      const expected=mask&1?[first,second].filter(ids=>ids.length>=2):[];
+      assert.equal(meshes.length,expected.length);
+      for(const [i,indices] of expected.entries()){
+        const group=indices===first?items:others;
+        assert.equal(meshes[i].material,group[0].material);
+        assert.equal(meshes[i].layers.mask,mask);
+        checkSubset(meshes[i],group,indices);
+        assert.ok(indices.every(j=>!group[j].visible));
+      }
+      if(!expected.length)assert.deepEqual(all.map(item=>item.visible),prior);
+      if(abort)throw Error('stop surface');
+    });
+    if(abort)assert.throws(paint,/stop surface/);else paint();
+    assert.deepEqual(stage.children,all);
+    assert.ok(submitted.every(m=>m.parent===null));
+    assert.deepEqual(all.map(item=>item.visible),prior);
+    assert.ok(items.every(o=>o.material===material) && others.every(o=>o.material===alternate));
+    assert.equal(camera.layers.mask,mask);
+  }
+  draw(1,[0,2,4],[1,3],true);
+  draw(near,[0,1,2],[0,1,2]);
+  draw(1,[],[]);
+  draw(1,[1],[4]);
+  draw(1,[4],[1]);
+  draw(1,[],[0,3]);
+  draw(1|near,[0,1,2,3,4],[0,1,2,3,4]);
+  alternate.dispose();
+});

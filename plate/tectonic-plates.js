@@ -160,6 +160,8 @@ export function supportBelow(map,actor){
   return plate;
 }
 
+const matchesBounds=(box,x0,x1,z0,z1)=>box&&box.x0===x0&&box.x1===x1&&box.z0===z0&&box.z1===z1;
+
 function* intersecting(plates,minX,maxX,minZ,maxZ) {
   if (!plates?.length || minX>maxX || minZ>maxZ) return;
   const x0=cell(minX),x1=cell(maxX),z0=cell(minZ),z1=cell(maxZ);
@@ -168,15 +170,25 @@ function* intersecting(plates,minX,maxX,minZ,maxZ) {
   // plates then costs less than enumerating the entire search rectangle.
   if ((x1-x0+1)*(z1-z0+1)<plates.length) {
     const index=indices.get(plates) ?? indexPlates(plates);
-    const nearby=new Set(index.large);
-    for (let z=z0;z<=z1;z++) {
-      const row=index.get(z);
-      if (!row) continue;
-      for (let x=x0;x<=x1;x++) {
-        for (const p of row.get(x) ?? []) nearby.add(p);
+    // Cell membership and order belong to the indexed array. Reuse only
+    // the broad candidates. Every drifting bound is still read below, and
+    // housing and mobile plates are read separately on every query.
+    // The movement sweep and the proof recorder often alternate windows.
+    let query=index.lastBounds;
+    if(!matchesBounds(query,x0,x1,z0,z1))query=index.priorBounds;
+    if(!matchesBounds(query,x0,x1,z0,z1)){
+      const nearby=new Set(index.large);
+      for (let z=z0;z<=z1;z++) {
+        const row=index.get(z);
+        if (!row) continue;
+        for (let x=x0;x<=x1;x++) {
+          for (const p of row.get(x) ?? []) nearby.add(p);
+        }
       }
+      index.priorBounds=index.lastBounds;
+      index.lastBounds=query={x0,x1,z0,z1,candidates:nearby};
     }
-    candidates=nearby;
+    candidates=query.candidates;
   }
   for (const p of candidates) {
     if (minX<=p.maxX && maxX>=p.minX && minZ<=p.maxZ && maxZ>=p.minZ) yield p;

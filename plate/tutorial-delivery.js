@@ -35,9 +35,9 @@ function paint(canvas,stop,route) {
   stops.forEach((p,i)=>{
     ctx.fillStyle='#0f1c22';ctx.strokeStyle=p===stop?'#ffd184':'#b7d1d0';
     ctx.lineWidth=p===stop?3:1;ctx.beginPath();ctx.arc(p.x,p.z,7,0,2*Math.PI);ctx.fill();ctx.stroke();
-    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 10px sans-serif';locusText.fill(ctx,String(i+1),p.x,p.z+3.5);
+    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 10px monospace';locusText.fill(ctx,String(i+1),p.x,p.z+3.5);
   });
-  ctx.textAlign='left';ctx.fillStyle='#c2d1d3';ctx.font='12px sans-serif';locusText.fill(ctx,'Street',6,-19);
+  ctx.textAlign='left';ctx.fillStyle='#c2d1d3';ctx.font='12px monospace';locusText.fill(ctx,'Street',6,-19);
   locusText.fill(ctx,'House',15,83);locusText.fill(ctx,'Porch',252,157);
 }
 export function mountDeliveryLesson(host) {

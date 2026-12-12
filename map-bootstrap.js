@@ -139,6 +139,12 @@ globalThis.mapStreamReady=(async()=>{
     const key='map-stream:recover-control', attempt=location.href+' '+worker.scriptURL;
     if(!service.controller && sessionStorage.getItem(key)===attempt)throw Error('The game release is not controlling this page.');
     sessionStorage.setItem(key,attempt);
+    // A pending entrance is waiting for mapStreamReady. Preserve a single
+    // explicit press only for this tab's verified controller transition.
+    if(document.body?.classList?.contains('loading-game') ||
+        document.getElementById?.('immersion-prompt')?.dataset?.playRequested==='true'){
+      sessionStorage.setItem('map-stream:pending-play',attempt);
+    }
     location.reload();
     return new Promise(()=>{});
   }

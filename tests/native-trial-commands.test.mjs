@@ -161,6 +161,48 @@ test('a missing legacy dependency and changed proof are navigable without inferr
   assert.deepEqual(f.errors,[]);
 });
 
+test('a valid comparison under a different interval label cannot replace the last result',async t=>{
+  const archive=privateWorkStore({indexedDB:new IDBFactory()});
+  const f=setup(t,archive),{press,errors,values}=f;
+  await press('native-trials');press('choose');press('variant-0');press('run');
+  await press('retain');
+  const [row]=await archive.list('native-movement-trials');
+  const text=await archive.get(row.key);
+  values.set(row.key.replace('/1-99-','/2-99-'),text);
+  await archive.add({...row,key:row.key.replace('/1-99-','/1-98-')},text,()=>true);
+  press('back');press('choose');press('variant-0');press('variant-1');press('run');
+  assert.match(f.page.title,/Spring Step/);
+  press('back');await press('kept');
+  for(const range of ['2-99','1-98']){
+    const item=f.page.items.find(i=>i.label.startsWith('Ticks '+range+' '));
+    await press(item.id);
+    assert.equal(f.page.id,'dev-native-kept');
+    assert.match(errors.pop(),/interval changed/);
+  }
+  press('back');press('latest');assert.match(f.page.title,/Spring Step/);
+  press('back');await press('kept');
+  await press(f.page.items.find(i=>i.label.startsWith('Ticks 1-99 ')).id);
+  assert.match(f.page.title,/Plate Runner/);
+  assert.equal(await archive.get(row.key),text);
+  assert.deepEqual(errors,[]);
+});
+
+test('matching trial bytes indexed under a different source cannot confirm retention',async t=>{
+  const archive=privateWorkStore({indexedDB:new IDBFactory()});
+  const f=setup(t,archive),{press,errors}=f;
+  await press('native-trials');press('choose');press('variant-0');press('run');await press('retain');
+  const [row]=await archive.list('native-movement-trials'),text=await archive.get(row.key);
+  await archive.remove(row.key,()=>true);
+  await archive.add({...row,group:'different-source'},text,()=>true);
+  f.show();await press('native-trials');press('choose');press('variant-0');press('run');
+  await press('retain');
+  assert.match(errors.pop(),/could not be confirmed/);
+  assert.doesNotMatch(f.page.description,/Retained on this device/);
+  assert.deepEqual(await archive.list(row.category,row.group),[]);
+  assert.equal(await archive.get(row.key),text);
+  assert.deepEqual(f.writes,[]);
+});
+
 test('the proof panel follows component changes and rejects callbacks from an earlier inspection page',async t=>{
   const f=setup(t),{game,world,show,press,errors}=f;
   game.setMovement('runner');game.step(4);game.setMovement('gravy');game.step(6);

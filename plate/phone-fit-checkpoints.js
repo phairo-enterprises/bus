@@ -6,7 +6,8 @@ import {sha256} from './source-receipt.js';
 const unitSize=512;
 // The generated revision covers plate-movement and the geometry dependencies.
 // Bump this revision for changes to the fitting or continuation algorithm.
-const revision='wf.phone.runner-fit.v1';
+// v1 could hash and fit different bytes when the input buffer was reused.
+const revision='wf.phone.runner-fit.v2';
 
 // A unit may cross a segment boundary, but a cursor never crosses one.
 function* units(segments){

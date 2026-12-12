@@ -248,7 +248,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     function resize(axis,delta){
       const b=box(chosenProfile,chosenControl),{w,h}=extent(),kb=chosenControl==='keyboard';
       const min=kb?(axis==='w'?.24:.12):22/(axis==='w'?w:h);
-      update({[axis]:clamp(Math.round((b[axis]+delta)*1000)/1000,min,kb&&axis==='w'?2.25:1)});
+      // A saved widget may already be smaller than the pixel minimum in a narrower window.
+      const floor=widget(chosenControl)?Math.min(b[axis],min):min;
+      update({[axis]:clamp(Math.round((b[axis]+delta)*1000)/1000,floor,kb&&axis==='w'?2.25:1)});
     }
     function nudge(axis,delta){
       const id=moveTarget(chosenControl),b=box(chosenProfile,id),size=axis==='x'?b.w:b.h;
@@ -330,7 +332,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
           const {w,h}=moveExtent(drag.control),b=drag.box;
           const dx=(e.clientX-drag.x)/w,dy=(e.clientY-drag.y)/h;
           if(drag.resize){
-            const width=clamp(b.w+dx,26/w,1),height=clamp(b.h+dy,26/h,1);
+            // Use the starting box so reversing a drag can restore both original edges.
+            const width=clamp(b.w+dx,Math.min(b.w,26/w),1);
+            const height=clamp(b.h+dy,Math.min(b.h,26/h),1);
             change(chosenProfile,drag.control,{w:width,h:height,x:b.x+(width-b.w)/2,y:b.y+(height-b.h)/2},false);
             sync();return;
           }

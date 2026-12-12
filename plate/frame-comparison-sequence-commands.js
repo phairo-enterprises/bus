@@ -20,7 +20,7 @@ function describe(state,canvas){
 
 export function openComparisonSequences(ctx,scene,back,{browser=window,targets}={}){
   const doc=browser.document,store=sequenceStore(browser);
-  let active,name,savedId,serial=0;
+  let active,name,savedRow,serial=0;
   const {page,edit}=comparisonControls(ctx);
   async function run(work,done){
     const current=ctx.currentVisit(),job=++serial;
@@ -29,25 +29,25 @@ export function openComparisonSequences(ctx,scene,back,{browser=window,targets}=
       if(job===serial && current())done(result);
     }catch(error){if(job===serial && current())show(error.message);}
   }
-  function install(sequence,title,id){
-    active=sequence;name=title;savedId=id;
+  function install(sequence,title,row){
+    active=sequence;name=title;savedRow=row;
     show();
   }
   function saved(){
     return run(()=>store.list(),rows=>page({id:'comparison-sequence-list',title:'Saved sequences',
       description:rows.length?'Stored on this device.':'No sequences saved on this device.',back:()=>show(),
       items:rows.map(row=>key('sequence-'+row.id,row.name+' · '+row.ticks.length+' pairs',
-        ()=>run(()=>store.open(row.id),sequence=>install(sequence,row.name,row.id))))}));
+        ()=>run(()=>store.open(row.id,row),sequence=>install(sequence,row.name,row))))}));
   }
   function save(){
-    edit('Sequence name',savedId?name:'',value=>run(()=>store.save(value,active.packages),
-      row=>install(active,row.name,row.id)),()=>show());
+    edit('Sequence name',savedRow?name:'',value=>run(()=>store.save(value,active.packages),
+      row=>install(active,row.name,row)),()=>show());
   }
   function remove(){
-    const id=savedId;
+    const row=savedRow;
     page({id:'comparison-sequence-remove',title:'Remove saved sequence?',description:name,back:()=>show(),
       items:[key('keep','Keep saved sequence',()=>show()),key('confirm','Remove from device',()=>
-        run(()=>store.remove(id),()=>install(active,'Unsaved sequence',null)))]});
+        run(()=>store.remove(row.id,row),()=>install(active,'Unsaved sequence',null)))]});
   }
   async function capture(text){
     const plan=planSequence(scene,text);
@@ -86,7 +86,7 @@ export function openComparisonSequences(ctx,scene,back,{browser=window,targets}=
       active.ticks.forEach((tick,i)=>items.push(key('pair-'+i,'Tick '+tick,()=>
         run(()=>active.open(i),record=>openFrameComparison(ctx,{browser,back:()=>show(),retained:{record,name}})))));
       items.push(key('save','Save sequence as',save));
-      if(savedId)items.push(key('remove','Remove saved sequence',remove));
+      if(savedRow)items.push(key('remove','Remove saved sequence',remove));
     }
     if(scene){
       const end=scene.session.tick;

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {driveMarks} from '../plate/pass-app-marks.js';
+import {correctDrive} from '../plate/pass-app-correction.js';
+import {driveBoundaries} from '../plate/pass-app-inspect.js';
 import {evidenceExcerpt} from '../plate/pass-app-excerpt.js';
 import {createSavedTrailRecord} from '../plate/pass-app-trail-record.js';
 import {fitReplayPage} from '../plate/character-path-replay.js';
@@ -31,4 +33,38 @@ test('overlapping excerpts preserve absolute offsets, references and source line
   assert.doesNotMatch(JSON.stringify(b),/outside|Private local name/);
   raw[1].point.xMm=202;
   assert.throws(()=>marks.interval(),/unavailable/);
+});
+
+test('a revised excerpt uses exact duplicate endpoints without changing the fit or inventing a gap',async()=>{
+  const key={trip:'89'.repeat(16),segment:2};
+  const raw=[0,100,100,100,300,300,200].map((tMs,index)=>({
+    index,source:'archive',point:{xMm:tMs,yMm:0,zMm:0,yawMrad:0,tMs}
+  }));
+  raw[2].point.telemetry={gear:'park'};
+  raw[2].alternatives=[{source:'other',point:{...raw[2].point,xMm:140}}];
+  raw[3].point.xMm=800;
+  raw[5].point.xMm=900;
+  const {ordered,pages}=correctDrive(raw,[]);
+  const record=createSavedTrailRecord(ordered,pages);
+  assert.deepEqual(ordered.map(r=>r.index),[0,1,6,4]);
+  assert.deepEqual(record.sampleTimes,[0,100,100,100,200,300,300]);
+  assert.deepEqual(record.sampleTimes.map((t,i)=>record.sampleRow(i).index),[0,1,2,3,6,4,5]);
+  assert.deepEqual(record.paths.observed.map(run=>run.map(p=>p.xMm)),[[0,100,200,300]]);
+  assert.equal(record.at(100).observed.xMm,100);
+  assert.equal(record.at(100,3).observed.xMm,800);
+  assert.equal(record.at(101,3).observed.xMm,100);
+  assert.equal(record.at(100,2).recordedControls[0],'gear park');
+  assert.equal(record.fitSampleCount,4);
+  const events=driveBoundaries(record,raw);
+  assert.equal(events.some(e=>e.kinds.has('gap')),false);
+  const playback=createTrailPlayback();
+  playback.receive({record});
+  const snapshot=()=>({record,raw,frame:playback.frame(0),pages,revision:'test'});
+  const marks=driveMarks(key,snapshot,playback,()=>{},()=>true);
+  playback.select(2);marks.begin();playback.select(5);await marks.finish();
+  const excerpt=evidenceExcerpt(key,marks.interval(),snapshot());
+  assert.deepEqual(excerpt.selections.map(s=>s.offset),[2,3,6,4]);
+  assert.deepEqual(excerpt.observations.map(r=>r.index),[2,3,4,6]);
+  assert.deepEqual(excerpt.omitted.offsetRangesInclusive,[[0,1],[5,5]]);
+  assert.equal(excerpt.observations[0].candidates.length,2);
 });

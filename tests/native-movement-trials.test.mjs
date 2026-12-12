@@ -373,3 +373,56 @@ test('PB-01 distinguishes a canonical native preset object from JSON copies and 
   assert.equal(file.component.revision.id,'file/local-gear');
   assert.equal(file.component.preset,null);
 });
+
+test('an unreadable later collision entry leaves the verified prefix available for a retained trial',t=>{
+  const {game,save}=fixture(t);
+  game.step(6);game.setCourtyardGravity(false);game.step(4);
+  const scene=save(),record=scene.sharedPlate.nativeRecording;
+  const missing=record.exact.steps[6].collision;
+  record.exact.collisions[record.exact.collisions.findIndex(row=>row.digest===missing)]=null;
+  const before=JSON.stringify(scene),report=inspectNativeReplay(scene);
+  assert.deepEqual(report.intervals,[{first:1,last:6}]);
+  assert.equal(report.firstUnavailable,7);
+  assert.match(report.frame(7).dependency,new RegExp(missing));
+  const run=compareNativeVariants(scene,['runner']);
+  assert.deepEqual(run.actions.map(a=>a.tick),[1,2,3,4,5,6]);
+  assert.deepEqual(readNativeTrials(scene,JSON.stringify(run)),run);
+  assert.throws(()=>compareNativeVariants(scene,['runner'],{last:7}),new RegExp('tick 7.*'+missing));
+  assert.equal(JSON.stringify(scene),before);
+});
+
+test('an admission gap leaves intact shared layouts inspectable but excludes damaged layout data',t=>{
+  const moving={id:'shutter',minX:432,maxX:440,minZ:60,maxZ:170,floor:220,thickness:233,hp:0};
+  const {game,save}=fixture(t,{obstacle:null,extra:{movingPlates:[moving]}});
+  game.step(2);moving.hp=1;game.step(3);
+  const scene=save(),record=scene.sharedPlate.nativeRecording;
+  record.details.splice(1,1);
+  const good=inspectNativeReplay(scene);
+  assert.equal(good.firstUnavailable,2);
+  assert.equal(good.frame(3).events.moving,1);
+  const {steps,collisions,layouts}=record.exact;
+  const window=collisions.find(row=>row.digest===steps[2].collision);
+  layouts.find(row=>row.digest===window.data.layout).data.space.plates[0].floor++;
+  const bad=inspectNativeReplay(scene);
+  assert.equal(bad.prefixEnd,1);
+  assert.equal(bad.firstDifference,null);
+  assert.equal(bad.frame(3).events.moving,undefined);
+  assert.equal(bad.frame(3).events.terrain,undefined);
+  assert.equal(good.frame(3).events.moving,1);
+});
+
+test('retained single-tick trials require a saved component and complete admission evidence',t=>{
+  const {game,save}=fixture(t);
+  game.step(3);game.setMovement('runner');game.step(2);game.setMovement('gravy');game.step(1);
+  const scene=save(),run=compareNativeVariants(scene,['runner'],{first:6,last:6});
+  assert.deepEqual(readNativeTrials(scene,JSON.stringify(run)),run);
+  assert.equal(run.actions.length,1);
+  for(const change of [r=>r.trials[0]=null,r=>delete r.trials[0].component,r=>delete r.trials[0].component.source]){
+    const saved=json(run);change(saved);
+    assert.throws(()=>readNativeTrials(scene,JSON.stringify(saved)),/Missing retained movement component/);
+  }
+  for(const change of [r=>delete r.last,r=>r.actions.push(r.actions[0]),r=>delete r.actions[0].proof]){
+    const saved=json(run);change(saved);
+    assert.throws(()=>readNativeTrials(scene,JSON.stringify(saved)),/differs/);
+  }
+});

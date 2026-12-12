@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto as crypto} from 'node:crypto';
-import {IDBFactory} from 'fake-indexeddb';
+import {IDBFactory,forceCloseDatabase} from 'fake-indexeddb';
 import {createNearbyPeers} from '../plate/nearby-peers.js';
-import {replayPeerEpoch} from '../plate/peer-race.js';
+import {rationalizePeerEpoch,replayPeerEpoch} from '../plate/peer-race.js';
 import {advanceRaceTurn,raceTurnView} from '../spacetimedb/src/world/race-turn.mjs';
 
 const flush=()=>new Promise(setImmediate);
@@ -62,8 +62,11 @@ async function pair(t,intercept=()=>{}){
     seats[i].observe({peers:[],links:[{...link,peer:'seat-'+(1-i),name:'B',initiator:!i,
       phase,description:phase,turn:structuredClone(raceTurnView(link,i))}]});
   }
-  poll(0,'accepted');await flush();poll(1,'offer');await flush();poll(0,'answer');await flush();
-  seats.forEach((s,i)=>{poll(i);assert.ok(s.position());s.input({x:i?-1:1,z:0,jump:false});});
+  async function connect(){
+    poll(0,'accepted');await flush();poll(1,'offer');await flush();poll(0,'answer');await flush();
+    seats.forEach((s,i)=>{poll(i);assert.ok(s.position());s.input({x:i?-1:1,z:0,jump:false});});
+  }
+  await connect();
   async function frame(observe=[0,1]){
     now+=34;
     observe.forEach(i=>poll(i));
@@ -93,7 +96,7 @@ async function pair(t,intercept=()=>{}){
     await until(()=>link.turn?.id===n && link.turn.complete);
     sync();
   }
-  return {link,seats,wire,votes,frame,advance,until,state,journals,poll,manual,settle,
+  return {link,seats,wire,votes,frame,advance,until,state,journals,poll,manual,settle,stores,connect,
     deliver:({to,m})=>channels[to].onmessage({data:JSON.stringify(m)})};
 }
 
@@ -110,6 +113,76 @@ async function verify(f,starts,contacts){
   assert.deepEqual(states[0].local,states[1].remote);
   assert.deepEqual(states[0].remote,states[1].local);
 }
+
+// Intercept just the writer's first open. The metering database and all
+// journal reads and transactions still run through the real test factory.
+function nextReplayOpen(store,setup){
+  const open=store.open.bind(store);
+  store.open=(name,...args)=>{
+    const request=open(name,...args);
+    if(name==='backup-strats-peer-replays'){
+      store.open=open;
+      setup(request);
+    }
+    return request;
+  };
+}
+
+test('the replay journal reopens for a new race after an aborted first open',async t=>{
+  const f=await pair(t),first=f.link.id;
+  nextReplayOpen(f.stores[0],request=>{
+    request.addEventListener('upgradeneeded',()=>queueMicrotask(()=>request.transaction.abort()));
+  });
+  await f.advance(30);
+  for(let i=0;i<30 && f.seats[0].position();i++)await flush();
+  assert.equal(f.seats[0].position(),null);
+  assert.match(f.seats[0].state().note,/Local replay storage failed/);
+  for(const seat of f.seats)seat.reset();
+  f.link.id=crypto.randomUUID();
+  await f.connect();
+
+  await f.advance(10);
+  const draft={choice:'continue',size:500,ability:'input',reaction:'continue'};
+  const forecast=f.seats[0].predictions(draft);
+  assert.equal(forecast.next().value.x,0,'opposing inputs predict continued contact');
+  f.seats[1].input({x:1,z:0,jump:false});
+  await f.advance(1);
+  assert.equal(forecast.next().done,true,'new measurements retire the stale forecast');
+  assert.equal(f.seats[0].predictions(draft).next().value.x,144);
+  await f.advance(19);
+  assert.ok(f.seats[0].position(),f.seats[0].state().note);
+  const [left,right]=await f.journals();
+  assert.deepEqual(left.map(row=>row.id),[f.link.id]);
+  assert.deepEqual(right.filter(row=>row.id===f.link.id),left);
+  assert.equal(right.filter(row=>row.id===first).length,1);
+  const [row]=left;
+  assert.equal(row.status,'agreed');
+  assert.equal(row.proof.contacts.length,10);
+  assert.equal(rationalizePeerEpoch(row,row.proof).status,'verified');
+  const copy=structuredClone(row);
+  copy.commands.at(-1)[1]=null;
+  assert.deepEqual(rationalizePeerEpoch(copy,row.proof),{status:'compatible',
+    inferred:[{slot:30,seat:1,input:{x:1,z:0,jump:false}}]});
+  assert.deepEqual((await f.journals())[0],left,'sparse review cannot change retained evidence');
+});
+
+test('the replay journal reopens after a forced close before ordered repair',async t=>{
+  const f=await pair(t,({to,m})=>to===1 && m.t==='proof' && m.slot===60);
+  let writer;
+  nextReplayOpen(f.stores[1],request=>request.addEventListener('success',()=>{writer=request.result;}));
+  await f.advance(30);
+  await verify(f,[1],30);
+  const closed=new Promise(resolve=>writer.addEventListener('close',resolve));
+  forceCloseDatabase(writer);
+  await closed;
+  await f.advance(30);
+  assert.equal(f.state()[1].confirmed,30);
+  await f.advance(31);
+  assert.ok(f.seats[1].position(),f.seats[1].state().note);
+  assert.equal(f.state()[1].confirmed,90);
+  assert.ok(f.wire.some(p=>p.to===1 && p.m.t==='turn-pong' && p.m.proofs?.[0].slot===60));
+  await verify(f,[1,31,61],90);
+});
 
 for(const [target,loss] of [[0,'payload'],[1,'response']]){
   test('a quick link survives one lost repair '+loss+' at the resume vote',async t=>{

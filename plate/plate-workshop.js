@@ -153,7 +153,8 @@ export function createWorkshop({storage,library,makeId=uuid}){
     // Retain the previous read-only projection of valid geometry. Never
     // replace the original record if history or a sibling row is damaged.
     try{data=JSON.parse(lastSaved);}catch{}
-    if(Array.isArray(data?.documents))data.documents=data.documents.map(loadRow).filter(Boolean).map(({document,revision,committed})=>({document,revision,committed}));
+    if(Array.isArray(data?.documents))data.documents=data.documents.map(loadRow).filter(Boolean)
+      .map(({document,revision,committed,workspaceSource})=>({document,revision,committed,workspaceSource}));
   }
   let documents=Array.isArray(data?.documents)?data.documents:[];
   let active=documents.some(r=>r.document.id===data?.active)?data.active:documents[0]?.document.id;
@@ -177,14 +178,17 @@ export function createWorkshop({storage,library,makeId=uuid}){
     if(!row)throw Error('Review the latest saved plate alternatives.');
     return row;
   }
-  function importedPlate(text,choice){
-    const {document,source}=readWorkshopPackage(text);
+  function checkAssets(document){
     // Architecture uses a lazy catalog. Resolve referenced assets before changing drafts.
     for(const item of document.items)for(const {asset} of item.parts){
       if(asset.startsWith('shape/'))continue;
       if(asset.startsWith('court/'))void library.entries;
       if(!library.assets.has(asset))throw Error('Missing workshop asset '+asset+'.');
     }
+  }
+  function importedPlate(text,choice){
+    const {document,source}=readWorkshopPackage(text);
+    checkAssets(document);
     const prior=documents.find(row=>row.document.id===document.id);
     const shared=remote.find(row=>row.id===document.id);
     const same=prior&&JSON.stringify(prior.document)===JSON.stringify(document);
@@ -213,7 +217,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
     return {status:choice==='fork'?'forked':replaced?'replaced':'imported',document};
   }
   function projectedDocuments(){
-    const rows=documents.slice(),localIds=new Set(documents.map(row=>row.document.id));
+    const rows=documents.filter(row=>!row.workspaceSource),localIds=new Set(rows.map(row=>row.document.id));
     for(const row of remote)if(row.document&&!localIds.has(row.id)){
       const document=readWorkshopDocument(row.document);
       if(document)rows.push({document,revision:row.revision});
@@ -260,8 +264,42 @@ export function createWorkshop({storage,library,makeId=uuid}){
       return action(doc,selected);
     },consume);
   }
+  // The workspace reads confirmed saves, never a failed in-memory draft.
+  // Keep its additions off the current editor and the live world projection.
+  function retained(){
+    const raw=storage.getItem(workshopStorageKey)??null;
+    const saved=parseWorkshop(raw,loadRow);
+    const ids=new Set(saved.documents.map(r=>r.document.id));
+    if(ids.size!==saved.documents.length || lastSaved!==null && documents.some(r=>!ids.has(r.document.id)))
+      throw Error('Workshop storage changed. Reopen the saved Workshop.');
+    return {raw,rows:saved.documents};
+  }
+  const localTransfers={
+    checkAssets,
+    allocate:()=>makeId('plate'),
+    rows:()=>retained().rows,
+    append(row){
+      // Reject the lock callback as a promise even for synchronous quota failures.
+      return withWorkshopLock(async()=>{
+        if(!row?.workspaceSource || row.authoredTurns!==true || row.revision!==0 ||
+            row.committed!==null || row.localRevisions!==undefined)
+          throw Error('Expected a staged workshop plate without a host receipt or local reviews.');
+        const {document,origin:workspaceSource}=workshopPackage(row.document,0,row.workspaceSource);
+        checkAssets(document);
+        const {raw}=retained(),id=document.id;
+        // Keep unrelated rows in their original form, including extension
+        // fields and obsolete history that the editor reads defensively.
+        const checked=r=>loadRow(r)&&r;
+        const current=parseWorkshop(raw,checked),rows=current.documents;
+        if(rows.some(r=>r.document.id===id)||documents.some(r=>r.document.id===id)||remote.some(r=>r.id===id))
+          throw Error('The workshop destination changed. Review the workspace again.');
+        if(!rows.length)rows.push(...documents);
+        saveWorkshop(storage,raw,[...rows,{...row,document,workspaceSource}],current.active??active,checked,makeId,id,true);
+      });
+    }
+  };
   const workshop={
-    library,get document(){return own().document;},get revision(){return own().revision;},get canUndo(){return this.undoDepth>0;},
+    localTransfers,library,get document(){return own().document;},get revision(){return own().revision;},get canUndo(){return this.undoDepth>0;},
     get canRedo(){return this.redoDepth>0;},
     get undoDepth(){return own().history?.undo.length??0;},
     get redoDepth(){return own().history?.redo.length??0;},

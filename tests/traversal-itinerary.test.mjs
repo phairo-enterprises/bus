@@ -1,3 +1,5 @@
+import {appendReplayPage} from '../plate/comma-trail-store.js';
+import {fitReplayPage} from '../plate/character-path-replay.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import 'fake-indexeddb/auto';
@@ -46,10 +48,11 @@ test('keyboard appends, orders and reopens independent drive and phone legs with
   assert.deepEqual((await readDriveObservations(trip,3,15,3)).map(r=>r.point),points);
 });
 
-async function journey(name){
+async function journey(name,vehicle=trip){
   const id=await fixture(),b=keyboard();
   await b.open();b.press('new');await b.enter(name);
-  await b.press('drive');await b.press('segment-0');
+  await b.press('drive');
+  await b.press(b.page.items.find(i=>i.label.includes(vehicle.slice(0,12))).id);
   await b.press('phone');await b.press(id);await b.press('segment-0');
   const row=(await library('itineraries',null)).find(r=>r.name===name);
   const [drive,phone]=row.legs;
@@ -125,4 +128,126 @@ test('frame registration identifies repeated positions, missing axes, and incons
   const fit=fitFrames([base,{...base,east:6,forward:3}]);
   assert.deepEqual(fit.residuals,[0.5,0.5]);
   assert.equal(fit.units,'mm');
+});
+
+test('two-event drift keeps both exact measured endpoints without allowing extrapolation',()=>{
+  const events=[{t:0,tMs:0},{t:51,tMs:53}];
+  const fitted=fitClocks(events,{firstMs:0,lastMs:51},{firstMs:0,lastMs:53},true);
+  assert.deepEqual(fitted.interval,[0,51]);
+  assert.deepEqual(fitted.residuals,[0,0]);
+  assert.ok(Math.abs(mappedTime(fitted,25)-1325/51)<1e-12);
+  assert.equal(mappedTime(fitted,0),0);
+  assert.equal(mappedTime(fitted,51),53);
+  assert.throws(()=>mappedTime(fitted,52),/Outside/);
+});
+
+test('translating zero-covariance positions cannot establish orientation',()=>{
+  const anchors=Array.from({length:9},(_,i)=>({east:49_999_999_998+Number(i<3),south:225,
+    forward:2_000_000_000+Number(i%3===0),right:-501}));
+  assert.match(fitFrames(anchors).reason,/Degenerate/);
+  const offset=anchors.map(a=>({...a,east:a.east-49_999_999_998,forward:a.forward-2_000_000_000}));
+  assert.match(fitFrames(offset).reason,/Degenerate/);
+});
+
+test('raw offsets retain primary evidence across duplicate clocks, alternate packets and missing axes',async()=>{
+  const key='c1'.repeat(16),segment=7;
+  const exact={tMs:520,xMm:110,yMm:20,uncertaintyMm:17};
+  const save=(start,samples,source)=>retainDriveObservations([{trip:key,segment,start,samples}],source);
+  await save(50,[{tMs:520,xMm:-110,yMm:10},exact],'East');
+  await save(53,[{tMs:1520,xMm:110,yMm:1020},{tMs:2520,xMm:11}],'East');
+  const {b,align,match,read}=await journey('Duplicate clock',key);
+  await align('frame');await match(0,51,'Start');
+  await align('frame');await match(1,53,'Corner');
+  const prior=await read(),a=prior.anchors[0];
+  assert.deepEqual([a.driveIndex,a.tMs,a.forward,a.right,a.driveUncertaintyMm],[51,520,110,20,17]);
+  assert.equal(prior.model.angleRadians,Math.PI/2);
+  await align('frame');await assert.rejects(match(2,52,'Hole'),/No original/);
+  await align('frame');await assert.rejects(match(2,54,'Missing right'),/complete/);
+  await save(51,[{...exact,xMm:999}],'Alternative');
+  await save(51,[exact],'Corroboration');
+  await align('frame');assert.ok(b.page.items.some(i=>i.id==='preview'));
+  assert.deepEqual(await read(),prior);
+  // Simulate restoring a different primary entry under the same numeric offset.
+  const db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open('max.passapp.observations',2);
+    req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  });
+  try{
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction('samples','readwrite'),store=tx.objectStore('samples');
+      const address=[key,segment,51],req=store.get(address);
+      req.onsuccess=()=>store.put({...req.result,source:'Replacement'},address);
+      tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+    });
+  }finally{db.close();}
+  await align('frame');
+  assert.match(b.page.description,/Historical mapping only/);
+  assert.ok(!b.page.items.some(i=>i.id==='preview'));
+  assert.deepEqual(await read(),prior);
+});
+
+test('declared units, axes and clock origins constrain the selected observations',async()=>{
+  const key='c2'.repeat(16),segment=4;
+  const sample=(start,metadata)=>({trip:key,segment,start,metadata,samples:[start===10?points[0]:points[1]]});
+  const frame={scope:'segment',axes:['forward','right','up']};
+  await retainDriveObservations([
+    sample(10,{segmentMetadata:{clockOrigin:'A'}}),
+    sample(11,{units:{distance:'m',time:'s'}}),
+    sample(12,{frame:{...frame,axes:['right','forward','up']}}),
+    sample(13,{segmentMetadata:{clockOrigin:'B'}}),
+    sample(14,{frame:{...frame,origin:'first'}}),
+    sample(15,{coordinateFrame:{...frame,origin:'second'}})
+  ],'Vehicle');
+  const {align,match,read}=await journey('Declarations',key);
+  for(const [kind,d] of [['clock',11],['frame',12],['clock',13]]){
+    await align(kind);await assert.rejects(match(0,d,'Incompatible'),/Incompatible/);
+  }
+  await align('frame');await match(0,14,'Declared frame');
+  await align('frame');await assert.rejects(match(1,15,'Different origin'),/Conflicting/);
+  assert.equal((await read()).anchors.length,1);
+});
+
+test('changing a fit-only revision during leg selection or evidence entry leaves the itinerary unchanged',async()=>{
+  const key='c3'.repeat(16),segment=9;
+  const page=count=>appendReplayPage({schema:'wf.max.replay.page.v1',trip:key,segment,start:0,
+    artifact:fitReplayPage(Array.from({length:count},(_,i)=>({tMs:500+100*i,xMm:200*i,yMm:3,zMm:0,yawMrad:0})))});
+  await page(1);
+  const k=keyboard();await k.open();k.press('new');await k.enter('Stale list');await k.press('drive');
+  const entry=k.page.items.find(i=>i.label.includes(key.slice(0,12)));
+  await page(2);
+  await assert.rejects(k.press(entry.id),/changed/);
+  assert.equal((await library('itineraries',null)).find(r=>r.name==='Stale list').legs.length,0);
+  const {b,align,match,read}=await journey('Fitted only',key);
+  await align();await match(0,0,'First event');
+  const original=await read();
+  assert.equal(original.anchors.length,1);
+  assert.deepEqual(await readDriveObservations(key,segment,0,3),[]);
+  await align();b.press('anchor');b.enter('1');await b.enter('1');b.press('evidence');
+  await page(3);
+  await assert.rejects(b.enter('Stale event'),/revision unavailable/);
+  assert.deepEqual(await read(),original);
+  await align();assert.match(b.page.description,/Historical mapping only/);
+});
+
+test('a retired evidence entry cannot add a match after the itinerary list reopens',async()=>{
+  const {b,align,read}=await journey('Retired field');
+  await align();b.press('anchor');b.enter('0');await b.enter('15');b.press('evidence');
+  await b.open();await b.enter('Late event');
+  assert.equal(await read(),undefined);
+  assert.equal(b.page.id,'itinerary-list');
+});
+
+test('old rate and removal buttons cannot revise a later visit to the same matches',async()=>{
+  const {b,align,match,read}=await journey('Retired controls');
+  await align();await match(0,15,'First');
+  await align();await match(1,16,'Second');
+  await align();
+  const before=await read(),rate=b.page.items.find(i=>i.id==='rate').run;
+  b.press('inspect-0');
+  const remove=b.page.items.find(i=>i.id==='remove').run;
+  await align();
+  const fresh=b.page;
+  await rate();await remove();
+  assert.equal(b.page,fresh);
+  assert.deepEqual(await read(),before);
 });

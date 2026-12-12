@@ -43,7 +43,7 @@ export function cabinetArtwork(T,doc,device,own) {
   const polygon=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill();};
   function ring(x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();}
   if(device.id==='hollow-soul') {
-    c.font='bold 69px sans-serif';c.textAlign='center';locusText.fill(c,'HS',96,87);
+    c.font='bold 69px monospace';c.textAlign='center';locusText.fill(c,'HS',96,87);
   } else if(slot===0) {
     polygon([[96,13],[108,49],[147,62],[108,76],[96,112],[82,77],[44,62],[83,48]]);
   } else if(slot===1) {
@@ -92,7 +92,7 @@ export function courtLabels(T,canvas) {
     label.textContent=device.name;
     const finish=courtyardFinish(device.color);
     label.style.cssText='position:absolute;left:0;top:0;background:'+swatchCss(finish.shadow)+'ed;color:#f0f9f6;'+
-      'font:600 clamp(11px,1.2vw,15px)/1.18 '+(vanilla?'system-ui,sans-serif':'monospace')+';text-align:center;padding:3px 6px;'+
+      'font:600 clamp(11px,1.2vw,15px)/1.18 monospace;text-align:center;padding:3px 6px;'+
       'border-radius:2px;max-width:9.8em;box-sizing:border-box;pointer-events:none;white-space:normal;';
     label.style.borderBottom='2px solid '+swatchCss(finish.accent);
     label.hidden=true;root.append(label);labels.set(device.id,label);

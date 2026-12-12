@@ -9,18 +9,6 @@ export function marblePattern(finish){
   if(finish==='glass' || finish==='spiral' || finish==='crystal')return finish;
 }
 
-function phaseOf(actor){
-  if(Number.isFinite(actor?.pixelPhase))return actor.pixelPhase-Math.floor(actor.pixelPhase);
-  if(Number.isFinite(actor?.spinAngle) || Number.isFinite(actor?.speedRatio))return 0;
-  return null;
-}
-function speedOf(actor){
-  return Number.isFinite(actor?.speedRatio)?Math.min(1,Math.max(0,actor.speedRatio)):0;
-}
-function finishOf(actor,phase){
-  return marblePattern(actor?.marbleFinish)??(phase===null?null:'plain');
-}
-
 // Project a handful of colored facets inside the existing flat image. The
 // pigment lives in world axes, independent of the player's look direction.
 // The shell keeps its original size, opacity, depth and number of draws.
@@ -92,13 +80,8 @@ function projectFinish(finish,c,s,m){
   }
 }
 
-function paint(data,finish,angle,phase=null,speed=0,m=studio){
+function paint(data,finish,angle,m=studio){
   const c=Math.cos(angle),s=Math.sin(angle);
-  // An angular sector measured from the top in the rotating frame. The tip
-  // marks the exact fraction. A trailing glint survives full-pixel strides.
-  const halfArc=Math.PI*(phase??0),midX=Math.sin(halfArc),midY=-Math.cos(halfArc);
-  const tipX=.81*Math.sin(2*halfArc),tipY=-.81*Math.cos(2*halfArc);
-  const tail=Math.cos(speed*Math.PI/2),width=.045+.075*speed;
   const interior=Boolean(facets[finish]);
   if(interior)projectFinish(finish,c,s,m);
   // The same key light as the court, expressed in image coordinates.
@@ -107,7 +90,7 @@ function paint(data,finish,angle,phase=null,speed=0,m=studio){
   const half=Math.sqrt(Math.max(1e-6,2+2*lz));
   for(let i=0;i<size*size;i++){
     const x=(i%size+.5)*2/size-1,y=(Math.floor(i/size)+.5)*2/size-1;
-    const u=c*x+s*y,v=c*y-s*x,r2=x*x+y*y;
+    const r2=x*x+y*y;
     const z=Math.sqrt(Math.max(0,1-r2));
     let ink=shadow,weight=0;
     if(interior || finish==='resident'){
@@ -120,18 +103,6 @@ function paint(data,finish,angle,phase=null,speed=0,m=studio){
       }
       if(reflection>.976 || (r2>.74 && r2<.84 && facing<-.69)){
         ink=shine;weight=reflection>.991?.98:.53;
-      }
-    }
-    if(phase!==null && r2>.36 && r2<1){
-      const radius=Math.sqrt(r2),edge=Math.abs(radius-.81);
-      const tip=(u-tipX)**2+(v-tipY)**2;
-      const arc=phase>0 && u*midX+v*midY>=-radius*midY;
-      const trail=u<0 && -v>radius*tail;
-      if(tip<(width+.07)**2 || ((arc || trail) && edge<width+.04)){
-        const atTip=tip<(width+.035)**2;
-        const streak=edge<width && (arc || trail);
-        ink=atTip || streak ? shine : shadow;
-        weight=atTip || !streak ? 1 : arc ? .72+.28*speed : speed;
       }
     }
     data[4*i]=ink>>16;data[4*i+1]=(ink>>8)&255;data[4*i+2]=ink&255;
@@ -200,7 +171,7 @@ export function residentPortrait(doc,tint,frameRatio,finish,view,owner=doc){
     cache.finishes.set(name,frame);
   }
   if(rotated(frame,view)){
-    paint(frame.pattern,name,0,null,0,view);
+    paint(frame.pattern,name,0,view);
     frame.revision++;
   }
   let art=frame.inks.get(tint);
@@ -228,28 +199,27 @@ export function residentPortrait(doc,tint,frameRatio,finish,view,owner=doc){
 
 // Reference for the software renderer and the reduced portraits.
 export function marblePigment(data,actor,view=studio){
-  const phase=phaseOf(actor),finish=finishOf(actor,phase);
+  const finish=marblePattern(actor?.marbleFinish);
   if(!finish){data.fill(0);return;}
-  paint(data,finish,Number.isFinite(actor.spinAngle)?actor.spinAngle:0,phase,speedOf(actor),view);
+  paint(data,finish,Number.isFinite(actor.spinAngle)?actor.spinAngle:0,view);
 }
 
 export function bindMarbleShell(T,own,material){
   const update=installShellPigment(T,material,{ribbons,facets,shadow,shine});
-  let lastFinish,lastAngle,lastPhase,lastSpeed;
+  let lastFinish,lastAngle;
   const cache={};
   return (actor,view=studio)=>{
-    const phase=phaseOf(actor),speed=speedOf(actor),finish=finishOf(actor,phase);
+    const finish=marblePattern(actor?.marbleFinish);
     const angle=Number.isFinite(actor.spinAngle)?actor.spinAngle:0;
-    const orient=rotated(cache,view) || finish!==lastFinish || angle!==lastAngle;
-    if(!orient && phase===lastPhase && speed===lastSpeed)return;
-    update(finish,angle,phase,speed,view,orient);
-    lastFinish=finish;lastAngle=angle;lastPhase=phase;lastSpeed=speed;
+    if(!rotated(cache,view) && finish===lastFinish && angle===lastAngle)return;
+    update(finish,angle,view);
+    lastFinish=finish;lastAngle=angle;
   };
 }
 
 const tiles=new WeakMap();
 export function paintMarbleShell(ctx,actor,point,{halfW,halfH},view){
-  const phase=phaseOf(actor),speed=speedOf(actor),finish=finishOf(actor,phase);
+  const finish=marblePattern(actor?.marbleFinish);
   if(!finish || !(halfW>0 && halfH>0)){ctx.fill();return;}
   const doc=ctx.canvas.ownerDocument;
   let tile=tiles.get(doc);
@@ -262,7 +232,7 @@ export function paintMarbleShell(ctx,actor,point,{halfW,halfH},view){
   }
   const angle=Number.isFinite(actor.spinAngle)?actor.spinAngle:0;
   const tint=Number.parseInt(ctx.fillStyle.slice(1),16);
-  if(rotated(tile,view) || tile.finish!==finish || tile.angle!==angle || tile.tint!==tint || tile.phase!==phase || tile.speed!==speed){
+  if(rotated(tile,view) || tile.finish!==finish || tile.angle!==angle || tile.tint!==tint){
     const data=tile.image.data;
     marblePigment(data,actor,view);
     // Resolve pigment into the base tint first. Blend this opaque texture
@@ -275,7 +245,7 @@ export function paintMarbleShell(ctx,actor,point,{halfW,halfH},view){
       data[i+3]=255;
     }
     tile.pen.putImageData(tile.image,0,0);
-    tile.finish=finish;tile.angle=angle;tile.tint=tint;tile.phase=phase;tile.speed=speed;
+    tile.finish=finish;tile.angle=angle;tile.tint=tint;
   }
   ctx.clip();
   ctx.imageSmoothingEnabled=false;

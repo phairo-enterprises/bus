@@ -1,0 +1,82 @@
+import {outlineWidth} from './geometry-outline.js';
+
+// Join duplicate positions along UV/normal seams as well as indexed edges.
+// Cache the opposite vertex, not a projected edge. The silhouette changes as
+// the display lens moves. The mesh's connectivity survives rigid movement.
+const topology=new WeakMap();
+export function outlineNeighbors(points,indices){
+  const known=topology.get(points);
+  if(known?.indices===indices)return known.next;
+  const ids=new Uint32Array(points.length),positions=new Map(),edges=new Map();
+  const next=new Int32Array(indices.length).fill(-1);
+  for(let i=0;i<points.length;i++){
+    const p=points[i],key=p.x+'/'+p.y+'/'+p.z;
+    if(!positions.has(key))positions.set(key,positions.size);
+    ids[i]=positions.get(key);
+  }
+  for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
+    const a=ids[indices[i+j]],b=ids[indices[i+(j+1)%3]];
+    const key=Math.min(a,b)*points.length+Math.max(a,b),other=edges.get(key);
+    if(other===undefined)edges.set(key,i+j);
+    else{
+      next[other]=indices[i+(j+2)%3];
+      next[i+j]=indices[other%3?other-1:other+2];
+    }
+  }
+  topology.set(points,{indices,next});return next;
+}
+
+// Homogeneous coordinates keep the side test valid at the optical near plane.
+// Two faces spanning opposite sides of the edge form a continuous surface.
+function silhouette(a,b,c,d){
+  if(!d)return true;
+  const x=a.hy*b.d-a.d*b.hy,y=a.d*b.hx-a.hx*b.d,z=a.hx*b.hy-a.hy*b.hx;
+  return (x*c.hx+y*c.hy+z*c.d)*(x*d.hx+y*d.hy+z*d.d)>=0;
+}
+function along(p,a,b){
+  const x=b.wx-a.wx,y=b.wy-a.wy,z=b.wz-a.wz;
+  const dx=p.wx-a.wx,dy=p.wy-a.wy,dz=p.wz-a.wz;
+  const u=y*dz-z*dy,v=z*dx-x*dz,w=x*dy-y*dx;
+  return u*u+v*v+w*w<=(x*x+y*y+z*z)*1e-12;
+}
+export function outlineEdges(next,indices,verts,i,p,q,r){
+  const a=verts[indices[i]],b=verts[indices[i+1]],c=verts[indices[i+2]];
+  const mask=Number(next[i]<0 || silhouette(a,b,c,verts[next[i]])) |
+    (next[i+1]<0 || silhouette(b,c,a,verts[next[i+1]])?2:0) |
+    (next[i+2]<0 || silhouette(c,a,b,verts[next[i+2]])?4:0);
+  if(!mask || (p===a && q===b && r===c))return mask;
+  // A clipped polygon can become several triangles. A segment receives
+  // ink only when both endpoints still lie on the same original edge.
+  function member(v){
+    if(v===a)return 5;
+    if(v===b)return 3;
+    if(v===c)return 6;
+    return Number(along(v,a,b)) | (along(v,b,c)?2:0) | (along(v,c,a)?4:0);
+  }
+  const u=member(p),v=member(q),w=member(r);
+  return (u&v&mask?1:0) | (v&w&mask?2:0) | (w&u&mask?4:0);
+}
+
+export function paintOutline(ctx,f,pitch,focal,ratio,masked=false){
+  const {p,q,r,edges}=f,width=outlineWidth(pitch,focal,f.d);
+  const weight=Math.max(1,width)/ratio;
+  ctx.save();
+  if(!masked && f.clip)ctx.clip(f.clip);
+  ctx.globalAlpha=.72*Math.min(1,width);
+  ctx.globalCompositeOperation='source-atop';
+  ctx.strokeStyle='#000';
+  if(f.sphere){
+    ctx.lineWidth=weight;
+    ctx.beginPath();ctx.arc(f.point.x,f.point.y,Math.max(0,r-weight*.5),0,Math.PI*2);ctx.stroke();
+  }else{
+    ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.lineTo(r.x,r.y);ctx.closePath();ctx.clip();
+    if(!masked && f.masks)for(const path of f.masks)ctx.clip(path,'evenodd');
+    ctx.lineWidth=2*weight;
+    ctx.beginPath();
+    if(edges&1){ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);}
+    if(edges&2){ctx.moveTo(q.x,q.y);ctx.lineTo(r.x,r.y);}
+    if(edges&4){ctx.moveTo(r.x,r.y);ctx.lineTo(p.x,p.y);}
+    ctx.stroke();
+  }
+  ctx.restore();
+}

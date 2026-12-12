@@ -12,15 +12,18 @@ const errorSize=mm=>Number(mm.toPrecision(4))+' mm';
 // Hash and export the supplied bytes, including a possible BOM.
 // Inspection by other features remains read-only. Only the traversal keyboard
 // retains originals and resumes derived work.
-export async function decodePhoneSource(source,expectedId,{current,retain}={}){
-  if(!(source instanceof ArrayBuffer) || source.byteLength>maxPhoneFileBytes)
+export async function decodePhoneSource(input,expectedId,{current,retain}={}){
+  if(!(input instanceof ArrayBuffer) || input.byteLength>maxPhoneFileBytes)
     throw Error('Choose an Android traversal up to 32 MiB.');
+  // Web Crypto reads its input before the first await. Retain, decode and
+  // fit that same snapshot even if the caller reuses its buffer.
+  const source=input.slice(0);
   const id='phone:'+await hashReplay(source);
   if(expectedId && id!==expectedId)throw Error('Saved Android file does not match the recording SHA-256.');
   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(source));
   if(!current)return {id,source,observations:data.segments,fit:readPhoneTraversal(data)};
   const fit=preparePhoneTraversal(data);
-  if(retain && current())await retain(id,fit.count);
+  if(retain && current())await retain(id,fit.count,source);
   await fitRetainedPhone(data.segments,fit,id,current);
   return {id,source,observations:data.segments,fit};
 }

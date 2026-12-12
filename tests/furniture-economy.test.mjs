@@ -116,3 +116,39 @@ test('cancelling releases the reservation and malformed saved rows leave valid f
   assert.ok(custom.order('chair','a',{buyerId:'b',carrierId:'a',x:15,z:0,price:20}));
   assert.deepEqual(custom.item('chair').delivery.dock,{x:12,z:0});
 });
+
+test('item and household reads keep receipts, custody, destinations and docks detached through reload',()=>{
+  const original=shop();
+  assert.ok(original.license('builder'));
+  assert.ok(original.build('builder',chair));
+  const standing=original.item(chair.id);
+  assert.equal(standing.delivery,null);
+  assert.equal(standing.custody.receipt,null);
+  assert.ok(original.order(chair.id,'builder',order));
+  assert.equal(standing.custody.holder,'builder');
+  const bytes=JSON.stringify(original.snapshot());
+  const restored=createFurnitureEconomy(JSON.parse(bytes));
+  for(const economy of [original,restored]){
+    const current=economy.item(chair.id);
+    const saved=economy.snapshot().items[0];
+    assert.deepEqual(saved,current);
+    assert.equal(saved.custody.receipt.from,'builder');
+    assert.equal(saved.custody.receipt.to,'mover');
+    for(const copy of [current,saved]){
+      copy.x=500;copy.ownerId='stranger';
+      copy.custody.holder='stranger';copy.custody.receipt.to='stranger';
+      copy.delivery.buyerId='stranger';copy.delivery.price=0;copy.delivery.dock.z=500;
+      assert.equal(JSON.stringify(economy.snapshot()),bytes);
+      assert.equal(economy.available('buyer'),4);
+      assert.equal(economy.item(chair.id).custody.holder,'mover');
+      assert.equal(economy.item(chair.id).delivery.dock.z,16);
+    }
+    const earlier=economy.item(chair.id);
+    assert.ok(economy.cancel(chair.id,'builder'));
+    assert.ok(economy.entrust(chair.id,'builder','buyer'));
+    assert.equal(earlier.delivery.price,6);
+    assert.equal(earlier.custody.receipt.to,'mover');
+    assert.equal(economy.item(chair.id).delivery,null);
+    assert.equal(economy.item(chair.id).custody.receipt.to,'buyer');
+  }
+});

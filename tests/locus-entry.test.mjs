@@ -35,6 +35,30 @@ test('the entrance and standalone plate load the raised keyboard faces before im
   }
 });
 
+test('the cave and command captions keep the reading face while physical legends use the archived display stack',()=>{
+  const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+  const game=read('plate/locus/game-type.css'),keys=read('plate/locus/keycaps.css');
+  const stack='"Locus Bitmap", "Locus Text", ui-monospace, monospace';
+  assert.match(read('style.css'),/#immersion-prompt\s*\{[^}]*font-family:\s*monospace\s*;/);
+  assert.match(game,/--immersion-reading:\s*monospace\s*;/);
+  assert.equal(game.match(/--locus-display:\s*([^;]+)/)?.[1],stack);
+  assert.equal(keys.match(/--key-legend:\s*([^;]+)/)?.[1],stack);
+  const routes=new Map();
+  for(const [,list,face] of game.matchAll(/:where\(([^(){}]+)\)\s*\{\s*--game-face:\s*var\(([^)]+)\)/g)){
+    for(const selector of list.split(','))routes.set(selector.trim(),face);
+  }
+  for(const selector of ['button','kbd','.world-name','.cb-title','.max-game-key'])
+    assert.equal(routes.get(selector),'--locus-display',selector);
+  for(const selector of ['input','textarea','output','.cb-key-name','.cb-binding','.world-speech','#race'])
+    assert.equal(routes.get(selector),'--immersion-reading',selector);
+  assert.match(game,/\.command-board kbd::after\s*\{\s*font-family:\s*var\(--locus-display\) !important/);
+  for(const title of ['index.html','plate/index.html']){
+    const style=read(title).match(/<link\b[^>]*href="\/plate\/locus\/game-type\.css[^"]*"[^>]*>/)?.[0];
+    assert.ok(style,title);
+    assert.equal(style.includes('media="not all"'),title==='index.html');
+  }
+});
+
 test('both game titles load the bitmap painter before classic text consumers',()=>{
   const root=new URL('../',import.meta.url);
   for(const title of ['index.html','plate/index.html']){

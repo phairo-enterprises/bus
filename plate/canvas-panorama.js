@@ -129,10 +129,20 @@ function clipWorldPrimitive(a,b,c,blockers,emit){
   }
   if(!insideField){
     const count=a.core && b.core && (line || c.core)?1:volume.planes.length;
+    // A boundary triangle can touch dozens of convex field planes. Keep
+    // one distance vector across the entire clip, including split edges.
+    const dist=[];
     for(let i=0;i<count;i++){
-      const dist=poly.map(p=>wallDistance(p,volume.planes[i]));
-      if(dist.every(d=>d<0))return;
-      if(dist.some(d=>d<0))poly=splitAtPlane(poly,dist,line).positive;
+      const plane=volume.planes[i];
+      let outside=0;
+      for(let j=0;j<poly.length;j++){
+        const d=wallDistance(poly[j],plane);
+        dist[j]=d;
+        if(d<0)outside++;
+      }
+      if(!outside)continue;
+      if(outside===poly.length)return;
+      poly=splitAtPlane(poly,dist,line).positive;
       if(poly.length<(line?2:3))return;
     }
   }

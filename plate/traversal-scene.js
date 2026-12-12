@@ -14,7 +14,11 @@ export function sceneAnchor(value){
 
 function scope(state){
   if(state?.mode!=='play'||state.mapId!=='backup-strats'||state.map.waitRoom)return null;
-  return JSON.stringify([state.mapId,sceneEnvironment(state.mapId).revision,state.map.worldLayout?.signature??null]);
+  // Loading or evicting terrain changes the visible tiles within a scene.
+  // Match the stream's authored layout and base revision across those updates.
+  const resident=state.map.space?.courtyardResidency;
+  const layout=resident?[resident.base,resident.layout]:state.map.worldLayout?.signature??null;
+  return JSON.stringify([state.mapId,sceneEnvironment(state.mapId).revision,layout]);
 }
 
 // This record never enters the network peer collection or simulation state.

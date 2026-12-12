@@ -227,3 +227,60 @@ test('a sparse review copy does not acquire ownership of the measured turn',()=>
   assert.equal(saved[0].status,'agreed');
   assert.deepEqual(saved[0].proof,proof);
 });
+
+test('separated omissions preserve the prefix contact and infer in slot order',()=>{
+  const trail=Array.from({length:30},()=>[stepInput(),stepInput()]);
+  trail[0]=[stepInput(1),stepInput(-1)];
+  trail[1]=[stepInput(-1),stepInput(1)];
+  trail[21][1]=stepInput(1,-1);
+  trail[27][0]=stepInput(-1,1,true);
+  const {epoch,proof}=record(trail,anchors(300),101);
+  assert.deepEqual(proof.contacts,[101]);
+  epoch.commands[21][1]=epoch.commands[27][0]=null;
+  assert.deepEqual(rationalizePeerEpoch(epoch,proof),{status:'compatible',inferred:[
+    {slot:122,seat:1,input:trail[21][1]},{slot:128,seat:0,input:trail[27][0]}
+  ]});
+  assert.deepEqual(rationalizePeerEpoch(epoch,{...proof,contacts:[]}),{status:'mismatch'});
+});
+
+test('separated omissions keep distinct witnesses when the first jump is invisible',()=>{
+  const pair=()=>[stepInput(1),stepInput(-1)];
+  const trail=Array.from({length:30},pair);
+  trail[0][0].jump=true;
+  trail[24][1]=stepInput(1,-1,true);
+  const {epoch,proof}=record(trail,anchors(4000),201);
+  const other=structuredClone(epoch);
+  other.commands[2][0].jump=true;
+  assert.deepEqual(replayPeerEpoch(other),proof);
+  epoch.commands[2][0]=epoch.commands[24][1]=null;
+  const original=structuredClone(epoch);
+  assert.deepEqual(rationalizePeerEpoch(epoch,proof),{status:'ambiguous'});
+  assert.deepEqual(epoch,original);
+});
+
+test('a sparse suffix must match every ordered contact in its measured prefix',()=>{
+  const trail=Array.from({length:30},()=>[stepInput(1),stepInput(-1)]);
+  const {epoch,proof}=record(trail,anchors(300),91);
+  assert.equal(proof.contacts.length,30);
+  epoch.commands[23][1]=epoch.commands[29][0]=null;
+  for(const contacts of [
+    proof.contacts.slice(1),
+    [91,91,...proof.contacts.slice(2)],
+    [92,91,...proof.contacts.slice(2)],
+    proof.contacts.filter(slot=>slot!==116),
+    [...proof.contacts.slice(0,-1),121]
+  ])assert.deepEqual(rationalizePeerEpoch(epoch,{end:proof.end,contacts}),{status:'mismatch'});
+});
+
+test('two final controls infer in seat order even at the last safe slot',()=>{
+  const trail=Array.from({length:30},()=>[stepInput(),stepInput()]);
+  const final=[stepInput(1,1,true),stepInput(1,1,true)];
+  trail[29]=final;
+  const {epoch,proof}=record(trail,anchors(4000),Number.MAX_SAFE_INTEGER-29);
+  epoch.commands[29]=[null,null];
+  const answer=rationalizePeerEpoch(epoch,proof);
+  assert.deepEqual(answer,{status:'compatible',inferred:final.map((input,seat)=>({slot:Number.MAX_SAFE_INTEGER,seat,input}))});
+  assert.equal(replayPeerEpoch(epoch),null);
+  answer.inferred[0].input.x=0;
+  assert.equal(rationalizePeerEpoch(epoch,proof).inferred[0].input.x,1);
+});

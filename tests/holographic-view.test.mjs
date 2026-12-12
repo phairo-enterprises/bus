@@ -83,6 +83,65 @@ test('rear and beyond-wall round bodies retain their world footprints in the unc
   }
 });
 
+test('a fixed cinematic refreshes moving mesh transforms, tint and opacity cuts without a second player',()=>{
+  const c=camera(),r=recorder();
+  let reads=0;
+  const mesh=new T.Mesh(new T.BoxGeometry(52,44,16),new T.MeshBasicMaterial({color:0x0c6695}));
+  const frame={primary:{...primary},cameraBasis:cameraBasis(c),cabinetHologram:(root,u,n)=>cabinetHologram(root,u,n,T)};
+  const terrain=[{minX:-120,maxX:120,minZ:-80,maxZ:80,floor:10,thickness:8,color:0x018899}];
+  const scene={space:{terrainRevision:1}},options={viewport,terrain,scene,cinematic:true,hidePortrait:true,projection:true,
+    readSolids(){
+      reads++;
+      return [{x:mesh.position.x/unit,y:0,z:0,w:52/unit,h:44/unit,d:16/unit,model:mesh}];
+    }};
+  function compare(time){
+    ObservationMap.draw(r.canvas,frame,{...options,time});
+    const ref=recorder();
+    ObservationMap.draw(ref.canvas,frame,options);
+    assert.deepEqual(r.fills,ref.fills);
+    assert.deepEqual(r.strokes,ref.strokes);
+    assert.equal(r.discs.length,0);
+    return JSON.stringify(r.fills);
+  }
+  const start=compare(0);
+  assert.ok(r.fills.length);
+  frame.primary.x+=5;frame.primary.yaw+=1;
+  ObservationMap.draw(r.canvas,frame,{...options,time:30});
+  assert.equal(reads,2,'fixed background retained during live body motion');
+  assert.equal(compare(300),start);
+  mesh.position.x+=32;
+  const shifted=compare(600);assert.notEqual(shifted,start);
+  mesh.material.color.setHex(0xa21f16);
+  const tinted=compare(900);assert.notEqual(tinted,shifted);
+  mesh.material.side=T.DoubleSide;
+  const both=compare(1200);assert.notEqual(both,tinted);
+  c.position.x+=10;c.updateMatrixWorld();frame.cameraBasis=cameraBasis(c);
+  assert.notEqual(compare(1201),both,'a lens change bypasses the reuse window immediately');
+  const previous=reads;
+  scene.space.terrainRevision++;
+  ObservationMap.draw(r.canvas,frame,{...options,time:1202});
+  assert.equal(reads,previous+1);
+  mesh.geometry.dispose();mesh.material.dispose();
+});
+
+test('the film excludes text plates in the sight gaps and retains avatar sprites and the regular map',()=>{
+  const image={width:384,height:64},portrait={width:32,height:32};
+  const solid=source=>{
+    const model=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(source)}));
+    model.position.copy(body);model.scale.set(48,8,1);model.updateMatrixWorld();
+    return {...primary,w:2,h:1,d:1,model};
+  };
+  const sign=solid(image),player=solid(portrait);
+  sign.model.userData.hitUv=[0,1,0,1];
+  const frame={primary,cameraBasis:cameraBasis(camera()),solids:[sign,player]};
+  const r=recorder();
+  ObservationMap.draw(r.canvas,frame,{viewport,projection:true,cinematic:true,hidePortrait:true});
+  assert.deepEqual(r.images.map(row=>row[0]),[portrait]);
+  ObservationMap.draw(r.canvas,frame,{viewport,projection:true,hidePortrait:true});
+  assert.deepEqual(r.images.map(row=>row[0]),[image,portrait]);
+  for(const {model} of frame.solids){model.material.map.dispose();model.material.dispose();}
+});
+
 test('near-plane triangles retain visible polygons and rejection bounds hold at every viewport edge',()=>{
   const c=camera();c.position.set(0,0,0);c.rotation.set(0,0,0);c.updateMatrixWorld();
   const lens=ObservationMap.makeLens(cameraBasis(c),640,360,1);
@@ -114,6 +173,47 @@ test('overlapping sheets saturate locally before resolving distant meshes and le
   assert.deepEqual(calls,[hiddenModel,visibleModel]);
 });
 
+test('a held shot reuses coverage memory but never keeps the previous walls or their depth',()=>{
+  const c=camera([0,0,0]);c.rotation.set(0,0,0);c.updateMatrixWorld();
+  const sheets=Array.from({length:10},(_,i)=>({
+    x:0,y:0,z:-3-i*.16,w:1.5,h:1.5,d:.005,color:i%2?0x35c9df:0xe93f75
+  }));
+  const {canvas}=recorder(),model={},calls=[];
+  const lens={cameraBasis:cameraBasis(c),primary,cabinetHologram(root){calls.push(root);return {parts:[]};}};
+  function draw(walls,time,view=viewport){
+    calls.length=0;
+    return ObservationMap.draw(canvas,{...lens,solids:[
+      {x:0,y:0,z:-8,w:.12,h:.12,d:.05,model},...walls
+    ]},{time,viewport:view,unitsPerMetre:1,cinematic:true,hidePortrait:true});
+  }
+  function inventory(){
+    const arrays=[];
+    ObservationMap.allocations([canvas],{image(){},survey(){},buffer(key,b){
+      assert.equal(key,'minimap');arrays.push(b);
+    }});
+    return arrays;
+  }
+  assert.ok(draw(sheets,0).skippedModels>0);
+  assert.deepEqual(calls,[]);
+  const initial=inventory();
+  assert.equal(initial.length,4);
+  assert.equal(initial.reduce((n,b)=>n+b.byteLength,0),21*(viewport.width/4)*(viewport.height/4));
+  draw(sheets.slice(0,1),110);
+  assert.deepEqual(calls,[model]);
+  assert.ok(inventory().every((b,i)=>b===initial[i]));
+  assert.ok(draw(sheets,220).skippedModels>0);
+  assert.deepEqual(calls,[]);
+  draw([],330,{width:320,height:360});
+  assert.deepEqual(calls,[model]);
+  assert.ok(inventory().every(b=>!initial.includes(b)));
+  ObservationMap.hide(canvas);
+  assert.deepEqual(inventory(),[]);
+  ObservationMap.draw(canvas,lens,{viewport,time:440,unitsPerMetre:1,compact:true,
+    selection:{localReach:384,revision:1,geometry:[]}});
+  assert.equal(canvas.hidden,false);
+  assert.deepEqual(inventory(),[]);
+});
+
 test('an expensive moving panel reduces its raster, keeps projection current and restores full detail at rest',t=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'performance');
   let elapsed=0,reads=0;
@@ -132,6 +232,27 @@ test('an expensive moving panel reduces its raster, keeps projection current and
   draw(120,10);assert.equal(r.canvas.width,320);
   draw(135,11,true);draw(150,12,true);assert.equal(reads,5);
   draw(260,12,true);assert.equal(r.canvas.width,640);
+});
+
+test('a held cinematic keeps full resolution across actor motion and cuts, while a moving lens still adapts',t=>{
+  let elapsed=0,reads=0;
+  t.mock.method(performance,'now',()=>elapsed);
+  const c=camera(),r=recorder();
+  function frame(time,eye){
+    c.position.x=eye;c.updateMatrixWorld();
+    ObservationMap.draw(r.canvas,{primary:{...primary,x:time/100},cameraBasis:cameraBasis(c)},{
+      viewport:{width:1280,height:720},time,projection:true,cinematic:true,hidePortrait:true,
+      readSolids(){reads++;elapsed+=18;return [];}
+    });
+    return r.canvas.width;
+  }
+  for(const time of [0,20,85,100,200])assert.equal(frame(time,0),640);
+  assert.equal(reads,3);
+  assert.equal(frame(210,420),640);
+  assert.equal(frame(230,421),480);
+  assert.equal(frame(250,422),320);
+  assert.equal(frame(360,422),640);
+  assert.equal(frame(470,422),640);
 });
 
 test('small yaw, pitch and bank repaint the second view at the current world angle after an expensive frame',t=>{
@@ -253,4 +374,25 @@ test('compact maps use the track deck across batched rail bounds and keep stream
   ObservationMap.copyFrame(copy.canvas,r.canvas);
   assert.equal(copy.images.length,1); // The old pixels were cleared before the new sample.
   assert.equal(copy.images[0][0],r.canvas);
+});
+
+test('the compact hologram preserves the live elevated frame and refits within a resize tick',()=>{
+  const c=camera([body.x,body.y+55,body.z+312]);
+  c.lookAt(new T.Vector3(body.x,body.y+55,body.z));
+  c.updateMatrixWorld();
+  const snapshot={cameraBasis:cameraBasis(c),primary};
+  const r=recorder();
+  const points=[[-24,0,0],[24,0,0],[0,0,72]].map(([x,y,z])=>({x:body.x+x,y:body.y+y,z:body.z+z}));
+  const geometry=[{points,color:0x00ff00,mesh:{},opacityScale:1,material:{opacity:1}}];
+  const map={selection:{revision:1,localReach:384,geometry},compact:true,time:10,viewport:{width:180,height:215}};
+  ObservationMap.draw(r.canvas,snapshot,map);
+  const [a,b,d]=r.fills[0].faces[0];
+  assert.ok(Math.abs(b[0]-a[0])<31);
+  assert.ok(Math.max(...[a,b,d].map(p=>p[1]))-Math.min(...[a,b,d].map(p=>p[1]))>5);
+  assert.deepEqual([r.canvas.width,r.canvas.height],[180,215]);
+  ObservationMap.draw(r.canvas,snapshot,{...map,time:11,viewport:{width:144,height:153}});
+  assert.deepEqual([r.canvas.width,r.canvas.height],[144,153]);
+  ObservationMap.draw(r.canvas,snapshot,{...map,time:12});
+  assert.deepEqual([r.canvas.width,r.canvas.height],[180,215]);
+  assert.deepEqual(r.fills[0].faces[0],[a,b,d]);
 });

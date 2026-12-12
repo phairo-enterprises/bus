@@ -92,3 +92,24 @@ test('the keyboard lands at first divergence and navigates to inputs, environmen
   press('difference');assert.match(page.content.textContent,/Differences in x/);
   press('back');assert.ok(closed);
 });
+
+test('a changed collision digest cannot supply environment details, including after a missing admission',t=>{
+  const {capture}=fixture(t);
+  for(const gap of [false,true]){
+    const scene=capture(),record=scene.sharedPlate.nativeRecording;
+    if(gap)record.details.splice(10,1);
+    const id=record.exact.steps[12].collision;
+    record.exact.collisions.find(row=>row.digest===id).data.space.gravityFluid={bottom:1111,traction:7};
+    const before=JSON.stringify(scene),report=inspectNativeReplay(scene);
+    assert.equal(report.prefixEnd,gap?10:12);
+    assert.equal(report.firstDifference,null);
+    const {events,status}=report.frame(13);
+    assert.equal(status,'unavailable');
+    assert.equal(events.collision,id);
+    assert.equal(events.gravity,undefined);
+    assert.equal(events.bounds,undefined);
+    assert.equal(events.terrain,undefined);
+    assert.ok(report.frame(12).events.bounds);
+    assert.equal(JSON.stringify(scene),before);
+  }
+});

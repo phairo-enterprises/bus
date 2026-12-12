@@ -88,39 +88,21 @@ function geometrySource(pattern,bands,modern,bounded,crystal){
 }
 
 function shaderSource(pattern,modern,bounded,{ribbons,facets,shadow,shine}){
-  const crystal=pattern==='crystal',interior=Boolean(facets[pattern]);
+  const crystal=pattern==='crystal';
   const bands=ribbons.filter(r=>r.finish===pattern);
   const [extra,faces]=geometrySource(pattern,bands,modern,bounded,facets[pattern]);
   return `
   varying vec2 vMarbleUV;
-  uniform vec4 marbleSpin;
-  uniform vec4 marbleMarker;
-  uniform vec2 marbleTrail;
-  ${interior?`uniform mat3 marbleView;
+  uniform mat3 marbleView;
   uniform vec4 marbleLight;
   ${extra}
-  ${triangle}`:''}
+  ${triangle}
   vec4 marblePigment(vec2 uv){
     vec2 xy=(clamp(floor(uv*64.0),0.0,63.0)-31.5)/32.0;
     float r2=dot(xy,xy);
     vec3 shadowInk=${rgb(shadow)},highlightInk=${rgb(shine)};
     vec3 ink=shadowInk;
     float amount=0.0;
-    if(marbleSpin.z>=0.0 && r2>0.36 && r2<1.0){
-      vec2 p=vec2(dot(marbleSpin.xy,xy),marbleSpin.x*xy.y-marbleSpin.y*xy.x);
-      float radius=sqrt(r2),edge=abs(radius-0.81),width=marbleTrail.y;
-      vec2 t=p-marbleMarker.zw;
-      float tip=dot(t,t);
-      bool arc=marbleSpin.z>0.0 && dot(p,marbleMarker.xy)>=-radius*marbleMarker.y;
-      bool trail=p.x<0.0 && -p.y>radius*marbleTrail.x;
-      if(tip<(width+0.07)*(width+0.07) || ((arc || trail) && edge<width+0.04)){
-        bool atTip=tip<(width+0.035)*(width+0.035);
-        bool streak=edge<width && (arc || trail);
-        amount=atTip || !streak ? 1.0 : arc ? 0.72+0.28*marbleSpin.w : marbleSpin.w;
-        return vec4(atTip || streak ? highlightInk : shadowInk,floor(amount*255.0+0.5)/255.0);
-      }
-    }
-    ${interior?`
     float z=sqrt(max(0.0,1.0-r2));
     float facing=dot(vec3(xy,z),marbleLight.xyz);
     float reflection=(facing+z)/marbleLight.w;
@@ -132,7 +114,7 @@ function shaderSource(pattern,modern,bounded,{ribbons,facets,shadow,shine}){
       if(hit.a> -1.0){
         ink=hit.rgb;amount=${crystal?'0.91':'0.74+0.26*hit.a'};
       }else amount=0.49*(1.0-z)+0.24*max(0.0,0.48-facing);
-    }`:''}
+    }
     return vec4(ink,floor(amount*255.0+0.5)/255.0);
   }
   `;
@@ -159,8 +141,7 @@ function boundRows(ribbon,m,boxes,start){
 
 export function installShellPigment(T,material,art){
   const {ribbons}=art,boxes=new Float32Array(2*36*4),single=boxes.subarray(0,36*4);
-  const view=new Float32Array(9),spin=new T.Vector4(),marker=new T.Vector4();
-  const light=new T.Vector4(),trail=new T.Vector2();
+  const view=new Float32Array(9),light=new T.Vector4();
   const shades=colors=>new Float32Array(colors.flatMap(ink=>[ink>>16,(ink>>8)&255,ink&255].map(c=>c/255)));
   const palette={};
   for(const finish of ['glass','spiral']){
@@ -173,8 +154,7 @@ export function installShellPigment(T,material,art){
     count:new Int32Array([8,0])};
   const uniforms={
     marbleCount:{value:null},marbleProfile:{value:null},marbleColors:{value:null},
-    marbleView:{value:view},marbleSpin:{value:spin},marbleMarker:{value:marker},
-    marbleTrail:{value:trail},marbleLight:{value:light},
+    marbleView:{value:view},marbleLight:{value:light},
     marbleRing:{value:null},marbleBounds:{value:null}
   };
   let pattern=null;
@@ -192,14 +172,10 @@ export function installShellPigment(T,material,art){
       vec4 marble=marblePigment(vMarbleUV);
       diffuseColor.rgb=mix(diffuseColor.rgb,marble.rgb,marble.a);`);
   };
-  return (finish,angle,phase,speed,m,orient)=>{
+  return (finish,angle,m)=>{
     if(pattern!==finish){pattern=finish;material.needsUpdate=true;}
     if(!finish)return;
-    const c=Math.cos(angle),s=Math.sin(angle),a=Math.PI*(phase??0);
-    spin.set(c,s,phase??-1,speed);
-    marker.set(Math.sin(a),-Math.cos(a),.81*Math.sin(2*a),-.81*Math.cos(2*a));
-    trail.set(Math.cos(speed*Math.PI/2),.045+.075*speed);
-    if(!orient || finish==='plain')return;
+    const c=Math.cos(angle),s=Math.sin(angle);
     for(let i=0;i<3;i++){
       const j=i*4,sign=i===1?-1:1;
       view[i]=sign*(c*m[j]+s*m[j+2]);

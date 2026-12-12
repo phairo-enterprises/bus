@@ -6,7 +6,6 @@ import {ZERO_CAST} from '../plate/zero-cast.js';
 import {createHash} from 'node:crypto';
 import {marblePigment,paintMarbleShell} from '../plate/marble-surface.js';
 import {createMarbleMotion,finishForSlot,peerFinish} from '../plate/marble-motion.js';
-import {PLATE_SCALE,WORLD_DASH_SPEED,WORLD_TOP_SPEED} from '../plate/plate-movement.js';
 import {pixelPose} from '../plate/plate-camera.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 
@@ -51,44 +50,17 @@ test('the local slot rejects a biased random tail and persists the finish across
   assert.equal(samples.length,0);
 });
 
-test('a last lattice step resets the travel phase in both directions and a backward stop keeps its side',()=>{
-  const paint=createMarbleMotion('glass'),step=1/PLATE_SCALE;
-  for(const axis of ['x','y','z'])for(const sign of [-1,1])for(const boundary of [-12,0,14]){
-    const source={x:7,y:3,z:12,[axis]:boundary-sign*step,['v'+axis]:sign*step,spinAngle:1.25};
-    const before=paint(source,pixelPose(source),17);
-    assert.equal(before.pixelPhase,1-step);
-    assert.equal(before[axis],Math.floor(source[axis]));
-    assert.equal(before.spinAngle,source.spinAngle);
-    const stopped={...source,['v'+axis]:0};
-    const rest=paint(stopped,pixelPose(stopped),17);
-    assert.equal(rest.pixelPhase,1-step);
-    assert.equal(rest.speedRatio,0);
-    const line={...source,[axis]:boundary};
-    assert.equal(paint(line,pixelPose(line),17).pixelPhase,0);
-    const after={...source,[axis]:boundary+sign*step};
-    assert.equal(paint(after,pixelPose(after),17).pixelPhase,step);
+test('changing travel axis or speed leaves the local spiral attached to the same pixel pose',()=>{
+  const paint=createMarbleMotion('spiral'),source={x:1.25,y:3.875,z:-7.25,spinAngle:.52};
+  const pose=pixelPose(source);
+  for(const motion of [{vx:-200},{vz:5},{vy:10},{vx:0,vy:0,vz:0}]){
+    const shell=paint({...source,...motion},pose,1);
+    assert.deepEqual(shell,{...pose,marbleFinish:'spiral'});
+    assert.equal(shell.spinAngle,source.spinAngle);
   }
-  const next={x:1.25,y:0,z:-12.5};
-  assert.equal(paint(next,pixelPose(next),18).pixelPhase,.25,'new arrival forgets the previous axis');
 });
 
-test('travel phase uses the dominant axis while speed uses the full velocity and caps at top gear',()=>{
-  const paint=createMarbleMotion('spiral'),top=WORLD_TOP_SPEED/48;
-  const read=(vx,vy,vz)=>{
-    const source=Object.freeze({x:2.5,y:3.875,z:-7.25,vx,vy,vz});
-    return paint(source,pixelPose(source),1);
-  };
-  const diagonal=read(0,-3,4);
-  assert.equal(diagonal.pixelPhase,.75);
-  assert.equal(diagonal.speedRatio,5/top);
-  assert.equal(read(0,-4,3).pixelPhase,.125);
-  assert.equal(read(-5,0,1).pixelPhase,.5);
-  assert.equal(read(8,0,0).speedRatio,WORLD_DASH_SPEED/WORLD_TOP_SPEED);
-  assert.equal(read(top,0,0).speedRatio,1);
-  assert.equal(read(-2*top,0,0).speedRatio,1);
-});
-
-test('a backward stop in first person keeps the same phase when the shell returns',t=>{
+test('a backward stop or turn leaves the same crystal visible when the first-person shell returns',t=>{
   let shell;
   const doc={createElement(){
     const canvas=Object.assign(new EventTarget(),{style:{},ownerDocument:doc,setAttribute(){},after(){},remove(){},
@@ -123,7 +95,7 @@ test('a backward stop in first person keeps the same phase when the shell return
   const backward=draw('follow');
   assert.ok(backward);
   draw('follow',.5,0);
-  assert.notDeepEqual(draw('follow'),backward);
+  assert.deepEqual(draw('follow'),backward);
   assert.equal(draw('first',0,-.5),null);
   assert.deepEqual(draw('follow'),backward);
 });
@@ -139,13 +111,13 @@ function program(material,isWebGL2=true,maxFragmentUniforms=224){
   return shader;
 }
 
-test('software samples match the prior shell at three spins and four camera orientations',()=>{
-  // Captured before removing the local texture from ccd05b7d7fa5.
+test('software samples preserve the original interior at three spins and four camera orientations',()=>{
+  // #216 paint(data,finish,angle,null,0,view) with only the phase marker omitted.
   const expected={
-    spiral:'d025fff144e3fba79471840c7c9580cb12bc4be8607b56784fb74c572bb205c3',
-    glass:'ba8b293c6e9658f4aae9c34a324275b89108dbb1c4bb78ae1c950bd724f673d6',
-    crystal:'6267fddfea25bcb4efb7aabdd52fed8d42af4fb22c878b514b72409e453c6e22',
-    plain:'f1fb1e5c36ae5911f95ce9dbd9ede29aac8b8098764e66c1ed304f6a77693181'
+    spiral:'498ecb2cd7d414f3b3bf2be4465831e9e5baabfa3e1dea7705e0f23b3326eae7',
+    glass:'349af2c143a3d1cdd11a7850066fcc8c09009d996e267320781f03a8a9ac3676',
+    crystal:'dec64de7403a28998a15aeaaf99ca219d3c3f5acc63ba4a495247d3f8ee70ac2',
+    plain:'2aae7dc846aaf25f1cadf55f1666862046c6db9d65d84bdc07fa039dac405606'
   };
   const camera=new T.PerspectiveCamera();
   for(const marbleFinish of finishes){
@@ -179,6 +151,12 @@ test('spin updates procedural pigment without moving, reshaping, mapping or dupl
     const first=paint(0),version=material.version,shader=program(material);
     keys.add(material.customProgramCacheKey());
     assert.equal(material.map,null);
+    if(!marbleFinish){
+      assert.equal(shader.fragmentShader,empty.fragmentShader);
+      assert.deepEqual(paint(.7),first);
+      assert.equal(material.version,version);
+      continue;
+    }
     assert.match(shader.vertexShader,/normalMatrix\*normal/);
     assert.match(shader.fragmentShader,/diffuseColor\.rgb=mix/);
     assert.equal(material.lightMap,null);
@@ -186,23 +164,19 @@ test('spin updates procedural pigment without moving, reshaping, mapping or dupl
     // r128 keeps a disabled USE_LIGHTMAP branch in the basic material.
     assert.deepEqual(shader.fragmentShader.match(/texture2D\([^\n]+/g),empty.fragmentShader.match(/texture2D\([^\n]+/g));
     assert.match(shader.fragmentShader,/floor\(uv\*64\.0\)/);
-    const {marbleSpin,marbleView,marbleCount,marbleBounds}=shader.uniforms;
-    assert.equal(marbleSpin,empty.uniforms.marbleSpin);
-    assert.deepEqual(marbleSpin.value.toArray(),[1,0,0,0]);
-    if(marbleFinish){
-      const [rows,faces]=marbleCount.value;
-      assert.deepEqual([rows,faces],{glass:[72,6],spiral:[36,10],crystal:[8,0]}[marbleFinish]);
-      if(faces)assert.equal(marbleBounds.value.length,rows*4);
-      assert.equal(marbleView.value[0],1);
-    }
+    const {marbleView,marbleCount,marbleBounds}=shader.uniforms;
+    assert.equal(marbleView,empty.uniforms.marbleView);
+    const [rows,faces]=marbleCount.value;
+    assert.deepEqual([rows,faces],{glass:[72,6],spiral:[36,10],crystal:[8,0]}[marbleFinish]);
+    if(faces)assert.equal(marbleBounds.value.length,rows*4);
+    assert.equal(marbleView.value[0],1);
     for(const previous of firstFrames)assert.notDeepEqual(first,previous);
     firstFrames.push(first);
     paint(0);
     assert.equal(material.version,version);
     assert.notDeepEqual(paint(.7),first);
     assert.equal(material.version,version,'a new spin reuses the compiled program');
-    assert.deepEqual(marbleSpin.value.toArray(),[Math.cos(.7),Math.sin(.7),0,0]);
-    if(marbleFinish)assert.equal(marbleView.value[0],Math.fround(Math.cos(.7)));
+    assert.equal(marbleView.value[0],Math.fround(Math.cos(.7)));
     assert.equal(mesh.geometry,geometry);assert.equal(mesh.children.length,0);
     assert.deepEqual(mesh.position,eye);assert.ok(mesh.quaternion.equals(pose));
     assert.equal(material.color.getHex(),actor.color);
@@ -224,9 +198,8 @@ test('shader variants share current bindings across finish changes and respect t
     assert.doesNotMatch(compact.fragmentShader,/marbleRing\[|marbleBounds\[|uniform vec\d marble(Profile|Colors)\[/);
     assert.ok(!compact.fragmentShader.includes('sampler2D'));
     if(marbleFinish)assert.ok(fast.fragmentShader.includes('marbleFace')&&compact.fragmentShader.includes('marbleFace'));
-    assert.equal(compact.uniforms.marbleSpin.value.z,.75);
-    assert.equal(compact.uniforms.marbleSpin.value.w,.55);
-    assert.equal(fast.uniforms.marbleSpin,compact.uniforms.marbleSpin);
+    for(const shader of [compact,fast])assert.doesNotMatch(shader.fragmentShader,/marbleSpin|marbleTrail|marbleMarker/);
+    assert.equal(fast.uniforms.marbleView,compact.uniforms.marbleView);
     if(shaders.has(key)){
       const old=shaders.get(key);
       assert.equal(fast.fragmentShader,old.fragmentShader);
@@ -253,7 +226,8 @@ test('Canvas clips a single solid texture tinted from the same pigment as WebGL'
   const draw=a=>paintMarbleShell(ctx,a,{x:50,y:60},{halfW:20,halfH:15});
   draw(actor);
   assert.equal(fills,1);assert.equal(writes,0);
-  for(const marbleFinish of finishes){
+  const painted=finishes.filter(Boolean);
+  for(const marbleFinish of painted){
     const a={...actor,marbleFinish,spinAngle:1.125,pixelPhase:.73,speedRatio:.62};
     body.update(a,eye,.32);draw(a);draw(a);
     assert.equal(body.mesh.material.map,null);
@@ -268,32 +242,25 @@ test('Canvas clips a single solid texture tinted from the same pigment as WebGL'
       assert.equal(pixels[i+3],255);
     }
   }
-  assert.equal(writes,finishes.length);assert.equal(fills,1);
-  assert.equal(draws,finishes.length*2);assert.equal(clips,draws);
+  assert.equal(writes,painted.length);assert.equal(fills,1);
+  assert.equal(draws,painted.length*2);assert.equal(clips,draws);
 });
 
-test('one rotating rim cue wraps at the pixel edge and remains bright at whole-pixel speeds',()=>{
+test('the travel marker is absent at every phase and full speed on all finishes',()=>{
   const body=createAvatarEyeMesh(T,item=>item);
-  function frame(pixelPhase,speedRatio=0,spinAngle=0){
-    const a={...actor,pixelPhase,speedRatio,spinAngle};
-    body.update(a,eye,.32);
-    assert.equal(program(body.mesh.material).uniforms.marbleSpin.value.z,pixelPhase%1);
-    return pigment(a);
+  for(const marbleFinish of finishes){
+    const base={...actor,marbleFinish,spinAngle:1.05},image=pigment(base);
+    if(!marbleFinish)assert.ok(image.every(n=>n===0));
+    body.update(base,eye,.32);
+    const before=program(body.mesh.material),version=body.mesh.material.version;
+    for(const pixelPhase of [0,.25,.5,.99,1])for(const speedRatio of [0,.42,1]){
+      const motion={...base,pixelPhase,speedRatio};
+      assert.deepEqual(pigment(motion),image);
+      body.update(motion,eye,.32);
+      assert.equal(body.mesh.material.version,version);
+      assert.equal(program(body.mesh.material).fragmentShader,before.fragmentShader);
+    }
   }
-  const at=(pixels,x,y)=>Array.from(pixels.slice(4*(y*64+x),4*(y*64+x+1)));
-  const zero=frame(0),quarter=frame(.25),half=frame(.5),near=frame(.99);
-  const countBright=pixels=>pixels.filter((n,i)=>i%4===3 && n>150 && pixels[i-3]>200).length;
-  assert.ok(countBright(zero)<countBright(quarter));
-  assert.ok(countBright(quarter)<countBright(half));
-  assert.ok(countBright(half)<countBright(near));
-  assert.deepEqual(frame(1),zero);
-  assert.equal(at(quarter,58,32)[3],255,'tip at three o’clock');
-  assert.equal(at(frame(.25,0,Math.PI/2),32,58)[3],255,'rotated tip at six o’clock');
-  assert.ok(at(half,55,22)[3]<at(frame(.5,1),55,22)[3]);
-  assert.ok(countBright(frame(0,1))>countBright(zero));
-  assert.equal(at(near,32,32)[3],0,'interior remains available for the original finish');
-  body.update(actor,eye,.32);
-  assert.equal(body.mesh.material.map,null);
 });
 
 test('an orbit exposes the inside of a stationary marble in world axes without repainting a repeated view',()=>{
@@ -307,7 +274,6 @@ test('an orbit exposes the inside of a stationary marble in world axes without r
       const u=program(body.mesh.material).uniforms,m=camera.matrixWorld.elements;
       const expected=[m[0],-m[4],m[8],m[1],-m[5],m[9],m[2],-m[6],m[10]];
       assert.deepEqual(Array.from(u.marbleView.value,n=>n||0),expected.map(n=>Math.fround(n)||0));
-      assert.equal(u.marbleSpin.value.z,-1);
       return pigment({...actor,marbleFinish},m);
     };
     const front=read(0,0),side=read(Math.PI/2,0),above=read(0,-Math.PI/2),bank=read(0,0,.65);

@@ -390,6 +390,82 @@ async function transitionSeats(t,count=2){
   return {seats,packets,join};
 }
 
+test('an older position after exit cannot revive a player at the host, watcher or next admission',async t=>{
+  const {seats:[a,b,c,d],packets,join}=await transitionSeats(t,4);
+  await join(a,b);await join(a,c);
+  const actor=b.user.id;
+  b.move(37,0);b.move(88,750);b.move(0,1500,null);await waitDelivery();
+  const reports=packets.filter(p=>p.type==='pose' && p.from===actor);
+  const past=reports.find(p=>p.pose?.x===88);
+  assert.equal(past.sampledTick,90);
+  assert.equal(reports.at(-1).pose,null);
+  assert.equal(reports.at(-1).sampledTick,180);
+  for(const s of [a,c])assert.equal(s.room.prediction(actor),null);
+  // Exercise both directions independently, including a delayed relay copy.
+  a.pcs[0].channel.other.send(JSON.stringify(past));
+  a.pcs[1].channel.send(JSON.stringify(past));
+  await waitDelivery();await join(a,d);
+  const seen=s=>s.move(0,1600).peers?.find(p=>p.id==='strawman:'+actor)?.x;
+  assert.deepEqual([a,c,d].map(seen),[undefined,undefined,undefined]);
+  for(const s of [a,c,d])assert.equal(s.room.prediction(actor),null);
+  b.room.leave();await waitDelivery();await join(a,b);
+  b.move(42,2000);await waitDelivery();
+  assert.deepEqual([a,c,d].map(seen),[42,42,42]);
+});
+
+test('a congested roster broadcast cannot restore a departed seat at surviving guests',async t=>{
+  const {seats:[a,b,c,d],join}=await transitionSeats(t,4);
+  await join(a,b);await join(a,c);
+  b.move(37);await waitDelivery();
+  assert.equal(c.move(0).peers[0].x,37);await waitDelivery();
+  a.pcs[0].channel.bufferedAmount=131073;
+  await join(a,d);
+  const names=s=>s.room.state().members.map(m=>m.name);
+  assert.equal(b.room.state().joined,false);
+  const survivors=[a,c,d],expected=survivors.map(s=>s.user.name);
+  assert.deepEqual(survivors.map(names),survivors.map(()=>expected));
+  for(const s of survivors){
+    assert.equal(s.room.prediction(b.user.id),null);
+    assert.ok(!s.move(0).peers?.some(p=>p.id==='strawman:'+b.user.id));
+  }
+  b.room.leave();b.user.name='Returned';await join(a,b);
+  for(const s of [a,b,c,d])assert.deepEqual(names(s),[...expected,'Returned']);
+});
+
+for(const delay of [4,17]){
+  test('a new seat sees the settled host after returning to the last broadcast position in '+delay+'ms',async t=>{
+    const {seats:[a,b,c],packets,join}=await transitionSeats(t,3);
+    let now=0;
+    for(const [i,s] of [a,b,c].entries())s.local.performance.now=()=>now+i*11000;
+    const frame=async(time,x)=>{now=time;a.move(x);await waitDelivery();};
+    const seen=s=>s.move(0).peers.find(p=>p.id==='strawman:'+a.user.id).x;
+    const reports=()=>packets.filter(p=>p.type==='pose' && p.from===a.user.id);
+    await join(a,b);
+    await frame(0,10);await frame(500,11);await join(a,c);
+    assert.deepEqual([b,c].map(seen),[10,11]);
+    await frame(500+delay,10);await frame(1300,10);await frame(2200,10);
+    const count=reports().length;
+    await frame(3100,10);
+    assert.deepEqual([b,c].map(seen),[10,10]);
+    assert.equal(reports().length,count);
+  });
+}
+
+test('a same-tick admission cannot consume the final stop report while a forecast is active',async t=>{
+  const {seats:[a,b,c],packets,join}=await transitionSeats(t,3);
+  await join(a,b);
+  a.move(0,0);await waitDelivery();
+  b.move(0,750);c.move(0,750);
+  a.move(21,700);a.move(24,750);await waitDelivery();
+  await join(a,c);
+  const reports=()=>packets.filter(p=>p.type==='pose' && p.from===a.user.id);
+  assert.deepEqual(reports().at(-1).motion,[45,0]);
+  a.move(24,754);a.move(24,1600);a.move(24,2400);await waitDelivery();
+  const seen=s=>s.move(0,2400).peers.find(p=>p.id==='strawman:'+a.user.id);
+  assert.deepEqual([b,c].map(s=>seen(s).x),[24,24]);
+  assert.deepEqual(reports().map(p=>p.sampledTick),[0,90,90,90,90,192,192]);
+});
+
 for(const action of ['Create invitation','Answer invitation']){
   test(action+' cannot revive a room after page hide during identity unlock',async t=>{
     const {seats:[a,b],packets}=await transitionSeats(t);

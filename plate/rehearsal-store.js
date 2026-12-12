@@ -14,7 +14,7 @@ function key(id){
 // The writer is the existing local housing owner. A definition is data only.
 // Only an explicit start can create a body record. It never enters the
 // population, economy, player scene, attract bot save or network payload.
-export function createRehearsals({storage,map,canWrite,available,report=()=>{}}){
+export function createRehearsals({storage,map,checkpointMap,canWrite,available,report=()=>{}}){
   let active=null,reloadPending=true,waitingMap=null,issue='',rawBody=null;
   function writer(){
     if(!canWrite())throw Error('The local courtyard writer is paused or open in another tab.');
@@ -87,9 +87,9 @@ export function createRehearsals({storage,map,canWrite,available,report=()=>{}})
     rehearsalRun(next,live); // Require the current physical seed before replacing prior work.
     return retain(next,prior);
   }
-  function write(next){
+  function write(next,live){
     const {run,paused,row}=next;
-    if(!same(open(row.id),row))throw stale();
+    if(!same(decode(row.id,read(key(row.id)),live),row))throw stale();
     const text=JSON.stringify({version:1,paused,checkpoint:run.checkpoint()});
     commit(position,rawBody,text);
     rawBody=text;
@@ -152,7 +152,7 @@ export function createRehearsals({storage,map,canWrite,available,report=()=>{}})
   }
   function checkpoint(){
     if(!active?.dirty||!canWrite())return false;
-    try{write(active);return true;}catch(error){warn(error);return false;}
+    try{write(active,checkpointMap?.());return true;}catch(error){warn(error);return false;}
   }
   function step(live){
     if((!reloadPending&&!active)||!canWrite()||!available())return;
@@ -181,5 +181,20 @@ export function createRehearsals({storage,map,canWrite,available,report=()=>{}})
       return {id,ghost:true,x,y,z};
     }catch(error){active=null;warn(error);return null;}
   }
-  return {list,open,save,start,pause,remove,status,step,checkpoint,reload,sample};
+  function inspect(id){
+    const prior=read(key(id));
+    if(prior!==null)return decode(id,prior);
+    const raw=read(position);
+    if(raw!==null && JSON.parse(raw)?.checkpoint?.id===id)return {occupied:id};
+    return null;
+  }
+  const transfer={
+    read:inspect,validate:row=>readRehearsal(row,map()),
+    add(row){
+      local();
+      if(inspect(row.id)!==null)throw stale();
+      retain(row,null);
+    }
+  };
+  return {list,open,save,start,pause,remove,status,step,checkpoint,reload,sample,transfer};
 }

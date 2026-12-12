@@ -20,6 +20,11 @@ function createTitle(search = '', origin = 'https://backupstrats.com', beforeLau
   for (const [, tag, id] of title.matchAll(/<(a|button|div|p)\b[^>]*\bid="([^"]+)"/g)) {
     elements.set(id, Object.assign(new EventTarget(), {tagName: tag.toUpperCase(), dataset: {}, focus() {}}));
   }
+  const status=[];
+  Object.defineProperty(elements.get('entry-status'),'textContent',{
+    get:()=>status.at(-1)??'',
+    set:text=>status.push(text)
+  });
   document.getElementById = id => elements.get(id);
   const gameThemes = [...title.matchAll(/<link\b[^>]*data-game-theme[^>]*>/g)].map(([link]) => ({
     media: link.match(/\bmedia="([^"]+)"/)?.[1]
@@ -59,7 +64,7 @@ function createTitle(search = '', origin = 'https://backupstrats.com', beforeLau
     return event;
   }
   return {ready() { document.readyState = 'interactive'; document.dispatchEvent(new Event('DOMContentLoaded')); },
-    click, intents, menus, gameThemes,
+    click, intents, menus, gameThemes, status,
     pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
     exitFullscreen: () => document.dispatchEvent(new Event('fullscreenchange')),
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
@@ -81,6 +86,7 @@ test('one Initiate press survives a slow launcher download and a launcher retry'
     entry.ready();
     await t.waitFor(() => assert.ok(entry.playing, phase));
     assert.equal(entry.fetches, 1);
+    assert.deepEqual(entry.status.filter(Boolean),[],phase);
     assert.deepEqual(entry.menus, [{game:entry.game,inert:false}]);
   }
 });
@@ -92,6 +98,7 @@ test('the public text URL opens the text view only after the courtyard has mount
   entry.ready();
   await t.waitFor(() => assert.ok(entry.playing));
   assert.equal(entry.fetches, 1);
+  assert.deepEqual(entry.status.filter(Boolean),[]);
   assert.deepEqual(entry.intents, [{type: 'max-text-world', game: entry.game, inert: false}]);
   assert.deepEqual(entry.menus,[]);
 });
