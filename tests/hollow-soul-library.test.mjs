@@ -73,7 +73,14 @@ test('the cabinet plays and reopens five separate original journals after an aut
       await stop();await start(false);
       assert.equal((await send('/api/hollow-soul/library')).status,200);
       assert.equal((await fetch(game+'/api/hollow-soul/library',{headers:{origin:'https://backupstrats.com'}})).status,403);
-      assert.equal((await send('/api/hollow-soul/v47/waterline/api/replay')).status,404);
+      // Opening imports read the authenticated replay. Unlisted methods and
+      // resources must still stop at the local bridge.
+      const replayPath='/api/hollow-soul/v47/waterline/api/replay';
+      assert.equal((await send(replayPath,{method:'POST',body:'{}'})).status,404);
+      assert.equal((await send(replayPath+'-unknown')).status,404);
+      const replay=await send(replayPath);
+      assert.equal(replay.status,200);
+      assert.equal((await replay.json()).actions.length,471);
       const scene=cabinet();
       for(const [slot,revision,action] of slots){
         const preview=await scene.prepareEntrance(slot);
