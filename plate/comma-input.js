@@ -2,6 +2,13 @@ import {cleanPreview, parseTrailChunk} from './comma-trail-store.js';
 import {createCommaReplayCatchup} from './comma-replay-catchup.js';
 
 export const COMMA_DIRECT_ORIGIN = 'http://192.168.66.1:12783';
+const verifiedInputs=new WeakSet();
+export function deliverCommaInput(doc,detail){
+  const event=new CustomEvent('wf-comma-input',{detail});
+  verifiedInputs.add(event);
+  try{doc.dispatchEvent(event);}finally{verifiedInputs.delete(event);}
+}
+export const verifiedCommaInput=event=>verifiedInputs.has(event);
 export function isCommaLocalOrigin(location) {
   return location?.origin === COMMA_DIRECT_ORIGIN;
 }
@@ -28,9 +35,9 @@ export function attachCommaInput(browser, initial = {}) {
   let enabled = initial.enabled !== false, details = Boolean(initial.details);
   let cursor = null, timer, active, stale = true, generation = 0;
 
-  function lostSignal() {
+  function lostSignal(reason='disconnected') {
     if (!stale) {
-      doc.dispatchEvent(new CustomEvent('wf-comma-stale'));
+      doc.dispatchEvent(new CustomEvent('wf-comma-stale',{detail:{reason}}));
       catchup.settled();
     }
     stale = true;
@@ -59,11 +66,11 @@ export function attachCommaInput(browser, initial = {}) {
       const data = await response.json();
       if (epoch !== generation || controller.signal.aborted) return;
       const result = latestCommaInput(data,cursor);
-      if (result.waiting) { lostSignal(); delay = 750; }
+      if (result.waiting) { lostSignal('waiting'); delay = 750; }
       if (result.input) {
         cursor = result.cursor;
         stale = false;
-        doc.dispatchEvent(new CustomEvent('wf-comma-input',{detail:result.input}));
+        deliverCommaInput(doc,result.input);
         catchup.observe(result.cursor);
       }
     } catch {

@@ -128,10 +128,12 @@ dialog h2{font:800 1.55rem/1.12 "Barlow","Segoe UI",sans-serif;letter-spacing:-.
 #plate .comma-playback input[type=range] { width:8rem; flex:1 1 6rem; }
 #plate .comma-playback output { font-variant-numeric:tabular-nums; }
 
-#plate #driving-avatar-switch { position:absolute; right:.65rem; top:3.4rem; z-index:4; max-width:45vw; }
+#plate #driving-controls { position:absolute; right:.65rem; top:3.4rem; z-index:4; max-width:70vw;
+  display:grid; gap:.35rem; justify-items:end; pointer-events:none; }
+#plate #driving-avatar-switch { pointer-events:auto; }
 #plate #driving-avatar-switch[hidden] { display:none; }
 
-#plate #driving-vehicle-readout { position:absolute; z-index:4; top:6.2rem; right:.65rem; padding:.4rem .6rem;
+#plate #driving-vehicle-readout { padding:.4rem .6rem;
   max-width:min(80vw,28rem); color:#eff5fa; background:#112133e6; border-radius:.25rem; font:500 .92rem/1.35 system-ui,sans-serif; pointer-events:none; }
 #plate #driving-vehicle-readout[hidden] { display:none; }
 

@@ -32,6 +32,7 @@ function setShellLaunched(launched) {
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
     let pendingTextEntry = route.get('view') === 'text';
+    let pendingCarEntry = false;
     const localCarStart = location.origin === 'http://192.168.66.1:12783' && !route.has('open');
     let pendingWorldEntry = localCarStart || route.has('store') || route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
@@ -85,7 +86,10 @@ function setShellLaunched(launched) {
     }
 
     function openPendingEntry() {
-        if (pendingTextEntry) {
+        if (pendingCarEntry) {
+            pendingCarEntry = pendingTextEntry = pendingWorldEntry = false;
+            document.dispatchEvent(new Event('max-view-car'));
+        } else if (pendingTextEntry) {
             pendingTextEntry = false;
             pendingWorldEntry = false;
             document.dispatchEvent(new Event('max-text-world'));
@@ -101,7 +105,7 @@ function setShellLaunched(launched) {
         if (!player) return;
         if (document.body.classList.contains('playing')) {
             document.getElementById('scene')?.focus({preventScroll:true});
-            if (pendingTextEntry || pendingWorldEntry) openPendingEntry();
+            if (pendingCarEntry || pendingTextEntry || pendingWorldEntry) openPendingEntry();
             else document.dispatchEvent(new Event('max-platform-menu'));
             return;
         }
@@ -116,10 +120,11 @@ function setShellLaunched(launched) {
             syncGameVisibility();
             document.dispatchEvent(new Event('shellstatechange'));
             if (!player.inert) document.getElementById('scene')?.focus({preventScroll:true});
-            if (pendingTextEntry || pendingWorldEntry) openPendingEntry();
+            if (pendingCarEntry || pendingTextEntry || pendingWorldEntry) openPendingEntry();
             else document.dispatchEvent(new Event('max-platform-menu'));
         } catch (error) {
             console.error('World’s Fastest could not open.',error);
+            pendingCarEntry = false;
             gameModule = null;
             player.replaceChildren();
             setEntryStatus((/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +
@@ -129,6 +134,12 @@ function setShellLaunched(launched) {
         }
     }
 
+    if (player && window.maxAndroid?.directCar && location.origin === 'https://appassets.androidplatform.net') {
+        import('/plate/live-car.js').then(({mountCarEntry}) => mountCarEntry(window, () => {
+            pendingCarEntry = true;
+            enter();
+        })).catch(() => setEntryStatus('Live car connection unavailable.'));
+    }
     if (immersionPrompt) {
         if (window.rememberTitlePlay) immersionPrompt.removeEventListener('click', window.rememberTitlePlay);
         if (immersionPrompt.tagName !== 'BUTTON') immersionPrompt.addEventListener('keydown', event => {
