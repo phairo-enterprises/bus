@@ -35,7 +35,7 @@ function selectControl(samples,measured) {
   // Do not restart an idle position from a repeating pattern. A zero
   // movement report from a sparse producer may be the final report.
   if(!measured && samples.at(-1)[0]===0)winner=0;
-  return {provider:winner===0?'rest/1':winner===1?'continue/1':'repeat/1',
+  return {provider:winner===0?'rest/1':winner===1?'continue/1':measured?'repeat/1':'repeat/2',
     cycle:winner?samples.slice(-winner):[[0,1]],loss};
 }
 
@@ -65,6 +65,21 @@ function fit(rows,rules){
   return {...latest,status,...selectControl(samples,measured)};
 }
 
+// Sparse reports can span different numbers of ticks. Sum whole cycles
+// first, then interpolate only the final unfinished interval.
+function poseDisplacement(cycle,age){
+  let duration=0,travel=0;
+  for(const [delta,span] of cycle){duration+=span;travel+=delta;}
+  let distance=Math.floor(age/duration)*travel;
+  let remaining=age%duration;
+  for(const [delta,span] of cycle){
+    if(remaining<=span)return distance+round(delta*remaining,span);
+    distance+=delta;
+    remaining-=span;
+  }
+  return distance;
+}
+
 // A decision contains the actual versioned provider outputs. Replay never
 // calls the provider, re-fits a model, or depends on later observations.
 export function projectStrawman(decision,tick){
@@ -77,7 +92,10 @@ export function projectStrawman(decision,tick){
     if(age===0 || age>decision.horizon){value[key]=f.value;continue;}
     if(decision.kind==='controls'){
       value[key]=f.cycle[(age-1)%f.cycle.length][0];
+    }else if(f.provider==='repeat/2'){
+      value[key]=clamp(f.value+poseDisplacement(f.cycle,age),decision.limit);
     }else{
+      // Archived repeat/1 poses extended only the first interval.
       const [delta,span]=f.cycle[0];
       value[key]=clamp(f.value+round(delta*age,span),decision.limit);
     }
@@ -128,7 +146,7 @@ export function createStrawmanUpdater({actor,kind,horizon,limit=1,rate=1}){
     if(!result || result.actor!==actor || result.revision!==revision)return 'stale';
     const {provider,controls}=result;
     if(typeof provider!=='string' || !/^[a-z][-a-z0-9.]{0,47}\/[1-9][0-9]{0,7}$/.test(provider) ||
-      ['rest/1','continue/1','repeat/1'].includes(provider) || !controls || typeof controls!=='object')return 'invalid';
+      ['rest/1','continue/1','repeat/1','repeat/2'].includes(provider) || !controls || typeof controls!=='object')return 'invalid';
     const keys=Object.keys(controls),next={...fields};
     if(!keys.length)return 'invalid';
     for(const key of keys){

@@ -35,6 +35,33 @@ test('measured events correct only the observed axes at source time, preserving 
   assert.equal(stream.at(601).x,-10000);
 });
 
+test('a recurring pose reverses at each measured interval and preserves legacy forecast replay',()=>{
+  const stream=createStrawmanUpdater({actor:'peer',kind:'pose',horizon:120,rate:100,limit:10_000});
+  for(const [i,x] of [0,500,0,500,0].entries())stream.observe('peer',30*i,{x});
+  const recorded=JSON.parse(JSON.stringify(stream.decision()));
+  const times=[120,135,150,165,180,210,240];
+  const expected=[0,250,500,250,0,500,0];
+  assert.deepEqual(times.map(t=>stream.at(t).x),expected);
+  assert.equal(recorded.fields.x.provider,'repeat/2');
+  assert.deepEqual(recorded.fields.x.cycle,[[500,30],[-500,30]]);
+  stream.observe('peer',150,{x:0});
+  assert.equal(stream.at(210).x,0);
+  assert.deepEqual(times.map(t=>projectStrawman(recorded,t).x),expected);
+  recorded.fields.x.provider='repeat/1';
+  assert.equal(projectStrawman(recorded,240).x,2000);
+});
+
+test('unequal pose spans accumulate complete cycles before rounding the final partial leg',()=>{
+  const stream=createStrawmanUpdater({actor:'peer',kind:'pose',horizon:18,rate:10,limit:34});
+  for(let i=0;i<=4;i++){
+    stream.observe('peer',5*i,{x:4*i});
+    if(i<4)stream.observe('peer',5*i+3,{x:4*i+7});
+  }
+  assert.deepEqual(stream.decision().fields.x.cycle,[[7,3],[-3,2]]);
+  // Three whole cycles plus one leg land at 35, clipped to 34 at the horizon.
+  assert.deepEqual([20,21,22,23,24,25,34,38,39].map(t=>stream.at(t).x),[16,18,21,23,21,20,29,34,16]);
+});
+
 test('replaceable behavior produces bounded proposals, never counters observations, and replays from recorded outputs',async()=>{
   const stream=createStrawmanUpdater({actor:'p',kind:'pose',limit:10000,horizon:90,rate:8});
   stream.observe('p',10,{x:0,z:2});
