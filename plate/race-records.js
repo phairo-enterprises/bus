@@ -26,8 +26,9 @@ export function createRaceRecords(storage) {
     if(best>=(previous??Infinity)){pending.delete(course);return;}
     pending.set(course,best);
     try {
-      storage.setItem(keyFor(course,best),'1');
-      if(course.startsWith('spiral/') && storage.getItem(keyFor(course,best))!=='1')return;
+      const key=keyFor(course,best);
+      storage.setItem(key,'1');
+      if(storage.getItem(key)!=='1')return;
       saved.set(course,best);
       pending.delete(course);
       // Only retire a slower entry once the replacement is durable.
