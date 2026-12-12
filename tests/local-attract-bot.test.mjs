@@ -175,3 +175,46 @@ test('the tour leaves tight gallery and house corners and completes the house br
     }
   }finally{game.destroy();}
 });
+
+test('a saved tour behind the Peer counter clears the counter once and resumes mid-jump',()=>{
+  const game=createPlateGame(null),browser=device(),demo=createWorldDemo(browser);
+  try{
+    game.start({mode:'play'});
+    assert.ok(game.placeActor({x:852,y:430,z:480}));
+    const state=game.getState();
+    assert.ok(state.actor.grounded);
+    demo.start(state);
+    let prior=state.actor,jumps=0,arrived=false,resumed;
+    for(let tick=1;tick<=1000;tick++){
+      const frame={...state,tick},a=demo.view(frame).actor;
+      if(!a.grounded && prior.grounded && a.vy<0)jumps++;
+      if(resumed)assert.deepEqual(resumed.view(frame).actor,a);
+      if(!resumed && !a.grounded && a.y<350){
+        demo.checkpoint();
+        const reloaded=device();
+        reloaded.values.set(key,browser.values.get(key));
+        resumed=createWorldDemo(reloaded);resumed.start(frame);
+        assert.deepEqual(resumed.view(frame).actor,a);
+      }
+      assert.ok(a.y<=430 && Math.hypot(a.x-prior.x,a.z-prior.z)<4);
+      if(a.grounded && Math.hypot(a.x-600,a.z-610)<18){arrived=true;break;}
+      prior=a;
+    }
+    assert.equal(jumps,1);
+    assert.ok(arrived && resumed);
+    assert.deepEqual(game.getState().actor,state.actor);
+  }finally{game.destroy();}
+});
+
+test('a tour without a ground jump cannot invent an exit over the Peer counter',()=>{
+  const game=createPlateGame(null),demo=createWorldDemo({});
+  try{
+    const state=game.start({mode:'play'});
+    demo.start({...state,actor:{...state.actor,x:852,z:480},abilities:{...state.abilities,groundJump:false}});
+    for(let tick=1;tick<=240;tick++){
+      const {actor}=demo.view({...state,tick});
+      assert.equal(actor.y,430);
+      assert.ok(actor.grounded && actor.z>=468);
+    }
+  }finally{game.destroy();}
+});
