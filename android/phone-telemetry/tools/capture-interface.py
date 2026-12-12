@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the packaged MAX game through the debug APK on an Android emulator."""
+"""Exercise the hosted MAX game through the debug shell on an Android emulator."""
 import argparse
 import base64
 import http.client
@@ -12,10 +12,11 @@ import socket
 import subprocess
 import time
 from urllib.parse import urlsplit
+from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 PACKAGE = "com.backupstrats.telemetry"
-URL = "https://appassets.androidplatform.net/"
+URL = "https://backupstrats.com/"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("apk", type=Path)
 parser.add_argument("output", type=Path)
@@ -176,7 +177,7 @@ def state():
         })()""")
 
 
-def wait_for(label, check):
+def wait_for(label, check, timeout=45):
     current = {}
 
     def matches():
@@ -185,7 +186,7 @@ def wait_for(label, check):
         return current if check(current) else None
 
     try:
-        return eventually(matches, "Missing " + label)
+        return eventually(matches, "Missing " + label, timeout=timeout)
     except AssertionError:
         print("Last visible state:", current, flush=True)
         raise
@@ -229,7 +230,7 @@ def settle():
 
 def check_car_title():
     # The emulator has no physical Comma. Feed one protocol fixture to the
-    # signed-title UI, check the touch target and expiry, then clear the fixture.
+    # hosted title, check the touch target and expiry, then clear the fixture.
     eventually(lambda: page.read("Boolean(window.maxAndroid?.directCar && document.querySelector('#live-car-entry'))"),
                "Missing local vehicle bridge")
     result = page.read("""(() => {
@@ -267,7 +268,9 @@ def exercise():
     # evaluations from launch onward. Never retry an unacknowledged click.
     page.sock.settimeout(120)
     activate("#immersion-prompt")
-    keyboard = wait_for("MAX keyboard", lambda s: s.get("playing") and s.get("build") and s.get("screen") in ("apps", "play"))
+    keyboard = wait_for("MAX keyboard", lambda s: s.get("playing") and s.get("build") and
+                        s.get("screen") in ("apps", "play"), timeout=120)
+    verify_release("cold", keyboard)
     if keyboard["screen"] == "apps":
         key("app.resume")
     wait_for("game controls", lambda s: s.get("screen") == "play")
@@ -303,6 +306,37 @@ def exercise():
     capture("11-return", "android-recorder", "start", "atlas")
 
 
+def verify_release(label, snapshot):
+    marker = URL + "map-stream-version.js?release-check=" + os.urandom(12).hex()
+    with urlopen(marker, timeout=20) as response:
+        assert response.geturl() == marker
+        build = re.search(r'export const titleBuild="([0-9a-f]{12})";', response.read(4096).decode())
+    assert build, "Missing hosted title identifier"
+    evidence[label] = {"published": build[1], "title": snapshot.get("title"),
+                       "mounted": snapshot.get("build"), "url": snapshot.get("url")}
+    assert snapshot["url"] == URL and snapshot["title"] == snapshot["build"] == build[1], evidence[label]
+    print(f"Verified {label} title and Start at {build[1]}", flush=True)
+
+
+def open_page():
+    global port, page
+    launch()
+    pid = shell("pidof", PACKAGE).split()[0]
+    port = int(adb("forward", "tcp:0", "localabstract:webview_devtools_remote_" + pid))
+    endpoint = eventually(app_target, "No hosted MAX debug WebView")
+    page = Page(endpoint["webSocketDebuggerUrl"])
+
+
+def close_page():
+    global port, page
+    if page:
+        page.close()
+        page = None
+    if port:
+        adb("forward", "--remove", "tcp:" + str(port))
+        port = None
+
+
 if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
     raise SystemExit("An emulator is required.")
 target = ["-s", adb("get-serialno")]
@@ -313,12 +347,19 @@ try:
     assert "DEBUGGABLE" in shell("dumpsys", "package", PACKAGE), "Debug APK required"
     for permission in ("ACTIVITY_RECOGNITION", "POST_NOTIFICATIONS"):
         shell("pm", "grant", PACKAGE, "android.permission." + permission)
-    launch()
-    pid = shell("pidof", PACKAGE).split()[0]
-    port = int(adb("forward", "tcp:0", "localabstract:webview_devtools_remote_" + pid))
-    endpoint = eventually(app_target, "No app-local debug WebView")
-    page = Page(endpoint["webSocketDebuggerUrl"])
+    open_page()
     exercise()
+    close_page()
+    # Force-stop and relaunch the same emulator package with the existing
+    # WebView cache and the recorder stopped. A fresh port must reconnect.
+    open_page()
+    page.sock.settimeout(120)
+    wait_for("reconnected Android port", lambda s: s.get("title") and s.get("recording") is False)
+    activate("#immersion-prompt")
+    warm = wait_for("warm mounted MAX", lambda s: s.get("playing") and s.get("build"), timeout=120)
+    verify_release("warm", warm)
+    settle()
+    screenshot("12-warm")
 except Exception:
     screenshot("failure")
     if page:
@@ -328,13 +369,10 @@ except Exception:
             pass
     raise
 finally:
-    if page:
-        page.close()
-    if port:
-        adb("forward", "--remove", "tcp:" + str(port))
+    close_page()
     log = shell("logcat", "-d", "-v", "threadtime", "-T", started, "AndroidRuntime:E", "chromium:E", "*:S")
     (args.output / "android-runtime.log").write_text(log, encoding="utf-8")
     (args.output / "capture-index.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
 assert not any(re.search(r"Process:\s+" + re.escape(PACKAGE) + r"(?:,|\s)", block)
                for block in log.split("FATAL EXCEPTION:")[1:]), "Fatal app exception in android-runtime.log"
-print("Verified the packaged engine, mounted keyboard, world pages, and Android recorder start/stop.")
+print("Verified the hosted game, mounted keyboard, world pages, and Android recorder start/stop.")

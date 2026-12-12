@@ -12,13 +12,11 @@ import android.webkit.*;
 
 import org.json.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.zip.ZipFile;
 
 /** MAX owns the only application screen. Android supplies sensors, files and media. */
 public final class MainActivity extends Activity {
-    private static final String ORIGIN = "https://appassets.androidplatform.net";
+    private static final String ORIGIN = "https://backupstrats.com";
     private static final Uri TARGET = Uri.parse(ORIGIN);
     private static final int IMPORT = 71;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -27,8 +25,8 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> picker;
     private RecorderController recorder;
     private AtlasController atlas;
-    private ZipFile engine;
-    private boolean foreground, connected;
+    // The WebView's background resource callback serves only private previews.
+    private volatile boolean foreground, connected;
     private String lastRecorder = "";
     private JSONObject lastAtlas;
     private CommaConnection car;
@@ -40,7 +38,6 @@ public final class MainActivity extends Activity {
         atlas = new AtlasController(this);
         recorder.restore(state,getIntent());
         atlas.restore(state);
-        engine = EngineStore.open(this);
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0)
             WebView.setWebContentsDebuggingEnabled(true);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
@@ -62,11 +59,12 @@ public final class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setAllowFileAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setSupportMultipleWindows(false);
-        game.setWebViewClient(new LocalGame());
+        game.setWebViewClient(new HostedGame());
         game.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams p) {
+                if(!foreground || !title(view.getUrl()))return false;
                 if (picker != null) picker.onReceiveValue(null);
                 picker=cb;
                 Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
@@ -82,17 +80,33 @@ public final class MainActivity extends Activity {
             try{channel.postMessage(new WebMessage(new JSONObject().put("car",payload).toString()));}
             catch(JSONException|IllegalStateException ignored){}
         });
-        game.loadUrl(ORIGIN+"/");
+        // Only the entry requires revalidation. The same site worker as a
+        // browser handles verified game asset reuse and replacement.
+        Map<String,String> headers=new HashMap<>();
+        headers.put("Cache-Control","no-cache");
+        game.loadUrl(ORIGIN+"/",headers);
     }
 
-    private static boolean local(Uri u) {
+    private static boolean hosted(Uri u) {
         return u!=null && "https".equals(u.getScheme()) && TARGET.getAuthority().equals(u.getEncodedAuthority());
     }
 
-    private final class LocalGame extends WebViewClient {
+    private static boolean title(String url) {
+        if(url==null)return false;
+        Uri u=Uri.parse(url);
+        return hosted(u) && ("/".equals(u.getEncodedPath()) || "/index.html".equals(u.getEncodedPath()));
+    }
+
+    private static boolean fromTitle(WebResourceRequest request) {
+        for(Map.Entry<String,String> header:request.getRequestHeaders().entrySet())
+            if("Referer".equalsIgnoreCase(header.getKey()))return title(header.getValue());
+        return false;
+    }
+
+    private final class HostedGame extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri u=request.getUrl();
-            if(local(u)) return false;
+            if(hosted(u)) return false;
             if (request.isForMainFrame() && request.hasGesture()) {
                 Intent i=new Intent(Intent.ACTION_VIEW,u);
                 if (CommaHandoff.from(i)!=null) {
@@ -105,37 +119,24 @@ public final class MainActivity extends Activity {
         }
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri u=request.getUrl();
-            if(!local(u)||!"GET".equals(request.getMethod()))return response(null,"text/plain");
-            String path=u.getPath();
-            if(path==null || path.contains("..") || path.indexOf('\\')>=0 || !path.startsWith("/"))
-                return response(null,"text/plain");
-            try {
-                if(path.equals("/__android/native-max.js"))
-                    return response(getAssets().open("native-max.js"),"text/javascript");
-                if(path.matches("/__android/atlas/[0-9a-f]{32}\\.jpg")){
-                    String id=path.substring(path.lastIndexOf('/')+1,path.length()-4);
-                    byte[] bytes=atlas.preview(id);
-                    return response(bytes==null?null:new ByteArrayInputStream(bytes),"image/jpeg");
-                }
-                if(path.endsWith("/"))path+="index.html";
-                if(path.equals("/index.html")){
-                    String html=new String(EngineStore.bytes(engine,"assets/max/index.html",1024*1024),StandardCharsets.UTF_8);
-                    String init="<script src=\"/__android/native-max.js\"></script>";
-                    return response(new ByteArrayInputStream(html.replace("<head>","<head>"+init).getBytes(StandardCharsets.UTF_8)),"text/html");
-                }
-                java.util.zip.ZipEntry entry=engine.getEntry("assets/max"+path);
-                return response(entry==null?null:engine.getInputStream(entry),mime(path));
-            }catch(IOException|IllegalStateException e){return response(null,"text/plain");}
+            if(request.isForMainFrame() && !hosted(u))return preview(null);
+            String path=u.getEncodedPath();
+            if(path==null || !path.startsWith("/__android/"))return null;
+            // Never send a preview URL to the public origin. Only a current
+            // foreground title can request a private thumbnail by its nonce.
+            if(!hosted(u) || !connected || !foreground || request.isForMainFrame() ||
+               !"GET".equals(request.getMethod()) || !fromTitle(request) ||
+               !path.matches("/__android/atlas/[0-9a-f]{32}\\.jpg"))return preview(null);
+            return preview(atlas.preview(path.substring(path.lastIndexOf('/')+1,path.length()-4)));
         }
         @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){disconnect();}
         @Override public void onPageFinished(WebView view,String url){
-            Uri u=Uri.parse(url);
-            if(!local(u) || !("/".equals(u.getPath())||"/index.html".equals(u.getPath())) || channel!=null)return;
+            if(!title(url) || !url.equals(view.getUrl()) || channel!=null)return;
             WebMessagePort[] pair=view.createWebMessageChannel();
             channel=pair[0];
             channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
                 @Override public void onMessage(WebMessagePort port, WebMessage m){
-                    if(port!=channel || m.getData()==null || m.getData().length()>65536)return;
+                    if(port!=channel || !title(view.getUrl()) || m.getData()==null || m.getData().length()>65536)return;
                     if("ready".equals(m.getData())){connected=true;refreshEngine();return;}
                     if(!foreground||!connected)return;
                     try {
@@ -156,29 +157,14 @@ public final class MainActivity extends Activity {
             view.postWebMessage(new WebMessage("max.android.v1",new WebMessagePort[]{pair[1]}),TARGET);
         }
     }
-    private static String mime(String path){
-        String ext=path.substring(path.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
-        switch(ext){
-            case "js":case "mjs":return "text/javascript";
-            case "json":case "webmanifest":return "application/json";
-            case "css":return "text/css";
-            case "html":return "text/html";
-            case "wasm":return "application/wasm";
-            default:String value=MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
-                return value==null?"application/octet-stream":value;
-        }
-    }
-    private static WebResourceResponse response(InputStream body,String type){
+    private static WebResourceResponse preview(byte[] bytes){
         Map<String,String> headers=new HashMap<>();
         headers.put("Cache-Control","no-store");
         headers.put("X-Content-Type-Options","nosniff");
         headers.put("Referrer-Policy","no-referrer");
-        if(type.equals("text/html"))headers.put("Content-Security-Policy",
-                "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "+
-                "img-src 'self' blob: data:; media-src 'self' blob: data:; worker-src 'self' blob:; "+
-                "font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'");
-        return new WebResourceResponse(type,type.startsWith("text/")?"UTF-8":null,body==null?404:200,
-            body==null?"Not found":"OK",headers,body==null?new ByteArrayInputStream(new byte[0]):body);
+        headers.put("Cross-Origin-Resource-Policy","same-origin");
+        return new WebResourceResponse("image/jpeg",null,bytes==null?404:200,
+            bytes==null?"Not found":"OK",headers,new ByteArrayInputStream(bytes==null?new byte[0]:bytes));
     }
 
     private final Runnable update=new Runnable(){
@@ -202,6 +188,7 @@ public final class MainActivity extends Activity {
         connected=false;main.removeCallbacks(update);
         if(car!=null)car.watch(false,false);
         if(channel!=null){channel.close();channel=null;}
+        if(picker!=null){picker.onReceiveValue(null);picker=null;}
         lastRecorder="";lastAtlas=null;
     }
     @Override protected void onResume(){
@@ -244,10 +231,8 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         disconnect();
         car.destroy();
-        if(picker!=null)picker.onReceiveValue(null);
         recorder.destroy();atlas.destroy();
         ((ViewGroup)game.getParent()).removeView(game);game.destroy();
-        try{engine.close();}catch(IOException ignored){}
         super.onDestroy();
     }
 }
