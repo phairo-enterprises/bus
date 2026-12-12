@@ -83,21 +83,16 @@ export function eyeFaceVisible(a,b,c,eye,lens,side,mirrored=false){
   return side===2 || (side===0)===(mirrored?from<0:from>0);
 }
 
-function plane(n,p,toward,offset=0){
-  const magnitude=Math.hypot(n.x,n.y,n.z);
-  if(!magnitude)return null;
-  const scale=(facing(n,p,toward)<0?-1:1)/magnitude;
-  const normal={x:n.x*scale,y:n.y*scale,z:n.z*scale};
-  return {normal,constant:-normal.x*p.x-normal.y*p.y-normal.z*p.z-offset};
-}
-
 export function createCanvasEyeOcclusion(){
   const eye={x:0,y:0,z:0},bins=Array.from({length:8*perOctant},()=>[]);
-  const pending=[];
+  // One frame of double-precision plane coefficients. A block contains the
+  // biased cap first, then the edge planes in the original polygon order.
+  // Only partial hits need plane objects for the clipping and picking passes.
+  const pending=[],data=[];
   let serial=0,count=0,clearance=eye;
   function reset(x,y,z,bodyCenter=eye){
     clearance=bodyCenter;
-    Object.assign(eye,{x,y,z});count=0;pending.length=0;
+    Object.assign(eye,{x,y,z});count=0;pending.length=0;data.length=0;
     for(const bin of bins)bin.length=0;
   }
   const relative=p=>[p.x-eye.x,p.y-eye.y,p.z-eye.z];
@@ -133,63 +128,111 @@ export function createCanvasEyeOcclusion(){
     }
   }
   function register(vertices,side,mirrored){
-    const [a,b,c]=vertices;
+    const a=vertices[0],b=vertices[1],c=vertices[2];
     const n=normal(a,b,c),dist=facing(n,a,eye);
     if(Math.abs(dist)<1e-7 || (side!==2 && (side===0)!==(mirrored?dist<0:dist>0)))return;
-    // The base plane faces away from the eye. Its small world-space bias
-    // preserves an object's own face, painted edges and coplanar seams.
-    const behind={x:2*a.x-eye.x,y:2*a.y-eye.y,z:2*a.z-eye.z};
-    const cap=plane(n,a,behind,bias);
     const ax=(a.x+b.x+c.x)/3-eye.x,ay=(a.y+b.y+c.y)/3-eye.y,az=(a.z+b.z+c.z)/3-eye.z;
-    const sides=vertices.map((p,i)=>plane(normal(eye,p,vertices[(i+1)%vertices.length]),eye,vertices[(i+2)%vertices.length]));
-    if(sides.some(p=>!p))return;
-    const blocker={vertices,cap,sides,planes:[cap,...sides],seen:0,depth:ax*ax+ay*ay+az*az};
-    pending.push(blocker);
+    // Keep the original plane orientation and bias, including mirrored faces.
+    const start=data.length,behind={x:2*a.x-eye.x,y:2*a.y-eye.y,z:2*a.z-eye.z};
+    if(!appendPlane(n,a,behind,bias))return;
+    const length=vertices.length;
+    for(let i=0;i<length;i++){
+      const edge=normal(eye,vertices[i],vertices[(i+1)%length]);
+      if(!appendPlane(edge,eye,vertices[(i+2)%length])){
+        data.length=start;return;
+      }
+    }
+    pending.push({vertices,depth:ax*ax+ay*ay+az*az,start,end:data.length,seen:0,planes:null});
+  }
+  function appendPlane(n,p,toward,offset=0){
+    const magnitude=Math.hypot(n.x,n.y,n.z);
+    if(!magnitude)return false;
+    const scale=(facing(n,p,toward)<0?-1:1)/magnitude;
+    const x=n.x*scale,y=n.y*scale,z=n.z*scale;
+    data.push(x,y,z,-x*p.x-y*p.y-z*p.z-offset);
+    return true;
+  }
+  // Registration asks only about complete coverage by a single blocker.
+  // Reject the candidate on the first outside vertex or plane. Keep every
+  // original bin, including both sides of an octant boundary.
+  function contains(start,end,x,y,z){
+    for(let i=start;i<end;i+=4){
+      if(!(data[i]*x+data[i+1]*y+data[i+2]*z+data[i+3]>=0))return false;
+    }
+    return true;
+  }
+  function coveredByOne(a,b,c){
+    if(!count)return false;
+    let covered=false;
+    const stamp=++serial;
+    visitBins([relative(a),relative(b),relative(c)],index=>{
+      if(covered)return;
+      const bin=bins[index];
+      for(let i=0;i<bin.length;i++){
+        const item=bin[i];
+        if(item.seen===stamp)continue;
+        item.seen=stamp;
+        const {start,end}=item;
+        if(contains(start,end,a.x,a.y,a.z) && contains(start,end,b.x,b.y,b.z) && contains(start,end,c.x,c.y,c.z)){
+          covered=true;return;
+        }
+      }
+    });
+    return covered;
   }
   function finish(){
     if(!pending.length)return;
     pending.sort((a,b)=>a.depth-b.depth);
     for(const blocker of pending){
-      const v=blocker.vertices.map(p=>({wx:p.x,wy:p.y,wz:p.z}));
-      // A wholly covered face can never be the eye's first hit, from any
-      // display lens. Leave its shadows out of every subsequent query.
+      const v=blocker.vertices;
       let hidden=true;
-      for(let i=1;i+1<v.length && hidden;i++)hidden=query(v[0],v[i],v[i+1],true)===null;
+      for(let i=1;i+1<v.length && hidden;i++)hidden=coveredByOne(v[0],v[i],v[i+1]);
       if(hidden)continue;
-      visitBins(blocker.vertices.map(relative),index=>bins[index].push(blocker));
+      visitBins(v.map(relative),index=>bins[index].push(blocker));
+      blocker.vertices=null;
       count++;
     }
     pending.length=0;
   }
-  function query(a,b,c,onlyFull=false){
-    if(!count)return [];
-    const hits=[],stamp=++serial,points=c?[a,b,c]:[a,b];
-    let covered=false;
-    function side(plane){
-      const n=plane.normal;
-      const da=n.x*a.wx+n.y*a.wy+n.z*a.wz+plane.constant;
-      const db=n.x*b.wx+n.y*b.wy+n.z*b.wz+plane.constant;
-      const dc=c?n.x*c.wx+n.y*c.wy+n.z*c.wz+plane.constant:db;
-      return da<0 && db<0 && dc<0?-1:da>=0 && db>=0 && dc>=0?1:0;
+  function clipPlanes(item){
+    if(!item.planes){
+      const result=[];
+      for(let i=item.start;i<item.end;i+=4){
+        result.push({normal:{x:data[i],y:data[i+1],z:data[i+2]},constant:data[i+3]});
+      }
+      item.planes=result;
     }
-    const rays=points.map(p=>[p.wx-eye.x,p.wy-eye.y,p.wz-eye.z]);
+    return item.planes;
+  }
+  function query(a,b,c){
+    if(!count)return [];
+    const hits=[],stamp=++serial;
+    let covered=false;
+    const ax=a.wx,ay=a.wy,az=a.wz,bx=b.wx,by=b.wy,bz=b.wz;
+    const cx=c?c.wx:bx,cy=c?c.wy:by,cz=c?c.wz:bz;
+    const rays=[[ax-eye.x,ay-eye.y,az-eye.z],[bx-eye.x,by-eye.y,bz-eye.z]];
+    if(c)rays.push([cx-eye.x,cy-eye.y,cz-eye.z]);
     visitBins(rays,index=>{
       if(covered)return;
-      for(const item of bins[index]){
+      const bin=bins[index];
+      next: for(let j=0;j<bin.length;j++){
+        const item=bin[j];
         if(item.seen===stamp)continue;
         item.seen=stamp;
-        const capSide=side(item.cap);
-        if(capSide<0)continue;
-        let result=capSide;
-        for(const plane of item.sides){
-          result=plane?Math.min(result,side(plane)):-1;
-          if(result<0)break;
+        // An all-negative plane excludes a hit. Complete containment hides
+        // the primitive. Keep partial hits in the same stable depth order.
+        let full=true;
+        for(let i=item.start;i<item.end;i+=4){
+          const x=data[i],y=data[i+1],z=data[i+2],d=data[i+3];
+          const da=x*ax+y*ay+z*az+d,db=x*bx+y*by+z*bz+d,dc=x*cx+y*cy+z*cz+d;
+          if(da<0 && db<0 && dc<0)continue next;
+          if(!(da>=0 && db>=0 && dc>=0))full=false;
         }
-        if(result===1){covered=true;return;}
-        if(!onlyFull && result===0)hits.push(item);
+        if(full){covered=true;return;}
+        hits.push(item);
       }
     });
-    return covered?null:hits.sort((a,b)=>a.depth-b.depth).map(item=>item.planes);
+    return covered?null:hits.sort((a,b)=>a.depth-b.depth).map(clipPlanes);
   }
   return {eye,reset,add,finish,blockers(a,b,c){finish();return query(a,b,c);},get active(){return count+pending.length>0;}};
 }
