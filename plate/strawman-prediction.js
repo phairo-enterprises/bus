@@ -17,9 +17,12 @@ function selectControl(samples,measured) {
   if(!end)return {provider:'rest/1',cycle:[[0,1]],loss:0};
   const first=Math.max(1,end-scoreWindow);
   let winner,loss=Infinity;
+  // A stationary pose can be the final sparse report. Score only rest so
+  // the reported loss belongs to the forecast actually used.
+  const stopped=!measured && samples.at(-1)[0]===0;
   // A new periodic hypothesis needs two cycles. Every contender is tested
   // across the same suffix, falling back to the previous input before warmup.
-  const periodLimit=Math.min(maxPeriod,Math.max(1,Math.floor(end/2)));
+  const periodLimit=stopped?0:Math.min(maxPeriod,Math.max(1,Math.floor(end/2)));
   for(let period=0;period<=periodLimit;period++){
     let score=0;
     for(let i=first;i<end;i++){
@@ -36,9 +39,6 @@ function selectControl(samples,measured) {
       winner=period;
     }
   }
-  // Do not restart an idle position from a repeating pattern. A zero
-  // movement report from a sparse producer may be the final report.
-  if(!measured && samples.at(-1)[0]===0)winner=0;
   return {provider:winner===0?'rest/1':winner===1?'continue/1':measured?'repeat/1':'repeat/2',
     cycle:winner?samples.slice(-winner):[[0,1]],loss};
 }
@@ -101,10 +101,71 @@ export function projectStrawman(decision,tick){
     }else{
       // Archived repeat/1 poses extended only the first interval.
       const [delta,span]=f.cycle[0];
-      value[key]=clamp(f.value+round(delta*age,span),decision.limit);
+      const elapsed=f.duration===undefined?age:Math.min(age,f.duration);
+      value[key]=clamp(f.value+round(delta*elapsed,span),decision.limit);
     }
   }
   return value;
+}
+
+// Ordered room reports can include a short measured horizontal displacement,
+// expressed as travel over one horizon. Score both coordinates together so
+// a turn cannot combine unrelated directions from different providers.
+export function createRoomPredictor({actor,horizon,rate,limit}){
+  const baseline=createStrawmanUpdater({actor,kind:'pose',horizon,rate,limit});
+  const scores=[],offsets=[];
+  let prior,selected;
+  function durationForMotion(){
+    if(!scores.length)return null;
+    let best=scores.reduce((sum,row)=>sum+row.baseline,0),winner=null;
+    for(let duration=horizon;duration>=0;duration--){
+      let sum=0;
+      for(const row of scores)sum+=row.losses[duration];
+      if(sum<best){best=sum;winner=duration;}
+    }
+    return winner;
+  }
+  function observe(tick,pose,motion,received){
+    const {x,y,z}=pose;
+    if(prior && tick<=prior.tick)return;
+    if(baseline.observe(actor,tick,{x,y,z})!=='accepted')return;
+    selected=baseline.decision();
+    const {fields}=selected;
+    const continuous=fields.x.status==='compatible' && fields.z.status==='compatible';
+    const stationary=prior && x===prior.x && z===prior.z;
+    if(!continuous)offsets.length=0;
+    offsets.push(received-tick);
+    if(offsets.length>scoreWindow)offsets.shift();
+    if(!motion || !prior?.motion || !continuous){
+      scores.length=0;
+    }else{
+      // Compare only predictions available on the preceding report. Never
+      // fit the preceding decision again using the newly arrived position.
+      const age=Math.min(tick-prior.tick,horizon);
+      const p=projectStrawman(prior.decision,prior.tick+age);
+      const losses=new Float64Array(horizon+1);
+      for(let duration=0;duration<=horizon;duration++){
+        const t=Math.min(duration,age);
+        const dx=clamp(prior.x+round(prior.motion[0]*t,horizon),limit)-x;
+        const dz=clamp(prior.z+round(prior.motion[1]*t,horizon),limit)-z;
+        losses[duration]=Math.hypot(dx,dz);
+      }
+      scores.push({losses,baseline:Math.hypot(p.x-x,p.z-z)});
+      if(scores.length>scoreWindow)scores.shift();
+    }
+    prior={tick,x,z,motion,decision:selected};
+    if(!motion || !continuous || stationary)return;
+    // The sender and receiver clocks have unrelated origins. If delivery
+    // varies by a whole report interval, keep the sparse forecast instead.
+    if(Math.max(...offsets)-Math.min(...offsets)>=horizon)return;
+    // A measured stop needs no training period. A moving candidate must
+    // beat the incumbent on the same measured intervals.
+    const duration=motion[0] || motion[1]?durationForMotion():0;
+    if(duration===null)return;
+    const velocity=(f,delta)=>({...f,provider:'velocity/1',cycle:[[delta,horizon]],duration,loss:null});
+    selected={...selected,fields:{...fields,x:velocity(fields.x,motion[0]),z:velocity(fields.z,motion[1])}};
+  }
+  return {observe,decision:()=>structuredClone(selected),at:tick=>projectStrawman(selected,tick)};
 }
 
 export function createStrawmanUpdater({actor,kind,horizon,limit=1,rate=1}){

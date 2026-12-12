@@ -290,7 +290,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       const state=profiles.get(chosenProfile);
       const scope=state.group.startsWith('course')?'course':state.group==='entrance'?'cave':state.group==='revive'?'revive':'arcade';
       const modules=widgets(chosenProfile);
-      if(!modules.includes(activeWidget))activeWidget=modules.at(-1);
+      // A loadout switch can retain the highlighted widget. Insert must follow that selection.
+      if(modules.includes(chosenControl))activeWidget=chosenControl;
+      else if(!modules.includes(activeWidget))activeWidget=modules.at(-1);
       ids=[...state.commands,...extraKeys('play.'+scope),...modules];
       if(!ids.includes(chosenControl))chosenControl=ids[0];
       for(const id of ids){

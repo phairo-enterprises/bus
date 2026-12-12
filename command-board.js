@@ -64,7 +64,7 @@
     let view='play', full=false, page=null, remap=null, closeTaskMode=false,revealKeys=false;
     let pageIndex=0,pageCount=1,pageCapacity=0;
     let signature='', activeTable=new Map(), toolTable=new Map(), currentItems=[], currentScope='';
-    let searchStarted=false, query='', lastContext='',lastInputContext='',shifted=false,capsLock=false;
+    let searchStarted=false, searchFinished=false, query='', lastContext='',lastInputContext='',shifted=false,capsLock=false;
     let stickPointer=null, analogAvailable=false,enteringSource=null;
     let launcher=null, feedbackTimer, discovered=null, scopedSearch=null;
     let fieldEditor=null,fieldBack=null,fieldContent=null;
@@ -148,8 +148,10 @@
         assigned.set(code,item);used.add(item.id);
       }
       for(const item of items)reserve(item,choices?.[item.id]);
-      for(const item of items)reserve(item,item.code);
-      const order=scope.startsWith('play.')?slots:menuSlots;
+      // A play binding is a hint about the action, not a Search position.
+      // Honor explicit remaps first, then fill ranked matches across QWERTY.
+      if(scope!=='search')for(const item of items)reserve(item,item.code);
+      const order=scope==='search'||scope.startsWith('play.')?slots:menuSlots;
       let i=0;
       for(const item of items) {
         if(used.has(item.id))continue;
@@ -225,6 +227,7 @@
       feedback.textContent='';
       if(page && 'page' in options && page!==options.page)page.onClose?.();
       view=next;
+      searchFinished=false;
       pageIndex=0;
       if('page' in options)page=options.page;
       if('full' in options)full=options.full;
@@ -363,11 +366,23 @@
         tool('sort-type','Sort menu by type',()=>sortMenu(true))
       ];
     }
-    function searchCommands(context) {
-      if(scopedSearch){
-        const needle=query.trim().toLowerCase();
-        return scopedSearch.items().filter(item=>[item.label,item.keywords].join(' ').toLowerCase().includes(needle));
+    function rankedMatches(items){
+      const needle=query.trim().toLowerCase();
+      if(!needle)return [...items];
+      // Keep registration order within a rank. Scoped controls expose only
+      // their visible label and searchable options, never private field values.
+      const ranks=[[],[],[],[]];
+      for(const item of items){
+        const label=String(item.label??'').trim().toLowerCase();
+        if(label===needle||label.split(' · ',1)[0]===needle)ranks[0].push(item);
+        else if(label.startsWith(needle))ranks[1].push(item);
+        else if(label.includes(needle))ranks[2].push(item);
+        else if([scopedSearch?'':item.id,label,item.keywords].join(' ').toLowerCase().includes(needle))ranks[3].push(item);
       }
+      return ranks.flat();
+    }
+    function searchCommands(context) {
+      if(scopedSearch)return rankedMatches(scopedSearch.items());
       const menu=menuItems(context,true);
       const commands=new Map([...menu,...reformatItems(),tool('apps','Menu',openApps)].map(item=>[item.id,item]));
       for(const [scope,id] of [['apps','menu'],['play.'+context.id,'play']]){
@@ -394,8 +409,7 @@
           if(code)announce(glyph(code)+' · '+item.label);
         }});
       }
-      const needle=query.trim().toLowerCase();
-      return [...commands.values()].filter(item=>[item.id,item.label,item.keywords].join(' ').toLowerCase().includes(needle));
+      return rankedMatches(commands.values());
     }
     function playFace(context) {
       const scope='play.'+context.id,base=movement(context);
@@ -539,8 +553,13 @@
       if(view==='page'&&page.back){page.back();return;}
       close();
     }
+    function finishSearch() {
+      // Enter ends the current query without launching a command or changing the saved F3 preference.
+      searchFinished=true;pageIndex=0;refresh(true);
+      panel.focus({preventScroll:true});
+    }
     function toggleTyping() {
-      prefs.typing=prefs.typing===false;save();refresh(true);
+      prefs.typing=!typingMode();searchFinished=false;save();refresh(true);
       (typingMode()?searchField:panel).focus({preventScroll:true});
     }
     function paintKey(code,item,kind,showAll) {
@@ -580,7 +599,7 @@
       }
       return list;
     }
-    const typingMode=()=>view==='search'&&prefs.typing!==false;
+    const typingMode=()=>view==='search'&&!searchFinished&&prefs.typing!==false;
     const punctuation=layout.punctuation;
     function typeable(code) {
       return /^(Key[A-Z]|Digit[0-9])$/.test(code)||Object.hasOwn(punctuation,code)||['Space','Backspace','Enter','CapsLock','ShiftLeft','ShiftRight'].includes(code);
@@ -783,8 +802,14 @@
         if(tool)paintKey(code,tool,'tool',showAll);
         else if(id)paintKey(code,null,'type',true);
         else if(typingMode()){
-          const first=code==='Enter' && firstChoice();
-          paintKey(code,first?.[1],typeable(code)?'type':'key',true);
+          paintKey(code,null,typeable(code)?'type':'key',true);
+          // Show the upcoming choices without disabling letters or turning a tap into a launch.
+          const preview=query.trim()&&code!=='Enter'&&table.get(code);
+          if(preview){
+            caps.get(code).name.textContent=preview.label;
+            cap.title=preview.label;
+            cap.setAttribute('aria-label',cap.getAttribute('aria-label')+' · '+preview.label);
+          }
         }
         else paintKey(code,table.get(code),'key',showAll);
         if(code==='Space' && field)cap.removeAttribute('data-concealed');
@@ -814,7 +839,7 @@
         for(const id of ['ShiftLeft','ShiftRight'])caps.get(id).cap.setAttribute('aria-pressed',String(shifted));
         return;
       }
-      if(code==='Enter'){firstChoice()?.[1].run?.();return;}
+      if(code==='Enter'){finishSearch();return;}
       if(code==='Backspace'){
         const previous=Array.from(query.slice(0,start)).at(-1);
         searchField.setRangeText('',start===end?Math.max(0,start-(previous?.length||0)):start,end,'end');
@@ -896,12 +921,17 @@
       if((view!=='remap'||remap.destination) && (code==='Space'||code==='Enter') && e.target.closest?.('button,a[href]'))return;
       const editing=e.target.matches?.('input,textarea,select,[contenteditable=true]');
       const tool=toolTable.get(code);
+      if(view==='search'&&code==='Enter'&&(e.target===searchField||typingMode()&&!editing)){
+        e.preventDefault();e.stopImmediatePropagation();
+        if(!e.repeat)finishSearch();
+        return;
+      }
       if(editing&&!tool && !(view==='search'&&e.altKey)) {
         if(view==='layouts'&&e.target===layoutName&&code==='Enter'){
           e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)copyLayout();
         }
-        else if((view==='remap' && remap.destination && e.target===bindSearch || view==='search' && e.target===searchField) &&
-                (code==='Enter'||code==='ArrowDown')){
+        else if(view==='remap' && remap.destination && e.target===bindSearch && (code==='Enter'||code==='ArrowDown') ||
+                view==='search' && e.target===searchField && code==='ArrowDown'){
           e.preventDefault();e.stopImmediatePropagation();
           if(e.repeat)return;
           const first=firstChoice();
@@ -927,7 +957,7 @@
     win.addEventListener('keydown',e=>keyEvent(e,true),true);
     win.addEventListener('keyup',e=>keyEvent(e,false),true);
     bindSearch.addEventListener('input',()=>{pageIndex=0;refresh(true);});
-    searchField.addEventListener('input',()=>{query=searchField.value;pageIndex=0;refresh(true);});
+    searchField.addEventListener('input',()=>{query=searchField.value;searchFinished=false;pageIndex=0;refresh(true);});
     function suspend(){
       page?.onClose?.();
       endField();

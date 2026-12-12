@@ -1,4 +1,4 @@
-import {bakePrimitiveGeometry} from './primitive-proxy.js';
+import {bakePrimitiveGeometry,primitiveSlices} from './primitive-proxy.js';
 import {createCityParcels} from './city-render-parcels.js';
 
 const AXES=['x','y','z'];
@@ -132,18 +132,43 @@ function eligible(o){
     m.onBeforeCompile===Object.getPrototypeOf(m).onBeforeCompile;
 }
 
+const primitive=g=>g.type==='SphereGeometry' || g.type==='TorusGeometry';
+function warmable({geometry:g,material,planar}){
+  if(planar!==undefined)return false;
+  if(!primitive(g))return triangleCount(g)<=128 && g.attributes.position.count<=384;
+  // Bound the authored buffers and the reference mesh built from the
+  // parameters. The courtyard arch uses 441 vertices.
+  const p=g.parameters;
+  const columns=p?.widthSegments??p?.tubularSegments,rows=p?.heightSegments??p?.radialSegments;
+  return !material.vertexColors && g.attributes.normal && g.attributes.uv &&
+    g.index?.count<=3072 && g.attributes.position.count<=512 &&
+    (columns+1)*(rows+1)===g.attributes.position.count && columns>=12 && rows>=8 && !(columns%2 || rows%2);
+}
+
+// The first distance crossing can occur long after the speculative bake.
+function primitiveGuard(g){
+  const source=[g.index,g.attributes.position,g.attributes.normal,g.attributes.uv];
+  const versions=source.map(a=>a.version),parameters=Object.entries(g.parameters);
+  return ()=>g.drawRange.start===0 && g.drawRange.count>=source[0].count &&
+    source[0]===g.index && source[1]===g.attributes.position && source[2]===g.attributes.normal &&
+    source[3]===g.attributes.uv && source.every((a,i)=>a.version===versions[i]) &&
+    Object.keys(g.attributes).length===3 && !Object.keys(g.morphAttributes).length &&
+    parameters.every(([k,v])=>g.parameters?.[k]===v);
+}
+
 export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
   const terrain=new Map();
-  let warmTurn=0;
+  let warmTurn=0,scan=null;
   let cache=new WeakMap(),objects=new Set(),bakes=new Set(),materials=new Set(),cities=null;
   const scale=new T.Vector3(),worldBounds=new T.Box3(),snapshots=new Map();
   const ahead=new T.PerspectiveCamera(),eye=new T.Vector3(),up=new T.Vector3(0,1,0);
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
-  const unclaimed=new Set();
+  const unclaimed=new Set(),candidates=new Set();
   let surfaces=null,warming=null;
   function clearStage(){
+    scan=null;
     for(const lod of terrain.values())lod.dispose();terrain.clear();
-    surfaces=null;warming=null;budget.unclaimed-=unclaimed.size;unclaimed.clear();
+    surfaces=null;warming=null;candidates.clear();budget.unclaimed-=unclaimed.size;unclaimed.clear();
     for(const o of objects){
       const d=o.environmentLod;o.geometry=d.geometry;o.material=d.material;
       if(o[noRaycast]){o.raycast=o[noRaycast];delete o[noRaycast];}
@@ -153,46 +178,56 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
     for(const m of materials)m.dispose();
     cache=new WeakMap();objects.clear();bakes.clear();materials.clear();cities?.dispose();cities=null;
   }
-  // Prepare exact geometry reductions ahead of a predicted camera pose.
+  // Prepare the same reductions used at the first real distance crossing.
   function warm(point,actor,camera,focal,deadline){
-    if(!camera || !objects.size || !(focal>0) || budget.unclaimed>=4)return true;
+    if(!camera || !(focal>0) || budget.unclaimed>=4)return true;
     if(warming && warming.store.has(warming.key))warming=null;
     if(!warming){
+      if(!candidates.size)return true;
+      if(performance.now()>=deadline)return false;
       ahead.copy(camera,false);
       ahead.position.add(eye.set(point.x-actor.x,actor.y-point.y,point.z-(actor.z??0)));
       if(point.yawDelta)ahead.rotateOnWorldAxis(up,point.yawDelta);
       if(point.pitchDelta)ahead.rotateX(point.pitchDelta);
       ahead.updateMatrixWorld();
       frustum.setFromProjectionMatrix(matrix.multiplyMatrices(ahead.projectionMatrix,ahead.matrixWorldInverse));
-      surfaces??=objects.values();
+      surfaces??=candidates.values();
       for(let i=0;i<24 && performance.now()<deadline;i++){
         const next=surfaces.next();
         if(next.done){surfaces=null;return true;}
         const o=next.value,d=o.environmentLod;
-        if(!frustum.intersectsObject(o))continue;
-        // Bounded planar geometry for an ordinary room, plate or course uses
-        // the same per-geometry cache as its first real paint. Preserve the
-        // dedicated primitive reduction used by the sphere and torus paths.
         const g=d.geometry,key=d.material.vertexColors;
-        if(d.planar!==undefined || triangleCount(g)>128 || g.attributes.position.count>384 ||
-            g.type==='SphereGeometry' || g.type==='TorusGeometry' || cache.get(g)?.has(key))continue;
+        // A frustum test can compute an entire missing bounding sphere.
+        if(!warmable(d) || cache.get(g)?.has(key)){candidates.delete(o);continue;}
+        if(o.bounceLightBake || !frustum.intersectsObject(o))continue;
+        candidates.delete(o);
         if(!cache.has(g))cache.set(g,new Map());
-        warming={store:cache.get(g),key,slices:environmentSlices(T,g,key)};
+        const current=primitive(g)?primitiveGuard(g):null;
+        warming={store:cache.get(g),key,d,current,slices:current?primitiveSlices(T,g):environmentSlices(T,g,key)};
         break;
       }
     }
     while(warming && performance.now()<deadline){
-      const result=warming.slices.next();
+      const {slices,d,key,store,current}=warming;
+      if(current){
+        if(!warmable(d) || !current()){warming=null;break;}
+        const minimum=warming.checked ? .5 : 1;
+        if(deadline-performance.now()<minimum)return false;
+        warming.checked=true;
+      }
+      const result=slices.next();
       if(result.done){
         const card=result.value;
         if(card){
+          if(current)card.current=current;
           bakes.add(card);unclaimed.add(card);budget.unclaimed++;
         }
-        warming.store.set(warming.key,card);
+        // An edited primitive can still take the planar fallback on demand.
+        if(card || !current)store.set(key,card);
         warming=null;
       }
     }
-    return budget.unclaimed>=4;
+    return budget.unclaimed>=4 || !warming && !candidates.size;
   }
   function dispose(){clearStage();for(const s of snapshots.values())s.dispose();snapshots.clear();}
   function index(stage,authored,mapId='world'){
@@ -201,6 +236,7 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
     indexRoots(stage.children,mapId,root=>authored?.has(root)||root.userData.cityParcel||root.userData.driftingCity);
   }
   function indexRoots(roots,mapId,include){
+    scan=null;
     const ordinals=new Map();
     for(const [i,root] of roots.entries()){
       if(include && !include(root))continue;
@@ -223,20 +259,28 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
             proxyCount:triangleCount(coarse.geometry)};
         }
         objects.add(o);
+        if(warmable(o.environmentLod))candidates.add(o);
       });
     }
   }
   function select(o,metres,threshold,camera,focal){
     const d=o.environmentLod;if(!d || o.bounceLightBake)return false;
     let show=o.visible&&Number.isFinite(metres)&&metres>=threshold;
+    if(d.planar?.current && (d.material.vertexColors || !d.planar.current()))d.planar=undefined;
     if(show && d.planar===undefined){
       const now=performance.now();
 
       const g=d.geometry;
       let variants=cache.get(g);
       if(!variants){variants=new Map();cache.set(g,variants);}
-      if(!variants.has(d.material.vertexColors)){
-        if(budget.spent>=2)return false;
+      const cached=variants.get(d.material.vertexColors);
+      if(cached?.current && !cached.current()){
+        variants.delete(d.material.vertexColors);
+        if(unclaimed.delete(cached)){
+          budget.unclaimed--;bakes.delete(cached);cached.geometry.dispose();
+        }
+      }
+      if(!variants.has(d.material.vertexColors) && budget.spent<2){
         const b=(!d.material.vertexColors && bakePrimitiveGeometry(T,g))||bakeEnvironmentGeometry(T,g,d.material.vertexColors);
         variants.set(d.material.vertexColors,b);
         if(b)bakes.add(b);
@@ -272,18 +316,37 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
   }
   function prepare(eyes,camera,focal,resolve){budget.spent=0;cities?.prepare(eyes,camera,focal,resolve);}
   function addTerrain(key,roots,mapId){
+    scan=null;
     const lod=createEnvironmentProxies(T,budget);
     lod.indexRoots(roots,mapId);terrain.set(key,lod);return lod;
   }
-  function removeTerrain(key){terrain.get(key)?.dispose();terrain.delete(key);}
-  function warmView(...args){
-    if(!terrain.size)return warm(...args);
-    // Share the speculative work deadline across the persistent scenery and tiles.
-    const candidates=[warm,...Array.from(terrain.values(),lod=>lod.warm)];
-    const start=warmTurn++%candidates.length;
-    for(let i=0;i<candidates.length;i++){
-      if(performance.now()>=args[4] || !candidates[(start+i)%candidates.length](...args))return false;
+  function removeTerrain(key){scan=null;terrain.get(key)?.dispose();terrain.delete(key);}
+  function warmView(point,actor,camera,focal,deadline){
+    if(!terrain.size)return warm(point,actor,camera,focal,deadline);
+    if(!camera || !(focal>0) || budget.unclaimed>=4){scan=null;return true;}
+    if(performance.now()>=deadline)return false;
+    // Each tile can need several idle slices. Remember completed scans of
+    // this predicted view instead of requiring every iterator to end on
+    // the same callback. A new lens or a terrain edit starts a new sweep.
+    const x=camera.position.x+point.x-actor.x,y=camera.position.y+actor.y-point.y,
+      z=camera.position.z+point.z-(actor.z??0),yaw=point.yawDelta??0,pitch=point.pitchDelta??0;
+    if(!scan)scan={workers:[warm,...Array.from(terrain.values(),lod=>lod.warm)],done:new Set(),
+      rotation:new T.Quaternion(),projection:new T.Matrix4()};
+    if(scan.x!==x || scan.y!==y || scan.z!==z || scan.yaw!==yaw || scan.pitch!==pitch ||
+        !scan.rotation.equals(camera.quaternion) || !scan.projection.equals(camera.projectionMatrix)){
+      scan.done.clear();
+      Object.assign(scan,{x,y,z,yaw,pitch});
+      scan.rotation.copy(camera.quaternion);scan.projection.copy(camera.projectionMatrix);
     }
+    const {workers,done}=scan,start=warmTurn++%workers.length;
+    for(let i=0;i<workers.length;i++){
+      const step=workers[(start+i)%workers.length];
+      if(done.has(step))continue;
+      if(performance.now()>=deadline || !step(point,actor,camera,focal,deadline))return false;
+      if(budget.unclaimed>=4)break;
+      done.add(step);
+    }
+    done.clear();
     return true;
   }
   return {index,indexRoots,addTerrain,removeTerrain,select,dispose,clearStage,prepare,warm:warmView,inspect(){

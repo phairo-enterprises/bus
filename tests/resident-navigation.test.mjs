@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createResidentDining,residentPosition,residentVehicle} from '../plate/bot-dining.js';
-import {supportedForecast,residentPathBlocked} from '../plate/resident-navigation.js';
+import {createResidentNavigation,supportedForecast,residentPathBlocked} from '../plate/resident-navigation.js';
 import {residentVehicles} from '../plate/arcade-district.js';
 import {createSandboxPopulation} from '../plate/sandbox-population.js';
 import {createDistantActorView} from '../plate/distant-actor-view.js';
@@ -21,6 +21,29 @@ const ramp={id:'grade',minX:200,maxX:400,minZ:0,maxZ:120,floor:430,gradeX:-100};
 const end={id:'counter',minX:400,maxX:600,minZ:0,maxZ:120,floor:330};
 const section={id:'restaurant',placeId:'counter',x:500,y:330,z:60,menu:['Noodles','Soup']};
 const actor={id:'B0001',ordinal:0,home:ground,x:42,z:60,spanX:68,spanZ:32};
+
+test('a drifting counter preserves the walking graph only while corners and visibility agree',()=>{
+  const a={...ground,maxX:120},b={...ground,id:'next',minX:120,maxX:240};
+  const wall={x:170.5,z:87.03,halfWidth:4,halfDepth:4,top:400};
+  const fresh=()=>createResidentNavigation([a,b],[wall],{trackWalls:true});
+  const walk=route=>route(a,{x:50,y:430,z:60},b.id,{x:220,y:430,z:70});
+  const cached=fresh();
+  assert.equal(walk(cached).length,3);
+  wall.z=87.04;
+  assert.equal(cached.refreshWalls([wall]),true);
+  assert.deepEqual(walk(cached),walk(fresh()));
+  // The expanded wall crosses the diagonal at z=67.05. Neither integer
+  // corner moves. Reopening the rejected edge must shorten the walk.
+  wall.z=87.09;
+  assert.equal(cached.refreshWalls([wall]),false);
+  const shorter=fresh();
+  assert.equal(walk(shorter).length,2);
+  wall.z=87.04;
+  assert.equal(shorter.refreshWalls([wall]),false);
+  wall.z=88.04;
+  assert.equal(cached.refreshWalls([wall]),false);
+  assert.equal(cached.refreshWalls([]),false);
+});
 
 test('connected residents walk the exact grade, disconnected residents ride, and saved meals carry over',()=>{
   const joined=[ground,ramp,end],map={space:{plates:joined}};

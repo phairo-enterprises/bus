@@ -9,8 +9,12 @@ function trimChunks(cache) {
   // Cache keys preserve insertion order. Protect the newest chunk as previous
   // explorations drop out of the local content budget.
   const trim=async()=>{
+    // A single cache query is sufficient below the limit. Enumerate and
+    // recheck individual keys only when eviction is actually necessary.
+    const bytesOf=response=>Number(response?.headers.get('x-map-content-bytes')||0);
+    if(cache.matchAll && (await cache.matchAll()).reduce((n,r)=>n+bytesOf(r),0)<=chunkBudget)return;
     const keys=await cache.keys(), sizes=await Promise.all(keys.map(async key=>
-      Number((await cache.match(key))?.headers.get('x-map-content-bytes')||0)));
+      bytesOf(await cache.match(key))));
     let bytes=sizes.reduce((sum,n)=>sum+n,0);
     for(let i=0;i+1<keys.length && bytes>chunkBudget;i++){
       await cache.delete(keys[i]);bytes-=sizes[i];
@@ -20,12 +24,19 @@ function trimChunks(cache) {
   return trimming;
 }
 
-async function receive(url,integrity,cache,address,chunk,fresh=false) {
+async function storeChunk(cache,address,data) {
+  try {
+    await cache.put(address,data);
+    await trimChunks(cache);
+  } catch {} // Quota limits must not discard the verified in-memory body.
+}
+
+async function receive(url,integrity,cache,address,chunk,verified,fresh=false) {
   const id=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   const at=Date.now(), resource=new URL(url,location.origin).pathname;
   const receipt={id,at,transport:'http',operation:'map_asset',resource,requestBytes:0};
   const started=recordNetworkReceipt(globalThis,{...receipt,outcome:'pending',responseBytes:null});
-  let response,read=0,complete=false;
+  let response,read=0,complete=false,storing;
   try {
     // Browser integrity verification covers the entire resource before it may
     // become a local game input. This request bypasses the HTTP cache, so a
@@ -43,16 +54,27 @@ async function receive(url,integrity,cache,address,chunk,fresh=false) {
     }
     const headers=new Headers(response.headers);
     headers.delete('content-encoding');headers.delete('content-length');
+    // A chunk is decoded in full by the caller. Keep the verified bytes
+    // for that read and settle storage and the receipt concurrently, without
+    // fetching the same body back from disk before movement can resume.
+    if(chunk){
+      const bytes=await response.arrayBuffer();
+      read=bytes.byteLength;complete=true;
+      headers.set('x-map-content-bytes',String(read));
+      if(cache)storing=storeChunk(cache,address,new Response(bytes,{headers}));
+      const result=new Response(bytes,{headers});
+      verified?.(result);
+      return result;
+    }
     const body=response.body.pipeThrough(new TransformStream({transform(part,controller){
       read+=part.byteLength;controller.enqueue(part);
     },flush(){complete=true;}}));
-    if(chunk)headers.set('x-map-content-bytes',String(chunk));
     const data=new Response(body,{headers}), spare=data.clone();
     if(cache){
       try {
         await cache.put(address,data);
         const local=await cache.match(address);
-        if(local){if(chunk)await trimChunks(cache);return local;}
+        if(local)return local;
       } catch {} // Continue in memory when storage quota or policy prevents a write.
     }
     return new Response(await spare.arrayBuffer(),{headers});
@@ -62,18 +84,23 @@ async function receive(url,integrity,cache,address,chunk,fresh=false) {
     if(fresh || (response ? response.ok : error?.name!=='TypeError'))throw error;
   } finally {
     await started;
-    await recordNetworkReceipt(globalThis,{...receipt,status:response?.status??null,
-      outcome:response?.ok && complete?'ok':'failed',responseBytes:complete || read ? read : null});
+    await Promise.all([storing,recordNetworkReceipt(globalThis,{...receipt,status:response?.status??null,
+      outcome:response?.ok && complete?'ok':'failed',responseBytes:complete || read ? read : null})]);
   }
-  return receive(url,integrity,cache,address,chunk,true);
+  return receive(url,integrity,cache,address,chunk,verified,true);
 }
 
-export async function readMapResource(url,asset,verifyCached=false) {
+export async function readMapResource(url,asset,verifyCached=false,{earlyChunk=false}={}) {
   const address=cacheAddress(asset.integrity), name=asset.chunk?chunkCache:assetCache;
   let cache;
   try {
-    cache=await caches.open(name);
-    const local=await cache.match(address);
+    let local;
+    if(asset.chunk && caches.match){
+      [cache,local]=await Promise.all([caches.open(name),caches.match(address,{cacheName:name})]);
+    }else{
+      cache=await caches.open(name);
+      local=await cache.match(address);
+    }
     if(local && !verifyCached)return local;
     if(local){
       const bytes=await local.arrayBuffer();
@@ -88,11 +115,18 @@ export async function readMapResource(url,asset,verifyCached=false) {
   const key=name+address;
   let request=pending.get(key);
   if(!request){
-    request=receive(url,asset.integrity,cache,address,asset.chunk?asset.bytes:0);
+    // Only the page's terrain reader can take the verified bytes early.
+    // Keep the operation shared through the end of the cache write and
+    // receipt. Worker responses still settle both before returning.
+    let verified;
+    const early=asset.chunk && earlyChunk && verifyCached && new Promise(resolve=>{verified=resolve;});
+    const stored=receive(url,asset.integrity,cache,address,asset.chunk?asset.bytes:0,verified);
+    request={stored,ready:early?Promise.race([early,stored]):stored};
     pending.set(key,request);
+    const release=()=>pending.delete(key);
+    stored.then(release,release);
   }
-  try {return (await request).clone();}
-  finally {if(pending.get(key)===request)pending.delete(key);}
+  return (await (earlyChunk && verifyCached?request.ready:request.stored)).clone();
 }
 
 export async function removeObsolete(files,manifestIntegrity,retained=[]) {

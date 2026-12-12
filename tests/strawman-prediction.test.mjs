@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createStrawmanUpdater,projectStrawman} from '../plate/strawman-prediction.js';
+import {createStrawmanUpdater,createRoomPredictor,projectStrawman} from '../plate/strawman-prediction.js';
 import {createPeerRace,rationalizePeerEpoch,replayPeerEpoch} from '../plate/peer-race.js';
 
 test('measured events correct only the observed axes at source time, preserving earlier forecast outputs',()=>{
@@ -33,6 +33,56 @@ test('measured events correct only the observed axes at source time, preserving 
   assert.equal(stream.decision().fields.z.status,'gap');
   assert.equal(stream.at(601).z,5);
   assert.equal(stream.at(601).x,-10000);
+});
+
+test('a stationary final report retains the actual rest provider loss',()=>{
+  const stream=createStrawmanUpdater({actor:'p',kind:'pose',horizon:90,rate:10,limit:1000});
+  for(const [i,x] of [0,90,180,270,270].entries())stream.observe('p',30*i,{x});
+  const {provider,loss}=stream.decision().fields.x;
+  assert.equal(provider,'rest/1');
+  assert.equal(loss,180);
+});
+
+test('the room learns a joint travel duration from previous reports and replays the bounded turn',()=>{
+  const track=createRoomPredictor({actor:'runner',horizon:90,rate:10,limit:1000});
+  const report=(t,x,z,motion)=>track.observe(t,{x,y:10,z},motion,9000+t);
+  report(0,0,0);
+  report(90,90,0,[0,90]);
+  assert.equal(track.decision().fields.x.provider,'continue/1','one unscored hint cannot win');
+  report(180,90,45,[-90,0]);
+  const saved=JSON.parse(JSON.stringify(track.decision()));
+  assert.equal(saved.fields.x.provider,'velocity/1');
+  assert.equal(saved.fields.x.duration,45);
+  assert.equal(saved.fields.z.duration,45);
+  assert.deepEqual(track.at(210),{x:60,y:10,z:45});
+  assert.deepEqual(track.at(270),{x:45,y:10,z:45});
+  assert.deepEqual(track.at(271),{x:90,y:10,z:45});
+  report(90,-5,-5,[0,0]);
+  report(180,90,45,[0,0]);
+  assert.deepEqual(track.decision(),saved);
+  report(270,45,45,[0,0]);
+  assert.equal(track.at(300).x,45);
+  assert.equal(projectStrawman(saved,210).x,60);
+  report(360,45,45,[90,0]);
+  assert.equal(track.at(390).x,45,'a final unchanged pose must stay still');
+  report(600,100,0,[90,0]);
+  assert.equal(track.decision().fields.x.status,'gap');
+  assert.equal(track.at(630).x,100);
+});
+
+test('a burst spanning the horizon defers to sparse reports until the timing window recovers',()=>{
+  const track=createRoomPredictor({actor:'runner',horizon:90,rate:10,limit:10000});
+  const sparse=createStrawmanUpdater({actor:'runner',kind:'pose',horizon:90,rate:10,limit:10000});
+  for(let i=0;i<=14;i++){
+    const tick=90*i,pose={x:45*Math.ceil(i/2),y:0,z:45*Math.floor(i/2)};
+    sparse.observe('runner',tick,pose);
+    track.observe(tick,pose,i%2?[0,90]:[90,0],tick+7000+(i===1?90:0));
+    if(i>=2 && i<=12)assert.deepEqual(track.decision(),sparse.decision());
+  }
+  assert.equal(track.decision().fields.x.provider,'velocity/1');
+  assert.equal(track.decision().fields.x.duration,45);
+  track.observe(1350,{x:360,y:0,z:315},undefined,8350);
+  assert.notEqual(track.decision().fields.x.provider,'velocity/1');
 });
 
 test('a recurring pose reverses at each measured interval and preserves legacy forecast replay',()=>{

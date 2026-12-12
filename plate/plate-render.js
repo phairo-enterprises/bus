@@ -349,7 +349,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       renderer.capabilities.isWebGL2 || renderer.extensions.has('OES_element_index_uint'),
       renderer.capabilities.floatVertexTextures?renderer.capabilities.maxTextureSize:0,objects);
   }
-  const nearPass=createNearFieldPass(T,renderer,(pass,lens)=>submitWorld(pass,lens));
+  const nearPass=createNearFieldPass(T,renderer,(pass,lens)=>submitWorld(pass,lens),stage);
   const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume.environment);
   const cutScene=new T.Scene();

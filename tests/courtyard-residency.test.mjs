@@ -9,6 +9,8 @@ import {createPlateRenderer} from '../plate/plate-render.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 import {worldSpace,WORLD_PLACES} from '../plate/world-landmarks.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {BASIS_SCALE} from '../plate/plate-movement.js';
+import {budgetLimits,setBudgetLimits} from '../plate/play-budget.js';
 import {createLocalPlates} from '../plate/local-link-plates.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -17,6 +19,96 @@ const tiles=new Map(await Promise.all(Object.entries(TERRAIN_CHUNKS).map(async (
   [id,JSON.parse(await readFile(new URL('..'+chunk.url,import.meta.url)))])));
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const z=6730,west=-5057,east=-5055;
+
+test('an eastward walk reads the next apron before contact even without idle callbacks',async t=>{
+  const reads=[],cameraBasis=()=>({rightX:BASIS_SCALE,rightZ:0});
+  const reference=createPlateGame(null,{cameraBasis});
+  const game=createPlateGame(null,{cameraBasis,readTerrainTile:async id=>{
+    reads.push({id,x:game.getState().actor.x});return tiles.get(id);
+  }});
+  t.after(()=>{game.destroy();reference.destroy();});
+  for(const g of [reference,game]){
+    g.start({mode:'play'});g.placeActor({x:3109,y:227,z:190},{arrival:true});
+  }
+  await flush();
+  for(const g of [reference,game]){g.step();g.press('right');}
+  const first=game.getState().map.space;
+  assert.equal(first.installedTerrainOwners.size,6);
+  const initial=reads.length;
+  for(let i=0;i<80;i++){
+    const x=game.getState().actor.x;
+    game.step();reference.step();await flush();
+    const s=game.getState();
+    assert.equal(s.terrainLoading,false,'movement admission must not pause at '+x);
+    assert.equal(s.tick,reference.getState().tick);
+    assert.deepEqual(s.actor,reference.getState().actor);
+    if(x<3136)assert.equal(s.map.space,first,'prefetch changed the active layout');
+    else assert.equal(s.map.space.installedTerrainOwners.size,8);
+  }
+  assert.equal(reads.length-initial,2);
+  assert.ok(reads.slice(initial).every(r=>r.x<3136));
+  assert.ok(game.getState().actor.x>3150);
+});
+
+test('a reversal during an eastward forecast retains support and respects the network budget',async t=>{
+  const saved=budgetLimits(),reads=[],deferred=[];
+  const game=createPlateGame(null,{cameraBasis:()=>({rightX:BASIS_SCALE,rightZ:0}),readTerrainTile:id=>{
+    reads.push(id);
+    if(reads.length<=6)return tiles.get(id);
+    return new Promise(resolve=>deferred.push(()=>resolve(tiles.get(id))));
+  }});
+  t.after(()=>{game.destroy();setBudgetLimits(saved);});
+  game.start({mode:'play'});game.placeActor({x:3109,y:227,z:190},{arrival:true});await flush();
+  game.step();const initial=game.getState().map.space;game.press('right');
+  assert.ok(setBudgetLimits({...saved,bytesPerSecond:1}));
+  game.step(20);await flush();
+  assert.equal(reads.length,6);
+  assert.ok(setBudgetLimits({...saved,bytesPerSecond:Math.max(TERRAIN_CHUNKS['1,0'].bytes,TERRAIN_CHUNKS['1,1'].bytes)}));
+  game.step(2);await flush();
+  assert.equal(deferred.length,1);
+  game.press('right',false);game.press('left');
+  for(let i=0;i<80;i++){
+    game.step();
+    if(i===30){deferred[0]();await flush();}
+    const state=game.getState();
+    assert.equal(state.terrainLoading,false);assert.equal(state.map.space,initial);
+    assert.ok(state.actor.grounded && !state.actor.inVoid);
+  }
+  assert.ok(game.getState().actor.x<3109);
+  assert.equal(reads.length,7);
+});
+
+test('the leading edge fills missing owners alongside an idle read without early installation',async()=>{
+  const requests=[],pending=new Map(),installs=[];
+  const stream=createCourtyardStream(()=>installs.push(stream.layout(base)),id=>{
+    requests.push(id);
+    if(!installs.length)return tiles.get(id);
+    return new Promise(resolve=>pending.set(id,()=>resolve(tiles.get(id))));
+  });
+  stream.around(3109,190,960);await flush();
+  assert.ok(stream.around(3109,190,960));
+  const initial=installs[0].space;
+  assert.equal(initial.installedTerrainOwners.size,6);
+  stream.warm({x:3140,z:190});await flush();
+  assert.equal(pending.size,1);
+  stream.approach(3109,190,16,0);await flush();
+  assert.equal(pending.size,1,'forecast must cross a cell edge');
+  stream.approach(3109,190,31,0);await flush();
+  assert.equal(pending.size,2);
+  const [first,last]=pending.values();
+  last();await flush();
+  assert.ok(stream.around(3109,190,960));
+  assert.equal(stream.around(3140,190,960),false);
+  assert.ok(stream.around(3109,190,960));
+  assert.equal(installs.length,1);
+  first();await flush();
+  assert.ok(stream.around(3140,190,960));
+  assert.equal(installs.at(-1).space.installedTerrainOwners.size,8);
+  assert.ok(stream.around(3109,190,960));
+  assert.deepEqual(installs.at(-1).space.terrainPreview,initial.terrainPreview);
+  assert.equal(requests.length,8,'no duplicate request after a quick reversal');
+  assert.equal(stream.loading,false);
+});
 
 test('a reversal retains installed support until the latest wanted set can commit',async()=>{
   const deferred=new Map(),installs=[];

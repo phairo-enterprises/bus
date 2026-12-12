@@ -31,11 +31,11 @@ test('manual signaling binds the device key, room, invite, display name, data-on
   await assert.rejects(verifySignal({crypto},await encodeSignal(other,owner.id,ticket,description),'offer'),/owner/);
   await assert.rejects(verifySignal({crypto},await encodeSignal(owner,owner.id,ticket,{...description,sdp:description.sdp+'m=audio 9 RTP/AVP 0\r\n'}),'offer'));
 });
-function directNetwork(){
+function directNetwork(transfer=data=>data){
   const connections=new Map();
   class Channel{
     constructor(label){this.label=label;this.readyState='connecting';this.bufferedAmount=0;}
-    send(data){queueMicrotask(()=>this.other.onmessage?.({data}));}
+    send(data){queueMicrotask(()=>this.other.onmessage?.({data:transfer(data)}));}
     close(){
       if(this.readyState==='closed')return;
       this.readyState='closed';this.other?.close();this.onclose?.();
@@ -110,6 +110,91 @@ test('signed room relays sparse reports, forecasts display copies only and settl
   runner.leave();await new Promise(setImmediate);
   assert.equal(host.prediction(id),null);
 });
+test('a stop before the second report reaches host and watcher at low and high refresh without idle traffic',async t=>{
+  const devices=await Promise.all(['Host','Runner','Watcher'].map(device)),id=devices[1].id;
+  for(const hz of [30,60,120,144,240]){
+    let now=0;
+    const reports=[];
+    const transport=directNetwork(data=>{
+      const packet=JSON.parse(data);
+      if(packet.type==='pose' && packet.from===id)reports.push(packet);
+      return data;
+    });
+    const rooms=devices.map((_,i)=>{
+      const b=browser(transport);b.performance={now:()=>now+15000*i};
+      return createStrawmanRoom(b,b.pinStore);
+    });
+    t.after(()=>rooms.forEach(r=>r.leave()));
+    const [host,runner,watcher]=rooms;
+    for(const i of [1,2])await host.accept(await rooms[i].answer(devices[i],await host.invite(devices[0])));
+    const state=x=>({mode:'play',mapId:'court',tick:Math.floor(now*.12),actor:{x,y:10,z:0}});
+    for(let frame=0;frame<=hz;frame++){
+      now=1000*frame/hz;
+      runner.view(state(Math.min(60,now/10)));
+      await new Promise(setImmediate);
+    }
+    assert.equal(reports.length,4);
+    assert.deepEqual(reports.slice(2).map(r=>r.motion),[[0,0],[0,0]],hz+' Hz');
+    for(const room of [host,watcher]){
+      const peer=room.view(state(0)).peers.find(p=>p.id==='strawman:'+id);
+      assert.equal(peer.x,60,hz+' Hz');
+      assert.equal(peer.approximate,undefined);
+      assert.equal(room.prediction(id).revision,2);
+    }
+    for(let frame=hz+1;frame<=3*hz;frame++){
+      now=1000*frame/hz;
+      runner.view(state(60));
+      await new Promise(setImmediate);
+    }
+    assert.equal(reports.length,6,'only the final settle and relay may follow');
+    rooms.forEach(r=>r.leave());
+  }
+});
+
+test('signed relay carries bounded turns, rejects malformed motion and never sends predictions to a late seat',async t=>{
+  let now=0,corrupt=false;
+  const devices=await Promise.all(['Host','Runner','Watcher','Late'].map(device)),id=devices[1].id;
+  const packets=[];
+  const transport=directNetwork(data=>{
+    const packet=JSON.parse(data);
+    if(packet.type!=='pose' || packet.from!==id)return data;
+    packets.push(packet);
+    return corrupt && packet.motion?JSON.stringify({...packet,motion:[999999,0]}):data;
+  });
+  const rooms=devices.map((_,i)=>{
+    const b=browser(transport);b.performance={now:()=>now+15000*i};
+    return createStrawmanRoom(b,b.pinStore);
+  });
+  const [host,runner,watcher,late]=rooms;
+  t.after(()=>rooms.forEach(r=>r.leave()));
+  const join=async i=>host.accept(await rooms[i].answer(devices[i],await host.invite(devices[0])));
+  await join(1);await join(2);
+  const state=(x,z)=>({mode:'play',mapId:'court',actor:{x,y:10,z}});
+  const frame=(ms,x,z)=>{now=ms;runner.view(state(x,z));};
+  const peer=room=>room.view(state(0,0)).peers?.find(p=>p.id==='strawman:'+id);
+  frame(0,0,0);await new Promise(setImmediate);
+  frame(700,90,-6);frame(750,90,0);await new Promise(setImmediate);
+  frame(1450,96,45);frame(1500,90,45);
+  await new Promise(setImmediate);
+  now=1750;
+  for(const room of [host,watcher]){
+    assert.equal(peer(room).x,60);
+    assert.equal(peer(room).z,45);
+    assert.equal(room.prediction(id).fields.x.value,90);
+  }
+  await join(3);await new Promise(setImmediate);
+  assert.equal(peer(late).x,90);
+  assert.equal(late.prediction(id).revision,1);
+  assert.deepEqual(packets.at(-1).motion,[-90,0]);
+  assert.equal(packets.at(-1).sampledTick,180);
+  corrupt=true;
+  frame(2200,45,39);frame(2250,45,45);
+  await new Promise(setImmediate);
+  assert.equal(packets.at(-1).motion,undefined);
+  assert.equal(watcher.prediction(id).fields.x.value,45);
+  assert.notEqual(watcher.prediction(id).fields.x.provider,'velocity/1');
+});
+
 test('four invite seats relay presence, append pins and chat, and retain blocks when names change',async t=>{
   const transport=directNetwork(),devices=await Promise.all(['Host','First','Second','Third','Fifth'].map(device));
   const browsers=devices.map(()=>browser(transport)),connect=b=>createStrawmanRoom(b,b.pinStore),rooms=browsers.map(connect);

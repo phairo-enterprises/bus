@@ -186,12 +186,79 @@ test('depth captures follow writer layers and unregistration independently of th
     assert.equal(mesh.layers.mask,camera.layers.mask);
     assert.ok(items.every(o=>o.visible));
   },true);
+  eye.children=[writers[0],writers[2]];
+  batches.draw(eye,camera,()=>checkBatch(eye,[writers[0],writers[2]]),true);
+  assert.deepEqual(eye.children,[writers[0],writers[2]]);
+  eye.children=[...writers];
   batches.remove(items[2]);
   batches.draw(eye,camera,()=>checkBatch(eye,[writers[0],writers[1],writers[3]]),true);
   assert.deepEqual(eye.children,writers);
   assert.ok(writers.every(o=>o.visible));
   camera.layers.set(0);
   batches.draw(scene,camera,()=>assert.equal(checkBatch(stage,items).material,items[0].material));
+});
+
+test('depth markings keep the original local, world and lens coordinates for every admitted writer',t=>{
+  const {stage,scene,batches,camera}=fixture(t);
+  const mat=new T.MeshStandardMaterial({flatShading:true}),eye=new T.Scene();
+  const depth=new T.MeshDistanceMaterial(),other=depth.clone();
+  depth.onBeforeCompile=shader=>{shader.uniforms.writerGuard={value:1};};
+  camera.position.set(9012.037,-40.56,-330.111);
+  camera.rotation.z=.33;camera.layers.set(3);camera.updateMatrixWorld();
+  const items=Array.from({length:9},(_,i)=>{
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute([.08,.03,-1,.02,.2,.25,.6,.08,-.01],3));
+    geometry.setIndex([0,1,2]);
+    const m=new T.Mesh(geometry,mat);m.terrainMarking=true;m.userData.staticGround=true;
+    m.position.set(9012+i*.1,-39.999,-350.03+i);
+    if(i===6)m.rotation.y=.1;
+    stage.add(m);return m;
+  });
+  batches.build();
+  const writers=items.map((m,i)=>{
+    const w=new T.Mesh(m.geometry,i===5?other:depth);w.matrixAutoUpdate=false;
+    w.matrixWorld.copy(m.matrixWorld);w.layers.set(i===4?2:3);
+    if(i===7)w.matrixWorld.elements[12]+=8;
+    if(i===8)w.geometry.attributes.position.needsUpdate=true;
+    batches.writer(m,w);eye.add(w);return w;
+  });
+  let batch,disposed=0;
+  function inspect(){
+    const mesh=eye.children.at(-1);
+    assert.equal(mesh.name,'Eye terrain markings');
+    assert.ok(items.every(m=>m.visible));
+    assert.deepEqual(writers.map(w=>w.visible),[false,false,false,false,true,true,true,true,true]);
+    const g=mesh.geometry;
+    assert.equal(g.drawRange.count,12);
+    for(let i=0;i<4;i++){
+      const m=items[i],view=new T.Matrix4().multiplyMatrices(camera.matrixWorldInverse,m.matrixWorld);
+      const offset=matrix=>matrix.elements.slice(12,15).map(Math.fround);
+      for(let j=0;j<3;j++){
+        const n=g.index.getX(3*i+j);
+        const xyz=attr=>Array.from(attr.array.slice(3*n,3*n+3));
+        assert.deepEqual(xyz(g.attributes.position),Array.from(m.geometry.attributes.position.array.slice(3*j,3*j+3)));
+        assert.deepEqual(xyz(g.attributes.markWorld),offset(m.matrixWorld));
+        assert.deepEqual(xyz(g.attributes.markView),offset(view));
+      }
+    }
+    if(batch)assert.equal(mesh,batch);
+    batch=mesh;
+  }
+  batches.draw(eye,camera,inspect,true);
+  const shader={vertexShader:T.ShaderLib.distanceRGBA.vertexShader,uniforms:{}};
+  batch.material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.writerGuard.value,1);
+  assert.match(shader.vertexShader,/vec4\(markView, 1\.0\)/);
+  assert.match(shader.vertexShader,/vec4\(markWorld, 1\.0\)/);
+  assert.equal(depth.referencePosition,batch.material.referencePosition);
+  depth.farDistance=7000;camera.position.x+=.7;camera.updateMatrixWorld();
+  assert.throws(()=>batches.draw(eye,camera,()=>{inspect();throw Error('interrupted');},true),/interrupted/);
+  assert.equal(batch.material.farDistance,7000);
+  assert.deepEqual(eye.children,writers);assert.ok(writers.every(w=>w.visible));
+  camera.layers.set(0);
+  batches.draw(scene,camera,()=>assert.deepEqual(stage.children,items));
+  batch.material.addEventListener('dispose',()=>disposed++);
+  depth.dispose();assert.equal(disposed,1);
 });
 
 test('leaving and revisiting a tile reuses both static and packed tile buffers',t=>{

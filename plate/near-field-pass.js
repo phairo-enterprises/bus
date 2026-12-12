@@ -76,7 +76,7 @@ const partitionShader=precision=>`
     return all(greaterThanEqual(delta,vec2(-.5*stepSize))) && all(lessThan(delta,vec2(.5*stepSize)));
   }`;
 
-export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.render(scene,lens)) {
+export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.render(scene,lens),stage=null) {
   const precision=renderer.capabilities?.precision??'highp';
   const partitionSource=partitionShader(precision);
   const size = new T.Vector2(), clearColor = new T.Color();
@@ -213,6 +213,38 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     }
     try { paint(); }
     finally { for(const [m,[color,depth]] of previous) {m.colorWrite=color; m.depthWrite=depth;} }
+  }
+
+  // Once all scheduled surfaces are masked out, only the next glass run
+  // and unscheduled near/rim objects can participate in its three passes.
+  // Index stage roots once per paint. Keep compound roots intact so nested
+  // transforms, group order and lights follow Three's ordinary traversal.
+  function glassRoots(){
+    const roots=stage.children,keep=[],order=new Map(),mask=(1<<NEAR_FIELD_LAYER)|(1<<NEAR_RIM_LAYER);
+    function needed(o){
+      if(!o.visible)return false;
+      if(o.isLOD || (!o.isGroup && (o.layers.mask&mask)))return true;
+      for(const child of o.children)if(needed(child))return true;
+      return false;
+    }
+    for(let i=0;i<roots.length;i++){
+      const root=roots[i];
+      if(!root.visible)continue;
+      order.set(root,i);
+      if(needed(root))keep.push(i);
+    }
+    return batch=>{
+      const indices=keep.slice();
+      for(const {object} of batch){
+        let root=object;
+        while(root.parent && root.parent!==stage)root=root.parent;
+        if(order.has(root))indices.push(order.get(root));
+      }
+      indices.sort((a,b)=>a-b);
+      const active=[];
+      for(let i=0;i<indices.length;i++)if(!i || indices[i]!==indices[i-1])active.push(roots[indices[i]]);
+      return active;
+    };
   }
 
   const geometryBounds=new WeakMap(),modelView=new T.Matrix4();
@@ -545,6 +577,8 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
         onlyDepth(opaque,false,drawCrop);
       }
       for(const item of opaque) item.object.layers.mask=0;
+      const subset=stage?.parent===scene && !grouped && !renderer.shadowMap?.enabled &&
+        !renderer.xr?.isPresenting && lastCoarseGlass>=0 ? glassRoots() : null;
       for(let first=0;first<transparent.length;) {
         const {near,material}=transparent[first];
         let end=first+1;
@@ -566,16 +600,20 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
         const batch=transparent.slice(first,end);
         for(const item of batch) item.object.layers.mask=item.layers;
         if(near) {
-          camera.layers.set(NEAR_FIELD_LAYER);
-          renderer.setRenderTarget(target);
-          renderer.clear(true,false,false);
-          drawCrop();
-          // Capture the depth of contributing glass fragments separately so a
-          // depthWrite:false wire can still be composited over a distant screen.
-          renderer.setRenderTarget(alphaDepth);
-          renderer.clear(false,true,false);
-          onlyDepth(batch,true,drawCrop);
-          if(transparent[first].spanning)drawRim(alphaDepth.depthTexture);
+          const roots=stage?.children;
+          if(subset)stage.children=subset(batch);
+          try{
+            camera.layers.set(NEAR_FIELD_LAYER);
+            renderer.setRenderTarget(target);
+            renderer.clear(true,false,false);
+            drawCrop();
+            // Capture the depth of contributing glass fragments separately so a
+            // depthWrite:false wire can still be composited over a distant screen.
+            renderer.setRenderTarget(alphaDepth);
+            renderer.clear(false,true,false);
+            onlyDepth(batch,true,drawCrop);
+            if(transparent[first].spanning)drawRim(alphaDepth.depthTexture);
+          }finally{if(subset)stage.children=roots;}
           composite(alphaDepth.depthTexture,material.depthWrite,batch);
         } else {
           camera.layers.mask=originalMask;

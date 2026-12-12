@@ -2,7 +2,7 @@ import {gather} from './rtc-gather.js';
 import {encodeSignal,verifySignal,validIdentity,validNonce,checkSignature} from './strawman-identity.js';
 import {createPinStore} from './strawman-pins.js';
 import {guestDisplayName} from './online-profile.js?v=courtyard-20261202-1';
-import {createStrawmanUpdater} from './strawman-prediction.js';
+import {createRoomPredictor} from './strawman-prediction.js';
 import {supportedForecast} from './resident-navigation.js';
 import {PLATE_HZ,WORLD_TOP_SPEED} from './plate-movement.js?v=void-20261202-1';
 
@@ -12,6 +12,8 @@ const horizon=ticks(intervalMs), coordinateLimit=10_000_000;
 // The cheap display model covers one report interval at the World drive's
 // top speed. A blink, relocation or unsupported move remains an observation.
 const rate=Math.ceil(WORLD_TOP_SPEED/(3*16));
+const readMotion=v=>Array.isArray(v) && v.length===2 &&
+  v.every(n=>Number.isSafeInteger(n) && Math.abs(n)<=rate*horizon)?v:undefined;
 const cleanText=(value,max)=>typeof value==='string' && value.length<=max && value.trim()?value.trim():null;
 const isPose=p=>p && typeof p.map==='string' && /^[a-z0-9_./:-]{1,160}$/i.test(p.map) &&
   ['x','y','z'].every(axis=>Number.isSafeInteger(p[axis])&&Math.abs(p[axis])<=coordinateLimit);
@@ -41,7 +43,8 @@ export async function verifiedPost(browser,room,author,packet){
 export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(browser)){
   let identity=null,room=null,host=false,note='',version=0,output='',joined=false;
   let members=new Map(),poses=new Map(),transcript=[],pins=[],current=null,previous='',nextPose=0;
-  let origin=null,sampledTick,settle=false;
+  let origin=null,sampledTick,settle=false,motion;
+  const sample={scope:null};
   const links=new Map(),storage=()=>browser.localStorage;
   let visibleCache=null,historyReady=Promise.resolve();
   const blocked=id=>storage().getItem(prefix+'blocked.'+id)==='1';
@@ -77,7 +80,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     browser.removeEventListener?.('storage',observeStorage);
     for(const link of [...links.values()])closeLink(link);
     identity=room=current=null;host=joined=false;output=note=previous='';nextPose=0;
-    origin=null;sampledTick=undefined;settle=false;
+    origin=null;sampledTick=motion=undefined;settle=false;sample.scope=null;
     members.clear();poses.clear();pins=[];transcript=[];visibleCache=null;version++;
   }
   function begin(device,id,isHost){
@@ -131,6 +134,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
       if(author.id===identity.id)return;
       const pose=packet.pose?copyPose(packet.pose):null;
       const at=packet.sampledTick;
+      const travel=pose && at!==undefined?readMotion(packet.motion):undefined;
       if(at!==undefined && (!Number.isSafeInteger(at) || at<0 || at>Number.MAX_SAFE_INTEGER-horizon))return;
       const prior=poses.get(author.id);
       if(prior?.at!==undefined && at!==undefined && at<=prior.at)return;
@@ -141,15 +145,15 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
         let updater,offset;
         if(at!==undefined){
           const same=prior?.pose.map===pose.map && prior.updater;
-          updater=same || createStrawmanUpdater({actor:author.id,kind:'pose',horizon,limit:coordinateLimit,rate});
-          const {x,y,z}=pose;
-          updater.observe(author.id,at,{x,y,z});
-          offset=Math.min(prior?.offset??Infinity,ticks(browser.performance.now())-at);
+          updater=same || createRoomPredictor({actor:author.id,horizon,limit:coordinateLimit,rate});
+          const received=ticks(browser.performance.now());
+          updater.observe(at,pose,travel,received);
+          offset=Math.min(prior?.offset??Infinity,received-at);
         }
-        poses.set(author.id,{pose,at,updater,offset});
+        poses.set(author.id,{pose,at,updater,offset,motion:travel});
       }else poses.delete(author.id);
       visibleCache=null;
-      if(host)fan({type:'pose',from:author.id,pose,sampledTick:at},link);
+      if(host)fan({type:'pose',from:author.id,pose,sampledTick:at,motion:travel},link);
     }else if(packet.type==='event'||(!host&&packet.type==='history')){
       const event=await verifiedPost(browser,room,author,packet.event);
       if(links.get(link.ticket)!==link || blocked(author.id))return;
@@ -175,8 +179,8 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
       if(host){
         roster();
         for(const entry of pins)if(!blocked(entry.author.id))send(link,{type:'history',author:entry.author,event:entry});
-        for(const [id,{pose,at}] of poses)send(link,{type:'pose',from:id,pose,sampledTick:at});
-        if(current)send(link,{type:'pose',from:identity.id,pose:current,sampledTick});
+        for(const [id,{pose,at,motion}] of poses)send(link,{type:'pose',from:id,pose,sampledTick:at,motion});
+        if(current)send(link,{type:'pose',from:identity.id,pose:current,sampledTick,motion});
       }
       announce('Connected to '+link.peer.name+'.');
     };
@@ -262,21 +266,36 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
   function view(state,scope=state.mapId){
     if(!room)return state;
     const time=browser.performance.now();
+    const actor=state.mode==='play' && scope?state.actor:null;
+    if(!actor || sample.scope!==scope)sample.scope=null;
     if(time>=nextPose){
       nextPose=time+intervalMs;
       origin??=time;
       const last=current;
-      const p=state.mode==='play'&&state.actor?{map:scope,x:Math.round(state.actor.x),y:Math.round(state.actor.y),z:Math.round(state.actor.z)}:null;
+      const p=actor?{map:scope,x:Math.round(actor.x),y:Math.round(actor.y),z:Math.round(actor.z)}:null;
       current=isPose(p)?p:null;
       const key=JSON.stringify(current);
       // One final stationary observation closes a moving sequence. Remaining
-      // still costs no periodic traffic. Older clients ignore sampledTick.
+      // still costs no periodic traffic. Older clients ignore motion.
       if(joined && (key!==previous || settle)){
+        const elapsed=time-sample.time;
+        motion=undefined;
+        if(current && sample.scope===scope && elapsed>0 && elapsed<intervalMs &&
+            (sample.tick===undefined || state.tick>sample.tick)){
+          motion=readMotion([Math.round((actor.x-sample.x)*intervalMs/elapsed),
+            Math.round((actor.z-sample.z)*intervalMs/elapsed)]);
+        }
         settle=Boolean(current && last?.map===scope && (last.x!==p.x || last.y!==p.y || last.z!==p.z));
         previous=key;
         sampledTick=ticks(time-origin);
-        fan({type:'pose',from:identity.id,pose:current,sampledTick});
+        fan({type:'pose',from:identity.id,pose:current,sampledTick,motion});
       }
+    }
+    // Keep the last local position at least one physics tick before the
+    // send deadline. Faster redraws must not displace that measurement.
+    if(actor && time<=nextPose-1000/PLATE_HZ){
+      sample.scope=scope;sample.time=time;sample.tick=state.tick;
+      sample.x=actor.x;sample.z=actor.z;
     }
     if(!visibleCache || visibleCache.scope!==scope){
       const visiblePeers=[],markers=[];

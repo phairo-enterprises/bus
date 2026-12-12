@@ -5,7 +5,7 @@ export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
 import {turnChoices,turnPlateInput,reactionChoice} from './strawman-turn.js';
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection, releasePlateSteering } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
 import {court, courtPlate, sharedGameStart, deviceSolid} from './arcade-court.js?v=void-20261202-1';
@@ -1076,6 +1076,11 @@ export function createPlateGame(canvas, options={}) {
       const recall=trail?.count?{x:trail.samples[trail.first*4+1]/scale,z:trail.samples[trail.first*4+3]/scale}:null;
       const vehicle=driving.manual?null:driving.pose;
       if(!stream.around(vehicle?.x??actor.x/scale,vehicle?.z??actor.z/scale,apron,recall)){waitingForTerrain=true;return;}
+      if(!vehicle && !recall && !turnInput && !parkedMovement && controller==='play' && (actor.vx || actor.vz)){
+        // Match the half-second horizon of the ordinary movement forecast.
+        const lead=PLATE_HZ/2/scale;
+        stream.approach(actor.x/scale,actor.z/scale,actor.vx*lead,actor.vz*lead);
+      }
       waitingForTerrain=false;
     }
     tick++; mapTick++;
@@ -1103,7 +1108,7 @@ export function createPlateGame(canvas, options={}) {
     if(controller==='play' && !playbackScript && manualDrive()){
       // One chord per accepted blend. A blocked terrain/turn admission
       // reaches neither this point nor the queue. Holding adds no presses.
-      if(!actor.motion?.scanLength)admittedChord=directions.takeChord();
+      if(!actor.motion?.scanLength)admittedChord=canAdmitDirection(actor)?directions.takeChord():null;
       if(admittedChord){
         if(admittedChord.left || admittedChord.right){
           input.left=!!admittedChord.left;input.right=!!admittedChord.right;
@@ -1301,6 +1306,7 @@ export function createPlateGame(canvas, options={}) {
     return getState();
   }
   function takeControl() {
+    if(openingActivities && map.id===hubId)releasePlateSteering(actor);
     openingActivities=null;
     controller='play'; clearInput(); emit();
   }

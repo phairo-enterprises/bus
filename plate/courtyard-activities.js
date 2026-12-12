@@ -3,11 +3,13 @@ import {PLATE_DEVICES} from './plate-devices.js';
 import {courtPlate} from './arcade-court.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
 import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
+import {plateContains,plateFloorAt,plateFloorAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 
 const bridge=arcadeDistrictPlates.find(p=>p.id==='arcade-west-bridge');
 const ramp=arcadeDistrictPlates.find(p=>p.id==='arcade-gallery-ramp');
 const bridgeZ=(bridge.minZ+bridge.maxZ)/2;
 const rampX=(ramp.minX+ramp.maxX)/2;
+const entranceIds=new Set([courtPlate.id,'west-cabinet-gallery',...arcadeDistrictPlates.map(p=>p.id)]);
 
 // Saved western cabinets face the motor hall. The upper ride first needs
 // the ramp. Cross the bridge along the aisle before starting a timed run.
@@ -64,22 +66,29 @@ export function createCourtyardActivities(random=Math.random){
     if(!route)begin(x,z,tick);
     if(settled){if(--settled===0)begin(x,z,tick);return {};}
     const destination=approachPath[0]??route.via[index];
-    // Detect a stalled approach from measured progress. Replan around the
-    // current cabinet or editor obstacle instead of pushing against a wall.
-    // Never overwrite the actual body or award an obstructed finish.
-    if(body.grounded && tick-legStart>=PLATE_HZ/3 && map?.space?.solids && !approachPath.length &&
-        !detour.length && destination!==lastAttempt && x>=courtPlate.minX && x<=courtPlate.maxX &&
-        z>=courtPlate.minZ && z<=courtPlate.maxZ && body.y===courtPlate.floor*PLATE_SCALE){
+    // A slow slide along a driving cabinet can still clear the aisle.
+    // Replan the entrance only at the existing stalled-route deadline.
+    const checkAfter=approachPath.length?2*PLATE_HZ:PLATE_HZ/3;
+    if(body.grounded && tick-legStart>=checkAfter && map?.space?.solids &&
+        !detour.length && destination!==lastAttempt){
       lastAttempt=destination;
-      const start={x,y:courtPlate.floor,z},goal={...destination,y:courtPlate.floor};
-      if(residentPathBlocked(start,goal,map.space.solids)){
+      // Restrict detours to connected entrance floors at the actual contact height.
+      const decks=map.space.plates?.filter(p=>entranceIds.has(p.id))??[courtPlate];
+      const home=decks.find(p=>plateContains(p,x,z) && plateFloorAtFixed(p,body.x,body.z,PLATE_SCALE)===body.y);
+      const goalDeck=decks.find(p=>plateContains(p,destination.x,destination.z));
+      const start={x,y:body.y/PLATE_SCALE,z};
+      const goal=goalDeck && {...destination,y:plateFloorAt(goalDeck,destination.x,destination.z)};
+      if(home && goal && residentPathBlocked(start,goal,map.space.solids)){
         if(walls!==map.space.solids){
           walls=map.space.solids;
-          navigation=createResidentNavigation([courtPlate],walls);
+          // A rolling turn needs floor around the corner. Deck joins still
+          // use the shared seam, including the narrow western bridge.
+          navigation=createResidentNavigation(decks,walls,{cornerMargin:map.space.radius,leaveContact:true});
         }
-        const path=navigation(courtPlate,start,courtPlate.id,goal);
+        const path=navigation(home,start,goalDeck.id,goal);
         if(!path){begin(x,z,tick);return {};}
         detour=path.slice(0,-1).map(({point:{x,z}})=>({x,z}));
+        if(approachPath.length)started=tick;
         legStart=tick;best=Infinity;
       }
     }

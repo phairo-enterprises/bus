@@ -15,8 +15,11 @@ function recipe(T,g){
 }
 
 function sameAttribute(a,b){
-  return a && b && a.itemSize===b.itemSize && a.normalized===b.normalized &&
-    a.array?.length===b.array.length && b.array.every((v,i)=>a.array[i]===v);
+  if(!a || !b || a.itemSize!==b.itemSize || a.normalized!==b.normalized ||
+      a.array?.length!==b.array.length)return false;
+  const x=a.array,y=b.array;
+  for(let i=0;i<y.length;i++)if(x[i]!==y[i])return false;
+  return true;
 }
 
 // Preserve the poles, equator and ring opening at low map detail. Use the
@@ -105,6 +108,10 @@ export function surveyPrimitiveIndices(T,geometry,limit){
 }
 
 export function bakePrimitiveGeometry(T,g){
+  return primitiveSlices(T,g,false).next().value;
+}
+
+export function* primitiveSlices(T,g,incremental=true){
   const shape=recipe(T,g);
   if(!shape || !g.index || Object.keys(g.morphAttributes).length || g.drawRange.start!==0 ||
       g.drawRange.count<g.index.count || Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k)))return null;
@@ -118,6 +125,9 @@ export function bakePrimitiveGeometry(T,g){
     ['position','normal','uv'].every(name=>sameAttribute(g.attributes[name],original.attributes[name]));
   original.dispose();
   if(!pristine)return null;
+  // Checking a reference mesh and building the reduced mesh can occupy
+  // different idle slices. The live path still performs both synchronously.
+  if(incremental)yield;
 
   const w=width/2,h=height/2,coarse=make(w,h);
   for(const name of ['position','normal','uv']){

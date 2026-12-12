@@ -260,6 +260,28 @@ function votedCode(samples) {
 }
 
 const inputDelay = 3;
+
+// A fresh scan reaches worldShift after inputDelay ticks. An earlier scan
+// would spend the queued press during a dash that cannot yet turn or brake.
+export function canAdmitDirection(body) {
+  return body.dashTicks<=inputDelay;
+}
+
+// The title stick uses world axes. Discard buffered samples before switching
+// to camera-relative steering. Leave the physical heading,
+// blend deadline, gear, spin, dash and signed position residues intact.
+export function releasePlateSteering(body) {
+  const m=body.motion;
+  if(!m)return;
+  m.samples.length=m.pending.length=m.followup.length=0;
+  m.sampleStick=m.activeStick=null;
+  m.scanLength=m.activeCode=0;
+  m.scanStartup=m.steering=false;
+  // Wait for fresh input. Sampling a new neutral blend immediately would
+  // charge drag again before the next scheduled coast step.
+  m.startup=true;
+}
+
 function startupFollowup(effectStart) {
   const remaining = PLATE_HZ - effectStart % PLATE_HZ;
   if (remaining === 8) return [2,2];
