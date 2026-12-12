@@ -194,6 +194,28 @@ test('depth captures follow writer layers and unregistration independently of th
   batches.draw(scene,camera,()=>assert.equal(checkBatch(stage,items).material,items[0].material));
 });
 
+test('leaving and revisiting a tile reuses both static and packed tile buffers',t=>{
+  const {scene,stage,camera,batches,items}=fixture(t,4);
+  batches.build();
+  const added=items.map(o=>o.clone()),owned=[];
+  stage.add(...added);
+  const groups=batches.attach(added,g=>owned.push(g));
+  let fixed,tile;
+  batches.draw(scene,camera,()=>{[fixed,tile]=packed(stage);});
+  assert.equal(owned[0],tile.geometry);
+  for(let pass=0;pass<10;pass++){
+    batches.detach(groups);stage.remove(...added);
+    batches.draw(scene,camera,()=>assert.equal(checkBatch(stage,items),fixed));
+    stage.add(...added);
+    batches.attach(added,()=>assert.fail('redundant pack'),groups);
+    batches.draw(scene,camera,()=>{
+      const active=packed(stage);
+      assert.equal(active.length,2);assert.equal(active[0],fixed);assert.equal(active[1],tile);
+    });
+  }
+  batches.detach(groups);owned.forEach(g=>g.dispose());
+});
+
 test('in-place material and render order changes bypass the cached geometry',t=>{
   const {scene,stage,camera,batches,items,material}=fixture(t,3);
   batches.build();

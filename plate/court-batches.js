@@ -20,9 +20,30 @@ export function createCourtBatches(T,stage){
   function build(){
     clear();
     stage.updateWorldMatrix(true,true);
+    collect(stage.children,groups);
+  }
+  // Retain the static courtyard buffer on boundary crossings. A tile owns
+  // its packed buffers for as long as the original meshes are cached.
+  function attach(roots,own,cached){
+    const tile=cached??[];
+    if(!cached){
+      for(const root of roots)root.updateWorldMatrix(true,false);
+      collect(roots,tile);
+      for(const {mesh} of tile)own(mesh.geometry);
+    }
+    groups.push(...tile);
+    return tile;
+  }
+  function detach(tile){
+    for(const group of tile){
+      const at=groups.indexOf(group);
+      if(at!==-1)groups.splice(at,1);
+    }
+  }
+  function collect(roots,target){
     if(!stage.matrixWorld.equals(identity))return;
     const families=new Map();
-    for(const mesh of stage.children){
+    for(const mesh of roots){
       if(!mesh.isMesh || mesh.children.length || mesh.isSkinnedMesh || mesh.isInstancedMesh ||
           mesh.previewRange || mesh.glassLod || mesh.terrainMarking || mesh.userData.spiralBoard ||
           !(mesh.userData.staticGround || mesh.userData.nookTrackCell || mesh.userData.plateId))continue;
@@ -70,7 +91,7 @@ export function createCourtBatches(T,stage){
       const mesh=new T.Mesh(geometry,material);
       mesh.matrixAutoUpdate=false;mesh.frustumCulled=false;
       mesh.name='Resident court surfaces';
-      groups.push({mesh,parts,material,selected:[],sources:[],last:[]});
+      target.push({mesh,parts,material,selected:[],sources:[],last:[]});
     }
   }
   function eligible(part,object){
@@ -124,5 +145,5 @@ export function createCourtBatches(T,stage){
       }
     }
   }
-  return {build,clear,draw,writer(object,proxy){writers.set(object,proxy);},remove(object){writers.delete(object);}};
+  return {build,clear,attach,detach,draw,writer(object,proxy){writers.set(object,proxy);},remove(object){writers.delete(object);}};
 }

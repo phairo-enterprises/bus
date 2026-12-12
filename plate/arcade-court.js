@@ -1,6 +1,6 @@
 // Each bank faces its aisle. Positions, collisions and cabinet arrivals share
 // the same placement; the side-view course maps keep their own coordinates.
-import {arcadeColors,courtyardFinish,enclosureOpacity,mixSwatches,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,enclosureOpacity,mixSwatches,tesseractLook,originalCourtyard} from './arcade-palette.js';
 import {distanceGlass} from './plate-materials.js';
 import {enamelGeometry,raisedMarkers} from './enamel-geometry.js';
 export const court = Object.freeze({width:780, floor:430, minZ:-210, maxZ:256, radius:16});
@@ -38,6 +38,78 @@ export function deviceSolid(device) {
   const width=small?28:27, depth=small?12:23;
   return {x:device.x,z:device.z,halfWidth:device.normalX?depth:width,
     halfDepth:device.normalX?width:depth,top:device.y-(small?71:100)};
+}
+
+// Join the arch to the first fin in each bank. Both wings share the
+// same two draws. The existing aisles and northern exits stay open.
+function northGallery(T,stage,own) {
+  const shell={points:[],colors:[],indices:[]},glass={points:[],colors:[],indices:[]};
+  const color=new T.Color();
+  function face(mesh,vertices,paint){
+    const start=mesh.points.length/3;
+    color.setHex(paint);
+    for(const v of vertices){mesh.points.push(...v);mesh.colors.push(color.r,color.g,color.b);}
+    for(let i=2;i<vertices.length;i++)mesh.indices.push(start,start+i-1,start+i);
+  }
+  // Each section gives the ridge and sill height above the deck. The
+  // roof widens toward the cabinets and tapers at both existing supports.
+  for(const side of [-1,1]){
+    const outer=side<0?-14:court.width+16,post=side<0?302:478;
+    const sections=[
+      [post,archZ,140,92,8],[post+side*47,-224,167,115,19],
+      [outer-side*81,-213,167,115,25],[outer-side*34,-191,140,95,16],
+      [outer,-160,side<0?114:104,84,6]
+    ];
+    if(side<0)sections.reverse();
+    const {cyan,orange}=arcadeColors;
+    function beam(profile,path=sections){
+      let prior;
+      for(const section of path){
+        const row=profile(...section);
+        const vertices=row.map(([x,y,z])=>[x,y,z]);
+        if(!prior)face(shell,vertices,0x1264df);
+        else for(let i=0;i<row.length;i++){
+          const j=(i+1)%row.length;
+          face(shell,[prior[i],vertices[i],vertices[j],prior[j]],row[i][3]);
+        }
+        prior=vertices;
+      }
+      face(shell,prior.reverse(),0x1264df);
+    }
+    beam((x,z,high,low,d)=>[
+      [x,high-19,z-d,0x173cce],[x,high-19,z+d-5,cyan],
+      [x,high-15,z+d,0x1254df],[x,high-6,z+d,0x18bfff],
+      [x,high,z+d-6,0x0878ef],[x,high,z-d,0x1254df]
+    ]);
+    beam((x,z,high,low)=>[
+      [x,low-4,z-3,0x173cce],[x,low-4,z+4,orange],
+      [x,low,z+4,0xffbd16],[x,low,z-3,0x1853de]
+    ]);
+    // The two haunches cradle the raised ring on the original lintel.
+    const brace=[[post,archZ,136],[post-side*22,archZ,139],[390+side*43,archZ,157]];
+    if(side>0)brace.reverse();
+    beam((x,z,y)=>[
+      [x,y-6,z-5,0x173cce],[x,y-6,z+5,0x1184ff],
+      [x,y+2,z+5,cyan],[x,y+5,z+2,0x14aeff],[x,y+5,z-5,0x1244cd]
+    ],brace);
+    const pane=([x,z,high,low])=>[[x,low,z],[x,high-19,z]];
+    for(let i=1;i<sections.length;i++){
+      const [a,b]=pane(sections[i-1]),[c,d]=pane(sections[i]);
+      face(glass,[a,c,d,b],i===2?0x124cd9:0x109aff);
+    }
+  }
+  for(const mesh of [shell,glass]){
+    const shape=own(new T.BufferGeometry());
+    shape.setAttribute('position',new T.Float32BufferAttribute(mesh.points,3));
+    shape.setAttribute('color',new T.Float32BufferAttribute(mesh.colors,3));
+    shape.setIndex(mesh.indices);shape.computeVertexNormals();
+    const material=own(new T.MeshBasicMaterial({vertexColors:true,...(mesh===glass?
+      {transparent:true,opacity:.77,depthWrite:false,side:T.DoubleSide}:{})}));
+    const wing=new T.Mesh(shape,material);
+    wing.name=mesh===glass?'North gallery glass':'North gallery canopy';
+    wing.position.y=-court.floor;
+    stage.add(wing);
+  }
 }
 
 export function buildCourt(T,stage,own,unitBox,options) {
@@ -137,7 +209,7 @@ export function buildCourt(T,stage,own,unitBox,options) {
   // ring and the cool edge follows the inner bezel through the aperture.
   // Keep the original four workshop parts, origins and collision envelopes.
   const metal=tesseractLook && own(new T.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:.10,flatShading:true}));
-  const steel=mixSwatches(arcadeColors.cave,cyan.accent,.23);
+  const steel=originalCourtyard?0x078eff:mixSwatches(arcadeColors.cave,cyan.accent,.23);
   const foot=tesseractLook && own(enamelGeometry(T,[
     [23,15,8,4,2,cyan.edge],[20,18,9,4,3,steel],
     [5,29,9,7,3,blue.enamel],[0,31,9,7,3,dark],
@@ -159,8 +231,11 @@ export function buildCourt(T,stage,own,unitBox,options) {
     else part(post,blue.enamel,x,69,north).material=metal;
   }
   part(unitBox,copper,390,136,north,186,4,12);
-  part(ring,copper,390,138,north,58,58,58,false);
-  const bezel=part(ring,cyan.edge,390,138,north+2,48,48,48);
+  // Rest the ring on the lintel to clear the central cabinet marquee.
+  const galleryArch=assembled && originalCourtyard;
+  const crown=galleryArch?196:138;
+  part(ring,copper,390,crown,north,58,58,58,false);
+  const bezel=part(ring,cyan.edge,390,crown,north+2,48,48,48);
   if(tesseractLook){
     // The entrance tesseract projects W=±1 from a distance of two. Mount its
     // sixteen vertices inside the existing ring without adding a workshop slot.
@@ -171,7 +246,7 @@ export function buildCourt(T,stage,own,unitBox,options) {
       for(const axis of [1,2,4,8])if(!(i&axis))segments.push(i,i|axis);
     }
     const frame=own(new T.BufferGeometry().setFromPoints(points));frame.setIndex(segments);
-    const ink=own(new T.LineBasicMaterial({color:arcadeColors.wire,opacity:.62,transparent:true,depthWrite:false}));
+    const ink=own(new T.LineBasicMaterial({color:arcadeColors.wire,opacity:galleryArch?.92:.62,transparent:true,depthWrite:false}));
     const lattice=new T.LineSegments(frame,ink);
     lattice.rotation.set(.32,.55,.10);bezel.add(lattice);
   }
@@ -221,4 +296,5 @@ export function buildCourt(T,stage,own,unitBox,options) {
     const cap=part(unitBox,east.accent,x,104,z+13,17,38,9);
     cap.rotation.x=.72;
   }
+  if(galleryArch)northGallery(T,stage,own);
 }

@@ -106,6 +106,25 @@ function customHud() {
   return new Map([['max.command-board.v1',JSON.stringify({movementMode:'both',hud:{portrait:{'arcade.second':profile,hollow:profile}}})]]);
 }
 
+test('a keyboard paint measures its mount once and takes fresh dimensions on the next paint',()=>{
+  const f=fixture(customHud());
+  f.win.MAXCommandBoard.changeLoadout('play.up',{dx:.125,dy:-.25,w:.0625,h:.125});
+  for(const [width,height] of [[800,600],[400,900]]){
+    let widths=0,heights=0;
+    Object.defineProperties(f.root,{
+      clientWidth:{configurable:true,get(){widths++;return width;}},
+      clientHeight:{configurable:true,get(){heights++;return height;}}
+    });
+    f.board.refresh(true);
+    assert.deepEqual([widths,heights],[1,1]);
+    const {style}=f.command('play.up');
+    assert.equal(style['--cb-dx'],width/8+'px');
+    assert.equal(style['--cb-dy'],-height/4+'px');
+    assert.equal(style['--cb-edited-w'],width/16+'px');
+    assert.equal(style['--cb-edited-h'],height/8+'px');
+  }
+});
+
 function bumperFixture(memory=new Map()){
   const f=fixture(memory),{doc,win,root}=f;
   const classes=new Set(),timers=new Map();
@@ -1112,11 +1131,11 @@ test('legacy height and placement stay in the bottom strip across loadouts and r
   for(let n=0;n<50;n++){
     for(const [w,h] of [[1280,720],[390,844],[844,390],[320,240],[3840,2160]]){
       f.win.innerWidth=f.root.clientWidth=w;f.win.innerHeight=f.root.clientHeight=h;
-      for(const [size,cap] of [['small',36],['medium',54],['large',72]]){
+      for(const [size,cap] of [['small',.10],['medium',.15],['large',.20]]){
         f.win.ObservationMap.size=size;
         f.win.emit('resize');
         const b=f.win.MAXCommandBoard.loadoutBox('extraView');
-        assert.ok(b.h<=cap/720&&b.h*h<=cap+1e-6);
+        assert.equal(b.h,cap);
         assert.ok(b.y-b.h/2>=.775&&b.y+b.h/2<=1);
       }
     }
@@ -1142,16 +1161,16 @@ test('map size changes immediately place the saved dock without a resize or prof
       assert.ok(Math.abs(pixels('y')+height/2-797)<1e-6);
     }
     f.board.refresh(true);
-    check(36);
+    check(80);
     f.board.openMapSize();
     tapKey(f,f.command('map-size.large'));
-    check(72);
+    check(160);
     // The settings dialog changes the same preference during normal play.
     f.win.ObservationMap.setSize('medium');
     f.board.refresh();
-    check(54);
+    check(120);
     f.win.emit('resize');
-    check(54);
+    check(120);
     assert.equal(memory.get('max.command-board.v1'),raw);
   }
 });

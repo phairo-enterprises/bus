@@ -42,35 +42,57 @@ export function createCourtyardStage(T,stage,space,fields,lighting){
     return {next,fixed};
   }
 
-  function remove(key,entry){
+  // Detached meshes have no light, collision, picking or visibility
+  // registrations. Edge cuts need separate entries for different shapes.
+  const dormant=new Map();
+  const matches=(a,b)=>a.previews[0]===b.previews[0] && a.shape.length===b.shape.length &&
+    a.shape.every((part,i)=>part===b.shape[i]);
+  function dispose(entry){for(const resource of entry.resources)resource.dispose();}
+  function remove(key,entry,retain=true){
     lighting.removeTerrain(entry.objects);
-    fields.removeTerrain(key,entry.objects);
+    fields.removeTerrain(key,entry.objects,entry.pass);
     for(const object of entry.mounted)stage.remove(object);
-    for(const resource of entry.resources)resource.dispose();
     groups.delete(key);
+    if(!retain){dispose(entry);return;}
+    dormant.set(entry,key);
+    if(dormant.size>32){
+      const oldest=dormant.keys().next().value;
+      dormant.delete(oldest);dispose(oldest);
+    }
   }
   function sync({next},space){
     const added=[];
     for(const [key,entry] of groups){
       const replacement=next.get(key);
-      if(replacement && entry.previews[0]===replacement.previews[0] && entry.shape.length===replacement.shape.length &&
-        entry.shape.every((part,i)=>part===replacement.shape[i]))continue;
+      if(replacement && matches(entry,replacement))continue;
       remove(key,entry);
     }
     for(const [key,entry] of next){
       if(groups.has(key))continue;
+      let cached;
+      for(const [prior,id] of dormant)if(id===key && matches(prior,entry)){cached=prior;break;}
+      if(cached){
+        dormant.delete(cached);
+        for(const object of cached.mounted)stage.add(object);
+        fields.addTerrain(key,cached.objects,cached.own,cached.pass);
+        added.push(...cached.objects);groups.set(key,cached);continue;
+      }
       const resources=new Set(),own=value=>{resources.add(value);return value;};
       const start=stage.children.length;
       if(entry.previews.length)addTerrainPreviews(T,stage,own,entry.previews);
       if(entry.patches.length)buildPaving(T,stage,own,{paving:space.paving,plates:[]},entry.patches);
       const objects=stage.children.slice(start);
-      fields.addTerrain(key,objects,own);added.push(...objects);
-      groups.set(key,{...entry,resources,objects,mounted:stage.children.slice(start)});
+      const pass=fields.addTerrain(key,objects,own);added.push(...objects);
+      groups.set(key,{...entry,resources,objects,own,pass,mounted:stage.children.slice(start)});
     }
     lighting.updateTerrain(space,added);
   }
   function accepts(previous,next){
     return next && next.base===previous.base && next.layout===previous.layout && next.revision!==previous.revision;
   }
-  return {plan,sync,accepts,clear(){for(const [key,entry] of groups)remove(key,entry);}};
+  return {plan,sync,accepts,clear(){
+    for(const [key,entry] of groups)remove(key,entry,false);
+    for(const entry of dormant.keys())dispose(entry);
+    dormant.clear();
+  }};
 }

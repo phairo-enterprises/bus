@@ -35,6 +35,15 @@ test('a reversal retains installed support until the latest wanted set can commi
   assert.ok(stream.around(west,z,960));assert.equal(installs.length,3);
   assert.deepEqual(installs[2].space.terrainPreview,first.space.terrainPreview);
   assert.deepEqual([...installs[2].space.residentSupport.keys()],[...first.space.residentSupport.keys()]);
+  for(let visit=0;visit<30;visit++){
+    assert.equal(stream.around(east,z,960),true);
+    assert.equal(installs.at(-1).space.installedTerrainOwners.size,8);
+    assert.equal(stream.around(west,z,960),true);
+    assert.equal(installs.at(-1).space.installedTerrainOwners.size,5);
+  }
+  await flush();
+  assert.equal(deferred.size,0);
+  assert.equal(stream.loading,false);
 });
 
 test('an entering neighbor recuts only the overlapping slab of a retained tile',()=>{
@@ -50,7 +59,20 @@ test('an entering neighbor recuts only the overlapping slab of a retained tile',
   terrain.sync(terrain.plan(after),after);
   assert.deepEqual(roots(retainedId),steady);
   assert.ok(roots(clippedId).length && roots(clippedId).every(o=>!original.includes(o)));
-  assert.ok(roots(neighborId).length);terrain.clear();assert.equal(stage.children.length,0);
+  const second=roots(clippedId),neighbor=roots(neighborId);
+  assert.ok(neighbor.length);
+  for(let pass=0;pass<10;pass++){
+    terrain.sync(terrain.plan(before),before);
+    assert.equal(roots(neighborId).length,0);
+    original.forEach((o,i)=>assert.equal(roots(clippedId)[i],o));
+    terrain.sync(terrain.plan(after),after);
+    second.forEach((o,i)=>assert.equal(roots(clippedId)[i],o));
+    neighbor.forEach((o,i)=>assert.equal(roots(neighborId)[i],o));
+  }
+  const released=new Set();
+  for(const o of [...original,...second,...neighbor])o.geometry.addEventListener('dispose',()=>released.add(o));
+  terrain.clear();assert.equal(stage.children.length,0);
+  assert.equal(released.size,original.length+second.length+neighbor.length);
 });
 
 for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){

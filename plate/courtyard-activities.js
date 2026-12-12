@@ -26,11 +26,19 @@ export function createCourtyardActivities(random=Math.random){
   const station=id=>PLATE_DEVICES.find(d=>d.id===id);
   const approach=(id,clearance)=>{const d=station(id);return {x:d.x+clearance*d.normalX,z:d.z+clearance*d.normalZ};};
   const slalomBend={x:290,z:-87};
+  // The same four cabinets stay in the shuffle. On a return visit, take a
+  // different approach through the open aisles. Choose once at departure:
+  // changing targets during a turn makes the sphere hunt back and forth.
   const routes=[
-    {name:'Rat Race dash',via:[{x:452,z:88},approach('subgame-2',76)],action:'dash'},
-    {name:'Hollow Soul jump',via:[{x:295,z:36},approach('hollow-soul',81)],action:'jump'},
-    {name:'Center jump',via:[{x:548,z:62},{x:451,z:80},approach('subgame-0',80)],action:'jump'},
-    {name:'Revive slalom',via:[{x:338,z:58},{x:238,z:-14},slalomBend,approach('subgame-3',155)],action:'dash'}
+    {name:'Rat Race dash',action:'dash',end:approach('subgame-2',76),lanes:[
+      [{x:386,z:200}],[{x:392,z:151},{x:534,z:110}],[{x:486,z:134}]]},
+    {name:'Hollow Soul jump',action:'jump',end:approach('hollow-soul',81),lanes:[
+      [{x:295,z:36}],[{x:416,z:115},{x:206,z:123}],[{x:242,z:137}]]},
+    {name:'Center jump',action:'jump',end:approach('subgame-0',80),lanes:[
+      [{x:548,z:62},{x:451,z:80}],[{x:220,z:72},{x:370,z:155}],[{x:425,z:148},{x:510,z:49}]]},
+    {name:'Revive slalom',action:'dash',end:approach('subgame-3',155),lanes:[
+      [{x:338,z:58},{x:238,z:-14},slalomBend],[{x:357,z:134},{x:238,z:10},slalomBend],
+      [{x:390,z:72},{x:242,z:20},slalomBend]]}
   ];
   let bag=[],previous,route,from,index,started,legStart,pulsed=false,finished=0,last=null,best=Infinity,settled=0;
   let approachPath,detour=[],lastAttempt,navigation,walls;
@@ -43,7 +51,11 @@ export function createCourtyardActivities(random=Math.random){
       }
       if(bag.at(-1)===previous)bag.reverse();
     }
-    previous=route=bag.pop();index=0;from={x,z};started=legStart=tick;
+    previous=bag.pop();
+    const {name,action,lanes,end,next=0}=previous;
+    route={name,action,via:[...lanes[next],end]};
+    previous.next=(next+1)%lanes.length;
+    index=0;from={x,z};started=legStart=tick;
     approachPath=courtApproach(x,z);
     pulsed=false;best=Infinity;settled=0;detour=[];lastAttempt=null;
   }
@@ -92,9 +104,9 @@ export function createCourtyardActivities(random=Math.random){
     // A workshop edit can obstruct an aisle. Skip a stalled route, without
     // crediting a finish or warping through the new geometry.
     if(tick-legStart>2*PLATE_HZ || tick-started>10*PLATE_HZ){begin(x,z,tick);return {};}
-    // Lift the demo stick before the northbound bend. Carrying boost
-    // into the final turn can leave too little floor for a neutral takeover.
-    if(arrived || (target===slalomBend && body.motion?.speed>=WORLD_DASH_SPEED))return {};
+    // Reserve the braking run before each bend. The old driver held boost
+    // into a cabinet, or ran out of floor during a neutral takeover.
+    if(arrived || body.motion?.speed>=WORLD_DASH_SPEED && (target===slalomBend || length<215))return {};
     const direction=(v)=>Math.round(BASIS_SCALE*v/length);
     const stick={x:direction(dx),z:direction(dz),strength:Math.round(BASIS_SCALE*Math.min(1,Math.max(.32,length/68)))};
     const action=!approachPath.length && !detour.length && !pulsed && body.grounded && tick-started>=12 && length>86;

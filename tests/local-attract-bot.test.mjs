@@ -72,3 +72,48 @@ test('recent clips and course replay take priority, and an online or nonowner bo
   demo.start(state);assert.equal(demo.view({...state,tick:20}).demoSource,'course');assert.equal(demo.stop(),null);
   assert.equal(browser.values.get(key),saved);game.destroy();
 });
+
+test('a two-sample courtyard clip plays once before the bot continues from the last pose',()=>{
+  const browser=device(),game=createPlateGame(null),demo=createWorldDemo(browser);
+  try{
+    const state=game.start({mode:'play'});
+    demo.start(state);demo.view({...state,tick:240});demo.stop();
+    const saved=browser.values.get(key);
+    const x=state.actor.x+9;
+    demo.record({...state,tick:1});
+    demo.record({...state,tick:5,actor:{...state.actor,x}});
+    demo.start({...state,tick:6});
+    assert.equal(demo.view({...state,tick:6}).actor.x,state.actor.x);
+    assert.equal(demo.view({...state,tick:10}).actor.x,x);
+    const next=demo.view({...state,tick:14});
+    assert.equal(next.actor.x,x);
+    assert.equal(next.demoSource,'bot');
+    assert.ok(demo.view({...state,tick:134}).actor.z>state.actor.z+20);
+    demo.stop();
+    assert.equal(browser.values.get(key),saved);
+    assert.deepEqual(game.getState().actor,state.actor);
+  }finally{game.destroy();}
+});
+
+test('a longer bot tour stops at several real stations without snapping back to spawn',()=>{
+  const game=createPlateGame(null),demo=createWorldDemo({});
+  try{
+    const state=game.start(),stations=new Set();
+    demo.start(state);
+    let prior=state.actor,still=0;
+    for(let tick=6;tick<=12000;tick+=6){
+      const {actor}=demo.view({...state,tick});
+      const travel=Math.hypot(actor.x-prior.x,actor.z-prior.z);
+      assert.ok(travel<18 && actor.grounded && actor.y===430,'tick '+tick);
+      still=travel===0?still+6:0;
+      assert.ok(still<=60);
+      if(still>=30){
+        for(const d of state.map.devices){
+          if(Math.hypot(actor.x-d.x-90*d.normalX,actor.z-d.z-90*d.normalZ)<12)stations.add(d.id);
+        }
+      }
+      prior=actor;
+    }
+    assert.equal(stations.size,5);
+  }finally{game.destroy();}
+});

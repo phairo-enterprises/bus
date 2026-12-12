@@ -24,17 +24,21 @@ function makeBot(state,browser,local,canWrite) {
     const {minZ,maxZ,radius}=map.space;
     const bound=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
     const midX=maxX/(2*scale), midZ=(minZ+maxZ)/2;
-    const route=map.id==='backup-strats'?[[600,320],[600,610],[600,320],[390,116]]:
+    // Keep the four original waypoint numbers for existing checkpoints. On
+    // return from Rat Race, visit open cabinet aisles before the next crossing.
+    const aisles=(map.devices??[]).filter(d=>['hollow-soul','subgame-0','subgame-2',
+      'backup-strats-card','backup-strats-pocket'].includes(d.id));
+    const route=map.id==='backup-strats'?[[600,320,'spiral'],[600,610,'rat'],[600,320,'spiral'],[390,116,'backup-strats'],
+      ...aisles.map(d=>[d.x+90*d.normalX,d.z+90*d.normalZ,'backup-strats'])]:
       map.worldActivity==='course'?PROOF_COURSE.gates.map(g=>{const p=proofPosition(g.x,g.z);return [p.x,p.z];}):
       [[midX,midZ+48],[midX+80,midZ],[midX,midZ-48],[midX-80,midZ]];
-    targets=route.map(([x,z])=>[bound(x,radius+3,maxX/scale-radius-3),bound(z,minZ+radius+3,maxZ-radius-3)]);
+    targets=route.map(([x,z,plate])=>[bound(x,radius+3,maxX/scale-radius-3),bound(z,minZ+radius+3,maxZ-radius-3),plate]);
   }
   const localRun=local();
   const court=map.id==='backup-strats' && map.space?.plates;
   const navigate=court && createResidentNavigation(court,map.space.solids??[]);
   function approach(x,z,index){
-    const [gx,gz]=targets[index],target={x:gx,y:430,z:gz};
-    const plate=['spiral','rat','spiral','backup-strats'][index];
+    const [gx,gz,plate]=targets[index],target={x:gx,y:430,z:gz};
     const start={x,y:body.y/scale,z};
     // A physical contact is legal at the boundary of the expanded box.
     // Back off the contact before asking for a fresh unobstructed segment.
@@ -81,14 +85,26 @@ function makeBot(state,browser,local,canWrite) {
     let input;
     if(navigate){
       const [goalX,goalZ]=targets[index];
-      if(body.grounded && Math.hypot(goalX-x,goalZ-z)<12 && body.y===430*scale){
-        index=(index+1)%targets.length;blocked=0;
+      const landed=body.grounded && body.y===430*scale;
+      const reached=landed && Math.hypot(goalX-x,goalZ-z)<12;
+      // Coast at the counter before returning. The saved stationary tick
+      // count also resumes the pause exactly after a reload.
+      const visiting=reached && (index===1 || index>=4) && blocked<PLATE_HZ/2;
+      if(!visiting && (reached || landed && blocked>PLATE_HZ)){
+        // Choose an open aisle from the saved simulation clock. Never consult
+        // frame time or a fresh random draw when resuming a parked tour.
+        const choice=Math.floor(elapsedTicks/(6*PLATE_HZ));
+        index=index<3?index+1:index===3 && targets.length>4?4+choice%(targets.length-4):0;
+        blocked=0;
       }
-      const p=approach(x,z,index);
+      const p=!visiting && approach(x,z,index);
       if(!p)input={};
       else{
-        const dx=p.x-x,dz=p.z-z,threshold=Math.max(3,.38*Math.max(Math.abs(dx),Math.abs(dz)));
-        input={left:dx< -threshold,right:dx>threshold,forward:dz< -threshold,backward:dz>threshold};
+        // The old single 38% threshold alternated adjacent digital headings
+        // on consecutive ticks. Keep a held axis through small changes of angle.
+        const dx=p.x-x,dz=p.z-z,span=Math.max(Math.abs(dx),Math.abs(dz));
+        const sx=Math.max(3,(body.lookX ? .30 : .46)*span),sz=Math.max(3,(body.lookZ ? .30 : .46)*span);
+        input={left:dx< -sx,right:dx>sx,forward:dz< -sz,backward:dz>sz};
       }
     }else if(map.space) {
       const [destX,destZ]=targets[index], dx=destX-x,dz=destZ-z;
@@ -195,11 +211,21 @@ export function createWorldDemo(browser=globalThis,local=()=>true,canWrite=()=>t
           gateCount:PROOF_COURSE.gates.length,coins:0,pickups:[],ranked:false}};
     }
     let actor;
-    if(source==='recent') {
+    if(source==='recent'){
       const first=clip[0].tick,duration=clip.at(-1).tick-first+sampleEvery;
-      const {tick,...pose}=sampleAt(clip,first+elapsed%duration);
+      // A two-sample clip used to snap back to the first pose fifteen times
+      // per second. Show the complete courtyard recording once, then walk
+      // from its endpoint. This temporary tour must not read or overwrite a
+      // separate saved bot, or write to the player's parked session.
+      const finished=state.mapId==='backup-strats' && elapsed>=duration;
+      const {tick,...pose}=finished?clip.at(-1):sampleAt(clip,first+elapsed%duration);
       actor=pose;
-    } else {
+      if(finished){
+        source='bot';lastView=started+duration;
+        bot=makeBot({...state,actor,tick:lastView},browser,()=>false,()=>false);
+      }
+    }
+    if(source==='bot'){
       // Fixed-time physics remains bounded if a presentation frame is delayed.
       const from=Math.max(lastView,state.tick-PLATE_HZ);
       if(!bot)bot=openBot({...state,tick:lastView});

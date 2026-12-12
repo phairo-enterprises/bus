@@ -11,9 +11,63 @@ import {districtSigns} from '../plate/starting-district.js';
 import {addNookTrackDetails} from '../plate/nook-track-view.js';
 import {crownPanels} from '../plate/nook-crowns.js';
 import {courtyardFinish} from '../plate/arcade-palette.js';
+import {plateFloorAt} from '../plate/tectonic-plates.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const keep=x=>x,triangles=g=>g.index.count/3;
+
+test('north gallery rests on the two banks and arch, with a clear center and no new ground obstruction',()=>{
+  const stage=new T.Group();
+  buildCourt(T,stage,keep,new T.BoxGeometry());
+  stage.updateMatrixWorld(true);
+  const canopy=stage.getObjectByName('North gallery canopy'),glass=stage.getObjectByName('North gallery glass');
+  for(const part of [canopy,glass]){
+    assert.ok(part && !part.material.map && !part.geometry.attributes.uv);
+    assert.ok(new T.Box3().setFromObject(part).min.y>=-court.floor+80);
+  }
+  assert.ok(canopy.material.depthWrite && !canopy.material.transparent);
+  assert.ok(glass.material.transparent && !glass.material.depthWrite);
+  assert.ok(triangles(canopy.geometry)+triangles(glass.geometry)<=256);
+  const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,0,-1));
+  for(const x of [144,674]){
+    const hit=y=>{
+      ray.ray.origin.set(x,y-court.floor,0);
+      return ray.intersectObjects([canopy,glass]).map(h=>h.object);
+    };
+    assert.deepEqual(hit(64),[]);
+    assert.deepEqual(hit(130),[glass]);
+    assert.equal(hit(157)[0],canopy);
+  }
+  const ring=stage.children.find(m=>m.geometry.type==='TorusGeometry');
+  assert.equal(ring.position.y-ring.scale.y,-court.floor+138);
+  ray.ray.origin.set(390,ring.position.y,0);
+  assert.equal(ray.intersectObjects([canopy,glass,ring]).length,0);
+});
+
+test('direction chevrons and folded lane markers meet steep and level paving without floating',()=>{
+  const stage=new T.Group(),ids=['north-climb','east-climb','basin-west-bend'];
+  const plates=worldSpace.plates.filter(p=>ids.includes(p.id));
+  assert.equal(plates.length,ids.length);
+  buildPaving(T,stage,keep,{plates});
+  stage.updateMatrixWorld(true);
+  for(const plate of plates){
+    const parts=stage.children.filter(o=>o.terrainMarking && o.userData.plateId===plate.id);
+    assert.ok(parts.length>0);
+    const heights=new Set();
+    for(const part of parts){
+      const g=part.geometry,pos=g.attributes.position;
+      assert.ok(!part.material.map && !g.attributes.uv && g.index);
+      for(let i=0;i<pos.count;i++){
+        const p=new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(part.matrixWorld);
+        const rise=plateFloorAt(plate,p.x,p.z)+p.y;
+        const height=Math.round(2*rise)/2;
+        assert.ok(Math.abs(height-rise)<.0001);
+        heights.add(height);
+      }
+    }
+    assert.deepEqual(heights,new Set(plate.id==='basin-west-bend'?[0,1.5,3]:[0,1.5]));
+  }
+});
 
 test('court fixtures and the original workshop rail keep pick depth through detail changes',()=>{
   const stage=new T.Group();

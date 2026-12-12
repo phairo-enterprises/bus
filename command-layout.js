@@ -69,12 +69,11 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     const w=Math.max(...keys.map(k=>k.x+k.width))-x,h=Math.max(...keys.map(k=>k.row))+1-y;
     return keys.map(k=>({...k,x:(k.x-x)/w,y:(k.row-y)/h,w:k.width/w,h:1/h}));
   }
-  function mapHeight(h){
-    const height=({small:36,medium:54,large:72})[win.ObservationMap?.size]??72;
-    return Math.min(height/720,height/Math.max(1,h));
+  function mapHeight(){
+    return ({small:.10,medium:.15,large:.20})[win.ObservationMap?.size]??.10;
   }
-  function defaults(p,id,code) {
-    const {w,h}=extent();
+  function defaults(p,id,code,bounds) {
+    const {w,h}=bounds;
     const size=clamp(w*.115,38,62),gap=size+4;
     const row=h-Math.max(59,h*.08)-size/2;
     const col=12+size/2;
@@ -98,10 +97,10 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       width=Math.min(320,w*.72);height=36;x=p==='entrance'?width/2+8:w-width/2-8;y=height/2+(p==='entrance'?8:64);
     }else if(id==='extraView'){
       if(p.endsWith('.projection'))return {x:.5,y:.5,w:1,h:1,visible:true};
-      const height=mapHeight(h);
+      const height=mapHeight();
       return {x:.5,y:1-height/2-3/h,w:1,h:height,visible:true};
     }else{
-      const keyboard=box(p,'keyboard'),key=geometry.get(code||keyFor(p,id));
+      const keyboard=box(p,'keyboard',undefined,bounds),key=geometry.get(code||keyFor(p,id));
       if(key){
         return {x:keyboard.x+keyboard.w*((key.x+key.width/2)/win.MAXKeyboardLayout.width-.5),
           y:keyboard.y+keyboard.h*((key.row+.5)/win.MAXKeyboardLayout.rows.length-.5),
@@ -111,8 +110,8 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     return {x:x/w,y:y/h,w:width/w,h:height/h,visible:['keyboard','bumper','status'].includes(id)};
   }
   const isKey=id=>!widget(id)&&!['keyboard','bumper','status','extraView','stick'].includes(id);
-  function box(p,id,code){
-    const base=defaults(p,id,code),saved=controls(p)[id]||{};
+  function box(p,id,code,bounds=extent()){
+    const base=defaults(p,id,code,bounds),saved=controls(p)[id]||{};
     const b={...base,...saved};
     if(id==='extraView' && !p.endsWith('.projection')){
       // Old layouts can contain a full-viewport height. Keep the original
@@ -120,9 +119,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       b.h=Number.isFinite(saved.h)&&saved.h>0?Math.min(saved.h,base.h):base.h;
       // Never feed a measured screen rectangle back into storage. The user can
       // lift the dock by up to one full-size strip above the bottom margin.
-      const {h}=extent(),inset=Math.min(.025,3/h);
+      const {h}=bounds,inset=Math.min(.025,3/h);
       b.y=clamp(Number.isFinite(saved.y)?saved.y:1-inset-b.h/2,
-        1-inset-b.h/2-Math.min(.1,72/h),1-inset-b.h/2);
+        1-inset-b.h/2-Math.min(.1,.2-b.h),1-inset-b.h/2);
     }
     if(isKey(id)){
       // Legacy control edits saved viewport centers. Adopt the same position as
@@ -355,5 +354,5 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   function placeWidgetKey(el,key){
     for(const axis of ['x','y','w','h'])el.style.setProperty('--cell-'+axis,100*key[axis]+'%');
   }
-  return {profile,box,widgets,widgetKeys,placeWidgetKey,entries:controls,place,change,open,close,keyEvent,resize:()=>redraw?.(),toggleKeys:()=>toggleBlank?.(),get editing(){return Boolean(editor);}};
+  return {profile,box,extent,widgets,widgetKeys,placeWidgetKey,entries:controls,place,change,open,close,keyEvent,resize:()=>redraw?.(),toggleKeys:()=>toggleBlank?.(),get editing(){return Boolean(editor);}};
 };

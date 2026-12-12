@@ -62,6 +62,32 @@ test('the ordinary viewer and replay keep ownership of the observed ball',()=>{
   game.destroy();
 });
 
+test('a repeated shuffle varies all four approaches and coasts instead of hitting the cabinets',()=>{
+  const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.3});
+  try{
+    let prior=game.start().actor,done=0,lastName,departures=new Map();
+    for(let t=4;t<=7200 && done<16;t+=4){
+      game.step(4);
+      const {actor,openingActivity:activity}=game.getState();
+      assert.ok(!actor.inVoid && actor.y<=courtPlate.floor);
+      assert.ok(Math.hypot(actor.x-prior.x,actor.z-prior.z)<45,'continuous four-tick sample at '+t);
+      if(activity.name!==lastName){
+        if(!departures.has(activity.name))departures.set(activity.name,new Set());
+        departures.get(activity.name).add(JSON.stringify(activity.target));
+        lastName=activity.name;
+      }
+      if(done!==activity.finished){
+        done=activity.finished;
+        assert.ok(Math.hypot(actor.vx,actor.vz)<2.5,activity.name+' at '+t);
+      }
+      prior=actor;
+    }
+    assert.equal(done,16);
+    assert.equal(departures.size,4);
+    for(const [name,lanes] of departures)assert.equal(lanes.size,3,name);
+  }finally{game.destroy();}
+});
+
 test('all saved cabinet starts keep the entrance pose and reach four real activities across the court',()=>{
   const bridge=arcadeDistrictPlates.find(p=>p.id==='arcade-west-bridge');
   for(const device of PLATE_DEVICES){

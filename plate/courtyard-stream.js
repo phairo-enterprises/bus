@@ -7,10 +7,13 @@ const previewBatches=groupCoursePreview(TERRAIN_OVERVIEW);
 const byId=new Map(TERRAIN_OVERVIEW.map((p,i)=>[p.id,{...p,order:i}]));
 const ownerCounts=new Map();
 for(const p of TERRAIN_OVERVIEW)ownerCounts.set(p.owner,(ownerCounts.get(p.owner)??0)+1);
-const templates=new Map(), loading=new Map();
+// The release catalog bounds the cache (51 chunks, 188 kB of source data).
+// Cache successful reads only. A new release loads a fresh catalog.
+const templates=new Map(), loading=new Map(), decoded=new Map();
 export function terrainTemplate(id) {return templates.get(id);}
 
 async function readTile(id) {
+  if(decoded.has(id))return decoded.get(id);
   let request=loading.get(id);
   if(!request){
     request=loadMapChunk(TERRAIN_CHUNKS[id],true).then(rows=>{
@@ -19,6 +22,7 @@ async function readTile(id) {
         const record=byId.get(p?.id);
         return !record || record.owner!==id || record.order!==i || (index>0 && rows[index-1][0]>=i);
       }))throw Error('Invalid courtyard terrain tile.');
+      decoded.set(id,rows);
       return rows;
     }).finally(()=>loading.delete(id));
     loading.set(id,request);
@@ -43,7 +47,7 @@ export async function readPopulationSupport(site) {
 
 export function createCourtyardStream(changed,read=readTile) {
   const resident=new Map(),pending=new Map(),failed=new Map();
-  const prefetched=new Map(),entrance=new Map();
+  const prefetched=new Map(),visited=new Map();
   let courtBounds=null;
   let forecastOrigin=null;
   let signature='',rows=[],preview=previewBatches,wanted=new Set(),installedOwners=new Set(),lastBounds='';
@@ -60,6 +64,8 @@ export function createCourtyardStream(changed,read=readTile) {
     if(courtBounds && lastBounds===courtBounds.key) courtBounds.owners=installedOwners;
     rows=[...wanted].flatMap(id=>resident.get(id)).sort((a,b)=>a[0]-b[0]).map(([,p])=>p);
     preview=previewBatches.filter(batch=>!wanted.has(batch.owner));
+    // Retain admitted rows without extending the active collision footprint.
+    for(const id of wanted)visited.set(id,resident.get(id));
     for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
     changed();
   }
@@ -86,7 +92,7 @@ export function createCourtyardStream(changed,read=readTile) {
     for(let x=Math.floor((point.x-apron)/TERRAIN_CELL_SIZE);x<=Math.floor((point.x+apron)/TERRAIN_CELL_SIZE);x++)
       for(let z=Math.floor((point.z-apron)/TERRAIN_CELL_SIZE);z<=Math.floor((point.z+apron)/TERRAIN_CELL_SIZE);z++)
         for(const id of TERRAIN_CELLS[x+','+z]??[]){
-          if(!wanted.has(id) && !entrance.has(id) && !prefetched.has(id) && Date.now()>=(failed.get(id)??0) && canPrefetchBytes(TERRAIN_CHUNKS[id]?.bytes)){
+          if(!wanted.has(id) && !visited.has(id) && !prefetched.has(id) && Date.now()>=(failed.get(id)??0) && canPrefetchBytes(TERRAIN_CHUNKS[id]?.bytes)){
             requestTile(id,true);return;
           }
         }
@@ -109,7 +115,7 @@ export function createCourtyardStream(changed,read=readTile) {
     }
     let ready=true;
     for(const id of wanted){
-      if(entrance.has(id))resident.set(id,entrance.get(id));
+      if(visited.has(id))resident.set(id,visited.get(id));
       if(prefetched.has(id)){resident.set(id,prefetched.get(id));prefetched.delete(id);}
       if(resident.has(id))continue;
       ready=false;
@@ -134,7 +140,6 @@ export function createCourtyardStream(changed,read=readTile) {
       await Promise.all([...wanted].map(id=>pending.get(id)));
       if(lastBounds!==key || !around(x,z,radius))return false;
     }
-    for(const id of installedOwners)entrance.set(id,resident.get(id));
     courtBounds={...plate,radius,key:lastBounds,owners:installedOwners};
     return true;
   }

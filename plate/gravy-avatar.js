@@ -4,7 +4,7 @@ import {getArcadeLook} from './arcade-look.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {eyeHeading} from './avatar-eye.js';
 import {avatarRadius as radius} from './plate-camera.js';
-import {bakeMarblePortrait,bindMarbleShell,marblePattern} from './marble-surface.js';
+import {bakeMarblePortrait,bindMarbleShell,marblePattern,residentPortrait} from './marble-surface.js';
 
 // The production Gravy Guy from bf71d9a. Its orthographic portrait framed
 // 36 authored units in 64 texels. The body itself was 32 units tall.
@@ -88,7 +88,7 @@ export function createAvatarEyeMesh(T,own){
     mesh.scale.set(displayScale,displayScale,1);
     mesh.material.color.setHex(avatarShellTint(actor));
     mesh.material.opacity=opacity;
-    paint(actor);
+    paint(actor,camera?.matrixWorld.elements);
   }};
 }
 
@@ -310,8 +310,7 @@ export function peerTint(peer){
   return residentColors[(ordinal+(peer.bot?1:0))%residentColors.length];
 }
 
-// Bake one view of the original faceted model per ink and finish. The same picture
-// supplies both Canvas and the two-triangle WebGL sprite at every distance.
+// Bake one studio view per ink and finish for thumbnails and distant peers.
 export function avatarArt(T,doc,tint,plainTint=false,finish){
   const pattern=marblePattern(finish),key=pattern?tint+'/'+pattern:tint;
   if(plainTint && componentPortrait?.key===key)return componentPortrait.art;
@@ -341,29 +340,35 @@ export function avatarArt(T,doc,tint,plainTint=false,finish){
 // Keep court arrivals from baking skin rasters or uploading new WebGL
 // textures mid-stride. Share the cache used by actual peer sprites.
 export function preloadResidentArt(T,own,renderer){
-  for(const tint of residentColors)for(const finish of [undefined,'spiral','glass','crystal']){
-    const material=avatarMaterial(T,own,tint,false,finish);
-    renderer.initTexture?.(material.map);
+  const studio=new T.Matrix4().elements;
+  for(const tint of residentColors){
+    renderer.initTexture?.(avatarMaterial(T,own,tint).map);
+    for(const finish of [undefined,'spiral','glass','crystal']){
+      renderer.initTexture?.(avatarMaterial(T,own,tint,false,finish,studio).map);
+    }
   }
 }
 
-export function avatarMaterial(T,own,tint,ghost=false,finish){
+export function avatarMaterial(T,own,tint,ghost=false,finish,view){
   let inks=castMaterials.get(own);
   if(!inks){inks=new Map();castMaterials.set(own,inks);}
   const pattern=ghost?undefined:marblePattern(finish);
-  const key=tint+'/'+ghost+'/'+(pattern??'');
+  const art=view && !ghost && tint!==ZERO_CAST.tangy.color?
+    residentPortrait(globalThis.document,tint,avatarFrameRatio,pattern,view,own):null;
+  const key=tint+'/'+ghost+'/'+(pattern??'')+(art?'/near':'');
   if(!inks.has(key)){
-    const texture=own(new T.CanvasTexture(avatarArt(T,globalThis.document,tint,false,pattern).detail));
+    const texture=own(new T.CanvasTexture(art?.canvas??avatarArt(T,globalThis.document,tint,false,pattern).detail));
     texture.magFilter=T.NearestFilter;
     const material=own(new T.SpriteMaterial({map:texture,transparent:ghost,opacity:ghost ? .45 : 1,
       depthWrite:!ghost,alphaTest:ghost ? .04 : .25,toneMapped:false}));
+    if(art)material.userData.portraitRevision=art.revision;
     let blob,lastVersion;
     material.userData.centerPeerMaterial=()=>{
       if(!blob){
         // Collapse the actual portrait to a single representative color. Its
         // physical circle still supplies coverage as it moves between cells.
         const image=texture.image,doc=image.ownerDocument??globalThis.document;
-        const samples=image.getContext('2d').getImageData(0,0,image.width,image.height).data;
+        const samples=art?.pixels.data??image.getContext('2d').getImageData(0,0,image.width,image.height).data;
         const rgb=[0,0,0];let alpha=0;
         for(let i=0;i<samples.length;i+=4){
           const a=samples[i+3];alpha+=a;
@@ -396,11 +401,16 @@ export function avatarMaterial(T,own,tint,ghost=false,finish){
     material.addEventListener('dispose',()=>inks.delete(key));
     inks.set(key,material);
   }
-  return inks.get(key);
+  const material=inks.get(key);
+  if(art && material.userData.portraitRevision!==art.revision){
+    material.userData.portraitRevision=art.revision;
+    material.map.needsUpdate=true;
+  }
+  return material;
 }
 
 const eyePortraits=[null,null];
-export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false,opacity=1,slice,finish){
+export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.color,coarse=false,plainTint=false,opacity=1,slice,finish,view){
   if(!(screenRadius>0))return;
   const doc=ctx.canvas.ownerDocument;
   let image;
@@ -416,6 +426,8 @@ export function drawGravyAvatar(ctx,x,y,screenRadius,basis,pose,tint=surface.col
     }
     eyePortrait.portrait.update(basis,pose,slice);
     image=eyePortrait.portrait.image;
+  }else if(view && tint!==ZERO_CAST.tangy.color){
+    image=residentPortrait(doc,tint,avatarFrameRatio,finish,view).canvas;
   }else{
     const art=avatarArt(globalThis.THREE,doc,tint,plainTint,finish);
     image=coarse?art.coarse:art.detail;

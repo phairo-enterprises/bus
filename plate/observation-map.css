@@ -12,18 +12,21 @@
 }
 #plate .observation-map[hidden]{display:none}
 #plate[data-view-layout="second"]{
-  --map-height:min(10dvh,72px);
+  --map-height:10dvh;
   --map-bottom:max(3px,env(safe-area-inset-bottom));
   --map-band-height:calc(var(--map-height) + var(--map-bottom));
 }
-#plate[data-view-layout="second"][data-map-size="small"]{--map-height:min(5dvh,36px)}
-#plate[data-view-layout="second"][data-map-size="medium"]{--map-height:min(7.5dvh,54px)}
+#plate[data-view-layout="second"][data-map-size="medium"]{--map-height:15dvh}
+#plate[data-view-layout="second"][data-map-size="large"]{--map-height:20dvh}
 .single-shell #plate[data-view-layout="second"]{
   background:#000;
 }
 .single-shell #plate[data-view-layout="second"] :is(#scene,.play-turn-frame,.plate-world-fallback,.cabinet-departure-frame){
   bottom:auto;
   height:calc(100% - var(--map-band-height)) !important;
+}
+.single-shell #plate[data-view-layout="second"][data-dock-inside="true"] :is(#scene,.play-turn-frame,.plate-world-fallback,.cabinet-departure-frame){
+  height:100% !important;
 }
 #plate[data-view-layout="second"] #map-dock{
   inset:auto max(4px,env(safe-area-inset-right)) var(--map-bottom) max(4px,env(safe-area-inset-left));
@@ -32,7 +35,7 @@
   display:flex;
   align-items:stretch;
   justify-content:center;
-  gap:2px;
+  gap:4px;
 }
 /* Keep the whole strip touchable even with a moved or resized map loadout. */
 #plate #map-look{display:none}
@@ -48,6 +51,9 @@
   min-width:0;
   width:calc(2 * var(--map-height));
   border:0;
+  background:#163775;
+  outline:1px solid #38e8ff;
+  outline-offset:-1px;
 }
 #plate:not([data-view-layout="second"]) #map-dock .observation-map ~ .observation-map{
   display:none;
@@ -62,7 +68,7 @@
 :root #plate[data-view-layout="second"] #map-dock[data-loadout-placed]{
   --dock-height:min(var(--hud-h,var(--map-height)),var(--map-height));
   --dock-base:calc(100% - var(--map-bottom) - var(--dock-height) / 2);
-  top:clamp(calc(var(--dock-base) - min(10dvh,72px)),var(--hud-y),var(--dock-base)) !important;
+  top:clamp(calc(var(--dock-base) - min(10dvh,20dvh - var(--dock-height))),var(--hud-y),var(--dock-base)) !important;
 }
 .single-shell #plate[data-dock-off="true"]{background:#000}
 .single-shell #plate[data-dock-off="true"] #map-dock{display:none}

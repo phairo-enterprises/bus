@@ -10,6 +10,21 @@ import {buildPaving,worldSpace} from '../plate/world-landmarks.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const rgb=color=>[color>>16,(color>>8)&255,color&255];
 
+test('stock approaches stay saturated without mutating the original plate or changing custom enamel',()=>{
+  const regions=['starting-district','creator-walk','museum-dock','hollow-soul-crosswell','hollow-soul-tinwater','basin-skin'];
+  const plates=worldSpace.plates.filter(p=>regions.includes(p.region));
+  assert.deepEqual(new Set(plates.map(p=>p.region)),new Set(regions));
+  for(const p of plates){
+    const source=p.color,channels=rgb(terrainPaint(p));
+    assert.ok(Math.max(...channels)-Math.min(...channels)>110,p.id);
+    assert.equal(p.color,source);
+    assert.equal(terrainPaint({...p,color:0x8d7284}),0x8d7284);
+    assert.equal(terrainPaint({...p,workshop:true}),source);
+    if(p.region==='starting-district' && p.color!==0x4a6170)
+      assert.equal(terrainPaint({...p,color:0x4a6170}),0x4a6170);
+  }
+});
+
 test('4.0 and 5.0 switch the lighting on the same streamed geometry and restore the original vertex colors',()=>{
   const original=graphicsEdition();
   const batch={kind:'enclosure',plates:[worldSpace.plates.find(p=>p.region==='mountain-rim')]};

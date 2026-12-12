@@ -67,7 +67,7 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     const observationMap={hidden:true,style:{},clientWidth:78,clientHeight:39,parentElement:dock,
       getContext:()=>ctx,setAttribute(){},getAttribute(){}};
     dock.children=[observationMap];
-    const runtime={renderer,THREE:T,ObservationMap,observationMap,minimapPins,createPinMapFrame,
+    const runtime={renderer,THREE:T,ObservationMap,observationMap,minimapPins,createPinMapFrame,feeds:[],
       arcadeColors,performance,normal:1,hologram:ObservationMap.layer.hologram,layout:'second',viewMode:'second'};
     const paint=runInNewContext('let preparePinMap,lastPinSample,mapWork;\n'+paintPanes+drawMap+'\ndrawMap',runtime);
     function pane(type,time){

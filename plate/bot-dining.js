@@ -28,6 +28,47 @@ export function clearanceIndex(grounds){
     .sort((a,b)=>a.top-b.top);
 }
 
+// An assigned survey stays on its foundation. Build clear return legs once,
+// alternate the inspected corners, and reverse the circuit after each meal.
+// A narrow or obstructed deck can still use the clear outward leg in reverse.
+function surveyRoutes(base,end,atHome,patrol,vector,solids,duty,pause){
+  const variants=[];
+  const leg=(route,back=false)=>{
+    const [a,b]=route.points;
+    return {route,back,ticks:Math.max(1,3*distance(a,b))};
+  };
+  const outward=leg(patrol);
+  for(const corner of [atHome(base.x,end.z),atHome(end.x,base.z)]){
+    if(distance(base,corner)<radius || distance(end,corner)<radius ||
+        blocked(end,corner,solids) || blocked(corner,base,solids))continue;
+    const legs=[outward,leg(vector(end,corner,'walking')),leg(vector(corner,base,'walking'))];
+    const travel=legs.reduce((sum,l)=>sum+l.ticks,0);
+    if(travel+3*pause<=duty)variants.push({legs,travel});
+  }
+  if(!variants.length)variants.push({legs:[outward,leg(patrol,true)],travel:2*outward.ticks});
+  const required=Math.max(...variants.map(v=>v.travel+pause*v.legs.length));
+  const laps=Math.max(1,Math.floor(duty/required)),span=Math.floor(duty/laps);
+  for(const v of variants)v.pause=Math.floor((span-v.travel)/v.legs.length);
+  return {variants,span,laps,walkTicks:outward.ticks,patrolTicks:span*laps};
+}
+
+function surveyPosition(d,phase,cycle){
+  const lap=Math.floor(phase/d.span);
+  if(lap>=d.laps)return d.patrol.points[0];
+  const {legs,pause}=d.variants[(lap+cycle)%d.variants.length];
+  const reverse=cycle%2===1;
+  let time=phase%d.span;
+  for(let i=0;i<legs.length;i++){
+    const {route,back,ticks}=legs[reverse?legs.length-1-i:i];
+    if(time<ticks+pause){
+      const t=Math.min(ticks,time);
+      return easedStep(route,reverse!==back?ticks-t:t,ticks);
+    }
+    time-=ticks+pause;
+  }
+  return d.patrol.points[0];
+}
+
 export function createResidentDining(entry,restaurants,solids,grounds,hash,paceChangedAt=0,flightPaceSince=paceChangedAt,
     navigate=createResidentNavigation(grounds,solids),walkSince=0,clearance=clearanceIndex(grounds)) {
   const home=entry.home;
@@ -89,9 +130,7 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash,paceC
   });
   const duty=2100+hash%2101,dwell=180+(hash>>>12)%181;
   const period=duty+2*travel+dwell;
-  const walkTicks=Math.max(1,3*distance(base,patrolEnd)),pause=120+(hash>>>8)%121;
-  const laps=Math.max(1,Math.floor(duty/(2*(walkTicks+pause))));
-  const halfLap=Math.floor(duty/(2*laps));
+  const survey=surveyRoutes(base,patrolEnd,atHome,patrol,vector,solids,duty,120+(hash>>>8)%121);
   // Compare preferences among foods that have cooled off. With three dishes,
   // a bot's last two meals cycle out of favour before either is chosen again.
   const preference=section.menu.map((name,i)=>({name,taste:(hash>>>(i*9))&511}));
@@ -122,7 +161,7 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash,paceC
   // arcade ride's full vertical stroke use its upright passenger carriage.
   const vehicle=walk?null:{id:entry.id+'/vehicle',form:Math.abs(base.y-target.y)<=rideHeight(rideDuration/2)?'cockpit':'lift'};
   return {base:departure,patrol,section,target,mode,vehicle,trips,travel,duty,dwell,offset,period,menu,
-    halfLap,walkTicks,patrolTicks:halfLap*2*laps};
+    ...survey};
 }
 
 function clockFor(d,clock) {
@@ -191,9 +230,7 @@ export function residentPosition(d,clock,home) {
   const phase=(clock+d.offset)%d.period;
   const origin=d.patrol.points[0],homeX=d.base.x-origin.x,homeZ=d.base.z-origin.z;
   if(phase<d.duty){
-    const tick=Math.min(phase,d.patrolTicks);
-    const half=Math.floor(tick/d.halfLap),time=Math.min(tick%d.halfLap,d.walkTicks);
-    const place=easedStep(d.patrol,half%2?d.walkTicks-time:time,d.walkTicks);
+    const place=surveyPosition(d,phase,Math.floor((clock+d.offset)/d.period));
     return groundPoint(home,place.x+homeX,place.z+homeZ);
   }
   const outbound=phase-d.duty;

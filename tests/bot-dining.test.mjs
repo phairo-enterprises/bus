@@ -66,6 +66,28 @@ test('short patrols stop at the turn and a saved diner keeps its meal history wh
   assert.equal(diningStatus(restored,saved+restored.period).meals,32);
 });
 
+test('survey circuits round clear corners, reverse after meals and keep the original departure',()=>{
+  const wall={x:entry.x,z:entry.z+entry.spanZ,halfWidth:8,halfDepth:8,top:180};
+  const route=createResidentDining(entry,[section],[wall],[home],0);
+  const arrivals=[];
+  for(let cycle=0;cycle<2;cycle++){
+    const start=cycle*route.period;
+    let prior=route.base;
+    const path=[];
+    for(let t=0;t<=route.duty;t+=4){
+      const p=residentPosition(route,start+t,home);
+      assert.ok(Math.hypot(prior.x-p.x,prior.z-p.z)<=3);
+      assert.ok(!residentPathBlocked(prior,p,[wall]));
+      if(p.x===entry.x+entry.spanX && p.z===entry.z)path.push(t);
+      prior=p;
+    }
+    assert.deepEqual(prior,route.base);
+    assert.ok(path.length>0);
+    arrivals.push(path[0]);
+  }
+  assert.ok(arrivals[1]<arrivals[0],'reverse circuit reaches the side corner first');
+});
+
 test('slowing flights preserves a saved passenger midair and their completed meals',()=>{
   const remote={...section,x:1280};
   // Previous flights used three ticks per six units on each axis. After the

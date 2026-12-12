@@ -1,6 +1,6 @@
 // The glass envelopes, screen and selection target are independent. This is
 // the solid enamel and trim inside them, shared by both world renderers.
-import {arcadeColors,courtyardFinish,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,courtyardFinish,tesseractLook,originalCourtyard} from './arcade-palette.js';
 import {CABINET_DETAIL_METRES} from './object-lod.js';
 export const cabinetScreenAspect=1408/1029;
 export function cabinetScreenFrame(device) {
@@ -140,7 +140,12 @@ function enclosure(T,small,colorset,detailed,glazed) {
       }
       bezel(0,24,[[31,20,15.62],[29,18,16.15,[edge,dark,dark,enamel]],
         [27,16,15.7,[dark,shadow,shadow,dark]]]);
-      panel(0,24,15.72,27,16,tesseractLook?shadow:0x2b434b);
+      if(originalCourtyard && glazed){
+        // Give the glass a real recess. A blue plane pressed against
+        // orange or yellow glass used to leave a large brown rectangle.
+        bezel(0,24,[[27,16,15.7],[19,10,11,[shine,accent,dark,enamel]]]);
+        panel(0,24,11,19,10,accent);
+      }else panel(0,24,15.72,27,16,tesseractLook?shadow:0x2b434b);
       panel(0,17.3,16.18,24,.8,accent);
     }
     casing([[small?28:49,width-5,19,0],[small?30:52,width-2,22,0,edge],

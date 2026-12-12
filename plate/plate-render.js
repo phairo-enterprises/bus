@@ -1,4 +1,5 @@
 import {createCourtBatches} from './court-batches.js';
+import {dockEye} from './dock-views.js';
 import {createAvatarHud} from './avatar-hud.js';
 import {createMarbleMotion,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
@@ -763,14 +764,22 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       residentArtReady=true;
     }
     if(priorResidency)courtyardStage=createCourtyardStage(T,stage,map.space,{
-      addTerrain(key,objects,own){
+      addTerrain(key,objects,own,cached){
         fields.addTerrain(key,objects);
-        const pass={};
+        const tile=batches?.attach(objects,own,cached?.tile);
+        if(cached){
+          if(cached.draw){terrainPasses.set(key,cached);linkTerrainPasses();}
+          return cached;
+        }
+        const pass={tile};
         const forward=(scene,camera)=>pass.next(scene,camera);
         pass.draw=batchMarks(own,forward,objects);
-        if(pass.draw!==forward){terrainPasses.set(key,pass);linkTerrainPasses();}
+        if(pass.draw===forward)return {tile};
+        terrainPasses.set(key,pass);linkTerrainPasses();return pass;
       },
-      removeTerrain(key,objects){
+      removeTerrain(key,objects,pass){
+        if(pass.tile)batches.detach(pass.tile);
+        pass.next=null;
         fields.removeTerrain(key,objects);
         if(terrainPasses.delete(key))linkTerrainPasses();
       }
@@ -873,8 +882,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     fields.indexStage(layoutKey,authoredTerrain,map.id);
     batches?.clear();
     submitBase=batchMarks(perMap,priorResidency && batches?submitCourt:submissions.world);submitWorld=submitBase;
-    courtyardStage?.sync(paving,map.space);
     if(priorResidency)batches?.build();
+    courtyardStage?.sync(paving,map.space);
     stage.add(occupants.dots);
     stageId=map.id;
     roomLayout=map.room?.signature ?? map.worldLayout?.signature;
@@ -1031,6 +1040,45 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function clearContacts() {contacts.clear();pinch=null;}
   function contextMenu(event){if(canControl())event.preventDefault();}
+  // Sample the already assembled scene once per dock refresh. A scissored
+  // pass before the main clear avoids a second world, context or CPU readback.
+  let dockLens,dockBitmap;
+  function drawDockEye(slot,actor,map,support,mainEye,worldNear){
+    const {width,height}=slot;
+    if(!width || !height)return;
+    const scale=Math.min(1,320/Math.max(width,height),canvas.width/width,canvas.height/height);
+    const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+    const lens=dockLens??=new T.PerspectiveCamera();
+    const image=dockBitmap??=canvas.ownerDocument.createElement('canvas');
+    if(image.width!==w)image.width=w;
+    if(image.height!==h)image.height=h;
+    const eye=dockEye(actor,w/h<.85?58:46);
+    lens.position.set(eye.x,16-eye.y,eye.z);
+    lens.up.copy(eye.up);
+    lens.lookAt(eye.x+eye.lookX,16-eye.y+eye.lookY,eye.z+eye.lookZ);
+    lens.aspect=w/h;lens.fov=eye.fov;lens.updateProjectionMatrix();
+    lens.layers.enable(NEAR_FIELD_LAYER);
+    const rect=renderer.getViewport(new T.Vector4()),clip=renderer.getScissor(new T.Vector4());
+    const scissor=renderer.getScissorTest(),ratio=renderer.getPixelRatio();
+    function place(origin,near){
+      volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0,undefined,16,origin);
+      volume.setWorldNear(-actor.y,near);
+      sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
+    }
+    try{
+      place(lens.position,true);
+      setAvatarClip(lens,eye.x,16-eye.y,eye.z,visionWallRadius(map),volume.rearDeck);
+      renderer.setViewport(0,0,w/ratio,h/ratio);
+      renderer.setScissor(0,0,w/ratio,h/ratio);renderer.setScissorTest(true);
+      drawEyeSurfaces(false,()=>drawAvatarField(lens,()=>submitWorld(scene,lens)),lens);
+      const ctx=image.getContext('2d');
+      ctx.drawImage(canvas,0,canvas.height-h,w,h,0,0,w,h);
+      slot.frame=image;
+    }finally{
+      renderer.setViewport(rect);renderer.setScissor(clip);renderer.setScissorTest(scissor);
+      place(mainEye,worldNear);
+    }
+  }
   window.addEventListener('blur',clearContacts);
   canvas.addEventListener('contextmenu',contextMenu);
   canvas.addEventListener('wheel',wheel,{passive:false});
@@ -1067,7 +1115,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     else if(changedLayout){
       if(courtyardStage?.accepts(priorResidency,residency)){
         courtyardStage.sync(courtyardStage.plan(map.space),map.space);
-        batches?.build();
         priorResidency=residency;roomLayout=layout;plateLayout=map.space.plates;
       }else build(state,options.cabinetStills);
     }
@@ -1295,7 +1342,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(hub && !fields.outerComparison())for(const body of peers.values()){
       const {finish,tint,ghost}=body.userData.plateOccupant;
       const sprite=body.children[0];
-      if(finish && sprite.layers.mask & (1<<NEAR_FIELD_LAYER))sprite.material=avatarMaterial(T,own,tint,ghost,finish);
+      if(sprite.layers.mask & (1<<NEAR_FIELD_LAYER))
+        sprite.material=avatarMaterial(T,own,tint,ghost,finish,camera.matrixWorld.elements);
     }
     screenView.update(camera);
     for(const monitor of screens){
@@ -1305,11 +1353,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
     const mapPlacement=options.drawMap?.();
+    if(mapPlacement?.firstFeed)drawDockEye(mapPlacement.firstFeed,actor,map,support,opticalEye,
+      bodyLook && !inspecting && !options.program);
     const visionOpacity=mapPlacement?.visionOpacity??1;
     avatarHud?.update(state,camera,zoomAnchor,insetAnchor,view,zoom,w,h,options.avatarHud && visionOpacity>0);
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(canvas.style.opacity!==cssOpacity)canvas.style.opacity=cssOpacity;
-    if(visionOpacity===0){
+    if(visionOpacity===0 && !mapPlacement?.regularFeed){
       signage.draw(camera,state,screens,w,h,false,visiblePoint);return;
     }
     const lens=drawingCamera(camera,zoomAnchor);
@@ -1423,8 +1473,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     canvas.removeEventListener('webglcontextrestored',releaseComparison);
     releaseComparison();
     avatarHud?.destroy();
-    eyeDepth.dispose();batches?.clear();
-    courtyardStage?.clear();fields.dispose();
+    eyeDepth.dispose();courtyardStage?.clear();batches?.clear();fields.dispose();
     for(const resource of transient) resource.dispose();
     for(const resource of fixed) resource.dispose();
     renderer.dispose();

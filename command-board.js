@@ -585,12 +585,13 @@
     function typeable(code) {
       return /^(Key[A-Z]|Digit[0-9])$/.test(code)||Object.hasOwn(punctuation,code)||['Space','Backspace','Enter','CapsLock','ShiftLeft','ShiftRight'].includes(code);
     }
-    function positionBoard() {
+    function positionBoard(bounds) {
       if(panel.hidden||hud.editing)return;
       const compact=view==='play'&&!full;
       panel.toggleAttribute('data-hud',compact);
-      const width=mount.clientWidth||win.innerWidth,height=mount.clientHeight||win.innerHeight;
-      const box=hud.box(currentProfile(),'keyboard');
+      bounds??=hud.extent();
+      const {w:width,h:height}=bounds;
+      const box=hud.box(currentProfile(),'keyboard',undefined,bounds);
       const w=width*box.w,h=height*box.h;
       const dock=win.MAXBumper?.dock(w,h);
       const rect=dock && mount.getBoundingClientRect();
@@ -599,9 +600,9 @@
       Object.assign(panel.style,{width:w+'px',height:h+'px',maxHeight:'none',
         left:left+'px',top:top+'px',bottom:'auto',transform:'none'});
     }
-    function placeKey(cap,profile,id,code){
-      const saved=hud.entries(profile)[id],b=hud.box(profile,id,code);
-      const width=mount.clientWidth||win.innerWidth,height=mount.clientHeight||win.innerHeight;
+    function placeKey(cap,profile,id,code,bounds){
+      const saved=hud.entries(profile)[id],b=hud.box(profile,id,code,bounds);
+      const {w:width,h:height}=bounds;
       cap.style.setProperty('--cb-dx',b.dx*width+'px');cap.style.setProperty('--cb-dy',b.dy*height+'px');
       cap.style.setProperty('--cb-edited-w',Number.isFinite(saved?.w)?saved.w*width+'px':'');
       cap.style.setProperty('--cb-edited-h',Number.isFinite(saved?.h)?saved.h*height+'px':'');
@@ -619,13 +620,13 @@
       panel.removeAttribute('data-hud');panel.removeAttribute('data-stick');stick.hidden=true;
       const scope='play.'+(profile==='entrance'?'cave':profile.startsWith('course')?'course':profile==='revive'?'revive':'arcade');
       const keys=ids.filter(id=>id.includes('.')).map(id=>({id,code:loadoutKey(profile,id),label:label(id)}));
-      const mapped=keyLayout(keys,scope);
+      const mapped=keyLayout(keys,scope),bounds=hud.extent();
       for(const [code,{cap}] of caps){
         delete cap.dataset.qkey;
         const cmd=commands.get(code),item=mapped.get(code);
         paintKey(code,cmd?{id:'edit.'+code,label:cmd[0]}:item,'key',true);
         cap.hidden=false;cap.disabled=false;cap.toggleAttribute('data-concealed',hideBlank&&!cmd&&!item);
-        if(item&&!cmd){cap.dataset.layoutId=item.id;placeKey(cap,profile,item.id,code);}
+        if(item&&!cmd){cap.dataset.layoutId=item.id;placeKey(cap,profile,item.id,code,bounds);}
         else {
           delete cap.dataset.layoutId;
           for(const property of ['--cb-dx','--cb-dy','--cb-edited-w','--cb-edited-h'])cap.style.setProperty(property,'');
@@ -633,11 +634,11 @@
         cap.toggleAttribute('data-selected',!!item&&item.id===selected);
       }
     }
-    function drawWidgets(profile){
+    function drawWidgets(profile,bounds){
       widgets.replaceChildren();
       if(view!=='play'||hud.editing||hud.entries(profile).keyboard?.removed)return;
       for(const id of hud.widgets(profile)){
-        const b=hud.box(profile,id);
+        const b=hud.box(profile,id,undefined,bounds);
         if(!b.visible||b.removed)continue;
         const group=createElement('section','cb-widget');
         group.setAttribute('aria-label','Keyboard widget '+id.slice(7));
@@ -683,8 +684,8 @@
       }
       releaseStick();hud.resize();refresh(true);positionBoard();
     });
-    if(win.ResizeObserver)new win.ResizeObserver(positionBoard).observe(panel);
-    win.addEventListener('max:bumper-layout',positionBoard);
+    if(win.ResizeObserver)new win.ResizeObserver(()=>positionBoard()).observe(panel);
+    win.addEventListener('max:bumper-layout',()=>positionBoard());
     function refresh(force=false) {
       const context=gameContext();
       if(!isActive()||context.blocked) {
@@ -739,9 +740,12 @@
       onKeyboardChange?.(isExpanded);
       panel.dataset.view=view;
       panel.classList.toggle('cb-expanded',isExpanded);
+      // Read the mount once for this paint. Measuring between individual
+      // key writes forces the browser to lay out the board for every key.
+      const bounds=hud.extent();
       stick.hidden=view!=='play'||!canUseStick||movementMode()==='keys'||!!entries.stick?.removed;
       if(!stick.hidden){
-        const b=hud.box(profile,'stick');stick.hidden=!isExpanded&&!b.visible;hud.place(stick,b);
+        const b=hud.box(profile,'stick',undefined,bounds);stick.hidden=!isExpanded&&!b.visible;hud.place(stick,b);
       }
       if(stick.hidden)releaseStick();
       panel.toggleAttribute('data-stick',!stick.hidden);
@@ -787,16 +791,16 @@
         const geometryId=view==='play'?cap.dataset.command:savedSlots.get(code);
         cap.toggleAttribute('data-loadout-key',!!geometryId);
         if(geometryId){
-          const b=placeKey(cap,profile,geometryId,code);
+          const b=placeKey(cap,profile,geometryId,code,bounds);
           if(!isExpanded&&!b.visible)cap.setAttribute('data-concealed','');
         }
         if(code==='Space' && field){
           fieldSlot.toggleAttribute('data-loadout-key',!!geometryId);
-          if(geometryId)placeKey(fieldSlot,profile,geometryId,code);
+          if(geometryId)placeKey(fieldSlot,profile,geometryId,code,bounds);
         }
       }
-      drawWidgets(profile);
-      positionBoard();
+      drawWidgets(profile,bounds);
+      positionBoard(bounds);
     }
     function firstChoice(){
       return [...activeTable].find(([,item])=>!item.disabled);

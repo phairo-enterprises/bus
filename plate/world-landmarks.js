@@ -25,7 +25,7 @@ import {authoredCityExamples} from './gauge-city-roster.js';
 import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
-import {arcadeColors,arcadeFinish,courtyardFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtDeck,courtGlass,isEnclosure} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,courtyardFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtDeck,courtGlass,isEnclosure,originalCourtyard} from './arcade-palette.js';
 import {lightEnamelFacet} from './graphics-edition.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
@@ -210,7 +210,9 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
   const colors=courtFinish?[own(new T.MeshBasicMaterial({color:courtDeck,vertexColors:true}))]:
     (space.paving??courseColors.paving).map(color=>own(new T.MeshStandardMaterial({color,roughness:.88})));
   const regionMaterials=new Map();
-  const markings=own(new T.MeshBasicMaterial({color:courtyardFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
+  const markings=own(originalCourtyard?
+    new T.MeshStandardMaterial({color:arcadeColors.wire,roughness:.8,flatShading:true,side:T.DoubleSide}):
+    new T.MeshBasicMaterial({color:courtyardFinish(arcadeColors.yellow).shine,side:T.DoubleSide}));
   const rock=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.94,flatShading:true}));
   let facadeGlass;
   const enclosureMaterials=new Map();
@@ -425,23 +427,42 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     const span=alongX?plate.maxZ-plate.minZ:plate.maxX-plate.minX;
     const exit=basinExitMarks[plate.id];
     if(span>12*unit && !exit)return;
-    const marks=[];
+    const marks=[],indices=[];
+    const vertex=(x,z,rise)=>marks.push(x-cx,floor-plateFloorAt(plate,x,z)+rise,z-cz);
     if(exit){
       const mx=(plate.minX+plate.maxX)/2,mz=(plate.minZ+plate.maxZ)/2;
       if(x0<=mx && mx<x1 && z0<=mz && mz<z1){
-        for(const [side,along] of [[-.9,-.45],[0,.45],[0,.92],[-.9,-.45],[0,.92],[-.9,.02],
-          [0,.45],[.9,-.45],[.9,.02],[0,.45],[.9,.02],[0,.92]]){
-          const x=mx+(exit[0]*along+exit[1]*side)*unit,z=mz+(exit[1]*along-exit[0]*side)*unit;
-          marks.push(x-cx,floor-plateFloorAt(plate,x,z)+.45,z-cz);
+        const outline=[[-.9,-.45],[-.9,.02],[0,.92],[.9,.02],[.9,-.45],[0,.45]];
+        for(const rise of originalCourtyard?[3,0]:[.45]){
+          for(const [side,along] of outline)vertex(mx+(exit[0]*along+exit[1]*side)*unit,
+            mz+(exit[1]*along-exit[0]*side)*unit,rise);
+        }
+        indices.push(0,1,2,0,2,5,5,2,3,5,3,4);
+        if(originalCourtyard)for(let i=0;i<6;i++){
+          const j=(i+1)%6;
+          indices.push(i,i+6,j+6,i,j+6,j);
         }
       }
     }
     const quads=(left,right,near,far)=>{
       left=Math.max(left,x0);right=Math.min(right,x1);near=Math.max(near,z0);far=Math.min(far,z1);
       if(right<=left||far<=near)return;
-      for(const [x,z] of [[left,near],[left,far],[right,far],[left,near],[right,far],[right,near]]){
-        marks.push(x-cx,floor-plateFloorAt(plate,x,z)+.45,z-cz);
+      const i=marks.length/3;
+      if(!originalCourtyard){
+        vertex(left,near,.45);vertex(left,far,.45);vertex(right,far,.45);vertex(right,near,.45);
+        indices.push(i,i+1,i+2,i,i+2,i+3);
+        return;
       }
+      // A folded tread sits on the real grade. Six shared vertices keep
+      // the same position buffer size as the old pair of hovering triangles.
+      if(alongX){
+        vertex(left,near,0);vertex(left,far,0);vertex(right,far,0);vertex(right,near,0);
+        vertex(left,(near+far)/2,1.5);vertex(right,(near+far)/2,1.5);
+      }else{
+        vertex(left,far,0);vertex(right,far,0);vertex(right,near,0);vertex(left,near,0);
+        vertex((left+right)/2,far,1.5);vertex((left+right)/2,near,1.5);
+      }
+      indices.push(i,i+4,i+5,i,i+5,i+3,i+4,i+1,i+2,i+4,i+2,i+5,i,i+1,i+4,i+3,i+5,i+2);
     };
     const start=alongX?plate.minX:plate.minZ,end=alongX?plate.maxX:plate.maxZ;
     const sides=alongX?[plate.minZ,plate.maxZ]:[plate.minX,plate.maxX];
@@ -455,6 +476,7 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     if(!marks.length)return;
     const marksGeometry=own(new T.BufferGeometry());
     marksGeometry.setAttribute('position',new T.Float32BufferAttribute(marks,3));
+    marksGeometry.setIndex(indices);
     const ink=new T.Mesh(marksGeometry,markings);ink.terrainMarking=true;
     ink.position.set(cx,-floor,cz);ink.userData.staticGround=true;ink.userData.plateId=plate.id;stage.add(ink);
   }
@@ -462,7 +484,7 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
   // The procedural bowl and ribbon use the same integer vertices as the floors
   // under the runner. Two faces per cap suffice at either raster resolution.
   const panels=space.plates.filter(p=>!p.workshop && (p.region==='basin-skin'||p.region==='spiral-boards'));
-  const boardPaint=[0x64789c,0x697c9e].map(color=>own(new T.MeshBasicMaterial({color,side:T.DoubleSide})));
+  const boardPaint=(originalCourtyard?[0x00a4fa,0x00b3ff]:[0x64789c,0x697c9e]).map(color=>own(new T.MeshBasicMaterial({color,side:T.DoubleSide})));
   const ascentPaint=own(new T.MeshStandardMaterial({vertexColors:true,roughness:.84,flatShading:true}));
   for(const [i,p] of panels.entries()){
     const quad=p.corners??[[p.minX,p.minZ],[p.minX,p.maxZ],[p.maxX,p.maxZ],[p.maxX,p.minZ]];
@@ -476,7 +498,7 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
       const k=(j+1)%4;indices.push(j,j+4,k+4,j,k+4,k);
     }
     if(p.basinReturn){
-      const flight=p.basinReturn==='flight',colors=[],ink=new T.Color(p.color);
+      const flight=p.basinReturn==='flight',colors=[],ink=new T.Color(terrainPaint(p));
       const tread=ink.clone().lerp(new T.Color(0xffedd2),.48),underside=ink.clone().multiplyScalar(.48);
       for(let j=0;j<8;j++){
         const swatch=j>=4?underside:flight?tread:ink;
