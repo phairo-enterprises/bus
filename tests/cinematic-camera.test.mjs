@@ -113,6 +113,24 @@ test('sight testing follows oblique slabs, slopes, open underpasses, cabinet sol
   assert.equal(clearCameraSight({room},eye,at),false);
 });
 
+test('the automatic view holds a level sightline through a low opening and fits the whole sphere',()=>{
+  const floor={id:'deck',minX:-640,maxX:640,minZ:-640,maxZ:640,floor:430,thickness:12};
+  const ceiling={...floor,id:'overpass',floor:391,thickness:7};
+  const wall={x:0,z:0,halfWidth:240,halfDepth:240,top:390,bottom:430};
+  const walls=[{...wall,x:-300},{...wall,x:300},{...wall,z:300},{...wall,z:-300}];
+  const state={map:{id:'passage',spawn:[0,430],space:{plates:[floor,ceiling],solids:walls}},actor:{x:0,y:430,z:0}};
+  for(const aspect of [390/844,16/9]){
+    const {draw,camera}=fixture(state,aspect);
+    const shot=draw(state);
+    assert.equal(shot.id,'passage');
+    assert.equal(shot.eye.y,414);
+    assert.ok(clearCameraSight(state.map,shot.eye,{x:0,y:414,z:0}));
+    const body=new T.Vector3(0,-414,0).applyMatrix4(camera.matrixWorldInverse);
+    for(const i of [0,5])assert.ok(-body.z>=16*Math.hypot(1,camera.projectionMatrix.elements[i]));
+    assert.equal(draw(state),shot);
+  }
+});
+
 test('zones offer ordered viewpoints and a recoverable cross-zone shot without a global camera scan',()=>{
   const p={id:'ridge/one',minX:0,maxX:900,minZ:0,maxZ:100,floor:100};
   const q={...p,id:'spire',minX:920,maxX:1020};

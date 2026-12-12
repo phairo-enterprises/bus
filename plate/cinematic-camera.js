@@ -280,9 +280,11 @@ export function createCinematicCamera(){
     if(candidate)return current=candidate;
     // In a cramped passage, acquire a fixed eye *inside* the opening.
     // Keep that pose on subsequent frames until the subject leaves it.
-    for(const reach of [224,96,32]){
+    // Under a low bridge the horizontal shoulder ray may be the only
+    // opening. Even the last resort must frame a complete 32-unit sphere.
+    for(const reach of [224,96,3*avatarRadius])for(const lift of [reach/3,0]){
       for(const [dx,dz] of [[0,1],[1,0],[0,-1],[-1,0]]){
-        const eye={x:at.x+reach*dx,y:at.y-reach/3,z:at.z+reach*dz};
+        const eye={x:at.x+reach*dx,y:at.y-lift,z:at.z+reach*dz};
         if(clearCameraSight(map,eye,at))return current={id:'passage',name:map.name,eye,target:at,adjustable:true};
       }
     }
