@@ -175,3 +175,34 @@ test('the worker leaves private Android previews to the device',async()=>{
     listeners.fetch({request:new Request(new URL(path,self.location)),respondWith:assert.fail});
   }
 });
+
+test('the verified replacement carries only one in-flight Play across the exact same tab reload',async()=>{
+  const main=await readFile(new URL('../main.js',import.meta.url),'utf8');
+  const consume=main.slice(main.indexOf('    // Consume an interrupted Play'),main.indexOf('    if (player && (pendingWorldEntry'));
+  const key='map-stream:pending-play';
+  for(const state of ['idle','early','loading','another address','another worker','history']){
+    const target=new URL('https://example.org/#max-desktop=0');
+    const store=new Map(),sessionStorage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+    const old={scriptURL:'https://example.org/map-stream-worker.js?release=old'};
+    const next={scriptURL:'https://example.org/map-stream-worker.js?release='+marker,postMessage(){}};
+    const service={controller:old,getRegistration:async()=>({active:old}),register:async()=>{service.controller=next;return {active:next};}};
+    const document={documentElement:{dataset:{}},body:{classList:{contains:name=>name==='loading-game'&&state!=='idle'&&state!=='early'}},
+      getElementById:()=>({dataset:{playRequested:state==='early'?'true':undefined}})};
+    let reloaded;
+    const seen=new Promise(ok=>reloaded=ok);
+    const location={href:target.href,origin:target.origin,reload:reloaded};
+    const {ready}=boot(service,{pageOverrides:{document,location,sessionStorage}});
+    await Promise.race([seen,ready.then(()=>assert.fail('No reload'))]);
+    assert.equal(store.has(key),state!=='idle');
+    if(state==='another address')location.href+='x';
+    if(state==='another worker')service.controller=old;
+    const prompt=()=>{const immersionPrompt={dataset:{}};
+      runInNewContext(consume,{immersionPrompt,player:{},location,sessionStorage,navigator:{serviceWorker:service},
+        performance:{getEntriesByType:()=>[{type:state==='history'?'back_forward':'reload'}]}});
+      return immersionPrompt.dataset.playRequested;
+    };
+    assert.equal(prompt(),state==='early'||state==='loading'?'true':undefined);
+    assert.equal(store.has(key),false);
+    assert.equal(prompt(),undefined);
+  }
+});
