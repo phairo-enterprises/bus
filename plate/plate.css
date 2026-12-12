@@ -139,8 +139,6 @@ dialog h2{font:800 1.55rem/1.12 "Barlow","Segoe UI",sans-serif;letter-spacing:-.
 
 #plate:has(#panel[open]) :is(#driving-avatar-switch,#driving-vehicle-readout) { display:none; }
 
-body #plate #panel:has(.frame-comparison){width:calc(100% - 24px);max-height:94dvh}
-.frame-comparison{display:grid;gap:.5rem}
-.frame-comparison .comparison-actions{display:flex;flex-wrap:wrap;gap:.4rem}
-.frame-comparison .comparison-actions button{width:auto;flex:1}
-.frame-comparison canvas{display:block;position:static;width:auto;height:auto;max-width:100%;max-height:66dvh;margin:auto;cursor:crosshair}
+.frame-comparison{position:relative;width:fit-content;max-width:100%;margin:.4rem auto 0}
+.frame-comparison canvas{display:block;position:static;width:auto;height:auto;max-width:100%;max-height:32dvh}
+.frame-comparison span{position:absolute;transform:translate(-50%,-50%);width:10px;height:10px;border:1px solid white;border-radius:50%;box-shadow:0 0 0 1px black,inset 0 0 0 1px black;pointer-events:none}

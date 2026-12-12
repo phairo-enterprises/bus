@@ -1,0 +1,187 @@
+// .maxframe v1: uint32 LE manifest length, SHA-256 of the UTF-8 manifest,
+// manifest, then Fields / Outer sphere / Difference. Each plane is opaque
+// RGBA8 in top-left row order. Checksums detect corruption, not authorship.
+const schema='max.frame-comparison.v1';
+const planes=['fields','sphere','difference'];
+const prefixBytes=4+32, headerLimit=64*1024, pixelLimit=4096*4096;
+export const MAX_COMPARISON_BYTES=prefixBytes+headerLimit+pixelLimit*12;
+const checkedBlobs=new WeakMap();
+
+export function comparisonDimensions(width,height) {
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||
+     width>8192||height>8192||width*height>pixelLimit)
+    throw Error('Comparison dimensions exceed 8,192 per side or 16,777,216 pixels, or are invalid.');
+  return width*height*4;
+}
+
+const plain=value=>value!==null&&typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype;
+const exact=(obj,keys)=>plain(obj)&&Object.keys(obj).length===keys.length&&keys.every(key=>Object.hasOwn(obj,key));
+const text=value=>typeof value==='string'&&value.length<=512&&!/[\u0000-\u001f\u007f]/.test(value);
+function settings(value) {
+  return value===null||(plain(value)&&Object.keys(value).length<=64&&Object.entries(value).every(([key,v])=>
+    /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)&&key!=='prototype'&&key!=='constructor'&&
+    (v===null||Number.isFinite(v)||typeof v==='boolean'||text(v))));
+}
+function checkMetadata(meta) {
+  const identifiers=['mapId','environmentRevision','titleBuild','plateBuild','renderer'];
+  const groups=['camera','configured','effective'];
+  if(!exact(meta,['capturedAt','tick',...identifiers,...groups])||
+    !text(meta.capturedAt)||!Number.isFinite(Date.parse(meta.capturedAt))||
+    new Date(meta.capturedAt).toISOString()!==meta.capturedAt||
+    !(meta.tick===null||Number.isSafeInteger(meta.tick))||
+    identifiers.some(key=>meta[key]!==null&&!text(meta[key]))||groups.some(key=>!settings(meta[key])))
+    throw Error('Invalid comparison capture metadata.');
+}
+
+function checkPixels({fields,sphere,difference},length) {
+  for(const data of [fields,sphere,difference]){
+    if(!(data instanceof Uint8ClampedArray)||data.length!==length)throw Error('Incomplete comparison image.');
+  }
+  for(let i=0;i<length;i+=4){
+    if(fields[i+3]!==255||sphere[i+3]!==255||difference[i+3]!==255)
+      throw Error('Comparison images must be opaque.');
+    if(difference[i]!==Math.abs(fields[i]-sphere[i])||difference[i+1]!==Math.abs(fields[i+1]-sphere[i+1])||
+       difference[i+2]!==Math.abs(fields[i+2]-sphere[i+2]))
+      throw Error('Difference pixels disagree with the captured image pair.');
+  }
+}
+
+async function digest(data) {
+  if(!globalThis.crypto?.subtle)throw Error('SHA-256 is unavailable for comparison packages.');
+  return new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+}
+export async function planeHash(data) {
+  return Array.from(await digest(data),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+function remember(blob,{width,height,metadata}) {
+  // Immutable blobs produced or verified here can be saved without decoding
+  // three more full-size images. Never retain the pixel arrays in the index.
+  checkedBlobs.set(blob,{width,height,capturedAt:metadata.capturedAt});
+}
+
+export function validateComparison(record) {
+  const length=comparisonDimensions(record.width,record.height);
+  checkMetadata(record.metadata);
+  checkPixels(record,length);
+  return length;
+}
+
+export async function encodeComparison(record) {
+  const {width,height}=record,length=validateComparison(record);
+  const metadata=structuredClone(record.metadata);
+  const pixels=new Blob(planes.map(key=>record[key]));
+  const hashes=[];
+  // Read one frozen plane at a time to bound temporary hash buffers.
+  for(let i=0;i<planes.length;i++)
+    hashes.push(await planeHash(await pixels.slice(i*length,(i+1)*length).arrayBuffer()));
+  const header=new TextEncoder().encode(JSON.stringify({schema,width,height,metadata,hashes}));
+  if(header.length>headerLimit)throw Error('Comparison metadata exceeds the 64 KiB package limit.');
+  const prefix=new Uint8Array(prefixBytes);
+  new DataView(prefix.buffer).setUint32(0,header.length,true);
+  prefix.set(await digest(header),4);
+  const blob=new Blob([prefix,header,pixels],{type:'application/octet-stream'});
+  remember(blob,{width,height,metadata});
+  return blob;
+}
+
+export async function decodeComparison(blob) {
+  if(!(blob instanceof Blob)||blob.size<=prefixBytes||blob.size>MAX_COMPARISON_BYTES)
+    throw Error('Invalid comparison package size.');
+  const prefix=new Uint8Array(await blob.slice(0,prefixBytes).arrayBuffer());
+  const size=new DataView(prefix.buffer).getUint32(0,true);
+  let offset=prefixBytes+size;
+  if(!size||size>headerLimit||offset>=blob.size)throw Error('Invalid comparison manifest size.');
+  const header=new Uint8Array(await blob.slice(prefixBytes,offset).arrayBuffer());
+  if((await digest(header)).some((byte,i)=>byte!==prefix[i+4]))throw Error('Comparison metadata checksum failed.');
+  const manifest=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(header));
+  if(!exact(manifest,['schema','width','height','metadata','hashes'])||manifest.schema!==schema||
+    !Array.isArray(manifest.hashes)||manifest.hashes.length!==planes.length||
+    !manifest.hashes.every(hash=>typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)))
+    throw Error('Unrecognized comparison manifest.');
+  const {width,height,metadata,hashes}=manifest,length=comparisonDimensions(width,height);
+  if(offset+length*planes.length!==blob.size)throw Error('Comparison dimensions disagree with package size.');
+  checkMetadata(metadata);
+  const record={width,height,metadata};
+  for(const [i,key] of planes.entries()){
+    const data=new Uint8ClampedArray(await blob.slice(offset,offset+length).arrayBuffer());
+    if(await planeHash(data)!==hashes[i])throw Error('Comparison image checksum failed for '+key+'.');
+    record[key]=data;offset+=length;
+  }
+  checkPixels(record,length);
+  remember(blob,record);
+  return record;
+}
+
+function database(browser,name) {
+  return new Promise((resolve,reject)=>{
+    if(!browser.indexedDB)throw Error('Comparison storage is unavailable.');
+    const request=browser.indexedDB.open(name,1);
+    let blocked=false;
+    request.onupgradeneeded=()=>{
+      request.result.createObjectStore('catalog',{keyPath:'id',autoIncrement:true});
+      request.result.createObjectStore('packages');
+    };
+    request.onblocked=()=>{blocked=true;reject(Error('Comparison storage is blocked by another window.'));};
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{if(blocked)request.result.close();else resolve(request.result);};
+  });
+}
+function key(id) {
+  const n=Number(id);
+  if(!Number.isSafeInteger(n)||n<1||id!==String(n))throw Error('Choose a saved comparison.');
+  return n;
+}
+
+export function comparisonStore(browser=window) {
+  return comparisonArchive(browser,'max.frame-comparisons',async blob=>{
+    if(!checkedBlobs.has(blob))await decodeComparison(blob);
+    return checkedBlobs.get(blob);
+  },decodeComparison);
+}
+
+// Pairs and sequences have separate private catalogs. Both commit an entire
+// payload and its small index row together in a single strict transaction.
+export function comparisonArchive(browser,databaseName,describe,decode) {
+  async function transact(mode,operation) {
+    const db=await database(browser,databaseName);
+    try{
+      return await new Promise((resolve,reject)=>{
+        const tx=db.transaction(['catalog','packages'],mode,mode==='readwrite'?{durability:'strict'}:undefined);
+        let request;
+        tx.oncomplete=()=>resolve(request.result);
+        tx.onabort=()=>reject(tx.error??Error('Comparison storage transaction interrupted.'));
+        try{request=operation(tx.objectStore('catalog'),tx.objectStore('packages'));}
+        catch(error){tx.abort();reject(error);}
+      });
+    }finally{db.close();}
+  }
+  return {
+    async list() {
+      const rows=await transact('readonly',catalog=>catalog.getAll());
+      return rows.reverse().map(row=>({...row,id:String(row.id)}));
+    },
+    async save(name,blob) {
+      if(typeof name!=='string'||!name.trim()||name.trim().length>100||!text(name.trim()))
+        throw Error('Enter a comparison name of 1–100 characters.');
+      const entry={name:name.trim(),...await describe(blob)};
+      const id=await transact('readwrite',(catalog,packages)=>{
+        const add=catalog.add(entry);
+        add.onsuccess=()=>packages.add(blob,add.result);
+        return add;
+      });
+      return {...entry,id:String(id)};
+    },
+    async open(id) {
+      const blob=await transact('readonly',(_,packages)=>packages.get(key(id)));
+      if(!blob)throw Error('Saved comparison unavailable.');
+      return decode(blob);
+    },
+    async remove(id) {
+      const n=key(id);
+      await transact('readwrite',(catalog,packages)=>{
+        catalog.delete(n);
+        return packages.delete(n);
+      });
+    }
+  };
+}
