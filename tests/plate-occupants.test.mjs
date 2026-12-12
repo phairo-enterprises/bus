@@ -104,6 +104,62 @@ test('an untagged rider leaves and rejoins the moving upper deck without selecti
   }finally{batch.dispose();}
 });
 
+test('point uploads compare represented float32 values and retain pending edits across a skipped paint',()=>{
+  const batch=createPlateOccupants(T),camera=new T.PerspectiveCamera(50,1,1,30000),snapshots=new Map();
+  const roster=new Map(Array.from({length:6},(_,i)=>[i,player(i+.1,-16000,0x2483ed+i)]));
+  const update=(source=false)=>batch.update(roster,snapshots,camera,100,source);
+  try{
+    update();
+    const {position,color,actorDiameter}=batch.dots.geometry.attributes;
+    const attrs=[position,color,actorDiameter];
+    const versions=()=>attrs.map(attr=>attr.version);
+    const before=versions();
+    for(const attr of attrs)attr.onUploadCallback();
+    roster.get(3).position.x+=1e-10;
+    update();
+    assert.deepEqual(versions(),before);
+    roster.get(4).position.x+=1;
+    update();
+    assert.deepEqual(position.updateRange,{offset:12,count:3});
+    assert.deepEqual(versions(),[before[0]+1,before[1],before[2]]);
+    // No draw between the high-slot edit and the lower edit. A shorter
+    // active range must not erase the first change when the slot returns.
+    const held=roster.get(4);
+    roster.delete(4);roster.delete(5);update(true);
+    roster.get(1).position.x-=1;
+    roster.get(2).userData.plateOccupant.tint=0;
+    update();
+    assert.deepEqual(position.updateRange,{offset:3,count:12});
+    assert.deepEqual(color.updateRange,{offset:6,count:3});
+    assert.equal(actorDiameter.updateRange.count,-1);
+    for(const attr of attrs)attr.updateRange.count=-1;
+    const applied=versions();
+    roster.set(4,held);update();
+    assert.deepEqual(versions(),applied);
+    assert.equal(position.getX(4),Math.fround(held.position.x));
+    for(let i=5;i<12;i++)roster.set(i,player(i,-16000,0x113548));
+    update();
+    assert.notEqual(batch.dots.geometry.attributes.position,position);
+    assert.equal(batch.dots.geometry.attributes.position.getX(11),11);
+  }finally{batch.dispose();}
+});
+
+test('a focal length change only uploads diameters of dots larger than two pixels',()=>{
+  const batch=createPlateOccupants(T),camera=new T.PerspectiveCamera(50,1,1,30000);
+  const captures=new Map([['city',plateCapture()]]);
+  const roster=new Map([[0,player(0,-16000,1)],[1,player(1,-1000,2)],[2,player(2,-16000,3)]]);
+  try{
+    batch.update(roster,captures,camera,100);
+    const {position,color,actorDiameter}=batch.dots.geometry.attributes;
+    for(const attr of [position,color,actorDiameter])attr.onUploadCallback();
+    batch.update(roster,captures,camera,110);
+    assert.equal(position.updateRange.count,-1);
+    assert.equal(color.updateRange.count,-1);
+    assert.deepEqual(actorDiameter.updateRange,{offset:1,count:1});
+    assert.equal(actorDiameter.getX(1),Math.fround(32*110/1000));
+  }finally{batch.dispose();}
+});
+
 test('point-backed groups can skip rendering without moving children, badges, riders or custom hooks',()=>{
   const batch=createPlateOccupants(T),stage=new T.Group(),scene=new T.Scene();
   const camera=new T.PerspectiveCamera(50,1,1,30000),snapshots=new Map();
