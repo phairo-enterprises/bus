@@ -256,3 +256,58 @@ test('a retired branch tick page and field cannot displace a newer seek in the s
   assert.equal(f.holds,0);
   assert.deepEqual(f.errors,[]);
 });
+
+const navigation=(type,persisted)=>document.defaultView.dispatchEvent(Object.assign(new Event(type),{persisted}));
+for(const state of ['coverage','paused','running','inspect','playback','seek'])
+  test('a cached page resumes with usable recorder controls and the same parked session · '+state,async t=>{
+    const f=fixture(t),{game,world,press}=f;
+    game.step(6);
+    const original=game.getState(),history=world.recorder.history.save();
+    press('recorder');
+    if(state!=='coverage'){
+      press('freeze');press('jump');press('step');
+      if(state==='running'){press('run');game.step(7);}
+      if(state==='inspect')press('inspect');
+      if(state==='playback'||state==='seek'){
+        await press('replay-branch');
+        press(state==='seek'?'seek':'play');
+      }
+    }
+    const branch=game.getState(),draft=world.recorder.history.save();
+    navigation('pagehide',true);
+    navigation('pageshow',true);
+    if(state==='coverage'){
+      press('freeze');assert.ok(world.recorder.frozen);
+    }else{
+      assert.equal(world.recorder.running,false);
+      assert.ok(f.callback==null);
+      if(state==='inspect'||state==='seek')f.enter('12');
+      if(state==='playback'||state==='seek'){
+        assert.equal(f.holds,1);press('exit');
+      }
+      assert.equal(f.holds,0);
+      assert.equal(f.deck.pageId,'dev-native-recorder');
+      assert.equal(world.recorder.frozen,true);
+      assert.deepEqual(game.getState().actor,branch.actor);
+      assert.deepEqual(world.recorder.history.save(),draft);
+      press('step');assert.equal(game.getState().tick,branch.tick+12);
+    }
+    press('return');
+    assert.equal(f.page.id,'dev-saved-work');
+    assert.equal(world.recorder.frozen,false);
+    assert.deepEqual(game.getState().actor,original.actor);
+    assert.deepEqual(world.recorder.history.save(),history);
+    assert.deepEqual(f.errors,[]);
+  });
+
+test('leaving an uncached replay releases the playback hold and parked branch once',async t=>{
+  const f=fixture(t),{game,world,press}=f;
+  game.step(6);
+  const history=world.recorder.history.save();
+  press('recorder');press('freeze');press('step');await press('replay-branch');
+  press('play');assert.equal(f.holds,1);
+  navigation('pagehide',false);f.deck.openApps();
+  assert.equal(f.holds,0);assert.equal(f.callback,null);
+  assert.equal(world.recorder.frozen,false);assert.equal(game.getState().tick,6);
+  assert.deepEqual(world.recorder.history.save(),history);
+});

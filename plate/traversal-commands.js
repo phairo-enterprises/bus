@@ -10,6 +10,21 @@ import {decodePhoneSource,openPhoneTraversal} from './phone-traversal-commands.j
 import {draftKey,readRouteEntry as read,retainCapture,storeTraversal} from './traversal-catalog.js';
 export {storeTraversal};
 
+// New IDs bind the original byte digest and both local labels. Older
+// content-addressed records used the source text directly.
+const gpxKey=(evidence,mover,mode)=>sha256(JSON.stringify([evidence,mover,mode]));
+async function verifyGpx({id,digest,mover,mode},{bytes,source}){
+  const original=Boolean(bytes||digest||/^gpx:/.test(id));
+  if(typeof source!=='string')throw Error('GPX source missing.');
+  if(original&&(!bytes||!digest||await hashReplay(bytes)!==digest||
+      new TextDecoder('utf-8',{fatal:true}).decode(bytes)!==source))
+    throw Error('GPX source differs from retained file.');
+  if(original||/^[a-f0-9]{64}$/.test(id)){
+    const key=(original?'gpx:':'')+await gpxKey(original?digest:source,mover,mode);
+    if(key!==id)throw Error('GPX source or route labels no longer match the recorded identity.');
+  }
+}
+
 // XML decimals cannot use JavaScript's exponential notation. Expand the
 // shortest round-tripping representation without rounding a measured fix.
 function gpxDecimal(value){
@@ -42,8 +57,8 @@ export function traversalApp(ctx) {
         if(!active())return;
         let row;
         const recording=await decodePhoneSource(source,undefined,{current:active,
-          async retain(id,points){
-            row=await storeTraversal({kind:'phone',id,source,filename:file.name,savedAt:Date.now(),points});
+          async retain(id,points,original){
+            row=await storeTraversal({kind:'phone',id,source:original,filename:file.name,savedAt:Date.now(),points});
           }});
         if(active())openPhoneTraversal(ctx,row,recording,home);
       }catch(error){if(active())ctx.toast(error.message);}
@@ -54,12 +69,14 @@ export function traversalApp(ctx) {
     const active=beginRequest();
     if(!mover.trim() || !mode.trim()) throw Error('Identify the mover and travel mode.');
     if(file.size>16*1024*1024)throw Error('The GPX file exceeds 16 MiB.');
-    const bytes=await file.arrayBuffer();
+    const input=await file.arrayBuffer();
     if(!active())return;
+    // Keep one snapshot for decoding, hashing, retention and immediate export.
+    const bytes=input.slice(0);
     const source=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
     const parsed=parseGpx(source,{mover,mode});
     const digest=await hashReplay(bytes);
-    const key='gpx:'+await sha256(JSON.stringify([digest,mover,mode]));
+    const key='gpx:'+await gpxKey(digest,mover,mode);
     const row={id:key,digest,mover,mode,filename:file.name,savedAt:Date.now(),points:parsed.pointCount,metres:parsed.metres};
     if(!active())return;
     await storeTraversal({...row,source,bytes},captured?revision:undefined);
@@ -141,9 +158,7 @@ export function traversalApp(ctx) {
         const recording=await decodePhoneSource(entry.source,row.id,{current:active});
         if(active())openPhoneTraversal(ctx,row,recording,home);
       }else{
-        if(row.digest && (!entry.bytes || await hashReplay(entry.bytes)!==row.digest ||
-          new TextDecoder('utf-8',{fatal:true}).decode(entry.bytes)!==entry.source))
-          throw Error('GPX source differs from retained file.');
+        await verifyGpx(row,entry);
         if(active())detail({...row,bytes:entry.bytes},parseGpx(entry.source,row));
       }
     }catch(error){if(active())ctx.toast(error.message);}

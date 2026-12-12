@@ -44,7 +44,10 @@ export function nativeVariant(value){
   return {component,plan};
 }
 
-function restoreVariant({revision,preset,source,sourceDigest}){
+function restoreVariant(trial){
+  const {revision,preset,source,sourceDigest}=trial?.component??{};
+  if(!source || typeof source!=='object' || !named(sourceDigest))
+    throw Error('Missing retained movement component or source.');
   if(revision)return {format:variantFormat,version:1,...revision,source,sourceDigest,...(preset?{preset}:{})};
   return preset??source;
 }
@@ -84,7 +87,9 @@ export function compareNativeVariants(scene,variants,range={}){
   const record=scene.sharedPlate.nativeRecording;
   const rows=new Map(record.details.map(row=>[row[0],row]));
   const steps=new Map(record.exact.steps.map(step=>[step.tick,step]));
-  const windows=new Map(record.exact.collisions.map(item=>[item.digest,item.data])),geometry=new Map();
+  const windows=new Map(),geometry=new Map();
+  // An unreadable entry outside the verified interval cannot supply a window.
+  for(const item of record.exact.collisions)if(typeof item?.digest==='string')windows.set(item.digest,item.data);
   const layouts=nativeLayouts(record.exact);
   const seed=structuredClone(steps.get(first).seed),actions=[];
   const original={kind:'historical',trajectory:[],events:[]};
@@ -120,7 +125,7 @@ export function readNativeTrials(scene,saved){
   if(item?.format!==format || item.reference!==nativeTrialReference(scene))throw Error('Movement trials require their original recording.');
   if(!Array.isArray(item.trials) || !item.trials.length || item.trials.length>8 ||
       !Array.isArray(item.actions) || item.actions.length>PLATE_HZ*30)throw Error('Invalid native trial length.');
-  const checked=compareNativeVariants(scene,item.trials.map(row=>restoreVariant(row.component)),item);
+  const checked=compareNativeVariants(scene,item.trials.map(restoreVariant),item);
   if(digest(checked)!==digest(item))throw Error('Retained movement trial differs from its replay.');
   return checked;
 }

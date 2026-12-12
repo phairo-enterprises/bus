@@ -30,7 +30,7 @@ export function openNativeRecorder(ctx,back) {
     closed=true;
     if(frame!==null)win.cancelAnimationFrame(frame);
     doc.removeEventListener('visibilitychange',suspend);
-    win.removeEventListener('pagehide',close);
+    win.removeEventListener('pagehide',hide);
     try {if(parked)recorder.return();}
     finally {release();}
   }
@@ -48,7 +48,16 @@ export function openNativeRecorder(ctx,back) {
     return ()=>{if(owner===visit)close();};
   }
   function suspend(){
-    if(doc.hidden && recorder.running)attempt(()=>{pause();show();})();
+    if(doc.hidden)pauseBranch();
+  }
+  function hide(event){
+    // A cached page keeps the mounted keyboard and any nested replay.
+    // Pause both clocks without disposing the parked player underneath.
+    if(event.persisted)pauseBranch();
+    else close();
+  }
+  function pauseBranch(){
+    if(recorder.running)attempt(()=>{pause();show();})();
   }
   function paint() {
     const h=recorder.history,r=h.range();
@@ -151,6 +160,6 @@ export function openNativeRecorder(ctx,back) {
     ].join(' · '),content,items,onClose:cleanup,back:attempt(()=>finish())});
   }
   doc.addEventListener('visibilitychange',suspend);
-  win.addEventListener('pagehide',close);
+  win.addEventListener('pagehide',hide);
   attempt(show)();
 }

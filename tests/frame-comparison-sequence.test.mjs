@@ -8,7 +8,7 @@ import {planSequence,captureSequence,decodeSequence,sequenceStore} from '../plat
 import {openComparisonSequences} from '../plate/frame-comparison-sequence-commands.js';
 import {createSavedScenePresentation} from '../plate/saved-scene-presentation.js';
 import {createFeatureKeyboard} from '../plate/feature-keyboard.js';
-import {comparisonStore} from '../plate/frame-comparison-record.js';
+import {comparisonStore,encodeComparison} from '../plate/frame-comparison-record.js';
 import {measureRegion} from '../plate/frame-comparison-region.js';
 import {WORLD_ACTIVITY_MAPS} from '../plate/activities-world.js?v=local-world-20261202-2';
 import {createCityTectonics} from '../plate/city-tectonics.js';
@@ -282,4 +282,23 @@ test('the comparison target cannot retain a reference to a shared activity room 
       {...frame,actor:{...frame.actor,x:frame.actor.x+1}},submit,current)};
     await assert.rejects(captureSequence(plan,proxy,()=>({environmentRevision:'fixture'}),()=>true),/selected pose/);
   }finally{adapter.destroy();}
+});
+
+test('matching pair checksums cannot substitute for a complete replay source and clock',async t=>{
+  const {capture}=fixture(t),plan=planSequence(replay(),'121 130');
+  const sequence=await capture(plan);
+  for(const [field,value] of [
+    ['replayFormat',undefined],['replayFormat',' '],['replayHz',undefined],['replayHz',0],
+    ['replayHz',-120],['replayHz','120'],['sequenceId',true],['replayRoom',42]
+  ]){
+    const blobs=[];
+    for(const index of [0,1]){
+      const frame=await sequence.open(index);
+      if(value===undefined)delete frame.metadata.effective[field];
+      else frame.metadata.effective[field]=value;
+      blobs.push(await encodeComparison(frame));
+    }
+    await assert.rejects(decodeSequence(blobs),/replay comparison source/,field+' '+String(value));
+  }
+  assert.deepEqual((await decodeSequence(sequence.packages)).ticks,[121,130]);
 });

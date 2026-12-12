@@ -50,10 +50,10 @@ export function textMeStore(browser = window) {
     return db;
   }
 
-  function all(db, name='documents') {
+  function all(db, name='documents', key) {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(name, 'readonly');
-      const request = tx.objectStore(name).getAll();
+      const request = tx.objectStore(name).getAll(key);
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = () => reject(tx.error || Error('The document history could not be read.'));
     });
@@ -90,7 +90,15 @@ export function textMeStore(browser = window) {
             throw Error('Draft changed. Reopen the saved revision.');
           if (operation==='save') {
             next={...draft,revision:draft.revision+1,updatedAt:Date.now()};
+            // Verify the exact draft before commit so an inconsistent write rolls back.
+            const expected=JSON.stringify(next);
             drafts.put(next);
+            const check=drafts.get(next.id);
+            check.onsuccess=()=>{
+              try {
+                if(JSON.stringify(check.result)!==expected)throw Error('Draft verification failed.');
+              } catch(error){failure=error;tx.abort();}
+            };
           } else {
             if (operation==='issue') {
               if (prior.source!==draft.source || prior.sourceHash!==draft.sourceHash ||
@@ -154,8 +162,8 @@ export function textMeStore(browser = window) {
       const snapshot=structuredClone(records);
       return importTextMeRecords(await required(),snapshot);
     },
-    async drafts() {
-      const rows=await all(await required(),'drafts');
+    async drafts(id) {
+      const rows=await all(await required(),'drafts',id);
       return rows.sort((a,b)=>b.updatedAt-a.updatedAt);
     },
     async saveDraft(input) {

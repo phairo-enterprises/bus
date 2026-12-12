@@ -1,5 +1,5 @@
 import {workspaceFileLimit} from './development-workspace.js';
-import {comparisonIdentity,comparisonName,comparisonStore,decodeComparison} from './frame-comparison-record.js';
+import {checkComparisonCatalog,comparisonIdentity,comparisonName,comparisonStore,decodeComparison} from './frame-comparison-record.js';
 import {decodeSequence,sequenceStore} from './frame-comparison-sequence.js';
 
 const exact=(value,keys)=>value && typeof value==='object' && !Array.isArray(value) &&
@@ -75,10 +75,7 @@ function owner(store,kind,label,sequence){
       }
       limit(row.name,blobs,size);
       const decoded=await verify(blobs);
-      if(decoded.width!==row.width||decoded.height!==row.height||
-        (sequence?decoded.capturedAt:decoded.metadata.capturedAt)!==row.capturedAt||
-        sequence&&JSON.stringify(decoded.ticks)!==JSON.stringify(row.ticks))
-        throw Error('Comparison catalog disagrees with the verified package.');
+      checkComparisonCatalog(row,decoded);
       const frames=[];
       for(const item of blobs)frames.push(Object.freeze({type:item.type,data:await encode(item)}));
       const payload=Object.freeze({name:row.name,frames:Object.freeze(frames)});

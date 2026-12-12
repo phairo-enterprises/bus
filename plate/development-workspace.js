@@ -3,6 +3,7 @@ import {workspaceRecovery,withWorkspaceLock} from './workspace-recovery.js';
 export const workspaceFileLimit=96e6;
 const format='max-development-workspace';
 const keyOf=(kind,id)=>kind+'/'+id;
+const choicesFor=owner=>owner.choices??['keep',owner.copyId?'copy':'replace'];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const label=value=>typeof value==='string' && value.length>0 && value.length<=512 && !/[\x00-\x1f]/.test(value);
 const fields=(object,names)=>object && typeof object==='object' && Object.keys(object).length===names.length &&
@@ -80,7 +81,7 @@ export function createWorkspace({owners,reviewLabel,storage=globalThis.localStor
       await owner.validate(entry.payload,row.id);
       const prior=structuredClone(await owner.read(row.id)??null);
       const status=prior===null?'add':await matches(owner,prior,entry)?'same':'conflict';
-      const choices=status==='conflict'?[...(owner.choices??['keep',owner.copyId?'copy':'replace'])]:[];
+      const choices=status==='conflict'?[...choicesFor(owner)]:[];
       // A file caption cannot identify the destination of a replacement.
       // Display the validated source and the actual local owner side by side.
       if(reviewLabel){
@@ -96,15 +97,36 @@ export function createWorkspace({owners,reviewLabel,storage=globalThis.localStor
     reviews.set(review,plan);
     return review;
   }
+  function checkPlan(plan,status){
+    if(!Array.isArray(plan) || !plan.length || !label(status?.id) || status.partial!==true ||
+      !Number.isSafeInteger(status.done) || status.done<0 || status.done>plan.length ||
+      !Number.isSafeInteger(status.skipped) || status.skipped<0 || status.total>2048 ||
+      status.total!==plan.length+status.skipped)throw Error('Invalid workspace recovery plan.');
+    // Preserve all source and copy reservations, including completed steps.
+    // Two empty targets can otherwise validate independently before colliding.
+    const reserved=new Set();
+    for(const row of plan){
+      if(!label(row?.kind) || !label(row.id) || !label(row.label) || !label(row.target) ||
+        row.payload==null || row.expected===undefined)throw Error('Invalid workspace recovery item.');
+      for(const id of row.id===row.target?[row.id]:[row.id,row.target]){
+        const key=keyOf(row.kind,id);
+        if(reserved.has(key))throw Error('Invalid workspace recovery target.');
+        reserved.add(key);
+      }
+    }
+  }
   async function apply({plan,status}){
-    if(!Array.isArray(plan) || !Number.isSafeInteger(status.done) || status.done<0 ||
-      status.done>plan.length || status.total!==plan.length+status.skipped)throw Error('Invalid workspace recovery plan.');
+    checkPlan(plan,status);
     // Validate the entire remaining selection before the first write. A tab
     // may have edited a later item since the recovery checkpoint.
     for(const row of plan.slice(status.done)){
       const owner=requireOwner(row.kind);
-      identity(row.kind,row.id,row.label);
-      if(!label(row.target) || (row.target!==row.id && !owner.copyId))throw Error('Invalid recovery target.');
+      if(row.target!==row.id){
+        if(!owner.copyId || !choicesFor(owner).includes('copy') || row.expected!==null)
+          throw Error('Invalid workspace recovery copy.');
+      }else if(row.expected!==null && !choicesFor(owner).includes('replace')){
+        throw Error('Invalid workspace recovery replacement.');
+      }
       await owner.validate(row.payload,row.id);
       const current=await owner.read(row.target)??null;
       if(!equal(current,row.expected) && !await matches(owner,current,row))throw changed(row);
