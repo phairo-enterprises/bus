@@ -1,10 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
 import {introBuffer,grids,gridAt,createDesktopImmersion} from '../plate/desktop-immersion.js';
 import {readFieldRadii,centerRasterMode,setCenterRaster} from '../plate/plate-display.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+test('only the exact desktop launch hints select a hosted entrance buffer',async()=>{
+  const source=await readFile(new URL('../cave-controls.js',import.meta.url),'utf8');
+  const prefix=source.slice(0,source.indexOf('let pageSuspended'));
+  const read=new Function('window','document','location','return '+prefix.slice(prefix.indexOf('(() =>'))+
+    'return desktop ? desktopHeight : null;})();');
+  function launch(url,legacy,top=true,immersion=true){
+    const window={maxDesktopIntroHeight:legacy};
+    window.top=top?window:{};
+    const document={body:{classList:{contains:()=>immersion}},getElementById:()=>null};
+    return read(window,document,new URL(url));
+  }
+  const site='https://backupstrats.com/';
+  for(const height of [0,2160,4320]){
+    assert.equal(launch(site+'#max-desktop='+height),height);
+    assert.equal(launch('http://127.0.0.1:3181/',height),height);
+  }
+  for(const url of [site,site+'?max-desktop=2160',site+'#max-desktop=',site+'#max-desktop=1000',
+      site+'#max-desktop=2160&max-desktop=4320',site+'plate/#max-desktop=2160',
+      'https://example.org/#max-desktop=2160'])assert.equal(launch(url),null,url);
+  assert.equal(launch(site+'#max-desktop=2160',undefined,false),null);
+  assert.equal(launch(site+'#max-desktop=2160',undefined,true,false),null);
+});
 
 test('desktop output preserves aspect and CSS size across native, UHD and high-DPI windows',()=>{
   assert.deepEqual(introBuffer(1280,720,1,0,8192),{width:1280,height:720});

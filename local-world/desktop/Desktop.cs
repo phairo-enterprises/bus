@@ -94,10 +94,6 @@ internal sealed class Desktop : Form {
                 if (!e.IsUserInitiated || !Uri.TryCreate(e.Uri, UriKind.Absolute, out uri) ||
                     uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0) e.Handled = true;
             };
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if (window === window.top && location.origin === '" + GameSite.GetLeftPart(UriPartial.Authority) + "' && location.pathname === '/') " +
-                "Object.defineProperty(window,'maxDesktopIntroHeight',{value:" + introHeight + "});");
-            if (closing) return;
             core.ContainsFullScreenElementChanged += (sender, e) => {
 #if MAX_BENCHMARK
                 if (benchmark) return;
@@ -118,8 +114,9 @@ internal sealed class Desktop : Form {
 #endif
             // Revalidate the entry. The website owns the release and its
             // content-addressed cache, including the first uncached visit.
-            var request = env.CreateWebResourceRequest(GameSite.AbsoluteUri, "GET", null, "Cache-Control: no-cache\r\n");
-            core.NavigateWithWebResourceRequest(request);
+            core.AddWebResourceRequestedFilter(GameSite.AbsoluteUri, CoreWebView2WebResourceContext.Document);
+            core.WebResourceRequested += (sender, e) => { e.Request.Headers.SetHeader("Cache-Control", "no-cache"); };
+            core.Navigate(GameSite.AbsoluteUri + "#max-desktop=" + introHeight);
 #if MAX_BENCHMARK
             if (benchmark) {
                 await Task.Delay(TimeSpan.FromMinutes(3));
