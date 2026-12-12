@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {arcadeColors,courtDeck,courtyardFinish,arcadeFinish,authoredTerrainColor,terrainPaint} from '../plate/arcade-palette.js';
-import {buildCourt,courtPlate} from '../plate/arcade-court.js';
+import {buildCourt,courtPlate,court} from '../plate/arcade-court.js';
 import {addTerrainPreviews} from '../plate/terrain-preview.js';
 import {graphicsEdition,setGraphicsEdition,lightEnamelFacet} from '../plate/graphics-edition.js';
 import {buildPaving,worldSpace} from '../plate/world-landmarks.js';
@@ -104,6 +104,19 @@ test('a clear walking panel covers the recessed deck between the four glazed cor
     tones.add(new T.Color().fromBufferAttribute(body.geometry.attributes.color,backing.face.a).getHex());
   }
   assert.ok(tones.size>=4);
+  // A backing visible from overhead can disappear behind a panel seam at
+  // the avatar eye. Check the ordinary Start and both ends of the center lane.
+  const sight=new T.Raycaster();
+  for(const z of [116,231,minZ+1,maxZ-1]){
+    sight.ray.origin.set(390,-floor+court.radius,z);
+    for(let t=minZ+2;t<maxZ;t+=3){
+      ray.ray.origin.set(390,5,t);
+      const [{point}]=ray.intersectObject(body);
+      sight.ray.direction.subVectors(point,sight.ray.origin).normalize();
+      const hit=sight.intersectObject(body)[0];
+      assert.ok(hit && hit.point.distanceTo(point)<.001,'No clipped floor from z='+z+' to '+t);
+    }
+  }
   for(const pane of panes){
     const {min,max}=new T.Box3().setFromObject(pane);
     assert(min.x===minX || max.x===maxX);
