@@ -3808,7 +3808,7 @@ function paintObservationPanes(snapshot,options,compact,opacity){
     regularFeed:options.feeds?.some(request=>request.source==='regular')};
 }
 function refreshMapPresentation(){
-  lastPinSample=null;
+  lastPinSample=null;loadoutRepaint=true;
   if(!ObservationMap.panes.includes('first') || ObservationMap.mode!=='second')dockViews.clear();
   root.dataset.observationView=ObservationMap.mode;
   touchDeck?.refresh();
@@ -3847,13 +3847,18 @@ const campaignForecast={
   get predictionRevision(){return cabinetPredictionRevision();},
   turnPredictions:()=>cabinetTurnPredictions()
 };
-let mapRequested=false;
+let mapRequested=false,dockCheckPending=true,paintedDockBounds,paintedDockRatio;
+function dockBounds(){
+  const dock=observationMap.parentElement;
+  return [root.clientWidth,root.clientHeight,dock.clientWidth,dock.clientHeight,dock.offsetLeft,dock.offsetTop];
+}
 
 let settingsFrame=null;
 const staticMenus=new Set(['','camera','graphics','settings','minimap','frame-comparison','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
 function syncDisplayLoadout(){
+  dockCheckPending=true;
   const extra=commandBoard?.loadoutVisible?.('extraView')!==false;
   const status=commandBoard?.loadoutVisible?.('status')!==false;
   const mapChanged=extra!==extraViewVisible,statusChanged=status!==statusVisible;
@@ -4005,6 +4010,9 @@ function frame(time) {
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}
+  // A map or equipment change can select a different saved dock. Apply it
+  // before measuring the panes and capturing the image for a held turn.
+  if(!hollow.visible)updateHud(local);
   const activeMode=scoped?'second':ObservationMap.mode;
   const viewMode=extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
   const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
@@ -4023,6 +4031,12 @@ function frame(time) {
     root.dataset.mapSize=ObservationMap.size;
     loadoutRepaint=true;
   }
+  // A fixed-height dock can change pane widths when the display or size
+  // setting changes. A held turn may have no later paint to correct it.
+  const dockChanged=showMap && (loadoutRepaint || paintedDockRatio!==devicePixelRatio ||
+    dockCheckPending && dockBounds().some((value,i)=>value!==paintedDockBounds?.[i]));
+  dockCheckPending=false;
+  if(dockChanged){lastPinSample=null;loadoutRepaint=true;}
   const showForwardVision=()=>!showMap || normal>0;
   let mapWork=null;
   const feeds=[];
@@ -4141,6 +4155,8 @@ function frame(time) {
       x:state.actor.x,y:state.actor.y,z:state.actor.z,activity:state.openingActivity,adapter:renderer.graphicsDevice?.()??'Canvas 2D',actorLight:renderer.actorLighting?.(),draw:renderer.drawSubmissions?.()});
     loadoutRepaint=false;
     if(showMap)paintedPinRevision=minimapPins.revision;
+    // An auto-sized dock has its final dimensions only once the row is visible.
+    if(dockChanged){paintedDockBounds=dockBounds();paintedDockRatio=devicePixelRatio;}
     paintedMap=state.map;lastPaint=time;
   }
   if(currentDialog==='graphics'){
@@ -4155,8 +4171,7 @@ function frame(time) {
     }
   }
   if(game.driving.pose)updateDrivingControls();
-  if (!hollow.visible) updateHud(local);
-  else {
+  if(hollow.visible){
     drawTurnControls(currentCabinetTurn(),hollow.plate??local);
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
