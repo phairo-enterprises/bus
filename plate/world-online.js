@@ -607,7 +607,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     schedule();
     return result;
   }
-  return {join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet,state:()=>current,
+  return {get publicDatabase(){return seat?transport.publicDatabase(seat.token):null;},
+    join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet,state:()=>current,
     networkPressure,captureTurnWire,admitTurnWire(turn){
       if(!seat || !turn.script?.wire)return;
       if(!(seat.courtyardPose && !seat.plateId && room==='world'))pendingTurnWire=makeTurnCommand(turn);

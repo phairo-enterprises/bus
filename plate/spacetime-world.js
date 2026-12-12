@@ -330,5 +330,6 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
   function workRecord(id,packet){return call(connection(id),'world_work_record',[id,JSON.stringify(packet)]);}
-  return {join,sync,leave,spectate,workRecord,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
+  return {publicDatabase:id=>connection(id).base,
+    join,sync,leave,spectate,workRecord,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
 }

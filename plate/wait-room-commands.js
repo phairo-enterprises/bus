@@ -1,4 +1,5 @@
 import {openWaitSpeechCommands} from './wait-speech-commands.js';
+import {roomFileActions} from './wait-room-files.js';
 
 const action=(id,label,run,disabled=false)=>({id,label,run,disabled});
 
@@ -25,7 +26,7 @@ export function openWaitRoomCommands(ctx,roomId=null){
   const inspect=id=>openWaitRoomCommands(ctx,id);
   const text=()=>openWaitTextCommands(ctx);
   const connection=()=>ctx.openConnection(root);
-  const signature=()=>JSON.stringify([world.live(),rooms.available(),rooms.state().version,world.chatVersion(),
+  const signature=()=>JSON.stringify([world.live(),rooms.available(),rooms.state().version,rooms.state().retention,world.chatVersion(),
     world.peerSession?.state().localSpeech,roomId && rooms.nearEntrance(rooms.state().rooms.find(room=>room.id===roomId))]);
   const status=[world.live()?'Shared World':'Device only',world.status().name].filter(Boolean).join(' · ');
   const base=[action('connection','Shared connection',connection),action('text','Text view',text),
@@ -51,20 +52,19 @@ export function openWaitRoomCommands(ctx,roomId=null){
   };
   const goToCurrent=view=>inspect(view.currentId);
   function speechAction(refresh){
-    return action('speak','Speak here',()=>ctx.edit('Speech · up to 500 characters','',async value=>{
-      sameLocation();
-      if(!value.trim()||value.length>500)throw Error('Enter 1–500 characters.');
-      const sent=await world.speak({kind:'text',text:value});
-      const receipt=world.peerSession?.state().note;
-      if(!sent)throw Error(receipt||'Speech could not be delivered.');
-      ctx.toast(world.live()?receipt||'Speech sent.':'Spoken on this device.');
-      refresh();
-    },refresh),!state.canSpeak || (world.live() && !world.peerSession?.state().localSpeech));
+    return action('speak','Speak here',()=>{sameLocation();openWaitSpeechCommands(ctx,refresh,true);},
+      !state.canSpeak || (world.live() && !world.peerSession?.state().localSpeech));
   }
   const transcript=()=>world.chatLog().slice(-6).map(entry=>entry.name+' · '+(entry.entry?.text??'Audio'));
   const room=state.rooms.find(candidate=>candidate.id===roomId);
   if(roomId && !room){root();return;}
-  const location=status+' · '+currentPlace(world);
+  const retention=!world.live()&&state.retention;
+  const saveNote={saved:'Rooms saved on device',empty:'No saved rooms',session:'Session only · save failed',
+    unavailable:'Device storage unavailable',conflict:'Session only · a different saved layout exists'}[retention];
+  const location=[status,currentPlace(world),saveNote].filter(Boolean).join(' · ');
+  const saveActions=['session','conflict','unavailable'].includes(retention)?
+    [action('retry-save','Retry room save',()=>send({op:'retrySave'},()=>inspect(roomId)))]:[];
+  saveActions.push(...roomFileActions(ctx,room,root,inspect,sameLocation));
   if(!room){
     const create=(admission,label)=>action('create-'+admission,label,()=>ctx.edit('Room name','',async name=>{
       const trimmed=name.trim();
@@ -78,7 +78,7 @@ export function openWaitRoomCommands(ctx,roomId=null){
     const items=state.rooms.filter(r=>r.parentId===origin || r.id===origin || r.queuePosition>0)
       .map(r=>action(r.id,r.name+(r.id===origin?' · here':r.queuePosition?' · waiting':''),()=>inspect(r.id)));
     items.push(create('open','Create open room'),create('approval','Create approval room'),speechAction(root),
-      action('chat-options','Speech options',()=>openWaitSpeechCommands(ctx,root)),...base);
+      action('chat-options','Speech options',()=>openWaitSpeechCommands(ctx,root)),...saveActions,...base);
     observePage(ctx,{id:'wait-rooms',title:'Wait 4 Me',description:[location,...transcript()].join('\n'),items,back:ctx.back},signature,root);
     return;
   }
@@ -138,7 +138,7 @@ export function openWaitRoomCommands(ctx,roomId=null){
       ],back:refresh});
     })));
   }
-  items.push(action('directory','Room directory',root),action('text','Text view',text),action('3d','Return to 3D',ctx.returnTo3D));
+  items.push(...saveActions,action('directory','Room directory',root),action('text','Text view',text),action('3d','Return to 3D',ctx.returnTo3D));
   observePage(ctx,{id:'wait-room',title:room.name,description:describe.join('\n'),items,back:root},signature,refresh);
 }
 

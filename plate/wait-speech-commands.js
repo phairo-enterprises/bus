@@ -1,51 +1,109 @@
 import {audioFileEntry,readPcm,spokenAudioEntry} from './chat-audio.js';
 import {chatEntry} from './chat-entry.js';
+import {roomStorageKey} from './wait-room-files.js';
 
 const action=(id,label,run,disabled=false)=>({id,label,run,disabled});
 
-export function openWaitSpeechCommands(ctx,back) {
+export function openWaitSpeechCommands(ctx,back,quick=false) {
   const {world}=ctx,rooms=world.waitRooms,session=world.peerSession;
   const scope=rooms.scope(),room=rooms.state().currentId;
-  const location=()=>rooms.available() && rooms.scope()===scope && rooms.state().currentId===room;
+  const browser=ctx.browser??globalThis,place=roomStorageKey(world,'speech');
+  const location=()=>rooms.available() && rooms.scope()===scope && rooms.state().currentId===room &&
+    place===roomStorageKey(world,'speech');
   const maySpeak=()=>location() && rooms.state().canSpeak!==false;
   const state=()=>session?.state();
   const here=()=>maySpeak() && (!world.live() || state()?.localSpeech);
-  const activeVisit=()=>state()?.links.find(link=>link.kind==='visit' && link.initiator);
-  const canSend=visit=>visit?maySpeak() && world.live() && state()?.canSpeak && activeVisit()?.id===visit.id:here();
+  const activeVisit=()=>state()?.links?.find(link=>link.kind==='visit' && link.initiator);
+  const canSend=visit=>visit?maySpeak() && world.live() && state()?.canSpeak && activeVisit()?.id===visit.id &&
+    activeVisit()?.peer===visit.peer:here();
   function validate(visit){
     if(!canSend(visit))throw Error('Speaking permission, location, or whisper visit changed. Reopen speech options.');
   }
-  async function send(entry,visit,done){
-    validate(visit);
-    const normalized=chatEntry(entry);
-    if(!normalized)throw Error('The speech entry exceeds the supported size or format.');
-    if(!await world.speak(normalized,Boolean(visit)))throw Error(state()?.note||'Speech could not be sent.');
-    ctx.toast(world.live()?(state()?.note||'Spoken.'):'Spoken on this device.');
-    done();
+  // Listener grants are still issued by the live host, never by the draft.
+  function audience(){
+    if(!world.live())return 'device';
+    const ids=rows=>(rows||[]).map(r=>r.id).sort();
+    return JSON.stringify([ids(rooms.state().currentRoom?.members),ids(state()?.peers),activeVisit()?.id]);
   }
   function page(id,title,items,parent,detail={}){ctx.show({id:'wait-speech-'+id,title,items,back:parent,...detail});}
   function choose(accept,read,ready){
-    const input=document.createElement('input');
+    const current=ctx.currentVisit(),input=browser.document.createElement('input');
     input.type='file';input.accept=accept;
     input.onchange=async()=>{
       if(!input.files?.length)return;
       try {
         const entry=await read(input.files[0]);
-        if(!ctx.isPage || ctx.isPage('wait-speech-formats'))ready(entry);
-      }catch(error){ctx.toast(error.message);}
+        if(current())ready(entry);
+      }catch(error){if(current())ctx.toast(error.message);}
     };
     input.click();
   }
-  function formats(visit=null){
+  function formats(visit=null,direct=false){
     const next=()=>formats(visit),can=canSend(visit);
-    const draft=(kind,label)=>ctx.edit(label,'',value=>send({kind,text:value},visit,next),next);
-    function confirm(entry){
-      validate(visit);
-      page('confirm','Review '+entry.kind,[action('send','Send '+entry.kind,()=>send(entry,visit,next))],next,{description:entry.text});
+    const key=kind=>place+'/'+JSON.stringify([room,visit?.id??null,visit?.peer??null,kind]);
+    const read=kind=>{
+      try{
+        const raw=JSON.parse(browser.localStorage.getItem(key(kind))??'null');
+        return raw?.kind===kind?chatEntry(raw):null;
+      }catch{return null;}
+    };
+    function save(entry){
+      if(!location())throw Error('Speech context changed. Reopen speech options.');
+      const raw=JSON.stringify(entry),id=key(entry.kind);
+      try{
+        browser.localStorage.setItem(id,raw);
+        return browser.localStorage.getItem(id)===raw;
+      }catch{return false;}
     }
+    function clear(entry){
+      const id=key(entry.kind);
+      if(browser.localStorage.getItem(id)===JSON.stringify(entry))browser.localStorage.removeItem(id);
+    }
+    function draft(kind,label){
+      if(!location())throw Error('Speech context changed.');
+      let warned=false,confirmed=read(kind);
+      ctx.edit(label,confirmed?.text||'',value=>confirm({kind,text:value}),direct?back:next,null,text=>{
+        if(!text.trim()){
+          if(!confirmed)return;
+          if(!location())throw Error('Speech context changed. Reopen speech options.');
+          // An older editor must not erase a newer draft in the same room.
+          try{
+            clear(confirmed);
+            if(browser.localStorage.getItem(key(kind))==null){confirmed=null;return;}
+          }catch{}
+          ctx.toast('Device draft still present. Reopen speech options to check the saved text.');
+          return;
+        }
+        const entry=chatEntry({kind,text});
+        if(entry&&save(entry))confirmed=entry;
+        else if(entry&&!warned){warned=true;ctx.toast('Draft unavailable after reload. Device save failed.');}
+      });
+    }
+    function confirm(value,resumed=false){
+      const entry=chatEntry(value);
+      if(!entry||!location())throw Error('Invalid speech draft or location changed.');
+      const saved=resumed||save(entry),listeners=audience();
+      const items=[action('send','Send '+entry.kind,async()=>{
+        validate(visit);
+        if(audience()!==listeners)throw Error('Audience changed. Review the draft again.');
+        const current=ctx.currentVisit();
+        if(!await world.speak(entry,Boolean(visit)))throw Error(state()?.note||'Speech could not be sent.');
+        let note=world.live()?state()?.note||'Spoken.':'Spoken on device.';
+        try{clear(entry);}catch{note+=' Draft removal failed.';}
+        ctx.toast(note);
+        if(current())(direct?back:next)();
+      },!canSend(visit))];
+      if(entry.kind==='audio')items.push(action('preview','Preview audio',()=>playAudio(ctx,{name:'Draft',entry},()=>confirm(entry,saved))));
+      if(saved)items.push(action('discard','Discard draft',()=>{clear(entry);next();}));
+      else items.push(action('retry','Retry draft save',()=>confirm(entry)));
+      const target=visit?'Whisper near '+visit.name:world.live()?'Nearby listeners · host checks current grants':'Device only';
+      page('confirm','Review '+entry.kind,items,next,{description:[saved?'Device draft':'Session only · save failed',target,entry.text].join('\n')});
+    }
+    if(direct)return draft('text','Speech · up to 500 characters');
+    const text=read('text'),script=read('script'),audio=read('audio');
     const items=[
-      action('text','Speak text',()=>draft('text','Speech · up to 500 characters'),!can),
-      action('script','Share script text',()=>draft('script','Script · up to 12,000 characters'),!can),
+      action('text',text?'Resume text':'Speak text',()=>draft('text','Speech · up to 500 characters'),!can&&!text),
+      action('script',script?'Resume script':'Share script text',()=>draft('script','Script · up to 12,000 characters'),!can&&!script),
       action('script-file','Choose script file',()=>choose('.txt,.js,.mjs,.json,text/plain',async file=>{
         if(file.size>48000)throw Error('Script exceeds the 12,000 character limit.');
         const entry=chatEntry({kind:'script',text:await file.text()});
@@ -54,9 +112,10 @@ export function openWaitSpeechCommands(ctx,back) {
       },confirm),!can),
       action('audio-file','Choose audio file',()=>choose('audio/*',audioFileEntry,confirm),!can),
       action('record','Record spoken words',()=>recordWords(ctx,entry=>{validate(visit);confirm(entry);},next),!can||
-        !navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder || !(globalThis.AudioContext||globalThis.webkitAudioContext)),
+        !browser.navigator?.mediaDevices?.getUserMedia || !globalThis.MediaRecorder || !(globalThis.AudioContext||globalThis.webkitAudioContext)),
       action('heard','Heard entries',()=>history(0,next))
     ];
+    for(const entry of [text,script,audio])if(entry)items.push(action('review-'+entry.kind,'Review '+entry.kind+' draft',()=>confirm(entry,true)));
     if(!visit)items.push(action('visits','Whisper visits',()=>visits(),!world.live()||!state()?.spatial));
     let description=visit?'Speech at '+visit.name+' · audible to nearby listeners':rooms.state().currentRoom?.name||'Courtyard';
     if(!maySpeak())description+=' · Speaking permission required.';
@@ -106,7 +165,7 @@ export function openWaitSpeechCommands(ctx,back) {
     items.push(action('refresh','Refresh entries',()=>history(0,parent)));
     page('history','Heard entries',items,parent,{description:entries.length?'Select an entry.':'No entries heard here.'});
   }
-  formats();
+  formats(null,quick);
 }
 
 async function recordWords(ctx,ready,back){
