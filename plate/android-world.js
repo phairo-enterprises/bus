@@ -7,7 +7,7 @@ function typeset(document,lines,limit){
   const pad=10,rows=[];
   let width=0,height=pad;
   for(const [i,line] of lines.entries()){
-    const font=i?'15px sans-serif':'bold 18px sans-serif';
+    const font=i?'15px monospace':'bold 18px monospace';
     ctx.font=font;
     const emit=text=>{
       const leading=i?19:24;

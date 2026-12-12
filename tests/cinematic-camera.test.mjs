@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {cameraStations,createCinematicCamera,cinematicFov,clearCameraSight} from '../plate/cinematic-camera.js';
+import {createCameraAim} from '../plate/camera-aim.js';
+import {createCameraViewState,pixelPose} from '../plate/plate-camera.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+function fixture(state,aspect=16/9){
+  const cinema=createCinematicCamera();
+  cinema.mount(state.map,cameraStations(state));
+  const camera=new T.PerspectiveCamera(cinematicFov(aspect),aspect,1,50000),center=new T.Vector3();
+  const aim=createCameraAim(T,camera);
+  function draw(frame,id='auto',opening=false){
+    const shot=cinema.frame(camera,center,frame,id,opening,aspect);
+    aim(center,Math.atan2(camera.position.x-center.x,camera.position.z-center.z),shot.id);
+    camera.updateMatrixWorld();
+    return shot;
+  }
+  return {cinema,camera,center,draw};
+}
+
+test('opening activities hold registered sightlines across cabinet boundaries in portrait and landscape',()=>{
+  for(const [deviceId,route] of [[undefined,.3],['subgame-8',.3],['drive-revive',.6],['propeller-ride',.3],['propeller-ride',.96]]){
+    const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>route});
+    try{
+      const initial=game.start({deviceId});
+      const views=[16/9,390/844].map(aspect=>({...fixture(initial,aspect),seen:new Set()}));
+      for(let tick=0;tick<=2800;tick+=8){
+        const state=game.getState();
+        state.actor=pixelPose(state.actor);
+        const {x,y,z}=state.actor;
+        for(const view of views){
+          const shot=view.draw(state,'subgame-0',true);
+          const pose=view.camera.matrixWorld.elements;
+          assert.ok(clearCameraSight(state.map,shot.eye,{x,y:y-16,z}));
+          assert.ok(view.camera.position.distanceTo(new T.Vector3(x,16-y,z))>500);
+          const body=new T.Vector3(x,16-y,z).applyMatrix4(view.camera.matrixWorldInverse);
+          for(const [coordinate,f] of [[body.x,0],[body.y,5]]){
+            const p=view.camera.projectionMatrix.elements[f];
+            assert.ok(-body.z-Math.abs(coordinate*p)>=16*Math.hypot(1,p),'whole sphere in frame');
+          }
+          if(view.id===shot.id){
+            assert.deepEqual(pose,view.previous,'shot eye and aim remain stationary while the actor moves');
+          }else{
+            if(view.id)assert.ok(tick-view.changed>=120,'no rapid camera cuts');
+            view.id=shot.id;view.changed=tick;view.previous=pose.slice();view.seen.add(shot.id);
+          }
+        }
+        game.step(8);
+      }
+      for(const view of views)assert.ok(view.seen.size>=4);
+    }finally{game.destroy();}
+  }
+});
+
+test('the slalom looks back through the arch even when a display frame crosses the next departure',()=>{
+  const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.96});
+  try{
+    const initial=game.start(),{draw}=fixture(initial);
+    game.step(16);draw(game.getState(),'auto',true);
+    game.step(200);
+    const next=game.getState(),{actor,openingActivity}=next;
+    assert.equal(openingActivity.last.name,'Revive slalom');
+    assert.notEqual(openingActivity.name,openingActivity.last.name);
+    const shot=draw(next,'auto',true);
+    assert.equal(shot.id,'court/3');
+    assert.ok((shot.eye.z-actor.z)*actor.lookZ>0,'the north-facing actor has live deck between the body and the camera');
+    assert.ok(clearCameraSight(next.map,shot.eye,{x:actor.x,y:actor.y-16,z:actor.z}));
+  }finally{game.destroy();}
+});
+
+test('opening borrows a fresh automatic camera and restores saved free and cinematic lenses',()=>{
+  for(const mode of ['free','director']){
+    const lens=createCameraViewState(mode);
+    lens.setZoom(2);
+    lens.setCinematic(true,true);
+    assert.equal(lens.view,'director');assert.equal(lens.zoom,1);
+    lens.setZoom(.4);lens.setCinematic(true,true);assert.equal(lens.zoom,.4);
+    lens.setCinematic(false);
+    assert.equal(lens.zoom,2);assert.equal(lens.view,mode);
+  }
+});
+
+test('authored fixed, rail and path stations use the map tick, retain lock and ignore player position',()=>{
+  const a={tick:0,eye:[20,30,400],target:[20,90,0]},b={tick:60,eye:[80,90,400],target:[80,150,0]};
+  const c={tick:120,eye:[200,90,600],target:[200,180,100]};
+  const map={id:'test',spawn:[0,0],cameras:[
+    {id:'lock',name:'Lock',frames:[a]},
+    {id:'rail',name:'Rail',frames:[a,b]},
+    {id:'path',name:'Path',frames:[a,b,c],adjustable:true},
+    {id:'broken',name:'Broken',frames:[b,a]}]};
+  const state={map,actor:{x:0,y:100,z:0},mapTick:30},before=structuredClone(state);
+  const {camera,center,draw,cinema}=fixture(state);
+  assert.equal(cinema.has('broken'),false);
+  draw(state,'lock');cinema.orbit(-25,13);
+  draw({...state,actor:{x:-500,y:80,z:12}},'lock');
+  assert.deepEqual(camera.position.toArray(),[20,-30,400]);
+  draw(state,'rail');
+  assert.deepEqual(camera.position.toArray(),[50,-60,400]);
+  assert.deepEqual(center.toArray(),[50,-120,0]);
+  draw({...state,mapTick:60},'path');
+  assert.deepEqual(camera.position.toArray(),[80,-90,400]);
+  draw({...state,mapTick:90},'path');
+  assert.deepEqual(camera.position.toArray(),[140,-90,500]);
+  draw({...state,mapTick:150},'path');
+  assert.deepEqual(camera.position.toArray(),[200,-90,600]);
+  cinema.orbit(15,-5);draw({...state,mapTick:150},'path');
+  assert.notDeepEqual(camera.position.toArray(),[200,-90,600]);
+  assert.deepEqual(center.toArray(),[200,-180,100]);
+  assert.deepEqual(state,before);
+});
+
+test('sight testing follows oblique slabs, slopes, open underpasses, cabinet solids and room rails',()=>{
+  const eye={x:0,y:12,z:0},at={x:100,y:12,z:0};
+  const clear=space=>clearCameraSight({space},eye,at);
+  const p={minX:10,maxX:90,minZ:-35,maxZ:10,floor:0,thickness:4};
+  assert.equal(clear({plates:[p]}),true);
+  assert.equal(clear({plates:[{...p,gradeX:20}]}),false);
+  const corner={...p,floor:10,corners:[[10,-35],[20,-1],[80,-1],[90,-35]]};
+  assert.equal(clear({plates:[corner]}),true);
+  assert.equal(clear({plates:[{...corner,corners:[[10,-35],[20,2],[80,2],[90,-35]]}]}),false);
+  const solid={x:50,z:0,halfWidth:1,halfDepth:2,top:4,bottom:16};
+  assert.equal(clear({solids:[solid]}),false);
+  assert.equal(clear({solids:[{...solid,bottom:9}]}),true);
+  const room={floor:30,barriers:[{from:{x:20,z:-16},to:{x:63,z:24}}]};
+  assert.equal(clearCameraSight({room},eye,at),false);
+});
+
+test('the automatic view holds a level sightline through a low opening and fits the whole sphere',()=>{
+  const floor={id:'deck',minX:-640,maxX:640,minZ:-640,maxZ:640,floor:430,thickness:12};
+  const ceiling={...floor,id:'overpass',floor:391,thickness:7};
+  const wall={x:0,z:0,halfWidth:240,halfDepth:240,top:390,bottom:430};
+  const walls=[{...wall,x:-300},{...wall,x:300},{...wall,z:300},{...wall,z:-300}];
+  const state={map:{id:'passage',spawn:[0,430],space:{plates:[floor,ceiling],solids:walls}},actor:{x:0,y:430,z:0}};
+  for(const aspect of [390/844,16/9]){
+    const {draw,camera}=fixture(state,aspect);
+    const shot=draw(state);
+    assert.equal(shot.id,'passage');
+    assert.equal(shot.eye.y,414);
+    assert.ok(clearCameraSight(state.map,shot.eye,{x:0,y:414,z:0}));
+    const body=new T.Vector3(0,-414,0).applyMatrix4(camera.matrixWorldInverse);
+    for(const i of [0,5])assert.ok(-body.z>=16*Math.hypot(1,camera.projectionMatrix.elements[i]));
+    assert.equal(draw(state),shot);
+  }
+});
+
+test('gallery shots proceed from the closest framing to the widest and keep their saved ids',()=>{
+  const game=createPlateGame(null);
+  try{
+    const state=game.start(),{cinema}=fixture(state);
+    const p=state.map.space.plates.find(p=>p.id==='west-cabinet-gallery');
+    cinema.observe({x:(p.minX+p.maxX)/2,y:p.floor,z:(p.minZ+p.maxZ)/2});
+    const shots=cinema.choices('auto').filter(s=>s.id.startsWith('gallery/'));
+    assert.deepEqual(shots.map(s=>s.id),['gallery/0','gallery/2','gallery/1']);
+    const lengths=shots.map(({eye,target})=>Math.hypot(eye.x-target.x,eye.y-target.y,eye.z-target.z));
+    assert.deepEqual(lengths,lengths.slice().sort((a,b)=>a-b));
+  }finally{game.destroy();}
+});
+
+test('zones offer ordered viewpoints and a recoverable cross-zone shot without a global camera scan',()=>{
+  const p={id:'ridge/one',minX:0,maxX:900,minZ:0,maxZ:100,floor:100};
+  const q={...p,id:'spire',minX:920,maxX:1020};
+  const state={map:{id:'ridge',spawn:[50,100],space:{plates:[p,q]}},actor:{x:155,y:100,z:50}};
+  const {camera,draw,cinema}=fixture(state);
+  draw(state);
+  const choices=cinema.choices('auto').filter(s=>s.id.startsWith('plate/'));
+  assert.equal(choices.length,6);
+  const dist=({eye,target})=>Math.hypot(eye.x-target.x,eye.y-target.y,eye.z-target.z);
+  assert.deepEqual(choices.map(dist),choices.map(dist).sort((a,b)=>a-b));
+  const remote=choices.find(s=>s.name==='From spire');
+  assert.ok(remote);
+  draw(state,remote.id);
+  const origin=camera.position.toArray();
+  const other=fixture(state);
+  const moved={...state,actor:{x:955,y:100,z:80}};
+  other.draw(moved);
+  assert.ok(other.cinema.has(remote.id));
+  other.draw(moved,remote.id);
+  assert.deepEqual(other.camera.position.toArray(),origin);
+  assert.equal(other.cinema.has('plate/removed/0/0/0'),false);
+  assert.equal(other.cinema.has({}),false);
+});

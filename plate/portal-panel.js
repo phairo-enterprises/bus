@@ -36,7 +36,7 @@ export function createPortalOverlay(root,scene){
       ctx.strokeStyle=digital?'#cbb6fc':'#a3ead4';
       ctx.lineWidth=2;ctx.fill();ctx.stroke();
       if(Math.abs(top.y-centre.y)*h<6)continue;
-      ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.strokeStyle='#100f18';ctx.lineWidth=3;
+      ctx.font='600 12px monospace';ctx.textAlign='center';ctx.strokeStyle='#100f18';ctx.lineWidth=3;
       locusText.stroke(ctx,g.label,top.x*w,top.y*h-4);
       ctx.fillStyle='#fff';locusText.fill(ctx,g.label,top.x*w,top.y*h-4);
     }

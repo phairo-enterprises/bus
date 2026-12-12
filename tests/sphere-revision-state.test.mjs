@@ -3,6 +3,7 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createRequire} from 'node:module';
+import {createPlateRenderer} from '../plate/plate-render.js';
 import {createSphereSourceRevision} from '../plate/sphere-source-revision.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
@@ -102,11 +103,96 @@ test('one-shot comparisons prepare current world matrices without collecting a r
   const {scene,volume}=fixture(),mesh=new T.Mesh(),calls=[];
   scene.add(mesh);mesh.position.x=17;
   const context={T,scene,volume,state:{tick:1},canvas:{width:200,height:144},lens:{},camera:{},paintInward(){},
-    sourceRevision:null,eyeBody:{mesh:{visible:false}},
+    sourceRevision:null,hudSourceRevision:null,avatarHud:null,eyeBody:{mesh:{visible:false}},
     sphereComparison:{draw(...args){calls.push([args.at(-1),mesh.matrixWorld.elements[12]]);return true;}},
     createSphereSourceRevision};
   const render=runInNewContext(draw+';drawOuterSphere',context);
   assert.equal(render(false),true);assert.equal(context.sourceRevision,null);
   render();render();mesh.position.x=18;render();
   assert.deepEqual(calls,[[undefined,17],['1/-1',17],['1/-1',17],['2/-1',18]]);
+});
+
+test('a stationary Outer Sphere recaptures resized, pressed and replaced avatar widgets',t=>{
+  // Run the normal projection and cubeface passes against an inert submission
+  // sink. No graphics context or pixel readback is involved.
+  const doc={createElement:()=>Object.assign(new EventTarget(),{ownerDocument:doc,style:{},dataset:{},
+    append(){},remove(){},setAttribute(){},replaceChildren(){},getContext:()=>({
+      createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){},drawImage(){}})})};
+  const canvas=Object.assign(doc.createElement(),{clientWidth:640,clientHeight:360,width:640,height:360,after(){}});
+  let target=null,vehicle,submitted;
+  class Sink{
+    capabilities={isWebGL2:true,maxTextureSize:2048,maxCubemapSize:512,maxFragmentUniforms:256};
+    domElement=canvas;xr={enabled:false};autoClear=true;clippingPlanes=[];
+    getContext(){return {MAX_VIEWPORT_DIMS:1,MAX_RENDERBUFFER_SIZE:2,getParameter:key=>key===1?[8192,8192]:8192};}
+    getClearColor(c){return c.set(0);}
+    getClearAlpha(){return 1;}
+    getRenderTarget(){return target;}
+    setRenderTarget(t){target=t;}
+    getActiveCubeFace(){return 0;}
+    getActiveMipmapLevel(){return 0;}
+    setClearColor(){}clear(){}setDrawingBufferSize(){}dispose(){}
+    render(scene){
+      const hud=scene.children.find(child=>child.name==='Avatar HUD');
+      if(!hud)return;
+      vehicle=hud;
+      const mesh=hud.children[0].children[0]?.children[0];
+      submitted=mesh&&{width:mesh.scale.x,ink:mesh.material.color.getHex(),x:mesh.matrixWorld.elements[12]};
+    }
+  }
+  let renderer;
+  t.after(()=>renderer?.destroy());
+  const engine={...T,WebGLRenderer:Sink,TextureLoader:class{load(){return new T.Texture();}}};
+  for(const [key,value] of Object.entries({THREE:engine,document:doc,window:new EventTarget(),
+    devicePixelRatio:1,localStorage:{getItem:()=>null,setItem(){}}})){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);
+  }
+  function widget(x,width){
+    const key={offsetLeft:4,offsetTop:2,offsetWidth:width-8,offsetHeight:38,
+      hasAttribute:k=>k==='data-held'&&key.held,getAttribute:()=>null};
+    return {children:[key],dataset:{},offsetLeft:x,offsetTop:72,offsetWidth:width,offsetHeight:42,
+      style:{setProperty(k,v){this[k]=v;},removeProperty(k){delete this[k];}},
+      classList:{contains:()=>false},removeAttribute(){delete this.dataset.avatarPlane;}};
+  }
+  const node=widget(176,116),groups=[node],key=node.children[0];
+  const hudRoot={dataset:{},querySelectorAll:s=>s==='.cb-widgets .cb-widget'?groups:[]};
+  const map={id:'stationary-view',space:{floor:100},spawn:[20,100],platforms:[]};
+  const actor={x:20,y:100,z:-1,lookX:0,lookZ:1,lookPitch:0,lookRoll:0,facing:1};
+  const state={mapId:map.id,map,actor,mode:'play',tick:17,devices:[],arrival:4};
+  renderer=createPlateRenderer(canvas,{hudRoot});
+  renderer.setView('director');renderer.setZoom(.5);renderer.fields.setOuterComparison(true);
+  const options={reducedMotion:true,avatarHud:true};
+  function draw(){
+    renderer.draw(state,options);
+    return renderer.sphereComparison().captures;
+  }
+  const first=draw(),initial=submitted;
+  assert.equal(initial.width,108);
+  assert.equal(draw(),first);
+  node.offsetWidth+=50;key.offsetWidth+=50;
+  const resized=draw();
+  assert.equal(vehicle.children[0].children[0].children[0].scale.x,158);
+  assert.equal(submitted.width,158,'the retained sphere must use the new face width');
+  assert.equal(resized,first+1);
+  assert.equal(draw(),resized);
+  key.held=true;
+  assert.equal(draw(),resized+1);
+  assert.notEqual(submitted.ink,initial.ink);
+  assert.equal(draw(),resized+1);
+  groups[0]=widget(482,92);
+  assert.equal(draw(),resized+2);
+  assert.equal(node.dataset.avatarPlane,undefined);
+  assert.equal(submitted.width,84);
+  assert.notEqual(submitted.x,initial.x);
+  groups.length=0;
+  assert.equal(draw(),resized+3);
+  assert.equal(vehicle.visible,false);
+  assert.equal(draw(),resized+3);
+  groups.push(node);
+  assert.equal(draw(),resized+4);
+  options.avatarHud=false;
+  assert.equal(draw(),resized+5);
+  assert.equal(vehicle.visible,false);
+  assert.equal(draw(),resized+5);
 });

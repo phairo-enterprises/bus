@@ -2,7 +2,7 @@ import {FOOT_CLEARANCE_RADIUS} from './vision-volume.js';
 
 // The first-person observer owns visibility. A cubemap stores the distance to
 // the first solid surface along each ray, independent of the inspection lens.
-const lookupShader=(precision,ground=false)=>`
+const lookupShader=(precision,ground=false,plane=false)=>`
 uniform ${precision} samplerCube avatarDepthMap;
 uniform vec3 avatarDepthEye;
 uniform float avatarDepthFar, avatarDepthSize;
@@ -11,7 +11,7 @@ float avatarRange(vec3 ray){
   return avatarDepthFar*dot(textureCube(avatarDepthMap,ray),
     (255.0/256.0)/vec4(16777216.0,65536.0,256.0,1.0));
 }
-bool avatarOccluded(vec3 world) {
+bool avatarOccluded(vec3 world${plane?',vec3 normal':''}) {
   vec3 delta=world-avatarDepthEye;
   float distanceToEye=length(delta);
   if(distanceToEye<0.001)return false;
@@ -21,7 +21,7 @@ bool avatarOccluded(vec3 world) {
   // Compare at the center of the captured texel, on the visible fragment's
   // own plane. A constant depth bias makes grazing floors stripe or vanish.
 #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
-  vec3 normal=cross(dFdx(world),dFdy(world));
+  ${plane?'':'vec3 normal=cross(dFdx(world),dFdy(world));'}
   vec3 a=abs(ray);float major=max(a.x,max(a.y,a.z));
   vec3 face=ray/major;
   vec3 sampleRay=(clamp(floor((face*.5+.5)*avatarDepthSize),0.0,avatarDepthSize-1.0)+.5)*(2.0/avatarDepthSize)-1.0;
@@ -121,6 +121,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   // Use the precision supported by both shader stages on this device.
   const precision=renderer.capabilities.precision??'highp';
   const lookup=lookupShader(precision),groundLookup=lookupShader(precision,true);
+  const solidLookup=lookupShader(precision,false,true),solidGroundLookup=lookupShader(precision,true,true);
   size=Math.min(size,renderer.capabilities.maxCubemapSize);
   const target=new T.WebGLCubeRenderTarget(size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,
     generateMipmaps:false,format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false});
@@ -411,10 +412,21 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       renderer.xr.enabled=xr;renderer.autoClear=auto;renderer.clippingPlanes=planes;renderer.localClippingEnabled=local;
     }
   }
-  function patchShader(shader,worldPositionExpression,ground=false){
+  function patchShader(shader,worldPositionExpression,ground=false,faceNormal=null){
     Object.assign(shader.uniforms,uniforms);
+    let source=ground?groundLookup:lookup;
+    let begin=`if(avatarDepthEnabled && avatarOccluded(${worldPositionExpression}))discard;`;
+    if(faceNormal){
+      // The display pass already took both derivatives before the rim cut.
+      // Test the cubemap only for front faces inside every active clip.
+      source=ground?solidGroundLookup:solidLookup;
+      begin='bool avatarRejected=false;';
+      const clip='#include <clipping_planes_fragment>';
+      shader.fragmentShader=shader.fragmentShader.replace(clip,clip+`
+        if(!avatarRejected && avatarDepthEnabled && avatarOccluded(${worldPositionExpression},${faceNormal}))avatarRejected=true;`);
+    }
     shader.fragmentShader=shader.fragmentShader.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/,
-      `${ground?groundLookup:lookup}\nvoid main(){\nif(avatarDepthEnabled && avatarOccluded(${worldPositionExpression}))discard;`);
+      `${source}\nvoid main(){\n${begin}`);
   }
   function dispose(){
     renderer.domElement?.removeEventListener('webglcontextrestored',invalidate);

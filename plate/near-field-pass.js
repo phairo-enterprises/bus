@@ -129,13 +129,13 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     // transfers these encoded values directly to the same destination.
     target.texture.encoding = renderer.outputEncoding;
     const material = new T.ShaderMaterial({
-      uniforms:{...partition,colorMap:{value:target.texture},depthMap:{value:target.depthTexture},
+      uniforms:{...partition,opaqueProjection:{value:false},colorMap:{value:target.texture},depthMap:{value:target.depthTexture},
         sourceSize:{value:new T.Vector2()},compositeRegion:{value:new T.Vector4()},softEdges:{value:false}},
       extensions:{fragDepth:true}, transparent:true, premultipliedAlpha:true,
       depthTest:true, depthWrite:false, toneMapped:false,
       vertexShader:`uniform vec2 sourceSize;uniform vec4 compositeRegion;
         void main(){gl_Position=vec4((compositeRegion.xy+uv*compositeRegion.zw)/sourceSize*2.-1.,0.,1.);}`,
-      fragmentShader:`uniform sampler2D colorMap;uniform ${precision} sampler2D depthMap;uniform bool softEdges;\n`+partitionSource+`
+      fragmentShader:`uniform sampler2D colorMap;uniform ${precision} sampler2D depthMap;uniform bool softEdges,opaqueProjection;\n`+partitionSource+`
         vec4 matchingColor(vec4 base,vec4 neighbor,vec2 uv,float depth){
           // Preserve depth boundaries. Only coplanar samples may contribute
           // neighboring color; an empty neighbor softens alpha on this side.
@@ -148,8 +148,13 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           if(!centerUsesCapture(pitch,pixel))discard;
           vec2 uv=centerSampleGrid(pixel,pitch);
           vec4 color=texture2D(colorMap,uv);
-          if(color.a<=0.) discard;
           float depth=texture2D(depthMap,uv).r;
+          // An empty cell has clear depth. A transparent aperture on a real
+          // foreground face must replace farther color and transfer its depth.
+          if(color.a<=0.){
+            if(!opaqueProjection || depth>=1.)discard;
+            gl_FragColor=vec4(0.);gl_FragDepthEXT=depth;return;
+          }
           if(softEdges && pitch>2.){
             float stepSize=centerCellSize(pitch);
             vec2 cell=centerCell(pixel,stepSize),phase=(pixel-cell)/stepSize;
@@ -326,18 +331,18 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     return [left,bottom,right,top];
   }
 
-  function draw(scene, camera, hasNear = true, selectPlanes,field,optical=camera) {
+  function draw(scene, camera, hasNear = true, selectPlanes,field,optical=camera,apertures=false) {
     if (!hasNear && !selectPlanes) {submit(scene,camera);return;}
     // All color and depth passes present the same simulation pose. Three r128
     // otherwise recomputes every world transform for each glass composite.
     scene.updateMatrixWorld();
     const autoUpdate=scene.autoUpdate;
     scene.autoUpdate=false;
-    try {drawSurfaces(scene,camera,hasNear,selectPlanes,field,optical);}
+    try {drawSurfaces(scene,camera,hasNear,selectPlanes,field,optical,apertures);}
     finally {scene.autoUpdate=autoUpdate;}
   }
 
-  function drawSurfaces(scene,camera,hasNear,selectPlanes,field,optical) {
+  function drawSurfaces(scene,camera,hasNear,selectPlanes,field,optical,apertures) {
     const originalMask=camera.layers.mask;
     const batches=renderItems(scene,camera,hasNear?originalMask | (1<<NEAR_FIELD_LAYER):originalMask);
     if(selectPlanes && !batches.multipleMaterials)renderer.clippingPlanes=selectPlanes(batches.opaque,batches.transparent,camera);
@@ -521,6 +526,9 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       destination();
       quad.material.uniforms.depthMap.value=depth;
       quad.material.depthWrite=writesDepth;
+      const replace=apertures && !batch;
+      sampling.opaqueProjection.value=replace;
+      quad.material.blending=replace?T.NoBlending:T.NormalBlending;
       submit(overlay,lens);
     }
     // Material arrays are submitted as geometry groups by r128. Keep the full

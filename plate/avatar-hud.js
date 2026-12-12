@@ -17,6 +17,11 @@ export function createAvatarHud(T,root,scene){
   scene.add(vehicle);
   const plates=new Map(),point=new T.Vector3(),corner=new T.Vector3();
   const offset=new T.Vector3(),inverseView=new T.Quaternion();
+  // Keep coplanar keys in control order even when a resize replaces an
+  // earlier widget. Three breaks transparent depth ties by creation id.
+  // Reuse faces by slot so the shell and world still use normal depth.
+  const faces=[];
+  let used=0;
   const geometry=new T.PlaneGeometry(1,1);
   const face=(color,opacity)=>new T.MeshBasicMaterial({
     color,opacity,transparent:true,depthWrite:false,side:T.DoubleSide,toneMapped:false
@@ -31,6 +36,7 @@ export function createAvatarHud(T,root,scene){
   function clear(){
     if(projectedRoots.get(root)===vehicle)projectedRoots.delete(root);
     for(const [node,plate] of plates)detach(node,plate);
+    faces.length=0;
     vehicle.visible=false;
   }
   function destroy(){
@@ -49,11 +55,15 @@ export function createAvatarHud(T,root,scene){
     return plate;
   }
   function keys(plate,node){
+    // Previously assigned keys form a contiguous run in the face list.
+    if(plate.children.length && plate.children[0]!==faces[used])plate.clear();
     let count=0;
     for(const key of node.children){
       if(!key.offsetWidth || !key.offsetHeight)continue;
-      let mesh=plate.children[count++];
-      if(!mesh){mesh=new T.Mesh(geometry,rest);plate.add(mesh);}
+      let mesh=faces[used++];
+      if(!mesh){mesh=new T.Mesh(geometry,rest);faces.push(mesh);}
+      if(mesh.parent!==plate)plate.add(mesh);
+      count++;
       const pressed=key.hasAttribute('data-held') || key.hasAttribute('data-physical') ||
         key.getAttribute('aria-pressed')==='true';
       mesh.material=pressed?held:rest;
@@ -76,7 +86,7 @@ export function createAvatarHud(T,root,scene){
       return;
     }
     if(projectedRoots.get(root)!==vehicle)projectedRoots.set(root,vehicle);
-    generation++;
+    generation++;used=0;
     const pixels=anchor.radius/avatarRadius;
     const unit=zoom/pixels;
     // Billboard the readable side in the vehicle frame like the avatar
@@ -104,6 +114,7 @@ export function createAvatarHud(T,root,scene){
       plate.userData.layout={x,y,width,height,dock,depth};
     }
     for(const node of root.querySelectorAll('.cb-widgets .cb-widget'))place(node,avatarRadius*.75,true);
+    faces.length=used;
     for(const node of root.querySelectorAll('#playhud,#playbar,#toast.visible'))place(node,avatarRadius);
     for(const node of root.querySelectorAll('#map-dock .observation-map'))place(node,-avatarRadius/2);
     vehicle.updateMatrixWorld(true);
@@ -127,7 +138,7 @@ export function createAvatarHud(T,root,scene){
   function paint(ctx,camera,w,h){
     if(!plates.size)return;
     ctx.save();
-    for(const plate of grid.children)for(const mesh of plate.children){
+    for(const mesh of faces){
       point.set(-.5,.5,0).applyMatrix4(mesh.matrixWorld).project(camera);
       corner.set(.5,-.5,0).applyMatrix4(mesh.matrixWorld).project(camera);
       ctx.globalAlpha=mesh.material.opacity;

@@ -1,6 +1,6 @@
 import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,FAR_RESOLUTION_KEY,CENTER_RESOLUTION_KEY,
   WORLD_RASTER_KEY,RENDERING_KEY,validRenderingPatch,saveRenderingPatch,readFieldRadii,
-  readFarResolution,setWorldRaster,setCenterRaster,reloadWorldRaster,reloadCenterRaster} from './plate-display.js';
+  readFarResolution,setWorldRaster,setCenterRaster,setOutline,reloadWorldRaster,reloadCenterRaster,reloadOutline} from './plate-display.js';
 
 const pending=new WeakMap();
 const settingKeys=[FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,FAR_RESOLUTION_KEY,CENTER_RESOLUTION_KEY,WORLD_RASTER_KEY];
@@ -13,6 +13,7 @@ export function changeRendering({fields},patch,report){
   if(patch.resolution!=null)fields.setFarResolution(patch.resolution);
   if(patch.worldRaster)setWorldRaster(patch.worldRaster,false);
   if(patch.centerRaster)setCenterRaster(patch.centerRaster,false);
+  if(patch.outline)setOutline(patch.outline,false);
   const saved=saveRenderingPatch(patch),remaining={...pending.get(fields)};
   if(saved)for(const key of Object.keys(patch))delete remaining[key];
   else Object.assign(remaining,patch);
@@ -40,6 +41,7 @@ export function renderingSaveControls({fields},tex,button){
     if(patch?.center!=null)names.push('field radii');
     if(patch?.centerRaster)names.push('Center resolution');
     if(patch?.worldRaster)names.push('Donut resolution');
+    if(patch?.outline)names.push('outline width');
     if(patch?.resolution!=null)names.push('outer sphere resolution');
     status.textContent=(saved?'Graphics change saved. ':'')+
       (patch?'Applied for the session only · '+names.join(', ')+'.':'');
@@ -60,5 +62,6 @@ export function refreshRendering(renderer,event){
   }
   if((group || key===FAR_RESOLUTION_KEY) && unsaved.resolution==null)fields?.setFarResolution(readFarResolution());
   if((group || key===WORLD_RASTER_KEY) && !unsaved.worldRaster)reloadWorldRaster();
+  if(group && !unsaved.outline)reloadOutline();
   if((group || key===CENTER_RESOLUTION_KEY) && !unsaved.centerRaster)reloadCenterRaster();
 }

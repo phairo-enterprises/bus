@@ -123,6 +123,13 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
   try{storage=browser.localStorage;optedIn=storage.getItem(enabledKey)==='1';}catch{storage=null;}
   const localLaunch=publicTitle && new URLSearchParams(browser.location.search).get('local-world')==='1';
   let enabled=localTitle || localLaunch || (publicTitle && optedIn);
+  // A transferred native checkpoint remains playable without starting or
+  // granting access to a loopback database. Only the original database
+  // opt-in controls flush(), enterDemo() and conflict resolution.
+  const hostedShell=publicTitle && browser===browser.top && browser.location.pathname==='/' &&
+    (browser.maxAndroid || /^#max-desktop=(0|2160|4320)$/.test(browser.location.hash));
+  let continued=false;
+  try{continued=Boolean(hostedShell && storage?.getItem(localPlayerKey));}catch{}
   let connected=false,blocked=false,started=false,busy,queued=false,confirmed;
   let attemptOnSelection=true,launchWriter;
   let status='Saving the engine demo in this browser.';
@@ -216,7 +223,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     playerIssue='';
   }
   function start(sandbox,savePlayer=()=>{},canSave=()=>true,report=()=>{}){
-    if(!enabled){launchWriter=()=>start(sandbox,savePlayer,canSave,report);return;}
+    if(!enabled && !continued){launchWriter=()=>start(sandbox,savePlayer,canSave,report);return;}
     if(started)return;
     started=true;
     function checkpoint(){
@@ -276,7 +283,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     if(publicTitle)storage.setItem(enabledKey,'1');
     browser.location.reload();
   }
-  return {initialize:()=>flush(true),start,enterDemo,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},
+  return {initialize:()=>flush(true),start,enterDemo,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},get canCheckpoint(){return enabled || continued;},
     get canEnable(){return publicTitle && !!storage && !enabled;},retainPlayer,
     get status(){return playerIssue?(blocked?playerIssue+' '+status:playerIssue):status;},flush};
 }

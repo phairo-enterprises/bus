@@ -21,7 +21,7 @@ function imageView(image,view,onMark){
     const g=canvas.getContext('2d');
     if(!g)return;
     g.drawImage(image,0,0,w,h);
-    g.font='bold 14px sans-serif';
+    g.font='bold 14px monospace';
     g.strokeStyle='#000';g.lineWidth=3;g.lineJoin='round';g.fillStyle='#b8f0df';
     view.marks.forEach(([u,v],n)=>{
       const x=u*w,y=v*h;

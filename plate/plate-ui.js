@@ -2,7 +2,7 @@ import {renderingResources} from './rendering-resources.js';
 import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
-import {createDockViews,fitsRearDeck} from './dock-views.js';
+import {createDockViews,rearDeckHeight} from './dock-views.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {hasAvatarHudProjection} from './avatar-hud.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
@@ -102,7 +102,7 @@ import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-pa
 import {createSharedReviveScene} from './revive-shared.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
-import {FAR_RESOLUTIONS,WORLD_RASTER_MODES,worldRasterMode,CENTER_RESOLUTIONS,centerRasterMode} from './plate-display.js';
+import {FAR_RESOLUTIONS,WORLD_RASTER_MODES,worldRasterMode,CENTER_RESOLUTIONS,centerRasterMode,OUTLINE_MODES,outlineMode} from './plate-display.js';
 import {changeRendering,refreshRendering,renderingSaveControls} from './rendering-preferences.js';
 import {renderingProfileControls,effectiveRenderingLabel} from './rendering-profiles.js';
 import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen,isNativeCampaign} from './hollow-soul-scene.js?v=void-20261202-1';
@@ -995,6 +995,11 @@ $('next').onclick = () => stepDevice(1);
 
 function takeControl() {
   if (program) return;
+  if(game.getState().mode==='demo'){
+    // Drop the projected layer before handing input and the saved lens back.
+    ObservationMap.hide(observationMap);lastPinSample=null;loadoutRepaint=true;
+    renderer?.setCinematic(false);
+  }
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   world.takeOver();
   canvas.focus({preventScroll:true});
@@ -1753,7 +1758,7 @@ function runWorldAction(cmd){
 const localCourseId='rat-028';
 function localPlayMetadata(){
   return {courseName:knownMaps.get(localCourseId).name,stages:PLATE_MAPS.filter(map=>map.campaign==='Subgame Zero').length,
-    lessons:EngineLessons.lessons.length,demoSave,bonus:true,resume:Boolean(demoSave?.enabled && savedLocalPlayer())};
+    lessons:EngineLessons.lessons.length,demoSave,bonus:true,resume:Boolean(demoSave?.canCheckpoint && savedLocalPlayer())};
 }
 function discoverLocalPlayCommands(){
   if(!localCourtyard(world.view(game.getState()),world.status()))return [];
@@ -2450,6 +2455,10 @@ function performEyeManeuver(id){
   return true;
 }
 function switchPlateView(mode,slot){
+  if(game.getState().mode==='demo' && ObservationMap.moved()){
+    renderer.setCinematic(false);
+    refreshMapPresentation();
+  }
   if(mode!=='first')scopeControls.enable(false);
   if((renderer.viewState().view==='free')!==(mode==='free'))releaseInputs();
   renderer.setView(mode,slot);
@@ -2583,6 +2592,8 @@ function buildGraphicsSettingsPage(present) {
   const [tierField,tier]=makeSelect('Graphics tier',choices,current);
   const [cabinetField,cabinet]=makeSelect('Cabinet detail',cabinetDetails,cabinetDetail());
   cabinet.onchange=()=>setCabinetDetail(cabinet.value);
+  const [outlineField,outline]=makeSelect('Outline width',OUTLINE_MODES,outlineMode());
+  outline.onchange=()=>changeRendering(renderer,{outline:outline.value},retention.report);
   const [gpuField,gpu]=makeSelect('GPU preference on next load',gpuChoices,gpuPreference());
   const [bounceField,bounce]=makeSelect('Surface bounce lighting',lightingModes,lightingMode());
   const [paletteField,palette]=makeSelect('Reflected colors',Array.from({length:maxBounceColors},(_,i)=>
@@ -2665,7 +2676,7 @@ function buildGraphicsSettingsPage(present) {
   }
   const editionButton=button('Graphics '+graphicsEdition()+' · switch to '+(graphicsEdition()==='4.0'?'5.0':'4.0'),switchGraphicsEdition);
   present('graphics','Graphics',editionButton,tex('p','Active renderer · '+device),build,tierField,quality,
-    retention.status,retention.retry,raster,budgetControls,cabinetField,lodControls,bounceField,paletteField,gpuField,...profiles);
+    retention.status,retention.retry,raster,budgetControls,cabinetField,outlineField,lodControls,bounceField,paletteField,gpuField,...profiles);
   if(present!==openDialog)return;
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
@@ -2754,13 +2765,13 @@ function buildCameraViewsPage(present) {
     mode.value=renderer.viewState().view;
     refreshHeight();
   };
-  const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic · nearest'],...slots.map(s=>[s.id,s.name])],slot);
+  const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic'],...slots.map(s=>[s.id,s.name])],slot);
   slotField.hidden=view!=='director';
   mode.onchange=()=>{
     switchPlateView(mode.value);slotField.hidden=mode.value!=='director';
     fillZoomStops();
   };
-  station.onchange=()=>renderer.setView(mode.value,station.value);
+  station.onchange=()=>switchPlateView(mode.value,station.value);
   const radiusFields=document.createElement('div');
   radiusFields.dataset.numberFields='';
   function radiusInput(label,value){
@@ -4133,16 +4144,24 @@ function frame(time) {
   if(staticMenu){
     const field=renderer.fields.inspect();
     const optics=[canvas.clientWidth,canvas.clientHeight,devicePixelRatio,...renderer.viewAngles(),
-      field.centerDistance,field.middleDistance,renderer.fields.farResolution(),worldRasterMode(),centerRasterMode(),cabinetDetail()];
+      field.centerDistance,field.middleDistance,renderer.fields.farResolution(),worldRasterMode(),centerRasterMode(),outlineMode(),cabinetDetail()];
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}
   // A map or equipment change can select a different saved dock. Apply it
   // before measuring the panes and capturing the image for a held turn.
   if(!hollow.visible)updateHud(local);
-  const activeMode=scoped?'second':ObservationMap.mode;
-  const viewMode=extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
-  const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
+  // A cinematic uses the vision layer's exact lens for the gaps. The
+  // movable dock, its saved pins and per-pane zoom belong to ordinary play.
+  const film=!program && !hollow.visible && !obscured && !scoped && !newsroom.expanded &&
+    (mapAvailable || state.mode==='demo') && renderer.viewState().view==='director';
+  if(root.dataset.cinematicProjection!==String(film)){
+    root.dataset.cinematicProjection=String(film);
+    lastPinSample=null;loadoutRepaint=true;
+  }
+  const activeMode=film?'projection':scoped?'second':ObservationMap.mode;
+  const viewMode=film || extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
+  const {normal,hologram}=scoped || film?ObservationMap.layers[0]:ObservationMap.layer;
   const dockOff=mapAvailable && !obscured && activeMode==='second' &&
     (!extraViewVisible || ObservationMap.size==='off' || !hologram);
   if(root.dataset.dockOff!==String(dockOff)){
@@ -4170,13 +4189,39 @@ function frame(time) {
   function drawMap(){
     const started=performance.now(),compact=layout==='second';
     const snapshot=renderer.fields.mapFrame();
-    if(!snapshot?.primary || !snapshot.cameraBasis)return {visionOpacity:normal};
+    if(!snapshot?.primary || !snapshot.cameraBasis){
+      ObservationMap.hide(observationMap);
+      return {visionOpacity:normal};
+    }
+    if(!compact && film){
+      const space=state.map.space;
+      let candidates=0;
+      const result=paintObservationPanes(snapshot,{feeds,normal,time,projection:true,cinematic:true,scene:state.map,hidePortrait:true,
+        terrain:space?.plates,terrainPreview:space?.terrainPreview,
+        readSolids:(bounds,filter)=>{
+          const solids=renderer.fields.mapSolids(local.selectedDeviceId,bounds,filter);
+          candidates=solids.length;
+          return solids;
+        }},false,hologram);
+      mapWork={candidates,drawn:result.drawn,coverageSkipped:result.coverageSkipped,
+        cpuMs:performance.now()-started,reused:!candidates && !result.drawn};
+      return result;
+    }
     if(compact){
       const version=minimapPins.revision,dock=observationMap.parentElement;
       if(dock.getBoundingClientRect){
         const frame=root.getBoundingClientRect(),strip=dock.getBoundingClientRect();
-        const fits=normal>0 && fitsRearDeck(snapshot,frame.width,frame.height,strip.top-frame.top);
+        const available=normal>0?Math.floor(rearDeckHeight(snapshot,frame.width,frame.height)):0;
+        // The user's placed or resized panes keep their saved box. On a stock
+        // dock, grow up from the safe-area inset to the actual vision edge.
+        // Read the unexpanded height independently to avoid resize feedback.
+        const custom=dock.hasAttribute('data-loadout-placed') || dock.hasAttribute('data-loadout-height');
+        const inset=frame.bottom-strip.bottom;
+        const minimum=custom?frame.bottom-strip.top:inset+frame.height*({small:.1,medium:.15,large:.2}[ObservationMap.size]??.1);
+        const fits=available>=minimum;
         if(root.dataset.dockInside!==String(fits))root.dataset.dockInside=String(fits);
+        const band=fits && !custom?available+'px':'';
+        if(root.style.getPropertyValue('--rear-band')!==band)root.style.setProperty('--rear-band',band);
       }
       const panes=ObservationMap.panes.join(','),width=dock.clientWidth,height=dock.clientHeight;
       const last=lastPinSample;

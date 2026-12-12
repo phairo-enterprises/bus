@@ -32,13 +32,29 @@ export function stationSeat(d,tick) {
     : {x:d.x,y:d.y-12,z:d.z+51};
 }
 
+// Join two rectangular sections with the original six box faces. Endpoints
+// give a center and the two transverse spans in XYZ order. Shared corner
+// copies move together, including across the flat-shaded seams.
+function taper(box,axis,low,high,corners=box.attributes.position){
+  const p=box.getAttribute('position');
+  for(let i=0;i<p.count;i++){
+    const u=corners.getX(i),v=corners.getY(i),w=corners.getZ(i);
+    const [x,y,z,a,b]=(axis==='x'?u:axis==='y'?v:w)<0?low:high;
+    if(axis==='x')p.setXYZ(i,x,y+a*v,z+b*w);
+    else if(axis==='y')p.setXYZ(i,x+a*u,y,z+b*w);
+    else p.setXYZ(i,x+a*u,y+b*v,z);
+  }
+  box.computeVertexNormals();
+  return box;
+}
+
 // Assemble rigid pieces into one vertex-colored solid. Face shading is baked
 // in local coordinates so the same body and trims work in the Canvas renderer.
 function assembly(T) {
   const vertices=[],colors=[],indices=[];
   const matrix=new T.Matrix4(),v=new T.Vector3(),n=new T.Vector3(),color=new T.Color(),q=new T.Quaternion(),e=new T.Euler();
   const up=new T.Vector3(0,1,0),points=new T.Vector3(),scale=new T.Vector3();
-  const box=new T.BoxGeometry(1,1,1),roller=new T.CylinderGeometry(.5,.5,1,8);
+  const box=new T.BoxGeometry(1,1,1),section=box.clone(),roller=new T.CylinderGeometry(.5,.5,1,8);
   function add(shape,x,y,z,w,h,d,paint,rx=0,ry=0,rz=0) {
     const pos=shape.getAttribute('position'),normal=shape.getAttribute('normal'),start=vertices.length/3;
     q.setFromEuler(e.set(rx,ry,rz));
@@ -52,32 +68,37 @@ function assembly(T) {
     if(shape.index)for(const j of shape.index.array)indices.push(start+j);
     else for(let j=0;j<pos.count;j++)indices.push(start+j);
   }
+  function sweep(axis,low,high,paint){
+    add(taper(section,axis,low,high,box.attributes.position),0,0,0,1,1,1,paint);
+  }
   function build(own) {
-    box.dispose();roller.dispose();
+    box.dispose();section.dispose();roller.dispose();
     const g=own(new T.BufferGeometry());g.setIndex(indices);
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3));return g;
   }
-  return {build,box:(...args)=>add(box,...args),cylinder:(...args)=>add(roller,...args),
+  return {build,sweep,box:(...args)=>add(box,...args),cylinder:(...args)=>add(roller,...args),
     shape:add};
 }
 
 export function cockpitBody(T,own,device,f=courtyardFinish(device.color),carrier=false) {
   const a=assembly(T);
-  a.box(0,4,35,47,7,74,f.dark);
+  a.sweep('z',[0,5,-2,23,4],[0,4,72,47,7],f.dark);
   for(const s of [-1,1]) {
-    a.box(s*21,12,37,4,13,65,f.enamel,-.03);
-    a.box(s*21,18.7,36,3,1.4,63,f.accent,-.03);
-    a.box(s*16,10,53,5,6,22,f.edge);
+    a.sweep('z',[s*11,9,3,3,6],[s*21,14,70,4,18],f.enamel);
+    a.sweep('z',[s*11,12,3,3,1.4],[s*21,23,70,4,1.4],f.accent);
+    a.sweep('z',[s*14,9,42,4,5],[s*16,11,64,5,8],f.edge);
   }
-  a.box(0,12,51,31,6,22,f.enamel);a.box(0,24,63,32,25,5,f.dark,.19);
-  a.box(0,38,66,21,6,4,f.edge,.19);
+  a.sweep('z',[0,12,40,27,6],[0,12,62,31,6],f.enamel);
+  a.sweep('y',[0,11,60,32,6],[0,36,66,22,4],f.dark);
+  a.sweep('y',[0,35,66,22,4],[0,41,67,16,3],f.edge);
   const wheel=new T.TorusGeometry(1,.18,4,10);
   a.shape(wheel,0,44,26,8,8,8,f.shine,-.43);wheel.dispose();
-  a.box(0,43,25,14,1.8,2,f.dark,-.43);a.box(0,41,24,2,6,2,f.dark,-.43);
+  a.box(0,43,25,14,1.8,2,f.dark,-.43);
+  a.sweep('y',[0,6,18,5,6],[0,43,25,2,2],f.dark);
   if(carrier){
-    for(const s of [-1,1])a.box(s*19,44,64,4,54,5,f.edge);
-    a.box(0,71,58,42,4,20,f.accent);
+    for(const s of [-1,1])a.sweep('y',[s*19,17,64,4,6],[s*14,71,59,3,4],f.edge);
+    a.sweep('z',[0,71,48,25,3],[0,71,68,42,4],f.accent);
     a.cylinder(0,76,51,7,10,7,f.dark);
   }
   return new T.Mesh(a.build(own),own(new T.MeshBasicMaterial({vertexColors:true})));
@@ -85,19 +106,23 @@ export function cockpitBody(T,own,device,f=courtyardFinish(device.color),carrier
 
 function carriage(T,f){
   const cabin=assembly(T);
-  cabin.box(0,14,0,44,6,40,f.enamel);cabin.box(0,18,-13,38,8,8,f.dark);
+  cabin.sweep('z',[0,14,-20,44,6],[0,15,20,25,4],f.enamel);
+  cabin.sweep('y',[0,14,-13,38,8],[0,22,-15,31,6],f.dark);
   for(const s of [-1,1]){
-    cabin.box(s*21,24,-1,3,16,34,f.edge);cabin.box(s*21,32,-1,3,2,34,f.accent);
-    cabin.box(s*16,46,-15,3,48,4,f.dark);
+    cabin.sweep('z',[s*21,26,-18,3,20],[s*13,20,16,3,9],f.edge);
+    cabin.sweep('z',[s*21,36,-18,3,2],[s*13,24.5,16,3,2],f.accent);
+    cabin.sweep('y',[s*16,22,-15,4,5],[s*13,70,-7,3,4],f.dark);
   }
-  cabin.box(0,69,-7,40,4,20,f.edge);cabin.cylinder(0,74,0,6,12,6,f.dark);
+  cabin.sweep('z',[0,69,-17,40,4],[0,69,3,24,3],f.edge);
+  cabin.cylinder(0,74,0,6,12,6,f.dark);
   return cabin;
 }
 function propeller(T,f){
   const blades=assembly(T);
   for(const s of [-1,1]){
-    blades.box(s*18,0,0,33,2,6,f.enamel,0,0,s*.045);
-    blades.box(s*34,0,0,5,2.4,6,f.accent);
+    const root=[s*1.5,-.7,0,2,6],end=[s*32,.6,s*1,1.4,4],tip=[s*36.5,1,s*2,1,2];
+    blades.sweep('x',s<0?end:root,s<0?root:end,f.enamel);
+    blades.sweep('x',s<0?tip:end,s<0?end:tip,f.accent);
   }
   blades.cylinder(0,0,0,7,5,7,f.shine);
   return blades;
@@ -116,9 +141,11 @@ export function residentVehicles(T,own){
     else cabin.position.y=-17;
     const rotor=new T.Mesh(propeller(T,f).build(own),cabin.material);
     rotor.position.y=cockpit?66:63;
-    const glass=new T.Mesh(own(new T.BoxGeometry(38,15,2)),own(new T.MeshBasicMaterial({
+    const sill=cockpit?[0,-26.5,0,25,2]:[0,-8,0,27,2];
+    const windshield=taper(new T.BoxGeometry(),'y',sill,[0,7.5,0,20,2]);
+    const glass=new T.Mesh(own(windshield),own(new T.MeshBasicMaterial({
       color:f.lamp,transparent:true,opacity:.26,depthWrite:false})));
-    glass.position.set(0,cockpit?25:14,cockpit?35:17);
+    glass.position.set(0,cockpit?25:14,cockpit?35:14);
     glass.rotation.x=-.25;
     body.add(cabin,rotor,glass);
     body.userData.residentVehicle=form;templates.set(form,body);

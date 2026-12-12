@@ -15,9 +15,13 @@
   --map-height:10dvh;
   --map-bottom:max(3px,env(safe-area-inset-bottom));
   --map-band-height:calc(var(--map-height) + var(--map-bottom));
+  --pane-height:var(--map-height);
 }
 #plate[data-view-layout="second"][data-map-size="medium"]{--map-height:15dvh}
 #plate[data-view-layout="second"][data-map-size="large"]{--map-height:20dvh}
+#plate[data-view-layout="second"][data-dock-inside="true"]{
+  --pane-height:calc(var(--rear-band,var(--map-band-height)) - var(--map-bottom));
+}
 .single-shell #plate[data-view-layout="second"]{
   background:#000;
 }
@@ -31,7 +35,7 @@
 #plate[data-view-layout="second"] #map-dock{
   inset:auto max(4px,env(safe-area-inset-right)) var(--map-bottom) max(4px,env(safe-area-inset-left));
   z-index:2;
-  height:var(--map-height);
+  height:var(--pane-height);
   display:flex;
   align-items:stretch;
   justify-content:center;
@@ -43,7 +47,7 @@
   display:block;
   position:absolute;
   inset:auto 0 0;
-  height:var(--map-band-height);
+  height:calc(var(--pane-height) + var(--map-bottom));
   touch-action:none;
 }
 #plate[data-view-layout="second"] .observation-map{
@@ -55,6 +59,10 @@
   outline:1px solid #38e8ff;
   outline-offset:-1px;
 }
+#plate[data-view-layout="second"] .observation-map[data-local-glass="true"]{
+  background:#16377559;
+  outline-color:#38e8ff70;
+}
 #plate:not([data-view-layout="second"]) #map-dock .observation-map ~ .observation-map{
   display:none;
 }
@@ -62,7 +70,7 @@
 /* Even a legacy fixed-position, full-height loadout stays in the bottom
    band. Neither the size of a rendered canvas nor a prior layout is input. */
 :root #plate[data-view-layout="second"] #map-dock{
-  max-height:var(--map-height) !important;
+  max-height:var(--pane-height) !important;
   max-width:100%;
 }
 :root #plate[data-view-layout="second"] #map-dock[data-loadout-placed]{
@@ -78,4 +86,14 @@
 }
 .single-shell #plate[data-dock-off="true"] #map-look{
   display:block;position:absolute;inset:auto 0 0;height:min(5dvh,36px);touch-action:none;
+}
+/* The projection is the full frame behind the scene. A moved, resized or
+   disabled dock must not translate, crop or suppress the title's sight gaps. */
+:root #plate[data-cinematic-projection="true"] #map-dock {
+  display:block !important;
+  position:absolute !important;
+  inset:0 !important;
+  width:100% !important;
+  height:100% !important;
+  transform:none !important;
 }

@@ -1,5 +1,3 @@
-import {WORLD_TOP_SPEED} from './plate-movement.js?v=void-20261202-1';
-
 // One draw per local ball. Keep only the appearance slot, never a device ID.
 export function finishForSlot(slot){
   if(slot===0)return 'crystal';
@@ -31,24 +29,7 @@ export function peerFinish(peer){
   return finishForSlot((hash>>>0)%1000);
 }
 
-// Read phase from the dominant travel axis. Keep its last orientation at
-// rest so a stop a single lattice unit from an edge remains visible.
-// The main marble keeps the spiral unless the saved slot supplies a
-// special glass or crystal interior. Resident rarity remains independent.
+// Spin is already carried by the projected body. Keep the same finish across views.
 export function createMarbleMotion(finish=localFinish()??'spiral'){
-  let axis='x',sign=1,arrival;
-  return (source,body,visit)=>{
-    const vx=source.vx??0,vy=source.vy??0,vz=source.vz??0;
-    const speed=Math.hypot(vx,vy,vz);
-    if(speed || arrival!==visit){
-      const ax=Math.abs(vx),ay=Math.abs(vy),az=Math.abs(vz);
-      axis=ay>ax && ay>az?'y':az>ax?'z':'x';
-      sign=(axis==='x'?vx:axis==='y'?vy:vz)<0?-1:1;
-      arrival=visit;
-    }
-    const position=sign*(source[axis]??0);
-    const pixelPhase=position-Math.floor(position);
-    if(!speed && !pixelPhase && !source.spinAngle && !finish)return body;
-    return {...body,marbleFinish:finish,pixelPhase,speedRatio:Math.min(1,speed*48/WORLD_TOP_SPEED)};
-  };
+  return (_source,body)=>finish?{...body,marbleFinish:finish}:body;
 }

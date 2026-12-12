@@ -102,7 +102,7 @@ export function parseWorkshop(raw,load){
 // A Storage adapter may itself trigger a synchronous nested save. Retain the
 // completed inner packet until the outer writer has reconciled and confirmed it.
 const writing=new WeakMap();
-export function saveWorkshop(storage,before,documents,active,load,makeId,resolving){
+export function saveWorkshop(storage,before,documents,active,load,makeId,resolving,preserveActive=false){
   const prior=rowsById(parseWorkshop(before,load).documents),local=rowsById(documents);
   const parent=writing.get(storage),writer={nested:null};
   let current=storage.getItem(workshopStorageKey)??null,lastAttempt;
@@ -155,9 +155,11 @@ export function saveWorkshop(storage,before,documents,active,load,makeId,resolvi
       }
       latest.set(id,row);
     }
-    if(!latest.has(active))stale();
+    // A nested editor can change selection during a workspace append.
+    const selected=preserveActive?data.active??active:active;
+    if(!latest.has(selected))stale();
     const rows=[...latest.values()];
-    const text=JSON.stringify({...data,active,documents:rows});
+    const text=JSON.stringify({...data,active:selected,documents:rows});
     return {text,rows,conflicts};
   }
   writing.set(storage,writer);
