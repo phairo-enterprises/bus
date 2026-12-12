@@ -694,6 +694,29 @@ test('editor moves the attached pair offscreen per loadout and keeps detached ke
   assert.deepEqual(read()[active].bumper,{x:-1.6,y:-1.4,removed:true});
 });
 
+for(const mode of ['move','resize'])test('Done saves the widget '+mode+' before pointer release',()=>{
+  const f=fixture();
+  f.board.openLayout(undefined,'play.up');
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  hit('F12');
+  const widget=f.root.querySelector('.cb-widget');
+  const target=mode==='resize'?widget.querySelector('.cb-widget-grip'):widget;
+  const original=f.win.MAXCommandBoard.loadoutBox('widget-1');
+  widget.emit('pointerdown',{target,pointerId:5,clientX:10,clientY:30});
+  widget.emit('pointermove',{pointerId:5,clientX:70,clientY:62});
+  const preview=f.win.MAXCommandBoard.loadoutBox('widget-1');
+  assert.ok(mode==='resize'?preview.w>original.w:preview.x>original.x);
+  hit('Escape');
+  // The old pointer target can disappear before its release arrives.
+  const reopened=fixture(f.memory).win.MAXCommandBoard.loadoutBox('widget-1');
+  for(const axis of ['x','y','w','h'])assert.equal(reopened[axis],preview[axis],axis);
+  const saved=f.memory.get('max.command-board.v1');
+  widget.emit('pointermove',{pointerId:5,clientX:90,clientY:150});
+  widget.emit('pointerup',{pointerId:5});
+  assert.equal(f.memory.get('max.command-board.v1'),saved);
+  assert.deepEqual(f.root.querySelectorAll('.cb-widget-face').map(k=>k.dataset.code),['KeyW']);
+});
+
 for(const source of ['physical','touch','assistive'])test(source+' keyboard controls edit widgets without a separate toolbar',()=>{
   const f=fixture();
   f.board.openLayout(undefined,'play.up');

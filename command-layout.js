@@ -151,9 +151,15 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     const el=doc.createElement(tag);el.className=cls||'';if(label)el.textContent=label;
     if(tag==='button')el.type='button';return el;
   };
+  function finishDrag(){
+    if(!drag)return;
+    drag=null;save();
+  }
   function close(returnFocus=true){
     if(!editor)return;
-    editBoard(null);editor.remove();editor=null;drag=null;editCommands=null;toggleBlank=null;redraw=null;
+    // Done can remove the captured element before pointerup is delivered.
+    finishDrag();
+    editBoard(null);editor.remove();editor=null;editCommands=null;toggleBlank=null;redraw=null;
     if(returnFocus){finish();returnTo?.();}
   }
   function open(p,target,backTo){
@@ -284,7 +290,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     function draw(){
       // Rebuild from the current orientation. A drag from the previous
       // layout must never continue writing into the new layout.
-      if(drag){drag=null;save();}
+      finishDrag();
       const focus=doc.activeElement?.closest?.('.cb-layout-keyboard')&&doc.activeElement;
       stage.replaceChildren();
       const state=profiles.get(chosenProfile);
@@ -333,7 +339,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
             {x:clamp(b.x+dx,-b.w/2+.025,1+b.w/2-.025),y:clamp(b.y+dy,-b.h/2+.025,1+b.h/2-.025)},false);
           sync();
         });
-        const release=e=>{if(drag?.id===e.pointerId){drag=null;save();}};
+        const release=e=>{if(drag?.id===e.pointerId)finishDrag();};
         for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,release);
         el.addEventListener('click',e=>{
           const cap=e.target.closest?.('[data-code]'),cmd=editCommands?.get(cap?.dataset.code);
