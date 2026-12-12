@@ -167,7 +167,7 @@ function readPreferences(){
   if(!saved.files || typeof saved.files!=='object' || Array.isArray(saved.files))saved.files={};
   return saved;
 }
-let preferences;
+let preferences,refreshFileOptions;
 try { preferences=readPreferences(); } catch { preferences={files:{}}; }
 
 // Other open windows share the key. Overlay only unsaved local changes,
@@ -2468,6 +2468,16 @@ function zeroFiles(device,initial=preferences.file,present=openDialog) {
   const confirm = button('Play selected file', () => loadFile(true), 'start');
   const visitEntrance = button('Return to Safeside Jungle', () => loadFile(false));
   const refreshFile = () => { visitEntrance.hidden = !displayed[file]?.map || displayed[file].map === 'safeside-jungle'; };
+  if(present===openDialog)refreshFileOptions=()=>{
+    if(currentDialog!=='zero-file' || !panelBody.contains(files))return;
+    // Keep the open picker in step with Play without retargeting the live story.
+    const before=displayed[file]?.map;
+    try { displayed=mergedPreferences().files; } catch { return; }
+    if(displayed[file]?.map===before)return;
+    update();
+    refreshFile();
+    if(touchDeck?.pageId==='plate-zero-file')showDialogKeys('zero-file','Select a file');
+  };
   files.addEventListener('click', refreshFile);
   refreshFile();
   update();
@@ -2922,6 +2932,7 @@ function toggleOuterComparison(){
 }
 window.addEventListener('storage',event=>{
   if(event.key===OBJECT_LOD_KEY || event.key===null)reloadLodDistances();
+  if(event.storageArea===raceStorage && (event.key===preferenceKey || event.key===null))refreshFileOptions?.();
   if(event.storageArea===raceStorage && event.newValue!==null){
     raceRecords.receive(event.key);
     if(event.key===preferenceKey){
