@@ -9,7 +9,7 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
 // Record submissions at the pass boundary, including geometry groups. All
 // source meshes fit inside both projections so this fixture isolates ordering.
-function trace(surfaces,configure=()=>{}){
+function trace(surfaces,configure=()=>{},projection=false){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,.1,5000);
   const background=new T.Color(0x223366);scene.background=background;
   const region={primary:new T.Vector3(),radius:400},records=[],clears=[];
@@ -46,7 +46,7 @@ function trace(surfaces,configure=()=>{}){
   setCenterRaster('standard',false);
   try{
     configure(scene,camera,renderer);
-    pass.draw(scene,camera,true,undefined,region);
+    pass.draw(scene,camera,true,undefined,region,camera,projection);
     assert.equal(scene.background,background);assert.equal(target,null);
     assert.equal(renderer.autoClear,true);assert.equal(camera.layers.mask,1);
     for(const [i,mesh] of scene.children.entries()){
@@ -61,6 +61,24 @@ function trace(surfaces,configure=()=>{}){
 }
 
 const solid=[[1,true]],glass=[[.5,false]],cutout=[[.7,true]];
+test('projected opaque apertures replace the destination, while glass keeps blending in the original passes',()=>{
+  const objects=[['slab',80,true,solid],['pane',40,true,glass]],composites=[];
+  const baseline=trace(objects);
+  const projected=trace(objects,(scene,camera,renderer)=>{
+    const render=renderer.render;
+    renderer.render=function(world,lens){
+      if(world!==scene){
+        const m=world.children[0].material;
+        composites.push([m.uniforms.opaqueProjection.value,m.blending,m.depthWrite]);
+        assert.match(m.fragmentShader,/if\(!opaqueProjection \|\| depth>=1\.\)discard;/);
+      }
+      render.call(this,world,lens);
+    };
+  },true);
+  assert.deepEqual(projected,baseline);
+  assert.deepEqual(composites,[[true,T.NoBlending,true],[false,T.NormalBlending,false]]);
+});
+
 test('multipass glass uses one set of world transforms and releases it after each paint',()=>{
   let world,updates=0,draws=0;
   trace([['ground',80,false,solid],['pane',40,true,glass]],(scene,camera,renderer)=>{

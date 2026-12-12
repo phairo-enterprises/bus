@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createResidentDining,residentPosition,residentVehicle} from '../plate/bot-dining.js';
 import {createResidentNavigation,supportedForecast,residentPathBlocked} from '../plate/resident-navigation.js';
-import {residentVehicles} from '../plate/arcade-district.js';
+import {residentVehicles,cockpitBody} from '../plate/arcade-district.js';
 import {createSandboxPopulation} from '../plate/sandbox-population.js';
 import {createDistantActorView} from '../plate/distant-actor-view.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -153,5 +153,43 @@ test('powered carriers share geometry, move the seat and turn the rotor independ
       const box=new T.Box3().setFromObject(a);
       assert.ok(box.min.y<0 && box.max.y>50);
     }
+  }finally{for(const resource of resources)resource.dispose();}
+});
+
+test('swept vehicles retain the original vertex and triangle budgets, seat, rotor and glass',()=>{
+  const resources=new Set(),own=value=>{resources.add(value);return value;};
+  const models=residentVehicles(T,own);
+  const counts=mesh=>[mesh.geometry.attributes.position.count,mesh.geometry.index.count/3];
+  try{
+    for(const [form,cabin,offset,rotorY] of [
+      ['cockpit',[467,292],[0,-15,51],66],['lift',[268,140],[0,-17,0],63]
+    ]){
+      const {children}=models.create(form),[hull,rotor,glass]=children;
+      assert.deepEqual(children.map(counts),[cabin,[148,80],[24,12]]);
+      assert.deepEqual(hull.position.toArray(),offset);
+      assert.deepEqual(rotor.position.toArray(),[0,rotorY,0]);
+      assert.equal(glass.material.depthWrite,false);assert.equal(glass.material.opacity,.26);
+      const span=(p,count,axis)=>{
+        const sides=[0,0];
+        for(let i=0;i<count;i++){
+          const side=Number(p[axis](i)>0);sides[side]=Math.max(sides[side],Math.abs(p.getX(i)));
+        }
+        return sides;
+      };
+      const [back,front]=span(hull.geometry.attributes.position,24,'getZ');
+      assert.ok(form==='cockpit'?back<front:front<back);
+      const [lower,upper]=span(glass.geometry.attributes.position,24,'getY');
+      assert.ok(upper<lower);
+      for(const mesh of children){
+        const {index,attributes:{position}}=mesh.geometry,triangle=new T.Triangle();
+        for(let i=0;i<index.count;i+=3){
+          triangle.a.fromBufferAttribute(position,index.getX(i));
+          triangle.b.fromBufferAttribute(position,index.getX(i+1));
+          triangle.c.fromBufferAttribute(position,index.getX(i+2));
+          assert.ok(triangle.getArea()>0);
+        }
+      }
+    }
+    assert.deepEqual(counts(cockpitBody(T,own,{color:0x00ffff})),[343,224]);
   }finally{for(const resource of resources)resource.dispose();}
 });

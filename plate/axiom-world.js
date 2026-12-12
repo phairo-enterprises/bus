@@ -114,9 +114,9 @@ export function buildAxiomWorld(T,stage,own,doc){
       bodyMaterial.color.setHex(finish.accent);
       context.fillStyle=swatchCss(finish.shadow);context.fillRect(0,0,320,88);
       context.fillStyle=swatchCss(finish.accent);context.fillRect(0,0,5,88);
-      context.textBaseline='middle';context.fillStyle='#fff';context.font='600 27px sans-serif';
+      context.textBaseline='middle';context.fillStyle='#fff';context.font='600 27px monospace';
       locusText.fill(context,fitLine(context,String(row.label),296),12,26);
-      context.fillStyle=swatchCss(finish.shine);context.font='21px sans-serif';
+      context.fillStyle=swatchCss(finish.shine);context.font='21px monospace';
       locusText.fill(context,fitLine(context,String(row.value??row.kind??''),296),12,63);
       texture.needsUpdate=true;
     };

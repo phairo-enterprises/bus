@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createAvatarDepth} from '../plate/avatar-depth.js';
+import {createEyeSurfacePass} from '../plate/plate-render.js';
+import {buildCourt,placeDevice} from '../plate/arcade-court.js';
+import {cabinetBodies} from '../plate/cabinet-shell.js';
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+
+function fixture(t){
+  const stage=new T.Group(),eye=new T.Vector3(390,-414,-40),camera=new T.PerspectiveCamera();
+  camera.position.set(490,-342,50);camera.updateMatrixWorld();
+  const renderer={capabilities:{maxCubemapSize:512}};
+  const depth=createAvatarDepth(T,renderer,stage),resources=new Set();
+  function own(resource){resources.add(resource);return resource;}
+  t.after(()=>{depth.dispose();for(const resource of resources)resource.dispose();});
+  const surfaces=createEyeSurfacePass(T,stage,depth,eye,()=>{});
+  function shader(m){
+    const source={...T.ShaderLib[m.isSpriteMaterial?'sprite':'basic'],uniforms:{}};
+    m.onBeforeCompile(source,renderer);return source;
+  }
+  return {stage,eye,camera,surfaces,own,shader};
+}
+
+test('a rejected cabinet face masks a farther surface on the oblique display ray only',t=>{
+  const {stage,eye,camera,surfaces,own,shader}=fixture(t);
+  buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)));
+  const device=placeDevice({id:'subgame-0',kind:'upright'}),cabinet=cabinetBodies(T,own)(device,true);
+  cabinet.position.set(device.x,-device.y,device.z);cabinet.rotation.y=device.yaw;
+  stage.add(cabinet);stage.updateMatrixWorld(true);
+  const solid=stage.children.filter(o=>o.isMesh && o.material.depthWrite && !o.material.transparent);
+  const ray=new T.Raycaster(),toward=(origin,p)=>{
+    ray.set(origin,p.clone().sub(origin).normalize());return ray.intersectObjects(solid);
+  };
+  // This ray strikes the cabinet first. The avatar eye sees a different
+  // part of the shell, but also sees the farther gallery past its side.
+  const hits=toward(camera.position,new T.Vector3(368.04,-375.54,-109));
+  const face=hits[0],behind=hits.find(h=>h.object!==cabinet);
+  assert.equal(face.object,cabinet);
+  assert.ok(face.distance<348 && behind.distance>face.distance);
+  assert.ok(toward(eye,face.point)[0].distance<eye.distanceTo(face.point)-.035);
+  assert.ok(toward(eye,behind.point)[0].point.distanceTo(behind.point)<.001);
+  let source;
+  surfaces(true,()=>{
+    source=shader(cabinet.material);
+    const text=source.fragmentShader;
+    assert.match(text,/!avatarRejected && avatarDepthEnabled && avatarOccluded\(avatarWorldPoint,eyeFace\)/);
+    assert.equal(text.match(/cross\(dFdx/g).length,1);
+    assert.ok(text.indexOf('avatarOccluded(avatarWorldPoint,eyeFace)')>text.indexOf('#include <clipping_planes_fragment>'));
+    assert.ok(text.indexOf('if(avatarRejected)')>text.indexOf('#include <clipping_planes_fragment>'));
+    assert.match(text,/dot\(offset,offset\)>=abs\(avatarBarrier\.w\)/);
+    assert.deepEqual(source.uniforms.avatarBarrier.value.toArray(),[490,-342,50,348*348]);
+  },camera,348);
+  surfaces(true,()=>assert.equal(source.uniforms.avatarBarrier.value.w,-348*348),camera,348,true);
+  surfaces(false,()=>assert.equal(source.uniforms.avatarBarrier.value.w,0),camera,348);
+  assert.equal(source.uniforms.avatarSurfaceTest.value,false);
+});
+
+test('glazing, cutouts, decals, custom shaders and sprites retain ordinary rejection',t=>{
+  const {stage,camera,surfaces,own,shader}=fixture(t),geometry=own(new T.PlaneGeometry());
+  for(const options of [{transparent:true},{opacity:.85},{depthWrite:false},{depthTest:false},
+    {colorWrite:false},{wireframe:true},{alphaTest:.2},{alphaMap:own(new T.Texture())},
+    {map:own(new T.Texture())},{polygonOffset:true}]){
+    stage.add(new T.Mesh(geometry,own(new T.MeshBasicMaterial(options))));
+  }
+  const custom=own(new T.MeshBasicMaterial());
+  custom.onBeforeCompile=function(source){source.uniforms.special={value:true};};
+  stage.add(new T.Mesh(geometry,custom),new T.Sprite(own(new T.SpriteMaterial())));
+  surfaces(true,()=>{
+    for(const part of stage.children){
+      const source=shader(part.material);
+      assert.ok(!source.uniforms.avatarBarrier);
+      assert.doesNotMatch(source.fragmentShader,/avatarRejected|avatarBarrier/);
+      assert.match(source.fragmentShader,/avatarOccluded\(avatarWorldPoint\)\)discard;/);
+    }
+  },camera,348,true);
+});

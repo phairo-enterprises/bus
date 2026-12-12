@@ -26,7 +26,7 @@ export function meshPreview(document,{vertices,faces},plane){
     c.beginPath();c.moveTo(...at(vertices[a]));c.lineTo(...at(vertices[b]));c.lineTo(...at(vertices[d]));
     c.closePath();c.fill();c.stroke();
   }
-  c.fillStyle='#ffd990';c.font='12px sans-serif';
+  c.fillStyle='#ffd990';c.font='12px monospace';
   for(const [i,v] of vertices.entries()){
     const [x,y]=at(v);
     c.fillRect(x-2,y-2,5,5);

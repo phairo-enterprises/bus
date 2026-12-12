@@ -19,9 +19,9 @@ function fixture(t){
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:storage});
   t.after(()=>{
     if(prior)Object.defineProperty(globalThis,'localStorage',prior);else delete globalThis.localStorage;
-    display.reloadCenterRaster();display.reloadWorldRaster();
+    display.reloadCenterRaster();display.reloadWorldRaster();display.reloadOutline();
   });
-  display.reloadCenterRaster();display.reloadWorldRaster();
+  display.reloadCenterRaster();display.reloadWorldRaster();display.reloadOutline();
   let resolution=display.readFarResolution(),applications=0;
   const comparison=display.createFieldComparison({farResolution:()=>resolution,setFarResolution:size=>{resolution=size;}},()=>applications++);
   const fields={...comparison.controls,inspect:()=>({configured:comparison.configured})};
@@ -97,7 +97,7 @@ function graphicsKeyboard(renderer){
     if(query.startsWith('button'))return contents.filter(node=>['SELECT','BUTTON'].includes(node.tagName));
     return query.startsWith('p,')?contents.filter(node=>node.tagName==='P'):[];
   }};
-  const scope={...display,...graphics,renderer,renderingSaveControls,renderingProfileControls,commandBoard:true,panelBody,Event,
+  const scope={...display,...graphics,renderer,changeRendering,renderingSaveControls,renderingProfileControls,commandBoard:true,panelBody,Event,
     document:{createElement:element,createDocumentFragment:()=>element('fragment')},
     root:{dataset:{}},tex:element,button:(label,click)=>({...element('button',label),click}),
     makeSelect(label,choices,value){
@@ -120,6 +120,30 @@ function graphicsKeyboard(renderer){
   return {open,get page(){return page;},has:id=>page.items.some(item=>item.id===id),
     press(id){const item=page.items.find(item=>item.id===id);assert.ok(item,'Missing '+id);item.run();}};
 }
+
+test('outline width uses existing Graphics keys, survives a failed write and leaves raster choices intact',t=>{
+  const f=fixture(t),ui=graphicsKeyboard(f);
+  assert.equal(display.outlineMode(),'pencil');
+  assert.equal(display.setCenterRaster('coarse'),true);
+  assert.equal(display.setOutline('wireframe'),false);
+  ui.open();ui.press('outline-width');ui.press('pixel');
+  assert.equal(display.outlineMode(),'pixel');
+  assert.deepEqual(f.writes,[display.CENTER_RESOLUTION_KEY,display.RENDERING_KEY]);
+  display.reloadOutline();display.reloadCenterRaster();
+  assert.equal(display.outlineMode(),'pixel');
+  assert.equal(display.centerRasterMode(),'coarse');
+  f.mode='throw';
+  ui.press('outline-width');ui.press('fine');
+  assert.match(ui.page.description,/session only · outline width/);
+  refreshRendering(f,{key:display.RENDERING_KEY,storageArea:f.storage});
+  assert.equal(display.outlineMode(),'fine');
+  f.mode='ok';ui.press('retry-graphics-save');
+  assert.ok(display.setOutline('pencil',false));
+  display.reloadOutline();assert.equal(display.outlineMode(),'fine');
+  f.values.set(display.RENDERING_KEY,JSON.stringify({outline:'pixel'}));
+  refreshRendering(f,{key:display.RENDERING_KEY,storageArea:f.storage});
+  assert.equal(display.outlineMode(),'pixel');
+});
 
 test('Graphics keyboard reports a failed tier, reopens and retries the entire tier without reapplying',t=>{
   const f=fixture(t),ui=graphicsKeyboard(f);

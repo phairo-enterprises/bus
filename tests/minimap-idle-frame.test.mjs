@@ -89,7 +89,7 @@ function displayFixture(){
     canvas:{clientWidth:960,clientHeight:540},devicePixelRatio:1,screenFeeds:{hasSources:off},
     heldSources:new Map(),flightStick:{x:0,y:0},
     reducedMotion:{matches:false},ObservationMap:{mode:'second',visibility:0,layer:{normal:1,hologram:.74},hide:canvas=>{canvas.hidden=true;}},
-    worldRasterMode:idle,centerRasterMode:idle,cabinetDetail:idle,textViewActive:off,pendingFrameComparison:false,
+    worldRasterMode:idle,centerRasterMode:idle,outlineMode:idle,cabinetDetail:idle,textViewActive:off,pendingFrameComparison:false,
     avatarHud:{update:idle},newsroom:{view:idle},reviveOptics:{draw:idle},tutorialRoomAt:idle,renderTutorialCaptions:idle,
     renderSpiralMarker:idle,updateHud:idle,isHollowSoul:off,reviveActive:off,localCourtyard:on,
     localPortalWalk:idle,renderPortalNetwork:idle,ARCHITECT_GATES:[],renderSpeech:idle,nearbyRoom:null,
@@ -203,6 +203,65 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   assert.equal(submissions.length,parked+1);assert.equal(submissions.at(-1),true);
   assert.equal(runtime.root.dataset.viewLayout,'projection');assert.equal(runtime.statusVisible,true);
   assert.equal(f.releases,1);
+});
+
+test('cinematic fills the scene outside the live vision, then clears before returning the mixed dock',()=>{
+  const {frame,runtime,renderer,lens,mapCanvas,panes}=displayFixture();
+  const calls=[],scene=runtime.game.getState(),handoff=[];
+  const createPane=()=>({style:{},clientWidth:390,clientHeight:844,setAttribute(){},getAttribute(){}});
+  Object.assign(mapCanvas,createPane());
+  Object.assign(mapCanvas.parentElement,{append:pane=>panes.push(pane)});
+  runtime.document.createElement=createPane;
+  const snapshot={primary:{x:0,y:0,z:0},cameraBasis:{eye:{x:0,y:0,z:-100},
+    right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1}}};
+  const settings=[1,'first','regular'];
+  runtime.ObservationMap={...globalThis.ObservationMap,automatic:true,mode:'second',size:'off',panes:settings,
+    draw(canvas,source,options){calls.push(options);options.readSolids?.();canvas.hidden=false;return {drawn:7};},
+    hide(canvas){handoff.push('clear');canvas.hidden=true;}};
+  runtime.arcadeColors={};runtime.extraViewVisible=false;
+  runtime.paintObservationPanes=runInNewContext(ui.slice(ui.indexOf('function paintObservationPanes('),
+    ui.indexOf('function refreshMapPresentation()'))+'\npaintObservationPanes',runtime);
+  scene.mode='demo';scene.map.space={plates:[],terrainPreview:[]};
+  let live=true,surveys=0,feeds=[];
+  renderer.setCinematic=active=>{lens.view=active?'director':'follow';};
+  renderer.fields.mapFrame=()=>snapshot;
+  renderer.fields.mapSolids=()=>{surveys++;return [];};
+  renderer.draw=(_,options)=>{
+    assert.equal(options.projection,live);
+    assert.equal(options.drawMap().visionOpacity,1);
+  };
+  runtime.dockViews={draw:list=>{feeds=list;}};
+  runtime.minimapPins={revision:0,angle:()=>.75,forMap:()=>[]};
+  runtime.preparePinMap=()=>({geometry:[],revision:1});
+  frame(0);
+  assert.equal(runtime.root.dataset.viewLayout,'projection');
+  assert.equal(runtime.root.dataset.dockOff,'false');
+  assert.equal(surveys,1);assert.equal(panes.length,1);
+  assert.equal(calls[0].projection,true);assert.equal(calls[0].compact,false);
+  assert.equal(calls[0].angle,undefined);assert.equal(calls[0].selection,undefined);
+  assert.equal(calls[0].terrain,scene.map.space.plates);
+  assert.equal(calls[0].viewport.height,844);assert.equal(calls[0].viewport.width,390);
+  assert.equal(calls[0].hidePortrait,true);
+  const takeover=ui.slice(ui.indexOf('function takeControl() {'),ui.indexOf('function startSelectedGame()'));
+  runtime.HTMLElement=class{};
+  runtime.canvas.focus=()=>{};
+  runtime.world.takeOver=()=>{handoff.push('play');scene.mode='play';};
+  runInNewContext(takeover+'\ntakeControl()',runtime);
+  assert.deepEqual(handoff,['clear','play']);assert.equal(mapCanvas.hidden,true);
+  live=false;runtime.extraViewVisible=true;runtime.ObservationMap.size='small';
+  frame(1);
+  assert.equal(runtime.root.dataset.viewLayout,'second');
+  assert.deepEqual(settings,[1,'first','regular']);assert.equal(panes.length,3);
+  assert.equal(calls.at(-1).compact,true);assert.equal(calls.at(-1).angle,.75);
+  assert.equal(feeds[0].source,'first');assert.equal(feeds[1].source,'regular');
+  runtime.ObservationMap.automatic=false;
+  renderer.setCinematic=()=>{};
+  lens.view='director';live=true;frame(2);
+  assert.equal(panes.length,1);
+  assert.equal(calls.at(-1).projection,true);
+  assert.equal(calls.at(-1).angle,undefined);
+  lens.view='follow';live=false;frame(3);
+  assert.equal(panes.length,3);assert.equal(calls.at(-1).compact,true);
 });
 
 function heldDock(auto=false){

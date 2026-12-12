@@ -204,7 +204,7 @@ export function buildWorldActivity(T,stage,own,box,map,doc) {
         if (previous===text) return;
         previous=text;
         ink.clearRect(0,0,384,56);
-        ink.font='600 28px sans-serif';ink.textAlign='center';ink.textBaseline='middle';
+        ink.font='600 28px monospace';ink.textAlign='center';ink.textBaseline='middle';
         ink.strokeStyle=activityInk.board;ink.lineWidth=5;
         locusText.stroke(ink,text,192,28,376);
         ink.fillStyle=color;locusText.fill(ink,text,192,28,376);

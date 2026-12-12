@@ -19,7 +19,7 @@ export function forecastDuration(ticks){
 }
 
 function write(ctx,message,x,y,size,color,maxWidth){
-  ctx.font=size+'px sans-serif';ctx.textBaseline='middle';ctx.fillStyle=color;
+  ctx.font=size+'px monospace';ctx.textBaseline='middle';ctx.fillStyle=color;
   locusReading.fill(ctx,message,x,y,maxWidth);
 }
 

@@ -43,6 +43,59 @@ function graphics(t){
 }
 
 for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
+  test(name+' holds the opening lens in world space, respects manual shots and returns the parked observer',async t=>{
+    const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.3,async readTerrainTile(id){
+      return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
+    }});
+    t.after(()=>game.destroy());
+    game.start();
+    for(let i=0;i<8;i++){game.step();await new Promise(done=>setImmediate(done));}
+    let renderer;
+    t.after(()=>renderer?.destroy());
+    const canvas=graphics(t);renderer=create(canvas);
+    const captured=Error('Captured camera');
+    function lens(openingCamera){
+      let camera;
+      assert.throws(()=>renderer.draw(game.getState(),{openingCamera,wakeMap:true,reducedMotion:true,observeCabinet(_,view){
+        camera=view.clone();throw captured;
+      }}),error=>error===captured);
+      camera.updateMatrixWorld();
+      return camera;
+    }
+    renderer.setView('free');renderer.setZoom(2);
+    const eyes=[];
+    for(const [w,h] of [[844,390],[390,844]]){
+      canvas.clientWidth=w;canvas.clientHeight=h;
+      const first=lens(true);
+      assert.equal(renderer.viewState().view,'director');
+      assert.equal(renderer.viewState().zoom,1);
+      assert.equal(first.aspect,w/h);
+      eyes.push(first.position.toArray());
+      const prior=game.getState().actor;
+      game.step(44);
+      assert.notDeepEqual(game.getState().actor,prior);
+      assert.deepEqual(lens(true).matrixWorld.elements,first.matrixWorld.elements);
+    }
+    assert.deepEqual(eyes[0],eyes[1]);
+    game.takeControl();lens(false);
+    assert.equal(renderer.viewState().view,'free');assert.equal(renderer.viewState().zoom,2);
+    const slot=renderer.viewState().slots.find(s=>s.id==='court/4');
+    renderer.setView('director',slot.id);
+    const fixed=lens(false);
+    assert.deepEqual(fixed.position.toArray(),[slot.eye.x,-slot.eye.y,slot.eye.z]);
+    const before=structuredClone(game.getState().actor);
+    renderer.orbit(21,-15);
+    const adjusted=lens(false);
+    assert.notDeepEqual(adjusted.matrixWorld.elements,fixed.matrixWorld.elements);
+    assert.deepEqual(lens(true).position.toArray(),eyes[0],'the returning title starts on the unmodified automatic eye');
+    renderer.orbit(-8,9);
+    assert.notDeepEqual(lens(true).position.toArray(),eyes[0]);
+    assert.deepEqual(lens(false).matrixWorld.elements,adjusted.matrixWorld.elements,'Start restores the manual gameplay station');
+    assert.deepEqual(before,game.getState().actor);
+    renderer.setView('director','auto');lens(false);
+    assert.equal(renderer.viewState().slot,'auto');
+  });
+
   test(name+' frames workshop bounds and restores a flown courtyard camera without moving the body',async t=>{
     const game=createPlateGame(null,{async readTerrainTile(id){
       return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
@@ -139,11 +192,11 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     const minimapPins=createMinimapPins({makeId:()=>'spawn'});
     minimapPins.create(mapId,{type:'point',position:{x:actor.x,y:avatarRadius-actor.y,z:actor.z},yaw:eyeHeading(actor)});
     const shapes=[];
-    let fills=0;
+    let fills=0,expectedSurfaceAlpha=1;
     let path=[];
     const ctx={clearRect(){shapes.length=0;fills=0;},save(){},restore(){},beginPath(){path=[];},closePath(){},clip(){},
       moveTo(x,y){path.push([x,y]);},lineTo(x,y){path.push([x,y]);},ellipse(){},
-      fill(){if(this.globalAlpha>0)fills++;if(this.globalAlpha===1)shapes.push([this.fillStyle,path]);},stroke(){}};
+      fill(){if(this.globalAlpha>0)fills++;if(this.globalAlpha===expectedSurfaceAlpha)shapes.push([this.fillStyle,path]);},stroke(){}};
     const dock={dataset:{},clientWidth:836,clientHeight:39};
     const observationMap={hidden:true,style:{},clientWidth:78,clientHeight:39,parentElement:dock,
       getContext:()=>ctx,setAttribute(){},getAttribute(){}};
@@ -183,6 +236,7 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     const moved=frame(110);
     game.turnAvatar(68,24);
     const turned=frame(220);
+    expectedSurfaceAlpha=.26;
     minimapPins.update(mapId,'spawn',{enabled:false});
     runtime.time=222;
     paint();

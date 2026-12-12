@@ -223,14 +223,32 @@ export const CENTER_RESOLUTIONS=Object.freeze([
   ['low','Up to 192 × 128',192],['standard','Up to 384 × 256',384],['high','Up to 768 × 512',768],
   ['native','Full world resolution',Infinity]
 ]);
+
+// Width is measured on the output raster. The largest setting follows one
+// local Center sample. Keep the line independent of the artwork's resolution.
+export const OUTLINE_MODES=Object.freeze([['fine','Fine'],['pencil','Pencil'],['pixel','One Center pixel']]);
+const validOutline=value=>OUTLINE_MODES.some(([key])=>key===value);
+let outline;
+export const outlineMode=()=>outline;
+export function reloadOutline(storage){
+  const value=retained(storage)?.outline;
+  outline=validOutline(value)?value:'pencil';
+}
+export function setOutline(value,persist=true){
+  if(!validOutline(value))return false;
+  outline=value;
+  return !persist || saveRenderingPatch({outline:value});
+}
+
 const centerPreset=id=>CENTER_RESOLUTIONS.find(([key])=>key===id);
 let centerResolution=centerPreset('standard');
 export function validRenderingPatch(value){
   if(!value || typeof value!=='object' || Array.isArray(value))return false;
   const keys=Object.keys(value);
-  if(!keys.length || keys.some(k=>!['center','outer','resolution','centerRaster','worldRaster'].includes(k)))return false;
+  if(!keys.length || keys.some(k=>!['center','outer','resolution','centerRaster','worldRaster','outline'].includes(k)))return false;
   return (!(keys.includes('center')||keys.includes('outer')) || validFieldRadii(value.center,value.outer)) &&
     (!keys.includes('resolution') || FAR_RESOLUTIONS.includes(value.resolution)) &&
+    (!keys.includes('outline') || validOutline(value.outline)) &&
     (!keys.includes('worldRaster') || validRaster(value.worldRaster)) &&
     (!keys.includes('centerRaster') || Boolean(centerPreset(value.centerRaster)));
 }
@@ -245,7 +263,7 @@ export function saveRenderingPatch(patch,storage){
       if(Object.keys(patch).length===1){
         if(resolution!=null){key=FAR_RESOLUTION_KEY;value=String(resolution);}
         else if(worldRaster){key=WORLD_RASTER_KEY;value=worldRaster;}
-        else {key=CENTER_RESOLUTION_KEY;value=centerRaster;}
+        else if(centerRaster){key=CENTER_RESOLUTION_KEY;value=centerRaster;}
       }else if(center!=null && Object.keys(patch).length===2){
         key=FIELD_RADII_KEY;value=JSON.stringify({center,outer});
       }
@@ -267,6 +285,7 @@ export function reloadCenterRaster(storage){
 }
 reloadWorldRaster();
 reloadCenterRaster();
+reloadOutline();
 export const centerRasterMode=()=>centerResolution[0];
 export const centerSoftEdges=()=>centerResolution[0]==='blob' || centerResolution[0]==='coarser';
 export function setCenterRaster(id,persist=true){

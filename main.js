@@ -172,6 +172,17 @@ function setShellLaunched(launched) {
         pendingTextEntry = true;
         enter();
     });
+    // Consume an interrupted Play before the first mount. An ordinary
+    // launch, a different address or a different controller cannot replay it.
+    if (player && immersionPrompt) try {
+        const pending = sessionStorage.getItem('map-stream:pending-play');
+        if (pending) {
+            sessionStorage.removeItem('map-stream:pending-play');
+            const worker = navigator.serviceWorker?.controller;
+            if (worker && performance.getEntriesByType('navigation')[0]?.type === 'reload' &&
+                pending === location.href + ' ' + worker.scriptURL) immersionPrompt.dataset.playRequested = 'true';
+        }
+    } catch {}
     if (player && (pendingWorldEntry || pendingTextEntry || immersionPrompt?.dataset?.playRequested)) {
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', () => enter(), {once:true});

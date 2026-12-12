@@ -59,7 +59,7 @@ test('opening preloads five clipped programs without source vertices, scene edit
       }
       assert.equal(m.clippingPlanes.length,32);
       assert.equal(m.clipIntersection,true);
-      assert.match(m.customProgramCacheKey(),/\/center-rim\/avatar-surface\/[01](\/ground)?\/floor:fixed$/);
+      assert.match(m.customProgramCacheKey(),/\/center-rim\/avatar-surface\/[01](\/ground)?(\/barrier)?\/floor:fixed$/);
       if(m.map){
         assert.notEqual(m.map,texture);
         assert.equal(m.map.encoding,texture.encoding);
@@ -71,6 +71,7 @@ test('opening preloads five clipped programs without source vertices, scene edit
   assert.ok(run());
   assert.deepEqual(samples.map(r=>r[0]).sort(),['MeshBasicMaterial','MeshBasicMaterial','MeshStandardMaterial','PointsMaterial','SpriteMaterial']);
   assert.equal(samples.filter(([,key])=>key.includes('/ground/')).length,1);
+  assert.equal(samples.filter(([,key])=>key.includes('/barrier/')).length,2);
   assert.ok(samples.some(([,key])=>key.startsWith('occupied-plate-points/')));
   assert.equal(samples.find(([type])=>type==='SpriteMaterial')[2],0);
   assert.deepEqual(active,[false,false]);
