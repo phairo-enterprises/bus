@@ -339,13 +339,21 @@ export function createPlateGame(canvas, options={}) {
   function fellBelowCourse(course,body){
     return !course.space?.plates && body.y>650*scale;
   }
-  function applyDepthStick(input){
-    if(map.depthCourse && input.stick){
-      const {x,z}=input.stick, threshold=Math.floor(Math.max(Math.abs(x),Math.abs(z))*424/1024);
-      if(Math.abs(x)>threshold)input[x<0?'left':'right']=true;
-      if(Math.abs(z)>threshold)input[z<0?'forward':'backward']=true;
-      input.stick=null;
-    }
+  function courseStickThreshold({x,z}){
+    return Math.floor(Math.max(Math.abs(x),Math.abs(z))*424/1024);
+  }
+  function sideRace(){
+    return map.campaign==='Rat Race' && !map.depthCourse && !map.space;
+  }
+  function applyCourseStick(input){
+    if(!input.stick || (!map.depthCourse && !sideRace()))return;
+    // On a side course the same stick supplies only Left or Right. A held
+    // key still owns that axis in Both mode.
+    const {x,z}=input.stick, threshold=courseStickThreshold(input.stick);
+    if((map.depthCourse || (!input.left && !input.right)) && Math.abs(x)>threshold)
+      input[x<0?'left':'right']=true;
+    if(map.depthCourse && Math.abs(z)>threshold)input[z<0?'forward':'backward']=true;
+    input.stick=null;
   }
   function getState() {
     const closest=closestDevice();
@@ -1007,7 +1015,8 @@ export function createPlateGame(canvas, options={}) {
       if(action==='dash'){
         const {left,right,forward,backward}=held;
         const spatial=Boolean(map.space || map.depthCourse);
-        const analog=spatial && !left && !right && !forward && !backward ? stick : null;
+        const horizontal=sideRace() && stick && Math.abs(stick.x)>courseStickThreshold(stick);
+        const analog=(spatial || horizontal) && !left && !right && !forward && !backward ? stick : null;
         dashDirection=left!==right || (spatial && forward!==backward) || analog ?
           {left,right,forward,backward,stick:analog} : null;
       }
@@ -1095,7 +1104,7 @@ export function createPlateGame(canvas, options={}) {
         for(let i=offset;i<offset+15;i++){
           const branch=reactionChoice(script.choice,outcome.contact,outcome.landing,script),grounded=body.grounded;
           const input=turnPlateInput(script,i===0,branch);
-          if(racing)applyDepthStick(input);
+          if(racing)applyCourseStick(input);
           if(!climb?.step(sourceMap,body,input)){
             stepPlateBody(body,input,climb?.boosted?monkeyBurstPlan:plan,sourceMap,limitX,projectedSkills,script.basis,start+i,worldStart+i+1,outcome);
             outcome.landing ||= !grounded && body.grounded;
@@ -1230,7 +1239,7 @@ export function createPlateGame(canvas, options={}) {
          input.dive || input.teleport || input.dash || input.nookEngage || input.crawl || actor.eyeManeuver))openingOrigin=null;
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
-    applyDepthStick(input);
+    applyCourseStick(input);
     const x=actor.x, y=actor.y, z=actor.z;
     const recall=input.teleport && bodyInVoid(map,actor);
     if (bonus || (map.campaign==='Subgame Zero' && !recall)) input.teleport=false;
