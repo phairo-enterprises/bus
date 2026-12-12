@@ -101,3 +101,33 @@ test('scene timestamp admission matches native reopen without building another c
   assert.equal(nativeRecordingTick(saved),24);
   assert.equal(clone.mock.callCount(),0);
 });
+
+test('automatic checkpoints encode the exact same bytes without exposing writable history',t=>{
+  const a=scene(),b=scene();t.after(()=>{a.game.destroy();b.game.destroy();});
+  function roundTrip(world){
+    const snapshot=world.capture({portable:false});
+    const text=world.capture({portable:false,asText:true});
+    assert.equal(typeof text,'string');
+    assert.equal(text,JSON.stringify(snapshot));
+    const recording=snapshot.sharedPlate.nativeRecording;
+    if(recording.details.length)recording.details.at(-1)[1]++;
+    if(recording.exact)recording.exact.steps[0].proof='edited';
+    assert.equal(world.capture({portable:false,asText:true}),text);
+    return JSON.parse(text);
+  }
+  roundTrip(a.world);
+  a.game.press('left');a.game.step(35);
+  const first=roundTrip(a.world);
+  assert.equal(first.sharedPlate.nativeRecording.exact.steps.length,35);
+  const mutable={toJSON(){this.nativeRecording.exact.steps[0].proof='changed';}};
+  assert.throws(()=>a.world.recorder.history.serializeScene({sharedPlate:mutable}),/Invalid scene serializer/);
+  assert.deepEqual(roundTrip(a.world),first);
+  assert.ok(b.world.restore(first));
+  b.game.step(8);
+  const second=roundTrip(b.world);
+  assert.equal(second.sharedPlate.nativeRecording.exact.steps.length,43);
+  const history=nativeMovementHistory(second.sharedPlate.nativeRecording);
+  assert.ok(history.replay(43).body);
+  a.world.recorder.history.retention(0);
+  assert.equal(roundTrip(a.world).sharedPlate.nativeRecording.format,'wf-courtyard-movement-1');
+});

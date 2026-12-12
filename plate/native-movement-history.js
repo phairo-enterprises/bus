@@ -99,5 +99,6 @@ export function nativeMovementHistory(saved) {
     range(){return {firstCheckpoint:checkpoints.keys().next().value,lastCheckpoint:nextCheckpoint?nextCheckpoint-hz:undefined,
       firstDetail:details.keys().next().value,lastDetail:details.size?lastDetail:undefined,
       checkpoints:checkpoints.size,details:details.size};},
+    serializeScene:scene=>exact.serializeScene(scene,{retention:seconds,checkpoints:[...checkpoints.values()],details:[...details.values()]}),
     save(){return {...exact.save(),retention:seconds,checkpoints:Array.from(checkpoints.values(),row=>row.slice()),details:Array.from(details.values(),row=>row.slice())};}};
 }

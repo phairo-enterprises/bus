@@ -279,12 +279,23 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       }
     }else for(const tick of details.keys())retain({tick,boundary:problem??'Missing native replay steps.'});
   }
-  function save(){
+  function snapshot(){
     if(!steps.size)return {format:'wf-courtyard-movement-1'};
     const rows=table=>[...table.values()].flatMap(({digest,data,conflicts=[]})=>[data,...conflicts].map(value=>({digest,data:value})));
-    return {format:'wf-courtyard-movement-2',exact:structuredClone({identity:foreign?foreign.identity:identity,steps:[...steps.values()],
-      collisions:rows(collisions),...(layouts.size?{layouts:rows(layouts)}:{})})};
+    return {format:'wf-courtyard-movement-2',exact:{identity:foreign?foreign.identity:identity,steps:[...steps.values()],
+      collisions:rows(collisions),...(layouts.size?{layouts:rows(layouts)}:{})}};
   }
-  return {prepare,record,expire,save,inspect,
+  // Synchronous automatic saves only need bytes. Keep every writable snapshot
+  // detached and never pass the live tables through a caller's toJSON hook.
+  function serializeScene(scene,timeline){
+    const nativeRecording={...snapshot(),...timeline};
+    const sharedPlate={...scene.sharedPlate,nativeRecording};
+    const data={...scene,sharedPlate};
+    for(const item of [data,sharedPlate,nativeRecording]){
+      if(typeof item.toJSON==='function')throw Error('Invalid scene serializer.');
+    }
+    return JSON.stringify(data);
+  }
+  return {prepare,record,expire,save:()=>structuredClone(snapshot()),serializeScene,inspect,
     starts:()=>Array.from(steps.values()).filter(step=>step.seed && !step.boundary && inspect(step.tick)?.body).map(step=>step.tick)};
 }

@@ -4034,7 +4034,7 @@ if(sandbox)demoSave.start(sandbox,()=>{
   if(!shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
   if(!rememberLocalPlayer && game.playerSavePositionKey()===entrancePosition)return;
   rememberLocalPlayer=true;
-  const snapshot=world.capture({portable:world.savedEnvironment});
+  const snapshot=world.capture({portable:world.savedEnvironment,asText:true});
   if(snapshot)demoSave.retainPlayer(snapshot);
 },()=>savedSceneHolds.size===0,toast);
 function frame(time) {

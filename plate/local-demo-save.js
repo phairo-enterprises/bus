@@ -210,7 +210,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
   }
   let playerIssue='';
   function retainPlayer(snapshot){
-    const text=JSON.stringify(snapshot);
+    const text=typeof snapshot==='string'?snapshot:JSON.stringify(snapshot);
     storage.setItem(localPlayerKey,text);
     if(storage.getItem(localPlayerKey)!==text)throw Error('Player checkpoint write was discarded.');
     playerIssue='';

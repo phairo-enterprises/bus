@@ -1046,7 +1046,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const view=basis(local.mapId,local.arrival);
     return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
   }
-  function capture({includePins=false,portable=true}={}) {
+  function capture({includePins=false,portable=true,asText=false}={}) {
     if (!canCapture()) return null;
     if(portable && game.archiveDependency)
       throw Error('Archive visit '+game.archiveDependency+' cannot be bundled. Return to the courtyard before saving.');
@@ -1080,7 +1080,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     movementHistory.expire(tick);
     const snapshot={...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
       camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits,lookPitch:local.actor.lookPitch??0,lookRoll:local.actor.lookRoll??0},cameraYaw:yaw,
-      sharedPlate:{...prior?.sharedPlate,nativeRecording:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
+      sharedPlate:{...prior?.sharedPlate,nativeRecording:asText?undefined:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
         ...(recorderEnd ? {recorderEnd} : {}),...(recorderRoom ? {recorderRoom} : {})}};
     delete snapshot.dependencyVersion;delete snapshot.dependencies;
     if(bundle){
@@ -1093,7 +1093,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
           (savedEnvironment?.pins?.mapId===local.mapId?savedEnvironment.pins:null)
       });
     }
-    return snapshot;
+    return asText?movementHistory.serializeScene(snapshot):snapshot;
   }
   function nearby(actor) {
     let closest=null, best=3*29;
