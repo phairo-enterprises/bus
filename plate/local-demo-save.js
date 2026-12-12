@@ -1,9 +1,11 @@
+import {withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
+
 // These are the demo's durable records. Tab leases, remote identities, HTTP
 // receipts and guest credentials on the same origin never belong to this save.
 const names=new Set([
   ...['seed','clock','economy','residentMarket','residentPaceSince','flightPaceSince'].map(name=>'max.sandbox.v1.'+name),
   'max.sandbox.housing.v1','max.sandbox.mobile-plates.v1','max.wait-rooms.device.v1',
-  'max.tectonic-workshop.v1','max-level-madness.plate.v1','wf-local-save-v1','max.local-demo.attract.v1',
+  workshopStorageKey,'max-level-madness.plate.v1','wf-local-save-v1','max.local-demo.attract.v1',
   'max.local-demo.player-scene.v1','max.local-demo.card-courtyard-tour.v1'
 ]);
 const spiralKey=key=>key.startsWith('max.spiral.v1/') && /^(earned|extra|visit|link|reward)\//.test(key.slice('max.spiral.v1/'.length));
@@ -86,6 +88,11 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
   let status='Saving the engine demo in this browser.';
   function receipt(){return JSON.parse(storage.getItem(receiptKey)||'null');}
   function acknowledge(revision,hash){storage.setItem(receiptKey,JSON.stringify({revision,hash}));}
+  function changedDuringRestore(revision){
+    blocked=true;
+    status='This browser and the local database have different saves.';
+    conflictRevision=revision;
+  }
   async function sync(startup){
     const cache=capture(storage),hash=await digest(cache),last=receipt();
     if(!connected){
@@ -99,14 +106,17 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
         if(hash===remoteHash || missed || (remote.revision===last?.revision && remoteHash===last?.hash)){
           acknowledge(remote.revision,remoteHash);
         }else if(startup && (unpack(cache).length===0 || hash===last?.hash || browser.sessionStorage?.getItem('max.local-demo.restore')===remote.revision)){
-          install(storage,restored);
+          // The database round trip and decompression release the event
+          // loop. A newly saved plate must not disappear during hydration.
+          const installed=await withWorkshopLock(()=>{
+            if(capture(storage)!==cache)return false;
+            install(storage,restored);return true;
+          },browser.navigator?.locks??null);
+          if(!installed)return changedDuringRestore(remote.revision);
           acknowledge(remote.revision,remoteHash);
           browser.sessionStorage?.removeItem('max.local-demo.restore');
         }else{
-          blocked=true;
-          status='This browser and the local database have different saves.';
-          conflictRevision=remote.revision;
-          return;
+          return changedDuringRestore(remote.revision);
         }
       }else acknowledge('0','');
       connected=true;

@@ -20,6 +20,23 @@ function service(){
   },get current(){return current;},get reads(){return reads;}};
 }
 
+test('an edit saved after the desktop restore started survives the pending database reply',async()=>{
+  const db=service(),first=device(),other=device(),key='max.tectonic-workshop.v1';
+  first.localStorage.setItem(key,JSON.stringify({active:'host'}));
+  await createLocalDemoSave(first,db.call).initialize();
+  const changed=JSON.stringify({active:'fresh'}),locks=[];
+  other.navigator={locks:{request:async(name,run)=>{locks.push(name);return run();}}};
+  const reload=createLocalDemoSave(other,async(...args)=>{
+    other.localStorage.setItem(key,changed);
+    return db.call(...args);
+  });
+  await reload.initialize();
+  assert.equal(other.localStorage.getItem(key),changed);
+  assert.equal(reload.conflict,true);
+  assert.deepEqual(locks,['max.local-demo.checkpoint',key]);
+  assert.equal(db.current.revision,'1');
+});
+
 test('the same native installation restores its working demo in a fresh browser before residents spawn',async()=>{
   const db=service(),first=device(),fresh=device(),source=createLocalDemoSave(first,db.call);
   first.localStorage.setItem('max.sandbox.v1.seed','318');

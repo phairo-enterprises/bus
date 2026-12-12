@@ -46,8 +46,9 @@ test('the identifiable first gallery architecture group survives reload and subs
   const parts=group.parts.map(p=>({...p,turn:0,color:0x765432}));
   const document={schema:1,id:'plate',name:'Saved',items:[{id:'group',name:'Recolored arcade',parts}],
     placements:[{id:'instance',item:'group',x:90,y:11,z:17,turn:2}]};
-  const storage={getItem:()=>JSON.stringify({active:'plate',documents:[{document,revision:1,
-    committed:workshopKey(JSON.stringify(document))}]}),setItem(){}};
+  let value=JSON.stringify({active:'plate',documents:[{document,revision:1,
+    committed:workshopKey(JSON.stringify(document))}]});
+  const storage={getItem:()=>value,setItem:(_,raw)=>{value=raw;}};
   const local=createWorkshop({storage,library});
   const check=parts=>{
     assert.deepEqual(strips.map(i=>parts[i].turn),[3,3,3,3,3]);

@@ -39,6 +39,7 @@ import {createReviveOptics,createScopeControls} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
 import {createWorkshopPanel} from './workshop-panel.js';
+import {withWorkshopLock} from './workshop-revisions.js';
 import {budgetFields,budgetLimits,setBudgetLimits,chargeFrame,budgetPressure,playBudget} from './play-budget.js';
 import {beginPlateBodyBudget,plateBodyTotals} from './plate-body-budget.js';
 import {museumRelocationPanel} from './museum-relocation-panel.js';
@@ -317,9 +318,13 @@ function refreshWorkshopWorld(){
 async function readWorkshopNetwork(){
   const serial=++editorRequest;
   const snapshot=editorNetwork.connected?await editorNetwork.read():null;
-  if(serial!==editorRequest)return;
-  workshop.replaceRemote(snapshot);refreshWorkshopWorld();
-  if(editorPanel?.isConnected && panel.open)editorPanel.refresh();
+  function applySnapshot(){
+    if(serial!==editorRequest)return;
+    workshop.replaceRemote(snapshot);refreshWorkshopWorld();
+    if(editorPanel?.isConnected && panel.open)editorPanel.refresh();
+  }
+  if(!snapshot)return applySnapshot();
+  await withWorkshopLock(applySnapshot);
 }
 function backgroundWorkshopRead(){
   // Drop data from a departed host before awaiting the next catalog.
@@ -328,6 +333,7 @@ function backgroundWorkshopRead(){
 }
 globalThis.addEventListener('max-editor-library-change',backgroundWorkshopRead);
 function openWorkshop(){
+  try{if(workshop.reload())refreshWorkshopWorld();}catch(error){toast(error.message);}
   editorPanel=createWorkshopPanel(workshop,{actor:()=>game.getState().actor,changed:refreshWorkshopWorld,
     network:editorNetwork,refresh:readWorkshopNetwork});
   editorPanel.prepend(museumRelocationPanel(world));
@@ -1224,7 +1230,8 @@ function openSpiralBoards(levelNumber,present=openDialog){
     hasPlate:n=>workshop.documents.some(d=>d.id===spiralPortals.rewardId(n)),
     claim(n){
       const id=spiralPortals.rewardId(n,()=>crypto.randomUUID());
-      workshop.newPlate('Dev Spiral plate '+n,id);openWorkshop();
+      Promise.resolve().then(()=>withWorkshopLock(()=>workshop.newPlate('Dev Spiral plate '+n,id)))
+        .then(openWorkshop).catch(error=>toast(error.message));
     },
     startRun(route){
       closeDialog();takeControl();

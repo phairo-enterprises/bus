@@ -7,7 +7,10 @@ import {workshopVerticalSpan,slideWorkshopShape} from '../plate/workshop-contact
 const library=createPieceLibrary([],null);
 const base={places:[],signature:'fixture',space:{radius:16,floor:430,width:900,minX:-900,minZ:-900,maxZ:900,
   plates:[{id:'ground',minX:-900,maxX:900,minZ:-900,maxZ:900,floor:430,thickness:25}],solids:[]}};
-const editor=()=>createWorkshop({storage:{getItem:()=>null,setItem(){}},library});
+const editor=()=>{
+  let saved;
+  return createWorkshop({storage:{getItem:()=>saved,setItem:(_,raw)=>{saved=raw;}},library});
+};
 const compose=workspace=>composeWorkshop(base,workspace.projected(),library,[],'fixture').space;
 const local=editor();
 for(const [shape,x,turn] of [['sphere',100,1],['column',-100,0]]){

@@ -1,6 +1,7 @@
 
 
 import {colorParts} from './plate-workshop.js';
+import {withWorkshopLock} from './workshop-revisions.js';
 import {createVertexPanel} from './editor-vertex-panel.js';
 import {COMMUNITY_HANDLE_FEE} from './community-plate-names.js';
 import {phoneAtlasLimit} from './phone-atlas-import.js';
@@ -16,9 +17,20 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     select.replaceChildren(...rows.map(([id,label])=>new Option(label,id)));
     if(rows.some(r=>r[0]===preserve))select.value=preserve;
   }
-  function button(s,title,run){const b=el('button',title);b.type='button';b.className='panel-option';s.append(b);
+  function action(s,title,run){const b=el('button',title);b.type='button';b.className='panel-option';s.append(b);
     b.onclick=async()=>{b.disabled=true;try{const msg=await run();if(msg)status.textContent=msg;}
       catch(e){status.textContent=e.message||String(e);}finally{b.disabled=false;}};return b;}
+  function button(s,title,run){
+    return action(s,title,()=>{
+      const plateId=workshop.document.id;
+      return withWorkshopLock(()=>{
+        if(workshop.document.id!==plateId)throw Error('Plate selection changed. Repeat the edit on the intended plate.');
+        const result=run();
+        if(workshop.alternatives.length)return 'Both versions saved locally. Review the plate revisions.';
+        return result;
+      });
+    });
+  }
   function belt(s){const row=el('div');row.className='workshop-actions';s.append(row);return row;}
   const plate=section('Tectonic plate'),plates=field(plate,'Local plate',el('select')),name=field(plate,'Draft name',input('text'));
   name.maxLength=64;
@@ -30,14 +42,61 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   button(pa,'Set plate targets',()=>{workshop.setBudget(allowance.valueAsNumber,polygonAllowance.valueAsNumber);repaint();return 'Plate targets saved.';});
   button(pa,'Create plate',()=>{workshop.newPlate(name.value.trim());repaint();return 'Plate created.';});
   button(pa,'Rename draft',()=>{workshop.rename(name.value.trim());repaint();return 'Draft renamed.';});
-  plates.onchange=()=>{workshop.select(plates.value);repaint();};
+  plates.onchange=async()=>{
+    const id=plates.value;
+    try{await withWorkshopLock(()=>workshop.select(id));changed();repaint();}
+    catch(e){plates.value=workshop.document.id;status.textContent=e.message;}
+  };
+  const review=section('Local plate revisions');
+  function drawRevisions(){
+    const pending=workshop.alternatives,history=workshop.resolutions;
+    review.hidden=!pending.length&&!history.length;
+    review.replaceChildren(el('legend','Local plate revisions'));
+    function detail(container,label,value){
+      const d=el('details'),data=el('pre',value===undefined?'Removed':JSON.stringify(value,null,2));
+      data.style.cssText='max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+      d.append(el('summary',label),data);container.append(d);
+    }
+    for(const {id,alternative} of pending){
+      const saved=workshop.document,choices={};
+      const block=el('div');
+      block.append(el('p','Saved draft · '+saved.name+' / Alternative · '+alternative.name));
+      review.append(block);
+      const {changes}=workshop.compare(id);
+      for(const change of changes){
+        const line=el('details');
+        line.append(el('summary',change.label+(change.conflict?' · choose a version':' · '+change.side)));
+        detail(line,'Saved',change.saved);detail(line,'Alternative',change.alternative);
+        block.append(line);
+        if(change.conflict){
+          const side=field(block,change.label,el('select'));
+          options(side,[['','Choose a version'],['saved','Saved'],['alternative','Alternative']],'');
+          side.onchange=()=>{choices[change.key]=side.value;};
+        }
+      }
+      const choose=use=>()=>{
+        if(saved!==workshop.document)throw Error('Plate changed. Review the latest comparison.');
+        workshop.resolve(id,use,choices);changed();repaint();
+        return 'Local plate revision saved. Shared publication unchanged.';
+      };
+      const row=belt(block);
+      button(row,'Keep saved draft',choose('saved'));
+      button(row,'Use alternative',choose('alternative'));
+      button(row,'Combine changes',choose('combine'));
+    }
+    if(history.length){
+      const h=el('details');h.append(el('summary','Local revision history · '+history.length));review.append(h);
+      for(const r of history.toReversed())detail(h,r.accepted.name+' · '+r.use,r);
+    }
+  }
   const atlas=section('Android Atlas'),atlasFile=field(atlas,'Local mesh JSON',input('file'));
   atlasFile.accept='.json,application/json';
-  button(belt(atlas),'Import local Atlas mesh',async()=>{
+  action(belt(atlas),'Import local Atlas mesh',async()=>{
     const file=atlasFile.files?.[0];
     if(!file||file.size>phoneAtlasLimit)throw Error('Choose an Android Atlas mesh up to 256 KiB.');
-    const doc=workshop.importPhoneAtlas(await file.text());
+    const text=await file.text(),doc=await withWorkshopLock(()=>workshop.importPhoneAtlas(text));
     changed();repaint();atlasFile.value='';
+    if(workshop.alternatives.length)return 'Both versions saved locally. Review the plate revisions.';
     return doc.name+' is saved in the local workshop.';
   });
   const support=section('Whole-plate subscription');
@@ -115,25 +174,25 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   const packages=field(shared,'Published plate',el('select')),items=field(shared,'Published item',el('select'));
   const netActions=belt(shared);
   let displayedRevision=0;
-  const publishButton=button(netActions,'Publish current plate',async()=>{
+  const publishButton=action(netActions,'Publish current plate',async()=>{
     const result=await workshop.publish(network,displayedRevision);
     await refresh();
     return result.name+' published.'+(result.hasLaterEdits?' Later edits are saved on this device.':'');
   });
-  button(netActions,'Refresh library',async()=>{await refresh();return 'Shared library refreshed.';});
+  action(netActions,'Refresh library',async()=>{await refresh();return 'Shared library refreshed.';});
   const subs=[];
   const community=section('Community map'),title=field(community,'Game title',input('text')),
     handle=field(community,'Plate handle',input('text'));
   title.maxLength=handle.maxLength=64;
   const feeText=COMMUNITY_HANDLE_FEE+' Gravy Glob'+(COMMUNITY_HANDLE_FEE===1?'':'s');
-  const register=button(belt(community),'Buy handle · '+feeText,async()=>{
+  const register=action(belt(community),'Buy handle · '+feeText,async()=>{
     const row=workshop.published.find(p=>p.id===workshop.document.id);
     if(!row?.owned)throw Error('Publish the current plate first.');
     await network.nameCommunity(row.id,handle.value,title.value,row.community?.revision??0);
     await refresh();return 'Community plate saved.';
   });
   const excerptStatus=el('p');community.append(excerptStatus);
-  const endorse=button(belt(community),'Include selected excerpt',async()=>{
+  const endorse=action(belt(community),'Include selected excerpt',async()=>{
     const row=workshop.published.find(p=>p.id===packages.value),itemId=items.value;
     if(!row?.community||!itemId)throw Error('Select a registered plate and a published item.');
     const enabled=!row.community.choices.includes(itemId);
@@ -158,7 +217,7 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
       const enabled=!subscribed(plateId,itemId);await network.subscribe(plateId,itemId,enabled);await refresh();
       return enabled?'Subscription active.':'Subscription removed.';};
   }
-  subs.push(button(netActions,'Subscribe to plate',subscription(true)),button(netActions,'Subscribe to item',subscription(false)));
+  subs.push(action(netActions,'Subscribe to plate',subscription(true)),action(netActions,'Subscribe to item',subscription(false)));
   function subscribed(p,i){return workshop.subscriptions.some(row=>row.plateId===p&&row.itemId===i);}
   function drawShares(){
     const published=workshop.published.find(p=>p.id===workshop.document.id);
@@ -194,7 +253,7 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     backers.textContent=supporters.length?doc.name+' receives support from '+supporters.map(r=>r.name).join(', ')+'.':'No plates currently support '+doc.name+'.';
     options(placed,workshop.document.placements.map((p,i)=>[p.id,(i+1)+'. '+workshop.document.items.find(it=>it.id===p.item).name+' ('+[p.x,p.y,p.z].join(', ')+')']));
     for(const opt of placed.options)opt.selected=selection.includes(opt.value);
-    refreshVertices();drawShares();
+    refreshVertices();drawShares();drawRevisions();
   }
   search.oninput=filter;assets.onchange=shapeForm;
   panel.append(status);panel.refresh=repaint;repaint();return panel;
