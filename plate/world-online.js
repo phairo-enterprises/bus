@@ -537,17 +537,21 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     globSession=null;
     if(!seat || current.mode!=='live') return;
     const owner=seat;
-    const ready=transport.beginGlobRun(owner.token,runId,levelId).then(
-      ()=>({accepted:true}), error=>({accepted:false,error}));
+    const ready=transport.beginGlobRun(owner.token,runId,levelId);
+    // An abandoned run may never submit its controls.
+    ready.catch(()=>{});
     globSession={runId,owner,ready};
   }
   async function completeGlobRun(runId,proof) {
     const session=globSession;
     if(!session || session.runId!==runId || session.owner!==seat) return null;
-    const result=await session.ready;
-    if(!result.accepted) throw result.error;
-    if(seat!==session.owner) return null;
-    return transport.completeGlobRun(session.owner.token,runId,proof);
+    // Reserve the upload's place before a new start can supersede this run.
+    // A final receipt still belongs in device history after the player leaves.
+    try {return await transport.completeGlobRun(session.owner.token,runId,proof,session.ready);}
+    catch(error){
+      if(seat!==session.owner && session.owner.endedBy!==error)return null;
+      throw error;
+    }
   }
   function globEconomy() {
     return seat && current.mode==='live' ? transport.globEconomy(seat.token) : null;

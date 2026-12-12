@@ -272,20 +272,28 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
   }
   async function runCall(seat,method,args) {
     for(let attempt=0;;attempt++){
+      // Check before every send, including queued starts and later proof chunks.
+      if(connections.get(seat.id)!==seat)throw Error('The shared World session ended.');
       try{return await call(seat,method,args);}
       catch(error){
         const clock=error.code==='proof_clock'&&Number.isSafeInteger(error.retryAfterMs)&&error.retryAfterMs<=15000;
-        if(attempt>=2||(!clock&&error.status&&error.status<500&&error.status!==408))throw error;
+        if(connections.get(seat.id)!==seat || attempt>=2 || (!clock&&error.status&&error.status<500&&error.status!==408))throw error;
         const delay=clock?Math.max(1,error.retryAfterMs+10):200*(attempt+1);
-        await new Promise(resolve=>browser.setTimeout(resolve,delay));
+        await new Promise(resolve=>{
+          const timer=browser.setTimeout(resolve,delay);
+          seat.cancelRunRetry=()=>{browser.clearTimeout(timer);resolve();};
+        });
+        seat.cancelRunRetry=null;
       }
     }
   }
   function beginGlobRun(id,runId,levelId) {
     return queueRun(id,seat=>runCall(seat,'world_glob_begin',[id,runId,levelId]));
   }
-  function completeGlobRun(id,runId,proof) {
+  function completeGlobRun(id,runId,proof,started) {
     return queueRun(id,async seat=>{
+      const receipt=await started;
+      if(receipt?.complete && receipt.runId===runId)return receipt;
       let offset=0,groupIndex=0,used=0,last=null;
       while(groupIndex<proof.runs.length){
         const groups=[];let steps=0;
@@ -318,6 +326,7 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
   async function leave(id) {
     const seat=connections.get(id);
     connections.delete(id);
+    seat?.cancelRunRetry?.();
     if (seat) await call(seat,'world_leave',[id],true).catch(()=>{});
   }
   function workRecord(id,packet){return call(connection(id),'world_work_record',[id,JSON.stringify(packet)]);}
