@@ -1,5 +1,6 @@
 import {selectedScene,selectSceneFile,selectCatalogScene,downloadScene,parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {sceneCatalog} from '../world/scene-catalog.js';
+import {openNativeRecorder} from './native-recorder-commands.js';
 
 export function openDevelopmentCommands(ctx,note=''){
   const refresh=message=>openDevelopmentCommands(ctx,message);
@@ -89,6 +90,7 @@ export function openDevelopmentCommands(ctx,note=''){
         const {openRecording}=await import('./saved-scene-playback.js');
         if(current() && selectedScene()===file)openRecording(ctx,scene,refresh);
       }},
+      {id:'recorder',label:'Courtyard movement recorder',disabled:!ctx.world.recorder,run:()=>openNativeRecorder(ctx,refresh)},
       {id:'comparison-sequences',label:'Comparison sequences',run:async()=>{
         const current=ctx.currentVisit();
         const {openComparisonSequences}=await import('./frame-comparison-sequence-commands.js');

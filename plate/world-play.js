@@ -540,11 +540,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const recorder={
     get history(){movementHistory.expire(sceneTick());return movementHistory;},get frozen(){return Boolean(parkedHistory);},get running(){return game.runningMovementBranch;},
     available(){return !demo.active && localPlateMode() && !localRoom && !activePlate &&
-      state().mapId===hub && state().mode==='play';},
+      state().mapId===hub && state().mode==='play' && Boolean(parkedHistory || (game.canFreezeMovement?.()??game.freezeMovement));},
     freeze(){
       if(!this.available() || parkedHistory || !game.freezeMovement())return false;
       parkedHistory=movementHistory;
-      movementHistory=nativeMovementHistory(parkedHistory.save());
+      try { movementHistory=nativeMovementHistory(parkedHistory.save()); }
+      catch(error){returnFromBranch();throw error;}
       return true;
     },
     run:value=>game.runMovementBranch(value),
