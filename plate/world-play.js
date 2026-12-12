@@ -514,7 +514,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   game.setLocalStepAdmission(admitLocalStep);
   const activePlates=()=>live()?sharedPlates:localPlates;
-  const places=()=>activePlates()?.places ?? WORLD_PLACES;
+  function places(){
+    const map=game.courtyardMap;
+    if(map?.worldFoundation===true)return map.worldLayout?.places??[];
+    return activePlates()?.places??WORLD_PLACES;
+  }
   function setCommunityParts(parts){
     selectedCommunityParts=parts;
     if(savedEnvironment)return true;

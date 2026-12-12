@@ -1004,7 +1004,7 @@ for (const device of PLATE_DEVICES) {
 }
 function selectDevice(id, travel=true) {
   if (!devices.has(id) || program || isHollowSoul()) return;
-  game.selectDevice(id,travel);
+  if(!game.selectDevice(id,travel))return;
   preferences.device = id;
   save('device');
   updateHud(game.getState());
@@ -2349,7 +2349,9 @@ function loadCabinetScene(device,launch,destination=null) {
     return;
   }
   closeDialog();takeControl();releaseInputs();
-  const state=world.view(game.getState()),zone=cabinetExhibit(state,device,renderer.viewState().zoom,knownMaps.get(destination));
+  const state=world.view(game.getState());
+  if(state.map.worldFoundation===true)device=state.devices.find(d=>d.id===device.id)??device;
+  const zone=cabinetExhibit(state,device,renderer.viewState().zoom,knownMaps.get(destination));
   zone.cabinetExhibit.selected=state.selectedDeviceId;
   // Copy the outer frame while its camera still owns the renderer. Redrawing
   // the courtyard after entry would switch out of the loading room's camera.
@@ -3715,7 +3717,12 @@ try {
   try {service=navigator.serviceWorker;} catch {} // Storage can be blocked independently of the channel.
   broadcast=createProgramFeed(new BroadcastChannel('backup-strats.plate.program.v1'),{receive,service});
 } catch {}
-const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.has(preferences.device) ? preferences.device : integrated ? undefined : 'subgame-0',
+// Ordinary Immersion enters the registered stage. A saved cabinet is a
+// selector preference, not an instruction to leave the starting surface.
+const stageEntry=integrated && game.courtyardMap.worldFoundation===true &&
+  !['open','play','preview','view','store'].some(key=>params.has(key)) && !invitedWorldHost() && !isCommaLocalOrigin(location);
+const startup = {mapId:hubId,mode:stageEntry?'play':'demo',actorName:'Gravy Guy',
+  deviceId:stageEntry?undefined:devices.has(preferences.device)?preferences.device:integrated?undefined:'subgame-0',
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
 const pDeck=window.MAXTouchDeck;
 const controlsBlocked=()=>lessonOpen || Boolean(touchDeck?.blocking);
@@ -4139,6 +4146,7 @@ syncDisplayLoadout();
 root.dataset.observationView=ObservationMap.mode;
 await game.prepareCourt();
 game.start(startup);
+if(stageEntry && preferences.device)game.selectDevice(preferences.device,false);
 function savedLocalPlayer(){
   try{return JSON.parse(window.localStorage.getItem(localPlayerKey));}catch{return null;}
 }

@@ -96,8 +96,7 @@ export function createPlateGame(canvas, options={}) {
   const {maps=[], onChange=noOp, onDevice=noOp, onExit=noOp, onSecret=noOp} = options;
   let baseWorldLayout=null,deferredPose=null,waitingForTerrain=false,gravityEnabled=true;
   let courtyardRevision=0,citySeries={};
-  const stream=options.readTerrainTile || (typeof window!=='undefined' && typeof fetch==='function')
-    ? createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true,true),options.readTerrainTile) : null;
+  let stream=null;
   let chatSlab=null,archiveDeck=null,sceneComposer=null;
   const composeLayout=layout=>(sceneComposer??options.composeWorldLayout)?.(layout)??layout;
   function courtyardMap(layout) {
@@ -114,7 +113,13 @@ export function createPlateGame(canvas, options={}) {
     const court=courtyard(layoutWithChat,gravityEnabled);
     return options.sharedJungleGround?.(court)??court;
   }
-  let hub=courtyardMap(null);
+  // Ask the registration for the ground before installing the legacy tile
+  // catalog. The original foundation is resident and has its own supports.
+  let hub=options.sharedJungleGround?courtyardMap(null):null;
+  if(hub?.worldFoundation!==true && (options.readTerrainTile || (typeof window!=='undefined' && typeof fetch==='function'))){
+    stream=createCourtyardStream(()=>setWorldLayout(baseWorldLayout,true,null,true,true),options.readTerrainTile);
+  }
+  if(!hub || stream)hub=courtyardMap(null);
   let globRun=null,globClass=null;
   const equipment=createStoryEquipment();
   const catalog = new Map([[hubId,hub], ...maps.filter(m=>m.id!==hubId).map(m=>[m.id,m])]);
@@ -130,7 +135,13 @@ export function createPlateGame(canvas, options={}) {
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
   let admitLocalStep=options.admitLocalStep, movementTick=0;
   let movementSample=null, prepareMovement=null, parkedMovement=null, steppingBranch=false, runningBranch=false;
-  let selected=deviceById.get('subgame-0');
+  // Registered Worlds supply the actual cabin positions. A legacy scene
+  // still uses the original device list and its existing selector behavior.
+  function registeredDevices(){return hub.worldFoundation===true?hub.devices:PLATE_DEVICES;}
+  function findDevice(id){
+    return hub.worldFoundation===true?hub.devices.find(device=>device.id===id):deviceById.get(id);
+  }
+  let selected=findDevice('subgame-0')??registeredDevices()[0];
   let boarded=null,seatTicks=0;
   function positionAtSeat() {
     const p=stationSeat(boarded,seatTicks);
@@ -431,8 +442,8 @@ export function createPlateGame(canvas, options={}) {
       puffCharges:plan.puffCharges ? plan.puffCharges-(actor.airJumpsUsed??0) : null,
       diving:Boolean(plan.puffCharges && actor.diceyDiving),
       gear:actor.motion?.gear ?? 1, retainedGear:actor.motion?.retainedGear ?? 0,
-      selectedDeviceId:selected.id, nearDeviceId:closest?.id??null,
-      devices:map.id===hubId ? PLATE_DEVICES : [], unlocked, secret:currentSecret(),
+      selectedDeviceId:selected?.id??null, nearDeviceId:closest?.id??null,
+      devices:map.id===hubId ? registeredDevices() : [], unlocked, secret:currentSecret(),
       pickup:currentPickup(), sweeper:currentSweeper(), abilities:{...(map.tagPad ? abilities : skills)},
       equipment:equipment.view(map,cast.active,actor.facing),monkey:monkey.view(raceScene(),actor),
       globRun:globRun ? {found:globRun.found,total:globRun.total,remaining:globRun.remaining,
@@ -576,6 +587,11 @@ export function createPlateGame(canvas, options={}) {
     baseWorldLayout=layout;
     hub=courtyardMap(layout);
     catalog.set(hubId,hub);
+    if(hub.worldFoundation===true){
+      selected=findDevice(selected?.id)??registeredDevices()[0];
+      if(boarded)boarded=findDevice(boarded.id)??null;
+      if(hub.sharedJungle)catalog.set(hub.sharedJungle.id,hub.sharedJungle);
+    }
     if (map.id===hubId) {
       map=hub;
       if(priorDock){
@@ -818,7 +834,7 @@ export function createPlateGame(canvas, options={}) {
     return true;
   }
   function selectDevice(id, travel=true) {
-    const device=deviceById.get(id);
+    const device=findDevice(id);
     if (!device || (!travel && map.id!==hubId)) return false;
     loadingMap=null;failedMap=null;
     if (map.id!==hubId) moveToMap(hubId);
@@ -1439,7 +1455,7 @@ export function createPlateGame(canvas, options={}) {
     clearInput(); parked=null; bonus=null; map=hub;
     ratRaceActive=false;raceExteriorVisible=true;worldMovement=null;
     equipment.restore(storyFile?.equipment);
-    actorName=name; selected=deviceById.get(deviceId)??PLATE_DEVICES[0];
+    actorName=name; selected=findDevice(deviceId)??registeredDevices()[0];
     actor=spawnPlateBody(...hub.spawn,hub);
     cast=readZeroCast(storyFile,readStoryAbilities);
     openingOrigin=null;
@@ -1459,7 +1475,7 @@ export function createPlateGame(canvas, options={}) {
     // Finish initializing that map's run, pose and counters before dispatch.
     moveToMap(hubId);
     if(mapId!==hubId && catalog.has(mapId))moveToMap(mapId);
-    if (deviceId && map.id===hubId && !loadingMap) selectDevice(selected.id);
+    if (deviceId && selected && map.id===hubId && !loadingMap && (!hub.worldFoundation || selected.id===deviceId)) selectDevice(selected.id);
     else emit();
     if (getFrame) frame=getFrame(animate);
     return getState();
@@ -1566,14 +1582,18 @@ export function createPlateGame(canvas, options={}) {
     gravityEnabled=enabled;
     setWorldLayout(baseWorldLayout,true);
   }
-  function prepareCourt(){return stream?.prepareCourt(courtPlate,960);}
+  function prepareCourt(){
+    if(hub.worldFoundation===true)return true;
+    return stream?.prepareCourt(courtPlate,960);
+  }
   function notePaint(now,cost,gap,overBudget,changed,scene){
     // The home slab has already admitted its entire movement apron. Starting
     // a local preparation turn here stalls input without preparing new tiles.
     // Continue to honor remote turns and every other scene's recovery policy.
-    const resident=map===hub && stream?.courtReady && driving.manual && !deferredPose &&
-      actor.x>=courtPlate.minX*scale && actor.x<=courtPlate.maxX*scale &&
-      actor.z>=courtPlate.minZ*scale && actor.z<=courtPlate.maxZ*scale;
+    const registered=hub.worldFoundation===true,entry=registered?hub.entryPlate:courtPlate;
+    const resident=map===hub && entry && (registered || stream?.courtReady) && driving.manual && !deferredPose &&
+      actor.x>=entry.minX*scale && actor.x<=entry.maxX*scale &&
+      actor.z>=entry.minZ*scale && actor.z<=entry.maxZ*scale;
     playClock.notePaint(now,cost,gap,overBudget,resident?false:changed,scene);
   }
   function acceptVehicleInput(detail,keepSeparate=false) {
