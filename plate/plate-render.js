@@ -1452,7 +1452,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     const lens=drawingCamera(camera,zoomAnchor);
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
-    if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,volume.environment.near);
+    // The ordinary detached draw changes only materials, layers and visibility
+    // after depth capture. Keep the shared pose local to the synchronous draw.
+    const prepared=detached && eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,
+      volume.environment.near,options.compareFrame || fields.outerComparison()?undefined:scene);
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
     function drawRear(viewLens){
@@ -1510,7 +1513,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
-      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection))),lens,options.compareFrame?0:centerProjection.radius,projection);
+      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection,prepared))),lens,options.compareFrame?0:centerProjection.radius,projection);
       if(options.compareFrame)paintWorld();
       else outline.draw(camera,centerProjection,paintWorld);
       if(!programsPrepared && hub && priorResidency)

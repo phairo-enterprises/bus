@@ -1,4 +1,5 @@
 import {FOOT_CLEARANCE_RADIUS} from './vision-volume.js';
+import {usesTerrainDrawRange} from './terrain-preview.js';
 
 // The first-person observer owns visibility. A cubemap stores the distance to
 // the first solid surface along each ray, independent of the inspection lens.
@@ -328,7 +329,19 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     if(changed || previous!==record.faces)validFaces &= ~(previous|record.faces);
   }
 
-  function capture(eye,far,forward,displayCamera,near=null){
+  // r128's root update forces the same world products as the stage walk.
+  // Check even hidden descendants each frame. A skinned mesh, custom matrix
+  // method or unrecognized depth callback can change the pose between passes.
+  const base=T.Object3D.prototype;
+  function canSharePose(object){
+    if(object.updateMatrixWorld!==base.updateMatrixWorld || object.updateWorldMatrix!==base.updateWorldMatrix ||
+       object.updateMatrix!==base.updateMatrix || object.previewRange && !usesTerrainDrawRange(object))return false;
+    const children=object.children;
+    for(let i=0;i<children.length;i++)if(!canSharePose(children[i]))return false;
+    return true;
+  }
+
+  function capture(eye,far,forward,displayCamera,near=null,scene){
     frame++;
     writerChanged=Boolean(near)!==writerClipped || Boolean(near && !writerPlane.equals(near));
     writerClipped=Boolean(near);
@@ -357,7 +370,11 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     eyeMoved=!uniforms.avatarDepthEye.value.equals(eye);
     if(eyeMoved || far!==uniforms.avatarDepthFar.value)invalidate();
     uniforms.avatarDepthEye.value.copy(eye);uniforms.avatarDepthFar.value=far;
-    stage.updateWorldMatrix(true,true);stage.traverseVisible(sync);
+    const prepared=scene && stage.parent===scene && !scene.parent && scene.matrixAutoUpdate &&
+      scene.autoUpdate && canSharePose(scene) ? scene : undefined;
+    if(prepared)scene.updateMatrixWorld();
+    else stage.updateWorldMatrix(true,true);
+    stage.traverseVisible(sync);
     for(const [object,record] of actors)if(record.frame!==frame){
       validFaces &= ~record.faces;captureScene.remove(record.proxy);actors.delete(object);batches?.remove(object);
     }
@@ -372,7 +389,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
         (-y+ax+az>0?8:0)|(z+ax+ay>0?16:0)|(-z+ax+ay>0?32:0);
     }
     needed &= ~validFaces;
-    if(!needed || !actors.size)return;
+    if(!needed || !actors.size)return prepared;
     // The cube faces already have exact conservative writer masks. Submit each
     // face's list directly so WebGL does not walk the entire city six times.
     const allWriters=captureScene.children;
@@ -411,6 +428,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       renderer.setRenderTarget(previous,face,level);renderer.setClearColor(previousColor,alpha);
       renderer.xr.enabled=xr;renderer.autoClear=auto;renderer.clippingPlanes=planes;renderer.localClippingEnabled=local;
     }
+    return prepared;
   }
   function patchShader(shader,worldPositionExpression,ground=false,faceNormal=null){
     Object.assign(shader.uniforms,uniforms);

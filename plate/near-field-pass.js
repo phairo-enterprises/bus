@@ -331,11 +331,11 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     return [left,bottom,right,top];
   }
 
-  function draw(scene, camera, hasNear = true, selectPlanes,field,optical=camera,apertures=false) {
+  function draw(scene, camera, hasNear = true, selectPlanes,field,optical=camera,apertures=false,prepared) {
     if (!hasNear && !selectPlanes) {submit(scene,camera);return;}
     // All color and depth passes present the same simulation pose. Three r128
     // otherwise recomputes every world transform for each glass composite.
-    scene.updateMatrixWorld();
+    if(prepared!==scene || stage?.parent!==scene)scene.updateMatrixWorld();
     const autoUpdate=scene.autoUpdate;
     scene.autoUpdate=false;
     try {drawSurfaces(scene,camera,hasNear,selectPlanes,field,optical,apertures);}
