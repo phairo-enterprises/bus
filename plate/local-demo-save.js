@@ -126,12 +126,25 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
   // A transferred native checkpoint remains playable without starting or
   // granting access to a loopback database. Only the original database
   // opt-in controls flush(), enterDemo() and conflict resolution.
-  const hostedShell=publicTitle && browser===browser.top && browser.location.pathname==='/' &&
-    (browser.maxAndroid || /^#max-desktop=(0|2160|4320)$/.test(browser.location.hash));
-  let continued=false;
-  try{continued=Boolean(hostedShell && storage?.getItem(localPlayerKey));}catch{}
+  function hasCheckpoint(){
+    try{return Boolean(storage?.getItem(localPlayerKey));}catch{return false;}
+  }
+  const hostedCheckpoint=publicTitle && browser===browser.top && browser.location.pathname==='/' && hasCheckpoint();
+  let continued=hostedCheckpoint && Boolean(browser.maxAndroid || /^#max-desktop=(0|2160|4320)$/.test(browser.location.hash));
   let connected=false,blocked=false,started=false,busy,queued=false,confirmed;
   let attemptOnSelection=true,launchWriter;
+  // An early Initiate press can start the sandbox before Android offers its port.
+  let pendingCheckpoint=hostedCheckpoint && !continued && !enabled;
+  if(pendingCheckpoint){
+    browser.addEventListener('max-android-ready',function ready(){
+      if(!browser.maxAndroid)return;
+      browser.removeEventListener('max-android-ready',ready);
+      pendingCheckpoint=false;
+      if(browser.location.pathname!=='/' || !hasCheckpoint())return;
+      continued=true;
+      launchWriter?.();
+    });
+  }
   let status='Saving the engine demo in this browser.';
   function changedDuringRestore(revision){
     blocked=true;
@@ -284,6 +297,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     browser.location.reload();
   }
   return {initialize:()=>flush(true),start,enterDemo,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},get canCheckpoint(){return enabled || continued;},
+    get pendingCheckpoint(){return pendingCheckpoint;},
     get canEnable(){return publicTitle && !!storage && !enabled;},retainPlayer,
     get status(){return playerIssue?(blocked?playerIssue+' '+status:playerIssue):status;},flush};
 }

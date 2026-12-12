@@ -60,6 +60,7 @@ export function acceptAndroidPort(browser,event){
   port.postMessage('ready');
   // A fast Initiate press can mount the game before onPageFinished.
   feeds.get(browser)?.connect();
+  browser.dispatchEvent(new Event('max-android-ready'));
   return true;
 }
 
