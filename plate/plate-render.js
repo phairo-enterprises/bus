@@ -10,7 +10,7 @@ import {createGeometryOutline} from './geometry-outline.js';
 import {createDrawSubmissions} from './draw-submissions.js';
 import {createSphereComparison} from './sphere-comparison.js';
 import {createSphereSourceRevision} from './sphere-source-revision.js';
-import {locusText} from './locus-canvas.js';
+import {courseSignMaterial} from './course-sign.js';
 import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {createPlateOccupants} from './plate-occupants.js';
@@ -614,17 +614,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       tile.add(new T.LineSegments(floorEdges.get(ends),material(stagePaint.wire,'line')));
     }
   }
-  function sign(parent,text,x,y,z,w,h) {
-    const bitmap=canvas.ownerDocument.createElement('canvas');
-    bitmap.width=384; bitmap.height=64;
-    const ctx=bitmap.getContext('2d');
-    ctx.fillStyle=tesseractLook?'#f0efff':'#dfede9'; ctx.font='bold 36px monospace';
-    ctx.textAlign='center'; ctx.textBaseline='middle';
-    locusText.fill(ctx,text,192,33,360);
-    const texture=perMap(new T.CanvasTexture(bitmap));
-    texture.magFilter=T.NearestFilter;
-    const mat=perMap(new T.MeshBasicMaterial({map:texture,transparent:true,alphaTest:1/255,depthWrite:false}));
-    plane(parent,x,y,z,w,h,mat);
+  function sign(parent,text,x,y,z,w,h,checkpoint=false) {
+    plane(parent,x,y,z,w,h,courseSignMaterial(T,canvas.ownerDocument,perMap,text,checkpoint));
   }
   const avatar=createGravyAvatar(T,own);
   const subjectMaterials=new WeakSet();
@@ -802,7 +793,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     screens.push(monitor);
   }
-  function gate(x,y,label) {
+  function gate(x,y,label,checkpoint=false) {
     const group=new T.Group();
     group.position.set(x,-y,-6);
     stage.add(group);
@@ -810,7 +801,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     block(group,-19,26,0,3,52,6,body);
     block(group,19,26,0,3,52,6,body);
     const lintel=block(group,0,55,0,42,8,6,body);
-    if(label) sign(group,label,0,55,3.1,40,7);
+    if(label) sign(group,label,0,55,3.1,40,7,checkpoint);
     return lintel;
   }
   function marker(shape,color,x,y,size,height=14) {
@@ -994,7 +985,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       screens=[];signage.clear();authoredTerrain.clear();
       for(const object of stage.children)authoredTerrain.add(object);
     }
-    for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
+    for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label,true));
     if(map.exit) gate(...map.exit,'Finish').material=material(activeColor);
     buildTeleportPads(T,stage,perMap,map,{batchPips:true});
     tag=map.tagPad?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;

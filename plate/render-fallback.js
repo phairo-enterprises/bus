@@ -18,6 +18,7 @@ import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
+import {checkpointFaces} from './course-sign.js';
 import {paintMarbleShell} from './marble-surface.js';
 import {avatarArt,avatarFrameRatio,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -425,7 +426,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           .rotation.y=Math.atan2(-z,x);
       }
     } else if (!state.map.space) {
-      buildCourseTerrain(T,stage,own,state.map,block,material);
+      buildCourseTerrain(T,stage,own,state.map,block,material,checkpointFaces(T,canvas.ownerDocument,own));
     }
     const activityStart=stage.children.length;
     movingMeshes.clear();
@@ -562,6 +563,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function enqueue(item,project,focal,w,h,queue,panoramaFace=false) {
     const {object}=item,{points,indices}=item.useWorkshopDetail?item.renderDetail:item;
     if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart || object?.userData.androidBillboard ||
+       object?.userData.checkpointLabel ||
        (object?.userData.cityDisplayParcel && object.material.map?.image && !object.material.map.image.data && object.geometry.attributes.uv)) {
       const source=item.screenRight && item.screenOptions?.screenFeed?.(item.id);
       const feed=item.screenRight && (source?.image || item.screenOptions?.screenSource);
