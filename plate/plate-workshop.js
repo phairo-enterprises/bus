@@ -3,6 +3,7 @@ import {court,buildCourt} from './arcade-court.js';
 import {terrainTemplate} from './courtyard-stream.js';
 import {worldSpace,workshopSlabs,WORLD_PLACES} from './world-landmarks.js';
 import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
+import {comparePlates,parseWorkshop,saveWorkshop,withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
 import {localAtlasDocument,mergeLocalAtlasPage} from './phone-atlas-import.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
 import {alignedMeshes,normalizeMesh,plateCost,validPlateBudget,joinBoxes,weldMeshes} from './editor-mesh.js';
@@ -109,11 +110,6 @@ export function createPieceLibrary(devices,T){
   }
   return {get entries(){if(!catalog){includeArchitecture();catalog=ordered(entries);}return catalog;},assets};
 }
-function setLocal(storage,key,value){
-  const raw=JSON.stringify(value);
-  storage.setItem(key,raw);
-}
-const key='max.tectonic-workshop.v1';
 // The saved first-gallery architecture group was relative to court/0 at
 // (390, -62). Record the five colored bays in their original wire coordinates.
 const firstGalleryBayOffsets=[
@@ -132,27 +128,55 @@ function readWorkshopDocument(raw){
   }
   return doc;
 }
+function loadRow(row){
+  const document=readWorkshopDocument(row?.document);
+  if(!document)return null;
+  let committed=typeof row.committed==='string'?row.committed:null;
+  if(committed && committed===workshopKey(JSON.stringify(row.document)))committed=workshopKey(JSON.stringify(document));
+  return {...row,document,revision:Math.max(0,Number(row.revision)||0),committed};
+}
 export function createWorkshop({storage,library,makeId=uuid}){
-  let data;
-  try{data=JSON.parse(storage.getItem(key));}catch{}
-  const documents=(Array.isArray(data?.documents)?data.documents:[]).map(row=>{
-    const document=readWorkshopDocument(row.document);
-    let committed=typeof row.committed==='string'?row.committed:null;
-    if(document && committed && committed===workshopKey(JSON.stringify(row.document)))committed=workshopKey(JSON.stringify(document));
-    return {document,revision:Math.max(0,Number(row.revision)||0),committed};
-  }).filter(row=>row.document);
+  let data,lastSaved;
+  try{
+    lastSaved=storage.getItem(workshopStorageKey)??null;
+    data=parseWorkshop(lastSaved,loadRow);
+  }catch{
+    // Retain the previous read-only projection of valid geometry. Never
+    // replace the original record if history or a sibling row is damaged.
+    try{data=JSON.parse(lastSaved);}catch{}
+    if(Array.isArray(data?.documents))data.documents=data.documents.map(loadRow).filter(Boolean).map(({document,revision,committed})=>({document,revision,committed}));
+  }
+  let documents=Array.isArray(data?.documents)?data.documents:[];
   let active=documents.some(r=>r.document.id===data?.active)?data.active:documents[0]?.document.id;
   if(!documents.length){const doc=newPlate('Tectonic plate');documents.push({document:doc,revision:0});active=doc.id;}
   let remote=[],subscriptions=[],undo=null;
   const own=()=>documents.find(row=>row.document.id===active);
-  function persist(){setLocal(storage,key,{active,documents});}
+  function checkUndo(before,after){
+    if(!undo)return;
+    const match=rows=>rows.find(r=>r.document.id===undo.plate)?.document;
+    const old=match(before),next=match(after);
+    if(old!==next && JSON.stringify(old)!==JSON.stringify(next))undo=null;
+  }
+  function persist(resolving){
+    const packet=saveWorkshop(storage,lastSaved,documents,active,loadRow,makeId,resolving);
+    checkUndo(documents,packet.rows);
+    lastSaved=packet.text;documents=packet.rows;
+    return !packet.conflicts.includes(active);
+  }
+  const openChoices=()=>own().localRevisions?.filter(c=>!c.accepted)??[];
+  function choice(id){
+    const row=openChoices().find(c=>c.id===id);
+    if(!row)throw Error('Review the latest saved plate alternatives.');
+    return row;
+  }
   function edit(fn){
     const row=own(),before=row.document,copy=structuredClone(before);
     const result=fn(copy),validated=normalizeEditorDocument(copy);
     if(!validated)throw Error('Plate limits exceeded or an item has invalid dimensions.');
     row.document=validated;
-    try{persist();}catch(error){row.document=before;throw error;}
-    undo={plate:active,document:before};return result;
+    let applied;
+    try{applied=persist();}catch(error){row.document=before;throw error;}
+    undo=applied?{plate:active,document:before}:null;return result;
   }
   function itemFor(doc,name,parts){
     const signature=JSON.stringify(parts);
@@ -179,7 +203,39 @@ export function createWorkshop({storage,library,makeId=uuid}){
       const was=active;documents.push({document:doc,revision:0});active=doc.id;
       try{persist();}catch(e){documents.pop();active=was;throw e;}
       undo=null;},
-    select(id){if(documents.some(r=>r.document.id===id)){active=id;persist();}},
+    select(id){
+      if(!documents.some(r=>r.document.id===id))return;
+      const previous=active;active=id;
+      try{persist();}catch(error){active=previous;throw error;}
+    },
+    reload(){
+      const raw=storage.getItem(workshopStorageKey)??null;
+      if(raw===lastSaved)return false;
+      const data=parseWorkshop(raw,loadRow);
+      if(!data.documents.length || new Set(data.documents.map(r=>r.document.id)).size!==data.documents.length)
+        throw Error('Workshop save missing or ambiguous. The current editor remains open.');
+      checkUndo(documents,data.documents);
+      documents=data.documents;lastSaved=raw;
+      if(!own())active=documents.find(r=>r.document.id===data.active)?.document.id??documents[0].document.id;
+      return true;
+    },
+    get alternatives(){return structuredClone(openChoices());},
+    get resolutions(){return structuredClone(own().localRevisions?.filter(c=>c.accepted)??[]);},
+    compare(id,choices){
+      const change=choice(id);
+      return structuredClone(comparePlates(change.base,own().document,change.alternative,choices));
+    },
+    resolve(id,use,choices={}){
+      const row=own(),before=row.document,oldChoices=row.localRevisions,change=choice(id);
+      const selected=use==='saved'?before:use==='alternative'?change.alternative:
+        use==='combine'?comparePlates(change.base,before,change.alternative,choices).combined:null;
+      const accepted=normalizeEditorDocument(selected);
+      if(!accepted || accepted.id!==active)throw Error('Choose valid changes for every conflict and keep all placement sources.');
+      row.document=accepted;
+      row.localRevisions=oldChoices.map(c=>c!==change?c:{...c,saved:before,accepted,use,choices:structuredClone(choices)});
+      try{persist(active);}catch(error){row.document=before;row.localRevisions=oldChoices;throw error;}
+      if(use!=='saved')undo={plate:active,document:before};
+    },
     importPhoneAtlas(source){
       const doc=localAtlasDocument(source),prior=documents.find(row=>row.document.id===doc.id);
       const old=prior?.document,merged=mergeLocalAtlasPage(old,doc),was=active;
@@ -294,9 +350,10 @@ export function createWorkshop({storage,library,makeId=uuid}){
     undo(){if(undo?.plate!==active)return;const old=own().document;own().document=undo.document;
       try{persist();}catch(e){own().document=old;throw e;}undo=null;},
     replaceRemote(snapshot){
-      remote=snapshot?.plates??[];subscriptions=snapshot?.subscriptions??[];
+      const next=snapshot?.plates??[],before=documents;
+      documents=documents.map(row=>({...row}));
       let modified=false;
-      for(const published of remote){
+      for(const published of next){
         if(!published.owned)continue;
         const doc=readWorkshopDocument(published.document);
         if(!doc)continue;
@@ -308,23 +365,29 @@ export function createWorkshop({storage,library,makeId=uuid}){
           row.document=doc;row.revision=published.revision;row.committed=signature;modified=true;
         }
       }
-      if(modified)persist();
+      if(modified){
+        try{persist();}catch(error){documents=before;throw error;}
+        checkUndo(before,documents);
+      }else documents=before;
+      remote=next;subscriptions=snapshot?.subscriptions??[];
     },
     async publish(network,expectedRevision){
-      const row=own(),sent=row.document,base=row.revision;
+      const sent=own().document,base=own().revision;
       const receipt=await network.publish(sent,expectedRevision);
       if(sent.subscriptionId!==undefined&&receipt.subscriptionId!==sent.subscriptionId)
         throw Error('Plate geometry published. This host did not confirm the whole-plate subscription. The choice is saved locally.');
       const committed=workshopKey(JSON.stringify(sent));
       // Edits replace the document object. The host acknowledged only the
       // snapshot sent above, even if this plate changed while waiting.
-      if(row.revision===base || receipt.revision>row.revision){
-        row.revision=receipt.revision;
-        row.committed=committed;
-        persist();
-      }
-      return {name:sent.name,hasLaterEdits:row.document!==sent &&
-        workshopKey(JSON.stringify(row.document))!==committed};
+      return withWorkshopLock(()=>{
+        const find=()=>documents.find(r=>r.document.id===sent.id),row=find();
+        if(row.revision===base || receipt.revision>row.revision){
+          const index=documents.indexOf(row);
+          documents[index]={...row,revision:receipt.revision,committed};
+          try{persist();}catch(error){documents[index]=row;throw error;}
+        }
+        return {name:sent.name,hasLaterEdits:workshopKey(JSON.stringify(find().document))!==committed};
+      });
     },
     projected(){
       const docs=documents.map(row=>row.document),ids=new Set(docs.map(d=>d.id));

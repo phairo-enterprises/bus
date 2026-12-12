@@ -4,7 +4,8 @@ import {createWorkshop} from '../plate/plate-workshop.js';
 import {editorLibrary} from '../spacetimedb/src/editor-library.mjs';
 
 test('a delayed publish receipt preserves a newer revision already read from the host',async()=>{
-  const storage={getItem:()=>null,setItem:()=>{}};
+  let saved;
+  const storage={getItem:()=>saved,setItem:(_,value)=>{saved=value;}};
   const editor=createWorkshop({storage,library:{entries:[],assets:new Map()}});
   const doc=editor.document;
   const snapshot=(document,revision)=>({plates:[{id:document.id,owned:true,document,revision}]});
