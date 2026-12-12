@@ -53,15 +53,20 @@ function isFullLevel(from,to){
 }
 
 export function createSpiralPortals(storage,records,completed){
-  const values=new Map();
+  const values=new Map(),sessionOnly=new Set();
   const points=new Map(),cells=new Map(),visited=new Set(),cell=128,reach=24;
   let attempt=null,nearPoint=null;
   function read(key){
+    if(sessionOnly.has(key))return values.get(key);
     try{return storage?.getItem(prefix+key)??values.get(key);}catch{return values.get(key);}
   }
   function save(key,value){
     values.set(key,value);
-    try{storage?.setItem(prefix+key,value);}catch{}
+    try{
+      storage.setItem(prefix+key,value);
+      if(storage.getItem(prefix+key)===value){sessionOnly.delete(key);return;}
+    }catch{}
+    sessionOnly.add(key);
   }
   function register(p){
     const k=pointKey(p);
@@ -131,11 +136,15 @@ export function createSpiralPortals(storage,records,completed){
     const regular=isFullLevel(from,to),newPortal=regular && !earned(from.level);
     if(regular)save('earned/'+from.level,'1');
     else save('link/'+code,'1');
-    completed?.({from,to,ticks,regular,newPortal});
+    completed?.({from,to,ticks,regular,newPortal,
+      sessionOnly:sessionOnly.has(regular?'earned/'+from.level:'link/'+code) || !records.retained?.('spiral/'+code) ||
+        sessionOnly.has('visit/'+pointKey(from)) || sessionOnly.has('visit/'+pointKey(to))});
   }
   return {earned,extra,place,arm,step,codes,cancel:()=>{attempt=null;},get active(){return attempt;},
     get nearbyPoint(){return nearPoint;},get visitedCount(){return visited.size;},
     best:code=>records.get('spiral/'+code),
+    bestRetained:code=>Boolean(records.retained?.('spiral/'+code)),
+    get sessionOnly(){return sessionOnly.size>0;},
     earnedCount:()=>DEV_SPIRAL_LEVELS.reduce((n,l)=>n+Number(earned(l.number)),0),
     rewardId(n,makeId){
       const key='reward/'+n;

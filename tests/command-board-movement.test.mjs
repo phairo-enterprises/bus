@@ -2211,3 +2211,56 @@ test('the registered plate keyboard edits the exact toggled assembly, keeps one 
   const final=grid.querySelectorAll('.cb-key');assert.equal(final.length,87);
   keys.forEach((key,i)=>assert.equal(final[i],key));assert.deepEqual(f.keys,[]);
 });
+
+test('the registered Dev Spiral board keeps the selected definition and original key grid through superseded pickers and reverse launch',async t=>{
+  const {createFeatureKeyboard}=await import('../plate/feature-keyboard.js');
+  const {openSpiralChallenges}=await import('../plate/spiral-challenges.js');
+  const {createSpiralChallenges}=await import('../plate/spiral-challenge-store.js');
+  const {createSpiralPortals}=await import('../plate/spiral-portals.js');
+  const {createRaceRecords}=await import('../plate/race-records.js');
+  const {createPlateGame}=await import('../plate/plate-runtime.js');
+  const values=new Map(),storage={get length(){return values.size;},key:i=>[...values.keys()][i],
+    getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+  const spiralPortals=createSpiralPortals(storage,createRaceRecords(storage),assert.fail);
+  const game=createPlateGame(null,{spiralPortals,requestFrame:()=>0,cancelFrame(){}});
+  t.after(()=>game.destroy());game.start({mode:'play'});
+  const catalog=createSpiralChallenges(storage,()=>game.getState().map);
+  const discarded=catalog.save({code:'1,600,320>1,693,320',name:'Earlier'});
+  const selected=catalog.save({code:'1,620,320>1,694,320',name:'Current'});
+  values.clear();
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
+  const entry=ui.slice(ui.indexOf('function openSpiralBoards('),ui.indexOf('function openMuseumAssessments('));
+  const spec=ui.match(/\{id:'spiral-boards',.*?run:openSpiralBoards\}/)[0];
+  const pickers=[],browser={document:{createElement:()=>({click(){pickers.push(this);}})}};
+  const app=runInNewContext(entry+'\n('+spec+')',{
+    game,spiralPortals,world:{status:()=>({})},localCourtyard:()=>true,raceTime:String,raceStorage:storage,
+    panel:{open:false},commandBoard:true,openDialog:assert.fail,spiralPanel:assert.fail,toast(){},
+    closeDialog:()=>f.board.close(),takeControl:()=>game.takeControl(),
+    startFeature:title=>({...feature.begin(title),game,releaseInputs:()=>f.board.releaseInputs(),toast:assert.fail}),
+    openSpiralChallenges:(ctx,opts)=>openSpiralChallenges(ctx,{...opts,browser})
+  });
+  const f=fixture(new Map(),undefined,[app]),feature=createFeatureKeyboard(f.root,()=>f.board,assert.fail);
+  const grid=f.panel.querySelector('.cb-grid'),keys=grid.querySelectorAll('.cb-key');
+  function press(...commands){
+    for(const id of commands){
+      const cap=f.command(id);assert.ok(cap&&!cap.disabled&&!cap.hidden,id);
+      const event={target:f.canvas,code:cap.dataset.code};
+      f.win.emit('keydown',event);f.win.emit('keydown',{...event,repeat:true});f.win.emit('keyup',event);
+    }
+  }
+  f.board.openMenu();press('app.spiral-boards','import');
+  let finish;pickers[0].files=[{text:()=>new Promise(resolve=>{finish=resolve;})}];
+  const earlier=pickers[0].onchange();press('import');
+  finish(JSON.stringify(discarded));await earlier;
+  assert.equal(values.size,0);assert.equal(pickers.length,2);
+  pickers[1].files=[new Blob([JSON.stringify(selected)])];await pickers[1].onchange();
+  assert.deepEqual(catalog.open(selected.id),selected);assert.equal(values.size,1);
+  press('progress','back','open','saved-'+selected.id);
+  assert.equal(spiralPortals.active,null);assert.equal(spiralPortals.visitedCount,0);
+  assert.equal(spiralPortals.earnedCount(),0);assert.equal(spiralPortals.best(selected.code),undefined);
+  press('reverse');assert.equal(spiralPortals.active.code,'1,694,320>1,620,320');
+  assert.equal(game.getState().actor.x,694);assert.equal(f.board.blocking,false);
+  assert.equal(feature.active,false);assert.equal(f.root.querySelectorAll('.command-board').length,1);
+  const after=grid.querySelectorAll('.cb-key');assert.equal(after.length,87);
+  keys.forEach((cap,i)=>assert.equal(cap,after[i]));assert.deepEqual(f.keys,[]);
+});

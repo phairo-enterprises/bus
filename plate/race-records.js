@@ -27,6 +27,7 @@ export function createRaceRecords(storage) {
     pending.set(course,best);
     try {
       storage.setItem(keyFor(course,best),'1');
+      if(course.startsWith('spiral/') && storage.getItem(keyFor(course,best))!=='1')return;
       saved.set(course,best);
       pending.delete(course);
       // Only retire a slower entry once the replacement is durable.
@@ -37,5 +38,10 @@ export function createRaceRecords(storage) {
     if(pending.has(course))return Math.min(pending.get(course),saved.get(course)??Infinity);
     return saved.get(course);
   }
-  return {get,set,receive};
+  function retained(course){
+    const ticks=get(course);
+    try{return validTicks(ticks) && storage.getItem(keyFor(course,ticks))==='1';}
+    catch{return false;}
+  }
+  return {get,set,receive,retained};
 }

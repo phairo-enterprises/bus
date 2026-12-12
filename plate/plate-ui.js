@@ -95,6 +95,7 @@ import {createRunnerBoard,trialCategory} from './runner-board.js';
 import {createRunnerDesk,sharedRunnerPanel} from './runner-panel.js';
 import {createSpiralPortals} from './spiral-portals.js';
 import {spiralPanel,spiralMarker} from './spiral-panel.js';
+import {openSpiralChallenges} from './spiral-challenges.js';
 import {ARCHITECT_GATES} from './digital-portals.js';
 import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-panel.js';
 import {createSharedReviveScene} from './revive-shared.js';
@@ -173,8 +174,8 @@ const movementLibrary=createMovementLibrary(raceStorage);
 let runnerDatabase;try{runnerDatabase=window.indexedDB;}catch{}
 const runnerBoard=createRunnerBoard(runnerDatabase);
 const runnerName=()=>guestDisplayName(preferences.runnerName) || readWorldGuestName() || 'Runner';
-const spiralPortals=createSpiralPortals(raceStorage,raceRecords,({ticks,newPortal})=>
-  toast('Dev Spiral · '+raceTime(ticks)+(newPortal?' · Second point portal earned.':'')));
+const spiralPortals=createSpiralPortals(raceStorage,raceRecords,({ticks,newPortal,sessionOnly})=>
+  toast('Dev Spiral · '+raceTime(ticks)+(newPortal?' · Second point portal earned.':'')+(sessionOnly?' · Session only':' · Saved on device')));
 const formatDevice = device => device.category ?? (device.slot === null ? 'Card game' : 'Subgame ' + device.slot);
 const deviceName = device => device.slot === null && !device.category
   ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
@@ -1336,12 +1337,12 @@ function openPortalNetwork(){openDialog('portal-network','Portal network',portal
 function openSpiralBoards(levelNumber,present=openDialog){
   if(!localCourtyard(game.getState(),world.status())){toast('Dev Spiral boards open in the local courtyard.');return;}
   const actor=game.getState().actor;
-  present('spiral-boards','Dev Spiral boards',spiralPanel({portals:spiralPortals,actor,levelNumber,formatTime:raceTime,
+  const options={portals:spiralPortals,actor,levelNumber,formatTime:raceTime,
     hasPlate:n=>workshop.documents.some(d=>d.id===spiralPortals.rewardId(n)),
-    claim(n){
+    claim(n,current=()=>true){
       const id=spiralPortals.rewardId(n,()=>crypto.randomUUID());
-      Promise.resolve().then(()=>withWorkshopLock(()=>workshop.newPlate('Dev Spiral plate '+n,id)))
-        .then(openWorkshop).catch(error=>toast(error.message));
+      return Promise.resolve().then(()=>withWorkshopLock(()=>workshop.newPlate('Dev Spiral plate '+n,id)))
+        .then(()=>{if(current())openWorkshop();}).catch(error=>{if(current())toast(error.message);});
     },
     startRun(route){
       closeDialog();takeControl();
@@ -1350,7 +1351,13 @@ function openSpiralBoards(levelNumber,present=openDialog){
         spiralPortals.arm(route);toast('Reach the finish point · Level '+route.to.level);
       }
     }
-  }));
+  };
+  if(commandBoard && present===openDialog){
+    if(panel.open)closeDialog();
+    return openSpiralChallenges(startFeature('Dev Spiral boards'),{...options,storage:raceStorage,
+      available:()=>localCourtyard(game.getState(),world.status())});
+  }
+  present('spiral-boards','Dev Spiral boards',spiralPanel(options));
 }
 function openMuseumAssessments(term,game,back) {
   const returnHere=()=>openMuseumAssessments(term,game,back);
