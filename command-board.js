@@ -163,7 +163,7 @@
     function release(token) {
       const item=held.get(token);
       if(!item)return;
-      held.delete(token);item.up?.(token);
+      held.delete(token);widgetImage=null;item.up?.(token);
       const stillHeld=[...held.values()].some(other=>other.id===item.id);
       if(!stillHeld)for(const b of [...panel.querySelectorAll('[data-held]'),...widgets.querySelectorAll('[data-held]')])if(b.dataset.command===item.id)b.removeAttribute('data-held');
     }
@@ -657,31 +657,59 @@
         cap.toggleAttribute('data-selected',!!item&&item.id===selected);
       }
     }
+    const widgetShapes=new WeakMap();
+    let widgetLayout=0,widgetImage=null;
+    function currentWidgetImage(){
+      if(!widgets.children.length)return '';
+      if(widgetImage!==null)return widgetImage;
+      let image=widgetLayout+':';
+      for(const group of widgets.children)for(const face of group.children){
+        image+=face.hasAttribute('data-held')||face.hasAttribute('data-physical')||face.getAttribute('aria-pressed')==='true'?'1':'0';
+      }
+      return widgetImage=image;
+    }
     function drawWidgets(profile,bounds){
-      widgets.replaceChildren();
-      if(view!=='play'||hud.editing||hud.entries(profile).keyboard?.removed)return;
+      if(view!=='play'||hud.editing||hud.entries(profile).keyboard?.removed){widgets.replaceChildren();return;}
+      const prior=new Map(Array.from(widgets.children,group=>[group.dataset.id,group])),next=[];
       for(const id of hud.widgets(profile)){
         const b=hud.box(profile,id,undefined,bounds);
         if(!b.visible||b.removed)continue;
-        const group=createElement('section','cb-widget');
-        group.setAttribute('aria-label','Keyboard widget '+id.slice(7));
-        group.dataset.id=id;hud.place(group,b);
-        for(const key of hud.widgetKeys(profile,id,code=>caps.get(code)?.cap.dataset.command)){
-          const original=caps.get(key.code)?.cap;
-          if(!original||original.hidden||original.disabled||original.dataset.command!==key.command)continue;
-          const face=createElement('button','cb-widget-face');face.type='button';
-          face.dataset.code=key.code;face.dataset.command=key.command;face.dataset.kind=original.dataset.kind;
+        const keys=hud.widgetKeys(profile,id,code=>caps.get(code)?.cap.dataset.command).filter(key=>{
+          const cap=caps.get(key.code)?.cap;
+          return cap&&!cap.hidden&&!cap.disabled&&cap.dataset.command===key.command;
+        });
+        if(!keys.length)continue;
+        // Keep the projected group and its live hit targets while the crop is unchanged.
+        const shape=JSON.stringify([b.x,b.y,b.w,b.h,keys]);
+        let group=prior.get(id);
+        if(widgetShapes.get(group)!==shape){
+          group=createElement('section','cb-widget');
+          group.setAttribute('aria-label','Keyboard widget '+id.slice(7));
+          group.dataset.id=id;hud.place(group,b);widgetShapes.set(group,shape);
+          for(const key of keys){
+            const face=createElement('button','cb-widget-face');face.type='button';
+            face.dataset.code=key.code;face.dataset.command=key.command;
+            const legend=createElement('kbd','');legend.textContent=key.label;
+            face.append(legend,createElement('span','cb-key-name'));
+            hud.placeWidgetKey(face,key);group.append(face);
+          }
+        }
+        for(const face of group.children){
+          const original=caps.get(face.dataset.code).cap;
+          face.dataset.kind=original.dataset.kind;
           face.setAttribute('aria-label',original.getAttribute('aria-label'));face.title=original.title;
-          const legend=createElement('kbd',''),name=createElement('span','cb-key-name');
-          legend.textContent=key.label;name.textContent=original.querySelector('.cb-key-name').textContent;
-          face.append(legend,name);
+          face.querySelector('.cb-key-name').textContent=original.querySelector('.cb-key-name').textContent;
           for(const attr of ['data-held','data-physical','aria-pressed']){
             if(original.hasAttribute(attr))face.setAttribute(attr,original.getAttribute(attr));
+            else face.removeAttribute(attr);
           }
-          hud.placeWidgetKey(face,key);group.append(face);
         }
-        if(group.children.length)widgets.append(group);
+        next.push(group);
       }
+      if(next.length!==widgets.children.length || next.some((group,i)=>widgets.children[i]!==group)){
+        widgets.replaceChildren(...next);widgetLayout++;
+      }
+      widgetImage=null;
       if(widgets.children.length&&widgets.parentElement!==mount)mount.append(widgets);
     }
     function openLayout(backTo,target) {
@@ -877,7 +905,7 @@
       if(held.has(token)||pending.has(token))return;
       const item=activeTable.get(code);
       if(kind==='key'&&view==='play'&&item?.down) {
-        held.set(token,item);
+        widgetImage=null;held.set(token,item);
         for(const b of [...panel.querySelectorAll('[data-command]'),...widgets.querySelectorAll('[data-command]')])if(b.dataset.command===item.id)b.dataset.held='';
         const opening=win.ObservationMap?.automatic || win.ObservationMap?.mode==='cinematic';
         if(opening&&['up','down','left','right','jump','dive'].includes(item.id.slice(5)))enteringSource=token;
@@ -920,6 +948,7 @@
       if(!isActive())return;
       if(down && code==='F2' && e.altKey && !e.repeat){e.preventDefault();e.stopImmediatePropagation();openLayout();return;}
       if(hud.entries(loadout?.profile).keyboard?.removed)return;
+      widgetImage=null;
       caps.get(code)?.cap.toggleAttribute('data-physical',down);
       for(const key of widgets.querySelectorAll('[data-code]'))if(key.dataset.code===code)key.toggleAttribute('data-physical',down);
       if(!down&&(held.has(token)||pending.has(token))){
@@ -993,6 +1022,7 @@
       refresh(true);
     }
     function clearPhysical(){
+      widgetImage=null;
       for(const host of [panel,widgets]){
         for(const key of host.querySelectorAll('[data-physical]'))key.removeAttribute('data-physical');
       }
@@ -1019,6 +1049,7 @@
     refresh();
     return {attach,setMount,bumperCommands,bumperInput,back,openFull,toggleKeys,toggleFull:()=>expanded()?close():openFull(),toggleMenu:()=>expanded()?close():openApps(),openMenu:openApps,openApps,openSearch,openTasks,
       openRemap,openPage,openField,locateCommand,openLayout,openMapSize,close,refresh,suspend,ownsCode,releaseInputs:releaseAll,
+      get widgetImage(){return currentWidgetImage();},
       get editingField(){return fieldEditor?.field||null;},
       get visible(){return expanded()&&!panel.hidden;},
       get pageId(){return pageShowing()?page.id:null;},
@@ -1050,7 +1081,7 @@
     const handle={loadoutVisible:id=>loadout?.visible(id)??true};
     for(const action of ['setMount','openFull','toggleFull','toggleKeys','back','toggleMenu','openMenu','openApps','openSearch','openTasks','openRemap','openPage','openField','locateCommand','openLayout','openMapSize','close','refresh','suspend','ownsCode','releaseInputs'])
       handle[action]=(...args)=>invoke(action,...args);
-    for(const name of ['visible','pageId','blocking','editingField'])
+    for(const name of ['visible','pageId','blocking','editingField','widgetImage'])
       Object.defineProperty(handle,name,{get:()=>connected()&&active()?shared.keyboard[name]:name==='pageId'?null:false});
     handle.refresh();
     return handle;

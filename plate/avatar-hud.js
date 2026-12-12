@@ -1,6 +1,10 @@
 import {avatarRadius} from './plate-camera.js';
 import {eyeHeading} from './avatar-eye.js';
 
+// An active projection can be empty until the first widget is restored.
+const projectedRoots=new WeakMap();
+export const hasAvatarHudProjection=root=>projectedRoots.has(root);
+
 // The vehicle rides the local avatar. Its grid uses the full-size loadout's
 // pixel coordinates. A cinematic pullback changes the projection, never the
 // saved layout, player pose, camera, or independent command board.
@@ -25,6 +29,7 @@ export function createAvatarHud(T,root,scene){
     plates.delete(node);
   };
   function clear(){
+    if(projectedRoots.get(root)===vehicle)projectedRoots.delete(root);
     for(const [node,plate] of plates)detach(node,plate);
     vehicle.visible=false;
   }
@@ -67,9 +72,10 @@ export function createAvatarHud(T,root,scene){
     // Ordinary play uses the native full-size grid. No layout reads or
     // additional draw calls are needed at the full-screen endpoint.
     if(!visible || view!=='director' || !anchor || !(anchor.radius>0) || !(zoom>0&&zoom<1)){
-      if(plates.size)clear();
+      if(plates.size || projectedRoots.get(root)===vehicle)clear();
       return;
     }
+    if(projectedRoots.get(root)!==vehicle)projectedRoots.set(root,vehicle);
     generation++;
     const pixels=anchor.radius/avatarRadius;
     const unit=zoom/pixels;

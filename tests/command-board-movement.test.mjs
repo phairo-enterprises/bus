@@ -1645,6 +1645,74 @@ test('map size changes immediately place the saved dock without a resize or prof
   }
 });
 
+test('cinematic widget projections survive unchanged keyboard refreshes and opening the full grid',()=>{
+  const f=fixture(customHud()),board=f.win.MAXCommandBoard;
+  board.changeLoadout('widget-1',{keys:['play.up','play.down'],x:.2,y:.4});
+  board.changeLoadout('widget-2',{keys:['play.right'],x:1.08,y:.9});
+  const [group,other]=f.root.querySelectorAll('.cb-widget'),[w,s]=group.children;
+  group.dataset.avatarPlane='12';group.style.setProperty('--avatar-transform','matrix(.5,0,0,.5,3,4)');
+  const before=f.memory.get('max.command-board.v1');
+  f.board.openFull();f.win.emit('resize');f.board.refresh(true);
+  assert.ok(f.root.querySelectorAll('.cb-widget')[0]===group,'projected group detached');
+  assert.ok(group.children[0]===w&&group.children[1]===s);
+  assert.equal(group.dataset.avatarPlane,'12');
+  assert.equal(group.style['--avatar-transform'],'matrix(.5,0,0,.5,3,4)');
+  assert.equal(f.memory.get('max.command-board.v1'),before);
+  f.context({keys:['down','left','right']});
+  const live=f.root.querySelectorAll('.cb-widget');
+  assert.deepEqual(live.flatMap(node=>node.children.map(key=>key.dataset.code)),['KeyS','KeyD']);
+  assert.ok(live[1]===other,'unrelated crop was rebuilt');
+  assert.equal(f.root.querySelectorAll('.command-board').length,1);
+});
+
+test('cinematic widget presses refresh a held image only when a projected key face changes',()=>{
+  const f=fixture(customHud()),board=f.win.MAXCommandBoard;
+  board.changeLoadout('widget-1',{keys:['play.up','play.down']});
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const section=(start,end)=>{
+    const a=ui.indexOf(start),b=ui.indexOf(end,a+1);
+    assert.ok(a>=0 && b>a,start);return ui.slice(a,b);
+  };
+  const lens={view:'director',zoom:.5};
+  const renderer={viewState:()=>lens,cameraInputRevision:7};
+  let previous;
+  const createTurnRendering=display=>({
+    holding:true,reset(){assert.fail('a key face must not reset the turn');},
+    prepare(){
+      const current=display.cameraInputRevision,paint=previous!==current;
+      previous=current;return {hold:true,paint};
+    }
+  });
+  const prepare=runInNewContext([
+    section('let paintedPinRevision=', 'root.dataset.graphicsEdition='),
+    '(time,paint=false)=>{',section('  const renderTurns=', '  if(paint || pendingFrameComparison)'), 'const requested=paint||loadoutRepaint;const wake=loadoutRepaint;loadoutRepaint=false;return {requested,wake};}'
+  ].join('\n'),{
+    renderer,createTurnRendering,showTurnForecast(){},hasAvatarHudProjection:()=>lens.view==='director'&&lens.zoom<1,touchDeck:f.board,commandBoard:board,root:f.root,
+    program:false,raceSpectator:null,hollow:{visible:false},campaign:false,practice:{visible:false},
+    courtyardTour:null,obscured:false,transfer:false,state:{mode:'play'},game:{},textViewActive:()=>false,
+    pendingFrameComparison:false,showMap:false,scoped:false
+  });
+  function present(expected,message){
+    const {requested,wake}=prepare(10);
+    assert.equal(requested,expected,message);
+    assert.equal(wake,expected,'fallback wake for '+message);
+    assert.equal(renderer.cameraInputRevision,7,'camera input unchanged');
+  }
+  const key=(event,code='KeyW')=>f.win.emit(event,{code,target:f.canvas});
+  present(true,'initial image');present(false,'idle');
+  key('keydown');present(true,'W pressed');present(false,'unchanged hold');
+  const widgets=f.root.querySelector('.cb-widgets'),w=widgets.querySelector('[data-code=KeyW]');
+  widgets.emit('pointerdown',{pointerId:80,target:w});
+  key('keyup');present(false,'the second source still holds W');
+  f.win.emit('lostpointercapture',{pointerId:80});present(true,'last contact released');
+  f.board.openFull();present(false,'identical crop');
+  key('keydown','KeyD');present(false,'key outside this crop');key('keyup','KeyD');
+  board.changeLoadout('widget-1',{visible:false});present(true,'removed faces');
+  board.changeLoadout('widget-1',{visible:true});present(true,'restored faces');
+  lens.zoom=1;key('keydown');present(false,'full scale uses live buttons');key('keyup');
+  lens.view='follow';lens.zoom=.4;key('keydown');present(false,'ordinary follow view');
+});
+
 test('a live cropped widget shares press tokens, persists, and respects hidden keyboard and loadout changes',()=>{
   const memory=new Map(),f=fixture(memory),hit=code=>f.win.emit('keydown',{code,target:f.canvas});
   f.board.openLayout();

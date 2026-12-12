@@ -2,6 +2,7 @@ import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
 import {createDockViews,fitsRearDeck} from './dock-views.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
+import {hasAvatarHudProjection} from './avatar-hud.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
 import {avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {minimapPins} from './minimap-pins.js';
@@ -3832,8 +3833,13 @@ function cycleMapVisibility(){
   ObservationMap.cycleVisibility();refreshMapPresentation();toast(ObservationMap.layer.label);
 }
 let displayFrame = null, lastPaint=-Infinity, paintedMap=null, lastDisplayTime=null;
-let paintedPinRevision=-1,loadoutRepaint=false;
-const turnRendering=renderer && createTurnRendering(renderer,showTurnForecast);
+let paintedPinRevision=-1,loadoutRepaint=false,lastWidgetImage='',widgetRevision=0;
+// Held images include projected key faces. Combine both display inputs locally
+// so a changed face refreshes the still without moving the camera or resetting a turn.
+const turnDisplay=renderer && Object.create(renderer,{
+  cameraInputRevision:{get:()=>(renderer.cameraInputRevision??0)+widgetRevision}
+});
+const turnRendering=renderer && createTurnRendering(turnDisplay,showTurnForecast);
 root.dataset.graphicsEdition=graphicsEdition();
 const campaignForecast={
   get playTurn(){return currentCabinetTurn();},
@@ -4068,6 +4074,14 @@ function frame(time) {
   const campaign=hollow.visible && isNativeCampaign(hollow.mode,hollow.view) && hollow.plate;
   const renderTurns=!program && !raceSpectator && (!hollow.visible || campaign) && !practice.visible && !courtyardTour?.active &&
       !obscured && !transfer && state.mode==='play' && !textViewActive() && !pendingFrameComparison;
+  const widgetImage=touchDeck?.widgetImage||'';
+  if(widgetImage!==lastWidgetImage){
+    lastWidgetImage=widgetImage;
+    if(renderTurns && hasAvatarHudProjection(root)){
+      widgetRevision++;
+      loadoutRepaint=true;
+    }
+  }
   if(renderTurns){
     const plan=turnRendering.prepare(state,time,campaign?campaignForecast:game);
     hold=plan.hold;
