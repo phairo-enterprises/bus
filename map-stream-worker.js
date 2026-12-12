@@ -92,6 +92,30 @@ async function recoverLegacyRelease(event){
   await self.skipWaiting();
   return true;
 }
+// During first control the title may already have downloaded these exact
+// assets before the worker could store them. Only consult the local HTTP
+// cache, with the same content address and integrity as the mounted title.
+async function retainTitleAsset(cache,path,asset) {
+  if(!/\.(?:js|css)$/.test(path))return false;
+  try{
+    const digest=Array.from(atob(asset.integrity.slice(7)),b=>b.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+    const key=path+(path==='/map-bootstrap.js'?'?boot=':'?asset=')+digest;
+    const request=new Request(new URL(key,self.location.origin),{
+      cache:'only-if-cached',mode:'same-origin',credentials:'same-origin',redirect:'error',integrity:asset.integrity
+    });
+    if(request.cache!=='only-if-cached' || request.integrity!==asset.integrity)return false;
+    const response=await fetch(request);
+    if(response.status!==200 || response.redirected)return false;
+    const bytes=await response.arrayBuffer();
+    if(bytes.byteLength!==asset.bytes)return false;
+    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    if('sha256-'+btoa(String.fromCharCode(...hash))!==asset.integrity)return false;
+    const headers=new Headers(response.headers);
+    headers.delete('content-encoding');headers.delete('content-length');
+    await cache.put(cacheAddress(asset.integrity),new Response(bytes,{headers}));
+    return true;
+  }catch{return false;}
+}
 function prepareOffline(replacement=false) {
   if(!preparation) preparation=(async()=>{
     const cache=await caches.open(assetCache), manifest=cacheAddress(integrity), marker=manifest+'?offline';
@@ -107,7 +131,11 @@ function prepareOffline(replacement=false) {
     // A previously completed replacement may have lost a file to eviction.
     if(complete && !queue.length && available.has(manifest))return;
     await Promise.all(Array.from({length:4},async()=>{
-      while(queue.length){const url=queue.shift();await readMapResource(url,files[url]);}
+      while(queue.length){
+        const url=queue.shift(),file=files[url];
+        if(!replacement && await retainTitleAsset(cache,url,file))continue;
+        await readMapResource(url,file);
+      }
     }));
     // A verified read can succeed in memory when storage is full. Only a
     // complete durable release may be marked ready or replace an older one.
