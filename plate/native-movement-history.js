@@ -1,5 +1,6 @@
 const hz=120, secondsOptions=[0,5,30], checkpointLimit=600;
-const controls=['left','right','forward','backward','jump','jumpHeld','dive','diveHeld','teleport','dash','clutch','shoot','shootHeld','switchMode'];
+// Recorded masks are append-only. Historic inputs keep their original bits.
+const controls=['left','right','forward','backward','jump','jumpHeld','dive','diveHeld','teleport','dash','clutch','shoot','shootHeld','switchMode','crawl'];
 
 export function nativeInputNames(row) {
   return controls.filter((_,index)=>row[9] & (1<<index));

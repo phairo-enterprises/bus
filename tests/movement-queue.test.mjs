@@ -159,6 +159,24 @@ test('holding through admission continues live movement, then release drains wit
   assert.equal(actor().x,stopped);
 });
 
+test('a stalled simulation preserves coast velocity and resumes on the same accepted input blend',t=>{
+  const uninterrupted=gatedCourt(t),stalled=gatedCourt(t);
+  for(const sim of [uninterrupted,stalled]){
+    sim.game.press('right');sim.open(50);
+    sim.game.press('right',false);sim.open(15);
+    assert.ok(sim.actor().vx>0);
+  }
+  stalled.block();
+  for(let n=0;n<75;n++){
+    if(n===6)stalled.block();
+    for(const sim of [uninterrupted,stalled])sim.open(1);
+    for(const key of ['x','y','z','vx','vy','vz']){
+      assert.equal(stalled.actor()[key],uninterrupted.actor()[key]);
+    }
+  }
+  assert.equal(stalled.actor().vx,0);
+});
+
 test('clear and pause discard blocked holds, pending taps and partial opposition before admission',t=>{
   for(const reset of [game=>game.clearInput(),game=>{game.setPaused(true);game.setPaused(false);}]){
     const {game,actor,start,scans,tap,block,open}=gatedCourt(t);
