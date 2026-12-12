@@ -290,13 +290,14 @@
     }
     function openField(field,onBack,onSubmit){
       if(hud.entries(currentProfile()).keyboard?.removed || !win.MAXTouchDeck?.keyboard)return false;
-      const previous=view,content=fieldSlot.firstElementChild;
+      const previous=view,previousBack=fieldBack,content=fieldSlot.firstElementChild;
       endField();
       fieldContent=content===field || content?.contains?.(field)?content:null;
       setView('field');
-      fieldBack=onBack || (()=>{
+      // Replacing an editor keeps its route back. Tab may have changed the current field.
+      fieldBack=onBack || previousBack || ((target=fieldEditor?.field)=>{
         setView(previous);
-        if(field.isConnected)field.focus({preventScroll:true});
+        if(target?.isConnected)target.focus({preventScroll:true});
       });
       fieldEditor=win.MAXTouchDeck.keyboard(grid,{keyGrid:grid,onClose:fieldBack,onSubmit});
       fieldEditor.open(field);
@@ -911,6 +912,7 @@
       }
       if(code==='Enter'){finishSearch();return;}
       if(code==='Backspace'){
+        if(start===0 && end===0)return;
         const previous=Array.from(query.slice(0,start)).at(-1);
         searchField.setRangeText('',start===end?Math.max(0,start-(previous?.length||0)):start,end,'end');
       }else {

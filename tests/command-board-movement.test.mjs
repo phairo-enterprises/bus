@@ -930,6 +930,122 @@ test('typing into a field reuses the play grid, emits one edit, and restores the
   assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['left',true],['left',false]]);
 });
 
+function fieldFixture(useSegments=true){
+  const f=fixture(),{win,doc,root,board,panel}=f,grid=panel.querySelector('.cb-grid');
+  const timers=new Map();
+  Object.assign(win,{navigator:{},Intl:useSegments?Intl:{},
+    InputEvent:class {constructor(type,options){this.type=type;Object.assign(this,options);}},
+    setTimeout(fn,delay){const token=Symbol();timers.set(token,{fn,delay});return token;},
+    clearTimeout:token=>timers.delete(token)});
+  doc.querySelectorAll=selector=>root.querySelectorAll(selector);
+  grid.contains=node=>node.closest('.cb-grid')===grid;
+  // The editor aborts its DOM listeners when replaced or dismissed.
+  for(const node of [doc,win,grid]){
+    const listen=node.addEventListener.bind(node);
+    node.addEventListener=(type,fn,options)=>listen(type,event=>{if(!options?.signal?.aborted)fn(event);});
+  }
+  runInNewContext(readFileSync(new URL('../plate/plate-touch.js',import.meta.url),'utf8'),{window:win,AbortController});
+  function field(value){
+    const el=doc.createElement('textarea');
+    Object.assign(el,{value,maxLength:-1,events:[],getClientRects:()=>el.parentElement?[{}]:[],
+      dispatchEvent(event){this.events.push(event.type);this.emit(event.type);return true;},
+      setSelectionRange(start,end,direction='none'){Object.assign(this,{selectionStart:start,selectionEnd:end,selectionDirection:direction});},
+      setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.setSelectionRange(start+text.length,start+text.length);},
+      focus(){if(doc.activeElement!==this){doc.activeElement=this;doc.emit('focusin',{target:this});}}});
+    Object.defineProperty(el,'isConnected',{get:()=>!!el.parentElement});
+    el.setSelectionRange(value.length,value.length);
+    root.append(el);return el;
+  }
+  function press(code,pointerId=1){grid.emit('pointerdown',{target:f.cap(code),pointerId});}
+  function release(pointerId=1){grid.emit('pointerup',{pointerId});}
+  function tap(code){press(code,2);release(2);}
+  function tick(ms=440){for(const [id,t] of [...timers])if(t.delay===ms&&timers.delete(id))t.fn();}
+  board.openPage({id:'nested',title:'Nested',items:[]});
+  return {...f,field,press,release,tap,tick};
+}
+
+test('field editing moves by whole characters across lines and keeps the selection anchor',()=>{
+  for(const useSegments of [true,false]){
+    const f=fieldFixture(useSegments),el=f.field('q\n🚀x');
+    f.board.openField(el);el.setSelectionRange(1,1);f.tap('ArrowDown');
+    assert.equal(el.selectionStart,4);
+    f.tap('Backspace');assert.equal(el.value,'q\nx');
+    el.value='ab\n🚀x';el.setSelectionRange(5,5);f.tap('ShiftLeft');f.tap('ArrowUp');
+    assert.deepEqual([el.selectionStart,el.selectionEnd,el.selectionDirection],[1,5,'backward']);
+    f.tap('KeyW');assert.equal(el.value,'awx');
+    el.value='\nword';el.setSelectionRange(0,0);f.tap('ArrowDown');assert.equal(el.selectionStart,1);
+    if(useSegments){
+      el.value='e\u0301x\nab';el.setSelectionRange(5,5);f.tap('ArrowUp');assert.equal(el.selectionStart,2);
+    }
+    assert.deepEqual(f.keys,[]);
+  }
+});
+
+test('field editing leaves empty delete ranges silent and allows shortening an oversized draft',()=>{
+  const f=fieldFixture(),el=f.field('abcd');f.board.openField(el);
+  f.tap('Delete');f.tap('Home');f.tap('Backspace');assert.deepEqual(el.events,[]);
+  el.maxLength=2;f.tap('Delete');assert.equal(el.value,'bcd');
+  assert.deepEqual(el.events,['beforeinput','input']);
+});
+
+test('field editing stops repeat on Tab and returns to the focused field in the nested page',()=>{
+  const f=fieldFixture(),a=f.field('abc'),b=f.field('XYZ');
+  f.board.openField(a);f.press('Backspace');f.tap('Tab');f.tick();f.release();
+  assert.equal(a.value,'ab');assert.equal(b.value,'XYZ');assert.ok(f.board.editingField===b);
+  f.board.back();assert.equal(f.board.pageId,'nested');assert.ok(f.doc.activeElement===b);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('field editing stops repeat when its target disappears or loses editability',()=>{
+  for(const change of [el=>el.remove(),el=>{el.readOnly=true;},el=>{el.disabled=true;}]){
+    const f=fieldFixture(),el=f.field('abcd');f.board.openField(el);
+    f.press('Backspace');f.tick();assert.equal(el.value,'ab');
+    change(el);f.tick(65);f.release();assert.equal(el.value,'ab');
+  }
+});
+
+test('field editing follows focus within a nested field group and restores each input mode',()=>{
+  const f=fieldFixture(),group=f.doc.createElement('div'),a=f.field('abc'),b=f.field('XYZ');
+  group.append(a,b);group.contains=node=>node.parentElement===group;
+  a.setAttribute('inputmode','tel');b.setAttribute('inputmode','text');
+  f.board.openPage({id:'group',title:'Group',field:group,items:[]});f.board.openField(a);
+  b.focus();f.tap('KeyS');
+  assert.deepEqual([a.value,b.value],['abc','XYZs']);
+  assert.equal(a.getAttribute('inputmode'),'tel');assert.equal(b.getAttribute('inputmode'),'none');
+  f.board.back();assert.ok(f.doc.activeElement===b);assert.equal(b.getAttribute('inputmode'),'text');
+  assert.deepEqual(f.keys,[]);
+});
+
+test('field editing drops a pending change if beforeinput replaces or invalidates its target',()=>{
+  for(const [change,expected] of [[(el,next)=>next.focus(),'abc'],[el=>el.remove(),'abc'],
+    [el=>{el.readOnly=true;},'abc'],[el=>{el.value='replacement';},'replacement']]){
+    const f=fieldFixture(),a=f.field('abc'),b=f.field('XYZ');f.board.openField(a);
+    a.addEventListener('beforeinput',()=>change(a,b));f.tap('KeyW');
+    assert.deepEqual(a.events,['beforeinput']);assert.equal(a.value,expected);
+    assert.equal(b.value,'XYZ');assert.deepEqual(f.keys,[]);
+  }
+});
+
+test('field editing replaces the active editor without making it its own return page',()=>{
+  const f=fieldFixture(),a=f.field('abc'),b=f.field('XYZ');
+  f.board.openField(a);f.board.openField(b);f.tap('KeyW');f.board.back();
+  assert.deepEqual([a.value,b.value],['abc','XYZw']);
+  assert.equal(f.panel.dataset.view,'page');assert.equal(f.board.pageId,'nested');
+  assert.ok(f.board.editingField===null);assert.ok(f.doc.activeElement===b);
+  assert.equal(a.getAttribute('inputmode'),null);assert.equal(b.getAttribute('inputmode'),null);
+});
+
+test('field editing leaves search unchanged when Backspace has nothing to delete',()=>{
+  const f=fixture();f.board.openSearch();
+  const query=f.doc.activeElement;
+  Object.assign(query,{selectionStart:0,selectionEnd:0,setRangeText(){assert.fail('No text precedes the cursor');}});
+  for(const value of ['','東🚀']){
+    query.value=value;query.emit('input');tapKey(f,f.cap('Backspace'));
+    assert.equal(query.value,value);
+  }
+  assert.deepEqual(f.keys,[]);
+});
+
 test('the contact that opens the second view stays held through the automatic input-context switch',()=>{
   const f=fixture(new Map(),(id,down)=>{
     if(id==='up' && down){
