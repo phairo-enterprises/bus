@@ -5,11 +5,13 @@ on:
   push:
     branches: [gh-pages]
     paths:
+      - "downloads/MAX-Android-0.5.apk"
       - "android/phone-telemetry/**"
       - ".github/workflows/phone-telemetry-apk.yml"
   pull_request:
     branches: [gh-pages]
     paths:
+      - "downloads/MAX-Android-0.5.apk"
       - "android/phone-telemetry/**"
       - ".github/workflows/phone-telemetry-apk.yml"
 
@@ -17,6 +19,30 @@ permissions:
   contents: read
 
 jobs:
+  signed-update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the public APK pair against the retained certificate
+        if: hashFiles('downloads/MAX-Android-0.5.apk') != ''
+        run: python3 android/phone-telemetry/tools/check-public-update.py
+      - name: Enable emulator acceleration
+        if: hashFiles('downloads/MAX-Android-0.5.apk') != ''
+        run: sudo chmod a+rw /dev/kvm
+      - name: Install the signed 0.5 update over public 0.3
+        if: hashFiles('downloads/MAX-Android-0.5.apk') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7_pro
+          disable-animations: true
+          script: python3 android/phone-telemetry/tools/check-public-update.py --emulator
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
