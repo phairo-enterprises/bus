@@ -32,6 +32,7 @@ export function createPlateOccupants(T){
   material.customProgramCacheKey=()=>'occupied-plate-points';
   const dots=new T.Points(new T.BufferGeometry(),material);
   dots.frustumCulled=false;dots.visible=false;
+  const represented=[];
   let capacity=0,positions,colors,diameters;
   function reserve(count){
     if(count<=capacity)return;
@@ -72,16 +73,53 @@ export function createPlateOccupants(T){
       positions.setXYZ(count,center.x,center.y,center.z);
       colors.setXYZ(count,tint.r,tint.g,tint.b);
       diameters.setX(count,Math.max(2,diameter));
-      sprite.visible=false;count++;
+      sprite.visible=false;represented[count++]=body;
     }
+    represented.length=count;
     dots.visible=count>0;
     dots.geometry.setDrawRange(0,count);
     if(count)for(const attr of [positions,colors,diameters]){
       attr.updateRange.offset=0;attr.updateRange.count=count*attr.itemSize;attr.needsUpdate=true;
     }
   }
+  // The eye and color passes cannot draw a group consisting entirely of
+  // hidden sprites. Keep the actual stage for surveys, map work and source
+  // comparisons. Unknown transforms, riders and extra children stay live.
+  const base=T.Object3D.prototype;
+  function ordinary(o){
+    return o.updateWorldMatrix===base.updateWorldMatrix && o.updateMatrixWorld===base.updateMatrixWorld &&
+      o.updateMatrix===base.updateMatrix && o.traverse===base.traverse && o.traverseVisible===base.traverseVisible &&
+      o.onBeforeRender===base.onBeforeRender && o.onAfterRender===base.onAfterRender;
+  }
+  function hiddenSprite(o){
+    return o.isSprite && !o.visible && !o.children.length && ordinary(o);
+  }
+  function drawRoots(stage){
+    if(represented.length<2 || !ordinary(stage) || stage.parent && !ordinary(stage.parent))return null;
+    const roots=stage.children,start=roots.indexOf(represented[0]);
+    if(start<0)return null;
+    // Roster insertion order normally follows the stage. If another root
+    // moved, retain unmatched entries rather than dropping the wrong group.
+    let live=null,next=0;
+    for(let i=start;i<roots.length;i++){
+      const body=roots[i];
+      if(body===represented[next]){
+        next++;
+        const parts=body.children;
+        if(body.isGroup && ordinary(body) &&
+            (parts.length===1 || parts.length===2 && parts[1].userData.peerLabel && hiddenSprite(parts[1])) &&
+            hiddenSprite(parts[0])){
+          live??=roots.slice(0,i);
+          continue;
+        }
+      }
+      if(live)live.push(body);
+    }
+    return live;
+  }
   function dispose(){
+    represented.length=0;
     dots.parent?.remove(dots);dots.geometry.dispose();material.dispose();
   }
-  return {dots,update,dispose};
+  return {dots,update,drawRoots,dispose};
 }

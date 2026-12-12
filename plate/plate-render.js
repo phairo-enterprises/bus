@@ -1508,6 +1508,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
     // The ordinary detached draw changes only materials, layers and visibility
     // after depth capture. Keep the shared pose local to the synchronous draw.
+    const roots=stage.children;
+    const liveRoots=!options.compareFrame && occupants.drawRoots(stage);
+    if(liveRoots)stage.children=liveRoots;
+    try{
     const prepared=detached && eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,
       volume.environment.near,options.compareFrame || fields.outerComparison()?undefined:scene);
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
@@ -1598,6 +1602,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         cut.renderOrder=deck.renderOrder=0;
       }
     }
+    }finally{if(liveRoots)stage.children=roots;}
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint,
       androidView?.opaqueBounds(w,h));
     }finally{

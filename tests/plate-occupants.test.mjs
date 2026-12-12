@@ -104,6 +104,77 @@ test('an untagged rider leaves and rejoins the moving upper deck without selecti
   }finally{batch.dispose();}
 });
 
+test('point-backed groups can skip rendering without moving children, badges, riders or custom hooks',()=>{
+  const batch=createPlateOccupants(T),stage=new T.Group(),scene=new T.Scene();
+  const camera=new T.PerspectiveCamera(50,1,1,30000),snapshots=new Map();
+  const bodies=Array.from({length:11},(_,i)=>player(i,-16000,0x2185ff));
+  const [plain,named,rider,labelled,nested,renderHook,matrixHook,custom,near,ghost,outside]=bodies;
+  const roster=new Map(bodies.slice(0,-1).map((body,i)=>[i,body]));
+  const label=body=>{
+    const sprite=new T.Sprite();
+    sprite.userData.peerLabel=true;
+    body.add(sprite);
+    return sprite;
+  };
+  label(named).visible=false;
+  rider.add(new T.Group());label(rider).visible=false;
+  label(labelled);
+  nested.children[0].add(new T.Group());
+  renderHook.children[0].onBeforeRender=()=>{};
+  matrixHook.updateMatrix=()=>{};
+  custom.add(new T.Sprite());custom.children[1].visible=false;
+  near.userData.plateOccupant.far=false;
+  ghost.userData.plateOccupant.ghost=true;
+  outside.children[0].visible=false;
+  const before=new T.Group(),between=new T.Group(),after=new T.Group();
+  scene.add(stage);
+  stage.add(before,plain,between,...bodies.slice(1),batch.dots,after);
+  const roots=stage.children,order=roots.slice(),parts=bodies.map(body=>body.children);
+  try{
+    batch.update(roster,snapshots,camera,100);
+    const live=batch.drawRoots(stage);
+    assert.deepEqual(live.map(o=>o.id),order.filter(o=>o!==plain && o!==named).map(o=>o.id));
+    assert.equal(stage.children,roots);
+    assert.deepEqual(stage.children.map(o=>o.id),order.map(o=>o.id));
+    for(const [i,body] of bodies.entries()){
+      assert.equal(body.parent,stage);assert.equal(body.children,parts[i]);
+      for(const part of body.children)assert.equal(part.parent,body);
+    }
+    scene.onBeforeRender=()=>{};
+    assert.equal(batch.drawRoots(stage),null);
+    delete scene.onBeforeRender;
+    batch.update(roster,snapshots,camera,100,true);
+    assert.equal(batch.drawRoots(stage),null);
+    assert.ok([...roster.values()].every(body=>body.children[0].visible));
+  }finally{batch.dispose();}
+});
+
+test('point submissions follow roster departures, later arrivals and promotions in either order',()=>{
+  const batch=createPlateOccupants(T),stage=new T.Group(),camera=new T.PerspectiveCamera(50,1,1,30000);
+  const a=player(10,-16000,0),b=player(20,-16000,1),c=player(30,-16000,2);
+  const roster=new Map(),snapshots=new Map();
+  const live=()=>{
+    batch.update(roster,snapshots,camera,100);
+    return batch.drawRoots(stage)?.map(o=>o.id)??null;
+  };
+  try{
+    stage.add(batch.dots);
+    assert.equal(live(),null);
+    roster.set(0,a);stage.add(a);
+    assert.equal(live(),null);
+    roster.set(1,b);stage.add(b);
+    assert.deepEqual(live(),[batch.dots.id]);
+    roster.delete(0);stage.remove(a);
+    assert.equal(live(),null);
+    roster.set(2,c);roster.set(0,a);stage.add(c,a);
+    c.position.z=-120;
+    assert.deepEqual(live(),[batch.dots.id,c.id]);
+    stage.remove(b);stage.add(b);
+    assert.deepEqual(live(),[batch.dots.id,c.id,a.id]);
+    roster.clear();assert.equal(live(),null);
+  }finally{batch.dispose();}
+});
+
 test('the far field never bakes a live body into its panorama as the body moves into scope',()=>{
   const stage=new T.Group(),scene=new T.Scene();scene.add(stage);
   const camera=new T.PerspectiveCamera(70,1,1,3000);camera.updateMatrixWorld(true);
