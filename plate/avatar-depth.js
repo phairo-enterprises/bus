@@ -1,13 +1,33 @@
 import {FOOT_CLEARANCE_RADIUS} from './vision-volume.js';
 import {usesTerrainDrawRange} from './terrain-preview.js';
 
+const deckJoint=`
+  // At a rising joint the nearest cube texel can hit the flat approach
+  // well before the visible ramp. Never relax the general depth bias.
+  // Confirm the deck on two rays, the incline on the next ray, and test
+  // that the actual fragment clears the deck before accepting the join.
+  float deckY=stored*centerRay.y;
+  float stepY=2.0/avatarDepthSize;
+  if(stored<avatarDepthFar*.999999 && expected>stored+max(.035,stored*.00008)
+     && face.y>sampleRay.y && sampleRay.y>stepY-1.0 && face.y<0.0
+     && delta.y>=deckY-.001 && normal.y>0.0 && dot(normal.xz,normal.xz)>0.0){
+    vec3 lower=normalize(sampleRay-vec3(0.0,stepY,0.0));
+    float low=avatarRange(lower);
+    if(low<avatarDepthFar*.999999 && abs(low*lower.y-deckY)<.01){
+      vec3 upper=normalize(sampleRay+vec3(0.0,stepY,0.0));
+      float high=avatarRange(upper);
+      if(high<avatarDepthFar*.999999 && high*upper.y>deckY
+         && abs(dot(normal,high*upper)-numerator)<.035*length(normal))return false;
+    }
+  }`;
+
 // The first-person observer owns visibility. A cubemap stores the distance to
 // the first solid surface along each ray, independent of the inspection lens.
-const lookupShader=(precision,ground=false,plane=false)=>`
+const lookupShader=(precision,{ground=false,plane=false,shared=false}={})=>`
 uniform ${precision} samplerCube avatarDepthMap;
 uniform vec3 avatarDepthEye;
 uniform float avatarDepthFar, avatarDepthSize;
-uniform bool avatarDepthEnabled;
+uniform bool avatarDepthEnabled;${shared?'\nuniform bool avatarGround;':''}
 float avatarRange(vec3 ray){
   return avatarDepthFar*dot(textureCube(avatarDepthMap,ray),
     (255.0/256.0)/vec4(16777216.0,65536.0,256.0,1.0));
@@ -33,25 +53,7 @@ bool avatarOccluded(vec3 world${plane?',vec3 normal':''}) {
   float divisor=dot(normal,centerRay);
   float numerator=dot(normal,delta);
   if(numerator*divisor>0.0)expected=min(expected,numerator/divisor);
-${ground?`
-  // At a rising joint the nearest cube texel can hit the flat approach
-  // well before the visible ramp. Never relax the general depth bias.
-  // Confirm the deck on two rays, the incline on the next ray, and test
-  // that the actual fragment clears the deck before accepting the join.
-  float deckY=stored*centerRay.y;
-  float stepY=2.0/avatarDepthSize;
-  if(stored<avatarDepthFar*.999999 && expected>stored+max(.035,stored*.00008)
-     && face.y>sampleRay.y && sampleRay.y>stepY-1.0 && face.y<0.0
-     && delta.y>=deckY-.001 && normal.y>0.0 && dot(normal.xz,normal.xz)>0.0){
-    vec3 lower=normalize(sampleRay-vec3(0.0,stepY,0.0));
-    float low=avatarRange(lower);
-    if(low<avatarDepthFar*.999999 && abs(low*lower.y-deckY)<.01){
-      vec3 upper=normalize(sampleRay+vec3(0.0,stepY,0.0));
-      float high=avatarRange(upper);
-      if(high<avatarDepthFar*.999999 && high*upper.y>deckY
-         && abs(dot(normal,high*upper)-numerator)<.035*length(normal))return false;
-    }
-  }`:''}
+${shared?`\n  if(avatarGround){${deckJoint}\n  }`:ground?deckJoint:''}
 #else
   expected-=distanceToEye*2.0/avatarDepthSize;
 #endif
@@ -121,8 +123,9 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   // A low-precision lookup rounds the normalized bytes before depth decoding.
   // Use the precision supported by both shader stages on this device.
   const precision=renderer.capabilities.precision??'highp';
-  const lookup=lookupShader(precision),groundLookup=lookupShader(precision,true);
-  const solidLookup=lookupShader(precision,false,true),solidGroundLookup=lookupShader(precision,true,true);
+  const lookup=lookupShader(precision),groundLookup=lookupShader(precision,{ground:true});
+  const solidLookup=lookupShader(precision,{plane:true}),solidGroundLookup=lookupShader(precision,{plane:true,ground:true});
+  let sharedLookup;
   size=Math.min(size,renderer.capabilities.maxCubemapSize);
   const target=new T.WebGLCubeRenderTarget(size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,
     generateMipmaps:false,format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false});
@@ -436,14 +439,17 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     }
     return prepared;
   }
-  function patchShader(shader,worldPositionExpression,ground=false,faceNormal=null){
+  function patchShader(shader,worldPositionExpression,ground=false,faceNormal=null,groundFlag=null){
     Object.assign(shader.uniforms,uniforms);
     let source=ground?groundLookup:lookup;
     let begin=`if(avatarDepthEnabled && avatarOccluded(${worldPositionExpression}))discard;`;
     if(faceNormal){
       // The display pass already took both derivatives before the rim cut.
       // Test the cubemap only for front faces inside every active clip.
-      source=ground?solidGroundLookup:solidLookup;
+      if(groundFlag){
+        shader.uniforms.avatarGround=groundFlag;
+        source=sharedLookup??=lookupShader(precision,{plane:true,shared:true});
+      }else source=ground?solidGroundLookup:solidLookup;
       begin='bool avatarRejected=false;';
       const clip='#include <clipping_planes_fragment>';
       shader.fragmentShader=shader.fragmentShader.replace(clip,clip+`

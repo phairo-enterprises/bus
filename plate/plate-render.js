@@ -82,8 +82,8 @@ const skyFloorClip=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
 #endif`;
 
 const groupSize=8,groupCount=4;
-function fixedClipCapacity(renderer){
-  return renderer.capabilities.isWebGL2 && renderer.capabilities.maxFragmentUniforms>=232;
+function fixedClipCapacity(renderer,extra=0){
+  return renderer.capabilities.isWebGL2 && renderer.capabilities.maxFragmentUniforms>=232+extra;
 }
 
 // Three projects the global field and the local planes into each draw camera.
@@ -243,7 +243,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
 
 // Material hooks survive the different near/middle drawing passes. The eye
 // uniforms only apply to the displayed world, never a minimap or cache capture.
-export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
+export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial,shareGround=false){
   const installed=new WeakSet(),enabled={value:false},drawToWorld={value:new T.Matrix4()};
   const barrier={value:new T.Vector4(0,0,0,0)};
   function bind(material,face,ground){
@@ -260,7 +260,13 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
       authoredSurfaceProgram(material).compile===T.Material.prototype.onBeforeCompile;
     bindRimMaterial(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
-    material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face)+(ground?'/ground':'')+(solid?'/barrier':'');
+    // Front-facing decks and ordinary solids use the same shader families.
+    // Share the compiled shader while keeping the extra deck rays opt-in.
+    const groundFlag=shareGround && solid && material.side===T.FrontSide && !material.displacementMap &&
+      (material.isMeshStandardMaterial && material.flatShading && !material.isMeshPhysicalMaterial ||
+       material.isMeshBasicMaterial && material.vertexColors)?{value:ground}:null;
+    const surface=groundFlag?'/slope':ground?'/ground':'';
+    material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face)+surface+(solid?'/barrier':'');
     material.extensions??={};
     if(face)material.extensions.derivatives=true;
     material.onBeforeCompile=surfacePassHook(function(shader,renderer){
@@ -300,7 +306,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
             return;
           }`);
       }
-      depth.patchShader(shader,'avatarWorldPoint',ground,hold?'eyeFace':null);
+      depth.patchShader(shader,'avatarWorldPoint',ground,hold?'eyeFace':null,groundFlag);
     },compile,key);
     updateDisplayProgram(material);
   }
@@ -361,7 +367,7 @@ export function preloadCourtyardPrograms(T,renderer,scene,stage,camera,volume,de
     if(key==='board')sample.userData={staticGround:true,surveySurface:true};
     samples.add(sample);
   });
-  const surface=createEyeSurfacePass(T,samples,depth,volume.origin,bindRim);
+  const surface=createEyeSurfacePass(T,samples,depth,volume.origin,bindRim,fixedClipCapacity(renderer,1));
   const clip=createAvatarClipPass(T,renderer,samples,volume.environment);
   const clear=renderer.autoClear;
   renderer.autoClear=false;
@@ -450,7 +456,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   const outline=createGeometryOutline(T,renderer,submissions.world);
   const nearPass=createNearFieldPass(T,renderer,(pass,lens)=>submitWorld(pass,lens),stage);
-  const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial);
+  const drawEyeSurfaces=createEyeSurfacePass(T,stage,eyeDepth,volume.origin,nearPass.bindRimMaterial,fixedClipCapacity(renderer,1));
   const drawAvatarField=createAvatarClipPass(T,renderer,scene,volume.environment);
   const cutScene=new T.Scene();
   const avatarHud=hudRoot && createAvatarHud(T,hudRoot,cutScene);

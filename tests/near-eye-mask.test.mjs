@@ -7,16 +7,16 @@ import {buildCourt,placeDevice} from '../plate/arcade-court.js';
 import {cabinetBodies} from '../plate/cabinet-shell.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
-function fixture(t){
+function fixture(t,shareGround=false){
   const stage=new T.Group(),eye=new T.Vector3(390,-414,-40),camera=new T.PerspectiveCamera();
   camera.position.set(490,-342,50);camera.updateMatrixWorld();
   const renderer={capabilities:{maxCubemapSize:512}};
   const depth=createAvatarDepth(T,renderer,stage),resources=new Set();
   function own(resource){resources.add(resource);return resource;}
   t.after(()=>{depth.dispose();for(const resource of resources)resource.dispose();});
-  const surfaces=createEyeSurfacePass(T,stage,depth,eye,()=>{});
+  const surfaces=createEyeSurfacePass(T,stage,depth,eye,()=>{},shareGround);
   function shader(m){
-    const source={...T.ShaderLib[m.isSpriteMaterial?'sprite':'basic'],uniforms:{}};
+    const source={...T.ShaderLib[m.isSpriteMaterial?'sprite':m.isMeshStandardMaterial?'standard':'basic'],uniforms:{}};
     m.onBeforeCompile(source,renderer);return source;
   }
   return {stage,eye,camera,surfaces,own,shader};
@@ -54,6 +54,43 @@ test('a rejected cabinet face masks a farther surface on the oblique display ray
   surfaces(true,()=>assert.equal(source.uniforms.avatarBarrier.value.w,-348*348),camera,348,true);
   surfaces(false,()=>assert.equal(source.uniforms.avatarBarrier.value.w,0),camera,348);
   assert.equal(source.uniforms.avatarSurfaceTest.value,false);
+});
+
+test('solid ground and walls share one program per front-facing family with exact deck rays',t=>{
+  const separate=fixture(t),shared=fixture(t,true);
+  function pair(f,Material,options){
+    const geometry=f.own(new T.BoxGeometry()),members=[];
+    for(const ground of [false,true]){
+      const m=f.own(new Material(options)),o=new T.Mesh(geometry,m);
+      if(ground)o.userData={staticGround:true,surveySurface:true};
+      f.stage.add(o);members.push(m);
+    }
+    f.surfaces(true,()=>{},f.camera,348);
+    return members.map(m=>({...f.shader(m),key:m.customProgramCacheKey()}));
+  }
+  for(const [Material,options] of [[T.MeshBasicMaterial,{vertexColors:true}],
+    [T.MeshStandardMaterial,{flatShading:true}],[T.MeshStandardMaterial,{flatShading:true,vertexColors:true}]]){
+    const old=pair(separate,Material,options),next=pair(shared,Material,options);
+    assert.notEqual(old[0].key,old[1].key);
+    assert.equal(next[0].key,next[1].key);
+    assert.equal(next[0].fragmentShader,next[1].fragmentShader);
+    assert.deepEqual(next.map(s=>s.uniforms.avatarGround.value),[false,true]);
+    for(const [i,s] of next.entries()){
+      const specialized=s.fragmentShader.replace('\nuniform bool avatarGround;','')
+        .replace(/\n  if\(avatarGround\)\{([\s\S]*?)\n  \}(?=\n#else)/,(_,joint)=>s.uniforms.avatarGround.value?joint:'');
+      assert.equal(specialized,old[i].fragmentShader);
+      assert.equal(s.vertexShader,old[i].vertexShader);
+    }
+  }
+  for(const [Material,options] of [[T.MeshBasicMaterial,{}],[T.MeshStandardMaterial,{}],
+    [T.MeshStandardMaterial,{flatShading:true,side:T.DoubleSide}],
+    [T.MeshStandardMaterial,{flatShading:true,displacementMap:shared.own(new T.Texture())}]]){
+    const old=pair(separate,Material,options),next=pair(shared,Material,options);
+    for(const [i,s] of next.entries()){
+      assert.equal(s.key,old[i].key);assert.equal(s.fragmentShader,old[i].fragmentShader);
+      assert.equal(s.uniforms.avatarGround,undefined);
+    }
+  }
 });
 
 test('glazing, cutouts, decals, custom shaders and sprites retain ordinary rejection',t=>{
