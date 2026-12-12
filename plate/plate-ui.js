@@ -1079,13 +1079,14 @@ async function recordGlobSet({id,level,proof,count,ticks,timeClass}) {
     await keepGlobSet({...record,status:value?.status ?? 'Verification incomplete',receipt:value,error});
 }
 function retryGlobCourse(level) {
-  if(game.getState().mapId!==level){
-    // Earlier stages can be practiced with the current inventory while the
-    // selected file keeps its campaign checkpoint, pickups and equipment.
-    globPracticeFile=activeFile??globPracticeFile;
+  if(game.getState().mapId===level){enter(level);return;}
+  // Keep saving the current story until the practice stage actually opens.
+  const file=activeFile,practice=globPracticeFile;
+  enter(level,undefined,false,()=>{
+    if(activeFile!==file || globPracticeFile!==practice)return;
+    globPracticeFile=file??practice;
     activeFile=null;
-  }
-  enter(level);
+  });
 }
 function globReceiptText(receipt) {
   const labels={
@@ -1134,9 +1135,10 @@ function openGlobs(settledReceipt,present=openDialog) {
   if(globPracticeFile && !activeFile){
     const file=globPracticeFile,slot=preferences.files[file];
     if(slot?.map)trial.append(button('Resume '+file+' file at '+(knownMaps.get(slot.map)?.name??slot.map),()=>{
-      enter(slot.map,slot);
-      // Practice starts from a loaded campaign checkpoint.
-      if(game.getState().mapId===slot.map){activeFile=file;globPracticeFile=null;}
+      enter(slot.map,slot,false,()=>{
+        if(activeFile || globPracticeFile!==file || preferences.files[file]!==slot)return;
+        activeFile=file;globPracticeFile=null;
+      });
     }));
   }
   const exchange=button('Creator currencies and exchange',()=>openDialog('currency-exchange','Creator currencies and exchange',creatorCurrencyPanel(exchangeCall)));
@@ -3056,8 +3058,10 @@ function openMaps() {
   const [groupField,group] = makeSelect('Collection', groups.map(g => [g,g]), game.getState().map.campaign);
   const [mapField,selection] = makeSelect('Map', []);
   const detail = tex('p',''), launch = button('Enter blockout', () => {
-    activeFile = null;globPracticeFile=null;
-    enter(selection.value);
+    const file=activeFile,practice=globPracticeFile;
+    enter(selection.value,undefined,false,()=>{
+      if(activeFile===file && globPracticeFile===practice){activeFile=null;globPracticeFile=null;}
+    });
   }, 'start');
   const describe = () => { detail.textContent = knownMaps.get(selection.value)?.description || ''; };
   const refresh = () => {
