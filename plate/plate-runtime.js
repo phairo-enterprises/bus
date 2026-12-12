@@ -333,6 +333,41 @@ export function createPlateGame(canvas, options={}) {
     const course=raceScene();
     return course.componentRoute ? course.id+'/'+movement.id : course.raceRecordId??course.id;
   }
+  function captureRegisteredRace(){
+    if(!ratRaceActive || map!==hub || !race || finishReported)return null;
+    return {version:1,course:raceKey(),position:[actor.x,actor.y,actor.z],
+      elapsedTicks:tick-race.start,gateIndex:race.gateIndex,found:[...race.found],
+      exterior:raceExteriorVisible,movement:structuredClone(sources.get(movement)),
+      freeMovement:structuredClone(sources.get(worldMovement))};
+  }
+  // Decode completely before leaving the active scene. A local checkpoint
+  // can retain an attempted run but cannot supply a ranked finish.
+  function readRegisteredRace(saved,clock){
+    const course=hub.sharedJungle;
+    if(!course || saved?.version!==1 || saved.course!==course.raceRecordId ||
+        !Array.isArray(saved.position) || saved.position.length!==3 ||
+        !Array.from(saved.position).every(Number.isSafeInteger) || typeof saved.exterior!=='boolean' ||
+        !Number.isSafeInteger(saved.elapsedTicks) || saved.elapsedTicks<0 || saved.elapsedTicks>clock ||
+        !Number.isSafeInteger(saved.gateIndex) || saved.gateIndex<0 || saved.gateIndex>course.checkpoints.length ||
+        !Array.isArray(saved.found) || saved.found.length>course.coins.length)throw Error('Invalid saved race.');
+    const {gateIndex,elapsedTicks,exterior}=saved,found=new Set();
+    let coins=0;
+    for(const i of saved.found){
+      if(!Number.isSafeInteger(i) || i<0 || i>=course.coins.length || found.has(i))throw Error('Invalid saved pickup.');
+      found.add(i);
+      coins+=course.coins[i].value;
+    }
+    for(let i=0;i<gateIndex;i++)if(coins<course.checkpoints[i].requiredCoins)throw Error('Invalid saved gate.');
+    const plan=plateMovementPlan(saved.movement),free=plateMovementPlan(saved.freeMovement);
+    const [x,y,z]=saved.position;
+    return {position:{x:x/scale,y:y/scale,z:z/scale},apply(){
+      switchRacePhase(true);
+      movement=plan;worldMovement=free;
+      raceExteriorVisible=exterior;
+      race={start:tick-elapsedTicks,gateIndex,coins,found,ranked:false};
+      emit();
+    }};
+  }
   function currentRaceBest(){
     const map=raceScene();
     if((map.raceRecordId || map.componentRoute) && !race.ranked)return null;
@@ -1605,7 +1640,7 @@ export function createPlateGame(canvas, options={}) {
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     setSceneComposer(compose){sceneComposer=compose;},get courtyardGravity(){return gravityEnabled;},
     get courtyardMap(){return hub;},
-    setRatRaceActive,setRaceExteriorVisible,
+    setRatRaceActive,setRaceExteriorVisible,captureRegisteredRace,readRegisteredRace,
     get archiveDependency(){return archiveDeck?.key;},
     playerSavePositionKey,setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
     get networkTurn(){return usesPressureTurns(raceScene())?playTurn():null;},turnPredictions,

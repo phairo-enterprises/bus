@@ -1030,9 +1030,16 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const outer=room==='world'?pose:snapshot.app.outer;
     if (!outer || ![outer.x,outer.y,outer.z].every(Number.isSafeInteger)) return false;
     const saved=snapshot.app.platePresences;
-    let restoredPlates, restoredHistory,restoredReaders,environment;
+    let restoredPlates, restoredHistory,restoredReaders,environment,resumedRace;
     const bodies=new Map();
     try {
+      if(snapshot.sharedPlate?.registeredRace!==undefined){
+        if(room!=='world' || saved?.activeId || !Number.isSafeInteger(snapshot.session.tick))
+          throw Error('Invalid saved race location.');
+        resumedRace=game.readRegisteredRace(snapshot.sharedPlate.registeredRace,snapshot.session.tick);
+        const point=outerCoordinates(resumedRace.position);
+        if(point.x!==pose.x || point.y!==pose.y || point.z!==pose.z)throw Error('Changed saved race position.');
+      }
       environment=resolveSceneDependencies(snapshot);
       environment?.checkMovement(game.getMovementSource());
       restoredHistory=nativeMovementHistory(snapshot.sharedPlate?.nativeRecording);
@@ -1088,7 +1095,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     let resumedCut=null;
     const journal=snapshot.app.journal;
     const trip=Array.isArray(journal)?journal.at(-1):null;
-    if(snapshot.format==='wf-plate-scene-1' && room==='world' && !saved?.activeId &&
+    if(!resumedRace && snapshot.format==='wf-plate-scene-1' && room==='world' && !saved?.activeId &&
         pose.grounded!==false && !pose.inVoid && !pose.vy && trip?.kind==='visit plate' && trip.tick===snapshot.session.tick){
       const former=retiredWingArrival(trip.data?.id);
       if(former && former.z>TERRAIN_BOUNDS.maxZ){
@@ -1103,8 +1110,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Scene coordinates use the same integer millimetres as live poses.
     // Rebuild a supporting grade inside that cell after terrain is present.
     // An authored relocation already has exact plate coordinates.
-    const restored=resumedCut?.arrival??{...mapPose('world',outer),grounded:outer.grounded,inVoid:outer.inVoid};
-    game.placeActor(restored,{arrival:true,wireMillimetres:!resumedCut});
+    const restored=resumedCut?.arrival??{...(resumedRace?.position??mapPose('world',outer)),grounded:outer.grounded,inVoid:outer.inVoid};
+    game.placeActor(restored,{arrival:true,wireMillimetres:!resumedCut && !resumedRace});
+    resumedRace?.apply();
     snapshotSource=snapshot;
     snapshotStart=activeTick();
     outerPose=room==='world'?null:{...outer};
@@ -1169,6 +1177,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits,lookPitch:local.actor.lookPitch??0,lookRoll:local.actor.lookRoll??0},cameraYaw:yaw,
       sharedPlate:{...prior?.sharedPlate,nativeRecording:asText?undefined:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
         ...(recorderEnd ? {recorderEnd} : {}),...(recorderRoom ? {recorderRoom} : {})}};
+    const registeredRace=room==='world' && !activePlate && game.captureRegisteredRace?.();
+    if(registeredRace)snapshot.sharedPlate.registeredRace=registeredRace;
+    else delete snapshot.sharedPlate.registeredRace;
     delete snapshot.dependencyVersion;delete snapshot.dependencies;
     if(bundle){
       snapshot.dependencyVersion=1;
