@@ -300,6 +300,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
     const sharedScene=status.mode==='live' || status.mode==='interrupted' || status.holdScene;
+    // Keep the held layout, but invalidate callbacks from the retired seat.
+    if(status.mode==='interrupted')sharedSession=null;
     if(status.holdScene||status.mode==='interrupted'||status.connection==='retrying')sharedNewsReaders.view(clock(),false);
     if(sharedScene||status.mode==='joining')game.setArchiveVisit?.(null);
     sandbox?.setOnline?.(sharedScene);
