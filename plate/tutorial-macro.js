@@ -17,15 +17,29 @@ const field={platforms:[[-100000,0,200000]],space:{
 }};
 const basis={rightX:BASIS_SCALE,rightZ:0};
 const abilities={groundJump:true,groundDash:true,airJump:true,airDash:true};
+const spawn=[0,0],maxX=100000*PLATE_SCALE;
+
+// The authoring keyboard uses the same practice contract and drawing surface.
+export function tutorialMacroRules(){
+  return structuredClone({maxSteps,maxTicks,options,field,basis,abilities,spawn,maxX});
+}
+export {draw as drawTutorialMacro};
+export function validateTutorialMacro(sequence){
+  if(!Array.isArray(sequence)||sequence.length<1||sequence.length>maxSteps)
+    throw new RangeError('Use 1 to '+maxSteps+' steps.');
+  for(const [index,step] of sequence.entries()){
+    if(!labels.has(step?.action)||!Number.isSafeInteger(step.ticks)||step.ticks<1||step.ticks>maxTicks)
+      throw new RangeError('Step '+(index+1)+' needs an action and 1 to '+maxTicks+' whole ticks.');
+  }
+}
 
 // A step holds an ordinary input. Jump/dash fire on the rising edge.
 // A directed teleport explicitly emits one pulse and releases the direction.
 export function recordTutorialMacro(sequence,source='gravy'){
-  if(!Array.isArray(sequence)||sequence.length<1||sequence.length>maxSteps)
-    throw new RangeError('Use 1 to '+maxSteps+' steps.');
+  validateTutorialMacro(sequence);
   const component=typeof source==='string'?MOVEMENT_COMPONENTS[source]:source;
   const plan=compileMovement(component?.id==='gravy' && component?.script ? component : MOVEMENT_COMPONENTS.gravy);
-  const body=spawnPlateBody(0,0,field),frames=[],bounds={minX:0,maxX:0,minZ:0,maxZ:0,height:0};
+  const body=spawnPlateBody(...spawn,field),frames=[],bounds={minX:0,maxX:0,minZ:0,maxZ:0,height:0};
   let last='';
   function pose(index,warp=false){
     const x=body.x/PLATE_SCALE,y=body.y/PLATE_SCALE,z=body.z/PLATE_SCALE;
@@ -36,8 +50,6 @@ export function recordTutorialMacro(sequence,source='gravy'){
   }
   pose(-1);
   for(const [index,step] of sequence.entries()){
-    if(!labels.has(step?.action)||!Number.isSafeInteger(step.ticks)||step.ticks<1||step.ticks>maxTicks)
-      throw new RangeError('Step '+(index+1)+' needs an action and 1 to '+maxTicks+' whole ticks.');
     for(let t=0;t<step.ticks;t++){
       const input={};
       const warp=step.action.startsWith('teleport-') && t===0;
@@ -45,7 +57,7 @@ export function recordTutorialMacro(sequence,source='gravy'){
       else if(step.action.startsWith('dash-')){input.dash=!last.startsWith('dash');input[step.action.slice(5)]=true;}
       else if(step.action==='jump' || step.action==='dash'){input[step.action]=last!==step.action;}
       else if(step.action!=='wait' && !step.action.startsWith('teleport-'))input[step.action]=true;
-      stepPlateBody(body,input,plan,field,100000*PLATE_SCALE,abilities,basis,frames.length-1);
+      stepPlateBody(body,input,plan,field,maxX,abilities,basis,frames.length-1);
       pose(index,warp);
       last=step.action;
     }

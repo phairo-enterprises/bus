@@ -62,9 +62,12 @@ test('Saved work keeps counterfactual evidence under its own reference, then reo
   press('end');f.enter('97');
   assert.match(f.page.description,/through 97 of 99/);
   press('choose');
-  assert.match(f.item('variant-4').label,/File step/);
-  assert.match(f.item('variant-5').label,/Retained hop · r2/);
-  press('variant-0');press('variant-5');press('run');
+  // Device key enumeration order is unspecified. Select by retained identity.
+  const choices=[f.item('variant-4'),f.item('variant-5')];
+  assert.ok(choices.some(item=>/File step/.test(item.label)));
+  const retained=choices.find(item=>/Retained hop · r2 · iant-787/.test(item.label));
+  assert.ok(retained);
+  press('variant-0');press(retained.id);press('run');
   assert.match(f.page.title,/Counterfactual · Plate Runner · tick 1/);
   assert.match(f.page.description,/Historical .* Trial .* right, crawl/);
   press('event');assert.match(f.page.description,/landing/);

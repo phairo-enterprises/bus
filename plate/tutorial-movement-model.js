@@ -18,15 +18,18 @@ const lanes=[
 // The compiler accepts both portable script files and older character files.
 // Normalize both into a lossless, editable copy of the live compiled plan.
 function componentFor(source) {
-  const plan=compileMovement(typeof source==='string' ? MOVEMENT_COMPONENTS[source] : source);
-  const script=[];
-  for(const [key,value] of [['stride',plan.stride],['leap',plan.leap/unit],['gravity',plan.gravity/unit],['blink',plan.blink]]){
-    if(value)script.push([key,value]);
-  }
-  for(const key of ['gears','retain','handling'])if(plan[key])script.push([key,structuredClone(plan[key])]);
-  return {id:plan.id,name:plan.name,script};
+  const raw=typeof source==='string'?MOVEMENT_COMPONENTS[source]:source;
+  const plan=compileMovement(raw);
+  // Keep every source instruction. Expand the three implicit legacy fields
+  // exactly as the compiler does, and freeze derived gear defaults before edits.
+  const script=structuredClone(raw.script??[]);
+  if(!Object.hasOwn(raw,'script')||!Object.hasOwn(raw,'id'))
+    script.unshift(['stride',plan.stride],['leap',plan.leap/unit],['gravity',plan.gravity/unit]);
+  const gears=script.find(([op])=>op==='gears');
+  if(gears)gears[1]=structuredClone(plan.gears);
+  return {id:plan.id,name:plan.name,...(plan.color!==undefined?{color:raw.color}:{}),script};
 }
-const args=component=>Object.fromEntries(component.script);
+const args=component=>({blink:80,...Object.fromEntries(component.script)});
 
 function fields(component) {
   const data=args(component), result=[];
@@ -65,7 +68,8 @@ function fields(component) {
 }
 function update(component,field,value){
   const copy=structuredClone(component), entry=copy.script.find(([op])=>op===field.path[0]);
-  if(field.path.length===1)entry[1]=value;
+  if(!entry && field.id==='blink')copy.script.push(['blink',value]);
+  else if(field.path.length===1)entry[1]=value;
   else {
     let target=entry[1];
     for(const key of field.path.slice(1,-1))target=target[key];
@@ -149,7 +153,9 @@ function record(component,demo){
 
 export function createMovementExperiment(game,clock=()=>performance.now()){
   const history=new Map();
-  let current,proposed,selected='leap',traces,demo,values,extent,epoch,linkedHistory=false;
+  let current,proposed,selected='leap',traces,demo,values,extent,epoch,linkedHistory=false,worldPreset=false;
+  const isWorldPreset=source=>source==='gravy'||source===MOVEMENT_COMPONENTS.gravy;
+  const nativeSource=component=>worldPreset&&component===current?MOVEMENT_COMPONENTS.gravy:component;
   function reload(){
     const field=fields(current).find(f=>f.id===selected)??fields(current)[0];
     selected=field.id;
@@ -165,13 +171,14 @@ export function createMovementExperiment(game,clock=()=>performance.now()){
     const configs=[previous,current,proposed];
     values=configs.map(c=>fields(c).find(f=>f.id===selected)?.value??field.value);
     demo=demonstration(field,current,values);
-    traces=configs.map(c=>record(c,demo));
+    traces=configs.map(c=>record(nativeSource(c),demo));
     extent=Math.max(1,...traces.flatMap(tr=>Object.values(tr.bounds)));
     epoch=clock();
   }
   function sync(){
-    const live=componentFor(game.getMovementSource());
-    if(!current || JSON.stringify(live)!==JSON.stringify(current)){
+    const source=game.getMovementSource(),live=componentFor(source);
+    if(!current || isWorldPreset(source)!==worldPreset || JSON.stringify(live)!==JSON.stringify(current)){
+      worldPreset=isWorldPreset(source);
       current=live;proposed=live;history.clear();reload();
     }
   }
@@ -183,14 +190,14 @@ export function createMovementExperiment(game,clock=()=>performance.now()){
   function propose(value){
     const field=fields(current).find(f=>f.id===selected);
     if(!Number.isSafeInteger(value)||value<field.min||value>field.max)throw new RangeError('Enter a whole number from '+field.min+' to '+field.max+'.');
-    proposed=update(current,field,value);reload();
+    proposed=field.value===value?current:update(current,field,value);reload();
   }
   function apply(){
-    const source=componentFor(game.getMovementSource());
-    if(JSON.stringify(source)!==JSON.stringify(current)){sync();return false;}
+    const live=game.getMovementSource(),source=componentFor(live);
+    if(isWorldPreset(live)!==worldPreset||JSON.stringify(source)!==JSON.stringify(current)){sync();return false;}
     if(values[1]===values[2] || !game.setMovement(proposed))return false;
     history.set(selected,{value:values[1],component:current});
-    current=proposed;reload();
+    current=proposed;worldPreset=false;reload();
     return true;
   }
   function sample(now=clock()){
@@ -206,5 +213,10 @@ export function createMovementExperiment(game,clock=()=>performance.now()){
     return {properties:fields(current),selected,values:[...values],action:demo.text,name:current.name,linkedHistory,
       identical:traces[1].points.every((p,i)=>{const q=traces[2].points[i];return p.x===q.x && p.y===q.y && p.z===q.z && p.gear===q.gear;})};
   }
-  return {sync,select,propose,apply,sample,state,replay(){epoch=clock();}};
+  // World drive belongs to the original preset only. Every actual edit still creates a portable script.
+  function proposal(){
+    const raw=nativeSource(proposed);
+    return raw===MOVEMENT_COMPONENTS.gravy?raw:structuredClone(raw);
+  }
+  return {sync,select,propose,apply,sample,state,proposal,replay(){epoch=clock();}};
 }

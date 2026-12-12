@@ -90,7 +90,7 @@ import {createLocalDemoSave} from './local-demo-save.js';
 import {housingPanel} from './housing-view.js';
 import {localPlayChoices,localPlayPanel} from './local-play-panel.js';
 import {createRaceRecords} from './race-records.js';
-import {componentTraversals,createMovementLibrary} from './component-traversal.js';
+import {componentTraversals,createMovementLibrary,loadMovementFile} from './component-traversal.js';
 import {createRunnerBoard,trialCategory} from './runner-board.js';
 import {createRunnerDesk,sharedRunnerPanel} from './runner-panel.js';
 import {createSpiralPortals} from './spiral-portals.js';
@@ -400,7 +400,10 @@ const game = createPlateGame(canvas, {
   captureTurnWire:draft=>world?.captureTurnWire(draft),
   onTurnPlayback:turn=>world?.admitTurnWire(turn),
   raceRecords,spiralPortals,drivingPreferences:preferences.driving,
-  onMovementPickup(id){movementLibrary.install(id);toast(MOVEMENT_COMPONENTS[id].name+' added to the movement library.');},
+  onMovementPickup(id){
+    const saved=movementLibrary.install(id);
+    toast(MOVEMENT_COMPONENTS[id].name+(saved?' added to the movement library.':' available for this session only.'));
+  },
   onChange(state){
     // Switch input ownership with the map, before its first rendered frame.
     if(renderer.selectCameraMap(state.map)){
@@ -2966,7 +2969,8 @@ function buildMovementPage(present) {
     !['janky','dicey'].includes(component.id) || owned.has(component.id));
   const choices=presets.map(({id,name})=>({source:id,name}));
   if(!route)choices.push(...library.filter(item=>typeof item.source==='object'));
-  for (const {source,name} of choices) {
+  for (const {source:raw,preset,name} of choices) {
+    const source=preset??raw;
     const entry = button(name, () => {
       if(!game.setMovement(source)){toast('Switch cooldown active.');return;}
       closeDialog();
@@ -2991,21 +2995,17 @@ function buildMovementPage(present) {
   const loader = button('Load movement JSON', () => input.click());
   const input = document.createElement('input');
   input.type = 'file'; input.accept = '.json,application/json'; input.hidden = true;
+  let selection=0;
   input.onchange = async () => {
-    const file = input.files[0];
-    if (!file) return;
+    const visit=++selection;
+    const current=()=>visit===selection&&currentDialog==='movement'&&panel.open&&panelBody.contains(input);
     try {
-      if (file.size > 65536) throw Error('The script exceeds 64 KB.');
-      const component = JSON.parse((await file.text()).replace(/^\uFEFF/,''));
-      const preset=component && Object.hasOwn(MOVEMENT_COMPONENTS,component.id)?MOVEMENT_COMPONENTS[component.id]:null;
-      // Reinstalling a built-in file also restores its original ranked movement plan.
-      const source=preset && Object.keys(component).length===Object.keys(preset).length && component.name===preset.name &&
-        JSON.stringify(component.script)===JSON.stringify(preset.script)?preset.id:component;
-      if (!game.setMovement(source)) throw Error('The script could not be loaded.');
-      movementLibrary.install(source);
+      const loaded=await loadMovementFile(input.files[0],game,movementLibrary,current);
+      if(!loaded||!current())return;
       closeDialog();
-      toast('Movement component · ' + game.getState().movementName);
-    } catch (error) { result.textContent = error.message; }
+      toast('Movement component · ' + game.getState().movementName+(loaded.saved?'':' · Session only'));
+    } catch (error) { if(current())result.textContent = error.code==='conflict'?
+      'Movement identity already saved. Open Saved work → Movement variants to replace or fork.':error.message; }
   };
   const result = tex('p','');
   result.setAttribute('role','status');

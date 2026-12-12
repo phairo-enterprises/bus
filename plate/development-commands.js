@@ -70,6 +70,7 @@ export function openDevelopmentCommands(ctx,note=''){
     };
     picker.click();
   }
+  let macroVisit;
   ctx.show({id:'dev-saved-work',title:'Saved work',back:ctx.back,
     description:[note,file?.name??file?.filename,scene && 'Tick '+scene.session.tick].filter(Boolean).join(' · '),
     items:[
@@ -91,6 +92,11 @@ export function openDevelopmentCommands(ctx,note=''){
         if(current() && selectedScene()===file)openRecording(ctx,scene,refresh);
       }},
       {id:'recorder',label:'Courtyard movement recorder',disabled:!ctx.world.recorder,run:()=>openNativeRecorder(ctx,refresh)},
+      ...(ctx.game?.getMovementSource?[{id:'movement-macros',label:'Gravy Guy macros',run:async()=>{
+        if(!macroVisit?.())return;
+        const {openMovementMacros}=await import('./movement-macro-commands.js');
+        if(macroVisit() && selectedScene()===file)openMovementMacros(ctx,()=>refresh());
+      }}]:[]),
       {id:'comparison-sequences',label:'Comparison sequences',run:async()=>{
         const current=ctx.currentVisit();
         const {openComparisonSequences}=await import('./frame-comparison-sequence-commands.js');
@@ -110,6 +116,12 @@ export function openDevelopmentCommands(ctx,note=''){
           if(here() && selectedScene()===file)openNativeTrials(ctx,scene,refresh,file);
         }
       }]:[]),
+      ...(ctx.movementLibrary?[{id:'movement-variants',label:'Movement variants',run:async()=>{
+        const current=ctx.currentVisit();
+        const {openMovementVariants}=await import('./movement-variant-commands.js');
+        if(current() && selectedScene()===file)openMovementVariants(ctx,refresh);
+      }}]:[]),
       {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())}
     ]});
+  macroVisit=ctx.currentVisit?.();
 }
