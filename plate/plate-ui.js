@@ -167,7 +167,7 @@ function readPreferences(){
   if(!saved.files || typeof saved.files!=='object' || Array.isArray(saved.files))saved.files={};
   return saved;
 }
-let preferences;
+let preferences,refreshFileOptions;
 try { preferences=readPreferences(); } catch { preferences={files:{}}; }
 
 // Other open windows share the key. Overlay only unsaved local changes,
@@ -1155,26 +1155,44 @@ function openGlobs(settledReceipt,present=openDialog) {
   const claims=tex('div','');
   const balance=tex('p',''),history=tex('ol','');
   const description=tex('p','Collect every story Glob in a Subgame Zero level to finish the World’s Fastest all-Globs challenge. The host replays the run. A World wallet payment requires separate verification of human play and available Gravy Globs in the unnamed architect’s printed reserve.');
-  const state=game.getState(),trial=tex('div','');
-  if(state.globRun && state.mode==='play'){
-    const status=tex('p',state.map.name+' · '+state.globRun.found+'/'+state.globRun.total+' story pickups');
-    const timeClass=state.globRun.timeClass;
-    if(present===openDialog)void globPersonalBest(timeClass).then(best=>{if(best)status.append(' · Local best '+raceTime(best));});
-    trial.append(status,button('Retry '+state.map.name,()=>retryGlobCourse(state.mapId)));
+  const trial=tex('div','','glob-trial'),completedLevels=new Set();
+  let shown;
+  function offerPractice(level){
+    if(!shown.hasRun || level===shown.mapId)return;
+    trial.append(button('Practice '+knownMaps.get(level).name,()=>retryGlobCourse(level)));
   }
-  if(globPracticeFile && !activeFile){
-    const file=globPracticeFile,slot=preferences.files[file];
-    const canResume=()=>!activeFile && globPracticeFile===file && preferences.files[file]===slot;
-    if(slot?.map)trial.append(button('Resume '+file+' file at '+(knownMaps.get(slot.map)?.name??slot.map),()=>{
-      // A different file may have opened while the panel stayed on screen.
-      // Entry restores the cast before the arrival callback can run.
-      if(!canResume())return;
-      enter(slot.map,slot,false,()=>{
+  // A streamed arrival can change Retry and Resume while history is still loading.
+  // Refresh only the trial controls, leaving receipts and pending reads alone.
+  trial.refresh=state=>{
+    const hasRun=Boolean(state.globRun);
+    if(shown && shown.mapId===state.mapId && shown.hasRun===hasRun &&
+        shown.mode===state.mode && shown.practice===globPracticeFile)return;
+    if(shown)trial.replaceChildren();
+    shown={mapId:state.mapId,mode:state.mode,hasRun,practice:globPracticeFile};
+    if(state.globRun && state.mode==='play'){
+      const status=tex('p',state.map.name+' · '+state.globRun.found+'/'+state.globRun.total+' story pickups');
+      const timeClass=state.globRun.timeClass;
+      if(present===openDialog)void globPersonalBest(timeClass).then(best=>{if(best)status.append(' · Local best '+raceTime(best));});
+      trial.append(status,button('Retry '+state.map.name,()=>{
+        if(game.getState().mapId===state.mapId)retryGlobCourse(state.mapId);
+      }));
+    }
+    if(globPracticeFile && !activeFile){
+      const file=globPracticeFile,slot=preferences.files[file];
+      const canResume=()=>!activeFile && globPracticeFile===file && preferences.files[file]===slot;
+      if(slot?.map)trial.append(button('Resume '+file+' file at '+(knownMaps.get(slot.map)?.name??slot.map),()=>{
+        // A different file may have opened while the panel stayed on screen.
+        // Entry restores the cast before the arrival callback can run.
         if(!canResume())return;
-        activeFile=file;globPracticeFile=null;
-      });
-    },'panel-option glob-resume'));
-  }
+        enter(slot.map,slot,false,()=>{
+          if(!canResume())return;
+          activeFile=file;globPracticeFile=null;
+        });
+      }));
+    }
+    for(const level of completedLevels)offerPractice(level);
+  };
+  trial.refresh(game.getState());
   const exchange=button('Creator currencies and exchange',()=>openDialog('currency-exchange','Creator currencies and exchange',creatorCurrencyPanel(exchangeCall)));
   present('gravy-globs','Gravy Globs',trial,description,balance,exchange,claims,history);
   if(present!==openDialog)return;
@@ -1191,12 +1209,11 @@ function openGlobs(settledReceipt,present=openDialog) {
   }
   void latestGlobSets().then(records=>{
     if(!records.length) {history.replaceWith(tex('p','No complete sets recorded on this device yet.'));return;}
-    const retryLevels=new Set([state.mapId]);
     for(const record of records) {
       const level=knownMaps.get(record.level)?.name ?? record.level;
-      if(state.globRun && !retryLevels.has(record.level) && knownMaps.get(record.level)?.campaign==='Subgame Zero'){
-        retryLevels.add(record.level);
-        trial.append(button('Practice '+level,()=>retryGlobCourse(record.level)));
+      if(!completedLevels.has(record.level) && knownMaps.get(record.level)?.campaign==='Subgame Zero'){
+        completedLevels.add(record.level);
+        offerPractice(record.level);
       }
       const entry=tex('li',level+' · '+record.count+' story pickups'+
         (Number.isSafeInteger(record.ticks)?' · Device time '+raceTime(record.ticks):'')+' · ');
@@ -2468,6 +2485,16 @@ function zeroFiles(device,initial=preferences.file,present=openDialog) {
   const confirm = button('Play selected file', () => loadFile(true), 'start');
   const visitEntrance = button('Return to Safeside Jungle', () => loadFile(false));
   const refreshFile = () => { visitEntrance.hidden = !displayed[file]?.map || displayed[file].map === 'safeside-jungle'; };
+  if(present===openDialog)refreshFileOptions=()=>{
+    if(currentDialog!=='zero-file' || !panelBody.contains(files))return;
+    // Keep the open picker in step with Play without retargeting the live story.
+    const before=displayed[file]?.map;
+    try { displayed=mergedPreferences().files; } catch { return; }
+    if(displayed[file]?.map===before)return;
+    update();
+    refreshFile();
+    if(touchDeck?.pageId==='plate-zero-file')showDialogKeys('zero-file','Select a file');
+  };
   files.addEventListener('click', refreshFile);
   refreshFile();
   update();
@@ -2922,6 +2949,7 @@ function toggleOuterComparison(){
 }
 window.addEventListener('storage',event=>{
   if(event.key===OBJECT_LOD_KEY || event.key===null)reloadLodDistances();
+  if(event.storageArea===raceStorage && (event.key===preferenceKey || event.key===null))refreshFileOptions?.();
   if(event.storageArea===raceStorage && event.newValue!==null){
     raceRecords.receive(event.key);
     if(event.key===preferenceKey){
@@ -3336,7 +3364,7 @@ function updateHud(state) {
   const controls=fingerprint+(state.monkey?.prompt??'')+[bonusGate,state.bonus?.objective,state.bonus?.notice,state.bonus?.canUse].join('/');
   if (controls === previousHud) return;
   previousHud = controls;
-  if(currentDialog==='gravy-globs' && !globPracticeFile)panelBody.querySelector('.glob-resume')?.remove();
+  if(currentDialog==='gravy-globs')panelBody.querySelector('.glob-trial')?.refresh(state);
   if(!scopeAvailable() && reviveOptics?.enabled)scopeControls.enable(false);
   touchDeck?.refresh();
   root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
