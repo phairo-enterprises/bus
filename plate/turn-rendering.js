@@ -102,6 +102,7 @@ export function createTurnRendering(renderer,onForecast){
       if(performance.now()>=deadline)return;
       if(holdingTurn || terrain.seconds>age)game.warmTerrain?.(terrain);
       terrain=undefined;
+      if(!valid())return;
     }
     // The first path is the requested command. Simulate alternatives for
     // observers, but never let a later reverse/stop sample replace the view
@@ -129,8 +130,11 @@ export function createTurnRendering(renderer,onForecast){
         if(turn?.source!=='network' && (primary || holdingTurn && !localPreparation)){
           if(performance.now()>=deadline){terrain=pose;return;}
           game.warmTerrain?.(pose);
+          if(!valid())return;
         }
-        break;
+        // A held local path has a finite target. Continue to that sample
+        // within this idle grant without changing live or shared forecasts.
+        if(!localPreparation || forecastDone)break;
       }
     }
     if(performance.now()>=deadline || !valid())return;
@@ -149,8 +153,9 @@ export function createTurnRendering(renderer,onForecast){
     // Positive orbit pitch looks down. The speculative camera's local
     // rotateX operation looks up for a positive angle.
     const aim=lead.active?{...predicted,yawDelta:lead.yaw,pitchDelta:-lead.pitch}:predicted;
-    const ready=renderer.warmView(aim,actor,deadline);
-    if(localPreparation && forecastDone && ready && !game.preparingTerrain && valid())game.finishPreparation(turn.round);
+    const finishing=localPreparation && forecastDone;
+    const ready=renderer.warmView(aim,actor,deadline,finishing);
+    if(finishing && ready && !game.preparingTerrain && valid())game.finishPreparation(turn.round);
   }
   function prepare(state,time,game){
     const turn=game.playTurn;

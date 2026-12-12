@@ -164,7 +164,8 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
   const ahead=new T.PerspectiveCamera(),eye=new T.Vector3(),up=new T.Vector3(0,1,0);
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   const unclaimed=new Set(),candidates=new Set();
-  let surfaces=null,warming=null;
+  const sweepMatrix=new T.Matrix4();
+  let surfaces=null,warming=null,singleView=false;
   function clearStage(){
     scan=null;
     for(const lod of terrain.values())lod.dispose();terrain.clear();
@@ -179,7 +180,17 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
     cache=new WeakMap();objects.clear();bakes.clear();materials.clear();cities?.dispose();cities=null;
   }
   // Prepare the same reductions used at the first real distance crossing.
-  function warm(point,actor,camera,focal,deadline){
+  function warm(point,actor,camera,focal,deadline,finishing){
+    // A local recovery holds a fixed image until the selected view finishes.
+    // Several candidate meshes can have no cheaper representation. Continue
+    // with the next batch in the same idle grant, leaving the minimum start
+    // budget for a primitive. Travel and shared planning take one batch.
+    do{
+      if(warmBatch(point,actor,camera,focal,deadline,finishing))return true;
+    }while(finishing && deadline-performance.now()>=1);
+    return false;
+  }
+  function warmBatch(point,actor,camera,focal,deadline,finishing){
     if(!camera || !(focal>0) || budget.unclaimed>=4)return true;
     if(warming && warming.store.has(warming.key))warming=null;
     if(!warming){
@@ -191,7 +202,12 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
       if(point.pitchDelta)ahead.rotateX(point.pitchDelta);
       ahead.updateMatrixWorld();
       frustum.setFromProjectionMatrix(matrix.multiplyMatrices(ahead.projectionMatrix,ahead.matrixWorldInverse));
-      surfaces??=candidates.values();
+      // Keep moving scans advancing. A fixed final view must also check
+      // the prefix skipped by an earlier view pointing elsewhere.
+      if(surfaces && !sweepMatrix.equals(matrix))singleView=false;
+      if(!surfaces || finishing && !singleView){
+        surfaces=candidates.values();sweepMatrix.copy(matrix);singleView=true;
+      }
       for(let i=0;i<24 && performance.now()<deadline;i++){
         const next=surfaces.next();
         if(next.done){surfaces=null;return true;}
@@ -321,8 +337,8 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
     lod.indexRoots(roots,mapId);terrain.set(key,lod);return lod;
   }
   function removeTerrain(key){scan=null;terrain.get(key)?.dispose();terrain.delete(key);}
-  function warmView(point,actor,camera,focal,deadline){
-    if(!terrain.size)return warm(point,actor,camera,focal,deadline);
+  function warmView(point,actor,camera,focal,deadline,finishing){
+    if(!terrain.size)return warm(point,actor,camera,focal,deadline,finishing);
     if(!camera || !(focal>0) || budget.unclaimed>=4){scan=null;return true;}
     if(performance.now()>=deadline)return false;
     // Each tile can need several idle slices. Remember completed scans of
@@ -332,17 +348,17 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
       z=camera.position.z+point.z-(actor.z??0),yaw=point.yawDelta??0,pitch=point.pitchDelta??0;
     if(!scan)scan={workers:[warm,...Array.from(terrain.values(),lod=>lod.warm)],done:new Set(),
       rotation:new T.Quaternion(),projection:new T.Matrix4()};
-    if(scan.x!==x || scan.y!==y || scan.z!==z || scan.yaw!==yaw || scan.pitch!==pitch ||
+    if(scan.x!==x || scan.y!==y || scan.z!==z || scan.yaw!==yaw || scan.pitch!==pitch || scan.finishing!==finishing ||
         !scan.rotation.equals(camera.quaternion) || !scan.projection.equals(camera.projectionMatrix)){
       scan.done.clear();
-      Object.assign(scan,{x,y,z,yaw,pitch});
+      Object.assign(scan,{x,y,z,yaw,pitch,finishing});
       scan.rotation.copy(camera.quaternion);scan.projection.copy(camera.projectionMatrix);
     }
     const {workers,done}=scan,start=warmTurn++%workers.length;
     for(let i=0;i<workers.length;i++){
       const step=workers[(start+i)%workers.length];
       if(done.has(step))continue;
-      if(performance.now()>=deadline || !step(point,actor,camera,focal,deadline))return false;
+      if(performance.now()>=deadline || !step(point,actor,camera,focal,deadline,finishing))return false;
       if(budget.unclaimed>=4)break;
       done.add(step);
     }

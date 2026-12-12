@@ -1591,7 +1591,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     mountAndroidWorld,
     projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,
     mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
-    warmView(point,actor,deadline){return environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
+    warmView(point,actor,deadline,finishing){return environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline,finishing);},
     newsroomAt:(x,y)=>pickClient(x,y,true),
     setCinematic:(active,opening)=>lensState.setCinematic(active,opening),opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>eyeBasis?eyeBasis(id,sequence):id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
