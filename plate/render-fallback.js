@@ -56,6 +56,7 @@ import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
 import {createCanvasSphereComparison} from './canvas-sphere-comparison.js';
+import {outlineNeighbors,outlineEdges,paintOutline} from './canvas-outline.js';
 import {createCanvasCenterSampler,integrateBillboardCells,sameNearestGrid} from './canvas-center-bands.js';
 
 const vanilla=getArcadeLook()==='vanilla';
@@ -557,6 +558,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     visiblePrimitive(corners[0],corners[2],corners[3],w,h,piece);
     if(mask){entry.clip=mask;queue.push(entry);}
   }
+  let drawContours=false;
   function enqueue(item,project,focal,w,h,queue,panoramaFace=false) {
     const {object}=item,{points,indices}=item.useWorkshopDetail?item.renderDetail:item;
     if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart || object?.userData.androidBillboard ||
@@ -658,14 +660,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const volume=verts[indices[start]]?.volume;
     let color='#'+material.color.getHexString();
     const opacity=material.opacity??1;
+    const outline=drawContours && !panoramaFace && !line && volume && object.isMesh &&
+      material.depthWrite && !material.transparent && opacity===1;
+    let next,i;
     const emit=(p,q,r,masks)=>{
       if(r && !volume && material.side!==T.DoubleSide){
         const area=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
         if(material.side===T.BackSide?area<=0:area>=0)return;
       }
-      queue.push({d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks});
+      const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r):0;
+      queue.push({d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks,edges});
     };
-    for(let i=start;i<end;i+=stride) {
+    for(i=start;i<end;i+=stride) {
       if(!line && volume && !eyeFaceVisible(points[indices[i]],points[indices[i+1]],points[indices[i+2]],
         eyeOcclusion.eye,camera.position,material.side,item.mirrored))continue;
       if(item.facePaint)color=item.facePaint[i/stride];
@@ -673,7 +679,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
   }
 
-  function paintPrimitive(context,f,padding=2) {
+  function paintPrimitive(context,f,padding=2,after,pitch=1) {
     const p=f.point;
     if(f.clip || f.masks){
       context.save();
@@ -719,6 +725,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       else {context.strokeStyle=f.color;context.stroke();}
       context.globalAlpha=1;
     }
+    if(after)after(f,pitch,true);
     if(f.clip || f.masks)context.restore();
   }
 
@@ -759,7 +766,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   // Hold disjoint patches until something must paint over them. Overlapping
   // pixels retain painter order across opaque surfaces and glass.
   let cutPath=null;
-  function paintFields(queue,w,h,referenceRatio,corePitch,inspecting) {
+  function paintFields(queue,w,h,referenceRatio,corePitch,inspecting,focalPixels) {
     const budget=centerBufferSize(w*referenceRatio,h*referenceRatio);
     const gutter=centerSoftEdges()?1:0;
     const outX=surface.width/w,outY=surface.height/h;
@@ -777,6 +784,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       return {left:Math.min(f.p.x,f.q.x,third.x)-pad,right:Math.max(f.p.x,f.q.x,third.x)+pad,
         top:Math.min(f.p.y,f.q.y,third.y)-pad,bottom:Math.max(f.p.y,f.q.y,third.y)+pad};
     }
+    function outlined(f){return focalPixels && (f.edges || (f.sphere && !f.item.ghost && !f.kind));}
+    function contour(f,pitch,masked=false){
+      if(outlined(f))paintOutline(ctx,f,pitch,focalPixels,referenceRatio,masked);
+    }
     function flush(batch){
       pending.delete(batch.key);
       // Enter from the rounded drawing buffer's exact grid before moving
@@ -790,7 +801,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         ctx.save();
         if(batch.clip)ctx.clip(batch.clip);
         ctx.setTransform(sx,0,0,sy,0,0);
-        for(const {f} of batch.items)paintPrimitive(ctx,f,2/Math.min(sx,sy));
+        for(const {f} of batch.items)paintPrimitive(ctx,f,2/Math.min(sx,sy),contour,batch.pitch);
         ctx.restore();return;
       }
       if(centerImage.width!==budget.width+2*gutter || centerImage.height!==budget.height+2*gutter){
@@ -824,18 +835,22 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(gutter)ctx.restore();
       }
       ctx.imageSmoothingEnabled=true;
+      if(batch.outlined)for(const {f} of batch.items)contour(f,batch.pitch);
       if(batch.clip)ctx.restore();
     }
     function paintAtPitch(f,pitch,clip,plane){
       const key=clip??pitch;
-      if(pitch===1 && !clip && !pending.size){paintPrimitive(ctx,f);return;}
+      if(pitch===1 && !clip && !pending.size){paintPrimitive(ctx,f,2,contour);return;}
       const area=footprint(f,2*pitch/referenceRatio);
       for(const other of pending.values()){
-        if(other.key!==key && (!plane || plane!==other.plane) && overlaps(area,other))flush(other);
+        // Finish native ink before another face can cover the same cells.
+        // Disjoint contours still share the original coarse raster pass.
+        const pendingInk=other.key===key?other.outlined:!plane || plane!==other.plane;
+        if(pendingInk && overlaps(area,other))flush(other);
       }
       if(pitch===1){
         if(clip){ctx.save();ctx.clip(clip);}
-        paintPrimitive(ctx,f);
+        paintPrimitive(ctx,f,2,contour);
         if(clip)ctx.restore();
         return;
       }
@@ -847,6 +862,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         batch.left=Math.min(batch.left,area.left);batch.right=Math.max(batch.right,area.right);
         batch.top=Math.min(batch.top,area.top);batch.bottom=Math.max(batch.bottom,area.bottom);
       }
+      batch.outlined ||= Boolean(outlined(f));
       batch.items.push({f,area});
     }
     for(const f of queue){
@@ -996,6 +1012,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const focalPixels=focal*worldPixelRatio(w,h,globalThis.devicePixelRatio);
     const sphereOnly=!optic && comparison.active();
     const capturePair=!optic && !sphereOnly && typeof options.compareFrame==='function';
+    drawContours=!optic && !sphereOnly && !capturePair;
     let queue=[],usingSource=sphereOnly;
     const observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyBodies=[];surveyByX=null;surveyMaxRadius=0;surveyPass++;surveySelection=state.selectedDeviceId;
     function enqueueTrails(){
@@ -1404,7 +1421,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h);
         sample(f);
       }
-      paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0),inspecting);
+      paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0),inspecting,capturePair?0:focalPixels);
     }
     cutPath=null;
     if(volume.planes[0].distanceToPoint(camera.position)<0){
