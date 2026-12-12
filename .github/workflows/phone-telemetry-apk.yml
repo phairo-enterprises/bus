@@ -5,11 +5,13 @@ on:
   push:
     branches: [gh-pages]
     paths:
+      - "downloads/MAX-Android-0.5.apk"
       - "android/phone-telemetry/**"
       - ".github/workflows/phone-telemetry-apk.yml"
   pull_request:
     branches: [gh-pages]
     paths:
+      - "downloads/MAX-Android-0.5.apk"
       - "android/phone-telemetry/**"
       - ".github/workflows/phone-telemetry-apk.yml"
 
@@ -17,9 +19,33 @@ permissions:
   contents: read
 
 jobs:
+  signed-update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the public APK pair against the retained certificate
+        if: hashFiles('downloads/MAX-Android-0.5.apk') != ''
+        run: python3 android/phone-telemetry/tools/check-public-update.py
+      - name: Enable emulator acceleration
+        if: hashFiles('downloads/MAX-Android-0.5.apk') != ''
+        run: sudo chmod a+rw /dev/kvm
+      - name: Install the signed 0.5 update over public 0.3
+        if: hashFiles('downloads/MAX-Android-0.5.apk') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7_pro
+          disable-animations: true
+          script: python3 android/phone-telemetry/tools/check-public-update.py --emulator
+
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     outputs:
       update_ready: ${{ steps.verify.outputs.update_ready }}
     steps:
@@ -57,19 +83,20 @@ jobs:
           test -s "$keystore"
           printf 'keystore_path=%s\n' "$keystore" >> "$GITHUB_OUTPUT"
           echo 'restored=true' >> "$GITHUB_OUTPUT"
-      - name: Build and check the Android MAX engine
+      - name: Build and check the Android WebView shell
         working-directory: android/phone-telemetry
         env:
           MAX_ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           MAX_ANDROID_KEYSTORE_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEYSTORE_PASSWORD || '' }}
           MAX_ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_ALIAS || '' }}
           MAX_ANDROID_KEY_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_PASSWORD || '' }}
-        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
       - name: Run standalone model checks
         working-directory: android/phone-telemetry
         shell: bash
         run: |
           set -euo pipefail
+          node --test tools/origin-transfer.test.mjs
           classes="$RUNNER_TEMP/phone-model-tests"
           mapfile -t tests < <(grep -rlE 'public[[:space:]]+static[[:space:]]+void[[:space:]]+main[[:space:]]*\(' app/src/test/java --include='*.java')
           test "${#tests[@]}" -gt 0
@@ -108,11 +135,7 @@ jobs:
           if [[ "$SIGNING_RESTORED" == true ]]; then
             test "$("$analyzer" manifest debuggable "$apk")" = "false"
           fi
-          test "$(unzip -p "$apk" assets/max-revision.txt)" = "$GITHUB_RUN_NUMBER"
-          for module in android-world android-recorder android-atlas; do
-            unzip -p "$apk" "assets/max/plate/$module.js" | cmp - "../../plate/$module.js"
-          done
-          unzip -p "$apk" assets/max/map-stream-manifest.json | cmp - ../../map-stream-manifest.json
+          python3 tools/check-shell.py app/build/outputs/apk/{debug,release}/*.apk
           install -m 0644 "$apk" "$RUNNER_TEMP/phone-telemetry.apk"
           expected="${MAX_ANDROID_SIGNING_CERT_SHA256,,}"
           if [[ -f signing-certificate.sha256 ]]; then
@@ -154,7 +177,7 @@ jobs:
           target: google_apis
           profile: pixel_7_pro
           disable-animations: true
-          script: python3 android/phone-telemetry/tools/capture-interface.py android/phone-telemetry/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/phone-interface"
+          script: python3 android/phone-telemetry/tools/capture-interface.py android/phone-telemetry/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/phone-interface" --storage-fixture android/phone-telemetry/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Preserve phone interface observations
         if: always()
         uses: actions/upload-artifact@v4

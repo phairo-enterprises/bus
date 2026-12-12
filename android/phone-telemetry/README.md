@@ -1,8 +1,18 @@
 # MAX for Android
 
+## Upgrade storage
+
+Install the signed update over the existing MAX package. Uninstallation and clearing app data erase local storage. Native recordings, Atlas files and the WebView profile stay in the original app directory.
+
+On an upgrade from the packaged game, two detached, network-blocked WebViews use empty documents to copy supported game saves and display controls from the previous origin. The data-only helper in `app/src/main/origin-transfer.js` compiles into the native package. No game pages, web assets or loaders ship in the APK. The transfer runs before hosted navigation. Original values and existing destination values remain intact. A failed write leaves the transfer eligible for retry. Unsupported formats, private evidence, identities, account material, cookies and IndexedDB records remain in place under the previous origin.
+
+Chromium can defer disk writes. The native completion receipt waits for a later app process to confirm the copied values or existing destination records without further writes. Interrupted copies can resume, and deletion after confirmation remains permanent in the hosted game.
+
+The Android 15 debug companion seeds disposable storage, checks a reinstall and verifies the source, destination, conflicting preference and excluded identity across the cold and warm launches. The separate public APK check verifies the original release digest, certificate pin, package versions and an in-place release update on a fresh emulator.
+
 ## In-game controls
 
-On Android 10 or later, install the signed MAX APK over MAX Traversal 0.2. Preserve the installed app and private recordings during the update. Open MAX and select **Menu → Vector Traversal → Android walking and running**.
+On Android 10 or later, an upgrade requires a later MAX APK signed by the original publisher. Preserve the installed app and private recordings. Open MAX with an internet connection for the first visit and select **Menu → Vector Traversal → Android walking and running**.
 
 The nested QWERTY keyboard controls recording, corrections, media, map construction, export and confirmed local erasure. The MAX scene displays the walking trail and captured triangles as geometry. Text and camera images use world-space billboards. Android supplies permission requests, document pickers, the camera and the foreground recording service. Recording can continue during camera use or with the screen off. The notification includes **Stop**.
 
@@ -38,11 +48,11 @@ A barrier report records an observed occupied rectangle and the side on which th
 
 ## Car and browser
 
-MAX 0.4 reads live motion from an already joined, dedicated World Trails Wi-Fi network. For parked setup, use the Wi-Fi code displayed by the Comma. Grant Android Wi-Fi access when requested. Android can also require precise location access and enabled location services to identify the connected network. A fresh reading adds **View Car** to the normal title. A single tap follows the existing vehicle on the MAX map. **Control second avatar** restores manual play.
+MAX reads live motion from an already joined, dedicated World Trails Wi-Fi network. For parked setup, use the Wi-Fi code displayed by the Comma. Grant Android Wi-Fi access when requested. Android can also require precise location access and enabled location services to identify the connected network. A fresh reading adds **View Car** to the normal title. A single tap follows the existing vehicle on the MAX map. **Control second avatar** restores manual play.
 
 **Local origin** marks relative coordinates within a drive segment. The last measured pose stays fixed through a signal gap. **Stale** and **Comma disconnected** distinguish missing measurements from a live feed. Recordings remain on the device. The paired browser transfer can carry fresh hints alongside saved points. An ordinary public page never polls private Wi-Fi addresses.
 
-The Android reader uses only the dedicated Wi-Fi network socket factory and the World Trails service on port 12783. On supported devices, a local-only Wi-Fi request retains a matching approved association. Android controls network availability. Release downloads use a validated default connection or a validated cellular fallback. MAX leaves system routing and other apps unchanged. The Comma requires no internet access. No driving or monitoring commands enter the service.
+The Android reader uses only the dedicated Wi-Fi network socket factory and the World Trails service on port 12783. On supported devices, a local-only Wi-Fi request retains a matching approved association. WebView loads the public site through Android’s normal internet connection. MAX leaves system routing unchanged. The Comma requires no internet access. No driving or monitoring commands enter the service.
 
 Parked or passenger verification on a Samsung phone requires a fresh reading, one-tap map entry, position and heading changes, simultaneous cellular internet access, loss and recovery, and a matching public MAX build. Emulator results cover the interface with fixture data only.
 
@@ -60,10 +70,14 @@ Private recordings, learned places and maps use storage excluded from Android ba
 
 ## Game refreshes
 
-The APK includes the browser release from `map-stream-manifest.json`. A validated internet connection during app use triggers a check for newer MAX releases on GitHub. The release check sends no recordings or media. The loader checks the published digest, package, signing certificate, native version, release number and game asset hashes before an atomic replacement. The next cold launch reads the verified game assets. Open sessions retain the same archive until exit. Failed downloads leave the active archive untouched. New native functionality requires an Android package installation. A game refresh never installs downloaded Android code or changes the Comma.
+The Android 0.5 shell opens [the hosted MAX title](https://backupstrats.com/). The website owns the game, the hardware adapter and the verified cache. Website changes require a single web deployment. The APK contains no website or separate game updater. Only a change to the native shell requires an APK upgrade.
+
+The native port targets only the top-level HTTPS title. Navigation closes the port. Opening the recorder or Atlas allows the corresponding view to read local display data. Leaving the view stops updates. Local Atlas previews use a private, non-cacheable WebView response. Previously saved recordings and media retain the Android package storage path. The upgrade copies supported browser saves into empty hosted slots and preserves the originals.
+
+A failed initial title request can retry once after Android restores a validated, unblocked default connection. Recovery requires the foreground app and an initial host lookup, connection or timeout error. Successful entry, redirects, HTTP failures and TLS rejections end recovery.
 
 ## Build and signing
 
-Use JDK 17, Android SDK and build tools 35, and Gradle 8.9. Run `node tools/build-map-stream.mjs --check` from the repository root and `gradle :app:assembleDebug :app:lintDebug` from `android/phone-telemetry`. The emulator check uses a debug build with WebView inspection enabled. Public artifacts use the release build with WebView inspection disabled.
+Use JDK 17, Android SDK and build tools 35, and Gradle 8.9. From `android/phone-telemetry`, run `gradle :app:assembleDebug :app:assembleRelease :app:lintDebug`. Run `python3 tools/check-shell.py app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk` to inspect both packages. The emulator check requires the deployed hosted bridge and a debug build with WebView inspection enabled. Public artifacts use the release build with WebView inspection disabled.
 
 Keep package ID `com.backupstrats.telemetry` and the certificate pinned in `signing-certificate.sha256`. Increase versionCode for changes to native behavior. Game-only publication retains the native code number. The existing release workflow restores the signing identity on the trusted production branch. Release filenames include the native code and GitHub workflow run number. Local release signing uses `MAX_ANDROID_KEYSTORE_PATH`, `MAX_ANDROID_KEYSTORE_PASSWORD`, `MAX_ANDROID_KEY_ALIAS` and `MAX_ANDROID_KEY_PASSWORD`. Keep private keys outside the repository.
