@@ -581,16 +581,46 @@ function firstPlateRimAxis(p,x,z,dx,dz) {
   const zGap=Math.abs(Math.round((dz>0?p.maxZ:p.minZ)*scale)-z);
   return xGap*Math.abs(dz)<=zGap*Math.abs(dx)?'x':'z';
 }
+// Board ends can be diagonal. A switch joins only half of the wider edge.
+// Compare the actual shared interval at the common elevation before rounding
+// the foot position to a fixed point on either side of the join.
+function crossesNookJoin(outgoing,incoming,x,z,nextX,nextZ) {
+  if(outgoing.nookTrack.to[1]!==incoming.nookTrack.from[1])return false;
+  const [,a,b]=outgoing.corners,[c,,,d]=incoming.corners;
+  const ex=b[0]-a[0],ez=b[1]-a[1];
+  const side=(u,v)=>ex*(v-a[1]*scale)-ez*(u-a[0]*scale);
+  if(side(c[0]*scale,c[1]*scale) || side(d[0]*scale,d[1]*scale))return false;
+  const before=side(x,z),after=side(nextX,nextZ);
+  if(before && Math.sign(before)===Math.sign(after))return false;
+  const axis=Math.abs(ex)>=Math.abs(ez)?0:1;
+  const low=Math.max(Math.min(a[axis],b[axis]),Math.min(c[axis],d[axis]))*scale;
+  const high=Math.min(Math.max(a[axis],b[axis]),Math.max(c[axis],d[axis]))*scale;
+  if(low>=high)return false;
+  const start=axis?z:x,end=axis?nextZ:nextX;
+  if(!before && !after)return Math.min(start,end)<=high && Math.max(start,end)>=low;
+  const hit=start+(end-start)*before/(before-after);
+  return hit>=low && hit<=high;
+}
+function linkedNookJoin(from,to,x,z,nextX,nextZ) {
+  if(!from.corners || !to.corners)return null;
+  if(from.nookTrack.next?.includes(to.id))return crossesNookJoin(from,to,x,z,nextX,nextZ);
+  if(to.nookTrack.next?.includes(from.id))return crossesNookJoin(to,from,x,z,nextX,nextZ);
+  return null;
+}
 function walkAcrossSeam(from,to,x,z,nextX,nextZ) {
   if(!from || !to)return false;
   if(from===to)return true;
+  if(from.nookTrack && to.nookTrack){
+    const joined=linkedNookJoin(from,to,x,z,nextX,nextZ);
+    if(joined!==null)return joined;
+  }
   const dx=nextX-x,dz=nextZ-z;
   const tx=dx ? ((dx>0?from.maxX:from.minX)*scale-x)/dx : Infinity;
   const tz=dz ? ((dz>0?from.maxZ:from.minZ)*scale-z)/dz : Infinity;
   const exit=Math.min(1,tx,tz);
   return matchingPlateSeam(from,to,Math.round(x+dx*exit),Math.round(z+dz*exit));
 }
-function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support) {
+function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support,otherEnd) {
   for (const plate of plates) {
     if (cross<=(plate['min'+other]-radius)*scale || cross>=(plate['max'+other]+radius)*scale) continue;
     const edges=plate.corners?boardEdges(plate,cross,axis,scale):null;
@@ -602,6 +632,13 @@ function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support) {
     const edge=forward?lowerEdge:upperEdge;
     const x=axis==='X'?edge:cross,z=axis==='Z'?edge:cross,top=plateHeight(plate,x,z);
     if(y<=top || y>=top+(plate.thickness+bodyHeight)*scale || matchingPlateSeam(support,plate,x,z))continue;
+    // A radius test along one axis can hit the extended part of a split lip
+    // even as the full step crosses the shared part into the next board.
+    if(support?.nookTrack && plate.nookTrack){
+      const nextX=axis==='X'?to:cross,nextZ=axis==='X'?otherEnd:to;
+      if(plateContains(plate,nextX,nextZ,scale) && linkedNookJoin(support,plate,
+          axis==='X'?from:otherEnd,axis==='X'?cross:from,nextX,nextZ))continue;
+    }
     to=forward?Math.max(from,low):Math.min(from,high);
   }
   return to;
@@ -898,11 +935,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     const blockers=roundContacts?.length && (advanceX || advanceZ)
       ? roundContacts.filter(s=>!body.grounded || workshopVerticalSpan(s,body.x,body.z,reach,scale)?.top!==previousY) : null;
     // Finish clipping X against every collider before sweeping Z at the final X.
-    if(nearbyPlates)x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support);
+    if(nearbyPlates)x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support,nextZ);
     if(rectangles)x=slide(body.x,x,body.z,'x','z',contactSolids,previousY,radius);
     if(walls)x=slideWalls(body.x,x,body.z,0,walls,previousY,bodyHeight*scale);
     if(blockers)for(const s of blockers)x=slideWorkshopShape(s,body.x,x,body.z,0,previousY,bodyHeight*scale,reach,scale);
-    if(nearbyPlates)nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius,support);
+    if(nearbyPlates)nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius,support,body.x);
     if(rectangles)nextZ=slide(body.z,nextZ,x,'z','x',contactSolids,previousY,radius);
     if(walls)nextZ=slideWalls(body.z,nextZ,x,1,walls,previousY,bodyHeight*scale);
     if(blockers)for(const s of blockers)nextZ=slideWorkshopShape(s,body.z,nextZ,x,2,previousY,bodyHeight*scale,reach,scale);
