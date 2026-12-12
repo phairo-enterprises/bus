@@ -98,19 +98,21 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
   // and larger authored convex supports retain the compact variable-size path.
   const stableHardware=fixedClipCapacity(renderer);
   const worldSlots=volume.planes.slice(),worldCount={value:worldSlots.length},groupLengths={value:new T.Vector4()};
-  const steadyFloor=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES\n`+['x','y','z','w'].map((key,group)=>`
-    if(avatarFloorLengths.${key}>0.0){
-      bool hidden=true;
-      for(int i=0;i<${groupSize};i++){
-        if(i>=int(avatarFloorLengths.${key}))break;
-        vec4 p=clippingPlanes[UNION_CLIPPING_PLANES+${group*groupSize}+i];
+  // WebGL2 supports uniform loop bounds. Keep the active prefixes small
+  // and evaluate each convex floor cut independently, in authored order.
+  const steadyFloor=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
+    for(int group=0;group<${groupCount};group++){
+      int count=int(avatarFloorLengths[group]);
+      bool hidden=count>0;
+      for(int i=0;i<count;i++){
+        vec4 p=clippingPlanes[UNION_CLIPPING_PLANES+group*${groupSize}+i];
         if(dot(vClipPosition,p.xyz)<=p.w){hidden=false;break;}
       }
       if(hidden)discard;
-    }`).join('\n')+'\n#endif';
+    }
+    #endif`;
   const steadyWorld=`#if NUM_CLIPPING_PLANES > 0
-    for(int i=0;i<UNION_CLIPPING_PLANES;i++){
-      if(i>=avatarWorldCount)break;
+    for(int i=0;i<avatarWorldCount;i++){
       vec4 p=clippingPlanes[i];
       if(dot(vClipPosition,p.xyz)>p.w)discard;
     }
@@ -134,7 +136,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
   depthPreservingHook(compile,material=>materials.get(material)?.compile);
   function selectPlanes(active){
     if(!stable)return active;
-    worldCount.value=active.length;
+    worldCount.value=Math.min(active.length,worldSlots.length);
     for(let i=0;i<worldSlots.length;i++)worldSlots[i]=active[i]??active[0];
     return worldSlots;
   }
