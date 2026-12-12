@@ -24,7 +24,7 @@ import {authoredCityExamples} from './gauge-city-roster.js';
 import {placeCityExamples} from './city-example-layout.js';
 import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
-import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtChecks,isEnclosure} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtChecks,isEnclosure,mixSwatches} from './arcade-palette.js';
 import {lightEnamelFacet} from './graphics-edition.js';
 import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 
@@ -38,6 +38,7 @@ const buildingBodies=new Set([
   'west-tower-shaft','west-tower-podium','west-tower-crown','west-gallery-corner-roof',
   'west-gallery-lookout','west-tower-rear-roof'
 ]);
+const outcrops=new Set(['split-mountain','ochre-basin','southern-escarpment','quarry-headland','mountain-rim']);
 const basinExitMarks={
   'undercourt-floor':[0,-1],'undercourt-north-floor':[0,-1],
   'basin-north-turn':[1,0],'basin-east-notch':[0,1],'basin-east-return-shelf':[-1,0],
@@ -148,10 +149,10 @@ export const workshopSlabs=standalone?worldSpace.plates:
 
 // Shallow bevels keep the edges of the enamel tiles readable from a
 // low camera. The walkable top keeps its authored elevation and footprint.
-function checkerTile(T,paint) {
+function checkerTile(T,paint,detailed=false) {
   const position=[],indices=[],colors=[];
   const ring=(r,y)=>[[-r,y,-r],[-r,y,r],[r,y,r],[r,y,-r]];
-  const top=ring(.487,.5),lip=ring(.5,.30),base=ring(.5,-.5);
+  const top=ring(detailed?.464:.487,.5),lip=ring(.5,paint===undefined?.30:.46),base=ring(.5,-.5);
   function face(a,b,c,d,tint=paint){
     const first=position.length/3;
     position.push(...a,...b,...c,...d);indices.push(first,first+1,first+2,first,first+2,first+3);
@@ -160,12 +161,23 @@ function checkerTile(T,paint) {
       for(let j=0;j<4;j++)colors.push(swatch.r,swatch.g,swatch.b);
     }
   }
-  face(...top);
-  face(...base.slice().reverse());
+  // The face reflects the cave; leave the saturated enamel on the sloping
+  // shoulders. The recessed rim joins the neighbouring tile at full width.
+  const faceInk=paint===undefined?undefined:mixSwatches(paint,arcadeColors.cave,.38);
+  const seam=originalCourtyard?arcadeColors.ambient:0x718e92;
+  // At a grazing angle the old 2.4-unit gutter hid the facing edge of
+  // every adjoining tile from the runner. Keep the relief within .48.
+  const rings=detailed?[top,ring(.476,.493),ring(.483,.48),ring(.49,.48),lip,base]:[top,lip,base];
+  const bands=detailed?[mixSwatches(paint,arcadeColors.wire,.18),paint,
+    mixSwatches(paint,arcadeColors.cave,.62),seam,faceInk]:[paint===undefined?undefined:seam,faceInk];
+  face(...top,faceInk);
+  face(...base.slice().reverse(),faceInk);
   for(let i=0;i<4;i++){
     const next=(i+1)%4;
-    face(top[i],lip[i],lip[next],top[next],paint===undefined?undefined:originalCourtyard?arcadeColors.ambient:0x718e92);
-    face(lip[i],base[i],base[next],lip[next]);
+    for(let j=0;j<bands.length;j++){
+      const high=rings[j],low=rings[j+1];
+      face(high[i],low[i],low[next],high[next],bands[j]);
+    }
   }
   const geo=new T.BufferGeometry();geo.setIndex(indices);
   geo.setAttribute('position',new T.Float32BufferAttribute(position,3));geo.computeVertexNormals();
@@ -208,8 +220,10 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
   const enamelTiles=[];
   function enamelTile(check){
     if(!enamelTiles[check]){
-      const geometry=own(checkerTile(T,courtChecks[check]));
-      shadeFacets(geometry);enamelTiles[check]=geometry;
+      const paint=courtChecks[check];
+      const geometry=own(checkerTile(T,paint,true)),distant=own(checkerTile(T,paint));
+      shadeFacets(geometry);shadeFacets(distant);
+      enamelTiles[check]={geometry,distant};
     }
     return enamelTiles[check];
   }
@@ -249,6 +263,12 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
       for(let i=0;i<4;i++)target.colors.push(paint.r*shade,paint.g*shade,paint.b*shade);
       target.indices.push(start,start+1,start+2,start,start+2,start+3);
     }
+    function facet(a,b,c,shade){
+      const start=points.length/3;
+      points.push(...a,...b,...c);
+      for(let k=0;k<3;k++)colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
+      indices.push(start,start+1,start+2);
+    }
     if(building){
       quad(...corners,1);
     }else if(tesseractLook && cut){
@@ -279,16 +299,62 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     const outside=[x0===plate.minX,z1===plate.maxZ,x1===plate.maxX,z0===plate.minZ];
     for(let i=0;i<4;i++)if(outside[i]){
       const j=(i+1)%4;
+      const width=Math.hypot(cap[j][0]-cap[i][0],cap[j][2]-cap[i][2]);
+      const across=i%2?z1-z0:x1-x0;
+      const along=(row,t)=>row[i].map((value,k)=>value+(row[j][k]-value)*t);
+      const recess=(v,depth)=>[v[0]+[1,0,-1,0][i]*depth,v[1],v[2]+[0,-1,0,1][i]*depth];
+      if(tesseractLook && outcrops.has(plate.region) && width>=2*unit && across>=unit){
+        // Carve a fracture into each exposed wall. All four corners and
+        // the rim remain welded, including at a streamed slab boundary.
+        const depth=Math.min(.08*plate.thickness,.12*across,.09*width,unit*.8);
+        const turn=(Math.abs(Math.floor((cx+cz)/unit))+i)%3;
+        if(plate.region==='mountain-rim'){
+          // The far translucent enclosure keeps six triangles per wall.
+          // A recessed crease replaces the two flat bands below the cap.
+          const fold=recess(along(lower,.36+.12*turn),depth);
+          quad(corners[i],cap[i],cap[j],corners[j],.92);
+          facet(cap[i],base[i],fold,.73);facet(base[i],base[j],fold,.54);
+          facet(base[j],cap[j],fold,.66);facet(cap[j],cap[i],fold,.84);
+          continue;
+        }
+        const a=recess(along(cap,.36+.12*turn),depth*.45);
+        const b=recess(along(lower,.61-.12*turn),depth);
+        const high=along(corners,.36+.12*turn),low=along(base,.61-.12*turn);
+        quad(corners[i],cap[i],a,high,.94);quad(high,a,cap[j],corners[j],.84);
+        quad(cap[i],lower[i],b,a,.78);quad(a,b,lower[j],cap[j],.67);
+        quad(lower[i],base[i],low,b,.53);quad(b,low,base[j],lower[j],.64);
+        continue;
+      }
       quad(corners[i],cap[i],cap[j],corners[j],building?.96:.93,solid,trim);
       if(building){
-        const width=Math.hypot(cap[j][0]-cap[i][0],cap[j][2]-cap[i][2]);
         const pier=Math.min(.15,unit/width);
         const start=outside[(i+3)%4]?pier:0,end=outside[j]?1-pier:1;
-        const along=(row,t)=>row[i].map((value,k)=>value+(row[j][k]-value)*t);
         const topLeft=along(cap,start),bottomLeft=along(lower,start);
         const topRight=along(cap,end),bottomRight=along(lower,end);
         if(start>0)quad(cap[i],lower[i],bottomLeft,topLeft,.83);
-        quad(topLeft,bottomLeft,bottomRight,topRight,ward?(i%2?.70:.64):(i%2?.60:.53),tesseractLook?panes:solid,glazing);
+        if(tesseractLook){
+          // Splay the returns around actual openings. The receding pane
+          // changes opacity with distance. Its lintel and sill stay solid.
+          const height=topLeft[1]-bottomLeft[1],span=width*(end-start);
+          const cols=1+2*Math.min(2,Math.floor(span/(10*unit)));
+          const rows=Math.min(9,Math.ceil(height/(16*unit)));
+          const depth=Math.min(.1*span/cols,.08*height/rows,.16*across,.46*unit);
+          function at(u,v){
+            const point=along(cap,start+u*(end-start));
+            point[1]-=v*height;
+            return point;
+          }
+          const dx=depth/span*.5,dy=depth/height*.62;
+          for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+            const l=col/cols,r=(col+1)/cols,t=row/rows,b=(row+1)/rows;
+            const a=at(l,t),h=at(l,b),k=at(r,b),m=at(r,t);
+            const A=recess(at(l+dx,t+dy),depth),H=recess(at(l+dx,b-dy),depth);
+            const K=recess(at(r-dx,b-dy),depth),M=recess(at(r-dx,t+dy),depth);
+            quad(a,h,H,A,.79);quad(M,K,k,m,.61);
+            quad(a,A,M,m,.56);quad(h,k,K,H,.95,solid,trim);
+            quad(A,H,K,M,ward?(i%2?.70:.64):(i%2?.60:.53),panes,glazing);
+          }
+        }else quad(topLeft,bottomLeft,bottomRight,topRight,i%2?.60:.53,solid,glazing);
         if(end<1)quad(topRight,bottomRight,lower[j],cap[j],.83);
       }else if(shop){
         // Recess each shop sign into the market fascia. End returns and the
@@ -463,8 +529,10 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
       // every destination footing retain a solid, depth-writing surface.
       const cornerPane=courtFinish && plate.id===courtPlate.id &&
         (i===0||i===nx-1) && (j===0||j===nz-1);
+      const enamel=courtFinish && !cornerPane?enamelTile(check):null;
       const mesh=cornerPane?glassMesh(checker,courtChecks[check]):
-        new T.Mesh(courtFinish?enamelTile(check):checker,courtFinish?colors[0]:colors[check]);
+        new T.Mesh(enamel?.geometry??checker,courtFinish?colors[0]:colors[check]);
+      if(enamel)mesh.reliefLod={geometry:enamel.distant,error:.05};
       mesh.position.set(plate.minX+(i+.5)*w,-plate.floor-plate.thickness/2,plate.minZ+(j+.5)*d);
       mesh.scale.set(w,plate.thickness,d);
       mesh.userData.surveySurface=true;mesh.userData.plateId=plate.id;

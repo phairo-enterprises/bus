@@ -23,7 +23,7 @@ import {equipmentSite} from './zero-equipment.js';
 import {plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
 import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
-import {addCourseSlope,addDepthCourse} from './course-slope.js';
+import {addCourseSlope,addDepthCourse,finishCoursePlatform} from './course-slope.js';
 import {addJungleTree} from './jungle-monkey.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
@@ -428,7 +428,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     parent.add(mesh);
     return mesh;
   }
-  const floorEdges = new Map(), floorFaces = new Map();
+  const floorEdges = new Map(), floorFaces = new Map(), platformProfiles = new Map();
   function addFloor(x,y,width,height,depth,z) {
     // Split long platforms for sight tests while retaining only their original
     // perimeter edges. The same platform still supplies the collision surface.
@@ -457,6 +457,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         floorEdges.set(ends,own(geometry));
       }
       tile.geometry=floorFaces.get(ends);
+      finishCoursePlatform(T,tile,own,platformProfiles,ends);
       tile.add(new T.LineSegments(floorEdges.get(ends),material(stagePaint.wire,'line')));
     }
   }

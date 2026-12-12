@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {buildCourt,court,courtPlate} from '../plate/arcade-court.js';
+import {addDepthCourse,finishCoursePlatform} from '../plate/course-slope.js';
+import {buildCourseTerrain} from '../plate/course-terrain.js';
+import {PLATE_MAPS} from '../plate/plate-maps.js';
+import {createEnvironmentProxies} from '../plate/environment-proxy.js';
+import {buildPaving,worldSpace} from '../plate/world-landmarks.js';
+import {addNookTrackDetails} from '../plate/nook-track-view.js';
+
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+const keep=x=>x,triangles=g=>g.index.count/3;
+
+test('court fixtures, rail pick depth and tile profiles survive detail changes in either direction',()=>{
+  const stage=new T.Group();
+  buildCourt(T,stage,keep,new T.BoxGeometry());
+  buildPaving(T,stage,keep,{plates:[courtPlate]});
+  stage.updateMatrixWorld(true);
+  const rail=stage.children[0],tile=stage.children.find(o=>o.userData.surveySurface && o.reliefLod);
+  const eye=new T.PerspectiveCamera(60,1,.1,40000);
+  const lod=createEnvironmentProxies(T);
+  lod.index(stage,new Set(stage.children),'backup-strats');
+  try{
+    for(const [mesh,near,far] of [[rail,12,2],[tile,44,20]]){
+      const original=mesh.geometry;
+      assert.equal(triangles(original),near);
+      assert.ok(!mesh.material.map && !original.attributes.uv);
+      const ray=new T.Raycaster(mesh.position.clone().add(new T.Vector3(0,70,0)),new T.Vector3(0,-1,0));
+      const distance=ray.intersectObject(mesh)[0].distance;
+      function select(depth,range){
+        eye.position.copy(mesh.position);eye.position.z+=depth;
+        eye.lookAt(mesh.position);eye.updateMatrixWorld(true);
+        return lod.select(mesh,range,28,eye,512);
+      }
+      assert.equal(select(60,100),false,'close optical inspection keeps the full relief');
+      assert.equal(select(16000,100),true);
+      assert.equal(triangles(mesh.geometry),far);
+      assert.equal(ray.intersectObject(mesh)[0].distance,distance);
+      assert.equal(select(16000,1),false);
+      assert.equal(mesh.geometry,original);
+    }
+    for(const x of [302,478]){
+      const foot=stage.children.find(mesh=>mesh.position.x===x && mesh.position.y===23-court.floor);
+      const bounds=new T.Box3().setFromObject(foot);
+      assert.deepEqual(bounds.getSize(new T.Vector3()).toArray(),[66,46,18]);
+      assert.ok(new Set(foot.geometry.attributes.position.array.filter((_,i)=>i%3===1)).size>4);
+    }
+  }finally{lod.dispose();}
+});
+
+test('tower glazing and quarry faces are recessed without changing the walkable roof or footprint',()=>{
+  const tower={id:'east-tower-shaft',region:'east-roof-ward',minX:0,maxX:290,minZ:0,maxZ:232,
+    floor:0,thickness:290,color:0x537386};
+  for(const plate of [tower,{...tower,region:'quarry-headland',id:'headland-nose'}]){
+    const stage=new T.Group();buildPaving(T,stage,keep,{plates:[plate]});stage.updateMatrixWorld(true);
+    const ray=new T.Raycaster(new T.Vector3(-20,-100,116),new T.Vector3(1,0,0));
+    const [side]=ray.intersectObjects(stage.children);
+    assert.ok(side.point.x>1 && side.point.x<29);
+    assert.equal(Boolean(side.object.glassLod),plate===tower);
+    const top=new T.Raycaster(new T.Vector3(.05,20,116),new T.Vector3(0,-1,0));
+    assert.equal(top.intersectObjects(stage.children)[0].point.y,0);
+    const body=stage.children.find(mesh=>mesh.userData.surveySurface);
+    assert.deepEqual(new T.Box3().setFromObject(body).getSize(new T.Vector3()).toArray(),[290,290,232]);
+  }
+});
+
+test('distant track ribs reuse the complete running surface and the same GPU vertex attributes',t=>{
+  const stage=new T.Group();
+  addNookTrackDetails(T,stage,keep,worldSpace.plates);
+  let detailed=0,reduced=0,cells=0;
+  for(const mesh of stage.children){
+    const {geometry,reliefLod}=mesh;
+    detailed+=triangles(geometry);
+    reduced+=triangles(reliefLod?.geometry??geometry);
+    if(!reliefLod)continue;
+    cells++;
+    assert.ok(reliefLod.error>0);
+    const coarse=reliefLod.geometry;
+    assert.equal(coarse.index.array.buffer,geometry.index.array.buffer);
+    assert.ok(coarse.index.count<geometry.index.count);
+    assert.equal(coarse.index.array.byteOffset,geometry.index.array.byteOffset);
+    for(const key of ['position','normal','color'])assert.equal(coarse.attributes[key],geometry.attributes[key]);
+  }
+  assert.ok(cells>0 && reduced<detailed);
+  t.diagnostic(cells+' track cells with two profiles · '+detailed+' detailed triangles · '+reduced+' reduced');
+});
+
+test('all depth-course caps cover the authored grade exactly once at both LODs',t=>{
+  let count=0,near=0,far=0;
+  for(const {depthCourse:course} of PLATE_MAPS){
+    if(!course)continue;
+    const stage=new T.Group(),authored=structuredClone(course);
+    addDepthCourse(T,stage,keep,course);
+    assert.deepEqual(course,authored);
+    assert.equal(stage.children.length,course.plates.length);
+    for(const [i,mesh] of stage.children.entries()){
+      const p=course.plates[i],w=p.maxX-p.minX,d=p.maxZ-p.minZ;
+      assert.equal(mesh.userData.plateId,p.id);
+      assert.ok(!mesh.material.map && !mesh.geometry.attributes.uv);
+      assert.deepEqual(mesh.position.toArray(),[p.minX,-p.floor,p.minZ]);
+      assert.ok(triangles(mesh.geometry)>triangles(mesh.reliefLod.geometry));
+      count++;near+=triangles(mesh.geometry);far+=triangles(mesh.reliefLod.geometry);
+      for(const g of [mesh.geometry,mesh.reliefLod.geometry]){
+        const pos=g.attributes.position,idx=g.index.array;
+        const onGrade=v=>Math.abs(v.y+p.gradeX*v.x/w)<.0001;
+        let area=0,peak=0;
+        const vertices=Array.from({length:pos.count},(_,n)=>new T.Vector3().fromBufferAttribute(pos,n));
+        for(const v of vertices){
+          assert.ok(v.x>=0 && v.x<=w && v.z>=0 && v.z<=d,p.id);
+          peak=Math.max(peak,v.y+p.gradeX*v.x/w);
+        }
+        for(let n=0;n<idx.length;n+=3){
+          const a=vertices[idx[n]],b=vertices[idx[n+1]],c=vertices[idx[n+2]];
+          const normal=b.clone().sub(a).cross(c.clone().sub(a));
+          assert.ok(normal.lengthSq()>1e-9,p.id);
+          if(onGrade(a)&&onGrade(b)&&onGrade(c)){
+            assert.ok(normal.y>0,p.id);area+=normal.y/2;
+          }
+        }
+        assert.ok(Math.abs(area-w*d)<.001,p.id);
+        if(g===mesh.geometry && (p.id==='fern-bank' || p.id==='garden-west-bed' || p.id==='meadow-landing-green'))
+          assert.ok(peak>3,p.id+' has raised foliage');
+        else if(g!==mesh.geometry || course.style==='streets')assert.ok(peak<.0001,p.id);
+      }
+    }
+  }
+  assert.ok(count>250 && far<near/2);
+  t.diagnostic(count+' terraces · '+near+' detailed triangles · '+far+' reduced');
+});
+
+test('cabinet ledges share profiles, keep open internal seams, and retain their exact landing extents',t=>{
+  const profiles=new Map(),paint=new T.MeshBasicMaterial({color:0x557788});
+  for(let ends=0;ends<=3;ends++){
+    const tile=new T.Mesh(new T.BoxGeometry(),paint);
+    tile.geometry.clearGroups();
+    finishCoursePlatform(T,tile,keep,profiles,ends);
+    const n=tile.geometry.attributes.normal;
+    const sides=Array.from({length:n.count},(_,i)=>n.getX(i));
+    assert.equal(sides.some(x=>x<-.99),Boolean(ends&1));
+    assert.equal(sides.some(x=>x>.99),Boolean(ends&2));
+  }
+  let platforms=0;
+  for(const map of PLATE_MAPS){
+    const stage=new T.Group(),box=new T.BoxGeometry(),tiles=[];
+    function block(parent,x,y,z,w,h,d){
+      const mesh=new T.Mesh(box,paint);
+      mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
+      if(h===12 && d===48)tiles.push(mesh);
+      return mesh;
+    }
+    buildCourseTerrain(T,stage,keep,map,block,()=>paint);
+    assert.equal(tiles.length,map.platforms.length);
+    assert.equal(new Set(tiles.map(m=>m.geometry)).size,1);
+    for(const [i,tile] of tiles.entries()){
+      const [x,y,w]=map.platforms[i];
+      const bounds=new T.Box3().setFromObject(tile);
+      assert.deepEqual([bounds.min.x,bounds.max.x,bounds.max.y],[x,x+w,-y]);
+      assert.equal(triangles(tile.reliefLod.geometry),12);
+      platforms++;
+    }
+  }
+  t.diagnostic(PLATE_MAPS.length+' maps · '+platforms+' landings');
+});
