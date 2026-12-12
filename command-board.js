@@ -696,12 +696,15 @@
       }),pressed:map.size===size}));
       openPage({id:'observation-map-size',title:'Map size',items,back:backTo});
     }
+    let resizePending=false;
     win.addEventListener('resize',()=>{
       // Pointer targets can move under a pressed finger. A viewport resize
       // does not release the hardware keyboard or change its input owner.
       for(const token of [...held.keys(),...pending.keys()]){
         if(!token.startsWith('key:'))finish(token,false);
       }
+      // A modal or blocked context can defer this resize until the first active paint.
+      resizePending=true;
       releaseStick();hud.resize();refresh(true);positionBoard();
     });
     if(win.ResizeObserver)new win.ResizeObserver(()=>positionBoard()).observe(panel);
@@ -722,9 +725,9 @@
       lastInputContext=inputContext;analogAvailable=canUseStick;
       const contextKey=profile+'|'+context.id+'|'+inputContext+'|'+canUseStick+'|'+(context.keys||[]).join(',');
       // Map size changes the dock's height and center within the same profile.
-      const layoutChanged=force || profile!==loadout?.profile || win.ObservationMap?.size!==loadout?.mapSize;
+      const layoutChanged=force || resizePending || profile!==loadout?.profile || win.ObservationMap?.size!==loadout?.mapSize;
       if(view==='play' && !layoutChanged && signature && contextKey===lastContext)return;
-      if(layoutChanged)syncLoadout(profile);
+      if(layoutChanged){resizePending=false;syncLoadout(profile);}
       lastContext=contextKey;
       const face=readFace(context);
       const choosing=view==='remap' && !!remap.destination;

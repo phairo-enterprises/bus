@@ -590,6 +590,36 @@ test('a hidden keyboard loadout keeps physical movement until release or a block
   assert.equal(f.panel.hidden,true);
 });
 
+for(const interruption of ['dialog','blocked'])test('a resize during '+interruption+' restores the active orientation before the first play input',()=>{
+  const prefs={hud:{
+    portrait:{'arcade.second':{keyboard:{visible:true},bumper:{x:.17,w:.28},'widget-1':{keys:['play.up']}}},
+    landscape:{'arcade.second':{keyboard:{visible:false},bumper:{x:.78,w:.2},'widget-1':{keys:['play.right']}}}
+  }};
+  const f=bumperFixture(new Map([['max.command-board.v1',JSON.stringify(prefs)]]));
+  f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+  f.wake(22,420,'touch');f.board.refresh(true);
+  const before=[...f.memory];
+  const pause=on=>interruption==='dialog'?f.active(!on):f.context({blocked:on});
+  const verify=(width,height,center,scale,hidden,code,action)=>{
+    pause(true);
+    resizeBumper(f,width,height);
+    assert.ok(f.panel.hidden);
+    pause(false);
+    assert.equal(f.panel.hidden,hidden);
+    assert.equal(f.board.loadoutVisible('keyboard'),!hidden);
+    assert.equal(f.bar.style.width,width*scale+'px');
+    assert.ok(Math.abs(parseFloat(f.bar.style.left)+f.bar.offsetWidth/2-width*center)<.001);
+    assert.deepEqual(f.root.querySelectorAll('.cb-widget-face').map(face=>face.dataset.code),[code]);
+    const begin=f.keys.length;
+    for(const type of ['keydown','keyup'])f.win.emit(type,{code,target:f.canvas});
+    assert.deepEqual(f.keys.slice(begin),[[action,true,'key:'+code],[action,false,'key:'+code]]);
+    assert.equal(f.root.querySelectorAll('.cb-grid').length,1);
+    assert.deepEqual([...f.memory],before);
+  };
+  verify(1280,720,.78,.2,true,'KeyD','right');
+  verify(390,844,.17,.28,false,'KeyW','up');
+});
+
 test('a key released while a dialog owns input stays released on return to the hidden board and its widget',()=>{
   const f=fixture();
   f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up']});
