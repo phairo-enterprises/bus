@@ -210,7 +210,24 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     }
   }
   let lastSeries,lastCounters,lastGraph;
+  // Route membership stays fixed between arrangements. Keep only the current
+  // cells for each lens. Reader, household and route positions remain live.
+  let viewCells,scopeCells;
+  function cellGroup(bx,bz,radius,extras){
+    let group=radius===1?scopeCells:viewCells;
+    if(!group || group.bx!==bx || group.bz!==bz){
+      // Preserve traversal order for equidistant residents.
+      const set=new Set(radius===1?index.get('drifting'):undefined);
+      for(let ix=bx-radius;ix<=bx+radius;ix++)for(let iz=bz-radius;iz<=bz+radius;iz++)
+        for(const e of index.get(ix+','+iz)??[])set.add(e);
+      if(radius===2)for(const e of index.get('drifting')??[])set.add(e);
+      group={bx,bz,set};
+      if(radius===1)scopeCells=group;else viewCells=group;
+    }
+    return extras?new Set(group.set):group.set;
+  }
   function arrange(map){
+    viewCells=scopeCells=null;
     const previous=entries;
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
     visitors=[];
@@ -329,9 +346,22 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     lastGraph=lastCounters?graph:null;
     if(sharedSeed===null)market.routes(entries,activeClock);
   }
+  // Pose updates replace records. Only the admitted IDs and kinds cover slots.
+  // Retain scalar values so in-place roster edits still invalidate coverage.
+  let lastSlots=[];
   function coveredSlots(peers){
+    if(lastSlots && lastSlots.length===peers.length){
+      let i=0;
+      for(;i<peers.length;i++){
+        const p=peers[i],prior=lastSlots[i];
+        if(!p || p.kind!==prior.kind || p.id!==prior.id)break;
+      }
+      if(i===peers.length)return;
+    }
     const records=peers.filter(p=>p.kind==='player' || p.kind==='strawman' || p.kind==='bot');
     const key=records.map(p=>p.kind+':'+p.id).sort().join('|');
+    lastSlots=records.length===peers.length && records.every(p=>typeof p.id==='string')?
+      records.map(({kind,id})=>({kind,id})):null;
     if(key===lastNetwork)return;
     lastNetwork=key;farAt=-Infinity;coveredHumans=new Set();coveredBots=new Set();
     for(const p of records.sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
@@ -375,10 +405,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       previousCell=key;previousX=actor.x;previousY=actor.y;previousZ=actor.z;
       previousFrame=activeClock;nearest=[];
       const bx=Math.floor(actor.x/regionSize),bz=Math.floor(actor.z/regionSize);
-      const candidates=new Set();
-      for(let ix=bx-2;ix<=bx+2;ix++)for(let iz=bz-2;iz<=bz+2;iz++)
-        for(const e of index.get(ix+','+iz)??[])candidates.add(e);
-      for(const e of index.get('drifting')??[])candidates.add(e);
+      const candidates=cellGroup(bx,bz,2,newsReaders.size);
       for(const id of newsReaders.keys())candidates.add(entries[humans-1+readerOrdinal(id)]);
       for(const e of candidates){
         if(!e)continue;
@@ -510,9 +537,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     const known=new Set(peers.map(p=>p.id)),candidates=[];
     const aperture=Math.tan(eye.fov*Math.PI/360);
     const bx=Math.floor(eye.x/regionSize),bz=Math.floor(eye.z/regionSize);
-    const nearby=new Set(index.get('drifting')??[]);
-    for(let x=bx-1;x<=bx+1;x++)for(let z=bz-1;z<=bz+1;z++)
-      for(const e of index.get(x+','+z)??[])nearby.add(e);
+    const nearby=cellGroup(bx,bz,1,residents.size || newsReaders.size);
     for(const r of residents.values())nearby.add(entries[humans-1+r.ordinal]);
     for(const id of newsReaders.keys())nearby.add(entries[humans-1+readerOrdinal(id)]);
     for(const e of nearby){
