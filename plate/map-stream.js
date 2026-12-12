@@ -26,8 +26,22 @@ export async function loadMapChunk(ref,verifyInPage=false) {
     return await request;
   } finally {if(pending.get(key)===request)pending.delete(key);}
 }
+// Several consecutive courses ship together. Keep one decoded release so a
+// quota failure or a lost connection at the finish cannot strand a runner.
+// Only the latest selection may replace it. The game owns its returned copy.
+let recentCourses,selection=0;
+function findCourse(maps,id){
+  const course=Array.isArray(maps) && maps.find(map=>map?.id===id);
+  return Array.isArray(course?.platforms) && Array.isArray(course?.spawn) ? course : null;
+}
 export async function loadCourse(metadata) {
-  const maps=await loadMapChunk(MAP_CHUNKS[metadata.chunk]), course=maps.find(map=>map.id===metadata.id);
-  if(!course || !Array.isArray(course.platforms) || !Array.isArray(course.spawn))throw new Error('Invalid course data');
-  return course;
+  const ref=MAP_CHUNKS[metadata.chunk];
+  if(!ref)throw new Error('Unknown map data');
+  const key=JSON.stringify([ref.url,ref.integrity,ref.bytes]),request=++selection;
+  const cached=recentCourses?.key===key && findCourse(recentCourses.maps,metadata.id);
+  if(cached)return structuredClone(cached);
+  const maps=await loadMapChunk(ref),course=findCourse(maps,metadata.id);
+  if(!course)throw new Error('Invalid course data');
+  if(request===selection)recentCourses={key,maps};
+  return structuredClone(course);
 }
