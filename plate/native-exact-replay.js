@@ -1,7 +1,7 @@
 import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody} from './plate-movement.js';
 import {sceneEnvironment} from './scene-environment.js';
 import {replayDigest} from './replay-digest.js';
-import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow} from './native-replay-geometry.js';
+import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow,unsupportedNativeDepth} from './native-replay-geometry.js';
 
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const abilities={groundJump:true,airJump:true,groundDash:true,airDash:true};
@@ -133,7 +133,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       if(JSON.stringify(component)!==planText || JSON.stringify(skills)!==abilityText)
         return {...clocks,boundary:'Unsupported movement component '+component.id+' or abilities.',
           component:{id:component.id,definition:replayDigest(JSON.stringify(component)),abilities:structuredClone(skills)}};
-      if(!supportedBody(actor) || !map.space?.plates || map.depthCourse || map.slopes?.length)
+      if(!supportedBody(actor) || !map.space?.plates || unsupportedNativeDepth(map,actor) || map.slopes?.length)
         return {...clocks,boundary:'Unsupported native interaction, rail, lip transfer or void history.'};
       const {layout,positions}=captureNativeWindow(map,maxX,actor,lastLayout);
       if(layout!==lastLayout?.raw){

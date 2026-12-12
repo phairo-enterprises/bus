@@ -182,24 +182,31 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const practiceNow=()=>( (pausedAt ?? state().tick)-pauseTicks )*1000/120;
   function applyFrame(next,roster) {
     const wasPortalWalking=Boolean(frame?.portals?.control);
-    if(frame && (frame.waitRoomId!==next.waitRoomId ||
+    if(frame && (frame.app.room!==next.app.room || frame.waitRoomId!==next.waitRoomId ||
         (frame.portals?.realm??'world')!==(next.portals?.realm??'world')))visitingSpeakers.clear();
     const previousPlate=frame?.plateId;
     const oldRoom=frame?.app.room, room=next.app.room, target=mapId(room);
     const local=state();
+    if(!oldRoom && room==='world' && local.ratRaceActive)game.setRatRaceActive(false);
     if (room!==oldRoom || (room==='course' && !next.app.racing)) coursePresses.clear();
     if(!peerSpace || room!==oldRoom || frame?.waitRoomId!==next.waitRoomId ||
         frame?.portals?.realm!==next.portals?.realm){
       peerSpace={};forecastSeats.clear();approaches.clear();
     }
+    const project=room==='rat' && local.map.sharedJungle ? raceProjection(next.actor,local.actor) : mapPose;
     peerExits=(next.peerExits??[]).filter(p=>[p.x,p.y,p.z].every(Number.isFinite))
-      .map(p=>({id:p.id,...mapPose(room,p)}));
+      .map(p=>({id:p.id,...project(room,p)}));
     frame=next;
     populationReceived=clock();
     sharedNewsReaders.receive(next.population,populationReceived);
     demo.receive(next);
     if (!target) return;
-    peers=sessionActorViews(next,roster,mapPose,local.tick);
+    peers=sessionActorViews(next,roster,project,local.tick);
+    // A completed speech event can still be displaying its two-frame visit
+    // when the speaker enters a race. Retire the pose, keep the transcript.
+    if(room==='world' && visitingSpeakers.size){
+      for(const peer of roster)if(peer.parkedIn==='rat')visitingSpeakers.delete(peer.id);
+    }
     observeApproaches(room==='world'?roster:[]);
     // Session admission changes the phase on the resident World. The old
     // interior's local coordinates must never replace the World body.
@@ -246,18 +253,31 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const id=currentMapId();
     return id===hub && !activePlate?null:JSON.stringify([id,activePlate?.id??null]);
   }
+  // A race receipt uses the admitted actor as the local origin. Keep peer
+  // offsets in the host's axes and units, without moving the resident body.
+  function raceProjection(own,actor){
+    const origin=activityPose('rat',own);
+    return (room,point)=>{
+      const p=mapPose(room,point);
+      if(!p || !origin || room!=='rat')return p;
+      return {x:actor.x+(p.x-origin.x),y:actor.y+(p.y-origin.y),z:actor.z+(p.z-origin.z)};
+    };
+  }
+  const speechMap=()=>state().ratRaceActive?mapId('rat'):currentMapId();
+  const speechPoint=(room,anchor)=>room==='rat' && state().ratRaceActive
+    ? raceProjection(frame.actor,state().actor)(room,anchor) : mapPose(room,anchor);
   function chatScope(){
     const mode=seat.state().mode;
     if(!live()&&!localPlateMode())return mode;
-    return (live()?'shared/':'local/')+JSON.stringify([currentMapId(),live()?frame?.plateId:activePlate?.id,
+    return (live()?'shared/':'local/')+JSON.stringify([speechMap(),live()?frame?.plateId:activePlate?.id,
       waitRooms.state().currentId,live()?frame?.portals?.realm:null]);
   }
   function rememberChat(name,value,point){
     return transcript.append(chatScope(),name,value,point,localPlateMode() && deviceRooms.canSaveSpeech());
   }
   function saidUtterance(event){
-    if(!live() || !frame || frame.app.room!==event.room || frame.plateId || state().mapId!==mapId(event.room))return;
-    rememberChat(seat.state().name,event.entry??event.text,mapPose(event.room,event.anchor));
+    if(!live() || !frame || frame.app.room!==event.room || frame.plateId || speechMap()!==mapId(event.room))return;
+    rememberChat(seat.state().name,event.entry??event.text,speechPoint(event.room,event.anchor));
   }
   function speak(value,whisper=false){
     if(waitRooms.state().canSpeak===false)return false;
@@ -266,14 +286,15 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   const nextFrame=callback=>browser.requestAnimationFrame ? browser.requestAnimationFrame(callback) : browser.setTimeout(callback,16);
   function hearUtterance(event) {
-    if(!live() || !frame || frame.app.room!==event.room || frame.plateId || state().mapId!==mapId(event.room))return;
-    rememberChat(event.name,event.entry??event.text,mapPose(event.room,event.anchor));
-    if(event.here)return;
+    if(!live() || !frame || frame.app.room!==event.room || frame.plateId || speechMap()!==mapId(event.room))return;
+    rememberChat(event.name,event.entry??event.text,speechPoint(event.room,event.anchor));
+    if(event.here || peers.some(p=>p.id===event.speaker && p.parkedIn==='rat'))return;
     visitingSpeakers.set(event.speaker,event);
     nextFrame(()=>nextFrame(()=>{
       if(visitingSpeakers.get(event.speaker)===event)visitingSpeakers.delete(event.speaker);
     }));
   }
+  let raceVisit=null;
   const seat=createWorldOnline({browser,readPlayTurn:()=>game.networkTurn,onFrame(next,roster){
     applyingReceipt=true;
     try {applyFrame(next,roster);} finally {applyingReceipt=false;}
@@ -292,10 +313,29 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     },
     readSpeechPose(room){
       const current=state();
+      if(current.ratRaceActive){
+        if(room!=='rat' || frame?.app.room!=='rat')return null;
+        // Local speech uses the same confirmed position as the host grant.
+        // During a visit, convert the temporarily occupied point back to
+        // room coordinates for the existing exact-anchor comparison.
+        if(!raceVisit)return frame.actor;
+        const {origin,actor}=raceVisit;
+        return activityCoordinates({x:origin.x+current.actor.x-actor.x,
+          y:origin.y+current.actor.y-actor.y,z:origin.z+current.actor.z-actor.z});
+      }
       if(!room || current.mapId!==mapId(room))return null;
       return room==='world'?outerCoordinates(current.actor):activityCoordinates(current.actor);
     },
-    visitForUtterance:(anchor,speak,room)=>game.visitForUtterance(mapPose(room,anchor),speak),
+    visitForUtterance(anchor,speak,room){
+      const current=state();
+      if(!current.ratRaceActive)return game.visitForUtterance(mapPose(room,anchor),speak);
+      if(room!=='rat' || frame?.app.room!=='rat' || raceVisit)return false;
+      const origin=activityPose(room,frame.actor);
+      if(!origin)return false;
+      raceVisit={origin,actor:current.actor};
+      try{return game.visitForUtterance(speechPoint(room,anchor),speak);}
+      finally{raceVisit=null;}
+    },
     hearUtterance,saidUtterance,
     readScopeYaw:()=>currentMapId()===hub ? facingYaw(state()) : null,
     readPeerVision(){
@@ -1220,7 +1260,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(shared && !frame.plateId && visitingSpeakers.size){
       displayPeers=displayPeers.filter(p=>visitingSpeakers.get(p.id)?.room!==frame.app.room);
       for(const event of visitingSpeakers.values())if(event.room===frame.app.room && !hiddenPeers.has(event.speaker)){
-        displayPeers.push({...mapPose(event.room,event.anchor),id:event.speaker,name:event.name,kind:'player'});
+        displayPeers.push({...speechPoint(event.room,event.anchor),id:event.speaker,name:event.name,kind:'player'});
       }
     }
     if(local.map.sharedJungle && !inMatch && shared)displayPeers=displayPeers.filter(p=>p.parkedIn!=='rat');
@@ -1243,7 +1283,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     const direct=shared && frame.app.room==='rat' && seat.nearby.position();
     if(direct){
-      const confirmed={...mapPose('rat',direct.remote),id:direct.id,name:direct.name,kind:'player',strawman:false};
+      const confirmed={...speechPoint('rat',direct.remote),id:direct.id,name:direct.name,kind:'player',strawman:false};
       base={...base,actor:inMatch?base.actor:{...base.actor,...mapPose('rat',direct.local)},
         peers:[...base.peers.filter(p=>p.id!==direct.id),confirmed]};
     }

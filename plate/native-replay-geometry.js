@@ -69,10 +69,26 @@ function baseSlab(p){
   copy.minX=copy.maxX=copy.minZ=copy.maxZ=copy.floor=0;
   return copy;
 }
+function nativeBounds(body){
+  const x=center(body.x),z=center(body.z);
+  return [x-512,x+512,z-512,z+512];
+}
+export function unsupportedNativeDepth(map,body){
+  if(!map.depthCourse)return false;
+  // A World recording stores the native surfaces in the full replay window.
+  // A one-way course branch is absent from that format. Never certify a
+  // window touching a branch, even when the original path missed the tree.
+  const course=map.sharedJungle;
+  if(!course || course.depthCourse!==map.depthCourse || map.jungleGround?.measured!==course.space ||
+      !course.surveyRevision || !Array.isArray(course.depthCourse.plates))return true;
+  const [left,right,near,far]=nativeBounds(body);
+  return course.depthCourse.plates.some(p=>
+    !(p.maxX<left || p.minX>right || p.maxZ<near || p.minZ>far));
+}
 export function captureNativeWindow(map,maxX,body,prior){
-  const {space}=map,x=center(body.x),z=center(body.z);
+  const {space}=map;
   if(space.walls?.length)throw Error('Unsupported chamber walls.');
-  const bounds=[x-512,x+512,z-512,z+512];
+  const bounds=nativeBounds(body);
   const plates=[],housingPlates=[],movingPlates=[];
   for(const p of platesInBounds(map,...bounds)){
     if(space.housingPlates?.includes(p))housingPlates.push(p);
