@@ -334,3 +334,24 @@ test('compact maps use the track deck across batched rail bounds and keep stream
   assert.equal(copy.images.length,1); // The old pixels were cleared before the new sample.
   assert.equal(copy.images[0][0],r.canvas);
 });
+
+test('the compact hologram preserves the live elevated frame and refits within a resize tick',()=>{
+  const c=camera([body.x,body.y+55,body.z+312]);
+  c.lookAt(new T.Vector3(body.x,body.y+55,body.z));
+  c.updateMatrixWorld();
+  const snapshot={cameraBasis:cameraBasis(c),primary};
+  const r=recorder();
+  const points=[[-24,0,0],[24,0,0],[0,0,72]].map(([x,y,z])=>({x:body.x+x,y:body.y+y,z:body.z+z}));
+  const geometry=[{points,color:0x00ff00,mesh:{},opacityScale:1,material:{opacity:1}}];
+  const map={selection:{revision:1,localReach:384,geometry},compact:true,time:10,viewport:{width:180,height:215}};
+  ObservationMap.draw(r.canvas,snapshot,map);
+  const [a,b,d]=r.fills[0].faces[0];
+  assert.ok(Math.abs(b[0]-a[0])<31);
+  assert.ok(Math.max(...[a,b,d].map(p=>p[1]))-Math.min(...[a,b,d].map(p=>p[1]))>5);
+  assert.deepEqual([r.canvas.width,r.canvas.height],[180,215]);
+  ObservationMap.draw(r.canvas,snapshot,{...map,time:11,viewport:{width:144,height:153}});
+  assert.deepEqual([r.canvas.width,r.canvas.height],[144,153]);
+  ObservationMap.draw(r.canvas,snapshot,{...map,time:12});
+  assert.deepEqual([r.canvas.width,r.canvas.height],[180,215]);
+  assert.deepEqual(r.fills[0].faces[0],[a,b,d]);
+});
