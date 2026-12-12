@@ -1,4 +1,4 @@
-import {BASIS_SCALE,PLATE_HZ,PLATE_SCALE} from './plate-movement.js?v=void-20261202-1';
+import {BASIS_SCALE,PLATE_HZ,PLATE_SCALE,WORLD_DASH_SPEED} from './plate-movement.js?v=void-20261202-1';
 import {PLATE_DEVICES} from './plate-devices.js';
 import {courtPlate} from './arcade-court.js';
 import {arcadeDistrictPlates} from './arcade-district.js';
@@ -28,7 +28,7 @@ export function createCourtyardActivities(random=Math.random){
     {name:'Rat Race dash',via:[{x:452,z:88},approach('subgame-2',76)],action:'dash'},
     {name:'Hollow Soul jump',via:[{x:295,z:36},approach('hollow-soul',81)],action:'jump'},
     {name:'Center jump',via:[{x:548,z:62},{x:451,z:80},approach('subgame-0',80)],action:'jump'},
-    {name:'Revive slalom',via:[{x:338,z:58},{x:238,z:-14},{x:290,z:-87},approach('subgame-3',155)],action:'dash'}
+    {name:'Revive slalom',via:[{x:338,z:58},{x:238,z:-14},{x:290,z:-87,coast:true},approach('subgame-3',155)],action:'dash'}
   ];
   let bag=[],previous,route,from,index,started,legStart,pulsed=false,finished=0,last=null,best=Infinity,settled=0;
   let approachPath;
@@ -68,7 +68,9 @@ export function createCourtyardActivities(random=Math.random){
     // A workshop edit can obstruct an aisle. Skip a stalled route, without
     // crediting a finish or warping through the new geometry.
     if(tick-legStart>2*PLATE_HZ || tick-started>10*PLATE_HZ){begin(x,z,tick);return {};}
-    if(arrived)return {};
+    // Lift the demo stick before the northbound bend. Carrying boost
+    // into the final turn can leave too little floor for a neutral takeover.
+    if(arrived || target.coast && body.motion?.speed>=WORLD_DASH_SPEED)return {};
     const direction=(v)=>Math.round(BASIS_SCALE*v/length);
     const stick={x:direction(dx),z:direction(dz),strength:Math.round(BASIS_SCALE*Math.min(1,Math.max(.32,length/68)))};
     const action=!approachPath.length && !pulsed && body.grounded && tick-started>=12 && length>86;
