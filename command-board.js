@@ -176,6 +176,12 @@
       }
       return assigned;
     }
+    function startHold(token,item) {
+      widgetImage=null;held.set(token,item);
+      for(const host of [panel,widgets])for(const key of host.querySelectorAll('[data-command]')){
+        if(key.dataset.command===item.id)key.dataset.held='';
+      }
+    }
     function release(token) {
       const item=held.get(token);
       if(!item)return;
@@ -325,7 +331,7 @@
         if(held.has(token)||!signature||context.blocked||view!=='play'||hud.editing)return;
         const entries=hud.entries(hud.profile(context));
         if(entries.keyboard?.removed||entries[id]?.removed)return;
-        held.set(token,item);
+        startHold(token,item);
         enteringSource=token;
         try{item.down(token);}finally{enteringSource=null;}
       }else if(phase==='click')item.run?.();
@@ -816,7 +822,8 @@
       if(signature===sig && !force && !panel.hidden)return;
       signature=sig;
       panel.hidden=Boolean(entries.keyboard?.removed || view==='play' && !full && (mode==='cave' || !loadout.visible('keyboard')));
-      if(entries.keyboard?.removed){widgets.replaceChildren();releaseAll();onKeyboardChange?.(false);return;}
+      // Keyup may arrive while the removed keyboard ignores hardware events.
+      if(entries.keyboard?.removed){widgets.replaceChildren();clearPhysical();onKeyboardChange?.(false);return;}
       const isExpanded=expanded();
       win.MAXBumper?.sync(context,isExpanded);
       onKeyboardChange?.(isExpanded);
@@ -932,8 +939,7 @@
       if(held.has(token)||pending.has(token))return;
       const item=activeTable.get(code);
       if(kind==='key'&&view==='play'&&item?.down) {
-        widgetImage=null;held.set(token,item);
-        for(const b of [...panel.querySelectorAll('[data-command]'),...widgets.querySelectorAll('[data-command]')])if(b.dataset.command===item.id)b.dataset.held='';
+        startHold(token,item);
         const opening=win.ObservationMap?.automatic || win.ObservationMap?.mode==='cinematic';
         if(opening&&['up','down','left','right','jump','dive'].includes(item.id.slice(5)))enteringSource=token;
         try{item.down(token);}finally{enteringSource=null;}

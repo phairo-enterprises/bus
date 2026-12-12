@@ -336,6 +336,57 @@ function ownershipFixture(){
   return {...f,back:slot('board.back'),up:slot('play.up'),use:slot('play.use'),tap};
 }
 
+function overlappingForward(){
+  const f=ownershipFixture();
+  for(const id of ['widget-1','widget-2'])f.win.MAXCommandBoard.changeLoadout(id,{keys:['play.up']});
+  const host=f.root.querySelector('.cb-widgets');
+  const faces=()=>[f.panel.querySelector('[data-code="KeyW"]'),...host.querySelectorAll('.cb-widget-face')];
+  const widgets=()=>host.children.forEach((group,i)=>host.emit('pointerdown',{target:group.firstElementChild,pointerId:11+i}));
+  const hardware=down=>f.win.emit(down?'keydown':'keyup',{code:'KeyW',target:f.canvas});
+  return {...f,faces,widgets,hardware};
+}
+
+test('overlapping Forward starts on the bumper and paints both cropped keys through the last release',()=>{
+  const f=overlappingForward(),idle=f.board.widgetImage;
+  f.up.emit('pointerdown',{pointerId:10});
+  const held=f.board.widgetImage;
+  assert.notEqual(held,idle);
+  assert.equal(f.faces().length,3);
+  assert.ok(f.faces().every(key=>key.hasAttribute('data-held')));
+  f.widgets();f.hardware(true);
+  f.up.emit('pointercancel',{pointerId:10});
+  f.win.emit('lostpointercapture',{pointerId:11});
+  f.hardware(false);
+  assert.equal(f.board.widgetImage,held);
+  assert.ok(f.faces().every(key=>key.hasAttribute('data-held')&&!key.hasAttribute('data-physical')));
+  f.win.emit('pointerup',{pointerId:12});
+  assert.equal(f.board.widgetImage,idle);
+  assert.ok(f.faces().every(key=>!key.hasAttribute('data-held')));
+  assert.equal(f.keys.filter(([,down])=>down).length,4);
+  assert.equal(f.keys.filter(([,down])=>!down).length,4);
+});
+
+test('overlapping Forward releases during keyboard removal leave both restored widgets idle',()=>{
+  const f=overlappingForward();
+  const view=mode=>{f.win.ObservationMap={mode};f.board.refresh(true);};
+  view('cinematic');f.win.MAXCommandBoard.changeLoadout('keyboard',{removed:true});view('second');
+  f.hardware(true);f.widgets();f.up.emit('pointerdown',{pointerId:10});
+  assert.ok(f.faces().every(key=>key.hasAttribute('data-physical')));
+  view('cinematic');
+  assert.equal(f.panel.hidden,true);
+  assert.equal(f.keys.filter(([,down])=>!down).length,4);
+  f.hardware(false);
+  f.win.emit('pointercancel',{pointerId:11});f.win.emit('pointerup',{pointerId:12});
+  f.up.emit('lostpointercapture',{pointerId:10});
+  view('second');
+  assert.equal(f.keys.length,8);
+  assert.equal(f.faces().length,3);
+  assert.ok(f.faces().every(key=>!key.hasAttribute('data-physical')&&!key.hasAttribute('data-held')));
+  const idle=f.board.widgetImage;
+  f.hardware(true);assert.notEqual(f.board.widgetImage,idle);
+  f.hardware(false);assert.equal(f.board.widgetImage,idle);
+});
+
 test('bumper ownership respects nested commands, blocked play, and the layout editor',()=>{
   const f=ownershipFixture();
   const inner={id:'inner',title:'Inner',items:[],back:()=>f.board.close()};
