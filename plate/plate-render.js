@@ -114,10 +114,14 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
     #endif\n${steadyFloor}`;
   let stable=false;
   let layout='',floorClip='',worldClip='';
+  function bindLengths(uniforms){
+    uniforms.avatarWorldCount=worldCount;
+    uniforms.avatarFloorLengths=groupLengths;
+  }
   function compile(shader,renderer){
     materials.get(this).compile.call(this,shader,renderer);
     if(stable){
-      shader.uniforms.avatarWorldCount=worldCount;shader.uniforms.avatarFloorLengths=groupLengths;
+      bindLengths(shader.uniforms);
       shader.fragmentShader='uniform int avatarWorldCount;\nuniform vec4 avatarFloorLengths;\n'+shader.fragmentShader;
     }
     shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',worldClip)
@@ -188,6 +192,13 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
     function bind(material){
       if(!material.visible || materials.has(material))return;
       if(material.terrainMarkBatch)bind(material.terrainMarkBatch);
+      // r128 caches several programs but keeps only the most recently
+      // compiled material uniforms. Returning from a map or optical face
+      // can reuse the world program without calling onBeforeCompile.
+      if(stable){
+        const uniforms=renderer.properties?.get?.(material)?.uniforms;
+        if(uniforms && uniforms.avatarFloorLengths!==groupLengths)bindLengths(uniforms);
+      }
       const state={planes:material.clippingPlanes,intersection:material.clipIntersection};
       materials.set(material,state);
       if(grouped){
