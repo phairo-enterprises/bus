@@ -170,7 +170,11 @@ export function openDevelopmentCommands(ctx,note='',includePins=false){
       ...(ctx.world.savedEnvironment?[{id:'use-device',label:'Switch to device workshop',run:()=>{
         ctx.world.useDeviceWorkshop();refresh('Device workshop active');
       }}]:[]),
-      {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())}
+      {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())},
+      ...(ctx.world.rehearsals?[{id:'rehearsal',label:'Local rehearsal actor',run:async()=>{
+        const {openRehearsalCommands}=await import('./rehearsal-commands.js');
+        if(savedVisit())openRehearsalCommands(ctx,()=>refresh());
+      }}]:[])
     ].map(item=>({...item,run:guard(item.run)}))});
   savedVisit=ctx.currentVisit?.()??(()=>true);
 }

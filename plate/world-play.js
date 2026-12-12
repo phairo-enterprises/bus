@@ -18,6 +18,7 @@ import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
 import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ,WORLD_TOP_SPEED,restsOnSurface} from './plate-movement.js?v=void-20261202-1';
 import {TERRAIN_BOUNDS} from './courtyard-catalog.js';
 import {nativeMovementHistory} from './native-movement-history.js';
+import {createRehearsals} from './rehearsal-store.js';
 import {createLocalCadence,localConditions,localLinks,destinationLoads,sharedRates} from './local-cadence.js?v=local-world-20261202-2';
 import {classicRecorderEnd,classicRecorderRoom} from '../world/classic-recorder.js?v=local-world-20261202-2';
 import {emptyWaitRooms,waitRoomView,createDeviceWaitRooms,WAIT_ROOM_REACH_MM} from './wait-rooms.js';
@@ -536,6 +537,17 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     browser.document?.addEventListener?.('visibilitychange',()=>{if(browser.document.hidden)demo.checkpoint();});
   }
   const recordingLocal=()=>!demo.active && localPlateMode() && !localRoom && !activePlate;
+  let rehearsals;
+  if(sandbox?.setRehearsals){
+    let storage;
+    try{storage=browser.localStorage;}catch{}
+    rehearsals=createRehearsals({storage,map:()=>state().map,report:notify,
+      canWrite:()=>sandbox.housing.canAdvance,
+      available:()=>recordingLocal()&&!sandbox.online&&!parkedHistory&&!game.archiveDependency&&
+        game.mapId===hub&&game.driving?.manual!==false&&!waitRooms.state().currentId&&
+        !seat.state().holdScene&&seat.state().connection!=='retrying'});
+    sandbox.setRehearsals(rehearsals);
+  }
   game.onMovementSample?.((tick,actor,input,sample)=>{
     if(recordingLocal()){
       const at=(snapshotSource?.session.tick??0)+Math.max(0,tick-pauseTicks-snapshotStart);
@@ -1264,7 +1276,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},travelUnavailable,
     newsReaders:()=>localPlateMode()&&!seat.state().holdScene?news.readers():readSharedNews(),
     speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
-    recorder,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
+    recorder,rehearsals,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
     configureLocalConnection,strawmanRoom,scopePeers,
     get localConnection(){
       const local=state();
