@@ -21,6 +21,7 @@ public final class MainActivity extends Activity {
     private static final int IMPORT = 71;
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView game;
+    private LegacyStorage storage;
     private WebMessagePort channel;
     private ValueCallback<Uri[]> picker;
     private RecorderController recorder;
@@ -85,7 +86,8 @@ public final class MainActivity extends Activity {
         // browser handles verified game asset reuse and replacement.
         Map<String,String> headers=new HashMap<>();
         headers.put("Cache-Control","no-cache");
-        game.loadUrl(ORIGIN+"/",headers);
+        storage = new LegacyStorage(this, ORIGIN, () -> game.loadUrl(ORIGIN+"/",headers));
+        storage.start();
     }
 
     private static boolean hosted(Uri u) {
@@ -251,6 +253,7 @@ public final class MainActivity extends Activity {
             out.add(u);
     }
     @Override protected void onDestroy(){
+        storage.cancel();
         disconnect();
         car.destroy();
         recorder.destroy();atlas.destroy();

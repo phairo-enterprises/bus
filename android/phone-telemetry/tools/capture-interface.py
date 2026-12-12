@@ -19,6 +19,7 @@ URL = "https://backupstrats.com/"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("apk", type=Path)
 parser.add_argument("output", type=Path)
+parser.add_argument("--storage-fixture", type=Path)
 parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
 args = parser.parse_args()
 if not args.apk.is_file():
@@ -352,12 +353,25 @@ def close_page():
         port = None
 
 
+def check_storage(mode):
+    result = shell("am", "instrument", "-w", "-e", "mode", mode,
+                   PACKAGE + ".test/" + PACKAGE + ".StorageUpgradeCheck")
+    assert "storage_check=" + mode + "_passed" in result and "INSTRUMENTATION_CODE: -1" in result, result
+    evidence["storage_" + mode] = "passed"
+
+
 if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
     raise SystemExit("An emulator is required.")
 target = ["-s", adb("get-serialno")]
 started = shell("date", "+%m-%d %H:%M:%S.000")
 page = port = None
 try:
+    if args.storage_fixture:
+        assert args.storage_fixture.is_file(), "Storage companion missing"
+        assert not shell("pm", "list", "packages", "-u", PACKAGE), "Fresh emulator required for seeded check"
+        assert "Success" in adb("install", args.apk.resolve()), "Initial debug install failed"
+        assert "Success" in adb("install", args.storage_fixture.resolve()), "Storage companion install failed"
+        check_storage("seed")
     assert "Success" in adb("install", "-r", args.apk.resolve()), "APK install failed"
     assert "DEBUGGABLE" in shell("dumpsys", "package", PACKAGE), "Debug APK required"
     for permission in ("ACTIVITY_RECOGNITION", "POST_NOTIFICATIONS"):
@@ -375,6 +389,10 @@ try:
     verify_release("warm", warm)
     settle()
     screenshot("12-warm")
+    if args.storage_fixture:
+        close_page()
+        check_storage("verify")
+        print("Verified original storage, progress copy, destination conflict and private identity isolation.")
 except Exception:
     screenshot("failure")
     if page:

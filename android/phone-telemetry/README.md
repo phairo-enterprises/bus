@@ -1,5 +1,13 @@
 # MAX for Android
 
+## Upgrade storage
+
+Install the signed update over the existing MAX package. Uninstallation and clearing app data erase local storage. Native recordings, Atlas files and the WebView profile stay in the original app directory.
+
+On an upgrade from the packaged game, two detached, network-blocked WebViews use empty documents to copy supported game saves and display controls from the previous origin. The data-only helper in `app/src/main/origin-transfer.js` compiles into the native package. No game pages, web assets or loaders ship in the APK. The transfer runs before hosted navigation. Original values and existing destination values remain intact. A failed write leaves the transfer eligible for retry. Unsupported formats, private evidence, identities, account material, cookies and IndexedDB records remain in place under the previous origin.
+
+The Android 15 debug companion seeds disposable storage, checks a reinstall and verifies the source, destination, conflicting preference and excluded identity after the warm launch. The separate public APK check verifies the original release digest, certificate pin, package versions and an in-place release update on a fresh emulator.
+
 ## In-game controls
 
 On Android 10 or later, an upgrade requires a later MAX APK signed by the original publisher. Preserve the installed app and private recordings. Open MAX with an internet connection for the first visit and select **Menu → Vector Traversal → Android walking and running**.

@@ -19,6 +19,7 @@ android {
     namespace 'com.backupstrats.telemetry'
     compileSdk 35
     buildToolsVersion '35.0.0'
+    buildFeatures { buildConfig true }
 
     defaultConfig {
         applicationId 'com.backupstrats.telemetry'
@@ -26,6 +27,10 @@ android {
         targetSdk 35
         versionCode 5
         versionName '0.5'
+        testInstrumentationRunner 'com.backupstrats.telemetry.StorageUpgradeCheck'
+        // Native migration code only. No web assets or executable game content.
+        def transfer = file('src/main/origin-transfer.js').getText('UTF-8').replace('\r\n','\n').trim()
+        buildConfigField 'String', 'ORIGIN_TRANSFER', groovy.json.JsonOutput.toJson(transfer)
     }
     signingConfigs {
         if (hasRetainedSigning) {

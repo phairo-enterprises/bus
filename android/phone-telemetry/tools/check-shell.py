@@ -23,7 +23,9 @@ def inspect(apk):
         for token in (b"https://backupstrats.com", b"max.android.v1", b"/__android/atlas/"):
             if token not in dex:
                 raise ValueError(f"{apk}: missing native endpoint {token!r}")
-        for token in (b"appassets.androidplatform.net", b"assets/max/", b"max-current.apk",
+        # The legacy origin appears only as the base for an empty, network-
+        # blocked data migration. No asset paths, loaders or packaged pages.
+        for token in (b"assets/max/", b"max-current.apk", b"appassets.androidplatform.net/assets",
                       b"map-stream-manifest.json", b"EngineStore;", b"api.github.com/repos/"):
             if token in dex:
                 raise ValueError(f"{apk}: bundled game loader found: {token!r}")

@@ -90,12 +90,13 @@ jobs:
           MAX_ANDROID_KEYSTORE_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEYSTORE_PASSWORD || '' }}
           MAX_ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_ALIAS || '' }}
           MAX_ANDROID_KEY_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_PASSWORD || '' }}
-        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
       - name: Run standalone model checks
         working-directory: android/phone-telemetry
         shell: bash
         run: |
           set -euo pipefail
+          node --test tools/origin-transfer.test.mjs
           classes="$RUNNER_TEMP/phone-model-tests"
           mapfile -t tests < <(grep -rlE 'public[[:space:]]+static[[:space:]]+void[[:space:]]+main[[:space:]]*\(' app/src/test/java --include='*.java')
           test "${#tests[@]}" -gt 0
@@ -176,7 +177,7 @@ jobs:
           target: google_apis
           profile: pixel_7_pro
           disable-animations: true
-          script: python3 android/phone-telemetry/tools/capture-interface.py android/phone-telemetry/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/phone-interface"
+          script: python3 android/phone-telemetry/tools/capture-interface.py android/phone-telemetry/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/phone-interface" --storage-fixture android/phone-telemetry/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Preserve phone interface observations
         if: always()
         uses: actions/upload-artifact@v4
