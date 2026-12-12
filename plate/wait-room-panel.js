@@ -95,7 +95,7 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
     const current=()=>pending===request && from.scope===currentScope();
     pending=request;feedback.textContent='';node.setAttribute('aria-busy','true');
     try{
-      const result=await world.waitRooms.command({...value,version:from.version});
+      const result=await world.waitRooms.command(from.version===undefined?value:{...value,version:from.version});
       if(!current())return false;
       onSuccess?.(result);return true;
     }catch(e){

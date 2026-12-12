@@ -45,7 +45,7 @@ export function openWaitRoomCommands(ctx,roomId=null){
     const visit=ctx.currentVisit?.();
     const current=()=>rooms.scope()===scope && rooms.available() && (!visit || visit());
     let view;
-    try{view=await rooms.command({...command,version:observed.version});}
+    try{view=await rooms.command(observed.version===undefined?command:{...command,version:observed.version});}
     catch(error){if(current())throw error;return;}
     if(current())next(view);
   };
