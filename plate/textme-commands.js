@@ -1,120 +1,92 @@
-import {createInvoice,createReceipt,decodeTextMe,encodeTextMe,receiptLink,MAX_TEXTME_BYTES} from './textme-records.js';
+import {decodeTextMe,encodeTextMe,MAX_TEXTME_BYTES} from './textme-records.js';
 import {textMeStore} from './textme-store.js';
-import {listTextmeStandards} from './textme-standards.js';
+import {linkedRecords,MAX_TEXTME_PACKAGE_BYTES,readTextMePackage,writeTextMePackage} from './textme-package.js';
+import {reconcileTextMe,reconciliationView} from './textme-reconciliation.js';
+import {textMeDelivery} from './textme-delivery.js';
+import {textMeDrafts} from './textme-drafts.js';
+import {openTextmeStandards} from './textme-standards-commands.js';
 
 export function textMeApp(ctx) {
   const title='TextMe', page='textme', item=(id,label,run)=>({id,label,run});
   const call=packet=>ctx.world.workRecord({...packet,category:page});
-  const store=()=>textMeStore(window);
+  const browser=globalThis.window,store=()=>textMeStore(browser);
   const show=(id,caption,items,back,description,content)=>ctx.show({id,title:caption,items,back,description,content});
   async function save(record) {
     const result=await store().add(record);
     if (!result.persistent) throw Error('Device storage is unavailable. The document is only in browser memory.');
   }
-  async function send(record,recipientSeat,back) {
-    const markdown=encodeTextMe(record);
-    const submit=async()=>{
-      const ack=await call({op:'send',id:record.id,markdown,recipientSeat});
-      if (ack.markdown!==markdown || !Number.isSafeInteger(ack.sentAt)) throw Error('Document delivery acknowledgement unavailable.');
-      await shared(record.id);
-    };
-    show('textme-confirm','Transmit '+record.kind,[item('send','Transmit document',submit)],back,record.issuer+' → '+record.recipient,preview(markdown));
-  }
+  const delivery=()=>textMeDelivery(ctx,{home,call,shared,preview});
+  const send=(...args)=>delivery().confirm(...args);
   function preview(text) {
     const pre=document.createElement('pre');pre.textContent=text;return pre;
   }
+  function download(text,name,type) {
+    const address=browser.URL.createObjectURL(new Blob([text],{type}));
+    const link=browser.document.createElement('a');
+    link.href=address;link.download=name;
+    try {link.click();} finally {browser.setTimeout(()=>browser.URL.revokeObjectURL(address),10000);}
+  }
   function exportDocument(record) {
-    const address=URL.createObjectURL(new Blob([encodeTextMe(record)],{type:'text/plain;charset=utf-8'}));
-    const link=document.createElement('a');
-    link.href=address;link.download='TextMe-'+record.kind+'-'+record.id+'.txt';
-    try {link.click();} finally {setTimeout(()=>URL.revokeObjectURL(address),10000);}
+    download(encodeTextMe(record),'TextMe-'+record.kind+'-'+record.id+'.txt','text/plain;charset=utf-8');
   }
-  function draft(invoice=null) {
-    const form={issuer:invoice?.issuer||'',recipient:invoice?.recipient||'',unit:invoice?.unit||'',
-      description:invoice?.description||'',amount:'',proofs:[],standards:[]};
-    const back=invoice?()=>local(invoice):home;
-    const fields=[...(!invoice?[['issuer','Issued by'],['recipient','Issued to']]:[]),
-      ['description','Description'],['amount',invoice?'Amount actually received':'Amount due'],...(!invoice?[['unit','Unit']]:[])];
-    function references(){
-      const actions=form.proofs.map((proof,i)=>item('remove-'+i,'Remove '+proof,()=>{form.proofs.splice(i,1);references();}));
-      if(form.proofs.length<32)actions.push(item('add','Add proof reference',()=>ctx.edit('Proof reference','',value=>{
-        if(!value.trim()||value.trim().length>2048)throw Error('Enter a proof reference of 1–2,048 characters.');
-        form.proofs.push(value.trim());references();
-      },references)));
-      show('textme-proof-refs','Encyclopedia of Proofs',actions,edit,form.proofs.join('\n'));
-    }
-    async function standards(){
-      const choices=await listTextmeStandards(window),actions=choices.map(({kind,id,version,name},i)=>{
-        const selected=form.standards.some(ref=>ref.kind===kind && ref.id===id && ref.version===version);
-        return item('standard-'+i,(selected?'Remove ':'Use ')+name+' · '+version,()=>{
-          form.standards=form.standards.filter(ref=>ref.kind!==kind);
-          if(!selected)form.standards.push({kind,id,version});edit();
-        });
-      });
-      show('textme-select-standard','Protocol and software',actions,edit,choices.length?'':'No standards registered on the device.');
-    }
-    function edit(){
-      const actions=fields.map(([key,label])=>item(key,label,()=>ctx.edit(label,form[key],value=>{form[key]=value.trim();edit();},edit)));
-      actions.push(item('proofs','Proof references',references),item('standards','Protocol and software',standards),
-        item('save',invoice?'Save separate receipt':'Save device invoice',async()=>{
-          const document=invoice?await createReceipt(invoice,form):createInvoice(form);
-          await save(document);await local(document);
-        }));
-      const values=fields.filter(([key])=>form[key]).map(([key,label])=>label+' · '+form[key]);
-      if(invoice)values.unshift(invoice.issuer+' → '+invoice.recipient+' · '+invoice.unit);
-      values.push(...form.proofs,...form.standards.map(ref=>ref.id+' · '+ref.version));
-      show('textme-device-draft',invoice?'Record separate receipt':'Device invoice',actions,back,values.join('\n'));
-    }
-    edit();
+  async function packagePreview(record,back) {
+    const current=ctx.currentVisit(),{rows}=await store().history();
+    const records=await linkedRecords(record,rows);
+    if(!current())return;
+    const description=records.map(r=>[r.kind,r.id,r.issuedAt,r.amount,r.unit].join(' · '));
+    if(record.kind==='receipt' && records.length===1)description.push('No verified invoice included. Source reference preserved.');
+    description.push('Includes original document text, standards and proof references.');
+    show('textme-package','Selected document and verified links',[
+      item('export','Export linked package',async()=>{
+        const current=ctx.currentVisit(),text=await writeTextMePackage(records);
+        if(current())download(text,'TextMe-'+record.id+'.textme.json','application/json');
+      })],back,description.join('\n'));
   }
+  const drafts=()=>textMeDrafts(ctx,{home,local,send});
   async function people(choose,back) {
     if (!ctx.world.live() && ctx.openConnection) return ctx.openConnection(()=>people(choose,back));
-    const {contacts,name}=await call({op:'contacts'});
+    const current=ctx.currentVisit(),{contacts,name}=await call({op:'contacts'});
+    if(!current())return;
     show('textme-addresses','Choose recipient',contacts.map(contact=>item(contact.id,contact.name,()=>choose(contact,name))),
       back,contacts.length ? '' : 'The intended recipient must connect to the shared World.');
   }
   function compose(contact,issuer) {
-    const values={};
-    const fields=[['description','Invoice description'],['amount','Amount due'],['unit','Amount unit']];
-    function next(index) {
-      if (index===fields.length) {
-        const record=createInvoice({...values,issuer,recipient:contact.name});
-        return save(record).then(()=>send(record,contact.id,()=>local(record)));
-      }
-      const [key,label]=fields[index];
-      ctx.edit(label,values[key]??'',value=>{values[key]=value;return next(index+1);},
-        index?()=>next(index-1):()=>people(compose,home));
-    }
-    next(0);
+    return drafts().start({contact,issuer,shared:true,back:()=>people(compose,home)});
   }
-  async function shared(id) {
-    const {markdown,sentAt,outgoing}=await call({op:'open',id});
+  async function shared(id,delivery) {
+    const current=ctx.currentVisit(),{markdown,sentAt,outgoing}=await call({op:'open',id});
+    if(!current())return;
+    if(delivery && (outgoing!==true || delivery.markdown!==markdown || delivery.sentAt!==sentAt))
+      throw Error('The shared document differs from the retained delivery.');
     const record=decodeTextMe(markdown);
-    const actions=[item('copy','Save a device copy',async()=>{await save(record);ctx.toast('Document saved on this device.');}),
+    const actions=[item('copy','Save a device copy',async()=>{
+      const current=ctx.currentVisit();await save(record);if(current())ctx.toast('Document saved on this device.');
+    }),
       item('export','Export .txt',()=>exportDocument(record))];
     if (record.kind==='invoice' && outgoing) actions.push(item('receipt','Issue a separate receipt',()=>receipt(record)));
     show('textme-delivered',record.kind==='invoice'?'Transmitted invoice':'Transmitted receipt',actions,mailbox,
       record.issuer+' → '+record.recipient+' · '+new Date(sentAt).toLocaleString(),preview(markdown));
   }
   function receipt(invoice) {
-    const back=()=>shared(invoice.id);
-    ctx.edit('Amount actually received','',amount=>ctx.edit('Receipt description or evidence','',async description=>{
-      if (!description.trim()) throw Error('Describe the observed receipt.');
-      const record=await createReceipt(invoice,{amount,description});
-      if (await receiptLink([invoice],record)!=='linked') throw Error('The receipt could not be linked to the invoice.');
-      await save(record);
-      return send(record,undefined,back);
-    },()=>receipt(invoice)),back);
+    return drafts().start({invoice,shared:true,back:()=>shared(invoice.id)});
   }
   async function mailbox(after=null) {
     if (!ctx.world.live() && ctx.openConnection) return ctx.openConnection(()=>mailbox(after));
-    const result=await call({op:'list',after});
+    const current=ctx.currentVisit(),result=await call({op:'list',after});
+    if(!current())return;
     const items=result.records.map(r=>item(r.id,r.kind+' · '+r.issuer+' → '+r.recipient+' · '+new Date(r.sentAt).toLocaleDateString(),()=>shared(r.id)));
     if (result.after) items.push(item('more','Next documents',()=>mailbox(result.after)));
     items.push(item('refresh','Refresh mailbox',()=>mailbox(after)));
     show('textme-mail','Shared mailbox',items,after?()=>mailbox():home,result.records.length?'':'The mailbox is empty.');
   }
+  async function reconcile(record,back) {
+    const current=ctx.currentVisit(),{rows}=await store().history();
+    const view=reconciliationView(await reconcileTextMe(record,rows));
+    const actions=view.rows.map(({record:r},i)=>item('inspect-'+i,(i+1)+'. '+r.kind+' · '+r.id,()=>local(r)));
+    if(current())show('textme-reconcile','Invoice and receipt evidence',actions,back,view.description);
+  }
   async function local(record) {
+    const current=ctx.currentVisit();
     const back=()=>local(record);
     const actions=[item('send','Transmit document',()=>{
       if(record.kind==='receipt')return send(record,undefined,back);
@@ -122,43 +94,59 @@ export function textMeApp(ctx) {
         if(contact.name!==record.recipient || name!==record.issuer)throw Error('Choose the addressed recipient and sign in as the issuer.');
         return send(record,contact.id,back);
       },back);
-    }),item('export','Export .txt',()=>exportDocument(record))];
-    const {records}=await store().read();
-    let summary='Device copy';
+    }),item('export','Export .txt',()=>exportDocument(record)),
+      item('package','Export linked package…',()=>packagePreview(record,back)),
+      item('reconcile','Inspect reported amounts',()=>reconcile(record,back))];
+    const {rows}=await store().history();
+    const records=rows.map(row=>row.record);
+    const same=rows.find(row=>row.record.id===record.id&&encodeTextMe(row.record)===encodeTextMe(record));
+    let summary='Device copy'+(same?.conflict?' · Conflicting ID':'')+(same?.copies>1?' · '+same.copies+' exact copies':'');
     if(record.kind==='invoice'){
-      actions.push(item('receipt','Record separate receipt',()=>draft(record)));
+      actions.push(item('receipt','Record separate receipt',()=>drafts().start({invoice:record,back})));
       for(const receipt of records.filter(entry=>entry.kind==='receipt' && entry.invoiceId===record.id)){
-        actions.push(item(receipt.id,'Receipt · '+receipt.amount+' '+receipt.unit,()=>local(receipt)));
+        actions.push(item('receipt-'+actions.length,'Receipt · '+receipt.id+' · '+receipt.amount+' '+receipt.unit,()=>local(receipt)));
       }
     }else{
-      const match=await receiptLink(records,record);
-      summary+=' · '+(match==='linked'?'Invoice source verified':match==='conflict'?'Invoice source conflict':'Matching invoice unavailable');
-      if(match==='linked')actions.push(item('invoice','Matching invoice',()=>local(records.find(entry=>entry.id===record.invoiceId))));
+      const [,invoice]=await linkedRecords(record,rows);
+      summary+=' · '+(invoice?'Invoice source verified':records.some(r=>r.id===record.invoiceId)?'Invoice source conflict':'Matching invoice unavailable');
+      if(invoice)actions.push(item('invoice','Matching invoice',()=>local(invoice)));
     }
-    show('textme-device-record',record.kind,actions,device,summary,preview(encodeTextMe(record)));
+    if(current())show('textme-device-record',record.kind,actions,()=>device(),summary,preview(encodeTextMe(record)));
   }
-  async function device() {
-    const {records,persistent}=await store().read();
-    show('textme-device','Device documents',records.map(r=>item(r.id,r.kind+' · '+r.id,()=>local(r))),
-      home,persistent?(records.length?'':'No saved documents.'):'Browser memory only.');
+  async function device(report) {
+    const current=ctx.currentVisit(),{rows,persistent}=await store().history();
+    const lines=report?['New IDs · '+report.added+' · Exact duplicates · '+report.duplicates+' · Conflicting variants · '+report.conflicts]:[];
+    if(!persistent)lines.push('Browser memory only.');
+    if(!rows.length)lines.push('No saved documents.');
+    const actions=rows.map(({record:r,copies,conflict},i)=>item(conflict?'variant/'+i:r.id,
+      r.kind+' · '+r.id+(conflict?' · Conflict '+(i+1):'')+(copies>1?' × '+copies:''),()=>local(r)));
+    if(current())show('textme-device','Device documents',actions,home,lines.join('\n'));
   }
-  function importDocument() {
-    const file=document.createElement('input');file.type='file';file.accept='.txt,.md,text/plain,text/markdown';
+  function importDocument(linked=false) {
+    const current=ctx.currentVisit();
+    const file=document.createElement('input');file.type='file';
+    file.accept=linked?'.json,application/json':'.txt,.md,text/plain,text/markdown';
     file.onchange=async()=>{
       try {
         const selected=file.files[0];
-        if(!selected)return;
-        if(selected.size>MAX_TEXTME_BYTES)throw Error('The TextMe document exceeds 64 KiB.');
-        const record=decodeTextMe(await selected.text());
-        await save(record);
-        if(ctx.isPage(page))local(record);
-      }catch(error){ctx.toast(error.message);}
+        if(!selected||!current())return;
+        if(selected.size>(linked?MAX_TEXTME_PACKAGE_BYTES:MAX_TEXTME_BYTES))
+          throw Error(linked?'TextMe package exceeds 8 MiB.':'The TextMe document exceeds 64 KiB.');
+        const text=await selected.text();
+        if(!current())return;
+        const records=linked?await readTextMePackage(text):[decodeTextMe(text)];
+        if(!current())return;
+        const report=await store().importRecords(records);
+        if(current())await (linked||report.conflicts||report.duplicates?device(report):local(records[0]));
+      }catch(error){if(current())ctx.toast(error.message);}
     };
     file.click();
   }
   function home() {
-    show(page,title,[item('compose','Create shared invoice',()=>people(compose,home)),item('draft','Create device invoice',()=>draft()),item('mail','Shared mailbox',()=>mailbox()),
-      item('device','Device documents',device),item('import','Import TextMe Markdown',importDocument)],ctx.back);
+    show(page,title,[item('compose','Create shared invoice',()=>people(compose,home)),item('draft','Create device invoice',()=>drafts().start()),item('drafts','Resume draft',()=>drafts().resume()),item('mail','Shared mailbox',()=>mailbox()),
+      item('deliveries','Delivery requests',()=>delivery().list()),item('device','Device documents',()=>device()),item('import','Import TextMe Markdown',()=>importDocument()),
+      item('import-package','Import linked package',()=>importDocument(true)),
+      item('competition','Standards & Gauge',()=>openTextmeStandards(ctx,home))],ctx.back);
   }
-  return {...item(page,title,home),keywords:'invoice receipt documents Markdown'};
+  return {...item(page,title,home),keywords:'invoice receipt documents Markdown standards Axiom Gauge ballot'};
 }

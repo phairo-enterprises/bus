@@ -25,6 +25,38 @@ function docOf(row) {
 function visible(doc, actor) {
   return doc && (doc.sender === actor.key || doc.recipient === actor.key);
 }
+const digest=text=>'sha256:'+bytesToHex(sha256(utf8ToBytes(text)));
+
+// Scope an idempotent retry to the original issuer, recipient, address and
+// document. The opaque digest confers no authority and exposes no profile keys.
+function deliveryBinding(actor,recipient,seat,id,fingerprint) {
+  return digest(JSON.stringify(['TextMe/delivery-1',actor.key,recipient,seat??null,id,fingerprint]));
+}
+
+function deliveryStatus(tx,actor,now,cmd,previous) {
+  const conflict={status:409,error:'TextMe delivery identity unavailable or changed.'};
+  if(cmd.issuer!==actor.name || !/^sha256:[a-f0-9]{64}$/.test(cmd.fingerprint) ||
+     !['invoice','receipt'].includes(cmd.kind) || typeof cmd.id!=='string')return conflict;
+  if(previous){
+    if(previous.sender!==actor.key || previous.recipientSeat!==(cmd.recipientSeat??null) ||
+       previous.to!==cmd.recipient || previous.kind!==cmd.kind || digest(previous.markdown)!==cmd.fingerprint)
+      return conflict;
+    return {state:'delivered',sentAt:previous.sentAt,binding:deliveryBinding(actor,previous.recipient,cmd.recipientSeat,cmd.id,cmd.fingerprint)};
+  }
+  let recipient;
+  if(cmd.kind==='invoice'){
+    const contact=currentContact(tx.db,cmd.recipientSeat,now);
+    if(!contact || contact.key===actor.key || contact.name!==cmd.recipient)return conflict;
+    recipient=contact.key;
+  }else{
+    const invoice=docOf(tx.db.worldWorkRecord.id.find('textme/'+cmd.invoiceId));
+    if(cmd.recipientSeat!=null || !invoice || invoice.kind!=='invoice' || invoice.sender!==actor.key ||
+       invoice.to!==cmd.recipient || digest(invoice.markdown)!==cmd.invoiceHash)return conflict;
+    recipient=invoice.recipient;
+  }
+  return {state:'absent',binding:deliveryBinding(actor,recipient,cmd.recipientSeat,cmd.id,cmd.fingerprint)};
+}
+
 export function workDocument(tx, actor, now, cmd) {
   const table = tx.db.worldWorkRecord;
   if (cmd.op === 'list') {
@@ -39,6 +71,7 @@ export function workDocument(tx, actor, now, cmd) {
   }
   const key = 'textme/' + cmd.id;
   const row = typeof cmd.id === 'string' && table.id.find(key), previous = docOf(row);
+  if (cmd.op === 'delivery') return deliveryStatus(tx,actor,now,cmd,previous);
   if (cmd.op === 'open') {
     if (!visible(previous,actor)) return {status:404,error:'Document unavailable.'};
     return {markdown:previous.markdown, sentAt:previous.sentAt, outgoing:previous.sender === actor.key};
@@ -49,7 +82,8 @@ export function workDocument(tx, actor, now, cmd) {
   catch (error) { return {status:400,error:error.message}; }
   if (doc.id !== cmd.id || doc.issuer !== actor.name) return {status:403,error:'The authenticated issuer must match the document.'};
   if (row) {
-    if (visible(previous,actor) && previous.sender === actor.key && previous.markdown === markdown && previous.recipientSeat === (cmd.recipientSeat ?? null))
+    if (visible(previous,actor) && previous.sender === actor.key && previous.markdown === markdown && previous.recipientSeat === (cmd.recipientSeat ?? null) &&
+        (cmd.binding===undefined || cmd.binding===deliveryBinding(actor,previous.recipient,cmd.recipientSeat,doc.id,digest(markdown))))
       return {markdown,sentAt:previous.sentAt,outgoing:true};
     return {status:409,error:'A different document already uses the identifier.'};
   }
@@ -66,6 +100,8 @@ export function workDocument(tx, actor, now, cmd) {
       doc.unit !== decodeTextMe(invoice.markdown).unit) return {status:409,error:'Receipt and invoice do not match.'};
     contact = {key:invoice.recipient, name:invoice.to};
   }
+  if(cmd.binding!==undefined && cmd.binding!==deliveryBinding(actor,contact.key,cmd.recipientSeat,doc.id,digest(markdown)))
+    return {status:409,error:'TextMe delivery identity changed.'};
   table.insert({id:key,category:'textme',data:JSON.stringify({sender:actor.key,recipient:contact.key,from:actor.name,to:contact.name,
     sentAt:now,kind:doc.kind,recipientSeat:cmd.recipientSeat ?? null,markdown})});
   return {markdown,sentAt:now,outgoing:true};
