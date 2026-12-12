@@ -83,3 +83,35 @@ test('a movement recorder branch or blocked step cannot claim title motion as pl
   game.setLocalStepAdmission(()=>true);game.step(12);
   assert.notEqual(game.playerSavePositionKey(),key);
 });
+
+test('Start during the Revive slalom leaves enough court to coast to rest without input',()=>{
+  // Cover the northbound turn, two saved approaches and a repeat after the shuffle.
+  for(const [deviceId,draw,first,last] of [
+    [undefined,.3,680,730],['subgame-1',.05,651,656],
+    ['subgame-2',.3,755,765],['subgame-2',.3,1595,1605],
+    ['subgame-3',.3,783,789],['hollow-soul',.3,742,748]
+  ]){
+    for(let tick=first;tick<=last;tick++){
+      const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>draw});
+      try{
+        const world=createWorldPlay(game,()=>null,()=>{});
+        game.start({deviceId});
+        const key=game.playerSavePositionKey(),label=(deviceId??'default')+' at '+tick;
+        game.step(tick);
+        const before=game.getState();
+        assert.equal(before.openingActivity?.name,'Revive slalom',label);
+        world.takeOver();
+        assert.deepEqual(game.getState().actor,before.actor,label);
+        assert.equal(game.getState().openingActivity,undefined,label);
+        for(let n=1;n<=180;n++){
+          game.step(1);
+          assert.equal(game.getState().actor.inVoid,false,label+' + '+n);
+        }
+        assert.equal(game.getState().actor.grounded,true,label);
+        assert.equal(game.playerSavePositionKey(),key,label);
+        game.press('right');game.step(12);
+        assert.notEqual(game.playerSavePositionKey(),key,label);
+      }finally{game.destroy();}
+    }
+  }
+});
