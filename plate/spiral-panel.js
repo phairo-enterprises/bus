@@ -85,7 +85,7 @@ export function spiralPanel({portals,actor,levelNumber,startRun,claim,hasPlate,f
 export function spiralMarker(root,openBoard){
   const mark=document.createElement('button');mark.type='button';
   mark.style.cssText='position:absolute;z-index:2;pointer-events:none;transform:translate(-50%,-100%);'+
-    'border-bottom:2px solid #75e0ca;background:#0b142be8;color:#f1fbff;padding:2px 6px;white-space:nowrap;font:600 12px system-ui';
+    'border-bottom:2px solid #75e0ca;background:#0b142be8;color:#f1fbff;padding:2px 6px;white-space:nowrap;font:600 12px monospace';
   let displayed=null;
   mark.onclick=()=>{if(displayed)openBoard(displayed.level);};
   mark.hidden=true;root.append(mark);

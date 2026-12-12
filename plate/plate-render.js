@@ -536,7 +536,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const bitmap=canvas.ownerDocument.createElement('canvas');
     bitmap.width=384; bitmap.height=64;
     const ctx=bitmap.getContext('2d');
-    ctx.fillStyle=tesseractLook?'#f0efff':'#dfede9'; ctx.font='bold 36px sans-serif';
+    ctx.fillStyle=tesseractLook?'#f0efff':'#dfede9'; ctx.font='bold 36px monospace';
     ctx.textAlign='center'; ctx.textBaseline='middle';
     locusText.fill(ctx,text,192,33,360);
     const texture=perMap(new T.CanvasTexture(bitmap));

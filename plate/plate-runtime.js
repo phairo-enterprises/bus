@@ -365,7 +365,7 @@ export function createPlateGame(canvas, options={}) {
         !actor.nookRide && actor.grounded && Boolean(nookMouthAt(map,actor,scale)),
       canRecall:!bonus && inVoid && map.space?.gravityFluid!==null, canStopDrift:!bonus && inVoid && map.space?.gravityFluid===null,
       hasDash:(!inVoid && (skills.groundDash || skills.airDash)) || Boolean(map.tagPad && (cast.active==='tangy' || cast.active==='spicy')), canWarp:!bonus && (inVoid || map.campaign!=='Subgame Zero'),
-      courseLoading:Boolean(loadingMap),terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'Loading courtyard terrain':notice
+      courseLoading:Boolean(loadingMap),terrainLoading:waitingForTerrain,passage:nearbyPassage(), warpSequence, warpDistance, lastWarpWasRecall, race:raceDisplay(), notice:waitingForTerrain?'':notice
     };
   }
   function emit() { revision++; onChange(getState()); }
@@ -552,7 +552,7 @@ export function createPlateGame(canvas, options={}) {
       if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
       const request={id,storyFile};
       loadingMap=request;
-      notice='Loading '+target.name;
+      notice='';
       prepareMap(id).then(()=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;
@@ -574,7 +574,7 @@ export function createPlateGame(canvas, options={}) {
       if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
       const request={id,storyFile};
       loadingMap=request;
-      notice='Checking local copy evidence for '+target.name;
+      notice='';
       checkScenarioCopy(requirement,options.copyEvidenceStore).then(result=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;
