@@ -166,7 +166,10 @@ export function createPlateGame(canvas, options={}) {
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
   const cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame?.bind(globalThis);
   let revision=0, arrival=0;
-  const clearInput = () => {clearDirections();held=cleanInput(); edges=cleanInput(); stick=null;turnStick=null;dashDirection=null;};
+  const clearInput = () => {
+    if(map.campaign==='Rat Race')predictionRevision++;
+    clearDirections();held=cleanInput();edges=cleanInput();stick=null;turnStick=null;dashDirection=null;
+  };
 
   function closestDevice(requestedId) {
     if (map.id !== hubId) return null;
@@ -322,6 +325,22 @@ export function createPlateGame(canvas, options={}) {
     if(bonus)return jumpOnly;
     if(map.tagPad && (cast.active==='janky' || cast.active==='dicey'))return jumpOnly;
     return (map.id===hubId || map.engineTutorial) && movement.id==='gravy' && movement.gears ? courtyardGravy : abilities;
+  }
+  function stepAbilities(available) {
+    return map.componentRoute?available:movement===gravyPlan || available===courtyardGravy ?
+      (map.campaign==='Subgame Zero' || available.groundJump ? available : {...available,groundJump:true}) :
+      abilities.groundDash || abilities.airDash;
+  }
+  function fellBelowCourse(course,body){
+    return !course.space?.plates && body.y>650*scale;
+  }
+  function applyDepthStick(input){
+    if(map.depthCourse && input.stick){
+      const {x,z}=input.stick, threshold=Math.floor(Math.max(Math.abs(x),Math.abs(z))*424/1024);
+      if(Math.abs(x)>threshold)input[x<0?'left':'right']=true;
+      if(Math.abs(z)>threshold)input[z<0?'forward':'backward']=true;
+      input.stick=null;
+    }
   }
   function getState() {
     const closest=closestDevice();
@@ -539,7 +558,11 @@ export function createPlateGame(canvas, options={}) {
     setWorldLayout(baseWorldLayout,true);
     return archiveDeck?.arrival??null;
   }
-  function moveToMap(id, keepInput=false, storyFile=null,entry=null,admittedTarget=null) {
+  function moveToMap(id,keepInput=false,storyFile=null,entry=null,onEntered) {
+    return advanceMapEntry({id,keepInput,storyFile,entry,onEntered});
+  }
+  function advanceMapEntry(request,admittedTarget=null) {
+    const {id,keepInput,storyFile,entry}=request;
     const target=catalog.get(id);
     if (!target) return false;
     const bonusStory=playableBonusChapter(target);
@@ -547,39 +570,41 @@ export function createPlateGame(canvas, options={}) {
     const singleChapter=entry==='bonus-chapter' && map.id===hubId;
     if(bonusStory && !singleChapter && bonusStory!==bonusRoute.chapters[0] && (!bonus || entry!=='bonus-portal' ||
       bonus.nextId!==id || bonus.journey.carry!==bonus.story.carryOut))return false;
+    // Reuse the pending read or admission, but keep the entire latest launch
+    // together, including a deliberate switch back to independent play.
+    if(loadingMap?.id===id){
+      Object.assign(loadingMap,request);
+      return true;
+    }
     if(Number.isInteger(target.chunk) && !target.platforms && options.loadMap){
-      if(loadingMap?.id===id){if(storyFile)loadingMap.storyFile=storyFile;return true;}
       if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
-      const request={id,storyFile};
       loadingMap=request;
       notice='';
       prepareMap(id).then(()=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;
-        if(!moveToMap(id,keepInput,request.storyFile,entry) && bonus && entry==='bonus-portal'){
+        if(!advanceMapEntry(request) && bonus && request.entry==='bonus-portal'){
           loadingMap=null;bonus.missingSuccessor();
         }
         emit();
       }).catch(error=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;failedMap={id,retry:Date.now()+3000};
-        if(bonus && entry==='bonus-portal')bonus.missingSuccessor();
+        if(bonus && request.entry==='bonus-portal')bonus.missingSuccessor();
         notice=error?.code==='source-scenario-mismatch'?error.message:'Connect to download '+target.name+'.';emit();
       });
       return true;
     }
     const requirement=copyScenarioRequirement(target.sourceScenario);
     if(admittedTarget!==target && (requirement.kind==='required' || requirement.kind==='incomplete')){
-      if(loadingMap?.id===id){if(storyFile)loadingMap.storyFile=storyFile;return true;}
       if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
-      const request={id,storyFile};
       loadingMap=request;
       notice='';
       checkScenarioCopy(requirement,options.copyEvidenceStore).then(result=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;
         if(result.allowed){
-          moveToMap(id,keepInput,request.storyFile,entry,target);
+          advanceMapEntry(request,target);
         }else{
           // Holding an exit open must not interrupt a camera, picker or preview.
           // A fresh launch or explicit portal interaction retries immediately.
@@ -589,7 +614,7 @@ export function createPlateGame(canvas, options={}) {
           if(result.gameId)options.onCopyEvidenceRequired?.(result.gameId,result.message,()=>{
             if(!active || loadingMap || failedMap!==refusal || map.id!==origin)return false;
             failedMap=null;
-            const queued=moveToMap(id,keepInput,request.storyFile,entry);
+            const queued=advanceMapEntry(request);
             if(queued)emit();
             return queued;
           });
@@ -610,7 +635,13 @@ export function createPlateGame(canvas, options={}) {
     carryingTag=false;
     if(boarded)leaveSeat();
     if (map.id===hubId && target.id!==hubId) parked={actor:{...actor},movement};
-    if(bonus || target.bonus || map.id!==target.id)playClock.reset();
+    // A race launch starts a fresh plan even on the same course. A cabinet
+    // approach or a released direction cannot choose the first movement.
+    // A continuing fall on the same map still keeps the current inputs.
+    const raceBoundary=(map.campaign==='Rat Race' || target.campaign==='Rat Race') &&
+      (map.id!==target.id || !keepInput);
+    if(raceBoundary)lastTravel={x:0,z:0,stick:null};
+    if(bonus || target.bonus || map.id!==target.id || raceBoundary)playClock.reset();
     if(target.bonus){
       const continuing=entry==='bonus-portal' && bonus;
       const next=catalog.get(target.next);
@@ -654,6 +685,7 @@ export function createPlateGame(canvas, options={}) {
       placeActor(bonusEntrance,{arrival:true});
       notice='Returned to the Dev Spiral.';
     }
+    request.onEntered?.();
     return true;
   }
   async function prepareMap(id) {
@@ -689,10 +721,10 @@ export function createPlateGame(canvas, options={}) {
     placeActor(pose);
     emit();return true;
   }
-  function enterMap(id, storyFile) {
+  function enterMap(id, storyFile, onEntered) {
     if (!catalog.has(id)) return false;
     failedMap=null;
-    if(!moveToMap(id,false,storyFile))return false;
+    if(!moveToMap(id,false,storyFile,null,onEntered))return false;
     emit();
     return true;
   }
@@ -758,10 +790,13 @@ export function createPlateGame(canvas, options={}) {
   }
   // A server checkpoint, an authored destination and a demo handoff all place
   // the existing body on the current plate, using its integer position units.
-  function placeActor(pose, {arrival: arrived = false, wireMillimetres = false} = {}) {
+  function placeActor(pose, {arrival: arrived = false, wireMillimetres = false, destination = false} = {}) {
     if (!pose || ![pose.x,pose.y,pose.z].every(Number.isFinite)) return false;
     let x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
     if (![x,y,z].every(Number.isSafeInteger)) return false;
+    // An accepted local landmark replaces a pending launch even when the
+    // player is already in the courtyard. Ordinary pose updates do not.
+    if(destination && map.id===hubId){loadingMap=null;failedMap=null;}
     if(globRun)globClass=null;
     if((map.raceRecordId || map.componentRoute) && race)race.ranked=false;
     if (map.id===hubId && stream && !stream.around(pose.x,pose.z,960)) {
@@ -843,9 +878,19 @@ export function createPlateGame(canvas, options={}) {
   function near(x,y,radiusX=27,radiusY=48,z=0) {
     return (!map.depthCourse || Math.abs(actor.z-z*scale)<=20*scale) && Math.abs(actor.x-x*scale)<=radiusX*scale && Math.abs(actor.y-y*scale)<=radiusY*scale;
   }
+  function enterSuccessor() {
+    const entered=moveToMap(map.next,true);
+    // A streamed finish can reject before the next frame observes loading.
+    // Retire the finished plan now, leaving actual held controls intact.
+    if(entered && loadingMap && race && finishReported){
+      lastTravel={x:0,z:0,stick:null};
+      if(playClock.state)playClock.reset({sameScene:true});
+    }
+    return entered;
+  }
   function finish() {
     if(finishReported && map.next && failedMap?.id===map.next && Date.now()>=failedMap.retry &&
-      near(...map.exit,32,60))return moveToMap(map.next,true);
+      near(...map.exit,32,60))return enterSuccessor();
     if (!map.exit || finishReported || !near(...map.exit,32,60)) return false;
     if(race?.components && (!actor.grounded || Math.abs(actor.y/scale-map.exit[1])>4 ||
       !map.coins.some((p,i)=>p.component===movement.id && race.found.has(i))))return false;
@@ -862,7 +907,7 @@ export function createPlateGame(canvas, options={}) {
       result={ticks:elapsed,bestTicks:currentRaceBest(),gateCount:race.gateIndex,ranked:race.ranked};
       if(race.components)result.component=movement.id;
     }
-    if (map.next && catalog.has(map.next)) moveToMap(map.next,true);
+    if (map.next && catalog.has(map.next)) enterSuccessor();
     else {
       moveToMap(hubId);
       notice=oldMap.name+' complete';
@@ -929,6 +974,7 @@ export function createPlateGame(canvas, options={}) {
     if (device) {selected=device; emit(); onDevice(device); return true;}
     if (deviceId) return false;
     if(monkey.use(map,actor)){
+      predictionRevision++;
       if(monkey.equipped && race)race.ranked=false;
       emit();return true;
     }
@@ -1020,21 +1066,42 @@ export function createPlateGame(canvas, options={}) {
       return;
     }
     const sourceMap=map, generation=predictionRevision, plan=currentMovement(), skills=currentAbilities();
+    // Plate Runner uses the same built-in jump and earned dash as live play.
+    const racing=sourceMap.campaign==='Rat Race';
+    const projectedSkills=racing?stepAbilities(skills):skills;
     const candidates=[...new Set([draft.choice,...turnChoices])].map(choice=>({
       choice,body:structuredClone(actor),script:turnScript(choice)
     }));
     if((skills.groundJump || skills.airJump) && draft.ability!=='jump')candidates.push({choice:'jump',body:structuredClone(actor),script:turnScript(draft.choice,'jump')});
     if((skills.groundDash || skills.airDash) && draft.ability!=='dash')candidates.push({choice:'dash',body:structuredClone(actor),script:turnScript(draft.choice,'dash')});
     const start=movementTick,worldStart=tick;
-    for(const candidate of candidates)candidate.outcome={contact:false,landing:false};
+    for(const candidate of candidates){
+      candidate.outcome={contact:false,landing:false};
+      if(racing && sourceMap.monkey)candidate.climb=monkey.copyMotion();
+    }
     for(let offset=0;offset<5*PLATE_HZ;offset+=15){
-      for(const {choice,body,script,outcome} of candidates){
+      for(const candidate of candidates){
         if(map!==sourceMap || predictionRevision!==generation)return;
+        const {choice,script,outcome}=candidate;
+        let {body,climb}=candidate;
         for(let i=offset;i<offset+15;i++){
           const branch=reactionChoice(script.choice,outcome.contact,outcome.landing,script),grounded=body.grounded;
-          stepPlateBody(body,turnPlateInput(script,i===0,branch),plan,sourceMap,limitX,skills,script.basis,start+i,worldStart+i+1,outcome);
-          outcome.landing ||= !grounded && body.grounded;
-          if((i-offset)%5===4 && i!==offset+14)yield null;
+          const input=turnPlateInput(script,i===0,branch);
+          if(racing)applyDepthStick(input);
+          if(!climb?.step(sourceMap,body,input)){
+            stepPlateBody(body,input,climb?.boosted?monkeyBurstPlan:plan,sourceMap,limitX,projectedSkills,script.basis,start+i,worldStart+i+1,outcome);
+            outcome.landing ||= !grounded && body.grounded;
+          }
+          // The same-course fall restarts this branch without changing
+          // the committed input or running live pickup and record hooks.
+          if(racing && !sourceMap.fallTo && fellBelowCourse(sourceMap,body)){
+            body=candidate.body=spawnPlateBody(...sourceMap.spawn,sourceMap);
+            climb=candidate.climb=null;
+          }
+          if((i-offset)%5===4 && i!==offset+14){
+            yield null;
+            if(map!==sourceMap || predictionRevision!==generation)return;
+          }
         }
         yield {x:body.x/scale,y:body.y/scale,z:body.z/scale,choice,seconds:(offset+15)/PLATE_HZ};
       }
@@ -1147,22 +1214,14 @@ export function createPlateGame(canvas, options={}) {
          input.dive || input.teleport || input.dash || input.nookEngage || input.crawl || actor.eyeManeuver))openingOrigin=null;
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
-    if(map.depthCourse && input.stick){
-      const {x,z}=input.stick, threshold=Math.floor(Math.max(Math.abs(x),Math.abs(z))*424/1024);
-      if(Math.abs(x)>threshold)input[x<0?'left':'right']=true;
-      if(Math.abs(z)>threshold)input[z<0?'forward':'backward']=true;
-      input.stick=null;
-    }
+    applyDepthStick(input);
     const x=actor.x, y=actor.y, z=actor.z;
     const recall=input.teleport && bodyInVoid(map,actor);
     if (bonus || (map.campaign==='Subgame Zero' && !recall)) input.teleport=false;
     if (!parkedMovement && input.teleport && map.id===hubId) beforeDeparture();
     const place=!parkedMovement && map.id===hubId && attachedPlace();
     const priorPlatePose=place && bodyPose(actor);
-    const available=currentAbilities();
-    const skills=map.componentRoute?available:movement===gravyPlan || available===courtyardGravy ?
-      (map.campaign==='Subgame Zero' || available.groundJump ? available : {...available,groundJump:true}) :
-      abilities.groundDash || abilities.airDash;
+    const skills=stepAbilities(currentAbilities());
     const basis=playbackScript?.basis ?? (map.space && controller==='play' ?
       options.cameraBasis?.(map.id,arrival) ?? eyeBasis() : openingActivities && map.id===hubId ?
         {rightX:BASIS_SCALE,rightZ:0}:null);
@@ -1215,7 +1274,7 @@ export function createPlateGame(canvas, options={}) {
       return;
     }
     const hazard=currentSweeper();
-    if ((!map.space?.plates && actor.y>650*scale) || (hazard && near(hazard.x,hazard.y,9,22))) {
+    if (fellBelowCourse(map,actor) || (hazard && near(hazard.x,hazard.y,9,22))) {
       const previous=map.id;
       moveToMap(map.fallTo&&catalog.has(map.fallTo) ? map.fallTo : map.id,true);
       if (previous!==map.id) notice='Fell to '+map.name;
@@ -1265,9 +1324,13 @@ export function createPlateGame(canvas, options={}) {
       if(usesPressureTurns(map))options.onTurnPlayback?.(playClock.state);
     }
     const initialArrival=arrival;
+    const initialRaceMap=controller==='play' && map.campaign==='Rat Race'?map:null;
     for(let i=0;i<count;i++){
       const priorTick=tick;
       oneTick(Boolean(playbackScript));
+      // A warm finish can change maps without changing arrival. Let the
+      // board release the old controls before any tick on the new course.
+      if(initialRaceMap && map!==initialRaceMap)break;
       if(playbackScript && priorTick===tick){playClock.defer(count-i);break;}
       if(playbackScript && initialArrival!==arrival){playClock.reset();break;}
     }
@@ -1332,7 +1395,10 @@ export function createPlateGame(canvas, options={}) {
     loadingMap=null;
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
   }
-  function setHasDash(value) {abilities.groundDash=value===true;emit();}
+  function setHasDash(value) {
+    if(map.campaign==='Rat Race' && abilities.groundDash!==(value===true))predictionRevision++;
+    abilities.groundDash=value===true;emit();
+  }
   function advanceCityDrift(plates,now,serverOwnsBody){
     const drifts=plates.layout.drifts;
     let rider;

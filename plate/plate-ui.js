@@ -1018,7 +1018,7 @@ function switchToDemo() {
   updateHud(game.getState());
   canvas.focus({preventScroll:true});
 }
-function enter(id, storyFile, keepTextView=false) {
+function enter(id, storyFile, keepTextView=false, onEntered) {
   if (isHollowSoul()) return;
   if (reviveActive()) {
     if (id === hubId) closeRevive();
@@ -1035,7 +1035,7 @@ function enter(id, storyFile, keepTextView=false) {
   }
   if (!keepTextView) closeDialog();
   if (keepTextView) world.takeOver(); else takeControl();
-  if (game.enterMap(id, storyFile)) {
+  if (game.enterMap(id, storyFile, onEntered)) {
     if(id===hubId)scheduleCityExamples();
     if(transfer){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     updateHud(game.getState());
@@ -1079,13 +1079,14 @@ async function recordGlobSet({id,level,proof,count,ticks,timeClass}) {
     await keepGlobSet({...record,status:value?.status ?? 'Verification incomplete',receipt:value,error});
 }
 function retryGlobCourse(level) {
-  if(game.getState().mapId!==level){
-    // Earlier stages can be practiced with the current inventory while the
-    // selected file keeps its campaign checkpoint, pickups and equipment.
-    globPracticeFile=activeFile??globPracticeFile;
+  if(game.getState().mapId===level){enter(level);return;}
+  // Keep saving the current story until the practice stage actually opens.
+  const file=activeFile,practice=globPracticeFile;
+  enter(level,undefined,false,()=>{
+    if(activeFile!==file || globPracticeFile!==practice)return;
+    globPracticeFile=file??practice;
     activeFile=null;
-  }
-  enter(level);
+  });
 }
 function globReceiptText(receipt) {
   const labels={
@@ -1134,9 +1135,10 @@ function openGlobs(settledReceipt,present=openDialog) {
   if(globPracticeFile && !activeFile){
     const file=globPracticeFile,slot=preferences.files[file];
     if(slot?.map)trial.append(button('Resume '+file+' file at '+(knownMaps.get(slot.map)?.name??slot.map),()=>{
-      enter(slot.map,slot);
-      // Practice starts from a loaded campaign checkpoint.
-      if(game.getState().mapId===slot.map){activeFile=file;globPracticeFile=null;}
+      enter(slot.map,slot,false,()=>{
+        if(activeFile || globPracticeFile!==file || preferences.files[file]!==slot)return;
+        activeFile=file;globPracticeFile=null;
+      });
     }));
   }
   const exchange=button('Creator currencies and exchange',()=>openDialog('currency-exchange','Creator currencies and exchange',creatorCurrencyPanel(exchangeCall)));
@@ -2230,14 +2232,25 @@ let transfer=null;
 const chamberActions=tex('nav','','cabinet-transfer-actions');
 chamberActions.hidden=true;
 chamberActions.setAttribute('aria-label','Cabinet loading zone');
-const retryChamberGame=button('Retry destination',()=>prepareCabinetTransfer(transfer));
-chamberActions.append(retryChamberGame,button('Return to cabinet',()=>finishCabinetTransfer(false)));
 root.append(chamberActions);
+
+function mountChamberActions(){
+  // A queued click still belongs to the visit that mounted its button.
+  const controls={};
+  controls.retry=button('Retry destination',()=>{
+    if(transfer?.controls===controls && !controls.retry.hidden)void prepareCabinetTransfer(transfer);
+  });
+  controls.back=button('Return to cabinet',()=>{
+    if(transfer?.controls===controls)finishCabinetTransfer(false);
+  });
+  chamberActions.replaceChildren(controls.retry,controls.back);
+  return controls;
+}
 
 async function prepareCabinetTransfer(current){
   if(!current || current.loading)return;
   current.loading=true;
-  retryChamberGame.hidden=true;
+  current.controls.retry.hidden=true;
   try{
     let ready;
     if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign',()=>{
@@ -2259,7 +2272,7 @@ async function prepareCabinetTransfer(current){
     current.ready=ready;
   }catch(error){
     if(transfer!==current)return;
-    retryChamberGame.hidden=false;
+    current.controls.retry.hidden=false;
     if(error.cabinetMessage)toast(error.message);
     else if(isLocalEdition(current.destination) && [401,403].includes(error.status))
       toast('This seat could not open the local journal. Use the original browser profile and save folder.');
@@ -2293,6 +2306,7 @@ function loadCabinetScene(device,launch,destination=null) {
   if(!game.enterExhibit(zone)){transfer=null;return;}
   if(still.width && still.height){source.after(still);transfer.still=still;}
   transfer.angles=renderer.viewAngles();
+  transfer.controls=mountChamberActions();
   void prepareCabinetTransfer(transfer);
   chamberActions.hidden=false;
   canvas.focus({preventScroll:true});
@@ -3044,8 +3058,10 @@ function openMaps() {
   const [groupField,group] = makeSelect('Collection', groups.map(g => [g,g]), game.getState().map.campaign);
   const [mapField,selection] = makeSelect('Map', []);
   const detail = tex('p',''), launch = button('Enter blockout', () => {
-    activeFile = null;globPracticeFile=null;
-    enter(selection.value);
+    const file=activeFile,practice=globPracticeFile;
+    enter(selection.value,undefined,false,()=>{
+      if(activeFile===file && globPracticeFile===practice){activeFile=null;globPracticeFile=null;}
+    });
   }, 'start');
   const describe = () => { detail.textContent = knownMaps.get(selection.value)?.description || ''; };
   const refresh = () => {
@@ -3642,9 +3658,11 @@ const textNavigation=createTextNavigation({
   hold,use:interact,setManualDriving:manual=>changeDriving({manual}),isOpen:textViewActive,
   prepareMovement(){if(freeFlight())switchPlateView('follow');},
   enterMap(id){
-    // Map blockouts use the independent play slot; never advance an open story save.
-    activeFile=null;globPracticeFile=null;
-    return enter(id,undefined,true);
+    // Independent play owns the slot only after the chosen map opens.
+    const file=activeFile,practice=globPracticeFile;
+    return enter(id,undefined,true,()=>{
+      if(activeFile===file && globPracticeFile===practice){activeFile=null;globPracticeFile=null;}
+    });
   },
   selectDevice(id){selectDevice(id);return game.getState().selectedDeviceId===id;},
   guestScene(){
