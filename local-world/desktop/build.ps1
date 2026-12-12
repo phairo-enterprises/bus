@@ -33,6 +33,11 @@ try {
     & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" @refs /reference:System.Windows.Forms.dll /reference:System.Drawing.dll (Join-Path $PSScriptRoot 'Desktop.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Compiling the Windows host failed.' }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Benchmark Windows.cmd') -Destination $target -Force
+    foreach ($resolution in @('4K','8K')) {
+        $launcher = Join-Path $target ("Initiate Immersion " + $resolution + ".cmd")
+        $command = 'start "" "%~dp0World Desktop.exe" --' + $resolution.ToLowerInvariant()
+        [IO.File]::WriteAllLines($launcher, @('@echo off', $command), [Text.Encoding]::ASCII)
+    }
     $scripts = New-Item -ItemType Directory -Force (Join-Path $target 'local-world/desktop')
     foreach ($name in @('server-bridge.mjs','benchmark.js')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $scripts.FullName -Force

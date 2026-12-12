@@ -67,7 +67,7 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     const observationMap={hidden:true,style:{},clientWidth:78,clientHeight:39,parentElement:dock,
       getContext:()=>ctx,setAttribute(){},getAttribute(){}};
     dock.children=[observationMap];
-    const runtime={renderer,THREE:T,ObservationMap,observationMap,minimapPins,createPinMapFrame,
+    const runtime={renderer,THREE:T,ObservationMap,observationMap,minimapPins,createPinMapFrame,feeds:[],
       arcadeColors,performance,normal:1,hologram:ObservationMap.layer.hologram,layout:'second',viewMode:'second'};
     const paint=runInNewContext('let preparePinMap,lastPinSample,mapWork;\n'+paintPanes+drawMap+'\ndrawMap',runtime);
     function pane(type,time){
@@ -105,8 +105,12 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     minimapPins.update(mapId,'spawn',{enabled:false});
     runtime.time=222;
     paint();
-    assert.equal(shapes.length,0,'disabled pins leave no fully lit surfaces');
-    assert.ok(fills>0,'faint local geometry remains');
+    assert.ok(shapes.length>0,'the compact map stays visible without an enabled pin');
+    minimapPins.remove(mapId,'spawn');
+    runtime.time=223;
+    paint();
+    assert.ok(shapes.length>0 && fills>0,'a fresh profile receives bright local geometry without creating a pin');
+    assert.equal(minimapPins.forMap(mapId).length,0);
     for(const type of ['point','directional']){
       assert.notDeepEqual(moved[type],first[type],type+' pin after walking');
       assert.notDeepEqual(turned[type],moved[type],type+' pin after turning');

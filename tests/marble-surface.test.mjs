@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {avatarArt,avatarMaterial,createAvatarEyeMesh,drawGravyAvatar} from '../plate/gravy-avatar.js';
+import {avatarArt,avatarMaterial,createAvatarEyeMesh,drawGravyAvatar,preloadResidentArt} from '../plate/gravy-avatar.js';
 import {ZERO_CAST} from '../plate/zero-cast.js';
 import {paintMarbleShell} from '../plate/marble-surface.js';
 import {createMarbleMotion,finishForSlot,peerFinish} from '../plate/marble-motion.js';
@@ -217,6 +217,75 @@ test('one rotating rim cue wraps at the pixel edge and remains bright at whole-p
   assert.equal(at(near,32,32)[3],0,'interior remains available for the original finish');
   body.update(actor,eye,.32);
   assert.equal(body.mesh.material.map,null);
+});
+
+test('an orbit exposes the inside of a stationary marble in world axes without repainting a repeated view',()=>{
+  const camera=new T.PerspectiveCamera(),body=createAvatarEyeMesh(T,x=>x);
+  for(const marbleFinish of ['spiral','glass','crystal']){
+    const read=(yaw,pitch,roll=0)=>{
+      camera.rotation.set(pitch,yaw,roll,'YXZ');
+      camera.position.set(0,0,100).applyQuaternion(camera.quaternion).add(eye);
+      camera.updateMatrixWorld();
+      body.update({...actor,marbleFinish},eye,.32,1,camera);
+      return body.mesh.material.map.image.data.slice();
+    };
+    const front=read(0,0),side=read(Math.PI/2,0),above=read(0,-Math.PI/2),bank=read(0,0,.65);
+    const images=[front,side,above,bank];
+    // Count changed interior pigment only. A sliding glint on a static
+    // billboard must not pass the orbit test.
+    for(const [index,a] of images.entries())for(const b of images.slice(0,index)){
+      let changed=0;
+      for(let i=0;i<a.length;i+=4){
+        if(a[i]===b[i] && a[i+1]===b[i+1] && a[i+2]===b[i+2])continue;
+        if(a[i]===246 || b[i]===246)continue;
+        changed++;
+      }
+      assert.ok(changed>150,marbleFinish+' '+changed);
+    }
+    assert.deepEqual(read(0,0),front);
+    const {map}=body.mesh.material,revision=map.version;
+    read(0,0);
+    assert.equal(map.version,revision);
+    assert.equal(body.mesh.children.length,0);
+    assert.equal(body.mesh.material.opacity,.32);
+  }
+});
+
+test('near residents share preloaded angled portraits with Canvas and preserve the sprite silhouette',t=>{
+  const doc={createElement(){
+    const canvas={ownerDocument:doc};
+    const ctx={canvas,globalAlpha:1,save(){},restore(){},
+      createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)}),
+      putImageData(image){this.pixels=image.data;},drawImage(image){this.source=image;}};
+    canvas.getContext=()=>ctx;
+    return canvas;
+  }};
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'document');
+  Object.defineProperty(globalThis,'document',{configurable:true,value:doc});
+  t.after(()=>previous?Object.defineProperty(globalThis,'document',previous):delete globalThis.document);
+  const own=x=>x,initialized=new Set(),camera=new T.PerspectiveCamera();
+  preloadResidentArt(T,own,{initTexture:map=>initialized.add(map)});
+  const tint=0x00ffff,ctx=doc.createElement().getContext('2d');
+  for(const finish of finishes){
+    const view=camera.matrixWorld.elements;
+    const read=()=>avatarMaterial(T,own,tint,false,finish,view);
+    camera.rotation.set(0,0,0);camera.position.set(0,0,100);camera.updateMatrixWorld();
+    const material=read(),{map}=material,revision=map.version;
+    assert.ok(initialized.has(map));
+    assert.equal(material.isSpriteMaterial,true);
+    const pixels=()=>map.image.getContext('2d').pixels.slice();
+    const front=pixels();
+    camera.position.set(0,0,200);camera.updateMatrixWorld();
+    assert.equal(read(),material);assert.equal(map.version,revision);
+    camera.position.set(150,80,0);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+    assert.equal(read(),material);assert.equal(map.version,revision+1);
+    const side=pixels();
+    assert.notDeepEqual(side,front);
+    assert.deepEqual(side.filter((v,i)=>i%4===3),front.filter((v,i)=>i%4===3));
+    drawGravyAvatar(ctx,32,32,20,null,null,tint,true,false,1,undefined,finish,view);
+    assert.deepEqual(ctx.source.getContext('2d').pixels,side);
+    assert.equal(read(),material);assert.equal(map.version,revision+1);
+  }
 });
 
 test('peer sprites and thumbnails reuse the same finished portrait under the costume',t=>{

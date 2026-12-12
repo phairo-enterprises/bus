@@ -20,11 +20,11 @@ const farLayer = 1;
 const hiddenLayer = 2;
 const secondFarLayer = 4;
 
-export function fieldObserver(avatar){
+export function fieldObserver(avatar,eye){
   const unit=PLATE_UNITS_PER_METRE;
-  // The aperture, visibility planes and field spheres share the physical
-  // eye, 16 authored units above the actor's base.
-  return {x:avatar.x/unit,y:(16-avatar.y)/unit,z:(avatar.z??0)/unit,
+  // A map portrait stays at the body center. The visible fields follow the
+  // same lens as the clip planes and the depth buffer at the eye endpoint.
+  return {x:(eye?.x??avatar.x)/unit,y:(eye?.y??(16-avatar.y))/unit,z:(eye?.z??avatar.z??0)/unit,
     pitch:avatar.lookPitch??0,roll:avatar.lookRoll??0,heading:eyeHeading(avatar)};
 }
 
@@ -148,7 +148,8 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     rearDeck=volume?.rearDeck;
     if(!timedFrame)panorama.beginFrame();
     const unit = PLATE_UNITS_PER_METRE;
-    const bodies = [fieldObserver(actor)];
+    const eye=volume?.opticalEye;
+    const bodies = [fieldObserver(actor,eye)];
     bodies[0].halfAngle=Math.PI;
     if (camera) {
       camera.getWorldDirection(cameraForward);
@@ -160,7 +161,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       lastScope = {x:scope.x, y:scope.y, z:scope.z??0, lookX:scope.lookX, lookZ:scope.lookZ, facing:scope.facing};
       bodies.push(fieldObserver(scope));
     }
-    mapBodies = bodies;
+    mapBodies = eye?[fieldObserver(actor),bodies[1]]:bodies;
     for (const [i,field] of fields.entries()) {
       const body=bodies[i];
       if (body) field.origin.set(body.x*unit,body.y*unit,body.z*unit);

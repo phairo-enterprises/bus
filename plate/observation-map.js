@@ -10,7 +10,7 @@ globalThis.ObservationMap=(()=>{
   ];
   let mode='second',automatic=true,visibility=0;
   const sizes=['off','small','medium','large'];
-  let size='large';
+  let size='small';
   try{const saved=globalThis.localStorage?.getItem('max.minimap-display-size');if(sizes.includes(saved))size=saved;}catch{}
   function setSize(value){
     if(!sizes.includes(value))return;
@@ -18,10 +18,11 @@ globalThis.ObservationMap=(()=>{
     try{globalThis.localStorage?.setItem('max.minimap-display-size',value);}catch{}
   }
   const scales=[1,.55,1.75],maxPanes=8;
+  const sources=[...scales,'first','regular'];
   let panes=[1];
   try{
     const saved=JSON.parse(globalThis.localStorage?.getItem('max.plate.minimaps.v1')??'null');
-    if(Array.isArray(saved) && saved.length && saved.length<=maxPanes && saved.every(scale=>scales.includes(scale)))panes=saved;
+    if(Array.isArray(saved) && saved.length && saved.length<=maxPanes && saved.every(source=>sources.includes(source)))panes=saved;
   }catch{}
   function storePanes(){try{globalThis.localStorage?.setItem('max.plate.minimaps.v1',JSON.stringify(panes));}catch{}}
   function addPane(){
@@ -33,7 +34,7 @@ globalThis.ObservationMap=(()=>{
     panes.splice(index,1);storePanes();return true;
   }
   function setPaneScale(index,scale){
-    if(!Number.isInteger(index) || index<0 || index>=panes.length || !scales.includes(scale))return false;
+    if(!Number.isInteger(index) || index<0 || index>=panes.length || !sources.includes(scale))return false;
     panes[index]=scale;storePanes();return true;
   }
   function select(value){
@@ -255,7 +256,21 @@ globalThis.ObservationMap=(()=>{
       basis={...basis,projection:{...p,x:p.y*height/width*scale,y:p.y*scale,
         offsetX:p.offsetX*(p.y/p.x)*height/width,offsetY:p.offsetY}};
     }
-    let cap=compact?128:640,record;
+    if(compact && selection?.localReach){
+      // The starting eye may be hundreds of units from a small local volume.
+      // Fit that volume to the dock with a uniform crop about the player.
+      // Only the map's projection changes. Bearings, pitch and depth are live.
+      const p=basis.projection,at=snapshot.primary;
+      const offset={x:at.x*unit-basis.eye.x,y:at.y*unit-basis.eye.y,z:at.z*unit-basis.eye.z};
+      const depth=dot(offset,basis.forward);
+      if(depth>selection.localReach){
+        const magnification=Math.max(1,depth/(p.x*selection.localReach)*scale);
+        basis={...basis,projection:{...p,x:p.x*magnification,y:p.y*magnification,
+          offsetX:dot(offset,basis.right)*p.x*magnification/depth,
+          offsetY:dot(offset,basis.up)*p.y*magnification/depth}};
+      }
+    }
+    let cap=compact?Math.min(320,Math.max(128,height*1.75)):640,record;
     if(Number.isFinite(time)){
       const a=snapshot.primary,p=basis.projection;
       const layout=[width,height,projection,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,compact,scale,palette,selection?.revision,angle,
@@ -498,6 +513,19 @@ globalThis.ObservationMap=(()=>{
     return {visionOpacity:normal,skippedModels,skippedFaces,drawn:queue.length};
   }
   function hide(canvas){if(canvas)canvas.hidden=true;}
+  function paintFeed(canvas,source,width,height){
+    if(!source?.width || !source.height || !width || !height)return;
+    previousFrames.delete(canvas);copiedFrames.delete(canvas);
+    const ratio=Math.min(1,384/Math.max(width,height));
+    const w=Math.max(1,Math.round(width*ratio)),h=Math.max(1,Math.round(height*ratio));
+    if(canvas.width!==w)canvas.width=w;
+    if(canvas.height!==h)canvas.height=h;
+    const ctx=canvas.getContext('2d'),scale=Math.min(w/source.width,h/source.height);
+    const dw=source.width*scale,dh=source.height*scale;
+    ctx.clearRect(0,0,w,h);
+    ctx.drawImage(source,(w-dw)/2,(h-dh)/2,dw,dh);
+    canvas.hidden=false;
+  }
   function copyFrame(canvas,source){
     const frame=previousFrames.get(source);
     if(!frame || frame===copiedFrames.get(canvas))return;
@@ -507,7 +535,7 @@ globalThis.ObservationMap=(()=>{
     ctx.drawImage(source,0,0);
     previousFrames.delete(canvas);copiedFrames.set(canvas,frame);
   }
-  return Object.freeze({draw,hide,copyFrame,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
+  return Object.freeze({draw,hide,paintFeed,copyFrame,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
     sizes,setSize,get size(){return size;},
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},

@@ -95,6 +95,16 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   assert.equal(sensors.length,0);
   const changes=[];
   const controls=createScopeControls(main,scope,()=>rail.select('first'),value=>changes.push(value),()=>true);
+  for(const view of ['follow','wide','close','first']){
+    rail.select(view);
+    for(const requested of [5,5.125,10,80]){
+      controls.set(requested);
+      assert.equal(controls.read(),5);
+      assert.equal(scope.enabled,false);
+      assert.equal(rail.view,view);
+    }
+  }
+  rail.select('follow');
   controls.enable(true);
   assert.equal(rail.view,'first');
   scope.draw(state,main,1,true,{});
@@ -136,6 +146,11 @@ test('opening the scope preserves the displayed ray and remote sample distances 
   assert.equal(rail.view,'first');
   assert.equal(controls.read(),5);
   assert.ok(sensors[0].disposed && sensors[0].bitmap.removed);
+  controls.set(6.25);
+  assert.equal(scope.enabled,false);
+  assert.equal(controls.read(),5);
+  assert.deepEqual(changes,[true,false]);
+  controls.enable(true);
   controls.set(6.25);
   assert.equal(scope.enabled,true);
   assert.equal(scope.power,1.25);
@@ -194,6 +209,49 @@ test('the optical sensor draws original distant room faces and moving colored pl
   const expected=state.peers.slice(0,2).map(p=>192-(p.x-a.x)*focal/(p.z-a.z)).sort((a,b)=>a-b);
   assert.equal(centers.length,2);
   expected.forEach((x,i)=>assert.ok(Math.abs(centers[i]-x)<1e-6,'physical world translation preserves the scoped bearing'));
+});
+
+test('a compact Canvas dock hides distant residents behind a pillar and reuses its pixel buffer',t=>{
+  const doc=canvasDocument(),surface=doc.createElement(),ctx=surface.getContext('2d');
+  surface.width=216;surface.height=108;
+  for(const [key,value] of Object.entries({THREE:T,window:new EventTarget(),document:doc,
+    Path2D:class {moveTo(){}lineTo(){}closePath(){}rect(){}}})){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);
+  }
+  let rendered=0;
+  const renderer=createFallbackRenderer(surface,{canControl:()=>false,onFrameVertices:()=>rendered++});
+  t.after(()=>renderer.destroy());
+  const actor={x:200,y:0,z:50,facing:1,lookX:0,lookZ:1};
+  const map={id:'dock-corridor',spawn:[200,0],room:{width:400,depth:2400,floor:0,landmarks:[{x:200,z:150}],barriers:[]}};
+  const peer={id:'resident',x:200,y:0,z:2050,color:0xbf263a};
+  const state={actor,map,mapId:map.id,devices:[],mode:'play',tick:0,peers:[peer]};
+  const opticalEye={...actor,lookY:0,fov:46,fromLens:true,dock:true,up:{x:0,y:1,z:0}};
+  function frame(x){
+    ctx.images.length=0;
+    peer.x=x;state.tick+=12;
+    renderer.draw(state,{opticalEye});
+    return ctx.images.map(([image])=>image);
+  }
+  const hidden=frame(200);
+  assert.equal(hidden.length,1,'the opaque layer contains the blocking pillar');
+  assert.equal(hidden[0].width,216);assert.equal(hidden[0].height,108);
+  const pixels=hidden[0].getContext('2d').pixels;
+  assert.equal(pixels[4*(54*216+108)+3],255,'the pillar covers the center pixel');
+  const clear=frame(100);
+  assert.equal(clear.length,2,'a lateral step exposes the same resident');
+  assert.equal(clear[0],hidden[0]);
+  assert.equal(frame(200).length,1,'returning behind the pillar leaves no stale sprite');
+  surface.width=180;surface.height=90;
+  const resized=frame(100);
+  assert.equal(resized[0].width,180);assert.equal(resized[0].height,90);
+  assert.notEqual(resized[0],hidden[0]);
+  renderer.draw(state,{wakeMap:true,drawMap:()=>({visionOpacity:0})});
+  assert.equal(rendered,4,'a hidden frame without a regular feed can skip its paint');
+  renderer.draw(state,{wakeMap:true,drawMap:()=>({visionOpacity:0,regularFeed:true})});
+  assert.equal(rendered,5,'a regular feed still receives a full frame in hologram mode');
+  assert.equal(surface.style.opacity,'0');
 });
 
 test('the Canvas minimap paints the live authored portraits behind the player, with ghost opacity',t=>{

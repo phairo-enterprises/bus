@@ -1,26 +1,13 @@
 import {createTraversal,sampleTraversal} from './vector-traversal.js';
 import {PLATE_SCALE} from './plate-movement.js';
 import {plateFloorAtFixed} from './tectonic-plates.js?v=void-20261202-1';
+import {createResidentNavigation,crosses,residentPathBlocked as blocked} from './resident-navigation.js';
+import {rideHeight,rideDuration} from './arcade-district.js';
 
 const radius=16;
 const distance=(a,b)=>Math.max(Math.abs(a.x-b.x), Math.abs(a.y-b.y), Math.abs(a.z-b.z));
 const point=(plate,x,z)=>({x,y:plateFloorAtFixed(plate,x,z,1),z});
 
-// Clip the complete center line against the solid expanded by the sphere radius.
-function crosses(a,b,left,right,near,far) {
-  let start=0,end=1;
-  for(const [origin,delta,lo,hi] of [[a.x,b.x-a.x,left,right],[a.z,b.z-a.z,near,far]]) {
-    if(delta===0){if(origin<lo || origin>hi)return false;continue;}
-    const u=(lo-origin)/delta,v=(hi-origin)/delta;
-    start=Math.max(start,Math.min(u,v));end=Math.min(end,Math.max(u,v));
-    if(start>end)return false;
-  }
-  return true;
-}
-function blocked(a,b,solids) {
-  return solids.some(s=>s.top<=Math.max(a.y,b.y) &&
-    crosses(a,b,s.x-s.halfWidth-radius,s.x+s.halfWidth+radius,s.z-s.halfDepth-radius,s.z+s.halfDepth+radius));
-}
 export {blocked as residentPathBlocked};
 const inside=(p,plate)=>p.x>=plate.minX && p.x<=plate.maxX && p.z>=plate.minZ && p.z<=plate.maxZ;
 
@@ -33,7 +20,57 @@ function stretchTransit(time,duty,travel,dwell,factor) {
   return time+(2*travel*Math.floor(time/period)+outbound+inbound)*(factor-1);
 }
 
-export function createResidentDining(entry,restaurants,solids,grounds,hash,paceChangedAt=0,flightPaceSince=paceChangedAt) {
+// Ascending until clear of the highest crossed slab only requires testing
+// slabs above the current ceiling. This index also serves old save clocks.
+export function clearanceIndex(grounds){
+  return grounds.map(p=>({left:p.minX-radius,right:p.maxX+radius,near:p.minZ-radius,far:p.maxZ+radius,
+    top:p.owner?Math.min(p.floor,2*p.previewFloor-p.floor-32):p.floor+Math.min(0,p.gradeX??0)+Math.min(0,p.gradeZ??0)}))
+    .sort((a,b)=>a.top-b.top);
+}
+
+// An assigned survey stays on its foundation. Build clear return legs once,
+// alternate the inspected corners, and reverse the circuit after each meal.
+// A narrow or obstructed deck can still use the clear outward leg in reverse.
+function surveyRoutes(base,end,atHome,patrol,vector,solids,duty,pause){
+  const variants=[];
+  const leg=(route,back=false)=>{
+    const [a,b]=route.points;
+    return {route,back,ticks:Math.max(1,3*distance(a,b))};
+  };
+  const outward=leg(patrol);
+  for(const corner of [atHome(base.x,end.z),atHome(end.x,base.z)]){
+    if(distance(base,corner)<radius || distance(end,corner)<radius ||
+        blocked(end,corner,solids) || blocked(corner,base,solids))continue;
+    const legs=[outward,leg(vector(end,corner,'walking')),leg(vector(corner,base,'walking'))];
+    const travel=legs.reduce((sum,l)=>sum+l.ticks,0);
+    if(travel+3*pause<=duty)variants.push({legs,travel});
+  }
+  if(!variants.length)variants.push({legs:[outward,leg(patrol,true)],travel:2*outward.ticks});
+  const required=Math.max(...variants.map(v=>v.travel+pause*v.legs.length));
+  const laps=Math.max(1,Math.floor(duty/required)),span=Math.floor(duty/laps);
+  for(const v of variants)v.pause=Math.floor((span-v.travel)/v.legs.length);
+  return {variants,span,laps,walkTicks:outward.ticks,patrolTicks:span*laps};
+}
+
+function surveyPosition(d,phase,cycle){
+  const lap=Math.floor(phase/d.span);
+  if(lap>=d.laps)return d.patrol.points[0];
+  const {legs,pause}=d.variants[(lap+cycle)%d.variants.length];
+  const reverse=cycle%2===1;
+  let time=phase%d.span;
+  for(let i=0;i<legs.length;i++){
+    const {route,back,ticks}=legs[reverse?legs.length-1-i:i];
+    if(time<ticks+pause){
+      const t=Math.min(ticks,time);
+      return easedStep(route,reverse!==back?ticks-t:t,ticks);
+    }
+    time-=ticks+pause;
+  }
+  return d.patrol.points[0];
+}
+
+export function createResidentDining(entry,restaurants,solids,grounds,hash,paceChangedAt=0,flightPaceSince=paceChangedAt,
+    navigate=createResidentNavigation(grounds,solids),walkSince=0,clearance=clearanceIndex(grounds)) {
   const home=entry.home;
   const minX=Math.ceil(home.minX+radius),maxX=Math.floor(home.maxX-radius);
   const minZ=Math.ceil(home.minZ+radius),maxZ=Math.floor(home.maxZ-radius);
@@ -56,18 +93,20 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash,paceC
   const section=restaurants.find(r=>r.placeId===home.id) ?? restaurants.reduce((best,r)=>
     (r.x-base.x)**2+(r.z-base.z)**2 < (best.x-base.x)**2+(best.z-base.z)**2 ? r:best);
   const target={x:Math.round(section.x),y:section.y,z:Math.round(section.z)};
-  const walk=inside(target,home) && point(home,target.x,target.z).y===target.y && !blocked(base,target,solids);
-  const mode=walk?'walking':'flying';
+  const direct=inside(target,home) && point(home,target.x,target.z).y===target.y && !blocked(base,target,solids);
+  const path=direct?null:navigate?.(home,base,section.placeId,target);
+  const walk=direct || Boolean(path);
+  const mode=walk?'walking':'vehicle';
   const vector=(a,b,m)=>createTraversal({space:'simulated',mover:entry.id,mode:m,points:[a,b]});
   const patrol=vector(base,patrolEnd,'walking');
-  const stops=[base];
-  if(!walk) {
-    // Disconnected slabs have no walkable shortcut. Rise vertically, clear
-    // any crossed slab/building, then descend at the open service point.
+  let stops=[base];
+  if(!direct) {
+    // Only disconnected trips dispatch a vehicle. The old crossing remains
+    // a timing reference when a household switches to a walkable route.
     let ceiling=Math.min(base.y,target.y);
-    for(const p of grounds)if(crosses(base,target,p.minX-radius,p.maxX+radius,p.minZ-radius,p.maxZ+radius)){
-      const top=p.owner?Math.min(p.floor,2*p.previewFloor-p.floor-32):p.floor+Math.min(0,p.gradeX??0)+Math.min(0,p.gradeZ??0);
-      ceiling=Math.min(ceiling,top);
+    for(const p of clearance){
+      if(p.top>=ceiling)break;
+      if(crosses(base,target,p.left,p.right,p.near,p.far)){ceiling=p.top;break;}
     }
     for(const s of solids)if(crosses(base,target,s.x-s.halfWidth-radius,s.x+s.halfWidth+radius,s.z-s.halfDepth-radius,s.z+s.halfDepth+radius))
       ceiling=Math.min(ceiling,s.top);
@@ -75,19 +114,23 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash,paceC
     stops.push({...base,y:ceiling},{...target,y:ceiling});
   }
   stops.push(target);
+  // Keep the original route clock as the reference for existing worlds.
+  // The replacement walk preserves the meal count and fraction of each
+  // journey at migration. Subsequent trips run at normal walking speed.
+  const oldTravel=stops.slice(1).reduce((ticks,p,i)=>ticks+Math.max(1,Math.ceil(distance(p,
+    !i && path && home.owner?{...base,y:home.floor}:stops[i])/(direct?1:6))),0);
+  if(path)stops=[base,...path.map(step=>step.point)];
   let travel=0;
-  const priorScale=walk?2:3,flightScale=walk?1:2,tripScale=priorScale*flightScale;
+  const priorScale=direct?2:3,flightScale=walk?1:2,tripScale=walk?2:6;
   const trips=stops.slice(1).map((p,i)=>{
     const duration=tripScale*Math.max(1,Math.ceil(distance(p,stops[i])/(walk?1:6)));
     const ramp=flightScale*Math.min(30,Math.floor(duration/flightScale/4));
-    const leg={start:travel,duration,ramp,route:vector(stops[i],p,mode)};
+    const leg={start:travel,duration,ramp,route:vector(stops[i],p,mode),surface:path?.[i].surface};
     travel+=duration;return leg;
   });
   const duty=2100+hash%2101,dwell=180+(hash>>>12)%181;
   const period=duty+2*travel+dwell;
-  const walkTicks=Math.max(1,3*distance(base,patrolEnd)),pause=120+(hash>>>8)%121;
-  const laps=Math.max(1,Math.floor(duty/(2*(walkTicks+pause))));
-  const halfLap=Math.floor(duty/(2*laps));
+  const survey=surveyRoutes(base,patrolEnd,atHome,patrol,vector,solids,duty,120+(hash>>>8)%121);
   // Compare preferences among foods that have cooled off. With three dishes,
   // a bot's last two meals cycle out of favour before either is chosen again.
   const preference=section.menu.map((name,i)=>({name,taste:(hash>>>(i*9))&511}));
@@ -100,15 +143,25 @@ export function createResidentDining(entry,restaurants,solids,grounds,hash,paceC
     }
     menu.push(choice);
   }
-  const oldTravel=travel/tripScale,oldPeriod=duty+2*oldTravel+dwell;
+  const oldPeriod=duty+2*oldTravel+dwell;
   const oldTime=paceChangedAt+(entry.ordinal<6?hash%duty:hash%oldPeriod);
   const previousOffset=stretchTransit(oldTime,duty,oldTravel,dwell,priorScale)-paceChangedAt;
-  const offset=stretchTransit(flightPaceSince+previousOffset,duty,oldTravel*priorScale,dwell,flightScale)-flightPaceSince;
+  let offset=stretchTransit(flightPaceSince+previousOffset,duty,oldTravel*priorScale,dwell,direct?1:2)-flightPaceSince;
+  if(path){
+    const before=oldTravel*6,oldTime=walkSince+offset,priorPeriod=duty+2*before+dwell;
+    const leg=oldTime%priorPeriod;
+    const progress=leg<duty?leg:leg<duty+before?duty+Math.floor((leg-duty)*travel/before):
+      leg<duty+before+dwell?leg+travel-before:period-Math.ceil((priorPeriod-leg)*travel/before);
+    offset=Math.floor(oldTime/priorPeriod)*period+progress-walkSince;
+  }
   // The departure belongs to the foundation, including for surveys and funded plots.
   const localX=base.x-home.minX,localZ=base.z-home.minZ;
   const departure=home.drifting?{get x(){return home.minX+localX;},y:base.y,get z(){return home.minZ+localZ;}}:base;
-  return {base:departure,patrol,section,target,mode,trips,travel,duty,dwell,offset,period,menu,
-    halfLap,walkTicks,patrolTicks:halfLap*2*laps};
+  // Level transfers use a powered cockpit. Steeper trips exceeding the
+  // arcade ride's full vertical stroke use its upright passenger carriage.
+  const vehicle=walk?null:{id:entry.id+'/vehicle',form:Math.abs(base.y-target.y)<=rideHeight(rideDuration/2)?'cockpit':'lift'};
+  return {base:departure,patrol,section,target,mode,vehicle,trips,travel,duty,dwell,offset,period,menu,
+    ...survey};
 }
 
 function clockFor(d,clock) {
@@ -123,8 +176,8 @@ function legAt(d,t,homeX,homeZ) {
   if(homeX || homeZ || counterX || counterZ){
     // The ascent stays over home and the descent stays over the counter.
     // The walking leg or horizontal flight connects their current positions.
-    const ascent=d.mode==='flying' && leg===d.trips[0];
-    const descent=d.mode==='flying' && leg===d.trips[2];
+    const ascent=d.vehicle && leg===d.trips[0];
+    const descent=d.vehicle && leg===d.trips[2];
     const [a,b]=route.points;
     route=leg.translated??=createTraversal(route);
     const [start,end]=route.points;
@@ -137,29 +190,53 @@ function legAt(d,t,homeX,homeZ) {
   }
   const position=easedStep(route,t-leg.start,leg.duration,leg.ramp);
   position.x/=scale;position.z/=scale;
+  if(leg.surface)return groundPoint(leg.surface,position.x,position.z);
   return position;
+}
+function groundPoint(surface,x,z){
+  return {x,z,y:plateFloorAtFixed(surface,x*PLATE_SCALE,z*PLATE_SCALE,PLATE_SCALE)/PLATE_SCALE};
 }
 // Accelerate and brake on the same integer curve in either direction. Only
 // the ends ease; a long flight spends most of its time at cruising speed.
 function easedStep(route,t,duration,ramp=Math.min(30,Math.floor(duration/4))) {
-  if(!ramp)return sampleTraversal(route,t,duration);
-  const total=2*ramp*(duration-ramp);
-  const step=t<ramp?t*t:t>duration-ramp?total-(duration-t)**2:ramp*(2*t-ramp);
+  const total=ramp?2*ramp*(duration-ramp):duration;
+  const step=!ramp?t:t<ramp?t*t:t>duration-ramp?total-(duration-t)**2:ramp*(2*t-ramp);
+  if(route.mode==='walking'){
+    // Whole-pixel truncation at a corner can push a clear route into a
+    // cabinet. Preserve the same fixed subpixels as the player body.
+    const a=route.points[0],{dx,dz}=route.legs[0];
+    const offset=delta=>Math.trunc(delta*PLATE_SCALE*step/total)/PLATE_SCALE;
+    return {x:a.x+offset(dx),y:a.y,z:a.z+offset(dz)};
+  }
   return sampleTraversal(route,step,total);
+}
+// A scheduled vehicle owns the crossing. The passenger boards and alights
+// at the two actual ground contacts. Return trips traverse the same legs in
+// reverse. Camera distance cannot advance the vehicle or change the rider.
+export function residentVehicle(d,clock){
+  if(!d?.vehicle)return null;
+  const phase=(clock+d.offset)%d.period;
+  const returning=phase>=d.duty+d.travel+d.dwell;
+  const elapsed=phase-d.duty-(returning?d.travel+d.dwell:0);
+  if(elapsed<0 || elapsed>=d.travel)return null;
+  const direction=returning?-1:1;
+  const heading=Math.atan2(direction*(d.section.x-d.base.x),direction*(d.section.z-d.base.z));
+  const [first,,last]=d.trips;
+  const stage=elapsed<(returning?last:first).duration?'boarding':
+    elapsed<d.travel-(returning?first:last).duration?'crossing':'landing';
+  return {...d.vehicle,heading,stage,elapsed};
 }
 export function residentPosition(d,clock,home) {
   const phase=(clock+d.offset)%d.period;
   const origin=d.patrol.points[0],homeX=d.base.x-origin.x,homeZ=d.base.z-origin.z;
   if(phase<d.duty){
-    const tick=Math.min(phase,d.patrolTicks);
-    const half=Math.floor(tick/d.halfLap),time=Math.min(tick%d.halfLap,d.walkTicks);
-    const place=easedStep(d.patrol,half%2?d.walkTicks-time:time,d.walkTicks);
-    return point(home,place.x+homeX,place.z+homeZ);
+    const place=surveyPosition(d,phase,Math.floor((clock+d.offset)/d.period));
+    return groundPoint(home,place.x+homeX,place.z+homeZ);
   }
   const outbound=phase-d.duty;
   const t=outbound<=d.travel?outbound:outbound<d.travel+d.dwell?d.travel:d.period-phase;
   const p=legAt(d,t,homeX,homeZ);
-  if(d.mode==='walking')return point(home,p.x,p.z);
+  if(d.mode==='walking')return d.trips[0].surface?p:groundPoint(home,p.x,p.z);
   // A streamed slope may have only a coarse floor until the player arrives.
   // Its full surface supplies both the patrol and the takeoff/landing height.
   if(t<d.trips[0].duration) {

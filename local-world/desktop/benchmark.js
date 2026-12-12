@@ -47,13 +47,31 @@ if (window === window.top && location.origin === 'http://127.0.0.1:3181') {
       if (frames.length < 2) throw Error('Fewer than two courtyard paints were recorded.');
       const first = frames[0], last = frames.at(-1);
       const distance = Math.hypot(last.x-first.x,last.z-first.z);
-      const gaps = frames.slice(1).map((frame,i) => frame.time-frames[i].time).sort((a,b)=>a-b);
+      // Include the first and last wait. A rendering hold at release used to
+      // look like a successful run with just a handful of recorded frames.
+      const gaps = frames.slice(1).map((frame,i) => frame.time-frames[i].time);
+      gaps.push(Math.max(0,first.time-start), Math.max(0,start+duration-last.time));
+      gaps.sort((a,b)=>a-b);
+      const movingGaps = [];
+      for (let i=1;i<frames.length;i++) {
+        const a=frames[i-1],b=frames[i];
+        if (a.x!==b.x || a.z!==b.z) movingGaps.push(b.time-a.time);
+      }
+      movingGaps.sort((a,b)=>a-b);
       const costs = frames.map(f=>f.cost).sort((a,b)=>a-b);
       const percentile = (ordered,p) => +ordered[Math.max(0,Math.ceil(ordered.length*p)-1)].toFixed(2);
-      const mapBounds = document.querySelector('#observationMap')?.getBoundingClientRect();
+      const minimap = document.querySelector('#observationMap');
+      const mapBounds = minimap?.getBoundingClientRect();
+      let minimapPixels=0;
+      if (mapBounds?.width && mapBounds.height && !minimap.hidden) {
+        const pixels=minimap.getContext('2d').getImageData(0,0,minimap.width,minimap.height).data;
+        for (let i=0;i<pixels.length;i+=4) {
+          if (pixels[i+3]*Math.max(pixels[i],pixels[i+1],pixels[i+2])>255*32) minimapPixels++;
+        }
+      }
       const startScreen = document.querySelector('#plate')?.dataset.titleBuild;
-      send({success:distance>0 && Boolean(title) && title===startScreen,
-        title, startScreen,
+      send({success:distance>0 && heldFrames>0 && frames.length>heldFrames && minimapPixels>0 && Boolean(title) && title===startScreen,
+        title, startScreen, minimapPixels,
         map:last.mapId, adapter:last.adapter, viewport:[innerWidth,innerHeight], pixelRatio:devicePixelRatio,
         sceneBuffer:[canvas.width,canvas.height], minimapCss:mapBounds && [mapBounds.width,mapBounds.height],
         route:'Courtyard spawn, W for seven seconds, coast for five seconds after four seconds of warmup',
@@ -61,6 +79,8 @@ if (window === window.top && location.origin === 'http://127.0.0.1:3181') {
         paintsPerSecond:+(1000*frames.length/duration).toFixed(2),
         forwardHeldPaintsPerSecond:+(1000*heldFrames/(release-start)).toFixed(2),
         coastPaintsPerSecond:+(1000*(frames.length-heldFrames)/(duration-(release-start))).toFixed(2),
+        movingPaints:movingGaps.length, movingMedianMs:movingGaps.length?percentile(movingGaps,.5):null,
+        movingP95Ms:movingGaps.length?percentile(movingGaps,.95):null,
         medianIntervalMs:percentile(gaps,.5), p95IntervalMs:percentile(gaps,.95), maxIntervalMs:percentile(gaps,1),
         medianCpuPaintMs:percentile(costs,.5), p95CpuPaintMs:percentile(costs,.95),
         movementUnits:+distance.toFixed(4), lastDraw:last.draw, actorLight:last.actorLight, runtime:navigator.userAgent});

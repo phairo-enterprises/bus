@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createResidentDining,residentPosition,diningStatus} from '../plate/bot-dining.js';
+import {createResidentDining,residentPosition,residentVehicle,diningStatus,residentPathBlocked} from '../plate/bot-dining.js';
 import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {restaurantSections} from '../plate/restaurant-sections.js';
@@ -29,15 +29,25 @@ test('hunger triggers a real trip, food is consumed at arrival and boredom chang
   assert.deepEqual(meals[2].recentFoods,[meals[2].lastFood,meals[1].lastFood]);
 });
 
-test('a wall or a disconnected slab requires a flight with vertical departure and arrival legs',()=>{
+test('a wall leads to a walk around the corner, a disconnected slab requires a vehicle',()=>{
   const wall={x:0,z:0,halfWidth:12,halfDepth:35,top:200};
   const d=createResidentDining(entry,[section],[wall],[home],31);
-  assert.equal(d.mode,'flying');
-  const t=d.duty-d.offset+d.trips[0].duration;
-  assert.ok(residentPosition(d,t,home).y<=wall.top-16);
-  assert.deepEqual(residentPosition(d,t+d.travel-d.trips[0].duration,home),{x:section.x,y:430,z:section.z});
+  assert.equal(d.mode,'walking');
+  assert.ok(d.trips.length>=2);
+  for(let t=0;t<d.travel;t++){
+    const p=residentPosition(d,d.duty-d.offset+t,home);
+    assert.equal(p.y,home.floor);
+    assert.equal(residentPathBlocked(p,p,[wall]),false);
+  }
   const remote=createResidentDining(entry,[{...section,x:4000}],[],[home],32);
-  assert.equal(remote.mode,'flying');
+  assert.equal(remote.mode,'vehicle');
+  const departure=remote.duty-remote.offset;
+  assert.equal(residentVehicle(remote,departure-1),null);
+  assert.equal(residentVehicle(remote,departure).stage,'boarding');
+  assert.equal(residentVehicle(remote,departure+remote.trips[0].duration).stage,'crossing');
+  assert.equal(residentVehicle(remote,departure+remote.travel-1).stage,'landing');
+  assert.equal(residentVehicle(remote,departure+remote.travel),null);
+  assert.equal(residentVehicle(remote,departure+remote.travel+remote.dwell).stage,'boarding');
 });
 
 test('short patrols stop at the turn and a saved diner keeps its meal history when pace changes',()=>{
@@ -54,6 +64,28 @@ test('short patrols stop at the turn and a saved diner keeps its meal history wh
   assert.equal(diningStatus(restored,saved).meals,31);
   assert.equal(diningStatus(restored,saved).activity,'Eating');
   assert.equal(diningStatus(restored,saved+restored.period).meals,32);
+});
+
+test('survey circuits round clear corners, reverse after meals and keep the original departure',()=>{
+  const wall={x:entry.x,z:entry.z+entry.spanZ,halfWidth:8,halfDepth:8,top:180};
+  const route=createResidentDining(entry,[section],[wall],[home],0);
+  const arrivals=[];
+  for(let cycle=0;cycle<2;cycle++){
+    const start=cycle*route.period;
+    let prior=route.base;
+    const path=[];
+    for(let t=0;t<=route.duty;t+=4){
+      const p=residentPosition(route,start+t,home);
+      assert.ok(Math.hypot(prior.x-p.x,prior.z-p.z)<=3);
+      assert.ok(!residentPathBlocked(prior,p,[wall]));
+      if(p.x===entry.x+entry.spanX && p.z===entry.z)path.push(t);
+      prior=p;
+    }
+    assert.deepEqual(prior,route.base);
+    assert.ok(path.length>0);
+    arrivals.push(path[0]);
+  }
+  assert.ok(arrivals[1]<arrivals[0],'reverse circuit reaches the side corner first');
 });
 
 test('slowing flights preserves a saved passenger midair and their completed meals',()=>{

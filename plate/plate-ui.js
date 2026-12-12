@@ -1,5 +1,6 @@
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
+import {createDockViews,fitsRearDeck} from './dock-views.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
 import {avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
@@ -234,6 +235,7 @@ const rendererOptions = {
 };
 const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
+const dockViews=createDockViews(surface=>createFallbackRenderer(surface,{canControl:()=>false,transientView:'first'}));
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
 const scopeControls=renderer && createScopeControls(renderer,reviveOptics,()=>{
   ObservationMap.moved();
@@ -488,7 +490,7 @@ deviceGauge.onChange(()=>{if(!program && !world.live()){void gauge.refresh();sch
 scheduleCityExamples();
 const renderTutorialCaptions=createTutorialCaptions(root);
 const renderSpiralMarker=spiralMarker(root,openSpiralBoards);
-const renderPortalNetwork=createPortalOverlay(root),localPortalWalk=createLocalPortalWalk(game,toast);
+const renderPortalNetwork=createPortalOverlay(root,canvas),localPortalWalk=createLocalPortalWalk(game,toast);
 const renderSpeech=createSpeechOverlay(root);
 const renderWaitRooms=createWaitRoomOverlay(root,openChat,{keyboardOnly:Boolean(commandBoard)});
 let nearbyRoom=null;
@@ -2383,9 +2385,14 @@ function buildMapSettingsPage(present){
   const [sizeField,size]=makeSelect('Hologram size',ObservationMap.sizes.map(value=>[value,value]),ObservationMap.size);
   size.onchange=()=>{ObservationMap.setSize(size.value);refreshMapPresentation();};
   const controls=panes.flatMap((scale,index)=>{
-    const name='Minimap '+(index+1);
-    const [field,select]=makeSelect(name,[['1','Camera'],['0.55','Wide'],['1.75','Close']],String(scale));
-    select.onchange=()=>{ObservationMap.setPaneScale(index,Number(select.value));refreshMapPresentation();};
+    const name='View slot '+(index+1);
+    const [field,select]=makeSelect(name,[['1','Minimap'],['0.55','Wide minimap'],['1.75','Close minimap'],
+      ['first','First person'],['regular','Regular view']],String(scale));
+    select.onchange=()=>{
+      const source=select.value;
+      ObservationMap.setPaneScale(index,['first','regular'].includes(source)?source:Number(source));
+      refreshMapPresentation();
+    };
     return panes.length===1?[field]:[field,button('Remove '+name.toLowerCase(),()=>{
       ObservationMap.removePane(index);refreshMapPresentation();openMapSettings();
     })];
@@ -3726,9 +3733,15 @@ function paintObservationPanes(snapshot,options,compact,opacity){
   for(const [index,scale] of scales.entries()){
     const pane=dock.children[index];
     pane.style.opacity=String(opacity);
-    const label='Minimap '+(index+1)+' · '+(scale===1?'Camera':scale<1?'Wide':'Close');
+    const feed=typeof scale==='string';
+    const label=feed?'View '+(index+1)+' · '+(scale==='first'?'First person':'Regular view'):
+      'Minimap '+(index+1)+' · '+(scale===1?'Camera':scale<1?'Wide':'Close');
     if(pane.getAttribute('aria-label')!==label)pane.setAttribute('aria-label',label);
     const width=pane.clientWidth,height=pane.clientHeight;
+    if(feed){
+      options.feeds.push({pane,source:scale,width,height});
+      continue;
+    }
     const key=scale+'/'+width+'/'+height;
     if(rendered.has(key))ObservationMap.copyFrame(pane,rendered.get(key));
     else{
@@ -3738,9 +3751,13 @@ function paintObservationPanes(snapshot,options,compact,opacity){
       if(!pane.hidden)rendered.set(key,pane);
     }
   }
-  return {visionOpacity:options.normal,drawn,coverageSkipped};
+  return {visionOpacity:options.normal,drawn,coverageSkipped,
+    firstFeed:options.feeds?.find(request=>request.source==='first'),
+    regularFeed:options.feeds?.some(request=>request.source==='regular')};
 }
 function refreshMapPresentation(){
+  lastPinSample=null;
+  if(!ObservationMap.panes.includes('first') || ObservationMap.mode!=='second')dockViews.clear();
   root.dataset.observationView=ObservationMap.mode;
   touchDeck?.refresh();
   paintedMap=null;
@@ -3808,6 +3825,7 @@ function syncDisplayLoadout(){
 document.addEventListener('maxloadoutchange',syncDisplayLoadout);
 syncDisplayLoadout();
 root.dataset.observationView=ObservationMap.mode;
+await game.prepareCourt();
 game.start(startup);
 const localPlayerKey='max.local-demo.player-scene.v1';
 function savedLocalPlayer(){
@@ -3946,10 +3964,18 @@ function frame(time) {
   }
   const showForwardVision=()=>!showMap || normal>0;
   let mapWork=null;
+  const feeds=[];
   function drawMap(){
     const started=performance.now(),compact=layout==='second';
+    const snapshot=renderer.fields.mapFrame();
+    if(!snapshot?.primary || !snapshot.cameraBasis)return {visionOpacity:normal};
     if(compact){
       const version=minimapPins.revision,dock=observationMap.parentElement;
+      if(dock.getBoundingClientRect){
+        const frame=root.getBoundingClientRect(),strip=dock.getBoundingClientRect();
+        const fits=normal>0 && fitsRearDeck(snapshot,frame.width,frame.height,strip.top-frame.top);
+        if(root.dataset.dockInside!==String(fits))root.dataset.dockInside=String(fits);
+      }
       const panes=ObservationMap.panes.join(','),width=dock.clientWidth,height=dock.clientHeight;
       const last=lastPinSample;
       if(last && time-last.time<100 && last.map===state.map && last.version===version &&
@@ -3959,8 +3985,9 @@ function frame(time) {
       }
       lastPinSample={time,map:state.map,version,panes,width,height,opacity:hologram};
     }else lastPinSample=null;
-    const snapshot=renderer.fields.mapFrame();
-    if(!snapshot.primary || !snapshot.cameraBasis)return {visionOpacity:normal};
+    if(compact && !ObservationMap.panes.some(Number.isFinite)){
+      return paintObservationPanes(snapshot,{feeds,normal,time},true,hologram);
+    }
     preparePinMap??=createPinMapFrame(globalThis.THREE);
     const angle=minimapPins.angle(state.mapId),projection=viewMode==='projection',actorColor=state.actor.color;
     const basis=ObservationMap.cameraFor(snapshot,projection,angle);
@@ -3968,7 +3995,7 @@ function frame(time) {
       (bounds,metrics)=>renderer.fields.mapSolids(local.selectedDeviceId,bounds,undefined,metrics),{basis,compact,actorColor});
     const result=paintObservationPanes(snapshot,{
       selection,angle,projection,actorColor,plainTint:Number.isInteger(actorColor) && !state.castMember,
-      normal,time},compact,hologram);
+      feeds,normal,time},compact,hologram);
     mapWork={boundsTested:selection.boundsTested,admitted:selection.admitted,candidates:selection.candidates,prepared:selection.prepared,selected:selection.selected,
       drawn:result.drawn,coverageSkipped:result.coverageSkipped,cpuMs:performance.now()-started};
     return result;
@@ -4021,6 +4048,8 @@ function frame(time) {
     }finally{
       if(restoreReference)renderer.fields.setOuterComparison(true);
     }
+    if(feeds.length)dockViews.draw(feeds,state,renderer,{screenFeed:screenFeeds.drawable,
+      screenFeedRevision:screenFeeds.revision,reducedMotion:reducedMotion.matches},ObservationMap.paintFeed);
     if(renderTurns){
       const paintCost=performance.now()-paintStart;
       const clock=campaign?cabinetClock:game;
@@ -4033,6 +4062,7 @@ function frame(time) {
       else toast('Outer sphere capture unavailable for this frame.');
     }
     reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{
+      scopePeers:world.scopePeers,
       screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
       reducedMotion:reducedMotion.matches});
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
@@ -4181,5 +4211,5 @@ window.addEventListener('pagehide', event => {
   if (event.persisted) return;
   stopRevive(transfer?.networkScene);
   if(revive.shared)stopRevive(revive);
-  screenFeeds.clear(); broadcast?.close(); game.destroy(); reviveOptics?.destroy();renderer?.destroy();
+  screenFeeds.clear(); broadcast?.close(); game.destroy(); dockViews.clear();reviveOptics?.destroy();renderer?.destroy();
 });

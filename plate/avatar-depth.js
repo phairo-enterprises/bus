@@ -2,18 +2,21 @@ import {FOOT_CLEARANCE_RADIUS} from './vision-volume.js';
 
 // The first-person observer owns visibility. A cubemap stores the distance to
 // the first solid surface along each ray, independent of the inspection lens.
-const lookupShader=precision=>`
+const lookupShader=(precision,ground=false)=>`
 uniform ${precision} samplerCube avatarDepthMap;
 uniform vec3 avatarDepthEye;
 uniform float avatarDepthFar, avatarDepthSize;
 uniform bool avatarDepthEnabled;
+float avatarRange(vec3 ray){
+  return avatarDepthFar*dot(textureCube(avatarDepthMap,ray),
+    (255.0/256.0)/vec4(16777216.0,65536.0,256.0,1.0));
+}
 bool avatarOccluded(vec3 world) {
   vec3 delta=world-avatarDepthEye;
   float distanceToEye=length(delta);
   if(distanceToEye<0.001)return false;
   vec3 ray=delta/distanceToEye;
-  float stored=avatarDepthFar*dot(textureCube(avatarDepthMap,ray),
-    (255.0/256.0)/vec4(16777216.0,65536.0,256.0,1.0));
+  float stored=avatarRange(ray);
   float expected=distanceToEye;
   // Compare at the center of the captured texel, on the visible fragment's
   // own plane. A constant depth bias makes grazing floors stripe or vanish.
@@ -25,9 +28,29 @@ bool avatarOccluded(vec3 world) {
   if(a.x>=a.y && a.x>=a.z)sampleRay.x=sign(ray.x);
   else if(a.y>=a.z)sampleRay.y=sign(ray.y);
   else sampleRay.z=sign(ray.z);
-  float divisor=dot(normal,normalize(sampleRay));
+  vec3 centerRay=normalize(sampleRay);
+  float divisor=dot(normal,centerRay);
   float numerator=dot(normal,delta);
   if(numerator*divisor>0.0)expected=min(expected,numerator/divisor);
+${ground?`
+  // At a rising joint the nearest cube texel can hit the flat approach
+  // well before the visible ramp. Never relax the general depth bias.
+  // Confirm the deck on two rays, the incline on the next ray, and test
+  // that the actual fragment clears the deck before accepting the join.
+  float deckY=stored*centerRay.y;
+  float stepY=2.0/avatarDepthSize;
+  if(stored<avatarDepthFar*.999999 && expected>stored+max(.035,stored*.00008)
+     && face.y>sampleRay.y && sampleRay.y>stepY-1.0 && face.y<0.0
+     && delta.y>=deckY-.001 && normal.y>0.0 && dot(normal.xz,normal.xz)>0.0){
+    vec3 lower=normalize(sampleRay-vec3(0.0,stepY,0.0));
+    float low=avatarRange(lower);
+    if(low<avatarDepthFar*.999999 && abs(low*lower.y-deckY)<.01){
+      vec3 upper=normalize(sampleRay+vec3(0.0,stepY,0.0));
+      float high=avatarRange(upper);
+      if(high<avatarDepthFar*.999999 && high*upper.y>deckY
+         && abs(dot(normal,high*upper)-numerator)<.035*length(normal))return false;
+    }
+  }`:''}
 #else
   expected-=distanceToEye*2.0/avatarDepthSize;
 #endif
@@ -93,10 +116,11 @@ function cubeFaces(box,eye){
     (eye.y-min.y>=y?8:0)|(max.z-eye.z>=z?16:0)|(eye.z-min.z>=z?32:0);
 }
 
-export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=>renderer.render(scene,lens)) {
+export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=>renderer.render(scene,lens),batches=null) {
   // A low-precision lookup rounds the normalized bytes before depth decoding.
   // Use the precision supported by both shader stages on this device.
-  const lookup=lookupShader(renderer.capabilities.precision??'highp');
+  const precision=renderer.capabilities.precision??'highp';
+  const lookup=lookupShader(precision),groundLookup=lookupShader(precision,true);
   size=Math.min(size,renderer.capabilities.maxCubemapSize);
   const target=new T.WebGLCubeRenderTarget(size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,
     generateMipmaps:false,format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false});
@@ -215,7 +239,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
         proxy.onBeforeRender=object.onBeforeRender;
         proxy.onAfterRender=object.onAfterRender;
       }
-      record={proxy,faces:0};actors.set(object,record);captureScene.add(proxy);
+      record={proxy,faces:0};actors.set(object,record);captureScene.add(proxy);batches?.writer(object,proxy);
     }
     const {proxy}=record,geometry=object.geometry;
     record.frame=frame;
@@ -334,7 +358,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     uniforms.avatarDepthEye.value.copy(eye);uniforms.avatarDepthFar.value=far;
     stage.updateWorldMatrix(true,true);stage.traverseVisible(sync);
     for(const [object,record] of actors)if(record.frame!==frame){
-      validFaces &= ~record.faces;captureScene.remove(record.proxy);actors.delete(object);
+      validFaces &= ~record.faces;captureScene.remove(record.proxy);actors.delete(object);batches?.remove(object);
     }
     for(const [source,record] of materials)if(record.frame!==frame){record.depth.dispose();materials.delete(source);}
     uniforms.avatarDepthEnabled.value=actors.size>0;
@@ -375,7 +399,9 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
           writerNear.value.set(n.x/p[0],n.y/p[5],-n.z,facePlane.constant);
         }else writerNear.value.set(0,0,0,0);
         captureScene.children=faceWriters[i];
-        renderer.setRenderTarget(target,i);renderer.clear(true,true,false);submit(captureScene,lens);
+        renderer.setRenderTarget(target,i);renderer.clear(true,true,false);
+        if(batches)batches.draw(captureScene,lens,submit,true);
+        else submit(captureScene,lens);
       }
       validFaces|=needed;
     }finally{
@@ -385,10 +411,10 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       renderer.xr.enabled=xr;renderer.autoClear=auto;renderer.clippingPlanes=planes;renderer.localClippingEnabled=local;
     }
   }
-  function patchShader(shader,worldPositionExpression){
+  function patchShader(shader,worldPositionExpression,ground=false){
     Object.assign(shader.uniforms,uniforms);
     shader.fragmentShader=shader.fragmentShader.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/,
-      `${lookup}\nvoid main(){\nif(avatarDepthEnabled && avatarOccluded(${worldPositionExpression}))discard;`);
+      `${ground?groundLookup:lookup}\nvoid main(){\nif(avatarDepthEnabled && avatarOccluded(${worldPositionExpression}))discard;`);
   }
   function dispose(){
     renderer.domElement?.removeEventListener('webglcontextrestored',invalidate);

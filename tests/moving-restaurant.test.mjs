@@ -23,12 +23,12 @@ test('a drifting foundation carries its patrol and both ends of a walking meal t
   assert.equal(diningStatus(d,arrival).meals,1);
 });
 
-test('a flight departs from the current foundation and descends at the current receiving counter',()=>{
+test('a vehicle departs from the current foundation and descends at the current receiving counter',()=>{
   const home={id:'home',minX:-200,maxX:200,minZ:-200,maxZ:200,floor:430,drifting:true};
   const section={id:'destination',placeId:'other',x:1200,y:430,z:0,menu:['Soup','Salad','Noodles']};
   const entry={id:'B4',ordinal:4,home,x:0,z:0,spanX:60,spanZ:40};
   const d=createResidentDining(entry,[section],[],[home],0);
-  assert.equal(d.mode,'flying');
+  assert.equal(d.mode,'vehicle');
   home.minX+=100;home.maxX+=100;section.x-=100;section.z+=80;
   const [lift,cross]=d.trips,arrival=d.duty+d.travel;
   const sample=clock=>residentPosition(d,clock,home);

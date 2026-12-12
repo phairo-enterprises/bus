@@ -2,6 +2,7 @@
 (() => {
 const immersionEntry = document.body.classList.contains('immersive-entry');
 const caveCanvas = document.getElementById('nexus-canvas');
+const desktop = immersionEntry && [0,2160,4320].includes(window.maxDesktopIntroHeight);
 let pageSuspended = false;
 let caveBoard;
 const isActive = () => (immersionEntry ? !document.body.classList.contains('paused') : document.body.classList.contains('launched')) &&
@@ -44,12 +45,21 @@ function connectCaveKeyboard(rawActions) {
 }
 try {
 const scene = new THREE.Scene();
-        const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('nexus-canvas'), antialias: true });
+        const options = {canvas:caveCanvas,antialias:true};
+        if (desktop) {
+            options.powerPreference = 'high-performance';
+            try {
+                const saved = localStorage.getItem('max.world.gpu-preference.v1');
+                if (['default','low-power'].includes(saved)) options.powerPreference = saved;
+            } catch {}
+        }
+        const renderer = new THREE.WebGLRenderer(options);
         const BASE_FOV = 75;
         let selectedFov = BASE_FOV;
         const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 1000);
         const clock = new THREE.Clock(false);
         let frame = null;
+        let entrance = null;
         
         renderer.setPixelRatio(window.devicePixelRatio);
         renderer.setSize(window.innerWidth, window.innerHeight);
@@ -220,6 +230,17 @@ const scene = new THREE.Scene();
             });
         }
         createArtifacts();
+        if (desktop) {
+            // Loading the optional desktop pass never holds up a Play press.
+            import('./plate/desktop-immersion.js').then(({createDesktopImmersion}) => {
+                entrance = createDesktopImmersion(THREE, renderer, camera, artifacts, window.maxDesktopIntroHeight);
+                caveCanvas.addEventListener('webglcontextrestored', () => {
+                    if (isActive()) onWindowResize();
+                    else entrance.suspend();
+                });
+                if (isActive()) onWindowResize();
+            }).catch(error => console.warn('Desktop entrance using original rendering.',error));
+        }
 
         function createButton(name, labelText, position, size, targetGroup, color = colorPalette.neutral) {
             const buttonGroup = new THREE.Group();
@@ -418,20 +439,24 @@ const scene = new THREE.Scene();
         const FPS_TARGET = 30;
         let frameCounter = 0;
         let isAdapting = false;
+        let adaptationTimer;
         let adaptationLevel = 0;
         const ADAPTATION_STEPS = [1, 0.75, 0.5];
         const warningOverlay = document.getElementById('warningOverlay');
 
         function checkPerformanceAndAdapt() {
-            if (isAdapting || adaptationLevel >= ADAPTATION_STEPS.length - 1) return;
+            if (isAdapting || (!entrance?.enhanced && adaptationLevel >= ADAPTATION_STEPS.length - 1)) return;
             const averageDelta = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
             const currentFps = 1000 / averageDelta;
             if (currentFps < FPS_TARGET) {
                 isAdapting = true;
                 if (document.body.classList.contains('cave-debug')) warningOverlay.style.display = 'block';
                 logToConsole(`// PROTOCOL UNSTABLE // FPS: ${currentFps.toFixed(1)} // ADAPTING...`);
-                setTimeout(() => {
-                    adaptationLevel++;
+                const enhanced = entrance?.enhanced;
+                adaptationTimer = setTimeout(() => {
+                    if (enhanced) entrance.fallback('load');
+                    else adaptationLevel++;
+                    if (desktop) { frameCounter = 0; frameTimes.length = 0; }
                     onWindowResize();
                     warningOverlay.style.display = 'none';
                     isAdapting = false;
@@ -670,8 +695,11 @@ const scene = new THREE.Scene();
         function onWindowResize() {
             const width = window.innerWidth;
             const height = window.innerHeight;
-            renderer.setSize(width, height);
-            renderer.setPixelRatio(window.devicePixelRatio * ADAPTATION_STEPS[adaptationLevel]);
+            if (entrance && !isActive()) return;
+            if (!entrance?.resize(width,height,window.devicePixelRatio)) {
+                renderer.setSize(width, height);
+                renderer.setPixelRatio(window.devicePixelRatio * ADAPTATION_STEPS[adaptationLevel]);
+            }
             camera.aspect = width / height;
             if (camera.aspect < 1) {
                 const horizontalFovInRadians = selectedFov * Math.PI / 180;
@@ -707,8 +735,8 @@ const scene = new THREE.Scene();
             const elapsedTime = clock.getElapsedTime();
             frameTimes.push(delta * 1000);
             if (frameTimes.length > 60) frameTimes.shift();
-            if (advancedProtocolsLoaded && ++frameCounter >= FPS_CHECK_INTERVAL) checkPerformanceAndAdapt();
-            
+            if ((advancedProtocolsLoaded || entrance?.enhanced) && ++frameCounter >= FPS_CHECK_INTERVAL) checkPerformanceAndAdapt();
+
             bobControls.visible = (cameraMode === 'bob' && !caveBoard?.visible);
             freecamControls.visible = (cameraMode === 'free' && !caveBoard?.visible);
             
@@ -763,7 +791,11 @@ const scene = new THREE.Scene();
                 if(totalUp)movementDistance[2]+=Math.abs(actualDistance*totalUp);
             }
             if(tutorial.observe(tutorialSnapshot()))displayTutorial();
-            renderer.render(scene, camera);
+            const wasEnhanced = entrance?.enhanced;
+            if (!entrance?.draw(scene,hudGroup,delta)) {
+                if (wasEnhanced && !entrance.enhanced) onWindowResize();
+                renderer.render(scene, camera);
+            }
         }
 
         onWindowResize();
@@ -811,11 +843,19 @@ const scene = new THREE.Scene();
             if (!isActive()) {
                 if (frame !== null) cancelAnimationFrame(frame);
                 frame = null; clock.stop(); resetInput();
+                if (desktop) {
+                    clearTimeout(adaptationTimer);
+                    isAdapting = false;
+                    warningOverlay.style.display = 'none';
+                    frameCounter = 0; frameTimes.length = 0;
+                    entrance?.suspend();
+                }
                 if (document.pointerLockElement === renderer.domElement && document.exitPointerLock) document.exitPointerLock();
                 return;
             }
             if (!immersionEntry) showDiagnostics(true);
             if (frame !== null) return;
+            if (entrance) onWindowResize();
             clock.start(); animate();
         }
         window.addEventListener('blur', resetInput);

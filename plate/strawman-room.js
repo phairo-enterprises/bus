@@ -3,6 +3,7 @@ import {encodeSignal,verifySignal,validIdentity,validNonce,checkSignature} from 
 import {createPinStore} from './strawman-pins.js';
 import {guestDisplayName} from './online-profile.js?v=courtyard-20261202-1';
 import {createStrawmanUpdater} from './strawman-prediction.js';
+import {supportedForecast} from './resident-navigation.js';
 import {PLATE_HZ,WORLD_TOP_SPEED} from './plate-movement.js?v=void-20261202-1';
 
 const prefix='wf.strawman.v1.',channelName='wf-strawman-1';
@@ -296,7 +297,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
       // Hold at the interval boundary when the next display callback is
       // late. Never restart from the old position for a single frame.
       const {x,z}=track.updater.at(Math.min(tick,track.at+horizon));
-      peers.push(x===peer.x && z===peer.z?peer:{...peer,x,z,approximate:true});
+      peers.push(x===peer.x && z===peer.z?peer:supportedForecast(state.map,peer,{x,z}));
     }
     return {...state,peers,markers:[...(state.markers??[]),...markers]};
   }

@@ -1,8 +1,8 @@
-import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 import {readPopulationSupport} from './courtyard-stream.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {restaurantSections,restaurantCounter} from './restaurant-sections.js';
-import {createResidentDining,residentPosition,diningStatus} from './bot-dining.js';
+import {clearanceIndex,createResidentDining,residentPosition,residentVehicle,diningStatus} from './bot-dining.js';
+import {createResidentNavigation} from './resident-navigation.js';
 import {createHollowVisit} from './hollow-soul-visitors.js';
 import {HOUSING_DEMO_RULES} from './housing-demo.js';
 import {surveyPaymentReceipt} from './dire-custody.js';
@@ -18,7 +18,6 @@ const mix=n=>{n=Math.imul(n^n>>>16,0x21f0aaad);n=Math.imul(n^n>>>15,0x735a2d97);
 const humanName=n=>'H'+String(n+1).padStart(3,'0');
 const botName=n=>'B'+String(n+1).padStart(4,'0');
 const cell=(x,z)=>Math.floor(x/regionSize)+','+Math.floor(z/regionSize);
-const triangle=(t,span)=>{const p=t%(2*span);return p<span?p:span*2-p;};
 
 // The published v1 seed selects a home by its slot in this list. Keep the
 // original order, even when geometry is inserted or streamed in a different
@@ -92,6 +91,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   const savedMarket=read('residentMarket',null);
   let market=createResidentMarket(seed,mix,savedMarket??{},state.firms);
   let activeClock=savedMarket?.tick??(Number(read('clock',0))||0),lastFlush=activeClock,source=null,index=new Map(),entries=[];
+  const walkSince=sharedSeed===null?(savedMarket?.walkSince??activeClock):0;
   let paceChangedAt=read('residentPaceSince',null);
   if(!Number.isSafeInteger(paceChangedAt)){paceChangedAt=activeClock;write('residentPaceSince',paceChangedAt);}
   let flightPaceSince=read('flightPaceSince',null);
@@ -132,11 +132,11 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     return hollowVisits(exhibit).filter(v=>v.space==='chamber').map(v=>({...v.position,
       id:v.residentId,name:botName(v.ordinal)+' · Hollow Soul',kind:'approximation',approximate:true,bot:true,ordinal:v.ordinal}));
   }
-  let farAt=-Infinity,farRegions=[],distantRoster=[],sampleX,sampleY,sampleZ;
+  let farAt=-Infinity,distantRoster=[],sampleX,sampleY,sampleZ;
   let coveredHumans=new Set(),coveredBots=new Set(),lastNetwork='';
   function checkpoint(){
     if(storage && canWrite() && activeClock>lastFlush){
-      if(write('residentMarket',{...market.snapshot(),tick:activeClock})){
+      if(write('residentMarket',{...market.snapshot(),tick:activeClock,walkSince})){
         write('clock',activeClock);
       }
       lastFlush=activeClock;
@@ -212,7 +212,11 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     source=map.space.populationSites??map.space.plates;index=new Map();entries=[];farAt=-Infinity;
     visitors=[];
     visibleEntries=[];lastArrival=-Infinity;
-    const eligible=source.filter(p=>!p.corners && p.region!=='basin-skin' && p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
+    // The stream overview already carries exact signed grades. Use the same
+    // walkable geometry for a distant household and the resident collision tile.
+    const surfaces=source.map(p=>p.owner && (p.previewGradeX || p.previewGradeZ)?
+      {...p,gradeX:p.previewGradeX,gradeZ:p.previewGradeZ}:p);
+    const eligible=surfaces.filter(p=>!p.corners && p.region!=='basin-skin' && p.maxX-p.minX>=70 && p.maxZ-p.minZ>=70 &&
       p.maxX-p.minX<=2900 && p.maxZ-p.minZ<=2900 && !p.workshop);
     const byId=new Map(eligible.map(plate=>[plate.id,plate])),court=byId.get('backup-strats');
     // Retired homes fall back to the court in their own slot. Other identities
@@ -224,6 +228,8 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     if(!grounds.length){nearest=[];market.routes(entries,activeClock);return;}
     const restaurants=restaurantSections(map.worldLayout?.places??WORLD_PLACES);
     const obstacles=[...(map.space.solids??[]),...restaurants.map(restaurantCounter)];
+    const navigate=createResidentNavigation(surfaces,obstacles),clearance=clearanceIndex(source);
+    const schedule=(entry,hash)=>createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt,flightPaceSince,navigate,walkSince,clearance);
     const hollowCabinet=map.devices?.find(d=>d.id==='hollow-soul');
     for(let i=0;i<humans-1+bots;i++){
       const isHuman=i<humans-1, ordinal=isHuman?i+1:i-(humans-1);
@@ -234,31 +240,32 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       const z=home.minZ+14+mix(hash)%Math.max(1,Math.floor(home.maxZ-home.minZ-28-spanZ));
       const entry={id:'sandbox-'+(isHuman?humanName(ordinal):botName(ordinal)),ordinal,isHuman,home,x,z,spanX,spanZ,phase:hash%65536};
       entries.push(entry);
-      entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt,flightPaceSince);
+      entry.dining=schedule(entry,hash);
       if(!entry.dining){
         // A completely occupied slab has no departure lane. This resident
         // starts from the public arcade aisle instead of passing through walls.
         entry.home=grounds[0];entry.x=390;entry.z=116;
-        entry.dining=createResidentDining(entry,restaurants,obstacles,source,hash,paceChangedAt,flightPaceSince);
+        entry.dining=schedule(entry,hash);
       }
       if(!isHuman && readerOrdinal(entry.id)===null && visitors.length<2 && ordinal>=HOUSING_DEMO_RULES.firstWave && entry.home.id==='backup-strats'){
         entry.hollow=createHollowVisit(entry,hollowCabinet,obstacles,seed);
         if(entry.hollow)visitors.push(entry);
       }
-      const start=entry.dining?.base??entry,end=entry.dining?.section??entry;
+      const end=entry.dining?.section??entry;
       // A reranked city can carry either endpoint well outside the old corridor.
       if(entry.home.drifting || map.worldLayout?.drifts?.has(end.placeId)){
         if(!index.has('drifting'))index.set('drifting',[]);
         index.get('drifting').push(entry);
       }
-      // A fixed corridor covers both the outbound and return journeys.
-      const steps=Math.max(1,Math.ceil(Math.max(Math.abs(start.x-end.x),Math.abs(start.z-end.z))/(regionSize/2)));
-      let previous;
-      for(let k=0;k<=steps;k++){
-        const key=cell(start.x+(end.x-start.x)*k/steps,start.z+(end.z-start.z)*k/steps);
-        if(key===previous)continue;
-        previous=key;if(!index.has(key))index.set(key,[]);index.get(key).push(entry);
+      // Include every bend, even when a bridge doubles back outside the
+      // direct corridor. Index each household once per occupied grid cell.
+      const occupied=new Set();
+      for(const leg of entry.dining?.trips??[]){
+        const [a,b]=leg.route.points;
+        const steps=Math.max(1,Math.ceil(Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))/(regionSize/2)));
+        for(let k=0;k<=steps;k++)occupied.add(cell(a.x+(b.x-a.x)*k/steps,a.z+(b.z-a.z)*k/steps));
       }
+      for(const key of occupied){if(!index.has(key))index.set(key,[]);index.get(key).push(entry);}
     }
     if(sharedSeed===null)market.routes(entries,activeClock);
   }
@@ -281,13 +288,21 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     const resident=residents.get(e.id);
     if(resident)return {x:resident.x,y:resident.y,z:resident.z};
     const reader=newsReaders.get(e.id);
-    if(reader)return {...reader.position};
+    if(reader){
+      const p={...reader.position};
+      // Older shared desks publish the committed position without leg labels.
+      // Their two authored streets stay at court elevation.
+      if(reader.vehicle || (p.y!==430 && ['visiting','returning'].includes(reader.phase))){
+        p.vehicle={id:e.id+'/vehicle',form:'lift',heading:reader.vehicle?.heading??0,elapsed:clock,stage:'crossing'};
+      }
+      return p;
+    }
     const visit=e.hollow?.sample(clock);
     if(visit)return visit.space==='courtyard'?visit.position:null;
-    if(e.dining)return residentPosition(e.dining,clock,ground);
-    const t=e.phase+Math.floor(clock/3);
-    const x=e.x+triangle(t,e.spanX),z=e.z+triangle(Math.floor(t/2),e.spanZ);
-    return {x,y:plateFloorAt(ground,x,z),z};
+    if(!e.dining)return null;
+    const p=residentPosition(e.dining,clock,ground),vehicle=residentVehicle(e.dining,clock);
+    if(vehicle)p.vehicle=vehicle;
+    return p;
   }
   function view(map,actor,peers=[]){
     supportSpace=map.space;
@@ -366,14 +381,13 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     return local;
   }
   function sampleRegions(actor){
-    // Far summaries sample current grid cells once a second. Counts follow
-    // the actual route rather than reporting a traveller twice in two regions.
+    // Sample actual occupied positions once a second for far sector selection.
     if(activeClock-farAt>=120 || Math.hypot(actor.x-sampleX,actor.y-sampleY,actor.z-sampleZ)>=distantStart/2){
-      const groups=new Map(),bodies=new Map();
+      const bodies=new Map();
       farAt=activeClock;sampleX=actor.x;sampleY=actor.y;sampleZ=actor.z;
       for(const e of entries){
         if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
-        const p=position(e),d=residents.has(e.id)?null:e.dining;
+        const p=position(e);
         if(!p)continue;
         // Select actual residents across bearings and distance bands. A
         // distant body never takes an interaction slot or creates a witness.
@@ -387,21 +401,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
           // close routes overtake each other in the same observation cell.
           if(!prior || e.phase<prior.phase)bodies.set(cell,e);
         }
-        const phase=d?(activeClock+d.offset)%d.period:0;
-        const reader=newsReaders.get(e.id);
-        const region=reader?(reader.phase==='arrived'?reader.title:reader.phase==='reading'?'Tectonic newsroom':'Vector Traversal'):
-          residents.has(e.id)?'Housing':!d || phase<d.duty?e.home.region??e.home.id:
-          phase>=d.duty+d.travel && phase<d.duty+d.travel+d.dwell?d.section.name:'Vector Traversal';
-        const key=cell(p.x,p.z)+'/'+region;
-        let group=groups.get(key);
-        if(!group){group={id:'sandbox-area-'+key,kind:'localRegion',name:region,x:0,y:0,z:0,people:0,bots:0};groups.set(key,group);}
-        group.x+=p.x;group.y+=p.y;group.z+=p.z;
-        if(e.isHuman)group.people++;else group.bots++;
       }
-      farRegions=[...groups.values()].map(g=>{
-        const count=g.people+g.bots;
-        return {...g,x:Math.round(g.x/count),y:Math.round(g.y/count),z:Math.round(g.z/count)};
-      });
       distantRoster=[...bodies.values()];
     }
   }
@@ -434,21 +434,45 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
           duration=Math.max(1,lo);end=position(e,undefined,activeClock+lo);exit=end;
         }
         e.farMotion=distantObservation(p,end,activeClock,duration,exit);
+        // Grid rounding can move a resident off a narrow ramp. Use the
+        // measured route endpoints and retain quarter-second sampling.
+        e.farMotion.x=p.x;e.farMotion.z=p.z;
       }
       bodies.push({...body,farMotion:e.farMotion,farClock:activeClock});
     }
     return bodies;
   }
-  function far(actor,peers){
-    sampleRegions(actor);
-    const summary=[];
-    for(const group of farRegions){
-      const {x,y,z}=group;
-      const distance=(actor.x-x)**2+(actor.y-y)**2+(actor.z-z)**2;
-      if(distance>=(vicinity+250)**2 && !peers.some(p=>(p.x-x)**2+(p.y-y)**2+(p.z-z)**2<vicinity**2))
-        summary.push({...group,distance});
+  // A remote lens can see residents omitted by the world's sparse sectors.
+  // Sample the same active routes without claiming seats, clearing witnesses,
+  // or moving the player's encounter window.
+  function scoped(eye,peers=[]){
+    if(!eye || !entries.length)return peers;
+    const known=new Set(peers.map(p=>p.id)),candidates=[];
+    const aperture=Math.tan(eye.fov*Math.PI/360);
+    const bx=Math.floor(eye.x/regionSize),bz=Math.floor(eye.z/regionSize);
+    const nearby=new Set(index.get('drifting')??[]);
+    for(let x=bx-1;x<=bx+1;x++)for(let z=bz-1;z<=bz+1;z++)
+      for(const e of index.get(x+','+z)??[])nearby.add(e);
+    for(const r of residents.values())nearby.add(entries[humans-1+r.ordinal]);
+    for(const id of newsReaders.keys())nearby.add(entries[humans-1+readerOrdinal(id)]);
+    for(const e of nearby){
+      if(!e || known.has(e.id) || (e.isHuman?coveredHumans:coveredBots).has(e.ordinal))continue;
+      const p=position(e);
+      if(!p)continue;
+      const dx=p.x-eye.x,dy=eye.y-p.y,dz=p.z-eye.z;
+      const depth=dx*eye.lookX+dy*eye.lookY+dz*eye.lookZ,d2=dx*dx+dy*dy+dz*dz;
+      if(depth<=0 || d2>vicinity**2 || d2-depth*depth>(depth*aperture+16)**2)continue;
+      candidates.push({e,p,d2});
     }
-    return summary.sort((a,b)=>a.distance-b.distance).slice(0,3);
+    if(!candidates.length)return peers;
+    candidates.sort((a,b)=>a.d2-b.d2);
+    const result=peers.slice();
+    for(const {e,p} of candidates){
+      if(result.some(q=>(q.x-p.x)**2+(q.y-p.y)**2+(q.z-p.z)**2<32**2))continue;
+      result.push({...p,id:e.id,kind:'approximation',approximate:true,bot:!e.isHuman,ordinal:e.ordinal});
+      if(result.length-peers.length>=nearbyLimit)break;
+    }
+    return result;
   }
   function counts(){return {people:humans,bots,networkPeople:onlineHumans-1,localPeople:humans-onlineHumans,
     networkBots:sharedSeed===null?knownBots:bots,localBots:sharedSeed===null?bots-knownBots:0,
@@ -505,6 +529,6 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   }
   function economy(){state=read('economy',state);return {credits:state.credits,locked:state.locked,reserve:state.reserve,
     persistent:!!storage,revealed:Object.keys(state.reveals).length,receipts:state.receipts.slice(-12).reverse(),tasks:state.tasks??0,survey:state.survey};}
-  return {elapsed,view,far,distant,counts,briefing,residentDining,hollowVisits,exhibitVisitors,economy,transact,seed,checkpoint,reload,setResidents,
+  return {elapsed,view,distant,scoped,counts,briefing,residentDining,hollowVisits,exhibitVisitors,economy,transact,seed,checkpoint,reload,setResidents,
     newsReaderAvailable,setNewsReaders,newsVisit:id=>newsReaders.get(id),sampleTick,market:()=>market.summary(),get fundedPlots(){return market.plots;}};
 }

@@ -2,17 +2,19 @@ import {locusReading as locusText} from './locus-canvas.js';
 import {ARCHITECT_GATES,crossesAperture,portalExit} from './digital-portals.js';
 import {worldToPlate,plateToWorld} from './world-coordinates.js';
 
-export function createPortalOverlay(root){
-  const canvas=document.createElement('canvas');
+export function createPortalOverlay(root,scene){
+  const canvas=root.ownerDocument.createElement('canvas');
   canvas.setAttribute('aria-hidden','true');
-  canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1';
+  // Keep the bitmap at its intrinsic CSS size. The root also contains the map band.
+  canvas.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:1';
   root.append(canvas);
   const ctx=canvas.getContext('2d');
   return (gates,project,show)=>{
     canvas.hidden=!show;
     if(!show||!ctx)return;
-    const w=canvas.clientWidth,h=canvas.clientHeight;
+    const w=scene.clientWidth,h=scene.clientHeight;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    if(!w||!h)return;
     ctx.clearRect(0,0,w,h);
     for(const g of gates){
       const at=(dx,dy)=>{

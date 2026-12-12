@@ -18,7 +18,7 @@ test('painted gallery bays turn the original workshop strip without changing sav
     return size(group);
   }
   try{
-    buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)));
+    buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)),{workshopCatalog:true});
     const library=createPieceLibrary([],T),architecture=library.entries.find(e=>e.id==='court/architecture');
     for(const entry of startingDistrictEntrances){
       assert.ok(library.assets.has('terrain/'+entry.districtFloor));

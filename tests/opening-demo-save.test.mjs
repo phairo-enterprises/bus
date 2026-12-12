@@ -84,14 +84,34 @@ test('a movement recorder branch or blocked step cannot claim title motion as pl
   assert.notEqual(game.playerSavePositionKey(),key);
 });
 
+function northboundTurn(deviceId,draw,visit){
+  const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>draw});
+  try{
+    game.start({deviceId});
+    let previous=false;
+    for(let tick=1;tick<=5000;tick++){
+      game.step(1);
+      const {name,target}=game.getState().openingActivity;
+      const approaching=name==='Revive slalom' && target.x===290 && target.z===-87;
+      if(approaching && !previous && --visit===0)return tick;
+      previous=approaching;
+    }
+    assert.fail('Revive northbound turn missing at '+deviceId);
+  }finally{game.destroy();}
+}
+
 test('Start during the Revive slalom leaves enough court to coast to rest without input',()=>{
-  // Cover the northbound turn, two saved approaches and a repeat after the shuffle.
-  for(const [deviceId,draw,first,last] of [
+  // Keep all reported takeover ticks. Also sample the actual northbound turn,
+  // since braking sooner and varying the approach changes the travel time.
+  for(const [deviceId,draw,first,last,visit=1] of [
     [undefined,.3,680,730],['subgame-1',.05,651,656],
-    ['subgame-2',.3,755,765],['subgame-2',.3,1595,1605],
+    ['subgame-2',.3,755,765],['subgame-2',.3,1595,1605,2],
     ['subgame-3',.3,783,789],['hollow-soul',.3,742,748]
   ]){
-    for(let tick=first;tick<=last;tick++){
+    const turn=northboundTurn(deviceId,draw,visit);
+    const ticks=new Set(),turnStart=turn-Math.floor((last-first)/2);
+    for(let i=0;i<=last-first;i++){ticks.add(first+i);ticks.add(turnStart+i);}
+    for(const tick of ticks){
       const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>draw});
       try{
         const world=createWorldPlay(game,()=>null,()=>{});
@@ -99,7 +119,8 @@ test('Start during the Revive slalom leaves enough court to coast to rest withou
         const key=game.playerSavePositionKey(),label=(deviceId??'default')+' at '+tick;
         game.step(tick);
         const before=game.getState();
-        assert.equal(before.openingActivity?.name,'Revive slalom',label);
+        assert.ok(before.openingActivity,label);
+        if(tick>=turnStart && tick<=turnStart+last-first)assert.equal(before.openingActivity.name,'Revive slalom',label);
         world.takeOver();
         assert.deepEqual(game.getState().actor,before.actor,label);
         assert.equal(game.getState().openingActivity,undefined,label);

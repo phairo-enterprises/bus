@@ -36,3 +36,46 @@ export function enamelGeometry(T,rows,top,bottom){
   geometry.computeVertexNormals();
   return geometry;
 }
+
+// One indexed mesh per supporting floor. The caps follow the original
+// footprints. Separate side vertices keep the raised profile readable at
+// a grazing angle without textures, outline passes or extra light sources.
+export function raisedMarkers(T){
+  const positions=[],colors=[],indices=[],ink=new T.Color();
+  function face(points,shade,faces){
+    const base=positions.length/3;
+    for(const [x,y,z] of points){
+      positions.push(x,y,z);
+      colors.push(ink.r*shade,ink.g*shade,ink.b*shade);
+    }
+    for(const i of faces)indices.push(base+i);
+  }
+  const quad=[0,1,2,0,2,3];
+  function cast(color,outline,rise,cap){
+    ink.setHex(color);
+    const base=outline.map(([x,z])=>[x,0,z]),top=outline.map(([x,z])=>[x,rise,z]);
+    face(top,1,cap);
+    face(base,.48,cap.slice().reverse());
+    for(let i=0;i<base.length;i++){
+      const j=(i+1)%base.length;
+      face([top[i],base[i],base[j],top[j]],i%2?.58:.75,quad);
+    }
+  }
+  function bar(color,x,z,w,d,height){
+    const l=x-w/2,r=x+w/2,a=z-d/2,b=z+d/2;
+    cast(color,[[l,a],[l,b],[r,b],[r,a]],height,quad);
+  }
+  function arrow(color){
+    cast(color,[[-12,-6],[-12,0],[0,10],[12,0],[12,-6],[0,4]],3,
+      [0,1,2,0,2,5,5,2,3,5,3,4]);
+  }
+  function build(){
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+  return {bar,arrow,build};
+}

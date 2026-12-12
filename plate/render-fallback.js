@@ -14,7 +14,7 @@ import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.
 import {cabinetHologram} from './cabinet-hologram.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
+import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {paintMarbleShell} from './marble-surface.js';
 import {avatarArt,avatarFrameRatio,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
@@ -35,7 +35,7 @@ import {buildWaitRoomScene} from './wait-room-scene.js';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {cabinetArtwork} from './court-signage.js';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect,cabinetScreenFrame} from './cabinet-shell.js';
-import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
+import {buildArcadeDistrict,cockpitBody,residentVehicles} from './arcade-district.js';
 import {arcadeColors,courtyardFinish,originalCourtyard,courseColors,sceneColors,swatchCss,tesseractLook} from './arcade-palette.js';
 import {createPlateMaterials,createCabinetGlassFinish,selectGlass} from './plate-materials.js';
 import {actorInks} from './actor-inks.js';
@@ -61,6 +61,86 @@ const skyStops=[sceneColors.skyUpper,sceneColors.skyHorizon,sceneColors.skyLower
 const courtyardSeaInk=swatchCss(originalCourtyard?arcadeColors.cave:dataVoid.sea);
 const seaInk=swatchCss(dataVoid.sea),exteriorInk=swatchCss(dataVoid.exterior),stageVoidInk=swatchCss(sceneColors.void);
 const bearing=actor=>actor.lookX || actor.lookZ ? Math.atan2(actor.lookX,actor.lookZ) : (actor.facing<0?-1:1)*Math.PI/2;
+
+// In the first-person dock the viewing eye and the projection origin coincide.
+// Resolve opaque faces at the tiny dock's own pixels instead of subtracting
+// thousands of overlapping angular shadow polygons from each visible face.
+// Interpolate reciprocal depth in screen space, including on pitched decks.
+function createDockRaster(doc,w,h){
+  const layer=doc.createElement('canvas');
+  layer.width=w;layer.height=h;
+  const pen=layer.getContext('2d'),image=pen.createImageData(w,h),data=image.data;
+  const depths=new Float32Array(w*h);
+  function paint(context,faces,paintPrimitive){
+    depths.fill(0);data.fill(0);
+    const overlays=[];
+    for(const f of faces){
+      const {p,q,r}=f;
+      if(!r || !p || f.tile || f.opacity!==1 || f.item?.object?.material?.transparent){
+        overlays.push(f);continue;
+      }
+      const left=Math.max(0,Math.ceil(Math.min(p.x,q.x,r.x)-.5)),right=Math.min(w-1,Math.max(p.x,q.x,r.x)-.5);
+      const top=Math.max(0,Math.ceil(Math.min(p.y,q.y,r.y)-.5)),bottom=Math.min(h-1,Math.max(p.y,q.y,r.y)-.5);
+      if(right<left || bottom<top)continue;
+      const ax=q.x-p.x,ay=q.y-p.y,bx=r.x-p.x,by=r.y-p.y,det=ax*by-ay*bx;
+      if(!det)continue;
+      const d=1/p.d,da=1/q.d-d,db=1/r.d-d;
+      const ink=parseInt(f.color.slice(1),16);
+      for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
+        const dx=x+.5-p.x,dy=y+.5-p.y,u=(dx*by-dy*bx)/det,v=(dy*ax-dx*ay)/det;
+        if(u<0 || v<0 || u+v>1)continue;
+        const index=x+y*w,depth=d+u*da+v*db;
+        if(depth<depths[index])continue;
+        depths[index]=depth;
+        const i=index*4;
+        data[i]=ink>>16;data[i+1]=(ink>>8)&255;data[i+2]=ink&255;data[i+3]=255;
+      }
+    }
+    pen.putImageData(image,0,0);
+    context.drawImage(layer,0,0);
+    // Glass, decals and portraits keep their original draw calls and alpha.
+    // Clip against the resolved depth only where their rectangle is occluded.
+    overlays.sort((a,b)=>b.d-a.d);
+    for(const f of overlays){
+      const {p,q,point}=f,r=p?f.r:null;
+      const hw=f.border?.halfW??f.r*avatarFrameRatio,hh=f.border?.halfH??hw;
+      const left=Math.max(0,Math.floor(point?point.x-hw:Math.min(p.x,q.x,r?.x??q.x)-1));
+      const right=Math.min(w,Math.ceil(point?point.x+hw:Math.max(p.x,q.x,r?.x??q.x)+1));
+      const top=Math.max(0,Math.floor(point?point.y-hh:Math.min(p.y,q.y,r?.y??q.y)-1));
+      const bottom=Math.min(h,Math.ceil(point?point.y+hh:Math.max(p.y,q.y,r?.y??q.y)+1));
+      let z=1/f.d,zx=0,zy=0;
+      if(p){
+        const ax=q.x-p.x,ay=q.y-p.y,da=1/q.d-1/p.d;
+        const bx=r?r.x-p.x:-ay,by=r?r.y-p.y:ax,db=r?1/r.d-1/p.d:0;
+        const det=ax*by-ay*bx;
+        if(det){
+          zx=(da*by-db*ay)/det;zy=(db*ax-da*bx)/det;
+          z=1/p.d+(.5-p.x)*zx+(.5-p.y)*zy;
+        }
+      }
+      let mask,visible=false;
+      for(let y=top;y<bottom;y++){
+        let start=-1;
+        for(let x=left;x<=right;x++){
+          if(x<right && depths[y*w+x]>(z+x*zx+y*zy)*1.00001){
+            if(start===-1)start=x;
+          }else{
+            if(x<right)visible=true;
+            if(start!==-1){
+              if(!mask){mask=new Path2D();mask.rect(0,0,w,h);}
+              mask.rect(start,y,x-start,1);start=-1;
+            }
+          }
+        }
+      }
+      if(!visible)continue;
+      if(mask){context.save();context.clip(mask,'evenodd');}
+      paintPrimitive(context,f);
+      if(mask)context.restore();
+    }
+  }
+  return {w,h,paint};
+}
 
 // Rebuilding a Three scene gives every object a new process-local ID. Retain
 // an authored geometry fingerprint across scene builds and browser sessions.
@@ -137,7 +217,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let worldStage,courtyardStage,priorResidency;
   const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
   const sphereComparison=createCanvasSphereComparison(T);
-  let comparisonSurface;
+  let comparisonSurface,dockRaster;
   const cabinets=new Map();
   const resources=new Set(), own=value=>{resources.add(value);return value;};
   const paints=new WeakMap();
@@ -164,6 +244,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     return colorsByTint.get(tint);
   }
   const travelerParts=new Map();
+  const transports=new Map();
+  let fleet;
   function indexTraveler(group){
     const parts=[];
     group.traverse(object=>{
@@ -241,6 +323,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function setSightline(value){followHeight.setSightline(value);dirty=true;}
   function setNearEndpoint(value){followHeight.setNearEndpoint(value);dirty=true;}
   function disposeMap() {
+    for(const ride of transports.values())travelerParts.delete(ride);
+    transports.clear();fleet=null;
     bounceLighting.clear();
     courtyardStage?.clear();courtyardStage=null;
     environmentProxies.clearStage();
@@ -600,7 +684,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       context.save();context.globalAlpha*=f.opacity;context.fillStyle=f.color;
       context.beginPath();context.moveTo(...f.shell[0]);
       for(let i=1;i<f.shell.length;i++)context.lineTo(...f.shell[i]);
-      context.closePath();paintMarbleShell(context,f.actor,f.point,f.border);context.restore();
+      context.closePath();paintMarbleShell(context,f.actor,f.point,f.border,camera.matrixWorld.elements);context.restore();
     }else if(f.tile) {
       textureTriangle(context,f.tile,f.p,f.q,f.r,f.seal);
     } else if(f.picture) {
@@ -614,8 +698,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     } else if(f.kind){
       drawGravyPickup(context,p.x,p.y,f.r,cameraBasis,f.kind);
     } else if(f.sphere){
+      const marble=f.item.scopedMarble || (f.item.centerField && f.item.peer && !f.item.ghost && mapId==='backup-strats');
       drawGravyAvatar(context,p.x,p.y,f.r,cameraBasis,null,f.color,f.item.centerField,false,1,undefined,
-        f.item.centerField?f.item.finish:undefined);
+        marble?f.item.finish:undefined,marble?camera.matrixWorld.elements:undefined);
     } else if(p) {
         context.fillStyle=f.color;context.beginPath();context.arc(p.x,p.y,f.r,0,Math.PI*2);context.fill();
     } else {
@@ -786,6 +871,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!inspecting)lensState.setCinematic(!options.scoped && (state.actor.eyeManeuver || options.openingCamera),options.openingCamera);
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     const optic=options.opticalEye;
+    const dock=optic?.dock===true;
     const source=optic && !optic.fromLens?optic:state.actor;
     const a=optic || inspecting || comparison.active()?source:pixelPose(source);
     const shell=state.mapId==='backup-strats' && !optic && !comparison.active() && !inspecting?
@@ -869,10 +955,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         neutralPitch:followHeight.sightline==='elevated'?followHeight.orbitPitch('follow',secondViewZoom,0,dist,31):0,
         sightline:followHeight.sightline}:null;
     setSecondViewEye(camera,zoomAnchor,closeRail,followHeight.nearEndpoint,state.equipment?.barrel);
+    const opticalEye=optic || (!inspecting && atAvatarEye(view,zoom))?camera.position:null;
     if(optic && !optic.fromLens)volume.update(a,state.map,null,Math.asin(optic.lookY));
-    else volume.update(a,state.map,undefined,a.lookPitch??0,a.lookRoll??0);
+    else volume.update(a,state.map,undefined,a.lookPitch??0,a.lookRoll??0,undefined,16,opticalEye);
     volume.setWorldNear(-a.y,bodyLook && !inspecting && !optic && !options.program);
-    setAvatarClip(camera,a.x,-a.y+16,a.z||0,visionWallRadius(state.map),volume.rearDeck);
+    setAvatarClip(camera,volume.origin.x,volume.origin.y,volume.origin.z,visionWallRadius(state.map),volume.rearDeck);
     if(!optic && !options.compareFrame)bounceLighting.frame(state.map,worldStage,camera,now,options.displayGap,state.mode==='demo');
     options.observeCabinet?.(state,camera,canvas.clientHeight);
     viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
@@ -895,7 +982,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const at=projectAt(p,camera.near);
       const field=projectOccluders?volume.environment:volume;
       at.wx=p.x;at.wy=p.y;at.wz=p.z;at.volume=field;
-      if(projectOccluders)at.eyeOcclusion=eyeOcclusion;
+      if(projectOccluders && !dock)at.eyeOcclusion=eyeOcclusion;
       at.core=volume.insideCore(p);at.inside=field.containsField(p);
       return at;
     };
@@ -931,7 +1018,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     mapScope=secondary?.mapId===mapId ? (optic || comparison.active()?secondary:pixelPose(secondary)) : null;
     const displayedPeers=distantActors.update(options.peers??state.peers??[],state.peerSpace??mapId,state.tick,state.actor,
       middle*unit,optic?(options.sampledOccupants??{}):null,mapScope,state.peerExits);
-    const observers=mapScope?[body,fieldObserver(mapScope)]:[body];
+    const primary=opticalEye?fieldObserver(a,volume.origin):body;
+    primary.halfAngle=Math.PI;
+    const observers=mapScope?[primary,fieldObserver(mapScope)]:[primary];
     const origins=observers.map(p=>new T.Vector3(p.x*unit,p.y*unit,p.z*unit));
     const opticalDepth=p=>m[3]*p.x+m[7]*p.y+m[11]*p.z+m[15];
     const observerDepths=origins.map(opticalDepth);
@@ -1022,7 +1111,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const campaignSubject=traveler.update(state.actor,optic?'first':view,zoom);
     const bonusSubject=bonusTraveler.update(state,optic?'first':view,zoom);
     const subject=bonusSubject || campaignSubject;
-    const eyeOpacity=optic?0:avatarEyeOpacity(state,view,camera,volume.origin,zoom);
+    const eyeOpacity=optic?0:avatarEyeOpacity(state,view,camera,zoomAnchor,zoom);
     let eyeShell=null;
     function collectWorld(){
       try{collectItems();}finally{borders.restore();}
@@ -1030,14 +1119,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     function collectItems(){
       for(const [id,cabinet] of cabinets){
         const lod=cabinet.cabinetRoot.cabinetLod;
-        cabinet.cabinetRoot.selectCabinetBody(a,optic||usingSource?Infinity:lodDistance(lod.key,lod.defaultMetres)*unit,mapScope,usingSource);
+        cabinet.cabinetRoot.selectCabinetBody(a,(optic && !dock)||usingSource?Infinity:lodDistance(lod.key,lod.defaultMetres)*unit,mapScope,usingSource);
         cabinet.cabinetRoot.selectCabinetGlass(id===state.selectedDeviceId);
       }
-      const switchDistance=optic || usingSource?()=>Infinity:lodDistance;
+      const switchDistance=(optic && !dock) || usingSource?()=>Infinity:lodDistance;
       environmentProxies.prepare(usingSource?[]:origins,camera,focalPixels,switchDistance);
       borders.refresh(origins,optic || usingSource?0:centerDistance*unit);
       borders.view(camera,w,h,false,volume);
-      eyeOcclusion.reset(a.x,16-a.y,a.z??0);
+      eyeOcclusion.reset(volume.origin.x,volume.origin.y,volume.origin.z,zoomAnchor);
       const scopeAtEye=optic && camera.position.distanceToSquared(volume.origin)<1e-12;
       const frameItems=[];
       for(const item of all) {
@@ -1082,7 +1171,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(object.glassLod){
           const range=mapScope?Math.min(item.bounds.distanceToPoint(origins[0]),item.bounds.distanceToPoint(origins[1])):
             item.bounds.distanceToPoint(origins[0]);
-          selectGlass(object,optic?0:range,comparison.configured.center*unit,comparison.configured.outer*unit);
+          selectGlass(object,optic && !dock?0:range,comparison.configured.center*unit,comparison.configured.outer*unit);
         }
         const material=object.material;
         const map=material.map;
@@ -1094,7 +1183,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         }
         if(item.renderDetail){
           const lod=object.workshopLod,range=lodDistance(lod.key,lod.defaultMetres??WORKSHOP_DETAIL_METRES)*unit;
-          item.useWorkshopDetail=!usingSource && (Boolean(optic) || origins.every(origin=>item.bounds.distanceToPoint(origin)>=range));
+          item.useWorkshopDetail=!usingSource && (Boolean(optic && !dock) || origins.every(origin=>item.bounds.distanceToPoint(origin)>=range));
           object.userData.renderLodVariant=item.useWorkshopDetail?'detail':'base';
           item.revision+=item.useWorkshopDetail?',detail':',base';
         }
@@ -1107,7 +1196,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           item.revision+=','+revision;
         }
         const depthMaterial=env?.active?env.material:material;
-        if(object.isMesh && !depthMaterial.transparent && depthMaterial.opacity===1 && depthMaterial.depthWrite && !depthMaterial.alphaMap && !depthMaterial.alphaTest){
+        if(!dock && object.isMesh && !depthMaterial.transparent && depthMaterial.opacity===1 && depthMaterial.depthWrite && !depthMaterial.alphaMap && !depthMaterial.alphaTest){
           const shape=item.useWorkshopDetail?item.renderDetail:item;
           const {points,indices}=shape;
           shape.occludingFaces??=canvasOccludingFaces(points,indices);
@@ -1130,18 +1219,19 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           center.set(cell.x,-cell.y+height,cell.z??0);
           bounds.set(center,center).expandByScalar(radius);
         }
-        const finish=peer && state.mapId==='backup-strats' && !optic && !usingSource?peerFinish(actor):undefined;
+        const marble=peer && state.mapId==='backup-strats' && !usingSource && !actor.ghost;
+        const finish=marble?peerFinish(actor):undefined;
         const item={ball:true,key,center,bounds,radius,color,sphere,kind,finish,peer:peer && !usingSource && !optic,
-          ghost:Boolean(actor.ghost),revision:center.toArray().join(',')+color+(kind??'')};
+          scopedMarble:Boolean(optic && marble),ghost:Boolean(actor.ghost),revision:center.toArray().join(',')+color+(kind??'')};
         if(!key)enqueue(item,project,focal,w,h,queue);
         else classify(item);
       }
       if(eyeOpacity>0){
-        let outline=physicalFootprint??avatarScreenFootprint(camera,volume.origin,w,h);
+        let outline=physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h);
         if(outline.length>=3){
           const scale=avatarDisplayScale(insetAnchor,referenceRatio);
           if(scale>1)outline=outline.map(([x,y])=>[insetAnchor.x+(x-insetAnchor.x)*scale,insetAnchor.y+(y-insetAnchor.y)*scale]);
-          const point=projectAt(volume.origin,camera.near);
+          const point=projectAt(zoomAnchor,camera.near);
           const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
           const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
           eyeShell={d:point.d,point:{x:(left+right)/2,y:(top+bottom)/2},
@@ -1160,9 +1250,28 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           enqueue(part,projectSubject,focal,w,h,queue);
         }
       }
-      function peerBall(peer){ball(peer,peerTint(peer),16,'peer:'+peer.id,true,16,undefined,true);}
+      function peerBall(peer){
+        const vehicle=peer.vehicle;
+        if(vehicle){
+          fleet??=residentVehicles(T,own);
+          let ride=transports.get(vehicle.form);
+          if(!ride){
+            ride=fleet.create(vehicle.form);
+            if(ride){indexTraveler(ride);transports.set(vehicle.form,ride);}
+          }
+          if(ride){
+            fleet.pose(ride,vehicle);ride.position.set(peer.x,-peer.y,peer.z);
+            ride.updateMatrixWorld(true);
+            for(const part of travelerParts.get(ride)){
+              part.verticesMoved=true;
+              enqueue(part,project,focal,w,h,queue);
+            }
+          }
+        }
+        ball(peer,peerTint(peer),16,'peer:'+peer.id,true,16,undefined,true);
+      }
       for(const peer of displayedPeers)peerBall(peer);
-      const first=view==='first' || (['follow','close','wide'].includes(view) && zoom>=5);
+      const first=atAvatarEye(view,zoom);
       forEachDrivingBody(state,first,peerBall);
       for(const marker of state.markers||[]) {
         if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
@@ -1226,7 +1335,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const starWall=volume.starShadows.length===volume.floorShadows.length?wall:
           skyPath({planes:volume.planes,floorShadows:volume.starShadows});
         ctx.save();ctx.clip(starWall);
-        const samples=starField.sample({x:a.x,y:16-a.y,z:a.z??0},options.reducedMotion?null:Date.now()/1000);
+        const samples=starField.sample(volume.origin,options.reducedMotion?null:Date.now()/1000);
         for(const star of samples){
           const position=volume.skyPoint(star);if(!position)continue;
           const p=project(position);if(p.d<=camera.near || p.x<0 || p.y<0 || p.x>w || p.y>h)continue;
@@ -1260,10 +1369,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     const mapPlacement=options.drawMap?.();
     const visionOpacity=mapPlacement?.visionOpacity??1;
-    avatarHud?.update(state,camera,volume.origin,insetAnchor,view,zoom,w,h,options.avatarHud && visionOpacity>0);
+    avatarHud?.update(state,camera,zoomAnchor,insetAnchor,view,zoom,w,h,options.avatarHud && visionOpacity>0);
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(surface.style.opacity!==cssOpacity)surface.style.opacity=cssOpacity;
-    if(visionOpacity===0){
+    if(visionOpacity===0 && !mapPlacement?.regularFeed){
       targets=[];cutPath=null;
       if(capturePair){
         comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
@@ -1274,6 +1383,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(sphereOnly){
       paintQueue(ctx,queue);
       targets=queue.filter(f=>(!f.point && f.r) || (f.picture && f.item.id) || (inspecting && f.point && f.r));
+    }else if(dock){
+      if(!dockRaster || dockRaster.w!==w || dockRaster.h!==h)dockRaster=createDockRaster(canvas.ownerDocument,w,h);
+      dockRaster.paint(ctx,queue,paintPrimitive);
     }else if(optic)paintQueue(ctx,queue);
     else{
       const surfaceSamplers=[];
