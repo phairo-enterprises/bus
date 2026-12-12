@@ -642,7 +642,7 @@
         const group=createElement('section','cb-widget');
         group.setAttribute('aria-label','Keyboard widget '+id.slice(7));
         group.dataset.id=id;hud.place(group,b);
-        for(const key of hud.widgetKeys(profile,id)){
+        for(const key of hud.widgetKeys(profile,id,code=>caps.get(code)?.cap.dataset.command)){
           const original=caps.get(key.code)?.cap;
           if(!original||original.hidden||original.disabled||original.dataset.command!==key.command)continue;
           const face=createElement('button','cb-widget-face');face.type='button';
@@ -681,7 +681,7 @@
       for(const token of [...held.keys(),...pending.keys()]){
         if(!token.startsWith('key:'))finish(token,false);
       }
-      releaseStick();refresh(true);positionBoard();
+      releaseStick();hud.resize();refresh(true);positionBoard();
     });
     if(win.ResizeObserver)new win.ResizeObserver(positionBoard).observe(panel);
     win.addEventListener('max:bumper-layout',positionBoard);

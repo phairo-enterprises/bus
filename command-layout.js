@@ -55,14 +55,16 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   }
   // Crop the physical keyboard to the membership bounds. Empty positions
   // inside the rectangle still belong to the layout, even on a remap.
-  function widgetKeys(p,id){
-    const codes=new Set(),keys=[];
+  function widgetKeys(p,id,owner){
+    const slots=new Map();
     for(const command of controls(p)[id]?.keys??[]){
       if(typeof command!=='string'||!isKey(command))continue;
       const code=keyFor(p,command),key=geometry.get(code);
-      if(!key||codes.has(code))continue;
-      codes.add(code);keys.push({...key,command});
+      // Warp and Recall share T. Keep the slot in the crop even while
+      // unavailable, and prefer the live key when both commands are members.
+      if(key&&(!slots.has(code)||owner?.(code)===command))slots.set(code,{...key,command});
     }
+    const keys=[...slots.values()];
     const x=Math.min(...keys.map(k=>k.x)),y=Math.min(...keys.map(k=>k.row));
     const w=Math.max(...keys.map(k=>k.x+k.width))-x,h=Math.max(...keys.map(k=>k.row))+1-y;
     return keys.map(k=>({...k,x:(k.x-x)/w,y:(k.row-y)/h,w:k.width/w,h:1/h}));
@@ -145,14 +147,14 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     el.style.setProperty('--hud-x',100*b.x+'%');el.style.setProperty('--hud-y',100*b.y+'%');
     el.style.setProperty('--hud-w',100*b.w+'%');el.style.setProperty('--hud-h',100*b.h+'%');
   }
-  let editor=null,chosenProfile,chosenControl,returnTo,drag,editCommands,toggleBlank;
+  let editor=null,chosenProfile,chosenControl,returnTo,drag,editCommands,toggleBlank,redraw;
   const make=(tag,cls,label)=>{
     const el=doc.createElement(tag);el.className=cls||'';if(label)el.textContent=label;
     if(tag==='button')el.type='button';return el;
   };
   function close(returnFocus=true){
     if(!editor)return;
-    editBoard(null);editor.remove();editor=null;drag=null;editCommands=null;toggleBlank=null;
+    editBoard(null);editor.remove();editor=null;drag=null;editCommands=null;toggleBlank=null;redraw=null;
     if(returnFocus){finish();returnTo?.();}
   }
   function open(p,target,backTo){
@@ -162,8 +164,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     mount().append(editor);
     const readout=make('output','cb-layout-readout');readout.setAttribute('aria-live','polite');
     const stage=make('div','cb-layout-stage');
-    const toolbar=make('div','cb-widget-tools');
-    editor.append(stage,readout,toolbar);
+    editor.append(stage,readout);
     let activeWidget;
     const widgetTitle=id=>'Widget '+id.slice(7);
     function addWidget(){
@@ -177,7 +178,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     }
     function toggleMember(){
       if(!activeWidget||!isKey(chosenControl)||!geometry.has(keyFor(chosenProfile,chosenControl)))return;
-      const keys=new Set(controls(chosenProfile)[activeWidget].keys);
+      const members=controls(chosenProfile)[activeWidget]?.keys;
+      if(!Array.isArray(members))return;
+      const keys=new Set(members);
       if(keys.has(chosenControl)){if(keys.size===1)return;keys.delete(chosenControl);}
       else keys.add(chosenControl);
       const before=widgetKeys(chosenProfile,activeWidget),b=box(chosenProfile,activeWidget);
@@ -194,24 +197,6 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       delete controls(chosenProfile,true)[chosenControl];save();changed?.(chosenProfile);
       chosenControl='keyboard';activeWidget=null;draw();
     }
-    const toolButton=(text,run)=>{
-      const button=make('button','cb-widget-tool',text);
-      button.addEventListener('click',run);toolbar.append(button);return button;
-    };
-    const profilePicker=make('select','cb-widget-tool');
-    const controlPicker=make('select','cb-widget-tool');
-    profilePicker.setAttribute('aria-label','Loadout');controlPicker.setAttribute('aria-label','Control');
-    const addOption=(select,value,name)=>{
-      const option=make('option','',name);option.value=value;select.append(option);
-    };
-    for(const [id,layout] of profiles)addOption(profilePicker,id,layout.label);
-    profilePicker.addEventListener('change',()=>{chosenProfile=profilePicker.value;activeWidget=null;draw();});
-    controlPicker.addEventListener('change',()=>choose(controlPicker.value));
-    toolbar.append(profilePicker,controlPicker);
-    const create=toolButton('New widget',addWidget);
-    const member=toolButton('Add key',toggleMember);
-    const remove=toolButton('Delete widget',deleteWidget);
-    toolButton('Done',()=>close());
     const profileIds=[...profiles.keys()];
     let ids=[],hideBlank=false;
     toggleBlank=()=>{hideBlank=!hideBlank;sync();};
@@ -274,7 +259,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       ['F10',['Remove',()=>update({removed:!box(chosenProfile,chosenControl).removed})]],
       ['F12',['New widget',addWidget]],['Insert',['± Key',toggleMember]],['Delete',['Delete widget',deleteWidget]],
       ['F11',['Reset',()=>{const entries=controls(chosenProfile,true);
-        if(widget(chosenControl))entries[chosenControl]={keys:entries[chosenControl].keys};
+        if(widget(chosenControl)&&Array.isArray(entries[chosenControl]?.keys))entries[chosenControl]={keys:entries[chosenControl].keys};
         else delete entries[chosenControl];save();changed?.(chosenProfile);sync();}]],
       ['ArrowLeft',['Move left',()=>nudge('x',-.005)]],['ArrowRight',['Move right',()=>nudge('x',.005)]],
       ['ArrowUp',['Move up',()=>nudge('y',-.005)]],['ArrowDown',['Move down',()=>nudge('y',.005)]],
@@ -283,12 +268,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     function sync(){
       const b=box(chosenProfile,chosenControl);
       editCommands.get('F9')[0]=b.visible?'Hide':'Show';editCommands.get('F10')[0]=b.removed?'Restore':'Remove';
-      profilePicker.value=chosenProfile;controlPicker.value=chosenControl;
       const keys=controls(chosenProfile)[activeWidget]?.keys;
-      create.disabled=!isKey(chosenControl)||!geometry.has(keyFor(chosenProfile,chosenControl));
-      member.disabled=create.disabled||!keys||(keys.length===1&&keys.includes(chosenControl));
-      member.textContent=keys?(keys.includes(chosenControl)?'Remove key from ':'Add key to ')+widgetTitle(activeWidget):'Add key';
-      remove.disabled=!widget(chosenControl);
+      editCommands.get('Insert')[0]=keys&&isKey(chosenControl)?
+        (keys.includes(chosenControl)?'Remove key from ':'Add key to ')+widgetTitle(activeWidget):'± Key';
       const state=b.removed?'removed':b.visible?'shown':'hidden';
       readout.textContent=profiles.get(chosenProfile).label+' · '+label(chosenControl)+' · '+(100*b.w).toFixed(1)+'% × '+(100*b.h).toFixed(1)+'% · '+state;
       editor.dataset.loadout=chosenProfile;editor.dataset.selected=chosenControl;
@@ -301,6 +283,10 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       }
     }
     function draw(){
+      // Rebuild from the current orientation. A drag from the previous
+      // layout must never continue writing into the new layout.
+      if(drag){drag=null;save();}
+      const focus=doc.activeElement?.closest?.('.cb-layout-keyboard')&&doc.activeElement;
       stage.replaceChildren();
       const state=profiles.get(chosenProfile);
       const scope=state.group.startsWith('course')?'course':state.group==='entrance'?'cave':state.group==='revive'?'revive':'arcade';
@@ -308,8 +294,6 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       if(!modules.includes(activeWidget))activeWidget=modules.at(-1);
       ids=[...state.commands,...extraKeys('play.'+scope),...modules];
       if(!ids.includes(chosenControl))chosenControl=ids[0];
-      controlPicker.replaceChildren();
-      for(const id of ids)addOption(controlPicker,id,label(id));
       for(const id of ids){
         if(isKey(id))continue;
         const group=id==='keyboard'||widget(id);
@@ -358,8 +342,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
         stage.append(el);
       }
       sync();
+      focus?.focus({preventScroll:true});
     }
-    draw();editor.querySelector('[data-code=F1]')?.focus({preventScroll:true});
+    redraw=draw;draw();editor.querySelector('[data-code=F1]')?.focus({preventScroll:true});
   }
   function keyEvent(e){
     const command=editCommands?.get(e.code);
@@ -370,5 +355,5 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   function placeWidgetKey(el,key){
     for(const axis of ['x','y','w','h'])el.style.setProperty('--cell-'+axis,100*key[axis]+'%');
   }
-  return {profile,box,widgets,widgetKeys,placeWidgetKey,entries:controls,place,change,open,close,keyEvent,toggleKeys:()=>toggleBlank?.(),get editing(){return Boolean(editor);}};
+  return {profile,box,widgets,widgetKeys,placeWidgetKey,entries:controls,place,change,open,close,keyEvent,resize:()=>redraw?.(),toggleKeys:()=>toggleBlank?.(),get editing(){return Boolean(editor);}};
 };

@@ -338,7 +338,7 @@
   let wakePointer=null;
   doc.addEventListener('pointerdown',event=>{
     wakePointer=null;
-    if(event.button!==0 || doc.pointerLockElement || event.target.closest('.cb-layout-editor'))return;
+    if(event.button!==0 || doc.pointerLockElement || event.target.closest('.cb-layout-editor,.cb-widgets'))return;
     let panel=event.target.closest('.command-board');
     const control=event.target.closest('button,a,input,textarea,select,label,[contenteditable=true]');
     const lookTouch=event.pointerType==='touch' && (event.target.id==='scene' || event.target.id==='map-look');

@@ -58,7 +58,7 @@ class Element extends Events {
   hasPointerCapture(id){return this.captures.has(id);}
   releasePointerCapture(id){this.captures.delete(id);}
 }
-function fixture(memory=new Map(),onControl,apps=[],discover) {
+function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[]) {
   const win=new Events(), doc=new Events();
   Object.assign(win,{innerWidth:390,innerHeight:844,localStorage:{
     getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value)
@@ -73,7 +73,7 @@ function fixture(memory=new Map(),onControl,apps=[],discover) {
     keys.push([id,down,token]);
     onControl?.(id,down);
   }
-  const actions=Object.fromEntries([...context.keys,'crawl'].map(id=>[id,{label:id,
+  const actions=Object.fromEntries([...context.keys,'crawl',...extraActions].map(id=>[id,{label:id,
     down:token=>control(id,true,token),up:token=>control(id,false,token)}]));
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-layout.js',import.meta.url),'utf8'),{window:win});
@@ -669,6 +669,108 @@ test('editor moves the attached pair offscreen per loadout and keeps detached ke
   move(2,2);
   assert.deepEqual(read()[active].keyboard,{x:2.2,y:2.3,w:.8,h:.4});
   assert.deepEqual(read()[active].bumper,{x:-1.6,y:-1.4,removed:true});
+});
+
+for(const source of ['physical','touch','assistive'])test(source+' keyboard controls edit widgets without a separate toolbar',()=>{
+  const f=fixture();
+  f.board.openLayout(undefined,'play.up');
+  const editor=f.root.querySelector('.cb-layout-editor');
+  assert.deepEqual(editor.children.map(child=>child.className),['cb-layout-stage','cb-layout-readout']);
+  const hit=code=>{
+    const cap=f.cap(code),target=cap.querySelector('kbd'),host=cap.closest('.cb-layout-keyboard');
+    assert.ok(host&&!cap.hidden&&!cap.disabled&&!cap.hasAttribute('data-concealed'),code);
+    if(source==='physical'){
+      f.win.emit('keydown',{code,target:f.canvas});f.win.emit('keyup',{code,target:f.canvas});
+    }else if(source==='touch'){
+      host.emit('pointerdown',{pointerId:9,pointerType:'touch',target});
+      host.emit('pointerup',{pointerId:9,pointerType:'touch',target});
+      host.emit('click',{pointerType:'touch',target,detail:1});
+    }else{
+      cap.focus();host.emit('click',{target:cap,detail:0});
+      if(code!=='Escape')assert.equal(f.doc.activeElement,cap);
+    }
+  };
+  hit('F1');assert.equal(editor.dataset.loadout,'arcade.cinematic');
+  hit('F2');assert.equal(editor.dataset.loadout,'arcade.second');
+  hit('F4');assert.equal(editor.dataset.selected,'play.left');
+  hit('F3');assert.equal(editor.dataset.selected,'play.up');
+  hit('F12');assert.equal(editor.dataset.selected,'widget-1');
+  for(let n=0;n<5;n++)hit('F4');
+  assert.equal(editor.dataset.selected,'play.left');
+  assert.equal(caption(f.cap('Insert')),'Add key to Widget 1');
+  hit('Insert');assert.equal(caption(f.cap('Insert')),'Remove key from Widget 1');
+  hit('Insert');hit('Insert');
+  hit('F12');assert.equal(editor.dataset.selected,'widget-2');
+  hit('Delete');hit('Escape');
+  assert.equal(f.root.querySelector('.cb-layout-editor'),null);
+  assert.equal(f.root.querySelectorAll('.cb-widget').length,1);
+  assert.deepEqual(f.root.querySelectorAll('.cb-widget-face').map(k=>k.dataset.command),['play.up','play.left']);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('rotation during editing ends the old drag and resolves widget membership in the new orientation',()=>{
+  const f=fixture();
+  f.board.openLayout(undefined,'play.up');
+  const editor=f.root.querySelector('.cb-layout-editor');
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  const rotate=()=>{
+    [f.win.innerWidth,f.win.innerHeight]=[f.win.innerHeight,f.win.innerWidth];
+    f.root.clientWidth=f.win.innerWidth;f.root.clientHeight=f.win.innerHeight;
+    f.win.emit('resize');
+  };
+  const saved=()=>JSON.parse(f.memory.get('max.command-board.v1')).hud;
+  hit('F12');
+  const old=f.root.querySelector('.cb-widget');
+  old.emit('pointerdown',{pointerId:8,clientX:60,clientY:60});
+  old.emit('pointermove',{pointerId:8,clientX:70,clientY:70});
+  rotate();
+  assert.equal(editor.dataset.selected,'keyboard');
+  assert.equal(f.root.querySelector('.cb-widget'),null);
+  assert.ok(saved().portrait['arcade.second']['widget-1'].x>.5);
+  old.emit('pointermove',{pointerId:8,clientX:200,clientY:200});
+  hit('F11');
+  rotate();hit('F3');
+  assert.equal(editor.dataset.selected,'widget-1');
+  hit('F11');
+  for(let n=0;n<5;n++)hit('F4');
+  assert.equal(editor.dataset.selected,'play.left');
+  rotate();hit('Insert');
+  assert.equal(saved().landscape['arcade.second']['widget-1'],undefined);
+  rotate();hit('Insert');
+  assert.deepEqual(saved().portrait['arcade.second']['widget-1'].keys,['play.up','play.left']);
+});
+
+test('a cropped keyboard switches the shared T slot between Warp and Recall without moving adjacent keys',()=>{
+  for(const commands of [['play.warp','play.recall'],['play.recall','play.warp']]){
+    const f=fixture(new Map(),undefined,[],undefined,['warp','recall']);
+    f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:[...commands,'play.up']});
+    const faces=()=>f.root.querySelectorAll('.cb-widget-face');
+    const upX=faces()[0].style['--cell-x'];
+    for(const action of ['warp','recall','warp']){
+      f.context({keys:['up',action]});
+      const [slot,up]=faces();
+      assert.equal(faces().length,2);
+      assert.equal(slot.dataset.code,'KeyT');
+      assert.equal(slot.dataset.command,'play.'+action);
+      assert.equal(up.style['--cell-x'],upX);
+      f.root.querySelector('.cb-widgets').emit('pointerdown',{target:slot,pointerId:4});
+      f.win.emit('pointerup',{pointerId:4});
+      assert.deepEqual(f.keys.slice(-2),[[action,true,'pointer:4'],[action,false,'pointer:4']]);
+    }
+  }
+});
+
+test('tapping a widget key sends movement without summoning the hidden bumper',()=>{
+  const f=bumperFixture();
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up']});
+  const host=f.root.querySelector('.cb-widgets');
+  const event={pointerId:1,pointerType:'touch',clientX:135,clientY:222,target:host.querySelector('kbd')};
+  assert.ok(f.bar.hidden);
+  f.doc.emit('pointerdown',event);host.emit('pointerdown',event);
+  f.win.emit('pointerup',event);
+  assert.ok(f.bar.hidden);
+  assert.deepEqual(f.keys,[['up',true,'pointer:1'],['up',false,'pointer:1']]);
+  f.wake(135,222,'touch');assert.ok(!f.bar.hidden);
 });
 
 test('archived key pages copy legacy bindings, switch by name and restore only the active layout',()=>{
