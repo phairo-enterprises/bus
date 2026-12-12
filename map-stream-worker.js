@@ -190,7 +190,7 @@ const aliases={'/':'/index.html','/plate':'/plate/index.html','/plate/':'/plate/
 self.addEventListener('fetch',event=>{
   const {request}=event,url=new URL(request.url);
   if(request.method!=='GET' || url.origin!==self.location.origin || request.headers.has('range') ||
-    request.headers.has('authorization'))return;
+    request.headers.has('authorization') || url.pathname.startsWith('/__android/'))return;
   const route=aliases[url.pathname]||url.pathname;
   if(request.integrity && route.startsWith('/plate/map-data/'))return;
   if(!/\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(route) &&
