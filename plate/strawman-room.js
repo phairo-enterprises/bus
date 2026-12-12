@@ -41,7 +41,8 @@ export async function verifiedPost(browser,room,author,packet){
 // A player-operated star. The host attributes every guest packet to the signed
 // offer/answer's encrypted data channel before forwarding to the other seats.
 export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(browser)){
-  let identity=null,room=null,host=false,note='',version=0,output='',joined=false;
+  let identity=null,room=null,host=false,note='',version=0,output=null,joined=false;
+  let session=0;
   let members=new Map(),poses=new Map(),transcript=[],pins=[],current=null,previous='',nextPose=0;
   let origin=null,sampledTick,settle=false,motion;
   const sample={scope:null},standing={map:null,x:0,y:0,z:0};
@@ -50,22 +51,34 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
   const blocked=id=>storage().getItem(prefix+'blocked.'+id)==='1';
   const own=()=>({id:identity.id,name:identity.name});
   const announce=message=>{note=message;version++;};
-  const open=link=>link.channel?.readyState==='open' && link.peer;
+  const attached=link=>links.get(link.ticket)===link;
+  const open=link=>attached(link) && link.channel?.readyState==='open' && link.peer;
+  function requireLink(link){
+    if(!attached(link))throw Error('Invitation closed.');
+  }
+  function retire(link){
+    if(output?.link===link){output=null;version++;}
+  }
   const send=(link,packet)=>{
     if(!open(link)||link.channel.bufferedAmount>131072)return false;
     try{link.channel.send(JSON.stringify(packet));return true;}catch{return false;}
   };
-  function closeLink(link,message=''){
-    if(links.get(link.ticket)!==link)return;
-    links.delete(link.ticket);visibleCache=null;
+  function detach(link){
+    if(!attached(link))return false;
+    links.delete(link.ticket);retire(link);visibleCache=null;
     browser.clearTimeout(link.timer);
     if(link.channel){
       link.channel.onclose=link.channel.onerror=link.channel.onmessage=link.channel.onopen=null;
       link.channel.close();
     }
     link.pc.ondatachannel=link.pc.onconnectionstatechange=null;link.pc.close();
-    if(link.peer){members.delete(link.peer.id);poses.delete(link.peer.id);}
-    if(host)roster();else {joined=false;members.clear();poses.clear();}
+    return true;
+  }
+  function closeLink(link,message=''){
+    if(!detach(link))return;
+    if(host){
+      if(link.peer && members.delete(link.peer.id)){poses.delete(link.peer.id);roster();}
+    }else {session++;joined=false;members.clear();poses.clear();}
     announce(message);
   }
   function fan(packet,except){
@@ -78,8 +91,11 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
   }
   function reset(){
     browser.removeEventListener?.('storage',observeStorage);
-    for(const link of [...links.values()])closeLink(link);
-    identity=room=current=null;host=joined=false;output=note=previous='';nextPose=0;
+    // Invalidate pending verification even when no room has opened yet.
+    // Closing the whole room needs no intermediate rosters.
+    session++;
+    for(const link of [...links.values()])detach(link);
+    identity=room=current=output=null;host=joined=false;note=previous='';nextPose=0;
     origin=null;sampledTick=motion=undefined;settle=false;sample.scope=standing.map=null;
     members.clear();poses.clear();pins=[];transcript=[];visibleCache=null;version++;
   }
@@ -89,12 +105,13 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(room)return;
     if(blocked(id))throw Error('The room owner is blocked on this device.');
     identity=device;room=id;host=isHost;joined=isHost;members.set(device.id,own());
-    const activePins=pins;
+    const active=++session;
     historyReady=pinStore.load(id).then(async entries=>{
+      if(active!==session)return;
       for(const entry of entries){
-        if(activePins!==pins)return;
         const event=await verifiedPost(browser,id,entry.author,entry);
-        if(event?.kind==='pin' && activePins===pins)activePins.push({...event,author:entry.author});
+        if(active!==session)return;
+        if(event?.kind==='pin')pins.push({...event,author:entry.author});
       }
       visibleCache=null;version++;
     });
@@ -106,8 +123,8 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(event.kind==='pin'){
       if(pins.some(p=>p.key===event.key && p.author.id===author.id))return false;
       if(pins.length>=128 || pins.filter(p=>p.author.id===author.id).length>=32)throw Error('Room pin capacity reached.');
-      const activePins=pins,entry=await pinStore.add(room,{...event,author});
-      if(activePins!==pins||blocked(author.id)||pins.some(p=>p.key===entry.key&&p.author.id===author.id))return false;
+      const active=session,entry=await pinStore.add(room,{...event,author});
+      if(active!==session||blocked(author.id)||pins.some(p=>p.key===entry.key&&p.author.id===author.id))return false;
       pins.push(entry);visibleCache=null;
     }else{
       if(transcript.some(p=>p.key===event.key && p.author.id===author.id))return false;
@@ -156,31 +173,34 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
       if(host)fan({type:'pose',from:author.id,pose,sampledTick:at,motion:travel},link);
     }else if(packet.type==='event'||(!host&&packet.type==='history')){
       const event=await verifiedPost(browser,room,author,packet.event);
-      if(links.get(link.ticket)!==link || blocked(author.id))return;
+      if(!attached(link) || blocked(author.id))return;
       if(!event||(packet.type==='history' && event.kind!=='pin'))return;
       if(await addEvent(author,event) && host)fan({type:'event',from:author.id,event});
     }
   }
   function bind(link,channel){
-    if(links.get(link.ticket)!==link||channel.label!==channelName||link.channel){channel.close();return;}
+    if(!attached(link)||channel.label!==channelName||link.channel){channel.close();return;}
     link.channel=channel;
     channel.onmessage=e=>{
       if(!open(link))return;
       if(typeof e.data!=='string'||e.data.length>4096||link.queued>=160){closeLink(link,'Room message capacity exceeded.');return;}
       link.queued++;
-      link.delivery=link.delivery.then(()=>links.get(link.ticket)===link && receive(link,e.data))
+      link.delivery=link.delivery.then(()=>attached(link) && receive(link,e.data))
         .catch(error=>closeLink(link,error.message)).finally(()=>{link.queued--;});
     };
     channel.onclose=()=>closeLink(link,'Peer disconnected.');
     channel.onerror=()=>closeLink(link,'Direct channel failed.');
     channel.onopen=()=>{
+      if(!attached(link) || channel.readyState!=='open')return;
       if(!link.peer){closeLink(link,'Connection lacked an admitted device.');return;}
-      browser.clearTimeout(link.timer);joined=true;members.set(link.peer.id,link.peer);previous='';nextPose=0;
+      browser.clearTimeout(link.timer);retire(link);joined=true;members.set(link.peer.id,link.peer);previous='';nextPose=0;
       if(host){
         roster();
+        if(!attached(link))return;
         for(const entry of pins)if(!blocked(entry.author.id))send(link,{type:'history',author:entry.author,event:entry});
         for(const [id,{pose,at,motion}] of poses)send(link,{type:'pose',from:id,pose,sampledTick:at,motion});
-        if(current)send(link,{type:'pose',from:identity.id,pose:current,sampledTick,motion});
+        // Admission can fall between reports, including after a transfer.
+        if(isPose(standing))send(link,{type:'pose',from:identity.id,pose:copyPose(standing),sampledTick,motion});
       }
       announce('Connected to '+link.peer.name+'.');
     };
@@ -189,61 +209,71 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     const ice=browser.document?.querySelector?.('meta[name="world-ice-servers"]')?.content;
     const pc=new browser.RTCPeerConnection({iceServers:ice?JSON.parse(ice):[]});
     const link={ticket,pc,peer,channel:null,queued:0,delivery:Promise.resolve()};
-    links.set(ticket,link);
+    links.set(ticket,link);version++;
     link.timer=browser.setTimeout(()=>closeLink(link,'Invitation expired. Create a fresh invitation.'),180000);
     pc.ondatachannel=e=>bind(link,e.channel);
     pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))closeLink(link,'No direct route to the peer. A shared LAN or a configured ICE service may be required.');};
     return link;
   }
+  async function connectionCode(link,device,offer){
+    // A ticket may be answered again after leave. Only the original link
+    // may continue discovery, sign a reply or replace the displayed code.
+    await historyReady;requireLink(link);
+    if(offer){
+      await link.pc.setRemoteDescription(offer);requireLink(link);
+    }else bind(link,link.pc.createDataChannel(channelName));
+    const local=await (offer?link.pc.createAnswer():link.pc.createOffer());
+    requireLink(link);
+    const description=await gather(link.pc,local,browser);
+    requireLink(link);
+    const code=await encodeSignal(device,room,link.ticket,description);
+    requireLink(link);
+    output={link,code};
+    announce(offer?'Return the reply privately to '+link.peer.name+'.':
+      'Send the invitation privately. Paste the guest reply to admit the device.');
+    return code;
+  }
   async function invite(device=identity){
     begin(device,device.id,true);
     if(links.size>=3)throw Error('Four seats are occupied or reserved.');
     const link=makeLink(browser.crypto.randomUUID());
-    try{
-      await historyReady;
-      bind(link,link.pc.createDataChannel(channelName));
-      const description=await gather(link.pc,await link.pc.createOffer(),browser);
-      const code=await encodeSignal(device,device.id,link.ticket,description);
-      if(links.get(link.ticket)!==link)throw Error('Invitation closed.');
-      output=code;announce('Send the invitation privately. Paste the guest reply to admit the device.');return code;
-    }catch(error){closeLink(link);throw error;}
+    try{return await connectionCode(link,device);}
+    catch(error){closeLink(link);throw error;}
   }
   async function answer(device,code){
-    const offer=await verifySignal(browser,code,'offer');
+    const active=session,offer=await verifySignal(browser,code,'offer');
+    if(active!==session)throw Error('Invitation closed.');
     if(offer.id===device.id)throw Error('The host and guest require separate device profiles.');
     if(room)throw Error('Leave the current room before answering an invitation.');
     begin(device,offer.room,false);
     let link;
     try{
       link=makeLink(offer.ticket,{id:offer.id,name:offer.name});
-      await historyReady;
-      await link.pc.setRemoteDescription(offer.description);
-      const description=await gather(link.pc,await link.pc.createAnswer(),browser);
-      const reply=await encodeSignal(device,offer.room,link.ticket,description);
-      if(links.get(link.ticket)!==link)throw Error('Invitation closed.');
-      output=reply;announce('Return the reply privately to '+offer.name+'.');return reply;
-    }catch(error){if(room===offer.room && (!link || links.get(link.ticket)===link))reset();throw error;}
+      return await connectionCode(link,device,offer.description);
+    }catch(error){if(!link || attached(link))reset();throw error;}
   }
   async function accept(code){
     if(!host)throw Error('Only the room owner can admit a guest.');
-    const reply=await verifySignal(browser,code,'answer'),link=links.get(reply.ticket);
+    const active=session,reply=await verifySignal(browser,code,'answer');
+    if(active!==session)throw Error('Invitation closed.');
+    const link=links.get(reply.ticket);
     if(!link||link.peer||reply.room!==room)throw Error('No matching unused invitation.');
     if(blocked(reply.id))throw Error('The guest device is blocked.');
     if(reply.id===identity.id||[...links.values()].some(l=>l.peer?.id===reply.id))throw Error('The device already holds a seat.');
-    link.peer={id:reply.id,name:reply.name};
+    link.peer={id:reply.id,name:reply.name};retire(link);
     try{await link.pc.setRemoteDescription(reply.description);}
     catch(error){closeLink(link);throw error;}
+    requireLink(link);
     if(!open(link))announce('Connecting to '+reply.name+'.');return reply.name;
   }
   async function publish(kind,text){
     if(!joined)throw Error('Connect to a room first.');
     const event=readEvent({kind,key:browser.crypto.randomUUID(),text,pose:standing});
     if(!event)throw Error(kind==='pin'?'Enter a short pin label while standing in the game.':'Enter a message of 1–400 characters.');
-    // A device may leave and rejoin with the very same signer. The pin
-    // collection belongs to one room session and is replaced on leave.
-    const signer=identity,author=own(),activePins=pins;
+    // A device may leave and rejoin with the very same signer.
+    const signer=identity,author=own(),active=session;
     event.publicKey=signer.publicKey;event.proof=await signer.sign(eventFields(room,author,event));
-    if(activePins!==pins||!joined)throw Error('Room closed before the post was sent.');
+    if(active!==session||!joined)throw Error('Room closed before the post was sent.');
     if(host){if(await addEvent(author,event))fan({type:'event',from:author.id,event});}
     else if(!send([...links.values()][0],{type:'event',event}))throw Error('Room connection is busy.');
   }
@@ -269,8 +299,9 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(!room)return state;
     const time=browser.performance.now();
     const actor=state.mode==='play' && scope?state.actor:null;
-    // Pin placement follows the measured local frame, including transfers
-    // between interiors, independently of the sparse broadcast schedule.
+    // Admission and pins follow the latest measured frame, independently
+    // of broadcast timing. Motion only belongs to the frame that measured it.
+    origin??=time;sampledTick=ticks(time-origin);motion=undefined;
     standing.map=actor?scope:null;
     if(actor){
       standing.x=Math.round(actor.x);standing.y=Math.round(actor.y);standing.z=Math.round(actor.z);
@@ -278,7 +309,6 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(!actor || sample.scope!==scope)sample.scope=null;
     if(time>=nextPose){
       nextPose=time+intervalMs;
-      origin??=time;
       const last=current;
       current=isPose(standing)?copyPose(standing):null;
       const key=JSON.stringify(current);
@@ -286,7 +316,6 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
       // still costs no periodic traffic. Older clients ignore motion.
       if(joined && (key!==previous || settle)){
         const elapsed=time-sample.time;
-        motion=undefined;
         if(current && sample.scope===scope && elapsed>0 && elapsed<intervalMs &&
             (sample.tick===undefined || state.tick>sample.tick)){
           motion=readMotion([Math.round((actor.x-sample.x)*intervalMs/elapsed),
@@ -294,7 +323,6 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
         }
         settle=Boolean(current && last?.map===scope && (last.x!==current.x || last.y!==current.y || last.z!==current.z));
         previous=key;
-        sampledTick=ticks(time-origin);
         fan({type:'pose',from:identity.id,pose:current,sampledTick,motion});
       }
     }
@@ -330,6 +358,6 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
   return {get active(){return room!==null;},get version(){return version;},invite,answer,accept,publish,block,leave:reset,view,
     prediction:id=>poses.get(id)?.updater?.decision()??null,
     cancel(ticket){const link=links.get(ticket);if(host&&link&&!open(link))closeLink(link,'Invitation cancelled.');},
-    state:()=>({version,room,host,joined,note,output,self:identity?.id,members:[...members.values()],
+    state:()=>({version,room,host,joined,note,output:output?.code??'',self:identity?.id,members:[...members.values()],
       pending:[...links.values()].filter(l=>!open(l)).map(l=>l.ticket),transcript,pins:pins.filter(p=>!blocked(p.author.id))})};
 }
