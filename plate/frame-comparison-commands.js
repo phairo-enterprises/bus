@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 import {differencePreview,readComparison} from './frame-comparison.js';
 import {comparisonStore,encodeComparison,decodeComparison} from './frame-comparison-record.js';
 import {measureRegion,regionSelection} from './frame-comparison-region.js';
@@ -16,7 +17,7 @@ function imageFor(doc,record,mode){
   const image=ctx.createImageData(width,height);
   image.data.set(record[mode]);
   ctx.putImageData(image,0,0);
-  return canvas;
+  return renderingResources.comparison(canvas);
 }
 
 function pixelLine(record,x,y){

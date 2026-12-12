@@ -13,7 +13,7 @@ function element(tag,text){
   if(text!==undefined)node.textContent=text;
   return node;
 }
-function paint(canvas,poses,selected){
+export function paintMovementTrial(canvas,poses,selected){
   const ctx=canvas.getContext('2d');
   if(!ctx)return;
   const width=Math.max(1,Math.round(canvas.clientWidth||320)),height=120;
@@ -103,7 +103,7 @@ export function createMovementLab(game){
     container.append(section);refresh();
     function draw(){
       if(!section?.isConnected){close();return;}
-      paint(canvas,lab.sample(),field.id);
+      paintMovementTrial(canvas,lab.sample(),field.id);
       frame=requestAnimationFrame(draw);
     }
     frame=requestAnimationFrame(draw);

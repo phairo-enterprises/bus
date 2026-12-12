@@ -654,5 +654,8 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     quad.geometry.dispose();
     quad.material.dispose();
   }
-  return {draw, dispose,bindRimMaterial};
+  return {draw,dispose,bindRimMaterial,allocations(visit){
+    visit.target('targets',target,4);visit.target('targets',alphaDepth,4);
+    visit.geometry(quad?.geometry);
+  }};
 }

@@ -45,7 +45,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   const snapshots=createPlateSnapshots(T,renderer,scene,lights,submitPanorama??((scene,lens)=>renderer.render(scene,lens)),eyeDepth);
   const fields=panorama.fields;
   const handoffs=[];
-  let timedFrame=false,layoutKey=null;
+  let timedFrame=false,layoutKey=null,cacheMap=null;
   const resetGraphics=()=>{panorama.clearStage(layoutKey);snapshots.invalidateViews();};
   renderer.domElement?.addEventListener('webglcontextrestored',resetGraphics);
   for (const light of lights) {
@@ -65,7 +65,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     proxies.index(stage,authored??new Set(),mapId);
     borders.index(stage,authored??new Set());
     entries=[];surveyEntries=new WeakMap();snapshots.clear();
-    layoutKey=layout;
+    layoutKey=layout;cacheMap=mapId;
     const identify=createStaticIdentifier({snapshot:true});
     function indexObject(object,staticKey,plateGeometry){
       // Group nodes carry transforms and picking identity. Their children can
@@ -340,6 +340,10 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   }
   return {indexStage, addTerrain, removeTerrain, trackObject, untrackObject, update, dispose, mapFrame,mapSolids,mapSnapshot,pickRoots:borders.pickRoots,
     warmView:proxies.warm,
+    allocations(visit){panorama.allocations(visit);snapshots.allocations(visit);},
+    renderCache:()=>({mapId:cacheMap,storage:panorama.storage(),panorama:panorama.inspect(),
+      snapshots:snapshots.inspect(),clearPanorama:()=>panorama.reclaim(layoutKey),
+      clearSnapshots:snapshots.invalidateViews}),
     inspectGeometry:selection=>inspectGeometry(entries,selection,snapshots.active,borders.admits),
     centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
       radius:centerDistance*PLATE_UNITS_PER_METRE};},

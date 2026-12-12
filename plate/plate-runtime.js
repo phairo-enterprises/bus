@@ -122,7 +122,7 @@ export function createPlateGame(canvas, options={}) {
   let loadingMap=null,failedMap=null;
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
   let admitLocalStep=options.admitLocalStep, movementTick=0;
-  let movementSample=null, parkedMovement=null, steppingBranch=false, runningBranch=false;
+  let movementSample=null, prepareMovement=null, parkedMovement=null, steppingBranch=false, runningBranch=false;
   let selected=deviceById.get('subgame-0');
   let boarded=null,seatTicks=0;
   function positionAtSeat() {
@@ -1180,9 +1180,10 @@ export function createPlateGame(canvas, options={}) {
       if(!climbing && (!spy || !stepSpyWeb(actor,input,activeHeld,skills,plan,map,scale,frame))){
         const sharedInput=spy && !actor.grounded && input.dash?{...stepInput,dash:false}:stepInput;
         const wasGrounded=actor.grounded;
+        const sample=localRider && prepareMovement?.(actor,plan,map,limitX,skills,basis,frame,tick);
         stepPlateBody(actor,sharedInput,plan,map,limitX,skills,basis,frame,tick,playbackScript?turnOutcome:null);
         if(playbackScript)turnOutcome.landing ||= !wasGrounded && actor.grounded;
-        if(localRider)movementSample?.(tick,actor,sharedInput);
+        if(localRider)movementSample?.(tick,actor,sharedInput,sample);
         if(spy)catchSpySurface(actor,map,scale,[x,y,z]);
       }
     }
@@ -1361,12 +1362,16 @@ export function createPlateGame(canvas, options={}) {
   }
   // Keep the original body parked. The writable copy uses this runtime's
   // normal movement step and courtyard collisions, with world actions suspended.
+  function canFreezeMovement() {
+    return Boolean(!parkedMovement && active && !paused && controller==='play' && map.id===hubId && driving.manual &&
+      !boarded && !loadingMap && !deferredPose && !waitingForTerrain && !attachedPlace() &&
+      !options.externalDriver?.(map) && !options.isHaulingFurniture?.(map));
+  }
   function freezeMovement() {
-    if(parkedMovement || !active || controller!=='play' || map.id!==hubId || boarded || loadingMap ||
-        deferredPose || waitingForTerrain || attachedPlace() || options.externalDriver?.(map) ||
-        options.isHaulingFurniture?.(map))return false;
-    parkedMovement={actor,tick,mapTick,movementTick};
-    actor=structuredClone(actor);
+    if(!canFreezeMovement())return false;
+    const branch=structuredClone(actor);
+    parkedMovement={actor,tick,mapTick,movementTick,lastTravel};
+    actor=branch;
     clearInput();
     return true;
   }
@@ -1388,7 +1393,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function returnMovement() {
     if(!parkedMovement)return false;
-    ({actor,tick,mapTick,movementTick}=parkedMovement);
+    ({actor,tick,mapTick,movementTick,lastTravel}=parkedMovement);
     parkedMovement=null;runningBranch=false;
     clearInput();playClock.reset({sameScene:true});
     emit();return true;
@@ -1425,7 +1430,7 @@ export function createPlateGame(canvas, options={}) {
     warmTerrain,finishPreparation:playClock.prepared,get preparingTerrain(){return Boolean(stream?.loading || warmCourse || loadingMap);},
     get preparationPending(){return playClock.preparationPending;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
-    freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
+    canFreezeMovement,freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn,prepare){movementSample=fn;prepareMovement=prepare;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody,
     standingOnCityWorkshop:id=>supportingWorkshop()?.travel?.city.exampleId===id};
 }

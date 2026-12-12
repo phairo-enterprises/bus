@@ -20,3 +20,11 @@ test('replay bytes agree with native SHA-256 across padding and UTF-8 boundaries
   }
   assert.throws(() => replayDigest({input:[]}), TypeError);
 });
+
+test('signed high bits, block joins and non-ASCII native proof text match SHA-256',()=>{
+  for(let tick=0;tick<129;tick++){
+    const row=[tick,0x80000000-tick,0xffffffff+tick,-2024*tick,'移動 🟢'.repeat(tick%24)];
+    const text=JSON.stringify([row,'a'.repeat(tick),row,'\uffff'.repeat(tick*9)]);
+    assert.equal(replayDigest(text),createHash('sha256').update(text,'utf8').digest('hex'));
+  }
+});

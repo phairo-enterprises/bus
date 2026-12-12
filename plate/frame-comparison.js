@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 import {comparisonDimensions} from './frame-comparison-record.js';
 import {replayDigest} from './replay-digest.js';
 
@@ -12,7 +13,7 @@ export function copyComparisonFrame(source,preserveAlpha=false){
   if(!context)throw Error('No canvas available for the frame copy.');
   context.drawImage(source,0,0);
   if(context.isContextLost?.())throw Error('Frame copy lost the canvas context.');
-  return copy;
+  return renderingResources.comparison(copy);
 }
 
 // JSON canonicalizes signed zero. Normalize the projection before display too.
@@ -127,5 +128,6 @@ export function readComparison({fields,sphere,metadata}){
     delta[i+2]=Math.abs(a[i+2]-b[i+2]);
     delta[i+3]=255;
   }
+  for(const data of [a,b,delta])renderingResources.comparison(data);
   return {width,height,metadata,fields:a,sphere:b,difference:delta};
 }

@@ -1,6 +1,8 @@
 // FIPS 180-4 SHA-256. Saving a replay seals its canonical UTF-8 bytes inside
 // the same IndexedDB transaction, including on the comma's plain HTTP origin.
-const roundConstants = Uint32Array.of(
+// Keep the working words in signed 32-bit storage throughout compression.
+// Both representations use the same low 32 bits for every modular sum.
+const roundConstants = Int32Array.of(
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
   0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -22,27 +24,30 @@ function compress(state, words, block, offset) {
     words[i] = words[i - 16] + sigma0 + words[i - 7] + sigma1;
   }
 
-  let [a, b, c, d, e, f, g, h] = state;
+  let a = state[0], b = state[1], c = state[2], d = state[3];
+  let e = state[4], f = state[5], g = state[6], h = state[7];
   for (let i = 0; i < 64; i++) {
     const choose = (e & f) ^ (~e & g);
     const majority = (a & b) ^ (a & c) ^ (b & c);
     const sum1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);
     const sum0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22);
-    const temp1 = (h + sum1 + choose + roundConstants[i] + words[i]) >>> 0;
-    h = g; g = f; f = e; e = (d + temp1) >>> 0;
-    d = c; c = b; b = a; a = (temp1 + sum0 + majority) >>> 0;
+    const temp1 = (h + sum1 + choose + roundConstants[i] + words[i]) | 0;
+    h = g; g = f; f = e; e = (d + temp1) | 0;
+    d = c; c = b; b = a; a = (temp1 + sum0 + majority) | 0;
   }
   state[0] += a; state[1] += b; state[2] += c; state[3] += d;
   state[4] += e; state[5] += f; state[6] += g; state[7] += h;
 }
 
+const encoder = new TextEncoder();
+const hex = Array.from({length:256}, (_, i) => i.toString(16).padStart(2, '0'));
 export function replayDigest(canonicalString) {
   if (typeof canonicalString !== 'string') throw TypeError('Expected canonical replay text.');
-  const bytes = new TextEncoder().encode(canonicalString);
+  const bytes = encoder.encode(canonicalString);
   const block = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const state = Uint32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+  const state = Int32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19);
-  const words = new Uint32Array(64);
+  const words = new Int32Array(64);
   const remaining = bytes.length % 64;
   const fullLength = bytes.length - remaining;
   for (let offset = 0; offset < fullLength; offset += 64) compress(state, words, block, offset);
@@ -54,5 +59,10 @@ export function replayDigest(canonicalString) {
   padding.setUint32(tail.length - 8, Math.floor(bytes.length / 0x20000000));
   padding.setUint32(tail.length - 4, bytes.length * 8);
   for (let offset = 0; offset < tail.length; offset += 64) compress(state, words, padding, offset);
-  return Array.from(state, value => value.toString(16).padStart(8, '0')).join('');
+  let output = '';
+  for (let i = 0; i < 8; i++) {
+    const n = state[i];
+    output += hex[n >>> 24] + hex[(n >>> 16) & 255] + hex[(n >>> 8) & 255] + hex[n & 255];
+  }
+  return output;
 }

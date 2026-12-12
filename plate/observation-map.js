@@ -535,7 +535,14 @@ globalThis.ObservationMap=(()=>{
     ctx.drawImage(source,0,0);
     previousFrames.delete(canvas);copiedFrames.set(canvas,frame);
   }
-  return Object.freeze({draw,hide,paintFeed,copyFrame,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
+  function allocations(panes,visit){
+    for(const pane of panes){
+      visit.image('minimap',pane);
+      const frame=previousFrames.get(pane)??copiedFrames.get(pane);
+      if(frame?.terrain)visit.survey(terrainSurveys.get(frame.terrain));
+    }
+  }
+  return Object.freeze({draw,hide,paintFeed,copyFrame,allocations,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
     sizes,setSize,get size(){return size;},
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},

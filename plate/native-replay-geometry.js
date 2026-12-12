@@ -1,0 +1,188 @@
+import {PLATE_SCALE} from './plate-movement.js';
+import {replayDigest} from './replay-digest.js';
+import {platesInBounds,solidsInBounds} from './tectonic-plates.js';
+
+// A diverging body can meet a different cabinet or housing slab. Retain a
+// bounded neighborhood of the admitted layout, not only the original hits.
+// This window fits within the runtime's 960-unit resident terrain apron.
+const center=fixed=>Math.round(fixed/(256*PLATE_SCALE))*256;
+const material=m=>m && {traction:m.traction,turnTicks:m.turnTicks};
+function slab({id,minX,maxX,minZ,maxZ,floor,thickness,gradeX,gradeZ,corners,nookTrack,contact,drifting}){
+  return {id,minX,maxX,minZ,maxZ,floor,thickness,gradeX,gradeZ,corners,
+    nookTrack:nookTrack && {from:nookTrack.from,to:nookTrack.to,next:nookTrack.next,entry:nookTrack.entry},contact:material(contact),
+    ...(drifting?{drifting:true}:{})};
+}
+function box({x,z,halfWidth,halfDepth,top,drifting}){
+  return {x,z,halfWidth,halfDepth,top,...(drifting?{drifting:true}:{})};
+}
+function shape(s){
+  return {...box(s),bottom:s.bottom,shape:s.shape,...(s.shape==='triangle'?{vertices:s.vertices}:{})};
+}
+// The retained copy comes from JSON.parse, never from the live object graph.
+// Movement can change a slab in place without changing the courtyard revision.
+// Check every projected field, membership and order before reusing the text.
+const sameMaterial=(a,b)=>a && b?a.traction===b.traction && a.turnTicks===b.turnTicks:a===b;
+function sameList(live,saved,test){
+  if(live===saved)return true;
+  if(!Array.isArray(live) || !Array.isArray(saved) || live.length!==saved.length)return false;
+  for(let i=0;i<live.length;i++)if(test?!test(live[i],saved[i]):live[i]!==saved[i])return false;
+  return true;
+}
+function sameTrack(a,b){
+  return a===b || Boolean(a && b && a.entry===b.entry && sameList(a.from,b.from) &&
+    sameList(a.to,b.to) && sameList(a.next,b.next));
+}
+function sameSlab(p,r){
+  return p.id===r.id && p.thickness===r.thickness && p.gradeX===r.gradeX && p.gradeZ===r.gradeZ &&
+    Boolean(p.drifting)===Boolean(r.drifting) && sameMaterial(p.contact,r.contact) &&
+    sameList(p.corners,r.corners,sameList) && sameTrack(p.nookTrack,r.nookTrack);
+}
+function sameTerrain(p,r){
+  return p.minX===r.minX && p.maxX===r.maxX && p.minZ===r.minZ && p.maxZ===r.maxZ &&
+    p.floor===r.floor && sameSlab(p,r);
+}
+function sameBox(p,r){
+  return p.x===r.x && p.z===r.z && p.halfWidth===r.halfWidth && p.halfDepth===r.halfDepth &&
+    p.top===r.top && Boolean(p.drifting)===Boolean(r.drifting);
+}
+function sameShape(p,r){
+  return sameBox(p,r) && p.bottom===r.bottom && p.shape===r.shape &&
+    (p.shape!=='triangle' || sameList(p.vertices,r.vertices,sameList));
+}
+function baseSlab(p){
+  const copy=slab(p);
+  copy.minX=copy.maxX=copy.minZ=copy.maxZ=copy.floor=0;
+  return copy;
+}
+export function captureNativeWindow(map,maxX,body,prior){
+  const {space}=map,x=center(body.x),z=center(body.z);
+  if(space.walls?.length)throw Error('Unsupported chamber walls.');
+  const bounds=[x-512,x+512,z-512,z+512];
+  const plates=[],housingPlates=[],movingPlates=[];
+  for(const p of platesInBounds(map,...bounds)){
+    if(space.housingPlates?.includes(p))housingPlates.push(p);
+    else if(space.movingPlates?.includes(p))movingPlates.push(p);
+    else plates.push(p);
+  }
+  const solids=Array.from(solidsInBounds(map,...bounds));
+  const roundSolids=space.roundSolids?Array.from(solidsInBounds(map,...bounds,space.roundSolids)):[];
+  if([plates,housingPlates,movingPlates,solids,roundSolids].some(list=>list.length>256))
+    throw Error('Native collision window exceeds the recording limit.');
+  const fluid=space.gravityFluid;
+  const positions=[];
+  for(const list of [housingPlates,movingPlates])for(const p of list)
+    positions.push(p.minX,p.maxX,p.minZ,p.maxZ,p.floor);
+  const old=prior?.data,s=old?.space;
+  if(s && old.maxX===maxX && old.bounds[0]===bounds[0] && old.bounds[2]===bounds[2] &&
+    space.floor===s.floor && space.radius===s.radius && sameMaterial(space.contact,s.contact) &&
+    sameMaterial(fluid,s.gravityFluid) && fluid?.bottom===s.gravityFluid?.bottom &&
+    fluid?.acceleration===s.gravityFluid?.acceleration &&
+    sameList(plates,s.plates,sameTerrain) && sameList(housingPlates,s.housingPlates,sameSlab) &&
+    sameList(movingPlates,s.movingPlates,sameSlab) && sameList(solids,s.solids,sameBox) &&
+    sameList(roundSolids,s.roundSolids,sameShape))return {layout:prior.raw,positions};
+  const layout=JSON.stringify({maxX,bounds,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
+    gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
+    plates:plates.map(slab),housingPlates:housingPlates.map(baseSlab),movingPlates:movingPlates.map(baseSlab),
+    solids:solids.map(box),roundSolids:roundSolids.map(shape)}});
+  return {layout,positions};
+}
+
+const finite=n=>Number.isFinite(n) && Math.abs(n)<1e8;
+const vector=(a,n)=>Array.isArray(a) && a.length===n && a.every(finite);
+const validMaterial=m=>m==null || ((m.traction===undefined || finite(m.traction)) && (m.turnTicks===undefined || finite(m.turnTicks)));
+function validSlab(p){
+  const rail=p?.nookTrack;
+  return [p?.minX,p?.minZ,p?.maxX,p?.maxZ,p?.floor,p?.thickness,p?.gradeX??0,p?.gradeZ??0].every(finite) &&
+    p.minX<=p.maxX && p.minZ<=p.maxZ && validMaterial(p.contact) &&
+    (!p.corners || (Array.isArray(p.corners) && p.corners.length===4 && p.corners.every(v=>vector(v,2)))) &&
+    (!rail || (vector(rail.from,3) && vector(rail.to,3) && (!rail.next || Array.isArray(rail.next))));
+}
+function validBox(s){
+  return [s?.x,s?.z,s?.halfWidth,s?.halfDepth,s?.top].every(finite) && s.halfWidth>=0 && s.halfDepth>=0;
+}
+function validShape(s){
+  if(!validBox(s) || !finite(s.bottom) || s.bottom<s.top)return false;
+  if(s.shape==='triangle')return Array.isArray(s.vertices) && s.vertices.length===3 &&
+    s.vertices.every(v=>vector(v,3) && v.every(Number.isSafeInteger));
+  return s.shape==='column' || s.shape==='sphere';
+}
+
+// Reconstruct physical fields only. Never consult today's world or install
+// a recorded layout, workshop source, or component on the controlled body.
+export function nativeGeometry(data,mapId){
+  const {space,maxX,bounds}=data??{},fluid=space?.gravityFluid;
+  if(!Number.isSafeInteger(maxX) || !finite(space?.floor) || !finite(space?.radius) || space.radius<0 ||
+     !validMaterial(space.contact) || (fluid!=null && (!validMaterial(fluid) || !finite(fluid.bottom) ||
+       (fluid.acceleration!==undefined && !finite(fluid.acceleration)))) ||
+     (bounds!==undefined && (!vector(bounds,4) || bounds[1]-bounds[0]!==1024 || bounds[3]-bounds[2]!==1024)) ||
+     ![space.plates,space.housingPlates,space.movingPlates,space.solids,space.roundSolids??[]].every(a=>Array.isArray(a) && a.length<=256) ||
+     ![...space.plates,...space.housingPlates,...space.movingPlates].every(validSlab) ||
+     !space.solids.every(validBox) || !(space.roundSolids??[]).every(validShape))
+    throw Error('Invalid native collision geometry.');
+  const terrain=space.plates.map(slab),housingPlates=space.housingPlates.map(slab);
+  const movingPlates=space.movingPlates.map(p=>({...slab(p),hp:1}));
+  const entrances=[];
+  for(const p of [...terrain,...housingPlates,...movingPlates]){
+    if(p.nookTrack?.entry){entrances.push(p);delete p.nookTrack.entry;}
+  }
+  return {maxX,bounds,entrances,map:{id:mapId,space:{
+    floor:space.floor,radius:space.radius,contact:material(space.contact),
+    gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
+    plates:terrain,housingPlates,movingPlates,solids:space.solids.map(box),roundSolids:(space.roundSolids??[]).map(shape)
+  }}};
+}
+
+
+// Old windows contain all geometry inline. New moving windows share a
+// validated immutable terrain index but receive private dynamic surfaces.
+export function nativeLayouts(exact){
+  const layouts=new Map();
+  if(!Array.isArray(exact?.layouts)||exact.layouts.length>3600)return layouts;
+  for(const entry of exact.layouts)if(typeof entry?.digest==='string'){
+    const prior=layouts.get(entry.digest);
+    if(prior)(prior.conflicts??=[]).push(entry.data);
+    else layouts.set(entry.digest,{digest:entry.digest,data:entry.data});
+  }
+  return layouts;
+}
+
+export function readNativeGeometry(data,mapId,layouts){
+  if(data?.layout===undefined)return nativeGeometry(data,mapId);
+  const entry=layouts.get(data.layout);
+  if(!entry)throw Error('Missing collision layout '+data.layout+'.');
+  if(entry.conflicts)throw Error('Ambiguous collision layout '+entry.digest+'.');
+  if(!entry.resolved){
+    const text=JSON.stringify(entry.data);
+    if(!text || text.length>65536 || new TextEncoder().encode(text).length>65536 || replayDigest(text)!==entry.digest)
+      throw Error('Changed collision layout '+entry.digest+'.');
+    entry.resolved=nativeGeometry(entry.data,mapId);
+  }
+  const source=entry.resolved,space=source.map.space,positions=data.positions;
+  if(!vector(positions,5*(space.housingPlates.length+space.movingPlates.length)))
+    throw Error('Invalid native slab positions.');
+  let i=0;
+  const surface=p=>{
+    const row={...p,minX:positions[i++],maxX:positions[i++],minZ:positions[i++],maxZ:positions[i++],floor:positions[i++]};
+    if(!validSlab(row))throw Error('Invalid native moving slab.');
+    return row;
+  };
+  const housingPlates=space.housingPlates.map(surface),movingPlates=space.movingPlates.map(surface);
+  const local={...space,housingPlates,movingPlates};
+  const entrances=source.entrances.map(p=>{
+    const h=space.housingPlates.indexOf(p),m=space.movingPlates.indexOf(p);
+    return h>=0?housingPlates[h]:m>=0?movingPlates[m]:p;
+  });
+  return {...source,entrances,map:{...source.map,space:local}};
+}
+
+export function requireNativeWindow(geometry,body,input,component,trial){
+  const {bounds,entrances}=geometry;
+  if(!bounds && trial)throw Error('Missing recorded collision coverage for a movement variant.');
+  const x=body.x/PLATE_SCALE,z=body.z/PLATE_SCALE;
+  // Use the same velocity + blink + safety margin as the courtyard loader.
+  const reach=Math.max(Math.abs(body.vx),Math.abs(body.vz))/PLATE_SCALE+(input.teleport?component.blink:0)+176;
+  if(bounds && (x-reach<bounds[0] || x+reach>bounds[1] || z-reach<bounds[2] || z+reach>bounds[3]))
+    throw Error('Outside the recorded collision window.');
+  if(input.nookEngage && entrances.some(p=>x>=p.minX && x<=p.maxX && z>=p.minZ && z<=p.maxZ))
+    throw Error('Unsupported rail entrance.');
+}

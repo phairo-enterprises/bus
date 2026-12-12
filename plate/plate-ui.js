@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
@@ -90,11 +91,12 @@ import {createLocalDemoSave} from './local-demo-save.js';
 import {housingPanel} from './housing-view.js';
 import {localPlayChoices,localPlayPanel} from './local-play-panel.js';
 import {createRaceRecords} from './race-records.js';
-import {componentTraversals,createMovementLibrary} from './component-traversal.js';
+import {componentTraversals,createMovementLibrary,loadMovementFile} from './component-traversal.js';
 import {createRunnerBoard,trialCategory} from './runner-board.js';
 import {createRunnerDesk,sharedRunnerPanel} from './runner-panel.js';
 import {createSpiralPortals} from './spiral-portals.js';
 import {spiralPanel,spiralMarker} from './spiral-panel.js';
+import {openSpiralChallenges} from './spiral-challenges.js';
 import {ARCHITECT_GATES} from './digital-portals.js';
 import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-panel.js';
 import {createSharedReviveScene} from './revive-shared.js';
@@ -173,8 +175,8 @@ const movementLibrary=createMovementLibrary(raceStorage);
 let runnerDatabase;try{runnerDatabase=window.indexedDB;}catch{}
 const runnerBoard=createRunnerBoard(runnerDatabase);
 const runnerName=()=>guestDisplayName(preferences.runnerName) || readWorldGuestName() || 'Runner';
-const spiralPortals=createSpiralPortals(raceStorage,raceRecords,({ticks,newPortal})=>
-  toast('Dev Spiral · '+raceTime(ticks)+(newPortal?' · Second point portal earned.':'')));
+const spiralPortals=createSpiralPortals(raceStorage,raceRecords,({ticks,newPortal,sessionOnly})=>
+  toast('Dev Spiral · '+raceTime(ticks)+(newPortal?' · Second point portal earned.':'')+(sessionOnly?' · Session only':' · Saved on device')));
 const formatDevice = device => device.category ?? (device.slot === null ? 'Card game' : 'Subgame ' + device.slot);
 const deviceName = device => device.slot === null && !device.category
   ? device.name + (device.kind === 'handheld' ? ' Pocket' : ' Cards') : device.name;
@@ -400,7 +402,10 @@ const game = createPlateGame(canvas, {
   captureTurnWire:draft=>world?.captureTurnWire(draft),
   onTurnPlayback:turn=>world?.admitTurnWire(turn),
   raceRecords,spiralPortals,drivingPreferences:preferences.driving,
-  onMovementPickup(id){movementLibrary.install(id);toast(MOVEMENT_COMPONENTS[id].name+' added to the movement library.');},
+  onMovementPickup(id){
+    const saved=movementLibrary.install(id);
+    toast(MOVEMENT_COMPONENTS[id].name+(saved?' added to the movement library.':' available for this session only.'));
+  },
   onChange(state){
     // Switch input ownership with the map, before its first rendered frame.
     if(renderer.selectCameraMap(state.map)){
@@ -1333,12 +1338,12 @@ function openPortalNetwork(){openDialog('portal-network','Portal network',portal
 function openSpiralBoards(levelNumber,present=openDialog){
   if(!localCourtyard(game.getState(),world.status())){toast('Dev Spiral boards open in the local courtyard.');return;}
   const actor=game.getState().actor;
-  present('spiral-boards','Dev Spiral boards',spiralPanel({portals:spiralPortals,actor,levelNumber,formatTime:raceTime,
+  const options={portals:spiralPortals,actor,levelNumber,formatTime:raceTime,
     hasPlate:n=>workshop.documents.some(d=>d.id===spiralPortals.rewardId(n)),
-    claim(n){
+    claim(n,current=()=>true){
       const id=spiralPortals.rewardId(n,()=>crypto.randomUUID());
-      Promise.resolve().then(()=>withWorkshopLock(()=>workshop.newPlate('Dev Spiral plate '+n,id)))
-        .then(openWorkshop).catch(error=>toast(error.message));
+      return Promise.resolve().then(()=>withWorkshopLock(()=>workshop.newPlate('Dev Spiral plate '+n,id)))
+        .then(()=>{if(current())openWorkshop();}).catch(error=>{if(current())toast(error.message);});
     },
     startRun(route){
       closeDialog();takeControl();
@@ -1347,7 +1352,13 @@ function openSpiralBoards(levelNumber,present=openDialog){
         spiralPortals.arm(route);toast('Reach the finish point · Level '+route.to.level);
       }
     }
-  }));
+  };
+  if(commandBoard && present===openDialog){
+    if(panel.open)closeDialog();
+    return openSpiralChallenges(startFeature('Dev Spiral boards'),{...options,storage:raceStorage,
+      available:()=>localCourtyard(game.getState(),world.status())});
+  }
+  present('spiral-boards','Dev Spiral boards',spiralPanel(options));
 }
 function openMuseumAssessments(term,game,back) {
   const returnHere=()=>openMuseumAssessments(term,game,back);
@@ -1709,7 +1720,7 @@ function openLinkPlates(selectedId) {
 function openSnapshots() {
   if(commandBoard){
     if(panel.open)closeDialog();
-    openDevelopmentCommands(startFeature('Saved work'));
+    openDevelopmentCommands({...startFeature('Saved work'),movementLibrary});
     return;
   }
   openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
@@ -2966,7 +2977,8 @@ function buildMovementPage(present) {
     !['janky','dicey'].includes(component.id) || owned.has(component.id));
   const choices=presets.map(({id,name})=>({source:id,name}));
   if(!route)choices.push(...library.filter(item=>typeof item.source==='object'));
-  for (const {source,name} of choices) {
+  for (const {source:raw,preset,name} of choices) {
+    const source=preset??raw;
     const entry = button(name, () => {
       if(!game.setMovement(source)){toast('Switch cooldown active.');return;}
       closeDialog();
@@ -2991,21 +3003,17 @@ function buildMovementPage(present) {
   const loader = button('Load movement JSON', () => input.click());
   const input = document.createElement('input');
   input.type = 'file'; input.accept = '.json,application/json'; input.hidden = true;
+  let selection=0;
   input.onchange = async () => {
-    const file = input.files[0];
-    if (!file) return;
+    const visit=++selection;
+    const current=()=>visit===selection&&currentDialog==='movement'&&panel.open&&panelBody.contains(input);
     try {
-      if (file.size > 65536) throw Error('The script exceeds 64 KB.');
-      const component = JSON.parse((await file.text()).replace(/^\uFEFF/,''));
-      const preset=component && Object.hasOwn(MOVEMENT_COMPONENTS,component.id)?MOVEMENT_COMPONENTS[component.id]:null;
-      // Reinstalling a built-in file also restores its original ranked movement plan.
-      const source=preset && Object.keys(component).length===Object.keys(preset).length && component.name===preset.name &&
-        JSON.stringify(component.script)===JSON.stringify(preset.script)?preset.id:component;
-      if (!game.setMovement(source)) throw Error('The script could not be loaded.');
-      movementLibrary.install(source);
+      const loaded=await loadMovementFile(input.files[0],game,movementLibrary,current);
+      if(!loaded||!current())return;
       closeDialog();
-      toast('Movement component · ' + game.getState().movementName);
-    } catch (error) { result.textContent = error.message; }
+      toast('Movement component · ' + game.getState().movementName+(loaded.saved?'':' · Session only'));
+    } catch (error) { if(current())result.textContent = error.code==='conflict'?
+      'Movement identity already saved. Open Saved work → Movement variants to replace or fork.':error.message; }
   };
   const result = tex('p','');
   result.setAttribute('role','status');
@@ -3665,6 +3673,16 @@ function startFeature(title){
     invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
   return Object.assign(ctx,{game,world,toast,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
+    renderingAllocations:()=>renderingResources.inspect(visit=>{
+      ObservationMap.allocations(observationMap.parentElement.children,visit);
+      preparePinMap?.allocations(visit);
+    }),
+    renderingCache(){
+      const map=game.getState().map,cache=renderer?.fields.renderCache?.();
+      if(!cache?.storage || cache.mapId!==map.id)return null;
+      return {...cache,current:()=>cache.storage.current() && game.getState().map===map,
+        repaint(){paintedMap=null;lastPinSample=null;}};
+    },
     openPins:back=>openPinControls(back,ctx.show),openConnection:back=>openSharedConnection(ctx,back),
     resumeSnapshot(snapshot){
       if(!world.restore(snapshot))throw Error('The saved scene could not be restored.');

@@ -421,5 +421,5 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     for(const record of materials.values())record.depth.dispose();
     actors.clear();materials.clear();captureScene.clear();unused.dispose();target.dispose();
   }
-  return {capture,patchShader,setEnabled(value){uniforms.avatarDepthEnabled.value=value && actors.size>0;},dispose};
+  return {allocations:visit=>visit.target('targets',target),capture,patchShader,setEnabled(value){uniforms.avatarDepthEnabled.value=value && actors.size>0;},dispose};
 }

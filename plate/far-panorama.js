@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 import {createPanoramaMaterial,createPanoramaPatches,panoramaPatchSteps as patchSteps} from './panorama-surface.js';
 import {radialBand} from './plate-camera.js';
 import {FAR_FACE_CAPACITY,FAR_RESOLUTIONS,fitFarBands,farFaceSizes,farPixelBudget,readFarResolution,shellFitsPixel} from './plate-display.js';
@@ -123,7 +124,7 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
     gl.flush();
   }
   function canArchive(tile){
-    return !tile.target || !gl || (reads.size<4 && readBytes+tile.size*tile.size*4<=16*1024*1024);
+    return !tile.target || !gl || renderingResources.canCopy(tile.size*tile.size*4);
   }
   const clear = new T.DataTexture(new Uint8Array(4),1,1,T.RGBAFormat);
   clear.needsUpdate = true;
@@ -266,13 +267,21 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
       depths:captureDepths(field.anchor,slot.items,poses),captured:frameStart};
     if(!tile)residentPixels+=faceSize*faceSize;
     faces.set(key,fresh);
-    if(slot.persistKey && slot.items.every(entry=>entry.staticKey) && canArchive(fresh)){
-      fresh.encoded=encode(fresh);
-      permanent.put(slot.persistKey,fresh.encoded);
-    }
+    if(slot.persistKey && slot.items.every(entry=>entry.staticKey))saveStatic(slot.persistKey,fresh);
     faceCost=faceCost*.7+Math.max(.1,performance.now()-start)*.3;
     lastCapture=frameStart;
     captures++;
+  }
+  function copy(tile){
+    if(gl && tile.target)return canArchive(tile)?encode(tile):null;
+    return renderingResources.encode(tile.size*tile.size*4,()=>encode(tile));
+  }
+  function saveStatic(key,tile){
+    // Delay only the optional copy. A retry is allowed after the next
+    // appearance check confirms this still represents the same source.
+    tile.waiting=key;
+    tile.encoded=copy(tile);
+    if(tile.encoded){tile.waiting=null;permanent.put(key,tile.encoded);}
   }
   function readPixels(target,size){
     const pixels=new Uint8Array(size*size*4);
@@ -295,10 +304,12 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
     }catch(error){gl.deleteBuffer(buffer);throw error;}
     finally{gl.bindBuffer(gl.PIXEL_PACK_BUFFER,previousBuffer);renderer.setRenderTarget(previous,face,mip);}
     return new Promise((resolve,reject)=>{
+      const release=renderingResources.readback(pixels.byteLength);
+      if(!release){gl.deleteBuffer(buffer);reject(Error('Panorama copy budget full'));return;}
       let timer;
       function finish(cancel=false){
         if(!reads.delete(finish))return;
-        readBytes-=pixels.byteLength;clearTimeout(timer);
+        release();readBytes-=pixels.byteLength;clearTimeout(timer);
         if(!reads.size && frameFence){gl.deleteSync(frameFence);frameFence=null;}
         const binding=gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
         try{
@@ -318,6 +329,7 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
         if(status===gl.TIMEOUT_EXPIRED)timer=setTimeout(poll,16);
         else finish(status===gl.WAIT_FAILED);
       }
+      finish.generation=generation;
       reads.add(finish);readBytes+=pixels.byteLength;timer=setTimeout(poll,16);
     });
   }
@@ -330,8 +342,10 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
       depths:tile.depths,stamp:tile.stamp,captured:tile.captured}));
   }
   function evict(key,tile) {
-    if((!tile.archived || !archive.has(key)) && (tile.encoded || canArchive(tile)))
-      archive.put(key,tile.encoded ?? encode(tile));
+    if(!tile.archived || !archive.has(key)){
+      const task=tile.encoded??copy(tile);
+      if(task)archive.put(key,task);
+    }
     if(tile.target)tile.target.dispose();else tile.texture.dispose();
     faces.delete(key);
     residentPixels-=tile.size*tile.size;
@@ -471,7 +485,11 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
       const canCapture=spare>faceCost+1 && full<.8 || elapsed>=(job.tile ? 8000 : 160);
       if(canCapture){
         const stamp=appearance(job.slot.items);
-        if(job.tile && stamp===job.tile.stamp)job.tile.checked=frameStart;
+        if(job.tile && stamp===job.tile.stamp){
+          job.tile.checked=frameStart;
+          if(job.tile.waiting && job.tile.waiting===job.slot.persistKey && job.slot.items.every(entry=>entry.staticKey))
+            saveStatic(job.tile.waiting,job.tile);
+        }
         else {
           if(job.tile && job.slot.persistKey){
             // An authored object changed at runtime. Its updated pixels now
@@ -560,7 +578,22 @@ export function createFarPanoramas(T, renderer, scene, layers, submit=(scene,len
     lastCapture=frameStart;
   }
   return {fields,beginFrame,endFrame,prepare,observe,display,capturePlate,clearStage,dispose,
+    storage:permanent.storage,
+    allocations(visit){
+      for(const tile of faces.values()){
+        if(tile.target)visit.target('panoramas',tile.target);
+        else visit.texture(tile.texture,'panoramas');
+      }
+      for(const geometry of patches.values())visit.geometry(geometry);
+      visit.texture(clear,'panoramas');
+    },
+    reclaim(layoutKey){
+      for(const finish of reads)if(finish.generation===generation)finish(true);
+      clearStage(layoutKey);
+    },
     farResolution:()=>quality,setFarResolution(size){if(FAR_RESOLUTIONS.includes(size))quality=size;},
     inspect:()=>({captures,reuses,staticRestores,residentFaces:faces.size,residentPixels,
-      archivedFaces:archive.size,framePressure:pressure})};
+      baseFaceSize:baseSize,maxTextureSize:renderer.capabilities.maxTextureSize??null,
+      pendingReadbacks:reads.size,readbackBytes:readBytes,
+      archive:archive.inspect(),archivedFaces:archive.size,framePressure:pressure})};
 }

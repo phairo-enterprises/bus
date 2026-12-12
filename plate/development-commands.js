@@ -1,5 +1,6 @@
 import {selectedScene,selectSceneFile,selectCatalogScene,downloadScene,parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {sceneCatalog} from '../world/scene-catalog.js';
+import {openNativeRecorder} from './native-recorder-commands.js';
 
 export function openDevelopmentCommands(ctx,note=''){
   const refresh=message=>openDevelopmentCommands(ctx,message);
@@ -69,6 +70,7 @@ export function openDevelopmentCommands(ctx,note=''){
     };
     picker.click();
   }
+  let macroVisit;
   ctx.show({id:'dev-saved-work',title:'Saved work',back:ctx.back,
     description:[note,file?.name??file?.filename,scene && 'Tick '+scene.session.tick].filter(Boolean).join(' · '),
     items:[
@@ -84,16 +86,47 @@ export function openDevelopmentCommands(ctx,note=''){
       {id:'resume',label:'Resume selected scene',disabled:!scene,run:()=>ctx.resumeSnapshot(structuredClone(scene))},
       {id:'export',label:'Export original snapshot',disabled:!file,run:()=>downloadScene(file.text,file.filename)},
       {id:'export-current',label:'Export current scene',disabled:!ctx.world.canCapture(),run:()=>{const data=capture();downloadScene(data.text,data.name);}},
+      {id:'rendering-caches',label:'Rendering caches',disabled:!ctx.renderingCache,run:async()=>{
+        const current=ctx.currentVisit();
+        const {openRenderingCaches}=await import('./rendering-cache-commands.js');
+        if(current())return openRenderingCaches(ctx,()=>refresh());
+      }},
       {id:'replay',label:'Replay selected recording',disabled:!scene,run:async()=>{
         const current=ctx.currentVisit();
         const {openRecording}=await import('./saved-scene-playback.js');
         if(current() && selectedScene()===file)openRecording(ctx,scene,refresh);
       }},
+      {id:'recorder',label:'Courtyard movement recorder',disabled:!ctx.world.recorder,run:()=>openNativeRecorder(ctx,refresh)},
+      ...(ctx.game?.getMovementSource?[{id:'movement-macros',label:'Gravy Guy macros',run:async()=>{
+        if(!macroVisit?.())return;
+        const {openMovementMacros}=await import('./movement-macro-commands.js');
+        if(macroVisit() && selectedScene()===file)openMovementMacros(ctx,()=>refresh());
+      }}]:[]),
       {id:'comparison-sequences',label:'Comparison sequences',run:async()=>{
         const current=ctx.currentVisit();
         const {openComparisonSequences}=await import('./frame-comparison-sequence-commands.js');
         if(current() && selectedScene()===file)openComparisonSequences(ctx,scene,()=>refresh());
       }},
+      ...(scene?.sharedPlate?.nativeRecording?.details?.length?[{
+        id:'native-analysis',label:'Inspect replay divergence',run:async()=>{
+          const here=ctx.currentVisit();
+          const {openNativeAnalysis}=await import('./native-analysis-commands.js');
+          if(here() && selectedScene()===file)openNativeAnalysis(ctx,scene,refresh,()=>selectedScene()===file);
+        }
+      }]:[]),
+      ...(scene?.sharedPlate?.nativeRecording?.format==='wf-courtyard-movement-2'?[{
+        id:'native-trials',label:'Compare movement variants',run:async()=>{
+          const here=ctx.currentVisit();
+          const {openNativeTrials}=await import('./native-trial-commands.js');
+          if(here() && selectedScene()===file)openNativeTrials(ctx,scene,refresh,file);
+        }
+      }]:[]),
+      ...(ctx.movementLibrary?[{id:'movement-variants',label:'Movement variants',run:async()=>{
+        const current=ctx.currentVisit();
+        const {openMovementVariants}=await import('./movement-variant-commands.js');
+        if(current() && selectedScene()===file)openMovementVariants(ctx,refresh);
+      }}]:[]),
       {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())}
     ]});
+  macroVisit=ctx.currentVisit?.();
 }

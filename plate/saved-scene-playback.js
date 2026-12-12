@@ -1,9 +1,9 @@
 import {createSavedSceneRecording} from './saved-scene-recording.js';
 import {createSavedScenePresentation} from './saved-scene-presentation.js';
 
-export function openRecording(ctx, scene, back) {
+export function openRecording(ctx, scene, back, onDismiss) {
   const recording = createSavedSceneRecording(scene);
-  const {firstTick, lastTick, startTick = firstTick, hz} = recording;
+  const {firstTick, lastTick, startTick = firstTick, hz, nativeStarts} = recording;
   const doc = document, win = doc.defaultView;
   const content = doc.createElement('div'), viewport = doc.createElement('div');
   const canvas = doc.createElement('canvas'), gap = doc.createElement('span');
@@ -16,7 +16,7 @@ export function openRecording(ctx, scene, back) {
 
   let tick = startTick, playing = false, animation = null;
   let presentation, disposed = false, pageVersion = 0, showWitness = false;
-  let dependency = '', evidence = '', limited = false;
+  let dependency = '', evidence = '', limited = false, nativeExact = false;
   function describe(place) {
     environment.textContent = [place, dependency].filter(Boolean).join(' · ');
   }
@@ -33,6 +33,7 @@ export function openRecording(ctx, scene, back) {
   function pause() { stop(); readTick(); }
   function paint() {
     const frame = recording.inspect(tick);
+    nativeExact = frame.source === 'native' && frame.mode === 'exact';
     const witness = showWitness && frame.witness;
     const pose = witness || frame.actor;
     dependency = frame.dependency;
@@ -64,9 +65,17 @@ export function openRecording(ctx, scene, back) {
       remainder -= steps;
       if (steps) {
         const next = Math.min(lastTick, tick + steps);
-        tick = next;
-        playing = tick < lastTick;
-        try { paint(); }
+        try {
+          // A single unsupported contact can sit between two display frames.
+          // Stop on the boundary before showing a newly seeded interval.
+          while (nativeExact && tick < next) {
+            const sample = recording.inspect(++tick);
+            if (sample.source !== 'native' || sample.mode !== 'exact') { playing = false; break; }
+          }
+          if (!nativeExact) tick = next;
+          playing = playing && tick < lastTick;
+          paint();
+        }
         catch (error) { pause(); ctx.toast(error.message); return; }
       }
       if (playing) animation = win.requestAnimationFrame(advance);
@@ -95,7 +104,10 @@ export function openRecording(ctx, scene, back) {
     doc.removeEventListener('visibilitychange', onVisibility);
     win.removeEventListener('pagehide', onPageHide);
     try { presentation?.destroy(); }
-    finally { release(); }
+    finally {
+      try { release(); }
+      finally { onDismiss?.(); }
+    }
   }
   // Replay and the keyboard tick editor share one parked session and one canvas.
   // Any other page replacement or dismissal releases both immediately.
@@ -120,6 +132,8 @@ export function openRecording(ctx, scene, back) {
       {id:'play', label:'Play recording', run:play},
       {id:'pause', label:'Pause recording', run:pause},
       {id:'seek', label:'Inspect tick', run:editTick},
+      ...(nativeStarts.length ? [{id:'native-interval', label:nativeStarts.length===1?'Native inputs · tick '+nativeStarts[0]:'Next native interval',
+        run:() => seek(nativeStarts.find(at=>at>tick)??nativeStarts[0])}] : []),
       {id:'previous-tick', label:'Previous tick', run:() => seek(tick - 1)},
       {id:'next-tick', label:'Next tick', run:() => seek(tick + 1)},
       ...(scene.format === 'wf-local-scene-1' ? [

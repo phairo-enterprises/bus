@@ -525,12 +525,13 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     browser.addEventListener?.('pagehide',demo.checkpoint);
     browser.document?.addEventListener?.('visibilitychange',()=>{if(browser.document.hidden)demo.checkpoint();});
   }
-  game.onMovementSample?.((tick,actor,input)=>{
-    if(!demo.active && localPlateMode() && !localRoom && !activePlate){
+  const recordingLocal=()=>!demo.active && localPlateMode() && !localRoom && !activePlate;
+  game.onMovementSample?.((tick,actor,input,sample)=>{
+    if(recordingLocal()){
       const at=(snapshotSource?.session.tick??0)+Math.max(0,tick-pauseTicks-snapshotStart);
-      movementHistory.record(at,actor,input);
+      movementHistory.record(at,actor,input,sample);
     }
-  });
+  },(...args)=>recordingLocal() && movementHistory.prepare(...args));
   function returnFromBranch() {
     if(!parkedHistory)return false;
     movementHistory=parkedHistory;parkedHistory=null;
@@ -539,11 +540,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const recorder={
     get history(){movementHistory.expire(sceneTick());return movementHistory;},get frozen(){return Boolean(parkedHistory);},get running(){return game.runningMovementBranch;},
     available(){return !demo.active && localPlateMode() && !localRoom && !activePlate &&
-      state().mapId===hub && state().mode==='play';},
+      state().mapId===hub && state().mode==='play' && Boolean(parkedHistory || (game.canFreezeMovement?.()??game.freezeMovement));},
     freeze(){
       if(!this.available() || parkedHistory || !game.freezeMovement())return false;
       parkedHistory=movementHistory;
-      movementHistory=nativeMovementHistory(parkedHistory.save());
+      try { movementHistory=nativeMovementHistory(parkedHistory.save()); }
+      catch(error){returnFromBranch();throw error;}
       return true;
     },
     run:value=>game.runMovementBranch(value),

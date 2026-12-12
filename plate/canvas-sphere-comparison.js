@@ -61,5 +61,8 @@ export function createCanvasSphereComparison(T){
     for(let i=0;i<lookup.length;i++)input[i]=colors[lookup[i]];
     destination.putImageData(pixels,0,0);captures++;ready=true;return true;
   }
-  return {draw,clear(){atlas=null;ready=false;},inspect:()=>({ready,captures,faces:atlas?.faces??[],faceSize:atlas?.size??0})};
+  return {draw,clear(){atlas=null;ready=false;},allocations(visit){
+    if(!atlas)return;
+    for(const data of [atlas.colors,atlas.lookup,atlas.sourceOffsets])visit.buffer('comparisons',data);
+  },inspect:()=>({ready,captures,faces:atlas?.faces??[],faceSize:atlas?.size??0})};
 }

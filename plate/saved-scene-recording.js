@@ -13,19 +13,27 @@ const classicLabels={
 
 // Native v1 samples were captured only in the outer courtyard, even when
 // the player saved the enclosing scene later from inside a different room.
-function nativeFrame(tick,row,dependency) {
+function nativeFrame(tick,row,dependency,verified) {
   const source='native',room='world';
   if (!row) return {tick,source,room,mode:'gap',actor:null,label:'Recording gap · no native sample available',dependency};
+  if (verified?.body) {
+    const state=verified.body;
+    const actor={x:state.x/PLATE_SCALE,y:state.y/PLATE_SCALE,z:state.z/PLATE_SCALE,
+      vx:state.vx/PLATE_SCALE,vy:state.vy/PLATE_SCALE,vz:state.vz/PLATE_SCALE,lookX:state.lookX,lookZ:state.lookZ};
+    return {tick,source,room,mode:'exact',actor,state,dependency:null,
+      label:'Exact native input replay · Gravy · ticks '+verified.start+'–'+tick+' · '+(nativeInputNames(row).join(', ')||'no buttons'),
+      coordinates:[actor.x,actor.y,actor.z].join(', ')+' plate units'};
+  }
   const [,x,y,z,vx,vy,vz,lookX,lookZ]=row;
   const actor={x:x/PLATE_SCALE,y:y/PLATE_SCALE,z:z/PLATE_SCALE,
     vx:vx/PLATE_SCALE,vy:vy/PLATE_SCALE,vz:vz/PLATE_SCALE,lookX,lookZ};
   const coordinates=[actor.x,actor.y,actor.z].join(', ')+' plate units';
   if (row.length===9) return {tick,source,room,mode:'checkpoint',actor,coordinates,
-    label:'Retained position · native checkpoint',dependency:nativeDependency};
+    label:'Retained position · native checkpoint',dependency:dependency??nativeDependency};
   const buttons=nativeInputNames(row).join(', ') || 'no buttons';
   const stick=row[12]?' · stick '+row.slice(10,13).join(', '):'';
   return {tick,source,room,mode:'detail',actor,coordinates,
-    label:'Retained position · native input sample · '+buttons+stick,dependency:nativeDependency};
+    label:'Retained position · native input sample · '+buttons+stick,dependency:verified?.dependency??dependency??nativeDependency};
 }
 
 export function createSavedSceneRecording(scene) {
@@ -61,7 +69,12 @@ export function createSavedSceneRecording(scene) {
       throw Error('Choose a tick from '+firstTick+' to '+lastTick+'.');
     }
     const row=native?.inspect(tick);
-    if (row || !hasClassic || tick>through) return nativeFrame(tick,row,nativeError);
+    if (row || !hasClassic || tick>through) {
+      const dependency=nativeSource?.format==='wf-courtyard-movement-2'
+        ?nativeError??'Exact replay unavailable · missing retained input, seed or native admission at tick '+tick+'.'
+        :nativeError;
+      return nativeFrame(tick,row,dependency,native?.replay(tick));
+    }
     const room=roomAt(tick), source='classic';
     try {
       if (classicError) throw Error(classicError);
@@ -80,5 +93,5 @@ export function createSavedSceneRecording(scene) {
       return {tick,source,room,mode:'gap',actor:null,label:'Recording gap · classic interval unavailable',dependency:error.message};
     }
   }
-  return {firstTick,startTick,lastTick,hz:PLATE_HZ,inspect};
+  return {firstTick,startTick,lastTick,hz:PLATE_HZ,inspect,nativeStarts:native?.starts()??[]};
 }
