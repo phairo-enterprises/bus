@@ -86,16 +86,23 @@ export function createPeerRace(anchor,initiator,send,finish) {
     if(snapshots.size>peerRewindSlots)snapshots.delete(snapshots.keys().next().value);
   }
   function agree(id) {
-    const batch=epochs.get(id),proof=proofs.get(id);
-    if(!batch || !proof)return;
+    const pending=epochs.get(id),proof=proofs.get(id);
+    if(!pending || !proof)return;
+    const {batch}=pending;
     const check=rationalizePeerEpoch(batch,proof);
     if(check.status!=='verified'){
       finish({...batch,status:'disputed',proof:check.replay??replayPeerEpoch(batch),peerProof:proof,diagnosis:check.status});
       throw new Error('Peer race replay disagreed. The disputed epoch is retained locally.');
     }
-    const replay=check.replay;
-    hits+=replay.contacts.length;confirmed=id;
-    finish({...batch,status:'agreed',proof:replay});epochs.delete(id);proofs.delete(id);
+    // Check disputes immediately. Local epochs enter the Map in slot order,
+    // so credit and journal writes must stop at the first missing receipt.
+    pending.replay=check.replay;
+    for(const [end,entry] of epochs){
+      if(!entry.replay)break;
+      hits+=entry.replay.contacts.length;confirmed=end;
+      finish({...entry.batch,status:'agreed',proof:entry.replay});
+      epochs.delete(end);proofs.delete(end);
+    }
   }
   function advance() {
     while(commands[0].has(slot+1) && commands[1].has(slot+1)){
@@ -105,7 +112,7 @@ export function createPeerRace(anchor,initiator,send,finish) {
       if(inputs.length===30){
         if(epochs.size>=5)throw new Error('Peer race confirmation timed out.');
         const batch={first,start,components,commands:inputs},proof=replayPeerEpoch(batch);
-        epochs.set(slot,batch);send({t:'proof',slot,...(generation?{generation}:{}),...proof});agree(slot);
+        epochs.set(slot,{batch});send({t:'proof',slot,...(generation?{generation}:{}),...proof});agree(slot);
         first=slot+1;start=poses;inputs=[];
       }
     }
