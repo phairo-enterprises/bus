@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {setImmediate as settle} from 'node:timers/promises';
+import {readNetworkReceipts} from '../plate/network-receipts.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {worldToPlate} from '../plate/world-coordinates.js';
@@ -20,7 +21,7 @@ function table(){
 
 // Real review, World speech bridge, grant and room receipt code. Only memory
 // tables, synthetic procedure responses, a manual clock and counting channels.
-async function booth(t,{whisper=false,legacy=false,member=true,x=radius,unavailable=false,oldChat=false,alone=false}={}){
+async function booth(t,{whisper=false,legacy=false,member=true,x=radius,unavailable=false,oldChat=false,alone=false,script='throw Error("inert")'}={}){
   const now=10,visit=randomUUID(),book=emptyWaitRooms(),data=new Map(),packets=[],grants=[],signals=[];
   let session=randomUUID(),input,page,submit,hold,lastGrant,clock=0,serial=0;
   const db={worldPeerLink:table(),worldWaitRooms:table(),worldSeat:table(),
@@ -129,7 +130,7 @@ async function booth(t,{whisper=false,legacy=false,member=true,x=radius,unavaila
   const links=()=>Array.from(db.worldPeerLink.iter(),row=>row.id);
   const prior=links(),count=signals.length;
   open();
-  if(whisper){press('script');submit('throw Error("inert")');}
+  if(whisper){press('script');submit(script);}
   else{
     press('audio-file');
     input.files=[{name:'synthetic.wav',type:'audio/wav',size:3,arrayBuffer:async()=>Uint8Array.of(1,2,3).buffer}];
@@ -164,9 +165,30 @@ async function booth(t,{whisper=false,legacy=false,member=true,x=radius,unavaila
     await assert.rejects(world.waitRooms.command({op:'leave',roomId}),/room changed/);
     assert.equal(world.waitRooms.state().canSpeak,false);
   }
-  return {advance,move,mute,deliver,paused,send,review,world,packets,grants,signals,replay:()=>host(speaker,lastGrant),
+  return {browser,advance,move,mute,deliver,paused,send,review,world,packets,grants,signals,replay:()=>host(speaker,lastGrant),
     admit:()=>change(witness,{op:'enter',roomId}),cancel:()=>page.back()};
 }
+
+test('a reviewed multipart script encodes once per part and meters every approved listener separately',async t=>{
+  const s=await booth(t,{whisper:true,x:0,script:'Δ'.repeat(9000)});
+  const encoded=[],encode=TextEncoder.prototype.encode;
+  t.mock.method(TextEncoder.prototype,'encode',function(value){
+    const data=encode.call(this,value);
+    if(typeof value==='string' && value.startsWith('{"t":"entry-part",'))encoded.push(data.byteLength);
+    return data;
+  });
+  await s.deliver(4);
+  assert.equal(s.grants[0].listeners.length,2);
+  assert.deepEqual(s.packets.map(p=>p.index),[0,1,0,1]);
+  assert.deepEqual(s.packets.slice(0,2),s.packets.slice(2));
+  const lengths=s.packets.map(p=>Buffer.byteLength(JSON.stringify(p)));
+  assert.deepEqual(encoded,lengths.slice(0,2));
+  const {rows}=await readNetworkReceipts(s.browser,{limit:200});
+  const sent=rows.filter(row=>row.transport==='p2p' && row.operation==='entry-part');
+  assert.equal(sent.length,4);
+  assert.ok(sent.every(row=>row.outcome==='sent' && row.responseBytes===0));
+  assert.deepEqual(sent.map(row=>row.requestBytes).sort((a,b)=>a-b),lengths.sort((a,b)=>a-b));
+});
 
 for(const whisper of [true,false]){
   const kind=whisper?'whisper script':'local audio';

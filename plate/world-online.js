@@ -12,7 +12,7 @@ export {readGuestName as readWorldGuestName} from './online-profile.js?v=courtya
 const rest = () => ({x:0,z:0,jump:false});
 const maxTimerDelay = 0x7fffffff;
 const hostRetryDelay = error => Number.isSafeInteger(error.retryAfterMs) ? Math.max(0,error.retryAfterMs) : 0;
-const validPose = pose => pose && ['x','y','z'].every(axis => Number.isSafeInteger(pose[axis]));
+const validPose = pose => pose && Number.isSafeInteger(pose.x) && Number.isSafeInteger(pose.y) && Number.isSafeInteger(pose.z);
 function validFrame(frame) {
   return frame && validPose(frame.actor) && Number.isSafeInteger(frame.tick) && typeof frame.app?.room === 'string';
 }
