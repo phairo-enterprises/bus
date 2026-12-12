@@ -3926,10 +3926,11 @@ function frame(time) {
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}
-  const viewMode=extraViewVisible && mapAvailable && !obscured?(scoped?'second':ObservationMap.mode):'cinematic';
+  const activeMode=scoped?'second':ObservationMap.mode;
+  const viewMode=extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
   const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
-  const dockOff=mapAvailable && !obscured && (!extraViewVisible ||
-    viewMode==='second' && (ObservationMap.size==='off'||!hologram));
+  const dockOff=mapAvailable && !obscured && activeMode==='second' &&
+    (!extraViewVisible || ObservationMap.size==='off' || !hologram);
   if(root.dataset.dockOff!==String(dockOff)){
     root.dataset.dockOff=String(dockOff);loadoutRepaint=true;
   }

@@ -186,6 +186,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   frame(660);
   assert.equal(submissions.at(-1),false);
   assert.equal(runtime.root.dataset.viewLayout,'cinematic');
+  assert.equal(runtime.root.dataset.dockOff,'false','hidden projection retains the full-height scene');
   const parked=submissions.length;
   frame(661);assert.equal(submissions.length,parked);
   allowed.extraView=true;allowed.status=true;sync();frame(662);
