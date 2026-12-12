@@ -1,4 +1,4 @@
-import {nativeExactReplay} from './native-exact-replay.js';
+import {nativeExactReplay,validateNativeSteps} from './native-exact-replay.js';
 
 const hz=120, secondsOptions=[0,5,30], checkpointLimit=600;
 // Recorded masks are append-only. Historic inputs keep their original bits.
@@ -12,6 +12,39 @@ export function acceptedInput(row) {
   const input=Object.fromEntries(controls.map((key,index)=>[key,Boolean(row[9] & (1<<index))]));
   input.stick=row[12]?{x:row[10],z:row[11],strength:row[12]}:null;
   return input;
+}
+
+function loadRows(map,rows,limit,length) {
+  if(!Array.isArray(rows)||rows.length>limit)throw Error('Invalid native recording length.');
+  let previous=-1;
+  for(const row of rows) {
+    if(!Array.isArray(row)||row.length!==length||!row.every(Number.isSafeInteger)||row[0]<=previous ||
+        Math.abs(row[7])>1024 || Math.abs(row[8])>1024 ||
+        length===13 && (row[9]<0 || row[9]>=(1<<controls.length) || Math.abs(row[10])>1024 || Math.abs(row[11])>1024 || row[12]<0 || row[12]>1024))
+      throw Error('Invalid native recording sample.');
+    map?.set(row[0],row.slice());previous=row[0];
+  }
+  return previous;
+}
+
+function loadTimeline(saved,checkpoints,details){
+  if(!['wf-courtyard-movement-1','wf-courtyard-movement-2'].includes(saved?.format))
+    throw Error('Unknown native movement recording.');
+  const seconds=saved.retention;
+  if(!secondsOptions.includes(seconds))throw Error('Choose checkpoints, five seconds or thirty seconds.');
+  const last=loadRows(checkpoints,saved.checkpoints,checkpointLimit,9);
+  const lastDetail=Math.max(0,loadRows(details,saved.details,seconds*hz,13));
+  if(saved.details.length && saved.details[0][0]<=lastDetail-seconds*hz)
+    throw Error('Native detail exceeds its retention window.');
+  return {seconds,last,lastDetail};
+}
+
+// Timestamp checks need the same admission rules as reopening, without a
+// writable replay or copies of every collision window. No replay claim here.
+export function nativeRecordingTick(saved){
+  const {last,lastDetail}=loadTimeline(saved);
+  if(saved.format==='wf-courtyard-movement-2')validateNativeSteps(saved.exact?.steps);
+  return Math.max(last,lastDetail);
 }
 
 // Coordinates and velocities are the actual fixed-point values from the player.
@@ -52,25 +85,11 @@ export function nativeMovementHistory(saved) {
     lastDetail=tick;
     expire(tick);
   }
-  function loadRows(map,rows,limit,length) {
-    if(!Array.isArray(rows)||rows.length>limit)throw Error('Invalid native recording length.');
-    let previous=-1;
-    for(const row of rows) {
-      if(!Array.isArray(row)||row.length!==length||!row.every(Number.isSafeInteger)||row[0]<=previous ||
-          Math.abs(row[7])>1024 || Math.abs(row[8])>1024 ||
-          length===13 && (row[9]<0 || row[9]>=(1<<controls.length) || Math.abs(row[10])>1024 || Math.abs(row[11])>1024 || row[12]<0 || row[12]>1024))
-        throw Error('Invalid native recording sample.');
-      map.set(row[0],row.slice());previous=row[0];
-    }
-    return previous;
-  }
   if(saved!==undefined){
-    if(!['wf-courtyard-movement-1','wf-courtyard-movement-2'].includes(saved?.format))throw Error('Unknown native movement recording.');
-    retention(saved.retention);
-    const last=loadRows(checkpoints,saved.checkpoints,checkpointLimit,9);
-    nextCheckpoint=last===-1?0:last+hz;
-    lastDetail=Math.max(0,loadRows(details,saved.details,seconds*hz,13));
-    if(details.size && details.keys().next().value<=lastDetail-seconds*hz)throw Error('Native detail exceeds its retention window.');
+    const info=loadTimeline(saved,checkpoints,details);
+    seconds=info.seconds;
+    nextCheckpoint=info.last===-1?0:info.last+hz;
+    lastDetail=info.lastDetail;
   }
   exact=nativeExactReplay(saved,details,acceptedInput);
   return {record,retention,expire,get seconds(){return seconds;},get latest(){return latest();},

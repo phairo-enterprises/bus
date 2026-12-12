@@ -1,5 +1,5 @@
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
-import {nativeMovementHistory} from './native-movement-history.js';
+import {nativeRecordingTick} from './native-movement-history.js';
 import {withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
 
 // These are the demo's durable records. Tab leases, remote identities, HTTP
@@ -33,7 +33,7 @@ function unpack(text){
       seen.has(row[0]) || typeof row[1]!=='string')throw Error('Invalid local demo record.');
     if(row[0]===localPlayerKey){
       const scene=parseSceneSnapshot(row[1]),record=scene.sharedPlate?.nativeRecording;
-      if(record!==undefined && nativeMovementHistory(record).latest>scene.session.tick)
+      if(record!==undefined && nativeRecordingTick(record)>scene.session.tick)
         throw Error('The native recording extends beyond this scene.');
     }else if(!spiralKey(row[0]))JSON.parse(row[1]);
     seen.add(row[0]);

@@ -4,7 +4,7 @@ import {nativeLayouts,readNativeGeometry} from './native-replay-geometry.js';
 import {sceneEnvironment} from './scene-environment.js';
 import {resolvePinSet} from './minimap-pins.js';
 import {MOVEMENT_COMPONENTS,compileMovement} from './plate-movement.js';
-import {nativeMovementHistory} from './native-movement-history.js';
+import {nativeRecordingTick} from './native-movement-history.js';
 import {nativeReplayIdentity} from './native-exact-replay.js';
 import {readClassicRecorder} from '../world/classic-recorder.js?v=local-world-20261202-2';
 
@@ -25,7 +25,7 @@ function recordingReferences(scene,rows){
   const native=scene.sharedPlate?.nativeRecording;
   if(native===undefined)return;
   const error=reason(()=>{
-    if(nativeMovementHistory(native).latest>scene.session.tick)throw Error('Recording extends beyond the saved scene.');
+    if(nativeRecordingTick(native)>scene.session.tick)throw Error('Recording extends beyond the saved scene.');
   });
   rows.push({kind:'recording',id:native?.format??'Native',revision:sceneDigest(native),error,
     detail:list(native?.details).length+' detailed ticks · '+list(native?.checkpoints).length+' checkpoints'});

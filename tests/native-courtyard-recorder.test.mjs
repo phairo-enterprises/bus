@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
-import {nativeInputNames,nativeMovementHistory} from '../plate/native-movement-history.js';
+import {nativeInputNames,nativeMovementHistory,nativeRecordingTick} from '../plate/native-movement-history.js';
 import {PLATE_SCALE} from '../plate/plate-movement.js';
 
 function scene(){
@@ -74,4 +74,30 @@ test('private detailed inputs expire, checkpoints stay bounded and malformed evi
   assert.equal(a.world.restore(invalid),false);
   assert.equal(a.world.recorder.history.inspect(1)[9],0);
   assert.equal(a.game.getState().tick,10);a.game.destroy();
+});
+
+test('scene timestamp admission matches native reopen without building another collision table',t=>{
+  const a=scene();t.after(()=>a.game.destroy());
+  a.game.step(24);
+  const saved=a.world.capture().sharedPlate.nativeRecording;
+  assert.equal(saved.exact.steps.length,24);
+  const legacy={...saved,format:'wf-courtyard-movement-1',exact:null};
+  for(const record of [saved,legacy,nativeMovementHistory().save(),
+    {...legacy,retention:0,details:[]},{...legacy,checkpoints:[]}]){
+    assert.equal(nativeRecordingTick(record),nativeMovementHistory(record).latest);
+  }
+  for(const change of [
+    r=>{r.format='invalid';},r=>{r.retention=1;},r=>{r.retention=0;},r=>{r.checkpoints=null;},
+    r=>{r.checkpoints[0][7]=1025;},r=>{r.details[0][9]=2**15;},r=>{r.details[1][11]=-1025;},
+    r=>{r.details[2][12]=-1;},r=>{r.details[2][0]=0;},r=>{r.details.at(-1)[0]=3601;},
+    r=>{r.exact.steps[0].tick=-1;},r=>{r.exact.steps[1].tick=1;},
+    r=>{r.exact.steps=Array.from({length:3601},(_,tick)=>({tick}));}
+  ]){
+    const record=structuredClone(saved);change(record);
+    let message;assert.throws(()=>nativeMovementHistory(record),e=>Boolean(message=e.message));
+    assert.throws(()=>nativeRecordingTick(record),{message});
+  }
+  const clone=t.mock.method(globalThis,'structuredClone');
+  assert.equal(nativeRecordingTick(saved),24);
+  assert.equal(clone.mock.callCount(),0);
 });
