@@ -964,7 +964,8 @@
       endField();
       if(scopedSearch){query=scopedSearch.previousQuery;scopedSearch=null;}
       if(expanded() && !panel.hidden)win.MAXBumper?.sync(gameContext(),false);
-      widgets.replaceChildren();hud.close(false);releaseAll();view='play';full=false;page=null;remap=null;launcher=null;discovered=null;signature='';panel.hidden=true;onKeyboardChange?.(false);
+      // Keyup may go to another owner while this board is suspended.
+      widgets.replaceChildren();hud.close(false);clearPhysical();view='play';full=false;page=null;remap=null;launcher=null;discovered=null;signature='';panel.hidden=true;onKeyboardChange?.(false);
     }
     function setMount(container){
       const destination=container||root;
@@ -983,7 +984,12 @@
       mount.append(panel);
       refresh(true);
     }
-    function clearPhysical(){for(const key of widgets.querySelectorAll('[data-physical]'))key.removeAttribute('data-physical');for(const {cap} of caps.values())cap.removeAttribute('data-physical');releaseAll();}
+    function clearPhysical(){
+      for(const host of [panel,widgets]){
+        for(const key of host.querySelectorAll('[data-physical]'))key.removeAttribute('data-physical');
+      }
+      releaseAll();
+    }
     // A covered page must not refresh over the editor it just opened.
     const pageShowing=()=>view==='page'&&!hud.editing;
     function locateCommand(pageId,id){

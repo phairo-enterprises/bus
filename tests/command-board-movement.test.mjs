@@ -523,6 +523,28 @@ test('a hidden keyboard loadout keeps physical movement until release or a block
   assert.equal(f.panel.hidden,true);
 });
 
+test('a key released while a dialog owns input stays released on return to the hidden board and its widget',()=>{
+  const f=fixture();
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up']});
+  f.win.MAXCommandBoard.changeLoadout('keyboard',{visible:false});
+  const key=type=>f.win.emit(type,{code:'KeyW',target:f.canvas});
+  const face=()=>f.root.querySelector('.cb-widget-face');
+  key('keydown');
+  assert.ok(face().hasAttribute('data-physical'));
+  f.active(false);
+  key('keyup');
+  f.active(true);
+  assert.equal(f.panel.hidden,true);
+  assert.equal(face().hasAttribute('data-physical'),false);
+  assert.equal(face().hasAttribute('data-held'),false);
+  assert.equal(f.panel.querySelector('[data-code=KeyW]').hasAttribute('data-physical'),false);
+  assert.deepEqual(f.keys,[['up',true,'key:KeyW'],['up',false,'key:KeyW']]);
+  key('keydown');
+  assert.ok(face().hasAttribute('data-held'));
+  key('keyup');
+  assert.equal(f.keys.length,4);
+});
+
 test('compact keys follow the staggered board and retain only saved loadout offsets',()=>{
   const f=fixture(customHud()),registry=f.win.MAXCommandBoard;
   const w=f.cap('KeyW'),a=f.cap('KeyA'),original=registry.loadoutBox('play.up');
