@@ -169,3 +169,25 @@ test('keyboard copies to a local fork with colliding identities, stores needed d
   opened.undo();assert.deepEqual(opened.document,target);
   opened.select(source.id);assert.deepEqual(opened.document,source);
 });
+
+test('only a current workshop selection can frame or restore the borrowed observer',()=>{
+  const {workshop:w,c}=fixture(),moves=[];
+  let view;
+  const ctx={show:p=>view=p,currentVisit:()=>{const p=view;return ()=>p===view;},returnTo3D:()=>{view=null;}};
+  const show=()=>openWorkshopCommands(ctx,{workshop:w,browser:{},actor:()=>zero,changed:assert.fail,
+    frameSelection:value=>moves.push(value),restoreSelectionView:()=>moves.push('restore')});
+  const key=id=>view.items.find(k=>k.id===id).run;
+  function assembly(){
+    show();key('select')();key('instance-'+c)();key('edit')();key('assembly')();
+    return key('frame');
+  }
+  const oldFrame=assembly();show();
+  const oldRestore=key('restore-view');
+  const replaced=assembly();w.rename('Replaced selection');replaced();
+  oldFrame();oldRestore();
+  assert.deepEqual(moves,[]);
+  const run=assembly();run();run();
+  assert.equal(moves.length,1);assert.deepEqual(moves[0].min,[0,0,-5]);assert.deepEqual(moves[0].max,[1,5,-4]);
+  show();key('restore-view')();
+  assert.equal(moves[1],'restore');
+});

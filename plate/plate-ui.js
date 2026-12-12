@@ -43,6 +43,7 @@ import {createCardTable} from './card-table.js';
 import {courtyardTourView} from './card-tour-view.js';
 import {createReviveOptics,createScopeControls} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
+import {court} from './arcade-court.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
 import {openWorkshopCommands} from './workshop-commands.js';
 import {createWorkshopPanel} from './workshop-panel.js';
@@ -346,7 +347,23 @@ function openWorkshop(){
   try{if(workshop.reload())refreshWorkshopWorld();}catch(error){toast(error.message);}
   if(!commandBoard)return openAdvancedWorkshop();
   if(panel.open)closeDialog();
+  function changeWorkshopView(apply){
+    const state=world.view(game.getState());
+    if(!renderer || state.mapId!==hubId || state.mode!=='play' || world.watching ||
+       !game.driving.manual || world.savedEnvironment || program || raceSpectator || reviveActive() ||
+       state.actor.eyeManeuver || courtyardTour?.active || newsroom.expanded || savedSceneHolds.size)
+      throw Error('Return to the live courtyard camera first.');
+    apply();
+    releaseInputs();
+    touchDeck?.refresh();
+  }
   openWorkshopCommands({...startFeature('Tectonic plate editor'),releaseInputs},{workshop,actor:()=>game.getState().actor,
+    frameSelection:({min,max})=>changeWorkshopView(()=>{
+      // Authoring height is measured above the courtyard floor.
+      const point=([x,height,z])=>[x,height-court.floor,z];
+      renderer.frameSelection({min:point(min),max:point(max)});
+    }),
+    restoreSelectionView:()=>changeWorkshopView(()=>renderer.restoreSelectionView()),
     changed:refreshWorkshopWorld,advanced:openAdvancedWorkshop,lock:withWorkshopLock});
   backgroundWorkshopRead();
 }
