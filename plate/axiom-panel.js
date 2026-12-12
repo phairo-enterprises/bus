@@ -279,7 +279,7 @@ export function createAxiomPanel({call,getScope,setBoard,open,returnToWorld,revi
     const latest=getScope();if(latest===scope)return;
     setReturn(null);
     scope=latest;retry=null;pending=false;body.inert=false;route={name:'catalog',offset:0};
-    body.replaceChildren();status.textContent='Opening the catalog…';board('Axiom Gauge',[]);
+    body.replaceChildren();status.textContent='';board('Axiom Gauge',[]);
     void load();
   }
   const worldButton=button('Inspect in the courtyard',returnToWorld);root.append(worldButton);

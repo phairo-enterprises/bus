@@ -172,7 +172,7 @@ export function createHollowSoulScene({loadClient,connection=createEditionConnec
     busy=true;
     retry=null;
     retryLabel='';
-    status=opening ? 'Opening Hollow Soul…' : 'Waiting for Hollow Soul…';
+    status='';
     onChange(getState());
     pending=(async()=>{
       await prior;

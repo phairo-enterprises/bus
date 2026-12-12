@@ -162,6 +162,6 @@ export function createCardTable(onExit) {
   return {root,get open(){return active;},openCabinet(){
     if (active) return;
     generation++;active=true;busy=false;view=null;visit=crypto.randomUUID();
-    status.textContent='Opening the card table…';content.replaceChildren();run('enter');
+    status.textContent='';content.replaceChildren();run('enter');
   },close};
 }
