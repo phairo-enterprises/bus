@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 import {radialBand} from './plate-camera.js';
 import {FAR_FACE_CAPACITY,FAR_RESOLUTIONS,fitFarBands,farFaceSizes,farPixelBudget,readFarResolution,shellFitsPixel} from './plate-display.js';
 import {createPanoramaArchive,createStaticPanoramaArchive} from './panorama-archive.js?v=void-20261202-1';
@@ -306,6 +307,11 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     });
   }
 
+  function saveStatic(key,entry){
+    const copy=renderingResources.encode(entry.image.width*entry.image.height*4,()=>encode(entry,true));
+    entry.waiting=!copy;
+    if(copy)stable.put(key,copy);
+  }
   function remove(key,entry) {
     residentPixels-=entry.image.width*entry.image.height;
     cache.delete(key);evictions++;
@@ -314,7 +320,8 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       return;
     }
     // toBlob takes its snapshot at invocation, before completing asynchronously.
-    archive.put(key,encode(entry));
+    const copy=renderingResources.encode(entry.image.width*entry.image.height*4,()=>encode(entry));
+    if(copy)archive.put(key,copy);
     entry.image.width=0;
   }
   function makeRoom(size) {
@@ -389,7 +396,8 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     entry.stable=job.stable;
     decodeFailures.delete(key);
     cache.set(key,entry);
-    if(entry.stable)stable.put(key,encode(entry,true));
+    entry.waiting=false;
+    if(entry.stable)saveStatic(key,entry);
     captures++;lastCapture=now;
   }
 
@@ -430,7 +438,10 @@ export function createCanvasPanorama(T,doc,cellWidth) {
     for(const key of checked)if(!wanted.has(key) || cache.has(key))checked.delete(key);
     const candidates=jobs.filter(job=>{
       if(!wanted.has(job.key))return false;
-      if(job.entry){cache.delete(job.key);cache.set(job.key,job.entry);}
+      if(job.entry){
+        cache.delete(job.key);cache.set(job.key,job.entry);
+        if(job.entry.waiting && job.stable && job.revision===job.entry.revision)saveStatic(job.key,job.entry);
+      }
       if(job.entry)return job.revision!==job.entry.revision && now-job.entry.updated>(busy?8000:500);
       if(!decodeFailures.has(job.key) && archive.has(job.key)) {
         if(!loading.has(job.key) && loading.size<2)restore(job);
@@ -518,12 +529,19 @@ export function createCanvasPanorama(T,doc,cellWidth) {
       for(const triangle of job.triangles)visiblePrimitive(...triangle,w,h,paintTile);
     }
   }
-  return {begin,include,draw,baseline:index=>groups[index].baseline,activate:key=>stable.activate(key),
+  let layout;
+  return {begin,include,draw,baseline:index=>groups[index].baseline,activate(key){layout=key;stable.activate(key);},
+    storage:stable.storage,reclaim(){const key=layout;this.clear();this.activate(key);},
+    allocations(visit){
+      for(const entry of cache.values()){
+        visit.image('panoramas',entry.image);visit.buffer('panoramas',entry.coverage);
+      }
+    },
     farResolution:()=>quality,setFarResolution(size){if(FAR_RESOLUTIONS.includes(size))quality=size;},
-    inspect:()=>({faces:cache.size,residentPixels,archived:archive.size,captures,restores,staticRestores,evictions,refreshes}),
+    inspect:()=>({baseFaceSize:baseSize,faces:cache.size,residentPixels,archive:archive.inspect(),archived:archive.size,captures,restores,staticRestores,evictions,refreshes}),
     clear(){
       generation++;wanted.clear();loading.clear();checked.clear();decodeFailures.clear();
-      archive.clear();stable.close();
+      archive.clear();stable.close();layout=null;
       for(const entry of cache.values())entry.image.width=0;
       cache.clear();groups=[];lastCapture=-Infinity;residentPixels=0;
     }

@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 import {createAvatarHud} from './avatar-hud.js';
 import {createEnvironmentProxies} from './environment-proxy.js';
 import {createDistantActorView} from './distant-actor-view.js';
@@ -140,7 +141,9 @@ function createDockRaster(doc,w,h){
       if(mask)context.restore();
     }
   }
-  return {w,h,paint};
+  return {w,h,paint,allocations(visit){
+    visit.image('minimap',layer);visit.buffer('minimap',data);visit.buffer('minimap',depths);
+  }};
 }
 
 // Rebuilding a Three scene gives every object a new process-local ID. Retain
@@ -1579,6 +1582,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       cameraBasis,bearing:yaw+Math.PI};
   }
   const fields={
+    renderCache:()=>({mapId,storage:panorama.storage(),panorama:panorama.inspect(),
+      clearPanorama(){panorama.reclaim();dirty=true;}}),
     objectLods:()=>objectLodChoices(worldStage),farStartMetres:()=>middle,
     inspectGeometry:selection=>inspectGeometry(all,selection,null,borders.admits),
     displayState:()=>({outer:comparison.configured.outer,observer:mapScope}),
@@ -1591,6 +1596,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     mapFrame,mapSolids,mapSnapshot:()=>({...mapFrame(),solids:mapSolids()})
   };
   const trailPass=createDrivingTrailPass(T,canvas,{surface,ctx});
+  const stopTracking=renderingResources.register(visit=>{
+    for(const image of [surface,centerImage,coverageImage,integratedImage])visit.image('surfaces',image);
+    visit.image('comparisons',comparisonSurface);
+    dockRaster?.allocations(visit);sphereComparison.allocations(visit);panorama.allocations(visit);
+    visit.tree(worldScene);visit.owned(resources);
+  });
   function drawDrivingTrail(frame) {
     if(trailPass.drawDrivingTrail(frame))dirty=true;
   }
@@ -1625,6 +1636,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     sampledOccupants:distantActors.snapshot,
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
-    destroy(){avatarHud?.destroy();androidView?.close();borders.restore();trailPass.dispose();environmentProxies.dispose();unbindLook();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
+    destroy(){stopTracking();avatarHud?.destroy();androidView?.close();borders.restore();trailPass.dispose();environmentProxies.dispose();unbindLook();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
   };
 }

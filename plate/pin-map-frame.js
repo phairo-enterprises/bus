@@ -34,7 +34,7 @@ export function createPinMapFrame(T){
   const select=createPinVisibilitySelector(T);
   const meshBounds=new T.Box3(), partVersions=new WeakMap();
   let previous, previousQueries=new Map(), previousPortraits=new Map(), version=0;
-  return function prepare(map,primary,pins,readSolids,display){
+  function prepare(map,primary,pins,readSolids,display){
     const started=performance.now(),queries=new Map(),models=new Map(),candidateMeshes=new Set();
     const portraits=new Map();
     function portrait(id,art){
@@ -139,5 +139,7 @@ export function createPinMapFrame(T){
     previousPortraits=portraits;
     return {geometry:previous.geometry,localReach:unpinned?PIN_REACH_DEFAULT:undefined,revision:previous.revision,candidates:candidateMeshes.size,boundsTested:metrics.boundsTested,admitted:admittedRoots.size,
       prepared:metrics.preparedPrimitives??0,selected:previous.geometry.length,selectionMs:performance.now()-started};
-  };
+  }
+  prepare.allocations=visit=>visit.selection(previousQueries,previous?.geometry,previousPortraits);
+  return prepare;
 }

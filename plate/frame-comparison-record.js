@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 // .maxframe v1: uint32 LE manifest length, SHA-256 of the UTF-8 manifest,
 // manifest, then Fields / Outer sphere / Difference. Each plane is opaque
 // RGBA8 in top-left row order. Checksums detect corruption, not authorship.
@@ -56,6 +57,7 @@ export async function planeHash(data) {
 function remember(blob,{width,height,metadata}) {
   // Immutable blobs produced or verified here can be saved without decoding
   // three more full-size images. Never retain the pixel arrays in the index.
+  renderingResources.comparison(blob);
   checkedBlobs.set(blob,{width,height,capturedAt:metadata.capturedAt});
 }
 
@@ -109,6 +111,7 @@ export async function decodeComparison(blob) {
   }
   checkPixels(record,length);
   remember(blob,record);
+  for(const data of [record.fields,record.sphere,record.difference])renderingResources.comparison(data);
   return record;
 }
 

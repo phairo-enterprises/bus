@@ -86,6 +86,11 @@ export function openDevelopmentCommands(ctx,note=''){
       {id:'resume',label:'Resume selected scene',disabled:!scene,run:()=>ctx.resumeSnapshot(structuredClone(scene))},
       {id:'export',label:'Export original snapshot',disabled:!file,run:()=>downloadScene(file.text,file.filename)},
       {id:'export-current',label:'Export current scene',disabled:!ctx.world.canCapture(),run:()=>{const data=capture();downloadScene(data.text,data.name);}},
+      {id:'rendering-caches',label:'Rendering caches',disabled:!ctx.renderingCache,run:async()=>{
+        const current=ctx.currentVisit();
+        const {openRenderingCaches}=await import('./rendering-cache-commands.js');
+        if(current())return openRenderingCaches(ctx,()=>refresh());
+      }},
       {id:'replay',label:'Replay selected recording',disabled:!scene,run:async()=>{
         const current=ctx.currentVisit();
         const {openRecording}=await import('./saved-scene-playback.js');

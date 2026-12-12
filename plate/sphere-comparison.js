@@ -162,5 +162,9 @@ export function createSphereComparison(T,renderer,submit=(scene,camera)=>rendere
     for(const source of sprites.keys())releaseSprite(source);
     views.renderTarget.dispose();shell.geometry.dispose();material.dispose();clear.dispose();invalidate();
   }
-  return {draw,dispose,invalidate,paintSprites,inspect:()=>({ready,draws,captures,faces:visible.slice(),faceSize,facePixels:visible.flatMap(i=>targetFaces[i]?[[targetFaces[i].viewport.z,targetFaces[i].viewport.w]]:[]),sourceWidth,sourceHeight})};
+  return {draw,dispose,invalidate,paintSprites,allocations(visit){
+    visit.geometry(shell.geometry);visit.texture(clear,'comparisons');
+    for(const target of targetFaces)visit.target('comparisons',target);
+    for(const target of spareTargets)visit.target('comparisons',target);
+  },inspect:()=>({ready,draws,captures,faces:visible.slice(),faceSize,facePixels:visible.flatMap(i=>targetFaces[i]?[[targetFaces[i].viewport.z,targetFaces[i].viewport.w]]:[]),sourceWidth,sourceHeight})};
 }

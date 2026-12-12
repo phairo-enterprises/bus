@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 import {createCourtBatches} from './court-batches.js';
 import {dockEye} from './dock-views.js';
 import {createAvatarHud} from './avatar-hud.js';
@@ -1523,8 +1524,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
   }});
   const {drawDrivingTrail}=trailPass;
+  const stopTracking=renderingResources.register(visit=>{
+    visit.image('surfaces',canvas);
+    fields.allocations(visit);nearPass.allocations(visit);eyeDepth.allocations(visit);
+    sphereComparison?.allocations(visit);
+    visit.tree(scene);visit.owned(fixed);visit.owned(transient);
+  });
   function destroy() {
     if(disposed) return;
+    stopTracking();
     bounceLighting.clear();
     disposed=true;
     window.removeEventListener('blur',clearContacts);

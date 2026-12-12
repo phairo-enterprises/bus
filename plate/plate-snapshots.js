@@ -326,5 +326,9 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     }
   }
   return {add,remove,finishIndex,update,draw,active,clear,invalidateViews,dispose(){clear();geometry.dispose();},
+    allocations(visit){
+      visit.geometry(geometry);
+      for(const tile of tiles)visit.target('snapshots',tile.target,2);
+    },
     inspect:()=>({captures,hits,plates:active.size,views:tiles.size,pixels,sourceTriangles,drawTriangles})};
 }

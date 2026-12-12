@@ -1,3 +1,4 @@
+import {renderingResources} from './rendering-resources.js';
 import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
@@ -3672,6 +3673,16 @@ function startFeature(title){
     invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
   return Object.assign(ctx,{game,world,toast,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
+    renderingAllocations:()=>renderingResources.inspect(visit=>{
+      ObservationMap.allocations(observationMap.parentElement.children,visit);
+      preparePinMap?.allocations(visit);
+    }),
+    renderingCache(){
+      const map=game.getState().map,cache=renderer?.fields.renderCache?.();
+      if(!cache?.storage || cache.mapId!==map.id)return null;
+      return {...cache,current:()=>cache.storage.current() && game.getState().map===map,
+        repaint(){paintedMap=null;lastPinSample=null;}};
+    },
     openPins:back=>openPinControls(back,ctx.show),openConnection:back=>openSharedConnection(ctx,back),
     resumeSnapshot(snapshot){
       if(!world.restore(snapshot))throw Error('The saved scene could not be restored.');
