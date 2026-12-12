@@ -78,6 +78,11 @@ const skyFloorClip=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES
   if(hidden) discard;
 #endif`;
 
+const groupSize=8,groupCount=4;
+function fixedClipCapacity(renderer){
+  return renderer.capabilities.isWebGL2 && renderer.capabilities.maxFragmentUniforms>=232;
+}
+
 // Three projects the global field and the local planes into each draw camera.
 // Its stock intersection clips one convex floor shadow. At a seam, each slab
 // must discard its own shadow independently, leaving the space between open.
@@ -88,7 +93,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
   // every shader key. Under a rotating eye, keep those capacities constant and
   // vary the active prefix/group lengths as data. Small WebGL1 implementations
   // and larger authored convex supports retain the compact variable-size path.
-  const groupSize=8,groupCount=4,stableHardware=renderer.capabilities.isWebGL2 && renderer.capabilities.maxFragmentUniforms>=232;
+  const stableHardware=fixedClipCapacity(renderer);
   const worldSlots=volume.planes.slice(),worldCount={value:worldSlots.length},groupLengths={value:new T.Vector4()};
   const steadyFloor=`#if UNION_CLIPPING_PLANES < NUM_CLIPPING_PLANES\n`+['x','y','z','w'].map((key,group)=>`
     if(avatarFloorLengths.${key}>0.0){
@@ -273,6 +278,52 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
+// Three r128 selects the program before checking for an empty position buffer.
+// A no-vertex pass primes the real world and floor clipping variants without
+// clearing the frame, uploading chart pixels or drawing hidden surfaces.
+// renderer.compile alone omits local clipping and primes different programs.
+export function preloadCourtyardPrograms(T,renderer,scene,stage,camera,volume,depth,bindRim,own){
+  if(!fixedClipCapacity(renderer) || volume.environment.floorShadows.length>groupCount ||
+      volume.environment.floorShadows.some(group=>group.length>groupSize))return false;
+  const samples=new T.Scene(),picked=new Set();
+  const {dots}=createPlateOccupants(T);
+  const empty=own(dots.geometry);
+  // r128 distinguishes an absent color attribute from an RGB buffer in
+  // the program key, even with zero vertices.
+  empty.setAttribute('color',new T.Float32BufferAttribute([],3));
+  own(dots.material);dots.visible=true;samples.add(dots);
+  for(const child of scene.children)if(child.isLight)samples.add(child.clone());
+  samples.fog=scene.fog;
+  samples.environment=scene.environment;
+  stage.traverse(object=>{
+    const m=object.material,d=object.userData;
+    if(picked.size===4 || !m || Array.isArray(m) || object.isInstancedMesh)return;
+    const key=m.isMeshStandardMaterial && d.staticGround && !d.surveySurface && !d.terrainPreview && m.flatShading && !m.vertexColors && m.side===T.DoubleSide?'ramp':
+      object.isSprite && d.hitUv && m.map && !m.depthWrite && !m.alphaTest?'label':
+      d.newsroomChart && m.map && !m.transparent?'chart':
+      d.spiralBoard && m.isMeshBasicMaterial && !m.map?'board':null;
+    if(!key || picked.has(key))return;
+    picked.add(key);
+    // Retain program references across tile changes, independent of the
+    // lifetimes of the original meshes, images and streaming materials.
+    const material=own(m.clone()),sample=object.isSprite?new T.Sprite(material):new T.Mesh(empty,material);
+    if(material.map){
+      material.map=own(new T.Texture());
+      material.map.encoding=m.map.encoding;
+    }
+    sample.geometry=empty;sample.frustumCulled=false;
+    if(key==='board')sample.userData={staticGround:true,surveySurface:true};
+    samples.add(sample);
+  });
+  const surface=createEyeSurfacePass(T,samples,depth,volume.origin,bindRim);
+  const clip=createAvatarClipPass(T,renderer,samples,volume.environment);
+  const clear=renderer.autoClear;
+  renderer.autoClear=false;
+  try{surface(false,()=>clip(camera,()=>renderer.render(samples,camera)),camera);}
+  finally{renderer.autoClear=clear;}
+  return true;
+}
+
 export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
@@ -331,6 +382,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.add(stage);
   const volume=createVisionVolume(T);
   const submissions=createDrawSubmissions(renderer,onFrameVertices);
+  let programsPrepared=false;
   let sphereComparison=null,sourceRevision=null;
   function releaseComparison(){
     sphereComparison?.dispose();sphereComparison=null;sourceRevision=null;
@@ -1410,6 +1462,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }else{
       const centerProjection=fields.centerProjection();
       drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera))),lens);
+      if(!programsPrepared && hub && priorResidency)
+        programsPrepared=preloadCourtyardPrograms(T,renderer,scene,stage,lens,volume,eyeDepth,nearPass.bindRimMaterial,own);
       drawRear(lens);
       if(options.compareFrame){
         // Read both images before returning to the game loop. The frozen eye,
