@@ -271,11 +271,18 @@ export function createPeerJournal(browser) {
   let opening;
   return (id,epoch)=>{
     if(!browser.indexedDB)return Promise.reject(new Error('Local replay storage unavailable.'));
+    // Nearby peers reuse this writer across races. Share an active open,
+    // but let the next receipt reopen after a failure or unexpected close.
     opening??=new Promise((resolve,reject)=>{
       const req=browser.indexedDB.open('backup-strats-peer-replays',1);
       req.onupgradeneeded=()=>req.result.createObjectStore('epochs',{keyPath:['id','first']});
-      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
-    });
+      req.onsuccess=()=>{
+        const db=req.result;
+        db.onclose=()=>{opening=null;};
+        resolve(db);
+      };
+      req.onerror=()=>reject(req.error);
+    }).catch(error=>{opening=null;throw error;});
     return opening.then(db=>new Promise((resolve,reject)=>{
       const tx=db.transaction('epochs','readwrite');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
       tx.objectStore('epochs').put({id,...epoch});
