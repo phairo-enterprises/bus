@@ -138,3 +138,72 @@ test('six fixed evidence-page mappings accept commands only, excluding titles, p
   }
   assert.deepEqual(profile([[key,encode({layouts:{'page.copy-evidence-other':{retry:'KeyQ'}}})]]).collect(),[]);
 });
+
+test('offscreen HUD control positions and Android command IDs carry no recorder, location or photo values',()=>{
+  const key='max.command-board.v1',box={x:-2.1,dy:.25,w:.12,h:.15,visible:false,removed:true};
+  const hud={portrait:{'arcade.cinematic':{'app.copy-evidence':box}},
+    landscape:{'course-side-spicy-multimode.projection':{'app.copy-evidence':{dx:1.7,dy:-3}}}};
+  const layouts={
+    'play.arcade':{'app.copy-evidence':'KeyF'},
+    'page.android-options':{gps:'KeyG',wifi:'KeyW'},
+    'page.android-recorder':{atlas:'KeyA',start:'Space',export:'KeyE'},
+    'page.android-atlas':{maps:'KeyM',panel:'KeyP',surface:'KeyS'},
+    'page.android-atlas-camera-0':{frame:'KeyF',north:'KeyN',east:'KeyE',review:'KeyR'},
+    'page.android-atlas-view-1':{photo:'KeyC',pick:'KeyP',video:'KeyV'},
+    'page.feature-shared-host':{server:'KeyS',database:'KeyD'}
+  };
+  const keyPages=Object.fromEntries(Object.entries(layouts).map(([scope,bindings])=>
+    [scope,{active:1,copies:[{name:'Left',bindings}]}]));
+  const rows=[[key,encode({hud,layouts,keyPages})]],to=profile();
+  assert.deepEqual(to.restore(profile(rows).collect()),{copied:1,conflicts:0,failed:0});
+  assert.deepEqual([...to.data],rows);
+  for(const invalid of [{dx:'2'},{visible:'false'},{w:{credential:'fixture'}},{photo:'KeyF'}]){
+    const changed=structuredClone(hud);
+    Object.assign(changed.portrait['arcade.cinematic']['app.copy-evidence'],invalid);
+    assert.deepEqual(profile([[key,encode({hud:changed})]]).collect(),[]);
+  }
+  for(const [scope,map] of [
+    ['page.android-options',{gps:{latitude:1,longitude:2}}],['page.android-options',{gps:true}],
+    ['page.android-recorder',{atlas:'private'}],['page.android-atlas-view-1',{photo:'data:image/jpeg;base64,fixture'}],
+    ['page.android-atlas-camera-0',{frame:'session-1'}],['page.feature-shared-host',{server:'https://example.org/'}],
+    ['page.android-atlas-maps',{'earth-private':'KeyA'}],['page.android-export',{'session-private':'KeyE'}]
+  ]) assert.deepEqual(profile([[key,encode({layouts:{[scope]:map}})]]).collect(),[]);
+});
+
+test('Spiral rewards require a canonical claim and a retained, matching Workshop draft',()=>{
+  const id='835f2a48-0d73-430e-a90d-54479c5d39db',other='ba0374e1-a981-490f-b2f5-d4741b246ef9';
+  const draft=ref=>({document:{schema:1,id:ref,name:'Dev Spiral plate 1',items:[],placements:[]},revision:0});
+  const book=ref=>encode({version:1,active:ref,documents:[draft(ref)]});
+  const prefix='max.spiral.v1/reward/',claim=prefix+'1';
+  const earned=[1,2,3,4].map(n=>['max.spiral.v1/earned/'+n,'1']);
+  const rows=[[claim,id],...earned,[workshop,book(id)]],from=profile(rows);
+  assert.deepEqual(from.collect(),rows);
+  const to=profile();
+  assert.deepEqual(to.restore(rows),{copied:6,conflicts:0,failed:0});
+  assert.deepEqual(to.writes.slice(-2),[workshop,claim]);
+  assert.equal(to.data.get(claim),id);
+  assert.deepEqual(to.restore(rows),{copied:0,conflicts:0,failed:0});
+  assert.deepEqual([...from.data],rows);
+  const existing=profile([[workshop,book(id)],[claim,other]]);
+  assert.equal(existing.restore(rows).conflicts,1);
+  assert.equal(existing.data.get(claim),other);
+  const stale=profile([[workshop,book(other)]]);
+  assert.equal(stale.restore(rows).conflicts,2);
+  assert.equal(stale.data.has(claim),false);
+  const removed=profile(),read=removed.localStorage.getItem;
+  let lookups=0;
+  removed.localStorage.getItem=k=>{
+    if(k===workshop && ++lookups===3) removed.data.delete(k);
+    return read(k);
+  };
+  assert.equal(removed.restore(rows).failed,1);
+  assert.equal(removed.data.has(claim),false);
+  const malformed=[...['0','01','-2','1.2','9007199254740992'].map(n=>[prefix+n,id]),
+    [claim,'fake'],[claim,id.toUpperCase()],[claim,other]];
+  assert.deepEqual(profile([...malformed,[workshop,book(id)]]).collect(),[[workshop,book(id)]]);
+  assert.deepEqual(profile([[claim,id]]).collect(),[]);
+  assert.deepEqual(profile([[claim,id],[workshop,book(other)]]).collect(),[[workshop,book(other)]]);
+  const unsafe=encode({documents:[{...draft(id),origin:{file:'fixture'}}]});
+  assert.deepEqual(profile([[claim,id],[workshop,unsafe]]).collect(),[]);
+  assert.equal(profile([[workshop,book(id)]]).restore([[claim,id]]).failed,1);
+});

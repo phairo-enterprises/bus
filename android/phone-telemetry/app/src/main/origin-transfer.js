@@ -46,8 +46,23 @@
     const pages = {
       'page.copy-evidence':['choose-game'],
       'page.copy-evidence-game':['capture','import','retry-entry','reopen','export','remove'],
-      'page.copy-evidence-error':['retry']
+      'page.copy-evidence-error':['retry'],
+      'page.android-recorder':['start','stop','options','corrections','atlas','export','data','parked'],
+      'page.android-options':['gps','wifi'],
+      'page.android-corrections':['heading','position','patrol','copy'],
+      'page.android-attach':['cancel','attach'],
+      'page.android-data':['remove'],
+      'page.android-erase':['cancel','erase'],
+      'page.android-export':[],
+      'page.android-atlas':['view-0','view-1','panel','suggest','surface','maps'],
+      'page.android-atlas-replace':['keep','replace'],
+      'page.android-atlas-maps':['previous','next'],
+      'page.feature-shared-host':['server','database','local','save']
     };
+    for (const index of [0,1]) {
+      pages['page.android-atlas-view-'+index] = ['pick','photo','video','camera','undo'];
+      pages['page.android-atlas-camera-'+index] = ['frame','east','north','radius','bearing','height','fov','review'];
+    }
     function slot(code) {
       return typeof code === 'string' &&
         /^(?:Key[A-Z]|Digit[0-9]|F(?:1|[5-9]|1[0-2])|Backquote|Minus|Equal|Backspace|Insert|Home|PageUp|BracketLeft|BracketRight|Backslash|Delete|End|PageDown|CapsLock|Semicolon|Quote|Enter|ShiftLeft|ShiftRight|Comma|Period|Slash|Space|Arrow(?:Up|Right|Down|Left))$/.test(code);
@@ -55,24 +70,41 @@
     function binding(map) {
       if (slot(map?.['app.copy-evidence'])) delete map['app.copy-evidence'];
     }
+    function fixed(scope) { return Object.prototype.hasOwnProperty.call(pages,scope); }
     function page(scope,map) {
-      return Object.prototype.hasOwnProperty.call(pages,scope) && map && typeof map === 'object' &&
+      return map && typeof map === 'object' &&
         !Array.isArray(map) && Object.keys(map).every(key => pages[scope].includes(key) && slot(map[key]));
     }
     for (const [scope,map] of Object.entries(data.layouts || {})) {
-      if (page(scope,map)) delete data.layouts[scope];
-      else binding(map);
+      if (!fixed(scope)) { binding(map); continue; }
+      if (!page(scope,map)) return false;
+      delete data.layouts[scope];
     }
     for (const [scope,book] of Object.entries(data.keyPages || {})) {
-      if (!Array.isArray(book?.copies)) continue;
-      if (Object.prototype.hasOwnProperty.call(pages,scope) &&
+      if (!fixed(scope)) {
+        if (Array.isArray(book?.copies)) for (const copy of book.copies) binding(copy?.bindings);
+        continue;
+      }
+      if (Array.isArray(book?.copies) &&
           Object.keys(book).every(k => ['active','copies'].includes(k)) &&
           (book.active === undefined || Number.isSafeInteger(book.active) && book.active >= 0 && book.active <= book.copies.length) &&
           book.copies.every(copy => copy && Object.keys(copy).every(k => ['name','bindings'].includes(k)) &&
             typeof copy.name === 'string' && safe(copy.name) && page(scope,copy.bindings))) {
         delete data.keyPages[scope];
-      } else for (const copy of book.copies) binding(copy?.bindings);
+      } else return false;
     }
+    // Only physical key geometry at the real HUD layout path. Coordinates
+    // can legitimately lie outside the screen.
+    const profile = /^(?:entrance|hollow|loaded|retry|revive|(?:arcade|flight|course(?:-side)?(?:-spicy)?(?:-(?:armed|multimode))?)\.(?:cinematic|second|projection))$/;
+    for (const orientation of ['portrait','landscape']) {
+      for (const [name,controls] of Object.entries(data.hud?.[orientation] || {})) {
+        const box = controls?.['app.copy-evidence'];
+        if (!profile.test(name) || !box || typeof box !== 'object' || Array.isArray(box)) continue;
+        if (Object.keys(box).every(k => ['x','y','dx','dy','w','h'].includes(k) ? Number.isFinite(box[k]) :
+          ['visible','removed'].includes(k) && typeof box[k] === 'boolean')) delete controls['app.copy-evidence'];
+      }
+    }
+    return true;
   }
   function movement(record,tick) {
     if (record?.format !== 'wf-courtyard-movement-1' || ![0,5,30].includes(record.retention) ||
@@ -110,6 +142,19 @@
         !/^Local Earth observations/i.test(doc.name) && Array.isArray(doc.items) && Array.isArray(doc.placements);
     });
   }
+  const workshop = 'max.tectonic-workshop.v1';
+  function reward(key) {
+    return typeof key === 'string' && /^max\.spiral\.v1\/reward\/[1-9]\d*$/.test(key) &&
+      Number.isSafeInteger(Number(key.slice(key.lastIndexOf('/') + 1)));
+  }
+  function linkedWorkshop(rows) {
+    const matches = rows.filter(row => Array.isArray(row) && row.length === 2 && row[0] === workshop);
+    if (matches.length !== 1) return;
+    const text = allowed(workshop,matches[0][1]);
+    if (!text) return;
+    const ids = JSON.parse(text).documents.map(row => row.document.id);
+    if (new Set(ids).size === ids.length) return {text,ids:new Set(ids)};
+  }
   function eligible(key) {
     return Object.prototype.hasOwnProperty.call(choices,key) || numeric.has(key) || structured.has(key) ||
       /^max\.(?:plate\.race-best|spiral|museum\.position)\.v1\//.test(key);
@@ -117,6 +162,7 @@
   function allowed(key, text) {
     if (typeof key !== 'string' || typeof text !== 'string' || !text.length) return;
     if (Object.prototype.hasOwnProperty.call(choices,key) && choices[key].split(' ').includes(text)) return text;
+    if (reward(key) && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(text)) return text;
     if (numeric.has(key) && /^-?\d+(?:\.\d+)?$/.test(text) && Number.isFinite(Number(text))) return text;
     if (/^max\.plate\.race-best\.v1\/[\w,./>:-]+\/[1-9]\d*$/.test(key) && text === '1') return text;
     if (/^max\.spiral\.v1\/(?:earned|visit|link)\/[-\d,.>]+$/.test(key) && text === '1') return text;
@@ -125,7 +171,7 @@
     try {
       const value = JSON.parse(text);
       if (!value || typeof value !== 'object') return;
-      if (key === 'max.command-board.v1') keyboard(value);
+      if (key === 'max.command-board.v1' && !keyboard(value)) return;
       if (key === 'max.sandbox.housing.v1' && !housing(value)) return;
       if (key === 'max.tectonic-workshop.v1' && !drafts(value)) return;
       if (key === 'max-level-madness.plate.v1') {
@@ -167,11 +213,18 @@
       const text = allowed(key,localStorage.getItem(key));
       if (text !== undefined) rows.push([key,text]);
     }
-    return rows;
+    if (!rows.some(row => reward(row[0]))) return rows;
+    const source = linkedWorkshop(rows);
+    return rows.filter(([key,id]) => !reward(key) || source?.ids.has(id));
   }
   function restore(rows) {
     let copied = 0, conflicts = 0, failed = 0;
-    for (const row of rows) {
+    // A reward is a reference to a local Workshop plate. Install drafts first
+    // even when the storage engine returned the claim before the document.
+    const claims = rows.filter(row => reward(row?.[0]));
+    const source = claims.length ? linkedWorkshop(rows) : null;
+    const ordered = claims.length ? rows.filter(row => !reward(row?.[0])).concat(claims) : rows;
+    for (const row of ordered) {
       try {
         if (!Array.isArray(row) || row.length !== 2 || typeof row[1] !== 'string' ||
             allowed(row[0],row[1]) !== row[1]) { failed++; continue; }
@@ -180,6 +233,14 @@
         if (current !== null) {
           if (current !== text) conflicts++;
           continue;
+        }
+        if (reward(key)) {
+          if (!source?.ids.has(text)) { failed++; continue; }
+          const destination = localStorage.getItem(workshop);
+          if (destination !== source.text) {
+            if (destination === null) failed++; else conflicts++;
+            continue;
+          }
         }
         localStorage.setItem(key,text);
         if (localStorage.getItem(key) === text) copied++; else failed++;
