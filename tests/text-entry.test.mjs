@@ -2,13 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
-const [title, shell] = await Promise.all(['index.html', 'main.js'].map(name =>
+const [title, shell, entryStyles] = await Promise.all(['index.html', 'main.js', 'arcade-entry.css'].map(name =>
   readFile(new URL('../' + name, import.meta.url), 'utf8')));
+const bootstrap = title.match(/<script>([\s\S]*?)<\/script>\s*<script src="\/main\.js/)[1];
 
 // Run the public entry script. Substitute the document, the fetched plate,
 // and the graphics module so this check needs neither a server nor a browser.
-function createTitle(search = '', origin = 'https://backupstrats.com') {
+function createTitle(search = '', origin = 'https://backupstrats.com', beforeLauncher) {
   const document = new EventTarget();
+  document.readyState = 'loading';
   const classes = new Set();
   document.body = {classList: {
     toggle: (name, on) => on ? classes.add(name) : classes.delete(name),
@@ -16,7 +18,7 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
   }};
   const elements = new Map();
   for (const [, tag, id] of title.matchAll(/<(a|button|div|p)\b[^>]*\bid="([^"]+)"/g)) {
-    elements.set(id, Object.assign(new EventTarget(), {tagName: tag.toUpperCase(), focus() {}}));
+    elements.set(id, Object.assign(new EventTarget(), {tagName: tag.toUpperCase(), dataset: {}, focus() {}}));
   }
   document.getElementById = id => elements.get(id);
   const gameThemes = [...title.matchAll(/<link\b[^>]*data-game-theme[^>]*>/g)].map(([link]) => ({
@@ -44,19 +46,44 @@ function createTitle(search = '', origin = 'https://backupstrats.com') {
   for (const type of ['max-text-world', 'max-plate-entry']) {
     document.addEventListener(type, () => intents.push({type, game: elements.get('plate'), inert: player.inert}));
   }
+  const window = new Function('document', bootstrap + '\nreturn {rememberTitlePlay, retryTitleLauncher};')(document);
+  beforeLauncher?.(click, () => {
+    document.createElement = () => ({});
+    window.retryTitleLauncher({src: origin + '/main.js', attributes: [], replaceWith() {}});
+  });
   new Function('document', 'window', 'location', 'fetch', 'DOMParser', shell)(
-    document, {}, new URL('/' + search, origin), fetch, DOMParser);
+    document, window, new URL('/' + search, origin), fetch, DOMParser);
   function click(id, options = {}) {
     const event = Object.assign(new Event('click', {cancelable: true}), {button: 0, ...options});
     elements.get(id).dispatchEvent(event);
     return event;
   }
-  return {ready: () => document.dispatchEvent(new Event('DOMContentLoaded')), click, intents, menus, gameThemes,
+  return {ready() { document.readyState = 'interactive'; document.dispatchEvent(new Event('DOMContentLoaded')); },
+    click, intents, menus, gameThemes,
     pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
     exitFullscreen: () => document.dispatchEvent(new Event('fullscreenchange')),
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
     get playing() { return classes.has('playing'); }};
 }
+
+test('the title and Initiate button stay available before first bumper contact', () => {
+  assert.doesNotMatch(entryStyles, /\.bumper-(?:shell-ready|awake)\b[^{}]*(?:#nexus-canvas|#immersion-prompt)[^{}]*\{[^}]*(?:opacity:\s*0|pointer-events:\s*none|display:\s*none)/);
+});
+
+test('one Initiate press survives a slow launcher download and a launcher retry', async t => {
+  for (const phase of ['first download', 'before retry', 'during retry']) {
+    const entry = createTitle('', undefined, (click, retry) => {
+      if (phase === 'during retry') retry();
+      click('immersion-prompt');
+      if (phase === 'before retry') retry();
+    });
+    assert.equal(entry.fetches, 0);
+    entry.ready();
+    await t.waitFor(() => assert.ok(entry.playing, phase));
+    assert.equal(entry.fetches, 1);
+    assert.deepEqual(entry.menus, [{game:entry.game,inert:false}]);
+  }
+});
 
 test('the public text URL opens the text view only after the courtyard has mounted', async t => {
   const href = title.match(/<a\b[^>]*\bid="enter-text-world"[^>]*\bhref="([^"]+)"/)?.[1];

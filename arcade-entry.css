@@ -38,9 +38,3 @@ html, body { width: 100%; height: 100%; }
 .single-shell.paused #shell-overlay { background: #03070b59; }
 #game-player { position: fixed; inset: 0; z-index: 1; }
 #immersion-prompt:focus-visible { outline: 2px solid #9ff; }
-
-/* A first pointer contact wakes the desktop. Tab retains a visible keyboard entry. */
-.single-shell.bumper-shell-ready:not(.bumper-awake,.playing,.launched,.paused)
-  :is(#nexus-canvas,.title-build,#immersion-prompt:not(:focus-visible)) {
-    opacity:0; pointer-events:none;
-}

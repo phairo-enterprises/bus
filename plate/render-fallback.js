@@ -21,6 +21,7 @@ import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {buildBonusScene,buildBonusEntrance,bonusCameraStations,createBonusTraveler} from './bonus-scene.js';
 import {bonusEntrance} from './bonus-gallery.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
+import {bindLookPointers} from './look-lock.js';
 import {mobilePlateDefs,plateTint} from './sandbox-plates.js';
 import {createHousingScene} from './housing-scene.js';
 import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
@@ -94,7 +95,7 @@ function landmarkLabelKey(sprite,landmark) {
 
 // The simulation and command surfaces remain the plate's. Only the final projection
 // changes when WebGL context creation fails. Static map vertices are transformed once.
-export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView}={}) {
+export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip}={}) {
   const T=globalThis.THREE;
   let frameVertices=0,opaqueFaces=0,transparentFaces=0,texturedFaces=0;
   const bounceLighting=createBounceLighting(T);
@@ -1341,20 +1342,22 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let pinch=null;
   const span=()=>{const [a,b]=contacts.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));};
   canvas.addEventListener('contextmenu',e=>{if(canControl())e.preventDefault();},{signal});
-  canvas.addEventListener('pointerdown',e=>{
-    if(![0,2].includes(e.button)||!canControl()||contacts.size>=2)return;
-    contacts.set(e.pointerId,{x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,moved:false,body:e.button===2});
+  function down(e){
+    if(![0,2].includes(e.button)||!canControl()||contacts.has(e.pointerId)||contacts.size>=2)return;
+    contacts.set(e.pointerId,{x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,moved:false,body:e.button===2,
+      pick:e.currentTarget===canvas && !e.defaultPrevented});
     if(contacts.size===2){
       for(const touch of contacts.values())touch.moved=true;
       pinch={span:span(),zoom:inputZoom.read()};
     }
-    try{canvas.setPointerCapture(e.pointerId);}catch{}
-  },{signal});
-  canvas.addEventListener('pointermove',e=>{
+    try{e.currentTarget.setPointerCapture(e.pointerId);}catch{}
+  }
+  function move(e){
     const dragging=contacts.get(e.pointerId);
     if(!dragging)return;
     const dx=e.clientX-dragging.x,dy=e.clientY-dragging.y;
     dragging.x=e.clientX;dragging.y=e.clientY;
+    if(!canControl()){dragging.moved=true;return;}
     if(pinch){inputZoom.set(pinch.zoom*span()/pinch.span);return;}
     if(Math.hypot(e.clientX-dragging.ox,e.clientY-dragging.oy)>5)dragging.moved=true;
     if(dragging.moved){
@@ -1365,14 +1368,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         orbit(0,0,true,bankFromDrag(canvas,insetAnchor,e.clientX,e.clientY,dx,dy));
       }else orbit(e.pointerType==='mouse'?dx*mouseTurn():dx,dy,dragging.body);
     }
-  },{signal});
+  }
   const release=e=>{
     const touch=contacts.get(e.pointerId);
     if(!touch)return;
-    if(e.type==='pointerup'&&!touch.body&&!touch.moved&&canControl())pickClient(e.clientX,e.clientY);
+    if(e.type==='pointerup'&&touch.pick&&!touch.body&&!touch.moved&&canControl())pickClient(e.clientX,e.clientY);
     contacts.delete(e.pointerId);pinch=null;
   };
-  for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,release,{signal});
+  const unbindLook=bindLookPointers(canvas,lookStrip,down,move,release);
   window.addEventListener('blur',()=>{contacts.clear();pinch=null;},{signal});
   canvas.addEventListener('wheel',e=>{if(canControl()){e.preventDefault();inputZoom.set(inputZoom.read()*Math.exp(-e.deltaY*.0018));}},{signal,passive:false});
   function boundedBodies(box,metrics){
@@ -1460,6 +1463,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},
     sampledOccupants:distantActors.snapshot,
     toggleObserver(state){scope=scope?null:{...state.actor,mapId:state.mapId};dirty=true;return Boolean(scope);},
-    destroy(){borders.restore();trailPass.dispose();environmentProxies.dispose();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
+    destroy(){borders.restore();trailPass.dispose();environmentProxies.dispose();unbindLook();listeners.abort();traveler.dispose();bonusTraveler.dispose();travelerParts.clear();disposeMap();if(surface!==canvas)surface.remove();}
   };
 }

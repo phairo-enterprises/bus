@@ -214,6 +214,7 @@ $('use').after(pushMuseumButton);
 let broadcast, monitorState = null, receivedAt = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rendererOptions = {
+  lookStrip:$('map-look'),
   onFrameVertices:chargeFrame,
   zoomControl:{
     read:()=>scopeControls.read(),
@@ -3735,7 +3736,6 @@ function paintObservationPanes(snapshot,options,compact,opacity){
 }
 function refreshMapPresentation(){
   root.dataset.observationView=ObservationMap.mode;
-  observationMap.parentElement.dataset.size=ObservationMap.size;
   touchDeck?.refresh();
   paintedMap=null;
   turnRendering?.reset();
@@ -3931,11 +3931,14 @@ function frame(time) {
   if(root.dataset.viewLayout!==layout){
     root.dataset.viewLayout=layout;paint=true;
   }
+  if(layout==='second' && root.dataset.mapSize!==ObservationMap.size){
+    root.dataset.mapSize=ObservationMap.size;
+    loadoutRepaint=true;
+  }
   const showForwardVision=()=>viewMode==='cinematic' || normal>0;
   let mapWork=null;
   function drawMap(){
     const started=performance.now(),compact=layout==='second';
-    observationMap.parentElement.dataset.size=ObservationMap.size;
     if(compact){
       const version=minimapPins.revision,dock=observationMap.parentElement;
       const panes=ObservationMap.panes.join(','),width=dock.clientWidth,height=dock.clientHeight;

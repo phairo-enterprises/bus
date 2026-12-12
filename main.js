@@ -130,6 +130,7 @@ function setShellLaunched(launched) {
     }
 
     if (immersionPrompt) {
+        if (window.rememberTitlePlay) immersionPrompt.removeEventListener('click', window.rememberTitlePlay);
         if (immersionPrompt.tagName !== 'BUTTON') immersionPrompt.addEventListener('keydown', event => {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); immersionPrompt.click(); }
         });
@@ -148,7 +149,7 @@ function setShellLaunched(launched) {
         pendingTextEntry = true;
         enter();
     });
-    if (player && (pendingWorldEntry || pendingTextEntry)) {
+    if (player && (pendingWorldEntry || pendingTextEntry || immersionPrompt?.dataset?.playRequested)) {
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', () => enter(), {once:true});
         } else {
