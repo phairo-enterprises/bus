@@ -582,7 +582,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return mesh;
   }
   const floorEdges = new Map(), floorFaces = new Map(), platformProfiles = new Map();
-  function addFloor(x,y,width,height,depth,z) {
+  function addFloor(x,y,width,height,depth,z,windows) {
     // Split long platforms for sight tests while retaining only their original
     // perimeter edges. The same platform still supplies the collision surface.
     const cells=Math.ceil(width/(PLATE_UNITS_PER_METRE*2)), size=width/cells;
@@ -610,7 +610,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         floorEdges.set(ends,own(geometry));
       }
       tile.geometry=floorFaces.get(ends);
-      finishCoursePlatform(T,tile,own,platformProfiles,ends);
+      const pane=finishCoursePlatform(T,tile,own,platformProfiles,ends,stagePaint.slope,i?0:cells);
+      if(pane)windows.push(pane);
       tile.add(new T.LineSegments(floorEdges.get(ends),material(stagePaint.wire,'line')));
     }
   }
@@ -946,7 +947,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (!hub || stageId!==map.id) scopeBody=null;
     cinema.mount(map,cameraStations(state));
     shot=null;
-    const beforeTerrain=stage.children.length;
+    const beforeTerrain=stage.children.length,floorWindows=[];
     if (map.room) {
       const {floor,width,depth,landmarks,barriers}=map.room;
       if (!addHollowSoulFloor(T,stage,perMap,map.room,material)) {
@@ -961,7 +962,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         if (x || z) block(stage,from.x+x/2,-floor+18,from.z+z/2,Math.hypot(x,z),6,6,courseColors.barrier,null)
           .rotation.y=Math.atan2(-z,x);
       }
-    } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
+    } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0,floorWindows);
     for(const slope of map.slopes??[])addCourseSlope(T,stage,perMap,slope,material(stagePaint.slope,'platform'));
     addDepthCourse(T,stage,perMap,map.depthCourse);
     addJungleTree(T,stage,perMap,map);
@@ -1012,6 +1013,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const equipment=equipmentSite(map);
     gearMarker=equipment?stagePickup(equipment.kind,equipment.x,equipment.y,14):null;
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,tesseractLook?actorInks.sweeper:0xb56049,tesseractLook?arcadeFinish(arcadeColors.red).shine:0xf4ad7e):null;
+    // Keep the established root order used by saved scenery LOD selections.
+    for(const pane of floorWindows){stage.add(pane);authoredTerrain.add(pane);}
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,builtEdition,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain,map.id);

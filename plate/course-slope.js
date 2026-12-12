@@ -1,27 +1,65 @@
-import {arcadeColors,arcadeFinish,originalCourtyard,stageStone,tesseractLook} from './arcade-palette.js';
+import {arcadeColors,arcadeFinish,originalCourtyard,stageStone,stageFinish,tesseractLook} from './arcade-palette.js';
+import {distanceGlass} from './plate-materials.js';
+
+// The pane follows the same near-to-far finish as the cabinet windows. At a
+// distance the low-detail box can share the plane, so bias just the cover.
+function courseGlass(T,own,ink){
+  const solid=own(new T.MeshBasicMaterial({color:ink,vertexColors:true,polygonOffset:true,polygonOffsetUnits:-1}));
+  return distanceGlass(solid,.44,own);
+}
+function glazeDeck(T,body,geometry,levels){
+  const pane=new T.Mesh(geometry,levels[0]);
+  pane.glassLod=levels;
+  body?.add(pane);
+  return pane;
+}
+function deckPane(T,own,corners){
+  const glass=own(new T.BufferGeometry());
+  glass.setAttribute('position',new T.Float32BufferAttribute(corners.flat(),3));
+  // Modulate the existing enamel edge tint across the pane.
+  glass.setAttribute('color',new T.Float32BufferAttribute([.49,1.2,1.65,.85].flatMap(k=>[k,k,k]),3));
+  glass.setIndex([0,1,2,0,2,3]);glass.computeVertexNormals();
+  return glass;
+}
 
 // One profile per endpoint combination, shared by every length and color.
 // Only the outer ends return around the corner. Adjacent cells meet at
 // exactly the same section instead of adding a seam across the walkway.
-export function finishCoursePlatform(T,tile,own,profiles,ends=3){
+export function finishCoursePlatform(T,tile,own,profiles,ends=3,ink=stageFinish().edge,span=1){
   if(!tesseractLook)return;
   let profile=profiles.get(ends);
   if(!profile){
     const points=[],colors=[],indices=[];
     function face(a,b,c,d,shade){
       const index=points.length/3;
-      for(const point of [a,b,c,d]){
+      for(const point of d?[a,b,c,d]:[a,b,c]){
         points.push(...point);
         colors.push(shade,shade,shade);
       }
-      indices.push(index,index+1,index+2,index,index+2,index+3);
+      indices.push(index,index+1,index+2);
+      if(d)indices.push(index,index+2,index+3);
     }
     function ring(y,cut){
       const left=-.5+(ends&1?cut:0),right=.5-(ends&2?cut:0),d=.5-cut;
       return [[left,y,-d],[left,y,d],[right,y,d],[right,y,-d]];
     }
     const rings=[ring(.5,0),ring(.28,0),ring(.12,.032),ring(-.31,.032),ring(-.5,0)];
-    face(...rings[0],1);
+    // The top of the glass remains on the landing. Cut the solid below
+    // the glass to leave a shaded channel between two sloped shoulders.
+    const lip=ring(.5,.05),bed=ring(.28,.10);
+    for(let i=0;i<4;i++){
+      if((i===0 && !(ends&1)) || (i===2 && !(ends&2)))continue;
+      const j=(i+1)%4;
+      face(rings[0][i],rings[0][j],lip[j],lip[i],1.24);
+      face(lip[i],lip[j],bed[j],bed[i],i===1?.66:1.4);
+    }
+    const cross=(v,z)=>[v[0],.42,z];
+    const left=cross(bed[0],-.08),right=cross(bed[3],-.08);
+    face(bed[0],left,right,bed[3],.28);
+    face(left,bed[1],bed[2],right,.8);
+    // Close the small fold on the two outside ends of the landing.
+    if(ends&1)face(bed[0],bed[1],left,null,.52);
+    if(ends&2)face(bed[2],bed[3],right,null,.52);
     for(let k=0;k<4;k++){
       const a=rings[k],b=rings[k+1];
       for(let i=0;i<4;i++){
@@ -39,7 +77,7 @@ export function finishCoursePlatform(T,tile,own,profiles,ends=3){
     shape.setIndex(indices);shape.computeVertexNormals();
     const low=own(tile.geometry.clone());
     low.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(low.attributes.position.count*3).fill(1),3));
-    profile={shape,low,paints:new Map()};
+    profile={shape,low,lip,panes:new Map(),paints:new Map()};
     profiles.set(ends,profile);
   }
   const color=tile.material.color.getHex();
@@ -50,7 +88,25 @@ export function finishCoursePlatform(T,tile,own,profiles,ends=3){
   }
   tile.material=profile.paints.get(color);
   tile.geometry=profile.shape;
-  tile.reliefLod={geometry:profile.low,error:.046};
+  // The distant proxy also fills the recessed channel. Account for the
+  // full vertical gap in the screen-space error bound.
+  const {x,y,z}=tile.scale;
+  tile.reliefLod={geometry:profile.low,error:Math.max(.046,.22*y/Math.max(x,y,z))};
+  if(!span)return;
+  if(!profile.panes.has(ink))profile.panes.set(ink,courseGlass(T,own,ink));
+  const levels=profile.panes.get(ink);
+  if(span===1){
+    profile.glass??=deckPane(T,own,profile.lip);
+    glazeDeck(T,tile,profile.glass,levels);return;
+  }
+  // Split the opaque cells for the normal sight tests. The continuous window
+  // has no internal cuts. Give the window its own bounds, material and layer.
+  const shape=profile.cover??=deckPane(T,own,[[-.5,.5,-.45],[-.5,.5,.45],[.5,.5,.45],[.5,.5,-.45]]);
+  const pane=glazeDeck(T,null,shape,levels);
+  pane.position.copy(tile.position);
+  pane.position.x+=tile.scale.x*(span-1)*.5;
+  pane.scale.copy(tile.scale);pane.scale.x*=span-.1;
+  return pane;
 }
 
 // Course tuples use positive-down map y. The rendered top joins the same
@@ -183,10 +239,12 @@ function bridgeSection(p,deckFloor,detailed,{w,d,corner,face,base}){
   face(sections.at(-1),body);
 }
 
-// Both renderers use one indexed draw per terrace.
+// Both renderers share the indexed terrace body. Only the canopy path
+// carries an additional two-triangle pane, using the existing stage tones.
 export function addDepthCourse(T,stage,own,course){
   if(!course)return;
   const {style}=course;
+  const canopy=tesseractLook && style==='canopy'?courseGlass(T,own,stageFinish(style).edge):null;
   const bridgeFloor=style==='crossing'?course.plates.find(p=>p.id==='bridge-west-abutment')?.floor:undefined;
   const surface=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.94}));
   for(const p of course.plates){
@@ -198,6 +256,8 @@ export function addDepthCourse(T,stage,own,course){
     const rim=[corner(0,0),corner(0,d),corner(w,d),corner(w,0)];
     const island=style==='islands' && p.id.startsWith('momentum-') && momentumProfile(p);
     if(island && tesseractLook)base.setHex(stageStone(island.top,style));
+    const trim=Math.min(3,w*.08,d*.08);
+    const well=canopy && [corner(trim,trim),corner(trim,d-trim),corner(w-trim,d-trim),corner(w-trim,trim)];
     const foot=rim.map(([x,y,z])=>[x,y-thickness,z]);
     const hollow=style==='hollow',street=style==='streets';
     const plants=style==='canopy'||style==='meadow'||(style==='garden' && p.id.endsWith('-bed'));
@@ -221,6 +281,15 @@ export function addDepthCourse(T,stage,own,course){
       }
       const rect=(x,z,x1,z1,paint)=>face([corner(x,z),corner(x,z1),corner(x1,z1),corner(x1,z)],paint);
       if(street)roadDeck(T,p.id,w,d,base,rect);
+      else if(well && detailed){
+        // Keep the foil and frame on the exact grade under the window.
+        // The two long, differently lit sides follow the authored incline.
+        for(let i=0;i<4;i++){
+          const j=(i+1)%4;
+          face([rim[i],rim[j],well[j],well[i]],tone([.75,.49,.83,1][i]));
+        }
+        face(well,tone(.46));
+      }
       else face(rim,base);
       if(island){
         momentumRelief(island,detailed,{w,d,rim,corner,face,tone,tint});
@@ -289,6 +358,7 @@ export function addDepthCourse(T,stage,own,course){
     }
     const mesh=new T.Mesh(build(true),surface);
     mesh.reliefLod={geometry:build(false),error:plants?5:Math.SQRT2*inset};
+    if(well)glazeDeck(T,mesh,deckPane(T,own,well),canopy);
     mesh.position.set(p.minX,-p.floor,p.minZ);
     mesh.userData.staticGround=true;mesh.userData.plateId=p.id;stage.add(mesh);
   }
