@@ -57,6 +57,7 @@ import {editorNetwork} from './editor-network.js';
 import {createFocusedGamepadReader,sampleStandardGamepad} from './gamepad-input.js';
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse,canPrefetchCourse} from './map-stream.js';
+import {sharedJungleWorld} from './shared-jungle-world.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {creatorCourses,creatorLocation,hollowDoorways} from './creator-atlas.js';
 import {openBonusMap} from './bonus-map-panel.js';
@@ -457,7 +458,7 @@ const game = createPlateGame(canvas, {
   stepSandbox:sandbox?.step,
   isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
   onFurnitureStep:sample=>sandbox.housing.haulStep(sample),
-  maps,loadMap:loadCourse,canPrefetchCourse,
+  maps,loadMap:loadCourse,canPrefetchCourse,sharedJungleGround:sharedJungleWorld,
   externalDriver:map => world?.drives(map),
   onGlobBegin:(id,level)=>world?.beginGlobRun(id,level),
   onGlobTrial:result=>{void recordGlobSet(result);},
@@ -1056,7 +1057,7 @@ function enter(id, storyFile, keepTextView=false, onEntered) {
   }
   const map = knownMaps.get(id);
   if (!map && id !== hubId) return;
-  if (id===hubId && game.getState().map.worldActivity) {
+  if (id===hubId && (game.getState().map.worldActivity || game.getState().ratRaceActive)) {
     closeDialog(); world.action('leaveRoom'); return;
   }
   if (map?.campaign === 'Dev Spiral' && !game.getState().unlocked) {
@@ -1067,6 +1068,8 @@ function enter(id, storyFile, keepTextView=false, onEntered) {
   if (keepTextView) world.takeOver(); else takeControl();
   if (game.enterMap(id, storyFile, onEntered)) {
     if(id===hubId)scheduleCityExamples();
+    if(id==='rat-001' && game.getState().ratRaceActive && world.live() && world.frame?.app.room==='world')
+      world.action('enterRace');
     if(transfer){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     updateHud(game.getState());
     return true;
@@ -1628,7 +1631,7 @@ function openWorld() {
 }
 function renderWorldMenu(){return buildWorldMenuPage(openDialog);}
 function buildWorldMenuPage(present) {
-  const activity=game.getState().map.worldActivity;
+  const phase=game.getState(),activity=phase.map.worldActivity;
   const choices=activity ? [] : world.places.filter(place=>!place.url && (place.type!=='district' || place.exampleId)).map(place=>button(place.name,()=>{
     closeDialog();world.go(place.exampleRouteId?{id:place.exampleRouteId}:place);
   }));
@@ -1651,6 +1654,10 @@ function buildWorldMenuPage(present) {
   if(!activity && world.exampleCandidates.some(place=>!place.exampleActive))choices.push(button('Inactive compilations',openInactiveCompilations));
   if(!activity)choices.push(button('Compilation archive',()=>openDialog('landmark','Compilation archive',archivePanel(),button('Back to World destinations',openWorld))));
   if(tourAvailable())choices.push(button('Two-bot courtyard tour',openCourtyardTour));
+  if(phase.ratRaceActive)choices.push(button(phase.raceExteriorVisible?'Hide exterior':'Show exterior',()=>{
+    closeDialog();
+    game.setRaceExteriorVisible(!phase.raceExteriorVisible);
+  }));
   present('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -3337,7 +3344,7 @@ function updateHud(state) {
   drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
-  updateRaceLine(state,hub);
+  updateRaceLine(state,hub && !state.ratRaceActive);
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
@@ -3354,7 +3361,7 @@ function updateHud(state) {
   const worldSummary=world.summary;
   const museum=world.nearbyMuseum(state);
   const bonusGate=localCourtyard(state,session) && atBonusEntrance(state.actor);
-  const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,service?.id,service?.prompt,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
+  const fingerprint = [state.ratRaceActive,state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,service?.id,service?.prompt,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
     areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.hasCrawl,state.atNookMouth,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
@@ -3392,8 +3399,9 @@ function updateHud(state) {
   warpButton.title=state.canStopDrift ? 'Stop drifting here' : state.canRecall ? 'Recall a recent position and stop drifting' : 'Warp forward';
   const divePad=root.querySelector('[data-hold="dive"]');
   divePad.hidden=!state.canDive;divePad.textContent=state.castMember==='spicy'?'Zip':'Dive';
-  $('campaign').textContent = state.map.campaign + (demo ? ' · Demo' : '');
-  $('mapname').textContent = state.map.name;
+  const currentCourse=state.ratRaceActive?state.map.sharedJungle:state.map;
+  $('campaign').textContent = currentCourse.campaign + (demo ? ' · Demo' : '');
+  $('mapname').textContent = currentCourse.name;
   const nearby = devices.get(state.nearDeviceId);
   $('mapobjective').textContent = hub ? (nearby ? formatDevice(nearby) + ' · ' + nearby.name : 'Explore the arcade.')
     : state.passage ? 'Use to enter '+state.passage.label : state.storyPad ? 'Use · '+state.storyPad.label
@@ -3410,7 +3418,7 @@ function updateHud(state) {
   else if(state.arcadeRide)$('mapobjective').textContent='Use to play · Jump to stand';
   else if(nearby?.form)$('mapobjective').textContent='Use to board '+nearby.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
-  if (state.map.campaign==='Rat Race' && state.map.depthCourse) $('mapobjective').textContent=state.map.description;
+  if (currentCourse.campaign==='Rat Race' && currentCourse.depthCourse) $('mapobjective').textContent=currentCourse.description;
   if(state.map.componentRoute)$('mapobjective').textContent=state.race.components.length===1?state.map.description:
     state.movementName+' · Switch components with Mode (K). Land on the upper finish platform with a collected component.';
   if(state.monkey?.prompt)$('mapobjective').textContent=state.monkey.prompt;
@@ -3570,7 +3578,7 @@ function keyboard(event, down) {
   const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
   if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
   // An unavailable dash must not latch the runner's previous direction for a tick.
-  if(action==='dash' && !state.hasDash && state.map.campaign==='Rat Race')return;
+  if(action==='dash' && !state.hasDash && (state.ratRaceActive || state.map.campaign==='Rat Race'))return;
   if(action==='crawl' && (flying || isHollowSoul() || reviveActive() || !state.hasCrawl))return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !canSwitchMode(state)))return;
   if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
@@ -4423,7 +4431,7 @@ function frame(time) {
       screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
       reducedMotion:reducedMotion.matches});
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
-    const showSpiral=mapAvailable && state.mapId===hubId && !panel.open && !world.live();
+    const showSpiral=mapAvailable && state.mapId===hubId && !panel.open && !world.live() && (!state.ratRaceActive || state.raceExteriorVisible!==false);
     renderSpiralMarker(showSpiral && spiralPortals.active,showSpiral && spiralPortals.nearbyPoint,renderer.projectSpeech);
     globalThis.maxDesktopBenchmarkFrame?.({time,cost:performance.now()-paintStart,mode:state.mode,mapId:state.mapId,mapWork:showMap?mapWork:null,
       x:state.actor.x,y:state.actor.y,z:state.actor.z,activity:state.openingActivity,adapter:renderer.graphicsDevice?.()??'Canvas 2D',actorLight:renderer.actorLighting?.(),draw:renderer.drawSubmissions?.()});
@@ -4454,7 +4462,7 @@ function frame(time) {
   const showWorldLabels=mapAvailable && showForwardVision() && !panel.open && !commandsBlocked && !practice.visible;
   const showPortals=local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
   localPortalWalk(showPortals && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
-  renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels);
+  renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels&&(!local.ratRaceActive || local.raceExteriorVisible!==false));
   const {outer:outerMetres,observer}=renderer.fields.displayState();
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);

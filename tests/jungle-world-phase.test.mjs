@@ -1,0 +1,216 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
+import {jungleRace} from '../plate/shared-jungle.js';
+import {RAT_MAPS} from '../plate/rat-maps.js';
+import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
+import {createWorldPlay} from '../plate/world-play.js';
+
+const record='rat-001/super-s9-r6-1';
+function start(t){
+  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65]]),finishes=[];
+  const game=createPlateGame(null,{maps:[jungleRace,RAT_MAPS[1]],raceRecords,
+    sharedJungleGround:sharedJungleWorld,onExit:(id,result)=>finishes.push({id,...result}),
+    onDevice(device){
+      assert.equal(device.id,'subgame-2');
+      const zone=cabinetExhibit(game.getState(),device,1,jungleRace);
+      assert.ok(game.enterExhibit(zone));
+      setExhibitDestination(zone,{map:game.courtyardMap.sharedJungle});
+    }
+  });
+  t.after(()=>game.destroy());
+  game.start({mode:'play'});
+  return {game,raceRecords,finishes};
+}
+function walk(game,key,ticks){
+  game.press(key);game.step(ticks);game.press(key,false);
+}
+async function cabinet(game){
+  const home=game.getState().map,course=home.sharedJungle;
+  assert.equal(home.id,'backup-strats');
+  assert.equal(game.getState().race,null);
+  assert.equal(await game.prepareMap('rat-001'),course);
+  assert.ok(game.selectDevice('subgame-2'));
+  assert.ok(game.interact());
+  const chamber=game.getState().map;
+  assert.ok(chamber.cabinetExhibit);
+  game.press('backward');
+  for(let n=0;n<850 && !exhibitGate(chamber,game.getState().actor);n++)game.step();
+  game.press('backward',false);
+  assert.equal(exhibitGate(chamber,game.getState().actor),'enter');
+  assert.ok(game.enterMap('rat-001'));
+  const state=game.getState();
+  assert.equal(state.map,home);
+  assert.equal(state.mapId,home.id);
+  assert.equal(state.ratRaceActive,true);
+  assert.equal(state.race.bestTicks,null);
+  assert.equal(state.race.pickups.length,27);
+  assert.equal(state.actor.x,course.spawn[0]);
+  assert.equal(state.actor.z,course.space.spawnZ);
+  assert.equal(course.raceRecordId,record);
+}
+const inputs={
+  direct:[["left",28],["backward jump",85],["backward jump",85],["backward jump",85],["backward jump",19],["left",115],["left jump",115],["left jump",67],["backward",561],["right",63],["backward",633],["left",401],["backward",489]],
+  optional:[["left",28],["backward jump",85],["backward jump",85],["backward jump",85],["backward jump",19],["left",115],["left jump",115],["left jump",67],["backward",314],["right",63],["forward",260],["backward",260],["left",63],["backward",247],["left",63],["backward",95],["forward",285],["backward",190],["right",126],["backward",633],["left",401],["forward",84],["right",360],["left",360],["backward",84],["backward",489]]
+};
+for(const [name,commands] of Object.entries(inputs)){
+  test('World cabinet to measured Jungle Cliffside and Peaks · '+name,async t=>{
+    const {game,raceRecords,finishes}=start(t);
+    await cabinet(game);
+    const gates=[];
+    let ticks=0;
+    for(const [chord,count] of commands){
+      const keys=chord.split(' ');
+      for(const key of keys)game.press(key);
+      for(let i=0;i<count;i++){
+        game.step();ticks++;
+        if(!i && keys.includes('jump'))game.press('jump',false);
+        const state=game.getState();
+        if(state.mapId==='rat-002')break;
+        assert.equal(state.ratRaceActive,true);
+        if(state.race.gateIndex>gates.length){
+          gates.push(state.race.coins);
+          const {actor,race,map,arrival}=state;
+          for(const visible of [false,true]){
+            assert.ok(game.setRaceExteriorVisible(visible));
+            const current=game.getState();
+            assert.equal(current.raceExteriorVisible,visible);
+            assert.equal(current.map,map);
+            assert.equal(current.arrival,arrival);
+            assert.deepEqual(current.actor,actor);
+            assert.deepEqual(current.race,race);
+          }
+        }
+      }
+      for(const key of keys)game.press(key,false);
+    }
+    assert.deepEqual(gates,name==='direct'?[25,50,75]:[250,600,1000]);
+    assert.equal(ticks,name==='direct'?2746:4976);
+    assert.equal(game.getState().mapId,'rat-002');
+    assert.equal(game.getState().ratRaceActive,false);
+    assert.deepEqual(finishes,[{id:'rat-001',ticks,bestTicks:ticks,gateCount:3,ranked:true}]);
+    assert.equal(raceRecords.get(record),ticks);
+    assert.equal(raceRecords.get('rat-001'),45);
+    assert.equal(raceRecords.get(jungleRace.raceRecordId),65);
+  });
+}
+
+test('Free travel across the Spiral seam and in-place phase changes keep the body and ground',t=>{
+  const {game}=start(t);
+  const hub=game.courtyardMap,{jungleGround,sharedJungle}=hub;
+  assert.equal(jungleGround.measured,sharedJungle.space);
+  assert.ok(hub.space.plates.includes(jungleGround.plates[0]));
+  assert.ok(hub.space.plates.includes(jungleGround.exterior.plates[0]));
+  game.placeActor({x:6500,y:430,z:4000},{arrival:true});
+  walk(game,'right',240);
+  const before=game.getState();
+  assert.ok(before.actor.grounded && before.actor.x>6560 && before.actor.vx>0);
+  for(const enabled of [true,false]){
+    assert.ok(game.setRatRaceActive(enabled));
+    const state=game.getState();
+    assert.equal(state.ratRaceActive,enabled);
+    assert.equal(!!state.race,enabled);
+    assert.equal(state.map,hub);
+    assert.equal(state.arrival,before.arrival);
+    assert.equal(state.mapTick,before.mapTick);
+    assert.deepEqual(state.actor,before.actor);
+    if(enabled)assert.ok(game.setRaceExteriorVisible(false));
+  }
+  assert.equal(game.getState().raceExteriorVisible,true);
+  assert.equal(game.setRaceExteriorVisible(false),false);
+  game.step(70);
+  walk(game,'left',285);
+  assert.ok(game.getState().actor.x<6560 && game.getState().actor.grounded);
+});
+
+test('World actions switch the local phase in place and cannot rank a midcourse connection',t=>{
+  const {game}=start(t);
+  const world=createWorldPlay(game,()=>null,()=>{});
+  game.placeActor({x:6500,y:430,z:4000},{arrival:true});
+  walk(game,'right',240);
+  const before=game.getState();
+  assert.ok(world.actions.some(([,cmd])=>cmd==='enterRace'));
+  assert.ok(world.action('enterRace'));
+  const racing=game.getState();
+  assert.equal(racing.map,before.map);
+  assert.deepEqual(racing.actor,before.actor);
+  assert.equal(racing.race.ranked,false);
+  assert.ok(world.actions.some(([name,cmd])=>name==='Disconnect from Rat Race' && cmd==='leaveRoom'));
+  assert.ok(game.setRaceExteriorVisible(false));
+  assert.equal(world.view(game.getState()).raceExteriorVisible,false);
+  assert.ok(world.action('leaveRoom'));
+  assert.deepEqual(game.getState().actor,before.actor);
+  assert.equal(game.getState().race,null);
+  assert.equal(game.getState().map,before.map);
+});
+
+test('Session receipts change the roster without a map transfer or pose replacement',async t=>{
+  const {game}=start(t);
+  let serial=0,time=0,pose,room='world';
+  const timers=new Map(),requests=[];
+  const reply=packet=>Response.json(JSON.stringify(packet));
+  function frame(){
+    const peer={id:'runner',name:'Runner',room,x:0,y:0,z:0};
+    return {app:{room},actor:room==='world'?pose:{x:0,y:0,z:0},tick:time,
+      peers:[room==='rat'?peer:{...peer,parkedIn:'rat'}]};
+  }
+  const browser={location:new URL('http://127.0.0.1:3181'),document:{cookie:''},
+    crypto:{randomUUID:()=>String(++serial)},performance:{now:()=>time},
+    setTimeout(fn,ms){timers.set(fn,ms);return fn;},clearTimeout(fn){timers.delete(fn);},
+    async fetch(url,{body}){
+      const name=new URL(url).pathname.split('/').pop();
+      requests.push(name);
+      if(name==='identity')return Response.json({token:'fixture'});
+      const [,argument,coordinates]=JSON.parse(body);
+      if(name==='world_join'){
+        pose=JSON.parse(coordinates);
+        return reply({id:argument,courtyardPose:1,admissionPose:pose,frame:frame(),
+          catalog:{version:0,linkPlates:[],support:{halo:3,gears:2}}});
+      }
+      if(name==='world_sync'){
+        const command=JSON.parse(argument);
+        if(command.action==='enterRace')room='rat';
+        if(command.action==='leaveRoom')room='world';
+        return reply({accepted:command.seq,frame:frame()});
+      }
+      assert.equal(name,'world_leave');
+      return reply({ok:true});
+    }
+  };
+  const world=createWorldPlay(game,()=>null,()=>{},browser);
+  t.after(()=>world.disconnect());
+  async function receive(){
+    const [run,delay]=[...timers].find(([fn])=>fn.name==='sync');
+    timers.delete(run);time+=delay+1;
+    await run();
+    assert.equal(world.status().connection,'connected');
+  }
+  await world.join('Tester');
+  await receive();
+  const before=game.getState();
+  const runners=()=>world.view(game.getState()).peers?.filter(p=>p.id==='runner').length??0;
+  assert.equal(runners(),0);
+  assert.ok(world.action('enterRace'));
+  await receive();
+  if(room==='world')await receive();
+  assert.equal(room,'rat');
+  assert.equal(runners(),1);
+  const count=requests.length;
+  for(const visible of [false,true,false]){
+    assert.ok(game.setRaceExteriorVisible(visible));
+    const scene=world.view(game.getState());
+    assert.equal(scene.map,before.map);
+    assert.deepEqual(scene.actor,before.actor);
+    assert.equal(scene.arrival,before.arrival);
+    assert.equal(runners(),1);
+    assert.equal(requests.length,count);
+  }
+  assert.ok(world.action('leaveRoom'));
+  await receive();
+  assert.equal(room,'world');
+  assert.equal(runners(),0);
+  assert.equal(game.getState().ratRaceActive,false);
+  assert.deepEqual(game.getState().actor,before.actor);
+  assert.equal(game.getState().map,before.map);
+});

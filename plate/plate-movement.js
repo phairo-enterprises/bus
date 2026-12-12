@@ -1129,7 +1129,10 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   }
   if (body.vy >= 0) {
     const edgeMargin=sideCourse ? 0 : 4*scale;
-    if (!plates) for (const [left, top, width] of destination.platforms) {
+    // Survey ground uses native solids. The original Jungle branches remain
+    // one-way course platforms. Never admit a projected central strip here.
+    if (!plates || (map.surveyRevision && destination!==map && Math.abs(body.z)>courseHalfWidth*scale))
+    for (const [left, top, width] of destination.platforms) {
       const surface = top * scale;
       if (surface >= previousY && surface <= y &&
           x >= left * scale - edgeMargin && x <= (left + width) * scale + edgeMargin) {

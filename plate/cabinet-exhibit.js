@@ -84,7 +84,9 @@ export function setExhibitDestination(zone,{map,actor,markers=[],peers=[]}){
   }
   if(map.room)surface(0,map.room.width,0,map.room.depth,map.room.floor);
   else{
-    for(const [x,y,w] of map.platforms)surface(x,x+w,-24,24,y);
+    if(map.surveyRevision){
+      for(const p of map.space.plates)surface(p.minX,p.maxX,p.minZ,p.maxZ,p.floor,p.gradeX??0);
+    }else for(const [x,y,w] of map.platforms)surface(x,x+w,-24,24,y);
     for(const [x,left,w,right] of map.slopes??[])surface(x,x+w,-24,24,left,right-left);
     for(const p of map.depthCourse?.plates??[])surface(p.minX,p.maxX,p.minZ,p.maxZ,p.floor,p.gradeX??0);
   }
@@ -111,7 +113,22 @@ function limitGeometry(T,obj,bounds,own) {
   const put=a=>{pts.push(a[0],a[1],a[2]);if(uv)uvs.push(a[3],a[4]);if(normal)normals.push(a[5],a[6],a[7]);if(color)colors.push(a[8],a[9],a[10]);};
   const planes=[[0,bounds.min.x,1],[0,bounds.max.x,-1],[2,bounds.min.z,1],[2,bounds.max.z,-1]];
   const stride=line?2:3;
+  // Reject non-intersecting survey faces before allocating clip polygons.
+  // Use the same world transform as the full UV and normal interpolation.
+  const measured=obj.userData.surveySurface && !index && stride===3;
+  const outside=i=>{
+    let left=true,right=true,front=true,back=true;
+    for(let k=0;k<3;k++){
+      p.fromBufferAttribute(pos,i+k).applyMatrix4(obj.matrixWorld);
+      if(p.x>=bounds.min.x)left=false;
+      if(p.x<=bounds.max.x)right=false;
+      if(p.z>=bounds.min.z)front=false;
+      if(p.z<=bounds.max.z)back=false;
+    }
+    return left||right||front||back;
+  };
   for(let i=0;i+stride<=count;i+=stride){
+    if(measured&&outside(i))continue;
     let v=Array.from({length:stride},(_,j)=>vertex(i+j));
     for(const [axis,edge,side] of planes){
       const clipped=[];
@@ -177,6 +194,7 @@ function boundedMeshes(T,group,own,bounds,courtyard=false){
     if(exact)o.matrixWorld.decompose(c.position,c.quaternion,c.scale);
     if(o.userData.cabinetScreen)c.userData.frozenCabinetScreen=true;
     c.userData.staticGround=!!o.userData.staticGround;
+    if(o.userData.surveySurface){c.userData.surveySurface=true;c.name=o.name;}
     if(courtyard && o.userData.plateId)c.userData.plateId=o.userData.plateId;
     frozen.push(c);
   });
@@ -197,7 +215,7 @@ export function mountCabinetExhibit(T,stage,own,box,map) {
   if(arrival){
     const {map:destination,start,floor,bounds:b}=arrival,s=arrivalScale;
     const model=new T.Group();
-    buildDestinationGeometry(T,model,own,destination,box,arrival.markers);
+    buildDestinationGeometry(T,model,own,destination,box,arrival.markers,true);
     for(const peer of arrival.peers){
       const figure=createGravyAvatar(T,own);
       figure.position.set(peer.x,-peer.y,peer.z);model.add(figure);
