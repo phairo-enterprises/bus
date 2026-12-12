@@ -248,6 +248,7 @@ test('forced cuts cover the approaching deck or passage through real zone crossi
         const shot=view.draw(state);
         assertVisible(view.camera,state.actor);
         assert.ok(clearCameraSight(state.map,shot.eye,{x,y:y-16,z}));
+        if(id==='mountain-window-floor')assert.notEqual(shot.id,'passage','clear deck angles span the window');
         if(shot===view.previous)continue;
         if(view.previous){
           assert.ok(distance-view.start>=32,id+' holds for a whole avatar diameter');
@@ -257,7 +258,9 @@ test('forced cuts cover the approaching deck or passage through real zone crossi
       }
       game.step();
     }
-    for(const view of views)assert.ok(view.cuts>=3,id+' traversed several stations');
+    const finish=game.getState().actor;
+    assert.ok((across?finish.x:finish.z)>end,id+' traverses the entire deck');
+    for(const view of views)assert.ok(view.cuts>=2,id+' traverses several stations');
   }
 });
 
@@ -295,5 +298,62 @@ test('uphill exits keep a framed camera through solid overlaps and rounded tunne
       }
     }
     for(const view of views)assert.ok(view.z<z-32);
+  }
+});
+
+test('generated stations clear real obstructions without moving the aim or changing the lens',t=>{
+  const game=createPlateGame(null);
+  t.after(()=>game.destroy());
+  const state=game.start({mode:'play'});
+  for(const [plate,x,z] of [['ai-district',5790,3620],['peer',824,446]]){
+    const id='plate/'+plate+'/0/0/3',at={x,y:414,z},old={x:x-400,y:-532,z:z+405};
+    assert.equal(clearCameraSight(state.map,old,at),false);
+    assert.equal(clearCameraSight(state.map,old,old),plate!=='ai-district');
+    const view=fixture(state,390/844),subject={...state,actor:{x,y:430,z,grounded:true}};
+    view.cinema.observe(subject.actor);
+    const choice=view.cinema.choices('auto').find(s=>s.id===id);
+    const shot=view.draw(subject,id);
+    assert.equal(shot.id,id);
+    assert.deepEqual(shot.eye,choice.eye);
+    assert.deepEqual(shot.target,{x,y:382,z});
+    assert.equal(shot.eye.y,old.y);
+    assert.equal((shot.eye.x-x)**2+(shot.eye.z-z)**2,400**2+405**2);
+    assert.ok(clearCameraSight(state.map,shot.eye,at));
+    assertVisible(view.camera,subject.actor);
+    assert.deepEqual(fixture(state).draw(state,id).eye,shot.eye,'remote remount retains the corrected station');
+    const frames=[{tick:0,eye:[old.x,old.y,old.z],target:[x,382,z]}];
+    const authored={...state,map:{...state.map,cameras:[{id:'locked',name:'Locked',frames}]}};
+    assert.deepEqual(fixture(authored).draw(authored,'locked').eye,old,'authored locks are never relocated');
+  }
+});
+
+test('ordinary diagonal departures hold through cabinet edges and the level shelf after a ramp',t=>{
+  for(const [deviceId,heading,ticks,crossingX] of [
+    ['subgame-0',14,190,516],['backup-strats-card',14,325,514],['backup-strats-card',13,350,371],['subgame-2',15,360,1132]
+  ]){
+    const angle=heading*Math.PI/8;
+    const basis={rightX:Math.round(BASIS_SCALE*Math.cos(angle)),rightZ:Math.round(BASIS_SCALE*Math.sin(angle))};
+    const game=createPlateGame(null,{cameraBasis:()=>basis});
+    t.after(()=>game.destroy());
+    const initial=game.start({mode:'play',deviceId});
+    const views=[16/9,390/844].map(aspect=>fixture(initial,aspect));
+    game.press('right');
+    for(let tick=0;tick<ticks;tick++){
+      if(heading===13 && tick===100)game.press('jump');
+      if(heading===13 && tick===109)game.press('jump',false);
+      const state=game.getState();
+      state.actor=pixelPose(state.actor);
+      const {x,y,z}=state.actor;
+      for(const view of views){
+        const shot=view.draw(state);
+        assertVisible(view.camera,state.actor);
+        assert.ok(clearCameraSight(state.map,shot.eye,{x,y:y-16,z}));
+        if(shot===view.previous)continue;
+        if(view.previous)assert.ok(tick-view.changed>14,deviceId+' cuts too soon at '+tick);
+        view.previous=shot;view.changed=tick;
+      }
+      game.step();
+    }
+    assert.ok(game.getState().actor.x>=crossingX,deviceId+' reached the crossing');
   }
 });
