@@ -12,7 +12,6 @@ import socket
 import subprocess
 import time
 from urllib.parse import urlsplit
-from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 PACKAGE = "com.backupstrats.telemetry"
@@ -147,9 +146,9 @@ class Page:
                     return result["result"]
                 data.clear()
 
-    def read(self, expr):
+    def read(self, expr, *, await_promise=False):
         started = time.monotonic()
-        reply = self.call("Runtime.evaluate", expression=expr, returnByValue=True)
+        reply = self.call("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=await_promise)
         elapsed = time.monotonic() - started
         if elapsed >= 30:
             print(f"Slow WebView evaluation #{self.counter}: {elapsed:.1f}s", flush=True)
@@ -314,9 +313,19 @@ def exercise():
 
 def verify_release(label, snapshot):
     marker = URL + "map-stream-version.js?release-check=" + os.urandom(12).hex()
-    with urlopen(marker, timeout=20) as response:
-        assert response.geturl() == marker
-        build = re.search(r'export const titleBuild="([0-9a-f]{12})";', response.read(4096).decode())
+    response = page.read("""(async url => {
+        const abort = new AbortController();
+        const timer = setTimeout(() => abort.abort(), 20000);
+        try {
+            const result = await fetch(url, {cache:'no-store', redirect:'error', credentials:'omit',
+                                             mode:'same-origin', signal:abort.signal});
+            return {status:result.status, redirected:result.redirected, url:result.url,
+                    source:(await result.text()).slice(0,4096)};
+        } finally { clearTimeout(timer); }
+    })(""" + json.dumps(marker) + ")", await_promise=True)
+    assert response["status"] == 200 and response["redirected"] is False and response["url"] == marker, \
+        "Release marker unavailable or redirected"
+    build = re.search(r'export const titleBuild="([0-9a-f]{12})";', response["source"])
     assert build, "Missing hosted title identifier"
     evidence[label] = {"published": build[1], "title": snapshot.get("title"),
                        "mounted": snapshot.get("build"), "url": snapshot.get("url")}
