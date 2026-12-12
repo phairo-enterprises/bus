@@ -1,4 +1,5 @@
-import {PLATE_HZ,PLATE_SCALE,MOVEMENT_COMPONENTS,compileMovement,spawnPlateBody,stepPlateBody} from './plate-movement.js?v=void-20261202-1';
+import {PLATE_HZ,PLATE_SCALE,MOVEMENT_COMPONENTS,compileMovement,spawnPlateBody} from './plate-movement.js?v=void-20261202-1';
+import {steerBot,stepBot} from './native-bot-controller.js';
 import {readAttractBot,writeAttractBot} from './attract-bot-state.js';
 import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
 import {WORLD_PLACES,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
@@ -167,25 +168,7 @@ function makeBot(state,browser,local,canWrite) {
     }
     const p=!visiting && approach(x,z,index);
     if(!p)return (!visiting && leaveBasinShelf(map,body)) || {};
-    // The old single 38% threshold alternated adjacent digital headings
-    // on consecutive ticks. Keep a held axis through small changes of angle.
-    const dx=p.x-x,dz=p.z-z,span=Math.max(Math.abs(dx),Math.abs(dz));
-    // A diagonal just outside the four-unit waypoint radius can have
-    // both axes inside the ordinary three-unit steering dead zone.
-    const slack=p.corner || span<=3?0:3;
-    let sx=p.enterX?0:Math.max(slack,(body.lookX ? .30 : .46)*span);
-    let sz=p.enterZ?0:Math.max(slack,(body.lookZ ? .30 : .46)*span);
-    // Dropping the smaller component can turn a clear diagonal into a
-    // direct collision when skimming a counter. Check the digital line.
-    if(dx && dz && (Math.abs(dx)<=sx || Math.abs(dz)<=sz)){
-      const start={x,y:body.y/scale,z},step=Math.min(span,map.space.radius);
-      const end={x:x+(Math.abs(dx)>sx?Math.sign(dx)*step:0),y:start.y,
-        z:z+(Math.abs(dz)>sz?Math.sign(dz)*step:0)};
-      if(residentPathBlocked(start,end,map.space.solids??[]))sx=sz=0;
-    }
-    const jump=blocked===PLATE_HZ && plan.leap && abilities?.groundJump && body.grounded;
-    if(jump)body.tourJump=true;
-    return {left:dx< -sx,right:dx>sx,forward:dz< -sz,backward:dz>sz,crawl:p.crawl,jump};
+    return steerBot(map,body,p,blocked,plan,abilities);
   }
   restore();
   function advance() {
@@ -209,12 +192,8 @@ function makeBot(state,browser,local,canWrite) {
       const edge=map.platforms.some(([left,top,w])=>body.y===top*scale && x>=left && x<=left+w && x+34>=left+w);
       input={right:true,jump:body.grounded && edge};
     }
-    const oldX=body.x,oldZ=body.z;
-    stepPlateBody(body,input,plan,map,maxX,abilities,input.basis??null,nextTick++);
-    if(body.boardExit && body.grounded)delete body.boardExit;
-    if(body.tourJump && body.grounded)delete body.tourJump;
+    blocked=stepBot(body,input,plan,map,maxX,abilities,nextTick++,blocked);
     elapsedTicks++;dirty=true;
-    blocked=oldX===body.x && oldZ===body.z ? blocked+1 : 0;
     if(lostBelowCourt() || (!map.space && (body.x>=maxX || blocked>PLATE_HZ*2))) {
       body=spawnPlateBody(...map.spawn,map);blocked=0;
     }
