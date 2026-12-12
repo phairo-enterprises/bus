@@ -40,6 +40,15 @@ function combine(bearings, layer, pins, portraits, pointEye=null,localOpacity=LO
   if (portraits) for (const triangle of portraits.geometry) geometry.push(triangle);
   const surfaces = new Map();
   for (const fragments of bearings) for (const {part, primitive, points} of fragments) {
+    // With no placed pins, opposite halves already partition each face.
+    // Only a primitive exactly on the shared plane needs a union. Keep
+    // that exception out of the per-triangle allocation path.
+    if(pointEye && (Math.abs(points[0].wz-pointEye.z)>1e-6 || Math.abs(points[1].wz-pointEye.z)>1e-6 ||
+        points[2] && Math.abs(points[2].wz-pointEye.z)>1e-6)){
+      geometry.push({mesh:part.mesh,primitive,material:part.material,color:part.paint[primitive]??part.base,
+        layer,opacityScale:localOpacity,points:points.map(outputPoint)});
+      continue;
+    }
     let meshSurfaces = surfaces.get(part.mesh);
     if (!meshSurfaces) surfaces.set(part.mesh, meshSurfaces = new Map());
     let accepted = meshSurfaces.get(primitive);
@@ -49,12 +58,7 @@ function combine(bearings, layer, pins, portraits, pointEye=null,localOpacity=LO
       meshSurfaces.set(primitive, accepted);
     }
     const previous = accepted.length;
-    // A single point eye splits a primitive into two opposite half-spaces.
-    // Clipping already partitions each half into disjoint pieces. Only faces
-    // lying on the shared plane can be present in both. Placed pins still
-    // need the full union across independent eyes.
-    if(pointEye && points.some(p=>Math.abs(p.wz-pointEye.z)>1e-6))accepted.push(points);
-    else appendUncovered(accepted, points);
+    appendUncovered(accepted, points);
     for (let i = previous; i < accepted.length; i++) {
       const polygon = accepted[i].map(outputPoint);
       const props = {mesh:part.mesh, primitive, material:part.material,
@@ -124,14 +128,14 @@ export function createPinVisibilitySelector(T) {
     for (const part of parts) {
       const {indices, vertices, step} = part;
       const {start, end} = sourceRange(part);
-      const clippedVertices = new Map();
+      const clippedVertices = [];
       function vertex(index) {
-        let v = clippedVertices.get(index);
+        let v = clippedVertices[index];
         if (!v) {
           const p = vertices[index];
           v = {wx:p.x, wy:p.y, wz:p.z, u:p.u, v:p.v, volume:sight, eyeOcclusion:depth,
             inside:sight.containsField(p), core:sight.insideCore(p)};
-          clippedVertices.set(index, v);
+          clippedVertices[index]=v;
         }
         return v;
       }
@@ -164,8 +168,8 @@ export function createPinVisibilitySelector(T) {
       const separatePortraits = !!(portraitBatches && staticRevisionFor);
       const key = [separatePortraits,throughWalls,eye.x,eye.y,eye.z,lookX,lookZ,pitch,roll,extent].join(',');
       const cached = nextBearings.get(key) ?? bearings.get(key);
-      const sight = separatePortraits ? cached?.sight ?? createVisionVolume(T) : localSight;
-      const depth = separatePortraits ? cached?.depth ?? createCanvasEyeOcclusion() : localDepth;
+      const sight = separatePortraits && !throughWalls ? cached?.sight ?? createVisionVolume(T) : localSight;
+      const depth = throughWalls ? null : separatePortraits ? cached?.depth ?? createCanvasEyeOcclusion() : localDepth;
       sight.update({x:eye.x, y:-eye.y, z:eye.z, lookX, lookZ}, throughWalls?{}:map, undefined, pitch, roll, extent, 0);
       const bounds = new T.Box3().setFromPoints(sight.vertices).expandByPoint(sight.origin);
       const parts = Array.from(queryGeometry(bounds, sight.planes)).filter(p =>
@@ -181,7 +185,7 @@ export function createPinVisibilitySelector(T) {
         if (staticRevision == null || cached?.map !== map || cached.staticRevision !== staticRevision) {
           const worldParts = separatePortraits ? parts.filter(p => !p.mesh.portrait) : parts;
           if(!throughWalls)prepareDepth(sight, depth, worldParts, bounds, eye);
-          world = visibleFragments(sight, throughWalls?null:depth, worldParts, bounds, eye, metrics);
+          world = visibleFragments(sight, depth, worldParts, bounds, eye, metrics);
         }
         const portraits = separatePortraits
           ? visibleFragments(sight, depth, parts.filter(p => p.mesh.portrait), bounds, eye, metrics) : null;
@@ -229,7 +233,9 @@ export function createPinVisibilitySelector(T) {
     }
     if (local) {
       if (!Number.isFinite(localExtent) || localExtent <= 0) throw new RangeError('Invalid local sight extent');
-      selectView(local, Math.min(maxReach, localExtent), near);
+      const movers=throughWalls?[]:null;
+      selectView(local, Math.min(maxReach, localExtent), near, movers);
+      if(movers)for(const fragments of movers)near.push(fragments);
       // An eye's own body is at zero distance. Add its faint portrait to the
       // ordinary union so illuminated portions are still painted only once.
       if(localPortrait){

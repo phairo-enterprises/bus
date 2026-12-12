@@ -67,9 +67,11 @@ globalThis.ObservationMap=(()=>{
     const cx=w*.5*(1-p.offsetX),cy=h*.5*(1+p.offsetY);
     const inMetres={x:eye.x/unit,y:eye.y/unit,z:eye.z/unit};
     const near=.035;
-    function camera(point){
-      const offset=difference(point,inMetres);
-      const x=dot(offset,right),y=dot(offset,up),z=dot(offset,forward);
+    function camera(point){return components(point.x,point.y,point.z);}
+    function worldPoint(p){return components(p.x/unit,p.y/unit,p.z/unit);}
+    function components(px,py,pz){
+      const dx=px-inMetres.x,dy=py-inMetres.y,dz=pz-inMetres.z;
+      const x=dx*right.x+dy*right.y+dz*right.z,y=dx*up.x+dy*up.y+dz*up.z,z=dx*forward.x+dy*forward.y+dz*forward.z;
       const code=(z<near?1:0)|(cx*z+fx*x<0?2:0)|((w-cx)*z-fx*x<0?4:0)|
         (cy*z-fy*y<0?8:0)|((h-cy)*z+fy*y<0?16:0);
       return {x,y,z,code};
@@ -115,7 +117,7 @@ globalThis.ObservationMap=(()=>{
       return [projectMin(c.x-r,fx,cx),projectMin(-c.y-r,fy,cy),
         projectMax(c.x+r,fx,cx),projectMax(-c.y+r,fy,cy)];
     }
-    return {camera,screen,clip,visible,bounds,fy};
+    return {camera,worldPoint,screen,clip,visible,bounds,fy};
   }
   // Only fully covered cells accumulate depth layers. Gaps, silhouettes,
   // lines and portrait transparency cannot hide geometry farther down a ray.
@@ -278,6 +280,11 @@ globalThis.ObservationMap=(()=>{
       // Its pose changes the sight cut, never the underlay's projection.
       if(!cinematic || !hidePortrait || selection)pose.push(a.x,a.y,a.z,a.yaw,a.pitch,a.roll);
       const prev=previousFrames.get(canvas);
+      // Sample movement at 10 Hz. A resized pane, source change or explicit
+      // control change invalidates the previous raster immediately.
+      if(compact && prev?.compact && !canvas.hidden && time>=prev.time && time-prev.time<100 &&
+          prev.width===width && prev.height===height && prev.scale===scale && prev.terrain===terrain && prev.scene===scene &&
+          prev.selection===selection?.revision && prev.angle===angle && prev.projection===projection)return {visionOpacity:normal,drawn:0};
       const sameLayout=prev && !canvas.hidden && layout.every((value,i)=>value===prev.layout[i]);
       const same=sameLayout && pose.every((value,i)=>value===prev.pose[i]);
       if(same && (selection || time-prev.time<100))return {visionOpacity:normal,drawn:0};
@@ -297,7 +304,7 @@ globalThis.ObservationMap=(()=>{
         const cost=prev.cost;
         cap=cost>12?Math.max(320,prev.cap-160):cost<4?Math.min(640,prev.cap+80):prev.cap;
       }
-      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},width,height,scale,terrain,compact,cinematic,selection:selection?.revision,angle};
+      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},width,height,scale,terrain,scene,projection,compact,cinematic,selection:selection?.revision,angle};
       // A new or moving lens cannot reuse projected faces. Build the
       // cache only after the lens settles, at the retained raster size.
       if(cinematic && !selection && same)
@@ -384,7 +391,7 @@ globalThis.ObservationMap=(()=>{
     }
     if(selection){
       const visible=selection.geometry.map(fragment=>{
-        const vertices=fragment.points.map(p=>lens.camera({x:p.x/unit,y:p.y/unit,z:p.z/unit}));
+        const vertices=fragment.points.map(lens.worldPoint);
         return {fragment,vertices,near:Math.min(vertices[0].z,vertices[1].z,vertices[2]?.z??Infinity)};
       });
       visible.sort((a,b)=>a.near-b.near);
