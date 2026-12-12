@@ -470,7 +470,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(object.userData.spinningRide)item.lastYaw=object.rotation.y;
       if(object.isSprite) {
         item.scales=object.getWorldScale(new T.Vector3());
-        if(stable)item.staticKey=landmarkLabelKey(object,landmark);
+        // Defer reading baked label pixels until an archive face can use them.
+        if(stable && landmark)item.archiveLabel=landmark;
       }
       else {
         const geo=object.geometry, positions=geo.getAttribute('position');
@@ -490,7 +491,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         }
         geo.computeBoundingSphere();
         center.copy(geo.boundingSphere.center).applyMatrix4(object.matrixWorld);
-        if(stable && !object.material.map) {
+        // Mesh faces always take the direct draw branch in classify().
+        if(stable && !object.isMesh && !object.material.map) {
           if(!shapes.has(geo))shapes.set(geo,geometryKey(geo));
           const transform=fingerprint([new Float64Array(object.matrixWorld.elements)]);
           item.staticKey=[shapes.get(geo),transform,Number(!!object.isLineSegments),object.material.side].join(',');
@@ -1111,6 +1113,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
             enqueue(item,project,focal,w,h,queue);
           }
         }else{
+          if(item.archiveLabel && item.staticKey===undefined && typeof createImageBitmap==='function'){
+            item.staticKey=landmarkLabelKey(item.object,item.archiveLabel);
+          }
           panorama.include(owner,item);
           if(visible)handoffs.push(item);
         }
