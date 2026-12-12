@@ -77,9 +77,10 @@ export function createCourtyardStream(changed,read=readTile) {
     if(pending.has(id) || Date.now()<(failed.get(id)??0))return;
     const request=Promise.resolve().then(()=>read(id)).then(content=>{
       if(wanted.has(id))admit(id,content);
-      else if(forecast){
-        prefetched.set(id,content);
-      }
+      else if(forecast)prefetched.set(id,content);
+      // A required tile can finish after a reversal. Reuse the verified
+      // rows on return without installing geometry outside the active set.
+      else visited.set(id,content);
       failed.delete(id);
     }).catch(()=>{failed.set(id,Date.now()+1500);}).finally(()=>{
       pending.delete(id);

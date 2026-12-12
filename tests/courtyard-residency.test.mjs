@@ -122,8 +122,10 @@ test('a reversal retains installed support until the latest wanted set can commi
   assert.ok(stream.around(west,z,960));finish();await flush();
   assert.ok(stream.around(west,z,960));assert.equal(installs.length,1);
   assert.equal(first.space.installedTerrainOwners,stream.layout(base).space.installedTerrainOwners);
-  assert.equal(stream.around(east,z,960),false);await flush();finish();await flush();
-  assert.ok(stream.around(east,z,960));assert.equal(installs.length,2);
+  assert.equal(stream.around(east,z,960),true,'a read completed after reversal is immediately reusable');
+  await flush();
+  assert.equal(deferred.size,0);
+  assert.equal(installs.length,2);
   assert.equal(installs[1].space.installedTerrainOwners.size,8);
   assert.ok(stream.around(west,z,960));assert.equal(installs.length,3);
   assert.deepEqual(installs[2].space.terrainPreview,first.space.terrainPreview);
@@ -137,6 +139,41 @@ test('a reversal retains installed support until the latest wanted set can commi
   await flush();
   assert.equal(deferred.size,0);
   assert.equal(stream.loading,false);
+});
+
+test('returning after a cancelled crossing waits only for the single failed read',async t=>{
+  let now=100;
+  t.mock.method(Date,'now',()=>now);
+  const waiting=new Map(),changes=[],reads=[];
+  const stream=createCourtyardStream(()=>changes.push(stream.layout(base)),id=>{
+    reads.push(id);
+    if(!changes.length)return tiles.get(id);
+    return new Promise((resolve,reject)=>waiting.set(id,{resolve,reject}));
+  });
+  stream.around(west,z,960);await flush();
+  assert.ok(stream.around(west,z,960));
+  const original=changes[0].space;
+  assert.equal(stream.around(east,z,960),false);await flush();
+  assert.equal(waiting.size,3);
+  assert.ok(stream.around(west,z,960));
+  const [missing]=waiting.keys();
+  for(const [id,{resolve,reject}] of waiting)id===missing?reject(Error('interrupted')):resolve(tiles.get(id));
+  waiting.clear();await flush();
+  assert.equal(stream.around(east,z,960),false);await flush();
+  assert.equal(waiting.size,0,'successful reads survived reversal and the failed read is cooling down');
+  assert.equal(changes.length,1);
+  assert.equal(stream.layout(base).space.installedTerrainOwners,original.installedTerrainOwners);
+  now+=1500;
+  assert.equal(stream.around(east,z,960),false);await flush();
+  assert.deepEqual([...waiting.keys()],[missing]);
+  assert.equal(reads.length,9);
+  waiting.get(missing).resolve(tiles.get(missing));await flush();
+  assert.ok(stream.around(east,z,960));
+  assert.equal(changes.length,2);
+  assert.equal(changes[1].space.installedTerrainOwners.size,8);
+  assert.ok(stream.around(west,z,960));
+  assert.equal(stream.loading,false);
+  assert.deepEqual(changes.at(-1).space.terrainPreview,original.terrainPreview);
 });
 
 test('an entering neighbor recuts only the overlapping slab of a retained tile',()=>{
