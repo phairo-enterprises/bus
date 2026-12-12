@@ -84,8 +84,8 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
     }
     try{request({current,complete,fail});}catch(error){fail(error);}
   }
-  function install(record,name,canvas=imageFor(doc,record,'fields'),id=null){
-    active={record,name,canvas,id,metadata:record.metadata};
+  function install(record,name,canvas=imageFor(doc,record,'fields'),savedRow=null){
+    active={record,name,canvas,savedRow,metadata:record.metadata};
     mode='fields';x=Math.floor(record.width/2);y=Math.floor(record.height/2);
     viewer();
   }
@@ -132,7 +132,7 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
       if(report)items.push(key('report','Region report',showReport));
       items.push(key('settings','Capture settings',settings));
       if(record)items.push(key('save','Save as',save),key('export','Export .maxframe',download));
-      if(active.id)items.push(key('remove','Remove saved copy',remove));
+      if(active.savedRow)items.push(key('remove','Remove saved copy',remove));
     }
     if(retained)items.push(key('exit','Return to sequence',back));
     else items.push(key('saved','Saved comparisons',saved),key('import','Import .maxframe',pick),
@@ -207,30 +207,30 @@ export function openFrameComparison(ctx,{request,back,browser=window,retained}){
   }
   function save(){
     const {record}=active;
-    edit('Comparison name',active.id?active.name:'',name=>{
+    edit('Comparison name',active.savedRow?active.name:'',name=>{
       if(!name.trim()||name.trim().length>100)throw Error('Enter a name of 1–100 characters.');
       return run(async()=>store.save(name,await encodeComparison(record)),row=>{
-        active.id=row.id;active.name=row.name;viewer('Saved on this device.');
+        active.savedRow=row;active.name=row.name;viewer('Saved on this device.');
       });
     },()=>viewer());
   }
   function saved(){
     return run(()=>store.list(),rows=>{
       const items=rows.map((row,i)=>key('record-'+i,(i+1)+'. '+row.name,
-        ()=>run(()=>store.open(row.id),record=>install(record,row.name,undefined,row.id))));
+        ()=>run(()=>store.open(row.id,row),record=>install(record,row.name,undefined,row))));
       const lines=rows.map((row,i)=>(i+1)+'. '+row.name+' · '+row.width+' × '+row.height+' · '+row.capturedAt);
       page({id:'frame-comparison-saved',title:'Saved comparisons',items,back:()=>viewer(),
         description:lines.join('\n')||'No comparisons saved on this device.'});
     });
   }
   function remove(){
-    const {id,name}=active;
+    const {savedRow,name}=active;
     const cancel=()=>viewer();
     page({id:'frame-comparison-remove',title:'Remove saved copy?',back:cancel,
       description:name+' · The displayed pair will remain available until exit or replacement.',
       items:[key('cancel','Keep saved copy',cancel),key('confirm','Remove from device',()=>
-        run(()=>store.remove(id),()=>{
-          active.id=null;active.name='Unsaved comparison';viewer('Saved copy removed.');
+        run(()=>store.remove(savedRow.id,savedRow),()=>{
+          active.savedRow=null;active.name='Unsaved comparison';viewer('Saved copy removed.');
         }))]});
   }
   function download(){

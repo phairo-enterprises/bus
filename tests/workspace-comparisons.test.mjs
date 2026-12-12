@@ -318,6 +318,8 @@ test('damaged local index or missing selected member cannot export, while anothe
   assert.equal(JSON.parse(await w.exportText([pair.key])).rows[0].payload.name,pairName);
   const old=await archive(d,pairKind,catalog=>catalog.get(Number(p.id)));
   await archive(d,pairKind,catalog=>catalog.put({...old,width:3}));
+  const [listed]=await d.pairs.list();
+  await assert.rejects(d.pairs.open(p.id,listed),/catalog/i);
   await assert.rejects(w.exportText([pair.key]),/catalog/i);
   assert.deepEqual(await d.pairs.open(p.id),sample());
   assert.equal(await w.pending(),null);
@@ -423,6 +425,8 @@ test('a stale sequence catalog cannot silently substitute different retained tic
   const [key]=await keys(w);
   const index=await archive(d,seqKind,catalog=>catalog.get(Number(stored.id)));
   await archive(d,seqKind,catalog=>catalog.put({...index,ticks:[7,19,21]}));
+  const [listed]=await d.sequences.list();
+  await assert.rejects(d.sequences.open(stored.id,listed),/catalog/i);
   await assert.rejects(w.exportText([key]),/catalog/);
   assert.deepEqual((await d.sequences.open(stored.id)).ticks,[21,7,19]);
 });

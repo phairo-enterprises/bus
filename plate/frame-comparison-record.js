@@ -140,6 +140,23 @@ function key(id) {
 // travels with its immutable record, independent of another device's counter.
 // Rows written before identities were introduced need no migration.
 function retainedId(row){return row.workspaceId??'local-'+row.id;}
+// Keep the device identity with the exact displayed row. The public listing
+// and legacy numeric reader continue to expose the original small directory.
+const reviewedIds=new WeakMap();
+function listed(row){
+  const {workspaceId,...summary}=row;
+  summary.id=String(row.id);
+  reviewedIds.set(summary,retainedId(row));
+  return summary;
+}
+function sameSummary(a,b){
+  return a.width===b.width && a.height===b.height && a.capturedAt===b.capturedAt &&
+    JSON.stringify(a.ticks)===JSON.stringify(b.ticks);
+}
+export function checkComparisonCatalog(row,record){
+  const capturedAt=record.metadata?.capturedAt??record.capturedAt;
+  if(!sameSummary(row,{...record,capturedAt}))throw Error('Comparison catalog disagrees with the verified package.');
+}
 export function comparisonIdentity(id){
   if(typeof id!=='string'||!(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)||
     /^local-[1-9]\d{0,15}$/.test(id)&&Number.isSafeInteger(Number(id.slice(6)))))
@@ -196,16 +213,40 @@ export function comparisonArchive(browser,databaseName,describe,decode) {
       return answer;
     },mode==='readonly'?null:undefined);
   }
+  // A rebuilt device catalog can reuse a local row number. The reviewed
+  // record and the package read or removal must share the same transaction.
+  function lookup(mode,id,expected){
+    const n=key(id);
+    return transact(mode,(catalog,packages,fail)=>{
+      const answer={},query=catalog.get(n);
+      query.onsuccess=()=>{
+        try{
+          const row=query.result;
+          if(expected && (!row || expected.id!==id || reviewedIds.get(expected)!==retainedId(row) ||
+             expected.name!==row.name || !sameSummary(row,expected)))
+            throw Error('Saved comparison changed. Reopen the list.');
+          if(mode==='readwrite'){
+            catalog.delete(n);
+            packages.delete(n);
+          }else if(row){
+            const data=packages.get(n);
+            data.onsuccess=()=>{answer.result={row,blob:data.result};};
+          }
+        }catch(error){fail(error);}
+      };
+      return answer;
+    });
+  }
   return {
     async list() {
       const rows=await transact('readonly',catalog=>catalog.getAll());
-      return rows.reverse().map(({workspaceId,...row})=>({...row,id:String(row.id)}));
+      return rows.reverse().map(listed);
     },
     async save(name,blob) {
       const entry={name:comparisonName(name),...await describe(blob)};
-      const id=await transact('readwrite',(catalog,packages)=>
-        append(catalog,packages,entry,blob,globalThis.crypto?.randomUUID?.()));
-      return {...entry,id:String(id)};
+      const workspaceId=globalThis.crypto?.randomUUID?.();
+      const id=await transact('readwrite',(catalog,packages)=>append(catalog,packages,entry,blob,workspaceId));
+      return listed({...entry,id,workspaceId});
     },
     async retainedList(){
       // An environment without IndexedDB can still export its other owners.
@@ -230,17 +271,17 @@ export function comparisonArchive(browser,databaseName,describe,decode) {
         append(catalog,packages,entry,blob,id);
       });
     },
-    async open(id) {
-      const blob=await transact('readonly',(_,packages)=>packages.get(key(id)));
-      if(!blob)throw Error('Saved comparison unavailable.');
-      return decode(blob);
+    async open(id,expected) {
+      // Direct readers can still recover verified bytes from a damaged index.
+      const saved=expected?await lookup('readonly',id,expected):
+        {blob:await transact('readonly',(_,packages)=>packages.get(key(id)))};
+      if(!saved?.blob)throw Error('Saved comparison unavailable.');
+      const record=await decode(saved.blob);
+      if(expected)checkComparisonCatalog(saved.row,record);
+      return record;
     },
-    async remove(id) {
-      const n=key(id);
-      await transact('readwrite',(catalog,packages)=>{
-        catalog.delete(n);
-        return packages.delete(n);
-      });
+    async remove(id,expected) {
+      await lookup('readwrite',id,expected);
     }
   };
 }
