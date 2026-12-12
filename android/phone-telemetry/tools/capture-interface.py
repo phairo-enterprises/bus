@@ -173,6 +173,8 @@ def state():
           overlays:document.querySelectorAll('.plate-feature-content, dialog[open]').length,
           keys:[...document.querySelectorAll('.command-board:not([hidden]) button[data-command]:enabled:not([data-concealed])')]
             .map(key=>key.dataset.command),
+          native:window.maxAndroid?.directCar === true,
+          privateViews:Object.keys(window.maxAndroid?.state ?? {}),
           recording:window.maxAndroid?.state?.recorder?.active};
         })()""")
 
@@ -214,7 +216,9 @@ def key(command):
 
 
 def capture(name, world, *commands):
-    observed = wait_for(name, lambda s: s.get("world") == world and set(commands).issubset(s["keys"]))
+    view = "atlas" if world.startswith("android-atlas") else "recorder"
+    observed = wait_for(name, lambda s: s.get("world") == world and s.get("privateViews") == [view]
+                        and set(commands).issubset(s["keys"]))
     assert observed.get("title") and observed["title"] == observed.get("build"), observed
     assert observed["url"] == URL and not observed["overlays"], observed
     # The compositor can lag behind the JS scene on a software GPU.
@@ -260,7 +264,7 @@ def check_car_title():
 
 
 def exercise():
-    wait_for("native bridge", lambda s: s.get("title") and s.get("recording") is False)
+    wait_for("native bridge", lambda s: s.get("title") and s.get("native") and s.get("privateViews") == [])
     screenshot("01-title")
     check_car_title()
     # Resume clicks and Export state reads can queue behind slow courtyard
@@ -304,6 +308,8 @@ def exercise():
     capture("10-export", "android-export", "board.back")
     key("board.back")
     capture("11-return", "android-recorder", "start", "atlas")
+    key("board.back")
+    wait_for("private state release", lambda s: s.get("privateViews") == [])
 
 
 def verify_release(label, snapshot):
@@ -354,7 +360,7 @@ try:
     # WebView cache and the recorder stopped. A fresh port must reconnect.
     open_page()
     page.sock.settimeout(120)
-    wait_for("reconnected Android port", lambda s: s.get("title") and s.get("recording") is False)
+    wait_for("reconnected Android port", lambda s: s.get("title") and s.get("native") and s.get("privateViews") == [])
     activate("#immersion-prompt")
     warm = wait_for("warm mounted MAX", lambda s: s.get("playing") and s.get("build"), timeout=120)
     verify_release("warm", warm)

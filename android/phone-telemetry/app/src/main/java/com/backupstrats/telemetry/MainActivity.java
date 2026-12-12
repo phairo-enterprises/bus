@@ -27,6 +27,7 @@ public final class MainActivity extends Activity {
     private AtlasController atlas;
     // The WebView's background resource callback serves only private previews.
     private volatile boolean foreground, connected;
+    private volatile NativePanel panel=NativePanel.CLOSED;
     private String lastRecorder = "";
     private JSONObject lastAtlas;
     private CommaConnection car;
@@ -76,7 +77,7 @@ public final class MainActivity extends Activity {
             }
         });
         car=new CommaConnection(this,payload->{
-            if(!connected||!foreground||channel==null)return;
+            if(!canSend())return;
             try{channel.postMessage(new WebMessage(new JSONObject().put("car",payload).toString()));}
             catch(JSONException|IllegalStateException ignored){}
         });
@@ -124,12 +125,17 @@ public final class MainActivity extends Activity {
             if(path==null || !path.startsWith("/__android/"))return null;
             // Never send a preview URL to the public origin. Only a current
             // foreground title can request a private thumbnail by its nonce.
-            if(!hosted(u) || !connected || !foreground || request.isForMainFrame() ||
+            NativePanel current=panel;
+            if(!hosted(u) || !connected || !foreground || !current.atlas() || request.isForMainFrame() ||
                !"GET".equals(request.getMethod()) || !fromTitle(request) ||
                !path.matches("/__android/atlas/[0-9a-f]{32}\\.jpg"))return preview(null);
-            return preview(atlas.preview(path.substring(path.lastIndexOf('/')+1,path.length()-4)));
+            byte[] bytes=atlas.preview(path.substring(path.lastIndexOf('/')+1,path.length()-4));
+            return preview(connected && foreground && current==panel ? bytes : null);
         }
         @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){disconnect();}
+        @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload){
+            if(!title(url))disconnect();
+        }
         @Override public void onPageFinished(WebView view,String url){
             if(!title(url) || !url.equals(view.getUrl()) || channel!=null)return;
             WebMessagePort[] pair=view.createWebMessageChannel();
@@ -137,17 +143,29 @@ public final class MainActivity extends Activity {
             channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
                 @Override public void onMessage(WebMessagePort port, WebMessage m){
                     if(port!=channel || !title(view.getUrl()) || m.getData()==null || m.getData().length()>65536)return;
-                    if("ready".equals(m.getData())){connected=true;refreshEngine();return;}
-                    if(!foreground||!connected)return;
+                    if("ready".equals(m.getData())){connected=true;return;}
+                    if(!connected)return;
                     try {
                         JSONObject data=new JSONObject(m.getData());
                         String action=data.getString("action");
                         JSONObject args=data.getJSONObject("args");
-                        if(action.equals("car.watch")){
+                        if(action.equals("native.view")){
+                            NativePanel next=panel.select(args.getString("panel"),data.getInt("visit"));
+                            if(panel==next)return;
+                            panel=next;lastRecorder="";lastAtlas=null;
+                        }else if(action.equals("car.watch")){
+                            // Visibility callbacks may race Activity.onResume.
+                            // The reader starts only in the foreground.
                             car.watch(args.optBoolean("enabled",false),args.optBoolean("details",false));
+                            return;
+                        }else if(!foreground){
+                            return;
                         }else if(action.equals("car.permission")){
                             car.authorize();
-                        }else if(action.startsWith("atlas.")){
+                            return;
+                        }else if(!panel.accepts(action,data.getInt("visit"))){
+                            return;
+                        }else if(panel.atlas()){
                             if(!RecorderController.erasing())atlas.command(action,args);
                         } else recorder.command(action,args);
                         refreshEngine();
@@ -169,23 +187,27 @@ public final class MainActivity extends Activity {
 
     private final Runnable update=new Runnable(){
         @Override public void run(){
-            if(!connected||!foreground||channel==null)return;
+            if(!panel.active() || !canSend())return;
             try {
-                JSONObject next=recorder.snapshot(), media=atlas.snapshot();
-                String serialized=next.toString();
-                JSONObject changed=new JSONObject();
-                if(!serialized.equals(lastRecorder))changed.put("recorder",next);
-                if(media!=lastAtlas)changed.put("atlas",media);
-                if(changed.length()>0)channel.postMessage(new WebMessage(changed.toString()));
-                lastRecorder=serialized;lastAtlas=media;
+                JSONObject next=panel.atlas()?atlas.snapshot():recorder.snapshot();
+                String serialized=panel.atlas()?null:next.toString();
+                if(panel.atlas()?next!=lastAtlas:!serialized.equals(lastRecorder)){
+                    JSONObject changed=new JSONObject().put("visit",panel.visit).put(panel.name,next);
+                    channel.postMessage(new WebMessage(changed.toString()));
+                    if(panel.atlas())lastAtlas=next;
+                    else lastRecorder=serialized;
+                }
             }catch(JSONException|IllegalStateException ignored){}
-            main.postDelayed(this,600);
+            // Atlas publishes on changes. Only the visible walking display
+            // polls an independently running native recorder.
+            if(!panel.atlas())main.postDelayed(this,600);
         }
     };
-    void refreshEngine(){main.removeCallbacks(update);if(foreground&&connected)main.post(update);}
+    private boolean canSend(){return connected && foreground && channel!=null && title(game.getUrl());}
+    void refreshEngine(){main.removeCallbacks(update);if(panel.active() && canSend())main.post(update);}
     boolean resetAtlas(){return atlas.reset();}
     private void disconnect(){
-        connected=false;main.removeCallbacks(update);
+        connected=false;panel=NativePanel.CLOSED;main.removeCallbacks(update);
         if(car!=null)car.watch(false,false);
         if(channel!=null){channel.close();channel=null;}
         if(picker!=null){picker.onReceiveValue(null);picker=null;}
