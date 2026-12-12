@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {createWorldPlay} from '../plate/world-play.js';
+
+function opening(t,random=.1,ticks=168){
+  const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>random});
+  const world=createWorldPlay(game,()=>null,()=>{});
+  t.after(()=>game.destroy());
+  const start=game.start().actor,key=game.playerSavePositionKey();
+  game.step(ticks);
+  const demo=game.getState().actor;
+  assert.notEqual(demo.x,start.x);
+  assert.equal(world.canCapture(),false);
+  world.takeOver();
+  assert.deepEqual(game.getState().actor,demo);
+  assert.equal(game.getState().openingActivity,undefined);
+  assert.ok(world.canCapture());
+  return {game,world,key,demo};
+}
+
+test('an opening dash or jump can finish after takeover without replacing a parked save',t=>{
+  for(const [random,ticks] of [[.1,168],[.4,30]]){
+    const {game,world,key,demo}=opening(t,random,ticks);
+    assert.equal(game.playerSavePositionKey(),key);
+    const handoff=world.capture();
+    game.setAnalog(0,0);
+    game.press('left',false);
+    game.step(600);
+    const settled=game.getState().actor;
+    assert.notEqual(settled.x,demo.x);
+    assert.equal(settled.grounded,true);
+    assert.equal(game.playerSavePositionKey(),key);
+    assert.notEqual(world.capture().session.actor.x,handoff.session.actor.x,
+      'manual captures keep the actual live position');
+  }
+});
+
+test('admitted movement, look and explicit travel resume normal autosaves',t=>{
+  for(const input of [
+    game=>game.press('forward'),
+    game=>game.setAnalog(-1,0),
+    game=>game.press('jump'),
+    game=>game.turnAvatar(8,0),
+    game=>game.eyeManeuver('front'),
+    game=>game.placeActor({x:390,y:430,z:90},{arrival:true}),
+    game=>game.selectDevice('hollow-soul')
+  ]){
+    const {game,key}=opening(t);
+    game.step(600);
+    input(game);
+    game.step(12);
+    assert.notEqual(game.playerSavePositionKey(),key,String(input));
+    game.start({mode:'play'});
+    assert.equal(game.playerSavePositionKey(),key);
+    game.press('right');game.step(12);
+    assert.notEqual(game.playerSavePositionKey(),key);
+  }
+});
+
+test('the opening heading at a side-facing cabinet stays out of the player autosave',t=>{
+  const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.1});
+  t.after(()=>game.destroy());
+  const start=game.start({deviceId:'subgame-3'}).actor,key=game.playerSavePositionKey();
+  game.step(47);
+  assert.notEqual(game.getState().actor.lookX,start.lookX);
+  game.takeControl();game.turnAvatar(0,0);game.step(600);
+  assert.equal(game.playerSavePositionKey(),key);
+  game.turnAvatar(0,1);
+  assert.notEqual(game.playerSavePositionKey(),key);
+});
+
+test('a movement recorder branch or blocked step cannot claim title motion as player travel',t=>{
+  const {game,world,key}=opening(t);
+  const recorder=world.recorder;
+  assert.ok(recorder.freeze());
+  assert.equal(recorder.step('left',12),12);
+  assert.ok(recorder.return());
+  assert.equal(game.playerSavePositionKey(),key);
+  game.setLocalStepAdmission(()=>false);
+  game.press('right');game.step(12);
+  assert.equal(game.playerSavePositionKey(),key);
+  game.setLocalStepAdmission(()=>true);game.step(12);
+  assert.notEqual(game.playerSavePositionKey(),key);
+});

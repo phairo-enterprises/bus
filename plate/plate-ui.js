@@ -3814,16 +3814,12 @@ const localPlayerKey='max.local-demo.player-scene.v1';
 function savedLocalPlayer(){
   try{return JSON.parse(window.localStorage.getItem(localPlayerKey));}catch{return null;}
 }
-function positionKey(){
-  const {mapId,actor}=game.getState();
-  return [mapId,actor.x,actor.y,actor.z,actor.lookX,actor.lookZ,actor.lookPitch,actor.lookRoll].join('/');
-}
-const entrancePosition=positionKey();
+const entrancePosition=game.playerSavePositionKey();
 let rememberLocalPlayer=false;
 if(sandbox)demoSave.start(sandbox,()=>{
   // The title and cabinet joins must leave a previously parked save intact.
   if(!shellActive() || !world.canCapture() || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
-  if(!rememberLocalPlayer && positionKey()===entrancePosition)return;
+  if(!rememberLocalPlayer && game.playerSavePositionKey()===entrancePosition)return;
   rememberLocalPlayer=true;
   const snapshot=world.capture();
   if(snapshot)try{window.localStorage.setItem(localPlayerKey,JSON.stringify(snapshot));}catch{}

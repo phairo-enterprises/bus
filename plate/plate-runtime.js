@@ -720,6 +720,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function faceActor(x,z,pitch,roll) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    if(!parkedMovement && controller==='play')openingOrigin=null;
     actor.lookX=Math.round(x); actor.lookZ=Math.round(z);
     if(Number.isFinite(pitch))actor.lookPitch=pitch%(2*Math.PI);
     if(Number.isFinite(roll))actor.lookRoll=roll%(2*Math.PI);
@@ -739,7 +740,9 @@ export function createPlateGame(canvas, options={}) {
       invertedPitch:Math.cos(actor.lookPitch??0)<0};
   }
   function turnAvatar(dx,dy,bank){
-    return controller==='play' && driving.manual && Boolean(map.space || map.room || map.depthCourse) && turnEye(actor,dx,dy,bank);
+    const turned=controller==='play' && driving.manual && Boolean(map.space || map.room || map.depthCourse) && turnEye(actor,dx,dy,bank);
+    if(turned && !parkedMovement && (dx || dy || bank))openingOrigin=null;
+    return turned;
   }
   function eyeManeuver(id){
     return controller==='play' && driving.manual && Boolean(map.space || map.room || map.depthCourse) && startEyeManeuver(actor,id);
@@ -763,6 +766,7 @@ export function createPlateGame(canvas, options={}) {
     }
     const completing=Boolean(deferredPose);
     if (map.id===hubId && !completing) beforeDeparture();
+    if (map.id===hubId) openingOrigin=null;
     deferredPose=null;
     const flying=wireMillimetres && (pose.inVoid===true || pose.grounded===false);
     if(wireMillimetres && map.space?.plates && !flying){
@@ -956,9 +960,19 @@ export function createPlateGame(canvas, options={}) {
     stick=strength ? {x:Math.round(x*BASIS_SCALE/length),z:Math.round(y*BASIS_SCALE/length),strength} : null;
     if(stick && playClock.state)turnStick=stick;
   }
-  let openingActivities=null;
+  let openingActivities=null,openingOrigin=null;
+  // The opening route changes both position and heading. Ignore both for
+  // autosave until a player command or destination takes over. Live motion
+  // and explicit saves keep the real body and momentum across the handoff.
+  function playerSavePositionKey(){
+    if(map.id===hubId && openingOrigin?.arrival===arrival)return openingOrigin.key;
+    return [map.id,actor.x,actor.y,actor.z,actor.lookX,actor.lookZ,actor.lookPitch??0,actor.lookRoll??0].join('/');
+  }
   function demoInput() {
-    if(map.id===hubId)return {...cleanInput(),...openingActivities?.input(actor,movementTick)};
+    if(map.id===hubId){
+      if(openingActivities)openingOrigin??={arrival,key:playerSavePositionKey()};
+      return {...cleanInput(),...openingActivities?.input(actor,movementTick)};
+    }
     // Attract input is put through the same program and collision rules.
     const x=actor.x/scale;
     const edge=map.platforms.find(([left,top,width]) => actor.y===top*scale &&
@@ -1114,6 +1128,9 @@ export function createPlateGame(canvas, options={}) {
     dashDirection=null;
     turnStick=null;
     input.nookEngage=hasClutch() && Boolean(input.clutch || (!playbackScript && edges.clutch));
+    if(openingOrigin && !parkedMovement && controller==='play' && map.id===hubId &&
+        (input.left || input.right || input.forward || input.backward || input.stick || input.jump ||
+         input.dive || input.teleport || input.dash || input.nookEngage || input.crawl || actor.eyeManeuver))openingOrigin=null;
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
     if(map.depthCourse && input.stick){
@@ -1253,6 +1270,7 @@ export function createPlateGame(canvas, options={}) {
     actorName=name; selected=deviceById.get(deviceId)??PLATE_DEVICES[0];
     actor=spawnPlateBody(...hub.spawn,hub);
     cast=readZeroCast(storyFile,readStoryAbilities);
+    openingOrigin=null;
     openingActivities=mode==='demo' && mapId===hubId && options.openingActivities?
       createCourtyardActivities(options.demoRandom):null;
     controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); abilities=cast.members.gravy;
@@ -1374,7 +1392,7 @@ export function createPlateGame(canvas, options={}) {
     return driving.accept(detail,spawn);
   }
   return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
-    setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
+    playerSavePositionKey,setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
     get networkTurn(){return usesPressureTurns(map)?playTurn():null;},turnPredictions,
     configureTurn,submitTurn,notePaint:playClock.notePaint,get turnDraft(){return {...draft};},get predictionRevision(){return predictionRevision;},
     get parkedCourtyardPose(){
