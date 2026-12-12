@@ -57,6 +57,12 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       win.navigator.virtualKeyboard?.hide?.();
     }
   }
+  // A background WebView can change activeElement without delivering
+  // focusin. Never carry a pending edit or repeat into a different field.
+  function followFocus() {
+    const current=doc.activeElement;
+    if (field && current!==field && editable(current)) setField(current);
+  }
   function placeStandalone() {
     if (panel.hidden) return;
     const width=host.clientWidth || win.innerWidth, height=host.clientHeight || win.innerHeight;
@@ -112,9 +118,10 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     if (!value && start===end) return;
     if (value && el.maxLength>=0 && value.length>el.maxLength-(original.length-end+start)) return;
     const data = kind.startsWith('delete') ? null : value;
-    if (!el.dispatchEvent(new win.InputEvent('beforeinput',{inputType:kind,data,bubbles:true,cancelable:true}))) return;
+    const accepted=el.dispatchEvent(new win.InputEvent('beforeinput',{inputType:kind,data,bubbles:true,cancelable:true}));
     // A beforeinput listener can synchronously replace the field or its contents.
-    if (el!==field || el.value!==original || !editable(el)) return;
+    followFocus();
+    if (!accepted || el!==field || el.value!==original || !editable(el)) return;
     if (el.selectionStart!=null) el.setRangeText(value,start,end,'end');
     else el.value = el.value.slice(0,start)+value+el.value.slice(end);
     el.dispatchEvent(new win.InputEvent('input',{inputType:kind,data,bubbles:true}));
@@ -163,6 +170,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
   }
   function press(id,code,token) {
     if (held.has(token) || panel.hidden) return;
+    followFocus();
     if (id==='CapsLock') {if(toggles.has(id))toggles.delete(id);else toggles.add(id);updateKeys();return;}
     if (keyGrid && !editable(field)) {dismiss();return;}
     if (field && !editable(field)) setField(null);
@@ -180,6 +188,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       if (field===owner && held.get(token)===h && ['Backspace','Delete','ArrowLeft','ArrowRight'].includes(id)) {
         const repeat=()=>{
           if (held.get(token)!==h) return;
+          followFocus();
           if (field!==owner || !editable(owner)) {release(token,false);return;}
           textKey(id);
           if (held.get(token)===h) h.timer=win.setTimeout(repeat,65);

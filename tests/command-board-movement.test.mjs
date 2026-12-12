@@ -1026,6 +1026,31 @@ test('field editing drops a pending change if beforeinput replaces or invalidate
   }
 });
 
+test('field editing follows activeElement when a WebView focus transfer omits focusin',()=>{
+  for(const when of ['beforeinput','repeat','between presses']){
+    const f=fieldFixture(),a=f.field('abc'),b=f.field('XYZ');
+    f.board.openField(a);
+    const transfer=()=>{f.doc.activeElement=b;};
+    if(when==='beforeinput'){
+      a.addEventListener('beforeinput',transfer);
+      f.tap('KeyW');
+      assert.deepEqual(a.events,['beforeinput']);
+    }else if(when==='repeat'){
+      f.press('Backspace');transfer();f.tick();f.release();
+      assert.deepEqual(a.events,['beforeinput','input']);
+    }else transfer();
+    assert.equal(b.value,'XYZ');
+    f.tap('KeyS');
+    assert.deepEqual([a.value,b.value],[when==='repeat'?'ab':'abc','XYZs']);
+    assert.ok(f.board.editingField===b);
+    f.board.back();
+    assert.ok(f.doc.activeElement===b);
+    assert.equal(a.getAttribute('inputmode'),null);
+    assert.equal(b.getAttribute('inputmode'),null);
+    assert.deepEqual(f.keys,[]);
+  }
+});
+
 test('field editing replaces the active editor without making it its own return page',()=>{
   const f=fieldFixture(),a=f.field('abc'),b=f.field('XYZ');
   f.board.openField(a);f.board.openField(b);f.tap('KeyW');f.board.back();
