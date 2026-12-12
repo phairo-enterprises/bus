@@ -46,3 +46,37 @@ test('a two-triangle slab assigns each display pixel to the pitch of its own sur
     assert.ok(used.size>3);
   }
 });
+
+test('duplicate rounded roots and clipped conics retain a single pitch at every destination pixel',t=>{
+  const previous=globalThis.Path2D;
+  class Path {
+    rows=[];
+    rect(x,y,w,h){this.rows.push([x,y,x+w,y+h]);}
+  }
+  globalThis.Path2D=Path;
+  t.after(()=>{if(previous)globalThis.Path2D=previous;else delete globalThis.Path2D;});
+  const w=47,h=83,core=8.375,radius=24,origin=new T.Vector3(0,0,0);
+  const camera=new T.PerspectiveCamera(64,w/h,.1,1000);
+  camera.position.set(18,21,39);camera.lookAt(origin);camera.rotateZ(-.41);camera.updateMatrixWorld();
+  const p=new T.Vector3(-60,-60,-18),q=new T.Vector3(60,-60,18),r=new T.Vector3(0,120,0);
+  const plane=new T.Plane().setFromCoplanarPoints(p,q,r);
+  const ray=new T.Raycaster(),hit=new T.Vector3();
+  for(const [px,py] of [[1,23],[9,13],[37,104],[96,173]]){
+    const f={p:world(p),q:world(q),r:world(r)};
+    const sx=px/w,sy=py/h;
+    createCanvasCenterSampler(T,origin,radius,core,cameraBasis(camera),w,h,sx,sy)(f);
+    const grid=new Float64Array(px*py);
+    for(const {pitch,clip} of f.surfacePlane)for(const [l,top,right,bottom] of clip.rows){
+      for(let y=Math.round(top*sy);y<Math.round(bottom*sy);y++)for(let x=Math.round(l*sx);x<Math.round(right*sx);x++){
+        const i=y*px+x;
+        assert.equal(grid[i],0);
+        grid[i]=pitch;
+      }
+    }
+    for(let y=0;y<py;y++)for(let x=0;x<px;x++){
+      ray.setFromCamera({x:2*(x+.5)/px-1,y:1-2*(y+.5)/py},camera);
+      assert.ok(ray.ray.intersectPlane(plane,hit));
+      assert.equal(grid[y*px+x],centerRasterPitch(core,hit.distanceTo(origin)/radius));
+    }
+  }
+});

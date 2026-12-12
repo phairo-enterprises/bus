@@ -42,41 +42,57 @@ function surfaceMasks(normal,point,origin,radii,pitches,view,width,height,scaleX
   const ax=ox*nx+k,ay=oy*nx,az=oz*nx;
   const widthPx=Math.round(width*scaleX),heightPx=Math.round(height*scaleY);
   const bands=pitches.map(pitch=>({pitch,clip:new Path2D()}));
-  const roots=[],last=[];
+  const squared=radii.map(r=>r*r),quadratic=squared.map(r2=>ax*ax+ay*ay+az*az-r2*nx*nx);
+  // Two conic intersections per radius, plus the outside span. Reuse the
+  // integer endpoints and band numbers across all display scanlines.
+  if(!widthPx)return bands;
+  const roots=new Float64Array(2*radii.length+2);
+  let count=0,lastCount=0,start=0;
+  let spans=new Float64Array(2*roots.length),last=new Float64Array(spans.length);
   function boundary(x){
     const pixel=Math.ceil((width/2+x*focal)*scaleX-.5);
-    if(pixel>0 && pixel<widthPx)roots.push(pixel);
+    if(!(pixel>0 && pixel<widthPx))return;
+    let index=count;
+    while(roots[index-1]>pixel)index--;
+    if(roots[index-1]===pixel)return;
+    for(let i=count;i>index;i--)roots[i]=roots[i-1];
+    roots[index]=pixel;count++;
   }
   function close(row){
-    for(const span of last)
-      bands[span.band].clip.rect(span.x/scaleX,span.start/scaleY,(span.end-span.x)/scaleX,(row-span.start)/scaleY);
-    last.length=0;
+    let x=0;
+    for(let i=0;i<lastCount;i++){
+      const end=last[2*i],band=last[2*i+1];
+      bands[band].clip.rect(x/scaleX,start/scaleY,(end-x)/scaleX,(row-start)/scaleY);
+      x=end;
+    }
   }
   for(let row=0;row<heightPx;row++){
     const y=(height/2-(row+.5)/scaleY)/focal,d=ny*y+nz;
     const bx=ox*d,by=oy*d+k*y,bz=oz*d+k;
-    roots.length=0;roots.push(0,widthPx);
-    for(const radius of radii){
-      const r2=radius*radius;
-      const a=ax*ax+ay*ay+az*az-r2*nx*nx;
-      const b=ax*bx+ay*by+az*bz-r2*nx*d;
-      const c=bx*bx+by*by+bz*bz-r2*d*d;
+    count=1;
+    const linear=ax*bx+ay*by+az*bz,constant=bx*bx+by*by+bz*bz;
+    for(let i=0;i<squared.length;i++){
+      const r2=squared[i],a=quadratic[i];
+      const b=linear-r2*nx*d;
+      const c=constant-r2*d*d;
       if(Math.abs(a)<1e-12){if(b)boundary(-c/(2*b));continue;}
       const disc=b*b-a*c;
       if(disc>0){const s=Math.sqrt(disc);boundary((-b-s)/a);boundary((-b+s)/a);}
     }
-    roots.sort((a,b)=>a-b);
-    const spans=[];
-    for(let i=1;i<roots.length;i++){
-      const left=roots[i-1],end=roots[i];if(end===left)continue;
+    roots[count]=widthPx;
+    let identical=lastCount===count;
+    for(let i=0;i<count;i++){
+      const left=roots[i],end=roots[i+1];
       const x=((left+end)/(2*scaleX)-width/2)/focal,depth=k/(nx*x+d);
       const dx=ox+x*depth,dy=oy+y*depth,dz=oz+depth;
       const distance=dx*dx+dy*dy+dz*dz;
-      let band=0;while(band<radii.length && distance>=radii[band]**2)band++;
-      spans.push({x:left,end,band,start:row});
+      let band=0;while(band<squared.length && distance>=squared[band])band++;
+      spans[2*i]=end;spans[2*i+1]=band;
+      if(identical && (last[2*i]!==end || last[2*i+1]!==band))identical=false;
     }
-    if(last.length===spans.length && last.every((s,i)=>s.x===spans[i].x && s.end===spans[i].end && s.band===spans[i].band))continue;
-    close(row);last.push(...spans);
+    if(identical)continue;
+    close(row);start=row;lastCount=count;
+    const previous=last;last=spans;spans=previous;
   }
   close(heightPx);
   return bands;
