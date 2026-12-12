@@ -11,7 +11,10 @@ test('cabinet titles use the display face and refresh measured bounds after a la
     style:{},setAttribute(){},append(node){nodes.push(node);},remove(){removed=true;},
     get offsetWidth(){return 140;},get offsetHeight(){reads++;return height;}
   })};
+  const faces=[];
+  fonts.load=face=>{faces.push(face);return Promise.reject(new Error('offline'));};
   const labels=courtLabels(T,{ownerDocument:doc,after(box){root=box;}});
+  assert.deepEqual(faces,['12px "Locus Bitmap"']);
   const device={id:'arcade',name:'Rat Race',x:0,y:105,z:0,normalX:0,normalZ:1,color:0x2266ee};
   const camera=new T.PerspectiveCamera(60,1,1,1000);
   camera.position.z=240;camera.updateMatrixWorld();

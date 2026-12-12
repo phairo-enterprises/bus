@@ -75,6 +75,9 @@ export function courtLabels(T,canvas) {
   root.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden';
   canvas.after(root);
   const pin=new T.Vector3(), ray=new T.Ray(), box=new T.Box3(), hit=new T.Vector3();
+  // Start the existing keyboard face before hidden names become visible.
+  // Keep entrance and fallback behavior independent of the font request.
+  doc.fonts?.load?.('12px "Locus Bitmap"')?.catch(()=>{});
   const labels=new Map();
   let sizes=new WeakMap();
   // A late display face can reflow a multi-line name at the same width.
