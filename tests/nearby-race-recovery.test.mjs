@@ -126,3 +126,34 @@ test('an expired invitation never retries an open request',async t=>{
   assert.equal(f.pcs[0].connectionState,'closed');
   assert.deepEqual(f.signals.map(m=>m.op),['offer','open']);
 });
+
+test('busy speech links keep active channels through reordering, withdrawal and permission changes',t=>{
+  const closed=[],opened=[];
+  class Peer {
+    constructor(){this.index=opened.length;opened.push(this);}
+    close(){closed.push(this.index);}
+  }
+  const browser={crypto,RTCPeerConnection:Peer,setTimeout:()=>1,clearTimeout(){},clearInterval(){}};
+  const session=createNearbyPeers(browser,async()=>{throw Error('Unexpected signal');});
+  t.after(()=>session.reset());
+  const order=Array.from({length:99},(_,i)=>i);
+  function observe(indices,spatialWhisper=1) {
+    let lookups=0;
+    const links=indices.map(i=>({kind:'hearing',phase:'open',peer:'seat-'+i,
+      get id(){lookups++;return 'channel-'+i;}}));
+    session.observe({peers:[],links,spatialWhisper});
+    return lookups;
+  }
+  observe(order);
+  assert.equal(opened.length,99);
+  assert.ok(observe(order)<5*order.length);
+  assert.ok(observe([...order].reverse())<5*order.length);
+  assert.deepEqual(closed,[]);
+  observe(order.filter(i=>i!==0 && i!==49 && i!==98));
+  assert.deepEqual(closed,[0,49,98]);
+  observe(order);
+  assert.equal(opened.length,102);
+  observe(order,0);
+  assert.equal(closed.length,102);
+  assert.equal(new Set(closed).size,102);
+});

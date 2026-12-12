@@ -154,6 +154,46 @@ test('two visible household residents can pass each other without blinking out',
   }finally{sandbox.housing.destroy();game.destroy();}
 });
 
+test('in-place seat edits replace covered slots while pose and order changes retain membership',()=>{
+  const sandbox=createWorldSandbox(device()),population=sandbox.population,game=createPlateGame(null);
+  const {map,actor}=game.start({mode:'play'});
+  try{
+    const visitor={...actor,id:'visitor',kind:'player'},seats=[visitor,{...actor,id:'member',kind:'strawman'}];
+    const occupied=()=>{
+      population.view(map,actor,seats);
+      return Array.from({length:99},(_,i)=>i+1).filter(i=>!population.residentDining('human',i));
+    };
+    const before=occupied();assert.equal(before.length,2);
+    visitor.x+=128;seats.reverse();assert.deepEqual(occupied(),before);
+    visitor.id='alternate';assert.notDeepEqual(occupied(),before);
+    visitor.kind='bot';assert.equal(occupied().length,1);assert.equal(population.counts().networkBots,1);
+    visitor.kind='plate';assert.equal(occupied().length,1);assert.equal(population.counts().networkBots,0);
+    seats.length=0;assert.deepEqual(occupied(),[]);
+  }finally{sandbox.housing.destroy();game.destroy();}
+});
+
+test('a changed route index, remote readers and relocated households refresh in the current cell',()=>{
+  const sandbox=createWorldSandbox(device()),population=sandbox.population,game=createPlateGame(null);
+  const {map,actor}=game.start({mode:'play'});
+  try{
+    assert.ok(population.view(map,actor).length);
+    const eye={...actor,lookX:0,lookY:0,lookZ:1,fov:76},remote={...eye,x:1000000,z:1000000};
+    assert.deepEqual(population.scoped(remote),[]);
+    const reader={readerId:'sandbox-B0999',phase:'reading',position:{x:remote.x,y:remote.y,z:remote.z+80}};
+    population.setNewsReaders([reader]);
+    assert.deepEqual(population.scoped(remote).map(p=>p.id),[reader.readerId]);
+    population.setNewsReaders([]);
+    const resident={id:'sandbox-B0753',ordinal:752,x:remote.x,y:remote.y,z:remote.z+160};
+    population.setResidents([resident]);
+    assert.deepEqual(population.scoped(remote).map(p=>p.id),[resident.id]);
+    population.setResidents([]);assert.deepEqual(population.scoped(remote),[]);
+    assert.ok(population.scoped(eye).length);
+    const empty={...map,space:{...map.space,populationSites:[]}};
+    assert.deepEqual(population.view(empty,actor),[]);
+    assert.ok(population.view(map,actor).length);
+  }finally{sandbox.housing.destroy();game.destroy();}
+});
+
 test('the spawn also sees individual route bodies through the donut and outside it',()=>{
   const sandbox=createWorldSandbox(device()),game=createPlateGame(null);
   try{

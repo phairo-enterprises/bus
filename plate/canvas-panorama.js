@@ -74,42 +74,58 @@ export function visibleWorldPrimitive(a,b,c,emit){
 }
 
 // Clip only the positive half for an inverse shadow mask. The original
-// textured triangle still reaches the painter unchanged. Each scratch vertex
-// holds [world x,y,z, homogeneous x,y,depth, screen x,y]. Keep the original
-// screen coordinates on unsplit edges and divide new positions after mixing.
+// textured triangle still reaches the painter unchanged. Store world and
+// homogeneous coordinates only. Divide new vertices after all planes have
+// clipped the polygon and keep original screen positions on unsplit edges.
 function emitMaskedTriangle(p,q,r,width,height,blockers,emit){
-  const stride=8,source=[0,stride,2*stride],left=[],right=[],dist=[],masks=[];
-  const points=[p.wx,p.wy,p.wz,p.hx,p.hy,p.d,p.x,p.y,
-    q.wx,q.wy,q.wz,q.hx,q.hy,q.d,q.x,q.y,
-    r.wx,r.wy,r.wz,r.hx,r.hy,r.d,r.x,r.y];
+  const stride=6,source=[0,stride,2*stride],left=[],right=[],dist=[],masks=[];
+  const points=[p.wx,p.wy,p.wz,p.hx,p.hy,p.d,
+    q.wx,q.wy,q.wz,q.hx,q.hy,q.d,
+    r.wx,r.wy,r.wz,r.hx,r.hy,r.d];
   nextShadow: for(const shadow of blockers){
     // Paths copy coordinates immediately. Reuse the same scratch space for
     // every shadow, keeping just the current and next polygon indices.
     let polygon=source,count=3,used=3*stride;
     for(const plane of shadow){
-      const n=plane.normal;
-      let front=false,outside=false;
-      for(let i=0;i<count;i++){
-        const k=polygon[i],d=n.x*points[k]+n.y*points[k+1]+n.z*points[k+2]+plane.constant;
-        dist[i]=d;
+      // Every surviving polygon still has at least three vertices. Keep
+      // those distances local and store only the additional cuts in dist.
+      const n=plane.normal,nx=n.x,ny=n.y,nz=n.z,offset=plane.constant;
+      const a=polygon[0],b=polygon[1],c=polygon[2];
+      const da=nx*points[a]+ny*points[a+1]+nz*points[a+2]+offset;
+      const db=nx*points[b]+ny*points[b+1]+nz*points[b+2]+offset;
+      const dc=nx*points[c]+ny*points[c+1]+nz*points[c+2]+offset;
+      let front=!(da<=0 && db<=0 && dc<=0),outside=da<0 || db<0 || dc<0;
+      for(let i=3;i<count;i++){
+        const k=polygon[i],d=nx*points[k]+ny*points[k+1]+nz*points[k+2]+offset;
+        dist[i-3]=d;
         if(!(d<=0))front=true;
         if(d<0)outside=true;
       }
-      // Preserve the distinction between a grazing edge and an interior cut.
+      // Preserve the distinction between grazing and crossing.
       if(!front)continue nextShadow;
       if(!outside)continue;
       const out=polygon===left?right:left;
       let next=0;
-      for(let i=0;i<count;i++){
-        const a=polygon[i],da=dist[i],j=(i+1)%count,db=dist[j];
-        if(da>=0)out[next++]=a;
-        if((da>0 && db<0) || (da<0 && db>0)){
-          const b=polygon[j],t=da/(da-db);
-          for(let k=0;k<6;k++)points[used+k]=points[a+k]+(points[b+k]-points[a+k])*t;
-          points[used+6]=points[used+3]/points[used+5];
-          points[used+7]=points[used+4]/points[used+5];
+      if(da>=0)out[next++]=a;
+      if((da>0 && db<0) || (da<0 && db>0)){
+        maskIntersection(points,used,a,b,da/(da-db));
+        out[next++]=used;used+=stride;
+      }
+      if(db>=0)out[next++]=b;
+      if((db>0 && dc<0) || (db<0 && dc>0)){
+        maskIntersection(points,used,b,c,db/(db-dc));
+        out[next++]=used;used+=stride;
+      }
+      // Follow the remaining edges, closing at the original first vertex.
+      let from=c,dFrom=dc;
+      for(let i=3;i<=count;i++){
+        const to=i===count?a:polygon[i],dTo=i===count?da:dist[i-3];
+        if(dFrom>=0)out[next++]=from;
+        if((dFrom>0 && dTo<0) || (dFrom<0 && dTo>0)){
+          maskIntersection(points,used,from,to,dFrom/(dFrom-dTo));
           out[next++]=used;used+=stride;
         }
+        from=to;dFrom=dTo;
       }
       if(next<3)continue nextShadow;
       polygon=out;count=next;
@@ -117,11 +133,24 @@ function emitMaskedTriangle(p,q,r,width,height,blockers,emit){
     if(polygon===source)return;
     // Intersecting inverse paths subtracts the union of overlapping shadows.
     const mask=new Path2D();mask.rect(-1,-1,width+2,height+2);
-    mask.moveTo(points[polygon[0]+6],points[polygon[0]+7]);
-    for(let i=1;i<count;i++)mask.lineTo(points[polygon[i]+6],points[polygon[i]+7]);
+    for(let i=0;i<count;i++){
+      const k=polygon[i],vertex=k===0?p:k===stride?q:k===2*stride?r:null;
+      const x=vertex?vertex.x:points[k+3]/points[k+5];
+      const y=vertex?vertex.y:points[k+4]/points[k+5];
+      if(i)mask.lineTo(x,y);else mask.moveTo(x,y);
+    }
     mask.closePath();masks.push(mask);
   }
   emit(p,q,r,masks.length?masks:null);
+}
+
+function maskIntersection(points,used,a,b,t){
+  points[used]=points[a]+(points[b]-points[a])*t;
+  points[used+1]=points[a+1]+(points[b+1]-points[a+1])*t;
+  points[used+2]=points[a+2]+(points[b+2]-points[a+2])*t;
+  points[used+3]=points[a+3]+(points[b+3]-points[a+3])*t;
+  points[used+4]=points[a+4]+(points[b+4]-points[a+4])*t;
+  points[used+5]=points[a+5]+(points[b+5]-points[a+5])*t;
 }
 
 export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){

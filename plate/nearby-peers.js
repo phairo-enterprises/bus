@@ -71,9 +71,11 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     if(!a || !connected(a) || a.channel?.readyState!=='open')throw Object.assign(Error('Waiting for a listener to connect.'),{peerTransport:true});
     if(a.channel.bufferedAmount>limit)throw Object.assign(Error('The peer channel is congested.'),{peerTransport:true});
   }
-  function send(a,m){
+  function send(a,m,encoded){
     ready(a,m.t==='entry-part'?1024*1024:131072);
-    const data=JSON.stringify(m),size=bytes(data);
+    const saved=encoded?.get(m);
+    const data=saved?.data??JSON.stringify(m),size=saved?.size??bytes(data);
+    if(encoded && !saved)encoded.set(m,{data,size});
     try{a.channel.send(data);}catch(e){account(m.t,size,false,'failed');throw Object.assign(Error(e.message),{peerTransport:true});}
     account(m.t,size,false,'sent');
   }
@@ -243,7 +245,15 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       if(a?.turnDriver)a.turnDriver.observe(l.turn);
     }
     deliver();
-    for(const a of connections.values())if(!current.some(l=>l.id===a.id))detach(a,'',false);
+    // Stable host order needs one comparison per link. Reordered or withdrawn
+    // links share a single lookup for the remaining connections.
+    let index=0,listed;
+    for(const a of connections.values()){
+      if(!listed && index<current.length && current[index++].id===a.id)continue;
+      listed??=new Set(current.map(l=>l.id));
+      // Preserve strict ID equality even for malformed in-memory input.
+      if(!listed.has(a.id) || Number.isNaN(a.id))detach(a,'',false);
+    }
     if(browser.RTCPeerConnection)for(const link of current)void connect(link);
   }
   async function utteranceGrant(a,eventId,review){
@@ -313,7 +323,10 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       const deliverAll=()=>{
         if(!samePose(readPose(),grant.anchor))throw Error('The speaker could not reach the whisper coordinates.');
         review?.(here,a,audience);
-        for(const link of audience){for(const packet of packets)send(link,packet);sent++;}
+        // The approved recipients share the exact packet bytes. Keep encoding
+        // local to this delivery, with readiness and accounting per send.
+        const encoded=audience.length>1?new Map():null;
+        for(const link of audience){for(const packet of packets)send(link,packet,encoded);sent++;}
       };
       const spoke=here?(deliverAll(),true):visit(grant.anchor,deliverAll,a.room??'world');
       if(!spoke)throw Error('Return to the shared location to speak here.');

@@ -39,6 +39,19 @@ test('overlapping partial shadows keep independent paths and original textured v
   ]);
 });
 
+test('a six-corner cut keeps edge order and an adjacent mask preserves the original projected vertex',t=>{
+  record(t);
+  const a=vertex(-2,-2,2,0,0),b=vertex(2,-2,2,1,0),c=vertex(0,2,2,.5,1);
+  b.x=110.25;b.y=109.75;
+  const bounds=[plane(1,0,0,1),plane(-1,0,0,1),plane(0,1,0,1),plane(0,-1,0,1)];
+  const [{masks}]=draw(a,b,c,[bounds,[plane(1,0,0)]]);
+  assert.deepEqual(masks.map(m=>m.path),[
+    [['rect',-1,-1,202,202],['move',105,105],['line',105,100],['line',102.5,95],
+      ['line',97.5,95],['line',95,100],['line',95,105],['close']],
+    [['rect',-1,-1,202,202],['move',100,110],['line',110.25,109.75],['line',100,90],['close']]
+  ]);
+});
+
 test('optical near clipping preserves the shared UV seam and projected mask edge across both triangles',t=>{
   record(t);
   const a=vertex(-2,-1,-1,0,0),b=vertex(2,-1,3,1,0),c=vertex(2,1,3,1,1);
