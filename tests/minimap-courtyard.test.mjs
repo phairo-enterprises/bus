@@ -80,8 +80,10 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     assert.ok(board);
     const exterior={...hub.jungleGround.exterior,plates:[board],solids:[],roundSolids:[],
       terrainPreview:null,courtyardResidency:null};
+    const seats=Array.from({length:100},(_,i)=>({number:i+1,normal:[0,-1,0],forward:[0,0,-1],
+      width:36,depth:40,surface:[course.spawn[0]+(i%2)*44,course.spawn[1],course.space.spawnZ+Math.floor(i/2)*44]}));
     const map={...hub,worldFoundation:true,worldLayout:{places:[],space:exterior},
-      jungleGround:{...hub.jungleGround,exterior}};
+      sharedJungle:{...course,lineup:{seats}},jungleGround:{...hub.jungleGround,exterior}};
     const devices=state.devices.slice(0,1);
     renderer=create(graphics(t));
     function draw(current,trial=false,visible=true){
@@ -98,6 +100,11 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     const device=parts=>parts.find(p=>p.cabinetRoot?.userData.cabinetId===devices[0].id);
     const isBoard=p=>p.model?.userData.plateId===board.id;
     const landmarks=parts=>parts.map(p=>p.model?.userData.landmarkId).filter(Boolean);
+    const blocks=parts=>parts.filter(p=>p.model?.name==='Starting blocks').map(p=>p.model);
+    const [fixed]=blocks(inside);
+    assert.equal(blocks(inside).length,1);
+    assert.ok(fixed.userData.staticGround && !fixed.material.map);
+    assert.equal(fixed.geometry.index.count,4048*3);
     assert.ok(ground(inside).length>0);
     for(const piece of ground(inside)){
       assert.ok(piece.geometry.getAttribute('color'),'the surveyed face inks are native vertex colors');
@@ -110,8 +117,11 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     assert.equal(ground(hidden).length,ground(inside).length);
     assert.ok(ground(hidden).every((p,i)=>p===ground(inside)[i]));
     assert.ok(!device(hidden) && !hidden.some(isBoard));
+    assert.equal(blocks(hidden)[0],fixed);
     const restored=draw(map,true,true);
     assert.equal(device(restored).cabinetRoot,device(inside).cabinetRoot);
+    assert.equal(blocks(restored)[0],fixed);
+    assert.equal(blocks(draw(map))[0],fixed);
     assert.ok(restored.some(isBoard));
     devices[0]={...devices[0],x:905,y:199,z:163,yaw:.3};
     const moved=device(draw(map)).cabinetRoot;
@@ -119,7 +129,8 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     assert.equal(moved.rotation.y,.3);
     devices[0].x+=12;
     assert.equal(device(draw(map)).cabinetRoot.position.x,917);
-    const archive=draw({...map,worldFoundation:false});
+    const archive=draw({...map,worldFoundation:false,sharedJungle:{...course,lineup:undefined}});
+    assert.equal(blocks(archive).length,0);
     assert.ok(landmarks(archive).length>0);
     assert.ok(archive.length>inside.length);
     assert.equal(draw(map).length,inside.length);
