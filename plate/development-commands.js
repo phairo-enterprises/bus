@@ -1,9 +1,18 @@
-import {selectedScene,selectSceneFile,readDeviceScene,writeDeviceScene,downloadScene,parseSceneSnapshot} from '../world/scene-snapshots.js';
+import {selectedScene,selectSceneFile,selectCatalogScene,downloadScene,parseSceneSnapshot} from '../world/scene-snapshots.js';
+import {sceneCatalog} from '../world/scene-catalog.js';
 
 export function openDevelopmentCommands(ctx,note=''){
   const refresh=message=>openDevelopmentCommands(ctx,message);
   const file=selectedScene();
   const scene=file && (file.branch??parseSceneSnapshot(file.text));
+  const catalog=()=>sceneCatalog({storage:localStorage,validate:parseSceneSnapshot});
+  function commit(operation,done){
+    const current=ctx.currentVisit?.()??(()=>true);
+    const accept=result=>{if(current() && selectedScene()===file)done(result);};
+    const value=operation();
+    if(!value?.then)return accept(value);
+    return value.then(accept,error=>{if(current())throw error;});
+  }
   const capture=()=>{
     const value=ctx.world.capture();
     if(!value)throw Error('The current scene cannot be saved. Enter a local World activity.');
@@ -11,31 +20,66 @@ export function openDevelopmentCommands(ctx,note=''){
     if(new Blob([text]).size>36e6)throw Error('The snapshot exceeds 36 MB.');
     return {text,name:'worlds-fastest-'+value.app.room+'-'+value.session.tick+'.json'};
   };
+  function save(name){
+    const data=capture();
+    const fresh=name!==undefined || !file?.id;
+    return commit(()=>catalog().save({
+      ...(fresh?{name:name??('Scene '+sceneTitle(data))}:{id:file.id,version:file.version}),
+      text:data.text,sourceId:file?.sourceId,original:file?.imported?file:null
+    }),entry=>{
+      const source=entry.sourceId?{filename:file.filename,text:file.text}:{filename:data.name,text:data.text};
+      selectCatalogScene({...source,...entry});
+      refresh('Saved '+entry.name);
+    });
+  }
+  function sceneTitle(data){return data.name.replace(/^worlds-fastest-|\.json$/g,'');}
+  function reopen(id){
+    return commit(()=>catalog().open(id),entry=>{
+      selectCatalogScene(entry);
+      refresh('Opened '+entry.name+' · Resume to enter');
+    });
+  }
+  function choose(){
+    return commit(()=>catalog().list(),rows=>{
+      function page(start){
+        const items=rows.slice(start,start+8).map(row=>({id:'scene-'+row.id,
+          label:row.name+' · '+row.tick+' · '+row.id.slice(0,6),run:()=>reopen(row.id)}));
+        if(start>0)items.push({id:'previous',label:'Previous scenes',run:()=>page(start-8)});
+        if(start+8<rows.length)items.push({id:'next',label:'More scenes',run:()=>page(start+8)});
+        ctx.show({id:'dev-scenes',title:'Saved scenes',description:rows.length?'Choose a scene to open':'No saved scenes',items,back:()=>refresh()});
+      }
+      page(0);
+    });
+  }
+  let request=0;
   function importFile(){
+    const owner=++request,visit=ctx.currentVisit();
+    const current=()=>request===owner && visit();
     const picker=document.createElement('input');
     picker.type='file';picker.accept='.json,application/json';
     picker.onchange=async()=>{
       try{
         const chosen=picker.files[0];
-        if(!chosen)return;
+        if(!chosen || !current())return;
         if(chosen.size>36e6)throw Error('The snapshot exceeds 36 MB.');
-        const text=await chosen.text();
-        if(!ctx.isPage('dev-saved-work'))return;
+        const text=chosen.arrayBuffer?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await chosen.arrayBuffer()):await chosen.text();
+        if(!current() || selectedScene()!==file)return;
         selectSceneFile(text,chosen.name);refresh();
-      }catch(error){ctx.toast(error.message);}
+      }catch(error){if(current())ctx.toast(error.message);}
     };
     picker.click();
   }
   ctx.show({id:'dev-saved-work',title:'Saved work',back:ctx.back,
-    description:[note,file && file.filename,scene && 'Tick '+scene.session.tick].filter(Boolean).join(' · '),
+    description:[note,file?.name??file?.filename,scene && 'Tick '+scene.session.tick].filter(Boolean).join(' · '),
     items:[
-      {id:'save',label:'Save current scene',disabled:!ctx.world.canCapture(),run:()=>{
-        const data=capture();
-        writeDeviceScene(localStorage,data.text);
-        if(!file)selectSceneFile(data.text,data.name);
-        refresh('Saved '+data.name+' on this device');
-      }},
-      {id:'open',label:'Open device save',run:()=>{readDeviceScene(localStorage);refresh();}},
+      {id:'save',label:file?.id?'Save to '+file.name:'Save current scene',disabled:!ctx.world.canCapture(),run:()=>save()},
+      {id:'save-as',label:'Save As',disabled:!ctx.world.canCapture(),run:()=>ctx.edit('New scene name',file?.name??'',save,()=>refresh())},
+      {id:'choose',label:'Choose saved scene',run:choose},
+      {id:'open',label:'Open latest save',run:()=>reopen()},
+      {id:'rename',label:'Rename selected scene',disabled:!file?.id,run:()=>ctx.edit('Scene name',file.name,
+        name=>commit(()=>catalog().rename(file.id,name,file.version),row=>{
+          selectCatalogScene({...file,...row});refresh('Renamed '+row.name);
+        }),()=>refresh())},
       {id:'import',label:'Import snapshot',run:importFile},
       {id:'resume',label:'Resume selected scene',disabled:!scene,run:()=>ctx.resumeSnapshot(structuredClone(scene))},
       {id:'export',label:'Export original snapshot',disabled:!file,run:()=>downloadScene(file.text,file.filename)},

@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {IDBFactory} from 'fake-indexeddb';
+import {sceneCatalog} from '../world/scene-catalog.js';
+import {parseSceneSnapshot,selectedScene,selectSceneFile} from '../world/scene-snapshots.js';
+import {openDevelopmentCommands} from '../plate/development-commands.js';
+
+const snapshot=tick=>({format:'wf-plate-scene-1',app:{room:'world'},
+  session:{format:'wf-plate-session-1',tick,actor:{x:tick,y:2,z:3}}});
+const bytes=tick=>JSON.stringify(snapshot(tick),null,2);
+function setup(factory){
+  const records=new Map([['wf-local-save-v1',bytes(3)]]);
+  const storage={getItem:key=>records.get(key),setItem:(k,v)=>records.set(k,v)};
+  return {storage,open:()=>sceneCatalog({factory,storage,validate:parseSceneSnapshot})};
+}
+test('device migration, independent revisions and immutable source survive reopening IndexedDB',async()=>{
+  const {storage,open}=setup(new IDBFactory());
+  const original={text:'\uFEFF'+bytes(10),filename:'input.json'};
+  const a=await open().save({name:'Morning',text:bytes(12),original});
+  const b=await open().save({name:'Noon',text:bytes(17),sourceId:a.sourceId});
+  const renamed=await open().rename(b.id,'Afternoon',b.version);
+  await open().save({id:a.id,version:a.version,text:bytes(40)});
+  assert.equal((await open().open()).tick,40);
+  assert.equal((await open().open(b.id)).branch.session.tick,17);
+  assert.equal((await open().open(a.id)).text,original.text);
+  assert.equal((await open().open(b.id)).text,original.text);
+  assert.equal((await open().open('legacy')).text,bytes(3));
+  assert.equal(storage.getItem('wf-local-save-v1'),bytes(3));
+  await assert.rejects(open().save({id:b.id,version:b.version,text:bytes(63)}),/another tab/);
+  assert.deepEqual((await open().list()).map(r=>r.name),['Device save','Morning','Afternoon']);
+  assert.equal(renamed.id,b.id);
+  assert.ok((await open().list()).every(r=>!('text' in r || 'branch' in r)));
+});
+test('failed catalog writes preserve working scene, current selection and legacy slot',()=>{
+  const {storage,open}=setup(null);
+  const a=open().save({name:'First',text:bytes(4)});
+  storage.setItem=()=>{throw Error('quota');};
+  assert.throws(()=>open().save({id:a.id,version:a.version,text:bytes(9)}),/quota/);
+  assert.throws(()=>open().rename(a.id,'Lost',a.version),/quota/);
+  assert.equal(open().open().tick,4);
+  assert.equal(open().open().name,'First');
+  assert.equal(storage.getItem('wf-local-save-v1'),bytes(3));
+});
+test('Saved work keyboard saves, chooses, renames, resumes, and ignores a closed visit',async t=>{
+  const {storage}=setup(null);
+  for(const [key,value] of [['localStorage',storage],['indexedDB',new IDBFactory()]]){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);
+  }
+  let page,submit,resumed,tick=16,visit=0;
+  const ctx={show:next=>{page=next;visit++;},edit:(name,value,accept)=>{submit=accept;visit++;},
+    currentVisit(){const id=visit;return ()=>id===visit;},resumeSnapshot:value=>resumed=value,
+    world:{capture:()=>snapshot(tick),canCapture:()=>true},pinsAvailable:()=>false};
+  const run=id=>page.items.find(x=>x.id===id).run();
+  selectSceneFile(bytes(1),'raw.json');
+  openDevelopmentCommands(ctx);
+  run('save-as');await submit('First');
+  const id=selectedScene().id;
+  tick=28;
+  run('save-as');await submit('Second');
+  run('rename');await submit('Second scene');
+  assert.equal(selectedScene().name,'Second scene');
+  await run('choose');await run('scene-'+id);run('resume');
+  assert.deepEqual(resumed,snapshot(16));
+  assert.equal(selectedScene().text,bytes(1));
+  const pending=run('open');visit++;await pending;
+  assert.equal(selectedScene().id,id);
+});
+
+test('storage that discards a write never reports a confirmed scene or rename',()=>{
+  const {storage,open}=setup(null);
+  const a=open().save({name:'First',text:bytes(4)});
+  storage.setItem=()=>{};
+  assert.throws(()=>open().save({id:a.id,version:a.version,text:bytes(9)}),/confirmed/);
+  assert.throws(()=>open().rename(a.id,'Lost',a.version),/confirmed/);
+  assert.equal(open().open().tick,4);
+  assert.equal(open().open().name,'First');
+});
+
+test('a superseded file chooser cannot replace the next import in the same keyboard visit',async t=>{
+  let page,picker,finish,visit=0;
+  const saved=Object.getOwnPropertyDescriptor(globalThis,'document');
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:()=>picker={click(){}}}});
+  t.after(()=>saved?Object.defineProperty(globalThis,'document',saved):delete globalThis.document);
+  const ctx={show:value=>{page=value;visit++;},currentVisit(){const n=visit;return ()=>n===visit;},
+    world:{canCapture:()=>true},pinsAvailable:()=>false,toast:assert.fail};
+  selectSceneFile(bytes(7),'initial.json');
+  openDevelopmentCommands(ctx);
+  function load(name,text){
+    page.items.find(i=>i.id==='import').run();
+    picker.files=[{name,text}];
+    return picker.onchange();
+  }
+  const old=load('old.json',()=>new Promise(resolve=>finish=resolve));
+  let release;
+  const next=load('next.json',()=>new Promise(resolve=>release=resolve));
+  finish(bytes(11));await old;
+  release(bytes(14));await next;
+  assert.equal(selectedScene().filename,'next.json');
+  assert.equal(selectedScene().text,bytes(14));
+});
