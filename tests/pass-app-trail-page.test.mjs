@@ -119,6 +119,40 @@ test('local segment names and notes survive reopening and metadata searches with
   assert.deepEqual(f.errors,[]);
 });
 
+test('partial delayed observations keep incompatible readings separate in the viewer and after reopening',async t=>{
+  const trip='87'.repeat(16),segment=7,schema='wf.comma.trail.v1';
+  const initial=[0,100,200].map(tMs=>({tMs,xMm:tMs,yMm:0,zMm:0,yawMrad:0}));
+  await appendTrailChunk({schema,trip,segment,start:0,samples:initial});
+  const f=fixture(t);
+  const late=(source,point,units)=>new Blob([JSON.stringify({trip,segment,schema,start:3,source,units,samples:[{tMs:300,...point}]})]);
+  await f.press('drives');await f.press(trip+'/7');
+  const before=await readVehicle({trip,segment});
+  await f.late(late('First',{xMm:300}));
+  await f.late(late('Other clock',{yMm:0,zMm:0,yawMrad:0},{time:'seconds'}));
+  for(let visit=0;visit<2;visit++){
+    if(visit){await f.page.back();await f.press(trip+'/7');}
+    assert.match(f.reading(),/3 fitted samples/);
+    f.press('older-forecast');f.press('score-forecast');
+    assert.match(f.reading(),/\+100 ms · #3 · unscored/);
+    f.press('next');
+    assert.match(f.reading(),/Alternative · Other clock/);
+    assert.doesNotMatch(f.reading(),/Additional measurements · Other clock/);
+    assert.deepEqual((await readVehicle({trip,segment})).events,before.events);
+  }
+  await f.late(late('Matching clock',{yMm:0,zMm:0,yawMrad:0,telemetry:{gear:'drive'}},{time:'ms'}));
+  assert.match(f.reading(),/4 fitted samples/);
+  assert.match(f.reading(),/Additional measurements · Matching clock/);
+  const saved=await readVehicle({trip,segment});
+  assert.equal(saved.events.length,2);
+  assert.deepEqual(saved.events[0],before.events[0]);
+  assert.equal(saved.events[1].supersedes,before.active);
+  const [raw]=await readDriveObservations(trip,segment,3,1);
+  assert.deepEqual(raw.point,{tMs:300,xMm:300});
+  assert.deepEqual(raw.alternatives.map(a=>a.source),['Other clock','Matching clock']);
+  await f.page.back();f.assertReleased();
+  assert.deepEqual(f.errors,[]);
+});
+
 test('bookmarks reopen exact duplicate offsets and loop through gaps with camera, pause and stepping intact',async t=>{
   const trip='cc'.repeat(16),segment=4;
   const point=(tMs,xMm)=>({tMs,xMm,yMm:0,zMm:0,yawMrad:0});

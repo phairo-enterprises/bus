@@ -2,37 +2,12 @@ import {canonicalJson} from '../local-world/cards/referee/state/canonical-json.j
 import {createForecastSampler,replayResidual} from './character-path-replay.js';
 import {localDrivers,pairing} from './pass-app-driver.js';
 import {library} from './pass-app-library.js';
-import {sameDeclaration} from './pass-app-observations.js';
+import {compatibleObservation} from './pass-app-observations.js';
 import {consumedEvent,restoreEvent} from './pass-app-predictions.js';
 import {replayDigest} from './replay-digest.js';
 
 const digest=value=>replayDigest(canonicalJson(value));
 const same=(a,b)=>canonicalJson(a)===canonicalJson(b);
-const clocks=['timeOrigin','timeBase','clock'];
-const frames=['frame','referenceFrame','coordinateFrame'];
-const units={tMs:'ms',xMm:'mm',yMm:'mm',zMm:'mm',yawMrad:'mrad'};
-
-// A saved segment uses the Comma local basis by default. Explicitly incompatible
-// declarations disqualify the observation. No inferred epoch or interpolation.
-function compatible(row,origin) {
-  const basisFrame=frames.map(name=>origin?.point?.[name]??origin?.metadata?.[name]).find(f=>f!=null);
-  for (const source of [row.metadata,row.point,origin?.metadata,origin?.point]) {
-    if (!source) continue;
-    if (source.units && (typeof source.units!=='object' ||
-      Object.keys(units).some(k=>source.units[k]!=null && source.units[k]!==units[k]))) return false;
-    for (const name of frames) {
-      const f=source[name];
-      if (f==null) continue;
-      if (f.scope!=='segment' || JSON.stringify(f.axes)!=='["forward","right","up"]' ||
-          basisFrame && !sameDeclaration(f,basisFrame)) return false;
-    }
-    for (const name of clocks) {
-      const basis=origin?.point?.[name]??origin?.metadata?.[name];
-      if (source[name]!==undefined && !sameDeclaration(source[name],basis)) return false;
-    }
-  }
-  return true;
-}
 
 export function scorePrediction(vehicle,event,observations) {
   const predictor=restoreEvent(vehicle,event),from=event.forecast.fromMs,end=event.forecast.predicted.tMs;
@@ -41,7 +16,7 @@ export function scorePrediction(vehicle,event,observations) {
   for (const row of observations) {
     const t=row.point.tMs;
     if (t<=from || t>end) continue;
-    const error=compatible(row,origin)?replayResidual(predictor.at(t),row.point):null;
+    const error=compatibleObservation(row,origin)?replayResidual(predictor.at(t),row.point):null;
     scores.push({horizon:t-from,offset:row.index,error:error && Object.values(error).some(v=>v!==null)?error:null});
   }
   const covered=new Set(scores.filter(row=>row.error).map(row=>row.horizon));
