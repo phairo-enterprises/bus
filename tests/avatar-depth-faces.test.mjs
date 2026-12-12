@@ -7,14 +7,14 @@ import {buildCourt,court,sharedGameStart} from '../plate/arcade-court.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const allFaces=[0,1,2,3,4,5];
 
-function captureFixture(stage,onFace=()=>{}){
+function captureFixture(stage,onFace=()=>{},engine=T){
   const eye=new T.Vector3(),events=new EventTarget(),faces=[];
   let face=0,target=null;
   const renderer={domElement:events,capabilities:{maxCubemapSize:512},xr:{enabled:false},autoClear:true,
     getClearColor(){},getClearAlpha:()=>1,setClearColor(){},clear(){},getRenderTarget:()=>target,
     getActiveCubeFace:()=>face,getActiveMipmapLevel:()=>0,setRenderTarget(t,i=0){target=t;face=i;},
     render(scene,lens){faces.push(face);onFace(scene,lens,face);}};
-  const depth=createAvatarDepth(T,renderer,stage);
+  const depth=createAvatarDepth(engine,renderer,stage);
   return {eye,events,capture(forward=null,far=5000,display=null,near=null){
     faces.length=0;depth.capture(eye,far,forward,display,near);return [...faces];
   },dispose:depth.dispose};
@@ -53,6 +53,71 @@ test('foot clearance keeps distant lateral writers and refreshes a writer crossi
     near.constant=-10;assert.deepEqual(draw(),[]);
     assert.deepEqual(f.capture(),[0]);
     distant.position.x=-42;assert.deepEqual(draw(),[0,1],'far writer still participates behind the shifted plane');
+  }finally{f.dispose();}
+});
+
+test('stationary writers reuse exact box membership and restore the proxy mask after live revisions',()=>{
+  let visits=0,proxy;
+  const counted={...T,Box3:class extends T.Box3 {
+    intersectsBox(other){visits++;return super.intersectsBox(other);}
+  }};
+  const stage=new T.Group(),mesh=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshBasicMaterial());
+  mesh.position.z=-12;stage.add(mesh);
+  const near=new T.Plane(new T.Vector3(0,0,-1),0),forward=new T.Vector3(0,0,-1);
+  const lens=new T.PerspectiveCamera(46,1,1,5000);
+  const f=captureFixture(stage,scene=>{proxy??=scene.children[0];},counted);
+  const draw=()=>{visits=0;return f.capture(forward,5000,lens,near);};
+  try{
+    draw();draw();draw();
+    assert.equal(visits,0);
+    assert.equal(proxy.layers.mask,32);
+    proxy.layers.mask=0;
+    assert.deepEqual(draw(),[]);
+    assert.equal(proxy.layers.mask,32);
+    for(const mutate of [
+      ()=>{mesh.material.side=T.BackSide;},
+      ()=>{mesh.material.needsUpdate=true;},
+      ()=>{mesh.geometry.attributes.uv.needsUpdate=true;},
+      ()=>{mesh.geometry.attributes.position.needsUpdate=true;},
+      ()=>{mesh.geometry.index.needsUpdate=true;},
+      ()=>{mesh.geometry.setDrawRange(0,3);},
+      ()=>{mesh.frustumCulled=false;},
+      ()=>{stage.position.x=1;}
+    ]){
+      mutate();
+      assert.deepEqual(draw(),[5]);
+      assert.equal(visits,1);
+      assert.deepEqual(draw(),[]);assert.equal(visits,0);
+    }
+    lens.fov=58;lens.updateProjectionMatrix();draw();assert.equal(visits,1);
+    draw();assert.equal(visits,0);
+    near.constant=-16;draw();assert.equal(proxy.layers.mask,0);
+    draw();draw();assert.equal(visits,0);
+    proxy.layers.mask=63;draw();assert.equal(proxy.layers.mask,0);
+    near.constant=0;draw();assert.equal(proxy.layers.mask,32);
+    draw();draw();
+    forward.negate();draw();assert.equal(visits,1);assert.equal(proxy.layers.mask,0);
+    forward.negate();draw();assert.equal(proxy.layers.mask,32);
+    draw();f.eye.x=2;draw();assert.equal(visits,1);
+  }finally{f.dispose();}
+});
+
+test('a moving cabinet crosses stationary clipping planes without inheriting a cached mask',()=>{
+  const stage=new T.Group(),parent=new T.Group();
+  const mesh=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshBasicMaterial());
+  stage.add(parent);parent.add(mesh);
+  parent.position.x=60;parent.position.z=8;
+  const forward=new T.Vector3(0,0,1),seen=[];
+  const f=captureFixture(stage,(scene,lens,face)=>{
+    if(face===0)seen.push(scene.children.filter(m=>lens.layers.test(m.layers)).map(m=>m.matrixWorld.elements[14]));
+  });
+  try{
+    const hold=()=>{f.capture(forward);assert.deepEqual(f.capture(forward),[]);};
+    hold();parent.position.z=-8;hold();
+    parent.position.z=8;hold();
+    mesh.material.visible=false;hold();
+    mesh.material.visible=true;hold();
+    assert.deepEqual(seen,[[8],[],[8],[8]]);
   }finally{f.dispose();}
 });
 
