@@ -1549,6 +1549,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:(active,opening)=>lensState.setCinematic(active,opening),
     warmView(point,actor,deadline,finishing){return fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline,finishing);},
     sampledOccupants:distantActors.snapshot,
+    renderingLimits:()=>({maxDisplaySide,maxTextureSize:renderer.capabilities.maxTextureSize,
+      width:gl.drawingBufferWidth,height:gl.drawingBufferHeight}),
     graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),
     projectSpeech:point=>visiblePoint(avatarPoint.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,
     mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor};

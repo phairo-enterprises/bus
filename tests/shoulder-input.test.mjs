@@ -4,6 +4,7 @@ import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {cameraModes,cameraZoomPercents,createCameraViewState,createFollowCameraHeight,followHeightOptions,hasFollowHeight} from '../plate/plate-camera.js';
 import {createFocusedGamepadReader,sampleStandardGamepad} from '../plate/gamepad-input.js';
+import {renderingSaveControls} from '../plate/rendering-preferences.js';
 
 const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 function section(start,end){
@@ -22,7 +23,7 @@ test('Camera settings select the shoulder sightline, restore it on reload and pr
     fields:{inspect:()=>({configured:{center:12,outer:22,resolution:256}})}};
   const element=()=>Object.assign(new EventTarget(),{dataset:{},append(){},setAttribute(){},replaceChildren(){}});
   const open=runInNewContext(section('function openCameraViews()','let pendingFrameComparison=')+'\nopenCameraViews',{
-    preferences,save(){},syncWorldPointer(){},
+    preferences,save(){},syncWorldPointer(){},renderingSaveControls,
     renderer,game:{getState:()=>({mapId:'course'})},hubId:'backup-strats',rendererOptions:{mouseTurn:()=>1},
     document:{createDocumentFragment:element,createElement:element},Option:class {},
     makeSelect(label,options,value){

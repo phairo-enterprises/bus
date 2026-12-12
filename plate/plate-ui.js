@@ -94,9 +94,9 @@ import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-pa
 import {createSharedReviveScene} from './revive-shared.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
-import {FIELD_RADII_KEY,MIDDLE_DISTANCE_KEY,readFieldRadii,saveFieldRadii,
-  FAR_RESOLUTIONS,FAR_RESOLUTION_KEY,readFarResolution,saveFarResolution,WORLD_RASTER_KEY,WORLD_RASTER_MODES,
-  worldRasterMode,setWorldRaster,reloadWorldRaster,CENTER_RESOLUTION_KEY,CENTER_RESOLUTIONS,centerRasterMode,setCenterRaster} from './plate-display.js';
+import {FAR_RESOLUTIONS,WORLD_RASTER_MODES,worldRasterMode,CENTER_RESOLUTIONS,centerRasterMode} from './plate-display.js';
+import {changeRendering,refreshRendering,renderingSaveControls} from './rendering-preferences.js';
+import {renderingProfileControls,effectiveRenderingLabel} from './rendering-profiles.js';
 import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen,isNativeCampaign} from './hollow-soul-scene.js?v=void-20261202-1';
 import {appendHollowSoulState,appendHollowSoulJournalArt} from './hollow-soul-evidence.js';
 import {createEditionConnection,isLocalEdition,localCampaignEditions} from './hollow-soul-local.js';
@@ -2526,6 +2526,7 @@ function switchGraphicsEdition(){
 }
 function openGraphicsSettings(){return buildGraphicsSettingsPage(openDialog);}
 function buildGraphicsSettingsPage(present) {
+  const retention=renderingSaveControls(renderer,tex,button);
   const current=currentGraphicsTier(renderer.fields);
   const choices=graphicsTiers.map(({id,label})=>[id,label]);
   if(current==='custom')choices.unshift(['custom','Custom camera settings']);
@@ -2542,12 +2543,25 @@ function buildGraphicsSettingsPage(present) {
   function describeTier(){
     const center=CENTER_RESOLUTIONS.find(([id])=>id===centerRasterMode())[1];
     const world=WORLD_RASTER_MODES.find(([id])=>id===worldRasterMode())[1];
-    const far=renderer.fields.farResolution();
+    const far=renderer.fields.inspect().configured.resolution;
     quality.textContent='Center '+center+' · Donut '+world+' · Far '+(far?far+' px per face':'low');
   }
   describeTier();
+  const profiles=renderingProfileControls(renderer,{tex,button,makeSelect,
+    edit:commandBoard?submit=>{
+      const back=()=>showDialogKeys('graphics','Graphics');
+      featureKeyboard.begin('Graphics').edit('Rendering profile name','',name=>{submit(name);back();},back);
+    }:null,
+    applied(saved){
+      const id=currentGraphicsTier(renderer.fields);
+      const custom=tier.querySelector('option[value="custom"]');
+      if(id==='custom' && !custom)tier.add(new Option('Custom camera settings','custom'),0);
+      else if(id!=='custom')custom?.remove();
+      tier.value=id;describeTier();retention.report(saved);
+    }
+  });
   tier.onchange=()=>{
-    if(applyGraphicsTier(tier.value,renderer.fields)){
+    if(applyGraphicsTier(tier.value,renderer.fields,retention.report)){
       tier.querySelector('option[value="custom"]')?.remove();
       describeTier();
     }
@@ -2600,7 +2614,8 @@ function buildGraphicsSettingsPage(present) {
     }),button('Restore authored distance',()=>{setLodDistance(object.value,null);load();}));
   }
   const editionButton=button('Graphics '+graphicsEdition()+' · switch to '+(graphicsEdition()==='4.0'?'5.0':'4.0'),switchGraphicsEdition);
-  present('graphics','Graphics',editionButton,tex('p','Active renderer · '+device),build,tierField,quality,raster,budgetControls,cabinetField,lodControls,bounceField,paletteField,gpuField);
+  present('graphics','Graphics',editionButton,tex('p','Active renderer · '+device),build,tierField,quality,
+    retention.status,retention.retry,raster,budgetControls,cabinetField,lodControls,bounceField,paletteField,gpuField,...profiles);
   if(present!==openDialog)return;
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
@@ -2715,12 +2730,13 @@ function buildCameraViewsPage(present) {
   }
   const centerRadius=radiusInput('Center radius (metres)',centerDistance);
   const outerRadius=radiusInput('Donut outer radius (metres)',middleDistance);
+  const retention=renderingSaveControls(renderer,tex,button);
   const apply=button('Apply radii',()=>{
     const center=centerRadius.valueAsNumber,outer=outerRadius.valueAsNumber;
     centerRadius.setCustomValidity(center<=0?'Enter a Center radius greater than zero.':'');
     outerRadius.setCustomValidity(outer<=center?'The Donut outer radius must exceed the Center radius.':'');
-    if(!centerRadius.reportValidity() || !outerRadius.reportValidity() || !saveFieldRadii(center,outer))return;
-    renderer.fields.setRadii(center,outer);
+    if(!centerRadius.reportValidity() || !outerRadius.reportValidity() ||
+       !changeRendering(renderer,{center,outer},retention.report).applied)return;
     toast('Center extends to '+center+' m. Donut extends to '+outer+' m.');
   });
   const [farField,far]=makeSelect('Outer sphere image resolution',FAR_RESOLUTIONS.map(n=>[
@@ -2728,7 +2744,7 @@ function buildCameraViewsPage(present) {
   ]),String(resolution));
   far.onchange=()=>{
     const size=Number(far.value);
-    if(saveFarResolution(size))renderer.fields.setFarResolution(size);
+    changeRendering(renderer,{resolution:size},retention.report);
   };
   const optic=button('Maximal Revive scope · Alt+S',()=>{closeDialog();toggleScope();});
   optic.setAttribute('aria-pressed',String(reviveOptics.enabled));
@@ -2746,13 +2762,13 @@ function buildCameraViewsPage(present) {
   mode.addEventListener('change',()=>{panHelp.hidden=mode.value!=='free';});
   const reset=button('Reset camera',()=>{scopeControls.enable(false);renderer.resetView();closeDialog();});
   const [centerField,center]=makeSelect('Center resolution',CENTER_RESOLUTIONS,centerRasterMode());
-  center.onchange=()=>setCenterRaster(center.value);
+  center.onchange=()=>changeRendering(renderer,{centerRaster:center.value},retention.report);
   const [rasterField,raster]=makeSelect('Donut resolution',WORLD_RASTER_MODES,worldRasterMode());
-  raster.onchange=()=>setWorldRaster(raster.value);
+  raster.onchange=()=>changeRendering(renderer,{worldRaster:raster.value},retention.report);
   const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
   present('camera','Camera',modeField,zoomField,nearField,railField,shoulderHelp,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
     tex('p','Drag to look. For continuous look, select Lock look. Click the view or press Escape to release. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
-    ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,observer);
+    ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,retention.status,retention.retry,observer);
 }
 let pendingFrameComparison=false;
 function requestFrameComparison(){
@@ -2774,12 +2790,7 @@ window.addEventListener('storage',event=>{
       }} catch {}
     }
   }
-  if(event.key===FIELD_RADII_KEY || event.key===MIDDLE_DISTANCE_KEY || event.key===null){
-    const {center,outer}=readFieldRadii();renderer?.fields.setRadii(center,outer);
-  }
-  if(event.key===FAR_RESOLUTION_KEY || event.key===null) renderer?.fields.setFarResolution(readFarResolution());
-  if(event.key===WORLD_RASTER_KEY || event.key===null)reloadWorldRaster();
-  if(event.key===CENTER_RESOLUTION_KEY || event.key===null)setCenterRaster(event.newValue??'standard',false);
+  refreshRendering(renderer,event);
 });
 function openCourseInventory(map) {
   const {terrain,pickups,fixtures,obstacles}=courseInventory(map);
@@ -4207,7 +4218,7 @@ function frame(time) {
     const counts=renderer.drawSubmissions?.();
     const size='Scene buffer '+surface.width+' × '+surface.height+' px'+(counts?
       ' · Last 3D paint used '+counts.total+' WebGL draws ('+counts.world+' view, '+counts.eye+' eye depth, '+counts.panorama+' panorama), '+
-      counts.triangles+' triangles, '+counts.lines+' lines, '+counts.points+' points':'');
+      counts.triangles+' triangles, '+counts.lines+' lines, '+counts.points+' points':'')+' · '+effectiveRenderingLabel(renderer);
     if(raster && raster.textContent!==size){
       raster.textContent=size;
       if(commandBoard && touchDeck.pageId==='plate-graphics')showDialogKeys('graphics','Graphics');
