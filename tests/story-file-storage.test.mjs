@@ -108,3 +108,46 @@ for(const first of ['unlock','checkpoint'])test(first+' followed by a separate J
   assert.equal(fresh.files.Teal.cast.pads['safeside-jungle'],3);
   assert.deepEqual(data.read().files.Blue,seed.files.Blue);
 });
+
+test('storage updates the visible checkpoint and Return key without changing the live story',()=>{
+  const data=store(),writer=mount(data),renders=[];
+  let dispatch,shown;
+  const noop=()=>{},context={
+    localStorage:data,raceStorage:data,currentDialog:'zero-file',touchDeck:{pageId:'plate-zero-file'},
+    panelBody:{contains:node=>shown?.files===node},
+    window:{addEventListener:(type,fn)=>{if(type==='storage')dispatch=fn;}},
+    raceRecords:{receive:noop},OBJECT_LOD_KEY:'lod',renderer:{},refreshRendering:noop,reloadLodDistances:noop,
+    knownMaps:new Map([['doomland','Doomland'],['dupeland','Dupeland'],['safeside-jungle','Safeside Jungle']]
+      .map(([id,name])=>[id,{id,name,campaign:'Subgame Zero'}])),
+    document:{createElement:()=>({children:[],append(el){this.children.push(el);},addEventListener:noop})},
+    button:(textContent,click)=>({textContent,click,setAttribute:noop,style:{setProperty:noop}}),
+    tex:()=>({}),list:(...buttons)=>buttons,
+    openDialog:(id,title,location,files,challenge,actions)=>{shown={location,files,back:actions[1]};},
+    showDialogKeys:()=>renders.push([shown.location.textContent,shown.back.hidden]),
+    activeFile:'Teal',panelJumpButton:null
+  };
+  const picker=runInNewContext([
+    section('const slotColors =','function syncWorldPointer('),
+    section('function zeroFiles(','function openHelp('),
+    section("window.addEventListener('storage',event=>{",'function openCourseInventory('),
+    '({zeroFiles,preferences,preferenceKey})'
+  ].join('\n'),context);
+  const notify=()=>dispatch({storageArea:data,key:picker.preferenceKey,newValue:JSON.stringify(data.read())});
+  picker.zeroFiles({});
+  assert.equal(shown.location.textContent,'Resume at Doomland.');
+  assert.equal(shown.back.hidden,false);
+  // Hidden Search discovery must leave the visible Blue picker in charge.
+  picker.zeroFiles({},'Teal',noop);
+  writer.story('Blue','safeside-jungle',1);notify();
+  assert.deepEqual(renders,[['Resume at Safeside Jungle.',true]]);
+  writer.story('Blue','safeside-jungle',3);notify();
+  assert.equal(renders.length,1);
+  writer.story('Blue','dupeland',1);notify();
+  assert.deepEqual(renders[1],['Resume at Dupeland.',false]);
+  assert.equal(context.activeFile,'Teal');
+  assert.equal(picker.preferences.files.Blue.map,'doomland');
+  assert.equal(data.read().files.Blue.map,'dupeland');
+  context.currentDialog='other';
+  writer.story('Blue','doomland',3);notify();
+  assert.equal(renders.length,2);
+});

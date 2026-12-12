@@ -37,7 +37,7 @@ function fixture(t,practice=false){
     section('function enter(id,','function openTextMe('),
     section('function retryGlobCourse(','function globReceiptText('),
     section('function openMaps()','function openScreens('),
-    section('  if(globPracticeFile && !activeFile){','  const exchange=button('),
+    section('    if(globPracticeFile && !activeFile){','    for(const level of completedLevels)'),
     '({openMaps,retryGlobCourse})'
   ].join('\n'),shell);
   return {game,jobs,shell,
@@ -139,4 +139,35 @@ test('a still-open Practice panel cannot enter the previous file after Teal arri
   assert.equal(game.mapId,'dupeland');
   assert.equal(f.jobs.length,1);
   assert.equal(JSON.stringify(shell.preferences.files),before);
+});
+
+for(const late of [false,true])test('Retry follows Teal on arrival with '+(late?'pending':'loaded')+' trial history',async()=>{
+  const history=Promise.withResolvers(),actions=[];
+  let calls=0,trial;
+  const maps=new Map([jungleStory,...ZERO_MAPS].map(m=>[m.id,m]));
+  const state=map=>({mode:'play',mapId:map.id,map,globRun:{found:0,total:9,timeClass:map.id}});
+  const records=[jungleStory,maps.get('dupeland'),jungleStory].map(m=>({level:m.id,count:9,at:1}));
+  const tex=(tag,textContent)=>({tag,textContent,children:[],
+    append(...nodes){this.children.push(...nodes);},replaceChildren(){this.children=[];}});
+  let current=state(jungleStory);
+  const shell={game:{getState:()=>current},knownMaps:maps,globPracticeFile:'Blue',activeFile:null,
+    preferences:{files:{Blue:{map:'doomland'}}},world:null,globPersonalBest:async()=>null,
+    tex,button:(name,run)=>({...tex('button',name),run}),retryGlobCourse:level=>actions.push(level),
+    latestGlobSets:()=>{calls++;return history.promise;},
+    openDialog:(id,title,node)=>{trial=node;}};
+  runInNewContext(section('function openGlobs(settledReceipt,','  Promise.resolve(world?.globEconomy())')+
+    '\n}\nopenGlobs()',shell);
+  const controls=()=>trial.children.filter(n=>n.tag==='button');
+  const prior=controls()[0];
+  assert.equal(prior.textContent,'Retry Safeside Jungle');
+  if(!late){history.resolve(records);await settle();}
+  current=state(maps.get('dupeland'));shell.activeFile='Teal';shell.globPracticeFile=null;
+  trial.refresh(current);
+  history.resolve(records);await settle();
+  assert.deepEqual(controls().map(n=>n.textContent),['Retry Dupeland','Practice Safeside Jungle']);
+  prior.run();
+  assert.equal(actions.length,0);
+  controls()[0].run();
+  assert.deepEqual(actions,['dupeland']);
+  assert.equal(calls,1);
 });
